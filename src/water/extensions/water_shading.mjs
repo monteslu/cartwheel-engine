@@ -78,6 +78,11 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   const refrRowY = low ? null : v4('waterRefrRowY'); // the world height of a refraction point: row 1 of the camera's world matrix through the inverse projection, over refrRowW
   const refrRowW = low ? null : v4('waterRefrRowW'); // the inverse projection's w row
   const refrInv = low ? null : m4('waterRefrInv'); // the refraction camera's inverse projection (oblique near plane included)
+  // the meshes that cross the surface, drawn into a refraction of their own at the view's size over the planar one
+  // (water.c refraction_sharp): the rectangle they cover in the refraction's uv (x0, y0, x1, y1, top row first; empty, x0
+  // over x1, when none is), and that target's size in texels (x, y)
+  const sharpRect = low ? null : v4('waterSharpRect');
+  const sharpSize = low ? null : v4('waterSharpSize');
 
   const tex = (n, linear, repeat, half) => {
     const t = half ? new THREE.DataTexture(new Uint16Array(16).fill(0x3c00), 2, 2, THREE.RGBAFormat, THREE.HalfFloatType)
@@ -95,6 +100,8 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   // the planar targets: half float, linear, clamped, no mips (a RenderTarget's texture)
   const reflectMap = low ? null : tex('waterReflection', true, false, true);
   const refractMap = low ? null : tex('waterRefraction', true, false, true);
+  // (the crossing meshes' colour, read texel by texel at the view's size)
+  const sharpMap = low ? null : tex('waterSharp', false, false, true);
   const floorMap = tex('waterFloorMap', true, false, true);
   const rippleMap = tex('waterRippleMap', true, false, true);
   const fineMap = low ? null : tex('waterFineMap', true, false, true);
@@ -106,6 +113,12 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   if (refrDepth) {
     refrDepth.name = 'ext.waterRefractionDepth';
     refrDepth.needsUpdate = true;
+  }
+  // the crossing meshes' window depth, the same way (1: nothing of them there)
+  const sharpDepth = low ? null : new THREE.DataTexture(new Float32Array(4), 2, 2, THREE.RedFormat, THREE.FloatType);
+  if (sharpDepth) {
+    sharpDepth.name = 'ext.waterSharpDepth';
+    sharpDepth.needsUpdate = true;
   }
 
   // ── vertex: Gerstner ───────────────────────────────────────────────
@@ -272,14 +285,56 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   // texel rows top row first on both backends (three.c's GL targets and the WebGPU copy alike)
   const dSize = refrSize.xy;
   const surfPos = cameraViewMatrix.mul(vec4(positionWorld, 1)).xyz;
+  // The meshes that cross the surface (a hull, a rider's legs, a post) are left out of the planar refraction and drawn
+  // into one of their own at the view's size (water.c): what is seen at a point is the nearer of the two, so their
+  // outlines under the line follow them instead of the half-size target's texels, while the floor and everything else
+  // under the water is shaded at the planar refraction's size. Only a read inside their rectangle reads their target
+  // (a branch: open water pays a compare).
+  const inSharp = (uvK) => step(sharpRect.x, uvK.x).mul(step(sharpRect.y, uvK.y)).mul(step(uvK.x, sharpRect.z)).mul(step(uvK.y, sharpRect.w)).greaterThan(0.5);
+  const sharpTc = (uvK) => {
+    const t = clamp(floor(uvK.mul(sharpSize.xy)), vec2(0), sharpSize.xy.sub(1));
+    return ivec2(int(t.x), int(t.y));
+  };
+  // (taken to GL's [0, 1] range at once: the WebGPU copy holds 3e38 where nothing was drawn, and any use of that
+  // raw value can overflow to inf; inf times a mix weight of 0 is NaN, and a NaN in one channel turns that channel
+  // black. Every later use reads dz, never the texel.)
+  const planarDz = (uvK) => {
+    const tc = clamp(floor(uvK.mul(dSize)), vec2(0), dSize.sub(1));
+    return min(textureLoad(refrDepth, ivec2(int(tc.x), int(tc.y))).x, 1);
+  };
+  // (their depth target holds 1 wherever none of them is, the whole of it: any texel can be read)
+  const sharpDz = (uvK) => min(textureLoad(sharpDepth, sharpTc(uvK)).x, 1);
+  // whether this pixel's reads can land on a crossing mesh: inside their rectangle, its straight or whole-offset read
+  // sees one (two reads of their depth). Every other pixel reads the planar target alone, as before: the reads below
+  // take their target only in a branch on this
+  const sharpNear = Fn(() => {
+    const o = float(0).toVar();
+    If(inSharp(suv), () => {
+      o.assign(float(1).sub(step(0.99999, min(sharpDz(suv), sharpDz(clamp(suv.add(offset0), vec2(0), vec2(1)))))));
+    });
+    return o;
+  })().greaterThan(0.5);
+  // the window depth at a point of the refraction: the planar target's, or the crossing meshes' where they are nearer
+  const depthAt = (uvK) => Fn(() => {
+    const o = planarDz(uvK).toVar();
+    If(sharpNear, () => { o.assign(min(o, sharpDz(uvK))); });
+    return o;
+  })();
+  // the colour there: base (the planar target's read) unless a crossing mesh is nearer than what the planar target holds
+  // (capped as base is: cap false for a read the planar path does not cap, so a mesh shows as it did in the planar target)
+  const colorAt = (uvK, base, cap = true) => Fn(() => {
+    const o = base.toVar();
+    If(sharpNear, () => {
+      const tcS = sharpTc(uvK);
+      If(min(textureLoad(sharpDepth, tcS).x, 1).lessThan(planarDz(uvK)), () => { const c = textureLoad(sharpMap, tcS).rgb;
+        o.assign(cap ? min(c, vec3(2)) : c); });
+    });
+    return o;
+  })();
   // one point of the refraction: its window depth, where it is in the view, whether anything was drawn there, the
   // water between the surface and it along the view ray, and its world height
   const refrAt = (uvK) => {
-    const tc = clamp(floor(uvK.mul(dSize)), vec2(0), dSize.sub(1));
-    // (taken to GL's [0, 1] range at once: the WebGPU copy holds 3e38 where nothing was drawn, and any use of that
-    // raw value can overflow to inf; inf times a mix weight of 0 is NaN, and a NaN in one channel turns that channel
-    // black. Every later use reads dz, never the texel.)
-    const dzK = min(textureLoad(refrDepth, ivec2(int(tc.x), int(tc.y))).x, 1);
+    const dzK = depthAt(uvK);
     // the planar targets' depth is GL's window depth on both backends (three.c remaps WebGPU's clip z), and suv
     // reads them top row first
     // (clamped under 1: the WebGPU copy holds 3e38 where nothing was drawn, and the oblique projection's far plane
@@ -327,8 +382,7 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   const surfDist = max(length(surfPos), 0.1);
   const aspect = refrSize.x.div(refrSize.y);
   const tap = (uvK) => {
-    const tcK = clamp(floor(uvK.mul(refrSize.xy)), vec2(0), refrSize.xy.sub(1));
-    const dzK = min(textureLoad(refrDepth, ivec2(int(tcK.x), int(tcK.y))).x, 1);
+    const dzK = depthAt(uvK);
     // (the depth under the surface straight down: the point's height in the world. Two rows of the refraction's
     // inverse projection and the camera's world matrix, folded on the CPU: a height is two dot products)
     const clipK = vec4(uvK.x.mul(2).sub(1), float(1).sub(uvK.y.mul(2)), min(dzK, 0.999).mul(2).sub(1), 1);
@@ -392,7 +446,7 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
         const t = tap(uvK);
         const vK = objOf(t).mul(exp(t.z.mul(mix(float(1), twoWay, contact.z)).negate().div(seeT)));
         sumV = sumV.add(vK);
-        sumC = sumC.add(min(texture(refractMap, uvK).level(0).rgb, vec3(2)).mul(vK));
+        sumC = sumC.add(colorAt(uvK, min(texture(refractMap, uvK).level(0).rgb, vec3(2))).mul(vK));
       }
       // (the red goes first on the way up and down: by the object's own depth)
       const zc = min(tapC.z, 4);
@@ -414,11 +468,12 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
     const o = vec3(0).toVar();
     If(isObj, () => {
       const pick = select(tap(ringUv[0]).z.equal(zRef), ringUv[0], select(tap(ringUv[1]).z.equal(zRef), ringUv[1], ringUv[2]));
+      // (the floor: the crossing meshes are not in the planar target)
       o.assign(min(texture(refractMap, pick).level(0).rgb, vec3(2)));
     });
     return o;
   })();
-  const texC = mix(texture(refractMap, uvS).rgb, seeFloor, objB);
+  const texC = mix(colorAt(uvS, texture(refractMap, uvS).rgb, false), seeFloor, objB);
   const depth = mix(mix(bakedDepth, zDepth, useZ), bakedDepth, objB);
   const dOn = max(mapOn, useZ);
   // Beer-Lambert style: the shallow colour turns into the deep one with depth, red first (water eats red light)

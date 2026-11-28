@@ -12,6 +12,7 @@
   { "name": "cart-version-order", "script": "tests/cart-version-order.mjs", "note": "a version change's repack of a cart (the <app>_version target) runs after the app's asset pack in the cart tree's graph, and repacks with the new version; control (deterministic, no race): the same graph check over a generated tree shaped as before the fix (<app>_version with no edge to <app>_pack) names the app, and passes the same tree with the edge" },
   { "name": "shell-settings-save", "script": "tests/shell-settings-save.mjs", "note": "the game's Settings rows survive a restart: shell_settings natively with a save file steps Visual style to 2, a new process on the file starts with 2 (Hit sounds at its default), and a saved 9 of 4 choices falls back to the default with the shell's warning. Controls: CW_TEST_SHELL_SETTINGS_NO_SAVE (the rows never reach the save) reads the default; the unpatched save reads 2" },
   { "name": "cart-toolchain", "script": "tests/cart-toolchain.mjs", "note": "cmake/cart.cmake gives the same flags on a tree's first and second configure, so the first rebuild after a clean build does not recompile every cart object; control: wasi-sdk's own toolchain file changes them" },
+  { "name": "gate-webgpu-axis", "script": "tests/gate-webgpu-axis.mjs", "note": "tests/gate.mjs runs a tool gate on WebGPU when asked (--gpu webgpu, --gpu both) with the backend argument it takes (--gpu webgpu or --gpus webgpu), and fails naming one that takes neither unless its entry says \"webgpu\": false; a native --gpu both runs the WebGPU axis after the GL one. Control: CW_TEST_GATE_SCRIPT_SKIP=1, tool gates left out of the WebGPU axis as before v0.91, must fail" },
   { "name": "env-romdev", "script": "tests/env-romdev.mjs", "note": "every gate's env, controlEnv and webgpu.controls env reaches its cart on romdev (the debug channel's env request at frame 2): no sample, unit suite or engine test switch reads its variable in init or the first frame; control: unit_core given CW_TEST_EARLY_READ, which test.h reads in init on purpose, is refused" },
   { "name": "gate-cpu", "script": "tests/gate-cpu.mjs", "note": "gate.mjs --cpu runs without the GPU suite lock (control: the plain gate queues on the same held lock)" },
   { "name": "sdk-rebuild", "script": "tests/sdk-rebuild.mjs", "note": "a game built against a prebuilt SDK recompiles when another SDK is unpacked in its place with older file times; control: the v0.18.0 package misses the swap" },
@@ -5835,7 +5836,7 @@
     "note": "the view from under the water knows the wave mask: a camera in a bay, above the held-down swell, is above the water whatever the open sea would be there; control: a camera really under the surface does see under water"
   },
   {
-    "name": "water-open-sea-surface",
+    "name": "water-open-sea-surface", "gpuArg": "--gpus",
     "script": "tests/water-open-sea-surface.mjs",
     "note": "a VIEW grid with a wave mask: the drawn surface over the bay is where cw_water_height_at says, on every host and backend; controls: drawn 0.25 s late, and the height with the mask ignored"
   },

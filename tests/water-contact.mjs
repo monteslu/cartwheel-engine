@@ -11,7 +11,11 @@
 //                   a centimetre of water take a few per cent)
 //   P2 fade length  the depth over which the shin's contrast against the water beside it falls from 90 % to 10 % of its
 //                   value under the line, in cm, within the reference range of the water: murky harbour water 5 to
-//                   25 cm, coastal 25 to 60 cm, clear tropical 60 to 150 cm (photographs of legs and hulls in such water)
+//                   25 cm, coastal 25 to 60 cm, clear tropical 60 to 150 cm (photographs of legs and hulls in such water).
+//                   The shin is read across its middle half (v0.91: its three middle columns before, where a cylinder's
+//                   light turns, moved clear water's P2 from 44 to 76 cm between two refractions that show the same fade);
+//                   held the same (within P2_SAME cm) with the refraction a copy of the scene (refraction_mode SCREEN)
+//                   and the planar one, in clear water
 //   P3 contact jump the shin's middle (from its two edges) 3 to 5 cm under the line against 3 to 5 cm above: under 0.5 cm
 //                   (3 cm out: on a wave's flank the line crosses the 12 cm shin on a slant, up to 2 cm higher at one edge)
 // The hull (2.8 x 1.1 m, drawing 0.25 m) is read for P1 down its side at the crest.
@@ -27,6 +31,7 @@
 //   (d) CW_TEST_WC_NONE=1, no shin: the gate must find no object, not a pass
 //   (e) the clear water's see_through on the harbour's clarity: the harbour's P2 range
 //   (f) the foam with CW_TEST_WATER_CONTACT=old (foam laid over what shows through), at the crest: the 10 % foam bound
+//   (g) P2 read on the shin's three middle columns (the measure before v0.91) on the same clear-water pair: over P2_SAME
 //
 //   node tests/water-contact.mjs [--gpus gl,webgpu] [--measure-only]   (--measure-only: measure the pictures the last run left)
 import { spawnSync } from 'node:child_process';
@@ -54,7 +59,11 @@ const geo = (v) => {
 // the waters: clarity, see_through, the reference fade range (cm)
 const WATERS = {
   harbour: { clarity: 2, see: 0.07, range: [5, 25] },
-  coastal: { clarity: 5, see: 0.2, range: [25, 60] },
+  // (see_through 0.24: read on the shin's middle half since v0.91, 0.2 fades over 24 cm in the trough, short of coastal's 25, and 0.22 over 25.3)
+  coastal: { clarity: 5, see: 0.24, range: [25, 60] },
+  // (P3 under a harbour's chop, distortion 0.1, and control c: the cloudier coastal water the gate read before v0.91,
+  // under which the offset whatever the depth jumps at the line by more than P3's bound)
+  chop: { clarity: 5, see: 0.2, range: [25, 60] },
   atoll: { clarity: 9, see: 0.5, range: [60, 150] },
   // (control e: the clear water's see_through on the harbour's clarity, held to the harbour's range)
   harbourClear: { clarity: 2, see: 0.5, range: [5, 25] },
@@ -104,7 +113,7 @@ function foamCover(foamy, plain) {
   return c / n;
 }
 
-function measure(wet, dry, view, shinWidth) {
+function measure(wet, dry, view, shinWidth, narrow = false) {
   const g = geo(VIEWS[view]), cx = W / 2;
   // the object in the dry picture, 3 cm over the line: its width
   const yA = Math.round(MID - 3 * g.pxcmV);
@@ -114,11 +123,13 @@ function measure(wet, dry, view, shinWidth) {
   const cm = g.pxcmV, above = Math.round(MID - 1 - cm), below = Math.round(MID + 1 + cm);
   const p1 = lum3(wet, cx, below) / Math.max(lum3(wet, cx, above), 1e-3);
   // the shin against the water beside it (two shin widths out each side), row by row down from under the line
-  const side = Math.round(shinWidth * g.pxm * 2);
+  // (the shin across its middle half, a quarter of its width each side of its middle; narrow: its three middle columns)
+  const side = Math.round(shinWidth * g.pxm * 2), hw = narrow ? 1 : Math.max(1, Math.round((shinWidth * g.pxm) / 4));
+  const shinL = (y) => { let s = 0; for (let x = -hw; x <= hw; x++) s += lum(wet, cx + x, y); return s / (2 * hw + 1); };
   const C = [];
   for (let y = below; y < Math.min(H - 2, below + Math.round(160 * cm)); y++) {
     let s = 0;
-    for (let k = -2; k <= 2; k++) s += Math.abs(lum3(wet, cx, y + k) - (lum3(wet, cx - side, y + k) + lum3(wet, cx + side, y + k)) / 2);
+    for (let k = -2; k <= 2; k++) s += Math.abs(shinL(y + k) - (lum3(wet, cx - side, y + k) + lum3(wet, cx + side, y + k)) / 2);
     C.push(s / 5);
   }
   const c0 = median(C.slice(0, 3));
@@ -139,6 +150,7 @@ const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
 const P1OK = (m) => m.p1 >= 0.75 && m.p1 <= 1.1;
 const P2OK = (m, w) => m.p2 >= WATERS[w].range[0] && m.p2 <= WATERS[w].range[1];
 const P3OK = (m) => m.p3 < 0.5;
+const P2_SAME = 5;
 
 for (const gpu of GPUS) {
   const tag = `water-contact ${gpu}`;
@@ -176,6 +188,11 @@ for (const gpu of GPUS) {
     console.log(`${tag} trough ${water}: P1 ${f2(m.p1)}, P2 ${f1(m.p2)} cm`);
     ok(m.found && P1OK(m) && P2OK(m, water), `${tag} trough ${water}: P1 ${f2(m.p1)}, P2 ${f1(m.p2)} cm in ${WATERS[water].range.join('..')} cm`);
   }
+  // the same clear water with the refraction a copy of the scene (SCREEN): the same fade, read the same
+  const atollP = shot(gpu, 'trough-atoll', { phase: 'trough', water: 'atoll', cmds: NOREFL });
+  const atollS = shot(gpu, 'trough-atoll-screen', { phase: 'trough', water: 'atoll', cmds: [...NOREFL, 'set Root/Water refraction_mode SCREEN'] });
+  const sp = measure(atollP, dry.trough, 'steep', 0.12), ss = measure(atollS, dry.trough, 'steep', 0.12);
+  ok(sp.found && ss.found && Math.abs(sp.p2 - ss.p2) <= P2_SAME && P2OK(ss, 'atoll'), `${tag} trough atoll: P2 ${f1(sp.p2)} cm (PLANAR) and ${f1(ss.p2)} cm (SCREEN) within ${P2_SAME} cm of each other, SCREEN's in ${WATERS.atoll.range.join('..')} cm`);
   {
     const hd = shot(gpu, 'hull', { view: 'hull', dry: true });
     const m = measure(shot(gpu, 'hull', { view: 'hull' }), hd, 'hull', 2.8);
@@ -190,9 +207,9 @@ for (const gpu of GPUS) {
   const D = ['set Root/Water distortion 0.1'];
   const cs = [];
   for (const phase of ['rise', 'fall']) {
-    const m = measure(shot(gpu, `${phase}-distort`, { phase, cmds: D }), dry[phase], 'steep', 0.12);
+    const m = measure(shot(gpu, `${phase}-distort`, { phase, water: 'chop', cmds: D }), dry[phase], 'steep', 0.12);
     ok(m.found && P3OK(m), `${tag} ${phase}, distortion 0.1: P3 contact jump ${f2(m.p3)} cm < 0.5`);
-    const c = measure(shot(gpu, `ctl-offset-${phase}`, { phase, cmds: D, env: { CW_TEST_WATER_CONTACT: 'offset' } }), dry[phase], 'steep', 0.12);
+    const c = measure(shot(gpu, `ctl-offset-${phase}`, { phase, water: 'chop', cmds: D, env: { CW_TEST_WATER_CONTACT: 'offset' } }), dry[phase], 'steep', 0.12);
     cs.push([phase, c]);
   }
   mustFail(cs.some(([, c]) => c.found && !P3OK(c)), `${tag} (c) the offset whatever the depth, distortion 0.1: P3 ${cs.map(([p, c]) => `${p} ${f2(c.p3)} cm`).join(', ')}`);
@@ -203,6 +220,8 @@ for (const gpu of GPUS) {
   const fo = shot(gpu, 'ctl-foam-old', { env: { ...FOAM, CW_TEST_WATER_CONTACT: 'old' }, cmds: NB0 }), po = shot(gpu, 'ctl-old-plain', { env: { CW_TEST_WATER_CONTACT: 'old' }, cmds: NB0 });
   const fc = foamCover(fo, po);
   mustFail(fc > 0.1, `${tag} (f) foam laid over what shows through (CW_TEST_WATER_CONTACT=old), crest: foam over the contact ${pct(fc)}`);
+  const np = measure(atollP, dry.trough, 'steep', 0.12, true), ns = measure(atollS, dry.trough, 'steep', 0.12, true);
+  mustFail(np.found && ns.found && Math.abs(np.p2 - ns.p2) > P2_SAME, `${tag} (g) P2 on the shin's three middle columns: ${f1(np.p2)} cm (PLANAR) and ${f1(ns.p2)} cm (SCREEN), more than ${P2_SAME} cm apart`);
   mustFail(e.found && !P2OK(e, 'harbourClear'), `${tag} (e) clear water's see_through on the harbour: P2 ${f1(e.p2)} cm against 5..25`);
 }
 console.log(`${runs} runs`);

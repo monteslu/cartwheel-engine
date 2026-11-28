@@ -10,12 +10,14 @@
 // in pixels. A smooth cylinder's outline is a smooth curve; a target under the view's size read texel by texel puts
 // the edge on its texels' columns (at half the view a staircase of 2 px steps along the slant). The same measure on
 // the shin's dry part, 2.5 to 8 cm over the line (drawn at full size, aliased by a pixel), is the frame's own floor.
-//   pass, at High with refraction_mode SCREEN (v0.90: the refraction a copy of the scene pass at the view's own size)
-//         and at Ultra as it ships (PLANAR, the whole view): on both sides of every phase the submerged jitter at most
-//         EDGE_OVER px over the dry outline's (taken as at least EDGE_FLOOR)
+//   pass, at High as it ships (v0.91: PLANAR at half the view, the meshes that cross the surface drawn into a
+//         refraction of their own at the view's size, refraction_sharp), at High with refraction_mode SCREEN (v0.90: the
+//         refraction a copy of the scene pass at the view's own size) and at Ultra as it ships (PLANAR, the whole
+//         view): on both sides of every phase the submerged jitter at most EDGE_OVER px over the dry outline's (taken
+//         as at least EDGE_FLOOR)
 // CONTROLS, each of which must fail:
-//   (a) High with refraction_mode PLANAR (the default): the planar refraction at half the view: over the bound on at
-//       least one phase
+//   (a) High with the crossing meshes left in the planar refraction at half the view (CW_TEST_WATER_SHARP=0, as
+//       before v0.91): over the bound on at least one phase
 //   (b) CW_TEST_WC_NONE=1, no shin: no edge found, not a pass
 //
 //   node tests/water-contact-edge.mjs [--gpus gl,webgpu] [--measure-only] [--cart path]
@@ -123,13 +125,13 @@ const PHASES = ['crest', 'trough', 'rise', 'fall'];
 
 for (const gpu of GPUS) {
   const tag = `water-contact-edge ${gpu}`;
-  for (const [quality, mode] of [['high', 'SCREEN'], ['ultra', '']])
+  for (const [quality, mode] of [['high', ''], ['high', 'SCREEN'], ['ultra', '']])
     for (const phase of PHASES) {
-      const m = measure(shot(gpu, `${quality}-${phase}`, { phase, quality, mode }));
+      const m = measure(shot(gpu, `${quality}${mode ? '-' + mode.toLowerCase() : ''}-${phase}`, { phase, quality, mode }));
       ok(m.found && m.over <= EDGE_OVER, `${tag} ${quality}${mode ? ' ' + mode : ''} ${phase}: ${desc(m)}, over the dry outline ${f3(m.over)} px <= ${EDGE_OVER}`);
     }
-  const ctl = PHASES.map((phase) => [phase, measure(shot(gpu, `ctl-planar-${phase}`, { phase, quality: 'high', mode: 'PLANAR' }))]);
-  mustFail(ctl.some(([, m]) => m.found && m.over > EDGE_OVER), `${tag} (a) High with the planar refraction (half the view): over the dry outline ${ctl.map(([, m]) => f3(m.over)).join(', ')} px, > ${EDGE_OVER} on a phase`);
+  const ctl = PHASES.map((phase) => [phase, measure(shot(gpu, `ctl-unsharp-${phase}`, { phase, quality: 'high', env: { CW_TEST_WATER_SHARP: '0' } }))]);
+  mustFail(ctl.some(([, m]) => m.found && m.over > EDGE_OVER), `${tag} (a) High with the shin in the planar refraction (half the view, as before v0.91): over the dry outline ${ctl.map(([, m]) => f3(m.over)).join(', ')} px, > ${EDGE_OVER} on a phase`);
   const d = measure(shot(gpu, 'ctl-none', { env: { CW_TEST_WC_NONE: '1' } }));
   mustFail(!d.found, `${tag} (b) no shin: found ${d.found}`);
 }

@@ -66,7 +66,7 @@ A game's checks run through romdev, with no native run. `--hosts romdev` is that
 
 1. The game's dual cart on romdev with GL is the reference: its frame a real picture, `expect` against its state, the text floor, missing program states and prompt errors.
 2. The control on romdev GL must differ from it in frame or state.
-3. With `--gpu webgpu` (or `both`) the same cart runs again on WebGPU: the same checks on its own state, the named state exact against the GL run, the frame within `webgpu.vsGl` (default 0.01) and `webgpu.maxArea`, and its own control must differ from it and from GL.
+3. With `--gpu webgpu` (or `both`) the same cart runs again on WebGPU: the same checks on its own state, the named state exact against the GL run, the frame within `webgpu.vsGl` (default 0.01) and `webgpu.maxArea`, and its own control must differ from it and from GL. A tool gate (`script`) is run again with the backend argument it takes, set to webgpu (`--gpus webgpu` or `--gpu webgpu`, read from its source, or its entry's `gpuArg` for a script that hands its arguments to another); one that takes neither fails, named, unless its entry says `"webgpu": false` (it has no WebGPU leg: said as skipped). A native `--gpu both` runs the GL axis and then the WebGPU one (before v0.91 tool gates were left out of the WebGPU axis in silence, and a native `--gpu both` ran GL alone).
 
 The gate's `env` and `controlEnv` reach the cart as the debug channel's `env` request (below). Skipped, and said so, never counted as passing: gates whose `hosts` or `skip` leave romdev out, tool gates (`script`: they pick their hosts), `webgpu.controls` (native fault injections) and gates without a cart. The mode runs no GPU work of its own, so it does not take the GPU suite lock.
 

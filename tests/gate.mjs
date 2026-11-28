@@ -16,7 +16,9 @@
 // an `expect` block run (their named state is the check; frames are not compared across hosts), and each still
 // runs its control, which must fail. Gates without `expect` are listed as skipped, never counted as passing.
 //
-// --gpu webgpu runs the gates that have a "webgpu" entry on the WebGPU backend instead (see wgpuGates).
+// --gpu webgpu runs the gates that have a "webgpu" entry on the WebGPU backend instead (see wgpuGates), and every tool
+// gate (a "script") with its backend argument (--gpus webgpu or --gpu webgpu, by what it takes): one that takes neither
+// fails, named, unless its entry says "webgpu": false. --gpu both runs the GL axis, then the WebGPU one.
 //
 // controlAllowSkipped: the gate's control skips draws on purpose (what the gate guards against): its runs pass
 // --allow-skipped to run-cart, so the control is judged by its state (render.skipped) like any other, not refused.
@@ -218,10 +220,49 @@ function stateDiff(a, b, tol, fields) {
 //     e.g. impostors at the end of a sweep that ends with every mesh near).
 // "webgpu": true | { "hosts": [...], "skip": [...], "maxGt16": n, "vsGl": n, "maxArea": n, "controls": [{ "env": {...}, "fields": [...] }] }
 // "gl": false keeps a gate off the GL axis (controls that inject WebGPU faults)
+// a tool gate (a node script that runs its own checks and controls, exit 0 = pass), with extra arguments
+function runScript(g, args = []) {
+  return new Promise((res) => {
+    const p = spawn('node', [join(PROJ, g.script), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (out += d));
+    p.on('close', (code) => res({ code, out }));
+  });
+}
+// how a tool gate is told its backend: its entry's "gpuArg", else what its source takes (--gpus gl,webgpu or --gpu
+// webgpu); null when it takes neither
+function scriptGpuArg(g) {
+  if (g.gpuArg) return g.gpuArg;
+  let src = '';
+  try { src = readFileSync(join(PROJ, g.script), 'utf8'); } catch { return null; }
+  return /--gpus\b/.test(src) ? '--gpus' : /--gpu\b/.test(src) ? '--gpu' : null;
+}
+// The WebGPU axis of a tool gate (v0.91: before, every tool gate was left out of --gpu webgpu in silence, and a run of
+// one passed having run nothing): run with the backend argument it takes, set to webgpu. One that takes none cannot be
+// told, and fails, named, unless its entry says "webgpu": false (it has no WebGPU leg by design: said, not counted).
+// CW_TEST_GATE_SCRIPT_SKIP=1: tool gates left out of the WebGPU axis as before (tests/gate-webgpu-axis.mjs's control)
+async function wgpuScript(g) {
+  if (process.env.CW_TEST_GATE_SCRIPT_SKIP === '1') return 0;
+  if (g.webgpu === false) { console.log(`skip ${g.name} [webgpu]: "webgpu": false in its entry (no WebGPU leg)`); return 0; }
+  const a = scriptGpuArg(g);
+  if (!a) {
+    console.log(`FAIL ${g.name} [webgpu]: ${g.script} takes no --gpu or --gpus argument, so it cannot be told to run on WebGPU: give it one (or "gpuArg" in its entry), or "webgpu": false if it has no WebGPU leg`);
+    return 1;
+  }
+  await guard.gate(g.name + ' [webgpu]');
+  gateEnv = g.env || {};
+  const r = await runScript(g, [a, 'webgpu']);
+  if (r.code) { console.log('FAIL ' + g.name + ' [webgpu]\n  ' + r.out.trim().split('\n').filter((l) => !l.startsWith('ok')).join('\n  ')); return 1; }
+  console.log(`ok   ${g.name} [webgpu] (${g.script} ${a} webgpu)`);
+  return 0;
+}
+
 async function wgpuGates(list) {
   let failedW = 0;
   for (const g of list) {
-    if (!g.webgpu || g.script) continue;
+    if (g.script) { failedW += await wgpuScript(g); continue; }
+    if (!g.webgpu) continue;
     const w = g.webgpu === true ? {} : g.webgpu;
     const defaults = g.input ? ['native', 'romdev', 'chromium'] : ['native', 'romdev', 'chromium', 'wcnative'];
     const eligible = w.hosts || g.hosts || defaults;
@@ -451,6 +492,7 @@ if (gpuArg === 'webgpu') {
   // such gates would pass: say which, and fail when none of the named gates has a WebGPU leg
   if (only.length) {
     const none = gates.filter((g) => !g.webgpu && !g.script).map((g) => g.name);
+    // (a tool gate's WebGPU leg is its own: wgpuGates runs it with the backend argument, or fails naming it)
     for (const n of none) console.log(`SKIP ${n} [webgpu]: no "webgpu" entry in its gate file`);
     if (none.length === gates.length) { console.log('FAIL no named gate has a "webgpu" entry: --gpu webgpu ran nothing'); guard.finish(); process.exit(1); }
   }
@@ -472,13 +514,7 @@ for (const g of gates) {
   gateEnv = g.env || {};
   // a tool gate: a node script that runs its own checks and controls (exit 0 = pass)
   if (g.script) {
-    const r = await new Promise((res) => {
-      const p = spawn('node', [join(PROJ, g.script)], { stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = '';
-      p.stdout.on('data', (d) => (out += d));
-      p.stderr.on('data', (d) => (out += d));
-      p.on('close', (code) => res({ code, out }));
-    });
+    const r = await runScript(g);
     if (r.code) { failed++; console.log('FAIL ' + g.name + '\n  ' + r.out.trim().split('\n').filter((l) => !l.startsWith('ok')).join('\n  ')); }
     else console.log('ok   ' + g.name + ' (' + g.script + ')');
     continue;
@@ -551,5 +587,7 @@ for (const g of gates) {
   if (problems.length) { failed++; console.log(`FAIL ${g.name}\n  ${problems.join('\n  ')}`); }
   else console.log(`ok   ${g.name} (${hosts.join(', ')})`);
 }
+// --gpu both: the WebGPU axis after the GL one (v0.91: before, a native run with --gpu both ran the GL axis alone)
+if (gpuArg === 'both') failed += await wgpuGates(gates);
 guard.finish();
 process.exit(failed ? 1 : 0);

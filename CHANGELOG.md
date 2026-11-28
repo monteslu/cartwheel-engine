@@ -4,6 +4,25 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.91.0 (2026-11-28)
+
+### Added
+
+- **Sharp crossing meshes at High** (Water3D `refraction_sharp`, `cartwheel/water.h`, the water guide, "A sharp outline under the line at High"): the meshes that cross the surface (a craft, a rider's legs, a buoy, a post: a mesh or skinned mesh whose bounding sphere reaches from the swell's lowest point to the refraction's clip, with a bounding radius up to `refraction_sharp` metres, 8 by default, its children with it) are left out of the half-view planar refraction and drawn into a colour and depth target of their own at the view's size, from the same camera and lit as that render lit the scene (three.c's `t3_renderer_render_objects_lit`). The surface reads the nearer of the two at each point, the second only inside the rectangle those meshes cover. A hull's stern and a rider's legs no longer step or stripe under the line at High, while the floor and the rest under the water stay at half the view. Against v0.90.0 at High on the reference GPU, paired rounds: +0.49 ms (WebGPU) and +0.58 ms (GL) in a night harbour race, +0.63 ms and +0.61 ms in `fx_boom_water`; SCREEN costs about 4.4 ms more in the same race. Gate `water-contact-edge` holds it at four swell phases on GL and WebGPU.
+- `cw_water_stats.refraction_sharp` (the meshes the last surface drew so).
+- Gate `gate-webgpu-axis` (below); its control, tool gates left out of the WebGPU axis as before (`CW_TEST_GATE_SCRIPT_SKIP=1`), must fail.
+
+### Fixed
+
+- **`tests/gate.mjs` ran no tool gate on WebGPU, in silence**: with `--gpu webgpu` every gate with a `script` was left out (a run of one passed having run nothing), and a native `--gpu both` ran the GL axis alone. A tool gate asked to run on WebGPU now runs with the backend argument it takes (`--gpus webgpu` or `--gpu webgpu`, from its source or its entry's `gpuArg`); one that takes neither fails, named, unless its entry says `"webgpu": false` (said as skipped, not counted). A native `--gpu both` runs the WebGPU axis after the GL one.
+
+### Changed
+
+- At High (PLANAR, `refraction_scale` under 1) `refraction_sharp` is on by default; 0 turns it off. Off in split screen drawn in one pass and at Ultra (the refraction is the whole view there).
+- Gate `water-contact`: P2 (the fade under the line) is read across the shin's middle half, not its three middle columns, where a cylinder's light turns: clear water's fade read 76 cm through the planar refraction and 44 cm through SCREEN with the same profile, and now reads 63.0 and 61.8 cm; a new check holds the two within 5 cm, its control the old three-column read (76.0 against 44.4 cm), which must fail. On the middle half coastal water's `see_through` 0.2 fades over 24 cm in a trough, short of the 25 to 60 cm range, so the guide's coastal pick is 0.24.
+- Gate `water-contact-edge` holds High as it ships; its control is the shin left in the half-view planar refraction (`CW_TEST_WATER_SHARP=0`), which must fail.
+- Every water sample's program tables (cw_samples, hidden_vis, runtime_nodes, water_contact, waterline) drawn again: the surface's program reads the second target. A game's tables with Water3D need regenerating.
+
 ## v0.90.0 (2026-11-28)
 
 ### Added

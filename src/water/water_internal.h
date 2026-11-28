@@ -40,6 +40,8 @@ typedef struct water3d {
   float resolution_scale;
   int refraction_mode; /* 0 PLANAR (a render of its own), 1 SCREEN (a copy of the scene drawn under the water, the whole view) */
   float refraction_scale; /* the refraction target's share of the view at High (Ultra 2 x, at most 1), at least the reflection's */
+  float refraction_sharp; /* PLANAR under the view's size: a mesh crossing the surface with a bounding radius up to this (m) is
+                             drawn into a refraction of its own at the view's size (0: none), refraction_sharp.c */
   int debug_view;
   float debug_range[2];
   /* shore and depth shading, foam */
@@ -126,6 +128,15 @@ typedef struct water3d {
    * the scene, its refraction a copy of what the scene drew (the tree's water_screen_copy) */
   bool screen;
   const struct water_screen_copy *scr;
+  /* the crossing meshes' refraction at the view's size this frame (refraction_sharp.c): GL a three.c target with a
+   * depth texture; WebGPU colour + depth and the depth's R32Float copy. sharp_rect: what they cover in the refraction's
+   * uv (x0, y0, x1, y1, top row first) */
+  t3_render_target *sharp;
+  cw_rt *wg_scol, *wg_sdep;
+  t3_texture *wg_scol_tex, *wg_sdep_tex;
+  bool sharp_on;
+  float sharp_rect[4];
+  int sharp_n;
   /* one-pass split screen (no planar reflection or refraction): each view's camera values, which the fill hook puts in
    * for the draw's camera (every view draws after every view's pass) */
   struct water_view { const void *camera; float cam[4], grid_off[2], cam_tan2, cam_world[16], rect[4], refl_h; bool cam_under; } wv[4];
@@ -179,6 +190,11 @@ void cw__water_add_under_pass(cw_tree *t);
 /* refraction_wgpu.c: WebGPU's refraction render into d->wg_col and the depth copy into d->wg_dep (cam NULL: cleared) */
 bool cw__water_refr_wgpu(cw_pass_ctx *ctx, water3d *d, t3_camera *cam, int w, int h);
 void cw__water_refr_wgpu_free(water3d *d);
+/* refraction_sharp.c: objs drawn from cam (the planar refraction's camera) into the w x h sharp target; rect is the part
+ * the surface reads (pixels, rows from the top). Sets d->sharp_on. */
+bool cw__water_sharp_render(cw_pass_ctx *ctx, water3d *d, t3_camera *cam, t3_object *const *objs, int n, int w, int h,
+                            const int rect[4]);
+void cw__water_sharp_free(water3d *d);
 /* buoyancy.c */
 void cw__register_buoyancy_type(void);
 int cw__buoyancy_count(cw_tree *t);

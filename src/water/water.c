@@ -173,6 +173,7 @@ static void water_init(cw_node n, void *data) {
   d->reflection = d->refraction = true;
   d->resolution_scale = 0.5f;
   d->refraction_scale = 0.5f;
+  d->refraction_sharp = 8.0f;
   d->debug_range[0] = -2, d->debug_range[1] = 2;
   d->floor_map_size = 128;
   d->floor_range = 40;
@@ -728,6 +729,7 @@ static void water_destroy(cw_node n, void *data) {
   if (d->floor_tex) t3_release(d->floor_tex);
   if (d->caus_tex) t3_release(d->caus_tex);
   cw__water_refr_wgpu_free(d);
+  cw__water_sharp_free(d);
   cw__ripples_free(d);
   cw_free(d->floor_depth);
   cw_free(d->mask);
@@ -953,6 +955,129 @@ static bool screen_wanted(const cw_pass_ctx *ctx, const water3d *d) {
   return !(m && !strcmp(m, "planar"));
 }
 
+/* ── the meshes that cross the surface, at the view's size (refraction_sharp.c) ── */
+
+#define SHARP_MAX 64
+
+/* the planar refraction is under the view's size (High: half of it), and the meshes crossing the surface are to be drawn
+ * at the view's own: refraction_sharp over 0, one view (split screen in one pass keeps them in the planar target).
+ * CW_TEST_WATER_SHARP=0: none (the gates' control) */
+static bool sharp_wanted(const cw_pass_ctx *ctx, const water3d *d, int rw, int vw) {
+  if (d->refraction_sharp <= 0 || rw >= vw || ctx->view_count > 0) return false;
+  const char *e = cw_test_env("CW_TEST_WATER_SHARP");
+  return !(e && *e && atoi(e) == 0);
+}
+
+typedef struct sharp_pick {
+  t3_object **out;
+  int n;
+  const water_tree *wt;
+  const water3d *d;
+  uint32_t layers;
+  t3_vec3 wpos, up;
+  float top, bottom; /* the band (over the rest level, m) a mesh's bounding sphere must reach into */
+  t3_mat4 vp;        /* the view's projection times its view matrix */
+  float r0[2], r1[2]; /* the picked meshes' rectangle in normalized device coordinates */
+} sharp_pick;
+
+static bool sharp_excluded(const sharp_pick *p, const t3_object *o) {
+  for (int i = 0; i < p->wt->nodes.count; i++) {
+    const water3d *w = cw_node_data_t(p->wt->nodes.data[i], water_t);
+    if (w && w->mesh && o == &w->mesh->base) return true;
+  }
+  for (int i = 0; i < p->d->refr_hide_n; i++)
+    if (cw_node_valid(p->d->refr_hide[i]) && cw_node3d_object(p->d->refr_hide[i]) == o) return true;
+  return false;
+}
+
+/* a mesh's bounding sphere in the world (a skinned mesh's bind pose sphere a third larger: its bones move it) */
+static bool sharp_sphere(t3_object *o, t3_vec3 *c, float *r) {
+  if (o->type != T3_MESH && o->type != T3_SKINNED_MESH) return false;
+  t3_geometry *g = ((t3_mesh *)o)->geometry;
+  if (!g) return false;
+  if (!g->has_bounding_sphere) t3_geometry_compute_bounding_sphere(g);
+  if (!g->has_bounding_sphere) return false;
+  const float *e = o->matrix_world.e;
+  float s0 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2], s1 = e[4] * e[4] + e[5] * e[5] + e[6] * e[6];
+  float s2 = e[8] * e[8] + e[9] * e[9] + e[10] * e[10];
+  float s = sqrtf(CW_MAX(s0, CW_MAX(s1, s2)));
+  *c = t3_vec3_apply_mat4(g->bounding_sphere.center, &o->matrix_world);
+  *r = g->bounding_sphere.radius * s * (o->type == T3_SKINNED_MESH ? 1.33f : 1.0f);
+  return true;
+}
+
+/* the sphere's screen rectangle grown into p's; false when it is all off the screen */
+static bool sharp_rect_add(sharp_pick *p, t3_vec3 c, float r) {
+  float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
+  bool behind = false;
+  for (int k = 0; k < 8; k++) {
+    t3_vec3 q = { c.x + (k & 1 ? r : -r), c.y + (k & 2 ? r : -r), c.z + (k & 4 ? r : -r) };
+    const float *m = p->vp.e;
+    float x = m[0] * q.x + m[4] * q.y + m[8] * q.z + m[12], y = m[1] * q.x + m[5] * q.y + m[9] * q.z + m[13];
+    float w = m[3] * q.x + m[7] * q.y + m[11] * q.z + m[15];
+    if (w < 0.01f) {
+      behind = true; /* (a corner behind the camera: the whole screen) */
+      break;
+    }
+    lo[0] = CW_MIN(lo[0], x / w), lo[1] = CW_MIN(lo[1], y / w), hi[0] = CW_MAX(hi[0], x / w), hi[1] = CW_MAX(hi[1], y / w);
+  }
+  if (behind) lo[0] = lo[1] = -1, hi[0] = hi[1] = 1;
+  if (hi[0] < -1 || lo[0] > 1 || hi[1] < -1 || lo[1] > 1) return false;
+  for (int i = 0; i < 2; i++) p->r0[i] = CW_MIN(p->r0[i], lo[i]), p->r1[i] = CW_MAX(p->r1[i], hi[i]);
+  return true;
+}
+
+/* o and every shown mesh under it, on the view's layers, into the list */
+static void sharp_take(sharp_pick *p, t3_object *o) {
+  if (!o->visible || p->n >= SHARP_MAX || sharp_excluded(p, o)) return;
+  if ((o->type == T3_MESH || o->type == T3_SKINNED_MESH) && (o->layers & p->layers)) p->out[p->n++] = o;
+  for (int i = 0; i < o->child_count; i++) sharp_take(p, o->children[i]);
+}
+
+static void sharp_walk(sharp_pick *p, t3_object *o) {
+  if (!o->visible || p->n >= SHARP_MAX || sharp_excluded(p, o)) return;
+  t3_vec3 c;
+  float r;
+  if ((o->layers & p->layers) && sharp_sphere(o, &c, &r) && r <= p->d->refraction_sharp) {
+    float h = v3dot(v3sub(c, p->wpos), p->up);
+    if (h - r < p->top && h + r > p->bottom && sharp_rect_add(p, c, r)) {
+      /* (its children too: hidden with it in the planar refraction, they are drawn with it; their spheres grow the
+       * rectangle) */
+      int n0 = p->n;
+      sharp_take(p, o);
+      for (int i = n0 + 1; i < p->n; i++)
+        if (sharp_sphere(p->out[i], &c, &r)) sharp_rect_add(p, c, r);
+      return;
+    }
+  }
+  for (int i = 0; i < o->child_count; i++) sharp_walk(p, o->children[i]);
+}
+
+/* the meshes of the scene that cross the surface's band (from the swell's lowest to the refraction's clip, lift over
+ * the rest level), with a bounding radius up to refraction_sharp and on the screen, into out; rect: the pixels of a w x h
+ * target they cover (rows from the top, grown by 2), uv: the same in uv */
+static int sharp_select(cw_pass_ctx *ctx, water_tree *wt, water3d *d, t3_camera *v, t3_vec3 wpos, t3_vec3 up, float lift,
+                        int w, int h, t3_object **out, int rect[4], float uv[4]) {
+  t3_scene *sc = ctx->scene3d;
+  if (!sc) return 0;
+  sharp_pick p = { .out = out, .wt = wt, .d = d, .layers = v->base.layers, .wpos = wpos, .up = up, .top = lift,
+                   .bottom = -(d->sun[3] + 0.3f), .r0 = { 1e9f, 1e9f }, .r1 = { -1e9f, -1e9f } };
+  t3_mat4 vi;
+  t3_mat4_invert(&vi, &v->base.matrix_world);
+  t3_mat4_multiply(&p.vp, &ctx->proj, &vi);
+  for (int i = 0; i < sc->base.child_count; i++) sharp_walk(&p, sc->base.children[i]);
+  if (!p.n) return 0;
+  /* normalized device coordinates (y up) to the target's pixels, rows from the top */
+  float x0 = (CW_MAX(p.r0[0], -1.0f) * 0.5f + 0.5f) * (float)w, x1 = (CW_MIN(p.r1[0], 1.0f) * 0.5f + 0.5f) * (float)w;
+  float y0 = (0.5f - CW_MIN(p.r1[1], 1.0f) * 0.5f) * (float)h, y1 = (0.5f - CW_MAX(p.r0[1], -1.0f) * 0.5f) * (float)h;
+  int ix0 = CW_MAX(0, (int)floorf(x0) - 2), iy0 = CW_MAX(0, (int)floorf(y0) - 2);
+  int ix1 = CW_MIN(w, (int)ceilf(x1) + 2), iy1 = CW_MIN(h, (int)ceilf(y1) + 2);
+  if (ix1 <= ix0 || iy1 <= iy0) return 0;
+  rect[0] = ix0, rect[1] = iy0, rect[2] = ix1 - ix0, rect[3] = iy1 - iy0;
+  uv[0] = (float)ix0 / (float)w, uv[1] = (float)iy0 / (float)h, uv[2] = (float)ix1 / (float)w, uv[3] = (float)iy1 / (float)h;
+  return p.n;
+}
+
 static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   int q = cw__water_quality();
   /* Low: neither (the environment and deep_color stand in); Medium: the
@@ -1009,6 +1134,8 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   if (!cw__wgpu_on()) d->refr = refr_target(d->refr, d->refr_on && !scr ? rw : 1, d->refr_on && !scr ? rh : 1, true);
   d->refr_depth_ok = false;
   d->refr_above = false;
+  d->sharp_on = false;
+  d->sharp_n = 0;
   if (!d->vcam) d->vcam = t3_perspective_camera_new(cam->fov, cam->aspect, cam->near, cam->far);
   t3_camera *v = d->vcam;
   v->fov = cam->fov, v->aspect = cam->aspect, v->near = cam->near, v->far = cam->far, v->zoom = cam->zoom;
@@ -1093,7 +1220,19 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
     if (water_rest_clip()) lift = 0;
     oblique(&v->projection_matrix, &vi, v3neg(up), v3add(wpos, v3scale(up, lift)));
     t3_mat4_invert(&v->projection_matrix_inverse, &v->projection_matrix);
+    /* the meshes that cross the surface (refraction_sharp): left out of this render, which stays at its own scale, and
+     * drawn after it at the view's size into a target of their own, from the same camera; the surface reads the nearer
+     * of the two (water_shading.mjs). This render does not draw the frame's shadow maps without them (held: the maps
+     * as the frame drew them, else as the last frame did; the next render draws them) */
+    t3_object *sobj[SHARP_MAX];
+    int srect[4], sn = 0;
+    if (sharp_wanted(ctx, d, rw, vw)) sn = sharp_select(ctx, wt, d, v, wpos, up, lift, vw, vh, sobj, srect, d->sharp_rect);
+    for (int i = 0; i < sn; i++) sobj[i]->visible = false;
+    if (sn) t3_renderer_set_shadow_hold(ctx->renderer, true);
     render_refr(ctx, wt, d, v, rw, rh);
+    if (sn) t3_renderer_set_shadow_hold(ctx->renderer, false);
+    for (int i = 0; i < sn; i++) sobj[i]->visible = true;
+    if (sn && cw__water_sharp_render(ctx, d, v, sobj, sn, vw, vh, srect)) d->sharp_n = sn;
     memcpy(d->refr_inv, v->projection_matrix_inverse.e, sizeof d->refr_inv);
     d->refr_depth_ok = cw__wgpu_on() ? d->wg_dep_tex != NULL : d->refr->depth_texture != NULL;
     v->base.matrix_world_external = false;
@@ -1125,6 +1264,7 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   wt->stats.refraction_w = d->refr_on ? (scr ? vw : rw) : 0;
   wt->stats.refraction_h = d->refr_on ? (scr ? vh : rh) : 0;
   wt->stats.refraction_screen = scr ? 1 : 0;
+  wt->stats.refraction_sharp = d->sharp_on ? d->sharp_n : 0;
 }
 
 /* ── the extension's fill hook ──────────────────────────────────────── */
@@ -1294,6 +1434,26 @@ static void fill(t3_extension_ctx *c, void *user) {
       t3_extension_set_texture(c, "waterRefractionDepth", d->refr->depth_texture);
     }
     t3_extension_set_texture(c, "waterCaustic", d->caus_tex ? d->caus_tex : nm0);
+    /* the crossing meshes at the view's size (refraction_sharp.c): their rectangle (empty when none was drawn) and
+     * target; without them the planar targets stand in (the program declares both in every state, and reads them only
+     * inside the rectangle) */
+    bool sh = d->sharp_on && !sc && !d->refr_above;
+    t3_texture *scol = NULL, *sdep = NULL;
+    int sw = 1, shh = 1;
+    if (sh && cw__wgpu_on()) scol = d->wg_scol_tex, sdep = d->wg_sdep_tex, sw = d->wg_sdep->w, shh = d->wg_sdep->h;
+    else if (sh && d->sharp) scol = d->sharp->texture, sdep = d->sharp->depth_texture, sw = d->sharp->width, shh = d->sharp->height;
+    if (!scol || !sdep) {
+      sh = false;
+      if (sc) scol = sc->col_tex, sdep = sc->dep_tex;
+      else if (cw__wgpu_on()) scol = d->wg_col_tex, sdep = d->wg_dep_tex;
+      else if (d->refr) scol = d->refr->texture, sdep = d->refr->depth_texture;
+    }
+    static const float none[4] = { 2, 2, -1, -1 };
+    t3_extension_set_uniform(c, "waterSharpRect", sh ? d->sharp_rect : none, 4);
+    v[0] = (float)sw, v[1] = (float)shh, v[2] = v[3] = 0;
+    t3_extension_set_uniform(c, "waterSharpSize", v, 4);
+    if (scol) t3_extension_set_texture(c, "waterSharp", scol);
+    if (sdep) t3_extension_set_texture(c, "waterSharpDepth", sdep);
   }
   cw__ext_miss_quiet = false;
   pv_swap(d, pk);
@@ -1655,6 +1815,7 @@ static const cw_prop water_props[] = {
   CW_PROP_FIELD_RANGE(water3d, resolution_scale, CW_T_FLOAT, 0.05, 1, "Reflection target's share of the view (the refraction's too where it is larger than refraction_scale's)."),
   { .name = "refraction_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, refraction_mode),
     .size = sizeof(int), .enum_names = refr_mode_names, .doc = "PLANAR (the default): what shows through the surface is a render of the scene of its own, clipped under the waves, at refraction_scale (High and up). SCREEN: a copy of what the scene pass drew, at the view's own size, the surface drawn after the scene, over it: an outline under the line follows the object instead of the target's texels, and everything under the water is shaded at the view's size (as PLANAR at refraction_scale 1). SCREEN falls back to PLANAR for a camera under the water, a node left out with cw_water_refraction_hide, split screen in one pass and a multisampled scene on a compatibility-mode WebGPU device." },
+  CW_PROP_FIELD_RANGE(water3d, refraction_sharp, CW_T_FLOAT, 0, 1000, "PLANAR under the view's size (High): a mesh that crosses the surface (its bounding sphere reaching from the swell's lowest to its highest) with a bounding radius up to this many metres (8) is left out of the refraction target and drawn into one of its own at the view's size, so its outline under the line follows it instead of the target's texels; the floor and the rest stay at refraction_scale. 0: none."),
   CW_PROP_FIELD_RANGE(water3d, refraction_scale, CW_T_FLOAT, 0.05, 1, "Refraction target's share of the view at High (0.5; Ultra 2 x, at most full size; never under the reflection's). What shows through the surface and its depth are read from it: one under the view's size steps along a submerged edge."),
   { .name = "debug_view", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, debug_view),
     .size = sizeof(int), .enum_names = debug_names, .doc = "HEIGHT: the surface height as colour (tests)." },

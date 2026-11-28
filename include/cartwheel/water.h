@@ -115,6 +115,16 @@
  *                          one pass, and for a multisampled scene on a
  *                          compatibility-mode WebGPU device (its depth cannot
  *                          be read)
+ *     refraction_sharp     PLANAR under the view's size (High): the meshes
+ *                          that cross the surface (their bounding sphere
+ *                          reaching from the swell's lowest to its highest)
+ *                          with a bounding radius up to this many metres (8;
+ *                          meshes and skinned meshes, their children with
+ *                          them) are left out of the refraction target and
+ *                          drawn into one of their own at the view's size:
+ *                          an outline under the line follows the object
+ *                          while the floor stays at refraction_scale. 0: none.
+ *                          Not in split screen drawn in one pass
  *     refraction_scale     PLANAR: the refraction target's share of the view
  *                          at High (0.5; Ultra 2 x, at most full size: the
  *                          whole view; never under the reflection's
@@ -326,6 +336,7 @@ typedef struct cw_water_stats {
   int collar_awake;       /* 1 when that layer holds bubbles (something wrote into it and they have not faded) */
   float collar_foam;      /* the most bubbles on that layer (0..1, cw_water_collar) */
   int refraction_screen;  /* 1 when the last surface drawn read the SCREEN refraction (a copy of the scene pass), 0 PLANAR or off */
+  int refraction_sharp;   /* the meshes crossing the last surface drawn that its PLANAR refraction drew at the view's size (refraction_sharp), 0 none */
 } cw_water_stats;
 /* Zeroed when t is NULL or has no water. */
 void cw_water_get_stats(cw_tree *t, cw_water_stats *out);
