@@ -88,6 +88,10 @@ void cw__pw_depth_resolve(const cw_rt *msaa, const cw_rt *scene);
 bool cw__pw_core(void);
 /* R32F linear depth from the depth attachment of src (multisampled: core WebGPU only) */
 void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst_r32f, const float proj_z[4]);
+/* the same with the rows turned over (a bottom-up scene target into a top-down copy) */
+void cw__pw_depth_copy_flip(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst_r32f, const float proj_z[4]);
+/* a colour texture of the registry into dst, texel for texel, rows turned over */
+void cw__pw_color_copy_flip(unsigned src_tex, const cw_rt *dst);
 void cw__pw_bind_target(const cw_rt *rt);
 void cw__pw_state_reset(void);
 void cw__pw_frame_begin(void);

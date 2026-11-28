@@ -11620,6 +11620,18 @@
      "doc": "Reflection target's share of the view (the refraction's too where it is larger than refraction_scale's)."
     },
     {
+     "name": "refraction_mode",
+     "type": "enum",
+     "default": "PLANAR",
+     "stored": true,
+     "readonly": false,
+     "enum": [
+      "PLANAR",
+      "SCREEN"
+     ],
+     "doc": "PLANAR (the default): what shows through the surface is a render of the scene of its own, clipped under the waves, at refraction_scale (High and up). SCREEN: a copy of what the scene pass drew, at the view's own size, the surface drawn after the scene, over it: an outline under the line follows the object instead of the target's texels, and everything under the water is shaded at the view's size (as PLANAR at refraction_scale 1). SCREEN falls back to PLANAR for a camera under the water, a node left out with cw_water_refraction_hide, split screen in one pass and a multisampled scene on a compatibility-mode WebGPU device."
+    },
+    {
      "name": "refraction_scale",
      "type": "float",
      "default": "0.5",

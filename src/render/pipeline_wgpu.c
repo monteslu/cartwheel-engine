@@ -28,6 +28,8 @@ bool cw__pw_rt_create(cw_rt *rt, int w, int h, cw_rt_format f, bool depth) { (vo
 void cw__pw_rt_destroy(cw_rt *rt) { (void)rt; }
 bool cw__pw_msaa_create(cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; return false; }
 void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, const float pz[4]) { (void)ctx, (void)src, (void)dst, (void)pz; }
+void cw__pw_depth_copy_flip(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, const float pz[4]) { (void)ctx, (void)src, (void)dst, (void)pz; }
+void cw__pw_color_copy_flip(unsigned src_tex, const cw_rt *dst) { (void)src_tex, (void)dst; }
 void cw__pw_msaa_retarget(cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; }
 void cw__pw_depth_resolve(const cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; }
 bool cw__pw_core(void) { return false; }
@@ -1410,6 +1412,75 @@ void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, con
   cw__pw_use(*pp);
   cw__pw_bind_texture(0, src->depth_tex);
   cw__pw_uniform(*pp, "pz", 4, pz, 0);
+  draw(false, 3);
+}
+
+/* the same copy with its rows turned over (dst row r from src row h - 1 - r): a bottom-up scene target (GL's row order,
+ * the WebGPU scene target's) into a top-down copy (three.c's own targets' order), Water3D's SCREEN refraction */
+static const char *DEPTH_COPY_FLIP =
+    "struct U { pz: vec4f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var t_depth: texture_depth_2d;\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let sz = vec2f(textureDimensions(t_depth));\n"
+    "  let tc = vec2f(pos.x, sz.y - pos.y) / sz;\n"
+    "  var lo = 0u;\n"
+    "  var hi = 0x3f800000u;\n"
+    "  for (var i = 0; i < 31; i++) {\n"
+    "    if (lo >= hi) { break; }\n"
+    "    let mid = lo + (hi - lo + 1u) / 2u;\n"
+    "    if (textureSampleCompareLevel(t_depth, cw_compare, tc, bitcast<f32>(mid)) > 0.5) { lo = mid; } else { hi = mid - 1u; }\n"
+    "  }\n"
+    "  let d = bitcast<f32>(lo);\n"
+    DEPTH_LINEAR_WGSL;
+static const char *DEPTH_COPY_LOAD_FLIP =
+    "struct U { pz: vec4f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var t_depth: texture_depth_2d;\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let sz = vec2i(textureDimensions(t_depth));\n"
+    "  let d = textureLoad(t_depth, vec2i(i32(pos.x), sz.y - 1 - i32(pos.y)), 0);\n" DEPTH_LINEAR_WGSL;
+static const char *DEPTH_COPY_MS_FLIP =
+    "struct U { pz: vec4f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var t_depth: texture_depth_multisampled_2d;\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let sz = vec2i(textureDimensions(t_depth));\n"
+    "  let d = textureLoad(t_depth, vec2i(i32(pos.x), sz.y - 1 - i32(pos.y)), 0);\n" DEPTH_LINEAR_WGSL;
+
+void cw__pw_depth_copy_flip(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, const float pz[4]) {
+  (void)ctx;
+  static unsigned prog, prog_load, prog_ms;
+  pw_obj *d = obj(src->depth_tex);
+  if (!d) return;
+  bool core = cw__wgpu_core();
+  if (d->samples > 1 && !core) return; /* (compatibility mode: a multisampled depth cannot be read) */
+  unsigned *pp = d->samples > 1 ? &prog_ms : core ? &prog_load : &prog;
+  if (!*pp && !(*pp = cw__pw_program("depth_copy_flip", d->samples > 1 ? DEPTH_COPY_MS_FLIP : core ? DEPTH_COPY_LOAD_FLIP : DEPTH_COPY_FLIP)))
+    return;
+  cw__pw_state_reset();
+  cw__pw_bind_target(dst);
+  cw__pw_use(*pp);
+  cw__pw_bind_texture(0, src->depth_tex);
+  cw__pw_uniform(*pp, "pz", 4, pz, 0);
+  draw(false, 3);
+}
+
+/* a colour texture into dst (its size) with its rows turned over, texel for texel */
+static const char *COLOR_COPY_FLIP =
+    "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let sz = vec2i(textureDimensions(u_src));\n"
+    "  return textureLoad(u_src, vec2i(i32(pos.x), sz.y - 1 - i32(pos.y)), 0);\n"
+    "}\n";
+void cw__pw_color_copy_flip(unsigned src_tex, const cw_rt *dst) {
+  static unsigned prog;
+  if (!obj(src_tex)) return;
+  if (!prog && !(prog = cw__pw_program("color_copy_flip", COLOR_COPY_FLIP))) return;
+  cw__pw_state_reset();
+  cw__pw_bind_target(dst);
+  cw__pw_use(prog);
+  cw__pw_bind_texture(0, src_tex);
   draw(false, 3);
 }
 

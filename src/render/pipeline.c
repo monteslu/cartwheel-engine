@@ -1734,6 +1734,8 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   }
   if (s->debug_view == CW_VIEW_VELOCITY) reads |= CW_RES_VELOCITY;
   p->defer_trans = active_index(p, "transparents") >= 0; /* (the scene pass draws the opaque queue alone) */
+  p->trans_by_water = !p->defer_trans && active_index(p, "water_screen") >= 0;
+  if (p->trans_by_water) p->defer_trans = true;
   if (velocity) velocity->active = velocity->enabled && !test_skipped(velocity->name) && (reads & CW_RES_VELOCITY) != 0;
   /* one-pass split screen: every pass that draws a view's part must take the views over one target; the first that
    * cannot sends the frame back to the per-view runs (nothing drawn yet) */

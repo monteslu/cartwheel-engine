@@ -38,6 +38,7 @@ typedef struct water3d {
   const char *flow_map;
   bool reflection, refraction;
   float resolution_scale;
+  int refraction_mode; /* 0 PLANAR (a render of its own), 1 SCREEN (a copy of the scene drawn under the water, the whole view) */
   float refraction_scale; /* the refraction target's share of the view at High (Ultra 2 x, at most 1), at least the reflection's */
   int debug_view;
   float debug_range[2];
@@ -121,6 +122,10 @@ typedef struct water3d {
   t3_texture *wg_col_tex, *wg_dep_tex;
   bool wg_fresh;
   bool cam_under; /* this view's camera is under the surface */
+  /* SCREEN this view: the surface is left out of the scene pass and drawn by the "water_screen" pass (OPAQUE 5) over
+   * the scene, its refraction a copy of what the scene drew (the tree's water_screen_copy) */
+  bool screen;
+  const struct water_screen_copy *scr;
   /* one-pass split screen (no planar reflection or refraction): each view's camera values, which the fill hook puts in
    * for the draw's camera (every view draws after every view's pass) */
   struct water_view { const void *camera; float cam[4], grid_off[2], cam_tan2, cam_world[16], rect[4], refl_h; bool cam_under; } wv[4];
@@ -137,6 +142,21 @@ typedef struct water3d {
     float refr_inv[16];
   } pv[4];
 } water3d;
+
+/* the SCREEN refraction's copy of the scene target (one a tree: every SCREEN surface reads it), refraction_screen.c.
+ * GL: col holds a colour and depth texture blitted from the scene target (the same layout as three.c's own targets);
+ * WebGPU: col the colour and dep an R32Float of the window depth, both rows top-down (the planar targets' order) */
+typedef struct water_screen_copy {
+  cw_rt *col, *dep;
+  t3_texture *col_tex, *dep_tex;
+  int w, h;
+  bool ok; /* this frame's copy was made */
+} water_screen_copy;
+bool cw__water_screen_copy(cw_pass_ctx *ctx, water_screen_copy *s);
+void cw__water_screen_copy_free(water_screen_copy *s);
+/* the scene target can be copied for a SCREEN refraction this frame (GL: an offscreen scene; WebGPU: also its depth
+ * readable, not a compatibility-mode device's multisampled one) */
+bool cw__water_screen_copy_ok(const cw_pass_ctx *ctx);
 
 /* the waves at time t, phases reduced (water.c) */
 void cw__waves_prepare(const cw_waves *w, double t, wave_eval *e);

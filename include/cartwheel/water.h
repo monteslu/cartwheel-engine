@@ -98,9 +98,27 @@
  *                          cells over 10 m: 4 cm; 0 = none; off at effects
  *                          Low): cw_water_collar's rings of bubbles
  *     collar_glow          the light through a collar's piled-up water (1)
- *     refraction_scale     the refraction target's share of the view at High
- *                          (0.5; Ultra 2 x, at most full size: the whole view;
- *                          never under the reflection's resolution_scale share)
+ *     refraction_mode      PLANAR (default) or SCREEN: where what shows
+ *                          through the surface comes from (High and up).
+ *                          PLANAR: a render of the scene of its own, clipped
+ *                          under the waves, at refraction_scale. SCREEN: a
+ *                          copy of the scene pass's colour and depth at the
+ *                          view's own size, the surface drawn after the scene,
+ *                          over it (and the transparent queue after the
+ *                          surface): a submerged outline follows the object
+ *                          instead of the target's texels; everything under
+ *                          the water is then shaded at the view's size, as
+ *                          PLANAR at refraction_scale 1 shades it, plus the
+ *                          copy (measured costs: the water guide). SCREEN
+ *                          takes PLANAR for a camera under the water, with
+ *                          cw_water_refraction_hide, in split screen drawn in
+ *                          one pass, and for a multisampled scene on a
+ *                          compatibility-mode WebGPU device (its depth cannot
+ *                          be read)
+ *     refraction_scale     PLANAR: the refraction target's share of the view
+ *                          at High (0.5; Ultra 2 x, at most full size: the
+ *                          whole view; never under the reflection's
+ *                          resolution_scale share)
  *
  *   Buoyancy3D   (Node3D) child of a RigidBody3D: pushes it up where its
  *                probes are under the water and drags it where they are
@@ -296,7 +314,7 @@ uint32_t cw_water_ripple_hash(cw_node water);
 typedef struct cw_water_stats {
   int surfaces;           /* Water3D nodes drawn */
   int reflection_w, reflection_h; /* reflection target (0 when off) */
-  int refraction_w, refraction_h; /* refraction target (0 when off) */
+  int refraction_w, refraction_h; /* refraction target (0 when off; SCREEN: the view, the copy's size) */
   int triangles;          /* of the surfaces' grids */
   int buoyant;            /* Buoyancy3D nodes that pushed last tick */
   int underwater;         /* 1 when the last frame was drawn from under a Water3D's surface (its fog, caustics, waterline) */
@@ -307,6 +325,7 @@ typedef struct cw_water_stats {
   int collar_cells;       /* the last surface drawn's collar layer: cells across (0: none) */
   int collar_awake;       /* 1 when that layer holds bubbles (something wrote into it and they have not faded) */
   float collar_foam;      /* the most bubbles on that layer (0..1, cw_water_collar) */
+  int refraction_screen;  /* 1 when the last surface drawn read the SCREEN refraction (a copy of the scene pass), 0 PLANAR or off */
 } cw_water_stats;
 /* Zeroed when t is NULL or has no water. */
 void cw_water_get_stats(cw_tree *t, cw_water_stats *out);

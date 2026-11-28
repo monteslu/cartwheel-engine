@@ -5862,7 +5862,7 @@
   {
     "name": "water-contact-edge",
     "script": "tests/water-contact-edge.mjs",
-    "note": "the outline of what shows under the surface follows the object, not the refraction target's texels (water_contact: the 0.12 m shin leaning 20 degrees on a 2.16 m swell, four phases, GL and WebGPU through romdev, native 1080p, the planar reflection off): at Ultra (the refraction the whole view) the row-by-row jitter of each submerged edge 2.5 to 8 cm under the line is at most 0.1 px over the dry edge's above it; High (half the view) reported. Controls: Ultra's refraction as before v0.89 (CW_TEST_WATER_REFR_SCALE=old, 0.75 of the view) over the bound on a phase; no shin finds no edge"
+    "note": "the outline of what shows under the surface follows the object, not the refraction target's texels (water_contact: the 0.12 m shin leaning 20 degrees on a 2.16 m swell, four phases, GL and WebGPU through romdev, native 1080p, the planar reflection off): at High with refraction_mode SCREEN (a copy of the scene pass at the view's size) and at Ultra as it ships (the planar refraction the whole view) the row-by-row jitter of each submerged edge 2.5 to 8 cm under the line is at most 0.1 px over the dry edge's above it. Controls: High with the default planar refraction (half the view) over the bound on a phase; no shin finds no edge"
   },
   {
     "name": "water-contact-surface",

@@ -118,6 +118,9 @@ struct cw_pipeline {
   /* this run's "transparents" pass draws the transparent queue after the fog (environment_internal.h): the scene
    * pass draws the opaque queue only */
   bool defer_trans;
+  /* the scene pass leaves the transparent queue to Water3D's water_screen pass (OPAQUE 5), which draws it over the water it
+   * draws after the scene (no fog "transparents" pass this frame) */
+  bool trans_by_water;
   bool drew3d; /* the scene pass ran this frame (the canvas pass clears when not) */
   /* stats for cw_pipeline_pass_stats, in run order */
   CW_ARRAY(cw_pass_stat) stats;

@@ -107,6 +107,19 @@ Water that is not clear shows what lies in it cloudy: a hull's stern, a rider's 
 - It is for objects, not the floor. A point is an object when it is much shallower than the ground two metres to each side of it and up the screen (the middle one of three taps, so a slope, which is shallower on one side, and a neighbouring object do not make the ground look shallow); a floor, a quay, a hull wider than the ring keep the old look. An object is never read as a shoal: its own depth makes no shore colour and no shore foam, those read the ground's.
 - The picture it takes from the refraction is capped (a lit float's very bright colour read as lime patches through a wake), and caustics stay on the floor.
 
+### A sharp outline under the line: refraction_mode SCREEN
+
+`refraction_mode` chooses where the refraction comes from. PLANAR (the default) is the render described above, at `refraction_scale`. SCREEN leaves the surface out of the scene pass, copies the colour and depth that pass drew (what lies under the water, at the view's own size) and then draws the surface over the scene, reading the copy as it reads the planar target; the scene's transparent queue is drawn after the surface, so a window or a spray sheet in front of the water blends over it. Nothing is clipped: what the copy holds above the surface is read as nothing seen, as the planar refraction's leak check reads it.
+
+At High the planar target is half the view, and an object's outline under the line steps with its texels (2 px every 2 rows along a slanted shin; a hull's stern stripes). With SCREEN it follows the object: in `water_contact` the submerged outline's row-by-row jitter is the dry outline's (tests/water-contact-edge.mjs, at four swell phases, GL and WebGPU). The price is that everything under the water is shaded at the view's size, as PLANAR at `refraction_scale` 1 shades it, plus the copy. Measured on the reference GPU at High against the half-view planar refraction, paired rounds:
+
+| Scene | GL | WebGPU |
+|---|---|---|
+| `fx_boom_water` | +1.18 ms (9.71 to 10.89) | +0.69 ms (9.26 to 9.95) |
+| a night harbour race with a lit quay and a seabed under most of the picture | +4.30 ms (13.19 to 17.49) | +4.44 ms (13.50 to 17.94) |
+
+So PLANAR stays the default. Choose SCREEN where what lies under the water is cheap to draw (open sea over a plain floor, a pool) and the outline matters, or at Ultra, where the planar refraction is the whole view anyway and costs about the same. SCREEN takes PLANAR for a camera under the water, for a Water3D with nodes left out by [cw_water_refraction_hide](api:cw_water_refraction_hide) (the copy holds what the scene drew), in split screen drawn in one pass, and for a multisampled scene on a compatibility-mode WebGPU device (its depth cannot be read). [cw_water_stats](api:cw_water_stats) `refraction_screen` says which the last surface used.
+
 Put the craft and the rider in the refraction, not in [cw_water_refraction_hide](api:cw_water_refraction_hide), for this: what the refraction does not draw cannot show through the surface. Before v0.47.0 the surface was opaque to anything hidden from the refraction, which is why a hull that dips below the surface vanished at it.
 
 ## Hulls in the refraction

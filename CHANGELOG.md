@@ -4,6 +4,19 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.90.0 (2026-11-28)
+
+### Added
+
+- **`refraction_mode` SCREEN** (Water3D, `cartwheel/water.h`, the water guide, "A sharp outline under the line"): what shows through the surface can come from a copy of the scene pass's colour and depth at the view's own size instead of a render of its own. The surface is left out of the scene pass and drawn after it by the new `water_screen` pass (OPAQUE, between the scene and the viewmodel) with three.c's `t3_renderer_render_objects_lit`, lit as the scene's render lights it; the transparent queue follows the surface. An object's outline under the line then follows the object instead of the half-view target's texels (a hull's stern no longer steps or stripes at High). It shades everything under the water at the view's size: against the half-view planar refraction at High it costs 1.18 ms (GL) and 0.69 ms (WebGPU) more of the reference GPU in `fx_boom_water`, and about 4.4 ms more in a night harbour race with a seabed under most of the picture (as much as the planar refraction at the whole view), so PLANAR stays the default. SCREEN takes PLANAR for a camera under the water, with `cw_water_refraction_hide`, in split screen drawn in one pass and for a multisampled scene on a compatibility-mode WebGPU device.
+- `cw_water_stats.refraction_screen`.
+- Gate `water-contact-edge` holds SCREEN at High (the submerged outline's jitter within 0.1 px of the dry outline's at four swell phases, GL and WebGPU) and Ultra as it ships; its control is High's half-view planar refraction, which must fail.
+
+### Changed
+
+- three.c v0.187.26 (`t3_renderer_render_objects_lit`, with its WebGPU test).
+- Water3D's refraction does not change at any preset unless `refraction_mode` is set: no program table changes.
+
 ## v0.89.0 (2026-11-27)
 
 ### Added

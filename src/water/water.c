@@ -19,6 +19,7 @@
 #include "render/pipeline_internal.h"
 #include "render/view_layers.h"
 #include "scene/scene_internal.h"
+#include "scene/render3d_internal.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/quality.h"
 #include "cartwheel/render3d.h"
@@ -27,6 +28,7 @@
 #include "water_internal.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
+#include "render/pipeline_wgpu.h"
 #include "render/quality_internal.h"
 #else
 static inline bool cw__wgpu_on(void) { return false; } /* a build without WebGPU never renders with it */
@@ -144,6 +146,7 @@ static const cw_node_type *water_t;
 const cw_node_type *cw__water_type(void) { return water_t; }
 
 static const char *const grid_names[] = { "RECT", "VIEW", NULL };
+static const char *const refr_mode_names[] = { "PLANAR", "SCREEN", NULL };
 
 static void water_init(cw_node n, void *data) {
   (void)n;
@@ -227,11 +230,14 @@ typedef struct water_tree {
   cw_node first_dir;     /* the tree's first DirectionalLight3D (found again when the tree changes) */
   uint64_t first_dir_ver; /* the tree's structure version it was found at (0: not looked for) */
   t3_scene *bg_scene;     /* empty, its background the scene's: what the water mirrors with no planar reflection and no environment */
+  water_screen_copy scr;  /* the SCREEN refraction's copy of the scene target (refraction_screen.c) */
+  bool screen_pass;       /* the "water_screen" pass runs this frame (its active hook said so): SCREEN may be drawn */
 } water_tree;
 
 static void wtree_free(void *p) {
   water_tree *wt = p;
   if (wt->bg_scene) t3_release(wt->bg_scene);
+  cw__water_screen_copy_free(&wt->scr);
   cw_array_free(&wt->nodes);
   cw_free(wt);
 }
@@ -933,6 +939,20 @@ static void render_refr(cw_pass_ctx *ctx, water_tree *wt, water3d *d, t3_camera 
   }
 }
 
+/* SCREEN asked for and possible for this surface this frame, whatever the camera: High and up with the refraction on,
+ * nothing left out of it (cw_water_refraction_hide: the copy holds what the scene drew), not split screen in one pass
+ * (each view's copy would be the one target's). The gates' controls that measure the planar refraction's clip or
+ * scale (CW_TEST_WATER_REST_CLIP, CW_TEST_WATER_REFR_SCALE) take PLANAR, as does CW_TEST_WATER_REFR_MODE=planar. */
+static bool screen_wanted(const cw_pass_ctx *ctx, const water3d *d) {
+  if (d->refraction_mode != 1 || !d->refraction || cw__water_quality() < CW_QUALITY_HIGH) return false;
+  if (d->refr_hide_n > 0 || ctx->view_count > 0 || water_rest_clip()) return false;
+  const char *e = cw_test_env("CW_TEST_WATER_REFR_SCALE");
+  if (e && !strcmp(e, "old")) return false;
+  /* CW_TEST_WATER_REFR_MODE=planar: every surface PLANAR whatever its refraction_mode (a gate's control) */
+  const char *m = cw_test_env("CW_TEST_WATER_REFR_MODE");
+  return !(m && !strcmp(m, "planar"));
+}
+
 static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   int q = cw__water_quality();
   /* Low: neither (the environment and deep_color stand in); Medium: the
@@ -985,7 +1005,8 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   bool first = !d->refl;
   d->refl = target(d->refl, d->refl_on ? w : 1, d->refl_on ? h : 1);
   /* always with a depth texture (1 x 1 when off): the surface's program samples one in every state */
-  if (!cw__wgpu_on()) d->refr = refr_target(d->refr, d->refr_on ? rw : 1, d->refr_on ? rh : 1, true);
+  bool scr = d->screen && d->refr_on; /* SCREEN: no render of its own, the scene's copy (water_screen) */
+  if (!cw__wgpu_on()) d->refr = refr_target(d->refr, d->refr_on && !scr ? rw : 1, d->refr_on && !scr ? rh : 1, true);
   d->refr_depth_ok = false;
   d->refr_above = false;
   if (!d->vcam) d->vcam = t3_perspective_camera_new(cam->fov, cam->aspect, cam->near, cam->far);
@@ -1048,7 +1069,15 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
     wt->bg_scene->background = s3->has_background ? s3->background : c;
     render_scene_into(ctx, wt, d->refl, v, wt->bg_scene);
   }
-  if (d->refr_on && !under) {
+  if (scr) {
+    /* the view's own camera as the scene pass drew it (its jitter with TAA): the copy's depth reads back through it */
+    t3_mat4 pi;
+    t3_mat4_invert(&pi, &cam->projection_matrix);
+    memcpy(d->refr_inv, pi.e, sizeof d->refr_inv);
+    /* (the planar targets cleared 1 x 1: the program samples them in every state; a view that drew PLANAR before gives
+     * its full-size ones back) */
+    if (first || (d->wg_col && d->wg_col->w > 1)) render_refr(ctx, wt, d, NULL, 1, 1);
+  } else if (d->refr_on && !under) {
     /* r187 Refractor: the view's own camera, clipped to below the highest the surface reaches (the rest level plus the
      * live swell's summed amplitude and 5 cm), not the rest level: on a crest a hull's and a rider's submerged part is
      * above the rest level, and the surface in front of it must see it. What the clip now lets in above the moving
@@ -1093,8 +1122,9 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   if (cw__wgpu_on() && (!d->wg_dep_tex || !d->wg_col_tex)) render_refr(ctx, wt, d, NULL, 1, 1);
   wt->stats.reflection_w = d->refl_on ? w : 0;
   wt->stats.reflection_h = d->refl_on ? h : 0;
-  wt->stats.refraction_w = d->refr_on ? rw : 0;
-  wt->stats.refraction_h = d->refr_on ? rh : 0;
+  wt->stats.refraction_w = d->refr_on ? (scr ? vw : rw) : 0;
+  wt->stats.refraction_h = d->refr_on ? (scr ? vh : rh) : 0;
+  wt->stats.refraction_screen = scr ? 1 : 0;
 }
 
 /* ── the extension's fill hook ──────────────────────────────────────── */
@@ -1220,7 +1250,11 @@ static void fill(t3_extension_ctx *c, void *user) {
   t3_extension_set_texture(c, "waterNormal", nm);
   t3_extension_set_texture(c, "waterFlowMap", flow ? flow : nm);
   if (d->refl) t3_extension_set_texture(c, "waterReflection", d->refl->texture);
-  if (cw__wgpu_on() && !d->refr_above) {
+  /* SCREEN: the copy of what the scene pass drew under it (refraction_screen.c) */
+  const water_screen_copy *sc = d->screen && d->refr_on && d->scr && d->scr->ok ? d->scr : NULL;
+  if (sc) {
+    t3_extension_set_texture(c, "waterRefraction", sc->col_tex);
+  } else if (cw__wgpu_on() && !d->refr_above) {
     if (d->wg_col_tex) t3_extension_set_texture(c, "waterRefraction", d->wg_col_tex);
   } else if (d->refr) {
     t3_extension_set_texture(c, "waterRefraction", d->refr->texture);
@@ -1229,7 +1263,7 @@ static void fill(t3_extension_ctx *c, void *user) {
     /* x: the refraction depth is valid; y: caustic strength (Medium and up); z: 1 / the caustic tile (m); w: the
      * camera is under the water (the refraction target holds the view up through the surface) */
     float cs = d->caustic_size > 0.05f ? d->caustic_size : 0.05f;
-    v[0] = d->refr_depth_ok ? 1.0f : 0.0f, v[1] = cw__water_quality() >= CW_QUALITY_MEDIUM ? d->caustics : 0.0f;
+    v[0] = d->refr_depth_ok || sc ? 1.0f : 0.0f, v[1] = cw__water_quality() >= CW_QUALITY_MEDIUM ? d->caustics : 0.0f;
     v[2] = 1.0f / cs, v[3] = d->refr_above ? 1.0f : 0.0f;
     t3_extension_set_uniform(c, "waterRefr", v, 4);
     t3_extension_set_uniform(c, "waterRefrInv", d->refr_inv, 16);
@@ -1245,13 +1279,16 @@ static void fill(t3_extension_ctx *c, void *user) {
     }
     {
       int tw = 1, th = 1;
-      if (cw__wgpu_on() && d->wg_dep) tw = d->wg_dep->w, th = d->wg_dep->h;
+      if (sc) tw = sc->w, th = sc->h;
+      else if (cw__wgpu_on() && d->wg_dep) tw = d->wg_dep->w, th = d->wg_dep->h;
       else if (!cw__wgpu_on() && d->refr) tw = d->refr->width, th = d->refr->height;
       float sz[4] = { (float)tw, (float)th, d->foam_lace, d->foam_soft };
       t3_extension_set_uniform(c, "waterRefrSize", sz, 4);
     }
     /* the window depth under each pixel: GL's depth texture itself, WebGPU's R32Float copy (refraction_wgpu.c) */
-    if (cw__wgpu_on()) {
+    if (sc) {
+      t3_extension_set_texture(c, "waterRefractionDepth", sc->dep_tex);
+    } else if (cw__wgpu_on()) {
       if (d->wg_dep_tex) t3_extension_set_texture(c, "waterRefractionDepth", d->wg_dep_tex);
     } else if (d->refr && d->refr->depth_texture) {
       t3_extension_set_texture(c, "waterRefractionDepth", d->refr->depth_texture);
@@ -1349,6 +1386,11 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
         d->refl_h = h;
       }
     }
+    /* SCREEN this view: the surface left out of the scene pass, drawn over it by the water_screen pass, its refraction
+     * the scene's copy; a camera under the water (the refraction then holds the view up through the surface) and a scene
+     * target that cannot be copied take PLANAR */
+    d->screen = wt->screen_pass && screen_wanted(ctx, d) && !d->cam_under && cw__water_screen_copy_ok(ctx);
+    d->scr = &wt->scr;
     cw__ripples_upload(d);
     {
       cw_sky_state sk;
@@ -1459,6 +1501,79 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
     } else d->wv_n = 0;
   }
   wt->stats.triangles = tri;
+  /* the SCREEN surfaces out of the scene pass (and the depth prepass): the water_screen pass draws them after it. Hidden
+   * here, after every planar render above (each shows every surface again when it ends) */
+  for (int i = 0; i < wt->nodes.count; i++) {
+    water3d *d = cw_node_data_t(wt->nodes.data[i], water_t);
+    if (d && d->mesh && !d->hidden && d->screen) d->mesh->base.visible = false;
+  }
+  wt->screen_pass = false; /* (its active hook says so again next frame) */
+}
+
+/* ── the SCREEN surfaces' pass (OPAQUE 5: after the scene, before the viewmodel) ── */
+
+static bool water_screen_active(const cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  water_tree *wt = cw_tree_slot(ctx->tree, "water");
+  if (!wt) return false;
+  wt->screen_pass = false;
+  if (!ctx->camera || !ctx->renderer) return false;
+  for (int i = 0; i < wt->nodes.count; i++) {
+    cw_node n = wt->nodes.data[i];
+    water3d *d = cw_node_data_t(n, water_t);
+    if (d && screen_wanted(ctx, d) && cw_node_visible_in_tree(n)) wt->screen_pass = true;
+  }
+  return wt->screen_pass;
+}
+
+/* the scene's colour and depth copied, then the SCREEN surfaces drawn over the scene, lit as the scene's render lights
+ * them (t3_renderer_render_objects_lit), and after them the transparent queue the scene pass left out (pipeline.c
+ * trans_by_water: what is transparent in front of the water must blend over it) */
+static void water_screen_exec(cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  water_tree *wt = cw_tree_slot(ctx->tree, "water");
+  t3_renderer *r = ctx->renderer;
+  if (!wt || !r || !ctx->camera || !ctx->scene3d) return;
+  t3_object *objs[32];
+  int n = 0;
+  for (int i = 0; i < wt->nodes.count && n < 32; i++) {
+    water3d *d = cw_node_data_t(wt->nodes.data[i], water_t);
+    if (d && d->screen && d->mesh && !d->hidden) objs[n++] = &d->mesh->base;
+  }
+  if (n) cw__water_screen_copy(ctx, &wt->scr);
+  for (int i = 0; i < n; i++) objs[i]->visible = true;
+  bool trans = ctx->pipeline->trans_by_water;
+  if (!n && !trans) return;
+#if CW_WGPU
+  if (cw__wgpu_on()) {
+    const cw__wgpu_pass_targets *pt = cw__pass_wgpu_targets(ctx);
+    if (!pt || !pt->color) return;
+    t3_external_target et = {
+      .color = (uintptr_t)pt->color, .color_resolve = (uintptr_t)pt->resolve, .depth = (uintptr_t)pt->depth,
+      .color_format = (int)pt->color_format, .depth_format = (int)pt->depth_format, .samples = pt->samples,
+      .load_color = true, .load_depth = true, .clear_depth = cw_gpu_reversed_depth() ? 0.0f : 1.0f,
+      .x = 0, .y = 0, .w = pt->w, .h = pt->h, .flip_y = pt->flip_y,
+    };
+    t3_renderer_set_external_encoder(r, (uintptr_t)pt->enc);
+    t3_renderer_set_external_target(r, &et);
+    cw__pw_timing_span((void *)pt->enc, false);
+    if (n) t3_renderer_render_objects_lit(r, ctx->scene3d, ctx->camera, objs, n);
+    if (trans) t3_renderer_render_transparent(r, ctx->scene3d, ctx->camera);
+    cw__pw_timing_span((void *)pt->enc, true);
+    t3_renderer_set_external_target(r, NULL);
+    cw__render3d_count(ctx->tree);
+    return;
+  }
+#endif
+  t3_renderer_reset_bindings(r);
+  t3_renderer_set_framebuffer(r, ctx->pipeline->bound_fbo);
+  bool auto_clear = t3_renderer_get_auto_clear(r);
+  t3_renderer_set_auto_clear(r, false); /* over the picture and the depth */
+  if (n) t3_renderer_render_objects_lit(r, ctx->scene3d, ctx->camera, objs, n);
+  if (trans) t3_renderer_render_transparent(r, ctx->scene3d, ctx->camera);
+  t3_renderer_set_auto_clear(r, auto_clear);
+  t3_renderer_reset_bindings(r);
+  cw__render3d_count(ctx->tree);
 }
 
 static void water_fixed(cw_node n, void *data, double dt) {
@@ -1482,6 +1597,10 @@ static void water_enter(cw_node n, void *data) {
   if (!cw_pipeline_has_pass(p, "water"))
     cw_pipeline_add_pass(p, &(cw_pass_desc){ .webgpu = true, .name = "water", .phase = CW_PHASE_SHADOW, .order = 1600,
                                              .execute = water_exec, .views = CW_PASS_VIEWS_EACH });
+  if (!cw_pipeline_has_pass(p, "water_screen"))
+    cw_pipeline_add_pass(p, &(cw_pass_desc){ .webgpu = true, .name = "water_screen", .phase = CW_PHASE_OPAQUE, .order = 5,
+                                             .writes = CW_RES_COLOR | CW_RES_DEPTH, .active = water_screen_active,
+                                             .execute = water_screen_exec, .views = CW_PASS_VIEWS_ONCE });
 }
 
 static void water_exit(cw_node n, void *data) {
@@ -1534,6 +1653,8 @@ static const cw_prop water_props[] = {
   CW_PROP_FIELD(water3d, reflection, CW_T_BOOL, CW_PROP_DEFAULT, "Planar reflection (Medium and up)."),
   CW_PROP_FIELD(water3d, refraction, CW_T_BOOL, CW_PROP_DEFAULT, "Planar refraction (High and up)."),
   CW_PROP_FIELD_RANGE(water3d, resolution_scale, CW_T_FLOAT, 0.05, 1, "Reflection target's share of the view (the refraction's too where it is larger than refraction_scale's)."),
+  { .name = "refraction_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, refraction_mode),
+    .size = sizeof(int), .enum_names = refr_mode_names, .doc = "PLANAR (the default): what shows through the surface is a render of the scene of its own, clipped under the waves, at refraction_scale (High and up). SCREEN: a copy of what the scene pass drew, at the view's own size, the surface drawn after the scene, over it: an outline under the line follows the object instead of the target's texels, and everything under the water is shaded at the view's size (as PLANAR at refraction_scale 1). SCREEN falls back to PLANAR for a camera under the water, a node left out with cw_water_refraction_hide, split screen in one pass and a multisampled scene on a compatibility-mode WebGPU device." },
   CW_PROP_FIELD_RANGE(water3d, refraction_scale, CW_T_FLOAT, 0.05, 1, "Refraction target's share of the view at High (0.5; Ultra 2 x, at most full size; never under the reflection's). What shows through the surface and its depth are read from it: one under the view's size steps along a submerged edge."),
   { .name = "debug_view", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, debug_view),
     .size = sizeof(int), .enum_names = debug_names, .doc = "HEIGHT: the surface height as colour (tests)." },
