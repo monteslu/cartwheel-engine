@@ -429,10 +429,12 @@ struct t3_gltf;
  * unless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as
  * colour or as data: its material slot decides) said otherwise before it
  * loaded (a glTF that finds it loaded in the other one uploads its own). It
- * is fixed when the resource loads (on GL the texels upload into an sRGB or a
- * linear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm): say it
- * with cw_res_texture_set_srgb before the load, rather than changing
- * color_space on the loaded texture. */
+ * is set when the resource loads (on GL the texels upload into an sRGB or a
+ * linear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm at the
+ * first draw): say it with cw_res_texture_set_srgb before the load. A
+ * color_space changed on the loaded texture before its first draw is followed
+ * on both backends (GL uploads an uncompressed texture's texels again in the
+ * new format, at the next frame; a KTX2 keeps its file's). */
 struct t3_texture *cw_res_texture(cw_res res);
 /* Say how an image file's texture resource is sampled, before it is loaded:
  * as colour (srgb true: albedo, emissive, sprite, card and UI art; stored

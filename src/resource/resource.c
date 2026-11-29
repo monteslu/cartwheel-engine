@@ -1266,6 +1266,7 @@ static void cache_trim(void) {
 void cw_res_frame(void) {
   if (!R.init) return;
   R.frame++;
+  cw__tex_follow_color();
   /* deferred frees, in release order; a load in flight is cancelled first,
    * without waiting for a decode that still runs */
   int w = 0;

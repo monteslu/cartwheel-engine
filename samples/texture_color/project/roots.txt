@@ -4,3 +4,5 @@ textures/grey_claimed.png
 textures/grey_k.png
 textures/grey_kl.png
 textures/grey_kd.png
+textures/grey_late.png
+textures/grey_late_data.png

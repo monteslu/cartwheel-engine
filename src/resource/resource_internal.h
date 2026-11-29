@@ -44,6 +44,8 @@ bool cw__tex_res_claim(const char *path, bool srgb);
 void cw__tex_swap(struct t3_texture *a, struct t3_texture *b);
 /* Free a three.c texture whose GL texture we created, even with no renderer. */
 void cw__tex_release(struct t3_texture *t);
+/* GL: re-upload the resource textures whose color_space the game changed after the load (texture.c), each frame */
+void cw__tex_follow_color(void);
 
 /* a texture resource's payload (also what glTF texture sub-resources hold) */
 typedef struct cw_tex_payload { struct t3_texture *tex; cw_texture_info info; } cw_tex_payload;

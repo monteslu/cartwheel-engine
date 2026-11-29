@@ -6,13 +6,18 @@
  *   2 grey_k.png        KTX2 from cwpack, texture.color = srgb: colour from the file's DFD, drawn 128
  *   3 grey_kl.png       KTX2 from cwpack, texture.color = linear: data, drawn about 188
  *   4 grey_kd.png       KTX2 from cwpack with no texture.color (cwpack's default, sRGB): colour, drawn 128
+ *   5 grey_late.png     a plain PNG (data) whose color_space the game sets to sRGB on the loaded texture, before its
+ *                       first draw: colour, drawn 128 (on GL before v0.93 it stayed data, about 188: the texels had
+ *                       gone up at the load; WebGPU uploads at the first draw)
+ *   6 grey_late_data.png  claimed colour (cw_res_texture_set_srgb), then set to no colour space on the loaded texture:
+ *                       data, drawn about 188
  *
  * A colour texture decodes from sRGB when sampled (GL: an sRGB internal format; WebGPU: an RGBA8UnormSrgb texture)
  * and the output encodes again, so 128 comes back as 128; a data texture's 0.5 is linear light and comes out as
  * 188. The quads load at frame 2 (when the test switches have arrived on every host) and are read back from frame 6.
  *
- * Debug fields: tc.cs0..tc.cs4 (each texture's color_space, 0 none or 1 sRGB), tc.px0..tc.px4 (the red byte at each
- * quad's middle, -1 until read), tc.kind0..tc.kind4 (what that byte says: 1 colour, 128 +- 10; 0 data, 188 +- 10;
+ * Debug fields: tc.cs0..tc.cs6 (each texture's color_space, 0 none or 1 sRGB), tc.px0..tc.px6 (the red byte at each
+ * quad's middle, -1 until read), tc.kind0..tc.kind6 (what that byte says: 1 colour, 128 +- 10; 0 data, 188 +- 10;
  * -1 neither or unread), tc.read (1 once every quad was read).
  * Switch (cw_test_env): TC_CONTROL=1 loads grey_claimed.png without cw_res_texture_set_srgb, the path before
  * v0.84.0, which must fail tc.cs1 and tc.kind1. */
@@ -26,9 +31,10 @@
 #include "cartwheel/resource.h"
 #include "three.h"
 
-#define NQ 5
+#define NQ 7
 static const char *const kPaths[NQ] = { "textures/grey.png", "textures/grey_claimed.png", "textures/grey_k.png",
-                                        "textures/grey_kl.png", "textures/grey_kd.png" };
+                                        "textures/grey_kl.png", "textures/grey_kd.png", "textures/grey_late.png",
+                                        "textures/grey_late_data.png" };
 
 typedef struct {
   t3_renderer *renderer;
@@ -54,9 +60,9 @@ static void init(void *user) {
   t3_object_set_position(a->camera, 0, 0, 5);
   for (int i = 0; i < NQ; i++) a->cs[i] = -1, a->px[i] = -1, a->kind[i] = -1;
   /* (the debug channel keeps the name pointers) */
-  static const char *const cs_names[NQ] = { "tc.cs0", "tc.cs1", "tc.cs2", "tc.cs3", "tc.cs4" };
-  static const char *const px_names[NQ] = { "tc.px0", "tc.px1", "tc.px2", "tc.px3", "tc.px4" };
-  static const char *const kind_names[NQ] = { "tc.kind0", "tc.kind1", "tc.kind2", "tc.kind3", "tc.kind4" };
+  static const char *const cs_names[NQ] = { "tc.cs0", "tc.cs1", "tc.cs2", "tc.cs3", "tc.cs4", "tc.cs5", "tc.cs6" };
+  static const char *const px_names[NQ] = { "tc.px0", "tc.px1", "tc.px2", "tc.px3", "tc.px4", "tc.px5", "tc.px6" };
+  static const char *const kind_names[NQ] = { "tc.kind0", "tc.kind1", "tc.kind2", "tc.kind3", "tc.kind4", "tc.kind5", "tc.kind6" };
   for (int i = 0; i < NQ; i++) {
     cw_debug_i32(cs_names[i], &a->cs[i]);
     cw_debug_i32(px_names[i], &a->px[i]);
@@ -68,10 +74,14 @@ static void init(void *user) {
 static void load(app_t *a) {
   a->loaded = true;
   if (!cw_test_env("TC_CONTROL") && !cw_res_texture_set_srgb(kPaths[1], true)) cw_error("texture_color: claim refused");
+  if (!cw_res_texture_set_srgb(kPaths[6], true)) cw_error("texture_color: claim refused");
   for (int i = 0; i < NQ; i++) {
     a->res[i] = cw_res_load(kPaths[i], CW_RES_TEXTURE);
     t3_texture *t = cw_res_texture(a->res[i]);
     if (!t) { cw_error("texture_color: %s did not load", kPaths[i]); continue; }
+    /* (5 and 6: the colour space changed on the loaded texture, before its first draw) */
+    if (i == 5) t->color_space = T3_SRGB_COLOR_SPACE;
+    if (i == 6) t->color_space = T3_NO_COLOR_SPACE;
     a->cs[i] = t->color_space == T3_SRGB_COLOR_SPACE ? 1 : t->color_space == T3_NO_COLOR_SPACE ? 0 : 2;
     t3_material *m = t3_mesh_basic_material_new(0xffffff);
     t3_material_set_texture(m, T3_MAP, t);
@@ -112,6 +122,6 @@ static void render(void *user, double alpha) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc;
   (void)argv;
-  return (cw_app_desc){ .title = "cartwheel texture colour", .width = 640, .height = 360, .init = init, .render = render,
+  return (cw_app_desc){ .title = "cartwheel texture colour", .width = 896, .height = 360, .init = init, .render = render,
                         .debug = true, .user = &app };
 }

@@ -27,3 +27,6 @@ put('textures/grey_kl.png.cwimport', 'texture.format = ktx2\ntexture.mode = uast
 // KTX2 with no texture.color: cwpack's default, sRGB
 put('textures/grey_kd.png', png(16, 16, 128));
 put('textures/grey_kd.png.cwimport', 'texture.format = ktx2\n');
+// PNGs whose colour space the game changes on the loaded texture
+put('textures/grey_late.png', png(16, 16, 128));
+put('textures/grey_late_data.png', png(16, 16, 128));

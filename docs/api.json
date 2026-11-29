@@ -13916,7 +13916,7 @@
     {
      "name": "cw_res_texture",
      "signature": "struct t3_texture *cw_res_texture(cw_res res)",
-     "doc": "owned by the resource (valid while referenced). Its colour space is the\nfile's, as three.js r187's loaders give it: a KTX2's DFD transfer function\n(cwpack's texture.color, sRGB by default), none (data) for PNG / JPEG,\nunless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as\ncolour or as data: its material slot decides) said otherwise before it\nloaded (a glTF that finds it loaded in the other one uploads its own). It\nis fixed when the resource loads (on GL the texels upload into an sRGB or a\nlinear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm): say it\nwith cw_res_texture_set_srgb before the load, rather than changing\ncolor_space on the loaded texture.",
+     "doc": "owned by the resource (valid while referenced). Its colour space is the\nfile's, as three.js r187's loaders give it: a KTX2's DFD transfer function\n(cwpack's texture.color, sRGB by default), none (data) for PNG / JPEG,\nunless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as\ncolour or as data: its material slot decides) said otherwise before it\nloaded (a glTF that finds it loaded in the other one uploads its own). It\nis set when the resource loads (on GL the texels upload into an sRGB or a\nlinear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm at the\nfirst draw): say it with cw_res_texture_set_srgb before the load. A\ncolor_space changed on the loaded texture before its first draw is followed\non both backends (GL uploads an uncompressed texture's texels again in the\nnew format, at the next frame; a KTX2 keeps its file's).",
      "inline": false
     },
     {

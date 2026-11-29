@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/debug.h"
 #include "cartwheel/gl.h"
 #include "cartwheel/gpu.h"
 #include "noise/noise_internal.h"
@@ -277,6 +278,91 @@ static GLint gl_min(t3_filter f) {
   }
 }
 
+/* GL: the colour space each uncompressed resource texture's texels were uploaded in (an sRGB or a linear internal
+ * format, fixed by glTexImage2D), so a color_space the game sets on the loaded texture is followed as on WebGPU.
+ * There three.c uploads a texture at its first draw from the texels it keeps, in the colour space it has then; on GL
+ * the texels went up here, at the load, and a color_space set afterwards (before the first draw, as three.js r187
+ * allows) changed nothing: a PNG loaded as data and then said to be colour drew washed out, lighter than on WebGPU.
+ * cw__tex_follow_color (from cw_res_frame) reads such a texture's texels back and uploads them again in its new
+ * format (the bytes are the same; only how GL decodes them changes). Compressed textures (KTX2) keep their file's.
+ * CW_TEST_TEX_LATE_COLOR=0 (the gates' control): not followed, as before v0.93. */
+typedef struct { t3_texture *t; GLuint name; bool srgb, mips; int w, h; } gl_up;
+static gl_up *glups;
+static int glup_n, glup_cap;
+static gl_up *glup_find(const t3_texture *t) {
+  for (int i = 0; i < glup_n; i++)
+    if (glups[i].t == t) return &glups[i];
+  return NULL;
+}
+static void glup_forget(const t3_texture *t) {
+  gl_up *e = glup_find(t);
+  if (e) *e = glups[--glup_n];
+}
+static bool want_srgb(const t3_texture *t) { return t->color_space == T3_SRGB_COLOR_SPACE && t3_get_color_management(); }
+static void reupload(gl_up *e, bool srgb) {
+  t3_texture *t = e->t;
+  size_t n = (size_t)e->w * (size_t)e->h * 4;
+  uint8_t *px = malloc(n);
+  if (!px) return;
+  GLint rfb = 0, tex0 = 0, unit = 0, pack = 4, unpack = 4;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &rfb);
+  glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+  glGetIntegerv(GL_PACK_ALIGNMENT, &pack);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack);
+  glActiveTexture(GL_TEXTURE0);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex0);
+  GLuint fb;
+  glGenFramebuffers(1, &fb);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, fb);
+  glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e->name, 0);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, e->w, e->h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  /* (the bytes as stored: a read from an sRGB texture is not decoded) */
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)rfb);
+  glDeleteFramebuffers(1, &fb);
+  glPixelStorei(GL_PACK_ALIGNMENT, pack);
+  GLuint nt;
+  glGenTextures(1, &nt);
+  glBindTexture(GL_TEXTURE_2D, nt);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, (GLint)(srgb ? GL_SRGB8_ALPHA8_ : GL_RGBA8), e->w, e->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  free(px);
+  int levels = 1;
+  if (e->mips) {
+    glGenerateMipmap(GL_TEXTURE_2D);
+    for (int m = e->w > e->h ? e->w : e->h; m > 1; m >>= 1) levels++;
+  } else {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+  }
+  GLint min = gl_min(t->min_filter);
+  if (!e->mips) min = t->min_filter == T3_NEAREST || t->min_filter == T3_NEAREST_MIPMAP_NEAREST || t->min_filter == T3_NEAREST_MIPMAP_LINEAR ? GL_NEAREST : GL_LINEAR;
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gl_wrap(t->wrap_s));
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gl_wrap(t->wrap_t));
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, t->mag_filter == T3_NEAREST ? GL_NEAREST : GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min);
+  if (t->anisotropy > 1) {
+    GLfloat mx = 1;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT_, &mx);
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT_, t->anisotropy < mx ? t->anisotropy : mx);
+  }
+  glBindTexture(GL_TEXTURE_2D, (GLuint)tex0);
+  glActiveTexture((GLenum)unit);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, unpack);
+  /* three.c takes the new texture (and deletes the old one, whose name it owned) */
+  t3_texture_adopt_gl(t, nt, e->w, e->h, levels, true);
+  t->flip_y = false;
+  e->name = nt;
+  e->srgb = srgb;
+}
+
+void cw__tex_follow_color(void) {
+  if (!glup_n || cw_gpu_backend() == CW_GPU_WEBGPU) return;
+  const char *e = cw_test_env("CW_TEST_TEX_LATE_COLOR");
+  if (e && *e && atoi(e) == 0) return;
+  for (int i = 0; i < glup_n; i++)
+    if (want_srgb(glups[i].t) != glups[i].srgb) reupload(&glups[i], want_srgb(glups[i].t));
+}
+
 size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
     /* three.c uploads the texels itself (and makes the mip chain when the
@@ -350,13 +436,28 @@ size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   }
   t3_texture_adopt_gl(t, tex, cpu->width, cpu->height, adopted_levels, true);
   t->flip_y = false;
+  if (!cpu->compressed && levels == 1) {
+    glup_forget(t);
+    if (glup_n == glup_cap) {
+      glup_cap = glup_cap ? glup_cap * 2 : 64;
+      glups = cw_realloc(glups, (size_t)glup_cap * sizeof *glups, CW_MEM_RESOURCE);
+    }
+    glups[glup_n++] = (gl_up){ .t = t, .name = tex, .srgb = ifmt == GL_SRGB8_ALPHA8_, .mips = adopted_levels > 1, .w = cpu->width, .h = cpu->height };
+  }
   return bytes;
 }
 
-void cw__tex_swap(t3_texture *a, t3_texture *b) { t3_texture_swap_gl(a, b); }
+void cw__tex_swap(t3_texture *a, t3_texture *b) {
+  t3_texture_swap_gl(a, b);
+  /* (the GL objects changed hands: so do their records) */
+  gl_up *ea = glup_find(a), *eb = glup_find(b);
+  if (ea) ea->t = b;
+  if (eb) eb->t = a;
+}
 
 void cw__tex_release(t3_texture *t) {
   if (!t) return;
+  glup_forget(t);
   t3_release(t); /* adopted GL objects are three.c's to delete (owns_gl) */
 }
 
