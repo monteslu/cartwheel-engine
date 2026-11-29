@@ -530,8 +530,11 @@ static void cmd_emit(int argc, const char **argv, cw_reply *r) {
   cw_reply_raw(r, "{\"emitted\":true}");
 }
 
+void cw__screen_register_debug_command(void); /* scene/screen_cmd.c */
+
 void cw__scene_register_debug_commands(void) {
   cw__phys_register_debug_commands();
+  cw__screen_register_debug_command();
   cw_debug_command("tree", "tree [node] [depth]: the node tree as JSON (name, type, uid, groups, position) and the "
                            "revision it is at (changes <revision> continues from there)", cmd_tree);
   cw_debug_command("node", "node <node>: one node flat: uid, name, type, path, parent uid, index, child uids", cmd_node);

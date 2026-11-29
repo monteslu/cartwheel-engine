@@ -35,7 +35,26 @@ Built in for every app:
 | `vfs <ls, cat, write, rm, mv, export or import> ...` | the writable project layer ([App and platform](guide:app-platform)) |
 | `quit`, `debug_crash` | end the game; crash it on purpose (crash-isolation tests) |
 
-Scene apps add `tree`, `node`, `changes <revision>`, `get`, `set`, `props`, `methods`, `call`, `emit`, `spawn`, `free`, `save`, `types`, `group`, `tree_pause`, `change_scene` and `reload_scene`. Modules add theirs: `res` and `reload` (resources), `phys` and `impulse` (physics), `anim*` and `animtree*` (animation), `pipeline`, `lighting`, `environment` (rendering), `a11y`, `l10n`. Nodes are addressed as `#uid` (stable across edits) or by path.
+Scene apps add `tree`, `node`, `changes <revision>`, `get`, `screen`, `set`, `props`, `methods`, `call`, `emit`, `spawn`, `free`, `save`, `types`, `group`, `tree_pause`, `change_scene` and `reload_scene`. Modules add theirs: `res` and `reload` (resources), `phys` and `impulse` (physics), `anim*` and `animtree*` (animation), `pipeline`, `lighting`, `environment` (rendering), `a11y`, `l10n`. Nodes are addressed as `#uid` (stable across edits) or by path.
+
+### Where nodes are on the picture: `screen`
+
+`screen <node> [<node>...] [view=<i>]` answers where each node is on the picture, for a tool that follows things in a recording (romdev's `frame({op:'video'})` sidecar, a tutorial's arrows and highlights). Nodes are named as `get` names them (`#uid`, a path) or by a bare name, the first node of that name in tree order. Each box is `{x, y, w, h, cx, cy, visible}` in the window's drawable pixels (the picture a host captures), with the same box in canvas pixels under `canvas`:
+
+- a Node3D: the world box of every visible mesh under it (each instance of an instanced mesh), its corners projected through the view's camera as it last drew (interpolation included), the rectangle around them; a node with no mesh is its point (`point: true`, w = h = 0). Corners behind the camera are left out (`clipped: true`); all of them behind gives `visible: false`. `depth` is the nearest corner's distance;
+- a Control: its global rectangle (UI units times the UI scale);
+- any other Node2D: its point through the canvas camera.
+
+`visible` is false for a node hidden in the tree or a box off its view. The channel answers at the start of a frame, so the reply describes the picture the previous frame drew (`drawn_frame`).
+
+`screen watch <node>[@<view>] ...` (at most 16) boxes the nodes at the END of every frame, after it drew, into the debug field `screen.box` (8 floats a node: x, y, w, h, cx, cy, visible, view, in drawable pixels), with `screen.n` and `screen.frame`: a host that reads fields after stepping a frame gets that frame's boxes, with no request a frame. `screen watch off` stops. In romdev:
+
+```text
+frame({op:'video', frames:1800, seed:1, commands:['screen watch Runner Card'], path:'/abs/run.mp4',
+       targets:[{name:'runner', field:'screen.box', index:0}, {name:'card', field:'screen.box', index:8}]})
+```
+
+**Split screen.** A view is a camera and its rectangle (`cw_canvas_views3d`, in player order). A one-shot reply boxes every node in view 0, or in `view=<i>`; with more than one view and no `view=`, each Node3D also lists `views`, its box in each. A watched node is boxed in its `@<view>` (default 0). The `screen-track` gate holds the boxes against the pixels of a moving piece and a sliding card on GL and WebGPU, one view and split.
 
 ### Natively
 

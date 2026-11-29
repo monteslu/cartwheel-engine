@@ -26,7 +26,7 @@ Local only (they need GPU hardware or a host CI does not have; `LOCAL_ONLY` in `
 
 - the romdev, Chromium, wasmcart-native (`wcnative`) and wasmcart-libretro legs of every gate;
 - `gpu-guard`, `fx-gpu-report`, `pipeline-perf`, `motion-vectors`, `auto-exposure`, `backdrop-checks`, `viewmodel-blur`, `fx-perf-report`, `vis-perf-report`, `showcase-perf`, `nav-perf-report`, `tiles2d-perf-report`, `profile-lighting`: GPU guards, timings and frame-time budgets;
-- `gpu-no-display`, `gpu-cleanup`, `wcnative-pads`, `editor-channel`, `editor-play`, `editor-import`, `a11y-channel`, `net`, `plugins`, `project-templates`, `tutorials`, `docs`, `nav-determinism`, `noise-gpu`, `water-surface`, `water-see-through`, `water-contact`, `waterline`, `warm-states`, `text-floor`, `fx-distort-fringe`, `overlay-full-res`, `loading-phase`, `decal-first-image`: they drive romdev, Chromium or wasmcart-native;
+- `gpu-no-display`, `gpu-cleanup`, `wcnative-pads`, `editor-channel`, `editor-play`, `editor-import`, `a11y-channel`, `screen-track`, `net`, `plugins`, `project-templates`, `tutorials`, `docs`, `nav-determinism`, `noise-gpu`, `water-surface`, `water-see-through`, `water-contact`, `waterline`, `warm-states`, `text-floor`, `fx-distort-fringe`, `overlay-full-res`, `loading-phase`, `decal-first-image`: they drive romdev, Chromium or wasmcart-native;
 - `export`, `project-export`: the export toolchains, Wine and an Android emulator.
 
 Run `node tests/all.mjs` on a machine with a GPU and those hosts for the full set.
@@ -134,6 +134,10 @@ A comparison of two broken runs looks like success, so every gate carries a cont
 - **an injected defect** (`controlEnv`): unit suites run the control with `CW_TEST_INJECT_FAIL=1`, which adds a failing check, so `expect: {"unit.failed": 0}` must break.
 
 Scripted gates run their own controls and print `CONTROL PASSED` (a failure) when one does not fail.
+
+## Following things on the picture
+
+The `screen` debug command ([debug channel guide](debug-channel.md)) gives where nodes are on the picture, and `screen watch` writes their boxes into the debug field `screen.box` at every frame's end. A test that needs a thing's place on the captured frame (a pick, a label, an overlay) reads the field after a step instead of projecting points itself; romdev's `frame({op:'video'})` reads it per frame into its sidecar. The `screen-track` gate (`tests/screen-track.mjs --gpu gl|webgpu`) is the model: boxes against the pixels of the things they name while they move, with the wrong node, an offset and a stale box as controls.
 
 ## Flash check
 

@@ -493,8 +493,12 @@ static void cmd_shot_get(int argc, const char **argv, cw_reply *r) {
   cw_free(b64);
 }
 
+/* a module's end-of-frame work for the debug channel (scene/screen_cmd.c: `screen watch`); NULL = none */
+void (*cw__debug_frame_end_hook)(void);
+
 void cw__debug_frame_end(void) {
   if (capturing) capture_end();
+  if (cw__debug_frame_end_hook) cw__debug_frame_end_hook();
 }
 
 /* ── running requests ───────────────────────────────────────────────── */

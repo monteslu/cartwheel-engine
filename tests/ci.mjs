@@ -76,6 +76,7 @@ export const LOCAL_ONLY = {
   'project-templates': 'romdev, Chromium and wasmcart-native',
   'editor-import': 'romdev, Chromium and wasmcart-native',
   'a11y-channel': 'romdev',
+  'screen-track': 'romdev',
   'profile-cart': 'romdev',
   'views-wall': 'wall-time timings of a release cart on romdev against the test GPU',
   'cart-audio-ring': 'romdev',

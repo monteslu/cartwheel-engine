@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.92.0 (2026-11-29)
+
+### Added
+
+- **Where nodes are on the picture: the `screen` debug command** (the debug channel guide, "Where nodes are on the picture"). `screen <node> [<node>...] [view=<i>]` gives each node's box `{x, y, w, h, cx, cy, visible}` in the window's drawable pixels (the picture a host captures) and in canvas pixels: a Node3D's visible meshes (each instance of an instanced mesh) as a world box projected through its view's camera as it last drew, a Control's global rectangle, a Node2D's point. Nodes are named as `get` names them or by a bare name. The reply describes the frame drawn before the request (`drawn_frame`). In split screen a node is boxed in view 0 or `view=<i>`, and lists its box in every view.
+- `screen watch <node>[@<view>] ...` boxes up to 16 nodes at the end of every frame into the debug field `screen.box` (8 floats a node: x, y, w, h, cx, cy, visible, view), with `screen.n` and `screen.frame`: a host reading fields after a frame gets that frame's boxes with no request a frame (romdev's `frame({op:'video'})` sidecar for a tutorial's arrows and highlights). `screen watch off` stops.
+- Sample `screen_track` (a piece circling a board, a sliding card, a still decoy; `ST_MODE=split`) and gate `screen-track` (GL and WebGPU through romdev): the boxes hold the moving piece's and card's pixels on the captured frames, one view and split; the wrong node, an offset box and a stale box must fail.
+
 ## v0.91.0 (2026-11-28)
 
 ### Added
