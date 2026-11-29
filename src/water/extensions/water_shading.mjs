@@ -28,7 +28,7 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
     Fn, If, uniform, texture, sharedUniformGroup, positionLocal, positionWorld, cameraViewMatrix,
     modelWorldMatrix, screenUV, vec2, vec3, vec4, float, normalize, dot, max, min, mix, pow, abs, sin, cos, clamp,
     floor, length, smoothstep, varying, step, exp, sqrt, output, sRGBTransferEOTF, materialColor, materialEmissive,
-    textureLoad, ivec2, int, select,
+    textureLoad, ivec2, int, select, cameraProjectionMatrix,
   } = TSL;
 
   const frame = sharedUniformGroup('waterFrame', 0, THREE.NodeUpdateType.RENDER);
@@ -64,7 +64,7 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   const shelter = v4('waterShelter'); // per wave: how much the wave mask holds it down
   const crestLight = v4('waterCrest'); // x: how much lighter crests are (0: as before); y: see_through (m, 0: off); z: the light reaching the water (0..1); w: 2 x tan(half the view's height angle)
   const contact = low ? null : v4('waterContact'); // x: the water over a point at which the refraction's offset is whole (m; 0: the offset whatever the depth); y: the leak bound (m; 0: no leak check); z: what is seen through the water fades along its two-way path (1) or by the vertical depth alone (0); w: foam stands back over objects as v0.87 had it (1: over their whole depth to 35 cm, the gates' control) or as now (0)
-  const edge = low ? null : v4('waterEdge'); // x: the reflection read moved by the local height over y (1; 0: not moved, -1: the wrong way, a control); y: the height over the rest level the reflection target is mirrored about (m); z: the collar's glow (collar_glow); w: unused
+  const edge = low ? null : v4('waterEdge'); // x: the reflection read moved by the local height over y (1; 0: not moved, -1: the wrong way, a control); y: the height over the rest level the reflection target is mirrored about (m); z: the collar's glow (collar_glow); w: the reflection target's texel height (1 / rows) when its read is kept under the horizon (0: not kept, the gates' control)
   const fine = low ? null : v4('waterFine'); // x, y: the collar layer's centre (world x, z: read where the drawn surface is); z: its size (m); w: 1 / its cells (0: none)
   const cam = v4('waterCam');       // xyz: the camera's world position (three.c fills no cameraPosition); w: 1 when the view is drawn rows bottom-up (cartwheel's WebGPU scene target) but the planar targets top-down
 
@@ -279,7 +279,30 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
   const surfV = cameraViewMatrix.mul(vec4(positionWorld, 1)).xyz;
   const upV = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz;
   const reflDv = vSurf.sub(edge.y).mul(2).mul(upV.y).div(max(surfV.z.negate(), 0.1).mul(max(crestLight.w, 0.01))).mul(edge.x);
-  const refl = texture(reflectMap, vec2(float(1).sub(suv.x), suv.y.add(reflDv)).add(n.xz.sub(wn.xz).mul(look.y)).add(wn.xz.mul(floorRect.w))).rgb.mul(tint.w);
+  const reflRaw = vec2(float(1).sub(suv.x), suv.y.add(reflDv)).add(n.xz.sub(wn.xz).mul(look.y)).add(wn.xz.mul(floorRect.w));
+  // The read keeps clear of the horizon. The target holds the mirrored world under its horizon only: over it is what
+  // lies under the mirror plane, clipped away (the clear colour, dark). And what the target holds near its horizon is
+  // far (the sky, distant land), which a change of mirror height does not move: the move by height is right for what
+  // stands near the point (an object at the line) and wrong for what is far. On a steep swell a trough metres under
+  // the mirror height moved its read over the horizon (dark), or onto it (a far object's thin reflection smeared over
+  // the trough), and as the mirror height followed the waves from frame to frame, patches of the far water went dark
+  // and back (a strobe). So a read moves toward the horizon at the full rate for a quarter of the pixel's own distance
+  // under it, then eases, and never comes closer than half that distance (nor than 1.5 texels); a read already over
+  // the horizon takes the row under it. Moves away from the horizon are as they were.
+  // (the horizon at the read's column in the view's picture: the view ray there level with world up, through the
+  // view's projection; rows top first as suv's, the target mirrored left to right)
+  const pm = cameraProjectionMatrix;
+  const xH = float(1).sub(reflRaw.x).mul(2).sub(1).add(pm.element(2).x).div(pm.element(0).x);
+  const nyH = upV.z.sub(upV.x.mul(xH)).div(max(upV.y, 1e-4)).mul(pm.element(1).y).sub(pm.element(2).y);
+  const vH = float(0.5).sub(nyH.mul(0.5)).add(edge.w.mul(1.5));
+  const dist0 = suv.y.sub(vH);          // the pixel's own distance under the horizon
+  const easeW = dist0.mul(0.25);        // the eased stretch; the floor is twice it, half the distance
+  const knee = dist0.mul(0.75);         // closer to the horizon than this the move eases
+  const landD = reflRaw.y.sub(vH);      // where the read lands, as moved
+  const eased = select(landD.lessThan(knee).and(easeW.greaterThan(1e-6)),
+    vH.add(easeW.mul(2)).add(easeW.mul(exp(landD.sub(knee).div(max(easeW, 1e-6))))), reflRaw.y);
+  const reflV = mix(reflRaw.y, max(vH, eased), step(1e-9, edge.w));
+  const refl = texture(reflectMap, vec2(reflRaw.x, reflV)).rgb.mul(tint.w);
   // the refraction's own depth: the water between the surface and whatever is under it, along the view ray, then
   // taken to a vertical depth. The clip depth (d or 2d - 1) and the row direction are what the host's targets use.
   // texel rows top row first on both backends (three.c's GL targets and the WebGPU copy alike)

@@ -141,6 +141,10 @@ typedef struct water3d {
    * for the draw's camera (every view draws after every view's pass) */
   struct water_view { const void *camera; float cam[4], grid_off[2], cam_tan2, cam_world[16], rect[4], refl_h; bool cam_under; } wv[4];
   float refl_h; /* the height over the rest level the reflection is mirrored about: the drawn surface where the view looks */
+  /* the mirror height per camera, following where the view looks without jumps (water.c refl_follow) */
+  struct water_refl_track { const void *camera; float h, last, off, cam[3]; double t; } rtrack[4];
+  int rtrack_n;
+  unsigned rtrack_next;
   float view_rect[4]; /* the drawn view's rectangle in screen uv, from the top left (0, 0, 1, 1 but in one pass) */
   int wv_n;
   /* one-pass split screen with a planar reflection or refraction: views 1 to 3's targets and values (view 0's are the

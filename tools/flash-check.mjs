@@ -3,7 +3,7 @@
 // the measures). Each check also runs its CONTROL, which must fail: the same frames with an 8 Hz full-screen strobe.
 //
 //   node tools/flash-check.mjs --app <app> --frames N [--from K] [--input script.json] [--start-cmds "a;b"]
-//        [--env '{"NAME":"v"}'] [--gpu gl|webgpu] --host romdev|native [--scale 8] [--keep run.cwfd] [--label text]
+//        [--env '{"NAME":"v"}'] [--gpu gl|webgpu] --host romdev|native [--scale 8] [--keep run.cwfd] [--label text] [--cart path]
 //                         runs the app for N frames on the fixed 1/60 s clock (with its input script, start
 //                         requests and environment, as a gate gives them) and checks frames K..N (default: from frame
 //                         2), each box-filtered down by --scale (8) in linear light. CW_PROJECT_ROOT: an app of a
@@ -50,6 +50,7 @@ else if (arg('app')) {
     const outFile = join(dir, `${app}-${gpu}-${process.pid}.json`);
     const args = [join(ROOT, 'tools/run-cart.mjs'), '--host', 'romdev', '--app', app, '--frames', String(frames), '--gpu', gpu,
       '--flash-from', String(from), '--flash-out', outFile];
+    if (arg('cart')) args.push('--cart', resolve(arg('cart'))); // another build of the cart (romdev)
     if (arg('input')) args.push('--input', resolve(arg('input')));
     if (arg('start-cmds')) args.push('--start-cmds', arg('start-cmds'));
     if (arg('env')) args.push('--env', arg('env'));

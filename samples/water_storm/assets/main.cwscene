@@ -1,0 +1,50 @@
+[scene format=1]
+
+[node name="Root" type="Node3D"]
+
+[node name="Post" parent="." type="PostProcess"]
+
+[node name="Sky" parent="." type="ProceduralSky"]
+sun = "../Sun"
+time_of_day = 15
+latitude = 40
+declination = 10
+north = 20
+background = false
+sun_energy = 1.2
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+shadow = true
+shadow_extent = 40
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 4, 0)
+fov = 62
+near = 0.4
+far = 6500
+
+[node name="Water" parent="." type="Water3D"]
+size = vec2(3000, 3000)
+grid = VIEW
+subdivisions = 256
+grid_min_cell = 0.25
+horizon_distance = 3000
+wave_count = 4
+wave0 = vec4(315, 78, 3, 0.72)
+wave1 = vec4(290, 51, 1.6, 0.7)
+wave2 = vec4(350, 19, 0.4, 0.72)
+wave3 = vec4(260, 8, 0.12, 0.55)
+floor_map_size = 0
+color = color(0.84, 0.99, 0.29, 1)
+deep_color = color(0.012, 0.126, 0.108, 1)
+shallow_color = color(0.03, 0.56, 0.32, 1)
+roughness = 0.23
+distortion = 0.09
+swell_reflect = 0.04
+crest_foam = 1
+foam_scale = 7
+foam_soft = 1
+detail = 0.9
+normal_scale = 0.2
+resolution_scale = 0.5
+ripple_cells = 0

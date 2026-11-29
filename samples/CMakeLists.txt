@@ -381,6 +381,8 @@ cw_add_app(waterline SOURCES waterline/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}
 cw_add_app(water_night SOURCES water_night/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_night/assets)
 # water: rings around the camera for an open sea, a wave mask for sheltered water, a ripple grid that follows
 cw_add_app(water_open_sea SOURCES water_open_sea/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_open_sea/assets)
+# water: a chase camera low over a steep storm swell, the planar reflection read under its horizon (the flash gate water-storm-flash)
+cw_add_app(water_storm SOURCES water_storm/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_storm/assets)
 # baked lighting: lightmaps with generated uv1 charts, an SH probe grid, a reproducible bake.
 cw_add_app(lightmap_room SOURCES lightmap_room/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/lightmap_room/assets)
 # reflection probes (cartwheel/gi.h): a room with coloured walls, a polished floor, chrome

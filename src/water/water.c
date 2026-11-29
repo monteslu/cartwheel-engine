@@ -911,6 +911,50 @@ static float water_refl_shift(void) {
   const char *e = cw_test_env("CW_TEST_WATER_REFL_SHIFT");
   return e && *e ? (float)atof(e) : 1.0f;
 }
+/* The mirror height follows the height where the view looks, per camera, but never jumps: on a steep swell the
+ * view's axis meets a crest one frame and the trough behind it the next, and the mirror height jumped metres, and with
+ * it every pixel's read (moved by its own height over the mirror height), a flicker over the whole reflection; on a
+ * light chop it jumped centimetres from one ripple to the next, and the reflections of far boards and buildings
+ * flickered as streaks. A change faster than the water itself moves (4 m/s) is taken in over 0.2 s; a slower one is
+ * followed at once, so where the view looks the mirror height is the drawn surface's, and what stands there meets its
+ * reflection as before (the reflection's move by height eases near the horizon, which a lag would reach). Snapped on a
+ * camera's first frame, a cut (over 20 m in a frame) or a pause of the clock over 0.5 s; kept 0.3 m under the camera.
+ * CW_TEST_WATER_REFL_HORIZON=0 (the gates' control): it jumps, as before v0.93. */
+static float refl_follow(water3d *d, const void *camera, const float *cw, float h, float top, double t) {
+  const char *e = cw_test_env("CW_TEST_WATER_REFL_HORIZON");
+  if (e && *e && atoi(e) == 0) return h;
+  struct water_refl_track *r = NULL;
+  for (int i = 0; i < d->rtrack_n; i++)
+    if (d->rtrack[i].camera == camera) r = &d->rtrack[i];
+  bool snap = !r;
+  if (!r) {
+    r = &d->rtrack[d->rtrack_n < 4 ? d->rtrack_n++ : (int)(d->rtrack_next++ & 3)];
+    r->camera = camera;
+  }
+  float dx = cw[12] - r->cam[0], dy = cw[13] - r->cam[1], dz = cw[14] - r->cam[2];
+  double dt = t - r->t;
+  if (snap || dt < 0 || dt > 0.5 || dx * dx + dy * dy + dz * dz > 400.0f) {
+    r->off = 0;
+  } else {
+    /* the jump (more than the water moves in dt) is kept as an offset that decays; the rest is followed */
+    float step = h - r->last, lim = 4.0f * (float)dt;
+    if (step > lim) r->off += lim - step;
+    else if (step < -lim) r->off += -lim - step;
+    r->off *= expf(-(float)dt / 0.2f);
+  }
+  r->last = h;
+  r->h = h + r->off;
+  if (r->h > top) r->h = top;
+  r->cam[0] = cw[12], r->cam[1] = cw[13], r->cam[2] = cw[14], r->t = t;
+  return r->h;
+}
+/* CW_TEST_WATER_REFL_HORIZON=0 (the gates' control): the reflection's read moved over the horizon, as before v0.93, into
+ * the part of the target that holds what is under the mirror plane (clipped, the clear colour), and the mirror height
+ * jumping with the waves (refl_follow) */
+static bool water_refl_horizon(void) {
+  const char *e = cw_test_env("CW_TEST_WATER_REFL_HORIZON");
+  return !(e && *e && atoi(e) == 0);
+}
 static float water_refr_lift(const water3d *d) { return water_rest_clip() ? 0.0f : d->sun[3] + 0.05f; }
 
 /* the refraction: three.c's render target on GL; on WebGPU a target of the engine's own whose depth is copied for
@@ -1321,7 +1365,9 @@ static void fill(t3_extension_ctx *c, void *user) {
     t3_extension_set_uniform(c, "waterContact", v, 4);
     /* the reflection about each point's own height: the target is mirrored about refl_h, the surface where the view
      * looks, and each pixel reads it moved by its own height over that (water_shading.mjs) */
-    v[0] = water_refl_local() ? water_refl_shift() : 0.0f, v[1] = d->refl_h, v[2] = d->collar_glow, v[3] = d->ripple_strength;
+    v[0] = water_refl_local() ? water_refl_shift() : 0.0f, v[1] = d->refl_h, v[2] = d->collar_glow;
+    /* and the read kept under the horizon: the target's texel height (water_shading.mjs) */
+    v[3] = water_refl_horizon() && d->refl && d->refl->height > 0 ? 1.0f / (float)d->refl->height : 0.0f;
     t3_extension_set_uniform(c, "waterEdge", v, 4);
   }
   v[0] = d->grid_off[0], v[1] = d->grid_off[1], v[2] = d->grid_mode == 1 ? 1.0f : 0.0f, v[3] = d->foam_scale;
@@ -1369,7 +1415,12 @@ static void fill(t3_extension_ctx *c, void *user) {
   t3_extension_set_uniform(c, "waterSunCol", d->sun_col, 4);
   {
     bool on = d->rip_tex && d->rip_nx > 0;
-    v[0] = on ? d->ripple_strength : 0.0f, v[1] = d->rip_ax, v[2] = d->rip_az, v[3] = d->glint;
+    /* (no grid: its size 1 m, never 0. The program divides by it before it masks the grid out, and a surface whose grid
+     * was never built (ripple_cells 0) read 0 / 0 there: NaN, which survives the mask, drew the water black.
+     * CW_TEST_WATER_RIPPLE_ZERO=1: the size 0 as before v0.93, the gates' control) */
+    const char *rz = cw_test_env("CW_TEST_WATER_RIPPLE_ZERO");
+    float none = rz && atoi(rz) > 0 ? 0.0f : 1.0f;
+    v[0] = on ? d->ripple_strength : 0.0f, v[1] = on ? d->rip_ax : none, v[2] = on ? d->rip_az : none, v[3] = d->glint;
     t3_extension_set_uniform(c, "waterRipple", v, 4);
     v[0] = d->ripple_center[0], v[1] = d->ripple_center[1], v[2] = on ? 1.0f / (float)d->rip_nx : 1.0f, v[3] = on ? 1.0f / (float)d->rip_nz : 1.0f;
     t3_extension_set_uniform(c, "waterRippleRect", v, 4);
@@ -1543,7 +1594,7 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
           h = cw_water_height_at(n, cw[12] + fx * s, cw[14] + fz * s, t) - ry;
           if (h > top) h = top;
         }
-        d->refl_h = h;
+        d->refl_h = refl_follow(d, ctx->camera, cw, h, top, t);
       }
     }
     /* SCREEN this view: the surface left out of the scene pass, drawn over it by the water_screen pass, its refraction

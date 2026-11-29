@@ -4,6 +4,23 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.93.0 (2026-11-29)
+
+### Fixed
+
+- **Water3D's planar reflection strobed on a swell** (the water guide, "Reflections that meet what stands in the water"). Each pixel reads the reflection moved by its own height over the mirror height (v0.89), and on a steep storm swell a trough metres under that height read over the reflection's horizon, into the clipped part of the target under the mirror plane (the clear colour, dark), or onto the horizon row, smearing a distant island's thin reflection over the trough. The mirror height also jumped from frame to frame as the view's axis met a crest and then the trough behind it, and with it every read: big dark patches on the far water came and went from one frame to the next (7 flashes a second over a sixth of the picture in a storm race), and on a calm day the reflections of far boards and buildings flickered as streaks (4 a second). Now a read moves toward the horizon at the full rate for a quarter of the pixel's distance under it, then eases, and never comes closer than half that distance (what lies near the reflection's horizon is far, and far things do not move with the water's height); water drawn over the horizon reads the row under it; and the mirror height, per camera, follows the water where the view looks but takes in any change faster than 4 m/s over 0.2 s (snapped on a camera's first frame and on a cut), so what stands at the line still meets its reflection. The reflection keeps its sharpness and its move by height near the line. At High on the reference GPU, paired rounds against v0.92.0 in `fx_boom_water`: +0.07 ms on WebGPU and on GL (0.7 %). `CW_TEST_WATER_REFL_HORIZON=0` draws the reflection as before (the gates' control).
+- **A Water3D with `ripple_cells` 0 drew black.** With no ripple grid built its size reached the surface's program as 0, which divided by it before masking the grid out: NaN, which no mask removes. The size is 1 m when there is no grid (`CW_TEST_WATER_RIPPLE_ZERO=1`, the old size, is the gates' control).
+
+### Added
+
+- Sample `water_storm`: a chase camera 2.6 m over four steep Gerstner waves summing to 5.1 m under an overcast sky dome (the ProceduralSky lights it and draws no background); `WATER_STORM_SCENE=calm` is a calm day with bright yellow boards standing on the water.
+- Gate `water-storm-flash` (GL and WebGPU through romdev, High): ten seconds of the storm sea pass the photosensitive flash rules and twenty of the calm one pass them held to 2 flashes a second with the planar reflection drawn and the water lit with no ripple grid. Controls: the reflection as before fails the flash rules in both scenes on both backends, and the grid size 0 draws the water black.
+- `tools/flash-check.mjs --cart <path>`: another build of the cart on romdev.
+
+### Changed
+
+- Every water sample's program tables (cw_samples, hidden_vis, runtime_nodes, water_contact, waterline) drawn again: the surface's program reads the view's projection for the reflection's horizon. A game's tables with Water3D need regenerating.
+
 ## v0.92.0 (2026-11-29)
 
 ### Added
