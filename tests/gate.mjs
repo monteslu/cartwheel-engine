@@ -90,7 +90,8 @@ let gateEnv = {};
 const envArg = (e) => (e && Object.keys(e).length ? ['--env', JSON.stringify(e)] : []);
 function run(args, env = {}) {
   return new Promise((res) => {
-    const p = spawn('node', [join(ROOT, 'tools', 'run-cart.mjs'), ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...gateEnv, ...env } });
+    // CW_TEST_RUN_CART: a stand-in for tools/run-cart.mjs (tests/gate-romdev-only.mjs drives the gate's judging with it)
+    const p = spawn('node', [process.env.CW_TEST_RUN_CART || join(ROOT, 'tools', 'run-cart.mjs'), ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...gateEnv, ...env } });
     let out = '', err = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
@@ -536,21 +537,24 @@ for (const g of gates) {
     const extra = h === 'wcnative' ? ['--shot', p.shot] : ['--shot', p.shot, '--state', p.state];
     return { h, ...p, ...(await run(['--host', h, ...common, ...extra])) };
   }));
-  const ref = results.find((r) => r.h === 'native');
+  // the reference: the native run, or the first host that ran when the gate has no native leg (a gate whose "hosts"
+  // is romdev alone runs and is judged on its own expectations and control; before v0.93.1 this crashed the run).
+  // CW_TEST_GATE_NATIVE_REF=1 takes the native run alone, as before (tests/gate-romdev-only.mjs's control)
+  const ref = results.find((r) => r.h === 'native') ?? (process.env.CW_TEST_GATE_NATIVE_REF === '1' ? undefined : results.find((r) => r.code === 0));
   const problems = [];
   for (const r of results) if (r.code !== 0) problems.push(`${r.h}: run failed: ${r.err.trim().split('\n').slice(-3).join(' | ')}`);
   if (!problems.length) {
     const refImg = readImage(ref.shot);
     const refState = JSON.parse(readFileSync(ref.state, 'utf8'));
-    if (uniqueColors(refImg) < (g.minColors || 2)) problems.push(`native frame has ${uniqueColors(refImg)} colours: not a real picture`);
-    if (!Object.keys(refState).length) problems.push('native state is empty');
+    if (uniqueColors(refImg) < (g.minColors || 2)) problems.push(`${ref.h} frame has ${uniqueColors(refImg)} colours: not a real picture`);
+    if (!Object.keys(refState).length) problems.push(`${ref.h} state is empty`);
     checkMissing(problems, g.app, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     checkPromptErrors(problems, g, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     checkTextFloor(problems, g, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     for (const [k, v] of Object.entries(g.expect || {}))
-      if (JSON.stringify(refState[k]) !== JSON.stringify(v)) problems.push(`native ${k} = ${JSON.stringify(refState[k])}, expected ${JSON.stringify(v)}`);
+      if (JSON.stringify(refState[k]) !== JSON.stringify(v)) problems.push(`${ref.h} ${k} = ${JSON.stringify(refState[k])}, expected ${JSON.stringify(v)}`);
     for (const r of results) {
-      if (r === ref) continue;
+      if (r === ref || ref.h !== 'native') continue; // the cross-host comparisons are against the native run
       const d = diffImages(refImg, readImage(r.shot));
       if (!d.comparable) problems.push(`${r.h}: ${d.reason}`);
       else if (d.gt16 > (g.maxGt16 ?? 0.001)) problems.push(`${r.h}: ${(d.gt16 * 100).toFixed(3)}% pixels differ by >16 (max ${d.max})`);
@@ -562,7 +566,8 @@ for (const g of gates) {
     // control: a run that must NOT match (one frame short, or the control input)
     const ctl = { shot: join(OUT, `${g.name}.control.png`), state: join(OUT, `${g.name}.control.json`) };
     const ctlFrames = g.controlFrames ?? (g.controlInput ? g.frames : g.frames - 1);
-    const ctlArgs = ['--host', 'native', '--app', g.app, '--frames', String(ctlFrames), '--shot', ctl.shot, '--state', ctl.state, ...(g.frameHz ? ['--frame-hz', String(g.frameHz)] : []), ...(g.controlAllowSkipped ? ['--allow-skipped'] : [])];
+    // the control runs on the reference's host (a cart gets the gate's environment and controlEnv as an env request)
+    const ctlArgs = ['--host', ref.h, '--app', g.app, '--frames', String(ctlFrames), '--shot', ctl.shot, '--state', ctl.state, ...(g.frameHz ? ['--frame-hz', String(g.frameHz)] : []), ...(g.controlAllowSkipped ? ['--allow-skipped'] : [])];
     if (g.assets) ctlArgs.push('--assets', join(PROJ, g.assets));
     if (g.controlStartCmds) ctlArgs.push('--start-cmds', g.controlStartCmds.join(';'));
     if (g.controlInput) ctlArgs.push('--input', join(PROJ, 'tests', g.controlInput));
@@ -576,6 +581,7 @@ for (const g of gates) {
       copyFileSync(join(PROJ, v.slice(5)), copy);
       return [k, copy];
     }));
+    if (ref.h !== 'native') ctlArgs.push(...envArg({ ...(g.env || {}), ...ctlEnv }));
     const c = await run(ctlArgs, ctlEnv);
     if (c.code !== 0) problems.push(`control run failed: ${c.err}`);
     else {

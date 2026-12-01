@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.93.1 (2026-11-30)
+
+### Fixed
+
+- **`tests/gate.mjs` died on a gate whose `hosts` is romdev alone** when run without `--hosts romdev` (a games repository's gate file run whole, with its romdev-only tooltip gates): the reference was the native run alone, so such a gate threw "Cannot read properties of undefined (reading 'shot')" and every gate after it was never run. With no native run the first host that ran is the reference: its frame and state are checked and its `expect` judged, the control runs on that host (the gate's `env` and `controlEnv` sent as the cart's env request), and only the comparisons against the native run are left out. Gate `gate-romdev-only` (no GPU: a stand-in for `tools/run-cart.mjs`, `CW_TEST_RUN_CART`) runs four romdev-only gates in one file: a pass, a failed expectation, a control nothing can tell apart and a gate after them; its control, `CW_TEST_GATE_NATIVE_REF=1` (the native run alone as the reference, as before), must fail.
+
 ## v0.93.0 (2026-11-29)
 
 ### Fixed
