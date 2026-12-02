@@ -4,6 +4,22 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.94.0 (2026-12-01)
+
+### Added
+
+- **three.c v0.187.27**: three.js r187's geometry builders: `Path`, `Shape` and `ShapeUtils`, `Earcut` triangulation, `ShapeGeometry` (`t3_shape_geometry_new`), `ExtrudeGeometry` with depth, steps, bevels, holes, world uvs and cap / side groups (`t3_extrude_geometry_new`, `t3_extrude_options`; `extrudePath` not yet) and `CapsuleGeometry` (`t3_capsule_geometry_new`), computed in doubles as three.js computes them (21 cases held to three.js r187 within 1e-5 in three.c's tests).
+- **Geometry attributes read by name, per vertex and per instance** (three.c v0.187.27): shading code of a game's own (a surface or an extension) that reads TSL `attribute( name, type )` on a name outside three.c's own slots binds the geometry's attribute of that name (`t3_geometry_set_named_attribute` on the mesh's geometry); one made with `t3_instanced_buffer_attribute_new` on an `InstancedMesh`'s geometry is stepped per instance. Give `attribute()` its type (float, vec2, vec3 or vec4) for the program table's capture. A draw whose geometry lacks one is skipped and reported. The rendering guide, "Program tables".
+
+### Fixed
+
+- **TSL `cameraPosition` in a surface or extension** (three.c v0.187.27): the program table's capture stopped on it unless the state had transmission; it is now there in every program.
+- **A cone (a cylinder with a zero radius) has no zero-area tip triangles** (three.c v0.187.27, as r187's ConeGeometry: a 12-segment cone is 24 triangles, was 36). An unbaked CSGCylinder3D with `cone` set previews with the smaller mesh; bakes (cwcsg) are unchanged, and the engine's other cylinders have two radii.
+
+### Changed
+
+- three.c v0.187.27. No program table changes: the engine's table and the samples' shared table (319 states) regenerate byte for byte.
+
 ## v0.93.1 (2026-11-30)
 
 ### Fixed
