@@ -1007,7 +1007,7 @@
     "expect": { "tc.cs5": 1, "tc.cs6": 0, "tc.kind5": 1, "tc.kind6": 0, "tc.read": 1 },
     "controlFrames": 12,
     "controlEnv": { "CW_TEST_TEX_LATE_COLOR": "0" },
-    "note": "GL: a resource texture whose color_space the game changes after the load draws in the new one, as on WebGPU (where three.c uploads at the first draw): its texels are read back and uploaded again in an sRGB or a linear format. Control: CW_TEST_TEX_LATE_COLOR=0, the texels left as they went up at the load (before v0.93: a PNG said to be colour drew washed out as data), which must fail tc.kind5 and tc.kind6"
+    "note": "GL: a resource texture whose color_space the game changes after the load draws in the new one, as on WebGPU (where the texels go up at the load too and three.c copies them on the GPU into the other format): its texels are read back and uploaded again in an sRGB or a linear format. Control: CW_TEST_TEX_LATE_COLOR=0, the texels left as they went up at the load (before v0.93: a PNG said to be colour drew washed out as data), which must fail tc.kind5 and tc.kind6"
   },
   {
     "name": "physics-determinism",
@@ -3971,6 +3971,11 @@
     "fields": ["tree.tick", "bd.mode", "bd.env_ran", "bd.stage_op"],
     "expect": { "bd.mode": 14, "bd.env_ran": 1, "bd.stage_op": 1000 },
     "note": "a Water3D sea in front of the stage backdrop (environment on): where its planar reflection finds nothing of the scene it mirrors the stage (the backdrops' environment as the reflection's background), not the scene's own background colour. The control turns the reflection's backdrop fallback off (CW_TEST_WATER_BACKDROP_OFF=1): the sea mirrors the magenta background"
+  },
+  {
+    "name": "tex-pixels-drop",
+    "script": "tests/tex-pixels-drop.mjs",
+    "note": "WebGPU resource textures keep no texels in the heap: each goes up at the load (t3_renderer_init_texture) and its texture.onUpdate frees the pixels, as GL keeps none (Ember Throne held about 590 MB more heap on WebGPU than on GL before). samples/texture_color native, GL and WebGPU: tc.held 0, every quad colour or data as expected with the late colour space changes (5, 6) followed on the GPU, the WebGPU frame byte for byte the old path's. Control: CW_TEST_TEX_KEEP_PIXELS=1 (upload at the first draw, pixels kept) must hold all seven"
   },
   {
     "name": "backdrop-env-checks",

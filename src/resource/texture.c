@@ -12,6 +12,9 @@
 #include "noise/noise_internal.h"
 #include "resource_internal.h"
 #include "three.h"
+#if CW_WGPU
+#include "platform/wgpu.h"
+#endif
 
 /* stb_image is compiled into three.c (gltf.c) */
 unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *channels_in_file,
@@ -280,8 +283,8 @@ static GLint gl_min(t3_filter f) {
 
 /* GL: the colour space each uncompressed resource texture's texels were uploaded in (an sRGB or a linear internal
  * format, fixed by glTexImage2D), so a color_space the game sets on the loaded texture is followed as on WebGPU.
- * There three.c uploads a texture at its first draw from the texels it keeps, in the colour space it has then; on GL
- * the texels went up here, at the load, and a color_space set afterwards (before the first draw, as three.js r187
+ * (There the texels go up at the load as well, and three.c follows a later colour space change by copying them on
+ * the GPU into the other format: cw__tex_upload below.) On GL the texels went up here, at the load, and a color_space set afterwards (before the first draw, as three.js r187
  * allows) changed nothing: a PNG loaded as data and then said to be colour drew washed out, lighter than on WebGPU.
  * cw__tex_follow_color (from cw_res_frame) reads such a texture's texels back and uploads them again in its new
  * format (the bytes are the same; only how GL decodes them changes). Compressed textures (KTX2) keep their file's.
@@ -363,6 +366,30 @@ void cw__tex_follow_color(void) {
     if (want_srgb(glups[i].t) != glups[i].srgb) reupload(&glups[i], want_srgb(glups[i].t));
 }
 
+/* WebGPU: three.c uploads a texture's texels itself, from t3_texture.pixels, and kept them for the run, at first until
+ * the first draw that sampled it and then for good: every asset texture held its RGBA8 level 0 in the cart's heap, as
+ * GL's upload (here, at the load) holds none. A game with many large textures loaded them all before its first frame
+ * and its heap grew by their sum (hundreds of MB, near the cart's memory limit). Now each one goes up at the load, as on
+ * GL, through t3_renderer_init_texture on a renderer of the loader's own (a load can come before any scene renderer;
+ * this one never draws), and its texture.onUpdate frees the pixels once the queue has taken them. A colour space the
+ * game sets on the loaded texture afterwards is still followed: three.c copies the texels on the GPU into the other
+ * format. CW_TEST_TEX_KEEP_PIXELS=1 (a test's control): uploaded at the first draw and kept, as before. */
+static void drop_pixels(t3_texture *t) {
+  free(t->pixels);
+  t->pixels = NULL;
+}
+#if CW_WGPU
+static t3_renderer *uploader;
+static void upload_now(t3_texture *t) {
+  if (!uploader) {
+    uploader = t3_renderer_new(1, 1);
+    if (!uploader) return;
+    t3_renderer_use_wgpu(uploader, cw__wgpu_device(), cw__wgpu_queue(), (int)cw__wgpu_frame_format());
+  }
+  t3_renderer_init_texture(uploader, t);
+}
+#endif
+
 size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
     /* three.c uploads the texels itself (and makes the mip chain when the
@@ -382,6 +409,13 @@ size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
     t->height = lv->h;
     t->flip_y = false;
     t->version++;
+    const char *keep = cw_test_env("CW_TEST_TEX_KEEP_PIXELS");
+    if (!(keep && atoi(keep))) {
+      t->on_update = drop_pixels;
+#if CW_WGPU
+      upload_now(t);
+#endif
+    }
     return t->generate_mipmaps ? n + n / 3 : n;
   }
   /* leave the binding and unpack state as three.c last set them: its

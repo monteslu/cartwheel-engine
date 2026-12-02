@@ -8,7 +8,7 @@
  *   4 grey_kd.png       KTX2 from cwpack with no texture.color (cwpack's default, sRGB): colour, drawn 128
  *   5 grey_late.png     a plain PNG (data) whose color_space the game sets to sRGB on the loaded texture, before its
  *                       first draw: colour, drawn 128 (on GL before v0.93 it stayed data, about 188: the texels had
- *                       gone up at the load; WebGPU uploads at the first draw)
+ *                       gone up at the load; both backends upload at the load and follow the change on the GPU)
  *   6 grey_late_data.png  claimed colour (cw_res_texture_set_srgb), then set to no colour space on the loaded texture:
  *                       data, drawn about 188
  *
@@ -18,7 +18,8 @@
  *
  * Debug fields: tc.cs0..tc.cs6 (each texture's color_space, 0 none or 1 sRGB), tc.px0..tc.px6 (the red byte at each
  * quad's middle, -1 until read), tc.kind0..tc.kind6 (what that byte says: 1 colour, 128 +- 10; 0 data, 188 +- 10;
- * -1 neither or unread), tc.read (1 once every quad was read).
+ * -1 neither or unread), tc.read (1 once every quad was read), tc.held (how many of the loaded textures still hold
+ * their texels in the heap after the draws: 0, since WebGPU uploads at the load as GL does and frees them).
  * Switch (cw_test_env): TC_CONTROL=1 loads grey_claimed.png without cw_res_texture_set_srgb, the path before
  * v0.84.0, which must fail tc.cs1 and tc.kind1. */
 #include <stdlib.h>
@@ -41,7 +42,7 @@ typedef struct {
   t3_scene *scene;
   t3_camera *camera;
   cw_res res[NQ];
-  int32_t cs[NQ], px[NQ], kind[NQ], read;
+  int32_t cs[NQ], px[NQ], kind[NQ], read, held;
   uint32_t ticket[NQ];
   bool loaded;
   int w, h;
@@ -69,6 +70,7 @@ static void init(void *user) {
     cw_debug_i32(kind_names[i], &a->kind[i]);
   }
   cw_debug_i32("tc.read", &a->read);
+  cw_debug_i32("tc.held", &a->held);
 }
 
 static void load(app_t *a) {
@@ -117,6 +119,11 @@ static void render(void *user, double alpha) {
     }
   }
   a->read = done == NQ;
+  a->held = 0;
+  for (int i = 0; a->loaded && i < NQ; i++) {
+    t3_texture *t = cw_res_texture(a->res[i]);
+    a->held += t && t->pixels;
+  }
 }
 
 cw_app_desc cw_main(int argc, char **argv) {
