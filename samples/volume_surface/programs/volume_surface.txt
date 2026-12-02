@@ -1,0 +1,7 @@
+# r187 program states volume_surface draws (cmake/programs.cmake, tools/programs.mjs)
+# extend: ../shaders/volume.mjs
+# extend: ../shaders/volref.mjs
+# surveyed (tools/programs.mjs): 3 state(s) the runs drew
+standard+l1001
+standard+l1001+xvolref
+standard+l1001+xvolume

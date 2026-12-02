@@ -1,0 +1,33 @@
+[scene format=1]
+
+# volume_surface: one box whose colour a surface reads from a 3D texture (a volume) by the box's own position
+[node name="World" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0.05, 0.06, 0.08, 1)
+ambient_energy = 0.5
+sky_color = color(0.6, 0.65, 0.8, 1)
+ground_color = color(0.3, 0.28, 0.25, 1)
+hemi_energy = 0.3
+
+[node name="Lighting" parent="." type="LightingSettings"]
+mode = FORWARD
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+position = vec3(4, 6, 5)
+rotation = vec3(-0.7, 0.6, 0)
+energy = 2.0
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 0, 5.2)
+rotation = vec3(0, 0, 0)
+fov = 50
+near = 0.1
+far = 40
+
+# a 2 m box (its own positions run from -1 to 1 on each axis), turned to show three faces
+[node name="Box" parent="." type="MeshInstance3D"]
+rotation = vec3(0.55, 0.75, 0)
+size = vec3(2, 2, 2)
+color = color(1, 1, 1, 1)
+roughness = 1

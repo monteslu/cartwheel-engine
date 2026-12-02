@@ -457,6 +457,10 @@ target_compile_definitions(custom_surface_field PRIVATE CS_FIELD=1)
 # a surface reading a geometry attribute of the game's own by name and the camera's place, on a baked Lambert ground
 cw_add_app(surface_inputs SOURCES surface_inputs/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/surface_inputs/assets
   PROGRAMS surface_inputs/programs/surface_inputs.txt)
+# a surface that reads a 3D texture (a volume, CW_SURFACE_TEXTURE3D): a box coloured from an 8 x 8 x 8 ramp volume by
+# its own position, against the same ramp computed (tests/volume-surface.mjs)
+cw_add_app(volume_surface SOURCES volume_surface/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/volume_surface/assets
+  PROGRAMS volume_surface/programs/volume_surface.txt)
 # worlds of their own behind the scene (cartwheel/backdrop.h): a stage in haze and a sea cross-fading behind a note highway
 cw_add_app(backdrop SOURCES backdrop/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/backdrop/assets)
 # a rhythm game's style changes timed: three backdrop worlds (a night sea lighting the scene, coming in with SSR) and

@@ -45,6 +45,19 @@
  * write; the values travel with each draw. A texture may be replaced at any
  * time, and its pixels changed in place (write t->pixels, then t->version++).
  *
+ * Volumes. A CW_SURFACE_TEXTURE3D parameter ({ texture3d: true } in the
+ * module) is a 3D texture the module reads with TSL.texture3D(p.noise, uvw):
+ *
+ *   t3_texture *noise = t3_data3d_texture_new(32, 32, 32, texels, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
+ *   noise->mag_filter = noise->min_filter = T3_LINEAR;
+ *   noise->wrap_s = noise->wrap_t = noise->wrap_r = T3_REPEAT;
+ *   cw_surface_set_global_texture("marble", "noise", noise);
+ *
+ * Give it the filter and wrap the module declares (they are part of the
+ * program). 8-bit and half float volumes filter everywhere; a 32-bit float one
+ * (T3_FLOAT_TYPE) filters where the GPU can (WebGPU float32-filterable, which
+ * the engine asks for when the adapter has it) and is read nearest elsewhere.
+ *
  * Nodes. With `node_type`, the surface is also a node type whose properties
  * are the parameters: put one under a MeshInstance3D (or any Node3D) in a
  * scene file and that node's meshes get the surface on materials of their
@@ -74,13 +87,18 @@ typedef enum cw_surface_type {
   CW_SURFACE_COLOR,   /* 'color': linear rgba, a vec4 in the module */
   CW_SURFACE_MAT4,    /* 'mat4', column-major */
   CW_SURFACE_TEXTURE, /* { texture: ... } */
+  /* { texture3d: ... }: a volume (three.c t3_data3d_texture_new, r187's Data3DTexture), sampled in the module with
+   * TSL.texture3D(p.noise, uvw): a noise field, a colour grade, a density, with no atlas. Set it with
+   * cw_surface_set_texture / cw_surface_set_global_texture like a 2D texture; a texture that is not a volume is
+   * refused (and a 2D parameter refuses a volume). Its default is a white volume. */
+  CW_SURFACE_TEXTURE3D,
 } cw_surface_type;
 
 typedef struct cw_surface_param {
   const char *name;     /* [a-zA-Z0-9]: the module's parameter name */
   cw_surface_type type;
   int count;            /* VEC4 only: elements of an array (0 or 1: one value), at most 32 */
-  float value[4];       /* the default (an array's every element; a MAT4's is the identity, a TEXTURE's white) */
+  float value[4];       /* the default (an array's every element; a MAT4's is the identity, a TEXTURE's or TEXTURE3D's white) */
 } cw_surface_param;
 
 typedef struct cw_surface_desc {
@@ -116,7 +134,9 @@ bool cw_surface_set(t3_material *m, const char *surface, const char *param, cons
 bool cw_surface_set_float(t3_material *m, const char *surface, const char *param, float v);
 /* One element of a VEC4 array. */
 bool cw_surface_set_at(t3_material *m, const char *surface, const char *param, int index, const float v[4]);
-/* A TEXTURE parameter (retained; NULL goes back to the surface's value). */
+/* A TEXTURE or TEXTURE3D parameter (retained; NULL goes back to the surface's value). A TEXTURE3D parameter takes
+ * a volume (t3_data3d_texture_new: is_3d) and a TEXTURE parameter anything else; the other way round is refused
+ * (false, logged once). */
 bool cw_surface_set_texture(t3_material *m, const char *surface, const char *param, t3_texture *t);
 /* What a draw of m gets for the parameter (its own value, else the surface's,
  * else the default): up to cap floats into out, the count returned (0: unknown). */

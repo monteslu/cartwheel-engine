@@ -7330,6 +7330,11 @@
     "note": "a surface of the game's own keeps the engine's lighting (samples/custom_surface, cartwheel/surface.h): with their effects at zero, three surfaces (dissolve, triplanar rock, wind sway) among clustered lamps, cascades, a reflection probe, a probe grid and a mesh decal draw the pixels plain materials draw, on clustered and forward lighting, the Very Low preset and with the decal placed late, on GL and WebGPU; the effects draw on every host (holes in the orb and its shadow, the stone, reeds and their shadows moving, a texture changed in place); the screen-space G-buffer keeps the surface; the parameter calls answer; forty reeds with a surface are one instanced draw. Controls: CW_TEST_SURFACE_ALONE=1 (a surface treated as any game part was before) must fail forward, verylow, late-decal and the G-buffer check"
   },
   {
+    "name": "volume-surface",
+    "script": "tests/volume-surface.mjs",
+    "note": "a surface reads a 3D texture (samples/volume_surface, CW_SURFACE_TEXTURE3D, three.c t3_data3d_texture_new, r187 texture3D): a box coloured from an 8 x 8 x 8 ramp volume by its own position draws the same ramp computed without a texture, on GL and WebGPU, for RGBA8, half and 32-bit float volumes and one rewritten at tick 12 (version bump), with nothing skipped and no GPU error; the texture calls refuse a 2D texture for a volume and the other way round; on WebGPU without float32-filterable (CW_WGPU_F32_FILTER=0) the float volume is read nearest with no error. Control: VS_SHIFT=1 shifts the slices by half the depth at tick 12 and must differ from the reference"
+  },
+  {
     "name": "fx-lit-decals",
     "script": "tests/lit-decals.mjs",
     "note": "mesh decals take the light of their surface: three stickers (dark, under a lamp, in the sun) and two skinned badges are compared with the wall around them, in CLUSTERED and FORWARD lighting, on GL and WebGPU (and the cart hosts with --hosts). Control: CW_DECAL_UNLIT=1 draws them unlit and must be caught"

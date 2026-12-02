@@ -879,7 +879,34 @@ export function surface({ TSL, p, base, caster }) {
 
 Everything else is the lighting's. Return only what the surface changes: a key left out keeps the material's own value, so a surface composes with the material's maps and with rim light, skin shading and the other parts. Anything not in the table is refused when the table is generated, by name.
 
-Parameter types: `'float'`, `'vec2'`, `'vec3'`, `'vec4'`, `'color'` (linear rgba, a vec4 in the module), `'mat4'`, an array `{ type: 'vec4', count: N }` (2 to 32; `p.spots` is then a JavaScript array of nodes: read `p.spots[i]` or `p.spots.element(i)` with a number, and write the loop in JavaScript), and a texture `{ texture: true, wrap: 'repeat' | 'clamp' | 'mirror', filter: 'linear' | 'nearest', mipmaps: true, srgb: true }` (read with `TSL.texture(p.albedo, uv)`; filtering and wrapping are part of the program, so give the texture you set from C the same settings). A parameter is in a program only if `surface()` read it there.
+Parameter types: `'float'`, `'vec2'`, `'vec3'`, `'vec4'`, `'color'` (linear rgba, a vec4 in the module), `'mat4'`, an array `{ type: 'vec4', count: N }` (2 to 32; `p.spots` is then a JavaScript array of nodes: read `p.spots[i]` or `p.spots.element(i)` with a number, and write the loop in JavaScript), a texture `{ texture: true, wrap: 'repeat' | 'clamp' | 'mirror', filter: 'linear' | 'nearest', mipmaps: true, srgb: true }` (read with `TSL.texture(p.albedo, uv)`; filtering and wrapping are part of the program, so give the texture you set from C the same settings), and a volume `{ texture3d: true, wrap: ..., filter: ... }` (below). A parameter is in a program only if `surface()` read it there.
+
+**Volumes.** A `texture3d` parameter is a 3D texture: a block of width x height x depth texels that the module reads with `TSL.texture3D(p.noise, uvw)`, `uvw` running from 0 to 1 across it. It is how a surface gets noise, a density or a colour grade that varies in all three directions with no atlas of slices and no seams: marble or wood grain cut through a mesh, a cloud's density, a 3D colour lookup. Its C side is `CW_SURFACE_TEXTURE3D`, set with `cw_surface_set_texture` or `cw_surface_set_global_texture` from a three.c volume (r187's Data3DTexture):
+
+```js
+// shaders/marble.mjs: veins that run through the mesh, read from a tiling noise volume
+export const name = 'marble';
+export const params = { noise: { texture3d: true, wrap: 'repeat', filter: 'linear' }, scale: 'float' };
+export function surface({ TSL, p, base, caster }) {
+  if (caster) return {};
+  const { texture3D, vec4, mix, sin, positionGeometry } = TSL;
+  const n = texture3D(p.noise, positionGeometry.mul(p.scale)).r;          // 0..1 noise at this point of the mesh
+  const vein = sin(positionGeometry.x.mul(8).add(n.mul(12))).mul(0.5).add(0.5);
+  return { color: vec4(mix(base.color.rgb, base.color.rgb.mul(0.25), vein.pow(6)), 1) };
+}
+```
+
+```c
+static const cw_surface_param marble[] = { { "noise", CW_SURFACE_TEXTURE3D }, { "scale", CW_SURFACE_FLOAT, .value = { 0.7f } } };
+cw_surface_register(&(cw_surface_desc){ .name = "marble", .params = marble, .param_count = 2 });
+/* 32 x 32 x 32 RGBA8 texels, slice after slice (slice 0 first, each slice row 0 first) */
+t3_texture *noise = t3_data3d_texture_new(32, 32, 32, texels, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
+noise->mag_filter = noise->min_filter = T3_LINEAR;                    /* as the module declares it */
+noise->wrap_s = noise->wrap_t = noise->wrap_r = T3_REPEAT;
+cw_surface_set_global_texture("marble", "noise", noise);
+```
+
+A volume has no mipmaps and no sRGB decoding (three.js makes a Data3DTexture without either); write `noise->pixels` and bump `noise->version` to change it. A 2D texture given to a volume parameter, or a volume to a 2D one, is refused and logged. Texels may be 8-bit (`T3_UNSIGNED_BYTE_TYPE`), half float or 32-bit float. A 32-bit float texture of any kind filters only where the GPU can: on WebGPU that is the `float32-filterable` feature, which the engine asks for natively whenever the adapter has it (a cart uses its host's device, whatever the host asked for), and without it the texture is read nearest, as three.js r187 binds it (an unfilterable-float binding); on GL it is the driver's `OES_texture_float_linear`. Use half floats for a smooth float volume everywhere. `samples/volume_surface` colours a box from an 8 x 8 x 8 volume; its gate `volume-surface` (`tests/volume-surface.mjs`) holds it on GL and WebGPU to the same ramp computed without a texture, in 8-bit, half and 32-bit float and after the volume is rewritten, with a control that shifts the volume's slices.
 
 **The C side** registers the same list once, at start, and then puts the surface on materials:
 

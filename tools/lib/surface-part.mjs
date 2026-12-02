@@ -3,8 +3,11 @@
 // A surface module, shaders/<name>.mjs, exports
 //   name     the surface's name ([a-z0-9], at most 10 characters; the file is <name>.mjs)
 //   params   { amount: 'float', tint: 'color', spots: { type: 'vec4', count: 8 },
-//              albedo: { texture: true, wrap: 'repeat', filter: 'linear', mipmaps: true, srgb: true } }
-//            types: float, vec2, vec3, vec4, color (linear rgba, a vec4), mat4, an array of vec4, a texture
+//              albedo: { texture: true, wrap: 'repeat', filter: 'linear', mipmaps: true, srgb: true },
+//              noise: { texture3d: true, wrap: 'repeat', filter: 'linear' } }
+//            types: float, vec2, vec3, vec4, color (linear rgba, a vec4), mat4, an array of vec4, a texture, a volume
+//            (texture3d: r187's Data3DTexture, read with TSL.texture3D(p.noise, uvw); C sets a t3_data3d_texture_new
+//            texture, CW_SURFACE_TEXTURE3D)
 //   surface(s)   returns the surface's inputs as r187 TSL nodes, any of
 //            color      vec3 or vec4 (alpha is the opacity)      -> material.colorNode
 //            normal     the shading normal, view space           -> material.normalNode
@@ -18,7 +21,7 @@
 //   and gets s = {
 //     TSL, THREE   three.js r187's TSL and core (TSL.cameraPosition in every program; TSL.attribute(name, type)
 //                  reads a geometry attribute of the game's own by name, its type given: float, vec2, vec3, vec4)
-//     p            the parameters as nodes: p.amount, texture(p.albedo, uv); an array is a JavaScript array of
+//     p            the parameters as nodes: p.amount, texture(p.albedo, uv), texture3D(p.noise, uvw); an array is a JavaScript array of
 //                  nodes, p.spots[i] or p.spots.element(i) with a number (write the loop in JavaScript)
 //     base         what the material (or an earlier part) gives: color, normal, roughness, metalness, emissive,
 //                  opacity; position is the vertex before this surface moved it
@@ -35,12 +38,17 @@ const LIT = new Set(['standard', 'physical', 'lambert', 'phong', 'toon']);
 const OUTPUTS = new Set(['color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
 const WIDTH = { float: 1, vec2: 2, vec3: 3, vec4: 4, color: 4, mat4: 16 };
 
-/** the declared parameter as { type, count } or { texture } (throws on anything else) */
+/** the declared parameter as { type, count }, { texture } or { texture, volume } (throws on anything else) */
 function describe(surface, key, decl) {
   if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(key)) throw new Error(`surface ${surface}: parameter name '${key}' must be letters and digits`);
   if (typeof decl === 'string') decl = { type: decl };
+  if (decl && decl.texture && decl.texture3d) throw new Error(`surface ${surface}: parameter ${key} is either { texture: true } or { texture3d: true }`);
   if (decl && decl.texture) return { texture: decl };
-  if (!decl || !(decl.type in WIDTH)) throw new Error(`surface ${surface}: parameter ${key} has no type (float, vec2, vec3, vec4, color, mat4, { type: 'vec4', count }, { texture: true })`);
+  if (decl && decl.texture3d) {
+    if (decl.mipmaps || decl.srgb) throw new Error(`surface ${surface}: parameter ${key}: a volume has no mipmaps and no sRGB (three.js makes a Data3DTexture without)`);
+    return { texture: decl, volume: true };
+  }
+  if (!decl || !(decl.type in WIDTH)) throw new Error(`surface ${surface}: parameter ${key} has no type (float, vec2, vec3, vec4, color, mat4, { type: 'vec4', count }, { texture: true }, { texture3d: true })`);
   const count = decl.count ?? 1;
   if (count !== 1 && (decl.type !== 'vec4' || !(count >= 2 && count <= 32))) throw new Error(`surface ${surface}: parameter ${key}: only a vec4 may be an array, of 2 to 32`);
   return { type: decl.type, count };
@@ -52,13 +60,17 @@ function makeParam(ctx, surface, key, d) {
   const id = `${surface}_${key}`;
   if (d.texture) {
     const o = d.texture;
-    const t = new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2, THREE.RGBAFormat, THREE.UnsignedByteType);
+    // (a volume: r187's Data3DTexture, 2 x 2 x 2 white; the program samples it with texture3D and wrapR)
+    const t = d.volume ? new THREE.Data3DTexture(new Uint8Array(32).fill(255), 2, 2, 2)
+      : new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2, THREE.RGBAFormat, THREE.UnsignedByteType);
     t.name = 'ext.' + id;
-    const nearest = o.filter === 'nearest', mips = o.mipmaps !== false && !nearest;
+    if (d.volume) { t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.unpackAlignment = 1; }
+    const nearest = o.filter === 'nearest', mips = !d.volume && o.mipmaps !== false && !nearest;
     t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
     t.minFilter = nearest ? THREE.NearestFilter : mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
     t.generateMipmaps = mips;
     t.wrapS = t.wrapT = o.wrap === 'clamp' ? THREE.ClampToEdgeWrapping : o.wrap === 'mirror' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+    if (d.volume) t.wrapR = t.wrapS;
     if (o.srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.needsUpdate = true;
     return t;

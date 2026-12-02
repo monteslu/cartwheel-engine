@@ -51,7 +51,7 @@ typedef struct surface {
 
 static surface **S;
 static int nS, capS;
-static t3_texture *white;
+static t3_texture *white, *white3d;
 
 static surface *find_surface(const char *name) {
   for (int i = 0; name && i < nS; i++)
@@ -84,6 +84,17 @@ static t3_texture *white_texture(void) {
   }
   return white;
 }
+/* a TEXTURE3D parameter's default: a white volume, 2 x 2 x 2 */
+static t3_texture *white_volume(void) {
+  if (!white3d) {
+    uint8_t px[32];
+    memset(px, 255, sizeof px);
+    white3d = t3_data3d_texture_new(2, 2, 2, px, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
+    white3d->wrap_s = white3d->wrap_t = white3d->wrap_r = T3_REPEAT;
+  }
+  return white3d;
+}
+static bool is_tex(cw_surface_type t) { return t == CW_SURFACE_TEXTURE || t == CW_SURFACE_TEXTURE3D; }
 
 /* ── the fill hook ────────────────────────────────────────────────────── */
 static void fill(t3_extension_ctx *c, void *u) {
@@ -93,8 +104,9 @@ static void fill(t3_extension_ctx *c, void *u) {
   for (int i = 0; i < s->np; i++) {
     const sparam *p = &s->p[i];
     bool own = r && (r->set >> i & 1);
-    if (p->type == CW_SURFACE_TEXTURE) {
-      t3_texture *t = r && r->tex[p->off] ? r->tex[p->off] : s->gtex[p->off] ? s->gtex[p->off] : white_texture();
+    if (is_tex(p->type)) {
+      t3_texture *t = r && r->tex[p->off] ? r->tex[p->off] : s->gtex[p->off] ? s->gtex[p->off]
+                    : p->type == CW_SURFACE_TEXTURE3D ? white_volume() : white_texture();
       t3_extension_set_texture(c, p->uname, t);
     } else {
       const float *v = own ? r->vals + p->off : (s->gset >> i & 1) ? s->globals + p->off : s->defaults + p->off;
@@ -141,7 +153,7 @@ bool cw_surface_register(const cw_surface_desc *d) {
   }
   for (int i = 0; i < d->param_count; i++) {
     const cw_surface_param *p = &d->params[i];
-    bool ok = ident_ok(p->name, false, 31) && p->type >= CW_SURFACE_FLOAT && p->type <= CW_SURFACE_TEXTURE && p->count >= 0 &&
+    bool ok = ident_ok(p->name, false, 31) && p->type >= CW_SURFACE_FLOAT && p->type <= CW_SURFACE_TEXTURE3D && p->count >= 0 &&
               p->count <= MAX_COUNT && (p->count <= 1 || p->type == CW_SURFACE_VEC4);
     for (int j = 0; ok && j < i; j++) ok = strcmp(p->name, d->params[j].name) != 0;
     if (!ok) {
@@ -176,14 +188,14 @@ bool cw_surface_register(const cw_surface_desc *d) {
     snprintf(q->name, sizeof q->name, "%s", p->name);
     snprintf(q->uname, sizeof q->uname, "%s_%s", s->name, p->name);
     q->type = p->type;
-    static const int width[] = { 1, 2, 3, 4, 4, 16, 0 };
+    static const int width[] = { 1, 2, 3, 4, 4, 16, 0, 0 };
     q->count = p->type == CW_SURFACE_VEC4 && p->count > 1 ? p->count : 1;
     q->n = width[p->type] * q->count;
     if (q->count > 1 && !q->enames) {
       q->enames = cw_calloc((size_t)q->count, sizeof *q->enames, CW_MEM_RENDER);
       for (int k = 0; k < q->count; k++) snprintf(q->enames[k], sizeof q->enames[k], "%s_%s_%d", s->name, p->name, k);
     }
-    q->off = p->type == CW_SURFACE_TEXTURE ? s->ntex++ : s->nfloats;
+    q->off = is_tex(p->type) ? s->ntex++ : s->nfloats;
     s->nfloats += q->n;
   }
   s->defaults = cw_realloc(s->defaults, (size_t)CW_MAX(s->nfloats, 1) * sizeof(float), CW_MEM_RENDER);
@@ -195,7 +207,7 @@ bool cw_surface_register(const cw_surface_desc *d) {
     const cw_surface_param *p = &d->params[i];
     const sparam *q = &s->p[i];
     float *v = s->defaults + q->off;
-    if (p->type == CW_SURFACE_TEXTURE) continue;
+    if (is_tex(p->type)) continue;
     if (p->type == CW_SURFACE_MAT4) {
       for (int k = 0; k < 16; k++) v[k] = k % 5 == 0;
     } else {
@@ -325,10 +337,10 @@ static bool locate(const char *fn, const t3_material *m, const char *name, const
   return true;
 }
 static bool width_ok(const char *fn, surface *s, const sparam *p, int n) {
-  if (p->type != CW_SURFACE_TEXTURE && n == p->n) return true;
+  if (!is_tex(p->type) && n == p->n) return true;
   char what[128];
   snprintf(what, sizeof what, "%s: surface %s parameter %s takes %d float(s), not %d", fn, s->name, p->name, p->n, n);
-  complain(s, "%s%s", what, p->type == CW_SURFACE_TEXTURE ? " (a texture: cw_surface_set_texture)" : "");
+  complain(s, "%s%s", what, is_tex(p->type) ? " (a texture: cw_surface_set_texture)" : "");
   return false;
 }
 
@@ -360,15 +372,25 @@ bool cw_surface_set_at(t3_material *m, const char *name, const char *param, int 
   return true;
 }
 
-static bool texture_param(const char *fn, surface *s, int pi) {
-  if (s->p[pi].type == CW_SURFACE_TEXTURE) return true;
-  complain(s, "%s: surface parameter %s is not a texture", fn, s->p[pi].uname);
-  return false;
+static bool texture_param(const char *fn, surface *s, int pi, const t3_texture *t) {
+  if (!is_tex(s->p[pi].type)) {
+    complain(s, "%s: surface parameter %s is not a texture", fn, s->p[pi].uname);
+    return false;
+  }
+  /* a volume where the module reads texture3D, and only there: the program's binding has that dimension */
+  bool vol = s->p[pi].type == CW_SURFACE_TEXTURE3D;
+  if (t && t->is_3d != vol) {
+    complain(s, vol ? "%s: surface parameter %s is a volume (CW_SURFACE_TEXTURE3D): give it a t3_data3d_texture_new texture"
+                    : "%s: surface parameter %s is a 2D texture: a volume (t3_data3d_texture_new) goes in a CW_SURFACE_TEXTURE3D one",
+             fn, s->p[pi].uname);
+    return false;
+  }
+  return true;
 }
 bool cw_surface_set_texture(t3_material *m, const char *name, const char *param, t3_texture *t) {
   surface *s;
   int pi, ri;
-  if (!locate("cw_surface_set_texture", m, name, param, &s, &pi, &ri) || !texture_param("cw_surface_set_texture", s, pi)) return false;
+  if (!locate("cw_surface_set_texture", m, name, param, &s, &pi, &ri) || !texture_param("cw_surface_set_texture", s, pi, t)) return false;
   t3_texture **slot = &s->recs.data[ri].tex[s->p[pi].off];
   if (t) t3_retain(t);
   if (*slot) t3_release(*slot);
@@ -379,7 +401,7 @@ bool cw_surface_set_texture(t3_material *m, const char *name, const char *param,
 int cw_surface_get(const t3_material *m, const char *name, const char *param, float *out, int cap) {
   surface *s = find_surface(name);
   int pi = s ? find_param(s, param) : -1;
-  if (pi < 0 || s->p[pi].type == CW_SURFACE_TEXTURE) return 0;
+  if (pi < 0 || is_tex(s->p[pi].type)) return 0;
   const sparam *p = &s->p[pi];
   int ri = find_rec(s, m);
   const float *v = ri >= 0 && (s->recs.data[ri].set >> pi & 1) ? s->recs.data[ri].vals + p->off
@@ -394,7 +416,7 @@ void cw_surface_unset(t3_material *m, const char *name, const char *param) {
   if (pi < 0 || ri < 0) return;
   srec *r = &s->recs.data[ri];
   r->set &= ~(1u << pi);
-  if (s->p[pi].type == CW_SURFACE_TEXTURE && r->tex[s->p[pi].off]) t3_release(r->tex[s->p[pi].off]), r->tex[s->p[pi].off] = NULL;
+  if (is_tex(s->p[pi].type) && r->tex[s->p[pi].off]) t3_release(r->tex[s->p[pi].off]), r->tex[s->p[pi].off] = NULL;
 }
 
 bool cw_surface_set_global(const char *name, const char *param, const float *v, int n) {
@@ -408,7 +430,7 @@ bool cw_surface_set_global(const char *name, const char *param, const float *v, 
 bool cw_surface_set_global_texture(const char *name, const char *param, t3_texture *t) {
   surface *s;
   int pi;
-  if (!locate("cw_surface_set_global_texture", NULL, name, param, &s, &pi, NULL) || !texture_param("cw_surface_set_global_texture", s, pi)) return false;
+  if (!locate("cw_surface_set_global_texture", NULL, name, param, &s, &pi, NULL) || !texture_param("cw_surface_set_global_texture", s, pi, t)) return false;
   t3_texture **slot = &s->gtex[s->p[pi].off];
   if (t) t3_retain(t);
   if (*slot) t3_release(*slot);
@@ -445,7 +467,7 @@ static void snode_init(cw_node n, void *data) {
   if (!d->s) return;
   for (int i = 0; i < d->s->np; i++) {
     const sparam *p = &d->s->p[i];
-    if (p->type != CW_SURFACE_TEXTURE && p->n <= 4) memcpy(SLOT(d, i), d->s->defaults + p->off, (size_t)p->n * sizeof(float));
+    if (!is_tex(p->type) && p->n <= 4) memcpy(SLOT(d, i), d->s->defaults + p->off, (size_t)p->n * sizeof(float));
   }
   d->tex_uid = cw_calloc((size_t)CW_MAX(d->s->ntex, 1), sizeof *d->tex_uid, CW_MEM_RENDER);
   d->tex_res = cw_calloc((size_t)CW_MAX(d->s->ntex, 1), sizeof *d->tex_res, CW_MEM_RENDER);
@@ -539,19 +561,19 @@ static void snode_pre_render(cw_node n, void *data, double alpha) {
       }
       t3_texture *t = uid ? cw_res_texture(d->tex_res[p->off]) : NULL; /* (NULL while it loads: the surface's value) */
       for (int j = 0; j < d->pairs.count; j++) cw_surface_set_texture(d->pairs.data[j].clone, d->s->name, p->name, t);
-    } else if (p->n <= 4) {
+    } else if (p->type != CW_SURFACE_TEXTURE3D && p->n <= 4) {
       for (int j = 0; j < d->pairs.count; j++) cw_surface_set(d->pairs.data[j].clone, d->s->name, p->name, (const float *)(void *)SLOT(d, i), p->n);
     }
   }
 }
 
 static void node_type_make(surface *s, const char *type_name) {
-  static const cw_type types[] = { CW_T_FLOAT, CW_T_VEC2, CW_T_VEC3, CW_T_VEC4, CW_T_COLOR, CW_T_NONE, CW_T_RES };
+  static const cw_type types[] = { CW_T_FLOAT, CW_T_VEC2, CW_T_VEC3, CW_T_VEC4, CW_T_COLOR, CW_T_NONE, CW_T_RES, CW_T_NONE };
   cw_prop *props = cw_calloc((size_t)s->np + 1, sizeof *props, CW_MEM_RENDER);
   int k = 0;
   for (int i = 0; i < s->np; i++) {
     const sparam *p = &s->p[i];
-    if (p->type == CW_SURFACE_MAT4 || p->n > 4) continue; /* a matrix or an array is set from code */
+    if (p->type == CW_SURFACE_MAT4 || p->type == CW_SURFACE_TEXTURE3D || p->n > 4) continue; /* a matrix, an array or a volume is set from code */
     props[k++] = (cw_prop){ .name = cw_intern(p->name), .type = types[p->type], .flags = CW_PROP_DEFAULT,
                             .offset = (int)(sizeof(snode) + (size_t)i * 16),
                             .size = p->type == CW_SURFACE_TEXTURE ? (int)sizeof(uint64_t) : p->n * (int)sizeof(float),
@@ -582,4 +604,5 @@ void cw__surface_shutdown(void) {
       if (s->gtex[j]) t3_release(s->gtex[j]), s->gtex[j] = NULL;
   }
   if (white) t3_release(white), white = NULL;
+  if (white3d) t3_release(white3d), white3d = NULL;
 }
