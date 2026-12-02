@@ -369,8 +369,9 @@ async function runRomdev() {
   // --flash-from K (romdev): run to frame K-1 as below, then frames K..N in ONE frame({op:'flash'}) call
   const end = flashFrom ? flashFrom - 1 : frames;
   // RANGES, never a loop over frames: romdev is shared, and a request per frame flooded it (2026-11-09). Frames run in
-  // one frame step; a pad-only input script goes as ONE input sequence call (each entry held until the next); only a
-  // script with pointer or wheel entries takes calls per entry. The result's romdevCalls counts them.
+  // one frame step; an input script goes as ONE input sequence call (each entry held until the next, its pointer and
+  // wheel changes as steps of no frames), in calls of at most STEP_MAX frames; only a script with "@N cmd" requests
+  // takes calls per entry. The result's romdevCalls counts them.
   // input scripts are in the cart's LOGICAL pixels (as natively); the host's
   // pointer is in framebuffer pixels (cw_app_desc.render_scale): cw.view = [lw, lh, picture w, h, x, y]
   let sx = 1, sy = 1, ox = 0, oy = 0; // cw.view [4], [5]: the picture's origin (pixel_scale bars)
@@ -439,26 +440,50 @@ async function runRomdev() {
     if (r && r.keyboard === false) throw new Error(`romdev: ${what} held keys but the cart did not ask for a keyboard (WC_FLAG_KEYBOARD)`);
   };
   let mouse = null, touches = new Map();
+  // An entry's pointer and wheel changes, in the order they reach the host before its pad: the mouse (slot 0) when it
+  // moves, clicks or leaves, each finger that is down or lifts (slots 1-9), then the wheel's notches for its frame
+  const pointerChanges = (s) => {
+    const pointers = [];
+    if (s.mouse || mouse) {
+      const m = s.mouse || mouse, b = mouseMask(s.mouse);
+      pointers.push({ id: 0, x: fbx(m.x), y: fby(m.y), left: !!(b & 1), right: !!(b & 2), active: !!s.mouse });
+      mouse = s.mouse || null;
+    }
+    const now = new Map((s.touches || []).map((t) => [t.id, t]));
+    for (const [id, t] of new Map([...touches, ...now])) pointers.push({ id, x: fbx(t.x), y: fby(t.y), left: now.has(id), active: now.has(id) });
+    touches = now;
+    const w = wheelOf(s.wheel);
+    return { pointers, wheel: w && (w.x || w.y) ? { dx: Math.round(w.x * 120), dy: Math.round(w.y * 120) } : null };
+  };
   const live = script.filter((s) => s.frame <= end); // entries after the last frame never apply (as natively)
-  if (live.length && !timed.length && !live.some((s) => s.mouse || (s.touches || []).length || s.wheel != null)) {
+  if (live.length && !timed.length) {
     // the whole schedule as one sequence: entry i is held from frame s.frame (frames 1..s.frame-1 run before it) until the
-    // next entry, the last until the run's end; an entry a later one replaces in the same frame is never held
+    // next entry, the last until the run's end; an entry a later one replaces in the same frame holds no frames.
+    // Pointer and wheel changes ride in the same sequence as steps of no frames before the entry's pad: one pointer slot
+    // or the wheel a step (romdev's sequence step takes one pointer). A sequence step that names no keys releases them,
+    // so those steps hold the keys held until then, and the pad step changes them, as a pad set after the pointer op did.
     const steps = [];
+    let keysNow = {};
     if (live[0].frame - 1 > at) steps.push({ input: { ports: [{}] }, frames: live[0].frame - 1 - at });
     live.forEach((s, i) => {
+      const { pointers, wheel } = pointerChanges(s);
+      for (const pointer of pointers) steps.push({ input: { pointer, ...keysNow }, frames: 0 });
+      if (wheel) steps.push({ input: { wheel, ...keysNow }, frames: 0 });
       const from = Math.max(s.frame - 1, at), to = i + 1 < live.length ? Math.max(live[i + 1].frame - 1, at) : end;
-      if (to > from) steps.push({ input: { ports: romdevPad(s), ...romdevKeys(s) }, frames: to - from });
+      if (to > from) { steps.push({ input: { ports: romdevPad(s), ...romdevKeys(s) }, frames: to - from }); keysNow = romdevKeys(s); }
     });
     // (in calls of at most STEP_MAX frames, a step that crosses a call's end held on in the next)
     const calls = [];
     let cur = [], n = 0;
-    for (const st of steps)
+    for (const st of steps) {
+      if (!st.frames) { cur.push(st); continue; }
       for (let left = st.frames; left > 0;) {
         const k = Math.min(left, STEP_MAX - n);
         cur.push({ ...st, frames: k });
         left -= k, n += k;
         if (n >= STEP_MAX) calls.push(cur), (cur = []), (n = 0);
       }
+    }
     if (cur.length) calls.push(cur);
     for (const part of calls) {
       const r = await romdevCall('input', { op: 'sequence', steps: part }, session);
@@ -473,17 +498,9 @@ async function runRomdev() {
     const before = s.frame - 1;
     await stepTo(before);
     // pointer and wheel ops reset the held pad in romdev's host: send them first, the pad last
-    if (s.mouse || mouse) {
-      const m = s.mouse || mouse, b = mouseMask(s.mouse);
-      await romdevCall('input', { op: 'pointer', id: 0, x: fbx(m.x), y: fby(m.y), left: !!(b & 1), right: !!(b & 2), active: !!s.mouse }, session);
-      mouse = s.mouse || null;
-    }
-    const now = new Map((s.touches || []).map((t) => [t.id, t]));
-    for (const [id, t] of new Map([...touches, ...now]))
-      await romdevCall('input', { op: 'pointer', id, x: fbx(t.x), y: fby(t.y), left: now.has(id), active: now.has(id) }, session);
-    touches = now;
-    const w = wheelOf(s.wheel);
-    if (w && (w.x || w.y)) await romdevCall('input', { op: 'wheel', dx: Math.round(w.x * 120), dy: Math.round(w.y * 120) }, session);
+    const { pointers, wheel } = pointerChanges(s);
+    for (const p of pointers) await romdevCall('input', { op: 'pointer', ...p }, session);
+    if (wheel) await romdevCall('input', { op: 'wheel', ...wheel }, session);
     const setR = await romdevCall('input', { op: 'set', ports: romdevPad(s), ...romdevKeys(s) }, session);
     if (romdevKeys(s).keys && setR.keyboard === undefined) throw new Error(`romdev: the pad set at frame ${s.frame} dropped its keys (keys on romdev need romdev 0.155.0 or later)`);
     keysLanded(setR, `the pad set at frame ${s.frame}`);
