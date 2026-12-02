@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.94.1 (2026-12-02)
+
+### Fixed
+
+- **`tests/gate.mjs` died on a gate with no host left to run it**: a gate whose `hosts` is romdev alone, in a tree whose app has no dual cart (`build/cart-wgpu/carts/<app>.wasc`; only `build/native` current, or a cart build that failed or was skipped for one game), ran nothing, and the run threw "Cannot read properties of undefined (reading 'shot')", losing every gate after it. Such a gate now fails, named: `FAIL <gate>: no host can run it (its hosts [...]; romdev needs build/cart-wgpu/carts/<app>.wasc)`, and the gates after it run; a gate left with no run to judge fails with "no run to compare against" instead of throwing. The note for a dropped romdev leg names the missing cart. Gate `gate-romdev-only` gains a romdev-only gate with no cart; its new control, `CW_TEST_GATE_NO_HOST_CHECK=1` (no check, as before), must fail.
+- **`tools/run-cart.mjs` never stopped a native run stuck inside one frame**: at `CW_RUN_TIMEOUT_MS` the app got SIGTERM alone, which the engine catches to set the quit flag its frame loop reads, so an app spinning inside a frame never exited and the run (and a gate run or pool job around it) waited forever. The app now gets SIGTERM at the timeout and SIGKILL `CW_RUN_KILL_GRACE_MS` later (default 5 s), and the run fails as "timed out", saying when it had to be killed. A run-cart stopped from outside also ends its native app while it runs now (the run no longer blocks the signal handler). Gate `run-cart-timeout` (no GPU: a stand-in app that catches SIGTERM as the engine does and spins); its control, `CW_TEST_RUNCART_TERM_ONLY=1` (SIGTERM alone, as before), must hang.
+
 ## v0.94.0 (2026-12-01)
 
 ### Added

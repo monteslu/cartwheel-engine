@@ -8,8 +8,11 @@
 //   (1) a run of four gates: ro-pass passes, ro-fail fails naming "romdev t.ok = 1, expected 2", ro-blind (a control
 //       with nothing different) fails with CONTROL PASSED, ro-after (after them) still runs and passes; every run,
 //       controls too, went to romdev, and ro-pass's control got its controlEnv
-// CONTROL, which must fail: (1)'s ro-pass with CW_TEST_GATE_NATIVE_REF=1 (the native run alone is the reference,
-// as before).
+//   (2) a romdev-only gate whose app has no cart (ro-nocart: no build/cart-wgpu/carts/nocart.wasc, as in a tree with
+//       only build/native current) has no host left: it fails naming the missing cart, nothing runs for it, and
+//       ro-after, after it, still runs and passes (before v0.94.1 the run threw reading the reference's shot)
+// CONTROLS, which must fail: (1)'s ro-pass with CW_TEST_GATE_NATIVE_REF=1 (the native run alone is the reference,
+// as before); (2) with CW_TEST_GATE_NO_HOST_CHECK=1 (no check for a gate with no host, as before v0.94.1).
 //
 //   node tests/gate-romdev-only.mjs
 import { spawnSync } from 'node:child_process';
@@ -43,6 +46,7 @@ writeFileSync(join(PROJ, 'tests', 'ro-gates.json'), JSON.stringify([
   gateOf('ro-pass'),
   gateOf('ro-fail', { expect: { 't.ok': 2 } }),
   gateOf('ro-blind', { controlEnv: {} }),
+  gateOf('ro-nocart', { app: 'nocart' }),
   gateOf('ro-after'),
 ], null, 1));
 
@@ -66,9 +70,13 @@ ok(/^ok {3}ro-pass \(romdev\)$/m.test(r.out), `(1) ro-pass passes on its romdev 
 ok(/^FAIL ro-fail\n {2}romdev t\.ok = 1, expected 2$/m.test(r.out), '(1) ro-fail fails naming its expectation');
 ok(/^FAIL ro-blind\n {2}CONTROL PASSED/m.test(r.out), '(1) ro-blind fails: its control cannot be told apart');
 ok(/^ok {3}ro-after \(romdev\)$/m.test(r.out), '(1) ro-after, after them, still runs and passes');
-ok(r.code === 1, `(1) the run exits 1 (two gates failed): exit ${r.code}`);
+ok(r.code === 1, `(1) the run exits 1 (three gates failed): exit ${r.code}`);
+ok(/^FAIL ro-nocart: no host can run it \(its hosts \["romdev"\]; romdev needs build\/cart-wgpu\/carts\/nocart\.wasc\)$/m.test(r.out), '(2) ro-nocart fails naming its missing cart');
+ok(!/TypeError/.test(r.out), '(2) no TypeError in the run');
 ok(r.runs.length === 8 && r.runs.every((l) => l.startsWith('romdev ')), `(1) every run went to romdev: [${r.runs.join('; ')}]`);
 ok(r.runs.includes('romdev 9 {"T_SEED":"1","T_DROP":"1"}'), '(1) ro-pass\'s control ran 9 frames with its controlEnv as the cart\'s env');
+const n = gate(['ro-nocart', 'ro-after'], { CW_TEST_GATE_NO_HOST_CHECK: '1' });
+mustFail(!(n.code === 1 && /^FAIL ro-nocart: no host can run it/m.test(n.out) && /^ok {3}ro-after/m.test(n.out)), `CW_TEST_GATE_NO_HOST_CHECK=1 (no check for a gate with no host): exit ${n.code}, ${n.out.trim().split('\n').filter((l) => /TypeError|ro-nocart|ro-after/.test(l)).slice(0, 2).join(' | ')}`);
 const c = gate(['ro-pass'], { CW_TEST_GATE_NATIVE_REF: '1' });
 mustFail(!(c.code === 0 && /^ok {3}ro-pass/m.test(c.out)), `CW_TEST_GATE_NATIVE_REF=1 (the native run alone as the reference): exit ${c.code}, ${c.out.trim().split('\n').filter((l) => /TypeError|ok {3}ro-pass|FAIL/.test(l)).slice(0, 2).join(' | ')}`);
 process.exit(fail ? 1 : 0);

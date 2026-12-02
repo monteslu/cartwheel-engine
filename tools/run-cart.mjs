@@ -197,6 +197,33 @@ function checkWgpuState(where, state) {
   if (state['cw.gpu.errors']) throw new Error(`${where}: ${state['cw.gpu.errors']} WebGPU error(s) (see the log)`);
 }
 
+// spawnSync's result shape ({ status, signal, stdout, stderr, error }) from an async run bounded by a timeout:
+// SIGTERM at the timeout, SIGKILL `grace` ms later if it is still running (error.code ETIMEDOUT either way;
+// `killed` = the grace it ignored when it had to be killed)
+function runTimed(exe, env, timeout, grace) {
+  return new Promise((res) => {
+    const child = spawn(exe, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '', timedOut = false, killed = 0, spawnError = null, killTimer = null;
+    child.stdout.setEncoding('utf8').on('data', (d) => (stdout += d));
+    child.stderr.setEncoding('utf8').on('data', (d) => (stderr += d));
+    const termTimer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => { killed = grace; child.kill('SIGKILL'); }, grace);
+    }, timeout);
+    child.on('error', (e) => {
+      spawnError = e;
+      // never started (ENOENT, EACCES): no close may follow
+      if (child.pid === undefined) { clearTimeout(termTimer); res({ status: null, signal: null, stdout, stderr, error: e, killed }); }
+    });
+    child.on('close', (status, signal) => {
+      clearTimeout(termTimer); clearTimeout(killTimer);
+      const error = timedOut ? Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }) : spawnError;
+      res({ status, signal, stdout, stderr, error, killed });
+    });
+  });
+}
+
 async function runNative() {
   // SDL's dummy audio driver: the same SDL device + callback path, without
   // depending on the desktop sound server (it intermittently refused to open,
@@ -243,9 +270,16 @@ async function runNative() {
   env.CW_ASSETS = args.assets || (existsSync(nativeExe + '.assets') ? nativeExe + '.assets' : join(ROOT, 'samples', app, 'assets'));
   // CW_RUN_TIMEOUT_MS: how long one native run may take (default 2 minutes; software rendering in CI is slower)
   const timeout = +(process.env.CW_RUN_TIMEOUT_MS || 120000);
-  const r = spawnSync(nativeExe, [], { env, encoding: 'utf8', timeout });
+  // At the timeout the app gets SIGTERM, then SIGKILL after CW_RUN_KILL_GRACE_MS (default 5 s). The engine catches
+  // SIGTERM and only sets the quit flag its frame loop reads, so an app stuck inside one frame never quit, and
+  // spawnSync (SIGTERM alone) waited on it forever: the gate run and its pool job hung (v0.94.1). Async, so a
+  // run-cart stopped from outside also reaches its signal handler (killTree) while the app runs.
+  // CW_TEST_RUNCART_TERM_ONLY=1: SIGTERM alone through spawnSync, as before (tests/run-cart-timeout.mjs's control)
+  const r = process.env.CW_TEST_RUNCART_TERM_ONLY === '1'
+    ? spawnSync(nativeExe, [], { env, encoding: 'utf8', timeout })
+    : await runTimed(nativeExe, env, timeout, +(process.env.CW_RUN_KILL_GRACE_MS || 5000));
   // a run stopped by the timeout may still exit 0 (the engine quits cleanly on SIGTERM): that is a failure
-  if (r.error) throw new Error(`native: ${r.error.code === 'ETIMEDOUT' ? `timed out after ${timeout} ms (CW_RUN_TIMEOUT_MS)` : r.error.message}: ${r.stderr || ''}`);
+  if (r.error) throw new Error(`native: ${r.error.code === 'ETIMEDOUT' ? `timed out after ${timeout} ms (CW_RUN_TIMEOUT_MS)${r.killed ? `, killed (SIGKILL) when it ignored SIGTERM for ${r.killed} ms` : ''}` : r.error.message}: ${r.stderr || ''}`);
   if (r.status !== 0) throw new Error(`native exited ${r.status ?? r.signal}: ${r.stderr}`);
   if (args.log) writeFileSync(resolve(args.log), r.stderr || '');
   if (args['end-out']) writeFileSync(resolve(args['end-out']), (r.stdout || '').split('\n').filter((l) => l.startsWith('{')).join('\n') + '\n');

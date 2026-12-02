@@ -73,7 +73,7 @@ const usesHosts = (hosts) => hosts.filter((h) => !(noChromium && h === 'chromium
 const dualCart = (app) => existsSync(join(PROJ, 'build', 'cart-wgpu', 'carts', `${app}.wasc`));
 const glHosts = (hosts, name, app) => usesHosts(hosts).filter((h) => !['chromium', 'wcnative'].includes(h)).filter((h) => {
   if (h !== 'romdev' || dualCart(app)) return true;
-  console.log(`note ${name}: no romdev leg (${app} is a native-only test binary: it has no cart)`);
+  console.log(`note ${name}: no romdev leg (no cart build/cart-wgpu/carts/${app}.wasc: a native-only test binary has none, or the cart build is missing)`);
   return false;
 });
 // --gates-file a.json,b.json (or CW_GATES_FILE): gate files in the project's tests/ in place of gates.json, so a
@@ -526,6 +526,15 @@ for (const g of gates) {
   const eligible = g.hosts || defaults; // --hosts narrows the set; it never adds a host a gate cannot run on
   const hosts = glHosts((hostsArg ? hostsArg.filter((h) => eligible.includes(h)) : eligible).filter((h) => !(g.skip || []).includes(h)), g.name, g.app);
   if (chromiumOnly && !hosts.includes('chromium')) continue;
+  // no host left to run it (a romdev-only gate whose app has no dual cart: a tree with only build/native current, or a
+  // cart build that failed or was skipped for one game): a named failure, and the gates after it still run (before
+  // v0.94.1 the run threw reading the missing reference's shot and every later gate was lost).
+  // CW_TEST_GATE_NO_HOST_CHECK=1: the check left out, as before (tests/gate-romdev-only.mjs's control)
+  if (!hosts.length && process.env.CW_TEST_GATE_NO_HOST_CHECK !== '1') {
+    failed++;
+    console.log(`FAIL ${g.name}: no host can run it (its hosts ${JSON.stringify(eligible)}${g.skip ? `, skip ${JSON.stringify(g.skip)}` : ''}${hostsArg ? `, --hosts ${hostsArg.join(',')}` : ''}; romdev needs build/cart-wgpu/carts/${g.app}.wasc)`);
+    continue;
+  }
   warnDropped(g.name, hosts);
   const common = ['--app', g.app, '--frames', String(g.frames), ...(g.frameHz ? ['--frame-hz', String(g.frameHz)] : []), ...envArg(g.env)];
   if (g.input) common.push('--input', join(PROJ, 'tests', g.input));
@@ -543,6 +552,7 @@ for (const g of gates) {
   const ref = results.find((r) => r.h === 'native') ?? (process.env.CW_TEST_GATE_NATIVE_REF === '1' ? undefined : results.find((r) => r.code === 0));
   const problems = [];
   for (const r of results) if (r.code !== 0) problems.push(`${r.h}: run failed: ${r.err.trim().split('\n').slice(-3).join(' | ')}`);
+  if (!ref && !problems.length && process.env.CW_TEST_GATE_NO_HOST_CHECK !== '1') problems.push('no run to compare against');
   if (!problems.length) {
     const refImg = readImage(ref.shot);
     const refState = JSON.parse(readFileSync(ref.state, 'utf8'));
