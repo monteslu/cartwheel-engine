@@ -321,6 +321,11 @@ static int tag_verdict(const t3_material *mat) {
   return v;
 }
 
+bool cw__gi_composes(const t3_material *m) {
+  int v = tag_verdict(m);
+  return v == TAG_HAS || v == TAG_ADD;
+}
+
 /* CW_TEST_GI_NO_PART=1: no material gets the part (the control of tests/gi-probe.mjs's forward-cascades
  * check: the probe then reaches nothing)
  * (getenv, not cw_test_env: the switch must hold from the first frame, when the materials are first tagged;
@@ -479,8 +484,8 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   gi_view v = cw__gi_view(ctx);
   bool want = ctx->settings->ssr || ctx->settings->ssgi;
   g->tagged_now = true;
-  g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1);
-  g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2);
+  g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1, ctx->settings->ssgi);
+  g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
   g->tagged_now = false;
   /* The first render of a frame draws the sun's shadow maps (the view armed them). The probe faces and the G-buffer
    * hold them (their renders draw only a map never drawn before, the first frame's, with the objects a probe's cull_mask

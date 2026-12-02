@@ -116,8 +116,10 @@ typedef struct gi_view { int k; int rect[4]; int hw, hh; } gi_view;
 gi_view cw__gi_view(const cw_pass_ctx *ctx);
 /* a persistent target's name for view k (k > 0 gets ".k") */
 const char *cw__gi_rt_name(const char *base, int k, char out[40]);
-/* draw view v's G-buffer (mode 1) or diffuse colour (mode 2) */
-bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode);
+/* draw view v's G-buffer (mode 1) or diffuse colour (mode 2); with lambert (SSGI on) opaque Lambert materials draw into it too */
+bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert);
+/* the gi part composes with m's extension (none, the lighting parts, surfaces): cw__gi_tag's rule, for any material kind */
+bool cw__gi_composes(const t3_material *m);
 void cw__gi_add_ssgi_pass(cw_pipeline *p);
 
 #endif

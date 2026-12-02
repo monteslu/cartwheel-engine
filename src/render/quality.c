@@ -807,6 +807,14 @@ int cw_quality_scope_count(void) { return n_scopes; }
 
 /* ── what the renderer asks ───────────────────────────────────────── */
 
+/* CW_TEST_SSGI_IGNORE_PRESETS=1: ssgi_presets read as Ultra only, as before it existed (the control of
+ * tests/ssgi-lambert.mjs's below-Ultra check) */
+static bool ssgi_opt_in_ignored(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_SSGI_IGNORE_PRESETS"); v = e && atoi(e); }
+  return v;
+}
+
 void cw__quality_post(cw_post_settings *s) {
   const effects *e = fx();
   if (s->ssao) {
@@ -831,8 +839,18 @@ void cw__quality_post(cw_post_settings *s) {
     if (e->motion_blur <= 0) s->motion_blur = false;
     else s->motion_blur_samples = CW_CLAMP((int)((float)s->motion_blur_samples * e->motion_blur + 0.5f), 1, 32);
   }
-  /* SSGI: Ultra only (several ms of an integrated GPU even at half resolution) */
-  if (s->ssgi && !e->ssgi) s->ssgi = false;
+  /* SSGI: Ultra only (several ms of an integrated GPU even at half resolution), unless the game names a lower preset
+   * (ssgi_presets): there it keeps its values, capped below High (one slice; 8, 6, 4 steps at most) */
+  if (s->ssgi && !e->ssgi) {
+    int lowest = CW_QUALITY_ULTRA - CW_CLAMP((int)s->ssgi_presets, 0, CW_QUALITY_ULTRA), level = ev(CW_GFX_EFFECTS);
+    if (ssgi_opt_in_ignored()) lowest = CW_QUALITY_ULTRA;
+    if (level < lowest) s->ssgi = false;
+    else if (level < CW_QUALITY_HIGH) {
+      static const int STEPS[CW_QUALITY_HIGH] = { [CW_QUALITY_VERY_LOW] = 4, [CW_QUALITY_LOW] = 6, [CW_QUALITY_MEDIUM] = 8 };
+      s->ssgi_slices = CW_MIN(s->ssgi_slices, 1);
+      s->ssgi_steps = CW_MIN(s->ssgi_steps, STEPS[level]);
+    }
+  }
   if (s->bloom && e->bloom_levels < 0) s->bloom = false;
   else if (s->bloom && e->bloom_levels > 0 && s->bloom_levels > e->bloom_levels) s->bloom_levels = e->bloom_levels;
   int aa = ev(CW_GFX_AA);

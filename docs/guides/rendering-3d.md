@@ -457,7 +457,7 @@ High draws exactly what the scene's PostProcess and lights ask for, the same fra
 | explosion lights | 0 | 0.25 | 0.5 | 1 | 1 |
 | skin shading | plain | plain | on | on | on |
 | lighting model (`cw_quality_scale("shading")`) | plain | full | full | full | full |
-| SSR; depth of field; SSGI | off; off; off | off; off; off | half; on; off | as authored; on; off | x1.5; on; on |
+| SSR; depth of field; SSGI | off; off; off (SSGI: 1 x 4 with `ssgi_presets` EVERY_PRESET) | off; off; off (SSGI: 1 x 6 from FROM_LOW) | half; on; off (SSGI: 1 x 8 from FROM_MEDIUM) | as authored; on; off (SSGI: as authored from FROM_HIGH) | x1.5; on; on |
 | HRTF voices | 0.25 | 0.25 | 0.5 | 1 | 1 |
 | water | Low's grid halved, no reflection, refraction or caustics | as before | as before | as before | as before |
 | terrain | the low layer set, the near ring at Low's reach, each layer read once, the coarser levels from 0.6 of their distance | the low layer set, the near ring at Low's reach | | | |
@@ -664,10 +664,30 @@ Screen-space reflections and bounce light are PostProcess settings on top of the
 
 Both read a G-buffer the "gi" pass draws after the probes: the scene a second time at half resolution with a program of its own (the "gibuf" shading part) that writes the view normal, roughness and metalness instead of the lit colour and does no lighting (and, for SSGI, a third time for the diffuse colour). Only surfaces with the part (every Standard and Physical material of a tree with a probe, a grid, SSR or SSGI) are in it; anything else is not reflected and gets no bounce light. The G-buffer draws holding the shadow maps (it reads none of them): the view's own render draws them, once a frame.
 
+**Lambert worlds with baked light.** With `ssgi` on, every opaque MeshLambertMaterial is in the G-buffer too: its view normal (normal map included), roughness 1 and metalness 0 (so SSR never reflects in it), and its diffuse colour (the colour, its map and the vertex colours; a light map and emissive are light, not colour, and stay out). Its lit program is untouched: the gi part does not go on it, so the probes and the grid do not light it. A world that brings its own light, a light map, emissive used as baked light or a surface of the game's own that writes its baked light as emissive (cartwheel/surface.h; its G-buffer program is the surface then gibuf, `x<surface>_gibuf`), then gets the composite r187's example draws: its lit colour, baked light and all, times the AO, plus the bounce light times its diffuse colour. The bounce comes from what the screen shows lit, so a glowing red wall throws red onto a grey ceiling. A Lambert material whose extension the gi part does not compose with (one that is not a surface or a lighting part) stays out, as a Standard one does. The G-buffer states are `lambert+...+xgibuf`, which the survey finds like any other (`tools/programs.mjs`, every preset).
+
+**SSGI below Ultra.** SSGI is an Ultra effect by default. A game whose look leans on it names the lowest effects preset it keeps it on, `ssgi_presets` (PostProcess property, `cw_post_settings.ssgi_presets`): `ULTRA_ONLY` (the default), `FROM_HIGH`, `FROM_MEDIUM`, `FROM_LOW` or `EVERY_PRESET`. Below Ultra the game's values are kept but capped, at half resolution on every preset:
+
+| `ssgi` with `ssgi_presets` | Very Low | Low | Medium | High | Ultra |
+|---|---|---|---|---|---|
+| ULTRA_ONLY (the default) | off | off | off | off | as authored |
+| FROM_HIGH | off | off | off | as authored | as authored |
+| FROM_MEDIUM | off | off | 1 slice, 8 steps at most | as authored | as authored |
+| FROM_LOW | off | 1 slice, 6 steps at most | 1 slice, 8 steps at most | as authored | as authored |
+| EVERY_PRESET | 1 slice, 4 steps at most | 1 slice, 6 steps at most | 1 slice, 8 steps at most | as authored | as authored |
+
+```
+[node name="Post" parent="." type="PostProcess"]
+ssgi = true
+ssgi_presets = FROM_MEDIUM
+```
+
+`samples/ssgi_lambert` is such a world: a room of light-mapped Lambert walls, a red wall glowing by its emissive, a green one by a surface, a block on the floor, no real-time light; on Medium SSGI grounds the block in AO and tints the ceiling by the walls (gate `ssgi-lambert`). `CW_TEST_SSGI_NO_LAMBERT=1` leaves Lambert materials out of the G-buffer and `CW_TEST_SSGI_IGNORE_PRESETS=1` reads `ssgi_presets` as Ultra only (its controls).
+
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | SSR | off | half the march steps | as authored | 1.5 x the steps |
-| SSGI | off | off | off | as authored |
+| SSGI | off (unless `ssgi_presets`) | off (unless `ssgi_presets`) | off (unless `ssgi_presets`) | as authored |
 
 The cost, GPU ms per frame on an AMD Radeon 890M (integrated) at 1280 x 720, `samples/gi_room` through `tests/gi-perf.mjs` (GL, the probes' pass averaged over frames with and without a capture). Measured on a loaded machine (load 18, the GPU's clock lower than on a quiet one: the frame without probes took 2.85 ms here and 1.8 on a quiet machine, so read the rows against that one; [Profiling](guide:profiling) says why):
 

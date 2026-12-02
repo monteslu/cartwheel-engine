@@ -6,7 +6,8 @@
  *      RGBA16F target with the gi shading part in its G-buffer mode
  *      (gi_shading.mjs: view normal octahedral in rg, roughness, metalness;
  *      r187's example takes them from MRT attachments). Only surfaces
- *      carrying the gi part draw; everything else is hidden for it, and its
+ *      carrying the gi part draw (and, with SSGI on, opaque Lambert materials);
+ *      everything else is hidden for it, and its
  *      pixels stay metalness 0 (no reflection).
  *   2. Trace (half resolution): from each metallic pixel the reflection ray
  *      is marched across the screen against the full-resolution depth,
@@ -420,42 +421,90 @@ static bool splice(char *out, size_t cap, const char *src, const char *const *fi
 /* ── the G-buffer draw ──────────────────────────────────────────────── */
 
 /* hide every drawable whose materials do not all carry the gi part (or that
- * blend), for the G-buffer draw; restored after */
+ * blend), for the G-buffer draw; restored after. With SSGI on, an opaque Lambert material counts too: it has no gi
+ * part (its lit program stays as it is: probes and the grid do not light it), and draws the G-buffer's program for the
+ * draw (gb_lambert) */
 typedef struct gb_hidden { t3_object *o; } gb_hidden;
 typedef CW_ARRAY(gb_hidden) gb_list;
-static void gb_walk(t3_object *o, gb_list *out) {
-  bool drawable = o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH || o->type == T3_SPRITE ||
-                  o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS || o->type == T3_LINE_LOOP;
+typedef struct gb_lam { t3_material *m; uint16_t ext; } gb_lam; /* a Lambert material switched, and its own extension */
+typedef struct gb_ctx {
+  gb_list hidden;
+  bool lambert;           /* Lambert materials draw into the G-buffer (SSGI on) */
+  CW_ARRAY(gb_lam) lams;  /* those switched to their G-buffer program for this draw */
+  uint16_t ids[8];        /* the G-buffer extensions they were switched to (one a surface, at most a few) */
+  int n_ids;
+} gb_ctx;
+
+/* CW_TEST_SSGI_NO_LAMBERT=1: Lambert materials stay out of the G-buffer, as before (the control of
+ * tests/ssgi-lambert.mjs's Lambert checks) */
+static bool no_lambert(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_SSGI_NO_LAMBERT"); v = e && atoi(e); }
+  return v;
+}
+/* a Lambert material the G-buffer holds: opaque, and an extension the gi part would compose with (none, the lighting
+ * parts, surfaces): the same rule as a Standard material's tagging (cw__gi_tag), so the G-buffer program is the
+ * material's surface parts and gibuf */
+static bool lam_ok(const t3_material *m) {
+  return m->type == T3_MESH_LAMBERT_MATERIAL && !m->transparent && cw__gi_composes(m);
+}
+static bool gb_keep(const t3_mesh *m, bool lambert) {
+  for (int i = 0; i < m->material_count; i++) {
+    const t3_material *mt = m->materials[i];
+    if (!mt || mt->transparent) return false;
+    if (!cw_shading_has(mt, "gi") && !(lambert && lam_ok(mt))) return false;
+  }
+  return true;
+}
+static uint16_t gbuf_ext(t3_material *m);
+static void ext_switch(t3_material *m, uint16_t id);
+/* a kept mesh's Lambert materials draw the G-buffer program: switched once each (a material shared by many meshes is
+ * already on one of the draw's G-buffer extensions), put back after the draw */
+static void gb_lambert(gb_ctx *c, const t3_mesh *m) {
+  if (!c->lambert) return;
+  for (int i = 0; i < m->material_count; i++) {
+    t3_material *mt = m->materials[i];
+    if (mt->type != T3_MESH_LAMBERT_MATERIAL) continue;
+    bool done = false;
+    for (int k = 0; k < c->n_ids && !done; k++) done = mt->extension == c->ids[k];
+    if (done) continue;
+    uint16_t id = gbuf_ext(mt);
+    cw_array_push(&c->lams, ((gb_lam){ mt, mt->extension }));
+    ext_switch(mt, id);
+    bool known = false;
+    for (int k = 0; k < c->n_ids && !known; k++) known = c->ids[k] == id;
+    if (!known && c->n_ids < 8) c->ids[c->n_ids++] = id;
+  }
+}
+static bool mesh_drawable(const t3_object *o) {
+  return o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH;
+}
+static void gb_walk(t3_object *o, gb_ctx *c) {
+  bool drawable = mesh_drawable(o) || o->type == T3_SPRITE || o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS ||
+                  o->type == T3_LINE_LOOP;
   if (drawable && o->visible) {
-    bool keep = o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH;
-    if (keep) {
-      const t3_mesh *m = (const t3_mesh *)o;
-      for (int i = 0; i < m->material_count && keep; i++)
-        keep = m->materials[i] && cw_shading_has(m->materials[i], "gi") && !m->materials[i]->transparent;
-    }
+    bool keep = mesh_drawable(o) && gb_keep((const t3_mesh *)o, c->lambert);
     if (!keep) {
       o->visible = false;
-      cw_array_push(out, (gb_hidden){ o });
+      cw_array_push(&c->hidden, (gb_hidden){ o });
       return;
     }
+    gb_lambert(c, (const t3_mesh *)o);
   }
-  for (int i = 0; i < o->child_count; i++) gb_walk(o->children[i], out);
+  for (int i = 0; i < o->child_count; i++) gb_walk(o->children[i], c);
 }
 
 /* the same from the gi pass's index of the scene (cw__gi_tag_indexed, current): no walk of every node. A drawable
  * under a hidden one may be hidden too (gb_walk does not go below it): it draws nothing either way, and comes back */
-static bool gb_keep(const t3_mesh *m) {
-  for (int i = 0; i < m->material_count; i++)
-    if (!m->materials[i] || !cw_shading_has(m->materials[i], "gi") || m->materials[i]->transparent) return false;
-  return true;
-}
-static void gb_indexed(const gi_tree *g, gb_list *out) {
+static void gb_indexed(const gi_tree *g, gb_ctx *c) {
+  gb_list *out = &c->hidden;
   for (int i = 0; i < g->ix.count; i++) {
     t3_object *o = &g->ix.data[i].m->base;
-    if (o->visible && !gb_keep(g->ix.data[i].m)) {
+    if (!o->visible) continue;
+    if (!gb_keep(g->ix.data[i].m, c->lambert)) {
       o->visible = false;
       cw_array_push(out, (gb_hidden){ o });
-    }
+    } else gb_lambert(c, g->ix.data[i].m);
   }
   for (int i = 0; i < g->ix_other.count; i++) {
     t3_object *o = g->ix_other.data[i];
@@ -511,7 +560,7 @@ static void ext_switch(t3_material *m, uint16_t id) {
   if (m->extension != id) m->extension = id, m->version++;
 }
 
-bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
+bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert) {
   t3_renderer *r = ctx->renderer;
   int w = v->hw, h = v->hh;
   cw_rt *rt = mode == 2 ? &g->albedo[v->k] : &g->gbuf[v->k];
@@ -528,12 +577,13 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
     g->gbuf_hook = r;
   }
   if (!g->tagged_now) cw__gi_tag(g, &ctx->scene3d->base); /* (the gi pass tagged it just before) */
-  gb_list hidden = { 0 };
+  gb_ctx gc = { .lambert = lambert && !no_lambert() };
   /* CW_TEST_GBUF_WALK=1: the scene walked each time, as before (a control) */
   static int walk = -1;
   if (walk < 0) { const char *e = getenv("CW_TEST_GBUF_WALK"); walk = e && atoi(e); }
-  if (!walk && g->tagged_now && cw__gi_index_current(g, ctx->scene3d)) gb_indexed(g, &hidden);
-  else gb_walk(&ctx->scene3d->base, &hidden);
+  if (!walk && g->tagged_now && cw__gi_index_current(g, ctx->scene3d)) gb_indexed(g, &gc);
+  else gb_walk(&ctx->scene3d->base, &gc);
+  gb_list hidden = gc.hidden;
   /* every material of the G-buffer draws the lighting-free "gibuf" program (gibuf.mjs); their own
    * extensions are put back after */
   /* (a surface of the game's own stays on, before gibuf: it moves the vertices, cuts the holes and sets the normal
@@ -608,6 +658,8 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
   g->mode = 0;
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
+  for (int i = 0; i < gc.lams.count; i++) ext_switch(gc.lams.data[i].m, gc.lams.data[i].ext);
+  cw_array_free(&gc.lams);
   sc->has_background = had_bg;
   if (bg) t3_scene_set_background_texture(sc, bg), t3_release(bg);
   for (int i = 0; i < hidden.count; i++) hidden.data[i].o->visible = true;
@@ -632,7 +684,7 @@ void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo) {
   cw__show_keep keep;
   cw__scene_show_all(sc, &keep);
   bool ok = g->gbuf_ok[v.k], ok2 = g->albedo_ok[v.k];
-  if (cw__gi_gbuffer(ctx, g, &v, 1) && albedo) cw__gi_gbuffer(ctx, g, &v, 2);
+  if (cw__gi_gbuffer(ctx, g, &v, 1, albedo) && albedo) cw__gi_gbuffer(ctx, g, &v, 2, true);
   g->gbuf_ok[v.k] = ok, g->albedo_ok[v.k] = ok2;
   cw__scene_show_restore(&keep);
   cw__gi_untag_from(ctx->tree, n0);

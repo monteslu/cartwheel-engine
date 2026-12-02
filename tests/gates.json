@@ -57,6 +57,11 @@
     "note": "gi_room at the Ultra preset: 256-pixel probe captures and screen-space bounce light (SSGI runs only on Ultra) on every host; the control turns SSGI off"
   },
   {
+    "name": "ssgi-lambert",
+    "script": "tests/ssgi-lambert.mjs",
+    "note": "SSGI on Lambert materials with baked light, below Ultra when the game asks (ssgi_lambert natively on GL and WebGPU): on Medium with ssgi_presets FROM_MEDIUM the Lambert floor darkens at the ball's foot and along the back wall (AO) and the ceiling turns red by the red wall and green by the green one (bounce), against ssgi off; ULTRA_ONLY on Medium draws the ssgi-off frame and on Ultra still draws SSGI; a room of Standard materials draws the same pixels with and without Lambert in the G-buffer. Controls: CW_TEST_SSGI_NO_LAMBERT=1 fails the AO and bounce checks, CW_TEST_SSGI_IGNORE_PRESETS=1 fails the below-Ultra check, the Lambert room differs with and without Lambert in the G-buffer"
+  },
+  {
     "name": "gi-probe-check",
     "webgpu": { "vsGl": 0.005, "controls": [{ "env": { "GI_PROBE": "0" } }] },
     "app": "gi_probe_check",
