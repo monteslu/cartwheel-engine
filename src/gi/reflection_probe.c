@@ -483,7 +483,8 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* the G-buffer from the scene pass's MRT output where it can (gi_mrt.c), decided by the frame's first view: the
    * tagging below puts the gimrt part on the gi materials while it is on, and takes it off after */
   bool want = ctx->settings->ssr || ctx->settings->ssgi;
-  if (!later_view) g->mrt_on = want && cw__gi_mrt_possible(ctx);
+  /* (SSGI keeps the draws of its own: its diffuse colour is one, and the two must see the same surfaces) */
+  if (!later_view) g->mrt_on = ctx->settings->ssr && !ctx->settings->ssgi && cw__gi_mrt_possible(ctx);
   if (g->mrt_on && g->mrt_hook != ctx->renderer) {
     cw_shading_part(ctx->renderer, "gimrt", mrt_fill, NULL); /* (no values: the part only adds the program's output) */
     cw_shading_part_batching(ctx->renderer, "gimrt", true);

@@ -12,8 +12,8 @@
  * WebGPU device) and the frame is not a split screen drawn in one pass. A multisampled scene gets a multisampled
  * attachment, resolved as the colour is (WebGPU: by the pass; GL: a renderbuffer blitted after the scene's render).
  * Elsewhere the G-buffer is a draw of its own, as before.
- * CW_TEST_GI_MRT=0 keeps the draw of its own everywhere (a control). SSGI's diffuse colour is still a draw of its own
- * (cw__gi_gbuffer mode 2). */
+ * CW_TEST_GI_MRT=0 keeps the draw of its own everywhere (a control). With SSGI on both stay draws of their own, as
+ * before: its diffuse colour is one (cw__gi_gbuffer mode 2), and the normals it reads must come from the same draw. */
 #include <stdlib.h>
 #include <string.h>
 
