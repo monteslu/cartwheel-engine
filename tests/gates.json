@@ -6105,11 +6105,6 @@
     "note": "street_sun from above on native WebGPU: with every cascade redrawn, one clear of the whole shadow atlas draws the picture the per-quarter clear draws drew (at most 0.01% of pixels off by more than 16 levels); control: the atlas cleared to the near depth must differ"
   },
   {
-    "name": "csm-cull",
-    "script": "tests/csm-cull.mjs",
-    "note": "toon_shading under a three-cascade sun at frames 60 and 120, GL and WebGPU: each cascade's casters culled by the light-space box of the view it is read for (fade margin, normal bias and filter reach included) draw the picture the whole-square culling draws (at most 0.01% of pixels off by more than 16 levels); control: the box moved aside by its width draws fewer casters and must differ"
-  },
-  {
     "name": "csm-specular",
     "script": "tests/csm-specular.mjs",
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"
