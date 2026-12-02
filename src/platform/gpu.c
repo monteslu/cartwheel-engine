@@ -726,12 +726,17 @@ bool cw__wgpu_init(void) {
   WGPUDawnTogglesDescriptor toggles = { .chain = { .sType = WGPUSType_DawnTogglesDescriptor },
                                         .enabledToggleCount = 1, .enabledToggles = skip_validation };
   const char *tse = getenv("CW_WGPU_TIMESTAMPS");
-  WGPUFeatureName feats[2];
+  WGPUFeatureName feats[3];
   size_t nfeats = 0;
   if (!(tse && !strcmp(tse, "0")) && wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_TimestampQuery))
     feats[nfeats++] = WGPUFeatureName_TimestampQuery;
   /* the small HDR scene of effects detail Low and Very Low (R11G11B10 float, src/render/pipeline.c hdr_format) */
   if (wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_RG11B10UfloatRenderable)) feats[nfeats++] = WGPUFeatureName_RG11B10UfloatRenderable;
+  /* 32-bit float textures filtered as a game asks (r187 asks for every feature the adapter has): without it three.c
+   * reads them nearest (an unfilterable-float binding). CW_WGPU_F32_FILTER=0 leaves it out (a test of that path) */
+  const char *f32 = getenv("CW_WGPU_F32_FILTER");
+  if (!(f32 && !strcmp(f32, "0")) && wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_Float32Filterable))
+    feats[nfeats++] = WGPUFeatureName_Float32Filterable;
   WGPUDeviceDescriptor dd = {
     .nextInChain = validate ? NULL : &toggles.chain,
     .label = CW_WGPU_SV("cartwheel"),
@@ -752,7 +757,7 @@ bool cw__wgpu_init(void) {
   G.device = dr.d;
   G.queue = wgpuDeviceGetQueue(G.device);
   wgpuDeviceGetLimits(G.device, &G.limits);
-  G.timestamps = nfeats > 0;
+  G.timestamps = wgpuDeviceHasFeature(G.device, WGPUFeatureName_TimestampQuery); /* (not every feature asked for is that one) */
   read_level();
   if (!G.headless) { /* a surface this adapter cannot present to: not started (GL takes over when it may) */
     WGPUSurfaceCapabilities caps = { 0 };
