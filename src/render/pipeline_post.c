@@ -59,8 +59,10 @@ static const char *GLSL_COMMON =
 
 /* ── depth prepass ──────────────────────────────────────────────────── */
 
+extern int cw__test_prepass; /* pipeline.c: pipeline_test prepass */
 static bool prepass_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
+  if (cw__test_prepass >= 0) return cw__test_prepass != 0;
   return ctx->settings->depth_prepass;
 }
 

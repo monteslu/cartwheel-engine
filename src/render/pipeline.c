@@ -276,6 +276,9 @@ static void views_stall(void) {
   while (cw__render3d_now_ms() - t0 < test_views_stall_ms) {
   }
 }
+/* pipeline_test prepass 0|1: the depth prepass forced off or on whatever the settings say (-1: the settings'), for
+ * A/B timing on one running cart (pipeline_post.c prepass_active) */
+int cw__test_prepass = -1;
 static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
   if (argc == 2 && !strcmp(argv[1], "gl_msaa_on_webgpu")) {
     test_gl_msaa_on_webgpu = true;
@@ -283,7 +286,10 @@ static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
   } else if (argc == 3 && !strcmp(argv[1], "views_stall")) {
     test_views_stall_ms = atof(argv[2]);
     cw_reply_printf(r, "{\"views_stall\":%g}", test_views_stall_ms);
-  } else cw_reply_error(r, "usage: pipeline_test gl_msaa_on_webgpu | views_stall <ms>");
+  } else if (argc == 3 && !strcmp(argv[1], "prepass")) {
+    cw__test_prepass = atoi(argv[2]);
+    cw_reply_printf(r, "{\"prepass\":%d}", cw__test_prepass);
+  } else cw_reply_error(r, "usage: pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1");
 }
 
 static int32_t views_submits_dbg;
@@ -364,7 +370,7 @@ cw_pipeline *cw_pipeline_of(cw_tree *t) {
     cmd_done = true;
     cw_debug_i32("cw.views_submits", &views_submits_dbg); /* the last frame's one-pass views sent to the GPU one by one (WebGPU: submitted, GL: flushed; 0: none) */
     cw_debug_command("pipeline", "pipeline [views_array 0|1] [views_submit 0|1] [shared_post 0|1]: render passes (phase, ran, GPU ms), HDR format, timer support, missing three.c states; views_array sets split screen in one pass on or off first, views_submit its views sent to the GPU one by one or together, shared_post one post chain over the views or one a view", cmd_pipeline);
-    cw_debug_command("pipeline_test", "pipeline_test gl_msaa_on_webgpu | views_stall <ms>: test controls: puts back a GL call on WebGPU runs that the dual-cart check must catch; a one-pass split screen slowed by ms a view",
+    cw_debug_command("pipeline_test", "pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1: test controls: puts back a GL call on WebGPU runs that the dual-cart check must catch; a one-pass split screen slowed by ms a view; the depth prepass forced off or on (-1: as the settings say)",
                      cmd_pipeline_test);
   }
   return p;
