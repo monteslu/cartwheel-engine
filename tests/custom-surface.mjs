@@ -135,18 +135,21 @@ for (const host of hosts) {
     }
     if (host !== 'native') continue;
     // ── 3. screen-space reflections see the surface ──
-    const ssr = run(host, gpu, `${T}.ssr.fx`, { CS_SSR: '1' });
+    // (the G-buffer drawn on its own, CW_TEST_GI_MRT=0: written by the scene pass as an MRT output it is the scene's own
+    // draw, surface and all, and the control cannot drop the surface from it; gate gi-mrt holds that way to this one)
+    const NO_MRT = { CW_TEST_GI_MRT: '0' };
+    const ssr = run(host, gpu, `${T}.ssr.fx`, { CS_SSR: '1', ...NO_MRT });
     if (ssr.err) report(false, `${T} ssr: ${ssr.err}`);
     else {
       report(ssr.st['cs.skipped'] === 0, `${T} ssr: nothing skipped with the G-buffer drawn (${ssr.st['cs.skipped']})`);
       if (!SURVEY) {
-        const c = run(host, gpu, `${T}.ssr.fx.control`, { CS_SSR: '1', ...ALONE });
+        const c = run(host, gpu, `${T}.ssr.fx.control`, { CS_SSR: '1', ...NO_MRT, ...ALONE });
         if (c.err) report(false, `${T} ssr control: ${c.err}`);
         else {
           const d = differ(ssr.img, c.img, FLOOR_NEAR_ORB);
           report(d > 0.002, `${T} ssr: the floor mirrors the dissolved orb; the control (the G-buffer drops the surface) mirrors a whole one (${pct(d)} of the floor's box differs)`);
         }
-      } else run(host, gpu, `${T}.ssr.fx.control`, { CS_SSR: '1', ...ALONE });
+      } else run(host, gpu, `${T}.ssr.fx.control`, { CS_SSR: '1', ...NO_MRT, ...ALONE });
     }
     // ── 5. draws (custom_surface_field: two hundred reeds, no probes) ──
     for (const [name, env] of [['forward lighting', {}], ['clustered lighting with batching', { CS_LIGHTING: 'clustered', CS_BATCH: '1' }]]) {
