@@ -589,8 +589,9 @@ static void test_light_cap_warning(void) {
   cw_tree_free(t);
 }
 
-/* a light's energy runs to 100000: 9000 passes untouched; past the range it is
- * clamped with one warning per light (the control: 2e6 must clamp and warn) */
+/* a light's energy runs to 1000000: 9000 and a real sun's 102025 lux pass untouched, and reach three.c's light as its
+ * intensity; past the range it is clamped with one warning per light (the control: 2e6 must clamp and warn; with
+ * the old 100000 range in src/scene/render3d.c the sun's checks fail). */
 static int range_warnings;
 static void range_listener(cw_log_level level, const char *msg, void *user) {
   (void)user;
@@ -606,8 +607,19 @@ static void test_light_energy_range(void) {
   cw_node_set(l, "energy", cw_val_float(9000));
   CHECK(cw_node_get_prop(l, "energy", &v) && v.f == 9000);
   CHECK(range_warnings == 0);
+  {
+    cw_node sun = cw_node_new("DirectionalLight3D", "Sun");
+    cw_node_add_child(cw_tree_root(t), sun);
+    float lux = 102025;
+    cw_node_set(sun, "energy", cw_val_float(lux));
+    cw_tree_pre_render(t, 0); /* (the light's values reach three.c before a render) */
+    const t3_light *tl = (const t3_light *)cw_node3d_object(sun);
+    CHECK(cw_node_get_prop(sun, "energy", &v) && v.f == lux);
+    CHECK(tl && tl->intensity == lux);
+    CHECK(range_warnings == 0);
+  }
   cw_node_set(l, "energy", cw_val_float(2e6f));
-  CHECK(cw_node_get_prop(l, "energy", &v) && v.f == 1e5f);
+  CHECK(cw_node_get_prop(l, "energy", &v) && v.f == 1e6f);
   CHECK(range_warnings == 1);
   cw_node_set(l, "energy", cw_val_float(3e6f));
   CHECK(range_warnings == 1); /* once per light */
