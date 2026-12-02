@@ -15858,6 +15858,18 @@
      "signature": "void cw__shading_part_traits_own(const char *name, unsigned traits)",
      "doc": "",
      "inline": false
+    },
+    {
+     "name": "cw__shading_traits_epoch",
+     "signature": "unsigned cw__shading_traits_epoch(void)",
+     "doc": "(engine internals) moves whenever a part's traits change; extension names split so far (each id once)",
+     "inline": false
+    },
+    {
+     "name": "cw__shading_split_count",
+     "signature": "unsigned long cw__shading_split_count(void)",
+     "doc": "",
+     "inline": false
     }
    ],
    "types": [

@@ -81,8 +81,10 @@ typedef struct lighting {
   CW_ARRAY(cl_light) lights;
   /* The scene index: every omni and spot light and every mesh under the
    * scene, from one walk, so a pass reads arrays instead of walking the
-   * scene. Built once a frame, not once a view. */
+   * scene. Built again only when the scene's structure moves (frame_part). */
   t3_scene *ix_scene;
+  uint32_t ix_graph;  /* t3_graph_version() when the index was built */
+  unsigned long ix_builds; /* indexes built (lighting.index_builds in the lighting command's reply) */
   CW_ARRAY(t3_light *) ix_lights;  /* in scene order */
   CW_ARRAY(ix_mesh) ix_meshes;
   int ix_on;                       /* the parts the meshes are marked with (ON_CLUSTER | ON_CSM | ON_PLAIN), -1 unmarked */
@@ -241,10 +243,11 @@ static void cmd_lighting(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r,
                   "{\"mode\":\"%s\",\"clustered\":%d,\"clustered_spots\":%d,\"forward\":%d,\"dropped\":%d,"
                   "\"materials\":%d,\"grid\":[%d,%d,%d],\"references\":%d,\"max_in_cluster\":%d,"
-                  "\"overflowed\":%d,\"overflow_dropped\":%d,\"bin_ms\":%.3f,\"cascades\":%d,\"cascades_rendered\":%d}",
+                  "\"overflowed\":%d,\"overflow_dropped\":%d,\"bin_ms\":%.3f,\"cascades\":%d,\"cascades_rendered\":%d,\"index_builds\":%lu}",
                   L->s.mode == CW_LIGHTING_CLUSTERED ? "CLUSTERED" : "FORWARD", s->clustered, s->clustered_spots,
                   s->forward, s->dropped, s->materials, s->grid.nx, s->grid.ny, s->grid.nz, s->grid.references,
-                  s->grid.max_in_froxel, s->grid.overflowed, s->grid.dropped, s->grid.bin_ms, s->cascades, s->cascades_rendered);
+                  s->grid.max_in_froxel, s->grid.overflowed, s->grid.dropped, s->grid.bin_ms, s->cascades, s->cascades_rendered,
+                  L->ix_builds);
 }
 
 /* ── materials ──────────────────────────────────────────────────────── */
@@ -525,6 +528,8 @@ static void index_build(lighting *L, t3_scene *sc) {
   cw_array_clear(&L->ix_meshes);
   index_walk(L, &sc->base);
   L->ix_scene = sc;
+  L->ix_graph = t3_graph_version();
+  L->ix_builds++;
 }
 
 /* every lit material of the index carries the parts that are on: a mesh is
@@ -685,10 +690,14 @@ static void frame_part(lighting *L, cw_pass_ctx *ctx) {
   }
   if (ctx->scene3d->auto_update) t3_object_update_matrix_world(ctx->scene3d, false);
   if (L->ix_scene != ctx->scene3d) L->ix_on = -1;
-  /* CW_TEST_LIGHTS_STALE=1 (a test control): the index is not rebuilt (read each frame through cw_test_env, so a cart
-   * host's env request reaches it from frame 2) */
-  bool stale = cw_test_env("CW_TEST_LIGHTS_STALE") != NULL;
-  if (!stale || L->ix_scene != ctx->scene3d) index_build(L, ctx->scene3d);
+  /* the index is built again only when the scene's structure moved (t3_graph_version: an object added, removed or
+   * reparented anywhere, a layers change): a city's tens of thousands of meshes walked and listed every frame cost
+   * more than the rest of the pass. Material swaps and extension changes are caught by index_mark's slot sums.
+   * CW_TEST_LIGHTS_STALE=1 (a test control): the index is not rebuilt (read each frame through cw_test_env, so a cart
+   * host's env request reaches it from frame 2); CW_TEST_LIGHTS_REINDEX=1: built every frame, as it was before (the
+   * control of the index-builds check in tests/unit/lighting_changes.c) */
+  bool stale = cw_test_env("CW_TEST_LIGHTS_STALE") != NULL, every = cw_test_env("CW_TEST_LIGHTS_REINDEX") != NULL;
+  if (L->ix_scene != ctx->scene3d || (!stale && (every || L->ix_graph != t3_graph_version()))) index_build(L, ctx->scene3d);
   /* the parts as most views want them: cluster, and csm with a sun (a view
    * whose sun is on other layers, or whose cascades cannot be made, marks
    * again for itself) */
@@ -766,12 +775,29 @@ static bool vshadow_follow(lighting *L, int j) {
   return true;
 }
 
+/* One view's lights pass with the scene's world matrices brought up to date once: the sun's cascades and the shadow
+ * atlas's tiles each render the scene, and each render would walk the whole scene to update them again (four cascades
+ * and the atlas: five walks of a city's tens of thousands of nodes a view, with nothing moved between them; the
+ * shadow cameras update their own). CW_TEST_LIGHTS_SCENE_UPDATES=1 lets every render update it, as before (a control). */
+static void lights_view_updated(cw_pass_ctx *ctx, void *user) {
+  t3_scene *sc = ctx->scene3d;
+  static int each = -1;
+  if (each < 0) { const char *e = getenv("CW_TEST_LIGHTS_SCENE_UPDATES"); each = e && atoi(e); }
+  bool au = sc && sc->auto_update && !each;
+  if (au) {
+    t3_object_update_matrix_world(sc, false);
+    sc->auto_update = false;
+  }
+  pass_lights_view(ctx, user);
+  if (au) sc->auto_update = true;
+}
+
 static void pass_lights(cw_pass_ctx *ctx, void *user) {
   lighting *L = user;
   int k = ctx->view_count > 0 ? ctx->view_index : -1;
   if (k < 0) {
     L->lv_n = 0;
-    pass_lights_view(ctx, user);
+    lights_view_updated(ctx, user);
   } else {
     int keep_w = ctx->width, keep_h = ctx->height;
     ctx->width = ctx->view_rect[2], ctx->height = ctx->view_rect[3];
@@ -782,7 +808,7 @@ static void pass_lights(cw_pass_ctx *ctx, void *user) {
     uint64_t layout0 = cw__atlas_layout_key(L->atlas);
     L->cur_view = k;
     L->vsh[k].n = 0;
-    pass_lights_view(ctx, user);
+    lights_view_updated(ctx, user);
     if (k > 0) {
       lv_swap(L, &L->lv[k]);
       L->lv[k].cam = ctx->camera;
@@ -1154,4 +1180,10 @@ int cw__lighting_cluster_kinds(cw_tree *t) {
   lighting *L = t ? cw_tree_slot(t, "lighting") : NULL;
   if (!L || L->s.mode != CW_LIGHTING_CLUSTERED) return 0;
   return 1 | (L->s.cluster_spot_lights ? 2 : 0) | (L->s.shadow_atlas ? 4 : 0);
+}
+
+/* the scene indexes built so far (the index-builds check of tests/unit/lighting_changes.c) */
+unsigned long cw__lighting_index_builds(cw_tree *t) {
+  lighting *L = t ? cw_tree_slot(t, "lighting") : NULL;
+  return L ? L->ix_builds : 0;
 }

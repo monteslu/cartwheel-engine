@@ -2,6 +2,7 @@
  * on one material, by a composed extension name and a hook that calls each
  * part's hook in order. */
 #define CW_SHADING_GUARDED 1 /* (the public names here are the guarded ones; cartwheel/shading.h) */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -261,10 +262,14 @@ void cw_shading_part_traits(const char *name, unsigned traits) {
   if (collides("cw_shading_part_traits", name)) return;
   cw__shading_part_traits_own(name, traits);
 }
+static unsigned traits_epoch = 1;
 void cw__shading_part_traits_own(const char *name, unsigned traits) {
   if (!part_name_ok("cw_shading_part_traits", name)) return;
-  global_of(name, true)->traits = traits;
+  global_part *g = global_of(name, true);
+  if (g->traits != traits) traits_epoch++;
+  g->traits = traits;
 }
+unsigned cw__shading_traits_epoch(void) { return traits_epoch; }
 unsigned cw_shading_part_traits_of(const char *name) {
   const global_part *g = name && !surfaces_alone() ? global_of(name, false) : NULL;
   return g ? g->traits : 0;
@@ -422,12 +427,50 @@ static int parts_of(const t3_material *m, const char *out[CW_SHADING_MAX_PARTS +
   return n;
 }
 
+/* An extension's parts, split once: three.c numbers extension names as they are first used and a number never names
+ * another string, so the split is kept by the number (m->extension). The thousands of materials of a big scene asked
+ * for a part every frame (gi tagging, the G-buffer's walk) then cost a lookup each, not a split.
+ * (cw__shading_split_count: the splits made, the test of tests/unit/test_shading_cache.c; CW_TEST_SHADING_NO_SPLIT_CACHE=1
+ * splits the name on every question, as before, its control) */
+typedef struct ext_split { uint8_t ready, n; char p[CW_SHADING_MAX_PARTS + 1][PART_MAX_]; } ext_split;
+static ext_split *XS;
+static int nXS;
+static unsigned long split_count;
+static const ext_split *split_of(const t3_material *m) {
+  static const ext_split none = { 1, 0, { { 0 } } };
+  uint16_t id = m ? m->extension : 0;
+  if (!id) return &none;
+  if (id >= nXS) {
+    int cap = (int)id * 2 + 1 > 64 ? (int)id * 2 + 1 : 64;
+    ext_split *grown = realloc(XS, sizeof *XS * (size_t)cap);
+    if (!grown) return NULL;
+    memset(grown + nXS, 0, sizeof *XS * (size_t)(cap - nXS));
+    XS = grown, nXS = cap;
+  }
+  static int no_cache = -1;
+  if (no_cache < 0) { const char *e = getenv("CW_TEST_SHADING_NO_SPLIT_CACHE"); no_cache = e && atoi(e); }
+  ext_split *x = &XS[id];
+  if (!x->ready || no_cache) {
+    x->n = (uint8_t)split(t3_material_get_extension(m), x->p);
+    x->ready = 1;
+    split_count++;
+  }
+  return x;
+}
+unsigned long cw__shading_split_count(void) { return split_count; }
+
 bool cw_shading_has(const t3_material *m, const char *name) {
-  char store[CW_SHADING_MAX_PARTS + 1][PART_MAX_];
-  const char *p[CW_SHADING_MAX_PARTS + 1];
-  int n = parts_of(m, p, store);
-  for (int i = 0; i < n; i++)
-    if (!strcmp(p[i], name)) return true;
+  const ext_split *x = split_of(m);
+  if (!x) {
+    char store[CW_SHADING_MAX_PARTS + 1][PART_MAX_];
+    const char *p[CW_SHADING_MAX_PARTS + 1];
+    int n = parts_of(m, p, store);
+    for (int i = 0; i < n; i++)
+      if (!strcmp(p[i], name)) return true;
+    return false;
+  }
+  for (int i = 0; i < x->n; i++)
+    if (!strcmp(x->p[i], name)) return true;
   return false;
 }
 

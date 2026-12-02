@@ -442,6 +442,30 @@ static void gb_walk(t3_object *o, gb_list *out) {
   for (int i = 0; i < o->child_count; i++) gb_walk(o->children[i], out);
 }
 
+/* the same from the gi pass's index of the scene (cw__gi_tag_indexed, current): no walk of every node. A drawable
+ * under a hidden one may be hidden too (gb_walk does not go below it): it draws nothing either way, and comes back */
+static bool gb_keep(const t3_mesh *m) {
+  for (int i = 0; i < m->material_count; i++)
+    if (!m->materials[i] || !cw_shading_has(m->materials[i], "gi") || m->materials[i]->transparent) return false;
+  return true;
+}
+static void gb_indexed(const gi_tree *g, gb_list *out) {
+  for (int i = 0; i < g->ix.count; i++) {
+    t3_object *o = &g->ix.data[i].m->base;
+    if (o->visible && !gb_keep(g->ix.data[i].m)) {
+      o->visible = false;
+      cw_array_push(out, (gb_hidden){ o });
+    }
+  }
+  for (int i = 0; i < g->ix_other.count; i++) {
+    t3_object *o = g->ix_other.data[i];
+    if (o->visible) {
+      o->visible = false;
+      cw_array_push(out, (gb_hidden){ o });
+    }
+  }
+}
+
 gi_view cw__gi_view(const cw_pass_ctx *ctx) {
   gi_view v = { 0, { 0, 0, ctx->width, ctx->height }, 0, 0 };
   if (ctx->view_count > 0) {
@@ -456,6 +480,35 @@ const char *cw__gi_rt_name(const char *base, int k, char out[40]) {
   if (k <= 0) return base;
   snprintf(out, 40, "%s.%d", base, k);
   return out;
+}
+
+/* The G-buffer program's extension for each extension a gi material has, by id (each composed once while the parts'
+ * traits hold: the name only changes with them): every material is switched to its G-buffer program and back each
+ * frame, and composing the name and looking it up again each time cost a city's hundreds of materials a string search
+ * each, twice a frame. A switch moves the material's version, as t3_material_set_extension does. */
+typedef struct gb_memo { unsigned epoch; uint16_t id; } gb_memo;
+static gb_memo *gbm;
+static int gbm_cap;
+static uint16_t gbuf_ext(t3_material *m) {
+  uint16_t from = m->extension;
+  unsigned epoch = cw__shading_traits_epoch();
+  if (from < gbm_cap && gbm[from].epoch == epoch && gbm[from].id) return gbm[from].id;
+  char gb[64];
+  cw__shading_gbuf_name(t3_material_get_extension(m), gb);
+  t3_material_set_extension(m, gb); /* (names it: three.c numbers it) */
+  uint16_t id = m->extension;
+  m->extension = from;
+  if (from >= gbm_cap) {
+    int cap = from * 2 + 1 > 64 ? from * 2 + 1 : 64;
+    gbm = cw_realloc(gbm, (size_t)cap * sizeof *gbm, CW_MEM_RENDER);
+    memset(gbm + gbm_cap, 0, (size_t)(cap - gbm_cap) * sizeof *gbm);
+    gbm_cap = cap;
+  }
+  if (id != from) gbm[from] = (gb_memo){ epoch, id };
+  return id;
+}
+static void ext_switch(t3_material *m, uint16_t id) {
+  if (m->extension != id) m->extension = id, m->version++;
 }
 
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
@@ -474,20 +527,22 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
     cw_shading_part(r, "gibuf", cw__gi_fill_gbuf, g); /* (a part: it composes after a surface of the game's own) */
     g->gbuf_hook = r;
   }
-  cw__gi_tag(g, &ctx->scene3d->base);
+  if (!g->tagged_now) cw__gi_tag(g, &ctx->scene3d->base); /* (the gi pass tagged it just before) */
   gb_list hidden = { 0 };
-  gb_walk(&ctx->scene3d->base, &hidden);
+  /* CW_TEST_GBUF_WALK=1: the scene walked each time, as before (a control) */
+  static int walk = -1;
+  if (walk < 0) { const char *e = getenv("CW_TEST_GBUF_WALK"); walk = e && atoi(e); }
+  if (!walk && g->tagged_now && cw__gi_index_current(g, ctx->scene3d)) gb_indexed(g, &hidden);
+  else gb_walk(&ctx->scene3d->base, &hidden);
   /* every material of the G-buffer draws the lighting-free "gibuf" program (gibuf.mjs); their own
    * extensions are put back after */
   /* (a surface of the game's own stays on, before gibuf: it moves the vertices, cuts the holes and sets the normal
    * and roughness the G-buffer holds, "dissolve_gibuf") */
-  char (*saved)[64] = g->mats.count ? cw_alloc((size_t)g->mats.count * 64, CW_MEM_RENDER) : NULL;
+  uint16_t *saved = g->mats.count ? cw_alloc((size_t)g->mats.count * sizeof *saved, CW_MEM_RENDER) : NULL;
   for (int i = 0; i < g->mats.count; i++) {
-    const char *e = t3_material_get_extension(g->mats.data[i]);
-    snprintf(saved[i], 64, "%s", e ? e : "");
-    char gb[64];
-    cw__shading_gbuf_name(e, gb);
-    t3_material_set_extension(g->mats.data[i], gb);
+    t3_material *m = g->mats.data[i];
+    saved[i] = m->extension;
+    ext_switch(m, gbuf_ext(m));
   }
   t3_scene *sc = ctx->scene3d;
   t3_texture *bg = sc->background_texture;
@@ -551,7 +606,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
   }
   t3_renderer_set_shadow_hold(r, false);
   g->mode = 0;
-  for (int i = 0; i < g->mats.count; i++) t3_material_set_extension(g->mats.data[i], saved[i][0] ? saved[i] : NULL);
+  for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
   sc->has_background = had_bg;
   if (bg) t3_scene_set_background_texture(sc, bg), t3_release(bg);

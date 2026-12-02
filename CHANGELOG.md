@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.94.2 (2026-12-02)
+
+### Changed
+
+- **Less CPU each frame in big scenes** (a city of 21,600 meshes, 19,000 of them small instanced meshes, went from 34.2 to 27.0 ms of CPU a frame on WebGPU in a wasmcart host on an RX 7600 class GPU; the picture is the same to the bit at fixed frames):
+  - **The gi part's tagging** (reflection probes, the probe grid, SSR and SSGI): every frame it walked the whole scene and split every material's extension name several times, with a `getenv` per material. A material's verdict is now kept by extension id, and the gi pass lists the scene's meshes once, again only when the scene's structure moves (`t3_graph_version`), looking at a mesh again only when its materials or their extensions change (a swapped-in material and an extension change are still tagged on the next frame). The G-buffer draw no longer tags the scene a second time, hides what it leaves out from that list instead of walking the scene again (`CW_TEST_GBUF_WALK=1` walks, as before), and switches each material to its G-buffer program and back by extension id instead of composing and looking up the name. Gates shading-cache, shading-cache-gi and shading-cache-index (controls `CW_TEST_SHADING_NO_SPLIT_CACHE=1`, `CW_TEST_GI_TAG_NO_MEMO=1`, `CW_TEST_GI_TAG_WALK=1`).
+  - **The lights pass brings the scene's world matrices up to date once a view**, then draws the sun's cascades and the shadow atlas's tiles without each render walking the whole scene to update them again (five walks a view in a scene with four cascades; `CW_TEST_LIGHTS_SCENE_UPDATES=1` lets each render update it, as before).
+  - **`cw_shading_has`** splits an extension name once per extension id, not on every call.
+  - **The clustered lighting pass's scene index** (every light and mesh) is built again only when the scene's structure moves, not every frame; material swaps and extension changes are still followed by its per-mesh check. The `lighting` debug command reports `index_builds`. Gate lighting-index (control `CW_TEST_LIGHTS_REINDEX=1`).
+
 ## v0.94.1 (2026-12-02)
 
 ### Fixed

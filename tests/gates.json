@@ -1104,6 +1104,39 @@
     "note": "a game's shading part named like one the engine owns (foliage) is refused by cw_shading_part_traits, cw_shading_part_everywhere, cw_shading_part_batching and cw_surface_register, each with an error naming the part and its module, and a name the engine does not own (forest) registers; control: registering forest and expecting it refused fails"
   },
   {
+    "name": "shading-cache",
+    "app": "unit_shading_cache",
+    "frames": 3,
+    "minColors": 1,
+    "fields": ["unit.passed", "unit.failed", "unit.done"],
+    "controlFrames": 3,
+    "expect": { "unit.failed": 0, "unit.done": 1 },
+    "controlEnv": { "CW_TEST_SHADING_NO_SPLIT_CACHE": "1" },
+    "note": "what shading parts cost a big scene each frame: cw_shading_has / add / remove / set answer as before on 300 materials while each extension name is split once (not once a question), and the gi part's tagging of 4000 meshes over 20 frames works out a verdict once per extension (the plain, clustered and lit ones take gi, terrain and Lambert do not, a material whose extension changes or that is swapped in by a plain write is tagged on the next walk). Control: CW_TEST_SHADING_NO_SPLIT_CACHE=1 splits on every question"
+  },
+  {
+    "name": "shading-cache-gi",
+    "app": "unit_shading_cache",
+    "frames": 3,
+    "minColors": 1,
+    "fields": ["unit.passed", "unit.failed", "unit.done"],
+    "controlFrames": 3,
+    "expect": { "unit.failed": 0, "unit.done": 1 },
+    "controlEnv": { "CW_TEST_GI_TAG_NO_MEMO": "1" },
+    "note": "shading-cache with the gi control: CW_TEST_GI_TAG_NO_MEMO=1 decides every material on every walk, as before, and the verdict count passes the bound"
+  },
+  {
+    "name": "shading-cache-index",
+    "app": "unit_shading_cache",
+    "frames": 3,
+    "minColors": 1,
+    "fields": ["unit.passed", "unit.failed", "unit.done"],
+    "controlFrames": 3,
+    "expect": { "unit.failed": 0, "unit.done": 1 },
+    "controlEnv": { "CW_TEST_GI_TAG_WALK": "1" },
+    "note": "shading-cache with the gi pass's index: 3000 meshes tagged over 20 frames are listed once and looked at again only when their slots change (a swapped-in material, an extension taken off, a mesh added are each tagged on the next frame). Control: CW_TEST_GI_TAG_WALK=1 walks and tags the whole scene every frame, as before, and looks at 60000 meshes"
+  },
+  {
     "name": "unit-math",
     "app": "unit_math",
     "frames": 2,
@@ -6013,6 +6046,18 @@
     "expect": { "lc.checks": 35, "lc.mismatch": 0, "lc.remark": 1, "lc.cascades_bad": 0, "lc.clustered": 3 },
     "controlEnv": { "CW_TEST_NO_REMARK": "1" },
     "note": "lighting-changes with the material control: CW_TEST_NO_REMARK=1 marks materials on the first frame only, so the swapped-in material carries no shading parts (its program state is missing from the table) and lc.remark is 0"
+  },
+  {
+    "name": "lighting-index",
+    "webgpu": true,
+    "app": "lighting_changes",
+    "frames": 36,
+    "maxGt16": 0.003,
+    "minColors": 50,
+    "fields": ["lc.tick", "lc.checks", "lc.mismatch", "lc.remark", "lc.cascades_bad", "lc.clustered", "lc.idle_builds"],
+    "expect": { "lc.checks": 35, "lc.mismatch": 0, "lc.remark": 1, "lc.cascades_bad": 0, "lc.clustered": 3, "lc.idle_builds": 0 },
+    "controlEnv": { "CW_TEST_LIGHTS_REINDEX": "1" },
+    "note": "lighting-changes with the index cost check: the clustered pass builds its scene index (a walk of every light and mesh) again only when the scene's structure moves (t3_graph_version), so the frames after the last change build none (lc.idle_builds 0) while every change before is still followed. Control: CW_TEST_LIGHTS_REINDEX=1 builds it every frame, as it was before"
   },
   {
     "name": "cluster-parity",

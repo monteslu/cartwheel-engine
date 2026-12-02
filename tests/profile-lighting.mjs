@@ -4,7 +4,8 @@
 // index walk and the material marking) runs once a frame whatever the view count, and four views
 // cost the pass well under four times one view (each view only projects, sorts and bins).
 // Checks, read from the profile trace (CW_PROFILE_TRACE), per backend:
-//   - lighting.index and lighting.materials: one call a frame with four views;
+//   - lighting.materials: one call a frame with four views; lighting.index at most one (none at all while the
+//     scene's structure stands: the index is built again only when it moves, tests/gates.json lighting-index);
 //   - lighting.pass with four views under 2.5 times lighting.pass with one (the better of two
 //     interleaved runs each, so another process on the machine does not decide it).
 // Controls (must fail): CW_TEST_LIGHTS_EACH_VIEW=1, the scene work again for each view (as the pass
@@ -66,7 +67,7 @@ for (const gpu of GPUS) {
   console.log(`  ${gpu}: lighting.pass ${ms(b1, 'lighting.pass').toFixed(3)} ms a frame in one view, ${ms(b4, 'lighting.pass').toFixed(3)} in four` +
     ` (x${ratio.toFixed(2)}); index ${ms(b4, 'lighting.index').toFixed(3)}, materials ${ms(b4, 'lighting.materials').toFixed(3)}, cascades ${ms(b4, 'lighting.csm').toFixed(3)} ms a frame in four` +
     `; control x${ctlRatio.toFixed(2)}`);
-  const once = (z) => calls(z, 'lighting.index') === 1 && calls(z, 'lighting.materials') === 1 && calls(z, 'lighting.pass') === 4;
+  const once = (z) => calls(z, 'lighting.index') <= 1 && calls(z, 'lighting.materials') === 1 && calls(z, 'lighting.pass') === 4;
   check(`${gpu}: four views walk the scene once a frame (index ${calls(b4, 'lighting.index')}, materials ${calls(b4, 'lighting.materials')}, pass ${calls(b4, 'lighting.pass')} calls a frame)`, once(b4));
   check(`${gpu}: four views cost the pass under ${RATIO} times one view (x${ratio.toFixed(2)})`, ratio < RATIO);
   check(`${gpu}: control: the scene work each view fails the once-a-frame check (index ${calls(ctl, 'lighting.index')} a frame)`, !once(ctl),

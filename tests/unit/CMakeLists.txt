@@ -147,6 +147,8 @@ cw_add_app(unit_programs_closure SOURCES test_programs_switch.c ASSETS ${CMAKE_C
            PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/programs/programs_closure.txt)
 # a game's shading part may not take a name the engine owns (cartwheel/shading.h; gate shading-names)
 cw_add_app(unit_shading_names SOURCES test_shading_names.c)
+# what the shading parts cost a big scene each frame: names split once per extension, gi verdicts kept (gate shading-cache)
+cw_add_app(unit_shading_cache SOURCES test_shading_cache.c)
 # clustered lighting over a changing scene: lights added, reparented, hidden, removed, a material swapped, in
 # two-view split screen with a cascaded sun (the pass's scene index and material marking, cartwheel/lighting.h)
 cw_add_app(lighting_changes SOURCES lighting_changes.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/lighting_changes_assets)

@@ -40,6 +40,7 @@ typedef struct probe_grid {
   bool hidden;             /* hidden by itself or an ancestor (once a view): shades nothing, captures nothing */
 } probe_grid;
 
+typedef struct gi_ix { t3_mesh *m; uint64_t sum; } gi_ix; /* a mesh of the tagged scene and its slots' sum */
 typedef struct gi_tree {
   CW_ARRAY(cw_node) probes;
   CW_ARRAY(cw_node) grids;
@@ -53,6 +54,12 @@ typedef struct gi_tree {
   t3_material *proj_mat;
   t3_renderer *proj_hook;
   CW_ARRAY(t3_material *) mats; /* retained: those given the gi part */
+  CW_ARRAY(gi_ix) ix;            /* the scene's meshes (cw__gi_tag_indexed), listed at t3_graph_version() ix_graph */
+  CW_ARRAY(t3_object *) ix_other; /* its other drawables (sprites, points, lines), which the G-buffer leaves out */
+  t3_scene *ix_scene;
+  uint32_t ix_graph;
+  unsigned long ix_builds;
+  bool ix_lit;                   /* a probe or grid was there when it was listed */
   t3_pmrem_generator *pmrem;
   t3_texture *dummy, *dummy_cube;
   const t3_texture *env_seen; /* scene.environment at the last frame */
@@ -64,6 +71,7 @@ typedef struct gi_tree {
   int mode;
   int bound_max;
   bool faces_drawn; /* this frame drew scene faces for a probe (a capture or a job's step) */
+  bool tagged_now;  /* the gi pass tagged the scene just before its G-buffer draws: they skip tagging it again */
   cw_gi_stats stats;
 } gi_tree;
 
@@ -82,6 +90,13 @@ int cw__gi_grids_visibility(gi_tree *g);
 void cw__register_probe_grid(void);
 /* give every Standard / Physical material under o the gi part */
 void cw__gi_tag(gi_tree *g, t3_object *o);
+/* the tag verdicts worked out from an extension's name so far (each extension id once while the parts' traits hold) */
+unsigned long cw__gi_tag_decisions(void);
+/* cw__gi_tag over the scene each frame, by the index: meshes looked at again only when their slots changed */
+void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc);
+unsigned long cw__gi_meshes_tagged(void);
+/* the index lists sc's drawables as they are now (built for it, the structure unchanged since) */
+bool cw__gi_index_current(const gi_tree *g, const t3_scene *sc);
 /* the last probe and grid left the tree: the gi part comes off every material it was put on (reflection_probe.c) */
 void cw__gi_untag_if_idle(gi_tree *g);
 /* WebGPU, before three.c draws a capture with its own command buffers: the frame's encoder is submitted first, so the

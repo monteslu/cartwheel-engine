@@ -26,6 +26,8 @@ void cw__lighting_frame_begin(cw_tree *t);
  * and whether a cascaded sun leaves three.c's list */
 int cw__lighting_cluster_kinds(cw_tree *t);
 bool cw__lighting_takes(cw_tree *t, const t3_object *light);
+/* the scene indexes the lighting pass built so far: once, then again only when the scene's structure moves */
+unsigned long cw__lighting_index_builds(cw_tree *t);
 
 /* ── cascades (lighting_csm.c) ─────────────────────────────────────── */
 

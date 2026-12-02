@@ -23,12 +23,14 @@
  * whose clustered count was not the expected one), lc.remark (1: the
  * swapped-in material carried both parts the next frame), lc.cascades_bad
  * (checked frames whose last view had no cascades), lc.clustered (the last
- * view's count now).
+ * view's count now), lc.idle_builds (scene indexes the pass built from tick 28 on, when nothing in the scene's
+ * structure changes: 0, the index is built again only when the structure moves).
  * LC_STRESS=n with LC_VIEWS=1..4 (tests/profile-lighting.mjs) checks nothing: an n x n grid of
  * boxes with a material each under 64 added lights, for the profiler.
  * Controls (engine test switches): CW_TEST_LIGHTS_STALE=1 keeps the first
  * index (lights added later are missed: lc.mismatch > 0); CW_TEST_NO_REMARK=1
- * marks a mesh only the first time (lc.remark 0). */
+ * marks a mesh only the first time (lc.remark 0); CW_TEST_LIGHTS_REINDEX=1 builds the index every frame, as it was
+ * before (lc.idle_builds above 0). */
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,7 +42,9 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/shading.h"
 
-static int32_t tick, checks, mismatch, remark = -1, cascades_bad, clustered;
+static int32_t tick, checks, mismatch, remark = -1, cascades_bad, clustered, idle_builds;
+static unsigned long builds0;
+unsigned long cw__lighting_index_builds(cw_tree *t); /* (engine internals: src/render/lighting_internal.h) */
 static int expected = -1;
 static t3_object *group;
 static t3_light *raw[3];
@@ -109,6 +113,8 @@ static void frame_hook(cw_tree *t, double dt, void *u) {
       if (!remark) cw_error("lighting_changes: the swapped-in material carries no shading parts");
     }
   }
+  if (tick == 28) builds0 = cw__lighting_index_builds(t);
+  if (tick > 28) idle_builds = (int32_t)(cw__lighting_index_builds(t) - builds0);
   t3_scene *sc = cw_render3d_scene(t);
   if (stress) {
     if (tick == 1) build_stress(t, sc);
@@ -187,6 +193,7 @@ static void init(void *u) {
   cw_debug_i32("lc.remark", &remark);
   cw_debug_i32("lc.cascades_bad", &cascades_bad);
   cw_debug_i32("lc.clustered", &clustered);
+  cw_debug_i32("lc.idle_builds", &idle_builds);
   if (getenv("LC_STRESS")) stress = atoi(getenv("LC_STRESS"));
   if (getenv("LC_VIEWS")) views = CW_CLAMP(atoi(getenv("LC_VIEWS")), 1, 4);
   cw_tree_add_hook(tree(), 2, 0, frame_hook, NULL);

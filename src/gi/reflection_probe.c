@@ -53,6 +53,8 @@ static void gtree_free(void *p) {
   gi_tree *g = p;
   untag_all(g);
   cw_array_free(&g->mats);
+  cw_array_free(&g->ix);
+  cw_array_free(&g->ix_other);
   cw_array_free(&g->probes);
   cw_array_free(&g->grids);
   cw__gi_grid_tree_free(g);
@@ -276,33 +278,80 @@ static bool surface_only(const char *ext) {
   return true;
 }
 
-/* every Standard / Physical material of the scene carries the gi part */
-void cw__gi_tag(gi_tree *g, t3_object *o) {
-  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH) {
-    t3_mesh *m = (t3_mesh *)o;
+/* What tagging does with a Standard / Physical material is a function of its extension (and of the parts' traits, for
+ * surface_only): it already carries gi, it takes it, or its extension does not compose with it (warn: said when a probe
+ * is there, unless a terrain or water surface). Kept by extension id, as lighting.c's mark_one keeps its own: the tens of
+ * thousands of meshes of a city then cost an array read a material each frame, not a dozen splits of the name.
+ * (CW_TEST_GI_TAG_NO_MEMO=1: every material decided again each frame, as before; the control of the tag-cost check in
+ * tests/unit/test_shading_names.c) */
+enum { TAG_UNKNOWN = 0, TAG_HAS, TAG_ADD, TAG_ALONE, TAG_ALONE_WARN };
+typedef struct tag_memo { unsigned epoch; uint8_t verdict; } tag_memo;
+static tag_memo *tmemo;
+static int tmemo_cap;
+static unsigned long tag_decisions; /* verdicts worked out from the name (cw__gi_tag_decisions) */
+unsigned long cw__gi_tag_decisions(void) { return tag_decisions; }
+
+static int tag_verdict(const t3_material *mat) {
+  static int no_memo = -1;
+  if (no_memo < 0) { const char *e = getenv("CW_TEST_GI_TAG_NO_MEMO"); no_memo = e && atoi(e); }
+  uint16_t id = mat->extension;
+  unsigned epoch = cw__shading_traits_epoch();
+  if (!no_memo && id < tmemo_cap && tmemo[id].verdict && tmemo[id].epoch == epoch) return tmemo[id].verdict;
+  tag_decisions++;
+  int v;
+  const char *ext = t3_material_get_extension(mat);
+  if (cw_shading_has(mat, "gi")) v = TAG_HAS;
+  /* a surface extension of its own (terrain) stays alone: only bare
+   * materials, the lighting parts (clustered lights, the forward sun's
+   * cascades), a lit mesh decal and skin shading compose with gi. */
+  else if (ext && !cw_shading_has(mat, "cluster") && !cw_shading_has(mat, "clusteries") && !cw_shading_has(mat, "csm") &&
+           !cw_shading_has(mat, "meshdecal") && !cw_shading_has(mat, "skinshade") && !surface_only(ext))
+    v = !cw_shading_has(mat, "terrain") && !cw_shading_has(mat, "terrainlow") && !cw_shading_has(mat, "terrainfx") &&
+                !cw_shading_has(mat, "terrainfxlow") && !cw_shading_has(mat, "terrainfar") && !cw_shading_has(mat, "water")
+            ? TAG_ALONE_WARN
+            : TAG_ALONE;
+  else v = TAG_ADD;
+  if (id >= tmemo_cap) {
+    int cap = id * 2 + 1 > 64 ? id * 2 + 1 : 64;
+    tag_memo *grown = cw_realloc(tmemo, (size_t)cap * sizeof *tmemo, CW_MEM_RENDER);
+    memset(grown + tmemo_cap, 0, (size_t)(cap - tmemo_cap) * sizeof *tmemo);
+    tmemo = grown, tmemo_cap = cap;
+  }
+  tmemo[id] = (tag_memo){ epoch, (uint8_t)v };
+  return v;
+}
+
+/* CW_TEST_GI_NO_PART=1: no material gets the part (the control of tests/gi-probe.mjs's forward-cascades
+ * check: the probe then reaches nothing)
+ * (getenv, not cw_test_env: the switch must hold from the first frame, when the materials are first tagged;
+ * the control runs natively) */
+static bool no_part(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_GI_NO_PART"); v = e && atoi(e); }
+  return v;
+}
+static bool mesh_kind(const t3_object *o) {
+  return o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH;
+}
+
+/* a mesh's Standard / Physical materials carry the gi part */
+static unsigned long meshes_tagged; /* tag_mesh calls (cw__gi_meshes_tagged: the index's test) */
+unsigned long cw__gi_meshes_tagged(void) { return meshes_tagged; }
+static void tag_mesh(gi_tree *g, t3_mesh *m) {
+  meshes_tagged++;
+  {
     for (int i = 0; i < m->material_count; i++) {
       t3_material *mat = m->materials[i];
       if (!mat || (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL)) continue;
-      if (cw_shading_has(mat, "gi")) continue;
-      /* a surface extension of its own (terrain) stays alone: only bare
-       * materials, the lighting parts (clustered lights, the forward sun's
-       * cascades), a lit mesh decal and skin shading compose with gi.
-       * CW_TEST_GI_NO_PART=1: no material gets the part (the control of tests/gi-probe.mjs's forward-cascades
-       * check: the probe then reaches nothing) */
-      /* (getenv, not cw_test_env: the switch must hold from the first frame, when the materials are first tagged;
-       * the control runs natively) */
-      const char *no_part = getenv("CW_TEST_GI_NO_PART");
-      if (no_part && atoi(no_part)) continue;
-      const char *ext = t3_material_get_extension(mat);
-      if (ext && !cw_shading_has(mat, "cluster") && !cw_shading_has(mat, "clusteries") && !cw_shading_has(mat, "csm") &&
-          !cw_shading_has(mat, "meshdecal") && !cw_shading_has(mat, "skinshade") && !surface_only(ext)) {
+      int v = tag_verdict(mat);
+      if (v == TAG_HAS) continue;
+      if (v == TAG_ALONE || v == TAG_ALONE_WARN) {
         /* said once per material: reflection probes and the probe grid have no effect on it */
-        if ((g->probes.count || g->grids.count) && g->warned_mats < 8 && !cw_shading_has(mat, "terrain") &&
-            !cw_shading_has(mat, "terrainlow") && !cw_shading_has(mat, "terrainfx") && !cw_shading_has(mat, "terrainfxlow") &&
-            !cw_shading_has(mat, "terrainfar") && !cw_shading_has(mat, "water")) {
+        if (v == TAG_ALONE_WARN && (g->probes.count || g->grids.count) && g->warned_mats < 8) {
           bool said = false;
           for (int k = 0; k < g->warned_mats; k++) said |= g->warned[k] == mat;
           if (!said) {
+            const char *ext = t3_material_get_extension(mat);
             g->warned[g->warned_mats++] = mat;
             cw_error("gi: material%s%s%s (extension x%s) gets no reflections or probe-grid light: the gi shading part does not "
                      "compose with its extension, so ReflectionProbe3D and LightProbeGrid3D have no effect on it. Fix: use a "
@@ -318,7 +367,67 @@ void cw__gi_tag(gi_tree *g, t3_object *o) {
       cw_array_push(&g->mats, mat);
     }
   }
+}
+
+/* every Standard / Physical material under o carries the gi part */
+void cw__gi_tag(gi_tree *g, t3_object *o) {
+  if (no_part()) return;
+  if (mesh_kind(o)) tag_mesh(g, (t3_mesh *)o);
   for (int i = 0; i < o->child_count; i++) cw__gi_tag(g, o->children[i]);
+}
+
+/* what a mesh's slots are now: their materials and extensions (as lighting.c's index reads them) */
+static uint64_t slots_sum(const t3_mesh *m) {
+  uint64_t h = (uint64_t)m->material_count * 0x9E3779B97F4A7C15ull;
+  for (int i = 0; i < m->material_count; i++) {
+    const t3_material *mt = m->materials[i];
+    h = (h ^ (uint64_t)(uintptr_t)mt) * 0xBF58476D1CE4E5B9ull;
+    h = (h ^ (mt ? (uint64_t)mt->extension << 1 | 1 : 0)) * 0x94D049BB133111EBull;
+  }
+  return h;
+}
+static void ix_walk(gi_tree *g, t3_object *o) {
+  if (mesh_kind(o)) cw_array_push(&g->ix, ((gi_ix){ (t3_mesh *)o, 0 }));
+  else if (o->type == T3_SPRITE || o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS || o->type == T3_LINE_LOOP)
+    cw_array_push(&g->ix_other, o);
+  for (int i = 0; i < o->child_count; i++) ix_walk(g, o->children[i]);
+}
+/* Each frame of the gi pass: the scene's meshes are listed once, and again only when the scene's structure moves
+ * (t3_graph_version: an object added, removed or reparented anywhere); each frame a mesh is tagged again only when
+ * its slots changed (a material swapped by a plain write, an extension changed, the part taken off), which a sum of
+ * its material pointers and extension ids shows. The walk of every node of a city each frame cost more than the
+ * frame's lighting. CW_TEST_GI_TAG_WALK=1 walks and tags the whole scene every frame, as before (a control). */
+bool cw__gi_index_current(const gi_tree *g, const t3_scene *sc) {
+  return sc && g->ix_scene == sc && g->ix_graph == t3_graph_version();
+}
+void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc) {
+  if (no_part()) return;
+  static int walk = -1;
+  if (walk < 0) { const char *e = getenv("CW_TEST_GI_TAG_WALK"); walk = e && atoi(e); }
+  if (walk) {
+    g->ix_scene = NULL; /* (the G-buffer walks the scene too) */
+    cw__gi_tag(g, &sc->base);
+    return;
+  }
+  /* (a probe or grid entering: every material looked at again, so one the part cannot join is said) */
+  bool lit = g->probes.count || g->grids.count;
+  if (g->ix_scene != sc || g->ix_graph != t3_graph_version() || lit != g->ix_lit) {
+    g->ix_lit = lit;
+    cw_array_clear(&g->ix);
+    cw_array_clear(&g->ix_other);
+    ix_walk(g, &sc->base);
+    g->ix_scene = sc;
+    g->ix_graph = t3_graph_version();
+    g->ix_builds++;
+    for (int i = 0; i < g->ix.count; i++) tag_mesh(g, g->ix.data[i].m), g->ix.data[i].sum = slots_sum(g->ix.data[i].m);
+    return;
+  }
+  for (int i = 0; i < g->ix.count; i++) {
+    gi_ix *x = &g->ix.data[i];
+    if (slots_sum(x->m) == x->sum) continue;
+    tag_mesh(g, x->m);
+    x->sum = slots_sum(x->m);
+  }
 }
 
 static void captures(gi_tree *g, cw_pass_ctx *ctx);
@@ -360,7 +469,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   }
   /* materials appear as nodes enter: tag what is new (cheap: a walk of the
    * scene's objects) */
-  cw__gi_tag(g, &ctx->scene3d->base);
+  cw__gi_tag_indexed(g, ctx->scene3d);
   /* the grid first: probes captured after it see its bounce light */
   if (!later_view && !cw__warm_partial) {
     cw__gi_grids_exec(g, ctx);
@@ -369,8 +478,10 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* the screen-space passes' G-buffer, after this frame's captures (ssr.c) */
   gi_view v = cw__gi_view(ctx);
   bool want = ctx->settings->ssr || ctx->settings->ssgi;
+  g->tagged_now = true;
   g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1);
   g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2);
+  g->tagged_now = false;
   /* The first render of a frame draws the sun's shadow maps (the view armed them). The probe faces and the G-buffer
    * hold them (their renders draw only a map never drawn before, the first frame's, with the objects a probe's cull_mask
    * hides or the surfaces the G-buffer leaves out missing): arm them again, so the frame's own render draws them with
