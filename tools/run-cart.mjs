@@ -44,7 +44,8 @@
 // build with CW_GPU=webgpu and the dual carts (build/cart-wgpu) on WebGPU, and holds
 // every host to the test GPU (tools/lib/wgpu-pin.mjs): a run that lands on another adapter fails
 // before it draws (romdev, chromium) or as soon as the adapter is known (native, wcnative). It also
-// fails on any WebGPU error the engine counted (debug field cw.gpu.errors).
+// fails on any WebGPU error the engine counted (debug field cw.gpu.errors), naming the first
+// (cw.gpu.first_error); --allow-gpu-errors keeps such a run (a test that causes errors on purpose).
 //
 // Input script (JSON): [{ "frame": 30, "buttons": ["south"], "axes": { "lx": 1 } }, ...]
 // Each entry sets the WHOLE input state from that frame on. Frame numbers are
@@ -195,7 +196,18 @@ function checkWgpuState(where, state) {
     throw new Error(`${where}: three.c skipped ${state['render.skipped']} draw(s) (see the log: render3d names the reason)`);
   if (!pin || !state) return;
   if (state['cw.gpu.api'] !== undefined && state['cw.gpu.api'] !== 2) throw new Error(`${where}: ran on ${state['cw.gpu.api'] === 1 ? 'GL' : 'no GPU API'}, not WebGPU`);
-  if (state['cw.gpu.errors']) throw new Error(`${where}: ${state['cw.gpu.errors']} WebGPU error(s) (see the log)`);
+  if (state['cw.gpu.errors'] && !args['allow-gpu-errors']) {
+    const first = firstGpuError(state);
+    throw new Error(`${where}: ${state['cw.gpu.errors']} WebGPU error(s)${first ? `; the first (frame ${state['cw.gpu.first_error_frame']}): ${first}` : ' (see the log)'}`);
+  }
+}
+/** the run's first WebGPU error as text, or '' (debug field cw.gpu.first_error, 512 NUL-padded bytes: a native dump
+ * and the debug channel give them as hex, romdev as the text) */
+function firstGpuError(state) {
+  const v = state && state['cw.gpu.first_error'];
+  if (typeof v !== 'string') return '';
+  const text = v.length === 1024 && /^[0-9a-f]*$/i.test(v) ? Buffer.from(v, 'hex').toString('utf8') : v;
+  return text.replace(/\0[\s\S]*$/, '');
 }
 
 // spawnSync's result shape ({ status, signal, stdout, stderr, error }) from an async run bounded by a timeout:
@@ -824,7 +836,7 @@ async function runWcnative() {
     const m = /WebGPU on (.*)/.exec(stderr);
     adapterSeen = pin.check('wcnative', m && m[1]);
     if (!/via WebGPU/.test(stderr)) throw new Error('wcnative: the cart did not render via WebGPU');
-    if (/\[error\] WebGPU/.test(stderr)) throw new Error(`wcnative: WebGPU errors: ${stderr.split('\n').filter((l) => /\[error\] WebGPU/.test(l)).slice(0, 3).join(' | ')}`);
+    if (/\[error\] WebGPU/.test(stderr) && !args['allow-gpu-errors']) throw new Error(`wcnative: WebGPU errors: ${stderr.split('\n').filter((l) => /\[error\] WebGPU/.test(l)).slice(0, 3).join(' | ')}`);
   }
   else if (glp) glp.check('wcnative', stderr);
   if (args.log) writeFileSync(resolve(args.log), stderr);

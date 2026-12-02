@@ -36,7 +36,11 @@
  *     error scopes too while the handler is being installed at startup) goes
  *     to cw_error with WebGPU's message and counts in
  *     cw_gpu_error_count(), which test runs and gates read (debug field
- *     "cw.gpu.errors").
+ *     "cw.gpu.errors"). The first of them is kept (cw_gpu_first_error(),
+ *     debug fields "cw.gpu.first_error" and "cw.gpu.first_error_frame", the
+ *     `gpu_errors` debug command), so a cascade of errors that follow from
+ *     one bad call never hides the cause; the log repeats it at 10, 100,
+ *     1000... errors.
  *
  * GPU safety (native test runs, CW_FRAMES): a test run opens no surface and no
  * desktop window (an offscreen texture; SDL's offscreen video driver). The
@@ -87,6 +91,11 @@ const cw_gpu_adapter *cw_gpu_adapter_info(void); /* never NULL; zeroed on GL */
 /* WebGPU errors seen so far (validation, out of memory, internal, device
  * lost). Always 0 on GL. */
 uint32_t cw_gpu_error_count(void);
+/* The first WebGPU error of the run as "kind: message" (kind: validation, out of memory, internal, device lost,
+ * engine), cut at 511 bytes; "" while there is none (always on GL). It stays the first: later errors only count. */
+const char *cw_gpu_first_error(void);
+/* The frame (cw_frame_index) the first error arrived in; 0 while there is none. */
+uint32_t cw_gpu_first_error_frame(void);
 
 /* Clear the whole window to (r, g, b, a) (both backends): what an app that draws its
  * own background before any pass does instead of glClear. */

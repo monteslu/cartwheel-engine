@@ -60,12 +60,47 @@ const char *cw_gpu_backend_name(void) { return backend == CW_GPU_WEBGPU ? "webgp
 const cw_gpu_adapter *cw_gpu_adapter_info(void) { return &adapter_info; }
 uint32_t cw_gpu_error_count(void) { return gpu_errors; }
 
+/* The first WebGPU error of the run, kept: one bad call (a bind group, a pipeline) is often followed by hundreds
+ * that only follow from it (every draw that uses it), and the log's first lines scroll away. "kind: message", cut
+ * at 511 bytes (room for Dawn's "While calling ..." line, which names the object's label), NUL padded; the frame it arrived in. CW_TEST_GPU_FIRST_ERROR_LAST=1 keeps the latest instead (the
+ * control of tests/gpu-first-error.mjs). */
+static char first_error[512];
+static uint32_t first_error_frame;
+const char *cw_gpu_first_error(void) { return first_error; }
+uint32_t cw_gpu_first_error_frame(void) { return first_error_frame; }
+static void __attribute__((unused)) note_error(const char *kind, const char *msg) {
+  static int keep_last = -1;
+  if (keep_last < 0) keep_last = getenv("CW_TEST_GPU_FIRST_ERROR_LAST") && *getenv("CW_TEST_GPU_FIRST_ERROR_LAST") == '1';
+  gpu_errors++;
+  if (gpu_errors == 1 || keep_last) {
+    memset(first_error, 0, sizeof first_error);
+    snprintf(first_error, sizeof first_error, "%s: %s", kind, msg);
+    first_error_frame = (uint32_t)cw_frame_index();
+  }
+  /* a cascade: say again what started it, at 10, 100, 1000... errors */
+  uint32_t n = gpu_errors;
+  while (n >= 10 && n % 10 == 0) n /= 10;
+  if (gpu_errors >= 10 && n == 1)
+    cw_error("WebGPU: %u errors so far; the first (frame %u): %s", gpu_errors, first_error_frame, first_error);
+}
+/* `gpu_errors`: the count and the first error, as JSON */
+static void cmd_gpu_errors(int argc, const char **argv, cw_reply *r) {
+  (void)argc, (void)argv;
+  cw_reply_printf(r, "{\"api\":\"%s\",\"count\":%u,\"first_frame\":%u,\"first\":", cw_gpu_backend_name(), gpu_errors, first_error_frame);
+  cw_reply_str(r, first_error);
+  cw_reply_raw(r, "}");
+}
+
 /* the debug fields every run publishes when the channel is on */
 void cw__gpu_debug_register(void);
 void cw__gpu_debug_register(void) {
   dbg_api = backend == CW_GPU_WEBGPU ? 2 : 1;
   cw_debug_u32("cw.gpu.api", &dbg_api);
   cw_debug_u32("cw.gpu.errors", &gpu_errors);
+  cw_debug_bytes("cw.gpu.first_error", first_error, sizeof first_error);
+  cw_debug_u32("cw.gpu.first_error_frame", &first_error_frame);
+  cw_debug_command("gpu_errors", "gpu_errors: the WebGPU errors counted and the first of them, {api, count, first_frame, first}",
+                   cmd_gpu_errors);
   /* host.*: facts about the machine a run used, never compared across hosts
    * (tests/gate.mjs skips them): the adapter, and the job pool's threads and
    * the chunks its workers (not the main thread) ran, which shows a threaded
@@ -233,8 +268,8 @@ static const char *error_type_name(WGPUErrorType t) {
 static void report(const char *kind, WGPUStringView msg) {
   char m[2048];
   sv_copy(m, sizeof m, msg);
-  gpu_errors++;
   cw_error("WebGPU %s error: %s", kind, m);
+  note_error(kind, m);
 }
 
 void cw__wgpu_fail(const char *fmt, ...) {
@@ -243,8 +278,8 @@ void cw__wgpu_fail(const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(m, sizeof m, fmt, ap);
   va_end(ap);
-  gpu_errors++;
   cw_error("WebGPU: %s", m);
+  note_error("engine", m);
 }
 
 WGPUShaderModule cw__wgpu_shader(const char *label, const char *wgsl) {
@@ -752,6 +787,23 @@ void cw__wgpu_add_frame_end_hook(void (*fn)(void)) {
 void cw__wgpu_frame_end(bool present) {
   if (!cw__wgpu_on() || !G.device) return;
   for (int i = 0; i < n_frame_end_hooks; i++) frame_end_hooks[i]();
+  /* CW_TEST_GPU_FAULT=N (tests/gpu-first-error.mjs): at frame N, two different invalid calls, a buffer that cannot
+   * be mapped for reading as a uniform, then a texture of no size, each named by its label */
+  static int fault_at = -2;
+  if (fault_at == -2) fault_at = getenv("CW_TEST_GPU_FAULT") ? atoi(getenv("CW_TEST_GPU_FAULT")) : -1;
+  if (fault_at >= 0 && cw_frame_index() == (uint64_t)fault_at) {
+    WGPUBufferDescriptor bd = { .label = CW_WGPU_SV("cw-test-fault-first"), .size = 16,
+                                .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_Uniform };
+    WGPUBuffer b = wgpuDeviceCreateBuffer(G.device, &bd);
+    if (b) wgpuBufferRelease(b);
+    for (int k = 0; k < 3; k++) {
+      WGPUTextureDescriptor td = { .label = CW_WGPU_SV("cw-test-fault-later"), .usage = WGPUTextureUsage_TextureBinding,
+                                   .dimension = WGPUTextureDimension_2D, .size = { 0, 0, 1 }, .format = WGPUTextureFormat_RGBA8Unorm,
+                                   .mipLevelCount = 1, .sampleCount = 1 };
+      WGPUTexture t = wgpuDeviceCreateTexture(G.device, &td);
+      if (t) wgpuTextureRelease(t);
+    }
+  }
 #if CW_CART
   (void)present;
   /* startup's scopes rotate each frame until the uncaptured-error handler is
