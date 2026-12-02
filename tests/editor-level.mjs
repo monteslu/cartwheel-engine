@@ -128,11 +128,26 @@ let cartText = null;
 if (HOSTS.includes('romdev')) {
   await call('loadMedia', { platform: 'wasmcart', gpuPower: wgpuPin().power, wgpu: false, path: editorCart, deterministicSeed: 1 });
   await call('frame', { op: 'step', frames: 3 });
-  let n = 0;
-  for (const l of lines) {
-    const r = await cmd('ed64 ' + b64(l));
-    if (!r?.ok) { bad(`romdev: \`${l}\` failed: ${JSON.stringify(r).slice(0, 300)}`); if (++n > 5) break; }
+  // the script in requests of as many lines as the cart's 4096-byte mailbox holds (ed64s: run in order in one
+  // frame, a reply per line, as the native editor runs CW_DEBUG_CMDS), not a request per line (about 600 before)
+  // CW_TEST_EDLEVEL_ROMDEV_DROP=1: the cart gets the script without Coin5 (the control: its export must differ)
+  const romdevLines = process.env.CW_TEST_EDLEVEL_ROMDEV_DROP === '1' ? ctlDrop : lines;
+  const batches = [];
+  for (const l of romdevLines) {
+    const e = b64(l), last = batches.at(-1);
+    if (last && 'ed64s '.length + last.size + 1 + e.length <= 4000) { last.lines.push(l); last.b.push(e); last.size += 1 + e.length; }
+    else batches.push({ lines: [l], b: [e], size: e.length });
   }
+  let n = 0, replies = 0;
+  for (const bt of batches) {
+    const rs = (await cmd('ed64s ' + bt.b.join(',')))?.results;
+    if (!Array.isArray(rs) || rs.length !== bt.lines.length) { bad(`romdev: ed64s of ${bt.lines.length} lines answered ${JSON.stringify(rs).slice(0, 300)}`); break; }
+    replies += rs.length;
+    for (let i = 0; i < rs.length && n <= 5; i++)
+      if (!rs[i]?.ok) { bad(`romdev: \`${bt.lines[i]}\` failed: ${JSON.stringify(rs[i]).slice(0, 300)}`); n++; }
+    if (n > 5) break;
+  }
+  if (replies === romdevLines.length) ok(`romdev: ${romdevLines.length} commands in ${batches.length} requests (ed64s)`);
   const exp = await cmd('vfs export');
   const archive = Buffer.from(exp?.base64 || '', 'base64');
   for (let p = 7; p < archive.length;) {

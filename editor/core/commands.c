@@ -596,7 +596,47 @@ static void dbg_ed64(int argc, const char **argv, cw_reply *r) {
   reply_json(r, json);
 }
 
+/* ed64s <base64>,<base64>,...: several command lines in one request, run in order in this frame (as CW_DEBUG_CMDS
+ * runs a native script), each line's reply in results[] in order; a line that fails does not stop the ones after it.
+ * A host that posts one request a frame builds a level in tens of requests instead of one per line (the mailbox
+ * holds 4096 bytes a request). */
+static void dbg_ed64s(int argc, const char **argv, cw_reply *r) {
+  if (argc != 2) {
+    cw_reply_error(r, "usage: ed64s <base64>,<base64>,... (comma separated base64 command lines, no spaces)");
+    return;
+  }
+  cw_reply_raw(r, "{\"results\":[");
+  int i = 0;
+  for (const char *p = argv[1]; *p;) {
+    const char *e = strchr(p, ',');
+    size_t k = e ? (size_t)(e - p) : strlen(p);
+    char *b = cw_alloc(k + 1, CW_MEM_EDITOR);
+    memcpy(b, p, k);
+    b[k] = 0;
+    size_t n;
+    char *raw = cw_base64_decode(b, &n);
+    cw_free(b);
+    if (i++) cw_reply_raw(r, ",");
+    if (!raw) cw_reply_raw(r, "{\"ok\":false,\"error\":\"ed64s: bad base64\"}");
+    else {
+      char *line = cw_alloc(n + 1, CW_MEM_EDITOR);
+      memcpy(line, raw, n);
+      line[n] = 0;
+      cw_free(raw);
+      char *json;
+      cwed_run(line, &json);
+      cw_free(line);
+      cw_reply_raw(r, json);
+      cw_free(json);
+    }
+    p += k;
+    if (*p == ',') p++;
+  }
+  cw_reply_raw(r, "]}");
+}
+
 void cwed__commands_init(void) {
   cw_debug_command("ed", "ed <command line>: run an editor command (ed help lists them; replies are JSON)", dbg_ed);
   cw_debug_command("ed64", "ed64 <base64>: run a base64-encoded editor command line (quotes, newlines)", dbg_ed64);
+  cw_debug_command("ed64s", "ed64s <base64>,<base64>,...: run several base64-encoded editor command lines in order; replies {results:[...]}", dbg_ed64s);
 }
