@@ -170,6 +170,11 @@ static unsigned tex_new(const char *label, int w, int h, WGPUTextureFormat f, WG
   return id;
 }
 
+/* a multisampled colour attachment (render target only; cw__pw_attach), for a pass's extra MRT output (src/gi/gi_mrt.c) */
+unsigned cw__pw_ms_texture(int w, int h, WGPUTextureFormat f, int samples) {
+  return tex_new("cw ms attachment", w, h, f, WGPUTextureUsage_RenderAttachment, samples);
+}
+
 static unsigned target_new(unsigned color, unsigned depth, unsigned resolve, int w, int h, int samples) {
   unsigned id = obj_new();
   pw_obj *o = obj(id);

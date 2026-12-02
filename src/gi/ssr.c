@@ -605,6 +605,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
     t3_renderer_reset_bindings(r);
   }
   t3_renderer_set_shadow_hold(r, false);
+  if (mode == 1) cw__gi_gbuf_drawn();
   g->mode = 0;
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
@@ -709,6 +710,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   gi_tree *g = cw__gi_tree(ctx->tree);
   gi_view v = cw__gi_view(ctx);
   int hw = v.hw, hh = v.hh;
+  cw__gi_mrt_resolve(ctx, g, &v); /* (the scene pass's MRT output, gi_mrt.c) */
   if (!g->gbuf_ok[v.k] || g->gbuf[v.k].w != hw || g->gbuf[v.k].h != hh) return; /* (drawn by the gi pass, reflection_probe.c) */
   char nm[40];
   const cw_rt *tr = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.trace", v.k, nm), hw, hh, CW_RT_RGBA16F, NULL);

@@ -24,7 +24,7 @@
 /** the environment's own features (the scene and the preset decide them, not the material) */
 export const ENV_FEATURES = new Set(['fog', 'fog2', 'shadow', 'rdepth', 'senv']);
 /** the shading parts the engine puts on every lit material by itself (src/render/lighting.c, fog.c, gi/) */
-export const ENV_PARTS = new Set(['cluster', 'clusteries', 'csm', 'plain', 'hfog', 'gi']);
+export const ENV_PARTS = new Set(['cluster', 'clusteries', 'csm', 'plain', 'hfog', 'gi', 'gimrt']);
 /** the near terrain's parts, one per quality (src/terrain/terrain_render.c near_ext): a preset switch swaps them */
 export const TERRAIN_NEAR = ['terrain', 'terrainlow', 'terrainmin', 'terrainfx', 'terrainfxlow', 'terrainfxmin'];
 /** parts that make a pass of their own: their states are a class apart */
@@ -33,7 +33,7 @@ const PASS_PARTS = new Set(['gibuf', 'giproj', 'velbuf']);
 const ALONE_PARTS = new Set(['water', 'waterlow', 'velbuf']);
 /** the engine's part order (src/render/shading.c rank_of) */
 const SURFACE_PARTS = new Set([...TERRAIN_NEAR, 'terrainfar', 'water', 'waterlow']);
-const rank = (p) => (SURFACE_PARTS.has(p) ? 0 : p === 'cluster' || p === 'clusteries' ? 1 : p === 'gi' || p === 'gibuf' ? 3 : 2);
+const rank = (p) => (SURFACE_PARTS.has(p) ? 0 : p === 'cluster' || p === 'clusteries' ? 1 : p === 'gi' || p === 'gibuf' || p === 'gimrt' ? 3 : 2);
 export const partOrder = (a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 const LIT = new Set(['lambert', 'phong', 'standard', 'physical', 'toon']);
 

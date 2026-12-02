@@ -488,6 +488,7 @@ static void ssgi_exec(cw_pass_ctx *ctx, void *u) {
   gi_tree *g = cw__gi_tree(ctx->tree);
   gi_view v = cw__gi_view(ctx);
   int hw = v.hw, hh = v.hh, k = v.k;
+  cw__gi_mrt_resolve(ctx, g, &v); /* (the scene pass's MRT output, gi_mrt.c) */
   if (!g->gbuf_ok[k] || !g->albedo_ok[k] || g->gbuf[k].w != hw || g->gbuf[k].h != hh) return; /* (drawn by the gi pass) */
   char n0[40], n1[40], n2[40], n3[40];
   const cw_rt *tr = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssgi.trace", k, n0), hw, hh, CW_RT_RGBA16F, NULL);

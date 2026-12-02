@@ -235,6 +235,13 @@ void cw__scene_show_restore(cw__show_keep *k);
 void cw__scene_warm_draw(cw_pass_ctx *ctx, t3_texture *env, bool gi);
 /* the screen-space passes' G-buffers drawn once as a frame with env (NULL: its own) draws them (src/gi/ssr.c) */
 void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo);
+/* the scene pass's G-buffer attachment (src/gi/gi_mrt.c): when the gi pass put it on this frame, begin fills the
+ * attachment to draw beside the colour (WebGPU: view, resolve with MSAA, format; GL: the texture to attach as
+ * COLOR_ATTACHMENT1) and end says whether the scene pass drew it */
+typedef struct cw__gi_mrt_att { uintptr_t view, resolve; int format; unsigned gl_tex, gl_rb, gl_resolve_fbo, gl_ms_read_fbo; } cw__gi_mrt_att;
+bool cw__gi_mrt_scene_begin(cw_pass_ctx *ctx, int w, int h, int samples, cw__gi_mrt_att *out);
+void cw__gi_mrt_scene_end(cw_pass_ctx *ctx, bool drawn);
+unsigned long cw__gi_mrt_count(void);
 /* the scene runner's prewarm: the post prewarm settings kept on the pipeline armed again for its next render (on), or
  * held (off: CW_TEST_NO_PREWARM) */
 void cw__post_prewarm_again(cw_pipeline *p, bool on);
