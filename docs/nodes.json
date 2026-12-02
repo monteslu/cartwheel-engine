@@ -1306,7 +1306,22 @@
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h)."
+     "doc": "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h) and of opaque Lambert materials (baked light included). Ultra only unless ssgi_presets says lower."
+    },
+    {
+     "name": "ssgi_presets",
+     "type": "enum",
+     "default": "ULTRA_ONLY",
+     "stored": true,
+     "readonly": false,
+     "enum": [
+      "ULTRA_ONLY",
+      "FROM_HIGH",
+      "FROM_MEDIUM",
+      "FROM_LOW",
+      "EVERY_PRESET"
+     ],
+     "doc": "The lowest effects preset SSGI runs on (ULTRA_ONLY by default); below Ultra with fewer directions and steps (Medium 1 x 8, Low 1 x 6, Very Low 1 x 4 at most)."
     },
     {
      "name": "ssgi_radius",

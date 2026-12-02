@@ -21,7 +21,10 @@
  *      r187's temporal sequence).
  *
  * Surfaces without the GI shading part (cartwheel/gi.h) have no G-buffer
- * entry and are left as they are. */
+ * entry and are left as they are, except opaque Lambert materials: with SSGI
+ * on they draw into the G-buffer too (ssr.c), so a world lit by baked light
+ * (light maps, emissive) gets the AO and the bounce. On Ultra by default,
+ * lower when the game asks (cw_post_settings.ssgi_presets, src/render/quality.c). */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,0 +1,20 @@
+[scene format=1]
+
+[node name="Room" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+ambient_energy = 0
+
+[node name="Post" parent="." type="PostProcess"]
+aa = FXAA
+ssgi = true
+ssgi_presets = FROM_MEDIUM
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 2, 3.9)
+rotation = vec3(-0.1, 0, 0)
+fov = 70
+near = 0.1
+far = 60
+
+[node name="World" parent="." type="Node3D"]

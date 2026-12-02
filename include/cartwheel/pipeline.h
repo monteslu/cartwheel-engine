@@ -211,6 +211,18 @@ typedef enum {
  * diagonal pattern search is not built yet. TAA is a separate switch. */
 typedef enum { CW_AA_NONE, CW_AA_FXAA, CW_AA_SMAA } cw_aa_mode;
 
+/* The effects presets screen-space bounce light runs on (cw_post_settings.ssgi_presets; cartwheel/quality.h). By
+ * default SSGI is an Ultra effect: several ms of an integrated GPU even at half resolution. A game whose look leans on
+ * it (a world lit by baked light, where SSGI gives the contact shadows and the colour bleeding) names the lowest
+ * preset it keeps it on; below Ultra it then runs with fewer directions and steps (see ssgi_presets). */
+typedef enum {
+  CW_SSGI_ULTRA_ONLY,   /* the default: Ultra only */
+  CW_SSGI_FROM_HIGH,    /* High and Ultra */
+  CW_SSGI_FROM_MEDIUM,  /* Medium, High and Ultra */
+  CW_SSGI_FROM_LOW,     /* every preset but Very Low */
+  CW_SSGI_EVERY_PRESET, /* every preset */
+} cw_ssgi_presets;
+
 /* Show an intermediate buffer instead of the image (the "debug_view" POST
  * pass, last in the chain): linear depth (1 / (1 + z / 4)), view-space
  * normals rebuilt from depth, the GTAO visibility (needs ssao), the velocity
@@ -294,9 +306,19 @@ typedef struct cw_post_settings {
   bool ssr_backdrop;
   /* screen-space bounce light and AO: three.js r187's SSGINode (SSILVB) at
    * half resolution over the same G-buffer plus the surfaces' diffuse
-   * colour; composited as r187's example does (colour x AO + diffuse x GI);
-   * the Ultra effects preset only */
+   * colour; composited as r187's example does (colour x AO + diffuse x GI).
+   * With SSGI on, the G-buffer also holds every opaque MeshLambertMaterial
+   * (its view normal and diffuse colour: colour, map and vertex colours;
+   * roughness 1 and metalness 0, so SSR never reflects in it), so a world
+   * lit by baked light (light maps, emissive, a surface that writes
+   * emissive) gets the AO and the bounce too: its lit colour, baked light
+   * and all, times the AO, plus the bounce times its diffuse colour. The
+   * Ultra effects preset only, unless ssgi_presets says lower */
   bool ssgi;
+  /* the lowest effects preset SSGI runs on (CW_SSGI_ULTRA_ONLY, the default: Ultra only). Below Ultra the game's
+   * values are kept but capped: High as authored, Medium one direction (slice) of at most 8 steps, Low one of at
+   * most 6, Very Low one of at most 4; half resolution on every preset. Ultra draws as authored */
+  cw_ssgi_presets ssgi_presets;
   float ssgi_radius;        /* 12: r187's radius (screen-space sampling) */
   float ssgi_intensity;     /* 10: r187's giIntensity */
   float ssgi_ao_intensity;  /* 1 */

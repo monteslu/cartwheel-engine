@@ -1,0 +1,30 @@
+# r187 program states ssgi_lambert draws (cmake/programs.cmake, tools/programs.mjs)
+# extend: ../shaders/bakedlight.mjs
+lambert+lmap+l0001
+lambert+lmap+l0001+xgibuf
+lambert+vcol+l0001
+lambert+vcol+l0001+xbakedlight
+lambert+vcol+l0001+xbakedlight_gibuf
+lambert+vcol+l0001+xgibuf
+standard+lmap+l0001
+standard+lmap+l0001+xgi
+standard+lmap+l0001+xgibuf
+standard+lmap+l0001+xplain
+standard+lmap+l0001+xplain_gi
+standard+vcol+l0001
+standard+vcol+l0001+xbakedlight
+standard+vcol+l0001+xbakedlight_gi
+standard+vcol+l0001+xbakedlight_gibuf
+standard+vcol+l0001+xbakedlight_plain
+standard+vcol+l0001+xbakedlight_plain_gi
+standard+vcol+l0001+xgi
+standard+vcol+l0001+xgibuf
+standard+vcol+l0001+xplain
+standard+vcol+l0001+xplain_gi
+lambert+lmap+c1lmap+l0001
+lambert+lmap+c1lmap+l0001+xgibuf
+standard+lmap+c1lmap+l0001
+standard+lmap+c1lmap+l0001+xgi
+standard+lmap+c1lmap+l0001+xgibuf
+standard+lmap+c1lmap+l0001+xplain
+standard+lmap+c1lmap+l0001+xplain_gi

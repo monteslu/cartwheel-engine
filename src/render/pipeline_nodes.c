@@ -13,6 +13,7 @@ typedef struct post_node {
 
 static const char *const tonemap_names[] = { "NONE", "LINEAR", "REINHARD", "CINEON", "ACES_FILMIC", "AGX", "NEUTRAL", NULL };
 static const char *const aa_names[] = { "NONE", "FXAA", "SMAA", NULL };
+static const char *const ssgi_presets_names[] = { "ULTRA_ONLY", "FROM_HIGH", "FROM_MEDIUM", "FROM_LOW", "EVERY_PRESET", NULL };
 static const char *const view_names[] = { "NONE", "DEPTH", "NORMALS", "AO", "VELOCITY", "BLOOM", NULL };
 
 static void post_init(cw_node n, void *data) {
@@ -104,7 +105,8 @@ static void post_destroy(cw_node n, void *data) {
   { .name = #field, .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = (int)offsetof(post_node, s.field), \
     .size = (int)sizeof(int), .enum_names = names, .doc = docs }
 
-CW_STATIC_ASSERT(sizeof(cw_debug_view) == sizeof(int) && sizeof(cw_tonemap) == sizeof(int) && sizeof(cw_aa_mode) == sizeof(int),
+CW_STATIC_ASSERT(sizeof(cw_debug_view) == sizeof(int) && sizeof(cw_tonemap) == sizeof(int) && sizeof(cw_aa_mode) == sizeof(int) &&
+                     sizeof(cw_ssgi_presets) == sizeof(int),
                  "enum properties are int-sized");
 
 static const cw_prop post_props[] = {
@@ -140,7 +142,10 @@ static const cw_prop post_props[] = {
   FR(ssr_quality, 0, 1, "March steps per pixel of the ray's screen length."),
   FR(ssr_intensity, 0, 10, "Screen-space reflection strength."),
   FB(ssr_backdrop, "A screen-space reflection ray that leaves the scene on screen takes the backdrops the way it points (backdrop.h)."),
-  FB(ssgi, "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h)."),
+  FB(ssgi, "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h) and of opaque "
+           "Lambert materials (baked light included). Ultra only unless ssgi_presets says lower."),
+  FE(ssgi_presets, ssgi_presets_names, "The lowest effects preset SSGI runs on (ULTRA_ONLY by default); below Ultra with "
+                                       "fewer directions and steps (Medium 1 x 8, Low 1 x 6, Very Low 1 x 4 at most)."),
   FR(ssgi_radius, 0.1, 100, "SSGI sampling radius (r187's, screen space)."),
   FR(ssgi_intensity, 0, 100, "Bounce light strength."),
   FR(ssgi_ao_intensity, 0, 10, "Its ambient occlusion strength."),
