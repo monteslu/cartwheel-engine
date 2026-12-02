@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "cartwheel/gl.h"
+#include "cartwheel/debug.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/math.h"
 #include "cartwheel/profile.h"
@@ -49,7 +50,17 @@ struct cw__csm {
   const void *casters_pipe;
 };
 
+static void cmd_csm_test(int argc, const char **argv, cw_reply *r);
+static int32_t culled_dbg; /* the last frame's cascades drawn with their casters culled to the read box */
+static int32_t caster_draws_dbg; /* and the draws of their casters */
 cw__csm *cw__csm_new(void) {
+  static bool cmd;
+  if (!cmd) {
+    cmd = true;
+    cw_debug_i32("cw.csm.box_culled", &culled_dbg);
+    cw_debug_i32("cw.csm.caster_draws", &caster_draws_dbg);
+    cw_debug_command("csm_test", "csm_test [rect_clear|cull_square|clear_near|cull_shift 0|1 | off]: the sun's cascade test switches (timing A/B and gate controls): each cascade's quarter cleared by a draw, the casters culled by the cascade's whole square, the atlas cleared to the near depth, the cull box moved aside by its width", cmd_csm_test);
+  }
   cw__csm *c = cw_calloc(1, sizeof *c, CW_MEM_RENDER);
   c->cam = t3_orthographic_camera_new(-1, 1, 1, -1, 0.5f, 500);
   return c;
@@ -172,6 +183,49 @@ void cw__shadow_clear_rect_wgpu(void *view, int x, int y, int w, int h) {
 }
 #endif
 
+/* CW_TEST_CSM_RECT_CLEAR=1: every cascade clears its own quarter by a draw, as before (the timing control);
+ * CW_TEST_CSM_CLEAR_NEAR=1: the whole-atlas clear writes the near depth (the gate's control: no caster passes, the
+ * picture loses its sunlight). Read each frame (cw_test_env); the debug command csm_test sets them in a running cart
+ * (an A/B timing run on one cart: csm_test rect_clear 1, csm_test cull_square 1, csm_test off). */
+static int test_cmd[4] = { -1, -1, -1, -1 }; /* rect_clear, cull_square, clear_near, cull_shift: -1 = the environment's */
+static const char *const test_names[4] = { "rect_clear", "cull_square", "clear_near", "cull_shift" };
+static bool test_flag(const char *name) {
+  static const char *const envs[4] = { "CW_TEST_CSM_RECT_CLEAR", "CW_TEST_CSM_CULL_SQUARE", "CW_TEST_CSM_CLEAR_NEAR", "CW_TEST_CSM_CULL_SHIFT" };
+  for (int k = 0; k < 4; k++)
+    if (!strcmp(name, envs[k]) && test_cmd[k] >= 0) return test_cmd[k] != 0;
+  const char *e = cw_test_env(name);
+  return e && atoi(e);
+}
+static void cmd_csm_test(int argc, const char **argv, cw_reply *r) {
+  if (argc == 2 && !strcmp(argv[1], "off")) for (int k = 0; k < 4; k++) test_cmd[k] = -1;
+  else if (argc == 3) {
+    int k = 0;
+    while (k < 4 && strcmp(argv[1], test_names[k])) k++;
+    if (k == 4) { cw_reply_error(r, "usage: csm_test rect_clear|cull_square|clear_near|cull_shift 0|1, or csm_test off"); return; }
+    test_cmd[k] = atoi(argv[2]) != 0;
+  } else if (argc != 1) { cw_reply_error(r, "usage: csm_test rect_clear|cull_square|clear_near|cull_shift 0|1, or csm_test off"); return; }
+  cw_reply_printf(r, "{\"rect_clear\":%d,\"cull_square\":%d,\"clear_near\":%d,\"cull_shift\":%d}", test_cmd[0], test_cmd[1], test_cmd[2], test_cmd[3]);
+}
+/* CW_TEST_CSM_CULL_SQUARE=1: the casters culled by the cascade's whole square, as before (the timing control);
+ * CW_TEST_CSM_CULL_SHIFT=1: the cull box moved aside by its own width (the gate's control: the casters the cascade is
+ * read for are left out, so shadows go missing) */
+static bool test_cull_square(void) { return test_flag("CW_TEST_CSM_CULL_SQUARE"); }
+static bool test_cull_shift(void) { return test_flag("CW_TEST_CSM_CULL_SHIFT"); }
+#if CW_WGPU
+static bool test_rect_clear(void) { return test_flag("CW_TEST_CSM_RECT_CLEAR"); }
+static float clear_all_depth(void);
+/* the whole depth texture cleared to the far depth by a pass's clear load (no draw) */
+static void shadow_clear_all_wgpu(void *view) {
+  WGPURenderPassDepthStencilAttachment da = { .view = (WGPUTextureView)view, .depthLoadOp = WGPULoadOp_Clear,
+                                              .depthStoreOp = WGPUStoreOp_Store, .depthClearValue = clear_all_depth() };
+  WGPURenderPassDescriptor rp = { .label = CW_WGPU_SV("shadow.clear_all"), .depthStencilAttachment = &da };
+  WGPURenderPassEncoder p = wgpuCommandEncoderBeginRenderPass(cw__pw_encoder(), &rp);
+  wgpuRenderPassEncoderEnd(p);
+  wgpuRenderPassEncoderRelease(p);
+}
+static float clear_all_depth(void) { return test_flag("CW_TEST_CSM_CLEAR_NEAR") ? 0.0f : 1.0f; }
+#endif
+
 /* ── r187 CSMFrustum / CSMShadowNode ────────────────────────────────── */
 
 typedef struct frust { t3_vec3 n[4], f[4]; } frust;
@@ -238,6 +292,8 @@ static t3_vec3 lerp3(t3_vec3 a, t3_vec3 b, float t) { return t3_vec3_add(a, t3_v
 bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_cfg *cfg) {
   CW_PROFILE_SCOPE("lighting.csm");
   c->rendered = 0;
+  int boxes = 0;
+  unsigned draws = 0;
   int n = CW_CLAMP(cfg->cascades, 1, 4);
   int size = CW_CLAMP(cfg->size, 64, 8192);
   if (!c->tex || c->size != size)
@@ -311,6 +367,22 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   }
   uint64_t ck = c->casters;
   bool webgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
+  /* two rounds: the first finds which cascades are redrawn (their light matrix or a caster changed), the second draws
+   * them. On WebGPU a pass clears its whole attachment, so a cascade redrawn alone clears its quarter by drawing the far
+   * depth over it (cw__shadow_clear_rect_wgpu), a full-quarter depth write that costs as much as a small cascade and
+   * leaves the quarter uncompressed; when every cascade in use is redrawn (the usual case: the view or a caster
+   * moved), one pass clears the whole atlas instead (a clear load, which the GPU does without writing every texel). */
+  bool redraw[4] = { false, false, false, false };
+  int redraws = 0;
+  bool clear_all = false;
+  for (int round = 0; round < 2; round++) {
+  if (round == 1) {
+    if (!redraws) break;
+#if CW_WGPU
+    clear_all = webgpu && redraws == n && !test_rect_clear();
+    if (clear_all) shadow_clear_all_wgpu(c->wg_view);
+#endif
+  }
   for (int i = 0; i < n; i++) {
     /* r187 _updateShadowBounds: the slice's longest diagonal, widened by the fade margin */
     t3_vec3 p1 = fr[i].f[0];
@@ -332,6 +404,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     t3_vec3 ctr = { (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, mx[2] + LIGHT_MARGIN };
     ctr.x = floorf(ctr.x / texel) * texel;
     ctr.y = floorf(ctr.y / texel) * texel;
+    t3_vec3 lctr = ctr; /* (in light space: the cascade camera's view is light space less this) */
     ctr = t3_vec3_apply_mat4(ctr, &orient);
     /* the cascade's camera at ctr looking along the light */
     t3_camera *oc = c->cam;
@@ -353,7 +426,12 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     memcpy(c->mats[i], t.e, sizeof c->mats[i]);
     uint64_t key = ck;
     for (int k = 0; k < 16; k++) key = mixf(key, t.e[k]);
-    if (c->valid[i] && c->key[i] == key) continue;
+    if (round == 0) {
+      redraw[i] = !(c->valid[i] && c->key[i] == key);
+      redraws += redraw[i];
+      continue;
+    }
+    if (!redraw[i]) continue;
     /* render the cascade into its quarter (GL counts rows from the bottom,
      * and three.c flips a GPU-made texture there; WebGPU from the top) */
     int row = i >> 1;
@@ -370,13 +448,55 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       et.depth_format = WGPUTextureFormat_Depth32Float;
       /* recorded on the frame's encoder, ahead of the scene pass that samples it;
        * the quarter cleared by a draw (a cleared pass would clear the others too) */
-      cw__shadow_clear_rect_wgpu(c->wg_view, et.x, et.y, et.w, et.h);
+      if (!clear_all) cw__shadow_clear_rect_wgpu(c->wg_view, et.x, et.y, et.w, et.h);
       t3_renderer_set_external_encoder(ctx->renderer, (uintptr_t)cw__pw_encoder());
       et.load_depth = true;
     }
 #endif
     if (!webgpu) et.color = c->gl_fbo;
+#ifdef T3_EXTERNAL_TARGET_CULL_PROJECTION
+    /* the casters culled to the part of the map the csm part reads: the light-space box of the view between the
+     * nearest and farthest depth this cascade is sampled at (its range widened by r187's fade margin), grown by the
+     * normal bias and the filter's reach, from the light down to the farthest of those points. The map is drawn
+     * through the cascade's own camera as before; a caster wholly outside the box can put no shadow where the
+     * cascade is read (its shadow falls along the light, at the same light-space x and y). */
+    float cull[16];
+    if (!test_cull_square()) {
+      float r0 = c->ranges[2 * i], r1 = c->ranges[2 * i + 1];
+      float l0 = r0, l1 = r1;
+      if (c->fade) {
+        if (i > 0) l0 = r0 - 0.125f * r0 * r0;
+        if (i < n - 1) l1 = r1 + 0.125f * r1 * r1;
+      }
+      float d0 = near + CW_MAX(l0, 0.0f) * (far - near), d1 = near + CW_MIN(l1, 1.0f) * (far - near);
+      float bmn[3] = { 1e30f, 1e30f, 1e30f }, bmx[3] = { -1e30f, -1e30f, -1e30f };
+      for (int k = 0; k < 8; k++) {
+        float d = k < 4 ? d0 : d1;
+        float a = (-d - fn) / (ff - fn);
+        t3_vec3 v = t3_vec3_apply_mat4(lerp3(main.n[k & 3], main.f[k & 3], CW_CLAMP(a, 0.0f, 1.0f)), &cam_to_light);
+        float q[3] = { v.x, v.y, v.z };
+        for (int j = 0; j < 3; j++) bmn[j] = CW_MIN(bmn[j], q[j]), bmx[j] = CW_MAX(bmx[j], q[j]);
+      }
+      float pad = nbias + ((ls ? ls->radius : 1) + 2) * texel + 0.01f * width;
+      float l = CW_MAX(bmn[0] - lctr.x - pad, -half), rr = CW_MIN(bmx[0] - lctr.x + pad, half);
+      float b = CW_MAX(bmn[1] - lctr.y - pad, -half), t = CW_MIN(bmx[1] - lctr.y + pad, half);
+      float fz = CW_MIN(sfar, lctr.z - bmn[2] + pad);
+      if (test_cull_shift()) {
+        float w = rr - l;
+        l += w, rr += w;
+      }
+      if (l < rr && b < t && fz > snear) {
+        t3_mat4 cp;
+        t3_mat4_make_orthographic(&cp, l, rr, t, b, snear, fz);
+        memcpy(cull, cp.e, sizeof cull);
+        et.cull_projection = cull;
+        boxes++;
+      }
+    }
+#endif
+    unsigned calls0 = t3_renderer_info(ctx->renderer)->calls;
     cw__render_shadow_depth(ctx->renderer, ctx->scene3d, oc, &et);
+    draws += t3_renderer_info(ctx->renderer)->calls - calls0;
     c->key[i] = key;
     /* (not kept from the renderer's first frame: three.c's GL depth pass filled no
      * camera for casters drawn before its first scene render, so the map was
@@ -384,6 +504,8 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     c->valid[i] = ctx->frame > 0;
     c->rendered++;
   }
+  }
+  if (c->rendered) culled_dbg = boxes, caster_draws_dbg = (int32_t)draws;
   if (!webgpu) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     t3_renderer_reset_bindings(ctx->renderer);
