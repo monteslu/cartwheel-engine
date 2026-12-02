@@ -209,8 +209,10 @@ static void cmd_csm_test(int argc, const char **argv, cw_reply *r) {
 /* CW_TEST_CSM_CULL_SQUARE=1: the casters culled by the cascade's whole square, as before (the timing control);
  * CW_TEST_CSM_CULL_SHIFT=1: the cull box moved aside by its own width (the gate's control: the casters the cascade is
  * read for are left out, so shadows go missing) */
+#ifdef T3_EXTERNAL_TARGET_CULL_PROJECTION
 static bool test_cull_square(void) { return test_flag("CW_TEST_CSM_CULL_SQUARE"); }
 static bool test_cull_shift(void) { return test_flag("CW_TEST_CSM_CULL_SHIFT"); }
+#endif
 #if CW_WGPU
 static bool test_rect_clear(void) { return test_flag("CW_TEST_CSM_RECT_CLEAR"); }
 static float clear_all_depth(void);
@@ -405,6 +407,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     ctr.x = floorf(ctr.x / texel) * texel;
     ctr.y = floorf(ctr.y / texel) * texel;
     t3_vec3 lctr = ctr; /* (in light space: the cascade camera's view is light space less this) */
+    (void)lctr;
     ctr = t3_vec3_apply_mat4(ctr, &orient);
     /* the cascade's camera at ctr looking along the light */
     t3_camera *oc = c->cam;
