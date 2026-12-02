@@ -1,0 +1,5 @@
+# r187 program states surface_inputs draws (cmake/programs.cmake, tools/programs.mjs)
+# extend: ../shaders/heatmix.mjs
+# surveyed (tools/programs.mjs): 1 state(s) the runs drew
+lambert+vcol+lmap+l0001+xheatmix
+lambert+vcol+lmap+c1lmap+l0001+xheatmix

@@ -31,6 +31,14 @@
  * program table by tools/programs.mjs like any other state. Name the module in
  * the table's manifest ("# extend: ../shaders/dissolve.mjs").
  *
+ * Inputs beyond the parameters, on every material kind (Lambert, Phong,
+ * Standard, Physical): TSL cameraPosition (the camera's world position) and
+ * TSL attribute(name, type), a geometry attribute of the game's own set with
+ * t3_geometry_set_named_attribute (per vertex) or an
+ * t3_instanced_buffer_attribute_new attribute (per instance of an
+ * InstancedMesh); a draw whose geometry lacks it is skipped and reported.
+ * samples/surface_inputs reads both on a baked Lambert ground.
+ *
  * Values. Each parameter has the registered default, a value for every
  * material of the surface (cw_surface_set_global: time, wind), and a value
  * per material (cw_surface_set...), which wins. Setting one is a memory

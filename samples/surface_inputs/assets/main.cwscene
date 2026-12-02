@@ -1,0 +1,18 @@
+[scene format=1]
+
+# surface_inputs: a dark world with a camera; the ground is made in C (main.c) so it can carry an attribute of its own
+[node name="World" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0, 0, 0, 1)
+ambient_energy = 0
+hemi_energy = 0
+
+[node name="Lighting" parent="." type="LightingSettings"]
+mode = FORWARD
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(1, 4, 6)
+rotation = vec3(-0.588, 0.165, 0)
+fov = 60
+current = true

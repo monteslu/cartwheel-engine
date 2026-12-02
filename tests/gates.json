@@ -6105,6 +6105,17 @@
     "note": "street_sun from above on native WebGPU: with every cascade redrawn, one clear of the whole shadow atlas draws the picture the per-quarter clear draws drew (at most 0.01% of pixels off by more than 16 levels); control: the atlas cleared to the near depth must differ"
   },
   {
+    "name": "gpu-first-error",
+    "script": "tests/gpu-first-error.mjs",
+    "webgpu": false,
+    "note": "the first WebGPU error of a run is kept (cw_gpu_first_error, debug fields cw.gpu.first_error and cw.gpu.first_error_frame, the gpu_errors command): hello with CW_TEST_GPU_FAULT=20 (an invalid buffer, then three invalid textures) natively and on romdev counts 4 errors and names the buffer's; without the fault and on GL nothing is kept. The script runs its WebGPU legs itself on the GL axis. Control: CW_TEST_GPU_FIRST_ERROR_LAST=1 (the latest kept) must fail"
+  },
+  {
+    "name": "surface-inputs",
+    "script": "tests/surface-inputs.mjs",
+    "note": "samples/surface_inputs: a surface on a Lambert ground with vertex colours and a light map reads a geometry attribute of its own by name (attribute('heat', 'float')) and cameraPosition: blue to red across the ground on GL and WebGPU, natively and on romdev, the same picture on both backends. Controls: the camera on -x (the ground turns green) and the attribute under another name (the draw is skipped) must fail the colour check"
+  },
+  {
     "name": "csm-specular",
     "script": "tests/csm-specular.mjs",
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"

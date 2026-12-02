@@ -1,0 +1,93 @@
+/* surface_inputs: what a surface of the game's own (cartwheel/surface.h) can read besides its parameters, on a
+ * Lambert material that carries its own baked light (vertex colours and a light map, as a baked world does):
+ *
+ *   attribute('heat', 'float')   a geometry attribute of the game's own, by name (t3_geometry_set_named_attribute):
+ *                                no data smuggled through uv, uv1 or a light map
+ *   cameraPosition               the camera's place in the world, as Standard and Physical programs have it
+ *
+ * The ground is a 6 x 6 metre grid whose 'heat' runs 0 at its left edge to 1 at its right; the "heatmix" surface
+ * (shaders/heatmix.mjs) makes it glow blue to red by heat while the camera is on the +x side of the world, and green
+ * where it is not. No light: the glow (the surface's emissive) is the picture.
+ *
+ * Test switches (cw_test_env, read when first seen, from frame 2): SI_CAMERA_X=<x> moves the camera to that x (the
+ * test's control: -2 turns the ground green), SI_ATTR=<name> names the geometry's attribute otherwise (the control:
+ * the program finds no 'heat' and its draw is skipped).
+ *
+ * Debug state: si.ready (the ground is in the scene), si.skipped (draws the renderer refused), si.draws. */
+#include <stdlib.h>
+#include <string.h>
+
+#include "cartwheel/debug.h"
+#include "cartwheel/platform.h"
+#include "cartwheel/render3d.h"
+#include "cartwheel/scene_file.h"
+#include "cartwheel/surface.h"
+
+#define N 16 /* grid cells a side */
+static int32_t ready, skipped, draws;
+
+static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
+
+static void build(void) {
+  const char *attr = cw_test_env("SI_ATTR");
+  const char *cx = cw_test_env("SI_CAMERA_X");
+  cw_node cam = node("World/Camera");
+  cw_node3d_set_position(cam, (t3_vec3){ cx ? (float)atof(cx) : 1, 4, 6 });
+  cw_node3d_look_at(cam, (t3_vec3){ 0, 0, 0 }, (t3_vec3){ 0, 1, 0 });
+  t3_geometry *g = t3_plane_geometry_new(6, 6, N, N);
+  t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
+  int n = pos->count;
+  float *heat = malloc(sizeof(float) * (size_t)n), *col = malloc(sizeof(float) * 3 * (size_t)n);
+  for (int i = 0; i < n; i++) {
+    heat[i] = (t3_attribute_f32(pos)[i * 3] + 3.0f) / 6.0f;
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 1.0f;
+  }
+  t3_attribute *a = t3_attribute_new(T3_FLOAT32, heat, n, 1);
+  t3_geometry_set_named_attribute(g, attr ? attr : "heat", a);
+  t3_release(a);
+  a = t3_attribute_new(T3_FLOAT32, col, n, 3);
+  t3_geometry_set_attribute(g, T3_ATTR_COLOR, a);
+  t3_release(a);
+  free(heat), free(col);
+  /* Lambert with vertex colours and a light map of nothing: a baked world's material */
+  t3_material *m = t3_mesh_lambert_material_new(0xffffff);
+  m->vertex_colors = true;
+  m->emissive = (t3_color){ 1, 1, 1 };
+  static const uint8_t black[4] = { 0, 0, 0, 255 };
+  m->light_map = t3_data_texture_new(1, 1, black);
+  cw_surface_apply(m, "heatmix");
+  t3_mesh *mesh = t3_mesh_new(g, m);
+  t3_object_set_rotation(&mesh->base, -1.5707963f, 0, 0); /* the plane faces +y */
+  t3_object_add(cw_node3d_object(node("World")), &mesh->base);
+  t3_release(mesh);
+  ready = 1;
+}
+
+static void init(void *u) {
+  (void)u;
+  cw_debug_i32("si.ready", &ready);
+  cw_debug_i32("si.skipped", &skipped);
+  cw_debug_i32("si.draws", &draws);
+}
+
+static void fixed(void *u, double dt) {
+  (void)u, (void)dt;
+  if (!ready && cw_frame_index() >= 2) build();
+}
+
+static void render(void *u, double a) {
+  (void)u, (void)a;
+  cw_render3d_stats rs;
+  cw_render3d_get_stats(cw_scene_app_tree(), &rs);
+  skipped = rs.skipped;
+  draws = rs.draw_calls;
+}
+
+cw_app_desc cw_main(int argc, char **argv) {
+  (void)argc, (void)argv;
+  static const cw_surface_param heatmix[] = { { "gain", CW_SURFACE_FLOAT, .value = { 1 } } };
+  cw_surface_register(&(cw_surface_desc){ .name = "heatmix", .params = heatmix, .param_count = 1 });
+  static cw_app_desc base = { .title = "surface_inputs", .width = 640, .height = 360, .debug = true, .init = init,
+                              .fixed_update = fixed, .render = render };
+  return cw_scene_app("main.cwscene", &base);
+}

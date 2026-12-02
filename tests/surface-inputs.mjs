@@ -1,0 +1,77 @@
+// A surface reads a geometry attribute of the game's own by name and the camera's place (samples/surface_inputs,
+// cartwheel/surface.h): on a Lambert ground with vertex colours and a light map (a baked world's material), the
+// "heatmix" surface glows blue to red by the geometry's 'heat' attribute while cameraPosition.x > 0.
+//
+// On every host and backend given: the ground's left (heat about 0.25) is blue over red, its right (about 0.75) red
+// over blue, nothing is skipped and no WebGPU error is counted; GL and WebGPU draw the same picture on each host.
+// Controls that must FAIL the colour check:
+//   SI_CAMERA_X=-2   the camera on the -x side: the surface turns the ground green (cameraPosition reaches it)
+//   SI_ATTR=warmth   the geometry's attribute under another name: the program finds no 'heat', the draw is skipped
+//
+//   node tests/surface-inputs.mjs [--hosts native,romdev] [--gpus gl,webgpu]
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readImage, diffImages } from '../tools/lib/png.mjs';
+import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
+import { testEnv } from '../tools/lib/wgpu-pin.mjs';
+await enterGpuSandbox();
+testEnv(process.env);
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = join(ROOT, 'out', 'gate');
+mkdirSync(OUT, { recursive: true });
+const argv = process.argv.slice(2);
+const opt = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1].split(',') : d);
+const hosts = opt('--hosts', ['native', 'romdev']), gpus = opt('--gpus', opt('--gpu', ['gl', 'webgpu']));
+let fail = 0;
+const say = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} surface-inputs: ${msg}`); if (!ok) fail++; };
+
+function run(host, gpu, tag, env) {
+  const shot = join(OUT, `surface-inputs.${host}.${gpu}.${tag}.png`), state = join(OUT, `surface-inputs.${host}.${gpu}.${tag}.json`);
+  const a = [join(ROOT, 'tools', 'run-cart.mjs'), '--host', host, '--gpu', gpu, '--app', 'surface_inputs', '--frames', '12', '--shot', shot,
+    '--state', state, '--allow-skipped', ...(Object.keys(env).length ? ['--env', JSON.stringify(env)] : []),
+    ...(host === 'romdev' && gpu === 'gl' ? ['--dual-gl'] : [])];
+  const r = spawnSync(process.execPath, a, { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 600000 });
+  if (r.status !== 0) return { err: (r.stdout + r.stderr).trim().split('\n').slice(-3).join(' | ') };
+  return { img: readImage(shot), st: JSON.parse(readFileSync(state, 'utf8')) };
+}
+/** the mean colour of a small box around (fx, fy), fractions of the picture */
+function at(img, fx, fy) {
+  const cx = Math.round(fx * img.w), cy = Math.round(fy * img.h), s = [0, 0, 0];
+  let n = 0;
+  for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) {
+    const o = 4 * (y * img.w + x);
+    for (let k = 0; k < 3; k++) s[k] += img.rgba[o + k];
+    n++;
+  }
+  return s.map((v) => Math.round(v / n));
+}
+function colours(r) {
+  const L = at(r.img, 0.36, 0.62), R = at(r.img, 0.64, 0.62);
+  const ok = L[2] > L[0] + 40 && L[2] > L[1] + 20 && R[0] > R[2] + 40 && R[0] > R[1] + 20 && r.st['si.ready'] === 1 && r.st['si.skipped'] === 0;
+  return { ok, L, R };
+}
+
+for (const host of hosts) {
+  const pics = {};
+  for (const gpu of gpus) {
+    const r = run(host, gpu, 'heat', {});
+    if (r.err) { say(false, `${host} ${gpu}: run failed: ${r.err}`); continue; }
+    const c = colours(r);
+    say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
+    pics[gpu] = r.img;
+    for (const [tag, env, what] of [['camera', { SI_CAMERA_X: '-2' }, 'the camera on -x (green)'], ['attr', { SI_ATTR: 'warmth' }, "no 'heat' attribute (skipped)"]]) {
+      const x = run(host, gpu, tag, env);
+      if (x.err) { say(false, `${host} ${gpu} control ${tag}: run failed: ${x.err}`); continue; }
+      const cx = colours(x);
+      say(!cx.ok, `${host} ${gpu} control, ${what}, must fail: left ${cx.L}, right ${cx.R}, ${x.st['si.skipped']} skipped${cx.ok ? ' CONTROL PASSED' : ''}`);
+    }
+  }
+  if (pics.gl && pics.webgpu) {
+    const d = diffImages(pics.gl, pics.webgpu);
+    say(d.comparable && d.gt16 <= 0.002, `${host}: GL and WebGPU draw the same ground (${(d.gt16 * 100).toFixed(3)}% of pixels off by more than 16)`);
+  }
+}
+process.exit(fail ? 1 : 0);

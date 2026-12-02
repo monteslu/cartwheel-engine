@@ -16,7 +16,8 @@
 //            position   vec3, the vertex in the mesh's own space  -> positionNode
 //            output     vec4, the last word on the lit, fogged colour (read TSL.output) -> outputNode
 //   and gets s = {
-//     TSL, THREE   three.js r187's TSL and core
+//     TSL, THREE   three.js r187's TSL and core (TSL.cameraPosition in every program; TSL.attribute(name, type)
+//                  reads a geometry attribute of the game's own by name, its type given: float, vec2, vec3, vec4)
 //     p            the parameters as nodes: p.amount, texture(p.albedo, uv); an array is a JavaScript array of
 //                  nodes, p.spots[i] or p.spots.element(i) with a number (write the loop in JavaScript)
 //     base         what the material (or an earlier part) gives: color, normal, roughness, metalness, emissive,
