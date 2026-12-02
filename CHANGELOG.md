@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.94.3 (2026-12-02)
+
+### Added
+
+- **`ed64s <base64>,<base64>,...`**: an editor debug command that runs several base64-encoded command lines in order in one request and replies `{results:[...]}`, one reply per line, as `CW_DEBUG_CMDS` runs a native script. A host that posts one request a frame (romdev's mailbox holds 4096 bytes a request) builds a level in tens of requests instead of one per line.
+
+### Changed
+
+- **tools/run-cart.mjs on romdev sends pointer, touch and wheel input as one input sequence**: each mouse or finger slot change and the wheel are steps of no frames before the entry's pad, in calls of at most 150 frames, as pad-only scripts already went. Only scripts with `@N` start requests still take a call per entry. Ten pointer gates on romdev (action2d, action2d-keys, ui-mouse, editor-mouse, input-pointer, shell-touch, shell-touch-pause, shell-mouse, shell-cpu-seats-touch, board-kit-pointer) pass with their controls differing in 273 requests for all 20 runs; action2d alone took about 1,290 a run.
+- **Every script that talks to romdev counts its requests**: `tools/lib/romdev-watch.mjs` (loaded by `tools/lib/romdev-url.mjs`, which `tools/run-cart.mjs` now takes its server from, `ROMDEV_PORT` included) prints `romdev calls: N` at the end of a run and passes romdev's first `floodWarning` (a session that loops) on to stderr as `romdev: ...`. `tests/gate.mjs` adds up its run-cart and tool-gate children's counts and prints the total and the first warning at the end.
+- **tests/editor-level.mjs** sends the level's 620 editor lines to the editor cart on romdev with `ed64s` in 13 requests (19 a run, was about 640); the exported level is the same bytes. Control: `CW_TEST_EDLEVEL_ROMDEV_DROP=1` (the script without one coin) exports a different level.
+
 ## v0.94.2 (2026-12-02)
 
 ### Changed
