@@ -88,6 +88,18 @@ const gates = gatesArg.split(',').flatMap((f) => JSON.parse(readFileSync(resolve
 let gateEnv = {};
 // the same environment as run-cart --env: a cart host gets it as the debug channel's env request (src/core/env.c)
 const envArg = (e) => (e && Object.keys(e).length ? ['--env', JSON.stringify(e)] : []);
+// romdev's feedback, told to whoever runs the gates: each run-cart or tool-gate child prints its request count
+// (romdev calls: N) and romdev's first floodWarning (romdev: note ...) to stderr (tools/lib/romdev-watch.mjs); the
+// runner adds the counts up and says them, and the first warning, at the end
+const romdevSeen = { calls: 0, warning: null };
+function romdevTally(text) {
+  for (const m of String(text).matchAll(/^romdev calls: (\d+)$/gm)) romdevSeen.calls += +m[1];
+  if (!romdevSeen.warning) { const w = /^romdev: (note: .*)$/m.exec(String(text)); if (w) romdevSeen.warning = w[1]; }
+}
+process.on('exit', () => {
+  if (romdevSeen.warning) process.stderr.write(`romdev: ${romdevSeen.warning}\n`);
+  if (romdevSeen.calls) process.stderr.write(`romdev calls: ${romdevSeen.calls}\n`);
+});
 function run(args, env = {}) {
   return new Promise((res) => {
     // CW_TEST_RUN_CART: a stand-in for tools/run-cart.mjs (tests/gate-romdev-only.mjs drives the gate's judging with it)
@@ -95,7 +107,7 @@ function run(args, env = {}) {
     let out = '', err = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
-    p.on('close', (code) => res({ code, out, err }));
+    p.on('close', (code) => { romdevTally(err); res({ code, out, err }); });
   });
 }
 
@@ -228,7 +240,7 @@ function runScript(g, args = []) {
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));
-    p.on('close', (code) => res({ code, out }));
+    p.on('close', (code) => { romdevTally(out); res({ code, out }); });
   });
 }
 // how a tool gate is told its backend: its entry's "gpuArg", else what its source takes (--gpus gl,webgpu or --gpu

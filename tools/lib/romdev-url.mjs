@@ -8,3 +8,6 @@ export const ROMDEV_URL = raw.replace(/\/+$/, '');
 export const ROMDEV_PORT = Number(new URL(ROMDEV_URL).port) || 80;
 /** the server's host name */
 export const ROMDEV_HOST = new URL(ROMDEV_URL).hostname;
+// every script that talks to romdev imports this file: count its requests and pass romdev's loop warning on (romdev-watch.mjs)
+import { watchRomdev } from './romdev-watch.mjs';
+watchRomdev(ROMDEV_URL);

@@ -76,6 +76,7 @@ import { tempDir } from './lib/tmp.mjs';
 import { enterGpuSandbox, showCartWorkers } from './lib/gpu-sandbox.mjs';
 import { workersOverride } from './lib/workers.mjs';
 import { killTree } from './lib/gpu-guard.mjs';
+import { ROMDEV_URL } from './lib/romdev-url.mjs'; // also counts this run's romdev requests and passes romdev's floodWarning on (romdev-watch.mjs)
 import { wcnativePlayer, wcnativeWgpuPlayer } from './lib/wcnative.mjs';
 await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
 // a killed run-cart stops its player too (a wasmcart-run waiting on --shot ran on uncapped as an orphan)
@@ -296,8 +297,8 @@ async function runNative() {
 // and a long frame step on a busy GPU pool runs past that (2400 frames of a crowded game: 4-10 minutes).
 // The wait scales with the frames a call steps: CW_ROMDEV_TIMEOUT_MS (default 300000) for the call plus
 // CW_ROMDEV_FRAME_MS (default 500) per frame stepped; a call that runs past it fails, naming both.
-// ROMDEV_URL: another romdev server than 127.0.0.1:7331 (a test server on a spare port)
-const ROMDEV = new URL(process.env.ROMDEV_URL || 'http://127.0.0.1:7331');
+// ROMDEV_URL (or ROMDEV_PORT): another romdev server than 127.0.0.1:7331 (a test server on a spare port)
+const ROMDEV = new URL(ROMDEV_URL);
 let romdevCalls = 0; // HTTP requests this run sent romdev (the result reports it)
 function romdevPost(tool, a, session) {
   romdevCalls++;
