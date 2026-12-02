@@ -241,11 +241,14 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
       ctx->scene3d->has_background = false;
       ctx->scene3d->background_texture = NULL;
     }
-    /* the screen-space passes' G-buffer as an MRT output beside the colour (src/gi/gi_mrt.c) */
+    /* the screen-space passes' G-buffer as MRT outputs beside the colour (src/gi/gi_mrt.c) */
     cw__gi_mrt_att ga;
     bool gmrt = cw__gi_mrt_scene_begin(ctx, pt->w, pt->h, pt->samples, &ga);
 #ifdef T3_EXTERNAL_TARGET_MRT
-    if (gmrt) et.mrt_count = 1, et.mrt[0] = ga.view, et.mrt_resolve[0] = ga.resolve, et.mrt_format[0] = ga.format;
+    if (gmrt) {
+      et.mrt_count = ga.n;
+      for (int a = 0; a < ga.n; a++) et.mrt[a] = ga.view[a], et.mrt_resolve[a] = ga.resolve[a], et.mrt_format[a] = ga.format[a];
+    }
 #endif
     t3_renderer_set_external_encoder(r, (uintptr_t)pt->enc);
     t3_renderer_set_external_target(r, &et);
@@ -265,8 +268,8 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
 #endif
   t3_renderer_reset_bindings(r);
   t3_renderer_set_framebuffer(r, ctx->pipeline->bound_fbo);
-  /* the screen-space passes' G-buffer as an MRT output beside the colour (src/gi/gi_mrt.c): attachment 1 of the scene
-   * target for this render, cleared to 0, taken off after */
+  /* the screen-space passes' G-buffer as MRT outputs beside the colour (src/gi/gi_mrt.c): attachments 1 (and 2) of the
+   * scene target for this render, cleared to 0, taken off after */
   cw__gi_mrt_att ga;
   GLint gsamples = 0;
   glBindFramebuffer(GL_FRAMEBUFFER, ctx->pipeline->bound_fbo);
@@ -275,15 +278,17 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
               cw__gi_mrt_scene_begin(ctx, ctx->scene ? ctx->scene->w : ctx->width, ctx->scene ? ctx->scene->h : ctx->height, gsamples > 1 ? gsamples : 1, &ga);
 #ifdef T3_EXTERNAL_TARGET_MRT
   if (gmrt) {
-    static const GLenum both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    static const GLenum all[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
     static const float zero[4] = { 0, 0, 0, 0 };
     glBindFramebuffer(GL_FRAMEBUFFER, ctx->pipeline->bound_fbo);
-    if (ga.gl_rb) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, ga.gl_rb);
-    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, ga.gl_tex, 0);
-    glDrawBuffers(2, both);
-    glClearBufferfv(GL_COLOR, 1, zero);
-    glDrawBuffers(1, both);
-    t3_renderer_set_mrt(r, 1, false);
+    for (int a = 0; a < ga.n; a++) {
+      if (ga.gl_rb[a]) glFramebufferRenderbuffer(GL_FRAMEBUFFER, all[1 + a], GL_RENDERBUFFER, ga.gl_rb[a]);
+      else glFramebufferTexture2D(GL_FRAMEBUFFER, all[1 + a], GL_TEXTURE_2D, ga.gl_tex[a], 0);
+    }
+    glDrawBuffers(1 + ga.n, all);
+    for (int a = 0; a < ga.n; a++) glClearBufferfv(GL_COLOR, 1 + a, zero);
+    glDrawBuffers(1, all);
+    t3_renderer_set_mrt(r, ga.n, false);
   }
 #else
   if (gmrt) cw__gi_mrt_scene_end(ctx, false), gmrt = false;
@@ -342,18 +347,21 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
 #ifdef T3_EXTERNAL_TARGET_MRT
   if (gmrt) {
     t3_renderer_set_mrt(r, 0, false);
-    if (ga.gl_rb) { /* the multisampled G-buffer resolved into its texture */
+    for (int a = 0; a < ga.n; a++) {
+      if (!ga.gl_rb[a]) continue; /* the multisampled G-buffer resolved into its texture */
       int gw = ctx->scene ? ctx->scene->w : ctx->width, gh = ctx->scene ? ctx->scene->h : ctx->height;
       /* (read through a framebuffer of its own, the renderbuffer its colour 0: a cart's GL has no glReadBuffer) */
-      glBindFramebuffer(GL_READ_FRAMEBUFFER, ga.gl_ms_read_fbo);
-      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ga.gl_resolve_fbo);
+      glBindFramebuffer(GL_READ_FRAMEBUFFER, ga.gl_ms_read_fbo[a]);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ga.gl_resolve_fbo[a]);
       glDisable(GL_SCISSOR_TEST);
       glBlitFramebuffer(0, 0, gw, gh, 0, 0, gw, gh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
       t3_renderer_reset_state(r); /* (the renderer's cached scissor) */
     }
     glBindFramebuffer(GL_FRAMEBUFFER, ctx->pipeline->bound_fbo);
-    if (ga.gl_rb) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_RENDERBUFFER, 0);
-    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    for (int a = 0; a < ga.n; a++) {
+      if (ga.gl_rb[a]) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + a, GL_RENDERBUFFER, 0);
+      else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1 + a, GL_TEXTURE_2D, 0, 0);
+    }
     cw__gi_mrt_scene_end(ctx, true);
   }
 #endif

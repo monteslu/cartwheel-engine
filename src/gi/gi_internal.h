@@ -60,13 +60,14 @@ typedef struct gi_tree {
   uint32_t ix_graph;
   unsigned long ix_builds;
   bool ix_lit;                   /* a probe or grid was there when it was listed */
-  bool ix_mrt;                   /* mrt_on when it was listed */
-  /* The G-buffer as an MRT output of the scene pass (gimrt.mjs; cw__gi_mrt_*): mrt_on while this frame's views write
-   * it so (the gi materials carry gimrt), mrt_full[k] the full-size attachment view k's scene pass wrote, mrt_drawn[k]
-   * set when it did (the screen-space passes then read its half-size copy, gbuf[k]) */
-  bool mrt_on;
-  t3_renderer *mrt_hook;         /* the renderer the gimrt part's (empty) hook is on */
-  cw_rt mrt_full[CW_MAX_VIEWS];
+  int ix_mrt;                    /* mrt_n when it was listed */
+  /* The G-buffer as MRT outputs of the scene pass (gimrt.mjs, gimrta.mjs; cw__gi_mrt_*): mrt_n the attachments this
+   * frame's views write so (0 none; 1 the G-buffer, the gi materials carry gimrt; 2 the G-buffer and SSGI's diffuse
+   * colour, they carry gimrta), mrt_full[a][k] the full-size attachment a view k's scene pass wrote, mrt_drawn[k] set
+   * when it did (the screen-space passes then read their half-size copies, gbuf[k] and albedo[k]) */
+  int mrt_n;
+  t3_renderer *mrt_hook;         /* the renderer the gimrt parts' (empty) hooks are on */
+  cw_rt mrt_full[2][CW_MAX_VIEWS];
   bool mrt_drawn[CW_MAX_VIEWS];
   t3_pmrem_generator *pmrem;
   t3_texture *dummy, *dummy_cube;
@@ -127,10 +128,10 @@ const char *cw__gi_rt_name(const char *base, int k, char out[40]);
 /* draw view v's G-buffer (mode 1) or diffuse colour (mode 2) */
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode);
 void cw__gi_add_ssgi_pass(cw_pipeline *p);
-/* the G-buffer as an MRT output of the scene pass (gi_mrt.c): whether this frame's views can, and view v's half-size
- * copy of it (gbuf[k], gbuf_ok) once its scene pass wrote it */
+/* the G-buffer as MRT outputs of the scene pass (gi_mrt.c): whether this frame's views can, and view v's half-size
+ * copies of them (gbuf[k], gbuf_ok; albedo[k], albedo_ok with two) once its scene pass wrote them */
 bool cw__gi_mrt_possible(const cw_pass_ctx *ctx);
 bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
-void cw__gi_gbuf_drawn(void); /* (a draw of the scene of its own for the G-buffer, counted: gi.gbuf_draws) */
+void cw__gi_gbuf_drawn(void); /* (a draw of the scene of its own for the G-buffer or the diffuse colour, counted: gi.gbuf_draws) */
 
 #endif

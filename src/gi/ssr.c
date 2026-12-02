@@ -605,7 +605,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode) {
     t3_renderer_reset_bindings(r);
   }
   t3_renderer_set_shadow_hold(r, false);
-  if (mode == 1) cw__gi_gbuf_drawn();
+  cw__gi_gbuf_drawn();
   g->mode = 0;
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
