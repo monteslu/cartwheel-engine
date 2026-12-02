@@ -9,6 +9,7 @@
  *   auto_jump    a slow host (CW_TEST_FRAME_MS=60, a 19 ms budget) starting at High is on the rung that fits within
  *                3 seconds of play (control CW_TEST_QUALITY_NO_JUMP: one rung every 150 frames)
  *   cycle        the graphics row steps through Very Low, Low, Medium, High, Ultra, Auto and back again
+ *   upscaler     the Upscaler is the player's: every preset and Auto leave it, the preset's name stays, the save keeps it
  *   restart      QUALITY_PHASE=1 saves 75% and Medium through the shell; QUALITY_PHASE=2 (a new process on the same
  *                CW_SAVE_FILE) must load both */
 #include <stdlib.h>
@@ -71,7 +72,7 @@ static void test_resolution(void) {
 /* the engine settings now as one comparable number */
 static int settings(void) {
   int v = 0;
-  for (int s = 0; s < CW_GFX_ENGINE_COUNT; s++) v = v * 8 + cw_gfx_get(s);
+  for (int s = 0; s < CW_GFX_UPSCALER; s++) v = v * 8 + cw_gfx_get(s); /* the Upscaler is the player's alone, as Resolution */
   return v;
 }
 static int vec(int res, int ssao, int sh, int aa, int fx) { return (((res * 8 + ssao) * 8 + sh) * 8 + aa) * 8 + fx; }
@@ -190,6 +191,39 @@ static void test_cycle(void) {
   cw_quality_set(CW_QUALITY_HIGH, true);
 }
 
+/* the Upscaler: the player's alone, as Resolution: no preset sets it or reads it, a preset keeps its name, Auto stays
+ * Auto, every preset and Auto rung leaves it, and the save word keeps it */
+static void test_upscaler(void) {
+  if (!timed() || phase()) return;
+  cw_quality_set(CW_QUALITY_MEDIUM, true);
+  int v0 = cw_gfx_get(CW_GFX_UPSCALER);
+  CHECK_EQ_INT(v0, CW_GFX_UPSCALER_BICUBIC); /* the default */
+  cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_FSR1);
+  CHECK(label_is("Medium"));
+  CHECK(!strcmp(cw_gfx_value_label(CW_GFX_UPSCALER), "FSR 1"));
+  for (int q = 0; q < CW_QUALITY_COUNT; q++) {
+    cw_quality_set((cw_quality)q, true);
+    int v = cw_gfx_get(CW_GFX_UPSCALER);
+    CHECK_EQ_INT(v, CW_GFX_UPSCALER_FSR1);
+    uint32_t w = cw_quality_saved();
+    cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_BICUBIC);
+    cw_quality_restore(w);
+    int v2 = cw_gfx_get(CW_GFX_UPSCALER);
+    CHECK_EQ_INT(v2, CW_GFX_UPSCALER_FSR1);
+    CHECK(label_is(cw_quality_name((cw_quality)q)));
+  }
+  cw_quality_set(CW_QUALITY_ULTRA, true);
+  cw_quality_cycle(); /* Auto */
+  cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_BICUBIC);
+  CHECK(label_is("Auto"));
+  int va = cw_gfx_get(CW_GFX_UPSCALER);
+  CHECK_EQ_INT(va, CW_GFX_UPSCALER_BICUBIC);
+  cw_quality_fsr_sharpness(5.0f);
+  CHECK(cw_quality_fsr_sharpness_get() == 2.0f); /* clamped */
+  cw_quality_fsr_sharpness(0.2f);
+  cw_quality_set(CW_QUALITY_HIGH, true);
+}
+
 static void test_restart(void) {
   if (!timed() || !phase()) return;
   cw_shell_init(&(cw_shell_desc){ .title = "t", .max_players = 1 });
@@ -206,4 +240,4 @@ static void test_restart(void) {
 }
 
 CW_TEST_SUITE("quality", { "resolution", test_resolution }, { "save_compat", test_save_compat }, { "levers", test_levers },
-              { "auto_jump", test_auto_jump }, { "cycle", test_cycle }, { "restart", test_restart })
+              { "auto_jump", test_auto_jump }, { "cycle", test_cycle }, { "upscaler", test_upscaler }, { "restart", test_restart })

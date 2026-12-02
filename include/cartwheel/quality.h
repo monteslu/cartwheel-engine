@@ -28,13 +28,26 @@
  * authored": what the scene's PostProcess and lights ask for).
  *
  * Resolution: the 3D scene (and its post) renders at that share of the
- * output's size and is scaled up with a filter (Catmull-Rom); the 2D window
+ * output's size and is scaled up with the Upscaler setting's filter; the 2D window
  * passes (HUD, menus, text) and every overlay pass (CW_PHASE_OVERLAY,
  * cartwheel/pipeline.h) draw at the output's full size over it. It applies
  * on top of cw_app_desc.render_scale (the output size); an app with
  * pixel_scale draws at its own size and ignores it. A game whose look wants
  * a smaller scene than the setting's 50% sets its own share with
  * cw_quality_scene_scale (below).
+ *
+ * Upscaler (Bicubic, FSR 1): how a Resolution under 100% is scaled up to the
+ * output. Like Resolution it is the player's alone: no preset sets it, a
+ * preset's name stays when it changes, Auto never touches it, and the save
+ * keeps it. Bicubic (the default) is Catmull-Rom from five bilinear reads.
+ * FSR 1 is AMD FidelityFX Super Resolution 1 (MIT; src/render/pipeline_fsr1.c):
+ * EASU, an edge-adaptive upsampling from 12 texels that follows edges instead
+ * of blurring across them, then RCAS, a contrast-adaptive sharpening limited
+ * per pixel so it does not ring (cw_quality_fsr_sharpness). Two passes at the
+ * output's size, after the scene's post and before every overlay, so the HUD
+ * stays at full resolution. At 100% neither filter runs. A game's own
+ * cw_quality_scene_scale look always uses Bicubic. The engine never lowers
+ * Resolution or turns FSR 1 on by itself: the player chooses both.
  *
  * Ambient occlusion: GTAO as the scene's PostProcess asks for it (On) or
  * none (Off); its sample count follows effects detail (1 slice of 4 steps on
@@ -201,6 +214,7 @@ typedef enum {
   CW_GFX_SHADOWS,    /* CW_GFX_SHADOWS_*: Minimal, Low, Medium, High, Ultra */
   CW_GFX_AA,         /* CW_GFX_AA_*: Off, FXAA, SMAA, Full */
   CW_GFX_EFFECTS,    /* a cw_quality: Very Low, Low, Medium, High, Ultra */
+  CW_GFX_UPSCALER,   /* CW_GFX_UPSCALER_*: Bicubic, FSR 1 (how a Resolution under 100% is scaled up) */
   CW_GFX_ENGINE_COUNT
 } cw_gfx_setting;
 /* Each setting's values by name (cw_gfx_get, cw_gfx_set, scope caps): a value's number can move when one is added. */
@@ -208,6 +222,7 @@ enum { CW_GFX_RES_50, CW_GFX_RES_60, CW_GFX_RES_67, CW_GFX_RES_75, CW_GFX_RES_85
 enum { CW_GFX_SSAO_OFF, CW_GFX_SSAO_ON };
 enum { CW_GFX_SHADOWS_MINIMAL, CW_GFX_SHADOWS_LOW, CW_GFX_SHADOWS_MEDIUM, CW_GFX_SHADOWS_HIGH, CW_GFX_SHADOWS_ULTRA };
 enum { CW_GFX_AA_OFF, CW_GFX_AA_FXAA, CW_GFX_AA_SMAA, CW_GFX_AA_FULL };
+enum { CW_GFX_UPSCALER_BICUBIC, CW_GFX_UPSCALER_FSR1 };
 enum { CW_GFX_MAX_LEVERS = 4, CW_GFX_LEVER_MAX_VALUES = 4 };
 
 /* Settings shown: the engine's, then the game's levers (ids
@@ -241,6 +256,12 @@ float cw_gfx_render_scale(void);
 void cw_quality_scene_scale(float s);
 /* the share cw_quality_scene_scale set (0: none, the Resolution setting decides) */
 float cw_quality_scene_scale_get(void);
+
+/* FSR 1's sharpening (the Upscaler setting's RCAS pass) in stops, 0 .. 2 (clamped): 0 the strongest, each stop
+ * halves it; 0.2 by default (as AMD and three.js default it). Render-only and not in the save (a game that offers
+ * it keeps its own value and sets it again at start). */
+void cw_quality_fsr_sharpness(float stops);
+float cw_quality_fsr_sharpness_get(void); /* the value cw_quality_fsr_sharpness set (0.2 until then) */
 
 /* A setting as it is drawn now: cw_gfx_get lowered by the open scopes (below); the same for a game lever. */
 int cw_gfx_effective(int s);

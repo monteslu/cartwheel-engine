@@ -5789,6 +5789,11 @@
     "note": "distortion is colourless on romdev, GL and WebGPU: the pixels the haze, ring and lens change hold colours the unbent frame has nearby (no rainbow fringe); control: red and blue moved 3 pixels apart must fail the same measure"
   },
   {
+    "name": "fsr1",
+    "script": "tests/fsr1.mjs",
+    "note": "the Upscaler setting's FSR 1 on fsr1_check's test image (hard edges at angles, one-pixel lines, a zone plate) at Resolution 50% and 67%, natively and on romdev, GL and WebGPU: EASU alone and RCAS of the GPU's EASU frame within 2/255 of a CPU version of the same math on 99.9% of the pixels (mean under 0.25/255), the chain's mean under 0.25/255, the HUD panel identical to the 100% frame; controls: plain bilinear and the Bicubic upscaler against the CPU EASU, EASU alone against the sharpened frame, and a HUD drawn into the scene before the upscale (hud_early 1) must each fail"
+  },
+  {
     "name": "overlay-full-res",
     "script": "tests/overlay-full-res.mjs",
     "note": "overlays at the output's full size over a scene at 25% (cw_quality_scene_scale) on romdev, GL and WebGPU: an OVERLAY pass before the canvas pass sees the full output and its one-pixel checker is pixel exact, cw_render_size is a quarter; controls: CW_TEST_OVERLAY_SCALED=1 (the old scaled target) fails the checker, scene_scale 0 fails the quarter size"

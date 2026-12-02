@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.95.0 (2026-12-02)
+
+### Added
+
+- **An Upscaler graphics setting with AMD FidelityFX Super Resolution 1** (`cartwheel/quality.h`, `CW_GFX_UPSCALER`: Bicubic or FSR 1): how a Resolution under 100% is scaled up to the output. FSR 1 is two passes at the output's size on GL and WebGPU, ported from three.js r187's FSR1Node (MIT; FSR 1 is AMD's, MIT, notice in `src/render/pipeline_fsr1.c` and NOTICE): EASU, an edge-adaptive upsampling from 12 texels that follows the edges it finds, then RCAS, a contrast-adaptive sharpening limited per pixel (`cw_quality_fsr_sharpness`, in stops, 0.2 by default). They run on the finished scene after its post, before every overlay, so the HUD stays at full resolution. Like Resolution the setting is the player's alone: no preset sets it, a preset keeps its name, Auto never touches it, and the save word keeps it (bit 30; older words read Bicubic). Default Bicubic at 100%: nothing changes until a player picks it, and at 100% neither filter runs. The shell's settings page and the graphics menu show it as an engine row. A game's own `cw_quality_scene_scale` look keeps Bicubic. Debug commands `quality set upscaler bicubic|fsr1`, `quality fsr <sharpness> [denoise]`, `quality fsr_stage full|easu|input`. On the reference GPU at 1920 x 1080, Slop New York's bench route took 32.3 ms of GPU time a frame at 100% and 24.2 ms at 75% with FSR 1 on WebGPU (22.3 with Bicubic), 35.2 and 26.1 ms on GL (24.2 with Bicubic). Sample `fsr1_check`; gate `fsr1` (native and romdev, GL and WebGPU, at 50% and 67%): EASU and RCAS within 2/255 of a CPU version of the same math (`tests/lib/fsr1-ref.mjs`) on 99.9% of the pixels, the HUD panel identical to the 100% frame; plain bilinear, the Bicubic frame, EASU without RCAS and a HUD drawn before the upscale must each fail. Unit case `upscaler` in `unit_quality`.
+- **A jitter hook for a later temporal upscaler**: the camera's subpixel jitter (TAA's Halton sequence) is applied when TAA or such an upscaler asks for it (`src/render/fsr1_internal.h`, `cw__upscaler_jitter`, false for every filter now); the pipeline already renders depth and velocity at the scaled size.
+
 ## v0.94.4 (2026-12-02)
 
 ### Changed
