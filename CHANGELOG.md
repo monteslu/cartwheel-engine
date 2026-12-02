@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.94.4 (2026-12-02)
+
+### Changed
+
+- **A view's run brings the scene's world matrices up to date once**, then every render of the scene in it (the sun's cascades, the shadow atlas's tiles, the G-buffer, the scene) draws them as they stand instead of walking the whole scene to update them again: one walk a view instead of five to seven. A city of 21,600 meshes on WebGPU: 28.7 to 25.0 ms of CPU a frame (three paired rounds on an RX 7600 class GPU), the same picture. A pass that moves something of the scene updates what it moved, as the later views of a split screen already did; `CW_TEST_WORLD_EACH_RENDER=1` lets each render update it, as before.
+
 ## v0.94.3 (2026-12-02)
 
 ### Added

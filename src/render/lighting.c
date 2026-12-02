@@ -775,29 +775,12 @@ static bool vshadow_follow(lighting *L, int j) {
   return true;
 }
 
-/* One view's lights pass with the scene's world matrices brought up to date once: the sun's cascades and the shadow
- * atlas's tiles each render the scene, and each render would walk the whole scene to update them again (four cascades
- * and the atlas: five walks of a city's tens of thousands of nodes a view, with nothing moved between them; the
- * shadow cameras update their own). CW_TEST_LIGHTS_SCENE_UPDATES=1 lets every render update it, as before (a control). */
-static void lights_view_updated(cw_pass_ctx *ctx, void *user) {
-  t3_scene *sc = ctx->scene3d;
-  static int each = -1;
-  if (each < 0) { const char *e = getenv("CW_TEST_LIGHTS_SCENE_UPDATES"); each = e && atoi(e); }
-  bool au = sc && sc->auto_update && !each;
-  if (au) {
-    t3_object_update_matrix_world(sc, false);
-    sc->auto_update = false;
-  }
-  pass_lights_view(ctx, user);
-  if (au) sc->auto_update = true;
-}
-
 static void pass_lights(cw_pass_ctx *ctx, void *user) {
   lighting *L = user;
   int k = ctx->view_count > 0 ? ctx->view_index : -1;
   if (k < 0) {
     L->lv_n = 0;
-    lights_view_updated(ctx, user);
+    pass_lights_view(ctx, user);
   } else {
     int keep_w = ctx->width, keep_h = ctx->height;
     ctx->width = ctx->view_rect[2], ctx->height = ctx->view_rect[3];
@@ -808,7 +791,7 @@ static void pass_lights(cw_pass_ctx *ctx, void *user) {
     uint64_t layout0 = cw__atlas_layout_key(L->atlas);
     L->cur_view = k;
     L->vsh[k].n = 0;
-    lights_view_updated(ctx, user);
+    pass_lights_view(ctx, user);
     if (k > 0) {
       lv_swap(L, &L->lv[k]);
       L->lv[k].cam = ctx->camera;

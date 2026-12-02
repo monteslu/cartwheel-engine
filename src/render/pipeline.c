@@ -1626,8 +1626,13 @@ static int32_t missing_union(char *text, size_t cap, const char *add) {
 
 /* a view's run, its shadow caster culling (src/render/shadow_cull.c) undone after it */
 static void render_run(cw_tree *t, cw_pipeline *p, int w, int h, double alpha, int mode) {
+  t3_scene *held0 = p->world_held; /* (a run inside another leaves the outer one's hold alone) */
   render_run_inner(t, p, w, h, alpha, mode);
   cw__shadow_cull_end();
+  if (p->world_held && p->world_held != held0) {
+    p->world_held->auto_update = true;
+    p->world_held = NULL;
+  }
 }
 
 static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double alpha, int mode) {
@@ -1676,6 +1681,19 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
 #ifdef T3_EXTENSION_MISS_HOOK
     if (ctx.renderer) t3_renderer_set_extension_miss_hook(ctx.renderer, ext_miss_hook, NULL); /* names a value a program lacks */
 #endif
+    /* The scene's world matrices brought up to date once for the run: every render of it in the run (the sun's
+     * cascades, the shadow atlas's tiles, the G-buffer, the scene, a reflection) would otherwise walk the whole scene
+     * to update them again, with nothing moved between them (a city of 21,600 meshes: five to seven walks a frame).
+     * A pass that moves something of the scene updates what it moved. The later views of a split screen already draw
+     * the scene as the first left it (cw_render3d_prepare). CW_TEST_WORLD_EACH_RENDER=1: every render updates it, as
+     * before (a control). */
+    static int each_render = -1;
+    if (each_render < 0) { const char *e = getenv("CW_TEST_WORLD_EACH_RENDER"); each_render = e && atoi(e); }
+    if (ctx.scene3d && ctx.scene3d->auto_update && !each_render && !p->world_held) {
+      t3_object_update_matrix_world(ctx.scene3d, false);
+      ctx.scene3d->auto_update = false;
+      p->world_held = ctx.scene3d;
+    }
     if (ctx.scene3d) cw__shadow_cull_begin(ctx.scene3d, ctx.camera); /* the Shadows setting: small casters off for this run */
     arr_casters_view = 0;
   }

@@ -189,6 +189,7 @@ struct cw_pipeline {
   int bd_n;
   float bd_bg_weight;
   bool bd_drawn;
+  t3_scene *world_held; /* the run updated this scene's world matrices once and turned its auto_update off (render_run puts it back) */
   int bd_w, bd_h; /* the frame's size, which the pictures have */
   /* the backdrops whose worlds light the tree (backdrop.h environment): the backdrop, its world and camera, its picture
    * in bd[]; then (the "backdrop_env" pass, which captures them) its last whole capture (six faces of size x size, as
