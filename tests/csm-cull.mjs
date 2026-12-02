@@ -1,5 +1,3 @@
-// Registered in tests/gates.json once the engine pins a three.c release with t3_external_target.cull_projection
-// (three.c main 1eaec9e); before that the casters are culled by the whole square and the box checks fail.
 // The sun's cascades draw only the casters whose shadow can fall where the cascade is read: each cascade's casters
 // are culled by the light-space box of the view between the nearest and farthest depths the csm part samples it at
 // (r187's fade margin included), grown by the normal bias and the filter's reach, instead of by the cascade's whole
