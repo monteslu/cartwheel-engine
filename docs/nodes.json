@@ -1042,6 +1042,16 @@
      "doc": "Depth-only pass before the scene (early-z for heavy fragment shaders; the same picture). GL only with three.c v0.186.22; WebGPU comes with the next three.c."
     },
     {
+     "name": "depth_prepass_layers",
+     "type": "int",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 2147480000,
+     "doc": "The layers the depth prepass draws (a mask, in place of the camera's layers; 0: everything the camera draws). The big occluders alone (a city's buildings) give most of the prepass's saving in shading for a part of its cost in geometry; the rest draws in the scene pass as without a prepass."
+    },
+    {
      "name": "exposure",
      "type": "float",
      "default": "1",
