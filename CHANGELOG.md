@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.99.2 (2026-12-03)
+
+### Fixed
+
+- **GL: a renderer made after another was destroyed in the same context drew its first frame without some shadows on NVIDIA** (three.c v0.187.36, 272ef26: geometries and InstancedMeshes keep vertex array objects per renderer, so a new renderer draws from new ones).
+
 ## v0.99.1 (2026-12-03)
 
 ### Fixed
