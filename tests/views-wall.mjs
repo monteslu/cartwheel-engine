@@ -1,10 +1,10 @@
 // Split screen in one pass is never slower in wall time than the views drawn on their own, on a host that waits for
 // each frame (romdev's wasmcart host: one frame, then the next): the split_views RELEASE cart at two and four views, and four with a gun a view (the viewmodel pass) over 4x MSAA, on
-// the server's test GPU, frame({op:'timing'}) with the variants interleaved over rounds, GL and WebGPU. The bound is on
-// the median over 11 rounds of each round's own ratio (one pass's mean wall time over per view's, measured side by side
-// in that round): <= 1.10. A pool lane's host is shared, and its wall time swings by 2x between rounds (other jobs on its
-// CPU); the ratio of two variants timed together cancels that, where the median of each variant's rounds did not (the
-// cart before 0.95 missed a 1.05 bound on those medians as often as after). Each view of the one pass goes to the GPU as it is
+// the server's test GPU, frame({op:'timing'}) with the variants interleaved over 11 rounds, GL and WebGPU. Each variant's
+// time is the mean of its 3 fastest rounds, and the bound is one pass / per view <= 1.10. A pool lane's host is shared:
+// other jobs on its CPU add to a round's wall time, by up to 2x and never take from it, so the fastest rounds are the
+// variants' own cost. The medians of all rounds missed a 1.05 bound in about one run in three, as often for the cart
+// before 0.95 as after; the median of the rounds' paired ratios missed 1.10 one run in five. Each view of the one pass goes to the GPU as it is
 // recorded (pipeline views_submit 1, the default: submitted on WebGPU, flushed on GL), and on GL that must beat every view
 // recorded first (views_submit 0; there the frame v0.57.0 drew, which was slower than per view: CPU and GPU in series).
 // Control: `pipeline_test views_stall 0.5` (the one pass spends 0.5 ms of CPU a view before its scene) must fail the bound.
@@ -45,8 +45,9 @@ const post = (tool, args, session) => new Promise((ok, fail) => {
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 const walls = (v) => v.rounds.map((r) => (typeof r.wallMs === 'number' ? r.wallMs : r.wallMs.mean));
 const roundWall = (v) => median(walls(v));
-/* the median of the rounds' ratios a / b, each round's two variants timed side by side */
-const pairedRatio = (a, b) => { const x = walls(a), y = walls(b); return median(x.map((w, i) => w / y[i])); };
+/* a variant's own cost: the mean of its fastest rounds (another job on the host only adds to a round) */
+const best = (v, n = 3) => { const s = [...walls(v)].sort((x, y) => x - y).slice(0, n); return s.reduce((a, b) => a + b, 0) / s.length; };
+const pairedRatio = (a, b) => best(a) / best(b);
 
 let fail = 0;
 const check = (what, ok, detail) => {
@@ -75,7 +76,7 @@ for (const gpu of GPUS) for (const { views, env, tag = '' } of CASES) {
     const pv = roundWall(by['per view']), op = roundWall(by['one pass']), tg = roundWall(by['one pass, recorded together']), ctl = roundWall(by['control: one pass + 0.5 ms a view']);
     const rOp = pairedRatio(by['one pass'], by['per view']), rTg = pairedRatio(by['one pass'], by['one pass, recorded together']);
     const rCtl = pairedRatio(by['control: one pass + 0.5 ms a view'], by['per view']);
-    check(`${gpu}, ${views} views${tag}: one pass no slower than per view (median round ratio <= ${BOUND})`, rOp <= BOUND, `x${rOp.toFixed(3)} (medians ${op.toFixed(2)} vs ${pv.toFixed(2)} ms)`);
+    check(`${gpu}, ${views} views${tag}: one pass no slower than per view (fastest rounds, <= x${BOUND})`, rOp <= BOUND, `x${rOp.toFixed(3)} (medians ${op.toFixed(2)} vs ${pv.toFixed(2)} ms)`);
     /* each view sent to the GPU as it ends (WebGPU submitted, GL flushed) must beat every view recorded first: the
        overlap it is for. GL only: there every view recorded first runs the CPU and the GPU one after the other (the
        frame v0.57.0 drew); this small scene submits as fast together on WebGPU, where racing scenes gain (v0.56.0) */
