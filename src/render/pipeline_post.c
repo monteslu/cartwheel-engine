@@ -315,7 +315,7 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
               cw__gi_mrt_scene_begin(ctx, ctx->scene ? ctx->scene->w : ctx->width, ctx->scene ? ctx->scene->h : ctx->height, gsamples > 1 ? gsamples : 1, &ga);
 #ifdef T3_EXTERNAL_TARGET_MRT
   if (gmrt) {
-    static const GLenum all[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+    static const GLenum all[4] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3 };
     static const float zero[4] = { 0, 0, 0, 0 };
     glBindFramebuffer(GL_FRAMEBUFFER, ctx->pipeline->bound_fbo);
     for (int a = 0; a < ga.n; a++) {

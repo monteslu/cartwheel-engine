@@ -25,7 +25,9 @@
  * n cascades (30 m); GI_SUN_FIT=1 moves its one shadow map up the sun's ray and
  * widens it over the room (the default map starts at the light and leaves the
  * ceiling out); GI_MOVE_GOLD=1 slides the gold ball side to side (a moving caster in the sun's light); GI_NO_CEILING=1 takes the ceiling away so the sun reaches the
- * chrome ball's highlight point (tests/csm-specular.mjs).
+ * chrome ball's highlight point (tests/csm-specular.mjs). GI_SIGN=<n> lays an unlit mat (a MeshBasicMaterial, which
+ * carries no gi part) on the polished floor in front of the chrome ball, drawn with render_order n against the floor's 0:
+ * -1 before the floor, 1 after it (tests/gi-mrt-order.mjs: SSR's picture must not depend on it).
  *
  * Debug state: gi.tick, gi.probes, gi.captures (since the start), gi.bound
  * (the most probes one draw had bound last frame), gi.materials (materials
@@ -117,6 +119,18 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_NO_CEILING");
     if (e) cw_node_free(node("Room/Ceiling"));
+    e = cw_test_env("GI_SIGN");
+    if (e) {
+      t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
+      t3_material *m = t3_mesh_basic_material_new(0x2a6fd0);
+      t3_mesh *mat = t3_mesh_new(g, m);
+      t3_release(g), t3_release(m);
+      t3_object_set_rotation(mat, -1.5707963f, 0, 0);
+      mat->base.position = (t3_vec3){ 0.6f, 0.004f, 2.3f };
+      mat->base.render_order = atoi(e);
+      t3_object_add(&cw_render3d_scene(cw_scene_app_tree())->base, mat);
+      t3_release(mat);
+    }
     move_gold = cw_test_env("GI_MOVE_GOLD") != NULL;
     if (cw_test_env("GI_WORLD_STATIC")) {
       world_static = cw_render3d_set_world_static(node("Room"), true) ? 1 : -1;

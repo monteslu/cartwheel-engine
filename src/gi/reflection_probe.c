@@ -31,7 +31,9 @@ void cw__gi_wgpu_order(void) {
   if (!skip) cw__pw_flush();
 }
 
+static void mrtn_strip(gi_tree *g);
 static void untag_all(gi_tree *g) {
+  mrtn_strip(g);
   for (int i = 0; i < g->mats.count; i++) {
     cw_shading_remove(g->mats.data[i], "gimrt");
     cw_shading_remove(g->mats.data[i], "gimrta");
@@ -58,13 +60,14 @@ static void gtree_free(void *p) {
   if (g->hook_r) cw__material_hook_bind(g->hook_r, CW__MH_GI, NULL);
   untag_all(g);
   cw_array_free(&g->mats);
+  cw_array_free(&g->mrtn_mats);
   cw_array_free(&g->ix);
   cw_array_free(&g->ix_other);
   cw_array_free(&g->probes);
   cw_array_free(&g->grids);
   cw__gi_grid_tree_free(g);
   for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]);
-  cw__rt_destroy(&g->mrt_full[0]), cw__rt_destroy(&g->mrt_full[1]);
+  for (int a = 0; a < 3; a++) cw__rt_destroy(&g->mrt_full[a]);
   if (g->dummy) t3_release(g->dummy);
   if (g->dummy_cube) t3_release(g->dummy_cube);
   if (g->pmrem) t3_pmrem_generator_destroy(g->pmrem);
@@ -359,14 +362,110 @@ static bool mesh_kind(const t3_object *o) {
   return o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH;
 }
 
+/* ── the G-buffer entry of the opaque surfaces without gi (gimrtn.mjs, gimrtna.mjs) ──────────────────────────
+ * r187 sets mrt() on the whole scene pass, so every material of it writes the G-buffer attachment. Here the gi
+ * materials write theirs (gimrt, gimrta); every other opaque material of a lit or unlit kind (Basic, Lambert, Phong,
+ * Toon, and a Standard / Physical one whose extension keeps gi out) carries the part that writes a surface taking no
+ * reflection (the view normal, roughness 0, metalness 0; with SSGI its diffuse colour) while the scene pass writes the
+ * G-buffer, and loses it after. Without it such a surface (a shop sign over a facade) wrote nothing there, so the
+ * G-buffer under it held whatever opaque surface was drawn before it at that pixel, or nothing: SSR's picture depended
+ * on the draw order. Blended draws and those that write no colour stay out (r187 blends the attachment; nothing here
+ * reads a blended G-buffer). Each material's verdict is kept by extension id, as tag_verdict's.
+ * CW_TEST_GI_MRT_NONE=0: no material gets it, as before (the control of gate gi-mrt-order). */
+static const char *const MRTN_PART[3] = { NULL, "gimrtn", "gimrtna" };
+static bool mrtn_off(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_GI_MRT_NONE"); v = e && !atoi(e); }
+  return v;
+}
+static bool mrtn_kind(t3_material_type t) {
+  return t == T3_MESH_BASIC_MATERIAL || t == T3_MESH_LAMBERT_MATERIAL || t == T3_MESH_PHONG_MATERIAL || t == T3_MESH_TOON_MATERIAL ||
+         t == T3_MESH_STANDARD_MATERIAL || t == T3_MESH_PHYSICAL_MATERIAL;
+}
+static void mrtn_set(t3_material *mat, int n) {
+  for (int i = 1; i < 3; i++)
+    if (i != n) cw_shading_remove(mat, MRTN_PART[i]);
+  if (n) cw_shading_add(mat, MRTN_PART[n]);
+}
+/* every part of ext is a registered shading part (the engine's or a game's: cw_shading_part, cartwheel/shading.h), so
+ * the G-buffer part composes with it; a plain extension of a game's own (t3_material_set_extension with a hook of its
+ * own) is left alone, as the lighting parts leave it */
+static bool mrtn_composes(const char *ext) {
+  if (!ext) return true;
+  for (const char *p = ext; *p;) {
+    const char *e = strchr(p, '_');
+    size_t len = e ? (size_t)(e - p) : strlen(p);
+    char part[16];
+    if (!len || len >= sizeof part) return false;
+    memcpy(part, p, len);
+    part[len] = 0;
+    if (!cw_shading_part_known(part)) return false;
+    /* (a pass's own material, the probe grid's projection or a G-buffer program, is not the scene's) */
+    if (!strcmp(part, "giproj") || !strcmp(part, "gibuf") || !strcmp(part, "velbuf")) return false;
+    if (!e) break;
+    p = e + 1;
+  }
+  return true;
+}
+/* [ext id]: the extension carries the part for mode k (bit k set when known, bit k + 4 when it is right as it is) */
+static uint8_t *nmemo;
+static unsigned *nmemo_epoch;
+static int nmemo_cap;
+static void mrtn_tag(gi_tree *g, t3_material *mat, bool scene) {
+  int n = g->mrt_n;
+  if (!n || !scene || mrtn_off() || !mat || mat->transparent || !mat->color_write || !mrtn_kind(mat->type)) return;
+  /* (an opaque Lambert material with SSGI on is the G-buffer's own draw's, never the scene pass's: cw__gi_composes) */
+  if (n == 2 && mat->type == T3_MESH_LAMBERT_MATERIAL && !cw__gi_no_lambert() && cw__gi_composes(mat)) return;
+  uint16_t id = mat->extension;
+  unsigned epoch = cw__shading_traits_epoch();
+  if (id < nmemo_cap && nmemo_epoch[id] == epoch && (nmemo[id] >> n & 1)) {
+    if (nmemo[id] >> (n + 4) & 1) return;
+  } else {
+    /* (an extension the part cannot compose with is looked at again each time: its parts may be registered later) */
+    if (!mrtn_composes(t3_material_get_extension(mat))) return;
+    bool right = cw_shading_has(mat, MRTN_PART[n]) && !cw_shading_has(mat, MRTN_PART[3 - n]);
+    if (id >= nmemo_cap) {
+      int cap = id * 2 + 1 > 64 ? id * 2 + 1 : 64;
+      nmemo = cw_realloc(nmemo, (size_t)cap, CW_MEM_RENDER);
+      nmemo_epoch = cw_realloc(nmemo_epoch, (size_t)cap * sizeof *nmemo_epoch, CW_MEM_RENDER);
+      memset(nmemo + nmemo_cap, 0, (size_t)(cap - nmemo_cap));
+      memset(nmemo_epoch + nmemo_cap, 0, (size_t)(cap - nmemo_cap) * sizeof *nmemo_epoch);
+      nmemo_cap = cap;
+    }
+    if (nmemo_epoch[id] != epoch) nmemo[id] = 0, nmemo_epoch[id] = epoch;
+    nmemo[id] |= (uint8_t)(1u << n | (right ? 1u << (n + 4) : 0));
+    if (right) return;
+  }
+  bool listed = cw_shading_has(mat, MRTN_PART[1]) || cw_shading_has(mat, MRTN_PART[2]);
+  mrtn_set(mat, n);
+  if (!listed) {
+    t3_retain(mat);
+    cw_array_push(&g->mrtn_mats, mat);
+  }
+}
+/* the part off every material that carries it (the scene pass no longer writes the G-buffer) */
+static void mrtn_strip(gi_tree *g) {
+  for (int i = 0; i < g->mrtn_mats.count; i++) {
+    mrtn_set(g->mrtn_mats.data[i], 0);
+    t3_release(g->mrtn_mats.data[i]);
+  }
+  g->mrtn_mats.count = 0;
+}
+
 /* a mesh's Standard / Physical materials carry the gi part */
 static unsigned long meshes_tagged; /* tag_mesh calls (cw__gi_meshes_tagged: the index's test) */
 unsigned long cw__gi_meshes_tagged(void) { return meshes_tagged; }
-static void tag_material(gi_tree *g, t3_material *mat) {
+/* (scene: mat is one of the scene's own, met by the walk of its meshes or drawn by the scene pass that writes the
+ * G-buffer; a material another render draws, a pass's or a probe's own, never takes the G-buffer part) */
+static void tag_material(gi_tree *g, t3_material *mat, bool scene) {
   {
     {
       if (mat && mat->type == T3_MESH_LAMBERT_MATERIAL && !mat->transparent && cw__gi_composes(mat)) g->lambert_seen = true;
-      if (!mat || (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL)) return;
+      if (!mat) return;
+      if (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL) {
+        mrtn_tag(g, mat, scene);
+        return;
+      }
       int v = tag_verdict(mat, g->mrt_n);
       if (v == TAG_HAS) return;
       if (v == TAG_MRT_FIX) {
@@ -388,9 +487,13 @@ static void tag_material(gi_tree *g, t3_material *mat) {
                      mat->name && *mat->name ? " \"" : "", mat->name && *mat->name ? mat->name : "", mat->name && *mat->name ? "\"" : "", ext);
           }
         }
+        mrtn_tag(g, mat, scene);
         return;
       }
-      if (!cw_shading_add(mat, "gi")) return;
+      if (!cw_shading_add(mat, "gi")) {
+        mrtn_tag(g, mat, scene);
+        return;
+      }
       if (g->mrt_n) cw_shading_add(mat, MRT_PART[g->mrt_n]);
       t3_retain(mat);
       cw_array_push(&g->mats, mat);
@@ -399,12 +502,12 @@ static void tag_material(gi_tree *g, t3_material *mat) {
 }
 static void tag_mesh(gi_tree *g, t3_mesh *m) {
   meshes_tagged++;
-  for (int i = 0; i < m->material_count; i++) tag_material(g, m->materials[i]);
+  for (int i = 0; i < m->material_count; i++) tag_material(g, m->materials[i], true);
 }
 /* a material three.c is about to draw (src/render/material_hook.c) */
 void cw__gi_material(void *p, t3_material *m) {
   gi_tree *g = p;
-  if (!no_part() && g->hook_ready) tag_material(g, m);
+  if (!no_part() && g->hook_ready) tag_material(g, m, g->mrt_live);
 }
 
 /* every Standard / Physical material under o carries the gi part */
@@ -518,10 +621,14 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* (SSGI over Lambert materials: their G-buffer entries come only from the G-buffer's own draw, ssr.c) */
   bool lambert_gbuf = ctx->settings->ssgi && g->lambert_seen && !cw__gi_no_lambert();
   if (!later_view) g->mrt_n = want && !lambert_gbuf && cw__gi_mrt_possible(ctx) ? (ctx->settings->ssgi ? 2 : 1) : 0;
+  /* (the opaque surfaces without gi lose their G-buffer part when the scene pass stops writing it) */
+  if (!g->mrt_n && g->mrtn_mats.count) mrtn_strip(g);
   if (g->mrt_n && g->mrt_hook != ctx->renderer) {
     for (int i = 1; i < 3; i++) {
       cw_shading_part(ctx->renderer, MRT_PART[i], mrt_fill, NULL); /* (no values: the part only adds the outputs) */
       cw_shading_part_batching(ctx->renderer, MRT_PART[i], true);
+      cw_shading_part(ctx->renderer, MRTN_PART[i], mrt_fill, NULL);
+      cw_shading_part_batching(ctx->renderer, MRTN_PART[i], true);
     }
     g->mrt_hook = ctx->renderer;
   }

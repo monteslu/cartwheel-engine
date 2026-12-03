@@ -157,3 +157,6 @@ standard+instbig+shadow+senv+l1101+s010+xcsm_gi_gimrt
 standard+instbig+shadow+senv+l1101+s100+xgi_gimrt
 standard+instbig+shadow+senv+l1101+s100+xplain_gi_gimrt
 standard+instbig+shadow+senv+l1101+xgi_gimrt
+# surveyed (tools/programs.mjs): 2 state(s) the runs drew
+basic+xgimrtn
+basic+xgimrtna
