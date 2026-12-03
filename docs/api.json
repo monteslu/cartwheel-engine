@@ -10391,6 +10391,18 @@
      "inline": false
     },
     {
+     "name": "cw_pipeline_set_scene_grade",
+     "signature": "void cw_pipeline_set_scene_grade(cw_pipeline *p, const char *glsl, const char *wgsl)",
+     "doc": "",
+     "inline": false
+    },
+    {
+     "name": "cw_pipeline_set_scene_grade_params",
+     "signature": "void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4])",
+     "doc": "The scene grade's parameters (u_sg0 = a, u_sg1 = b; NULL leaves that one as it was; both start at zero).",
+     "inline": false
+    },
+    {
      "name": "cw_pipeline_settings",
      "signature": "cw_post_settings *cw_pipeline_settings(cw_pipeline *p)",
      "doc": "Settings (read/write). A PostProcess node in the tree overwrites them every\nframe: set its properties instead when there is one.",
@@ -10793,6 +10805,10 @@
     }
    ],
    "macros": [
+    {
+     "name": "CW_HAS_SCENE_GRADE",
+     "doc": "A scene-linear grade of the app's, run by the tonemap pass on each pixel before its tone curve (after the exposure\nthe app's passes applied and bloom's composite, before the curve's own exposure): one full-frame pass fewer than an\napp pass of its own (POST phase, between bloom and tonemap), and bloom's composite can then go into the tonemap pass\ntoo, another one fewer. The picture is the same as such a pass writing an RGBA16F target: the graded value is\nrounded as that target would hold it.\n  glsl: defines `vec3 cw_scene_grade(vec3 c, vec2 uv)` (GLSL ES 3.0), wgsl: `fn cw_scene_grade(c: vec3f, uv: vec2f)\n  -> vec3f`; c the scene-linear colour, uv the pixel's place in the view (0..1, y down on both backends as the\n  other post passes read it). They read two vec4 parameters, u_sg0 and u_sg1 in GLSL, u.u_sg0 and u.u_sg1 in WGSL\n  (cw_pipeline_set_scene_grade_params). Both are needed (the cart picks its backend at run time); NULL for both\n  removes the grade. The pipeline keeps copies. With a grade set, the Low and Very Low presets keep FXAA and the\n  height fog in passes of their own (they are fused into the tonemap pass only without one).\nNeeds the tonemap pass (an HDR scene: PostProcess hdr); without it the grade is not applied."
+    },
     {
      "name": "CW_MAX_VIEWS",
      "doc": "A view: a Camera3D drawn into a rectangle of the output (fractions of\nit, x / y from the top left). With two or more views the pipeline renders\nthe 3D scene once per view (each through its own camera, at its own size,\nwith the post chain minus TAA, whose history one camera owns; the shadow\nmaps are drawn once, for the first view, and the others reuse them), lays the\npictures into their rectangles, then runs the overlays (the app's HUD,\ndebug draw) once over the whole output: a HUD reads the rectangles back\nwith cw_pipeline_views."
