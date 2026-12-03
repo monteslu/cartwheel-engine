@@ -107,6 +107,8 @@ Opaque meshes draw front to back by the centre of their world bounds rather than
 
 three.c lights a surface with at most 8 lights of each kind (directional, point, spot, hemisphere); lights past that, in scene order, light nothing. The engine logs a `LIGHT CAP EXCEEDED` warning naming the count, once per kind. With many lamps, keep a few real lights on the ones nearest the view and show the rest as emissive (as `samples/showcase` does). Every property, with its type, default and range, is on the node's reference page, and a running app answers `props <node>` over the debug channel.
 
+**A static world.** The engine brings the scene's world matrices up to date once a view, which walks every object of the scene. A game with a large still world (a city of tens of thousands of meshes) can keep that world's matrices itself, as three.js code does with `scene.matrixWorldAutoUpdate = false`: [cw_render3d_set_world_static](api:cw_render3d_set_world_static) on a Node3D with no Node3D above it leaves its subtree out of the engine's update (setting it updates it once). A Node3D inside it that moves updates its own matrices; three.c objects the game moves itself (its traffic, its crowds' roots, a light it turns) it updates with `t3_object_update_matrix_world` after moving them, as three.js code calls `updateMatrixWorld()` on its dynamic roots. A 21,600-mesh city saves about 1 ms of CPU a frame.
+
 ## The pass graph
 
 A frame runs the tree's active passes phase by phase, and inside a phase by `order`:
