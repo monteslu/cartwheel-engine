@@ -326,8 +326,9 @@ static int tag_verdict(const t3_material *mat, bool mrt) {
 }
 
 bool cw__gi_composes(const t3_material *m) {
-  int v = tag_verdict(m);
-  return v == TAG_HAS || v == TAG_ADD;
+  /* (Lambert joins the G-buffer only with SSGI on, which draws it on its own pass, never as the scene pass's MRT) */
+  int v = tag_verdict(m, false);
+  return v == TAG_HAS || v == TAG_ADD || v == TAG_MRT_FIX;
 }
 
 /* CW_TEST_GI_NO_PART=1: no material gets the part (the control of tests/gi-probe.mjs's forward-cascades

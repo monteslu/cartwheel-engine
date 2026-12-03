@@ -4,6 +4,27 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.95.0 (2026-12-02)
+
+### Added
+
+- **SSGI below Ultra when the game asks**: `cw_post_settings.ssgi_presets` (PostProcess `ssgi_presets`: `ULTRA_ONLY`, the default, `FROM_HIGH`, `FROM_MEDIUM`, `FROM_LOW`, `EVERY_PRESET`). Below Ultra the game's values are kept but capped: High as authored, Medium 1 slice and at most 8 steps, Low 6, Very Low 4, always at half resolution. Gate ssgi-lambert (controls `CW_TEST_SSGI_IGNORE_PRESETS=1`, `CW_TEST_SSGI_NO_LAMBERT=1`).
+- **SSGI on Lambert materials with baked light**: with `ssgi` on, opaque MeshLambertMaterials (vertex colours, light maps, emissive used as baked light, a surface of the game's own) join the G-buffer with their view normal and diffuse colour, so the composite (lit colour times AO plus bounce light times albedo) works on a baked Lambert world. Reflection probes and the probe grid still leave Lambert alone, and SSR never reflects in it. `samples/ssgi_lambert`.
+- **3D textures for surfaces**: a `CW_SURFACE_TEXTURE3D` parameter (`{ texture3d: true, wrap, filter }` in the module) is a volume the module samples with TSL `texture3D(p.noise, uvw)`, set with `cw_surface_set_texture` or `cw_surface_set_global_texture` from three.c's `t3_data3d_texture_new` (8-bit, half or 32-bit float): noise volumes and 3D colour grades with no atlas. The wrong kind of texture is refused and logged. `samples/volume_surface`, gate volume-surface (control `VS_SHIFT=1`).
+- **The first WebGPU error of a run is kept**: `cw_gpu_first_error()`, `cw_gpu_first_error_frame()`, debug fields `cw.gpu.first_error` and `cw.gpu.first_error_frame` beside the count `cw.gpu.errors`, and the debug command `gpu_errors`; the log repeats the first at 10, 100, 1000... errors, and `tools/run-cart.mjs` names it when it refuses a run (`--allow-gpu-errors` keeps one). Gate gpu-first-error (control `CW_TEST_GPU_FIRST_ERROR_LAST=1`).
+- **Surfaces read a geometry attribute of the game's own and cameraPosition on every material kind, Lambert included** (three.c 0.187.27 and 0.187.28): a baked Lambert world carries its data in attributes of their own names instead of `uv`, `uv1` and a black light map. `samples/surface_inputs`, gate surface-inputs (controls: the camera moved to -x, the attribute renamed).
+
+### Changed
+
+- **Light3D `energy` runs to 1000000** (was 100000): a real clear-sky sun (100000 to 130000 lux) and stadium or search lights in candela. The rendering guide says where the RGBA16F HDR image tops out (about 205000 lux on a white Lambert surface facing the sun).
+- **WebGPU asks for `float32-filterable`** natively whenever the adapter has it (`CW_WGPU_F32_FILTER=0` leaves it off); where a device lacks it (romdev's and browsers' hosts may), 32-bit float textures are read nearest with no error (three.c 0.187.28).
+- **three.c v0.187.28**: 3D textures, `texture.onUpdate` and `renderer.initTexture`, 32-bit float textures on devices without float32-filterable, named-attribute draws reported on WebGPU, and the WebGPU and CPU work since 0.187.27 (arenas, instance records, interleaved vertex sets, culling sphere refresh): its CHANGELOG.
+
+### Fixed
+
+- **WebGPU kept a copy of every asset texture's pixels in the heap**: the texture loader now uploads on WebGPU at load, as on GL, and drops the pixels once the GPU holds them (`t3_texture.on_update`). Ember Throne at frame 30: 974.7 MB of wasm heap on WebGPU, 392.8 MB now (GL 385.4 MB); the same pictures. Gate tex-pixels-drop (control `CW_TEST_TEX_KEEP_PIXELS=1`).
+- **WebGPU's native device reported timestamp queries whenever any feature was requested**.
+
 ## v0.94.4 (2026-12-02)
 
 ### Changed

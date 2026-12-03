@@ -1,7 +1,7 @@
 /* cw-sources stamped (tools/programs.mjs): regenerate the table when one of these changes */
 /* cw-source engine src/fog/extensions c73f3707afc249b31c4b56a74ff2b829ebb52eb29f0ca5da9b32be9c8f15e02f */
 /* cw-source engine src/fx/extensions 366e193e9b75e78a2b1839a2ac5f72357cc1de67e38097d86beeb834e5054223 */
-/* cw-source engine src/gi/extensions 6d54e5a2e6db6ae33507bef314acee563975a605a4f6f4dba062da36f59c77a9 */
+/* cw-source engine src/gi/extensions b457f33416a09b34bd76d37a2e7c944bca470321e328aa30558a9d4d21c3007c */
 /* cw-source engine src/render/extensions bce1799717c9fe3fcb9cda7027a9ade906588f20f10fe74b14c3058d57a7ecc5 */
 /* cw-source engine src/terrain/extensions 239dd28fd4c173ea18e80db3db74c82d171457fd4910b007c02efd1bf1333069 */
 /* cw-source engine src/water/extensions 0fedcfa7550bcc83b8b6c1660a0f9815ed0d7f79f2265fc3275808d5753c867f */
