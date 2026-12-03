@@ -13,7 +13,6 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ### Changed
 
 - **The lighting and gi shading parts are put on the materials as three.c draws them** (three.c's material hook, `src/render/material_hook.c`): each draw's material is marked before its program is picked, by a memo of its extension, and the scene's meshes are walked only when its structure changes, where the lighting pass and the gi pass each walked every mesh every frame to catch a swapped material. The same city: 8.88 to 7.31 ms of CPU a frame, the same pictures. Debug field `render.material_hook_calls`; `CW_TEST_MATERIAL_SCAN=1` walks every frame as before. Gate material-hook (gi_room, custom_surface, street_sun and night_street: the walks' pictures byte for byte; lighting_changes' material swapped in by writing `mesh->materials[0]` marked; control `CW_TEST_MATERIAL_HOOK_DROP=1` leaves it bare).
-- three.c 945f44f (v0.187.30: the material hook).
 
 ## v0.97.0 (2026-12-03)
 
