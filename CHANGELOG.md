@@ -13,6 +13,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ### Changed
 
 - **The lighting and gi shading parts are put on the materials as three.c draws them** (three.c's material hook, `src/render/material_hook.c`): each draw's material is marked before its program is picked, by a memo of its extension, and the scene's meshes are walked only when its structure changes, where the lighting pass and the gi pass each walked every mesh every frame to catch a swapped material. The same city: 8.88 to 7.31 ms of CPU a frame, the same pictures. Debug field `render.material_hook_calls`; `CW_TEST_MATERIAL_SCAN=1` walks every frame as before. Gate material-hook (gi_room, custom_surface, street_sun and night_street: the walks' pictures byte for byte; lighting_changes' material swapped in by writing `mesh->materials[0]` marked; control `CW_TEST_MATERIAL_HOOK_DROP=1` leaves it bare).
+- **The sun's cascades are drawn in one call** (three.c `t3_renderer_render_depth_views`): the scene is walked once for the casters of every cascade being redrawn, each cascade its own camera, in place of a render call a cascade. `CW_TEST_CSM_VIEWS=0` keeps a call a cascade.
+- **The clustered lights and cascade shadow parts set their per-render values once a render a program** (three.c `t3_renderer_set_extension_render`): the light grid, cascade matrices and splits go to each program once a render instead of at every draw; the cascade receive flag stays per draw. `CW_TEST_RENDER_FILL=0` sets every value at every draw as before.
+- **The froxel records and items textures upload only what was written** (three.c texture update ranges): the cells and items filled this frame, not the whole texture.
+- three.c v0.187.33 (271515f: v0.187.32 with several depth views in one call, an extension render hook and texture update ranges; v0.187.33 with the depth prepass inside the colour render, which turns on the engine's inline prepass for `depth_prepass_layers` on WebGPU).
 
 ## v0.97.0 (2026-12-03)
 
