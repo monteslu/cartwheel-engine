@@ -19,6 +19,15 @@ const char *cw__programs_fix_command(void);
 /* an extension hook setting a value one variant of its part lacks on purpose: on around those sets, the pipeline's
  * report of values a program lacks (a table older than its extension) leaves them out */
 extern bool cw__ext_miss_quiet;
+/* the shading parts put on the materials as three.c draws them (src/render/material_hook.c): lighting (kind
+ * CW__MH_LIGHTING) and gi (CW__MH_GI) bind themselves to a renderer (who NULL: unbound); true when the hook is on (they
+ * then skip their walks of the scene's meshes each frame). A pass that swaps materials' extensions for a draw of its
+ * own holds it around the draw. */
+enum { CW__MH_LIGHTING = 0, CW__MH_GI = 1 };
+bool cw__material_hook_bind(t3_renderer *r, int kind, void *who);
+void cw__material_hook_forget(t3_renderer *r);
+void cw__material_hook_hold(bool on);
+unsigned long cw__material_hook_calls(void);
 /* an extension hook setting values only a program with a direct light has (a part whose terms all run in the lighting
  * model's direct(): skinshade, src/render/extensions/skinshade.mjs): on around those sets, a program without one (a
  * scene with no sun, lit by its hemisphere light) is left out of that report */

@@ -619,6 +619,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     saved[i] = m->extension;
     ext_switch(m, gbuf_ext(m));
   }
+  cw__material_hook_hold(true); /* (the G-buffer programs are not the materials' own: three.c's material hook leaves them alone) */
   t3_scene *sc = ctx->scene3d;
   t3_texture *bg = sc->background_texture;
   bool had_bg = sc->has_background;
@@ -682,6 +683,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
   t3_renderer_set_shadow_hold(r, false);
   cw__gi_gbuf_drawn();
   g->mode = 0;
+  cw__material_hook_hold(false);
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
   for (int i = 0; i < gc.lams.count; i++) ext_switch(gc.lams.data[i].m, gc.lams.data[i].ext);

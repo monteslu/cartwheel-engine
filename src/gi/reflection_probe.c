@@ -54,6 +54,7 @@ void cw__gi_untag_if_idle(gi_tree *g) {
 
 static void gtree_free(void *p) {
   gi_tree *g = p;
+  if (g->hook_r) cw__material_hook_bind(g->hook_r, CW__MH_GI, NULL);
   untag_all(g);
   cw_array_free(&g->mats);
   cw_array_free(&g->ix);
@@ -360,18 +361,16 @@ static bool mesh_kind(const t3_object *o) {
 /* a mesh's Standard / Physical materials carry the gi part */
 static unsigned long meshes_tagged; /* tag_mesh calls (cw__gi_meshes_tagged: the index's test) */
 unsigned long cw__gi_meshes_tagged(void) { return meshes_tagged; }
-static void tag_mesh(gi_tree *g, t3_mesh *m) {
-  meshes_tagged++;
+static void tag_material(gi_tree *g, t3_material *mat) {
   {
-    for (int i = 0; i < m->material_count; i++) {
-      t3_material *mat = m->materials[i];
+    {
       if (mat && mat->type == T3_MESH_LAMBERT_MATERIAL && !mat->transparent && cw__gi_composes(mat)) g->lambert_seen = true;
-      if (!mat || (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL)) continue;
+      if (!mat || (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL)) return;
       int v = tag_verdict(mat, g->mrt_n);
-      if (v == TAG_HAS) continue;
+      if (v == TAG_HAS) return;
       if (v == TAG_MRT_FIX) {
         mrt_part_set(mat, g->mrt_n);
-        continue;
+        return;
       }
       if (v == TAG_ALONE || v == TAG_ALONE_WARN) {
         /* said once per material: reflection probes and the probe grid have no effect on it */
@@ -388,14 +387,23 @@ static void tag_mesh(gi_tree *g, t3_mesh *m) {
                      mat->name && *mat->name ? " \"" : "", mat->name && *mat->name ? mat->name : "", mat->name && *mat->name ? "\"" : "", ext);
           }
         }
-        continue;
+        return;
       }
-      if (!cw_shading_add(mat, "gi")) continue;
+      if (!cw_shading_add(mat, "gi")) return;
       if (g->mrt_n) cw_shading_add(mat, MRT_PART[g->mrt_n]);
       t3_retain(mat);
       cw_array_push(&g->mats, mat);
     }
   }
+}
+static void tag_mesh(gi_tree *g, t3_mesh *m) {
+  meshes_tagged++;
+  for (int i = 0; i < m->material_count; i++) tag_material(g, m->materials[i]);
+}
+/* a material three.c is about to draw (src/render/material_hook.c) */
+void cw__gi_material(void *p, t3_material *m) {
+  gi_tree *g = p;
+  if (!no_part() && g->hook_ready) tag_material(g, m);
 }
 
 /* every Standard / Physical material under o carries the gi part */
@@ -454,6 +462,8 @@ void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc) {
     for (int i = 0; i < g->ix.count; i++) tag_mesh(g, g->ix.data[i].m), g->ix.data[i].sum = slots_sum(g->ix.data[i].m);
     return;
   }
+  /* (three.c's material hook tags what it draws as it draws it: no walk of the meshes, src/render/material_hook.c) */
+  if (g->hooked) return;
   for (int i = 0; i < g->ix.count; i++) {
     gi_ix *x = &g->ix.data[i];
     if (slots_sum(x->m) == x->sum) continue;
@@ -516,6 +526,10 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   }
   /* materials appear as nodes enter: tag what is new (cheap: a walk of the
    * scene's objects) */
+  /* (three.c's material hook tags the gi materials as they are drawn, src/render/material_hook.c) */
+  g->hooked = cw__material_hook_bind(ctx->renderer, CW__MH_GI, g);
+  if (g->hooked) g->hook_r = ctx->renderer;
+  g->hook_ready = true;
   cw__gi_tag_indexed(g, ctx->scene3d);
   /* the grid first: probes captured after it see its bounce light */
   if (!later_view && !cw__warm_partial) {

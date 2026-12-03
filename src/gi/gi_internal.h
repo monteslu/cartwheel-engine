@@ -61,6 +61,8 @@ typedef struct gi_tree {
   unsigned long ix_builds;
   bool ix_lit;                   /* a probe or grid was there when it was listed */
   int ix_mrt;                    /* mrt_n when it was listed */
+  bool hooked, hook_ready;       /* three.c's material hook tags as it draws (material_hook.c); this frame's state is set */
+  t3_renderer *hook_r;
   /* an opaque Lambert material the G-buffer would hold was met when the scene was last listed or tagged: with SSGI the
    * G-buffer is then a draw of its own (only that draw holds Lambert), not the scene pass's MRT outputs */
   bool lambert_seen;

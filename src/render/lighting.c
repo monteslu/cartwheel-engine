@@ -89,6 +89,7 @@ typedef struct lighting {
   CW_ARRAY(t3_light *) ix_lights;  /* in scene order */
   CW_ARRAY(ix_mesh) ix_meshes;
   int ix_on;                       /* the parts the meshes are marked with (ON_CLUSTER | ON_CSM | ON_PLAIN), -1 unmarked */
+  t3_renderer *hook_r;             /* the renderer whose material hook marks the materials as they are drawn (material_hook.c) */
   /* the frame part ran for this pipeline frame (frames + 1; 0 none) */
   uint64_t frame_done;
   const cw_pipeline *frame_pipe;
@@ -152,6 +153,7 @@ typedef struct lighting {
 
 static void lighting_free(void *p) {
   lighting *L = p;
+  if (L->hook_r) cw__material_hook_bind(L->hook_r, CW__MH_LIGHTING, NULL);
   for (int i = 0; i < L->taken.count; i++) {
     L->taken.data[i].light->base.layers = L->taken.data[i].layers;
     t3_release(L->taken.data[i].light);
@@ -592,6 +594,12 @@ static void take_lights(lighting *L) {
   }
 }
 
+/* a material three.c is about to draw (material_hook.c): the parts that are on this frame */
+void cw__lighting_material(void *p, t3_material *m) {
+  lighting *L = p;
+  if (L->marked && L->ix_on >= 0 && lit_type(m->type)) mark_one(m, L->ix_on);
+}
+
 static int cmp_light(const void *a, const void *b) {
   const cl_light *x = a, *y = b;
   /* nearest first (descending view z), ties by id: a full cluster keeps its nearest lights
@@ -698,12 +706,19 @@ static void frame_part(lighting *L, cw_pass_ctx *ctx) {
    * host's env request reaches it from frame 2); CW_TEST_LIGHTS_REINDEX=1: built every frame, as it was before (the
    * control of the index-builds check in tests/unit/lighting_changes.c) */
   bool stale = cw_test_env("CW_TEST_LIGHTS_STALE") != NULL, every = cw_test_env("CW_TEST_LIGHTS_REINDEX") != NULL;
-  if (L->ix_scene != ctx->scene3d || (!stale && (every || L->ix_graph != t3_graph_version()))) index_build(L, ctx->scene3d);
+  bool built = L->ix_scene != ctx->scene3d || (!stale && (every || L->ix_graph != t3_graph_version()));
+  if (built) index_build(L, ctx->scene3d);
   /* the parts as most views want them: cluster, and csm with a sun (a view
    * whose sun is on other layers, or whose cascades cannot be made, marks
    * again for itself) */
   L->ies_on = clustered && ies_update(L);
-  L->materials = index_mark(L, (clustered ? ON_CLUSTER : 0) | (L->sun ? ON_CSM : 0) | (plain ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0));
+  int on = (clustered ? ON_CLUSTER : 0) | (L->sun ? ON_CSM : 0) | (plain ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0);
+  /* with three.c's material hook (material_hook.c) the materials are marked as they are drawn: the walk of every mesh
+   * runs only when the index was built again (a new mesh, a material a hidden mesh holds) */
+  bool hooked = cw__material_hook_bind(ctx->renderer, CW__MH_LIGHTING, L);
+  if (hooked) L->hook_r = ctx->renderer;
+  if (!hooked || built || !L->marked) L->materials = index_mark(L, on);
+  else L->ix_on = on;
   L->marked = true;
   if (clustered) take_lights(L);
 }

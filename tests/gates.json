@@ -5148,6 +5148,11 @@
     "note": "GL particles simulated in a fragment pass over float state textures instead of transform feedback (src/fx/particles3d.c): samples/fx_particles at frames 120 and 260 and samples/fx_sub_emitters at 200 natively on GL, every system's GPU alive count equal to the transform feedback run's (CW_TEST_PSYS_TF=1) and to the CPU's emission function, position sums and the picture as near to the WebGPU run's as the transform feedback run's, no transform feedback session (fx.feedback 0, the control run's 6); CONTROL: a frame early must fail the comparison; native GL and WebGPU"
   },
   {
+    "name": "material-hook",
+    "script": "tests/material-hook.mjs",
+    "note": "the lighting and gi shading parts put on the materials as three.c draws them (its material hook, src/render/material_hook.c) instead of a walk of every mesh each frame: gi_room, custom_surface, street_sun and night_street natively over 60 frames draw the walks' pixels (CW_TEST_MATERIAL_SCAN=1) byte for byte with the hook called; lighting_changes gives a material swapped in by writing mesh->materials[0] its parts (lc.remark 1, lc.mismatch 0). Control: the hook marking nothing (CW_TEST_MATERIAL_HOOK_DROP=1) leaves it bare"
+  },
+  {
     "name": "world-static",
     "script": "tests/world-static.mjs",
     "note": "a static world (cw_render3d_set_world_static, as three.js code keeps its own with scene.matrixWorldAutoUpdate = false): gi_room's room static with the spinner and the gold ball moving (nodes, which update their own matrices when they move), natively over 90 frames, draws the whole-scene update's picture byte for byte and the engine's update leaves the room alone (render.world_static_skipped 1). Control: moved nodes not updating their matrices (CW_TEST_WORLD_STATIC_NODES=0) draw where they were"
