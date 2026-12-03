@@ -442,6 +442,8 @@ static struct {
   WGPUTextureView dummy_mat_view;
   WGPUBuffer vbuf, ibuf, ubuf, sbuf, tile_ibuf;
   size_t vcap, icap, ucap, scap;
+  uint8_t *vshadow, *ishadow; /* the vertex and index streams as last written (write_changed) */
+  size_t vshadow_n, vshadow_cap, ishadow_n, ishadow_cap;
   CW_ARRAY(pipe_rec) pipes;
   /* recording */
   WGPUCommandEncoder enc;
@@ -639,6 +641,40 @@ static void write_padded(WGPUBuffer b, const void *data, size_t bytes) {
     memcpy(tail, (const uint8_t *)data + whole, bytes - whole);
     wgpuQueueWriteBuffer(W.q, b, whole, tail, 4);
   }
+}
+
+/* The stream as last written (shadow: its bytes as the buffer holds them, kept by the caller): only the words that
+ * changed since go up, one write from the first to the last (a HUD over a still frame sends its few changed glyphs, not
+ * its whole stream). CW_TEST_R2D_STREAM_DIFF=0: every byte written each time (the reference); =2: the changed span
+ * written short by its last half (a test's control that must draw a different picture). */
+static void write_changed(WGPUBuffer b, uint8_t **shadow, size_t *shadow_n, size_t *shadow_cap, const void *data, size_t bytes) {
+  static int mode = -1;
+  if (mode < 0) { const char *e = getenv("CW_TEST_R2D_STREAM_DIFF"); mode = e && *e ? atoi(e) : 1; }
+  if (!bytes) return;
+  size_t padded = (bytes + 3) & ~(size_t)3;
+  if (mode == 0 || *shadow_n != bytes || !*shadow) {
+    write_padded(b, data, bytes);
+    if (mode == 0) return;
+    if (*shadow_cap < padded) {
+      uint8_t *n = cw_realloc(*shadow, padded, CW_MEM_RENDER);
+      if (!n) { *shadow_n = 0; return; }
+      *shadow = n, *shadow_cap = padded;
+    }
+    memset(*shadow + (padded - 4), 0, 4);
+    memcpy(*shadow, data, bytes);
+    *shadow_n = bytes;
+    return;
+  }
+  const uint8_t *d = data;
+  size_t lo = 0, hi = bytes;
+  while (lo < bytes && (*shadow)[lo] == d[lo]) lo++;
+  if (lo == bytes) return;
+  while (hi > lo && (*shadow)[hi - 1] == d[hi - 1]) hi--;
+  lo &= ~(size_t)3;
+  hi = (hi + 3) & ~(size_t)3;
+  memcpy(*shadow + lo, d + lo, CW_MIN(hi, bytes) - lo);
+  if (mode == 2) hi = lo + (((hi - lo) / 2) & ~(size_t)3);
+  if (hi > lo) wgpuQueueWriteBuffer(W.q, b, lo, *shadow + lo, hi - lo);
 }
 
 /* A stream larger than the device's largest buffer cannot be drawn in one pass: say so (the first time) and draw
@@ -906,6 +942,8 @@ void r2d_wg_shutdown(void) {
   cw_array_free(&W.ustage);
   cw_array_free(&W.sstage);
   cw_array_free(&W.transient);
+  cw_free(W.vshadow);
+  cw_free(W.ishadow);
   memset(&W, 0, sizeof W);
 }
 
@@ -1804,10 +1842,13 @@ void r2d_wg_end(const r2d_batch *batches, int nb, const uint32_t *idx) {
   if (R.verts.count) {
     size_t vb = sizeof(r2d_vertex) * (size_t)R.verts.count, ib = sizeof(uint32_t) * (size_t)R.idx.count;
     if (!stream_fits(vb, ib)) return;
+    WGPUBuffer ov = W.vbuf, oi = W.ibuf;
     ensure(&W.vbuf, &W.vcap, vb, WGPUBufferUsage_Vertex, "r2d stream vertices");
     ensure(&W.ibuf, &W.icap, ib, WGPUBufferUsage_Index, "r2d stream indices");
-    write_padded(W.vbuf, R.verts.data, vb);
-    write_padded(W.ibuf, idx, ib);
+    if (W.vbuf != ov) W.vshadow_n = 0; /* (a new buffer holds nothing yet) */
+    if (W.ibuf != oi) W.ishadow_n = 0;
+    write_changed(W.vbuf, &W.vshadow, &W.vshadow_n, &W.vshadow_cap, R.verts.data, vb);
+    write_changed(W.ibuf, &W.ishadow, &W.ishadow_n, &W.ishadow_cap, idx, ib);
   }
   void *inst_buf = r2d_instances_upload_wg();
   /* depth culling (cull.c): the plan, and each vertex's depth when some group culls */
