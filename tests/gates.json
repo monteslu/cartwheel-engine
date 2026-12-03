@@ -1,36 +1,36 @@
 [
-  {"name": "programs-args", "script": "tests/programs-args.mjs", "note": "tools/programs.mjs with no GPU: --scenes with a semicolon keeps the commas in each value and --scene NAME=value is one run with the whole value (HEX_BOARD_SEATS=-1,0,1,2 was four runs), plain --scenes NAME=a,b,c still splits at commas; --carts run inside a game checkout finds that checkout and its app list (build/native, else build/cart-wgpu, which a cart build now writes) with no --build, a native survey reads this tree as before. Controls: the v0.83 parser and project lookup, inline in the test, fail the same checks"},
-  { "name": "programs-checkout", "script": "tests/programs-checkout.mjs", "note": "tools/programs.mjs --carts with no GPU, run as a game runs it: from a scratch game checkout (and from a directory inside it) with the SDK's copy of the tools, no --build and no CW_PROJECT_ROOT; it finds the game's carts and app list, builds its run list without crashing and starts every run-cart on the game's tree (a stand-in run-cart with the real one's cart lookup answers). Controls: run-cart with no CW_PROJECT_ROOT finds no cart; v0.84.0's programs.mjs throws building its run list; with that mended it still sends run-cart to the SDK" },
+  {"name": "programs-args", "script": "tests/programs-args.mjs", "webgpu": false, "note": "tools/programs.mjs with no GPU: --scenes with a semicolon keeps the commas in each value and --scene NAME=value is one run with the whole value (HEX_BOARD_SEATS=-1,0,1,2 was four runs), plain --scenes NAME=a,b,c still splits at commas; --carts run inside a game checkout finds that checkout and its app list (build/native, else build/cart-wgpu, which a cart build now writes) with no --build, a native survey reads this tree as before. Controls: the v0.83 parser and project lookup, inline in the test, fail the same checks"},
+  { "name": "programs-checkout", "script": "tests/programs-checkout.mjs", "webgpu": false, "note": "tools/programs.mjs --carts with no GPU, run as a game runs it: from a scratch game checkout (and from a directory inside it) with the SDK's copy of the tools, no --build and no CW_PROJECT_ROOT; it finds the game's carts and app list, builds its run list without crashing and starts every run-cart on the game's tree (a stand-in run-cart with the real one's cart lookup answers). Controls: run-cart with no CW_PROJECT_ROOT finds no cart; v0.84.0's programs.mjs throws building its run list; with that mended it still sends run-cart to the SDK" },
   { "name": "flash-check", "script": "tests/flash-check.mjs", "note": "tools/lib/flash.mjs against synthetic runs with known answers (a moving picture, swells, sparkles pass; a full-screen strobe, a red strobe, lights switching together, a regular flicker, a hard onset with maxRise and a frozen run fail on their measure), then fx_explosion through CW_FRAME_DUMP: passes, every frame dumped, its 8 Hz strobe control fails; and fx_explosion through romdev (one frame({op:'flash'}) call each, GL and WebGPU, frames kept): romdev's numbers equal this library's on the same frames" },
   { "name": "programs-switch", "script": "tests/programs-switch.mjs", "note": "a graphics preset changed in play draws everything: tools/programs.mjs surveys each preset and the preset switched half way through a run, so unit_programs_switch (High's omni lights drawn on Very Low) has 0 missing states natively and as the dual cart through romdev on GL and WebGPU; control: the same scene with its table surveyed --no-switch misses standard+instbig+shadow+l1200+s100+xplain" },
   { "name": "programs-cover", "script": "tests/programs-cover.mjs", "note": "a draw whose program state no table has is drawn with the nearest program that covers it (three.c t3_renderer_set_cover, the engine's part rules in src/render/shading.c), never skipped, and still reported: unit_programs_cover's table is incomplete on purpose; High's standard+instbig+shadow+l1200 drawn by its fog twin with inert fog is byte-identical to the complete table's frame, and High then Very Low draws the plain states without the plain part and depth+xplain with the plain caster, 0 skipped draws and 0 undrawn states (no banner), natively and as the dual cart through romdev on GL and WebGPU; control: CW_TEST_NO_COVER=1 skips those draws" },
   { "name": "programs-closure", "script": "tests/programs-closure.mjs", "note": "a preset switched in play draws with programs the table has without a survey of the switch: the variant closure tools/programs.mjs adds (tools/lib/program-closure.mjs) of unit_programs_switch_start's surveyed states holds standard+instbig+shadow+l1200+s100+xplain and is idempotent, and unit_programs_closure (those states and their closure) switched from High to Very Low with the cover off has 0 missing states natively and as the dual cart through romdev on GL and WebGPU; control: unit_programs_switch_start (closure off) misses the state" },
-  { "name": "story-tools", "script": "tests/story-tools.mjs", "note": "the story and speech tools with no GPU: the committed story_scene outputs are what its script compiles to (control: one word changed fails --check), script errors refused at their line, a speech pack keyed as the runtime keys lines, sorted, its ADPCM within 3% and its mouth closed at both ends, and the committed pack voicing every line with the model" },
-  { "name": "programs-closure-skip", "script": "tests/programs-closure-skip.mjs", "note": "a table's variant closure never fails its regeneration (tools/programs.mjs, captures on three.c's mock GPU): a game part (tests/fixtures/closure-skip/sheen.mjs) with the engine's skinshade under the cascaded sun and a sunless scene regenerates with its closure and no state skipped, the sunless skinned program without skinshade's values; a closure state whose capture fails (needsun, a part that assumes the sun) is skipped with the capture's own error in the output, the summary and a '# closure skipped' manifest line; control: the same state surveyed fails the regeneration naming the error" },
-  { "name": "shading-names-list", "script": "tests/shading-names.mjs", "note": "the part names the engine refuses to games (src/render/shading.c ENGINE_PARTS) are exactly its extension modules; control: the list less one module fails" },
-  { "name": "cart-repack", "script": "tests/cart-repack.mjs", "note": "a dev cart's pack after a code change splices the new cart.wasm into the last archive: the same entries and bytes as a fresh wasmcart-pack (stored and deflated wasm), a changed or added asset or a new version packs in full; controls: a splice past a changed asset and a splice of the old wasm are caught" },
-  { "name": "cart-version-order", "script": "tests/cart-version-order.mjs", "note": "a version change's repack of a cart (the <app>_version target) runs after the app's asset pack in the cart tree's graph, and repacks with the new version; control (deterministic, no race): the same graph check over a generated tree shaped as before the fix (<app>_version with no edge to <app>_pack) names the app, and passes the same tree with the edge" },
-  { "name": "shell-settings-save", "script": "tests/shell-settings-save.mjs", "note": "the game's Settings rows survive a restart: shell_settings natively with a save file steps Visual style to 2, a new process on the file starts with 2 (Hit sounds at its default), and a saved 9 of 4 choices falls back to the default with the shell's warning. Controls: CW_TEST_SHELL_SETTINGS_NO_SAVE (the rows never reach the save) reads the default; the unpatched save reads 2" },
-  { "name": "cart-toolchain", "script": "tests/cart-toolchain.mjs", "note": "cmake/cart.cmake gives the same flags on a tree's first and second configure, so the first rebuild after a clean build does not recompile every cart object; control: wasi-sdk's own toolchain file changes them" },
+  { "name": "story-tools", "script": "tests/story-tools.mjs", "webgpu": false, "note": "the story and speech tools with no GPU: the committed story_scene outputs are what its script compiles to (control: one word changed fails --check), script errors refused at their line, a speech pack keyed as the runtime keys lines, sorted, its ADPCM within 3% and its mouth closed at both ends, and the committed pack voicing every line with the model" },
+  { "name": "programs-closure-skip", "script": "tests/programs-closure-skip.mjs", "webgpu": false, "note": "a table's variant closure never fails its regeneration (tools/programs.mjs, captures on three.c's mock GPU): a game part (tests/fixtures/closure-skip/sheen.mjs) with the engine's skinshade under the cascaded sun and a sunless scene regenerates with its closure and no state skipped, the sunless skinned program without skinshade's values; a closure state whose capture fails (needsun, a part that assumes the sun) is skipped with the capture's own error in the output, the summary and a '# closure skipped' manifest line; control: the same state surveyed fails the regeneration naming the error" },
+  { "name": "shading-names-list", "script": "tests/shading-names.mjs", "webgpu": false, "note": "the part names the engine refuses to games (src/render/shading.c ENGINE_PARTS) are exactly its extension modules; control: the list less one module fails" },
+  { "name": "cart-repack", "script": "tests/cart-repack.mjs", "webgpu": false, "note": "a dev cart's pack after a code change splices the new cart.wasm into the last archive: the same entries and bytes as a fresh wasmcart-pack (stored and deflated wasm), a changed or added asset or a new version packs in full; controls: a splice past a changed asset and a splice of the old wasm are caught" },
+  { "name": "cart-version-order", "script": "tests/cart-version-order.mjs", "webgpu": false, "note": "a version change's repack of a cart (the <app>_version target) runs after the app's asset pack in the cart tree's graph, and repacks with the new version; control (deterministic, no race): the same graph check over a generated tree shaped as before the fix (<app>_version with no edge to <app>_pack) names the app, and passes the same tree with the edge" },
+  { "name": "shell-settings-save", "script": "tests/shell-settings-save.mjs", "webgpu": false, "note": "the game's Settings rows survive a restart: shell_settings natively with a save file steps Visual style to 2, a new process on the file starts with 2 (Hit sounds at its default), and a saved 9 of 4 choices falls back to the default with the shell's warning. Controls: CW_TEST_SHELL_SETTINGS_NO_SAVE (the rows never reach the save) reads the default; the unpatched save reads 2" },
+  { "name": "cart-toolchain", "script": "tests/cart-toolchain.mjs", "webgpu": false, "note": "cmake/cart.cmake gives the same flags on a tree's first and second configure, so the first rebuild after a clean build does not recompile every cart object; control: wasi-sdk's own toolchain file changes them" },
   { "name": "gate-webgpu-axis", "script": "tests/gate-webgpu-axis.mjs", "note": "tests/gate.mjs runs a tool gate on WebGPU when asked (--gpu webgpu, --gpu both) with the backend argument it takes (--gpu webgpu or --gpus webgpu), and fails naming one that takes neither unless its entry says \"webgpu\": false; a native --gpu both runs the WebGPU axis after the GL one. Control: CW_TEST_GATE_SCRIPT_SKIP=1, tool gates left out of the WebGPU axis as before v0.91, must fail" },
-  { "name": "gate-romdev-only", "script": "tests/gate-romdev-only.mjs", "note": "tests/gate.mjs run without --hosts over gates whose \"hosts\" is romdev alone (a games repository's gate file run whole): the romdev run is the reference, judged on its expectations and its control (run on romdev with the controlEnv as the cart's env request), and the gates after it still run. A stand-in for run-cart (CW_TEST_RUN_CART) draws the runs. Control: CW_TEST_GATE_NATIVE_REF=1, the native run alone as the reference as before v0.93.1 (the run died on it), must fail. A romdev-only gate whose app has no cart (only build/native current) fails naming the missing cart and the gates after it still run; control CW_TEST_GATE_NO_HOST_CHECK=1 (before v0.94.1 the run threw reading the reference's shot) must fail" },
-  { "name": "run-cart-timeout", "script": "tests/run-cart-timeout.mjs", "note": "tools/run-cart.mjs stops a native run stuck inside one frame: SIGTERM at CW_RUN_TIMEOUT_MS, SIGKILL after CW_RUN_KILL_GRACE_MS, reported as timed out (no GPU: a stand-in app that catches SIGTERM as the engine does and spins); an app that quits on SIGTERM is not killed, one that finishes passes. Control: CW_TEST_RUNCART_TERM_ONLY=1, SIGTERM alone through spawnSync as before v0.94.1, must hang" },
+  { "name": "gate-romdev-only", "script": "tests/gate-romdev-only.mjs", "webgpu": false, "note": "tests/gate.mjs run without --hosts over gates whose \"hosts\" is romdev alone (a games repository's gate file run whole): the romdev run is the reference, judged on its expectations and its control (run on romdev with the controlEnv as the cart's env request), and the gates after it still run. A stand-in for run-cart (CW_TEST_RUN_CART) draws the runs. Control: CW_TEST_GATE_NATIVE_REF=1, the native run alone as the reference as before v0.93.1 (the run died on it), must fail. A romdev-only gate whose app has no cart (only build/native current) fails naming the missing cart and the gates after it still run; control CW_TEST_GATE_NO_HOST_CHECK=1 (before v0.94.1 the run threw reading the reference's shot) must fail" },
+  { "name": "run-cart-timeout", "script": "tests/run-cart-timeout.mjs", "webgpu": false, "note": "tools/run-cart.mjs stops a native run stuck inside one frame: SIGTERM at CW_RUN_TIMEOUT_MS, SIGKILL after CW_RUN_KILL_GRACE_MS, reported as timed out (no GPU: a stand-in app that catches SIGTERM as the engine does and spins); an app that quits on SIGTERM is not killed, one that finishes passes. Control: CW_TEST_RUNCART_TERM_ONLY=1, SIGTERM alone through spawnSync as before v0.94.1, must hang" },
   { "name": "screen-track", "script": "tests/screen-track.mjs", "note": "the screen debug command on the screen_track cart in romdev (GL and WebGPU): screen watch fills screen.box at each frame's end with boxes that hold the moving magenta piece and the sliding green card on the captured frame (97% of their pixels inside), the one-shot reply gives the frame just drawn, and in split screen each view's box holds the piece in its half. Controls: the wrong node (Decoy), Runner's box moved its width plus 20 px and the box of 15 frames earlier must fail" },
   { "name": "env-romdev", "script": "tests/env-romdev.mjs", "note": "every gate's env, controlEnv and webgpu.controls env reaches its cart on romdev (the debug channel's env request at frame 2): no sample, unit suite or engine test switch reads its variable in init or the first frame; control: unit_core given CW_TEST_EARLY_READ, which test.h reads in init on purpose, is refused" },
-  { "name": "gate-cpu", "script": "tests/gate-cpu.mjs", "note": "gate.mjs --cpu runs without the GPU suite lock (control: the plain gate queues on the same held lock)" },
-  { "name": "sdk-rebuild", "script": "tests/sdk-rebuild.mjs", "note": "a game built against a prebuilt SDK recompiles when another SDK is unpacked in its place with older file times; control: the v0.18.0 package misses the swap" },
-  { "name": "unit-weakgpu-auto", "script": "tests/unit-weakgpu-auto.mjs", "note": "Auto outside a deterministic run: a game's Auto default saves the level it stepped to, and a saved level is retried one up, kept on budget and unchanged over it (control: an injected failure must fail the run)" },
-  { "name": "quality-unit", "script": "tests/quality-unit.mjs", "note": "the graphics settings outside a deterministic run: the player's Resolution stays on every preset and Auto with the preset's name shown, across a save and a restart; every older save word restores its choice; a lever's five preset values apply and a four-entry lever array does not build; a slow host jumps to the fitting rung within 3 seconds. Controls: the old preset resolution, old words read as new, Auto without the jump, the struct lever (must build)" },
+  { "name": "gate-cpu", "script": "tests/gate-cpu.mjs", "webgpu": false, "note": "gate.mjs --cpu runs without the GPU suite lock (control: the plain gate queues on the same held lock)" },
+  { "name": "sdk-rebuild", "script": "tests/sdk-rebuild.mjs", "webgpu": false, "note": "a game built against a prebuilt SDK recompiles when another SDK is unpacked in its place with older file times; control: the v0.18.0 package misses the swap" },
+  { "name": "unit-weakgpu-auto", "script": "tests/unit-weakgpu-auto.mjs", "webgpu": false, "note": "Auto outside a deterministic run: a game's Auto default saves the level it stepped to, and a saved level is retried one up, kept on budget and unchanged over it (control: an injected failure must fail the run)" },
+  { "name": "quality-unit", "script": "tests/quality-unit.mjs", "webgpu": false, "note": "the graphics settings outside a deterministic run: the player's Resolution stays on every preset and Auto with the preset's name shown, across a save and a restart; every older save word restores its choice; a lever's five preset values apply and a four-entry lever array does not build; a slow host jumps to the fitting rung within 3 seconds. Controls: the old preset resolution, old words read as new, Auto without the jump, the struct lever (must build)" },
   { "name": "quality-sim-same", "script": "tests/quality-sim-same.mjs", "note": "nothing in the graphics settings reaches the simulation: platformer3d_auto replays the same input at Very Low and High, natively on GL and WebGPU, with the same state, physics and props hashes, hero position and velocity, ticks and score. Control: the preset fed into the tick must be seen" },
   { "name": "quality-grounding", "script": "tests/quality-grounding.mjs", "note": "Very Low keeps the shadow High draws at the base of every caster big enough to read on screen (open_world, platformer3d_auto), from each caster's base on screen (shadow_contacts) against a frame with no light casting; a caster whose box stands around the camera (walls, a floor) is not judged, a long one (a wall, a fence) is judged at its foot nearest the camera. Control: Very Low with no light casting must fail" },
-  { "name": "quality-grounding-judge", "script": "tests/quality-grounding-judge.mjs", "note": "the grounding judge (tools/lib/grounding.mjs) on made-up frames, no GPU: a ring of walls around the camera is not judged and a long wall is judged at its foot nearest the camera. Controls: the old rule (the box's middle as every base) fails the frame wrongly; no shadows fails; a wide caster that is neither is still judged at its middle" },
+  { "name": "quality-grounding-judge", "script": "tests/quality-grounding-judge.mjs", "webgpu": false, "note": "the grounding judge (tools/lib/grounding.mjs) on made-up frames, no GPU: a ring of walls around the camera is not judged and a long wall is judged at its foot nearest the camera. Controls: the old rule (the box's middle as every base) fails the frame wrongly; no shadows fails; a wide caster that is neither is still judged at its middle" },
   { "name": "quality-range", "script": "tools/quality-range.mjs", "note": "each preset's GPU time on the test GPU at 1080p, GL and WebGPU (tools/quality-range.mjs): no preset dearer than the one above it, Ultra not under High, Very Low and Low under their share of High where the scene has costs a preset can cut. Control: CW_TEST_QUALITY_FLAT=1 (every preset draws High) must fail" },
   { "name": "quality-verylow-post", "script": "tests/quality-verylow-post.mjs", "note": "Very Low and Low run the height fog and FXAA inside the tonemap pass, Low with bloom's composite too (GL and WebGPU, open_world and showcase): fog and FXAA reported fused, the picture the separate passes draw (CW_TEST_NO_FUSION=1) but for FXAA's edges (at most 0.5% of pixels over 16/255, mean under 1/255), and FXAA visibly at work (against the frame without it, at least 0.05% of pixels changed by over 16/255). Controls: the fused pass without the fog, without FXAA, and on Low without the glow (CW_TEST_VERYLOW_POST=fog, =aa, =bloom), must each break the bound" },
   { "name": "post-verylow-underwater", "script": "tests/post-verylow-underwater.mjs", "note": "Very Low on WebGPU under the water (water_shore, the vignette fused into the tonemap pass, bloom off): the tonemap pass binds an empty texture to the bloom binding instead of the depth the underwater view left on that unit, 0 WebGPU errors. Control: CW_TEST_BLOOM_UNIT=stale (the unit left as it was) must log errors" },
-  { "name": "quality-lock", "script": "tests/quality-lock.mjs", "note": "the harness locks quality on the cart hosts with a real clock: asking for Auto leaves Chromium on a preset and wasmcart-native logs the lock; control: --keep-auto on Chromium reaches Auto" },
-  { "name": "programs-survey-fails", "script": "tests/programs-survey-fails.mjs", "note": "tools/programs.mjs --gates: a gate run that fails stops the survey with exit 1 and says why, gates and inputs come from the project and --gates-file (control: the same project with only the good gate passes)" },
-  { "name": "cart-audio-ring", "script": "tests/cart-audio-ring.mjs", "note": "Cart audio ring allocation and real 100 ms host burst capacity" },
-  { "name": "program-extensions", "script": "tests/program-extensions.mjs", "note": "Project extension modules compose with GL/WebGPU sun-shadow variants and reject invalid modules" },
+  { "name": "quality-lock", "script": "tests/quality-lock.mjs", "webgpu": false, "note": "the harness locks quality on the cart hosts with a real clock: asking for Auto leaves Chromium on a preset and wasmcart-native logs the lock; control: --keep-auto on Chromium reaches Auto" },
+  { "name": "programs-survey-fails", "script": "tests/programs-survey-fails.mjs", "webgpu": false, "note": "tools/programs.mjs --gates: a gate run that fails stops the survey with exit 1 and says why, gates and inputs come from the project and --gates-file (control: the same project with only the good gate passes)" },
+  { "name": "cart-audio-ring", "script": "tests/cart-audio-ring.mjs", "webgpu": false, "note": "Cart audio ring allocation and real 100 ms host burst capacity" },
+  { "name": "program-extensions", "script": "tests/program-extensions.mjs", "webgpu": false, "note": "Project extension modules compose with GL/WebGPU sun-shadow variants and reject invalid modules" },
   {
     "name": "gi-room",
     "webgpu": { "vsGl": 0.005, "controls": [{ "env": { "GI_PROBES": "0" } }] },
@@ -74,7 +74,7 @@
   },
   {
     "name": "gi-perf",
-    "script": "tests/gi-perf.mjs",
+    "script": "tests/gi-perf.mjs", "webgpu": false,
     "note": "GPU ms of reflection probe captures and grid updates and of the whole frame at each quality preset (reported, never compared); the control without probes has no capture time"
   },
   {
@@ -1363,17 +1363,17 @@
   },
   {
     "name": "native-pads",
-    "script": "tests/native-pads.mjs",
+    "script": "tests/native-pads.mjs", "webgpu": false,
     "note": "four virtual controllers (uinput) through SDL to input_demo natively: each its own pad and player; two present at start take pads 0 and 1 only"
   },
   {
     "name": "wcnative-pads",
-    "script": "tests/wcnative-pads.mjs",
+    "script": "tests/wcnative-pads.mjs", "webgpu": false,
     "note": "four virtual controllers (uinput) through wasmcart-native to the dual input_demo cart on GL, plugged in and out while it runs: each its own pad and player"
   },
   {
     "name": "web-pads",
-    "script": "tests/web-pads.mjs",
+    "script": "tests/web-pads.mjs", "webgpu": false,
     "note": "the web export's gamepads: each keeps the pad slot it got when it appeared (the first free one); one going away leaves the others in place"
   },
   {
@@ -1475,7 +1475,7 @@
     },
     "note": "button prompts with synthetic input: the device each player used last, the first binding on it (keyboard and mouse standing in for each other), a rebind seen by the next query, an action with nothing on the device drawing nothing and logged once, typos counted in prompt.errors, movement pairs as one glyph (the d-pad when the d-pad and a stick are both bound, whatever the pad was used with; the stick for stick-only actions; one direction alone lights its d-pad arm), shared prompts, markup through catalogs and cw_trf, the stream hash untouched, CW_TEST_PROMPT_DEVICE and the prompt debug request"
   },
-  { "name": "text-floor", "script": "tests/text-floor.mjs", "note": "the text size check (cartwheel/render2d.h): tools/check-text.mjs and the gate's textFloor pass the text_size sample at 100% and 200% and fail its control, a line 12 px tall at 1080 lines, naming it; the HUD block laid out from cw_font_measure is twice as tall at 200%; the fixed_size title is not counted" },
+  { "name": "text-floor", "script": "tests/text-floor.mjs", "webgpu": false, "note": "the text size check (cartwheel/render2d.h): tools/check-text.mjs and the gate's textFloor pass the text_size sample at 100% and 200% and fail its control, a line 12 px tall at 1080 lines, naming it; the HUD block laid out from cw_font_measure is twice as tall at 200%; the fixed_size title is not counted" },
   {
     "name": "text-size-scale",
     "note": "the text_size sample at a text scale of 200% with the panel text background, on every host: text, prompts and the measured layout grow the same everywhere (text.* fields equal); textFloor on; every host draws pad prompts (a host with no pad would show keycaps). Control: the run at 150%",
@@ -1919,7 +1919,7 @@
   },
   {
     "name": "hrtf-tool",
-    "script": "tests/hrtf-tool.mjs",
+    "script": "tests/hrtf-tool.mjs", "webgpu": false,
     "note": "tools/hrtf/import-kemar.mjs rebuilds the embedded KEMAR table (src/audio/hrtf/kemar.cwhrtf) byte for byte from deps/kemar, twice; header and the 90 degree interaural delay checked; control: a 32-tap build must differ"
   },
   {
@@ -2443,22 +2443,22 @@
   },
   {
     "name": "nav-determinism",
-    "script": "tests/nav-determinism.mjs",
+    "script": "tests/nav-determinism.mjs", "webgpu": false,
     "note": "unit-nav, nav-demo, nav-links, unit-nav2d and tiles2d-room on native, Chromium and wcnative at CW_WORKERS 0, 1, 3 and the default: every host and pool size gives the pinned hashes"
   },
   {
     "name": "ik-determinism",
-    "script": "tests/ik-determinism.mjs",
+    "script": "tests/ik-determinism.mjs", "webgpu": false,
     "note": "unit-ik and anim-ik on native and Chromium at CW_WORKERS 0, 3 and 7: every pool size gives the same checksum and pose hashes (the crowd solves one model per job)"
   },
   {
     "name": "nav-perf-report",
-    "script": "tests/nav-perf.mjs",
+    "script": "tests/nav-perf.mjs", "webgpu": false,
     "note": "navmesh build (324 tiles, static and dynamic), 64 obstacles, 1000 batched paths and crowd steps for 500 and 2000 agents, on one thread and the default pool, natively and in Chromium (reported); equal result hashes in every run; budgets on the default pool; a 2x parallel build natively; control: impossible budgets must fail"
   },
   {
     "name": "tiles2d-perf-report",
-    "script": "tests/tiles2d-perf.mjs",
+    "script": "tests/tiles2d-perf.mjs", "webgpu": false,
     "note": "2D tile timings on a 256 x 256 map, natively and as a cart on romdev (reported): TileCollision2D building 64 chunks, per chunk, and one chunk after a cell edit; a navigation grid baked from the map, 1000 batched paths, a flow field, a crowd of 500; the same chunks, chains, segments and navigation hashes on every host; budgets; control: an impossible budget must fail"
   },
   {
@@ -2571,7 +2571,7 @@
   },
   {
     "name": "cloth-determinism",
-    "script": "tests/cloth-determinism.mjs",
+    "script": "tests/cloth-determinism.mjs", "webgpu": false,
     "note": "unit-cloth on native, Chromium and wcnative at CW_WORKERS 0, 1, 2, 4, 8 and the default: every host and pool size gives the pinned checksum"
   },
   {
@@ -2657,7 +2657,7 @@
   },
   {
     "name": "stream-perf",
-    "script": "tests/stream-perf.mjs",
+    "script": "tests/stream-perf.mjs", "webgpu": false,
     "note": "open_world flies 16 km on native, romdev and wasmcart-native: no stalls, memory flat, native and romdev agree on the activation history; reports worst and p99 frame times, main-thread CPU, GPU time and memory over time. Controls: a 620 m load radius must stall, a cache that never evicts must grow"
   },
   {
@@ -2766,7 +2766,7 @@
   },
   {
     "name": "profile-trace",
-    "script": "tests/profile-trace.mjs",
+    "script": "tests/profile-trace.mjs", "webgpu": false,
     "note": "profile_demo natively writes a Chrome trace (CW_PROFILE_TRACE) that parses, nests per thread and holds every engine phase, job zones on workers, the audio mixer and the GPU lane where GL has timer queries; the mixer runs (SDL dummy audio driver: no device needed) and is traced; the state is the same with profiling off, on and on with GPU timing; main-thread zones cost under 0.1 ms a frame. Controls: a run that never recorded, overlapping zones, a trace without the mixer zones, a run one tick short, an impossible budget"
   },
   {
@@ -2801,7 +2801,7 @@
   },
   {
     "name": "profile-cart",
-    "script": "tests/profile-cart.mjs",
+    "script": "tests/profile-cart.mjs", "webgpu": false,
     "note": "the profile_demo cart on romdev records a trace over the debug channel (profile trace, read back in pieces by tools/cwtrace.mjs) with every engine phase, job zones on workers and no GPU lane; the state with profiling off and on equals native; zones cost the cart's main thread under 0.1 ms a frame. Controls: trace_get before a trace, a run one tick short, an impossible budget"
   },
   {
@@ -3305,7 +3305,7 @@
   },
   {
     "name": "gpu-guard",
-    "script": "tests/gpu-guard.mjs",
+    "script": "tests/gpu-guard.mjs", "webgpu": false,
     "note": "the suites' GPU guards (tools/lib/gpu-guard.mjs): an injected kernel GPU error, the start and abort VRAM budgets, per-process fdinfo accounting and the leak signal, each with a must-fail control"
   },
   {
@@ -3315,12 +3315,12 @@
   },
   {
     "name": "gpu-cleanup",
-    "script": "tests/gpu-cleanup.mjs",
+    "script": "tests/gpu-cleanup.mjs", "webgpu": false,
     "note": "a stopped run leaves nothing behind: SIGTERM to the outer or the sandboxed run-cart ends the player (bwrap does not take its child along); control: a run left alone keeps running"
   },
   {
     "name": "cwpack",
-    "script": "tests/cwpack.mjs",
+    "script": "tests/cwpack.mjs", "webgpu": false,
     "note": "import cache invalidation (changed / new source, changed setting, unchanged), deleted reference errors, byte-identical packs; each with a control"
   },
   {
@@ -5552,7 +5552,7 @@
   },
   {
     "name": "pipeline-perf",
-    "script": "tests/pipeline-perf.mjs",
+    "script": "tests/pipeline-perf.mjs", "webgpu": false,
     "note": "per-pass GPU ms at 1280x720 full quality (reported, not compared); every running pass timed natively, idle passes untimed"
   },
   {
@@ -5874,7 +5874,7 @@
   },
   {
     "name": "cart-controls",
-    "script": "tests/cart-controls.mjs",
+    "script": "tests/cart-controls.mjs", "webgpu": false,
     "note": "the manifest controls from a project's input map (tools/cart-controls.mjs): the token rule, an override, controls = none, no input map, labels from action names; plugin_demo's built cart carries its project's list; cart-version.mjs packs an override and none ([]); controls: no --controls (field missing) and --controls none straight to wasmcart-pack ([\"none\"])"
   },
   {
@@ -6096,7 +6096,7 @@
   },
   {
     "name": "froxel-determinism",
-    "script": "tests/froxel-determinism.mjs",
+    "script": "tests/froxel-determinism.mjs", "webgpu": false,
     "note": "unit-froxel and night-street on native, Chromium and wcnative at CW_WORKERS 0, 1, 3 and the default: every host and pool size gives the pinned hashes"
   },
   {
@@ -6356,7 +6356,7 @@
   },
   {
     "name": "lightmap-tool",
-    "script": "tests/lightmap-tool.mjs",
+    "script": "tests/lightmap-tool.mjs", "webgpu": false,
     "note": "cwbake twice: identical bytes; the same fingerprint as the runtime bake; lightmap_room loading the .cwlm renders the same frame without baking; control: another seed differs"
   },
   {
@@ -6396,7 +6396,7 @@
   },
   {
     "name": "csg-tool",
-    "script": "tests/csg-tool.mjs",
+    "script": "tests/csg-tool.mjs", "webgpu": false,
     "note": "cwcsg twice: identical bytes, equal to the committed bake; the game reports that file's hash and lands the ball on it; controls: a changed operation bakes other bytes, fails --check, reads as stale with the old file and draws another frame; no bake file draws the preview and the ball falls through"
   },
   {
@@ -6532,7 +6532,7 @@
   },
   {
     "name": "platformer3d-replay",
-    "script": "tests/platformer3d-replay.mjs",
+    "script": "tests/platformer3d-replay.mjs", "webgpu": false,
     "note": "a full run recorded as the action stream (cw_input_record) replays with no devices to the exact end state; control: another run's recording ends elsewhere (native only: carts cannot write the recording)"
   },
   {
@@ -6817,7 +6817,7 @@
   },
   {
     "name": "fx-perf-report",
-    "script": "tests/fx-perf.mjs",
+    "script": "tests/fx-perf.mjs", "webgpu": false,
     "note": "100k-particle frame times natively, in Chromium and romdev (reported); every host 100000 alive; native and Chromium frame work within 16.7 ms; control: an impossible budget must fail"
   },
   {
@@ -7524,12 +7524,12 @@
   },
   {
     "name": "vis-city-batch",
-    "script": "tests/vis-city-batch.mjs",
+    "script": "tests/vis-city-batch.mjs", "webgpu": false,
     "note": "the city under 64 clustered lamps and four sun cascades, LightingSettings.batching off and on, natively and in Chromium: the same picture (at most 0.05% of pixels off by >16), batched a tenth of the draws or fewer; draws, frame work and GPU ms reported. Controls: the draw check between two unbatched runs and the picture check against a later frame must fail"
   },
   {
     "name": "vis-perf-report",
-    "script": "tests/vis-perf.mjs",
+    "script": "tests/vis-perf.mjs", "webgpu": false,
     "note": "city draw calls, meshes drawn, triangles, cull CPU, frame work and GPU ms, culled and unculled, natively, in Chromium and romdev (reported); culled frame work within 16.7 ms natively and in Chromium; fewer triangles than unculled on every host; control: an impossible budget must fail"
   },
   {
@@ -7699,12 +7699,12 @@
   },
   {
     "name": "no-gl-only-carts",
-    "script": "tests/no-gl-only-carts.mjs",
+    "script": "tests/no-gl-only-carts.mjs", "webgpu": false,
     "note": "there are no GL-only carts: every cart the build trees hold imports both GL and WebGPU, check-imports refuses a cart checked without --wgpu, a cart tree configured with CW_WGPU=OFF stops at configure, the project editor cart builds in the dual tree or is refused; control: a GL-only cart made on the spot (gl.glClear only) must be caught"
   },
   {
     "name": "showcase-perf",
-    "script": "tests/showcase-perf.mjs",
+    "script": "tests/showcase-perf.mjs", "webgpu": false,
     "note": "showcase_perf at 1920x1080 full quality (particles, decals and visibility included) through all five segments on native, romdev, Chromium and wasmcart-native (the dual cart on GL): every segment's frame (GPU drained each frame) under 16.7 ms; per-pass GPU ms reported in out/perf/showcase-report.txt; control: an impossible 0.05 ms budget must fail"
   },
   {
@@ -7845,11 +7845,11 @@
   },
   {
     "name": "editor-channel",
-    "script": "tests/editor-channel.mjs"
+    "script": "tests/editor-channel.mjs", "webgpu": false
   },
   {
     "name": "editor-scenes",
-    "script": "tests/editor-scenes.mjs"
+    "script": "tests/editor-scenes.mjs", "webgpu": false
   },
   {
     "name": "editor-view3d",
@@ -8071,7 +8071,7 @@
   },
   {
     "name": "editor-play",
-    "script": "tests/editor-play.mjs",
+    "script": "tests/editor-play.mjs", "webgpu": false,
     "note": "play-in-editor, the editor side: the native editor plays samples/play_demo natively and in romdev, driven over ed and by pointer only (edit a live property, step, inspect, keep it in the scene, crash, relaunch), each with a control that must fail; the cart editor (the dual editor cart on GL) says Play is unavailable"
   },
   {
@@ -8137,7 +8137,7 @@
   },
   {
     "name": "net",
-    "script": "tests/net.mjs",
+    "script": "tests/net.mjs", "webgpu": false,
     "note": "native<->native over UDP loopback (two processes) and cart<->cart over wasmcart peers through tools/cwrelay.mjs on romdev, wcnative and Chromium, under injected latency/jitter/loss; controls: an injected desync (every transport) and rollback disabled (UDP) must be caught; rollback cost per frame printed"
   },
   {
@@ -8163,11 +8163,11 @@
   },
   {
     "name": "project-templates",
-    "script": "tests/project-templates.mjs"
+    "script": "tests/project-templates.mjs", "webgpu": false
   },
   {
     "name": "editor-import",
-    "script": "tests/editor-import.mjs",
+    "script": "tests/editor-import.mjs", "webgpu": false,
     "note": "drag a glTF in, see it imported, place it (in-app pointer session on native, romdev, chromium, wcnative; the same over the debug channel native vs romdev, the dual editor cart on GL; controls: session stopped before the drag, hidden node covers 0 pixels, corrupt glTF errors, refused delete)"
   },
   {
@@ -8253,7 +8253,7 @@
   },
   {
     "name": "editor-gametypes",
-    "script": "tests/editor-gametypes.mjs"
+    "script": "tests/editor-gametypes.mjs", "webgpu": false
   },
   {
     "name": "editor-agent-ui",
@@ -8303,7 +8303,7 @@
   },
   {
     "name": "editor-agent",
-    "script": "tests/editor-agent.mjs"
+    "script": "tests/editor-agent.mjs", "webgpu": false
   },
   {
     "name": "l10n-en",
@@ -8537,17 +8537,17 @@
   },
   {
     "name": "a11y-channel",
-    "script": "tests/a11y-channel.mjs",
+    "script": "tests/a11y-channel.mjs", "webgpu": false,
     "note": "the accessibility tree, focus, event log and l10n state over the debug channel, native vs romdev cart, plus requests that must fail"
   },
   {
     "name": "project-export",
-    "script": "tests/project-export.mjs",
+    "script": "tests/project-export.mjs", "webgpu": false,
     "note": "new project -> export native + cart with one editor action (tools/cwexport.mjs), every export run and probed"
   },
   {
     "name": "export",
-    "script": "tests/export.mjs",
+    "script": "tests/export.mjs", "webgpu": false,
     "note": "exporters: platformer3d exported for linux-x64/arm64, windows-x64 (Wine), android-arm64 (AVD), web (Chromium), wasc (romdev, wcnative), macos/ios (templates), and a CW_PROJECT_DIR project; each export run where possible and probed through the debug channel; controls: no .cwpak, broken asset path, no COOP/COEP, truncated cart"
   },
   {
@@ -8608,23 +8608,23 @@
   },
   {
     "name": "plugins",
-    "script": "tests/plugins.mjs",
+    "script": "tests/plugins.mjs", "webgpu": false,
     "note": "a project plugin (samples/plugin_demo/plugins/turntable, copied to a fresh project) used without editing the engine tree: built by tools/cwproject.mjs (plugin libraries + the game), the game with the plugin's node type and debug command natively and on wasmcart-native; the native editor loads it (panel, inspector plugin, gizmo, commands), pointer-only session (panel row, gizmo radius drag = one undo step, inspector slider + Reverse), hot reload of edited editor + runtime code built outside the editor (a failing build keeps the old code), disable (refused while dirty, everything withdrawn, the scene refused naming the plugin, file unchanged, the game without it names the plugin), version mismatch refused by editor and build, a stale library refused at load; the cart project editor on romdev with the plugin compiled in; controls: non-Turntable node, unbuilt edit, presses removed, engine_api 2.0, code compiled for 1.9, the plugin disabled in the cart editor, the stock editor cart"
   },
   {
     "name": "docs",
-    "script": "tests/docs.mjs",
+    "script": "tests/docs.mjs", "webgpu": false,
     "note": "gen-api --check (no new undocumented function, ratchet) + gen-docs --check (every include/region/link resolves, tutorials paste no code, every header has a guide, every template a tutorial) + the built site from file:// in Chromium (no page errors, search, theme, phone width, every relative link); controls: pasted code, broken include, broken link, nonsense search"
   },
   {
     "name": "tutorials",
-    "script": "tests/tutorials.mjs",
+    "script": "tests/tutorials.mjs", "webgpu": false,
     "chromium": true,
     "note": "every tutorial final project (docs/tutorials/*/project) builds native + cart and does what the tutorial says on native and romdev (state equal, frames within tolerance); each with a control that must fail"
   },
   {
     "name": "platform-boundary",
-    "script": "tests/platform-boundary.mjs",
+    "script": "tests/platform-boundary.mjs", "webgpu": false,
     "note": "only src/platform includes SDL (the l10n module read the system locale through SDL itself); control: a synthetic module including SDL must be caught"
   },
   {
