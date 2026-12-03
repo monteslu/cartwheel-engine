@@ -15,6 +15,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - **The engine's shading parts set their values by slot**: each extension uniform and texture name (fog, velocity, the sun's cascades, clustered lights, gi probes and grid, foliage, terrain, water, waterline, rim, skin shading, a game's surface parameters) is resolved once to three.c's slot number (`t3_extension_slot`), and every draw after sets it by that number, with no name lookup on the draw. A city of 21,600 meshes on WebGPU: 10.47 to 10.10 ms of CPU a frame (three paired rounds on an RX 7600 class GPU). `CW_TEST_EXT_BY_NAME=1` sets them by name as before. Gate ext-slots (eleven samples natively: by slot draws the pixels by name draws; control: values set one slot over must change each picture).
 - **The sun's cascades key their casters by three.c's count of each world matrix's recomputations** (and each bone's) instead of sixteen floats each, and walk the casters only when a cascade's matrix held still (a cascade that moved is redrawn whatever its casters did, so with the view moving the walk of the scene's casters is skipped). The same city: 10.31 to 10.16 ms of CPU a frame. Debug field `cw.csm.caster_walks`; `CW_TEST_CSM_KEY_FLOATS=1` keys the floats as before. Gate csm-key (gi_room with three cascades and the gold ball sliding, `GI_MOVE_GOLD=1`: the float-keyed picture byte for byte; control `CW_TEST_CSM_KEY_STALE=1` freezes the ball's shadow and must differ).
+- three.c v0.187.31 (d75fe0a: v0.187.30, and the fix below).
+
+### Fixed
+
+- **WebGPU: a texture changed to another colour space after its load kept the old one** when the change came with a new version (the needsUpdate that three.js code sets after changing colorSpace): since v0.96.0 the resource textures go up at the load and keep no texels, and three.c left a texture with nothing to upload in its old format. It now follows the change on the GPU, as GL does (three.c v0.187.31). Gate gltf-scene's WebGPU control (the colour maps read as data) fails again, as it must.
 
 ## v0.96.0 (2026-12-02)
 
