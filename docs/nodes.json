@@ -1319,6 +1319,46 @@
      "doc": "A screen-space reflection ray that leaves the scene on screen takes the backdrops the way it points (backdrop.h)."
     },
     {
+     "name": "ssr_max_roughness",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Surfaces this rough or rougher reflect nothing and are not traced (1: every surface)."
+    },
+    {
+     "name": "ssr_rough_fade",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "The roughness from which reflections fade out, to ssr_max_roughness."
+    },
+    {
+     "name": "ssr_fade_near",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100000,
+     "doc": "The distance from which reflections fade out, to ssr_fade_far."
+    },
+    {
+     "name": "ssr_fade_far",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100000,
+     "doc": "Beyond this distance surfaces reflect nothing and are not traced (0: no distance fade)."
+    },
+    {
      "name": "ssgi",
      "type": "bool",
      "default": "false",

@@ -13,7 +13,8 @@
  *
  * GI_PROBES=0 turns both probes' intensity to 0 and GI_GRID=0 the grid's
  * (the gates' controls); GI_NONE=1 removes the probes and the grid and turns SSR
- * and SSGI off (the timing report's baseline). GI_SSGI=0 turns SSGI off (SSR stays on). GI_ONCE=1 captures RoomProbe
+ * and SSGI off (the timing report's baseline). GI_SSGI=0 turns SSGI off (SSR stays on), GI_SSR=0 SSR, GI_SSR_MASK=
+ * "max,fade,near,far" sets the reflection mask (ssr_max_roughness, ssr_rough_fade, ssr_fade_near, ssr_fade_far). GI_ONCE=1 captures RoomProbe
  * once, in the first frame, under CLUSTERED lighting with the sun's shadow in
  * three cascades and no sky: that one capture must see the room lit as GL's
  * does, cascades and atlas drawn (tests/gi-probe.mjs, GL against WebGPU).
@@ -34,6 +35,7 @@
  * (every pass), 16-frame averages, reported and never compared (natively,
  * with the timers on: CW_GPU_TIMERS=1). gi_room_perf is the same room at
  * 1280x720 for the timing report (tests/gi-perf.mjs). */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -85,6 +87,17 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_SSGI");
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Post"), "ssgi", cw_val_bool(false));
+    e = cw_test_env("GI_SSR_MASK"); /* "max,fade,near,far": the PostProcess's reflection mask (tests/ssr-mask.mjs) */
+    if (e) {
+      float m[4] = { 1, 1, 0, 0 };
+      sscanf(e, "%f,%f,%f,%f", &m[0], &m[1], &m[2], &m[3]);
+      cw_node_set(node("Room/Post"), "ssr_max_roughness", cw_val_float(m[0]));
+      cw_node_set(node("Room/Post"), "ssr_rough_fade", cw_val_float(m[1]));
+      cw_node_set(node("Room/Post"), "ssr_fade_near", cw_val_float(m[2]));
+      cw_node_set(node("Room/Post"), "ssr_fade_far", cw_val_float(m[3]));
+    }
+    e = cw_test_env("GI_SSR");
+    if (e && !strcmp(e, "0")) cw_node_set(node("Room/Post"), "ssr", cw_val_bool(false));
     e = cw_test_env("GI_GRID");
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Bounce"), "intensity", cw_val_float(0));
     e = cw_test_env("GI_SUN_CASCADES");

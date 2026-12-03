@@ -56,7 +56,15 @@ static const char *TRACE_GLSL = S(
   uniform vec4 u_vr;           /* the view's corner in the full-resolution depth and colour, and their size (cw__gi_view) */
   uniform vec4 u_params;       /* max distance, thickness, quality, intensity */
   uniform vec4 u_cam;          /* near, far, max steps, 0 */
+  uniform vec4 u_mask;         /* max roughness, roughness fade start, fade near, fade far (cw_post_settings ssr_*) */
   out vec4 o;
+  /* the game's mask: none at or over the roughness limit or the far distance, faded out before them */
+  float ssr_mask(float rough, float dist) {
+    float m = 1.0;
+    if (u_mask.x < 1.0) m = rough >= u_mask.x ? 0.0 : u_mask.y < u_mask.x ? smoothstep(u_mask.x, u_mask.y, rough) : 1.0;
+    if (u_mask.w > 0.0) m *= dist >= u_mask.w ? 0.0 : smoothstep(u_mask.w, u_mask.z, dist);
+    return m;
+  }
   vec3 view_pos(vec2 uv, float d) {
     vec4 p = u_inv_proj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;
@@ -78,11 +86,12 @@ static const char *TRACE_GLSL = S(
     ivec2 q = ivec2(gl_FragCoord.xy);
     vec2 uv = (vec2(q) + 0.5) / u_size.zw;
     vec4 gb = texelFetch(u_gbuf, q, 0);
-    float metal = gb.a;
     float d = depth_at(uv);
     o = vec4(0.0, 0.0, 0.0, gb.b);
-    if (metal <= 0.0 || d >= 1.0) return;
+    if (gb.a <= 0.0 || d >= 1.0) return;
     vec3 P = view_pos(uv, d);
+    float metal = gb.a * ssr_mask(gb.b, -P.z);
+    if (metal <= 0.0) return;
     vec3 N = oct_decode(gb.rg);
     vec3 I = normalize(P);
     vec3 R = normalize(reflect(I, N));
@@ -198,10 +207,16 @@ static const char *COMP_GLSL = S(
 
 #if CW_WGPU
 static const char *TRACE_WGSL = S(
-  struct U { u_proj: mat4x4f, u_inv_proj: mat4x4f, u_size: vec4f, u_params: vec4f, u_cam: vec4f, u_pz: vec4f, u_vr: vec4f };
+  struct U { u_proj: mat4x4f, u_inv_proj: mat4x4f, u_size: vec4f, u_params: vec4f, u_cam: vec4f, u_pz: vec4f, u_mask: vec4f, u_vr: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @group(0) @binding(2) var u_gbuf: texture_2d<f32>;
+  fn ssr_mask(rough: f32, dist: f32) -> f32 {
+    var m = 1.0;
+    if (u.u_mask.x < 1.0) { m = select(select(1.0, smoothstep(u.u_mask.x, u.u_mask.y, rough), u.u_mask.y < u.u_mask.x), 0.0, rough >= u.u_mask.x); }
+    if (u.u_mask.w > 0.0) { m *= select(smoothstep(u.u_mask.w, u.u_mask.z, dist), 0.0, dist >= u.u_mask.w); }
+    return m;
+  }
   @group(0) @binding(3) var u_color: texture_2d<f32>;
   fn view_pos(uv: vec2f, d: f32) -> vec3f {
     let p = u.u_inv_proj * vec4f(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
@@ -211,6 +226,13 @@ static const char *TRACE_WGSL = S(
   fn depth_at(uv: vec2f) -> f32 {
     let q = clamp(vec2i(uv * u.u_size.xy), vec2i(0), vec2i(u.u_size.xy) - 1);
     return win_depth(textureLoad(u_depth, vec2i(u.u_vr.xy) + q, 0).r, u.u_pz);
+  }
+  /* the view z at uv straight from the linear depth the texture holds (the march's test: no trip through the window
+   * depth and back; nothing drawn reads as the far plane, as view_z(1) does) */
+  fn view_z_at(uv: vec2f) -> f32 {
+    let q = clamp(vec2i(uv * u.u_size.xy), vec2i(0), vec2i(u.u_size.xy) - 1);
+    let zl = textureLoad(u_depth, vec2i(u.u_vr.xy) + q, 0).r;
+    return select(-zl, view_z(1.0), zl > 1e30);
   }
   fn oct_decode(e: vec2f) -> vec3f {
     var n = vec3f(e, 1.0 - abs(e.x) - abs(e.y));
@@ -233,10 +255,11 @@ static const char *TRACE_WGSL = S(
     let q = vec2i(cw_frag_coord(pos));
     let uv = (vec2f(q) + 0.5) / u.u_size.zw;
     let gb = textureLoad(u_gbuf, q, 0);
-    let metal = gb.a;
     let d = depth_at(uv);
-    if (metal <= 0.0 || d >= 1.0) { return vec4f(0.0, 0.0, 0.0, gb.b); }
+    if (gb.a <= 0.0 || d >= 1.0) { return vec4f(0.0, 0.0, 0.0, gb.b); }
     let P = view_pos(uv, d);
+    let metal = gb.a * ssr_mask(gb.b, -P.z);
+    if (metal <= 0.0) { return vec4f(0.0, 0.0, 0.0, gb.b); }
     let N = oct_decode(gb.rg);
     let I = normalize(P);
     let R = normalize(reflect(I, N));
@@ -262,10 +285,10 @@ static const char *TRACE_WGSL = S(
       let xy = d0 + stepv * f32(i);
       if (xy.x < 0.0 || xy.y < 0.0 || xy.x > u.u_size.z || xy.y > u.u_size.w) { break; }
       let uvs = xy / u.u_size.zw;
-      let ds = depth_at(uvs);
-      let vz = view_z(ds);
+      let vz = view_z_at(uvs);
       let rayz = 1.0 / (rz0 + s * (rz1 - rz0));
       if (rayz <= vz) {
+        let ds = depth_at(uvs);
         let vp = view_pos(uvs, ds);
         let away = line_dist(vp, P, P1);
         let vpn = view_pos(uvs + vec2f(texel_x, 0.0), ds);
@@ -802,6 +825,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform4f(tp, "u_vr", vr[0], vr[1], vr[2], vr[3]);
   cw_pass_uniform4f(tp, "u_params", s->ssr_max_distance, s->ssr_thickness, s->ssr_quality, s->ssr_intensity);
   cw_pass_uniform4f(tp, "u_cam", cam->near, cam->far, 512, 0);
+  cw_pass_uniform4f(tp, "u_mask", s->ssr_max_roughness, s->ssr_rough_fade, s->ssr_fade_near, s->ssr_fade_far);
   {
     const float *e = cam->projection_matrix.e;
     cw_pass_uniform4f(tp, "u_pz", e[10], e[14], e[11], e[15]);

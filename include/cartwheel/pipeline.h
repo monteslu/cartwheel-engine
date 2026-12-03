@@ -308,6 +308,16 @@ typedef struct cw_post_settings {
    * the way it points: their pictures blended at half size, so a mirror shows a backdrop's lasers and spots sharp.
    * Off: such a ray adds nothing (the environment's reflection in the lit image stays, as with every ray) */
   bool ssr_backdrop;
+  /* which surfaces reflect, as a game's own mask over SSRNode's output (a city's main.js: metalness > 0, roughness under
+   * a limit, faded out by distance): a pixel whose roughness is ssr_max_roughness or more, or whose distance is
+   * ssr_fade_far or more, reflects nothing and is not traced; the reflection fades out from roughness
+   * ssr_rough_fade to ssr_max_roughness (smoothstep) and from distance ssr_fade_near to ssr_fade_far. The defaults
+   * (1, 1, 0, 0) trace and keep every reflection, as before (ssr_fade_far 0: no distance fade) */
+  float ssr_max_roughness;  /* 1 */
+  float ssr_rough_fade;     /* 1 */
+  float ssr_fade_near;      /* 0 */
+  float ssr_fade_far;       /* 0: off */
+#define CW_HAS_SSR_MASK 1
   /* screen-space bounce light and AO: three.js r187's SSGINode (SSILVB) at
    * half resolution over the same G-buffer plus the surfaces' diffuse
    * colour; composited as r187's example does (colour x AO + diffuse x GI).

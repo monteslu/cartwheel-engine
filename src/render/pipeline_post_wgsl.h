@@ -126,13 +126,22 @@ WGSL_DECL WGSL_VEL = S(
   });
 
 WGSL_DECL WGSL_AO = S(
-  struct U { u_inv_proj: mat4x4f, u_proj_scale: vec4f, u_params: vec4f, u_pz: vec4f, u_frame: i32, u_vrect: vec4f };
+  struct U { u_inv_proj: mat4x4f, u_proj_scale: vec4f, u_params: vec4f, u_pz: vec4f, u_frame: i32, u_vrect: vec4f, u_pj: vec4f, u_pk: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
+  /* u_pk.x > 0: a perspective projection (no skew): the view position straight from the linear depth the texture holds,
+   * x = zl (ndc.x + P[2][0]) / P[0][0] (u_pj: 1 / P[0][0], 1 / P[1][1], P[2][0], P[2][1]; u_pk.x: the far plane's
+   * distance, where nothing was drawn), in place of the window depth and the inverse projection (two divisions and a
+   * matrix a sample) */
   fn view_pos_px(q0: vec2i) -> vec3f {
     let q = clamp(q0, vec2i(0), vec2i(u.u_proj_scale.zw) - 1);
-    let d = win_depth(textureLoad(u_depth, q + vec2i(u.u_vrect.xy), 0).r, u.u_pz);
+    let zl = textureLoad(u_depth, q + vec2i(u.u_vrect.xy), 0).r;
     let uv = (vec2f(q) + 0.5) / u.u_proj_scale.zw;
+    if (u.u_pk.x > 0.0) {
+      let z = min(zl, u.u_pk.x);
+      return vec3f((uv * 2.0 - 1.0 + u.u_pj.zw) * u.u_pj.xy * z, -z);
+    }
+    let d = win_depth(zl, u.u_pz);
     let p = u.u_inv_proj * vec4f(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;
   }

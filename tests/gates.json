@@ -5163,6 +5163,11 @@
     "note": "samples/arena_game (3D arena, moving player, physics crates, score and timer text) driven by its input script for 240 frames, four times on romdev (deterministic load) and four times natively: every run of a host matches its first byte for byte (pixels and debug fields). Controls: a run a frame shorter must differ; a one-level change of one pixel must not compare equal"
   },
   {
+    "name": "ssr-mask",
+    "script": "tests/ssr-mask.mjs",
+    "note": "the screen-space reflections' mask (PostProcess ssr_max_roughness, ssr_rough_fade, ssr_fade_near, ssr_fade_far): samples/gi_room natively on GL and WebGPU, a mask that keeps every surface of the room (a distance fade from 1000 to 2000 m) draws the default's picture byte for byte, a roughness limit under every surface and a distance fade ending before the room each draw SSR off's (GI_SSR=0) byte for byte. Control: the default must differ from SSR off"
+  },
+  {
     "name": "gi-mrt",
     "script": "tests/gi-mrt.mjs",
     "note": "the screen-space passes' G-buffer (and SSGI's diffuse colour) written by the scene pass as MRT outputs (src/gi/gi_mrt.c), natively on GL and WebGPU: samples/gi_room over 60 frames, with SSR and SSGI and with SSR alone (GI_SSGI=0), writes it in every scene pass (gi.mrt_passes) and never draws the scene again for it (gi.gbuf_draws 0), with the picture within 1% of pixels (over 16 levels) of the G-buffer drawn on its own. Controls: CW_TEST_GI_MRT=0 (drawn on its own, as before) counts G-buffer draws; the room without SSR, probes or grid (GI_NONE=1) is further than the bound"

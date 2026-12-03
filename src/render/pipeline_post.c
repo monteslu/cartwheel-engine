@@ -60,10 +60,24 @@ static const char *GLSL_COMMON =
 /* ── depth prepass ──────────────────────────────────────────────────── */
 
 extern int cw__test_prepass; /* pipeline.c: pipeline_test prepass */
+/* WebGPU with depth_prepass_layers: the prepass is drawn inside the scene pass, from the scene render's own sorted list
+ * (three.c t3_renderer_set_prepass_layers), not by a render of its own: no second walk and sort of the scene on the
+ * CPU and no pass of its own. CW_TEST_PREPASS_SEPARATE=1 keeps the separate pass (the control). */
+static bool prepass_inline(const cw_pass_ctx *ctx) {
+#if CW_WGPU && defined(T3_PREPASS_LAYERS)
+  static int sep = -1;
+  if (sep < 0) { const char *e = cw_test_env("CW_TEST_PREPASS_SEPARATE"); sep = e && *e ? atoi(e) != 0 : 0; if (!e) sep = -1; }
+  return sep <= 0 && cw_gpu_backend() == CW_GPU_WEBGPU && ctx->settings->depth_prepass && ctx->settings->depth_prepass_layers &&
+         cw__test_prepass < 0 && ctx->pipeline->arr_part <= 1;
+#else
+  (void)ctx;
+  return false;
+#endif
+}
 static bool prepass_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
   if (cw__test_prepass >= 0) return cw__test_prepass != 0;
-  return ctx->settings->depth_prepass;
+  return ctx->settings->depth_prepass && !prepass_inline(ctx);
 }
 
 /* CW_TEST_PREPASS_SHIFT=1 (native test runs): the prepass writes its depth squeezed into 0..0.5, so the colour pass
@@ -199,8 +213,15 @@ static void prepass_exec(cw_pass_ctx *ctx, void *u) {
 /* the scene pass's render: the opaque queue alone when the transparent one draws after the fog (the
  * "transparents" pass, environment_internal.h) */
 static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
+#ifdef T3_PREPASS_LAYERS
+  bool inl = prepass_inline(ctx);
+  if (inl) t3_renderer_set_prepass_layers(r, (uint32_t)ctx->settings->depth_prepass_layers);
+#endif
   if (ctx->pipeline->defer_trans) t3_renderer_render_opaque(r, ctx->scene3d, ctx->camera);
   else t3_renderer_render(r, ctx->scene3d, ctx->camera);
+#ifdef T3_PREPASS_LAYERS
+  if (inl) t3_renderer_set_prepass_layers(r, 0);
+#endif
 }
 
 static void scene_exec(cw_pass_ctx *ctx, void *u) {
@@ -742,6 +763,27 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform4f(ao_prog, "u_params", s->ssao_radius, s->ssao_power, (float)CW_CLAMP(s->ssao_slices, 1, 8),
                     (float)CW_CLAMP(s->ssao_steps, 1, 16));
   cw_pass_uniform1i(ao_prog, "u_frame", s->taa ? (int)(ctx->frame & 15) : 0);
+  {
+    /* WebGPU: a perspective projection's view positions from the linear depth (WGSL_AO view_pos_px);
+     * CW_TEST_AO_INV_PROJ=1 keeps the inverse projection (the timing and picture control) */
+    static int inv = -1;
+    if (inv < 0) { const char *e = cw_test_env("CW_TEST_AO_INV_PROJ"); inv = e && *e ? atoi(e) != 0 : 0; if (!e) inv = -1; }
+    t3_mat4 pm;
+    float pj[4] = { 0 }, far = 0;
+    if (inv <= 0) {
+      t3_mat4_invert(&pm, ip);
+      const float *e = pm.e;
+      /* (the projection back from the inverse the pass reads: a perspective one with no skew or offset) */
+      const float tiny = 1e-5f;
+      bool persp = fabsf(e[3]) < tiny && fabsf(e[7]) < tiny && fabsf(e[15]) < tiny && fabsf(e[11] + 1) < tiny && fabsf(e[1]) < tiny &&
+                   fabsf(e[4]) < tiny && fabsf(e[12]) < tiny && fabsf(e[13]) < tiny && fabsf(e[0]) > tiny && fabsf(e[5]) > tiny &&
+                   fabsf(e[10] + 1) > tiny;
+      if (persp) far = e[14] / (e[10] + 1), pj[0] = 1 / e[0], pj[1] = 1 / e[5], pj[2] = e[8], pj[3] = e[9];
+      if (!(far > 0) || !isfinite(far)) far = 0;
+    }
+    cw_pass_uniform4f(ao_prog, "u_pj", pj[0], pj[1], pj[2], pj[3]);
+    cw_pass_uniform4f(ao_prog, "u_pk", far, 0, 0, 0);
+  }
   cw_pass_fullscreen();
   cw_pass_bind_target(ctx, ctx->dst);
   cw_pass_use(comp);

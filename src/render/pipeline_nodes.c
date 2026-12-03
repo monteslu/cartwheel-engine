@@ -51,6 +51,8 @@ static void post_init(cw_node n, void *data) {
   s->ssr_thickness = 0.1f;
   s->ssr_quality = 0.5f;
   s->ssr_intensity = 1;
+  s->ssr_max_roughness = 1;
+  s->ssr_rough_fade = 1;
   s->ssgi_radius = 12;
   s->dof_focus_distance = 3;
   s->dof_focus_range = 1;
@@ -144,6 +146,10 @@ static const cw_prop post_props[] = {
   FR(ssr_quality, 0, 1, "March steps per pixel of the ray's screen length."),
   FR(ssr_intensity, 0, 10, "Screen-space reflection strength."),
   FB(ssr_backdrop, "A screen-space reflection ray that leaves the scene on screen takes the backdrops the way it points (backdrop.h)."),
+  FR(ssr_max_roughness, 0, 1, "Surfaces this rough or rougher reflect nothing and are not traced (1: every surface)."),
+  FR(ssr_rough_fade, 0, 1, "The roughness from which reflections fade out, to ssr_max_roughness."),
+  FR(ssr_fade_near, 0, 100000, "The distance from which reflections fade out, to ssr_fade_far."),
+  FR(ssr_fade_far, 0, 100000, "Beyond this distance surfaces reflect nothing and are not traced (0: no distance fade)."),
   FB(ssgi, "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h) and of opaque "
            "Lambert materials (baked light included). Ultra only unless ssgi_presets says lower."),
   FE(ssgi_presets, ssgi_presets_names, "The lowest effects preset SSGI runs on (ULTRA_ONLY by default); below Ultra with "
