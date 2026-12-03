@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.99.3 (2026-12-03)
+
+### Fixed
+
+- **GL: the scene pass no longer asks the bound framebuffer for its samples every frame** (`src/render/pipeline_post.c`): it read `glGetIntegerv(GL_SAMPLES)` before each scene render to size the screen-space G-buffer's attachments, and on a WebGL host that is a round trip to the GPU process, which waits behind the frame's queued work (about 4.9 ms of a Slop New York frame's main thread in a browser on a Radeon 890M, the largest item in its GL profile). The samples now come from the pipeline's MSAA framebuffer, read once when it is made (the only multisampled scene target). Pictures unchanged: Slop New York's route frames 900 and 1500 byte for byte on GL and WebGPU. Gate `gl-scene-samples`: samples/gi_room on GL with SSR's G-buffer beside a multisampled (msaa 4) and a single-sampled scene draws the per-frame query's picture (`CW_TEST_GL_SAMPLES=query`) byte for byte; control: the multisampled scene taken as single-sampled (`CW_TEST_GL_SAMPLES=0`) must change it.
+- **Web export: the player no longer reads the page's style every frame** (`tools/cwexport/templates/web/player.js`): its per-frame refit check read `getComputedStyle` (a style recalculation outside the cart's frame) before comparing sizes. The cart's and the viewport's sizes are compared first and the style is read only when one changed; resize and viewport events refit as before. Over Slop New York's 4,210-frame route: one style read a frame before, none now.
+
 ## v0.99.2 (2026-12-03)
 
 ### Fixed
