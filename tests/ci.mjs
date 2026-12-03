@@ -108,6 +108,7 @@ export const LOCAL_ONLY = {
   'loading-phase': 'romdev (loading_phase\'s cart on GL and WebGPU)',
   'touch-host-pad': 'romdev (input_demo\'s cart on GL and WebGPU)',
   'decal-first-image': 'romdev (frame timing of decal_late\'s cart on the test GPU, GL and WebGPU)',
+  'hud-determinism': 'romdev (arena_game\'s cart, four deterministic loads against each other, beside the native runs)',
   'backdrop-look-prewarm': 'romdev (frame timing of style_switch\'s cart on the test GPU, GL and WebGPU)',
   'look-fade-end': 'romdev (frame timing of style_switch\'s cart on the test GPU, GL and WebGPU)',
   'look-env-end-timing': 'romdev (frame timing of look_env_end\'s cart on the test GPU, GL and WebGPU)',
