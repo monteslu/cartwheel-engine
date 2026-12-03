@@ -1,7 +1,7 @@
 /* unit_weakgpu: the opt-in pieces for weak GPUs that need no picture to check.
  *   vertex_cache     cw_geometry_optimize_vertex_cache on a grid whose triangles were shuffled: fewer vertices
  *                    shaded per triangle, the same set of triangles (control: the shuffled order is worse)
- *   full_resolution  a preset keeps the player's Resolution (75% stays 75% on Low, and on Very Low without full resolution)
+ *   full_resolution  a preset keeps the player's Resolution (75% stays 75% on Low and Very Low); Auto never changes it, even when a game asks for its old resolution rungs
  *   auto_retry       a game's Auto default saves the rung it reached (a big overshoot jumps to the bottom); a saved rung is retried one up: kept when on budget, the save unchanged when over it
  *                    (gate unit-weakgpu-auto: only with CW_PLAYER_TIMING, Auto is locked off in a deterministic run)
  *   splats           cw_splats: a set holds its capacity and no more, begin clears it
@@ -136,11 +136,11 @@ static void test_full_resolution(void) {
   cw_quality_set(CW_QUALITY_LOW, false);
   int kept = cw_gfx_get(CW_GFX_RESOLUTION);
   CHECK_EQ_INT(kept, CW_GFX_RES_75); /* a preset never sets it */
-  cw_quality_full_resolution(false);
+  cw_quality_full_resolution(false); /* the old opt-in: a no-op now */
+  CHECK(cw_quality_is_full_resolution());
   cw_quality_set(CW_QUALITY_VERY_LOW, false);
   int still = cw_gfx_get(CW_GFX_RESOLUTION);
-  CHECK_EQ_INT(still, CW_GFX_RES_75); /* nor without full resolution: only Auto's rungs below Very Low do */
-  cw_quality_full_resolution(true);
+  CHECK_EQ_INT(still, CW_GFX_RES_75);
   cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
   cw_quality_set(CW_QUALITY_HIGH, false);
   FOLD(kept), FOLD(still);
