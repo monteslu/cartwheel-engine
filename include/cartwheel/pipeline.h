@@ -242,7 +242,9 @@ typedef struct cw_post_settings {
   int msaa;                 /* samples on the scene pass (0, 2, 4, 8; clamped to GL_MAX_SAMPLES; WebGPU
                              * multisamples 4x for any of 2-8); 0 */
   bool depth_prepass;       /* depth-only pass before the scene (early-z for heavy shaders) */
-  int depth_prepass_layers; /* the layers the depth prepass draws, in place of the camera's (0: what the camera draws): the big occluders alone, say */
+  int depth_prepass_layers; /* the layers the depth prepass draws, in place of the camera's (0: what the camera draws): the big occluders
+                             * alone, say. Put the scene's lights on those layers too: three.c finds the lights by the camera's layers, and
+                             * the prepass must draw with the scene pass's programs (CW_HAS_PREPASS_LAYERS) */
   bool occlusion_cull;      /* WebGPU: objects hidden behind the depth of the last frames are not drawn (occlusion.c) */
   bool fuse_distortion;     /* false: heat haze and shockwaves bend the frame inside the tonemap pass (opt in: bloom
                              * then glows from the unbent frame) instead of a full-frame pass of their own */
@@ -462,6 +464,7 @@ bool cw_pipeline_set_pass_enabled(cw_pipeline *p, const char *name, bool on);
 /* Whether a pass of that name is registered (enabled or not). */
 bool cw_pipeline_has_pass(cw_pipeline *p, const char *name);
 
+#define CW_HAS_PREPASS_LAYERS 1 /* cw_post_settings.depth_prepass_layers */
 #define CW_HAS_SCENE_GRADE 1 /* (for code that builds against engines before it: the scene grade and the scene exposure) */
 /* A scene-linear grade of the app's, run by the tonemap pass on each pixel before its tone curve (after the exposure
  * the app's passes applied and bloom's composite, before the curve's own exposure): one full-frame pass fewer than an
