@@ -13,3 +13,10 @@ standard+map+rep+emap+l1001+xplain
 standard+map+rep+instbig+emap+l1001+xplain
 standard+instbig+shadow+l1001+xplain
 depth+instbig+xplain
+# closure (tools/programs.mjs): 6 state(s), the surveyed materials in the environments surveyed for their class
+standard+instbig+l1001
+standard+instbig+l1001+xplain
+standard+map+rep+emap+shadow+l1001
+standard+map+rep+emap+shadow+l1001+xplain
+standard+map+rep+instbig+emap+shadow+l1001
+standard+map+rep+instbig+emap+shadow+l1001+xplain

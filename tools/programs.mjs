@@ -240,8 +240,10 @@ const CLOSURE_MAX = 3000;
 /** the manifest's closure directives: { on, max } */
 function closureOf(manifest) {
   const text = existsSync(manifest) ? readFileSync(manifest, 'utf8') : '';
-  const max = /^#\s*closure-max:\s*(\d+)\s*$/m.exec(text);
-  return { on: !/^#\s*closure:\s*off\s*$/m.test(text), max: max ? +max[1] : CLOSURE_MAX };
+  // (a directive may carry a note after it: "# closure: off (why)"; such a line was read as no directive, and a test's
+  // table that must stay incomplete took the closure at its next regeneration)
+  const max = /^#\s*closure-max:\s*(\d+)\b/m.exec(text);
+  return { on: !/^#\s*closure:\s*off\b/m.test(text), max: max ? +max[1] : CLOSURE_MAX };
 }
 // The variant closure (tools/lib/program-closure.mjs): the logs' states merged into the manifest first (as
 // gen-project-table would), then every state the closure adds, under one "# closure" line per regeneration that adds

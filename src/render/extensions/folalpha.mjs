@@ -8,7 +8,9 @@
 //     the cutoff, all at twice it) against interleaved gradient noise, moved every frame under TAA; a kept pixel
 //     writes an alpha of 1 (its opacity raised past r187's step, with a small slope so fwidth is never 0)
 // Values (filled by src/render/foliage.c):
-//   ext.folAlphaFrame  vec4 (frame group): unused, dither offset (IGN frame step, 0 without TAA), mode (1 or 2), unused
+//   ext.folAlphaFrame  vec4 (the material's group, as the foliage part's wind): unused, dither offset (IGN frame step, 0
+//                      without TAA), mode (1 or 2), unused. A group of its own made the part's programs a bind group more:
+//                      with the foliage part's frame group and the cascades' lights group, five, past WebGPU's four.
 // Depth programs (shadow casters, depth prepass) keep the plain alpha test.
 export const name = 'folalpha';
 export const part = 'folalpha';
@@ -18,12 +20,10 @@ const LIT = new Set(['lambert', 'phong', 'standard', 'physical', 'toon']);
 export async function apply(ctx, next) {
   const { TSL, THREE, mat, props, sentinel, kind, features } = ctx;
   if (kind === 'depth' || !LIT.has(kind) || !features.includes('atest')) return next ? next(ctx) : undefined;
-  const { uniform, sharedUniformGroup, diffuseColor, materialOpacity, materialAlphaTest, screenCoordinate,
+  const { uniform, diffuseColor, materialOpacity, materialAlphaTest, screenCoordinate,
     interleavedGradientNoise, vec2, float, clamp, max, select } = TSL;
-  const group = sharedUniformGroup('foliageAlphaGroup', 0, THREE.NodeUpdateType.RENDER);
   const s = [sentinel(), sentinel(), sentinel(), sentinel()];
   const frame = uniform(new THREE.Vector4(...s)).setName('folAlphaFrame');
-  frame.setGroup(group);
   props['ext.folAlphaFrame'] = { kind: 'vec4', value: s };
 
   mat.alphaToCoverage = true;

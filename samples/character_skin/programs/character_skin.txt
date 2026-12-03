@@ -25,3 +25,8 @@ physical+shadow+skin+sheen+l2001+s100+xplain
 physical+shadow+skin+l2001+s100+xplain
 physical+shadow+skin+cc+l2001+s100+xplain
 standard+shadow+l2001+s100+xplain
+# closure (tools/programs.mjs): 4 state(s), the surveyed materials in the environments surveyed for their class
+depth+skin
+physical+shadow+skin+l2001+s100+xplain_skinshade
+physical+shadow+skin+morph+l2001+s100+xplain_skinshade
+standard+l2001

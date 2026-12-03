@@ -9,3 +9,15 @@ standard+instbig+senv+l1001+xterrainmin_plain
 standard+instbig+senv+l1001+xterrainfxmin_plain
 standard+instbig+senv+l1001+xterrainfxlow
 standard+instbig+senv+l1001+xterrainfx
+# closure (tools/programs.mjs): 11 state(s), the surveyed materials in the environments surveyed for their class
+depth+instbig+xterrainfx
+depth+instbig+xterrainfxlow
+depth+instbig+xterrainfxmin
+depth+instbig+xterrainmin
+standard+instbig+senv+l1001+xterrain_plain
+standard+instbig+senv+l1001+xterrainfar_plain
+standard+instbig+senv+l1001+xterrainfx_plain
+standard+instbig+senv+l1001+xterrainfxlow_plain
+standard+instbig+senv+l1001+xterrainfxmin
+standard+instbig+senv+l1001+xterrainlow_plain
+standard+instbig+senv+l1001+xterrainmin
