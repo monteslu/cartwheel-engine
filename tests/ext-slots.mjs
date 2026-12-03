@@ -1,11 +1,11 @@
 // The engine's extension hooks set their values by slot (src/render/ext_slots.h, three.c's t3_extension_slot) and draw
 // the picture they drew by name, byte for byte. Natively, 60 frames each, samples whose programs carry the engine's
-// parts: gi_room (gi, probe slots, csm, cluster), street_sun (csm), fog_valley (hfog), foliage_field (foliage movers),
+// parts: gi_room (gi, probe slots, csm, cluster), street_sun (csm), fog_transparents (hfog: fog over blended surfaces), foliage_field (foliage movers),
 // terrain_demo (terrain), water_open_sea (water waves), custom_surface (a game's own surface: its parameters, arrays and
 // object inverse), motion_vectors (velocity), rim_light (rim), character_skin (skin shading), waterline:
 //   - by slot (the default) and by name (CW_TEST_EXT_BY_NAME=1, as before) give the same pixels;
 //   - CONTROL: every uniform set by the slot after its own (CW_TEST_EXT_SLOT_SHIFT=1) must change the picture.
-//   node tests/ext-slots.mjs [--gpu gl|webgpu]
+//   node tests/ext-slots.mjs [--gpu gl|webgpu] [--apps a,b]
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -23,8 +23,9 @@ mkdirSync(OUT, { recursive: true });
 const { readImage } = await import('../tools/lib/png.mjs');
 const argv = process.argv.slice(2);
 const gpu = argv.includes('--gpu') ? argv[argv.indexOf('--gpu') + 1] : 'gl';
-const APPS = ['gi_room', 'street_sun', 'fog_valley', 'foliage_field', 'terrain_demo', 'water_open_sea', 'custom_surface',
+const ALL = ['gi_room', 'street_sun', 'fog_transparents', 'foliage_field', 'terrain_demo', 'water_open_sea', 'custom_surface',
   'motion_vectors', 'rim_light', 'character_skin', 'waterline'];
+const APPS = argv.includes('--apps') ? argv[argv.indexOf('--apps') + 1].split(',') : ALL;
 
 function run(app, name, env = {}) {
   const png = join(OUT, `${gpu}.${app}.${name}.png`);

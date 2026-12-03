@@ -5149,7 +5149,7 @@
   {
     "name": "ext-slots",
     "script": "tests/ext-slots.mjs",
-    "note": "the engine's extension hooks set their values by slot (src/render/ext_slots.h, three.c t3_extension_slot): eleven samples with the engine's parts (gi, csm, cluster, hfog, foliage, terrain, water, a game's surface, velocity, rim, skin, waterline) natively over 60 frames draw by slot the pixels they draw by name (CW_TEST_EXT_BY_NAME=1). Control: every uniform set by the slot after its own (CW_TEST_EXT_SLOT_SHIFT=1) changes each picture"
+    "note": "the engine's extension hooks set their values by slot (src/render/ext_slots.h, three.c t3_extension_slot): eleven samples with the engine's parts (gi, csm, cluster, hfog over blended surfaces, foliage, terrain, water, a game's surface, velocity, rim, skin, waterline) natively over 60 frames draw by slot the pixels they draw by name (CW_TEST_EXT_BY_NAME=1). Control: every uniform set by the slot after its own (CW_TEST_EXT_SLOT_SHIFT=1) changes each picture"
   },
   {
     "name": "hud-determinism",
