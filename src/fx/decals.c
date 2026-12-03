@@ -947,7 +947,8 @@ static bool extension_keeps_vertices(const t3_material *mt) {
     const char *e = strchr(p, '_');
     size_t len = e ? (size_t)(e - p) : strlen(p);
     bool shading = (len == 7 && !strncmp(p, "cluster", len)) || (len == 10 && !strncmp(p, "clusteries", len)) || (len == 3 && !strncmp(p, "csm", len)) ||
-                   (len == 2 && !strncmp(p, "gi", len)) || (len == 5 && !strncmp(p, "gimrt", len)) || (len == 6 && !strncmp(p, "gimrta", len)) || (len == 9 && !strncmp(p, "meshdecal", len));
+                   (len == 2 && !strncmp(p, "gi", len)) || (len == 5 && !strncmp(p, "gimrt", len)) || (len == 6 && !strncmp(p, "gimrta", len)) || (len == 6 && !strncmp(p, "gimrtn", len)) ||
+                   (len == 7 && !strncmp(p, "gimrtna", len)) || (len == 9 && !strncmp(p, "meshdecal", len));
     if (!shading && len < 16) { /* a surface of the game's own that leaves its vertices alone (cartwheel/surface.h) */
       char part[16];
       memcpy(part, p, len);

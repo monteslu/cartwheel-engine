@@ -54,6 +54,8 @@ typedef struct gi_tree {
   t3_material *proj_mat;
   t3_renderer *proj_hook;
   CW_ARRAY(t3_material *) mats; /* retained: those given the gi part */
+  bool mrt_live; /* the scene pass that writes the G-buffer is drawing (cw__gi_mrt_scene_begin to _end) */
+  CW_ARRAY(t3_material *) mrtn_mats; /* retained: the opaque materials without gi given the G-buffer's gimrtn / gimrtna part */
   CW_ARRAY(gi_ix) ix;            /* the scene's meshes (cw__gi_tag_indexed), listed at t3_graph_version() ix_graph */
   CW_ARRAY(t3_object *) ix_other; /* its other drawables (sprites, points, lines), which the G-buffer leaves out */
   t3_scene *ix_scene;
@@ -73,7 +75,7 @@ typedef struct gi_tree {
    * view k's half-size copies (gbuf[k], albedo[k]) were taken from */
   int mrt_n;
   t3_renderer *mrt_hook;         /* the renderer the gimrt parts' (empty) hooks are on */
-  cw_rt mrt_full[2];
+  cw_rt mrt_full[3];  /* the normal (RG16F), roughness and metalness (RG8), with SSGI the diffuse colour (RGBA16F) */
   unsigned mrt_seq, mrt_resolved[CW_MAX_VIEWS];
   t3_pmrem_generator *pmrem;
   t3_texture *dummy, *dummy_cube;

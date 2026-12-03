@@ -262,9 +262,9 @@ void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo);
 typedef struct cw__gi_mrt_att {
   int n;
   bool clear; /* cleared to 0 by this render (a later view of a one-pass split screen keeps the views before it) */
-  uintptr_t view[2], resolve[2];
-  int format[2];
-  unsigned gl_tex[2], gl_rb[2], gl_resolve_fbo[2], gl_ms_read_fbo[2];
+  uintptr_t view[3], resolve[3];
+  int format[3];
+  unsigned gl_tex[3], gl_rb[3], gl_resolve_fbo[3], gl_ms_read_fbo[3];
 } cw__gi_mrt_att;
 bool cw__gi_mrt_scene_begin(cw_pass_ctx *ctx, int w, int h, int samples, cw__gi_mrt_att *out);
 void cw__gi_mrt_scene_end(cw_pass_ctx *ctx, bool drawn);
