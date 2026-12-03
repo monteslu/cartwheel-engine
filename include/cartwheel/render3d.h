@@ -80,6 +80,15 @@ bool cw_geometry_optimize_vertex_cache(t3_geometry *g, float *acmr_before, float
 
 /* The tree's three.c scene, created on first use and owned by the tree (freed with it). */
 t3_scene *cw_render3d_scene(cw_tree *t);
+/* A Node3D with no Node3D above it (its object directly under the scene) whose world matrices the game keeps up to date itself, as three.js code does
+ * with scene.matrixWorldAutoUpdate = false and an updateMatrixWorld() of the parts that move: the engine's update of the
+ * scene's world matrices (once a view) leaves it and everything below it alone, and the rest of the scene is updated
+ * as before. Setting it brings its matrices up to date once (updateMatrixWorld(true)). A city of tens of thousands of
+ * still meshes then costs no walk a frame. A Node3D inside it that moves brings its own matrices up to date (the engine
+ * writes its object each frame); three.c objects the game moves itself it updates itself (t3_object_update_matrix_world
+ * on its traffic, its crowds' roots, a light it turns), after moving them and before the frame's render. on = false gives it back to the
+ * engine's update. Any other node is refused (false). */
+bool cw_render3d_set_world_static(cw_node n, bool on);
 t3_renderer *cw_render3d_renderer(cw_tree *t); /* NULL before the first draw */
 /* A three.c renderer an app drives itself (t3_renderer_render, no scene
  * tree), on whichever GPU API this run uses: t3_renderer_new, plus three.c's

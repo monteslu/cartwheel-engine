@@ -41,6 +41,8 @@ void cw__render3d_keep_shadows(cw_tree *t, bool keep);
 cw_node cw__render3d_explicit_camera(cw_tree *t); /* what cw_render3d_set_camera set (null: the tree searches) */
 /* true while the shadow maps are being kept (a later view of a split screen: it draws no maps of its own) */
 bool cw__render3d_shadows_kept(cw_tree *t);
+/* the scene's world matrices up to date, but the subtrees the game keeps itself (cw_render3d_set_world_static) */
+void cw__render3d_update_world(cw_tree *t, t3_scene *sc);
 /* the frame's draw counts (cw_render3d_get_stats): start over, and add the
  * render just made (the pipeline's scene and prepass renders, every view) */
 void cw__render3d_frame_begin(cw_tree *t);

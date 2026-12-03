@@ -3,6 +3,8 @@
 #include <stdlib.h>
 
 #include "scene2d_internal.h"
+#include <string.h>
+
 #include "cartwheel/debug.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/ui.h"
@@ -134,6 +136,10 @@ static void apply_layers(t3_object *o, uint32_t mask) {
   for (int i = 0; i < o->child_count; i++) apply_layers(o->children[i], mask);
 }
 
+/* a static world exists (cw_render3d_set_world_static): a node that moves brings its own world matrices up to date, as
+ * the engine's update of the scene may leave it alone (a node inside a static world) */
+int cw__world_static_any;
+static bool same_v3(t3_vec3 a, t3_vec3 b) { return !memcmp(&a, &b, sizeof a); }
 static void write_object(cw_node3d *d, double alpha) {
   t3_object *o = d->object;
   if (!o) return;
@@ -144,9 +150,15 @@ static void write_object(cw_node3d *d, double alpha) {
     p = t3_vec3_lerp(d->prev_position, d->position, a);
     q = t3_quat_slerp(d->prev_quaternion, d->quaternion, a); /* rendering only */
   }
+  bool moved = cw__world_static_any > 0 &&
+               (!same_v3(o->position, p) || !same_v3(o->scale, d->scale) || memcmp(&o->quaternion, &q, sizeof q));
   o->position = p;
   o->scale = d->scale;
   t3_object_set_quaternion(o, q);
+  /* CW_TEST_WORLD_STATIC_NODES=0: not (gate world-static's control: a moved node inside a static world stays where it was) */
+  static int nodes_off = -1;
+  if (nodes_off < 0) { const char *e = getenv("CW_TEST_WORLD_STATIC_NODES"); nodes_off = e && !atoi(e); }
+  if (moved && !nodes_off) t3_object_update_matrix_world(o, false);
   o->visible = d->visible;
   uint32_t want = d->layers != 1 ? (uint32_t)d->layers : o->parent ? o->parent->layers : 1u; /* own layers, else the parent's */
   if (want != 1 || o->layers != 1) apply_layers(o, want);

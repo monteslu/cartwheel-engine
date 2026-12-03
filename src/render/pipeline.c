@@ -1720,7 +1720,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     static int each_render = -1;
     if (each_render < 0) { const char *e = getenv("CW_TEST_WORLD_EACH_RENDER"); each_render = e && atoi(e); }
     if (ctx.scene3d && ctx.scene3d->auto_update && !each_render && !p->world_held) {
-      t3_object_update_matrix_world(ctx.scene3d, false);
+      cw__render3d_update_world(ctx.tree, ctx.scene3d); /* (but what the game keeps itself: cw_render3d_set_world_static) */
       ctx.scene3d->auto_update = false;
       p->world_held = ctx.scene3d;
     }
