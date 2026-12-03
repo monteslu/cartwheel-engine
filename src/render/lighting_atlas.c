@@ -405,6 +405,17 @@ void cw__render_shadow_depth(t3_renderer *r, t3_scene *scene, t3_camera *cam, co
   if (rev) t3_renderer_set_reversed_depth(r, true);
 }
 
+void cw__render_shadow_depth_views(t3_renderer *r, t3_scene *scene, t3_camera *const *cams, const t3_external_target *et, int n) {
+#ifdef T3_RENDER_DEPTH_VIEWS
+  bool rev = cw_gpu_reversed_depth();
+  if (rev) t3_renderer_set_reversed_depth(r, false);
+  t3_renderer_render_depth_views(r, scene, cams, et, n);
+  if (rev) t3_renderer_set_reversed_depth(r, true);
+#else
+  for (int i = 0; i < n; i++) cw__render_shadow_depth(r, scene, cams[i], &et[i]);
+#endif
+}
+
 static void draw_rect(cw__atlas *a, cw_pass_ctx *ctx, t3_camera *cam, int x, int y, int s) {
   bool webgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   t3_external_target et = { 0 };

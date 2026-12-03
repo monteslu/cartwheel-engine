@@ -53,6 +53,8 @@ typedef struct part_reg {
   t3_extension_fill fill;
   void *user;
   bool batching; /* cw_shading_part_batching: the hook reads nothing of the object */
+  t3_extension_fill rfill; /* cw__shading_part_render: its values the same for every draw of a render */
+  void *ruser;
 } part_reg;
 
 typedef struct composite {
@@ -61,6 +63,8 @@ typedef struct composite {
   int n;
   t3_extension_fill fill[CW_SHADING_MAX_PARTS];
   void *user[CW_SHADING_MAX_PARTS];
+  t3_extension_fill rfill[CW_SHADING_MAX_PARTS];
+  void *ruser[CW_SHADING_MAX_PARTS];
 } composite;
 
 static struct {
@@ -85,6 +89,12 @@ static void composite_fill(t3_extension_ctx *c, void *user) {
     if (k->fill[i]) k->fill[i](c, k->user[i]);
 }
 
+static void composite_render_fill(t3_extension_ctx *c, void *user) {
+  composite *k = user;
+  for (int i = 0; i < k->n; i++)
+    if (k->rfill[i]) k->rfill[i](c, k->ruser[i]);
+}
+
 /* (re)install composed name `name` on r: resolved from r's current parts */
 static void install(t3_renderer *r, const char *name) {
   char parts[CW_SHADING_MAX_PARTS + 1][PART_MAX_];
@@ -104,11 +114,14 @@ static void install(t3_renderer *r, const char *name) {
     S.comps[S.ncomps++] = k;
   }
   k->n = n;
-  bool any = false, batching = true;
+  bool any = false, anyr = false, batching = true;
   for (int i = 0; i < n; i++) {
     const part_reg *p = find_part(r, parts[i]);
     k->fill[i] = p ? p->fill : NULL;
     k->user[i] = p ? p->user : NULL;
+    k->rfill[i] = p ? p->rfill : NULL;
+    k->ruser[i] = p ? p->ruser : NULL;
+    anyr |= p != NULL && p->rfill;
     any |= p != NULL && p->fill;
     batching &= p != NULL && p->batching;
   }
@@ -117,6 +130,11 @@ static void install(t3_renderer *r, const char *name) {
   /* a composed draw with a part nobody fills on this renderer still draws:
    * that part's values keep their last (or zero) values */
   t3_renderer_set_extension(r, name, any ? composite_fill : NULL, any ? k : NULL);
+#ifdef T3_EXTENSION_RENDER
+  t3_renderer_set_extension_render(r, name, any && anyr ? composite_render_fill : NULL, k);
+#else
+  (void)anyr;
+#endif
 }
 
 static bool part_name_ok(const char *fn, const char *name) {
@@ -199,6 +217,22 @@ void cw__shading_part_batching_own(t3_renderer *r, const char *name, bool on) {
   if (!p) p = add_part(r, name);
   p->batching = on;
   t3_renderer_set_extension_batching(r, name, on);
+  reinstall(r, name);
+}
+
+/* a part's render hook (three.c t3_renderer_set_extension_render): its values that are the same for every draw of a
+ * render, set once a render for each of its programs; the part's draw hook (cw_shading_part) sets the rest. Engine
+ * parts only for now. */
+void cw__shading_part_render(t3_renderer *r, const char *name, t3_extension_fill fill, void *user);
+void cw__shading_part_render(t3_renderer *r, const char *name, t3_extension_fill fill, void *user) {
+  if (!r || !part_name_ok("cw__shading_part_render", name)) return;
+  part_reg *p = (part_reg *)find_part(r, name);
+  if (!p) p = add_part(r, name);
+  p->rfill = fill;
+  p->ruser = user;
+#ifdef T3_EXTENSION_RENDER
+  t3_renderer_set_extension_render(r, name, fill, user);
+#endif
   reinstall(r, name);
 }
 

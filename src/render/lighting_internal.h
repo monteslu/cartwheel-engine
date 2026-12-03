@@ -41,6 +41,8 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
 /* cam: a capture's camera (a probe's cube face), which the sun's direction is given in and every point of which reads
  * the widest cascade; NULL: the view's */
 void cw__csm_fill(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam);
+void cw__csm_fill_render(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam);
+void cw__csm_fill_draw(cw__csm *c, t3_extension_ctx *x);
 /* Capture mode: while on, a draw the lighting parts fill for a camera other than the view's (a reflection probe's or
  * the probe grid's cube faces) gets light data of that camera: the clustered lights in its view space, all of them
  * in one cluster, and the sun's direction in its view space with every point in the widest cascade. r187 lights a
@@ -58,6 +60,7 @@ void cw__shadow_clear_rect_wgpu(void *view, int x, int y, int w, int h);
  * buffer (a light's short range needs no extra precision, and the shading parts'
  * compares are written for it) */
 void cw__render_shadow_depth(t3_renderer *r, t3_scene *scene, t3_camera *cam, const t3_external_target *et);
+void cw__render_shadow_depth_views(t3_renderer *r, t3_scene *scene, t3_camera *const *cams, const t3_external_target *et, int n);
 
 /* ── the spot / omni shadow atlas (lighting_atlas.c) ───────────────── */
 

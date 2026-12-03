@@ -455,6 +455,27 @@ static void fill_csm(t3_extension_ctx *c, void *user) {
   lighting *L = user;
   if (L->csm) cw__csm_fill(L->csm, c, L->capture ? t3_extension_camera(c) : NULL);
 }
+/* the cluster and csm parts' values are the render's (its camera, the frame's lights and cascades) but csmReceive:
+ * set once a render a program (three.c's render hook) where three.c has it; CW_TEST_RENDER_FILL=0 sets them every draw */
+void cw__shading_part_render(t3_renderer *r, const char *name, t3_extension_fill fill, void *user);
+static bool render_fill_on(void) {
+#ifdef T3_EXTENSION_RENDER
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_RENDER_FILL"); v = !(e && !strcmp(e, "0")); }
+  return v;
+#else
+  return false;
+#endif
+}
+static void fill_none(t3_extension_ctx *c, void *user) { (void)c, (void)user; }
+static void fill_csm_render(t3_extension_ctx *c, void *user) {
+  lighting *L = user;
+  if (L->csm) cw__csm_fill_render(L->csm, c, L->capture ? t3_extension_camera(c) : NULL);
+}
+static void fill_csm_draw(t3_extension_ctx *c, void *user) {
+  lighting *L = user;
+  if (L->csm) cw__csm_fill_draw(L->csm, c);
+}
 
 void cw__lighting_csm_light(cw_tree *t, t3_light *sun, const cw__csm_cfg *cfg) {
   lighting *L = lighting_of(t);
@@ -868,9 +889,18 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   }
   if (!clustered && !L->sun) return;
   if (L->hooked != ctx->renderer) {
-    cw_shading_part(ctx->renderer, PART, fill_cluster, L);
-    cw_shading_part(ctx->renderer, PART_IES, fill_cluster, L);
-    cw_shading_part(ctx->renderer, "csm", fill_csm, L);
+    if (render_fill_on()) {
+      cw_shading_part(ctx->renderer, PART, fill_none, L);
+      cw_shading_part(ctx->renderer, PART_IES, fill_none, L);
+      cw_shading_part(ctx->renderer, "csm", fill_csm_draw, L);
+      cw__shading_part_render(ctx->renderer, PART, fill_cluster, L);
+      cw__shading_part_render(ctx->renderer, PART_IES, fill_cluster, L);
+      cw__shading_part_render(ctx->renderer, "csm", fill_csm_render, L);
+    } else {
+      cw_shading_part(ctx->renderer, PART, fill_cluster, L);
+      cw_shading_part(ctx->renderer, PART_IES, fill_cluster, L);
+      cw_shading_part(ctx->renderer, "csm", fill_csm, L);
+    }
     L->hooked = ctx->renderer;
     L->batching = -1;
   }

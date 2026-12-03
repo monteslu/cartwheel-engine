@@ -531,14 +531,29 @@ void cw_froxel_grid_textures(cw_froxel_grid *g, t3_texture **records, int *recor
   if (g->tex_dirty || !g->rec_tex || !g->item_tex) {
     int cells = CW_MAX(g->cells, 1);
     int rw = CW_MIN(cells, RECORDS_W), rh = (cells + rw - 1) / rw;
+    t3_texture *rt = g->rec_tex;
     g->rec_tex = uint_tex(g->rec_tex, rw, rh);
+#ifdef T3_TEXTURE_UPDATE_RANGES
+    /* (three.c sends the cells written alone: texture update ranges; the rest of a texture kept taller is never read,
+     * zeroed once when it is made) */
+    if (g->rec_tex != rt) memset(g->rec_tex->pixels, 0, (size_t)rw * g->rec_tex->height * 4);
+    t3_texture_clear_update_ranges(g->rec_tex);
+    t3_texture_add_update_range(g->rec_tex, 0, cells);
+#else
+    (void)rt;
     memset(g->rec_tex->pixels, 0, (size_t)rw * g->rec_tex->height * 4);
+#endif
     if (g->cells) memcpy(g->rec_tex->pixels, g->records, (size_t)g->cells * 4);
+    else memset(g->rec_tex->pixels, 0, 4);
     g->rec_tex->version++;
     int texels = CW_MAX((g->item_count + 1) / 2, 1);
     int ih = pow2_at_least((texels + ITEMS_W - 1) / ITEMS_W);
     g->item_tex = uint_tex(g->item_tex, ITEMS_W, ih);
     if (g->item_count) memcpy(g->item_tex->pixels, g->items, (size_t)g->item_count * 2);
+#ifdef T3_TEXTURE_UPDATE_RANGES
+    t3_texture_clear_update_ranges(g->item_tex);
+    t3_texture_add_update_range(g->item_tex, 0, texels);
+#endif
     g->item_tex->version++;
     g->tex_dirty = false;
   }

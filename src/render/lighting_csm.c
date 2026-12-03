@@ -37,6 +37,7 @@ struct cw__csm {
 #endif
   t3_texture *tex;            /* the atlas for three.c (adopted) */
   t3_camera *cam;             /* the cascade's orthographic camera */
+  t3_camera *cams[4];         /* each cascade's own (their maps drawn in one call: t3_renderer_render_depth_views) */
   float mats[4][16];          /* world -> atlas uv (before r187's y flip) and depth */
   float ranges[8];
   float near, far;
@@ -55,6 +56,17 @@ static void cmd_csm_test(int argc, const char **argv, cw_reply *r);
 static int32_t culled_dbg; /* the last frame's cascades drawn with their casters culled to the read box */
 static int32_t caster_draws_dbg; /* and the draws of their casters */
 static uint32_t caster_walks_dbg; /* (cw.csm.caster_walks: the frames the casters were walked for their key) */
+/* the redrawn cascades in one call (t3_renderer_render_depth_views, three.c 0.187.32); CW_TEST_CSM_VIEWS=0: a call
+ * each, as before (the timing's A) */
+static bool views_on(void) {
+#ifdef T3_RENDER_DEPTH_VIEWS
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_CSM_VIEWS"); v = !(e && !strcmp(e, "0")); }
+  return v;
+#else
+  return false;
+#endif
+}
 cw__csm *cw__csm_new(void) {
   static bool cmd;
   if (!cmd) {
@@ -66,6 +78,7 @@ cw__csm *cw__csm_new(void) {
   }
   cw__csm *c = cw_calloc(1, sizeof *c, CW_MEM_RENDER);
   c->cam = t3_orthographic_camera_new(-1, 1, 1, -1, 0.5f, 500);
+  for (int i = 0; i < 4; i++) c->cams[i] = t3_orthographic_camera_new(-1, 1, 1, -1, 0.5f, 500);
   return c;
 }
 
@@ -88,6 +101,7 @@ void cw__csm_free(cw__csm *c) {
   if (!c) return;
   free_maps(c);
   t3_release(c->cam);
+  for (int i = 0; i < 4; i++) t3_release(c->cams[i]);
   cw_free(c);
 }
 
@@ -393,6 +407,12 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   bool redraw[4] = { false, false, false, false };
   int redraws = 0;
   bool clear_all = false;
+  /* the cascades redrawn, drawn in one call after the loop (the scene walked once for its casters) */
+  t3_camera *vcam[4];
+  t3_external_target vet[4];
+  float vcull[4][16];
+  int nv = 0;
+  bool views = views_on();
   for (int round = 0; round < 2; round++) {
   if (round == 1) {
     if (!redraws) break;
@@ -426,7 +446,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     (void)lctr;
     ctr = t3_vec3_apply_mat4(ctr, &orient);
     /* the cascade's camera at ctr looking along the light */
-    t3_camera *oc = c->cam;
+    t3_camera *oc = views ? c->cams[i] : c->cam;
     oc->left = -half, oc->right = half, oc->top = half, oc->bottom = -half;
     oc->near = snear, oc->far = sfar, oc->zoom = 1;
     t3_camera_update_projection_matrix(oc);
@@ -487,7 +507,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
      * normal bias and the filter's reach, from the light down to the farthest of those points. The map is drawn
      * through the cascade's own camera as before; a caster wholly outside the box can put no shadow where the
      * cascade is read (its shadow falls along the light, at the same light-space x and y). */
-    float cull[16];
+    float *cull = vcull[nv];
     if (!test_cull_square()) {
       float r0 = c->ranges[2 * i], r1 = c->ranges[2 * i + 1];
       float l0 = r0, l1 = r1;
@@ -515,15 +535,20 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       if (l < rr && b < t && fz > snear) {
         t3_mat4 cp;
         t3_mat4_make_orthographic(&cp, l, rr, t, b, snear, fz);
-        memcpy(cull, cp.e, sizeof cull);
+        memcpy(cull, cp.e, sizeof vcull[0]);
         et.cull_projection = cull;
         boxes++;
       }
     }
 #endif
-    unsigned calls0 = t3_renderer_info(ctx->renderer)->calls;
-    cw__render_shadow_depth(ctx->renderer, ctx->scene3d, oc, &et);
-    draws += t3_renderer_info(ctx->renderer)->calls - calls0;
+    if (views) {
+      vcam[nv] = oc, vet[nv] = et;
+      nv++;
+    } else {
+      unsigned calls0 = t3_renderer_info(ctx->renderer)->calls;
+      cw__render_shadow_depth(ctx->renderer, ctx->scene3d, oc, &et);
+      draws += t3_renderer_info(ctx->renderer)->calls - calls0;
+    }
     c->key[i] = key;
     /* (a cascade drawn while its matrix moved has no casters' key of its own: the first frame it holds still keys
      * them and draws it once more) */
@@ -534,6 +559,11 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     c->valid[i] = ctx->frame > 0;
     c->rendered++;
   }
+  }
+  if (nv) {
+    unsigned calls0 = t3_renderer_info(ctx->renderer)->calls;
+    cw__render_shadow_depth_views(ctx->renderer, ctx->scene3d, vcam, vet, nv);
+    draws += t3_renderer_info(ctx->renderer)->calls - calls0;
   }
   if (c->rendered) culled_dbg = boxes, caster_draws_dbg = (int32_t)draws;
   if (!webgpu) {
@@ -555,7 +585,17 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   return true;
 }
 
+void cw__csm_fill_draw(cw__csm *c, t3_extension_ctx *x) {
+  (void)c;
+  const t3_object *o = t3_extension_object(x);
+  float rec = o && o->receive_shadow ? 1.0f : 0.0f;
+  cw_ext_uniform(x, "csmReceive", &rec, 1);
+}
 void cw__csm_fill(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam) {
+  cw__csm_fill_render(c, x, cam);
+  cw__csm_fill_draw(c, x);
+}
+void cw__csm_fill_render(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam) {
   static const char *const names[4] = { "csmMatrix0", "csmMatrix1", "csmMatrix2", "csmMatrix3" };
   static int sl[4];
   for (int i = 0; i < 4; i++) cw_ext_uniform_at(x, &sl[i], names[i], c->mats[i < c->count ? i : 0], 16);
@@ -582,9 +622,6 @@ void cw__csm_fill(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam) {
     cw_ext_uniform(x, "csmRanges0", c->ranges, 4);
     cw_ext_uniform(x, "csmRanges1", c->ranges + 4, 4);
   }
-  const t3_object *o = t3_extension_object(x);
-  float rec = o && o->receive_shadow ? 1.0f : 0.0f;
-  cw_ext_uniform(x, "csmReceive", &rec, 1);
   cw_ext_texture(x, "csmMap", c->tex);
 }
 
