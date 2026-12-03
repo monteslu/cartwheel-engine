@@ -352,11 +352,12 @@ const rate = info.audioSampleRate >= 8000 ? info.audioSampleRate : 48000;
  * lags it), less the safe-area insets body pads, letterboxed to the cart's
  * aspect. Refitted on every resize, rotation and viewport change, and when
  * the cart changes its resolution. */
-let fitKey = '';
+let fitKey = '', sizeKey = '';
 function fit() {
   const { width: w, height: h } = host.getInfo();
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const vv = window.visualViewport;
+  sizeKey = `${w}x${h}@${vv ? vv.width : innerWidth}x${vv ? vv.height : innerHeight}`;
   const cs = getComputedStyle(document.body);
   const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const aw = (vv ? vv.width : innerWidth) - padX, ah = (vv ? vv.height : innerHeight) - padY;
@@ -545,7 +546,12 @@ window.cwStatus = { ok: true, frames: 0, width: info.width, height: info.height 
 let shown = false;
 enter('frame');
 async function frame() {
-  fit(); // a no-op unless the cart or the viewport changed size
+  /* a no-op unless the cart or the viewport changed size: the sizes compared first, the page's style (a style
+   * recalculation) read only when one changed (the resize and viewport events refit in any case) */
+  {
+    const { width: w, height: h } = host.getInfo(), vv = window.visualViewport;
+    if (`${w}x${h}@${vv ? vv.width : innerWidth}x${vv ? vv.height : innerHeight}` !== sizeKey) fit();
+  }
   const result = await host.runFrame(readPads());
   if (!shown) {
     /* a game's warm-up (cw.loading = done, total, stage) carries the bar on;
