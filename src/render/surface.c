@@ -3,6 +3,7 @@
  * type a surface can be. The generator side is tools/lib/surface-part.mjs,
  * which turns a module's `params` and `surface()` into a shading part. */
 #define CW_SHADING_GUARDED 1 /* (cw_surface_register registers a game's part: the guarded names, cartwheel/shading.h) */
+#include "material_follow.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -492,7 +493,11 @@ static void snode_visit(t3_object *o, void *u) {
     if (!mt || cw_shading_has(mt, "meshdecal")) continue; /* (a decal clipped onto the mesh keeps its own look) */
     t3_material *to = NULL;
     for (int j = 0; j < d->pairs.count && !to; j++) {
-      if (d->pairs.data[j].clone == mt) to = mt;
+      if (d->pairs.data[j].clone == mt) {
+        to = mt;
+        /* the source's values as they stand (a colour the game writes every frame), with this node's surface */
+        cw__material_follow(mt, d->pairs.data[j].src, &(cw__material_override){ .opacity = 1 });
+      }
       else if (d->pairs.data[j].src == mt) to = d->pairs.data[j].clone;
     }
     if (!to) {

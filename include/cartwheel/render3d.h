@@ -63,7 +63,11 @@ extern "C" {
 /* Attach a procedural mesh to a MeshInstance3D for visibility/BVH support.
  * Retains mesh as a child of the node; preserves its local transform, materials
  * and shadow flags. While attached, primitive/resource/look properties are
- * ignored. NULL restores property-driven geometry. No automatic LOD chain is
+ * ignored (color, roughness and the rest: write the mesh's own materials, every
+ * frame if need be; the node's opacity still fades it). Where the engine draws
+ * the mesh with copies of its materials (the node's opacity under 1, an
+ * impostor crossfade, a Surface node), each copy takes its material's values
+ * every frame, so those writes show there too. NULL restores property-driven geometry. No automatic LOD chain is
  * inferred. Returns false for another node type or an already-parented mesh. */
 bool cw_mesh3d_set_procedural(cw_node node, t3_mesh *mesh);
 

@@ -1,0 +1,13 @@
+[scene format=1]
+
+[node name="World" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0, 0, 0, 1)
+ambient_energy = 0
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 0, 5)
+fov = 60
+near = 0.1
+far = 100

@@ -20,6 +20,7 @@
 #include "cartwheel/shading.h"
 #include "cartwheel/toon.h"
 #include "render/static_batch_internal.h"
+#include "render/material_follow.h"
 #include "cartwheel/gl.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
@@ -501,8 +502,8 @@ static void ghost_visit(t3_object *o, void *u) {
       t3_release(me->materials[k]);
       me->materials[k] = t3_retain(g->clone);
     }
-    g->clone->opacity = g->src->opacity * c->opacity;
-    if (!g->clone->transparent) g->clone->transparent = true, g->clone->version++;
+    /* the source's values as they stand (a colour the game writes every frame), drawn see-through */
+    cw__material_follow(g->clone, g->src, &(cw__material_override){ .opacity = c->opacity, .transparent = true });
   }
 }
 

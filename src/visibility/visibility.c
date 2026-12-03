@@ -12,6 +12,7 @@
 #include "cartwheel/render3d.h"
 #include "cartwheel/resource.h"
 #include "render/pipeline_internal.h"
+#include "render/material_follow.h"
 #include "render/quality_internal.h"
 #include "render/view_mask.h"
 #include "scene/scene_internal.h"
@@ -657,8 +658,8 @@ static void fade_mesh(vis_state *s, vrec *r, float op) {
         sl->clone[k]->version++;
       }
       t3_material *c = sl->clone[k];
-      c->color = sl->orig[k]->color;
-      c->opacity = sl->orig[k]->opacity * op;
+      /* every value the original holds now (not only its colour), faded */
+      cw__material_follow(c, sl->orig[k], &(cw__material_override){ .opacity = op, .transparent = true, .no_depth_write = true });
       sl->mesh->materials[k] = c;
     }
     /* the field, not t3_object_set_layers: the restore pass puts it back
