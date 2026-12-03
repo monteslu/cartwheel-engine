@@ -1931,7 +1931,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
    * viewmodel pass's resolve is the one (the same picture: the resolve after the last draw; three.c resolves first
    * for a transmission copy inside the scene). CW_TEST_WGPU_RESOLVE_TWICE=1 (native): both resolve, as before (the
    * gate's control). */
-  p->msaa_keep = false;
+  p->msaa_keep = p->msaa_reload = false;
   if (wgpu && scene_draw && scene_draw != scene && !post_run) {
     pass_rec *sc = NULL, *last = NULL;
     for (int i = 0; i < p->passes.count; i++) {
@@ -1950,6 +1950,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
 #elif defined(T3_EXTERNAL_TARGET_KEEP_MULTISAMPLED)
     p->msaa_keep = sc && vm_last && opaque_n == 2;
 #endif
+    p->msaa_reload = sc && vm_last;
     p->msaa_resolves += (sc && !p->msaa_keep) + (vm_last ? 1 : 0);
   }
 

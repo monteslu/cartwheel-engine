@@ -265,7 +265,7 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
     /* the samples are only resolved at the pass's end, not stored: what follows reads the resolve views (the effects,
      * the post chain), and a pass that loads the samples again (the viewmodel, a later view) keeps them instead.
      * CW_TEST_MSAA_STORE=1: stored as before (the timing control) */
-    et.discard_multisampled = !et.keep_multisampled && !cw_test_env("CW_TEST_MSAA_STORE");
+    et.discard_multisampled = !et.keep_multisampled && !pl->msaa_reload && !cw_test_env("CW_TEST_MSAA_STORE");
 #endif
     /* backdrops (cartwheel/backdrop.h) were blended in: keep that colour, draw no background over it */
     bool had_bg = ctx->scene3d->has_background;

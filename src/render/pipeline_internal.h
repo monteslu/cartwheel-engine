@@ -98,6 +98,9 @@ struct cw_pipeline {
   /* WebGPU, this run: the scene pass leaves its multisampled colour unresolved because the viewmodel pass draws
    * into it next and resolves at its end (one resolve of the scene colour, not two) */
   bool msaa_keep;
+  /* this run: a later opaque pass (the viewmodel) loads the scene's samples again, so the scene pass stores them
+   * even when it resolves too (CW_TEST_WGPU_RESOLVE_TWICE=1) */
+  bool msaa_reload;
   int32_t msaa_resolves, msaa_resolves_frame; /* the scene colour's resolves this frame (all views), and last frame's (cw.msaa_resolves) */
   cw_rt screen;              /* the default framebuffer as a target */
   const cw_rt *output_user;  /* cw_pipeline_set_output */
