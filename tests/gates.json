@@ -5189,6 +5189,11 @@
     "note": "the lighting and gi shading parts put on the materials as three.c draws them (its material hook, src/render/material_hook.c) instead of a walk of every mesh each frame: gi_room, custom_surface, street_sun and night_street natively over 60 frames draw the walks' pixels (CW_TEST_MATERIAL_SCAN=1) byte for byte with the hook called; lighting_changes gives a material swapped in by writing mesh->materials[0] its parts (lc.remark 1, lc.mismatch 0). Control: the hook marking nothing (CW_TEST_MATERIAL_HOOK_DROP=1) leaves it bare"
   },
   {
+    "name": "gi-plain",
+    "script": "tests/gi-plain.mjs",
+    "note": "the gi part composes with the Very Low lighting model (the plain shading part): gi_room at Very Low natively, whose materials carry plain alone, gives them gi (gi.materials > 0, a probe bound), logs no \"gi: material ... does not compose\" error, and its probes light the picture (at least 1% of pixels differ from the control). Control: plain left out of the engine's lighting parts (CW_TEST_GI_PLAIN_ALONE=1) leaves every material without gi and logs the error"
+  },
+  {
     "name": "world-static",
     "script": "tests/world-static.mjs",
     "note": "a static world (cw_render3d_set_world_static, as three.js code keeps its own with scene.matrixWorldAutoUpdate = false): gi_room's room static with the spinner and the gold ball moving (nodes, which update their own matrices when they move), natively over 90 frames, draws the whole-scene update's picture byte for byte and the engine's update leaves the room alone (render.world_static_skipped 1). Control: moved nodes not updating their matrices (CW_TEST_WORLD_STATIC_NODES=0) draw where they were"

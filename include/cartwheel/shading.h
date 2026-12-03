@@ -122,6 +122,10 @@ void cw__shading_part_traits_own(const char *name, unsigned traits);
 /* (engine internals) moves whenever a part's traits change; extension names split so far (each id once) */
 unsigned cw__shading_traits_epoch(void);
 unsigned long cw__shading_split_count(void);
+/* (engine internals) the engine part named by name[0..len) lights the surface and leaves it as it is (cluster,
+ * clusteries, csm, plain, skinshade, meshdecal; src/render/shading.c ENGINE_PARTS): gi composes with it, a mesh decal is
+ * clipped from its meshes */
+bool cw__shading_part_lights(const char *name, size_t len);
 #if defined(CW_ENGINE_SOURCE) && !defined(CW_SHADING_GUARDED)
 #define cw_shading_part cw__shading_part_own
 #define cw_shading_part_batching cw__shading_part_batching_own

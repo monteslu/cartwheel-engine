@@ -937,7 +937,7 @@ static bool source_is_lit(const t3_mesh *m) {
 typedef CW_ARRAY(t3_mesh *) mesh_list;
 
 /* a material's extension that only shades (the clustered lights, the sun's
- * cascades, GI: cartwheel/shading.h) leaves its vertices where the geometry
+ * cascades, the Very Low model, GI: cartwheel/shading.h) leaves its vertices where the geometry
  * has them; terrain's and water's move them. Clustered lighting puts one of
  * those on every lit material, so a lit surface must still take a decal. */
 static bool extension_keeps_vertices(const t3_material *mt) {
@@ -946,9 +946,9 @@ static bool extension_keeps_vertices(const t3_material *mt) {
   for (const char *p = ext; *p;) {
     const char *e = strchr(p, '_');
     size_t len = e ? (size_t)(e - p) : strlen(p);
-    bool shading = (len == 7 && !strncmp(p, "cluster", len)) || (len == 10 && !strncmp(p, "clusteries", len)) || (len == 3 && !strncmp(p, "csm", len)) ||
-                   (len == 2 && !strncmp(p, "gi", len)) || (len == 5 && !strncmp(p, "gimrt", len)) || (len == 6 && !strncmp(p, "gimrta", len)) || (len == 6 && !strncmp(p, "gimrtn", len)) ||
-                   (len == 7 && !strncmp(p, "gimrtna", len)) || (len == 9 && !strncmp(p, "meshdecal", len));
+    /* (the engine's lighting parts, plain among them: cw__shading_part_lights; and the gi parts) */
+    bool shading = cw__shading_part_lights(p, len) || (len == 2 && !strncmp(p, "gi", len)) || (len == 5 && !strncmp(p, "gimrt", len)) ||
+                   (len == 6 && !strncmp(p, "gimrta", len)) || (len == 6 && !strncmp(p, "gimrtn", len)) || (len == 7 && !strncmp(p, "gimrtna", len));
     if (!shading && len < 16) { /* a surface of the game's own that leaves its vertices alone (cartwheel/surface.h) */
       char part[16];
       memcpy(part, p, len);

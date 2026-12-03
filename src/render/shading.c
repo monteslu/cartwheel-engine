@@ -175,10 +175,16 @@ static void reinstall(t3_renderer *r, const char *name) {
  * those files). A game's registration of one is refused, loudly: one name is one program state and one hook, so the
  * game's part and the engine's replaced each other's shading without a word (two games named a part "foliage" before
  * the engine had one). */
-static const struct { const char *part, *module; } ENGINE_PARTS[] = {
-  { "cluster", "render" }, { "clusteries", "render" }, { "csm", "render" }, { "plain", "render" }, { "foliage", "render" },
-  { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render" }, { "velbuf", "render" }, { "hfog", "fog" },
-  { "meshdecal", "fx" }, { "gi", "gi" }, { "gibuf", "gi" }, { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
+/* lights: the part lights the surface and leaves it as it is (the lighting model, the lights, the sun's cascades, skin
+ * shading, a lit mesh decal): gi composes with a Standard / Physical material carrying one (src/gi/reflection_probe.c),
+ * and a mesh decal is clipped from its meshes (src/fx/decals.c). One list, so a lighting part the engine adds (plain,
+ * the Very Low model, once missed from gi's own list: every Very Low material without lights or cascades lost its
+ * probe light) is taken by each. */
+static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] = {
+  { "cluster", "render", true }, { "clusteries", "render", true }, { "csm", "render", true }, { "plain", "render", true },
+  { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
+  { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
+  { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
   { "terrainfxmin", "terrain" }, { "terrainfar", "terrain" }, { "water", "water" }, { "waterlow", "water" }, { "waterline", "waterline" },
 };
@@ -186,6 +192,18 @@ static const char *engine_module(const char *name) {
   for (size_t i = 0; name && i < sizeof ENGINE_PARTS / sizeof ENGINE_PARTS[0]; i++)
     if (!strcmp(ENGINE_PARTS[i].part, name)) return ENGINE_PARTS[i].module;
   return NULL;
+}
+/* (CW_TEST_GI_PLAIN_ALONE=1: plain is not a lighting part, as before v0.99.1: the control of gate gi-plain) */
+static bool plain_alone(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_GI_PLAIN_ALONE"); v = e && atoi(e); }
+  return v;
+}
+bool cw__shading_part_lights(const char *name, size_t len) {
+  for (size_t i = 0; name && i < sizeof ENGINE_PARTS / sizeof ENGINE_PARTS[0]; i++)
+    if (ENGINE_PARTS[i].lights && strlen(ENGINE_PARTS[i].part) == len && !strncmp(ENGINE_PARTS[i].part, name, len))
+      return !(len == 5 && !strncmp(name, "plain", 5) && plain_alone());
+  return false;
 }
 bool cw_shading_part_engine_owned(const char *name) { return engine_module(name) != NULL; }
 /* a game's call naming an engine part: an error once per name and function, and the call is refused */

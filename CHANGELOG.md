@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.99.1 (2026-12-03)
+
+### Fixed
+
+- **Very Low: reflection probes and the light probe grid reached no material without lights or sun cascades** (`cartwheel/gi.h`, `cartwheel/shading.h`): since v0.98.0 the lighting parts go on each draw's material before the gi part does, so a Standard or Physical material whose only part was the Very Low lighting model (`plain`) met gi's own list of parts it composes with, which lacked `plain`. It got no probe light and the log said "gi: material ... does not compose with its extension" once a material. The engine's lighting parts (`cluster`, `clusteries`, `csm`, `plain`, `skinshade`, `meshdecal`) are now one list, which gi and mesh decals both read (a Very Low mesh with only `plain` now takes a mesh decal too). Gate `gi-plain` (gi_room at Very Low: its materials carry gi, no error; control `CW_TEST_GI_PLAIN_ALONE=1` must fail).
+
 ## v0.99.0 (2026-12-03)
 
 ### Fixed

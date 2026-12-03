@@ -289,6 +289,18 @@ static bool surface_only(const char *ext) {
   return true;
 }
 
+/* a part of ext is one of the engine's lighting parts (cw__shading_part_lights, the one list shading.c keeps) */
+static bool lights_any(const char *ext) {
+  for (const char *p = ext; p && *p;) {
+    const char *e = strchr(p, '_');
+    size_t len = e ? (size_t)(e - p) : strlen(p);
+    if (cw__shading_part_lights(p, len)) return true;
+    if (!e) break;
+    p = e + 1;
+  }
+  return false;
+}
+
 /* What tagging does with a Standard / Physical material is a function of its extension (and of the parts' traits, for
  * surface_only): it already carries gi, it takes it, or its extension does not compose with it (warn: said when a probe
  * is there, unless a terrain or water surface). Kept by extension id, as lighting.c's mark_one keeps its own: the tens of
@@ -324,10 +336,10 @@ static int tag_verdict(const t3_material *mat, int mrt) {
   if (cw_shading_has(mat, "gi"))
     v = cw_shading_has(mat, "gimrt") == (mrt == 1) && cw_shading_has(mat, "gimrta") == (mrt == 2) ? TAG_HAS : TAG_MRT_FIX;
   /* a surface extension of its own (terrain) stays alone: only bare
-   * materials, the lighting parts (clustered lights, the forward sun's
-   * cascades), a lit mesh decal and skin shading compose with gi. */
-  else if (ext && !cw_shading_has(mat, "cluster") && !cw_shading_has(mat, "clusteries") && !cw_shading_has(mat, "csm") &&
-           !cw_shading_has(mat, "meshdecal") && !cw_shading_has(mat, "skinshade") && !surface_only(ext))
+   * materials, the engine's lighting parts (clustered lights, the forward
+   * sun's cascades, the Very Low model, skin shading, a lit mesh decal:
+   * cw__shading_part_lights) and surfaces compose with gi. */
+  else if (ext && !lights_any(ext) && !surface_only(ext))
     v = !cw_shading_has(mat, "terrain") && !cw_shading_has(mat, "terrainlow") && !cw_shading_has(mat, "terrainfx") &&
                 !cw_shading_has(mat, "terrainfxlow") && !cw_shading_has(mat, "terrainfar") && !cw_shading_has(mat, "water")
             ? TAG_ALONE_WARN
