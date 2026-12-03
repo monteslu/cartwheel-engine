@@ -1,5 +1,3 @@
-// Registered in tests/gates.json once the engine pins a three.c release with t3_renderer_set_occlusion (three.c main
-// 95bd591); before that the setting does nothing and the culled-mesh check fails.
 // Occlusion culling from the last frames' depth (PostProcess occlusion_cull, src/render/occlusion.c) on native WebGPU:
 // vis_city without its VisibilityManager (VIS_MODE=off: about 4500 meshes, three.c's own culling) on its whole walk
 // (the fast street run brushing the trees, into a house and out), every frame captured (CW_FRAME_DUMP at half size):

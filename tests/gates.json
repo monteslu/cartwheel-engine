@@ -6125,6 +6125,11 @@
     "note": "toon_shading under a three-cascade sun at frames 60 and 120, GL and WebGPU: each cascade's casters culled by the light-space box of the view it is read for (fade margin, normal bias and filter reach included) draw the picture the whole-square culling draws (at most 0.01% of pixels off by more than 16 levels); control: the box moved aside by its width draws fewer casters and must differ"
   },
   {
+    "name": "occlusion-cull",
+    "script": "tests/occlusion-cull.mjs",
+    "note": "vis_city without its VisibilityManager on native WebGPU, its whole walk with every frame captured: PostProcess occlusion_cull leaves meshes out (cw.occlusion.culled > 0, applied) and every frame matches the run without it (at most 8 pixels off by more than 24 levels); two runs without it are identical; control: CW_TEST_OCCLUSION=2 culls too much and must fail the frame check"
+  },
+  {
     "name": "csm-specular",
     "script": "tests/csm-specular.mjs",
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"
