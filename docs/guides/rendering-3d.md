@@ -176,6 +176,8 @@ The post settings are the fields of `cw_post_settings`, mirrored as PostProcess 
 
 **Distortion inside the tone curve.** Heat haze and shockwaves (cartwheel/explosions.h) bend the finished frame in a full-frame pass of their own. `fuse_distortion` (off by default) does the same bending inside the tonemap pass, with the same guards and rounding, and saves that pass's read and write of the HDR frame (about 0.45 ms at 1080p on the 890M); bloom then glows from the unbent frame, which is the one difference.
 
+**A game's own grade inside the tone curve.** A grade in scene-linear colour (contrast, saturation, a tint, a vignette: anything a pixel works out from its own colour and place) can be a POST pass of the game's between bloom and the tonemap pass, but that pass reads and writes the whole HDR frame, and it keeps bloom's composite in a pass of its own too. `cw_pipeline_set_scene_grade(p, glsl, wgsl)` hands the engine the grade as a function instead (`vec3 cw_scene_grade(vec3 c, vec2 uv)` and its WGSL twin, with two vec4 parameters set by `cw_pipeline_set_scene_grade_params`); the tonemap pass runs it on each pixel after bloom's composite and before the curve, its value rounded as an RGBA16F target would hold it, so the picture is the one the separate pass draws, with two full-frame passes fewer (the grade's and bloom's composite). `samples/post_scene_grade` draws both ways; gate `post-scene-grade` (GL and WebGPU) holds them within 0.05% of pixels over 2/255, with the grade left out of the tonemap pass as its control. With a scene grade the Low and Very Low presets keep FXAA and the height fog in passes of their own.
+
 One limit stated in the header: SMAA has no diagonal pattern search yet.
 
 ### Automatic exposure

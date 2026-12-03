@@ -238,6 +238,7 @@ static void pipeline_free(void *ptr) {
   }
   cw_array_free(&p->stats);
   cw_free(p->missing_states);
+  free(p->sg_glsl), free(p->sg_wgsl);
   cw_free(p);
 }
 
@@ -322,6 +323,7 @@ static void cmd_pipeline(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, ",\"views_array\":%s,\"views_array_why\":\"%s\"", p->arr_used ? "true" : "false",
                   !p->arr_used && p->arr_why ? p->arr_why : "");
   cw_reply_printf(r, ",\"view_hook\":%s,\"view_masks\":%d", p->view_hook ? "true" : "false", cw__view_masks_count());
+  cw_reply_printf(r, ",\"fuse_bloom\":%s,\"scene_grade\":%s", p->fuse_bloom ? "true" : "false", p->sg_glsl ? "true" : "false");
   cw_reply_printf(r, ",\"post_prewarms\":%d,\"post_prewarm_armed\":%s,\"scene_prewarms\":%d", (int)p->post_prewarms,
                   p->post_warm_armed ? "true" : "false", (int)p->scene_prewarms);
   {
@@ -643,7 +645,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * them draws colour but a bloom whose composite is fused there too), one full-frame blend fewer. With bloom (Low) the
    * glow is gathered from the scene before the fog, the composite adds it after */
   /* (only in a run that drew its own view: split screen's shared post has no one camera or depth for it) */
-  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && cw__quality_fused_post() &&
+  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && cw__quality_fused_post() &&
       fx_post_adjacent_but(p, fg, tm, p->fuse_bloom ? bl : -1)) {
     p->fuse_fog_tm = true;
     fuse_off(p, fg);
@@ -652,7 +654,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * scene (a display luma approximated from each read), one full-frame pass fewer. With bloom's composite fused in
    * (Low) each read FXAA blends takes the glow at the pixel (the glow is smooth over FXAA's few pixels). Not with the
    * distortion fused in (FXAA reads its neighbours, which it would have to be worked out for too) */
-  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && cw__quality_fused_post() &&
+  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && cw__quality_fused_post() &&
       post_adjacent(p, tm, aa)) {
     p->fuse_aa_tm = true;
     fuse_off(p, aa);
@@ -665,6 +667,20 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
     else if (aa < 0 && tm >= 0 && (gr < 0 || p->fuse_grade) && post_adjacent(p, tm, ln)) p->fuse_lens_tm = true;
     if (p->fuse_lens || p->fuse_lens_tm) fuse_off(p, ln);
   }
+}
+
+void cw_pipeline_set_scene_grade(cw_pipeline *p, const char *glsl, const char *wgsl) {
+  if (!p) return;
+  free(p->sg_glsl), free(p->sg_wgsl);
+  p->sg_glsl = p->sg_wgsl = NULL;
+  if (glsl && wgsl) p->sg_glsl = strdup(glsl), p->sg_wgsl = strdup(wgsl);
+  else if (glsl || wgsl) cw_error("cw_pipeline_set_scene_grade: give both the GLSL and the WGSL function (the grade is off)");
+  p->sg_gen++;
+}
+void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]) {
+  if (!p) return;
+  if (a) memcpy(p->sg_params, a, 4 * sizeof(float));
+  if (b) memcpy(p->sg_params + 4, b, 4 * sizeof(float));
 }
 
 bool cw_pipeline_add_pass(cw_pipeline *p, const cw_pass_desc *d) {

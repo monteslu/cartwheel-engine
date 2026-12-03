@@ -461,6 +461,23 @@ bool cw_pipeline_set_pass_enabled(cw_pipeline *p, const char *name, bool on);
 /* Whether a pass of that name is registered (enabled or not). */
 bool cw_pipeline_has_pass(cw_pipeline *p, const char *name);
 
+/* A scene-linear grade of the app's, run by the tonemap pass on each pixel before its tone curve (after the exposure
+ * the app's passes applied and bloom's composite, before the curve's own exposure): one full-frame pass fewer than an
+ * app pass of its own (POST phase, between bloom and tonemap), and bloom's composite can then go into the tonemap pass
+ * too, another one fewer. The picture is the same as such a pass writing an RGBA16F target: the graded value is
+ * rounded as that target would hold it.
+ *   glsl: defines `vec3 cw_scene_grade(vec3 c, vec2 uv)` (GLSL ES 3.0), wgsl: `fn cw_scene_grade(c: vec3f, uv: vec2f)
+ *   -> vec3f`; c the scene-linear colour, uv the pixel's place in the view (0..1, y down on both backends as the
+ *   other post passes read it). They read two vec4 parameters, u_sg0 and u_sg1 in GLSL, u.u_sg0 and u.u_sg1 in WGSL
+ *   (cw_pipeline_set_scene_grade_params). Both are needed (the cart picks its backend at run time); NULL for both
+ *   removes the grade. The pipeline keeps copies. With a grade set, the Low and Very Low presets keep FXAA and the
+ *   height fog in passes of their own (they are fused into the tonemap pass only without one).
+ * Needs the tonemap pass (an HDR scene: PostProcess hdr); without it the grade is not applied. */
+#define CW_HAS_SCENE_GRADE 1 /* (for code that builds against engines before it) */
+void cw_pipeline_set_scene_grade(cw_pipeline *p, const char *glsl, const char *wgsl);
+/* The scene grade's parameters (u_sg0 = a, u_sg1 = b; NULL leaves that one as it was; both start at zero). */
+void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]);
+
 /* Settings (read/write). A PostProcess node in the tree overwrites them every
  * frame: set its properties instead when there is one. */
 cw_post_settings *cw_pipeline_settings(cw_pipeline *p);

@@ -1582,9 +1582,21 @@ static const char *swap_once(char *buf, size_t cap, const char *src, const char 
 static unsigned tm_cheap_variant(bool bloom, bool grade, bool lens, bool aa, bool fog);
 /* the tonemap program: plain, or with bloom's composite, the grade, the lens and / or the distortion fused in, or FXAA
  * (tm_fxaa_variant) */
-static unsigned tm_variant(bool bloom, bool grade, bool lens, bool dist, bool aa, bool fog) {
+/* CW_TEST_SCENE_GRADE=skip (native test runs): the app's scene grade left out of the tonemap pass (the post-scene-grade
+ * gate's control) */
+static bool scene_grade_skip_test(void) {
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_SCENE_GRADE");
+    v = e && !strcmp(e, "skip");
+  }
+  return v;
+}
+static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, const cw_pipeline *pl);
+static unsigned tm_variant(bool bloom, bool grade, bool lens, bool dist, bool aa, bool fog, const cw_pipeline *pl) {
   static unsigned progs[16];
   int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
+  if (pl && pl->sg_glsl) return tm_variant_sg(bloom, grade, lens, dist, pl);
   if (aa || fog) return tm_cheap_variant(bloom, grade, lens, aa, fog);
   if (progs[k]) return progs[k];
   static const char *const names[16] = { "tonemap", "tonemap+bloom", "tonemap+grade", "tonemap+bloom+grade",
@@ -1618,6 +1630,45 @@ static unsigned tm_variant(bool bloom, bool grade, bool lens, bool dist, bool aa
   return progs[k] = cw_pass_program(names[k], buf);
 }
 
+/* the tonemap program with the app's scene grade (cw_pipeline_set_scene_grade) after bloom's composite and before the
+ * curve, its value rounded as an RGBA16F target holds it (the picture of an app pass of its own); built again when the
+ * grade changes */
+static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, const cw_pipeline *pl) {
+  static unsigned progs[16];
+  static uint32_t gen;
+  static const cw_pipeline *owner;
+  if (gen != pl->sg_gen || owner != pl) memset(progs, 0, sizeof progs), gen = pl->sg_gen, owner = pl;
+  int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
+  if (progs[k]) return progs[k];
+  char name[96];
+  snprintf(name, sizeof name, "tonemap+scenegrade%s%s%s%s", bloom ? "+bloom" : "", grade ? "+grade" : "", lens ? "+lens" : "", dist ? "+dist" : "");
+  bool skip = scene_grade_skip_test();
+  static char buf[65536];
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) {
+    static char head[4096], fs[1024], tail[512];
+    swap_once(head, sizeof head, WGSL_TM_FUSED_HEAD, "u_frame: i32 };",
+              dist ? "u_frame: i32, u_dp: vec4f, u_dsoft: vec4f, u_sg0: vec4f, u_sg1: vec4f };" : "u_frame: i32, u_sg0: vec4f, u_sg1: vec4f };");
+    const char *fsrc = dist ? swap_once(fs, sizeof fs, WGSL_TM_FUSED_FS, "textureSampleLevel(u_src, cw_linear, uv, 0.0)", "distort_src(uv)")
+                            : WGSL_TM_FUSED_FS;
+    snprintf(tail, sizeof tail, "%s%s", bloom ? "c = fuse_bloom(c, uv);\n" : "",
+             skip ? "" : "c = vec4f(q16(cw_scene_grade(c.rgb, uv)), c.a);\n");
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s\n%s%s%s%s", head, WGSL_COMMON, WGSL_BL_PREFILTER, cw__fuse_round_wgsl(),
+             WGSL_FUSE_BLOOM_GRADE, WGSL_FUSE_LENS, WGSL_TM_FNS, pl->sg_wgsl, dist ? TM_DIST_WGSL : "", fsrc, tail, WGSL_TM_FUSED_CURVES);
+    size_t n = strlen(buf);
+    snprintf(buf + n, sizeof buf - n, "%s  var o = vec4f(x, 1.0);\n%s  return o;\n}\n", grade ? "x = fuse_grade(x);\n" : "",
+             lens ? "o = fuse_lens(o, uv, pos);\n" : "");
+    return progs[k] = cw_pass_program_wgsl(name, buf);
+  }
+  char in[256];
+  snprintf(in, sizeof in, "%s%s", bloom ? "c = fuse_bloom(c);" : "", skip ? "" : " c = vec4(q16(cw_scene_grade(c.rgb, v_uv)), c.a);");
+  snprintf(buf, sizeof buf, "#define TM_SRC %s\n#define TM_FUSED_IN %s\n#define TM_FUSED_OUT %s\n#define TM_FUSED_LENS %s\n%s%s%s%s%s%s%s%s"
+           "uniform vec4 u_sg0;\nuniform vec4 u_sg1;\n%s\n%s",
+           dist ? "distort_src(v_uv)" : "texture(u_src, v_uv)", in, grade ? "x = fuse_grade(x);" : "", lens ? "o = fuse_lens(o);" : "",
+           cw__fusion_raw() ? "#define FUSE_RAW 1\n" : "", GLSL_COMMON, BL_PREFILTER, TM_FS, FUSE_ROUND, FUSE_FS, FUSE_LENS,
+           dist ? TM_DIST_GLSL : "", pl->sg_glsl, TM_MAIN);
+  return progs[k] = cw_pass_program(name, buf);
+}
+
 /* CW_TEST_BLOOM_UNIT=stale: the stale unit left as it was (the post-verylow-underwater gate's control) */
 static bool stale_bloom_unit_test(void) {
   static int v = -1;
@@ -1638,7 +1689,8 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
   unsigned lut = grade ? cw__lut_texture(s->grade_lut, &n, dmin, dmax) : 0;
   if (grade && !lut) grade = false;
   bool aa = pl->fuse_aa_tm, fog = pl->fuse_fog_tm;
-  unsigned prog = tm_variant(bloom, grade, lens, dist, aa, fog);
+  if (pl->sg_glsl) aa = fog = false; /* (plan_fusion fuses neither with a scene grade) */
+  unsigned prog = tm_variant(bloom, grade, lens, dist, aa, fog, pl);
   if (!prog) return;
   const cw_rt *dbuf = dist ? cw__fx_take_distortion(ctx->tree) : NULL;
   /* the exposure state before any texture is bound: the neutral one is made on first use, and making a texture
@@ -1672,6 +1724,10 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
    * texture, which a texture_3d binding rejects. The empty unit binds a
    * dummy 3D texture the program never samples. */
   else if (cw_gpu_backend() == CW_GPU_WEBGPU) cw_pass_bind_texture_3d(2, 0);
+  if (pl->sg_glsl) {
+    cw_pass_uniform4f(prog, "u_sg0", pl->sg_params[0], pl->sg_params[1], pl->sg_params[2], pl->sg_params[3]);
+    cw_pass_uniform4f(prog, "u_sg1", pl->sg_params[4], pl->sg_params[5], pl->sg_params[6], pl->sg_params[7]);
+  }
   if (lens) cw__lens_uniforms(ctx, prog, false);
   if (aa) cw_pass_uniform2f(prog, "u_rcp", 1.0f / (float)ctx->src->w, 1.0f / (float)ctx->src->h);
   if (fog) { /* unit 4 (WebGPU binding 5): the depth, with the fog's uniforms (fog.c) */

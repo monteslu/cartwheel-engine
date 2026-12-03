@@ -78,6 +78,7 @@ cw_add_app(scene3d SOURCES scene3d/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/sce
 cw_add_app(overlay_full_res SOURCES overlay_full_res/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/scene3d/assets)
 # the Upscaler setting's FSR 1 on a 3D scene and a test image under a HUD (gate fsr1)
 cw_add_app(fsr1_check SOURCES fsr1_check/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/scene3d/assets)
+cw_add_app(post_scene_grade SOURCES post_scene_grade/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/scene3d/assets)
 cw_add_app(far_view SOURCES far_view/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/far_view/assets)
 # navigation: 500 agents crossing a level, a gate carving the navmesh (cartwheel/nav.h)
 cw_add_app(nav_demo SOURCES nav_demo/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/nav_demo/assets)

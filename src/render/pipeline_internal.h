@@ -178,6 +178,11 @@ struct cw_pipeline {
   bool fuse_fog, fuse_bloom, fuse_grade, fuse_lens, fuse_lens_tm, fuse_distort;
   bool fuse_aa_tm;  /* FXAA inside the tonemap pass (effects detail Very Low) */
   bool fuse_fog_tm; /* the height fog inside the tonemap pass (effects detail Very Low) */
+  /* the app's scene grade (cw_pipeline_set_scene_grade): its GLSL and WGSL functions, the generation (bumped by each
+   * set, so the tonemap programs that carry it are built again) and its two vec4 parameters */
+  char *sg_glsl, *sg_wgsl;
+  uint32_t sg_gen;
+  float sg_params[8];
   const cw_rt *bloom_glow;   /* fuse_bloom: bloom's glow, released by the tonemap pass */
   float bloom_texel[2], bloom_norm;
   /* backdrops (src/render/backdrop.c, cartwheel/backdrop.h): bd_frame renders this frame's pictures at the start of
