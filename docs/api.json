@@ -15931,6 +15931,12 @@
      "signature": "unsigned long cw__shading_split_count(void)",
      "doc": "",
      "inline": false
+    },
+    {
+     "name": "cw__shading_part_lights",
+     "signature": "bool cw__shading_part_lights(const char *name, size_t len)",
+     "doc": "(engine internals) the engine part named by name[0..len) lights the surface and leaves it as it is (cluster,\nclusteries, csm, plain, skinshade, meshdecal; src/render/shading.c ENGINE_PARTS): gi composes with it, a mesh decal is\nclipped from its meshes",
+     "inline": false
     }
    ],
    "types": [
