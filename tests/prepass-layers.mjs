@@ -6,6 +6,11 @@
 //     against no prepass (over MIN_SHOWN of the pixels by over 16/255);
 //   - and only them: the whole scene's prepass squeezed the same way changes more pixels than layer 2's.
 // CONTROL: the second and third checks are the controls of the first (each must show a difference the first must not).
+// On WebGPU these runs keep the separate prepass pass (CW_TEST_PREPASS_SEPARATE=1), whose depth the shift squeezes. With
+// three.c's prepass layers (T3_PREPASS_LAYERS) the default draws layer 2's prepass inside the scene pass instead:
+//   - that run draws the picture of no prepass (the same bounds);
+//   - CONTROL: CW_TEST_PREPASS_SEPARATE=1 brings the separate pass back (the layers run above must report it).
+// (three.c's test/test_prepass_depth.c checks that the inline prepass draws, with its own must-fail control.)
 //
 //   node tests/prepass-layers.mjs [--gpus gl,webgpu]
 import { spawn } from 'node:child_process';
@@ -53,16 +58,26 @@ function run(gpu, tag, extra) {
 
 let fail = 0;
 for (const gpu of GPUS) {
+  const sep = gpu === 'webgpu' ? { CW_TEST_PREPASS_SEPARATE: '1' } : {};
   const off = await run(gpu, 'off', { PL_MODE: 'off' });
-  const full = await run(gpu, 'full', { PL_MODE: 'full' });
-  const lay = await run(gpu, 'layers', { PL_MODE: 'layers' });
-  const layS = await run(gpu, 'layers-shift', { PL_MODE: 'layers', CW_TEST_PREPASS_SHIFT: '1' });
-  const fullS = await run(gpu, 'full-shift', { PL_MODE: 'full', CW_TEST_PREPASS_SHIFT: '1' });
+  const full = await run(gpu, 'full', { PL_MODE: 'full', ...sep });
+  const lay = await run(gpu, 'layers', { PL_MODE: 'layers', ...sep });
+  const layS = await run(gpu, 'layers-shift', { PL_MODE: 'layers', CW_TEST_PREPASS_SHIFT: '1', ...sep });
+  const fullS = await run(gpu, 'full-shift', { PL_MODE: 'full', CW_TEST_PREPASS_SHIFT: '1', ...sep });
   const problems = [];
   if (off.prepass || !full.prepass || !lay.prepass) problems.push(`depth_prepass ran: off ${off.prepass}, full ${full.prepass}, layers ${lay.prepass}`);
   for (const [n, img] of [['layers', lay.img], ['full', full.img]]) {
     const d = diffImages(off.img, img);
     if (!d.comparable || d.gt2 > MAX_GT2 || d.gt16 > 0) problems.push(`${n} against no prepass: ${(d.gt2 * 100).toFixed(3)}% over 2/255, ${(d.gt16 * 100).toFixed(3)}% over 16/255 (max ${d.max})`);
+  }
+  let inline = '';
+  if (gpu === 'webgpu') {
+    // the default WebGPU run: layer 2's prepass inside the scene pass (three.c prepass layers), no separate pass
+    const inl = await run(gpu, 'layers-inline', { PL_MODE: 'layers' });
+    const d = diffImages(off.img, inl.img);
+    if (!d.comparable || d.gt2 > MAX_GT2 || d.gt16 > 0) problems.push(`inline layers against no prepass: ${(d.gt2 * 100).toFixed(3)}% over 2/255, ${(d.gt16 * 100).toFixed(3)}% over 16/255 (max ${d.max})`);
+    if (inl.prepass) problems.push('the default WebGPU layers run drew the separate depth_prepass pass, not the one inside the scene pass (three.c prepass layers)');
+    inline = '; default (inside the scene pass) within 2/255 too';
   }
   const shown = diffImages(off.img, layS.img), shownFull = diffImages(off.img, fullS.img);
   if (!(shown.gt16 > MIN_SHOWN)) problems.push(`CONTROL PASSED: layer 2's prepass squeezed changes ${(shown.gt16 * 100).toFixed(3)}% of pixels, so it drew nothing the check could see`);
@@ -71,6 +86,6 @@ for (const gpu of GPUS) {
     fail++;
     console.log(`FAIL prepass-layers ${gpu}\n  ${problems.join('\n  ')}`);
   } else
-    console.log(`ok   prepass-layers ${gpu}: layers and full against none within 2/255; squeezed, layer 2 shows ${(shown.gt16 * 100).toFixed(2)}% of pixels, everything ${(shownFull.gt16 * 100).toFixed(2)}%`);
+    console.log(`ok   prepass-layers ${gpu}: layers and full against none within 2/255; squeezed, layer 2 shows ${(shown.gt16 * 100).toFixed(2)}% of pixels, everything ${(shownFull.gt16 * 100).toFixed(2)}%${inline}`);
 }
 process.exit(fail ? 1 : 0);
