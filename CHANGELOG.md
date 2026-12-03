@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.98.0 (2026-12-03)
+
+### Added
+
+- **A static world** (`cw_render3d_set_world_static(node, on)`, `cartwheel/render3d.h`): a Node3D with no Node3D above it whose world matrices the game keeps itself, as three.js code does with `scene.matrixWorldAutoUpdate = false` and an `updateMatrixWorld()` of the parts that move. The engine's once-a-view update of the scene leaves its subtree alone (setting it updates it once); a Node3D inside it that moves updates its own matrices; three.c objects the game moves itself it updates with `t3_object_update_matrix_world`. A city of 21,600 meshes with its moving parts updated as its original does: 8.27 to 7.29 ms of CPU a frame (three paired rounds on an RX 7600 class GPU), the same pictures. Debug field `render.world_static_skipped`; `CW_TEST_WORLD_STATIC_OFF=1` updates the whole scene as before. Gate world-static (gi_room static with moving nodes: the whole-scene picture byte for byte; control `CW_TEST_WORLD_STATIC_NODES=0` must differ).
+
+### Changed
+
+- **The lighting and gi shading parts are put on the materials as three.c draws them** (three.c's material hook, `src/render/material_hook.c`): each draw's material is marked before its program is picked, by a memo of its extension, and the scene's meshes are walked only when its structure changes, where the lighting pass and the gi pass each walked every mesh every frame to catch a swapped material. The same city: 8.88 to 7.31 ms of CPU a frame, the same pictures. Debug field `render.material_hook_calls`; `CW_TEST_MATERIAL_SCAN=1` walks every frame as before. Gate material-hook (gi_room, custom_surface, street_sun and night_street: the walks' pictures byte for byte; lighting_changes' material swapped in by writing `mesh->materials[0]` marked; control `CW_TEST_MATERIAL_HOOK_DROP=1` leaves it bare).
+- three.c 945f44f (v0.187.30: the material hook).
+
 ## v0.97.0 (2026-12-03)
 
 ### Added
