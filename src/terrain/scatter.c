@@ -23,6 +23,7 @@
 #include "cartwheel/debug.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
+#include "cartwheel/platform.h"
 #include "cartwheel/quality.h"
 #include "terrain_internal.h"
 #include "../render/view_layers.h"
@@ -38,6 +39,9 @@ typedef struct sc_view {
   t3_instanced_mesh *im[CW_SCATTER_LODS][CW_SCATTER_PARTS]; /* parts share part 0's instance matrices */
   int posed_state;                /* -2 never; -1 dynamic; else the LOD it was posed whole at */
   float posed_density;
+  float posed_cam[3];             /* the camera it was posed for, where the terrain's levels morph under it */
+  float olo, ohi;                 /* the lowest and highest offset onto the drawn ground its last pose gave */
+  bool ground;                    /* it reaches where the terrain's levels morph: its instances take the offsets */
   int drawn;
 } sc_view;
 
@@ -553,16 +557,25 @@ typedef struct pose_job {
   float origin[2]; /* the terrain's x, z: instances are stored relative to it */
   float density;
   int view;
+  float morph0;    /* where the finest level starts to morph (metres from the camera) */
 } pose_job;
 
+/* instance in's offset from the samples' ground to the ground as drawn for the job's camera (cw_terrain_follow's,
+ * for each scatter instance: past the finest level's reach the coarser levels draw a steep face metres off) */
+static float drawn_offset(const pose_job *j, const float *in) {
+  float sp = j->t->def.vertex_spacing;
+  t3_vec3 cam = { j->cam[0], j->cam[1], j->cam[2] };
+  return cw__terrain_lod_offset(j->t, cam, in[0] / sp, in[2] / sp);
+}
+
 /* instance i's matrix (column major) at scale k */
-static void write_matrix(float *m, const float *in, float k, float ox, float oz) {
+static void write_matrix(float *m, const float *in, float k, float ox, float oz, float oy) {
   float x = in[4], y = in[5], z = in[6], w = in[7], s = in[3] * k;
   float xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = w * x, wy = w * y, wz = w * z;
   m[0] = (1 - 2 * (yy + zz)) * s, m[1] = 2 * (xy + wz) * s, m[2] = 2 * (xz - wy) * s, m[3] = 0;
   m[4] = 2 * (xy - wz) * s, m[5] = (1 - 2 * (xx + zz)) * s, m[6] = 2 * (yz + wx) * s, m[7] = 0;
   m[8] = 2 * (xz + wy) * s, m[9] = 2 * (yz - wx) * s, m[10] = (1 - 2 * (xx + yy)) * s, m[11] = 0;
-  m[12] = in[0] + ox, m[13] = in[1], m[14] = in[2] + oz, m[15] = 1;
+  m[12] = in[0] + ox, m[13] = in[1] + oy, m[14] = in[2] + oz, m[15] = 1;
 }
 
 static void pose_cells(int begin, int end, int worker, void *u) {
@@ -580,6 +593,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
     float *dst[CW_SCATTER_LODS] = { 0 }, *col[CW_SCATTER_LODS] = { 0 };
     int cnt[CW_SCATTER_LODS] = { 0 };
     sc_view *cv = &c->v[j->view];
+    float olo = 0, ohi = 0;
     for (int l = 0; l < nl; l++) {
       dst[l] = t3_attribute_f32(cv->im[l][0]->instance_matrix);
       if (j->s->icol) col[l] = t3_attribute_f32(cv->im[l][0]->instance_color);
@@ -599,6 +613,9 @@ static void pose_cells(int begin, int end, int worker, void *u) {
         const float *in = &c->inst[INST_F * (i + k)];
         if (in[8] >= j->density) continue;
         float dist = sqrtf(d2[k]);
+        /* (0 where the finest level draws its triangles unmorphed: well inside its morph start, its vertices are too) */
+        float oy = cv->ground && dist > j->morph0 - 10 * j->t->def.vertex_spacing ? drawn_offset(j, in) : 0;
+        olo = CW_MIN(olo, oy), ohi = CW_MAX(ohi, oy);
         if (dither && !per_pixel) {
           /* each instance crosses each band at its own point (inst_hash), over its own share of the band, and over
            * the fade it shrinks away. Whole instances that change size smoothly: no pattern of dropped pixels for
@@ -634,7 +651,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             if (kl >= 0.02f) {
               if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
               float *mm = dst[l] + 16 * cnt[l]++;
-              write_matrix(mm, in, kl, j->origin[0], j->origin[1]);
+              write_matrix(mm, in, kl, j->origin[0], j->origin[1], oy);
               if (gx != gy)
                 for (int c = 0; c < 3; c++) mm[c] *= gx / gy, mm[8 + c] *= gx / gy; /* (local x and z: the width) */
             }
@@ -655,7 +672,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             float kl = k * grow * shrink;
             if (kl >= 0.02f) {
               if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-              write_matrix(dst[l] + 16 * cnt[l]++, in, kl, j->origin[0], j->origin[1]);
+              write_matrix(dst[l] + 16 * cnt[l]++, in, kl, j->origin[0], j->origin[1], oy);
             }
             if (next_grow <= 0) break;
             grow = next_grow;
@@ -670,7 +687,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             if (l > 0 && dist < d->lod_distance[l - 1] - hw - rr) continue;
             if (l + 1 < nl && dist >= d->lod_distance[l] + hw + rr) continue;
             if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-            write_matrix(dst[l] + 16 * cnt[l]++, in, 1, j->origin[0], j->origin[1]);
+            write_matrix(dst[l] + 16 * cnt[l]++, in, 1, j->origin[0], j->origin[1], oy);
           }
           continue;
         }
@@ -679,7 +696,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
         int l = 0;
         while (l + 1 < nl && dist >= d->lod_distance[l]) l++;
         if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-        write_matrix(dst[l] + 16 * cnt[l]++, in, f, j->origin[0], j->origin[1]);
+        write_matrix(dst[l] + 16 * cnt[l]++, in, f, j->origin[0], j->origin[1], oy);
       }
     }
     int drawn = 0;
@@ -691,6 +708,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
       drawn += cnt[l];
     }
     cv->drawn = drawn;
+    cv->olo = olo, cv->ohi = ohi;
   }
 }
 
@@ -742,6 +760,12 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
   sc_cell **gen = cw_alloc(sizeof(sc_cell *) * (size_t)span, CW_MEM_RENDER);
   sc_cell **pose = cw_alloc(sizeof(sc_cell *) * (size_t)span, CW_MEM_RENDER);
   int ng = 0, np = 0;
+  /* the finest level morphs from here on (cdlod.c, terrain_shading.mjs): instances nearer stand on the samples' ground */
+  float morph0 = t->range[0] * TR_MORPH_END * t->def.morph_start;
+  /* CW_TEST_SCATTER_NO_GROUND=1: every instance on the samples' ground, as before (tests/terrain-ground.mjs's control) */
+  static int no_ground = -1;
+  if (no_ground < 0 && cw_frame_index() > 0) no_ground = cw_test_env("CW_TEST_SCATTER_NO_GROUND") != NULL;
+  if (no_ground > 0) morph0 = 1e30f;
   for (int z = z0; z <= z1; z++)
     for (int x = x0; x <= x1; x++) {
       sc_cell *c = &s->cells[z * s->cnx + x];
@@ -772,8 +796,11 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
       sc_cell *c = &s->cells[z * s->cnx + x];
       if (!c->generated || !c->n) continue;
       float r = s->radius * d->scale_max + d->wind.strength; /* (the wind leans the tops out by up to its strength) */
-      float mn[3] = { t->def.origin.x + (float)x * s->cell - r, c->ymin - r, t->def.origin.z + (float)z * s->cell - r };
-      float mx[3] = { mn[0] + s->cell + 2 * r, c->ymax + r, mn[2] + s->cell + 2 * r };
+      /* (and the offsets onto the drawn ground its last pose gave: they move slowly with the camera) */
+      sc_view *cv0 = &c->v[view];
+      float olo = cv0->live ? cv0->olo : 0, ohi = cv0->live ? cv0->ohi : 0;
+      float mn[3] = { t->def.origin.x + (float)x * s->cell - r, c->ymin - r + olo, t->def.origin.z + (float)z * s->cell - r };
+      float mx[3] = { mn[0] + s->cell + 2 * r, c->ymax + r + ohi, mn[2] + s->cell + 2 * r };
       float d2 = cell_dist2(camv, mn, mx);
       bool vis = d2 < vr * vr;
       if (vis && fr) {
@@ -843,15 +870,40 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
         while (lb + 1 < s->nlod && dmax >= d->lod_distance[lb]) lb++;
         state = la == lb && dmax < vr - d->fade ? la : -1;
       }
-      if (state >= 0 && state == c->v[view].posed_state && c->v[view].posed_density == density) continue;
-      c->v[view].posed_state = state;
-      c->v[view].posed_density = density;
+      /* where the terrain's levels morph under it, its instances stand on the ground as drawn for this camera: posed
+       * again when the camera moved */
+      sc_view *cv = &c->v[view];
+      /* (the drawn ground moves smoothly with the camera: a level's morph over its band, a third of its range wide, so
+       * at most about 1.5% of the morph's height for a move of 0.5% of the distance: posed again once the camera has gone
+       * that far, a quarter metre at the least) */
+      float mx_ = camv[0] - cv->posed_cam[0], my_ = camv[1] - cv->posed_cam[1], mz_ = camv[2] - cv->posed_cam[2];
+      float step_ = CW_MAX(0.25f, 0.005f * dmin);
+      bool moved = mx_ * mx_ + my_ * my_ + mz_ * mz_ > step_ * step_;
+      bool was_ground = cv->ground;
+      cv->ground = dmax >= morph0;
+      if (state >= 0 && state == cv->posed_state && cv->posed_density == density && !(cv->ground && moved) && cv->ground == was_ground) continue;
+      cv->posed_state = state;
+      cv->posed_density = density;
+      memcpy(cv->posed_cam, camv, sizeof camv);
       pose[np++] = c;
     }
   if (np) {
-    pose_job pj = { t, s, pose, { cam.x, cam.y, cam.z }, { t->def.origin.x, t->def.origin.z }, density, view };
+    pose_job pj = { t, s, pose, { cam.x, cam.y, cam.z }, { t->def.origin.x, t->def.origin.z }, density, view, morph0 };
     cw_parallel_for(np, 1, pose_cells, &pj);
-    for (int i = 0; i < np; i++)
+    for (int i = 0; i < np; i++) {
+      sc_view *pv = &pose[i]->v[view];
+      if (pv->olo < 0 || pv->ohi > 0) {
+        /* the instances' sphere holds them where they stand now */
+        sc_cell *c = pose[i];
+        float r = s->radius * d->scale_max + d->wind.strength;
+        float mn[3] = { t->def.origin.x + (float)c->cx * s->cell - r, c->ymin - r + pv->olo, t->def.origin.z + (float)c->cz * s->cell - r };
+        float mx[3] = { mn[0] + s->cell + 2 * r, c->ymax + r + pv->ohi, mn[2] + s->cell + 2 * r };
+        t3_sphere sph = { { (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, (mn[2] + mx[2]) * 0.5f }, 0 };
+        float ex = (mx[0] - mn[0]) * 0.5f, ey = (mx[1] - mn[1]) * 0.5f, ez = (mx[2] - mn[2]) * 0.5f;
+        sph.radius = sqrtf(ex * ex + ey * ey + ez * ez);
+        for (int l = 0; l < s->nlod; l++)
+          for (int p = 0; p < s->nparts[l]; p++) t3_instanced_mesh_set_bounding_sphere(pv->im[l][p], &sph);
+      }
       for (int l = 0; l < s->nlod; l++) {
         t3_instanced_mesh *im = pose[i]->v[view].im[l][0];
         if (im->count) {
@@ -863,6 +915,7 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
           }
         }
       }
+    }
   }
   for (int z = z0; z <= z1; z++)
     for (int x = x0; x <= x1; x++) {

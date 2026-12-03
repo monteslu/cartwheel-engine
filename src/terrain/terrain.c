@@ -116,6 +116,7 @@ void cw_terrain_destroy(cw_terrain *t) {
     if (t->scatter[i]) cw__scatter_free(t->scatter[i]);
   cw_terrain_detach_physics(t);
   for (int i = 0; i < t->rnx * t->rnz; i++) cw_heightfield3d_destroy(t->regions[i].field);
+  cw__terrain_follow_free(t);
   cw__terrain_gpu_free(t);
   cw__terrain_tree_free(t);
   for (int i = 0; i < CW_TERRAIN_LAYERS; i++) {

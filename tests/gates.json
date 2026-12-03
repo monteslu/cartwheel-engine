@@ -2599,6 +2599,11 @@
     "note": "a cw_vehicle3d car drives a dirt track on a 2 km generated Terrain3D (CDLOD, splat layers, grass, rocks and glTF trees scattered, the sun's shadow following the car): the chassis transform's bits, the patch selection's hash and the scatter count agree on every host. Control: one frame early"
   },
   {
+    "name": "terrain-ground",
+    "script": "tests/terrain-ground.mjs",
+    "note": "props on the terrain as drawn, on the picture: samples/terrain_demo's ground run (terrain_ground) sets 600 red rods on steep faces 10 to 200 m away on cw_terrain_height_at's ground, each sunk 5 cm (plus the drawn face's drop across it) under the face the GPU draws, followed (cw_terrain_follow), and a TerrainScatter3D layer of rods sunk 0.35 m out to 220 m; at High and Very Low, natively on GL and WebGPU (and romdev on a real GPU), at most 20 red pixels show. Controls: TERRAIN_GROUND_RAW=1 (the rods where props stood before) shows 100 or more (props floated up to 1.6 m at High, 3.1 m at Very Low), CW_TEST_SCATTER_NO_GROUND=1 (the scatter on the samples' ground) 50 or more"
+  },
+  {
     "name": "terrain-coverage",
     "script": "tests/terrain-coverage.mjs",
     "note": "the terrain covers the ground: terrain_demo's cracks flight (magenta clear colour) natively on GL and WebGPU, at most 0.5% of the frame's lower 40% magenta (terrain-drive compares hosts, so a terrain no host draws passes it: three.c 0.186.12-0.186.15 skipped every near patch, 88% magenta). Control: the terrain freed must fail. Visibility: the terrain hidden, or a Node3D above it hidden, shows the clear colour (v0.38.0 drew it anyway: those two fail there), and hidden then shown again covers the ground"
@@ -2708,6 +2713,27 @@
     "name": "terrain-detail-perf",
     "script": "tests/terrain-detail-perf.mjs",
     "note": "GPU ms of each Terrain3D near-ground option over the same frame without it (rotation blend, macro tint, macro layer, parallax at Medium, High and Ultra), samples/terrain_detail at 1080p natively on GL and WebGPU, interleaved rounds with the load and the GPU clock; a report"
+  },
+  {
+    "name": "unit-terrain-ground",
+    "app": "unit_terrain_ground",
+    "frames": 4,
+    "minColors": 1,
+    "fields": [
+      "unit.passed",
+      "unit.failed",
+      "unit.checksum",
+      "unit.done"
+    ],
+    "controlFrames": 4,
+    "expect": {
+      "unit.failed": 0,
+      "unit.done": 1
+    },
+    "controlEnv": {
+      "CW_TEST_TERRAIN_NO_FOLLOW": "1"
+    },
+    "note": "props on the terrain as drawn (cartwheel/terrain.h): cw_terrain_drawn_height_from and _at equal the drawn mesh (the selection's own patches, each vertex placed by the vertex stage's morph, rebuilt in the test) within 2 mm at 20 000 points from 10 to 200 m, three cameras, High and Very Low; 2 000 rocks set on cw_terrain_height_at's ground on steep faces (over 37 degrees) from 10 to 200 m and followed (cw_terrain_follow) stand within 1 cm of the drawn face from every camera and preset as the camera walks, a plain mesh too, a rock placed again takes its new height, unfollow puts them back. Control: CW_TEST_TERRAIN_NO_FOLLOW=1, the rocks not followed, float up to 14 m over the drawn face (the same check fails)"
   },
   {
     "name": "unit-terrain",

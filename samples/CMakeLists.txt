@@ -97,6 +97,10 @@ cw_add_app(terrain_demo SOURCES terrain_demo/main.c PACK ${CMAKE_CURRENT_SOURCE_
 cw_add_app(terrain_lights SOURCES terrain_demo/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_demo/project/roots.txt
   PROGRAMS terrain_demo/programs/terrain_demo.txt)
 target_compile_definitions(terrain_lights PRIVATE TERRAIN_DEFAULT_MODE="lights")
+# props kept on the drawn terrain (tests/terrain-ground.mjs): red rods under steep faces, cw_terrain_follow
+cw_add_app(terrain_ground SOURCES terrain_demo/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_demo/project/roots.txt
+  PROGRAMS terrain_demo/programs/terrain_demo.txt)
+target_compile_definitions(terrain_ground PRIVATE TERRAIN_DEFAULT_MODE="ground")
 # terrain near-ground shading (tests/terrain-detail.mjs): uv rotation blended across control texels, macro variation,
 # height-blend sharpness, parallax occlusion
 cw_add_app(terrain_detail SOURCES terrain_detail/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_detail/project/roots.txt

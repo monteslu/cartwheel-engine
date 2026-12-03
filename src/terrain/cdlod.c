@@ -373,3 +373,189 @@ void cw__terrain_select(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp) {
   st->nodes_visited = visited;
   st->select_ms = (float)(tr_now_ms() - t0);
 }
+
+/* ── the drawn surface on the CPU ───────────────────────────────────── */
+
+/* The level whose patch holds sample-space (fx, fz) for a camera at cam: select_node's rule along the one path down
+ * the tree that reaches the point (culling only drops patches, it never changes a level). */
+static int level_at(const cw_terrain *t, const float cam[3], float fx, float fz) {
+  int L = t->lods - 1, G = t->def.grid_quads;
+  int ix = CW_CLAMP((int)floorf(fx / (float)(G << L)), 0, t->lnx[L] - 1);
+  int iz = CW_CLAMP((int)floorf(fz / (float)(G << L)), 0, t->lnz[L] - 1);
+  float mn[3], mx[3];
+  node_box(t, L, ix, iz, mn, mx);
+  float d2 = box_dist2(cam, mn, mx);
+  for (int l = L;; l--) {
+    if (l == 0 || d2 > t->range[l - 1] * t->range[l - 1]) return l;
+    /* the child holding the point */
+    int half = G << (l - 1);
+    int cx = CW_CLAMP((int)floorf(fx / (float)half), 2 * ix, 2 * ix + 1);
+    int cz = CW_CLAMP((int)floorf(fz / (float)half), 2 * iz, 2 * iz + 1);
+    node_box(t, l - 1, cx, cz, mn, mx);
+    float cd2 = box_dist2(cam, mn, mx);
+    if (cd2 > t->range[l - 1] * t->range[l - 1]) return l; /* drawn as a quarter at this level */
+    ix = cx, iz = cz, d2 = cd2;
+  }
+}
+
+static inline float sample_q(const cw_terrain *t, int x, int z) {
+  x = CW_CLAMP(x, 0, t->nx - 1), z = CW_CLAMP(z, 0, t->nz - 1);
+  return (float)t->h[tr_idx(t, x, z)];
+}
+
+/* the vertex stage (terrain_shading.mjs, positionNode) at sample (tx, tz) of a level-lod patch: height steps (cam
+ * NULL: unmorphed) */
+static float vertex_q(const cw_terrain *t, const float *cam, int lod, int tx, int tz, bool *moved) {
+  const cw_terrain_def *d = &t->def;
+  int step = 1 << lod;
+  int ox = (tx >> lod) & 1, oz = (tz >> lod) & 1;
+  float h0 = sample_q(t, tx, tz);
+  if ((!ox && !oz) || !cam) return h0; /* an even vertex: the next level's own sample, it never moves */
+  float ha = sample_q(t, tx - ox * step, tz + oz * step), hb = sample_q(t, tx + ox * step, tz - oz * step);
+  float wx = d->origin.x + (float)tx * d->vertex_spacing, wz = d->origin.z + (float)tz * d->vertex_spacing;
+  float y0 = d->origin.y + d->min_height + h0 * t->sy;
+  float dx = wx - cam[0], dy = y0 - cam[1], dz = wz - cam[2];
+  float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+  float prev = lod > 0 ? t->range[lod - 1] : 0, end = t->range[lod] * TR_MORPH_END;
+  float start = prev + (end - prev) * d->morph_start;
+  float k = (dist - start) / CW_MAX(end - start, 1e-3f);
+  if (k <= 0) return h0;
+  if (k > 1) k = 1;
+  *moved = true;
+  return h0 + ((ha + hb) * 0.5f - h0) * k;
+}
+
+/* the triangle under (fx, fz) of a level's grid, its vertices as the vertex stage places them; Box3D's split */
+static float surface_q(const cw_terrain *t, const float *cam, int lod, float fx, float fz, bool *moved) {
+  int step = 1 << lod;
+  fx = cw_clampf(fx, 0, (float)(t->nx - 1)), fz = cw_clampf(fz, 0, (float)(t->nz - 1));
+  int cx = CW_MIN((int)floorf(fx / (float)step) * step, t->nx - 1 - step);
+  int cz = CW_MIN((int)floorf(fz / (float)step) * step, t->nz - 1 - step);
+  float u = (fx - (float)cx) / (float)step, v = (fz - (float)cz) / (float)step;
+  float h10 = vertex_q(t, cam, lod, cx + step, cz, moved), h01 = vertex_q(t, cam, lod, cx, cz + step, moved);
+  if (u + v <= 1) {
+    float h00 = vertex_q(t, cam, lod, cx, cz, moved);
+    return h00 + (h10 - h00) * u + (h01 - h00) * v;
+  }
+  float h11 = vertex_q(t, cam, lod, cx + step, cz + step, moved);
+  return h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+}
+
+float cw__terrain_drawn_m(const cw_terrain *t, t3_vec3 cam, float fx, float fz, int *lod) {
+  float c[3] = { cam.x, cam.y, cam.z };
+  int l = level_at(t, c, fx, fz);
+  if (lod) *lod = l;
+  bool moved = false;
+  return tr_height_m(t, 0) + surface_q(t, c, l, fx, fz, &moved) * t->sy;
+}
+
+float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz) {
+  float c[3] = { cam.x, cam.y, cam.z };
+  int l = level_at(t, c, fx, fz);
+  bool moved = false;
+  float q = surface_q(t, c, l, fx, fz, &moved);
+  if (l == 0 && !moved) return 0; /* the finest level, unmorphed: the samples' own triangles */
+  return (q - surface_q(t, NULL, 0, fx, fz, &moved)) * t->sy;
+}
+
+float cw_terrain_drawn_height_from(cw_terrain *t, t3_vec3 cam, float x, float z) {
+  if (!t) return 0;
+  if (t->tree_dirty) cw__terrain_tree_rebuild(t);
+  float sp = t->def.vertex_spacing;
+  return cw__terrain_drawn_m(t, cam, (x - t->def.origin.x) / sp, (z - t->def.origin.z) / sp, NULL);
+}
+
+float cw_terrain_drawn_height_at(cw_terrain *t, float x, float z) {
+  return t ? cw_terrain_drawn_height_from(t, t->camera, x, z) : 0;
+}
+
+/* ── objects kept on the drawn ground ───────────────────────────────── */
+
+static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore);
+
+void cw_terrain_follow(cw_terrain *t, t3_object *o) {
+  if (!t || !o) return;
+  for (int i = 0; i < t->follow.count; i++)
+    if (t->follow.data[i].o == o) return;
+  tr_follow f = { t3_retain(o), 0, NULL };
+  cw_array_push(&t->follow, f);
+  /* (placed at once for the last camera: the first frame draws it there) */
+  if (t->tree_dirty) cw__terrain_tree_rebuild(t);
+  cw__terrain_follow_update(t, t->camera);
+}
+
+void cw_terrain_unfollow(cw_terrain *t, t3_object *o) {
+  if (!t || !o) return;
+  for (int i = 0; i < t->follow.count; i++) {
+    tr_follow *f = &t->follow.data[i];
+    if (f->o != o) continue;
+    follow_one(t, f, t->camera, true); /* back where its owner placed it */
+    cw_free(f->st);
+    t3_release(f->o);
+    t->follow.data[i] = t->follow.data[--t->follow.count];
+    return;
+  }
+}
+
+void cw__terrain_follow_free(cw_terrain *t) {
+  for (int i = 0; i < t->follow.count; i++) cw_free(t->follow.data[i].st), t3_release(t->follow.data[i].o);
+  cw_array_free(&t->follow);
+}
+
+/* the vertical offsets of n translations (stride floats apart, in the space whose world matrix is W) moved to the drawn
+ * ground for cam; true when one changed */
+static bool follow_points(const cw_terrain *t, t3_vec3 cam, const t3_mat4 *W, float *tr, int stride, int n, float *st, bool restore) {
+  t3_mat4 inv;
+  t3_mat4_invert(&inv, W);
+  /* world up in the local space (column 1 of the inverse: a vertical world offset as a local one) */
+  float u[3] = { inv.e[4], inv.e[5], inv.e[6] };
+  const float *w = W->e;
+  float sp = t->def.vertex_spacing, ox = t->def.origin.x, oz = t->def.origin.z;
+  bool changed = false;
+  for (int i = 0; i < n; i++, tr += stride, st += 4) {
+    /* a height other than the one written: placed again by its owner (or new). A move along x and z alone (a floating
+     * origin's shift, a slide) keeps the offset it has and takes the one where it is now */
+    if (tr[1] != st[2]) st[0] = 0;
+    float b[3] = { tr[0] - st[0] * u[0], tr[1] - st[0] * u[1], tr[2] - st[0] * u[2] }; /* where it was placed */
+    float px = w[0] * b[0] + w[4] * b[1] + w[8] * b[2] + w[12], pz = w[2] * b[0] + w[6] * b[1] + w[10] * b[2] + w[14];
+    float off = restore ? 0 : cw__terrain_lod_offset(t, cam, (px - ox) / sp, (pz - oz) / sp);
+    if (off != st[0]) {
+      float dv = off - st[0];
+      tr[0] += dv * u[0], tr[1] += dv * u[1], tr[2] += dv * u[2];
+      changed = true;
+    }
+    st[0] = off, st[1] = tr[0], st[2] = tr[1], st[3] = tr[2];
+  }
+  return changed;
+}
+
+static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore) {
+  {
+    t3_object *o = f->o;
+    int n = o->type == T3_INSTANCED_MESH ? ((t3_instanced_mesh *)o)->count : 1;
+    if (n > f->n) {
+      f->st = cw_realloc(f->st, sizeof(float) * 4 * (size_t)n, CW_MEM_RENDER);
+      for (int k = 4 * f->n; k < 4 * n; k++) f->st[k] = NAN; /* (never equal: read as placed again) */
+      f->n = n;
+    }
+    if (o->type == T3_INSTANCED_MESH) {
+      t3_instanced_mesh *im = (t3_instanced_mesh *)o;
+      t3_object_update_world_matrix(o, true, false);
+      if (im->count > 0 && follow_points(t, cam, &o->matrix_world, t3_attribute_f32(im->instance_matrix) + 12, 16, im->count, f->st, restore)) {
+        im->instance_matrix->version++;
+        t3_attribute_add_update_range(im->instance_matrix, 0, im->count);
+      }
+    } else {
+      t3_mat4 P = { { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } };
+      if (o->parent) {
+        t3_object_update_world_matrix(o->parent, true, false);
+        P = o->parent->matrix_world;
+      }
+      follow_points(t, cam, &P, &o->position.x, 3, 1, f->st, restore);
+    }
+  }
+}
+
+void cw__terrain_follow_update(cw_terrain *t, t3_vec3 cam) {
+  for (int i = 0; i < t->follow.count; i++) follow_one(t, &t->follow.data[i], cam, false);
+}

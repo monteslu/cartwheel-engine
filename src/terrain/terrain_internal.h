@@ -11,6 +11,7 @@
 #define TR_MAX_SCATTER 16
 #define TR_VIEWS 4                  /* one-pass split screen: the views a terrain keeps a selection for (CW_MAX_VIEWS) */
 #define TR_SCATTER_CELL 32.0f      /* metres */
+#define TR_MORPH_END 0.985f         /* morphing ends this far into each level's range (terrain_shading.mjs's terrainLod.w) */
 
 typedef struct tr_gpu {
   t3_scene *scene;
@@ -55,6 +56,14 @@ typedef struct tr_patch {
 } tr_patch;
 
 typedef CW_ARRAY(tr_patch) tr_patch_array;
+
+/* an object (or instanced mesh) kept on the drawn ground (cw_terrain_follow): per instance the vertical offset last
+ * applied and the translation written with it (a translation changed since was placed again by its owner) */
+typedef struct tr_follow {
+  t3_object *o;
+  int n;
+  float *st; /* n x 4: offset, x, y, z */
+} tr_follow;
 
 typedef struct tr_scatter tr_scatter; /* scatter.c */
 
@@ -111,6 +120,7 @@ struct cw_terrain {
 
   t3_vec3 camera;
   cw_terrain_stats stats;
+  CW_ARRAY(tr_follow) follow; /* cw_terrain_follow */
 };
 
 /* terrain.c */
@@ -129,6 +139,14 @@ void cw__terrain_tree_free(cw_terrain *t);
 void cw__terrain_tree_rebuild(cw_terrain *t); /* min / max pyramid of the dirty part (all, for now) */
 void cw__terrain_ranges(cw_terrain *t);
 void cw__terrain_select(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp);
+/* The drawn surface for a camera at cam (the selection's levels and the vertex stage's morph, on the CPU) at
+ * sample-space (fx, fz), metres; and its offset from the finest level's surface there (0 where the finest level draws
+ * unmorphed). The quadtree must be current (any thread). *lod: the level drawn there (may be NULL). */
+float cw__terrain_drawn_m(const cw_terrain *t, t3_vec3 cam, float fx, float fz, int *lod);
+float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz);
+/* cw_terrain_follow's objects moved to the drawn ground for cam (cw_terrain_update); and freed */
+void cw__terrain_follow_update(cw_terrain *t, t3_vec3 cam);
+void cw__terrain_follow_free(cw_terrain *t);
 
 /* terrain_render.c */
 void cw__terrain_gpu_free(cw_terrain *t);

@@ -613,7 +613,7 @@ static void fill(t3_extension_ctx *c, void *user) {
   v[0] = d->origin.y + d->min_height, v[1] = t->sy, v[2] = (float)(t->nx - 1), v[3] = (float)(t->nz - 1);
   cw_ext_uniform(c, "terrainHeight", v, 4);
   /* morphing ends a little inside each range: the selection's ranges and the shader's exp2 agree to rounding */
-  v[0] = t->range[0], v[1] = log2f(d->lod_ratio), v[2] = d->morph_start, v[3] = 0.985f;
+  v[0] = t->range[0], v[1] = log2f(d->lod_ratio), v[2] = d->morph_start, v[3] = TR_MORPH_END;
   cw_ext_uniform(c, "terrainLod", v, 4);
   v[0] = far - fade, v[1] = 1.0f / fade, v[2] = 0.12f, v[3] = q >= CW_QUALITY_HIGH ? 2.0f : q == CW_QUALITY_MEDIUM ? 1.0f : 0.0f;
   cw_ext_uniform(c, "terrainFar", v, 4);
@@ -680,6 +680,7 @@ void cw_terrain_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp) {
   }
   cw__terrain_gpu_update(t);
   cw__terrain_select(t, cam, vp);
+  cw__terrain_follow_update(t, cam);
   cw__terrain_gpu_draw_setup(t, 0);
   cw__scatter_update(t, cam, vp, 0, t->gpu ? ((tr_gpu *)t->gpu)->views : 0);
 }

@@ -138,7 +138,9 @@ typedef struct cw_terrain_def {
   t3_vec3 origin;           /* world position of sample (0, 0) at height 0 */
   int grid_quads;           /* quads along a patch's side (power of two, 8..64): 32 */
   int lod_count;            /* levels (0 = as many as the sizes allow, at most CW_TERRAIN_MAX_LODS) */
-  float lod0_range;         /* metres level 0 reaches; 0 = 2.5 patch widths (raised to that if smaller) */
+  float lod0_range;         /* metres level 0 reaches; 0 = the least that keeps neighbours within one level (raised to
+                               that if smaller): 1.05 x 2 sqrt 2 patch widths / (morph_start x (lod_ratio - 1)), 4.5
+                               patch widths at the defaults (144 m at grid_quads 32, 1 m spacing) */
   float lod_ratio;          /* each level reaches this much farther: 2 */
   float morph_start;        /* where morphing starts inside a level's band, 0..1: 0.66 */
   float side_detile;        /* 0..1: cliffs hide the layer's repeat (stochastic cells; colour and strata by world position). 0: off */
@@ -274,6 +276,27 @@ typedef struct cw_terrain_hit {
 /* A ray from o along unit d, up to maxd metres, against the triangles
  * (holes let it through). */
 bool cw_terrain_raycast(const cw_terrain *t, t3_vec3 o, t3_vec3 d, float maxd, cw_terrain_hit *out);
+/* Height at world (x, z) of the surface as the GPU draws it for a camera at cam. Past the finest level's reach the
+ * patches are coarser than the samples and morph into the next level (drawing, above), so on a steep or rough face
+ * the drawn ground stands up to metres off cw_terrain_height_at's (the triangles physics collides with). Where the
+ * finest level draws unmorphed (within morph_start of lod0_range: about 95 m at grid_quads 32 and 1 m spacing, 0.6
+ * of that at Very Low) the two agree. The selection's levels and the vertex stage's morph, run on the CPU (+ - * / sqrt):
+ * deterministic, main thread. A prop that must stand on what is seen at a distance stands here, or follows it
+ * (cw_terrain_follow). */
+float cw_terrain_drawn_height_from(cw_terrain *t, t3_vec3 cam, float x, float z);
+/* The same for the camera of the last cw_terrain_update (the first view's). */
+float cw_terrain_drawn_height_at(cw_terrain *t, float x, float z);
+/* Keeps o on the drawn ground: o placed on cw_terrain_height_at's ground (a mesh's position, or every instance of an
+ * instanced mesh, by its own translation) is raised or lowered each cw_terrain_update by the drawn surface's offset
+ * from that ground under it, for that update's camera, so a rock set on a cliff 150 m away sits on the face the coarser
+ * level draws instead of floating off it. Within the finest level's unmorphed reach the offset is 0. The offset is
+ * vertical in the world; o's own placement is kept: moving an instance (or o) to another height places it again (the
+ * offset taken from there), a move along x and z alone (a floating origin's shift) keeps following. Instances added
+ * later (count raised) follow too. Retains o; cw_terrain_unfollow puts it back where it was placed and releases it.
+ * Split screen: the first view's camera (a later view sees the surface its own camera morphs within the morph band). */
+void cw_terrain_follow(cw_terrain *t, t3_object *o);
+/* Stops following o: it goes back where its owner placed it (the offset taken out) and is released. */
+void cw_terrain_unfollow(cw_terrain *t, t3_object *o);
 /* True when the sample nearest (x, z) is a hole. */
 bool cw_terrain_is_hole(const cw_terrain *t, float x, float z);
 /* The terrain's colour at world (x, z), linear: the mean albedo of its layers there, weighted by the control

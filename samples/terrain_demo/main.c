@@ -23,6 +23,19 @@
  *          ridge, across to the far mountains (the perf run)
  *   cracks the flight with a magenta clear colour and no sky: any crack
  *          between patches would show magenta below the horizon
+ *   ground a still camera 20 m over craggy hills and 600 red rods on steep faces
+ *          from 10 to 200 m ahead (no car, no scatter), each standing in
+ *          the ground under where a prop on cw_terrain_height_at's ground
+ *          would stand, its top a margin below the drawn face (5 cm, plus
+ *          how far the drawn face drops across the rod's width), and kept
+ *          on the drawn ground by cw_terrain_follow: a rod that shows is a
+ *          prop off the face (tests/terrain-ground.mjs counts red pixels).
+ *          TERRAIN_GROUND_RAW=1 leaves them unfollowed, where props stood
+ *          before (the control: past the finest level's reach they show);
+ *          a scatter layer of rods sunk 0.35 m does the same for the
+ *          engine's own props (CW_TEST_SCATTER_NO_GROUND=1 its control);
+ *          TERRAIN_GROUND_QUALITY picks the preset (both gate switches,
+ *          read at frame 2). The terrain_ground build defaults to it
  *   lights `drive` at dusk under clustered lights (cartwheel/lighting.h): a
  *          LightingSettings node (World/Lighting), seven lamps along the
  *          track ahead of the car (World/Lamps) and the sun casting four
@@ -72,7 +85,7 @@ static cw_node cam, terrain_node;
 static int32_t tick, patches, far_patches, scatter, cells;
 static uint32_t sel_hash;
 static float height, select_ms, scatter_ms, cpu_ms, gpu_ms;
-static bool cracks, fly, lights, topcam, sun_back;
+static bool cracks, fly, lights, topcam, sun_back, ground_mode;
 static int32_t lamps, clustered, lit_materials, cascades;
 #ifndef TERRAIN_DEFAULT_MODE
 #define TERRAIN_DEFAULT_MODE "drive"
@@ -382,6 +395,102 @@ static void paint(cw_terrain *t) {
   cw_terrain_scatter_invalidate(t);
 }
 
+/* ── props on the drawn ground (TERRAIN_MODE=ground) ──────────────────── */
+
+#define RODS 600
+static int32_t rods_placed;
+static float rods_float;
+static t3_vec3 ground_cam;
+static float ground_yaw;
+
+/* the camera: 20 m over the ground, looking the way the most steep ground lies within 200 m */
+static void ground_camera(cw_terrain *t) {
+  t3_vec3 c = { -120, 0, -150 };
+  c.y = cw_terrain_height_at(t, c.x, c.z) + 20;
+  int best = 0, bestn = -1;
+  for (int k = 0; k < 16; k++) {
+    float yaw = (float)k / 16 * CW_TAU;
+    int n = 0;
+    for (int r = 20; r <= 200; r += 6)
+      for (int a = -6; a <= 6; a++) {
+        float s, co;
+        cw_sincos(yaw + (float)a * 0.06f, &s, &co);
+        n += cw_terrain_normal_at(t, c.x + s * (float)r, c.z + co * (float)r).y < 0.8f;
+      }
+    if (n > bestn) bestn = n, best = k;
+  }
+  float yaw = (float)best / 16 * CW_TAU, sy, cy;
+  cw_sincos(yaw, &sy, &cy);
+  cw_node_set(cam, "position", cw_val_vec3(c.x, c.y, c.z));
+  float ly = cw_terrain_height_at(t, c.x + sy * 100, c.z + cy * 100);
+  cw_node3d_look_at(cam, (t3_vec3){ c.x + sy * 100, CW_MIN(ly, c.y - 12), c.z + cy * 100 }, (t3_vec3){ 0, 1, 0 });
+  ground_cam = c, ground_yaw = yaw;
+  cw_debug_i32("ground.rods", &rods_placed);
+  cw_debug_f32("ground.float", &rods_float);
+}
+
+/* the rods, once the run's preset is in (TERRAIN_GROUND_QUALITY, a gate switch: from frame 2) and the terrain has
+ * been selected with it: a unit box from y = -1 to 0, each scaled to its width and 4 m and set its margin under the
+ * ground */
+static void ground_rods(cw_terrain *t) {
+  cw_node root = cw_tree_root(tree);
+  t3_vec3 c = ground_cam;
+  t3_geometry *g = t3_box_geometry_new(1, 1, 1, 1, 1, 1);
+  t3_geometry_translate(g, 0, -0.5f, 0);
+  t3_material *m = t3_mesh_standard_material_new(0x000000);
+  m->emissive = (t3_color){ 1, 0, 0 };
+  m->emissive_intensity = 3;
+  m->roughness = 1;
+  t3_instanced_mesh *im = t3_instanced_mesh_new(g, m, RODS);
+  im->mesh.base.cast_shadow = im->mesh.base.receive_shadow = false;
+  uint32_t rs = 4242;
+  int n = 0;
+  for (int tries = 0; n < RODS && tries < 200000; tries++) {
+    rs = rs * 1664525u + 1013904223u;
+    float a = ground_yaw + ((float)(rs >> 8) / 16777216.0f - 0.5f) * 0.8f;
+    rs = rs * 1664525u + 1013904223u;
+    float r = 10 + 190 * (float)(rs >> 8) / 16777216.0f, s, co;
+    cw_sincos(a, &s, &co);
+    float x = c.x + s * r, z = c.z + co * r;
+    if (cw_terrain_normal_at(t, x, z).y > 0.8f) continue; /* steep faces (over 37 degrees) */
+    float w = CW_MAX(0.06f, 0.004f * r), h = w * 0.5f;
+    /* how far the drawn face drops across the rod's width, for this camera */
+    float dc = cw_terrain_drawn_height_from(t, c, x, z), lo = dc;
+    for (int k = 0; k < 8; k++) {
+      static const float o[8][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 }, { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+      lo = CW_MIN(lo, cw_terrain_drawn_height_from(t, c, x + o[k][0] * h, z + o[k][1] * h));
+    }
+    float margin = 0.05f + (dc - lo);
+    float y = cw_terrain_height_at(t, x, z);
+    t3_mat4 mm = { { w, 0, 0, 0, 0, 4, 0, 0, 0, 0, w, 0, x, y - margin, z, 1 } };
+    t3_instanced_mesh_set_matrix_at(im, n++, &mm);
+    /* how far a prop on the samples' ground would float over the drawn face at the worst rod */
+    rods_float = CW_MAX(rods_float, y - dc);
+  }
+  im->count = n;
+  rods_placed = n;
+  t3_object_add(cw_node3d_object(cw_node_get(root, "World")), im);
+  if (!cw_test_env("TERRAIN_GROUND_RAW")) cw_terrain_follow(t, &im->mesh.base);
+  /* the engine's own props: a scatter layer of rods 0.12 m wide, sunk 0.35 m (the drawn face drops less than that across
+   * one on ground up to 50 degrees), out to 220 m: it stands on the drawn ground too (CW_TEST_SCATTER_NO_GROUND=1 is
+   * its control: the samples' ground, as before) */
+  t3_geometry *sg = t3_box_geometry_new(0.12f, 4, 0.12f, 1, 1, 1);
+  t3_geometry_translate(sg, 0, -2, 0);
+  cw_scatter_def sd = cw_scatter_default_def();
+  sd.geometry[0][0] = sg;
+  sd.material[0][0] = m;
+  sd.density = 0.06f;
+  sd.min_slope_cos = 0.64f;
+  sd.scale_min = sd.scale_max = 1;
+  sd.sink = 0.35f;
+  sd.visible_range = 220;
+  sd.fade = 1;
+  sd.density_knob = "scatter";
+  sd.seed = 77;
+  cw_terrain_scatter_add(t, &sd);
+  t3_release(im), t3_release(g), t3_release(sg), t3_release(m);
+}
+
 /* ── the flight ──────────────────────────────────────────────────────── */
 
 /* a closed path of control points (x, z, height above ground, look-ahead) */
@@ -453,6 +562,7 @@ static void init(void *u) {
   lights = !strcmp(m, "lights");
   topcam = getenv("TERRAIN_TOPCAM") != NULL;
   cracks = m && !strcmp(m, "cracks");
+  ground_mode = !strcmp(m, "ground");
   fly = cracks || (m && !strcmp(m, "fly"));
   /* TERRAIN_QUALITY=low|medium|high|ultra: the graphics preset (terrain shading, scatter density) */
   const char *qs = getenv("TERRAIN_QUALITY");
@@ -471,14 +581,15 @@ static void init(void *u) {
   }
 #endif
   cw_terrain *t = cw_terrain_of(terrain_node);
+  if (t && ground_mode) cw_terrain_generate(t, 5, 150, 6, 0.25f); /* rough hills with steep faces, as a craggy level has */
   if (t) paint(t);
   car_body = cw_node_get(root, "World/Car");
   sun = cw_node_get(root, "World/Sun");
   static const char *wn[4] = { "World/WheelFL", "World/WheelFR", "World/WheelRL", "World/WheelRR" };
   for (int i = 0; i < 4; i++) car_wheel[i] = cw_node_get(root, wn[i]);
-  if (t && !fly) make_car(t);
+  if (t && !fly && !ground_mode) make_car(t);
   if (lights) make_lights(root);
-  if (fly) {
+  if (fly || ground_mode) {
     cw_node_set(car_body, "visible", cw_val_bool(false));
     for (int i = 0; i < 4; i++) cw_node_set(car_wheel[i], "visible", cw_val_bool(false));
   }
@@ -486,6 +597,12 @@ static void init(void *u) {
   cw_debug_i32("car.contacts", &car_contacts);
   cw_debug_f32("car.speed", &car_speed);
   cw_debug_i32("car.lap", &car_lap);
+  if (ground_mode && t) {
+    cw_node_free(cw_node_get(root, "World/Terrain/Grass"));
+    cw_node_free(cw_node_get(root, "World/Terrain/Rocks"));
+    cw_node_free(cw_node_get(root, "World/Terrain/Trees"));
+    ground_camera(t);
+  }
   if (cracks) {
     cw_node_free(cw_node_get(root, "World/Sky"));
     /* (no scatter: its silhouettes against the sky are not the terrain's) */
@@ -514,6 +631,18 @@ static void fixed_update(void *u, double dt) {
   tick++;
   cw_terrain *t = cw_terrain_of(terrain_node);
   if (!t) return;
+  if (ground_mode) {
+    /* the gate's switches arrive at frame 2 (cw_test_env); the rods two frames after the preset changed */
+    static uint64_t preset_at;
+    if (!preset_at && cw_frame_index() >= 2) {
+      const char *gq = cw_test_env("TERRAIN_GROUND_QUALITY");
+      for (int q = 0; gq && q < CW_QUALITY_COUNT; q++)
+        if (!strcasecmp(gq, cw_quality_name((cw_quality)q))) cw_quality_set((cw_quality)q, false);
+      preset_at = cw_frame_index();
+    }
+    if (preset_at && !rods_placed && cw_frame_index() >= preset_at + 2) ground_rods(t);
+    return;
+  }
   if (!fly) {
     drive();
     return;
@@ -532,7 +661,7 @@ static void render(void *u, double alpha) {
   (void)u;
   cw_terrain *t = cw_terrain_of(terrain_node);
   if (!t) return;
-  if (!fly) draw_car((float)alpha);
+  if (!fly && !ground_mode) draw_car((float)alpha);
   cw_terrain_stats st;
   cw_terrain_get_stats(t, &st);
   patches = st.patches;

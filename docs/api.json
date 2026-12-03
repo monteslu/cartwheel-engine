@@ -17539,6 +17539,30 @@
      "inline": false
     },
     {
+     "name": "cw_terrain_drawn_height_from",
+     "signature": "float cw_terrain_drawn_height_from(cw_terrain *t, t3_vec3 cam, float x, float z)",
+     "doc": "Height at world (x, z) of the surface as the GPU draws it for a camera at cam. Past the finest level's reach the\npatches are coarser than the samples and morph into the next level (drawing, above), so on a steep or rough face\nthe drawn ground stands up to metres off cw_terrain_height_at's (the triangles physics collides with). Where the\nfinest level draws unmorphed (within morph_start of lod0_range: about 95 m at grid_quads 32 and 1 m spacing, 0.6\nof that at Very Low) the two agree. The selection's levels and the vertex stage's morph, run on the CPU (+ - * / sqrt):\ndeterministic, main thread. A prop that must stand on what is seen at a distance stands here, or follows it\n(cw_terrain_follow).",
+     "inline": false
+    },
+    {
+     "name": "cw_terrain_drawn_height_at",
+     "signature": "float cw_terrain_drawn_height_at(cw_terrain *t, float x, float z)",
+     "doc": "The same for the camera of the last cw_terrain_update (the first view's).",
+     "inline": false
+    },
+    {
+     "name": "cw_terrain_follow",
+     "signature": "void cw_terrain_follow(cw_terrain *t, t3_object *o)",
+     "doc": "Keeps o on the drawn ground: o placed on cw_terrain_height_at's ground (a mesh's position, or every instance of an\ninstanced mesh, by its own translation) is raised or lowered each cw_terrain_update by the drawn surface's offset\nfrom that ground under it, for that update's camera, so a rock set on a cliff 150 m away sits on the face the coarser\nlevel draws instead of floating off it. Within the finest level's unmorphed reach the offset is 0. The offset is\nvertical in the world; o's own placement is kept: moving an instance (or o) to another height places it again (the\noffset taken from there), a move along x and z alone (a floating origin's shift) keeps following. Instances added\nlater (count raised) follow too. Retains o; cw_terrain_unfollow puts it back where it was placed and releases it.\nSplit screen: the first view's camera (a later view sees the surface its own camera morphs within the morph band).",
+     "inline": false
+    },
+    {
+     "name": "cw_terrain_unfollow",
+     "signature": "void cw_terrain_unfollow(cw_terrain *t, t3_object *o)",
+     "doc": "Stops following o: it goes back where its owner placed it (the offset taken out) and is released.",
+     "inline": false
+    },
+    {
      "name": "cw_terrain_is_hole",
      "signature": "bool cw_terrain_is_hole(const cw_terrain *t, float x, float z)",
      "doc": "True when the sample nearest (x, z) is a hole.",
@@ -17734,7 +17758,7 @@
     {
      "name": "cw_terrain_def",
      "doc": "",
-     "decl": "typedef struct cw_terrain_def {\n  int size_x, size_z;       /* quads; multiples of grid_quads: 512 x 512 */\n  int region_size;          /* quads per physics region (power of two): 256 */\n  float vertex_spacing;     /* metres between samples: 1 */\n  float min_height, max_height; /* metres: 0, 100 */\n  t3_vec3 origin;           /* world position of sample (0, 0) at height 0 */\n  int grid_quads;           /* quads along a patch's side (power of two, 8..64): 32 */\n  int lod_count;            /* levels (0 = as many as the sizes allow, at most CW_TERRAIN_MAX_LODS) */\n  float lod0_range;         /* metres level 0 reaches; 0 = 2.5 patch widths (raised to that if smaller) */\n  float lod_ratio;          /* each level reaches this much farther: 2 */\n  float morph_start;        /* where morphing starts inside a level's band, 0..1: 0.66 */\n  float side_detile;        /* 0..1: cliffs hide the layer's repeat (stochastic cells; colour and strata by world position). 0: off */\n  /* Height blending: where two layers meet, the one whose height (albedo alpha) stands out wins; they share only\n   * where their weighted heights are within this much of each other (0..1 of the height range). Smaller is a\n   * crisper edge along the higher layer's shapes, larger a softer one. 0 = 0.15. A layer can set its own\n   * (cw_terrain_set_layer_blend_sharpness); a pair uses the mean of its two. */\n  float blend_sharpness;\n  /* Near-ground macro variation, so one layer over a wide field stops reading as wallpaper from a play camera.\n   * Off by default (a terrain with both at 0 draws as before, pixel for pixel). */\n  float macro_tint;         /* 0..1: brightness (and a little hue) of the near ground varied by world-space noise, this much either way. 0: off */\n  float macro_tint_scale;   /* metres across a feature of that noise: 0 = 40 */\n  float macro_layer;        /* 0..1: share of a second read of each layer with a larger tile, blended in by distance. 0: off */\n  float macro_layer_scale;  /* that rea ..."
+     "decl": "typedef struct cw_terrain_def {\n  int size_x, size_z;       /* quads; multiples of grid_quads: 512 x 512 */\n  int region_size;          /* quads per physics region (power of two): 256 */\n  float vertex_spacing;     /* metres between samples: 1 */\n  float min_height, max_height; /* metres: 0, 100 */\n  t3_vec3 origin;           /* world position of sample (0, 0) at height 0 */\n  int grid_quads;           /* quads along a patch's side (power of two, 8..64): 32 */\n  int lod_count;            /* levels (0 = as many as the sizes allow, at most CW_TERRAIN_MAX_LODS) */\n  float lod0_range;         /* metres level 0 reaches; 0 = the least that keeps neighbours within one level (raised to\n                               that if smaller): 1.05 x 2 sqrt 2 patch widths / (morph_start x (lod_ratio - 1)), 4.5\n                               patch widths at the defaults (144 m at grid_quads 32, 1 m spacing) */\n  float lod_ratio;          /* each level reaches this much farther: 2 */\n  float morph_start;        /* where morphing starts inside a level's band, 0..1: 0.66 */\n  float side_detile;        /* 0..1: cliffs hide the layer's repeat (stochastic cells; colour and strata by world position). 0: off */\n  /* Height blending: where two layers meet, the one whose height (albedo alpha) stands out wins; they share only\n   * where their weighted heights are within this much of each other (0..1 of the height range). Smaller is a\n   * crisper edge along the higher layer's shapes, larger a softer one. 0 = 0.15. A layer can set its own\n   * (cw_terrain_set_layer_blend_sharpness); a pair uses the mean of its two. */\n  float blend_sharpness;\n  /* Near-ground macro variation, so one layer over a wide field stops reading as wallpaper from a play camera.\n   * Off by default (a terrain with both at 0 draws as before, pixel for pixel). */\n  float macro_tint;         /* 0..1: brightness (and a little hue) of the near ground varied by world-space noise, this much either way. 0: off */\n  float macro_tin ..."
     },
     {
      "name": "cw_terrain_hit",

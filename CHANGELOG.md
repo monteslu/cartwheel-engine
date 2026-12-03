@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.99.0 (2026-12-03)
+
+### Fixed
+
+- **Props floated over steep terrain at a distance** (`cartwheel/terrain.h`, the terrain guide, "Props on the ground as drawn"): past the finest level's reach (morph_start of `lod0_range`: about 95 m at `grid_quads` 32 and 1 m spacing, 0.6 of that at Very Low) the drawn patches are coarser than the samples and morph into the next level, so a steep face is drawn up to metres off the triangles `cw_terrain_height_at` answers for, and a prop placed on that height stood off it (1.6 m at High, 3.1 m at Very Low over terrain_ground's craggy hills; up to 14 m on rougher ground). New: `cw_terrain_drawn_height_at` and `cw_terrain_drawn_height_from` (the surface as drawn for a camera: the selection's levels and the vertex stage's morph on the CPU), `cw_terrain_follow` / `cw_terrain_unfollow` (a mesh, or every instance of an instanced mesh, placed on `cw_terrain_height_at`'s ground and moved each update by the drawn surface's offset under it), and scatter layers stand their instances on the drawn ground on their own (posed again as the camera moves where the levels morph). Gates `unit-terrain-ground` (the drawn height against the drawn mesh rebuilt from the selection's patches within 2 mm; 2 000 followed rocks within 1 cm; control `CW_TEST_TERRAIN_NO_FOLLOW=1`) and `terrain-ground` (red rods sunk under the drawn face, GL and WebGPU, High and Very Low; controls `TERRAIN_GROUND_RAW=1` and `CW_TEST_SCATTER_NO_GROUND=1`); the `terrain_ground` sample build. `lod0_range`'s comment now gives the least range it is raised to (4.5 patch widths at the defaults, 144 m at `grid_quads` 32: a smaller value changes nothing).
+
 ## v0.98.0 (2026-12-03)
 
 ### Added
