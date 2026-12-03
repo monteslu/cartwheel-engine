@@ -77,36 +77,23 @@ static const float CASTER_MIN[SH_N] = { 0.02f, 0.012f, 0.006f, 0, 0 };
 static const int CASCADES[SH_N] = { 1, 2, 3, 4, 4 };
 
 /* Auto's ladder, top first: each rung a full setting vector (one change from the rung above), its levers its
- * preset's; res -1 keeps the player's Resolution (cw_quality_full_resolution(false) adds the rungs below Very Low) */
+ * preset's; no rung changes Resolution, which stays the player's */
 typedef struct {
   uint8_t level, v[P_N];
-  int8_t res;
   float ratio; /* the expected cost against High (refined in the run by what each rung measured) */
 } rung_t;
 static const rung_t LADDER[] = {
-  { CW_QUALITY_HIGH, { 1, SH_HIGH, AA_FULL, CW_QUALITY_HIGH }, -1, 1.0f },
-  { CW_QUALITY_HIGH, { 1, SH_MEDIUM, AA_FULL, CW_QUALITY_HIGH }, -1, 0.85f },
-  { CW_QUALITY_MEDIUM, { 1, SH_MEDIUM, AA_SMAA, CW_QUALITY_MEDIUM }, -1, 0.6f },
-  { CW_QUALITY_MEDIUM, { 0, SH_MEDIUM, AA_SMAA, CW_QUALITY_MEDIUM }, -1, 0.52f },
-  { CW_QUALITY_LOW, { 0, SH_LOW, AA_FXAA, CW_QUALITY_LOW }, -1, 0.4f },
-  { CW_QUALITY_LOW, { 0, SH_LOW, AA_FXAA, CW_QUALITY_VERY_LOW }, -1, 0.33f },
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, -1, 0.25f },
-  /* cw_quality_full_resolution(false) only */
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, CW_GFX_RES_85, 0.25f * 0.72f },
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, CW_GFX_RES_75, 0.25f * 0.56f },
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, CW_GFX_RES_67, 0.25f * 0.45f },
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, CW_GFX_RES_60, 0.25f * 0.36f },
-  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, CW_GFX_RES_50, 0.25f * 0.25f },
+  { CW_QUALITY_HIGH, { 1, SH_HIGH, AA_FULL, CW_QUALITY_HIGH }, 1.0f },
+  { CW_QUALITY_HIGH, { 1, SH_MEDIUM, AA_FULL, CW_QUALITY_HIGH }, 0.85f },
+  { CW_QUALITY_MEDIUM, { 1, SH_MEDIUM, AA_SMAA, CW_QUALITY_MEDIUM }, 0.6f },
+  { CW_QUALITY_MEDIUM, { 0, SH_MEDIUM, AA_SMAA, CW_QUALITY_MEDIUM }, 0.52f },
+  { CW_QUALITY_LOW, { 0, SH_LOW, AA_FXAA, CW_QUALITY_LOW }, 0.4f },
+  { CW_QUALITY_LOW, { 0, SH_LOW, AA_FXAA, CW_QUALITY_VERY_LOW }, 0.33f },
+  { CW_QUALITY_VERY_LOW, { 0, SH_MIN, AA_FXAA, CW_QUALITY_VERY_LOW }, 0.25f },
 };
-enum { LADDER_FULL_N = 7, LADDER_ALL_N = (int)(sizeof LADDER / sizeof LADDER[0]) };
-static bool full_res = true;
-#define LADDER_N (full_res ? LADDER_FULL_N : LADDER_ALL_N)
-/* the old engine's Auto words (code 5): their rung's preset on this ladder, and (the resolution ladder) its resolution */
-static const uint8_t OLD_FULL_RUNG[3] = { 0, 2, 4 };
-static const uint8_t OLD_RUNG[7] = { 0, 0, 2, 2, 4, 4, 4 };
-static const uint8_t OLD_RUNG_RES[7] = { CW_GFX_RES_100, CW_GFX_RES_85, CW_GFX_RES_75, CW_GFX_RES_67, CW_GFX_RES_67, CW_GFX_RES_60, CW_GFX_RES_50 };
-/* and the resolution an old preset word (1..4: Low..Ultra) drew at without full resolution */
-static const uint8_t OLD_PRESET_RES[4] = { CW_GFX_RES_67, CW_GFX_RES_75, CW_GFX_RES_100, CW_GFX_RES_100 };
+enum { LADDER_N = (int)(sizeof LADDER / sizeof LADDER[0]) };
+/* the old engine's Auto words (code 5): their rung's preset on this ladder */
+static const uint8_t OLD_RUNG[3] = { 0, 2, 4 };
 
 typedef struct {
   const char *name;
@@ -136,7 +123,7 @@ static struct {
   double last_t;
   float avg;
   int frames;
-  float rung_cost[LADDER_ALL_N]; /* what each rung averaged when it last held a while (0 = never) */
+  float rung_cost[LADDER_N]; /* what each rung averaged when it last held a while (0 = never) */
   cw_quality_change_fn fn;
   void *fn_user;
 } Q = { .level = CW_QUALITY_HIGH, .budget = 19, .fail_rung = -1, .user_res = RES_100,
@@ -273,7 +260,7 @@ static void set_rung(int rung) {
   Q.rung = CW_CLAMP(rung, 0, LADDER_N - 1);
   const rung_t *r = &LADDER[Q.rung];
   for (int i = 0; i < P_N; i++) Q.v[P_SETTING[i]] = r->v[i];
-  Q.v[CW_GFX_RESOLUTION] = r->res >= 0 ? (uint8_t)r->res : Q.user_res;
+  Q.v[CW_GFX_RESOLUTION] = Q.user_res;
   for (int i = 0; i < Q.n_levers; i++) Q.v[CW_GFX_ENGINE_COUNT + i] = Q.levers[i].preset[r->level];
   Q.level = r->level;
 }
@@ -388,7 +375,7 @@ static void set_value(int s, int value) {
   }
   if (s == CW_GFX_RESOLUTION) {
     Q.user_res = (uint8_t)value;
-    if (Q.mode != MODE_AUTO || LADDER[Q.rung].res < 0) Q.v[s] = (uint8_t)value;
+    Q.v[s] = (uint8_t)value;
     if (old_res) { /* the old engine: Resolution counted in the match (100% only), so another is Custom */
       int p = matching_preset();
       Q.mode = p >= 0 ? MODE_PRESET : MODE_CUSTOM;
@@ -473,15 +460,12 @@ static void auto_start(int rung) {
   changed();
 }
 
+/* kept for older games: Auto never changes Resolution, whatever this is given */
 void cw_quality_full_resolution(bool on) {
+  (void)on;
   init_once();
-  if (full_res == on) return;
-  full_res = on;
-  if (Q.rung >= LADDER_N) Q.rung = LADDER_N - 1;
-  if (Q.mode == MODE_AUTO) set_rung(Q.rung);
-  changed();
 }
-bool cw_quality_is_full_resolution(void) { return full_res; }
+bool cw_quality_is_full_resolution(void) { return true; }
 
 void cw_quality_auto(bool on, float budget_ms) {
   init_once();
@@ -683,18 +667,13 @@ void cw_quality_restore(uint32_t saved) {
     return;
   }
   /* an older engine's word */
-  if (m >= 1 && m <= 4) { /* Low..Ultra: then at 100%, or the preset's own resolution without full resolution */
-    restore_res(full_res ? RES_100 : OLD_PRESET_RES[m - 1]);
+  if (m >= 1 && m <= 4) { /* Low..Ultra: at 100% */
+    restore_res(RES_100);
     cw_quality_set((cw_quality)m, true);
   } else if (m == 5) {
     int old = (int)(saved >> 3 & 7);
-    if (full_res) {
-      restore_res(RES_100);
-      restore_auto(OLD_FULL_RUNG[CW_MIN(old, 2)]);
-    } else {
-      restore_res(OLD_RUNG_RES[CW_MIN(old, 6)]);
-      restore_auto(OLD_RUNG[CW_MIN(old, 6)]);
-    }
+    restore_res(RES_100);
+    restore_auto(OLD_RUNG[CW_MIN(old, 2)]);
   } else if (m == 6) {
     restore_res((int)(saved >> 3 & 7));
     static const uint8_t OLD_AA[4] = { AA_OFF, AA_FXAA, AA_FULL, AA_FULL }; /* the old SMAA kept the scene's MSAA: Full */

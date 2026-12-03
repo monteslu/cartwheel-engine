@@ -172,6 +172,18 @@ static void test_auto_jump(void) {
   }
   cw_info("auto_jump: Very Low after %d frames", at);
   CHECK(at >= 0 && at <= 180); /* 3 seconds of play at 60 Hz */
+  /* Auto never lowers Resolution, even with the old opt-in called: seven more seconds over budget at Very Low (that
+   * opt-in's rungs below Very Low took one each 150 frames). A lower resolution and its upscaler are the player's choice. */
+  cw_quality_full_resolution(false);
+  cw_quality_auto(false, 10); /* Very Low (60 ms x 0.25) over a 10 ms budget */
+  CHECK(label_is("Auto"));
+  for (int f = 0; f < 420; f++) {
+    cw_quality_auto_measure(true);
+    for (uint64_t t = cw_profile_now_ns(); cw_profile_now_ns() - t < 200000;) {}
+  }
+  int res = cw_gfx_get(CW_GFX_RESOLUTION);
+  CHECK_EQ_INT(res, CW_GFX_RES_100);
+  CHECK(cw_quality_get() == CW_QUALITY_VERY_LOW);
   cw_quality_set(CW_QUALITY_HIGH, true);
 }
 

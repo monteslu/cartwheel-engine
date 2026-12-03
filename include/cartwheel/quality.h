@@ -7,8 +7,8 @@
  *   once a setting was changed on its own) decides how much the engine draws;
  *
  *   Resolution (the 3D scene's share of the output, 50% to 100%) is the
- *   player's alone: no preset sets it, Auto leaves it (unless the game opts
- *   in, cw_quality_full_resolution below), a preset with any resolution still
+ *   player's alone: no preset sets it, Auto never changes it (a lower
+ *   resolution and its upscaler are the player's choice), a preset with any resolution still
  *   shows the preset's name (High at 75% is "High", the resolution row says
  *   75%), and the save keeps both. The output's own size (a 720p window on a
  *   4K screen, a 4K display) is the host's: its window or display settings
@@ -162,8 +162,7 @@
  * seconds of play instead of stuttering through every rung. Where it
  * measures GPU time it also steps back up when the cost has stayed well
  * under budget, never into a rung that was over it in this run. It never
- * changes Resolution: a game that calls cw_quality_full_resolution(false)
- * lets it go on below Very Low at 85%, 75%, 67%, 60% and 50%. A game makes
+ * changes Resolution: below Very Low it stays at Very Low. A game makes
  * Auto the starting choice with cw_quality_auto(true, budget); the player
  * can always pick it. The rung it reached is saved, and the next run starts
  * one rung above it: that rung is saved only once it has held for a couple
@@ -325,12 +324,11 @@ void cw_quality_on_change(cw_quality_change_fn fn, void *user); /* the change ca
  * of it of GPU time where the GPU is timed. Off in a deterministic run. */
 void cw_quality_auto(bool on, float budget_ms);
 void cw_quality_auto_measure(bool in_play); /* every frame: true while the frame time means something */
-/* Full resolution (on by default): Auto never changes Resolution (no
- * preset ever does). false lets Auto go on below Very Low by lowering it:
- * Very Low at 85%, 75%, 67%, 60%, 50%. Call in init, before
- * cw_quality_restore. */
+/* Kept so older games still build: Auto never changes Resolution and no
+ * preset does, whatever this is given (Resolution and its upscaler are the
+ * player's choice alone). A no-op. */
 void cw_quality_full_resolution(bool on);
-/* cw_quality_full_resolution is on */
+/* always true */
 bool cw_quality_is_full_resolution(void);
 bool cw_quality_is_auto(void); /* Auto is choosing (not a test run) */
 bool cw_quality_is_custom(void); /* the settings match no preset (and Auto is off) */

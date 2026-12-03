@@ -5,7 +5,8 @@
 //   quality-save-compat   every older word restores the choice it held; control CW_TEST_QUALITY_V2_ONLY
 //   quality-levers        a lever's five preset values apply; a lever written with a four-entry array does not build
 //                         (control: the same call with the struct builds)
-//   quality-auto-jump     a 60 ms host on a 19 ms budget is on Very Low within 3 seconds of play; control
+//   quality-auto-jump     a 60 ms host on a 19 ms budget is on Very Low within 3 seconds of play, and Auto over budget
+//                         at Very Low keeps the player's Resolution (cw_quality_full_resolution(false) is a no-op); control
 //                         CW_TEST_QUALITY_NO_JUMP (one rung every 150 frames) misses it
 //   node tests/quality-unit.mjs [--build build/native]
 import { spawnSync } from 'node:child_process';
