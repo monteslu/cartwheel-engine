@@ -171,7 +171,9 @@ static const char *COMP_GLSL = S(
     return (u_cam.x * u_cam.y) / (u_cam.y - (u_cam.y - u_cam.x) * d);
   }
   void main() {
-    vec4 c = texture(u_src, v_uv);
+    /* the colour at this fragment's own texel (src and dst are the same size): a filtered read at the texel centre
+     * is the texel on a GPU but not on every rasteriser (llvmpipe moved 1.8% of the pixels by 1/255 or more) */
+    vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0);
     ivec2 fp = ivec2(gl_FragCoord.xy) - ivec2(u_vr.xy);
     float z0 = lin_at(fp);
     vec2 hp = (v_uv - u_view.xy) / u_view.zw * u_size.zw - 0.5;
