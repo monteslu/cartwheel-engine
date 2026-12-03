@@ -101,6 +101,7 @@ struct cw_pipeline {
   /* the scene's MSAA target (renderbuffers, resolved into the scene rt) */
   unsigned msaa_fbo, msaa_color, msaa_depth;
   int msaa_w, msaa_h, msaa_samples;
+  int msaa_gl_samples;     /* GL_SAMPLES of msaa_fbo as the host made it (read once, when it is made) */
   cw_rt_format msaa_format;
   int msaa_failed; /* format + 1 the host could not multisample */
   cw_rt msaa_rt;   /* WebGPU: the 4x MSAA attachments (resolve into the scene) */

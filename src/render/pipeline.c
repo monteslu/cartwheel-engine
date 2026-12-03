@@ -882,6 +882,12 @@ static unsigned msaa_fbo(cw_pipeline *p, int w, int h, cw_rt_format f, int sampl
   p->msaa_h = h;
   p->msaa_format = f;
   p->msaa_samples = samples;
+  /* (the samples the host gave it, which may be more than asked: the scene pass's G-buffer attachments match them.
+   * Read here once: a glGet of the bound framebuffer's samples each frame is a round trip to the GPU process on a
+   * WebGL host, a stall of milliseconds behind the frame's queued work) */
+  GLint gs = 0;
+  glGetIntegerv(GL_SAMPLES, &gs);
+  p->msaa_gl_samples = gs;
   return p->msaa_fbo;
 }
 

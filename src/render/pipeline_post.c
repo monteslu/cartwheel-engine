@@ -308,9 +308,17 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
   /* the screen-space passes' G-buffer as MRT outputs beside the colour (src/gi/gi_mrt.c): attachments 1 (and 2) of the
    * scene target for this render, cleared to 0, taken off after */
   cw__gi_mrt_att ga;
-  GLint gsamples = 0;
+  /* (a multisampled scene: a multisampled attachment, blitted after; the only multisampled scene target is the
+   * pipeline's MSAA framebuffer, whose samples were read when it was made. CW_TEST_GL_SAMPLES=query: read from the
+   * bound framebuffer every frame, as before (a round trip to the GPU process on WebGL: the timing control); =0: taken
+   * as single-sampled, a test's control that must fail with MSAA) */
+  static int sq = -1;
+  if (sq < 0) { const char *e = getenv("CW_TEST_GL_SAMPLES"); sq = !e ? 0 : !strcmp(e, "query") ? 1 : !strcmp(e, "0") ? 2 : 0; }
+  const cw_pipeline *pp = ctx->pipeline;
+  GLint gsamples = pp->bound_fbo && pp->bound_fbo == pp->msaa_fbo ? pp->msaa_gl_samples : 0;
   glBindFramebuffer(GL_FRAMEBUFFER, ctx->pipeline->bound_fbo);
-  glGetIntegerv(GL_SAMPLES, &gsamples); /* (a multisampled scene: a multisampled attachment, blitted after) */
+  if (sq == 1) glGetIntegerv(GL_SAMPLES, &gsamples);
+  else if (sq == 2) gsamples = 0;
   bool gmrt = ctx->pipeline->bound_fbo &&
               cw__gi_mrt_scene_begin(ctx, ctx->scene ? ctx->scene->w : ctx->width, ctx->scene ? ctx->scene->h : ctx->height, gsamples > 1 ? gsamples : 1, &ga);
 #ifdef T3_EXTERNAL_TARGET_MRT

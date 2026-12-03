@@ -5229,6 +5229,12 @@
     "note": "SSR's picture does not depend on the opaque draw order: with the G-buffer written by the scene pass (MRT), the opaque materials without the gi part write it too (gimrtn / gimrtna: the view normal, roughness 0, metalness 0; with SSGI their diffuse colour), as r187's mrt() on the whole scene pass has every material write it. samples/gi_room natively on GL and WebGPU with an unlit mat (MeshBasicMaterial) on the polished floor (GI_SIGN) drawn before the floor and after it, SSR alone and SSR with SSGI on Ultra: the two orders draw the same picture byte for byte. Control: CW_TEST_GI_MRT_NONE=0 (no part on it, as before) must differ"
   },
   {
+    "name": "gl-scene-samples",
+    "script": "tests/gl-scene-samples.mjs",
+    "webgpu": false,
+    "note": "The GL scene pass takes its target's samples from the pipeline (the MSAA framebuffer's, read once when it is made) instead of glGetIntegerv(GL_SAMPLES) every frame, a round trip to the GPU process behind the frame's queued work on a WebGL host: samples/gi_room natively on GL with SSR's G-buffer beside a multisampled (msaa 4) and a single-sampled scene draws the per-frame query's picture (CW_TEST_GL_SAMPLES=query) byte for byte (up to three runs each: gi_room's GL picture is not always the same run to run). Control: the multisampled scene taken as single-sampled (CW_TEST_GL_SAMPLES=0) must change the picture"
+  },
+  {
     "name": "t3-frame",
     "script": "tests/t3-frame.mjs",
     "note": "three.c checks the instanced meshes' culling spheres once a frame (t3_renderer_begin_frame at the start of each cw_pipeline_render) instead of at every render: samples/motion_vectors with its crowd (13 instanced swarms written every frame) at frames 75 and 200 and samples/foliage_field under a dollying camera at frame 150, natively on GL and WebGPU, draw the pictures of every render checking (CW_TEST_T3_FRAME=0) byte for byte. Control: the crowd's two frames must differ; three.c's own control (test/test_inst_frame.c, T3_TEST_INST_PER_PASS=1) must fail"
