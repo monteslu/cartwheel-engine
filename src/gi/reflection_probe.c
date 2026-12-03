@@ -60,7 +60,8 @@ static void gtree_free(void *p) {
   cw_array_free(&g->probes);
   cw_array_free(&g->grids);
   cw__gi_grid_tree_free(g);
-  for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]), cw__rt_destroy(&g->mrt_full[0][k]), cw__rt_destroy(&g->mrt_full[1][k]);
+  for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]);
+  cw__rt_destroy(&g->mrt_full[0]), cw__rt_destroy(&g->mrt_full[1]);
   if (g->dummy) t3_release(g->dummy);
   if (g->dummy_cube) t3_release(g->dummy_cube);
   if (g->pmrem) t3_pmrem_generator_destroy(g->pmrem);

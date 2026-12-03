@@ -11,8 +11,10 @@
  * cleared (0: metalness 0, nothing reflected) or as a gi surface drawn before them left it.
  *
  * It is on where the scene pass can take the attachment: three.c says so (t3_renderer_mrt_supported: GLES 3, a core
- * WebGPU device) and the frame is not a split screen drawn in one pass. A multisampled scene gets a multisampled
- * attachment, resolved as the colour is (WebGPU: by the pass; GL: a renderbuffer blitted after the scene's render).
+ * WebGPU device). The attachments are the scene target's size: a split screen drawn in one pass writes each view into
+ * its rectangle of them, as it does the colour (a later view drawn view by view keeps the views before it), and each
+ * view's copy is read from its rectangle. A multisampled scene gets multisampled attachments, resolved as the colour is
+ * (WebGPU: by the pass; GL: a renderbuffer blitted after the scene's render).
  * Elsewhere the G-buffer is a draw of its own, as before.
  * CW_TEST_GI_MRT=0 keeps the draws of their own everywhere (a control). */
 #include <stdlib.h>
@@ -25,6 +27,7 @@
 #include "gi_internal.h"
 #include "render/pipeline_internal.h"
 #if CW_WGPU
+#include "platform/wgpu.h"
 #include "render/pipeline_wgpu.h"
 #endif
 
@@ -47,7 +50,7 @@ bool cw__gi_mrt_possible(const cw_pass_ctx *ctx) {
   fields();
   static int off = -1;
   if (off < 0) { const char *e = getenv("CW_TEST_GI_MRT"); off = e && !atoi(e); }
-  if (off || !ctx->renderer || !ctx->scene3d || ctx->view_count > 0 || !ctx->scene || !ctx->scene->tex) return false;
+  if (off || !ctx->renderer || !ctx->scene3d || !ctx->scene || !ctx->scene->tex) return false;
 #ifdef T3_EXTERNAL_TARGET_MRT
   if (!t3_renderer_mrt_supported(ctx->renderer)) return false;
 #else
@@ -58,18 +61,18 @@ bool cw__gi_mrt_possible(const cw_pass_ctx *ctx) {
 
 /* the multisampled attachments (a scene pass with MSAA), one an attachment and view: a WebGPU texture or a GL
  * renderbuffer */
-static struct { unsigned id, read_fbo; int w, h, samples; } ms[2][CW_MAX_VIEWS];
+static struct { unsigned id, read_fbo; int w, h, samples; } ms[2];
 
 static gi_tree *tree_of(const cw_pass_ctx *ctx) { return ctx->tree ? cw_tree_slot(ctx->tree, "gi") : NULL; }
 
-/* attachment a of view k at w x h (samples > 1: multisampled, resolved into it) */
-static bool attach(gi_tree *g, int a, int k, int w, int h, int samples, cw__gi_mrt_att *out) {
-  cw_rt *rt = &g->mrt_full[a][k];
+/* attachment a at w x h (samples > 1: multisampled, resolved into it) */
+static bool attach(gi_tree *g, int a, int w, int h, int samples, cw__gi_mrt_att *out) {
+  cw_rt *rt = &g->mrt_full[a];
   if (!rt->tex || rt->w != w || rt->h != h) {
     cw__rt_destroy(rt);
     if (!cw__rt_create(rt, w, h, CW_RT_RGBA16F, false)) return false;
   }
-  __typeof__(ms[0][0]) *m = &ms[a][k];
+  __typeof__(ms[0]) *m = &ms[a];
   out->gl_tex[a] = rt->tex;
 #if CW_WGPU
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
@@ -111,30 +114,44 @@ bool cw__gi_mrt_scene_begin(cw_pass_ctx *ctx, int w, int h, int samples, cw__gi_
   memset(out, 0, sizeof *out);
   gi_tree *g = tree_of(ctx);
   if (!g || !g->mrt_n || w <= 0 || h <= 0) return false;
-  gi_view v = cw__gi_view(ctx);
-  g->mrt_drawn[v.k] = false;
   for (int a = 0; a < g->mrt_n; a++)
-    if (!attach(g, a, v.k, w, h, samples, out)) return false;
+    if (!attach(g, a, w, h, samples, out)) return false;
   out->n = g->mrt_n;
+  /* a later view of a one-pass split screen drawn view by view keeps the views before it, as the colour does */
+  out->clear = !(ctx->view_count > 0 && ctx->pipeline && ctx->pipeline->arr_part > 1);
   return true;
 }
 
+#if CW_WGPU
+/* the attachments cleared to 0 on WebGPU, ahead of a scene pass that loads its colour (a backdrop blended in before it)
+ * and would load them as the last frame left them */
+void cw__gi_mrt_clear_wgpu(const cw__gi_mrt_att *a, void *enc) {
+  for (int k = 0; k < a->n; k++) {
+    WGPURenderPassColorAttachment ca = { .view = (WGPUTextureView)a->view[k], .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
+                                         .loadOp = WGPULoadOp_Clear, .storeOp = WGPUStoreOp_Store, .clearValue = { 0, 0, 0, 0 } };
+    WGPURenderPassDescriptor rp = { .label = CW_WGPU_SV("gi.mrt_clear"), .colorAttachmentCount = 1, .colorAttachments = &ca };
+    WGPURenderPassEncoder p = wgpuCommandEncoderBeginRenderPass((WGPUCommandEncoder)enc, &rp);
+    wgpuRenderPassEncoderEnd(p);
+    wgpuRenderPassEncoderRelease(p);
+  }
+}
+#endif
+
 void cw__gi_mrt_scene_end(cw_pass_ctx *ctx, bool drawn) {
   gi_tree *g = tree_of(ctx);
-  if (!g) return;
-  gi_view v = cw__gi_view(ctx);
-  g->mrt_drawn[v.k] = drawn;
-  if (drawn) mrt_frames++;
+  if (!g || !drawn) return;
+  g->mrt_seq++;
+  mrt_frames++;
 }
 
 /* ── the half-size copy the screen-space passes read ────────────────────── */
 
 static const char *DOWN_GLSL = S(
   uniform sampler2D u_full;
-  uniform vec4 u_size; /* the full-size G-buffer's w, h */
+  uniform vec4 u_size; /* the full-size G-buffer's w, h; the view's rectangle's x, y in it */
   out vec4 o;
   void main() {
-    ivec2 p = min(ivec2(gl_FragCoord.xy) * 2, ivec2(u_size.xy) - 1);
+    ivec2 p = min(ivec2(u_size.zw) + ivec2(gl_FragCoord.xy) * 2, ivec2(u_size.xy) - 1);
     o = texelFetch(u_full, p, 0);
   }
 );
@@ -144,18 +161,18 @@ static const char *DOWN_WGSL = S(
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_full: texture_2d<f32>;
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-    let p = min(vec2i(cw_frag_coord(pos)) * 2, vec2i(u.u_size.xy) - 1);
+    let p = min(vec2i(u.u_size.zw) + vec2i(cw_frag_coord(pos)) * 2, vec2i(u.u_size.xy) - 1);
     return textureLoad(u_full, p, 0);
   }
 );
 #endif
 
-/* view v's half-size G-buffer (and SSGI's diffuse colour) from what its scene pass wrote: once a frame (the first
- * screen-space pass to read it) */
+/* view v's half-size G-buffer (and SSGI's diffuse colour) from its rectangle of what the scene pass wrote: once after
+ * each scene render that wrote it (the first screen-space pass to read it) */
 bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v) {
   int k = v->k;
-  if (!g->mrt_n || !g->mrt_drawn[k]) return false;
-  g->mrt_drawn[k] = false;
+  if (!g->mrt_n || !g->mrt_seq || g->mrt_resolved[k] == g->mrt_seq) return false;
+  g->mrt_resolved[k] = g->mrt_seq;
   static unsigned prog;
   bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
   if (!prog) {
@@ -175,12 +192,12 @@ bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v) {
       cw__rt_destroy(rt);
       if (!cw__rt_create(rt, v->hw, v->hh, CW_RT_RGBA16F, true)) { ok = false; break; }
     }
-    const cw_rt *full = &g->mrt_full[a][k];
+    const cw_rt *full = &g->mrt_full[a];
     cw_pass_bind_target(ctx, rt);
     cw_pass_use(prog);
     cw_pass_bind_texture(0, full->tex);
     if (!wg) cw_pass_uniform1i(prog, "u_full", 0);
-    cw_pass_uniform4f(prog, "u_size", (float)full->w, (float)full->h, 0, 0);
+    cw_pass_uniform4f(prog, "u_size", (float)full->w, (float)full->h, (float)v->rect[0], (float)v->rect[1]);
     cw_pass_fullscreen();
     if (a) g->albedo_ok[k] = true;
     else g->gbuf_ok[k] = true;

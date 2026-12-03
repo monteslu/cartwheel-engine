@@ -63,12 +63,13 @@ typedef struct gi_tree {
   int ix_mrt;                    /* mrt_n when it was listed */
   /* The G-buffer as MRT outputs of the scene pass (gimrt.mjs, gimrta.mjs; cw__gi_mrt_*): mrt_n the attachments this
    * frame's views write so (0 none; 1 the G-buffer, the gi materials carry gimrt; 2 the G-buffer and SSGI's diffuse
-   * colour, they carry gimrta), mrt_full[a][k] the full-size attachment a view k's scene pass wrote, mrt_drawn[k] set
-   * when it did (the screen-space passes then read their half-size copies, gbuf[k] and albedo[k]) */
+   * colour, they carry gimrta), mrt_full[a] attachment a, the scene target's size (a one-pass split screen's views
+   * each write their rectangle of it), mrt_seq counting the scene renders that wrote it and mrt_resolved[k] the one
+   * view k's half-size copies (gbuf[k], albedo[k]) were taken from */
   int mrt_n;
   t3_renderer *mrt_hook;         /* the renderer the gimrt parts' (empty) hooks are on */
-  cw_rt mrt_full[2][CW_MAX_VIEWS];
-  bool mrt_drawn[CW_MAX_VIEWS];
+  cw_rt mrt_full[2];
+  unsigned mrt_seq, mrt_resolved[CW_MAX_VIEWS];
   t3_pmrem_generator *pmrem;
   t3_texture *dummy, *dummy_cube;
   const t3_texture *env_seen; /* scene.environment at the last frame */

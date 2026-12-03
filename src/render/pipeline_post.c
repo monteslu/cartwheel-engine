@@ -246,6 +246,8 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
     bool gmrt = cw__gi_mrt_scene_begin(ctx, pt->w, pt->h, pt->samples, &ga);
 #ifdef T3_EXTERNAL_TARGET_MRT
     if (gmrt) {
+      /* (a pass that loads its colour loads these too: cleared first unless a view before this one drew into them) */
+      if (et.load_color && ga.clear) cw__gi_mrt_clear_wgpu(&ga, pt->enc);
       et.mrt_count = ga.n;
       for (int a = 0; a < ga.n; a++) et.mrt[a] = ga.view[a], et.mrt_resolve[a] = ga.resolve[a], et.mrt_format[a] = ga.format[a];
     }
@@ -286,7 +288,8 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
       else glFramebufferTexture2D(GL_FRAMEBUFFER, all[1 + a], GL_TEXTURE_2D, ga.gl_tex[a], 0);
     }
     glDrawBuffers(1 + ga.n, all);
-    for (int a = 0; a < ga.n; a++) glClearBufferfv(GL_COLOR, 1 + a, zero);
+    if (ga.clear)
+      for (int a = 0; a < ga.n; a++) glClearBufferfv(GL_COLOR, 1 + a, zero);
     glDrawBuffers(1, all);
     t3_renderer_set_mrt(r, ga.n, false);
   }
