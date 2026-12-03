@@ -105,7 +105,7 @@ static void fill(t3_extension_ctx *c, void *u) {
   int ri = find_rec(s, t3_extension_material(c));
   const srec *r = ri >= 0 ? &s->recs.data[ri] : NULL; /* (a material copied with the part on it draws the surface's values) */
   for (int i = 0; i < s->np; i++) {
-    const sparam *p = &s->p[i];
+    sparam *p = &s->p[i];
     bool own = r && (r->set >> i & 1);
     if (is_tex(p->type)) {
       t3_texture *t = r && r->tex[p->off] ? r->tex[p->off] : s->gtex[p->off] ? s->gtex[p->off]
