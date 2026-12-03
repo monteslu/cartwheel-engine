@@ -1468,6 +1468,15 @@ void cw_pipeline_render(cw_tree *t, int w, int h, double alpha) {
   p->bd_env_n = 0;
   p->bd_env_warm_n = 0;
   p->post_warm_ran = false;
+#ifdef T3_BEGIN_FRAME
+  /* a new frame for three.c: what it checks once a frame (instanced meshes' culling spheres) is checked at the frame's
+   * first render, not at each of its passes (CW_TEST_T3_FRAME=0: no frames marked, every render checks as before) */
+  if (!p->backdrop_run) {
+    static int marked = -1;
+    if (marked < 0) { const char *e = getenv("CW_TEST_T3_FRAME"); marked = !(e && !atoi(e)); }
+    if (marked) t3_renderer_begin_frame(cw_render3d_renderer(t));
+  }
+#endif
   if (p->bd_frame && !p->backdrop_run) p->bd_frame(t, p, w, h, alpha);
   if (wgpu) {
     cw__pw_frame_begin();
