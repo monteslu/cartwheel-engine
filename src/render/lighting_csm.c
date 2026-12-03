@@ -42,8 +42,8 @@ struct cw__csm {
   float near, far;
   float dir[4], color[4], bias[4];
   float wdir[3]; /* the direction to the sun in world space (a capture's camera turns it into its view space) */
-  uint64_t key[4];
-  bool valid[4];
+  uint64_t key[4], ckey[4]; /* each cascade's matrix key and the casters' key it was drawn with */
+  bool valid[4], ckey_ok[4]; /* (ckey_ok: the casters were keyed the frame it was drawn) */
   int rendered;
   /* the shadow casters' key, once a frame (split screen fits the cascades once a
    * view; the casters are the same for every view) */
@@ -54,12 +54,14 @@ struct cw__csm {
 static void cmd_csm_test(int argc, const char **argv, cw_reply *r);
 static int32_t culled_dbg; /* the last frame's cascades drawn with their casters culled to the read box */
 static int32_t caster_draws_dbg; /* and the draws of their casters */
+static uint32_t caster_walks_dbg; /* (cw.csm.caster_walks: the frames the casters were walked for their key) */
 cw__csm *cw__csm_new(void) {
   static bool cmd;
   if (!cmd) {
     cmd = true;
     cw_debug_i32("cw.csm.box_culled", &culled_dbg);
     cw_debug_i32("cw.csm.caster_draws", &caster_draws_dbg);
+    cw_debug_u32("cw.csm.caster_walks", &caster_walks_dbg);
     cw_debug_command("csm_test", "csm_test [rect_clear|cull_square|clear_near|cull_shift 0|1 | off]: the sun's cascade test switches (timing A/B and gate controls): each cascade's quarter cleared by a draw, the casters culled by the cascade's whole square, the atlas cleared to the near depth, the cull box moved aside by its width", cmd_csm_test);
   }
   cw__csm *c = cw_calloc(1, sizeof *c, CW_MEM_RENDER);
@@ -244,14 +246,25 @@ static uint64_t mixf(uint64_t h, float f) {
 }
 
 /* every shadow caster's state (r187 renders the cascades every frame; a
- * cascade is redrawn here when this or its matrix changed) */
+ * cascade is redrawn here when this or its matrix changed). A world matrix is keyed by three.c's count of its
+ * recomputations (_world_version: every path that changes it moves it), a skeleton's by its bones'.
+ * CW_TEST_CSM_KEY_FLOATS=1: the matrices' sixteen floats each, as before (the timing check's control);
+ * CW_TEST_CSM_KEY_STALE=1: the casters' key never changes (gate csm-key's control: a moving caster's shadow freezes). */
+static bool key_floats(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_CSM_KEY_FLOATS"); v = e && atoi(e); }
+  return v;
+}
 static uint64_t casters_key(const t3_object *o, uint64_t h) {
   if (!o->visible) return h;
   if ((o->type == T3_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SKINNED_MESH || o->type == T3_BATCHED_MESH) && o->cast_shadow) {
     const t3_mesh *m = (const t3_mesh *)o;
     h = mix64(h, (uint64_t)(uintptr_t)o);
     if (o->type == T3_BATCHED_MESH) h = mix64(h, cw__batched_key((const t3_batched_mesh *)o));
-    for (int i = 0; i < 16; i++) h = mixf(h, o->matrix_world.e[i]);
+    if (key_floats())
+      for (int i = 0; i < 16; i++) h = mixf(h, o->matrix_world.e[i]);
+    else
+      h = mix64(h, o->_world_version);
     if (m->geometry) h = mix64(mix64(h, (uint64_t)(uintptr_t)m->geometry), m->geometry->version);
     for (int i = 0; i < m->material_count; i++)
       if (m->materials[i]) h = mix64(h, m->materials[i]->version);
@@ -262,8 +275,12 @@ static uint64_t casters_key(const t3_object *o, uint64_t h) {
     if (o->type == T3_SKINNED_MESH) {
       const t3_skinned_mesh *sm = (const t3_skinned_mesh *)o;
       if (sm->skeleton)
-        for (int b = 0; b < sm->skeleton->bone_count; b++)
-          for (int i = 0; i < 16; i++) h = mixf(h, sm->skeleton->bones[b]->matrix_world.e[i]);
+        for (int b = 0; b < sm->skeleton->bone_count; b++) {
+          if (key_floats())
+            for (int i = 0; i < 16; i++) h = mixf(h, sm->skeleton->bones[b]->matrix_world.e[i]);
+          else
+            h = mix64(mix64(h, (uint64_t)(uintptr_t)sm->skeleton->bones[b]), sm->skeleton->bones[b]->_world_version);
+        }
     }
     for (int i = 0; i < m->morph_influence_count; i++) h = mixf(h, m->morph_influences[i]);
   }
@@ -363,12 +380,10 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   t3_mat4_multiply(&cam_to_light, &orient_inv, &cam->base.matrix_world);
   float bias = ls ? ls->bias : 0, nbias = ls ? ls->normal_bias : 0;
   float snear = ls && ls->camera ? ls->camera->near : 0.5f, sfar = ls && ls->camera ? ls->camera->far : 500;
-  if (c->casters_frame != ctx->frame + 1 || c->casters_pipe != ctx->pipeline) {
-    c->casters = casters_key(&ctx->scene3d->base, 1469598103934665603ull);
-    c->casters_frame = ctx->frame + 1;
-    c->casters_pipe = ctx->pipeline;
-  }
-  uint64_t ck = c->casters;
+  /* the casters' key, walked once a frame and only when a cascade's matrix held still (a cascade that moved is redrawn
+   * whatever its casters did: with the view moving every cascade usually does, and the walk of a city's casters is
+   * skipped) */
+  bool ck_now = c->casters_frame == ctx->frame + 1 && c->casters_pipe == ctx->pipeline;
   bool webgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   /* two rounds: the first finds which cascades are redrawn (their light matrix or a caster changed), the second draws
    * them. On WebGPU a pass clears its whole attachment, so a cascade redrawn alone clears its quarter by drawing the far
@@ -428,10 +443,18 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     t3_mat4_multiply(&m, &t, &oc->matrix_world_inverse);
     t3_mat4_multiply(&t, &qm, &m);
     memcpy(c->mats[i], t.e, sizeof c->mats[i]);
-    uint64_t key = ck;
+    uint64_t key = 1469598103934665603ull;
     for (int k = 0; k < 16; k++) key = mixf(key, t.e[k]);
     if (round == 0) {
-      redraw[i] = !(c->valid[i] && c->key[i] == key);
+      bool same = c->valid[i] && c->key[i] == key;
+      if (same && !ck_now) {
+        c->casters = cw_test_env("CW_TEST_CSM_KEY_STALE") ? 1 : casters_key(&ctx->scene3d->base, 1469598103934665603ull);
+        c->casters_frame = ctx->frame + 1;
+        c->casters_pipe = ctx->pipeline;
+        ck_now = true;
+        caster_walks_dbg++;
+      }
+      redraw[i] = !(same && c->ckey_ok[i] && c->ckey[i] == c->casters);
       redraws += redraw[i];
       continue;
     }
@@ -502,6 +525,9 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     cw__render_shadow_depth(ctx->renderer, ctx->scene3d, oc, &et);
     draws += t3_renderer_info(ctx->renderer)->calls - calls0;
     c->key[i] = key;
+    /* (a cascade drawn while its matrix moved has no casters' key of its own: the first frame it holds still keys
+     * them and draws it once more) */
+    c->ckey[i] = c->casters, c->ckey_ok[i] = ck_now;
     /* (not kept from the renderer's first frame: three.c's GL depth pass filled no
      * camera for casters drawn before its first scene render, so the map was
      * empty; the next frame draws it again) */
