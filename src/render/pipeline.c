@@ -645,7 +645,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * them draws colour but a bloom whose composite is fused there too), one full-frame blend fewer. With bloom (Low) the
    * glow is gathered from the scene before the fog, the composite adds it after */
   /* (only in a run that drew its own view: split screen's shared post has no one camera or depth for it) */
-  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && cw__quality_fused_post() &&
+  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && !p->se_on && cw__quality_fused_post() &&
       fx_post_adjacent_but(p, fg, tm, p->fuse_bloom ? bl : -1)) {
     p->fuse_fog_tm = true;
     fuse_off(p, fg);
@@ -654,7 +654,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * scene (a display luma approximated from each read), one full-frame pass fewer. With bloom's composite fused in
    * (Low) each read FXAA blends takes the glow at the pixel (the glow is smooth over FXAA's few pixels). Not with the
    * distortion fused in (FXAA reads its neighbours, which it would have to be worked out for too) */
-  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && cw__quality_fused_post() &&
+  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && !p->se_on && cw__quality_fused_post() &&
       post_adjacent(p, tm, aa)) {
     p->fuse_aa_tm = true;
     fuse_off(p, aa);
@@ -676,6 +676,13 @@ void cw_pipeline_set_scene_grade(cw_pipeline *p, const char *glsl, const char *w
   if (glsl && wgsl) p->sg_glsl = strdup(glsl), p->sg_wgsl = strdup(wgsl);
   else if (glsl || wgsl) cw_error("cw_pipeline_set_scene_grade: give both the GLSL and the WGSL function (the grade is off)");
   p->sg_gen++;
+}
+void cw_pipeline_set_scene_exposure(cw_pipeline *p, const float rgb[3]) {
+  if (!p) return;
+  bool was = p->se_on;
+  p->se_on = rgb != NULL;
+  if (rgb) memcpy(p->se, rgb, sizeof p->se);
+  if (was != p->se_on) p->sg_gen++; /* (the tonemap programs that carry it are built again) */
 }
 void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]) {
   if (!p) return;

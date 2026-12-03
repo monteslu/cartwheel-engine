@@ -1,10 +1,13 @@
-// The app's scene grade inside the tonemap pass (cw_pipeline_set_scene_grade) draws the picture the same grade draws as
-// a POST pass of the app's own between bloom and the tone curve: native post_scene_grade, GL and WebGPU, frame 60.
+// The app's scene exposure (cw_pipeline_set_scene_exposure, read by bloom and the tonemap pass) and scene grade inside
+// the tonemap pass (cw_pipeline_set_scene_grade) draw the picture the same scale and grade draw as POST passes of the
+// app's own (the scale before bloom, the grade between bloom and the tone curve): native post_scene_grade, GL and WebGPU,
+// frame 60.
 //   - fused (SG_MODE=fused) against the pass (SG_MODE=pass): at most MAX_GT2 of the pixels over 2/255, none over 16/255;
-//   - fused: one POST pass fewer than the pass (the app's grade), and bloom's composite inside the tonemap pass
+//   - fused: two POST passes fewer than the passes (the app's exposure and grade), and bloom's composite inside the tonemap pass
 //     (the pipeline command's fuse_bloom; the pass keeps it apart);
 //   - the grade is visible (no grade, SG_MODE=none, against the pass: over MIN_VISIBLE of the pixels by over 16/255).
-// CONTROL: the tonemap pass with the grade left out (CW_TEST_SCENE_GRADE=skip) must break the first bound.
+// CONTROLS: the tonemap pass with the grade left out (CW_TEST_SCENE_GRADE=skip), and with the exposure left out of its
+// read (CW_TEST_SCENE_EXPOSURE=skip), must each break the first bound.
 //
 //   node tests/post-scene-grade.mjs [--gpus gl,webgpu]
 import { spawn } from 'node:child_process';
@@ -57,23 +60,26 @@ for (const gpu of GPUS) {
   const fused = await run(gpu, 'fused', { SG_MODE: 'fused' });
   const none = await run(gpu, 'none', { SG_MODE: 'none' });
   const ctl = await run(gpu, 'control', { SG_MODE: 'fused', CW_TEST_SCENE_GRADE: 'skip' });
+  const ctl2 = await run(gpu, 'control-exposure', { SG_MODE: 'fused', CW_TEST_SCENE_EXPOSURE: 'skip' });
   const problems = [];
   const d = diffImages(ref.img, fused.img);
   if (!d.comparable) problems.push(`fused and pass pictures not comparable: ${d.reason}`);
   else if (d.gt2 > MAX_GT2 || d.gt16 > 0) problems.push(`fused against the pass: ${(d.gt2 * 100).toFixed(3)}% of pixels over 2/255, ${(d.gt16 * 100).toFixed(3)}% over 16/255 (max ${d.max})`);
-  if (!ref.post.includes('sg_grade')) problems.push(`the reference ran no sg_grade pass (${ref.post.join(' ')})`);
-  if (fused.post.includes('sg_grade')) problems.push('the fused run ran an sg_grade pass');
-  if (!(fused.post.length <= ref.post.length - 1)) problems.push(`fused ran ${fused.post.length} post passes, the pass ${ref.post.length}`);
+  if (!ref.post.includes('sg_grade') || !ref.post.includes('sg_expose')) problems.push(`the reference lacks its sg_expose or sg_grade pass (${ref.post.join(' ')})`);
+  if (fused.post.includes('sg_grade') || fused.post.includes('sg_expose')) problems.push('the fused run ran an sg_ pass');
+  if (!(fused.post.length <= ref.post.length - 2)) problems.push(`fused ran ${fused.post.length} post passes, the pass ${ref.post.length}`);
   if (!(fused.rep.fuse_bloom && fused.rep.scene_grade)) problems.push(`fused run: fuse_bloom ${fused.rep.fuse_bloom}, scene_grade ${fused.rep.scene_grade} (bloom's composite not in the tonemap pass)`);
   if (ref.rep.fuse_bloom) problems.push('the reference fused bloom\'s composite past its grade pass');
   const v = diffImages(ref.img, none.img);
   if (!(v.gt16 > MIN_VISIBLE)) problems.push(`the grade is hardly visible: ${(v.gt16 * 100).toFixed(2)}% of pixels change by over 16/255 without it`);
   const c = diffImages(ref.img, ctl.img);
   if (!(c.gt2 > MAX_GT2 || c.gt16 > 0)) problems.push('CONTROL PASSED: the tonemap pass without the grade matches the pass, the check sees nothing');
+  const c2 = diffImages(ref.img, ctl2.img);
+  if (!(c2.gt2 > MAX_GT2 || c2.gt16 > 0)) problems.push('CONTROL PASSED: the tonemap pass without the exposure matches the passes, the check sees nothing');
   if (problems.length) {
     fail++;
     console.log(`FAIL post-scene-grade ${gpu}\n  ${problems.join('\n  ')}`);
   } else
-    console.log(`ok   post-scene-grade ${gpu}: fused vs pass ${(d.gt2 * 100).toFixed(4)}% over 2/255 (max ${d.max}); post passes ${ref.post.length} -> ${fused.post.length}; grade changes ${(v.gt16 * 100).toFixed(1)}%; control ${(c.gt16 * 100).toFixed(1)}% over 16/255`);
+    console.log(`ok   post-scene-grade ${gpu}: fused vs pass ${(d.gt2 * 100).toFixed(4)}% over 2/255 (max ${d.max}); post passes ${ref.post.length} -> ${fused.post.length}; grade changes ${(v.gt16 * 100).toFixed(1)}%; controls ${(c.gt16 * 100).toFixed(1)}% and ${(c2.gt16 * 100).toFixed(1)}% over 16/255`);
 }
 process.exit(fail ? 1 : 0);

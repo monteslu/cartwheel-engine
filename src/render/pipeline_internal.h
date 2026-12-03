@@ -183,6 +183,9 @@ struct cw_pipeline {
   char *sg_glsl, *sg_wgsl;
   uint32_t sg_gen;
   float sg_params[8];
+  /* the app's scene exposure (cw_pipeline_set_scene_exposure): an rgb scale before bloom; se_on when set */
+  bool se_on;
+  float se[3];
   const cw_rt *bloom_glow;   /* fuse_bloom: bloom's glow, released by the tonemap pass */
   float bloom_texel[2], bloom_norm;
   /* backdrops (src/render/backdrop.c, cartwheel/backdrop.h): bd_frame renders this frame's pictures at the start of

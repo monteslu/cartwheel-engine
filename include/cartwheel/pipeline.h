@@ -242,6 +242,7 @@ typedef struct cw_post_settings {
   int msaa;                 /* samples on the scene pass (0, 2, 4, 8; clamped to GL_MAX_SAMPLES; WebGPU
                              * multisamples 4x for any of 2-8); 0 */
   bool depth_prepass;       /* depth-only pass before the scene (early-z for heavy shaders) */
+  int depth_prepass_layers; /* the layers the depth prepass draws, in place of the camera's (0: what the camera draws): the big occluders alone, say */
   bool occlusion_cull;      /* WebGPU: objects hidden behind the depth of the last frames are not drawn (occlusion.c) */
   bool fuse_distortion;     /* false: heat haze and shockwaves bend the frame inside the tonemap pass (opt in: bloom
                              * then glows from the unbent frame) instead of a full-frame pass of their own */
@@ -461,7 +462,7 @@ bool cw_pipeline_set_pass_enabled(cw_pipeline *p, const char *name, bool on);
 /* Whether a pass of that name is registered (enabled or not). */
 bool cw_pipeline_has_pass(cw_pipeline *p, const char *name);
 
-#define CW_HAS_SCENE_GRADE 1 /* (for code that builds against engines before it) */
+#define CW_HAS_SCENE_GRADE 1 /* (for code that builds against engines before it: the scene grade and the scene exposure) */
 /* A scene-linear grade of the app's, run by the tonemap pass on each pixel before its tone curve (after the exposure
  * the app's passes applied and bloom's composite, before the curve's own exposure): one full-frame pass fewer than an
  * app pass of its own (POST phase, between bloom and tonemap), and bloom's composite can then go into the tonemap pass
@@ -477,6 +478,16 @@ bool cw_pipeline_has_pass(cw_pipeline *p, const char *name);
 void cw_pipeline_set_scene_grade(cw_pipeline *p, const char *glsl, const char *wgsl);
 /* The scene grade's parameters (u_sg0 = a, u_sg1 = b; NULL leaves that one as it was; both start at zero). */
 void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]);
+
+/* An exposure of the app's (a scale per channel: an exposure times a white balance) applied to the scene's colour
+ * before bloom, so bloom's threshold sees the exposed picture: bloom's first level and its composite read the scene
+ * times it, and so does the tonemap pass (the scene's value rounded as an RGBA16F target holds it). The picture of an
+ * app POST pass of its own that writes max(colour, 0) x rgb before bloom, one full-frame pass fewer (bloom's glow,
+ * at half size, takes the scale before its bilinear reads instead of after them: a rounding difference). NULL
+ * removes it. The PostProcess exposure still applies in the tone curve, after bloom. Automatic exposure measures the
+ * scene before this scale. With it set, the Low and Very Low presets keep FXAA and the height fog in passes of their
+ * own. */
+void cw_pipeline_set_scene_exposure(cw_pipeline *p, const float rgb[3]);
 
 /* Settings (read/write). A PostProcess node in the tree overwrites them every
  * frame: set its properties instead when there is one. */

@@ -1,6 +1,9 @@
 /* post_scene_grade: an app's scene-linear grade run by the tonemap pass (cw_pipeline_set_scene_grade) against the same
  * grade in a POST pass of the app's own between bloom and the tone curve (tests/post-scene-grade.mjs).
  *
+ * With it, an exposure of the app's before bloom (cw_pipeline_set_scene_exposure, a cooler white balance at 1.6x)
+ * against the same scale in a pass of its own before bloom (POST, order 280).
+ *
  * The scene is scene3d's level (lit crates, a ball, a floor) with an HDR PostProcess, bloom from a low threshold and
  * the ACES Filmic curve. The grade: contrast around middle grey, saturation, a tint across the picture (left cool,
  * right warm) and a vignette, with its strengths in the grade's parameters.
@@ -10,6 +13,7 @@
  *   SG_MODE=pass             the grade in a pass of its own (POST, order 400): the reference picture
  *   SG_MODE=none             no grade
  *   CW_TEST_SCENE_GRADE=skip (engine) the tonemap pass leaves the grade out: the gate's control
+ *   CW_TEST_SCENE_EXPOSURE=skip (engine) the tonemap pass leaves the exposure out of its read: the second control
  * Debug fields: sg.mode (0 fused, 1 pass, 2 none), sg.post_passes (POST passes that ran as passes of their own, fused
  * ones not counted). */
 #include <stdio.h>
@@ -24,6 +28,7 @@
 
 static int32_t mode, post_passes;
 static const float PARAMS[4] = { 1.25f, 1.4f, 0.35f, 0.22f }; /* contrast, saturation, tint, vignette */
+static const float EXPOSURE[3] = { 1.5f, 1.6f, 1.75f };
 
 #define GRADE_BODY_GLSL                                                                     \
   "  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"                                  \
@@ -76,6 +81,28 @@ static void grade_pass(cw_pass_ctx *ctx, void *u) {
   cw_pass_fullscreen();
 }
 
+/* the exposure as a pass of its own (the reference): max(colour, 0) x the scale */
+static const char *EXP_GLSL = "uniform sampler2D u_src; uniform vec4 u_e;\nout vec4 o;\n"
+                              "void main() { vec4 s = texture(u_src, v_uv); o = vec4(max(s.rgb, vec3(0.0)) * u_e.rgb, s.a); }\n";
+static const char *EXP_WGSL = "struct U { u_e: vec4f };\n@group(0) @binding(0) var<uniform> u: U;\n"
+                              "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+                              "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+                              "  let s = textureSampleLevel(u_src, cw_nearest, uv, 0.0);\n"
+                              "  return vec4f(max(s.rgb, vec3f(0.0)) * u.u_e.rgb, s.a);\n}\n";
+static void expose_pass(cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  static unsigned prog;
+  bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
+  if (!prog) prog = wg ? cw_pass_program_wgsl("sg_expose", EXP_WGSL) : cw_pass_program("sg_expose", EXP_GLSL);
+  if (!prog) return;
+  cw_pass_bind_target(ctx, ctx->dst);
+  cw_pass_use(prog);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  if (!wg) cw_pass_uniform1i(prog, "u_src", 0);
+  cw_pass_uniform4f(prog, "u_e", EXPOSURE[0], EXPOSURE[1], EXPOSURE[2], 1);
+  cw_pass_fullscreen();
+}
+
 static void init(void *u) {
   (void)u;
   cw_debug_i32("sg.mode", &mode);
@@ -94,9 +121,13 @@ static void init(void *u) {
   if (mode == 0) {
     cw_pipeline_set_scene_grade(p, GRADE_GLSL, GRADE_WGSL);
     cw_pipeline_set_scene_grade_params(p, PARAMS, NULL);
-  } else if (mode == 1)
+    cw_pipeline_set_scene_exposure(p, EXPOSURE);
+  } else if (mode == 1) {
+    cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "sg_expose", .phase = CW_PHASE_POST, .order = 280, .reads = CW_RES_COLOR,
+                                             .writes = CW_RES_COLOR, .execute = expose_pass, .webgpu = true });
     cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "sg_grade", .phase = CW_PHASE_POST, .order = 400, .reads = CW_RES_COLOR,
                                              .writes = CW_RES_COLOR, .execute = grade_pass, .webgpu = true });
+  }
 }
 
 static void update(void *u, double dt) {

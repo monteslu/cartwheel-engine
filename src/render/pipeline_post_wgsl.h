@@ -537,11 +537,11 @@ WGSL_DECL WGSL_BL_PREFILTER = S(
   });
 
 WGSL_DECL WGSL_BL_DOWN = S(
-  struct U { u_thresh: vec4f, u_texel: vec2f, u_first: i32 };
+  struct U { u_thresh: vec4f, u_texel: vec2f, u_first: i32, u_pre: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
   fn tap(p: vec2f) -> vec3f {
-    let c = textureSampleLevel(u_src, cw_linear, p, 0.0).rgb;
+    let c = textureSampleLevel(u_src, cw_linear, p, 0.0).rgb * u.u_pre.rgb;
     return select(c, prefilter(c), u.u_first != 0);
   }
   fn karis(a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec3f {
@@ -583,13 +583,14 @@ WGSL_DECL WGSL_BL_UP = S(
   });
 
 WGSL_DECL WGSL_BL_COMP = S(
-  struct U { u_thresh: vec4f, u_texel: vec2f, u_radius: f32, u_k: f32, u_norm: f32 };
+  struct U { u_thresh: vec4f, u_texel: vec2f, u_radius: f32, u_k: f32, u_norm: f32, u_pre: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
   @group(0) @binding(2) var u_bloom: texture_2d<f32>;
   fn B(p: vec2f) -> vec3f { return textureSampleLevel(u_bloom, cw_linear, p, 0.0).rgb; }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-    let c = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    let c0 = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    let c = vec4f(c0.rgb * u.u_pre.rgb, c0.a);
     let t = u.u_texel * u.u_radius;
     var s = B(uv) * 4.0;
     s += (B(uv + vec2f(-t.x, 0.0)) + B(uv + vec2f(t.x, 0.0)) + B(uv + vec2f(0.0, -t.y)) + B(uv + vec2f(0.0, t.y))) * 2.0;
