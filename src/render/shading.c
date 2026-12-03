@@ -17,7 +17,7 @@ static int rank_of(const char *p) {
   for (size_t i = 0; i < sizeof surface / sizeof surface[0]; i++)
     if (!strcmp(p, surface[i])) return 0;
   if (!strcmp(p, "cluster") || !strcmp(p, "clusteries")) return 1;
-  if (!strcmp(p, "gi") || !strcmp(p, "gibuf") || !strcmp(p, "gimrt")) return 3;
+  if (!strcmp(p, "gi") || !strcmp(p, "gibuf") || !strcmp(p, "gimrt") || !strcmp(p, "gimrta")) return 3;
   return 2;
 }
 static int part_cmp(const void *a, const void *b) {
@@ -158,7 +158,7 @@ static void reinstall(t3_renderer *r, const char *name) {
 static const struct { const char *part, *module; } ENGINE_PARTS[] = {
   { "cluster", "render" }, { "clusteries", "render" }, { "csm", "render" }, { "plain", "render" }, { "foliage", "render" },
   { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render" }, { "velbuf", "render" }, { "hfog", "fog" },
-  { "meshdecal", "fx" }, { "gi", "gi" }, { "gibuf", "gi" }, { "gimrt", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
+  { "meshdecal", "fx" }, { "gi", "gi" }, { "gibuf", "gi" }, { "gimrt", "gi" }, { "gimrta", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
   { "terrainfxmin", "terrain" }, { "terrainfar", "terrain" }, { "water", "water" }, { "waterlow", "water" }, { "waterline", "waterline" },
 };
@@ -502,7 +502,7 @@ void cw_shading_remove(t3_material *m, const char *name) {
  * program; from a caster, only when it moves nothing. A program with a part the material lacks is never taken. */
 static int drop_cost(const char *p, bool caster) {
   static const struct { const char *part; int cost; } LOOK[] = {
-    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "hfog", 2 },
+    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "gimrta", 2 }, { "hfog", 2 },
   };
   for (size_t i = 0; i < sizeof LOOK / sizeof LOOK[0]; i++)
     if (!strcmp(LOOK[i].part, p)) return caster ? 0 : LOOK[i].cost;

@@ -16,6 +16,7 @@
 #include "cartwheel/scene.h"
 #include "pipeline_internal.h"
 #include "quality_internal.h"
+#include "fsr1_internal.h"
 
 /* the platform (src/platform): the scene's share of the output, and the output's size */
 void cw__render_scale_apply(float s);
@@ -28,13 +29,14 @@ static const float RES[] = { 0.5f, 0.6f, 2.0f / 3.0f, 0.75f, 0.85f, 1.0f };
 enum { RES_N = 6, RES_100 = CW_GFX_RES_100 };
 enum { SH_MIN = CW_GFX_SHADOWS_MINIMAL, SH_LOW, SH_MEDIUM, SH_HIGH, SH_ULTRA, SH_N };
 enum { AA_OFF = CW_GFX_AA_OFF, AA_FXAA, AA_SMAA, AA_FULL, AA_N };
-static const int VALUES[CW_GFX_ENGINE_COUNT] = { RES_N, 2, SH_N, AA_N, CW_QUALITY_COUNT };
+static const int VALUES[CW_GFX_ENGINE_COUNT] = { RES_N, 2, SH_N, AA_N, CW_QUALITY_COUNT, CW_UPSCALE_COUNT };
 static const char *const SETTING_NAMES[CW_GFX_ENGINE_COUNT] = { "Resolution", "Ambient occlusion", "Shadows", "Anti-aliasing",
-                                                                "Effects detail" };
+                                                                "Effects detail", "Upscaler" };
 static const char *const NAMES[CW_QUALITY_COUNT] = { "Very Low", "Low", "Medium", "High", "Ultra" };
 static const char *const ONOFF[2] = { "Off", "On" };
 static const char *const SHADOWS[SH_N] = { "Minimal", "Low", "Medium", "High", "Ultra" };
 static const char *const AAS[AA_N] = { "Off", "FXAA", "SMAA", "Full" };
+static const char *const UPSCALERS[CW_UPSCALE_COUNT] = { "Bicubic", "FSR 1" };
 
 /* each preset's settings: ssao, shadows, aa, effects (Resolution is the player's, never a preset's) */
 enum { P_SSAO, P_SHADOWS, P_AA, P_EFFECTS, P_N };
@@ -138,7 +140,7 @@ static struct {
   cw_quality_change_fn fn;
   void *fn_user;
 } Q = { .level = CW_QUALITY_HIGH, .budget = 19, .fail_rung = -1, .user_res = RES_100,
-        .v = { RES_100, 1, SH_HIGH, AA_FULL, CW_QUALITY_HIGH } };
+        .v = { RES_100, 1, SH_HIGH, AA_FULL, CW_QUALITY_HIGH, CW_UPSCALE_BICUBIC } };
 
 /* scopes (cw_quality_scope_push): caps on top of the player's settings, innermost last */
 enum { SCOPE_MAX = 4 };
@@ -152,13 +154,15 @@ static bool no_jump;  /* CW_TEST_QUALITY_NO_JUMP: Auto steps one rung at a time,
 /* a setting as drawn: the player's value, lowered by every scope that caps it */
 static int ev(int s) {
   int v = Q.v[s];
-  if (flat && s != CW_GFX_RESOLUTION) v = s == CW_GFX_SSAO ? 1 : s == CW_GFX_SHADOWS ? SH_HIGH : s == CW_GFX_AA ? AA_FULL : CW_QUALITY_HIGH;
+  if (flat && s != CW_GFX_RESOLUTION && s != CW_GFX_UPSCALER) v = s == CW_GFX_SSAO ? 1 : s == CW_GFX_SHADOWS ? SH_HIGH : s == CW_GFX_AA ? AA_FULL : CW_QUALITY_HIGH;
   for (int i = 0; i < n_scopes; i++)
     if (SCOPES[i].cap[s] >= 0 && v > SCOPES[i].cap[s]) v = SCOPES[i].cap[s];
   return v;
 }
 
 static void cmd_quality(int argc, const char **argv, cw_reply *r);
+/* FSR 1's parameters (the Upscaler setting's FSR 1): RCAS sharpness in stops as three.js and AMD default it */
+static cw_fsr1_params FSR = { .sharpness = 0.2f };
 static bool forced; /* CW_QUALITY (native): this preset whatever else asks */
 
 static bool env_on(const char *k) {
@@ -186,7 +190,9 @@ static void init_once(void) {
                    "quality [verylow|low|medium|high|ultra|auto|lock | set <setting> <value> | scope push <setting>=<cap>... | scope pop]: "
                    "the graphics settings (cartwheel/quality.h); settings and values (a name or its number): resolution 50|60|67|75|85|100 "
                    "(0-5), ssao off|on (0-1), shadows minimal|low|medium|high|ultra (0-4), aa off|fxaa|smaa|full (0-3), effects "
-                   "verylow|low|medium|high|ultra (0-4), or a game setting's name (spaces as _) and its value's label or number",
+                   "verylow|low|medium|high|ultra (0-4), upscaler bicubic|fsr1 (0-1), or a game setting's name (spaces as _) and its "
+                   "value's label or number | fsr <sharpness 0..2> [denoise 0|1]: FSR 1's RCAS | fsr_stage full|easu|input: what the "
+                   "upscale draws (a test's view of EASU alone, or the scene's own pixels 1:1 at the top-left)",
                    cmd_quality);
   cw__quality_menu_register();
 }
@@ -210,6 +216,17 @@ void cw_quality_scene_scale(float s) {
   scale_apply();
 }
 float cw_quality_scene_scale_get(void) { return scene_scale; }
+
+/* the upscale filter: the player's Upscaler, for the Resolution setting's scale only (a game's own scene_scale look
+ * keeps the plain filter it was made with) */
+cw_upscaler cw__quality_upscaler(void) {
+  if (scene_scale > 0) return CW_UPSCALE_BICUBIC;
+  return (cw_upscaler)CW_CLAMP(ev(CW_GFX_UPSCALER), 0, CW_UPSCALE_COUNT - 1);
+}
+const cw_fsr1_params *cw__quality_fsr1(void) { return &FSR; }
+bool cw__upscaler_jitter(void) { return false; } /* no temporal upscaler yet */
+void cw_quality_fsr_sharpness(float stops) { FSR.sharpness = CW_CLAMP(stops, 0.0f, 2.0f); }
+float cw_quality_fsr_sharpness_get(void) { return FSR.sharpness; }
 
 /* Auto and a saved choice locked out as in a deterministic run, for a test host (Chromium, wasmcart-native) that keeps its
  * real clock: Auto steps by how fast this machine ran, and a test's picture must not depend on that */
@@ -339,6 +356,7 @@ static const char *value_name(int s, int v) {
   case CW_GFX_SHADOWS: return SHADOWS[v];
   case CW_GFX_AA: return AAS[v];
   case CW_GFX_EFFECTS: return NAMES[v];
+  case CW_GFX_UPSCALER: return UPSCALERS[v];
   default: return Q.levers[s - CW_GFX_ENGINE_COUNT].values[v];
   }
 }
@@ -363,6 +381,11 @@ const char *cw_gfx_value_label(int s) {
 static void set_value(int s, int value) {
   value = CW_CLAMP(value, 0, cw_gfx_value_count(s) - 1);
   Q.chosen = true;
+  if (s == CW_GFX_UPSCALER) { /* the player's alone, as Resolution: no preset, Custom or Auto change follows */
+    Q.v[s] = (uint8_t)value;
+    changed();
+    return;
+  }
   if (s == CW_GFX_RESOLUTION) {
     Q.user_res = (uint8_t)value;
     if (Q.mode != MODE_AUTO || LADDER[Q.rung].res < 0) Q.v[s] = (uint8_t)value;
@@ -603,12 +626,12 @@ const char *cw_render_res_label(void) {
 /* The save word.
  *   v2 (written now): bits 0-2 = 7; bits 3-5 the choice (0..4 a preset, 5 Auto, 6 Custom); bits 6-8 Resolution;
  *   Auto: bits 9-12 the rung; Custom: bit 13 ambient occlusion, 14-16 shadows, 17-18 anti-aliasing, 19-21 effects,
- *   22-29 the game's levers (2 bits each). 30 bits.
+ *   22-29 the game's levers (2 bits each); bit 30 the Upscaler (any choice). 31 bits.
  *   Older words (read as before): 0 none, 1-4 Low..Ultra + 1, 5 Auto (its old ladder's rung in bits 3-5), 6 Custom
  *   (bits 3-5 resolution, 6 ssao, 7-8 shadows Low..Ultra, 9-10 aa Off/FXAA/SMAA, 11-12 effects Low..Ultra, 13-20 levers). */
 enum { W_V2 = 7, C_AUTO = 5, C_CUSTOM = 6 };
 uint32_t cw_quality_saved(void) {
-  uint32_t res = (uint32_t)Q.user_res << 6;
+  uint32_t res = (uint32_t)Q.user_res << 6 | (uint32_t)(Q.v[CW_GFX_UPSCALER] & 1) << 30;
   if (Q.mode == MODE_AUTO) { /* a rung still being retried is not saved; a game's own Auto default counts once it has stepped */
     int rung = CW_MIN(Q.rung + Q.retrying, LADDER_N - 1);
     return Q.chosen || rung > 0 ? W_V2 | (uint32_t)C_AUTO << 3 | res | (uint32_t)rung << 9 : 0;
@@ -650,6 +673,7 @@ void cw_quality_restore(uint32_t saved) {
   if (m == W_V2 || (v2_only && saved)) {
     uint32_t c = saved >> 3 & 7;
     restore_res((int)(saved >> 6 & 7));
+    Q.v[CW_GFX_UPSCALER] = (uint8_t)(saved >> 30 & 1);
     if (c < CW_QUALITY_COUNT) cw_quality_set((cw_quality)c, true);
     else if (c == C_AUTO) restore_auto((int)(saved >> 9 & 15));
     else if (c == C_CUSTOM) {
@@ -691,7 +715,7 @@ static bool same_name(const char *a, const char *b) {
   }
 }
 static int setting_by_name(const char *n) {
-  static const char *const short_names[CW_GFX_ENGINE_COUNT] = { "resolution", "ssao", "shadows", "aa", "effects" };
+  static const char *const short_names[CW_GFX_ENGINE_COUNT] = { "resolution", "ssao", "shadows", "aa", "effects", "upscaler" };
   for (int i = 0; i < CW_GFX_ENGINE_COUNT; i++)
     if (same_name(n, short_names[i]) || same_name(n, SETTING_NAMES[i])) return i;
   for (int i = 0; i < Q.n_levers; i++)
@@ -730,6 +754,18 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
       }
     } else if (!strcasecmp(argv[1], "lock")) {
       cw__quality_lock();
+    } else if (!strcasecmp(argv[1], "fsr")) { /* fsr <sharpness> [denoise] */
+      if (argc > 2) cw_quality_fsr_sharpness((float)atof(argv[2]));
+      if (argc > 3) FSR.denoise = atoi(argv[3]) != 0;
+    } else if (!strcasecmp(argv[1], "fsr_stage")) {
+      const char *st = argc > 2 ? argv[2] : "";
+      int v = !strcasecmp(st, "full") ? CW_FSR1_STAGE_FULL : !strcasecmp(st, "easu") ? CW_FSR1_STAGE_EASU
+            : !strcasecmp(st, "input") ? CW_FSR1_STAGE_INPUT : -1;
+      if (v < 0) {
+        cw_reply_error(r, "quality fsr_stage full|easu|input");
+        return;
+      }
+      FSR.stage = v;
     } else if (!strcasecmp(argv[1], "scope")) { /* scope push <setting>=<cap> ... | scope pop */
       if (argc > 2 && !strcasecmp(argv[2], "pop")) cw_quality_scope_pop();
       else if (argc > 3 && !strcasecmp(argv[2], "push")) {
@@ -760,7 +796,7 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
       int s = argc > 3 ? setting_by_name(argv[2]) : -1;
       int v = s >= 0 ? value_by_name(s, argv[3]) : -1;
       if (s < 0 || v < 0) {
-        cw_reply_error(r, "quality set <resolution|ssao|shadows|aa|effects|a game setting> <value>");
+        cw_reply_error(r, "quality set <resolution|ssao|shadows|aa|effects|upscaler|a game setting> <value>");
         return;
       }
       bool was_chosen = Q.chosen;
@@ -782,7 +818,9 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
                   cw_quality_label(), NAMES[Q.level], cw_quality_is_auto() ? "true" : "false", Q.rung, locked() ? "true" : "false",
                   (double)cw_quality_auto_cost(), Q.gpu_timed ? "true" : "false", cw_quality_saved());
   for (int i = 0; i < cw_gfx_count(); i++) cw_reply_printf(r, "%s\"%s\":\"%s\"", i ? "," : "", cw_gfx_name(i), cw_gfx_value_label(i));
-  cw_reply_printf(r, "},\"particles\":%g,\"density\":%g,\"flat\":%s}", (double)fx()->particles, (double)fx()->density, flat ? "true" : "false");
+  cw_reply_printf(r, "},\"upscaler_drawn\":\"%s\",\"fsr_sharpness\":%g,\"fsr_denoise\":%s,\"fsr_stage\":%d,\"particles\":%g,\"density\":%g,\"flat\":%s}",
+                  UPSCALERS[cw__quality_upscaler()], (double)FSR.sharpness, FSR.denoise ? "true" : "false", FSR.stage,
+                  (double)fx()->particles, (double)fx()->density, flat ? "true" : "false");
 }
 
 /* ── scopes ───────────────────────────────────────────────────────── */

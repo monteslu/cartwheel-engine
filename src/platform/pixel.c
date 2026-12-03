@@ -24,7 +24,8 @@
  * the same scene target at a share of the output (scene_w x scene_h, any
  * size) and scales it up with a filter instead: Catmull-Rom (bicubic, five
  * bilinear taps), which keeps edges and text in the world sharper than
- * bilinear does. The UI always draws over it at the output's resolution, as
+ * bilinear does; or, with the Upscaler setting on FSR 1, AMD FidelityFX Super
+ * Resolution 1 (src/render/pipeline_fsr1.c: EASU, then RCAS). The UI always draws over it at the output's resolution, as
  * crisp UI does, so the HUD and menus never lose resolution. */
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 #include "internal.h"
 #include "cartwheel/core.h"
 #include "cartwheel/gl.h"
+#include "../render/fsr1_internal.h"
 #undef glBindFramebuffer /* this file binds the real window (0) */
 
 unsigned cw__gl_window_fbo; /* what framebuffer 0 means to engine GL code right now */
@@ -259,6 +261,18 @@ static void gl_draw(const gl_rt *src, GLuint dst, int dst_w, int dst_h, int x, i
   glUseProgram(0);
 }
 
+/* the scene scaled up into the whole window (the Resolution setting): the Upscaler setting's filter */
+static void gl_upscale(void) {
+  cw_platform *p = &cw__plat;
+  const cw_fsr1_params *f = cw__quality_fsr1();
+  if (f->stage == CW_FSR1_STAGE_INPUT) { /* a test: the scene's own pixels 1:1 at the top-left */
+    gl_draw(&g_scene, 0, p->px_w, p->px_h, 0, p->px_h - g_scene.h, 1);
+    return;
+  }
+  if (cw__quality_upscaler() == CW_UPSCALE_FSR1 && cw__fsr1_gl(g_scene.tex, 0, 0, 0, p->px_w, p->px_h, f)) return;
+  gl_draw_filtered(&g_scene, 0, 0, 0, p->px_w, p->px_h);
+}
+
 /* ── WebGPU ─────────────────────────────────────────────────────────── */
 
 #if CW_WGPU
@@ -453,6 +467,19 @@ static void wg_draw_filtered(const wg_rt *src, WGPUTextureView dst, int x, int y
   wgpuBindGroupRelease(bg);
 }
 
+/* the scene scaled up into the whole output (the Resolution setting): the Upscaler setting's filter */
+static void wg_upscale(void) {
+  cw_platform *p = &cw__plat;
+  WGPUTextureView out = cw__wgpu_output_view();
+  const cw_fsr1_params *f = cw__quality_fsr1();
+  if (f->stage == CW_FSR1_STAGE_INPUT) { /* a test: the scene's own pixels 1:1 at the top-left */
+    wg_draw(&w_scene, out, 0, 0, 1);
+    return;
+  }
+  if (cw__quality_upscaler() == CW_UPSCALE_FSR1 && cw__fsr1_wgpu(w_scene.view, out, 0, 0, p->px_w, p->px_h, f)) return;
+  wg_draw_filtered(&w_scene, out, 0, 0, p->px_w, p->px_h);
+}
+
 /* the view standing in for the window while the scene or the UI target draws */
 WGPUTextureView cw__pixel_wgpu_view(void) {
   return target == T_SCENE ? w_scene.view : target == T_UI ? w_ui.view : NULL;
@@ -498,7 +525,7 @@ void cw__pixel_ui_begin(void) {
   bool b = bars();
 #if CW_WGPU
   if (wgpu_on() && p->upscale) {
-    wg_draw_filtered(&w_scene, cw__wgpu_output_view(), 0, 0, p->px_w, p->px_h);
+    wg_upscale();
     target = T_OUT;
     scene_used = false;
     return;
@@ -517,7 +544,7 @@ void cw__pixel_ui_begin(void) {
   }
 #endif
   if (p->upscale) {
-    gl_draw_filtered(&g_scene, 0, 0, 0, p->px_w, p->px_h);
+    gl_upscale();
     cw__gl_window_fbo = 0;
     target = T_OUT;
     scene_used = false;
@@ -550,7 +577,7 @@ static void pixel_frame_end(void) {
   if (t == T_OUT && !scene_used) return;
 #if CW_WGPU
   if (wgpu_on()) {
-    if (t == T_SCENE && p->upscale) wg_draw_filtered(&w_scene, cw__wgpu_output_view(), 0, 0, p->px_w, p->px_h);
+    if (t == T_SCENE && p->upscale) wg_upscale();
     else if (t == T_SCENE) wg_draw(&w_scene, cw__wgpu_output_view(), p->view_x, p->view_y, p->k);
     else if (t == T_UI) wg_draw(&w_ui, cw__wgpu_output_view(), p->view_x, p->view_y, 1);
     scene_used = false;
@@ -558,7 +585,7 @@ static void pixel_frame_end(void) {
   }
 #endif
   int y_gl = p->px_h - p->view_y - p->view_h;
-  if (t == T_SCENE && p->upscale) gl_draw_filtered(&g_scene, 0, 0, 0, p->px_w, p->px_h);
+  if (t == T_SCENE && p->upscale) gl_upscale();
   else if (t == T_SCENE) gl_draw(&g_scene, 0, p->px_w, p->px_h, p->view_x, y_gl, p->k);
   else if (t == T_UI) gl_draw(&g_ui, 0, p->px_w, p->px_h, p->view_x, y_gl, 1);
   scene_used = false;
@@ -569,11 +596,13 @@ void cw__pixel_shutdown(void) {
   if (wgpu_on()) {
     wg_rt_free(&w_scene);
     wg_rt_free(&w_ui);
+    cw__fsr1_wgpu_shutdown();
     return;
   }
 #endif
   gl_rt_free(&g_scene);
   gl_rt_free(&g_ui);
+  cw__fsr1_gl_shutdown();
   if (g_prog) glDeleteProgram(g_prog);
   if (g_fprog) glDeleteProgram(g_fprog);
   g_fprog = 0;

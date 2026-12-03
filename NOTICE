@@ -119,6 +119,12 @@ temporal reprojection) followed in src/render/volumetric_fog.c; no code copied.
   The method is from B. Wronski, "Volumetric fog" (SIGGRAPH 2014) and
   S. Hillaire, "Physically based and unified volumetric rendering in Frostbite" (SIGGRAPH 2015).
 
+AMD FidelityFX Super Resolution 1 (FSR 1: EASU and RCAS, src/render/pipeline_fsr1.c, and the CPU version in
+tests/lib/fsr1-ref.mjs): ported from three.js r187's FSR1Node (examples/jsm/tsl/display/FSR1Node.js)
+  Copyright 2010-2026 three.js authors, MIT license. https://github.com/mrdoob/three.js
+  FSR 1: Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT license (the notice is in
+  src/render/pipeline_fsr1.c). https://github.com/GPUOpen-Effects/FidelityFX-FSR
+
 Water (src/water/): ported from three.js r186's Water, Water2, WaterMesh, Water2Mesh,
 Reflector, Refractor and ReflectorNode (examples/jsm/objects, src/nodes/utils)
   Copyright 2010-2026 three.js authors, MIT license. https://github.com/mrdoob/three.js

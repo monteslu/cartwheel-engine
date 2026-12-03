@@ -33,6 +33,7 @@ void cw__gi_wgpu_order(void) {
 static void untag_all(gi_tree *g) {
   for (int i = 0; i < g->mats.count; i++) {
     cw_shading_remove(g->mats.data[i], "gimrt");
+    cw_shading_remove(g->mats.data[i], "gimrta");
     cw_shading_remove(g->mats.data[i], "gi");
     t3_release(g->mats.data[i]);
   }
@@ -59,7 +60,8 @@ static void gtree_free(void *p) {
   cw_array_free(&g->probes);
   cw_array_free(&g->grids);
   cw__gi_grid_tree_free(g);
-  for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]), cw__rt_destroy(&g->mrt_full[k]);
+  for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]);
+  cw__rt_destroy(&g->mrt_full[0]), cw__rt_destroy(&g->mrt_full[1]);
   if (g->dummy) t3_release(g->dummy);
   if (g->dummy_cube) t3_release(g->dummy_cube);
   if (g->pmrem) t3_pmrem_generator_destroy(g->pmrem);
@@ -95,6 +97,7 @@ void cw__gi_untag_from(cw_tree *t, int n0) {
   if (!g || n0 < 0) return;
   for (int i = n0; i < g->mats.count; i++) {
     cw_shading_remove(g->mats.data[i], "gimrt");
+    cw_shading_remove(g->mats.data[i], "gimrta");
     cw_shading_remove(g->mats.data[i], "gi");
     t3_release(g->mats.data[i]);
   }
@@ -287,14 +290,21 @@ static bool surface_only(const char *ext) {
  * (CW_TEST_GI_TAG_NO_MEMO=1: every material decided again each frame, as before; the control of the tag-cost check in
  * tests/unit/test_shading_names.c) */
 enum { TAG_UNKNOWN = 0, TAG_HAS, TAG_ADD, TAG_ALONE, TAG_ALONE_WARN, TAG_MRT_FIX };
-/* (the verdict with the G-buffer as an MRT output of the scene pass and without: [mrt]; gimrt.mjs) */
-typedef struct tag_memo { unsigned epoch[2]; uint8_t verdict[2]; } tag_memo;
+/* (the verdict with the G-buffer as MRT outputs of the scene pass, none, one or two: [mrt]; gimrt.mjs, gimrta.mjs) */
+typedef struct tag_memo { unsigned epoch[3]; uint8_t verdict[3]; } tag_memo;
 static tag_memo *tmemo;
 static int tmemo_cap;
 static unsigned long tag_decisions; /* verdicts worked out from the name (cw__gi_tag_decisions) */
 unsigned long cw__gi_tag_decisions(void) { return tag_decisions; }
 
-static int tag_verdict(const t3_material *mat, bool mrt) {
+/* the MRT part for n outputs */
+static const char *const MRT_PART[3] = { NULL, "gimrt", "gimrta" };
+static void mrt_part_set(t3_material *mat, int n) {
+  for (int i = 1; i < 3; i++)
+    if (i != n) cw_shading_remove(mat, MRT_PART[i]);
+  if (n) cw_shading_add(mat, MRT_PART[n]);
+}
+static int tag_verdict(const t3_material *mat, int mrt) {
   static int no_memo = -1;
   if (no_memo < 0) { const char *e = getenv("CW_TEST_GI_TAG_NO_MEMO"); no_memo = e && atoi(e); }
   uint16_t id = mat->extension;
@@ -303,8 +313,10 @@ static int tag_verdict(const t3_material *mat, bool mrt) {
   tag_decisions++;
   int v;
   const char *ext = t3_material_get_extension(mat);
-  /* (the G-buffer's MRT part, gimrt, goes with gi while the scene pass writes the G-buffer, and comes off after) */
-  if (cw_shading_has(mat, "gi")) v = cw_shading_has(mat, "gimrt") == mrt ? TAG_HAS : TAG_MRT_FIX;
+  /* (the G-buffer's MRT part, gimrt or gimrta, goes with gi while the scene pass writes the G-buffer, and comes off
+   * after) */
+  if (cw_shading_has(mat, "gi"))
+    v = cw_shading_has(mat, "gimrt") == (mrt == 1) && cw_shading_has(mat, "gimrta") == (mrt == 2) ? TAG_HAS : TAG_MRT_FIX;
   /* a surface extension of its own (terrain) stays alone: only bare
    * materials, the lighting parts (clustered lights, the forward sun's
    * cascades), a lit mesh decal and skin shading compose with gi. */
@@ -352,12 +364,12 @@ static void tag_mesh(gi_tree *g, t3_mesh *m) {
   {
     for (int i = 0; i < m->material_count; i++) {
       t3_material *mat = m->materials[i];
+      if (mat && mat->type == T3_MESH_LAMBERT_MATERIAL && !mat->transparent && cw__gi_composes(mat)) g->lambert_seen = true;
       if (!mat || (mat->type != T3_MESH_STANDARD_MATERIAL && mat->type != T3_MESH_PHYSICAL_MATERIAL)) continue;
-      int v = tag_verdict(mat, g->mrt_on);
+      int v = tag_verdict(mat, g->mrt_n);
       if (v == TAG_HAS) continue;
       if (v == TAG_MRT_FIX) {
-        if (g->mrt_on) cw_shading_add(mat, "gimrt");
-        else cw_shading_remove(mat, "gimrt");
+        mrt_part_set(mat, g->mrt_n);
         continue;
       }
       if (v == TAG_ALONE || v == TAG_ALONE_WARN) {
@@ -378,7 +390,7 @@ static void tag_mesh(gi_tree *g, t3_mesh *m) {
         continue;
       }
       if (!cw_shading_add(mat, "gi")) continue;
-      if (g->mrt_on) cw_shading_add(mat, "gimrt");
+      if (g->mrt_n) cw_shading_add(mat, MRT_PART[g->mrt_n]);
       t3_retain(mat);
       cw_array_push(&g->mats, mat);
     }
@@ -428,9 +440,10 @@ void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc) {
   /* (a probe or grid entering: every material looked at again, so one the part cannot join is said) */
   bool lit = g->probes.count || g->grids.count;
   /* (the G-buffer moving between the scene pass's MRT output and a draw of its own: every material again) */
-  if (g->ix_scene != sc || g->ix_graph != t3_graph_version() || lit != g->ix_lit || g->mrt_on != g->ix_mrt) {
+  if (g->ix_scene != sc || g->ix_graph != t3_graph_version() || lit != g->ix_lit || g->mrt_n != g->ix_mrt) {
     g->ix_lit = lit;
-    g->ix_mrt = g->mrt_on;
+    g->ix_mrt = g->mrt_n;
+    g->lambert_seen = false;
     cw_array_clear(&g->ix);
     cw_array_clear(&g->ix_other);
     ix_walk(g, &sc->base);
@@ -486,14 +499,18 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
     }
     cw__gi_grids_sky_changed(g);
   }
-  /* the G-buffer from the scene pass's MRT output where it can (gi_mrt.c), decided by the frame's first view: the
-   * tagging below puts the gimrt part on the gi materials while it is on, and takes it off after */
+  /* the G-buffer from the scene pass's MRT outputs where it can (gi_mrt.c), decided by the frame's first view: the
+   * tagging below puts the gimrt part (with SSGI, gimrta: its diffuse colour too) on the gi materials while it is on,
+   * and takes it off after */
   bool want = ctx->settings->ssr || ctx->settings->ssgi;
-  /* (SSGI keeps the draws of its own: its diffuse colour is one, and the two must see the same surfaces) */
-  if (!later_view) g->mrt_on = ctx->settings->ssr && !ctx->settings->ssgi && cw__gi_mrt_possible(ctx);
-  if (g->mrt_on && g->mrt_hook != ctx->renderer) {
-    cw_shading_part(ctx->renderer, "gimrt", mrt_fill, NULL); /* (no values: the part only adds the program's output) */
-    cw_shading_part_batching(ctx->renderer, "gimrt", true);
+  /* (SSGI over Lambert materials: their G-buffer entries come only from the G-buffer's own draw, ssr.c) */
+  bool lambert_gbuf = ctx->settings->ssgi && g->lambert_seen && !cw__gi_no_lambert();
+  if (!later_view) g->mrt_n = want && !lambert_gbuf && cw__gi_mrt_possible(ctx) ? (ctx->settings->ssgi ? 2 : 1) : 0;
+  if (g->mrt_n && g->mrt_hook != ctx->renderer) {
+    for (int i = 1; i < 3; i++) {
+      cw_shading_part(ctx->renderer, MRT_PART[i], mrt_fill, NULL); /* (no values: the part only adds the outputs) */
+      cw_shading_part_batching(ctx->renderer, MRT_PART[i], true);
+    }
     g->mrt_hook = ctx->renderer;
   }
   /* materials appear as nodes enter: tag what is new (cheap: a walk of the
@@ -507,10 +524,9 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* the screen-space passes' G-buffer, after this frame's captures (ssr.c) */
   gi_view v = cw__gi_view(ctx);
   g->tagged_now = true;
-  if (g->mrt_on) {
-    /* (the scene pass writes it; cw__gi_mrt_resolve makes the half-size copy the screen-space passes read) */
-    g->gbuf_ok[v.k] = false;
-    g->albedo_ok[v.k] = ctx->settings->ssgi && cw__gi_gbuffer(ctx, g, &v, 2, true);
+  if (g->mrt_n) {
+    /* (the scene pass writes them; cw__gi_mrt_resolve makes the half-size copies the screen-space passes read) */
+    g->gbuf_ok[v.k] = g->albedo_ok[v.k] = false;
   } else {
     g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1, ctx->settings->ssgi);
     g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);

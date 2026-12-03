@@ -60,14 +60,19 @@ typedef struct gi_tree {
   uint32_t ix_graph;
   unsigned long ix_builds;
   bool ix_lit;                   /* a probe or grid was there when it was listed */
-  bool ix_mrt;                   /* mrt_on when it was listed */
-  /* The G-buffer as an MRT output of the scene pass (gimrt.mjs; cw__gi_mrt_*): mrt_on while this frame's views write
-   * it so (the gi materials carry gimrt), mrt_full[k] the full-size attachment view k's scene pass wrote, mrt_drawn[k]
-   * set when it did (the screen-space passes then read its half-size copy, gbuf[k]) */
-  bool mrt_on;
-  t3_renderer *mrt_hook;         /* the renderer the gimrt part's (empty) hook is on */
-  cw_rt mrt_full[CW_MAX_VIEWS];
-  bool mrt_drawn[CW_MAX_VIEWS];
+  int ix_mrt;                    /* mrt_n when it was listed */
+  /* an opaque Lambert material the G-buffer would hold was met when the scene was last listed or tagged: with SSGI the
+   * G-buffer is then a draw of its own (only that draw holds Lambert), not the scene pass's MRT outputs */
+  bool lambert_seen;
+  /* The G-buffer as MRT outputs of the scene pass (gimrt.mjs, gimrta.mjs; cw__gi_mrt_*): mrt_n the attachments this
+   * frame's views write so (0 none; 1 the G-buffer, the gi materials carry gimrt; 2 the G-buffer and SSGI's diffuse
+   * colour, they carry gimrta), mrt_full[a] attachment a, the scene target's size (a one-pass split screen's views
+   * each write their rectangle of it), mrt_seq counting the scene renders that wrote it and mrt_resolved[k] the one
+   * view k's half-size copies (gbuf[k], albedo[k]) were taken from */
+  int mrt_n;
+  t3_renderer *mrt_hook;         /* the renderer the gimrt parts' (empty) hooks are on */
+  cw_rt mrt_full[2];
+  unsigned mrt_seq, mrt_resolved[CW_MAX_VIEWS];
   t3_pmrem_generator *pmrem;
   t3_texture *dummy, *dummy_cube;
   const t3_texture *env_seen; /* scene.environment at the last frame */
@@ -128,11 +133,13 @@ const char *cw__gi_rt_name(const char *base, int k, char out[40]);
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert);
 /* the gi part composes with m's extension (none, the lighting parts, surfaces): cw__gi_tag's rule, for any material kind */
 bool cw__gi_composes(const t3_material *m);
+/* CW_TEST_SSGI_NO_LAMBERT=1: the G-buffer leaves Lambert out (the control of tests/ssgi-lambert.mjs) */
+bool cw__gi_no_lambert(void);
 void cw__gi_add_ssgi_pass(cw_pipeline *p);
-/* the G-buffer as an MRT output of the scene pass (gi_mrt.c): whether this frame's views can, and view v's half-size
- * copy of it (gbuf[k], gbuf_ok) once its scene pass wrote it */
+/* the G-buffer as MRT outputs of the scene pass (gi_mrt.c): whether this frame's views can, and view v's half-size
+ * copies of them (gbuf[k], gbuf_ok; albedo[k], albedo_ok with two) once its scene pass wrote them */
 bool cw__gi_mrt_possible(const cw_pass_ctx *ctx);
 bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
-void cw__gi_gbuf_drawn(void); /* (a draw of the scene of its own for the G-buffer, counted: gi.gbuf_draws) */
+void cw__gi_gbuf_drawn(void); /* (a draw of the scene of its own for the G-buffer or the diffuse colour, counted: gi.gbuf_draws) */
 
 #endif

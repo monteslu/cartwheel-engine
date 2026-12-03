@@ -5145,9 +5145,14 @@
     "note": "GL particles simulated in a fragment pass over float state textures instead of transform feedback (src/fx/particles3d.c): samples/fx_particles at frames 120 and 260 and samples/fx_sub_emitters at 200 natively on GL, every system's GPU alive count equal to the transform feedback run's (CW_TEST_PSYS_TF=1) and to the CPU's emission function, position sums and the picture as near to the WebGPU run's as the transform feedback run's, no transform feedback session (fx.feedback 0, the control run's 6); CONTROL: a frame early must fail the comparison; native GL and WebGPU"
   },
   {
+    "name": "hud-determinism",
+    "script": "tests/hud-determinism.mjs",
+    "note": "samples/arena_game (3D arena, moving player, physics crates, score and timer text) driven by its input script for 240 frames, four times on romdev (deterministic load) and four times natively: every run of a host matches its first byte for byte (pixels and debug fields). Controls: a run a frame shorter must differ; a one-level change of one pixel must not compare equal"
+  },
+  {
     "name": "gi-mrt",
     "script": "tests/gi-mrt.mjs",
-    "note": "the screen-space passes' G-buffer written by the scene pass as an MRT output (src/gi/gi_mrt.c), natively on GL and WebGPU: samples/gi_room over 60 frames writes it in every scene pass (gi.mrt_passes) and never draws the scene again for it (gi.gbuf_draws 0), with the picture within 1% of pixels (over 16 levels) of the G-buffer drawn on its own. Controls: CW_TEST_GI_MRT=0 (drawn on its own, as before) counts G-buffer draws; the room without SSR, probes or grid (GI_NONE=1) is further than the bound"
+    "note": "the screen-space passes' G-buffer (and SSGI's diffuse colour) written by the scene pass as MRT outputs (src/gi/gi_mrt.c), natively on GL and WebGPU: samples/gi_room over 60 frames, with SSR and SSGI and with SSR alone (GI_SSGI=0), writes it in every scene pass (gi.mrt_passes) and never draws the scene again for it (gi.gbuf_draws 0), with the picture within 1% of pixels (over 16 levels) of the G-buffer drawn on its own. Controls: CW_TEST_GI_MRT=0 (drawn on its own, as before) counts G-buffer draws; the room without SSR, probes or grid (GI_NONE=1) is further than the bound"
   },
   {
     "name": "velocity-objects",
@@ -5797,6 +5802,11 @@
     "name": "fx-distort-fringe",
     "script": "tests/distort-fringe.mjs",
     "note": "distortion is colourless on romdev, GL and WebGPU: the pixels the haze, ring and lens change hold colours the unbent frame has nearby (no rainbow fringe); control: red and blue moved 3 pixels apart must fail the same measure"
+  },
+  {
+    "name": "fsr1",
+    "script": "tests/fsr1.mjs",
+    "note": "the Upscaler setting's FSR 1 on fsr1_check's test image (hard edges at angles, one-pixel lines, a zone plate) at Resolution 50% and 67%, natively and on romdev, GL and WebGPU: EASU alone and RCAS of the GPU's EASU frame within 2/255 of a CPU version of the same math on 99.9% of the pixels (mean under 0.25/255), the chain's mean under 0.25/255, the HUD panel identical to the 100% frame; controls: plain bilinear and the Bicubic upscaler against the CPU EASU, EASU alone against the sharpened frame, and a HUD drawn into the scene before the upscale (hud_early 1) must each fail"
   },
   {
     "name": "overlay-full-res",

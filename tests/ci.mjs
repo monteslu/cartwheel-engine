@@ -104,6 +104,7 @@ export const LOCAL_ONLY = {
   'fx-distort-regions': 'the pinned GPU sandbox (renders on GL and WebGPU and diffs them)',
   'fx-distort-fringe': 'romdev (fx_distort\'s cart on GL and WebGPU)',
   'overlay-full-res': 'romdev (overlay_full_res\'s cart on GL and WebGPU)',
+  fsr1: 'reads pixels of native and romdev runs of fsr1_check on the test GPU (GL and WebGPU) against a CPU version of FSR 1',
   'loading-phase': 'romdev (loading_phase\'s cart on GL and WebGPU)',
   'touch-host-pad': 'romdev (input_demo\'s cart on GL and WebGPU)',
   'decal-first-image': 'romdev (frame timing of decal_late\'s cart on the test GPU, GL and WebGPU)',

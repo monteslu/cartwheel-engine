@@ -12,6 +12,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 #include "pipeline_internal.h"
+#include "fsr1_internal.h"
 #include "view_layers.h"
 #include "quality_internal.h"
 #include "shadow_cull.h"
@@ -1791,7 +1792,8 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
 
   /* TAA jitter + camera matrices (offscreen only: the direct path leaves the
    * camera exactly as three.c's own path does) */
-  bool taa = offscreen && s->taa && !post_run;
+  /* the jitter: TAA's, or a temporal upscaler's (fsr1_internal.h cw__upscaler_jitter; none yet) */
+  bool taa = offscreen && (s->taa || cw__upscaler_jitter()) && !post_run;
   if (offscreen && !post_run) {
     mat4_from_camera(&ctx);
     if (mode == RUN_ARRAY) ctx.prev_view_proj = ctx.view_proj; /* each view's own, as its passes run (array_view) */
@@ -1802,7 +1804,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     } else if (!p->have_prev || p->prev_w != w || p->prev_h != h) ctx.prev_view_proj = ctx.view_proj;
     else ctx.prev_view_proj = p->prev_view_proj;
     if (taa) {
-      int n = CW_CLAMP(s->taa_samples, 1, 64);
+      int n = CW_CLAMP(s->taa ? s->taa_samples : 16, 1, 64);
       int k = (int)(p->frame % (uint64_t)n) + 1;
       ctx.jitter[0] = halton(k, 2) - 0.5f;
       ctx.jitter[1] = halton(k, 3) - 0.5f;

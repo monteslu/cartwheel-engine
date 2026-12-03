@@ -437,7 +437,7 @@ typedef struct gb_ctx {
 
 /* CW_TEST_SSGI_NO_LAMBERT=1: Lambert materials stay out of the G-buffer, as before (the control of
  * tests/ssgi-lambert.mjs's Lambert checks) */
-static bool no_lambert(void) {
+bool cw__gi_no_lambert(void) {
   static int v = -1;
   if (v < 0) { const char *e = getenv("CW_TEST_SSGI_NO_LAMBERT"); v = e && atoi(e); }
   return v;
@@ -577,7 +577,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     g->gbuf_hook = r;
   }
   if (!g->tagged_now) cw__gi_tag(g, &ctx->scene3d->base); /* (the gi pass tagged it just before) */
-  gb_ctx gc = { .lambert = lambert && !no_lambert() };
+  gb_ctx gc = { .lambert = lambert && !cw__gi_no_lambert() };
   /* CW_TEST_GBUF_WALK=1: the scene walked each time, as before (a control) */
   static int walk = -1;
   if (walk < 0) { const char *e = getenv("CW_TEST_GBUF_WALK"); walk = e && atoi(e); }
@@ -655,7 +655,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     t3_renderer_reset_bindings(r);
   }
   t3_renderer_set_shadow_hold(r, false);
-  if (mode == 1) cw__gi_gbuf_drawn();
+  cw__gi_gbuf_drawn();
   g->mode = 0;
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
