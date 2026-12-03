@@ -1,7 +1,7 @@
 // The sun's cascades are redrawn when their matrix or a caster changed (src/render/lighting_csm.c): the casters are keyed
 // by three.c's count of each world matrix's recomputations (and each bone's), and only walked when a cascade's matrix
 // held still (a cascade that moved is redrawn whatever its casters did). samples/gi_room with three cascades
-// (GI_SUN_CASCADES=3, and GI_NO_CEILING=1 so the sun reaches the floor: a still camera, a spinning caster), natively,
+// (GI_SUN_CASCADES=3, and GI_NO_CEILING=1 so the sun reaches the floor: a still camera, the gold ball sliding (GI_MOVE_GOLD=1)), natively,
 // 90 frames:
 //   - the picture is the one the casters' matrices keyed float by float draw (CW_TEST_CSM_KEY_FLOATS=1, as before),
 //     byte for byte;
@@ -30,7 +30,7 @@ const gpu = argv.includes('--gpu') ? argv[argv.indexOf('--gpu') + 1] : 'gl';
 function run(name, env = {}) {
   const png = join(OUT, `${gpu}.${name}.png`), st = join(OUT, `${gpu}.${name}.json`);
   const r = spawnSync('node', [join(ROOT, 'tools', 'run-cart.mjs'), '--host', 'native', '--gpu', gpu, '--app', 'gi_room', '--frames', '90',
-    '--shot', png, '--state', st], { encoding: 'utf8', env: { ...process.env, GI_SUN_CASCADES: '3', GI_NO_CEILING: '1', ...env } });
+    '--shot', png, '--state', st], { encoding: 'utf8', env: { ...process.env, GI_SUN_CASCADES: '3', GI_NO_CEILING: '1', GI_MOVE_GOLD: '1', ...env } });
   if (r.status !== 0) throw new Error(`${name}: ${((r.stderr || '') + (r.stdout || '')).trim().split('\n').slice(-3).join(' | ')}`);
   return { img: readImage(png), walks: JSON.parse(readFileSync(st, 'utf8'))['cw.csm.caster_walks'] };
 }

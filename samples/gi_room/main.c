@@ -23,7 +23,7 @@
  * is compared with. GI_SUN_CASCADES=n gives the sun
  * n cascades (30 m); GI_SUN_FIT=1 moves its one shadow map up the sun's ray and
  * widens it over the room (the default map starts at the light and leaves the
- * ceiling out); GI_NO_CEILING=1 takes the ceiling away so the sun reaches the
+ * ceiling out); GI_MOVE_GOLD=1 slides the gold ball side to side (a moving caster in the sun's light); GI_NO_CEILING=1 takes the ceiling away so the sun reaches the
  * chrome ball's highlight point (tests/csm-specular.mjs).
  *
  * Debug state: gi.tick, gi.probes, gi.captures (since the start), gi.bound
@@ -48,6 +48,7 @@
 
 static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1;
+static bool move_gold; /* GI_MOVE_GOLD: the gold ball slides side to side (a caster that moves under the sun) */
 
 static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
 
@@ -99,10 +100,12 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_NO_CEILING");
     if (e) cw_node_free(node("Room/Ceiling"));
+    move_gold = cw_test_env("GI_MOVE_GOLD") != NULL;
   }
   /* render-only motion: the angle comes from the tick count (cw_ trig) */
   float a = (float)tick * 0.03f;
   cw_node3d_set_position(node("Room/Spinner"), (t3_vec3){ -2 + 1.6f * cw_cos(a), 0.5f, -2 + 1.6f * cw_sin(a) });
+  if (move_gold) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 2.4f - 1.2f * cw_sin(a), 0.7f, 4.3f });
 }
 
 static void render(void *u, double alpha) {
