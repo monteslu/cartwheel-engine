@@ -341,7 +341,14 @@ function regenerate(manifest, logs = []) {
     if (previous) throw new Error(`${manifest}: duplicate extension ${basename(e)}: ${previous} and ${e}`);
   }
   const extensions = [...EXTENSIONS, ...own];
-  const helpers = [...new Set(extensions.map((e) => dirname(e)))].flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.mjs')).map((f) => join(d, f))).filter((f) => !extensions.includes(f));
+  // the modules beside the extensions and in the directories under them (a game's shaders/lib/*.mjs the surfaces import):
+  // the capture cache is keyed by all of them, so an edited helper is captured again (CW_TEST_PROGRAMS_HASH_FLAT=1: the
+  // directories themselves only, as before v0.97.0, the gate's control)
+  const mjsUnder = (d, deep) => readdirSync(d, { withFileTypes: true }).flatMap((x) => x.isDirectory()
+    ? (deep && x.name !== 'node_modules' && !x.name.startsWith('.') ? mjsUnder(join(d, x.name), deep) : [])
+    : x.name.endsWith('.mjs') ? [join(d, x.name)] : []);
+  const helpers = [...new Set(extensions.map((e) => dirname(e)))].flatMap((d) => mjsUnder(d, process.env.CW_TEST_PROGRAMS_HASH_FLAT !== '1'))
+    .filter((f) => !extensions.includes(f));
   if (!existsSync(GEN)) throw new Error(`${GEN} not found: CW_THREE_DIR must be a three.c with tools/gen-project-table.mjs`);
   if (!statesOf(manifest).length && !logs.some((l) => statesOf(l).length)) {
     console.log(`${name}: no states, nothing to generate`);
