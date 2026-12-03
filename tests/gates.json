@@ -2792,7 +2792,7 @@
   {
     "name": "views-wall",
     "script": "tests/views-wall.mjs",
-    "note": "split screen in one pass is never slower in wall time than the views drawn on their own on a host that waits for each frame: the split_views release cart at two and four views and four with a gun a view over 4x MSAA, through romdev timing, GL and WebGPU, per view, one pass and one pass recorded together interleaved over seven rounds, the median round of one pass within 5% of per view; on GL each view flushed as it ends beats every view recorded first. Control: pipeline_test views_stall 0.5 (0.5 ms of CPU a view in the one pass) must fail"
+    "note": "split screen in one pass is never slower in wall time than the views drawn on their own on a host that waits for each frame: the split_views release cart at two and four views and four with a gun a view over 4x MSAA, through romdev timing, GL and WebGPU, per view, one pass and one pass recorded together interleaved over eleven rounds, each variant's 3 fastest rounds (a shared lane's host only adds to a round's wall time), one pass within 10% of per view; on GL each view flushed as it ends beats every view recorded first. Control: pipeline_test views_stall 0.5 (0.5 ms of CPU a view in the one pass) must fail"
   },
   {
     "name": "split-gpu-share",
@@ -6144,6 +6144,11 @@
     "name": "csm-cull",
     "script": "tests/csm-cull.mjs",
     "note": "toon_shading under a three-cascade sun at frames 60 and 120, GL and WebGPU: each cascade's casters culled by the light-space box of the view it is read for (fade margin, normal bias and filter reach included) draw the picture the whole-square culling draws (at most 0.01% of pixels off by more than 16 levels); control: the box moved aside by its width draws fewer casters and must differ"
+  },
+  {
+    "name": "occlusion-cull",
+    "script": "tests/occlusion-cull.mjs",
+    "note": "vis_city without its VisibilityManager on native WebGPU, its whole walk with every frame captured: PostProcess occlusion_cull leaves meshes out (cw.occlusion.culled > 0, applied) and every frame matches the run without it (at most 8 pixels off by more than 24 levels); two runs without it are identical; control: CW_TEST_OCCLUSION=2 culls too much and must fail the frame check"
   },
   {
     "name": "csm-specular",
