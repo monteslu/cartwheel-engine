@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.99.0 (2026-12-03)
+
+### Fixed
+
+- **Screen-space reflections no longer follow the opaque draw order.** With the G-buffer written by the scene pass (MRT), only the gi materials wrote it, so under an unlit surface (a MeshBasicMaterial sign over a mirror-like facade) it held the surface drawn before it at that pixel, or nothing: two draw orders gave two pictures. Every other opaque material of the scene (Basic, Lambert, Phong, Toon, and a Standard one whose extension keeps gi out) now carries the "gimrtn" shading part while the scene pass writes the G-buffer ("gimrtna" with SSGI): its view normal, roughness 0 and metalness 0, a surface that takes no reflection (as r187's `mrt()` on the whole scene pass has every material write it; r187 leaves such a material's roughness unset, 0); with SSGI its diffuse colour. Blended draws and a plain extension of a game's own stay out. Program tables gain the `_gimrtn` / `_gimrtna` states of those materials (a table without them draws as before). `CW_TEST_GI_MRT_NONE=0` leaves the part off. Gate `gi-mrt-order` (samples/gi_room with an unlit mat on the polished floor, `GI_SIGN`, drawn before and after the floor: byte for byte on GL and WebGPU, SSR alone and with SSGI on Ultra; control: without the part the two orders differ). Slop New York's port at route frames 900 and 1500: the street details drawn at render order 0 or 10 give the same picture byte for byte (0.052% and 0.020% of pixels differed before); 0.04 to 0.06 ms more GPU in its scene pass on the RX 7600M XT.
+
+### Changed
+
+- **The screen-space G-buffer in 6 bytes a sample on WebGPU**: the scene pass writes the octahedral view normal to an RG16F attachment and roughness and metalness to an RG8 one (one RGBA16F attachment before, which GL keeps: radeonsi's GL drew a scene pass's colour a few levels apart with the two attachments), as Slop New York's original keeps its normal in half floats and its reflection terms in bytes; the half-size copy the screen-space passes read gathers the two. Slop New York's port (RX 7600M XT, 1920 x 1080, MSAA 4x): GPU 7.63 to 7.36 ms at route frame 900, 8.11 to 7.88 at 1500, 7.86 to 7.79 at 3400 (scene pass 0.04 to 0.07 ms less, SSR 0.02 to 0.20 less). The picture moves by the bytes' rounding of roughness and metalness: 0.67% of pixels differ, 0.002% by more than 2 levels, none by more than 24 (samples/gi_room: 0.005% of pixels, at most 11 levels; gate `gi-mrt`'s bound against the G-buffer drawn on its own holds).
+- **three.c 0.187.35: the instanced meshes' culling spheres checked once a frame.** `cw_pipeline_render` marks each frame (`t3_renderer_begin_frame`), so three.c checks an InstancedMesh's sphere against its instances at the frame's first render instead of at every render of it (the cascades and the scene); a mesh hidden then and shown later in the frame is tested the scalar way. `CW_TEST_T3_FRAME=0` marks no frames, as before. Slop New York's port: `flat_instances` 0.55 to 0.38 ms a frame (browser profile). Gate `t3-frame` (samples/motion_vectors' crowd at frames 75 and 200, samples/foliage_field under a dollying camera, GL and WebGPU: byte for byte against every render checking; three.c's control test/test_inst_frame.c must fail).
+
 ## v0.98.0 (2026-12-03)
 
 ### Added
