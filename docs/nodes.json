@@ -1026,6 +1026,14 @@
      "doc": "Heat haze and shockwaves bend the frame inside the tonemap pass instead of a full-frame pass of their own (saves that pass's read and write of the HDR frame; bloom then glows from the unbent frame). Off by default."
     },
     {
+     "name": "occlusion_cull",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "WebGPU: an object whose bounding sphere lies behind the scene's depth of a frame or two before (its farthest depth over the screen the object covers, allowing for the eye's travel since) is not drawn by the view's camera; the shadows, probes and other cameras draw everything. The same picture with fewer triangles where tall things hide much of the scene (a city street). GL: no effect."
+    },
+    {
      "name": "depth_prepass",
      "type": "bool",
      "default": "false",

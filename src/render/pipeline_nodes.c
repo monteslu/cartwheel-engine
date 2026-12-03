@@ -112,6 +112,7 @@ static const cw_prop post_props[] = {
   FI(msaa, 0, 8, "MSAA samples on the scene pass (0 = off; WebGPU multisamples 4x for any of 2-8)."),
   FB(fuse_distortion, "Heat haze and shockwaves bend the frame inside the tonemap pass instead of a full-frame pass of their own "
                       "(saves that pass's read and write of the HDR frame; bloom then glows from the unbent frame). Off by default."),
+  FB(occlusion_cull, "WebGPU: an object whose bounding sphere lies behind the scene's depth of a frame or two before (its farthest depth over the screen the object covers, allowing for the eye's travel since) is not drawn by the view's camera; the shadows, probes and other cameras draw everything. The same picture with fewer triangles where tall things hide much of the scene (a city street). GL: no effect."),
   FB(depth_prepass, "Depth-only pass before the scene (early-z for heavy fragment shaders; the same picture). GL only with three.c v0.186.22; WebGPU comes with the next three.c."),
   FR(exposure, 0, 1000, "Linear exposure multiplier (toneMappingExposure)."),
   FR(exposure_ev, -20, 20, "Exposure in stops (multiplies by 2^ev)."),
