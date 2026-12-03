@@ -24,6 +24,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - **WebGPU: a texture changed to another colour space after its load kept the old one** when the change came with a new version (the needsUpdate that three.js code sets after changing colorSpace): since v0.96.0 the resource textures go up at the load and keep no texels, and three.c left a texture with nothing to upload in its old format. It now follows the change on the GPU, as GL does (three.c v0.187.31). Gate gltf-scene's WebGPU control (the colour maps read as data) fails again, as it must.
 - **A program table's capture cache follows the helper modules under its extensions' directories**: `tools/programs.mjs` keyed the cache by the `.mjs` files beside each extension only, so a surface graph a game keeps in `shaders/lib/*.mjs` was served from the capture made before an edit to it and the regenerated table kept the old programs. The key now takes in the directories under them too (the first regeneration after this recaptures every table once). Gate programs-cache-helpers (no GPU; control `CW_TEST_PROGRAMS_HASH_FLAT=1`).
+- **GL: the reflections' composite reads the colour at its own texel** (the screen-space reflections add to the colour fetched at the fragment, not a filtered read at its centre, which a software rasteriser does not return exactly: with the mask over every surface the picture is SSR off's to the bit there too).
 
 ## v0.96.0 (2026-12-02)
 
