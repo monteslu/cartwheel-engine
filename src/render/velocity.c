@@ -31,6 +31,7 @@
 #include "cartwheel/gpu.h"
 #include "pipeline_internal.h"
 #include "scene/render3d_internal.h"
+#include "render/ext_slots.h"
 #if CW_WGPU
 #include "pipeline_wgpu.h"
 #endif
@@ -274,21 +275,21 @@ static void walk(vel_state *v, t3_object *o, draw_list *draws, hide_list *hidden
 
 static void fill(t3_extension_ctx *c, void *user) {
   vel_state *v = user;
-  t3_extension_set_uniform(c, "velViewProj", v->view_proj.e, 16);
-  t3_extension_set_uniform(c, "velPrevViewProj", v->prev_view_proj.e, 16);
+  cw_ext_uniform(c, "velViewProj", v->view_proj.e, 16);
+  cw_ext_uniform(c, "velPrevViewProj", v->prev_view_proj.e, 16);
   const t3_object *o = t3_extension_object(c);
   uint64_t val = 0;
   if (!o || !cw_map_get(&v->objs, o->id, &val)) return;
   vel_obj *e = (vel_obj *)(uintptr_t)val;
-  t3_extension_set_uniform(c, "velModel", e->now.e, 16);
-  t3_extension_set_uniform(c, "velPrevModel", e->before.e, 16);
+  cw_ext_uniform(c, "velModel", e->now.e, 16);
+  cw_ext_uniform(c, "velPrevModel", e->before.e, 16);
   if (o->type == T3_SKINNED_MESH) {
-    t3_extension_set_uniform(c, "velBind", e->bind.e, 16);
-    if (e->bone_tex) t3_extension_set_texture(c, "velBones", e->bone_tex);
+    cw_ext_uniform(c, "velBind", e->bind.e, 16);
+    if (e->bone_tex) cw_ext_texture(c, "velBones", e->bone_tex);
   } else if (o->type == T3_INSTANCED_MESH) {
     float info[4] = { VEL_INST_W, 0, 0, 0 };
-    t3_extension_set_uniform(c, "velInfo", info, 4);
-    if (e->inst_tex) t3_extension_set_texture(c, "velInst", e->inst_tex);
+    cw_ext_uniform(c, "velInfo", info, 4);
+    if (e->inst_tex) cw_ext_texture(c, "velInst", e->inst_tex);
   }
 }
 

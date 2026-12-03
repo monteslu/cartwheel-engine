@@ -13,6 +13,7 @@
 #include "gi_internal.h"
 #include "render/lighting_internal.h"
 #include "render/quality_internal.h"
+#include "render/ext_slots.h"
 
 static const char *const grid_update_names[] = { "BAKED", "INCREMENTAL", NULL };
 
@@ -136,11 +137,12 @@ static bool shared_ready(gi_tree *g, int fs) {
 static void proj_fill(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   float v[4] = { (float)g->face_size, (float)g->proj_group, 0, 0 };
-  t3_extension_set_uniform(c, "giProj", v, 4);
+  cw_ext_uniform(c, "giProj", v, 4);
   char nm[8] = "giF0";
   for (int k = 0; k < 6; k++) {
     nm[3] = (char)('0' + k);
-    t3_extension_set_texture(c, nm, g->face[k]->texture);
+    static int sl[6];
+    cw_ext_texture_at(c, &sl[k], nm, g->face[k]->texture);
   }
 }
 
@@ -266,21 +268,21 @@ void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g) {
   float v[4] = { 0, 0, 0, 0 };
   probe_grid *p = g->grids.count ? cw_node_data_t(g->grids.data[0], grid_t) : NULL;
   if (!p || p->hidden || !p->atlas || (!p->baked && p->sweeps == 0)) {
-    t3_extension_set_uniform(c, "giGridMin", v, 4);
-    t3_extension_set_uniform(c, "giGridMax", v, 4);
-    t3_extension_set_uniform(c, "giGridRes", v, 4);
-    t3_extension_set_texture(c, "giGrid", cw__gi_dummy(g));
+    cw_ext_uniform(c, "giGridMin", v, 4);
+    cw_ext_uniform(c, "giGridMax", v, 4);
+    cw_ext_uniform(c, "giGridRes", v, 4);
+    cw_ext_texture(c, "giGrid", cw__gi_dummy(g));
     return;
   }
   float lo[3], hi[3];
   cw__grid_bounds(g->grids.data[0], p, lo, hi);
   v[0] = lo[0], v[1] = lo[1], v[2] = lo[2], v[3] = p->intensity;
-  t3_extension_set_uniform(c, "giGridMin", v, 4);
+  cw_ext_uniform(c, "giGridMin", v, 4);
   v[0] = hi[0], v[1] = hi[1], v[2] = hi[2], v[3] = p->normal_offset;
-  t3_extension_set_uniform(c, "giGridMax", v, 4);
+  cw_ext_uniform(c, "giGridMax", v, 4);
   v[0] = (float)p->res_now[0], v[1] = (float)p->res_now[1], v[2] = (float)p->res_now[2], v[3] = 0;
-  t3_extension_set_uniform(c, "giGridRes", v, 4);
-  t3_extension_set_texture(c, "giGrid", p->atlas->texture);
+  cw_ext_uniform(c, "giGridRes", v, 4);
+  cw_ext_texture(c, "giGrid", p->atlas->texture);
 }
 
 /* ── the node ───────────────────────────────────────────────────────── */

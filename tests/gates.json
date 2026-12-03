@@ -5147,6 +5147,11 @@
     "note": "GL particles simulated in a fragment pass over float state textures instead of transform feedback (src/fx/particles3d.c): samples/fx_particles at frames 120 and 260 and samples/fx_sub_emitters at 200 natively on GL, every system's GPU alive count equal to the transform feedback run's (CW_TEST_PSYS_TF=1) and to the CPU's emission function, position sums and the picture as near to the WebGPU run's as the transform feedback run's, no transform feedback session (fx.feedback 0, the control run's 6); CONTROL: a frame early must fail the comparison; native GL and WebGPU"
   },
   {
+    "name": "ext-slots",
+    "script": "tests/ext-slots.mjs",
+    "note": "the engine's extension hooks set their values by slot (src/render/ext_slots.h, three.c t3_extension_slot): eleven samples with the engine's parts (gi, csm, cluster, hfog, foliage, terrain, water, a game's surface, velocity, rim, skin, waterline) natively over 60 frames draw by slot the pixels they draw by name (CW_TEST_EXT_BY_NAME=1). Control: every uniform set by the slot after its own (CW_TEST_EXT_SLOT_SHIFT=1) changes each picture"
+  },
+  {
     "name": "hud-determinism",
     "script": "tests/hud-determinism.mjs",
     "note": "samples/arena_game (3D arena, moving player, physics crates, score and timer text) driven by its input script for 240 frames, four times on romdev (deterministic load) and four times natively: every run of a host matches its first byte for byte (pixels and debug fields). Controls: a run a frame shorter must differ; a one-level change of one pixel must not compare equal"

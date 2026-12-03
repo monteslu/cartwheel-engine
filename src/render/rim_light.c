@@ -6,6 +6,7 @@
 #include "cartwheel/core.h"
 #include "cartwheel/rim_light.h"
 #include "cartwheel/shading.h"
+#include "render/ext_slots.h"
 
 #define PART "rim"
 
@@ -127,8 +128,8 @@ static void fill(t3_extension_ctx *c, void *u) {
     shape[2] = d->far > d->near + 0.01f ? d->far : d->near + 0.01f;
     shape[3] = d->close < 0 ? 0 : d->close > 1 ? 1 : d->close;
   }
-  t3_extension_set_uniform(c, "rimColor", col, 4);
-  t3_extension_set_uniform(c, "rimShape", shape, 4);
+  cw_ext_uniform(c, "rimColor", col, 4);
+  cw_ext_uniform(c, "rimShape", shape, 4);
 }
 
 void cw__rim_light_renderer_init(t3_renderer *r);

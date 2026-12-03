@@ -26,6 +26,7 @@
 #include "cartwheel/resource.h"
 #include "cartwheel/water.h"
 #include "water_internal.h"
+#include "render/ext_slots.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
 #include "render/pipeline_wgpu.h"
@@ -1346,12 +1347,13 @@ static void fill(t3_extension_ctx *c, void *user) {
   static const char *const wn[4] = { "waterWave0", "waterWave1", "waterWave2", "waterWave3" };
   for (int i = 0; i < 4; i++) {
     v[0] = d->ev.dx[i], v[1] = d->ev.dz[i], v[2] = d->ev.k[i], v[3] = d->ev.a[i];
-    t3_extension_set_uniform(c, wn[i], v, 4);
+    static int sl[4];
+    cw_ext_uniform_at(c, &sl[i], wn[i], v, 4);
   }
-  t3_extension_set_uniform(c, "waterSteep", d->ev.q, 4);
-  t3_extension_set_uniform(c, "waterPhase", d->ev.ph, 4);
+  cw_ext_uniform(c, "waterSteep", d->ev.q, 4);
+  cw_ext_uniform(c, "waterPhase", d->ev.ph, 4);
   v[0] = d->crest_light, v[1] = d->refr_on ? d->see_through : 0.0f, v[2] = d->see_light, v[3] = d->cam_tan2;
-  t3_extension_set_uniform(c, "waterCrest", v, 4);
+  cw_ext_uniform(c, "waterCrest", v, 4);
   {
     /* the contact (water_shading.mjs): the refraction's offset is whole 1 m under the surface and nothing at it; the
      * leak check's bound 0.3 m; the two-way path. CW_TEST_WATER_CONTACT (the gates' controls): "offset" the offset
@@ -1362,57 +1364,57 @@ static void fill(t3_extension_ctx *c, void *user) {
     bool off = old || (e && !strcmp(e, "offset")), path = old || (e && !strcmp(e, "path"));
     const char *fb = cw_test_env("CW_TEST_WATER_FOAM_BACK");
     v[0] = off ? 0.0f : 1.0f, v[1] = off ? 0.0f : 0.3f, v[2] = path ? 0.0f : 1.0f, v[3] = fb && !strcmp(fb, "old") ? 1.0f : 0.0f;
-    t3_extension_set_uniform(c, "waterContact", v, 4);
+    cw_ext_uniform(c, "waterContact", v, 4);
     /* the reflection about each point's own height: the target is mirrored about refl_h, the surface where the view
      * looks, and each pixel reads it moved by its own height over that (water_shading.mjs) */
     v[0] = water_refl_local() ? water_refl_shift() : 0.0f, v[1] = d->refl_h, v[2] = d->collar_glow;
     /* and the read kept under the horizon: the target's texel height (water_shading.mjs) */
     v[3] = water_refl_horizon() && d->refl && d->refl->height > 0 ? 1.0f / (float)d->refl->height : 0.0f;
-    t3_extension_set_uniform(c, "waterEdge", v, 4);
+    cw_ext_uniform(c, "waterEdge", v, 4);
   }
   v[0] = d->grid_off[0], v[1] = d->grid_off[1], v[2] = d->grid_mode == 1 ? 1.0f : 0.0f, v[3] = d->foam_scale;
-  t3_extension_set_uniform(c, "waterGrid", v, 4);
-  t3_extension_set_uniform(c, "waterShelter", d->ev.shelter, 4);
-  t3_extension_set_texture(c, "waterWaveMask", d->mask_tex ? d->mask_tex : d->mask_white);
+  cw_ext_uniform(c, "waterGrid", v, 4);
+  cw_ext_uniform(c, "waterShelter", d->ev.shelter, 4);
+  cw_ext_texture(c, "waterWaveMask", d->mask_tex ? d->mask_tex : d->mask_white);
   v[0] = d->reflectivity, v[1] = d->distortion, v[2] = d->detail, v[3] = d->normal_scale;
-  t3_extension_set_uniform(c, "waterLook", v, 4);
+  cw_ext_uniform(c, "waterLook", v, 4);
   v[0] = d->color[0], v[1] = d->color[1], v[2] = d->color[2], v[3] = d->refl_on || d->refl_bg ? 1.0f : 0.0f;
-  t3_extension_set_uniform(c, "waterTint", v, 4);
+  cw_ext_uniform(c, "waterTint", v, 4);
   v[0] = d->deep_color[0], v[1] = d->deep_color[1], v[2] = d->deep_color[2], v[3] = d->refr_on ? 1.0f : 0.0f;
-  t3_extension_set_uniform(c, "waterDeep", v, 4);
+  cw_ext_uniform(c, "waterDeep", v, 4);
   t3_texture *flow = cw_res_texture(d->flow_res);
   v[0] = d->flow_off[0], v[1] = d->flow_off[1], v[2] = d->flow_off[2], v[3] = flow ? 1.0f : 0.0f;
-  t3_extension_set_uniform(c, "waterFlow", v, 4);
+  cw_ext_uniform(c, "waterFlow", v, 4);
   v[0] = d->flow_direction[0], v[1] = d->flow_direction[1], v[2] = d->size[0], v[3] = d->size[1];
-  t3_extension_set_uniform(c, "waterFlowDir", v, 4);
+  cw_ext_uniform(c, "waterFlowDir", v, 4);
   v[0] = (float)d->debug_view, v[1] = d->debug_range[0], v[2] = d->debug_range[1], v[3] = d->murk;
-  t3_extension_set_uniform(c, "waterDebug", v, 4);
-  t3_extension_set_uniform(c, "waterCam", d->cam, 4);
+  cw_ext_uniform(c, "waterDebug", v, 4);
+  cw_ext_uniform(c, "waterCam", d->cam, 4);
   {
     static const float whole[4] = { 0, 0, 1, 1 };
     /* CW_TEST_WATER_STALE (tests/program-tables.mjs): 1, the program behaves as a table made before the view rectangle
      * (the whole picture's uv, and the program said to lack it); 2, the same drawn in one pass all the same (the control) */
     const char *stale = cw_test_env("CW_TEST_WATER_STALE");
     int st = stale ? atoi(stale) : 0;
-    bool has = t3_extension_set_uniform(c, "waterView", d->wv_n > 0 && !st ? d->view_rect : whole, 4) && st != 1;
+    bool has = cw_ext_uniform(c, "waterView", d->wv_n > 0 && !st ? d->view_rect : whole, 4) && st != 1;
     if (!d->ext_low) d->view_uniform = has ? 1 : 2; /* (the Very Low program reads no planar target) */
     /* CW_TEST_EXT_MISS=1 (tests/program-tables.mjs): a value the program lacks, which the pipeline must report */
-    if (cw_test_env("CW_TEST_EXT_MISS")) t3_extension_set_uniform(c, "waterNoSuchValue", whole, 4);
+    if (cw_test_env("CW_TEST_EXT_MISS")) cw_ext_uniform(c, "waterNoSuchValue", whole, 4);
   }
   /* shore: floor map on, foam width, 1 / clarity, crest foam; shallow colour; the map's rectangle; foam clock */
   v[0] = d->floor_tex ? 1.0f : 0.0f, v[1] = d->shore_foam, v[2] = 1.0f / (d->clarity > 0.01f ? d->clarity : 0.01f), v[3] = d->crest_foam;
-  t3_extension_set_uniform(c, "waterShore", v, 4);
+  cw_ext_uniform(c, "waterShore", v, 4);
   v[0] = d->shallow_color[0], v[1] = d->shallow_color[1], v[2] = d->shallow_color[2], v[3] = d->foam_time;
-  t3_extension_set_uniform(c, "waterShallow", v, 4);
+  cw_ext_uniform(c, "waterShallow", v, 4);
   v[0] = d->size[0], v[1] = d->size[1], v[2] = d->cam_under ? 1.0f : 0.0f, v[3] = d->swell_reflect;
-  t3_extension_set_uniform(c, "waterFloorRect", v, 4);
+  cw_ext_uniform(c, "waterFloorRect", v, 4);
   /* every texture the program declares is bound in every state (a draw with one unset is skipped): the
    * normal map stands in for maps a feature that is off never reads */
   t3_texture *nm0 = cw_res_texture(d->normal_res);
   if (!nm0 && d->normal_flat) nm0 = d->flat_normal;
-  t3_extension_set_texture(c, "waterFloorMap", d->floor_tex ? d->floor_tex : nm0);
-  t3_extension_set_uniform(c, "waterSun", d->sun, 4);
-  t3_extension_set_uniform(c, "waterSunCol", d->sun_col, 4);
+  cw_ext_texture(c, "waterFloorMap", d->floor_tex ? d->floor_tex : nm0);
+  cw_ext_uniform(c, "waterSun", d->sun, 4);
+  cw_ext_uniform(c, "waterSunCol", d->sun_col, 4);
   {
     bool on = d->rip_tex && d->rip_nx > 0;
     /* (no grid: its size 1 m, never 0. The program divides by it before it masks the grid out, and a surface whose grid
@@ -1421,10 +1423,10 @@ static void fill(t3_extension_ctx *c, void *user) {
     const char *rz = cw_test_env("CW_TEST_WATER_RIPPLE_ZERO");
     float none = rz && atoi(rz) > 0 ? 0.0f : 1.0f;
     v[0] = on ? d->ripple_strength : 0.0f, v[1] = on ? d->rip_ax : none, v[2] = on ? d->rip_az : none, v[3] = d->glint;
-    t3_extension_set_uniform(c, "waterRipple", v, 4);
+    cw_ext_uniform(c, "waterRipple", v, 4);
     v[0] = d->ripple_center[0], v[1] = d->ripple_center[1], v[2] = on ? 1.0f / (float)d->rip_nx : 1.0f, v[3] = on ? 1.0f / (float)d->rip_nz : 1.0f;
-    t3_extension_set_uniform(c, "waterRippleRect", v, 4);
-    t3_extension_set_texture(c, "waterRippleMap", on ? d->rip_tex : nm0);
+    cw_ext_uniform(c, "waterRippleRect", v, 4);
+    cw_ext_texture(c, "waterRippleMap", on ? d->rip_tex : nm0);
     /* the collar layer: its centre, size and 1 / cells (0: none); CW_TEST_WATER_COLLAR_DRAW=0 draws none (the gates'
      * control) */
     const char *fe = cw_test_env("CW_TEST_WATER_COLLAR_DRAW");
@@ -1434,21 +1436,21 @@ static void fill(t3_extension_ctx *c, void *user) {
      * a good part of a metre from its rest position, so a collar sits where the object pierces the drawn water) */
     t3_vec3 fc = t3_vec3_apply_mat4((t3_vec3){ d->fine.cx, 0, d->fine.cz }, &o->matrix_world);
     v[0] = fc.x, v[1] = fc.z, v[2] = fs, v[3] = fon ? 1.0f / (float)d->fine.n : 0.0f;
-    t3_extension_set_uniform(c, "waterFine", v, 4);
-    t3_extension_set_texture(c, "waterFineMap", fon ? d->fine.tex : nm0);
+    cw_ext_uniform(c, "waterFine", v, 4);
+    cw_ext_texture(c, "waterFineMap", fon ? d->fine.tex : nm0);
   }
   t3_texture *nm = nm0;
-  t3_extension_set_texture(c, "waterNormal", nm);
-  t3_extension_set_texture(c, "waterFlowMap", flow ? flow : nm);
-  if (d->refl) t3_extension_set_texture(c, "waterReflection", d->refl->texture);
+  cw_ext_texture(c, "waterNormal", nm);
+  cw_ext_texture(c, "waterFlowMap", flow ? flow : nm);
+  if (d->refl) cw_ext_texture(c, "waterReflection", d->refl->texture);
   /* SCREEN: the copy of what the scene pass drew under it (refraction_screen.c) */
   const water_screen_copy *sc = d->screen && d->refr_on && d->scr && d->scr->ok ? d->scr : NULL;
   if (sc) {
-    t3_extension_set_texture(c, "waterRefraction", sc->col_tex);
+    cw_ext_texture(c, "waterRefraction", sc->col_tex);
   } else if (cw__wgpu_on() && !d->refr_above) {
-    if (d->wg_col_tex) t3_extension_set_texture(c, "waterRefraction", d->wg_col_tex);
+    if (d->wg_col_tex) cw_ext_texture(c, "waterRefraction", d->wg_col_tex);
   } else if (d->refr) {
-    t3_extension_set_texture(c, "waterRefraction", d->refr->texture);
+    cw_ext_texture(c, "waterRefraction", d->refr->texture);
   }
   {
     /* x: the refraction depth is valid; y: caustic strength (Medium and up); z: 1 / the caustic tile (m); w: the
@@ -1456,8 +1458,8 @@ static void fill(t3_extension_ctx *c, void *user) {
     float cs = d->caustic_size > 0.05f ? d->caustic_size : 0.05f;
     v[0] = d->refr_depth_ok || sc ? 1.0f : 0.0f, v[1] = cw__water_quality() >= CW_QUALITY_MEDIUM ? d->caustics : 0.0f;
     v[2] = 1.0f / cs, v[3] = d->refr_above ? 1.0f : 0.0f;
-    t3_extension_set_uniform(c, "waterRefr", v, 4);
-    t3_extension_set_uniform(c, "waterRefrInv", d->refr_inv, 16);
+    cw_ext_uniform(c, "waterRefr", v, 4);
+    cw_ext_uniform(c, "waterRefrInv", d->refr_inv, 16);
     {
       /* the world height of a refraction point as two dot products: with M the inverse projection (column-major), W the
        * camera's world matrix, row_i of M and w = row 3: y = (sum_i W[1][i] row_i + W[1][3] w) . clip / (w . clip) */
@@ -1465,8 +1467,8 @@ static void fill(t3_extension_ctx *c, void *user) {
       float rw[4], ry[4];
       for (int k = 0; k < 4; k++) rw[k] = m[4 * k + 3];
       for (int k = 0; k < 4; k++) ry[k] = w[1] * m[4 * k + 0] + w[5] * m[4 * k + 1] + w[9] * m[4 * k + 2] + w[13] * rw[k];
-      t3_extension_set_uniform(c, "waterRefrRowY", ry, 4);
-      t3_extension_set_uniform(c, "waterRefrRowW", rw, 4);
+      cw_ext_uniform(c, "waterRefrRowY", ry, 4);
+      cw_ext_uniform(c, "waterRefrRowW", rw, 4);
     }
     {
       int tw = 1, th = 1;
@@ -1474,17 +1476,17 @@ static void fill(t3_extension_ctx *c, void *user) {
       else if (cw__wgpu_on() && d->wg_dep) tw = d->wg_dep->w, th = d->wg_dep->h;
       else if (!cw__wgpu_on() && d->refr) tw = d->refr->width, th = d->refr->height;
       float sz[4] = { (float)tw, (float)th, d->foam_lace, d->foam_soft };
-      t3_extension_set_uniform(c, "waterRefrSize", sz, 4);
+      cw_ext_uniform(c, "waterRefrSize", sz, 4);
     }
     /* the window depth under each pixel: GL's depth texture itself, WebGPU's R32Float copy (refraction_wgpu.c) */
     if (sc) {
-      t3_extension_set_texture(c, "waterRefractionDepth", sc->dep_tex);
+      cw_ext_texture(c, "waterRefractionDepth", sc->dep_tex);
     } else if (cw__wgpu_on()) {
-      if (d->wg_dep_tex) t3_extension_set_texture(c, "waterRefractionDepth", d->wg_dep_tex);
+      if (d->wg_dep_tex) cw_ext_texture(c, "waterRefractionDepth", d->wg_dep_tex);
     } else if (d->refr && d->refr->depth_texture) {
-      t3_extension_set_texture(c, "waterRefractionDepth", d->refr->depth_texture);
+      cw_ext_texture(c, "waterRefractionDepth", d->refr->depth_texture);
     }
-    t3_extension_set_texture(c, "waterCaustic", d->caus_tex ? d->caus_tex : nm0);
+    cw_ext_texture(c, "waterCaustic", d->caus_tex ? d->caus_tex : nm0);
     /* the crossing meshes at the view's size (refraction_sharp.c): their rectangle (empty when none was drawn) and
      * target; without them the planar targets stand in (the program declares both in every state, and reads them only
      * inside the rectangle) */
@@ -1500,11 +1502,11 @@ static void fill(t3_extension_ctx *c, void *user) {
       else if (d->refr) scol = d->refr->texture, sdep = d->refr->depth_texture;
     }
     static const float none[4] = { 2, 2, -1, -1 };
-    t3_extension_set_uniform(c, "waterSharpRect", sh ? d->sharp_rect : none, 4);
+    cw_ext_uniform(c, "waterSharpRect", sh ? d->sharp_rect : none, 4);
     v[0] = (float)sw, v[1] = (float)shh, v[2] = v[3] = 0;
-    t3_extension_set_uniform(c, "waterSharpSize", v, 4);
-    if (scol) t3_extension_set_texture(c, "waterSharp", scol);
-    if (sdep) t3_extension_set_texture(c, "waterSharpDepth", sdep);
+    cw_ext_uniform(c, "waterSharpSize", v, 4);
+    if (scol) cw_ext_texture(c, "waterSharp", scol);
+    if (sdep) cw_ext_texture(c, "waterSharpDepth", sdep);
   }
   cw__ext_miss_quiet = false;
   pv_swap(d, pk);

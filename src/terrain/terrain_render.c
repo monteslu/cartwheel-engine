@@ -38,6 +38,7 @@
 #include "terrain_internal.h"
 #include "../render/pipeline_internal.h"
 #include "../render/view_layers.h"
+#include "render/ext_slots.h"
 
 
 
@@ -606,51 +607,51 @@ static void fill(t3_extension_ctx *c, void *user) {
   static int nearest_uv = -1;
   if (nearest_uv < 0 && cw_frame_index() > 0) nearest_uv = cw_test_env("CW_TEST_TERRAIN_NEAREST_UV") != NULL;
   v[0] = cam.x, v[1] = cam.y, v[2] = cam.z, v[3] = nearest_uv > 0 || !d->uv_blend ? 1.0f : 0.0f;
-  t3_extension_set_uniform(c, "terrainCam", v, 4);
+  cw_ext_uniform(c, "terrainCam", v, 4);
   v[0] = d->origin.x, v[1] = d->origin.z, v[2] = 1.0f / d->vertex_spacing, v[3] = d->vertex_spacing;
-  t3_extension_set_uniform(c, "terrainGrid", v, 4);
+  cw_ext_uniform(c, "terrainGrid", v, 4);
   v[0] = d->origin.y + d->min_height, v[1] = t->sy, v[2] = (float)(t->nx - 1), v[3] = (float)(t->nz - 1);
-  t3_extension_set_uniform(c, "terrainHeight", v, 4);
+  cw_ext_uniform(c, "terrainHeight", v, 4);
   /* morphing ends a little inside each range: the selection's ranges and the shader's exp2 agree to rounding */
   v[0] = t->range[0], v[1] = log2f(d->lod_ratio), v[2] = d->morph_start, v[3] = 0.985f;
-  t3_extension_set_uniform(c, "terrainLod", v, 4);
+  cw_ext_uniform(c, "terrainLod", v, 4);
   v[0] = far - fade, v[1] = 1.0f / fade, v[2] = 0.12f, v[3] = q >= CW_QUALITY_HIGH ? 2.0f : q == CW_QUALITY_MEDIUM ? 1.0f : 0.0f;
-  t3_extension_set_uniform(c, "terrainFar", v, 4);
-  t3_extension_set_texture(c, "terrainHeights", g->heights);
-  t3_extension_set_texture(c, "terrainMacro", g->macro);
-  t3_extension_set_texture(c, "terrainNormals", g->normals);
+  cw_ext_uniform(c, "terrainFar", v, 4);
+  cw_ext_texture(c, "terrainHeights", g->heights);
+  cw_ext_texture(c, "terrainMacro", g->macro);
+  cw_ext_texture(c, "terrainNormals", g->normals);
   /* the layers (the far shading reads the macro colour instead: its program has none of these) */
   cw__ext_miss_quiet = t3_extension_material(c) == g->mat_far;
   for (int k = 0; k < 4; k++) v[k] = t->layer[k].uv_scale;
-  t3_extension_set_uniform(c, "terrainUv0", v, 4);
+  cw_ext_uniform(c, "terrainUv0", v, 4);
   for (int k = 0; k < 4; k++) v[k] = t->layer[4 + k].uv_scale;
-  t3_extension_set_uniform(c, "terrainUv1", v, 4);
+  cw_ext_uniform(c, "terrainUv1", v, 4);
   /* triplanar from normal.y 0.75 down over 0.2; side_detile */
   v[0] = 0.75f, v[1] = 0.2f, v[2] = t->def.side_detile, v[3] = 0.15f;
-  t3_extension_set_uniform(c, "terrainSlope", v, 4);
+  cw_ext_uniform(c, "terrainSlope", v, 4);
   /* each layer's height-blend sharpness (its own, or the def's) and parallax depth */
   float s8[8], p8[8];
   for (int k = 0; k < 8; k++)
     s8[k] = t->layer[k].sharpness > 0 ? t->layer[k].sharpness : d->blend_sharpness, p8[k] = t->layer[k].parallax;
-  t3_extension_set_uniform(c, "terrainSharp0", s8, 4);
-  t3_extension_set_uniform(c, "terrainSharp1", s8 + 4, 4);
+  cw_ext_uniform(c, "terrainSharp0", s8, 4);
+  cw_ext_uniform(c, "terrainSharp1", s8 + 4, 4);
   /* the near-ground options' values: only the fx programs have them (near_ext) */
   bool far_mat = t3_extension_material(c) == g->mat_far;
   cw__ext_miss_quiet = far_mat || !g->near_fx;
-  t3_extension_set_uniform(c, "terrainPom0", p8, 4);
-  t3_extension_set_uniform(c, "terrainPom1", p8 + 4, 4);
+  cw_ext_uniform(c, "terrainPom0", p8, 4);
+  cw_ext_uniform(c, "terrainPom1", p8 + 4, 4);
   /* macro variation: tint strength and frequency; the second read's tile factor and share */
   v[0] = d->macro_tint, v[1] = 1.0f / d->macro_tint_scale, v[2] = 1.0f / d->macro_layer_scale, v[3] = d->macro_layer;
-  t3_extension_set_uniform(c, "terrainMacroNear", v, 4);
+  cw_ext_uniform(c, "terrainMacroNear", v, 4);
   /* the second read's ramp; parallax distance and steps (the quality's cap) */
   v[0] = d->macro_layer_near, v[1] = 1.0f / CW_MAX(d->macro_layer_far - d->macro_layer_near, 0.01f);
   v[2] = d->parallax_distance, v[3] = POM_STEPS[CW_CLAMP(q, 0, CW_QUALITY_COUNT - 1)];
-  t3_extension_set_uniform(c, "terrainMacroDist", v, 4);
+  cw_ext_uniform(c, "terrainMacroDist", v, 4);
   cw__ext_miss_quiet = far_mat;
-  t3_extension_set_texture(c, "terrainControl", g->control);
-  t3_extension_set_texture(c, "terrainPair", g->pair);
-  t3_extension_set_texture(c, "terrainAlbedo", g->albedo);
-  t3_extension_set_texture(c, "terrainLayerNormals", g->lnormal);
+  cw_ext_texture(c, "terrainControl", g->control);
+  cw_ext_texture(c, "terrainPair", g->pair);
+  cw_ext_texture(c, "terrainAlbedo", g->albedo);
+  cw_ext_texture(c, "terrainLayerNormals", g->lnormal);
   cw__ext_miss_quiet = false;
 }
 

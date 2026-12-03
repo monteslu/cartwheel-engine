@@ -9,6 +9,7 @@
 #include "cartwheel/shading.h"
 #include "cartwheel/waterline.h"
 #include "../water/water_internal.h" /* the caustic tile the water's floor uses (caustics.c), read only */
+#include "render/ext_slots.h"
 
 #define PART "waterline"
 #define NONE (-1.0e4f) /* a height no object reaches: no water, no mark */
@@ -285,13 +286,13 @@ static void fill(t3_extension_ctx *c, void *u) {
     extra[1] = w->caus[2] > 0 ? w->caus[2] : 0.32f;
     extra[2] = w->d.wick > 0 ? w->d.wick : 0;
   }
-  t3_extension_set_uniform(c, "wlPlane", plane, 4);
-  t3_extension_set_uniform(c, "wlMark", mark, 4);
-  t3_extension_set_uniform(c, "wlLook", look, 4);
-  t3_extension_set_uniform(c, "wlSky", sky, 4);
-  t3_extension_set_uniform(c, "wlCaus", caus, 4);
-  t3_extension_set_uniform(c, "wlExtra", extra, 4);
-  t3_extension_set_texture(c, "wlCaustic", tile());
+  cw_ext_uniform(c, "wlPlane", plane, 4);
+  cw_ext_uniform(c, "wlMark", mark, 4);
+  cw_ext_uniform(c, "wlLook", look, 4);
+  cw_ext_uniform(c, "wlSky", sky, 4);
+  cw_ext_uniform(c, "wlCaus", caus, 4);
+  cw_ext_uniform(c, "wlExtra", extra, 4);
+  cw_ext_texture(c, "wlCaustic", tile());
 }
 
 void cw__waterline_renderer_init(t3_renderer *r);

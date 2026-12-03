@@ -25,6 +25,7 @@
 #include "lighting_internal.h"
 #include "pipeline_internal.h"
 #include "quality_internal.h"
+#include "render/ext_slots.h"
 #if CW_WGPU
 #include "pipeline_wgpu.h"
 #endif
@@ -408,12 +409,12 @@ static void fill_cluster(t3_extension_ctx *c, void *user) {
     static const float grid1[4] = { 1, 1, 1, 1 };
     t3_texture *lt = capture_lights(L, cam);
     float depth1[4] = { 0, 0, (float)L->cap_items_w, L->atlas_px };
-    t3_extension_set_uniform(c, "clusterGrid", grid1, 4);
-    t3_extension_set_uniform(c, "clusterDepth", depth1, 4);
-    t3_extension_set_texture(c, "clusterLights", lt);
-    t3_extension_set_texture(c, "clusterRecords", L->cap_rec);
-    t3_extension_set_texture(c, "clusterItems", L->cap_items);
-    t3_extension_set_texture(c, "clusterShadows", L->shadow_tex);
+    cw_ext_uniform(c, "clusterGrid", grid1, 4);
+    cw_ext_uniform(c, "clusterDepth", depth1, 4);
+    cw_ext_texture(c, "clusterLights", lt);
+    cw_ext_texture(c, "clusterRecords", L->cap_rec);
+    cw_ext_texture(c, "clusterItems", L->cap_items);
+    cw_ext_texture(c, "clusterShadows", L->shadow_tex);
     return;
   }
   if (L->lv_n > 1) { /* one-pass split screen: the draw's view */
@@ -426,23 +427,23 @@ static void fill_cluster(t3_extension_ctx *c, void *user) {
     for (int k = 1; k < L->lv_n; k++)
       if (((dc && dc == L->lv[k].cam) || (own && k == cur)) && L->lv[k].light_tex) {
         const struct lview *v = &L->lv[k];
-        t3_extension_set_uniform(c, "clusterGrid", v->grid_u, 4);
-        t3_extension_set_uniform(c, "clusterDepth", v->depth_u, 4);
-        t3_extension_set_texture(c, "clusterLights", v->light_tex);
-        t3_extension_set_texture(c, "clusterRecords", v->rec_tex);
-        t3_extension_set_texture(c, "clusterItems", v->item_tex);
-        t3_extension_set_texture(c, "clusterShadows", L->shadow_tex);
-        if (L->ies_tex) t3_extension_set_texture(c, "clusterIes", L->ies_tex);
+        cw_ext_uniform(c, "clusterGrid", v->grid_u, 4);
+        cw_ext_uniform(c, "clusterDepth", v->depth_u, 4);
+        cw_ext_texture(c, "clusterLights", v->light_tex);
+        cw_ext_texture(c, "clusterRecords", v->rec_tex);
+        cw_ext_texture(c, "clusterItems", v->item_tex);
+        cw_ext_texture(c, "clusterShadows", L->shadow_tex);
+        if (L->ies_tex) cw_ext_texture(c, "clusterIes", L->ies_tex);
         return;
       }
   }
-  t3_extension_set_uniform(c, "clusterGrid", L->grid_u, 4);
-  t3_extension_set_uniform(c, "clusterDepth", L->depth_u, 4);
-  t3_extension_set_texture(c, "clusterLights", L->light_tex);
-  t3_extension_set_texture(c, "clusterRecords", L->rec_tex);
-  t3_extension_set_texture(c, "clusterItems", L->item_tex);
-  t3_extension_set_texture(c, "clusterShadows", L->shadow_tex);
-  if (L->ies_tex) t3_extension_set_texture(c, "clusterIes", L->ies_tex); /* (the clusteries program alone samples it) */
+  cw_ext_uniform(c, "clusterGrid", L->grid_u, 4);
+  cw_ext_uniform(c, "clusterDepth", L->depth_u, 4);
+  cw_ext_texture(c, "clusterLights", L->light_tex);
+  cw_ext_texture(c, "clusterRecords", L->rec_tex);
+  cw_ext_texture(c, "clusterItems", L->item_tex);
+  cw_ext_texture(c, "clusterShadows", L->shadow_tex);
+  if (L->ies_tex) cw_ext_texture(c, "clusterIes", L->ies_tex); /* (the clusteries program alone samples it) */
 }
 static void fill_plain(t3_extension_ctx *c, void *user) {
   (void)c;

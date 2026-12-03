@@ -17,6 +17,7 @@
 #include "render/pipeline_internal.h"
 #include "render/quality_internal.h"
 #include "render/pipeline_wgpu.h"
+#include "render/ext_slots.h"
 
 static const char *const update_names[] = { "ONCE", "ON_DEMAND", "EVERY_N_FRAMES", NULL };
 
@@ -656,33 +657,36 @@ static int cand_cmp(const cand *x, const cand *y) {
 static void set_slot(t3_extension_ctx *c, gi_tree *g, char k, const cand *q) {
   char nm[8] = "giA0";
   nm[2] = k;
+  /* (slots: [probe][giX0..giX3, giProbeX]) */
+  static int sl[2][5];
+  int *ps = sl[k == 'B'];
   float v[4] = { 0, 0, 0, 0 };
   t3_texture *tex = gi_dummy_cube(g);
   float sz[4] = { 0, 0, 4, 0 };
   if (q) {
     const refl_probe *p = q->p;
     v[0] = q->c[0], v[1] = q->c[1], v[2] = q->c[2], v[3] = p->blend_distance;
-    t3_extension_set_uniform(c, nm, v, 4);
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4);
     nm[3] = '1';
     v[0] = q->h[0], v[1] = q->h[1], v[2] = q->h[2], v[3] = p->intensity;
-    t3_extension_set_uniform(c, nm, v, 4);
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4);
     nm[3] = '2';
     v[0] = q->o[0], v[1] = q->o[1], v[2] = q->o[2], v[3] = (float)((p->box_projection ? 1 : 0) | (p->ambient ? 2 : 0));
-    t3_extension_set_uniform(c, nm, v, 4);
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4);
     tex = p->rt[p->front]->texture;
     sz[2] = (float)(tex->mip_levels - 1);   /* r187 PMREMNode's _maxLod */
   } else {
-    t3_extension_set_uniform(c, nm, v, 4);
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4);
     nm[3] = '1';
-    t3_extension_set_uniform(c, nm, v, 4); /* intensity 0: empty */
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4); /* intensity 0: empty */
     nm[3] = '2';
-    t3_extension_set_uniform(c, nm, v, 4);
+    cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, v, 4);
   }
   nm[3] = '3';
-  t3_extension_set_uniform(c, nm, sz, 4);
+  cw_ext_uniform_at(c, &ps[nm[3] - '0'], nm, sz, 4);
   char tn[16] = "giProbeA";
   tn[7] = k;
-  t3_extension_set_texture(c, tn, tex);
+  cw_ext_texture_at(c, &ps[4], tn, tex);
 }
 
 void cw__gi_fill(t3_extension_ctx *c, void *user) {
@@ -727,7 +731,7 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
 void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   float m[4] = { (float)g->mode, 0, 0, 0 };
-  t3_extension_set_uniform(c, "giMode", m, 4);
+  cw_ext_uniform(c, "giMode", m, 4);
 }
 
 /* ── the node ───────────────────────────────────────────────────────── */

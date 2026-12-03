@@ -11,6 +11,7 @@
 #include "cartwheel/math.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/shading.h"
+#include "render/ext_slots.h"
 
 #define PART "foliage"
 #define PART_ALPHA "folalpha"
@@ -423,28 +424,29 @@ static void fill(t3_extension_ctx *c, void *u) {
     bend[2] = d->shadow_at_root ? 1.0f : 0.0f;
     bend[3] = cw_clampf(d->shadow_soften, 0, 1);
   }
-  t3_extension_set_uniform(c, "folBend", bend, 4);
+  cw_ext_uniform(c, "folBend", bend, 4);
   static const char *const slot_names[CW_FOLIAGE_MOVER_SLOTS] = { "folMover0", "folMover1", "folMover2", "folMover3", "folMover4", "folMover5",
                                                                   "folMover6", "folMover7", "folMover8", "folMover9", "folMover10", "folMover11",
                                                                   "folMover12", "folMover13", "folMover14", "folMover15" };
   for (int k = 0; k < CW_FOLIAGE_MOVER_SLOTS; k++) {
     static const float none[4] = { 0, 0, 1, 0 };
-    t3_extension_set_uniform(c, slot_names[k], k < (int)bend[1] ? F.slots[k] : none, 4);
+    static int sl[CW_FOLIAGE_MOVER_SLOTS];
+    cw_ext_uniform_at(c, &sl[k], slot_names[k], k < (int)bend[1] ? F.slots[k] : none, 4);
   }
-  t3_extension_set_uniform(c, "folFrame", frame, 4);
-  t3_extension_set_uniform(c, "folWind", wind, 4);
-  t3_extension_set_uniform(c, "folWind2", wind2, 4);
-  t3_extension_set_uniform(c, "folMode", mode, 4);
-  t3_extension_set_uniform(c, "folFade", fade, 4);
+  cw_ext_uniform(c, "folFrame", frame, 4);
+  cw_ext_uniform(c, "folWind", wind, 4);
+  cw_ext_uniform(c, "folWind2", wind2, 4);
+  cw_ext_uniform(c, "folMode", mode, 4);
+  cw_ext_uniform(c, "folFade", fade, 4);
   /* (only a program with an instance colour has it) */
   const t3_object *o = t3_extension_object(c);
-  if (o && o->type == T3_INSTANCED_MESH && ((const t3_instanced_mesh *)o)->instance_color) t3_extension_set_uniform(c, "folRoot", root, 4);
+  if (o && o->type == T3_INSTANCED_MESH && ((const t3_instanced_mesh *)o)->instance_color) cw_ext_uniform(c, "folRoot", root, 4);
 }
 
 static void fill_alpha(t3_extension_ctx *c, void *u) {
   (void)u;
   float frame[4] = { cw_foliage_time(), (float)F.taa_frame * 5.588238f, F.msaa ? 1.0f : 2.0f, 0 };
-  t3_extension_set_uniform(c, "folAlphaFrame", frame, 4);
+  cw_ext_uniform(c, "folAlphaFrame", frame, 4);
 }
 
 void cw__foliage_renderer_init(t3_renderer *r);

@@ -7,6 +7,7 @@
 
 #include "cartwheel/debug.h"
 #include "cartwheel/platform.h"
+#include "render/ext_slots.h"
 
 #include "cartwheel/shading.h"
 #include "environment_internal.h"
@@ -486,13 +487,13 @@ static void hfog_fill(t3_extension_ctx *c, void *user) {
   if (t) b[0] = t->hf[1][0], b[2] = t->hf[1][2];
   if (m && (m->blending == T3_ADDITIVE_BLENDING || m->blending == T3_SUBTRACTIVE_BLENDING)) b[1] = 0;
   if (m && m->blending == T3_MULTIPLY_BLENDING) b[1] = 0, b[3] = 1;
-  t3_extension_set_uniform(c, "hfogA", t ? t->hf[0] : none, 4);
-  t3_extension_set_uniform(c, "hfogB", b, 4);
+  cw_ext_uniform(c, "hfogA", t ? t->hf[0] : none, 4);
+  cw_ext_uniform(c, "hfogB", b, 4);
   float col[4] = { 0, 0, 0, m && m->premultiplied_alpha ? 1.0f : 0.0f };
   if (t) memcpy(col, t->hf[2], 3 * sizeof(float));
-  t3_extension_set_uniform(c, "hfogC", col, 4);
-  t3_extension_set_uniform(c, "hfogD", t ? t->hf[3] : none, 4);
-  t3_extension_set_uniform(c, "hfogE", t ? t->hf[4] : none, 4);
+  cw_ext_uniform(c, "hfogC", col, 4);
+  cw_ext_uniform(c, "hfogD", t ? t->hf[3] : none, 4);
+  cw_ext_uniform(c, "hfogE", t ? t->hf[4] : none, 4);
 }
 
 void cw__fog_renderer_init(t3_renderer *r) {

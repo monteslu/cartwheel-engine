@@ -13,6 +13,7 @@
 #include "cartwheel/shading.h"
 #include "cartwheel/surface.h"
 #include "pipeline_internal.h"
+#include "render/ext_slots.h"
 
 enum { MAX_PARAMS = 32, MAX_COUNT = 32, NAME_MAX_ = 11 };
 
@@ -24,6 +25,7 @@ typedef struct sparam {
   int off; /* into a value block; a texture's index into the texture list */
   int count; /* elements of an array (1 otherwise) */
   char (*enames)[48]; /* an array: each element's uniform, "<surface>_<param>_<i>" (a program holds each as a vec4 of its own) */
+  int uslot, *eslots; /* their extension slots (src/render/ext_slots.h; 0 until first set) */
 } sparam;
 
 typedef struct srec {
@@ -36,6 +38,7 @@ typedef struct srec {
 typedef struct surface {
   char name[NAME_MAX_ + 1];
   char inv_name[48]; /* "<surface>_objinv" */
+  int inv_slot;
   sparam p[MAX_PARAMS];
   int np, nfloats, ntex;
   bool moves;
@@ -107,13 +110,13 @@ static void fill(t3_extension_ctx *c, void *u) {
     if (is_tex(p->type)) {
       t3_texture *t = r && r->tex[p->off] ? r->tex[p->off] : s->gtex[p->off] ? s->gtex[p->off]
                     : p->type == CW_SURFACE_TEXTURE3D ? white_volume() : white_texture();
-      t3_extension_set_texture(c, p->uname, t);
+      cw_ext_texture_at(c, &p->uslot, p->uname, t);
     } else {
       const float *v = own ? r->vals + p->off : (s->gset >> i & 1) ? s->globals + p->off : s->defaults + p->off;
       if (p->count > 1) {
-        for (int k = 0; k < p->count; k++) t3_extension_set_uniform(c, p->enames[k], v + 4 * k, 4);
+        for (int k = 0; k < p->count; k++) cw_ext_uniform_at(c, &p->eslots[k], p->enames[k], v + 4 * k, 4);
       } else {
-        t3_extension_set_uniform(c, p->uname, v, p->n);
+        cw_ext_uniform_at(c, &p->uslot, p->uname, v, p->n);
       }
     }
   }
@@ -125,7 +128,7 @@ static void fill(t3_extension_ctx *c, void *u) {
     t3_mat4_invert(&inv, &o->matrix_world);
     /* (an instanced program has none: its instances are placed in the mesh's space already; tools/lib/surface-part.mjs) */
     cw__ext_miss_quiet = true;
-    t3_extension_set_uniform(c, s->inv_name, inv.e, 16);
+    cw_ext_uniform_at(c, &s->inv_slot, s->inv_name, inv.e, 16);
     cw__ext_miss_quiet = false;
   }
 }
@@ -168,6 +171,7 @@ bool cw_surface_register(const cw_surface_desc *d) {
     s = cw_calloc(1, sizeof *s, CW_MEM_RENDER);
     snprintf(s->name, sizeof s->name, "%s", d->name);
     snprintf(s->inv_name, sizeof s->inv_name, "%s_objinv", d->name);
+    s->inv_slot = 0;
     cw_map_init(&s->index_of, CW_MEM_RENDER);
   } else if (s->recs.count) {
     /* materials hold value blocks of the old layout: only the defaults may change */
@@ -187,12 +191,14 @@ bool cw_surface_register(const cw_surface_desc *d) {
     sparam *q = &s->p[i];
     snprintf(q->name, sizeof q->name, "%s", p->name);
     snprintf(q->uname, sizeof q->uname, "%s_%s", s->name, p->name);
+    q->uslot = 0;
     q->type = p->type;
     static const int width[] = { 1, 2, 3, 4, 4, 16, 0, 0 };
     q->count = p->type == CW_SURFACE_VEC4 && p->count > 1 ? p->count : 1;
     q->n = width[p->type] * q->count;
     if (q->count > 1 && !q->enames) {
       q->enames = cw_calloc((size_t)q->count, sizeof *q->enames, CW_MEM_RENDER);
+      q->eslots = cw_calloc((size_t)q->count, sizeof *q->eslots, CW_MEM_RENDER);
       for (int k = 0; k < q->count; k++) snprintf(q->enames[k], sizeof q->enames[k], "%s_%s_%d", s->name, p->name, k);
     }
     q->off = is_tex(p->type) ? s->ntex++ : s->nfloats;
