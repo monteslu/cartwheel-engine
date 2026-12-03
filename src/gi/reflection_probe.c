@@ -50,6 +50,7 @@ void cw__gi_untag_if_idle(gi_tree *g) {
   const char *keep = getenv("CW_TEST_GI_KEEP_PART");
   if (keep && atoi(keep)) return;
   untag_all(g);
+  g->hook_ready = false; /* (three.c's material hook tags nothing more until the gi pass runs again) */
 }
 
 static void gtree_free(void *p) {
