@@ -2787,7 +2787,7 @@
   {
     "name": "views-wall",
     "script": "tests/views-wall.mjs",
-    "note": "split screen in one pass is never slower in wall time than the views drawn on their own on a host that waits for each frame: the split_views release cart at two and four views and four with a gun a view over 4x MSAA, through romdev timing, GL and WebGPU, per view, one pass and one pass recorded together interleaved over seven rounds, the median round of one pass within 5% of per view; on GL each view flushed as it ends beats every view recorded first. Control: pipeline_test views_stall 0.5 (0.5 ms of CPU a view in the one pass) must fail"
+    "note": "split screen in one pass is never slower in wall time than the views drawn on their own on a host that waits for each frame: the split_views release cart at two and four views and four with a gun a view over 4x MSAA, through romdev timing, GL and WebGPU, per view, one pass and one pass recorded together interleaved over eleven rounds, the median of the rounds' own ratios (one pass over per view, timed side by side in each round: a shared lane's host swings wall time between rounds) within 10%; on GL each view flushed as it ends beats every view recorded first. Control: pipeline_test views_stall 0.5 (0.5 ms of CPU a view in the one pass) must fail"
   },
   {
     "name": "split-gpu-share",

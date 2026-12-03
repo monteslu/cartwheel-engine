@@ -1,7 +1,10 @@
 // Split screen in one pass is never slower in wall time than the views drawn on their own, on a host that waits for
 // each frame (romdev's wasmcart host: one frame, then the next): the split_views RELEASE cart at two and four views, and four with a gun a view (the viewmodel pass) over 4x MSAA, on
-// the server's test GPU, frame({op:'timing'}) with the variants interleaved over rounds, GL and WebGPU. The bound is the
-// median of the rounds' mean wall time: one pass <= per view x 1.05. Each view of the one pass goes to the GPU as it is
+// the server's test GPU, frame({op:'timing'}) with the variants interleaved over rounds, GL and WebGPU. The bound is on
+// the median over 11 rounds of each round's own ratio (one pass's mean wall time over per view's, measured side by side
+// in that round): <= 1.10. A pool lane's host is shared, and its wall time swings by 2x between rounds (other jobs on its
+// CPU); the ratio of two variants timed together cancels that, where the median of each variant's rounds did not (the
+// cart before 0.95 missed a 1.05 bound on those medians as often as after). Each view of the one pass goes to the GPU as it is
 // recorded (pipeline views_submit 1, the default: submitted on WebGPU, flushed on GL), and on GL that must beat every view
 // recorded first (views_submit 0; there the frame v0.57.0 drew, which was slower than per view: CPU and GPU in series).
 // Control: `pipeline_test views_stall 0.5` (the one pass spends 0.5 ms of CPU a view before its scene) must fail the bound.
@@ -17,7 +20,7 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
 const GPUS = opt('--gpu', 'gl,webgpu').split(',');
 const CART = resolve(opt('--cart', join(ROOT, 'build/cart-wgpu/carts/split_views.wasc')));
-const BOUND = 1.05;
+const BOUND = 1.1, ROUNDS = 11;
 const BASE = new URL(process.env.ROMDEV_URL || 'http://127.0.0.1:7331');
 if (!existsSync(CART)) throw new Error(`views-wall: no cart at ${CART} (TARGETS=cart-wgpu scripts/build.sh split_views)`);
 
@@ -40,7 +43,10 @@ const post = (tool, args, session) => new Promise((ok, fail) => {
   req.end(body);
 });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
-const roundWall = (v) => median(v.rounds.map((r) => (typeof r.wallMs === 'number' ? r.wallMs : r.wallMs.mean)));
+const walls = (v) => v.rounds.map((r) => (typeof r.wallMs === 'number' ? r.wallMs : r.wallMs.mean));
+const roundWall = (v) => median(walls(v));
+/* the median of the rounds' ratios a / b, each round's two variants timed side by side */
+const pairedRatio = (a, b) => { const x = walls(a), y = walls(b); return median(x.map((w, i) => w / y[i])); };
 
 let fail = 0;
 const check = (what, ok, detail) => {
@@ -61,18 +67,20 @@ for (const gpu of GPUS) for (const { views, env, tag = '' } of CASES) {
       { name: 'one pass, recorded together', commands: ['pipeline views_array 1', 'pipeline views_submit 0', 'pipeline_test views_stall 0'] },
       { name: 'control: one pass + 0.5 ms a view', commands: ['pipeline views_array 1', 'pipeline views_submit 1', 'pipeline_test views_stall 0.5'] },
     ];
-    const t = await post('frame', { op: 'timing', frames: 180, warmup: 120, window: 60, rounds: 7, variants, maxSeconds: 900 }, session);
+    const t = await post('frame', { op: 'timing', frames: 180, warmup: 120, window: 60, rounds: ROUNDS, variants, maxSeconds: 900 }, session);
     const by = Object.fromEntries(t.variants.map((v) => [v.name, v]));
     const clock = t.gpu && t.gpu.clockMhz ? `${Math.round(t.gpu.clockMhz.mean)} MHz` : '?';
     console.log(`-- ${gpu}, ${views} views${tag} (${t.gpu?.adapter?.device || t.gpu?.glRenderer || '?'}, GPU clock ${clock}, contention ${t.contention?.noisy ? 'NOISY' : 'quiet'})`);
     for (const v of t.variants) console.log(`     ${v.name.padEnd(34)} wall ${roundWall(v).toFixed(2)} ms (rounds ${v.rounds.map((r) => (typeof r.wallMs === 'number' ? r.wallMs : r.wallMs.mean).toFixed(2)).join('/')}), cpu ${v.cpuMs.mean.toFixed(2)}, gpu ${v.gpuMs ? v.gpuMs.mean.toFixed(2) : '-'}`);
     const pv = roundWall(by['per view']), op = roundWall(by['one pass']), tg = roundWall(by['one pass, recorded together']), ctl = roundWall(by['control: one pass + 0.5 ms a view']);
-    check(`${gpu}, ${views} views${tag}: one pass no slower than per view (<= x${BOUND})`, op <= pv * BOUND, `${op.toFixed(2)} vs ${pv.toFixed(2)} ms`);
+    const rOp = pairedRatio(by['one pass'], by['per view']), rTg = pairedRatio(by['one pass'], by['one pass, recorded together']);
+    const rCtl = pairedRatio(by['control: one pass + 0.5 ms a view'], by['per view']);
+    check(`${gpu}, ${views} views${tag}: one pass no slower than per view (median round ratio <= ${BOUND})`, rOp <= BOUND, `x${rOp.toFixed(3)} (medians ${op.toFixed(2)} vs ${pv.toFixed(2)} ms)`);
     /* each view sent to the GPU as it ends (WebGPU submitted, GL flushed) must beat every view recorded first: the
        overlap it is for. GL only: there every view recorded first runs the CPU and the GPU one after the other (the
        frame v0.57.0 drew); this small scene submits as fast together on WebGPU, where racing scenes gain (v0.56.0) */
-    if (gpu === 'gl') check(`${gpu}, ${views} views${tag}: each view flushed as it ends is faster than every view recorded first`, op < tg, `${op.toFixed(2)} vs ${tg.toFixed(2)} ms`);
-    check(`${gpu}, ${views} views${tag}: control (0.5 ms a view more) must fail the bound`, ctl > pv * BOUND, `${ctl.toFixed(2)} vs ${pv.toFixed(2)} ms`);
+    if (gpu === 'gl') check(`${gpu}, ${views} views${tag}: each view flushed as it ends is faster than every view recorded first`, rTg < 1, `x${rTg.toFixed(3)} (medians ${op.toFixed(2)} vs ${tg.toFixed(2)} ms)`);
+    check(`${gpu}, ${views} views${tag}: control (0.5 ms a view more) must fail the bound`, rCtl > BOUND, `x${rCtl.toFixed(3)} (medians ${ctl.toFixed(2)} vs ${pv.toFixed(2)} ms)`);
   } finally {
     await post('host', { op: 'shutdown' }, session).catch(() => {});
   }
