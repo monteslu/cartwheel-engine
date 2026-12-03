@@ -4,7 +4,7 @@
  * With it, an exposure of the app's before bloom (cw_pipeline_set_scene_exposure, a cooler white balance at 1.6x)
  * against the same scale in a pass of its own before bloom (POST, order 280).
  *
- * The scene is scene3d's level (lit crates, a ball, a floor) with an HDR PostProcess, bloom from a low threshold and
+ * The scene is scene3d's level (lit crates, a ball, a floor) under a stronger sun, the ball glowing, with an HDR PostProcess, bloom from a low threshold and
  * the ACES Filmic curve. The grade: contrast around middle grey, saturation, a tint across the picture (left cool,
  * right warm) and a vignette, with its strengths in the grade's parameters.
  *
@@ -117,6 +117,13 @@ static void init(void *u) {
   cw_node_set(post, "bloom", cw_val_bool(true));
   cw_node_set(post, "bloom_threshold", cw_val_float(0.6f));
   cw_node_set(post, "bloom_intensity", cw_val_float(0.3f));
+  /* brighter than scene3d's dusk: a strong sun, and a glowing ball for bloom to spread */
+  cw_node root = cw_tree_root(t);
+  cw_node sun = cw_node_get(root, "Level/Sun"), ball = cw_node_get(root, "Level/Ball");
+  if (cw_node_valid(sun)) cw_node_set(sun, "energy", cw_val_float(60));
+  if (cw_node_valid(ball)) {
+    cw_node_set(ball, "emissive", cw_val_color(6.0f, 4.8f, 3.0f, 1));
+  }
   cw_pipeline *p = cw_pipeline_of(t);
   if (mode == 0) {
     cw_pipeline_set_scene_grade(p, GRADE_GLSL, GRADE_WGSL);
