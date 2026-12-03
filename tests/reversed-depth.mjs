@@ -5,7 +5,8 @@
 // that moves is a pass still assuming forward depth. Control: CW_TEST_BREAK_REVERSED=1 leaves
 // the engine's own WGSL on forward depth under a reversed buffer, and must fail.
 //
-//   node tests/reversed-depth.mjs [app ...]
+//   node tests/reversed-depth.mjs [app ...] [--gpu webgpu]   (WebGPU always: --gpu, which gate.mjs passes on its WebGPU
+//   axis, is taken and not read as an app)
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -21,7 +22,7 @@ const APPS = ['scene3d', 'gi_room', 'gi_probe_check', 'gi_shadow', 'lightmap_roo
   'gltf_scene', 'night_street', 'street_sun', 'sky_day', 'physical_materials', 'post_stack', 'rim_light', 'showcase', 'msaa_hdr', 'character_skin',
   'cloth_demo', 'csg_greybox', 'arena_game', 'terrain_demo', 'open_world', 'vis_city', 'vis_impostor', 'water_boat', 'water_ripples', 'water_shore',
   'viewmodel_demo', 'anim_skinned', 'post_synth'];
-const want = process.argv.slice(2);
+const want = process.argv.slice(2).filter((a, i, all) => a !== '--gpu' && all[i - 1] !== '--gpu');
 const apps = want.length ? want : APPS;
 const TOL = 16, MAX_SHARE = 0.002;
 // the fountain bounces off the scene's depth: rounding in the distance grows bounce by bounce (with
