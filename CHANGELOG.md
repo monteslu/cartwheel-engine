@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.102.3 (2026-12-04)
+
+### Fixed
+
+- **WebGPU 2D: a big moving stream no longer aborts the process inside Dawn**: since v0.99.3 the changed span of a 2D pass's vertex and index streams went up in one `wgpuQueueWriteBuffer`, and a span of several MB (a stream that moves every frame, such as samples/r2d_bench and samples/r2d_stress) aborted inside Dawn on the first frames, ending the host (romdev's WebGPU host lost both samples' sessions). The span now goes up in pieces of at most 4 MB, as a whole stream always did. Gate `r2d-stream-pieces` (r2d_bench on romdev WebGPU over 60 frames ends normally and draws the picture of every byte written each time; control `CW_TEST_R2D_STREAM_DIFF=3`, the span in one write, must lose the run).
+
 ## v0.102.2 (2026-12-04)
 
 ### Fixed

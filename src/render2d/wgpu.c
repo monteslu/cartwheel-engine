@@ -645,8 +645,11 @@ static void write_padded(WGPUBuffer b, const void *data, size_t bytes) {
 
 /* The stream as last written (shadow: its bytes as the buffer holds them, kept by the caller): only the words that
  * changed since go up, one write from the first to the last (a HUD over a still frame sends its few changed glyphs, not
- * its whole stream). CW_TEST_R2D_STREAM_DIFF=0: every byte written each time (the reference); =2: the changed span
- * written short by its last half (a test's control that must draw a different picture). */
+ * its whole stream), in pieces of at most WRITE_PIECE as write_padded writes (one write of a span of several MB aborts
+ * inside Dawn: r2d_bench and r2d_stress lost their host on the first frames on WebGPU). CW_TEST_R2D_STREAM_DIFF=0:
+ * every byte written each time (the reference); =2: the changed span written short by its last half (a test's control
+ * that must draw a different picture); =3: the changed span in one write, whatever its size (a test's control that
+ * must lose the host on a big moving stream). */
 static void write_changed(WGPUBuffer b, uint8_t **shadow, size_t *shadow_n, size_t *shadow_cap, const void *data, size_t bytes) {
   static int mode = -1;
   if (mode < 0) { const char *e = getenv("CW_TEST_R2D_STREAM_DIFF"); mode = e && *e ? atoi(e) : 1; }
@@ -674,7 +677,8 @@ static void write_changed(WGPUBuffer b, uint8_t **shadow, size_t *shadow_n, size
   hi = (hi + 3) & ~(size_t)3;
   memcpy(*shadow + lo, d + lo, CW_MIN(hi, bytes) - lo);
   if (mode == 2) hi = lo + (((hi - lo) / 2) & ~(size_t)3);
-  if (hi > lo) wgpuQueueWriteBuffer(W.q, b, lo, *shadow + lo, hi - lo);
+  if (mode == 3) { if (hi > lo) wgpuQueueWriteBuffer(W.q, b, lo, *shadow + lo, hi - lo); return; }
+  for (size_t at = lo; at < hi; at += WRITE_PIECE) wgpuQueueWriteBuffer(W.q, b, at, *shadow + at, CW_MIN(WRITE_PIECE, hi - at));
 }
 
 /* A stream larger than the device's largest buffer cannot be drawn in one pass: say so (the first time) and draw
