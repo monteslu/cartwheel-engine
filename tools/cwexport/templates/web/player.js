@@ -544,6 +544,19 @@ function pollVibrate() {
 
 window.cwStatus = { ok: true, frames: 0, width: info.width, height: info.height };
 let shown = false;
+// WebGPU: at most FRAMES_IN_FLIGHT frames the GPU has not finished. With the display's pacing the browser keeps it
+// near that by itself; without it (a browser run without vsync or frame-rate limit, a fast display over a slower GPU)
+// the page ran up to 30 frames ahead of the GPU: what the game read back from the GPU (its occlusion depth, its
+// exposure) came that late, the picture lagged input by as much, and the WebGPU calls waited on full queues instead.
+// The next frame waits for the frame that many back to finish (?inflight=N for a test, 0: no limit).
+const FRAMES_IN_FLIGHT = (() => { const q = new URLSearchParams(location.search).get('inflight'); return q !== null && q !== '' ? +q : 3; })();
+const inflight = [];
+async function gpuPace() {
+  const dev = host.usesWgpu && host._wgpu && host._wgpu.device;
+  if (!dev || !FRAMES_IN_FLIGHT) return;
+  inflight.push(dev.queue.onSubmittedWorkDone().catch(() => {}));
+  while (inflight.length >= FRAMES_IN_FLIGHT) await inflight.shift();
+}
 enter('frame');
 async function frame() {
   /* a no-op unless the cart or the viewport changed size: the sizes compared first, the page's style (a style
@@ -565,6 +578,7 @@ async function frame() {
     }
   }
   framesRun++;
+  await gpuPace();
   for (const release of lateUps.splice(0)) release();
   window.cwStatus.frames = host.frameCount;
   if (result) {

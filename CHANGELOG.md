@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.104.0 (2026-12-04)
+
+### Changed
+
+- **Web export: the player keeps at most three WebGPU frames the GPU has not finished** (`tools/cwexport/templates/web/player.js`): before a frame it waits for the frame three back (`onSubmittedWorkDone`). With the display's pacing the browser stays near that by itself; without it (vsync or the frame-rate limit off, a fast display over a slower GPU) a GPU-bound page ran 20 to 30 frames ahead of the GPU, so the picture lagged the input by as much, what the game read back from the GPU (occlusion culling's depth, auto exposure) came as late, and the WebGPU calls waited on full queues inside the frame. Slop New York's route on an RX 7600M XT, uncapped: the read back from 24 frames late to 2, frame p95 12.3 to 9.7 ms, the frame callback 7.85 to 6.2 ms; alone the cap costs about 0.1 ms of wall time where the GPU is the limit (8.23 to 8.34 ms), and with occlusion culling, which can now use its depth, the route is 8.23 to 8.15 ms (GPU 7.72 to 7.45). A 2D (jewels) and a 3D (destructo) game run as fast with it, without the 300 to 600 ms stalls the uncapped runs had. `?inflight=N` sets another limit (0: none, the control: the read back 24 frames late). docs/export.md.
+- **Occlusion culling's depth grid costs a fifth to a tenth as much** (`src/render/occlusion.c`): its two reduction passes read their 4 x 4 and 3 x 3 texels in loops of constant count, the loads all issued before the first is waited for (a count from a uniform kept them one at a time), the same values in the same order: 0.16 to 0.36 ms to 0.035 ms on an RX 7600M XT at 1080p. Gate `occlusion-cull` (its control must differ).
+- **Occlusion culling tests large meshes by their boxes** (three.c v0.187.41): a mesh with a bounding sphere of 20 m or more that its sphere keeps is tested again by its world box, so a large low mesh (a district's ground, a block of low buildings) whose sphere reaches up into sky texels is left out when its box is behind the walls in front of it. Slop New York's route: about 35 more of its meshes left out a frame, the pictures byte for byte (route frames 300 to 4150, its control `occlusion 2` differs). The rendering guide, "Occlusion from the last frames' depth".
+- three.c v0.187.41 (was v0.187.40).
 ## v0.103.1 (2026-12-04)
 
 ### Changed

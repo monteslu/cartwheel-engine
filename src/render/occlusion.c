@@ -29,7 +29,11 @@
 #define S(...) #__VA_ARGS__ "\n"
 #define OCCL_BLOCK 12        /* pixels a side a grid texel takes the farthest depth of */
 #define OCCL_BLOCK1 4        /* in two levels: 4 x 4 pixels, then 3 x 3 of those (many small loops keep the GPU busy;
-                              * one loop of 144 loads a texel left it waiting on loads, 1 ms on an RDNA3 iGPU) */
+                              * one loop of 144 loads a texel left it waiting on loads, 1 ms on an RDNA3 iGPU). The
+                              * loops' counts are the programs' constants, so each texel's loads are all issued
+                              * before the first is waited for (a count from a uniform kept them one at a time:
+                              * 0.16 to 0.36 ms on an RX 7600M XT at 1080p) */
+_Static_assert(OCCL_BLOCK1 == 4 && OCCL_BLOCK / OCCL_BLOCK1 == 3, "the hiz programs' loop counts (4 x 4, then 3 x 3)");
 #define OCCL_READS 4         /* grid reads in flight */
 #define OCCL_MAX_TRAVEL 4.0f /* metres the eye may have moved since the grid's frame */
 #define OCCL_MAX_AGE 6       /* frames a grid is used for */
@@ -71,16 +75,12 @@ static const char *WGSL_HIZ = S(
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
-    let o = vec2i(cw_frag_coord(pos));
-    let b = i32(u.u_src.z);
+    let o = vec2i(cw_frag_coord(pos)) * 4;
     let lim = vec2i(u.u_src.xy) - 1;
+    var d: array<f32, 16>;
+    for (var i = 0; i < 16; i++) { d[i] = textureLoad(u_depth, min(o + vec2i(i & 3, i >> 2), lim), 0).r; }
     var far = 0.0;
-    for (var y = 0; y < b; y++) {
-      for (var x = 0; x < b; x++) {
-        let q = min(o * b + vec2i(x, y), lim);
-        far = max(far, textureLoad(u_depth, q, 0).r);
-      }
-    }
+    for (var i = 0; i < 16; i++) { far = max(far, d[i]); }
     let bits = bitcast<u32>(far);
     return vec4f(f32(bits & 255u), f32((bits >> 8u) & 255u), f32((bits >> 16u) & 255u), f32(bits >> 24u)) / 255.0;
   });
@@ -90,15 +90,14 @@ static const char *WGSL_HIZ2 = S(
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
-    let o = vec2i(cw_frag_coord(pos));
-    let b = i32(u.u_src.z);
+    let o = vec2i(cw_frag_coord(pos)) * 3;
     let lim = vec2i(u.u_src.xy) - 1;
+    var t: array<vec4f, 9>;
+    for (var i = 0; i < 9; i++) { t[i] = textureLoad(u_depth, min(o + vec2i(i % 3, i / 3), lim), 0); }
     var far = 0.0;
-    for (var y = 0; y < b; y++) {
-      for (var x = 0; x < b; x++) {
-        let c = vec4u(round(textureLoad(u_depth, min(o * b + vec2i(x, y), lim), 0) * 255.0));
-        far = max(far, bitcast<f32>(c.x | (c.y << 8u) | (c.z << 16u) | (c.w << 24u)));
-      }
+    for (var i = 0; i < 9; i++) {
+      let c = vec4u(round(t[i] * 255.0));
+      far = max(far, bitcast<f32>(c.x | (c.y << 8u) | (c.z << 16u) | (c.w << 24u)));
     }
     let bits = bitcast<u32>(far);
     return vec4f(f32(bits & 255u), f32((bits >> 8u) & 255u), f32((bits >> 16u) & 255u), f32(bits >> 24u)) / 255.0;

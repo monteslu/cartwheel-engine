@@ -76,6 +76,15 @@ Cloudflare Pages, `serve.mjs` locally, and the site's `README.txt` lists nginx,
 Apache and Caddy lines. Without them the page says what is missing instead of
 starting; `file://` never works.
 
+On WebGPU the web player keeps at most three frames the GPU has not finished:
+before a frame it waits for the frame three back (`onSubmittedWorkDone`). With
+the display's pacing the browser stays near that by itself; without it (a
+browser run with vsync or the frame-rate limit off, a fast display over a slower
+GPU) a GPU-bound page ran 20 to 30 frames ahead of the GPU, so the picture lagged
+the input by as much and what the game reads back from the GPU (occlusion
+culling's depth, auto exposure) came that late. `?inflight=N` on the page's
+URL sets another limit (0: none).
+
 Debuggable Android builds accept an intent extra `cw_env` (`KEY=VALUE;...`)
 that becomes the game's environment, e.g. `CW_REMOTE=tcp:127.0.0.1:7400` with
 `adb reverse` for the debug channel. Release builds ignore it.
