@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.102.4 (2026-12-04)
+
+### Fixed
+
+- **WebGPU's velocity pass draws only the meshes that moved** (`src/render/velocity.c`): it rendered the whole scene with everything else hidden, as GL did before it took `t3_renderer_render_objects`; WebGPU now draws the moved meshes alone too. Showcase at 1920 x 1080 on a 780M (pass timers, native): the velocity pass 0.96 to 0.24 ms on WebGPU (GL 0.20); the TAA resolve itself was not slower on WebGPU there (0.84 ms against GL's 0.92). The picture is the same byte for byte: gate `velocity-objects` now also holds motion_vectors' crowd (63 moving meshes) on WebGPU at frames 75 (the velocity buffer on screen) and 200 to the whole-scene render's picture (`CW_TEST_VELOCITY_SCENE_RENDER=1`), with camera motion only (`CW_TEST_VELOCITY_OBJECTS=0`) as the control that must differ.
+
 ## v0.102.3 (2026-12-04)
 
 ### Fixed

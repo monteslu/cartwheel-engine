@@ -475,10 +475,11 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
   }
   bool legacy = test_on("CW_TEST_VELOCITY_LEGACY");
   bool gl = cw_gpu_backend() != CW_GPU_WEBGPU;
-  /* GL: the moved meshes alone (t3_renderer_render_objects), not a render of the whole scene with the rest hidden
+  /* the moved meshes alone (t3_renderer_render_objects; GL and, since v0.102.4, WebGPU, where the whole-scene render with
+   * the rest hidden cost a 780M 0.96 ms against 0.24 in showcase), not a render of the whole scene with the rest hidden
    * (its scene walk, lights and shadow step for a few draws); CW_TEST_VELOCITY_SCENE_RENDER=1 (a control) draws the
    * whole-scene way */
-  bool objs = gl && !legacy && !test_on("CW_TEST_VELOCITY_SCENE_RENDER");
+  bool objs = !legacy && !test_on("CW_TEST_VELOCITY_SCENE_RENDER");
   v->frame = ctx->frame + 1;
   v->view_proj = ctx->view_proj;
   v->prev_view_proj = ctx->prev_view_proj;
@@ -539,7 +540,13 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       t3_renderer_set_external_encoder(r, (uintptr_t)enc);
       t3_renderer_set_external_target(r, &et);
       cw__pw_timing_span((void *)enc, false);
-      t3_renderer_render(r, sc, ctx->camera);
+      if (objs) {
+        t3_object **list = cw_alloc(sizeof *list * (size_t)draws.count, CW_MEM_RENDER);
+        for (int i = 0; i < draws.count; i++) list[i] = &draws.data[i].m->base;
+        t3_renderer_render_objects(r, sc, ctx->camera, list, draws.count);
+        cw_free(list);
+      } else
+        t3_renderer_render(r, sc, ctx->camera);
       cw__pw_timing_span((void *)enc, true);
       t3_renderer_set_external_target(r, NULL);
     } else

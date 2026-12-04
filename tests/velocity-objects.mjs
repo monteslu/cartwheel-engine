@@ -15,7 +15,8 @@
 // velocity target the same as with no grass at all (FOL_NOGRASS=1: the cells only rescale their instances, so they
 // are still), at frames 60 and 120; CONTROL: with those writes counted as motion (CW_TEST_VELOCITY_SCALE_ONLY=0)
 // cells are drawn and the velocity buffer differs.
-// WebGPU is untouched. Native only.
+// On WebGPU (since v0.102.4) the moved meshes are drawn the same way: the velocity buffer on screen and the picture equal,
+// byte for byte, to the whole-scene render's (CW_TEST_VELOCITY_SCENE_RENDER=1), and unlike camera motion only. Native only.
 //   node tests/velocity-objects.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -32,9 +33,9 @@ mkdirSync(OUT, { recursive: true });
   testEnv(process.env);
 }
 
-function run(name, frames, env = {}, app = 'motion_vectors') {
+function run(name, frames, env = {}, app = 'motion_vectors', gpu = 'gl') {
   const png = join(OUT, `${name}.png`), st = join(OUT, `${name}.json`);
-  const r = spawnSync('node', [join(ROOT, 'tools', 'run-cart.mjs'), '--host', 'native', '--gpu', 'gl', '--app', app, '--frames',
+  const r = spawnSync('node', [join(ROOT, 'tools', 'run-cart.mjs'), '--host', 'native', '--gpu', gpu, '--app', app, '--frames',
     String(frames), '--shot', png, '--state', st], { encoding: 'utf8', env: { ...process.env, MV_CROWD: '1', CW_TEST_VELOCITY_HASH: '1', ...env } });
   if (r.status !== 0) throw new Error(`${name}: ${((r.stderr || '') + (r.stdout || '')).trim().split('\n').slice(-3).join(' | ')}`);
   const s = JSON.parse(readFileSync(st, 'utf8'));
@@ -64,6 +65,19 @@ for (const frames of [60, 120]) {
   if (typeof now.hash !== 'number' || now.hash === 0) bad(`foliage_field frame ${frames}: no velocity hash in the state`);
   if (now.objects !== none.objects) bad(`foliage_field frame ${frames}: ${now.objects} meshes drawn into the velocity target, ${none.objects} with no grass: scatter cells drawn`);
   if (!(ctl.objects > 0) || ctl.hash === now.hash) bad(`CONTROL PASSED: foliage_field frame ${frames} with scatter writes as motion draws ${ctl.objects} meshes, the same buffer`);
+}
+/* WebGPU: the moved meshes through t3_renderer_render_objects too (v0.102.4: before, a render of the whole scene with
+ * the rest hidden, 0.96 against 0.24 ms of velocity pass on a 780M in showcase); the velocity buffer on screen at frame
+ * 75 and the picture at 200 the same as the whole-scene way's (CW_TEST_VELOCITY_SCENE_RENDER=1) byte for byte, and
+ * different from camera motion only (the control) */
+for (const frames of [75, 200]) {
+  const now = run(`wg.${frames}`, frames, {}, 'motion_vectors', 'webgpu');
+  const scene = run(`wg-scene.${frames}`, frames, { CW_TEST_VELOCITY_SCENE_RENDER: '1' }, 'motion_vectors', 'webgpu');
+  const off = run(`wg-off.${frames}`, frames, { CW_TEST_VELOCITY_OBJECTS: '0' }, 'motion_vectors', 'webgpu');
+  console.log(`webgpu frame ${frames}: ${now.objects} meshes drawn, the picture ${now.png.equals(scene.png) ? 'equal to' : 'unlike'} the whole-scene way's`);
+  if (now.objects !== 63) bad(`webgpu frame ${frames}: ${now.objects} meshes drawn, 63 expected`);
+  if (!now.png.equals(scene.png)) bad(`webgpu frame ${frames}: the picture differs from the whole-scene render's`);
+  if (frames === 75 && off.png.equals(now.png)) bad(`CONTROL PASSED: webgpu frame 75 with camera motion only draws the same velocity buffer`);
 }
 console.log(fail ? `FAIL velocity-objects (${fail})` : 'ok   velocity-objects');
 process.exit(fail ? 1 : 0);
