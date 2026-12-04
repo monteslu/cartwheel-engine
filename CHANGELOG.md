@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.101.0 (2026-12-03)
+
+### Added
+
+- **GL: the depth prepass of some layers drawn inside the scene pass** (PostProcess `depth_prepass_layers`, three.c v0.187.38 `T3_PREPASS_LAYERS_GL`): the opaque meshes on those layers go depth-only first, from the scene render's own sorted list, as on WebGPU since v0.99, instead of a render of their own that walked and sorted the scene again (about 0.9 ms of CPU a frame in a 21,600-mesh city). Not for a split screen's views, which keep the separate pass. Slop New York's port with its buildings' prepass on GL: the browser route from 8.56 to 7.77 ms a frame on an RX 7600M XT (a GPU-limited frame; the picture byte for byte at route frames 300 to 4150). Gate `prepass-layers` checks the default inline run on GL too (its controls keep the separate pass, CW_TEST_PREPASS_SEPARATE=1); three.c's test/test_prepass_layers_gl.c checks the inline prepass draws, with a control that must fail.
+
+### Changed
+
+- **SSAO: the horizon search works out each step's offset once for both sides** (`src/render/pipeline_post.c`, `pipeline_post_wgsl.h`): one step loop over the two sides, with the same values in the same order as a loop per side, so the picture is the same byte for byte (Slop New York route frames 900, 1500, 3400 on WebGPU and GL; control `ssao_steps 5` differs). RDNA3 static throughput of the GTAO program 5439 to 4026; on the RX 7600M XT the pass is unchanged on a street (0.656 ms, bound by its depth reads) and 0.026 ms shorter over the city.
+- three.c v0.187.38 (was v0.187.37).
+
 ## v0.100.0 (2026-12-03)
 
 ### Added
