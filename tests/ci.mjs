@@ -111,6 +111,7 @@ export const LOCAL_ONLY = {
   'decal-first-image': 'romdev (frame timing of decal_late\'s cart on the test GPU, GL and WebGPU)',
   'surface-inputs': 'romdev (surface_inputs\'s cart on GL and WebGPU, beside the native runs)',
   'gpu-first-error': 'romdev (an injected WebGPU fault in a cart, beside the native run)',
+  'r2d-stream-pieces': 'romdev (r2d_bench\'s cart on romdev\'s WebGPU host, the streams written in pieces against every byte each time)',
   'hud-determinism': 'romdev (arena_game\'s cart, four deterministic loads against each other, beside the native runs)',
   'backdrop-look-prewarm': 'romdev (frame timing of style_switch\'s cart on the test GPU, GL and WebGPU)',
   'look-fade-end': 'romdev (frame timing of style_switch\'s cart on the test GPU, GL and WebGPU)',
