@@ -1194,6 +1194,40 @@ static void se_uniforms(const cw_pipeline *pl, unsigned prog, int unit) {
                     r > 0 ? 1.4426950408889634f / r : 0.0f);
 }
 static unsigned bl_down_se_prog, bl_down4_se_prog, bl_comp_se_prog;
+/* bloom's programs without the scene exposure's multiply (u_pre): every level after the first, and the first level and
+ * the composite when no scene exposure is set. A scale of 1 multiplies exactly, so they draw the picture of the programs
+ * with the multiply byte for byte, with a multiply fewer a tap (13 a texel on the 13-tap levels: the pass took about 5%
+ * longer from v0.96 to v0.102 on the RX 7600-class GPU and the 780M). CW_TEST_BLOOM_PRE=1: the programs with the multiply
+ * everywhere, as before (gate bloom-plain's control); render.bloom_plain counts the passes the last bloom drew with these */
+static unsigned bl_down_pl_prog, bl_down4_pl_prog, bl_comp_pl_prog;
+static int32_t bloom_plain_dbg;
+static bool bloom_pre_test(void) {
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_BLOOM_PRE");
+    v = e && atoi(e);
+    cw_debug_i32("render.bloom_plain", &bloom_plain_dbg);
+  }
+  return v;
+}
+static void plain_bloom_programs(void) {
+  if (bl_down_pl_prog) return;
+  char w[8192];
+  char *gd = swap_all(BL_DOWN_FS, "texture(u_src, uv).rgb * u_pre.rgb", "texture(u_src, uv).rgb");
+  char *wd = swap_all(WGSL_BL_DOWN, "textureSampleLevel(u_src, cw_linear, p, 0.0).rgb * u.u_pre.rgb",
+                      "textureSampleLevel(u_src, cw_linear, p, 0.0).rgb");
+  snprintf(w, sizeof w, "%s%s", wd, WGSL_BL_PREFILTER);
+  bl_down_pl_prog = prog_of("bloom.down+plain", GLSL_COMMON, BL_PREFILTER, gd, WGSL_COMMON, w, NULL);
+  char *g4 = swap_all(BL_DOWN4_FS, ".rgb * u_pre.rgb)", ".rgb)");
+  char *w4 = swap_all(WGSL_BL_DOWN4, ".rgb * u.u_pre.rgb)", ".rgb)");
+  snprintf(w, sizeof w, "%s%s", w4, WGSL_BL_PREFILTER);
+  bl_down4_pl_prog = prog_of("bloom.down4+plain", GLSL_COMMON, BL_PREFILTER, g4, WGSL_COMMON, w, NULL);
+  char *gc = swap_all(BL_COMP_FS, "c.rgb *= u_pre.rgb;", "");
+  char *wc = swap_all(WGSL_BL_COMP, "vec4f(c0.rgb * u.u_pre.rgb, c0.a)", "c0");
+  snprintf(w, sizeof w, "%s%s", wc, WGSL_BL_PREFILTER);
+  bl_comp_pl_prog = prog_of("bloom.composite+plain", GLSL_COMMON, BL_PREFILTER, gc, WGSL_COMMON, w, NULL);
+  free(gd), free(wd), free(g4), free(w4), free(gc), free(wc);
+}
 /* bloom's first level with the scale and the roll-off: every tap read and scaled first (the scale worked out once a
  * pixel), then rolled off only where any of them passes the knee (a branch whole waves take alike: away from the
  * highlights none does), then prefiltered and Karis-averaged as BL_DOWN_FS's first level does. Rolling each tap in
@@ -1346,6 +1380,12 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
   bool se = CW__SE_GPU(spl);
   if (se) se_bloom_programs();
   if (se && !(bl_down_se_prog && bl_comp_se_prog && (!light || bl_down4_se_prog))) se = false;
+  /* the programs without the exposure's multiply wherever its scale is 1 (above) */
+  bool plain = !bloom_pre_test();
+  if (plain) plain_bloom_programs();
+  if (plain && !(bl_down_pl_prog && bl_comp_pl_prog && (!light || bl_down4_pl_prog))) plain = false;
+  bool pre_on = spl->se_on; /* (the CPU scale: the first level and the composite multiply by it) */
+  bloom_plain_dbg = 0;
   cw_rt_format f = ctx->src->format == CW_RT_RGBA8 || ctx->src->format == CW__RT_RG11B10F ? ctx->src->format : CW_RT_RGBA16F;
   enum { MAXL = 10 };
   const cw_rt *down[MAXL] = { 0 }, *up[MAXL] = { 0 };
@@ -1365,8 +1405,11 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     if (!down[i]) break;
     /* the first level: the light one on effects detail Low (bloom.down4), else the 13-tap one */
     unsigned prog = i == 0 && light ? bl_down4_prog : bl_down_prog;
-    if (i == 0 && se) prog = light ? bl_down4_se_prog : bl_down_se_prog;
-    if (i == 0 || (i == 1 && (light || se))) {
+    bool pl_here = plain && !(i == 0 && pre_on);
+    if (pl_here) prog = i == 0 && light ? bl_down4_pl_prog : bl_down_pl_prog;
+    if (i == 0 && se) prog = light ? bl_down4_se_prog : bl_down_se_prog, pl_here = false;
+    if (pl_here) bloom_plain_dbg++;
+    if (i == 0 || (i == 1 && (light || se || (plain && pre_on)))) {
       cw_pass_use(prog);
       cw_pass_uniform1i(prog, "u_src", 0);
       bloom_thresh(prog, s);
@@ -1374,9 +1417,11 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_bind_target(ctx, down[i]);
     cw_pass_bind_texture(0, prev->tex);
     cw_pass_uniform2f(prog, "u_texel", 1.0f / (float)prev->w, 1.0f / (float)prev->h);
-    if (prog == bl_down_prog || prog == bl_down_se_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
-    const float *pre = i == 0 && ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
-    cw_pass_uniform4f(prog, "u_pre", pre[0], pre[1], pre[2], 1);
+    if (prog == bl_down_prog || prog == bl_down_se_prog || prog == bl_down_pl_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
+    if (!pl_here) {
+      const float *pre = i == 0 && ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
+      cw_pass_uniform4f(prog, "u_pre", pre[0], pre[1], pre[2], 1);
+    }
     if (i == 0 && se) se_uniforms(spl, prog, 1);
     cw_pass_fullscreen();
     prev = down[i];
@@ -1413,13 +1458,15 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     return;
   }
   cw_pass_bind_target(ctx, ctx->dst);
-  unsigned comp = se ? bl_comp_se_prog : bl_comp_prog;
+  bool comp_plain = plain && !se && !pre_on;
+  unsigned comp = se ? bl_comp_se_prog : comp_plain ? bl_comp_pl_prog : bl_comp_prog;
+  if (comp_plain) bloom_plain_dbg++;
   cw_pass_use(comp);
   cw_pass_bind_texture(0, ctx->src->tex);
   cw_pass_bind_texture(1, up[skip]->tex);
   cw_pass_uniform1i(comp, "u_src", 0);
   cw_pass_uniform1i(comp, "u_bloom", 1);
-  {
+  if (!comp_plain) {
     const float *pre = ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
     cw_pass_uniform4f(comp, "u_pre", pre[0], pre[1], pre[2], 1);
   }

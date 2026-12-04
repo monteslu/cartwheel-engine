@@ -5238,6 +5238,11 @@
     "note": "the scene pass stops writing the screen-space G-buffer once SSR and SSGI are off: the gi pass runs once more and takes the MRT attachments and the G-buffer parts off (before, a game that turned SSR off with no probe or grid left on, as Beat Sync does with its styles, kept the scene pass writing the G-buffer every frame with nothing reading it). samples/gi_room natively on GL and WebGPU, probes and grid gone and SSR and SSGI off from frame 2 (GI_NONE=1): the G-buffer written in at most 3 of 60 frames, the picture byte for byte the one the stale writes draw. Control: CW_TEST_GI_MRT_STALE=1 (the pass stops at once, as before) writes it every frame"
   },
   {
+    "name": "bloom-plain",
+    "script": "tests/bloom-plain.mjs",
+    "note": "bloom without the scene exposure multiply where its scale is 1 (bloom.down+plain, bloom.down4+plain, bloom.composite+plain): native post_scene_grade, GL and WebGPU, its own exposure pass (no scene exposure) draws every bloom pass plain and the scene exposure every one but the first level, each the picture of the multiply everywhere (CW_TEST_BLOOM_PRE=1) byte for byte. Controls: CW_TEST_BLOOM_PRE=1 draws none plain; the exposure pass against no exposure must differ"
+  },
+  {
     "name": "gl-scene-samples",
     "script": "tests/gl-scene-samples.mjs",
     "webgpu": false,

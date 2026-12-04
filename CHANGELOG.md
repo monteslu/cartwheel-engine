@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.103.1 (2026-12-04)
+
+### Changed
+
+- **Bloom without the scene exposure's multiply where its scale is 1** (`src/render/pipeline_post.c`): since v0.96 every bloom level and the composite multiplied each tap by the scene exposure (`cw_pipeline_set_scene_exposure`), 1 unless a game sets one, and the pass took about 5% longer (Beat Sync at 1080p: 0.110 to 0.122 ms on an RX 7600-class GPU, 0.430 to 0.447 ms on the 780M). Programs without the multiply now draw every level after the first, and the first level and the composite when no exposure is set; a scale of 1 multiplies exactly, so the picture is the same byte for byte. Debug field `render.bloom_plain`; gate `bloom-plain` (post_scene_grade, GL and WebGPU, with and without a scene exposure: the picture of the multiply everywhere byte for byte; control `CW_TEST_BLOOM_PRE=1`).
+
 ## v0.103.0 (2026-12-04)
 
 ### Added
