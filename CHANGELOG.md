@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.102.1 (2026-12-04)
+
+### Fixed
+
+- **WebGPU: a large scene could lose every frame** (three.c v0.187.40): a vertex or index arena (the buffer that holds the static geometry of one vertex layout) that outgrew its buffer moved to one twice its contents rounded up to a power of two, and past about a quarter of the device's `maxBufferSize` (256 MiB by default) that asked for a buffer over the limit. The buffer was invalid, and every frame's command buffer that drew from it was refused, so nothing but the 2D layer was drawn, every frame, in some runs and not others (Slop New York's port: about one browser run in four, a 416 MiB request). An arena now grows to at most the limit, starts over when its contents and the new data do not fit, and gives data that never fits a buffer of its own. three.c's test/test_wgpu_arenas.c runs with a 6 MB limit; its control must fail.
+- three.c v0.187.40 (was v0.187.39).
+
 ## v0.102.0 (2026-12-04)
 
 ### Added
