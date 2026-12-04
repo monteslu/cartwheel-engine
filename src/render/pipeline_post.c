@@ -619,6 +619,14 @@ static const char *AO_FS = S(
     return p.xyz / p.w;
   }
   vec3 view_pos(vec2 uv) { return view_pos_px(ivec2(floor(uv * u_proj_scale.zw))); }
+  /* one horizon sample: the highest cosine so far, against the point at suv */
+  float ao_horizon(float h, vec2 suv, vec3 P, vec3 V, float R) {
+    vec3 H = view_pos(suv) - P;
+    float len = length(H);
+    float c = dot(H, V) / max(len, 1e-5);
+    float fall = clamp(1.0 - (len * len) / (R * R), 0.0, 1.0);
+    return max(h, mix(-1.0, c, fall));
+  }
   void main() {
     ivec2 fc = ivec2(gl_FragCoord.xy) - ivec2(u_vrect.zw);
     ivec2 q = fc * 2;
@@ -660,29 +668,25 @@ static const char *AO_FS = S(
       float pl2 = max(length(pn), 1e-4);
       float cosn = clamp(dot(pn, V) / pl2, -1.0, 1.0);
       float n = sign(dot(ortho, pn)) * acos(cosn);
+      /* both sides at once: a step's offset is worked out once for the two (the same values, in the same order, as a
+       * loop per side: the picture is the same) */
       float hc[2];
-      for (int side = 0; side < 2; side++) {
-        float sgn = side == 0 ? -1.0 : 1.0;
-        float h = -1.0;
-        for (int k = 0; k < 16; k++) {
-          if (k >= steps) break;
-          float t = (float(k) + 1.0 - jit) / float(steps);
-          t = t * t * 0.9 + 0.1 * t;
-          /* at least 1.5 pixels out: a sample on the pixel itself reads as a
-           * horizon at 90 degrees and darkens every tilted surface */
-          vec2 off = dir * ruv * t;
-          float opx = length(off * u_proj_scale.zw);
-          if (opx < 1.5) off *= 1.5 / max(opx, 1e-4);
-          vec2 suv = uv + sgn * off;
-          /* off screen: no information, not an occluder */
-          if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) break;
-          vec3 H = view_pos(suv) - P;
-          float len = length(H);
-          float c = dot(H, V) / max(len, 1e-5);
-          float fall = clamp(1.0 - (len * len) / (R * R), 0.0, 1.0);
-          h = max(h, mix(-1.0, c, fall));
-        }
-        hc[side] = h;
+      hc[0] = -1.0, hc[1] = -1.0;
+      bool live0 = true, live1 = true;
+      for (int k = 0; k < 16; k++) {
+        if (k >= steps || !(live0 || live1)) break;
+        float t = (float(k) + 1.0 - jit) / float(steps);
+        t = t * t * 0.9 + 0.1 * t;
+        /* at least 1.5 pixels out: a sample on the pixel itself reads as a
+         * horizon at 90 degrees and darkens every tilted surface */
+        vec2 off = dir * ruv * t;
+        float opx = length(off * u_proj_scale.zw);
+        if (opx < 1.5) off *= 1.5 / max(opx, 1e-4);
+        /* off screen: no information, not an occluder (that side stops) */
+        vec2 s0 = uv - off;
+        if (live0) { if (any(lessThan(s0, vec2(0.0))) || any(greaterThan(s0, vec2(1.0)))) live0 = false; else hc[0] = ao_horizon(hc[0], s0, P, V, R); }
+        vec2 s1 = uv + off;
+        if (live1) { if (any(lessThan(s1, vec2(0.0))) || any(greaterThan(s1, vec2(1.0)))) live1 = false; else hc[1] = ao_horizon(hc[1], s1, P, V, R); }
       }
       float h0 = n + max(-acos(hc[0]) - n, -HALF_PI);
       float h1 = n + min(acos(hc[1]) - n, HALF_PI);

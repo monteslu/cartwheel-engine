@@ -146,6 +146,14 @@ WGSL_DECL WGSL_AO = S(
     return p.xyz / p.w;
   }
   fn view_pos(uv: vec2f) -> vec3f { return view_pos_px(vec2i(floor(uv * u.u_proj_scale.zw))); }
+  /* one horizon sample: the highest cosine so far, against the point at suv */
+  fn ao_horizon(h: f32, suv: vec2f, P: vec3f, V: vec3f, R: f32) -> f32 {
+    let H = view_pos(suv) - P;
+    let len = length(H);
+    let c = dot(H, V) / max(len, 1e-5);
+    let fall = clamp(1.0 - (len * len) / (R * R), 0.0, 1.0);
+    return max(h, mix(-1.0, c, fall));
+  }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
     let fc = vec2i(cw_frag_coord(pos)) - vec2i(u.u_vrect.zw);
     let q = fc * 2;
@@ -188,26 +196,20 @@ WGSL_DECL WGSL_AO = S(
       let pl2 = max(length(pn), 1e-4);
       let cosn = clamp(dot(pn, V) / pl2, -1.0, 1.0);
       let n = sign(dot(ortho, pn)) * acos(cosn);
-      var hc = array<f32, 2>(0.0, 0.0);
-      for (var side = 0; side < 2; side++) {
-        let sgn = select(1.0, -1.0, side == 0);
-        var h = -1.0;
-        for (var k = 0; k < 16; k++) {
-          if (k >= steps) { break; }
-          var t = (f32(k) + 1.0 - jit) / f32(steps);
-          t = t * t * 0.9 + 0.1 * t;
-          var off = dir * ruv * t;
-          let opx = length(off * u.u_proj_scale.zw);
-          if (opx < 1.5) { off *= 1.5 / max(opx, 1e-4); }
-          let suv = uv + sgn * off;
-          if (any(suv < vec2f(0.0)) || any(suv > vec2f(1.0))) { break; }
-          let H = view_pos(suv) - P;
-          let len = length(H);
-          let c = dot(H, V) / max(len, 1e-5);
-          let fall = clamp(1.0 - (len * len) / (R * R), 0.0, 1.0);
-          h = max(h, mix(-1.0, c, fall));
-        }
-        hc[side] = h;
+      /* both sides at once (pipeline_post.c AO_FS): a step's offset worked out once for the two */
+      var hc = array<f32, 2>(-1.0, -1.0);
+      var live = array<bool, 2>(true, true);
+      for (var k = 0; k < 16; k++) {
+        if (k >= steps || !(live[0] || live[1])) { break; }
+        var t = (f32(k) + 1.0 - jit) / f32(steps);
+        t = t * t * 0.9 + 0.1 * t;
+        var off = dir * ruv * t;
+        let opx = length(off * u.u_proj_scale.zw);
+        if (opx < 1.5) { off *= 1.5 / max(opx, 1e-4); }
+        let s0 = uv - off;
+        if (live[0]) { if (any(s0 < vec2f(0.0)) || any(s0 > vec2f(1.0))) { live[0] = false; } else { hc[0] = ao_horizon(hc[0], s0, P, V, R); } }
+        let s1 = uv + off;
+        if (live[1]) { if (any(s1 < vec2f(0.0)) || any(s1 > vec2f(1.0))) { live[1] = false; } else { hc[1] = ao_horizon(hc[1], s1, P, V, R); } }
       }
       let h0 = n + max(-acos(hc[0]) - n, -HALF_PI);
       let h1 = n + min(acos(hc[1]) - n, HALF_PI);
