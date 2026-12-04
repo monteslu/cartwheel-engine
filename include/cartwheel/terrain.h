@@ -373,7 +373,15 @@ typedef struct cw_scatter_def {
   float sink;               /* metres pushed into the ground: 0 */
   float visible_range;      /* metres: 60 */
   float fade;               /* metres at the end of visible_range over which instances shrink away: 10 */
-  bool cast_shadow;         /* LOD 0 casts (coarser LODs never do): false */
+  bool cast_shadow;         /* LOD 0 casts (coarser LODs only as cast_shadow_lods says): false */
+  int cast_shadow_lods;     /* with cast_shadow, how many LODs cast, finest first: 0 or 1 = LOD 0 alone (the default),
+                               2 = LODs 0 and 1, ... A far LOD of fewer cards (a bush's outer leaves) then carries the
+                               shadow out to the sun's shadow range, where before the full mesh had to reach that far */
+  uint32_t render_layers;   /* the three.c render layers its meshes are on (bit n = layer n): 0 = 1, the default layer.
+                               Off layer 0, a camera draws it only with that layer in its layers (Camera3D cull_layers),
+                               and PostProcess depth_prepass_layers can leave it out of the depth prepass while the
+                               terrain and the big occluders stay in it. Shadow casting ignores layers. A one-pass split
+                               screen's views keep their own view layers (as without it) */
   const char *density_knob; /* cw_quality_scale knob: "grass" (default) or "scatter" */
   uint32_t seed;
   /* ── foliage (cartwheel/foliage.h), on the layer's own copies of its materials ──

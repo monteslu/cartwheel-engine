@@ -515,6 +515,10 @@ target_compile_definitions(looks_onebit_720 PRIVATE ONEBIT_H=720)
 # root colours from the terrain (cartwheel/foliage.h; gates foliage and foliage-field)
 cw_add_app(foliage_field SOURCES foliage_field/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/foliage_field/assets
   PROGRAMS foliage_field/programs/foliage_field.txt)
+# a scatter on render layers of its own (out of a layers depth prepass) and casting from a far LOD (TerrainScatter3D
+# render_layers, cast_shadow_lods; gate scatter-layers)
+cw_add_app(scatter_layers SOURCES scatter_layers/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/foliage_field/assets
+  PROGRAMS scatter_layers/programs/scatter_layers.txt)
 
 # story, voice and cinematics (cartwheel/story.h, speech.h, director.h): one source three ways. story_scene plays a
 # scripted scene on the pad with voiced lines, faces, subtitles, choices and the director's shots; speech_face a

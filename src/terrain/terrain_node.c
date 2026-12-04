@@ -43,7 +43,10 @@ typedef struct scatter3d {
   float sink;
   float visible_range, fade;
   float lod_distance;
+  float lod_distance2;       /* where LOD 2 takes over (0: 2 x lod_distance) */
   bool cast_shadow;
+  int cast_shadow_lods;       /* with cast_shadow, the LODs that cast, finest first (0 or 1: LOD 0 alone) */
+  int render_layers;         /* three.c render layers of its meshes (1: the default layer) */
   int knob;                  /* GRASS (cw_quality_scale("grass")) or SCATTER */
   int seed;
   float wind_strength, wind_frequency, wind_direction[2], wind_gust, wind_gust_scale;
@@ -235,6 +238,7 @@ static void scatter_init(cw_node n, void *data) {
   s->wind_gust = w.gust, s->wind_gust_scale = w.gust_scale;
   s->lod_blend = 6;
   s->tint_jitter = -1;
+  s->render_layers = 1;
   s->layer = -1;
   s->dirty = true;
 }
@@ -310,6 +314,7 @@ static void scatter_apply(cw_node n, scatter3d *s, cw_terrain *t) {
   for (int l = 0; l < CW_SCATTER_LODS; l++)
     for (int p = 0; p < CW_SCATTER_PARTS; p++) d.geometry[l][p] = gs[l][p], d.material[l][p] = ms[l][p];
   for (int l = 0; l < CW_SCATTER_LODS; l++) d.lod_distance[l] = s->lod_distance * (float)(l + 1);
+  if (s->lod_distance2 > 0) d.lod_distance[1] = fmaxf(s->lod_distance2, d.lod_distance[0]);
   d.density = s->density;
   d.layers = (uint32_t)s->layers;
   d.min_slope_cos = cosf(cw_clampf(s->min_slope, 0, 90) * 3.14159265f / 180.0f);
@@ -320,6 +325,8 @@ static void scatter_apply(cw_node n, scatter3d *s, cw_terrain *t) {
   d.visible_range = s->visible_range;
   d.fade = s->fade;
   d.cast_shadow = s->cast_shadow;
+  d.cast_shadow_lods = s->cast_shadow_lods;
+  d.render_layers = (uint32_t)s->render_layers;
   d.density_knob = s->knob ? "scatter" : "grass";
   d.wind = (cw_wind){ .strength = s->wind_strength, .frequency = s->wind_frequency, .direction = { s->wind_direction[0], s->wind_direction[1] },
                       .gust = s->wind_gust, .gust_scale = s->wind_gust_scale };
@@ -391,7 +398,10 @@ static const cw_prop scatter_props[] = {
   CW_PROP_FIELD_RANGE(scatter3d, visible_range, CW_T_FLOAT, 1, 10000, "Metres it is drawn to."),
   CW_PROP_FIELD_RANGE(scatter3d, fade, CW_T_FLOAT, 0, 10000, "Metres at the end of visible_range over which instances shrink away."),
   CW_PROP_FIELD_RANGE(scatter3d, lod_distance, CW_T_FLOAT, 0, 10000, "Metres where each coarser mesh LOD takes over (LOD i + 1 at (i + 1) x this)."),
-  CW_PROP_FIELD(scatter3d, cast_shadow, CW_T_BOOL, CW_PROP_DEFAULT, "The finest LOD casts shadows."),
+  CW_PROP_FIELD_RANGE(scatter3d, lod_distance2, CW_T_FLOAT, 0, 10000, "Metres where the second coarser LOD (LOD 2) takes over (0: twice lod_distance). With lod_distance, a near first switch need not bring the second one in."),
+  CW_PROP_FIELD(scatter3d, cast_shadow, CW_T_BOOL, CW_PROP_DEFAULT, "The finest LOD casts shadows (and the next ones up to cast_shadow_lods)."),
+  CW_PROP_FIELD_RANGE(scatter3d, cast_shadow_lods, CW_T_INT, 0, 3, "With cast_shadow: how many LODs cast, finest first (0 or 1: LOD 0 alone; 2: LODs 0 and 1). A far LOD of fewer cards can then carry the shadow out to the sun's shadow range instead of the full mesh."),
+  CW_PROP_FIELD(scatter3d, render_layers, CW_T_INT, CW_PROP_DEFAULT, "Render layers of its meshes (bit n = layer n; 1 = the default layer), as a Node3D's layers: off layer 0 a camera draws it only with that layer in its cull_layers, and PostProcess depth_prepass_layers can leave it out of the depth prepass. Shadow casting ignores layers."),
   { .name = "knob", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(scatter3d, knob), .size = sizeof(int),
     .enum_names = knob_names, .doc = "Which quality density thins it: GRASS or SCATTER (cartwheel/quality.h)." },
   CW_PROP_FIELD(scatter3d, seed, CW_T_INT, CW_PROP_DEFAULT, "Placement seed (mixed with the node's name)."),

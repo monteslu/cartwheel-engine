@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.103.0 (2026-12-04)
+
+### Added
+
+- **A terrain's scatter on render layers of its own** (`TerrainScatter3D render_layers`, `cw_scatter_def.render_layers`): a layer's meshes go on the layers of its mask, as a Node3D's `layers` (before, always layer 0). With the camera drawing that layer (`cull_layers`) the picture is the same, and PostProcess `depth_prepass_layers` can then keep the scatter out of the depth prepass while the terrain and the big occluders stay in it. Shadow casting ignores layers; a one-pass split screen's views keep their own. Measure before using it on dense foliage: in Ember Throne's wood leaving the leaf cards and grass out of the prepass made the frame slower on a Radeon 780M (WebGPU, 1920 x 1080: 29.0 to 33.3 ms, the prepass's 4.0 ms gone and the scene pass 8.3 ms dearer). Gate `scatter-layers` (`samples/scatter_layers`, GL and WebGPU): layer 1 draws the picture of layer 0 byte for byte, a camera of layer 0 alone leaves the scatter out (control `CW_TEST_SCATTER_RENDER_LAYERS=0`), a prepass of layer 0 draws the picture of none. Terrain guide.
+- **Scatter shadows from a far LOD** (`TerrainScatter3D cast_shadow_lods`, `cw_scatter_def.cast_shadow_lods`) and **`lod_distance2`** (where LOD 2 takes over; 0: twice `lod_distance`): with `cast_shadow`, the first n LODs cast, so a bush whose far level is its outer leaf cards can switch early and still cast out to the sun's shadow range. Ember Throne's wood with its bushes switching at 25 m (LOD 1 casting, LOD 2 at 80 m) against the full bush to 40 m, Radeon 780M at 1920 x 1080: WebGPU 28.9 to 28.3 ms mean (p95 30.1 to 29.6), GL 34.9 to 33.7 (p95 36.9 to 35.7). 0 and 1 (LOD 0 alone, the default) draw as before, byte for byte. Gate `scatter-layers`: the built-in TREE's LOD 1 casting puts the far trees' shadows on the field (control `CW_TEST_SCATTER_CAST_LODS=1`). Terrain guide.
+
+### Changed
+
+- **SSAO costs a little less, the same picture**: on WebGPU the composite's 4x4 depth-aware filter reads its 16 AO texels with 8 `textureGather` (where the view has the whole AO target; a one-pass split screen keeps the samples), summed in the same order; and the slice rotations' 4x4 Bayer order is worked out from the pixel's bits instead of a table indexed by the pixel (GL and WebGPU). Ember Throne's wood on a Radeon 780M: the ssao pass 1.97 to 1.89 ms; its frames in the wood, the meadow and the spire byte for byte on GL and WebGPU against the engine without the change. Gate `ssao-gather` (post_stack and split_array, byte for byte against `CW_TEST_AO_GATHER=0`; control `CW_TEST_AO_GATHER=2`, the gathers' rows swapped, must differ). `CW_TEST_AO_SKIP=ao` or `comp` leaves out one half of the pass, for timing (the AO pass is about 1.1 ms of that 1.9, the composite about 0.75). Rendering guide (what SSAO costs and what fewer slices or steps change).
+
 ## v0.102.4 (2026-12-04)
 
 ### Fixed

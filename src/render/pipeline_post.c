@@ -660,8 +660,11 @@ static const char *AO_FS = S(
     /* 4x4 pattern of slice rotations and step offsets (exact on every GPU) */
     ivec2 ip = fc & 3;
     int idx = ip.x + ip.y * 4;
-    int perm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-    float rot = (float(perm[idx]) + 0.5) / 16.0;
+    /* the 4x4 Bayer order (0, 8, 2, 10 / 12, 4, 14, 6 / 3, 11, 1, 9 / 15, 7, 13, 5) by the pixel's bits, not a local
+     * table indexed by the pixel (scratch memory on some drivers): the same integers */
+    int bx = ip.x ^ ip.y;
+    int bayer = ((bx & 1) << 3) | ((ip.y & 1) << 2) | (((bx >> 1) & 1) << 1) | ((ip.y >> 1) & 1);
+    float rot = (float(bayer) + 0.5) / 16.0;
     float jit = float((idx * 7 + u_frame * 5) & 15) / 16.0;
     float vis = 0.0;
     for (int s = 0; s < 8; s++) {
@@ -803,7 +806,10 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform4f(ao_prog, "u_pj", pj[0], pj[1], pj[2], pj[3]);
     cw_pass_uniform4f(ao_prog, "u_pk", far, 0, 0, 0);
   }
-  cw_pass_fullscreen();
+  /* CW_TEST_AO_SKIP=ao / comp: that half of the pass not drawn (timing only: what each half costs; the picture is wrong) */
+  static int skip = -1;
+  if (skip < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SKIP"); skip = e && !strcmp(e, "ao") ? 1 : e && !strcmp(e, "comp") ? 2 : 0; }
+  if (skip != 1) cw_pass_fullscreen();
   cw_pass_bind_target(ctx, ctx->dst);
   cw_pass_use(comp);
   set_pz(comp, ctx);
@@ -821,9 +827,15 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_view_uv(ctx, vu);
     cw_pass_uniform4f(comp, "u_view", vu[0], vu[1], vu[2], vu[3]);
     cw_pass_uniform4f(comp, "u_ao_rect", (float)ar[0], (float)ar[1], (float)(ar[0] + ar[2] - 1), (float)(ar[1] + ar[3] - 1));
+    /* WebGPU: the composite's 4x4 filter reads its texels with gathers where the view has the whole target (8 gathers
+     * for 16 samples, the same values in the same order). CW_TEST_AO_GATHER=0: the 16 samples (tests/ssao-gather.mjs's
+     * reference); =2: the gathers' rows the wrong way round (its control) */
+    static int gather = -1;
+    if (gather < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_GATHER"); gather = e && *e ? atoi(e) : 1; }
+    cw_pass_uniform4f(comp, "u_ao_mode", gather == 0 ? 1.0f : gather == 2 ? 2.0f : 0.0f, 0, 0, 0);
   }
   if (fog) cw__fog_fused_uniforms(ctx, comp); /* the fog pass's own uniforms (fog.c) */
-  cw_pass_fullscreen();
+  if (skip != 2) cw_pass_fullscreen();
 }
 
 /* ── TAA ────────────────────────────────────────────────────────────────

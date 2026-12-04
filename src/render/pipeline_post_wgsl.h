@@ -146,6 +146,13 @@ WGSL_DECL WGSL_AO = S(
     return p.xyz / p.w;
   }
   fn view_pos(uv: vec2f) -> vec3f { return view_pos_px(vec2i(floor(uv * u.u_proj_scale.zw))); }
+  /* the 4x4 Bayer order of the slice rotations (0, 8, 2, 10 / 12, 4, 14, 6 / 3, 11, 1, 9 / 15, 7, 13, 5) from the
+   * pixel's place by its bits, not read from a local table: a table indexed by the pixel went to scratch memory on
+   * some drivers. The same integers (pipeline_post.c AO_FS) */
+  fn ao_bayer(ip: vec2i) -> i32 {
+    let x = ip.x ^ ip.y;
+    return ((x & 1) << 3u) | ((ip.y & 1) << 2u) | (((x >> 1u) & 1) << 1u) | ((ip.y >> 1u) & 1);
+  }
   /* one horizon sample: the highest cosine so far, against the point at suv */
   fn ao_horizon(h: f32, suv: vec2f, P: vec3f, V: vec3f, R: f32) -> f32 {
     let H = view_pos(suv) - P;
@@ -181,8 +188,7 @@ WGSL_DECL WGSL_AO = S(
     let steps = i32(u.u_params.w);
     let ip = fc & vec2i(3);
     let idx = ip.x + ip.y * 4;
-    var perm = array<i32, 16>(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-    let rot = (f32(perm[idx]) + 0.5) / 16.0;
+    let rot = (f32(ao_bayer(ip)) + 0.5) / 16.0;
     let jit = f32((idx * 7 + u.u_frame * 5) & 15) / 16.0;
     var vis = 0.0;
     for (var s = 0; s < 8; s++) {
@@ -227,7 +233,7 @@ WGSL_DECL WGSL_AO = S(
     @group(0) @binding(1) var u_src: texture_2d<f32>; \
     @group(0) @binding(2) var u_ao: texture_2d<f32>; \
     @group(0) @binding(3) var u_depth: texture_2d<f32>;)
-WGSL_DECL WGSL_AO_COMP_HEAD = "struct U { u_inv_proj: mat4x4f, u_ao_size: vec2f, u_intensity: f32, u_pz: vec4f, u_view: vec4f, u_ao_rect: vec4f };\n"
+WGSL_DECL WGSL_AO_COMP_HEAD = "struct U { u_inv_proj: mat4x4f, u_ao_size: vec2f, u_intensity: f32, u_pz: vec4f, u_view: vec4f, u_ao_rect: vec4f, u_ao_mode: vec4f };\n"
   WGSL_AO_COMP_BINDINGS S(
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
     let d = win_depth(cw_load(u_depth, uv).r, u.u_pz);
@@ -235,13 +241,33 @@ WGSL_DECL WGSL_AO_COMP_HEAD = "struct U { u_inv_proj: mat4x4f, u_ao_size: vec2f,
   });
 /* the composite with the height fog fused in (pipeline_post.c ao_fog_program) */
 WGSL_DECL WGSL_AO_COMP_FOG_HEAD = "struct U { u_inv_proj: mat4x4f, u_ao_size: vec2f, u_intensity: f32, " WGSL_FOG_FIELDS
-  "u_pz: vec4f, u_view: vec4f, u_ao_rect: vec4f };\n" WGSL_AO_COMP_BINDINGS;
+  "u_pz: vec4f, u_view: vec4f, u_ao_rect: vec4f, u_ao_mode: vec4f };\n" WGSL_AO_COMP_BINDINGS;
 WGSL_DECL WGSL_AO_COMP_FOG_IN = S(
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
     let d = win_depth(cw_load(u_depth, uv).r, u.u_pz);
     return ao_composite(uv, fog_over(textureSampleLevel(u_src, cw_linear, uv, 0.0), fog_eval((uv - u.u_view.xy) / u.u_view.zw, d)), d);
   });
 WGSL_DECL WGSL_AO_COMP_BODY = S(
+  /* one tap of the 4x4 filter: the AO texel a at t (its place, clamped to the view), into acc (sum, weight sum) */
+  fn ao_tap(acc: vec2f, a: vec2f, t: vec2f, base: vec2f, z: f32) -> vec2f {
+    let dd = base - t;
+    let ws = exp(-dot(dd, dd) * 0.35);
+    let rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+    let wz = exp(-rz * rz);
+    let w = ws * wz;
+    return vec2f(acc.x + a.x * w, acc.y + w);
+  }
+  /* the taps of row j (-1..2) from the gathers of its 2x2 blocks, in the loop's order (i = -1..2): gr/gg hold the
+   * row pair's AO and depth (x: (u0, v1), y: (u1, v1), z: (u1, v0), w: (u0, v0)), lo the row's place in the pair */
+  fn ao_row(acc0: vec2f, ra: vec4f, ga: vec4f, rb: vec4f, gb: vec4f, lo: bool, f: vec2f, j: f32, base: vec2f, z: f32) -> vec2f {
+    let ty = clamp(f.y + j, u.u_ao_rect.y, u.u_ao_rect.w);
+    var acc = acc0;
+    acc = ao_tap(acc, select(vec2f(ra.x, ga.x), vec2f(ra.w, ga.w), lo), vec2f(clamp(f.x - 1.0, u.u_ao_rect.x, u.u_ao_rect.z), ty), base, z);
+    acc = ao_tap(acc, select(vec2f(ra.y, ga.y), vec2f(ra.z, ga.z), lo), vec2f(clamp(f.x, u.u_ao_rect.x, u.u_ao_rect.z), ty), base, z);
+    acc = ao_tap(acc, select(vec2f(rb.x, gb.x), vec2f(rb.w, gb.w), lo), vec2f(clamp(f.x + 1.0, u.u_ao_rect.x, u.u_ao_rect.z), ty), base, z);
+    acc = ao_tap(acc, select(vec2f(rb.y, gb.y), vec2f(rb.z, gb.z), lo), vec2f(clamp(f.x + 2.0, u.u_ao_rect.x, u.u_ao_rect.z), ty), base, z);
+    return acc;
+  }
   fn ao_composite(uv: vec2f, c: vec4f, d: f32) -> vec4f {
     if (d >= 1.0) { return c; }
     let lq = (uv - u.u_view.xy) / u.u_view.zw;
@@ -251,6 +277,32 @@ WGSL_DECL WGSL_AO_COMP_BODY = S(
     let f = floor(base);
     var sum = 0.0;
     var wsum = 0.0;
+    /* the whole target is the view's (no split screen): the 16 texels from 8 gathers (2x2 blocks round f, the
+     * sampler's clamp at the target's edge doing the view clamp), the same values summed in the same order as the
+     * loop below (u_ao_mode.x 1: CW_TEST_AO_GATHER=0 keeps the loop, the gate's reference; 2: CW_TEST_AO_GATHER=2
+     * reads each block's rows the wrong way round, the gate's control) */
+    if (u.u_ao_mode.x != 1.0 && all(u.u_ao_rect == vec4f(0.0, 0.0, u.u_ao_size - 1.0))) {
+      let fl = u.u_ao_mode.x == 2.0;
+      let c00 = f / u.u_ao_size;
+      let c10 = (f + vec2f(2.0, 0.0)) / u.u_ao_size;
+      let c01 = (f + vec2f(0.0, 2.0)) / u.u_ao_size;
+      let c11 = (f + vec2f(2.0, 2.0)) / u.u_ao_size;
+      let r00 = textureGather(0, u_ao, cw_linear, c00);
+      let g00 = textureGather(1, u_ao, cw_linear, c00);
+      let r10 = textureGather(0, u_ao, cw_linear, c10);
+      let g10 = textureGather(1, u_ao, cw_linear, c10);
+      let r01 = textureGather(0, u_ao, cw_linear, c01);
+      let g01 = textureGather(1, u_ao, cw_linear, c01);
+      let r11 = textureGather(0, u_ao, cw_linear, c11);
+      let g11 = textureGather(1, u_ao, cw_linear, c11);
+      var acc = vec2f(0.0);
+      acc = ao_row(acc, r00, g00, r10, g10, !fl, f, -1.0, base, z);
+      acc = ao_row(acc, r00, g00, r10, g10, fl, f, 0.0, base, z);
+      acc = ao_row(acc, r01, g01, r11, g11, !fl, f, 1.0, base, z);
+      acc = ao_row(acc, r01, g01, r11, g11, fl, f, 2.0, base, z);
+      sum = acc.x;
+      wsum = acc.y;
+    } else {
     for (var j = -1; j <= 2; j++) {
       for (var i = -1; i <= 2; i++) {
         let t = clamp(f + vec2f(f32(i), f32(j)), u.u_ao_rect.xy, u.u_ao_rect.zw);
@@ -263,6 +315,7 @@ WGSL_DECL WGSL_AO_COMP_BODY = S(
         sum += a.x * w;
         wsum += w;
       }
+    }
     }
     let ao = select(1.0, sum / wsum, wsum > 1e-4);
     return vec4f(c.rgb * mix(1.0, ao, u.u_intensity), c.a);

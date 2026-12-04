@@ -735,9 +735,24 @@ static int dither_region(const tr_scatter *s, float dist) {
   return r;
 }
 
+/* the render layers of a layer's meshes outside a split screen's views (cw_scatter_def.render_layers; 0 = layer 0).
+ * CW_TEST_SCATTER_RENDER_LAYERS=0: layer 0 whatever the def says (tests/scatter-layers.mjs's control) */
+static uint32_t scatter_render_layers(const cw_scatter_def *d) {
+  static int off = -1;
+  if (off < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_SCATTER_RENDER_LAYERS"); off = e && !atoi(e); }
+  return d->render_layers && off <= 0 ? d->render_layers : 1u;
+}
+/* how many of the finest LODs cast (cw_scatter_def.cast_shadow_lods: 0 or 1 = LOD 0 alone).
+ * CW_TEST_SCATTER_CAST_LODS=1: LOD 0 alone whatever the def says (tests/scatter-layers.mjs's control) */
+static int scatter_cast_lods(const cw_scatter_def *d) {
+  static int one = -1;
+  if (one < 0 && cw_frame_index() > 0) one = cw_test_env("CW_TEST_SCATTER_CAST_LODS") != NULL;
+  return one > 0 || d->cast_shadow_lods < 1 ? 1 : d->cast_shadow_lods;
+}
+
 static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frustum *fr, int view, int views) {
   /* the layer this view's copies are on: layer 0 while the views draw one at a time */
-  uint32_t layer = views ? cw__view_layer(view) : 1;
+  uint32_t layer = views ? cw__view_layer(view) : scatter_render_layers(&s->def);
   if (view) s->view_used[view] = true;
   const cw_scatter_def *d = &s->def;
   float sp = t->def.vertex_spacing;
@@ -747,13 +762,17 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
   int x0 = CW_MAX(0, (int)floorf((lx - vr) / s->cell)), x1 = CW_MIN(s->cnx - 1, (int)floorf((lx + vr) / s->cell));
   int z0 = CW_MAX(0, (int)floorf((lz - vr) / s->cell)), z1 = CW_MIN(s->cnz - 1, (int)floorf((lz + vr) / s->cell));
   float density = cw_quality_scale(d->density_knob);
+  int casts = d->cast_shadow ? scatter_cast_lods(d) : 0;
   /* cells that left the range drop their GPU copies (their placement stays: it is cheap to keep) */
   for (int i = 0; i < s->cnx * s->cnz; i++) {
     sc_cell *c = &s->cells[i];
     if (c->v[view].live && (c->cx < x0 - 1 || c->cx > x1 + 1 || c->cz < z0 - 1 || c->cz > z1 + 1)) cell_free_view(s, c, view);
     if (c->v[view].live)
       for (int l = 0; l < s->nlod; l++)
-        for (int p = 0; p < s->nparts[l]; p++) c->v[view].im[l][p]->mesh.base.layers = layer;
+        for (int p = 0; p < s->nparts[l]; p++) {
+          c->v[view].im[l][p]->mesh.base.layers = layer;
+          c->v[view].im[l][p]->mesh.base.cast_shadow = l < casts && view == 0;
+        }
   }
   if (x1 < x0 || z1 < z0) return;
   int span = (x1 - x0 + 1) * (z1 - z0 + 1);
@@ -828,7 +847,7 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
               else t3_instanced_mesh_set_color_at(im, 0, (t3_color){ 1, 1, 1 });
               im->instance_color->usage = T3_DYNAMIC_DRAW;
             }
-            im->mesh.base.cast_shadow = l == 0 && d->cast_shadow && view == 0; /* (the first view's draw the shadow maps) */
+            im->mesh.base.cast_shadow = l < scatter_cast_lods(d) && d->cast_shadow && view == 0; /* (the first view's draw the shadow maps) */
             im->mesh.base.receive_shadow = true;
             t3_sphere sph = { { (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, (mn[2] + mx[2]) * 0.5f }, 0 };
             float ex = (mx[0] - mn[0]) * 0.5f, ey = (mx[1] - mn[1]) * 0.5f, ez = (mx[2] - mn[2]) * 0.5f;

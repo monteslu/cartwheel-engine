@@ -150,6 +150,24 @@ A scatter layer ([cw_terrain_scatter_add](api:cw_terrain_scatter_add), or a [Ter
 
 A glTF mesh's primitives (a trunk and a crown) draw as parts that share one instance buffer, and a cwpack LOD chain gives the LODs. A part with fewer LODs than the first (leaf cards that do not simplify) keeps drawing its coarsest one at the coarser levels.
 
+**Render layers.** A layer's meshes are on render layer 0 unless `render_layers` (`cw_scatter_def.render_layers`, a mask like a Node3D's `layers`) puts them elsewhere. Off layer 0 a camera draws them only with that layer in its `cull_layers`, and the depth prepass can leave them out: with `depth_prepass_layers` on the PostProcess set to layer 0 alone ([A depth prepass for the big occluders alone](guide:rendering-3d)), the terrain, the buildings and the trees' crowns stay in the prepass while leaf cards and grass on layer 1 draw in the scene pass only, their hidden pixels still skipped by the occluders' depth:
+
+```ini
+[node name="Bushes" parent="Terrain" type="TerrainScatter3D"]
+render_layers = 2      ; layer 1
+
+[node name="Camera" parent="." type="Camera3D"]
+cull_layers = 3        ; layers 0 and 1
+
+[node name="Post" parent="." type="PostProcess"]
+depth_prepass = true
+depth_prepass_layers = 1
+```
+
+Shadow casting ignores layers, and a one-pass split screen's views keep their own view layers. Whether it saves time depends on the foliage: a prepass of alpha-tested cards costs their geometry twice, but it also stops cards behind cards from being shaded, so measure both ways. In Ember Throne's wood (dense leaf cards and grass) leaving the foliage out of the prepass made the frame slower, not faster: 29.0 to 33.3 ms on a Radeon 780M (WebGPU, 1920 x 1080), the prepass's 4.0 ms gone and the scene pass 8.3 ms dearer; a field of sparse plants in front of big occluders is where it pays. Gate `scatter-layers` (GL and WebGPU): the scatter on layer 1 draws the picture of layer 0 byte for byte, a camera of layer 0 alone leaves it out (control `CW_TEST_SCATTER_RENDER_LAYERS=0`), and a prepass of layer 0 draws the picture of no prepass.
+
+**Shadows from a far LOD.** `cast_shadow` makes LOD 0 cast; `cast_shadow_lods` (`cw_scatter_def.cast_shadow_lods`) lets the next LODs cast too: 2 casts from LODs 0 and 1. A bush whose far level is its outer leaf cards can then switch at 25 m and still cast out to the sun's 40 m of shadow, where before the full bush had to be drawn out to the shadow's range to keep its shadow. In Ember Throne's wood (bushes switching at 25 m instead of 40, LOD 1 casting, LOD 2 kept at 80 m) the frame went from 28.9 to 28.3 ms mean (p95 30.1 to 29.6) on WebGPU and 34.9 to 33.7 (p95 36.9 to 35.7) on GL on a Radeon 780M at 1920 x 1080; the shadows are those of the far level's cards, so a game judges them in its own frames. `lod_distance2` sets where LOD 2 takes over (0: twice `lod_distance`), so a near first switch need not bring the second in early. 0 and 1 draw as before, byte for byte. Gate `scatter-layers`: the built-in TREE's LOD 1 casting puts the far trees' shadows on the field (control `CW_TEST_SCATTER_CAST_LODS=1`).
+
 A TerrainScatter3D property set while the game runs applies at the next tick, or at once when the game reads the terrain through [cw_terrain_of](api:cw_terrain_of). That includes `mesh`: setting it on a live layer (curved grass blades in place of flat cards, a season's trees) loads the new mesh and draws it in the same places. Before v0.85.0 the layer kept the meshes it had loaded and the swap did nothing. `unit_terrain` holds it (`scatter_mesh_swap`); its control brings back the old cache and must see the old mesh still drawn.
 
 ### Grass and foliage

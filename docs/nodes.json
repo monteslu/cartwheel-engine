@@ -10708,12 +10708,40 @@
      "doc": "Metres where each coarser mesh LOD takes over (LOD i + 1 at (i + 1) x this)."
     },
     {
+     "name": "lod_distance2",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 10000,
+     "doc": "Metres where the second coarser LOD (LOD 2) takes over (0: twice lod_distance). With lod_distance, a near first switch need not bring the second one in."
+    },
+    {
      "name": "cast_shadow",
      "type": "bool",
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "The finest LOD casts shadows."
+     "doc": "The finest LOD casts shadows (and the next ones up to cast_shadow_lods)."
+    },
+    {
+     "name": "cast_shadow_lods",
+     "type": "int",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 3,
+     "doc": "With cast_shadow: how many LODs cast, finest first (0 or 1: LOD 0 alone; 2: LODs 0 and 1). A far LOD of fewer cards can then carry the shadow out to the sun's shadow range instead of the full mesh."
+    },
+    {
+     "name": "render_layers",
+     "type": "int",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "doc": "Render layers of its meshes (bit n = layer n; 1 = the default layer), as a Node3D's layers: off layer 0 a camera draws it only with that layer in its cull_layers, and PostProcess depth_prepass_layers can leave it out of the depth prepass. Shadow casting ignores layers."
     },
     {
      "name": "knob",
