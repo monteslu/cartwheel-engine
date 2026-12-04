@@ -5231,6 +5231,11 @@
     "note": "SSR's picture does not depend on the opaque draw order: with the G-buffer written by the scene pass (MRT), the opaque materials without the gi part write it too (gimrtn / gimrtna: the view normal, roughness 0, metalness 0; with SSGI their diffuse colour), as r187's mrt() on the whole scene pass has every material write it. samples/gi_room natively on GL and WebGPU with an unlit mat (MeshBasicMaterial) on the polished floor (GI_SIGN) drawn before the floor and after it, SSR alone and SSR with SSGI on Ultra: the two orders draw the same picture byte for byte. Control: CW_TEST_GI_MRT_NONE=0 (no part on it, as before) must differ"
   },
   {
+    "name": "gi-mrt-off",
+    "script": "tests/gi-mrt-off.mjs",
+    "note": "the scene pass stops writing the screen-space G-buffer once SSR and SSGI are off: the gi pass runs once more and takes the MRT attachments and the G-buffer parts off (before, a game that turned SSR off with no probe or grid left on, as Beat Sync does with its styles, kept the scene pass writing the G-buffer every frame with nothing reading it). samples/gi_room natively on GL and WebGPU, probes and grid gone and SSR and SSGI off from frame 2 (GI_NONE=1): the G-buffer written in at most 3 of 60 frames, the picture byte for byte the one the stale writes draw. Control: CW_TEST_GI_MRT_STALE=1 (the pass stops at once, as before) writes it every frame"
+  },
+  {
     "name": "gl-scene-samples",
     "script": "tests/gl-scene-samples.mjs",
     "webgpu": false,

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.102.2 (2026-12-04)
+
+### Fixed
+
+- **The scene pass stops writing the screen-space G-buffer once SSR and SSGI are off** (`src/gi/reflection_probe.c`): the "gi" pass sets the MRT attachments the scene pass writes and ran only while SSR, SSGI, a reflection probe or a probe grid was on, so a game that turned SSR off with nothing else keeping the pass on went on writing the G-buffer (and the `gimrt` / `gimrtn` parts stayed on its materials) every frame for the rest of the run, with nothing reading it. Since the G-buffer became MRT outputs of the scene pass (v0.95) this cost Beat Sync, which turns SSR on and off with its styles, on every later frame: the pass now runs once more after SSR and SSGI go off and takes the attachments and the parts off. The picture is the same byte for byte (Beat Sync on WebGPU at frames 300 to 1800). Gate `gi-mrt-off` (samples/gi_room with SSR and SSGI off from frame 2, GL and WebGPU: the G-buffer written in 1 frame of 60, the picture byte for byte; control `CW_TEST_GI_MRT_STALE=1`, the pass stopping at once as before, writes it in all 60).
+
 ## v0.102.1 (2026-12-04)
 
 ### Fixed

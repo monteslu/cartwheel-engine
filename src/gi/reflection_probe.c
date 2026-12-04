@@ -1031,11 +1031,24 @@ void cw__register_reflection_probe(void) {
 
 /* the "gi" pass (every pipeline has it; it runs for a tree with a probe, a
  * grid or SSR) */
+/* CW_TEST_GI_MRT_STALE=1 (gate gi-mrt-off's control): the pass stops at once when SSR and SSGI go off, as before
+ * v0.102.2, leaving the scene pass writing the G-buffer that nothing reads from then on */
+static bool mrt_stale_test(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_GI_MRT_STALE"); v = e && atoi(e); }
+  return v;
+}
+
 static bool gi_active(const cw_pass_ctx *ctx, void *user) {
   (void)user;
   if (ctx->settings->ssr || ctx->settings->ssgi) return true;
   const gi_tree *g = cw_tree_slot(ctx->tree, "gi");
-  return g && (g->probes.count || g->grids.count);
+  if (!g) return false;
+  if (g->probes.count || g->grids.count) return true;
+  /* SSR and SSGI just went off while the scene pass writes their G-buffer (mrt_n, set by this pass's run): one more
+   * run takes the attachments and the G-buffer parts off. Without it the scene pass kept writing the G-buffer every
+   * frame for the rest of the run with nothing reading it (Beat Sync turns SSR on and off with its styles) */
+  return g->mrt_n && !mrt_stale_test();
 }
 
 void cw__gi_add_shadow_pass(cw_pipeline *p) {
