@@ -1,0 +1,501 @@
+[scene format=1]
+
+[node name="Root" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0.35, 0.5, 0.75, 1)
+ambient_color = color(0.6, 0.7, 0.9, 1)
+ambient_energy = 0.15
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+position = vec3(19.7, 35.9, 28.8)
+rotation = vec3(-0.8, 0.6, 0)
+energy = 6.28319
+shadow = true
+shadow_size = 2048
+shadow_extent = 25
+shadow_far = 200
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 11, 20)
+rotation = vec3(-0.5, 0, 0)
+
+[node name="Ground" parent="." type="MeshInstance3D"]
+primitive = BOX
+size = vec3(40, 1, 40)
+position = vec3(0, -0.5, 0)
+color = color(0.8, 0.75, 0.65, 1)
+receive_shadow = true
+
+[node name="Mirror" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(0, 1.5, 3)
+scale = vec3(3, 3, 3)
+metalness = 1
+roughness = 0.02
+cast_shadow = false
+
+[node name="Probe" parent="." type="ReflectionProbe3D"]
+position = vec3(0, 1.5, 3)
+size = vec3(40, 12, 40)
+update_mode = ONCE
+ambient = false
+resolution = 128
+far = 80
+
+[node name="Marker" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(0, 2.2, 6.2)
+scale = vec3(1.6, 1.6, 1.6)
+color = color(0, 0, 0, 1)
+emissive = color(3, 0, 0, 1)
+cast_shadow = false
+visible = false
+
+[node name="Caster1" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-14, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster2" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-14, 0.75, -10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster3" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-14, 2, -6)
+size = vec3(1.5, 4, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster4" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-14, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster5" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-14, 0.75, 2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster6" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-14, 2, 6)
+size = vec3(1.5, 4, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster7" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-14, 0.75, 10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster8" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-10, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster9" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-10, 2, -10)
+size = vec3(1.5, 4, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster10" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-10, 0.75, -6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster11" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-10, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster12" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-10, 2, 2)
+size = vec3(1.5, 4, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster13" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-10, 0.75, 6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster14" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-10, 0.75, 10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster15" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-6, 2, -14)
+size = vec3(1.5, 4, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster16" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-6, 0.75, -10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster17" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-6, 0.75, -6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster18" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-6, 2, -2)
+size = vec3(1.5, 4, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster19" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-6, 0.75, 2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster20" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-6, 0.75, 6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster21" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-6, 2, 10)
+size = vec3(1.5, 4, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster22" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-2, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster23" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-2, 0.75, -10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster24" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(-2, 2, -6)
+size = vec3(1.5, 4, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster25" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(-2, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster26" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(2, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster27" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(2, 2, -10)
+size = vec3(1.5, 4, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster28" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(2, 0.75, -6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster29" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(2, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster30" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(6, 2, -14)
+size = vec3(1.5, 4, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster31" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(6, 0.75, -10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster32" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(6, 0.75, -6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster33" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(6, 2, -2)
+size = vec3(1.5, 4, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster34" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(6, 0.75, 2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster35" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(6, 0.75, 6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster36" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(6, 2, 10)
+size = vec3(1.5, 4, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster37" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(10, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster38" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(10, 0.75, -10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster39" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(10, 2, -6)
+size = vec3(1.5, 4, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster40" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(10, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster41" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(10, 0.75, 2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster42" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(10, 2, 6)
+size = vec3(1.5, 4, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster43" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(10, 0.75, 10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster44" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(14, 0.75, -14)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster45" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(14, 2, -10)
+size = vec3(1.5, 4, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster46" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(14, 0.75, -6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.40, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster47" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(14, 0.75, -2)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.50, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster48" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(14, 2, 2)
+size = vec3(1.5, 4, 1.5)
+color = color(0.60, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster49" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(14, 0.75, 6)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.70, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Caster50" parent="." type="MeshInstance3D"]
+primitive = SPHERE
+position = vec3(14, 0.75, 10)
+size = vec3(1.5, 1.5, 1.5)
+color = color(0.30, 0.45, 0.6, 1)
+cast_shadow = true
+receive_shadow = true
+
+[node name="Corner1" parent="." type="ReflectionProbe3D"]
+position = vec3(-12, 0.5, -19)
+size = vec3(1, 1, 1)
+update_mode = ONCE
+resolution = 32
+ambient = false
+far = 20
+
+[node name="Corner2" parent="." type="ReflectionProbe3D"]
+position = vec3(-6, 0.5, -19)
+size = vec3(1, 1, 1)
+update_mode = ONCE
+resolution = 32
+ambient = false
+far = 20
+
+[node name="Corner3" parent="." type="ReflectionProbe3D"]
+position = vec3(0, 0.5, -19)
+size = vec3(1, 1, 1)
+update_mode = ONCE
+resolution = 32
+ambient = false
+far = 20
+
+[node name="Corner4" parent="." type="ReflectionProbe3D"]
+position = vec3(6, 0.5, -19)
+size = vec3(1, 1, 1)
+update_mode = ONCE
+resolution = 32
+ambient = false
+far = 20
+
+[node name="Corner5" parent="." type="ReflectionProbe3D"]
+position = vec3(12, 0.5, -19)
+size = vec3(1, 1, 1)
+update_mode = ONCE
+resolution = 32
+ambient = false
+far = 20
+
+[node name="Wall" parent="." type="MeshInstance3D"]
+primitive = BOX
+position = vec3(2.4, 1.5, 7.2)
+size = vec3(1, 3, 3)
+color = color(0.55, 0.5, 0.45, 1)
+cast_shadow = true
+receive_shadow = true

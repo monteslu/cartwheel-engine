@@ -15,6 +15,11 @@ extern int32_t cw__pass_builds;
 /* A warm-up slice is rendering (src/scene/runner.c): only part of the scene is shown, so what the gi pass would capture
  * (the probe grid's bake, reflection probes) would keep a partial scene's light for good: it waits for a full render. */
 extern bool cw__warm_partial;
+/* the app's scene exposure in any form (cw_pipeline_set_scene_exposure, its texture, the roll-off), and the GPU parts of it */
+#define CW__SE_GPU(p) ((p)->se_tex != NULL || (p)->se_max > (p)->se_knee)
+#define CW__SE_ANY(p) ((p)->se_on || CW__SE_GPU(p))
+/* CW_TEST_PARTIAL_HOLD=probe|both: probe captures do not wait for shadow maps of the whole scene (src/render/pipeline.c) */
+bool cw__partial_hold_probe_off(void);
 const char *cw__programs_fix_command(void);
 /* an extension hook setting a value one variant of its part lacks on purpose: on around those sets, the pipeline's
  * report of values a program lacks (a table older than its extension) leaves them out */
@@ -135,6 +140,11 @@ struct cw_pipeline {
    * draws after the scene (no fog "transparents" pass this frame) */
   bool trans_by_water;
   bool drew3d; /* the scene pass ran this frame (the canvas pass clears when not) */
+  /* the shadow guard (src/render/pipeline.c shadow_guard): while the maps as last drawn hold part of the scene (a warm-up
+   * slice drew them) the frame's renders draw them whatever hold was set, and the hold the frame found is put back after
+   * it; sh_frame is the frame it last ran in */
+  bool sh_guarded, sh_saved;
+  uint64_t sh_frame;
   /* stats for cw_pipeline_pass_stats, in run order */
   CW_ARRAY(cw_pass_stat) stats;
   float gpu_total_ms;
@@ -199,6 +209,11 @@ struct cw_pipeline {
   /* the app's scene exposure (cw_pipeline_set_scene_exposure): an rgb scale before bloom; se_on when set */
   bool se_on;
   float se[3];
+  /* cw_pipeline_set_scene_exposure_texture (se_tex NULL: none; se_decode a cw_exposure_texel) and the highlight roll-off
+   * (cw_pipeline_set_scene_highlight_rolloff: on while se_max > se_knee) */
+  const cw_rt *se_tex;
+  int se_decode;
+  float se_knee, se_max;
   const cw_rt *bloom_glow;   /* fuse_bloom: bloom's glow, released by the tonemap pass */
   float bloom_texel[2], bloom_norm;
   /* backdrops (src/render/backdrop.c, cartwheel/backdrop.h): bd_frame renders this frame's pictures at the start of

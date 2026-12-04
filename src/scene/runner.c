@@ -6,6 +6,7 @@
 
 #include "scene_internal.h"
 #include "cartwheel/debug.h"
+#include "cartwheel/gi.h"
 #include "cartwheel/gl.h"
 #include "cartwheel/ik.h"
 #include "cartwheel/look.h"
@@ -219,6 +220,11 @@ static struct {
   int frame;
   int shown, step, programs, reps;
   int put[3]; /* the bar last written for the app's part (warm_app_share) */
+  /* the probe bake (r_warmup): whole frames after the last slice while the tree owes captures (cw_gi_pending); bake_bar:
+   * the tree owed some when the shader phase began, so the shader phase fills three quarters of its part of the bar and
+   * the bake the rest */
+  bool bake_bar, bake_over;
+  int bake_frames, bake_total, bake_best, bake_stall;
   t3_object **objs;
   int n, cap;
 } warm;
@@ -226,6 +232,7 @@ static struct {
 /* the platform's side of a loading phase in play (src/platform/sdl_common.c) */
 bool cw__loading_mid_step(void);
 bool cw__loading_mid_has_step(void);
+extern bool cw__loading_renders; /* (src/platform/sdl_common.c: the bake's frames render under the loading screen) */
 void cw__loading_set_restart_hook(void (*fn)(void));
 /* cw_loading_begin: the phase starts over (the step, then the new scene's programs) */
 static void warm_restart(void) {
@@ -333,6 +340,31 @@ static bool r_warmup(void *u) {
   if (warm.done || !cw_node_valid(cw_render3d_camera(run.tree))) return true;
   /* the bar: the app's half, then the objects shown so far */
   const int base = warm.whole_bar ? 0 : WARM_BAR, total = base + WARM_BAR;
+  if (warm.frame == 0) warm.bake_bar = cw_gi_pending(run.tree) > 0;
+  const int shader_part = warm.bake_bar ? WARM_BAR * 3 / 4 : WARM_BAR;
+  /* The probe bake: once the whole scene has been drawn (the last slice), whole frames go on under the loading screen
+   * while the tree owes reflection probe captures or a probe grid's bake (cw_gi_pending: ONCE probes, first captures,
+   * ON_DEMAND requests), so they are made before play, a capture budget a frame, with every caster in their shadow
+   * maps. A backstop ends it after WARM_BAKE_MAX frames, or WARM_BAKE_STALL frames without progress. A deterministic run
+   * has no slices and no bake (the captures are made in its first frames of play, as before). CW_TEST_NO_WARM_BAKE=1:
+   * no bake (the control of gate shadow-hold-warm's probe check). */
+  enum { WARM_BAKE_MAX = 900, WARM_BAKE_STALL = 60 };
+  if (warm.final && !warm.bake_over) {
+    int pend = cw_gi_pending(run.tree);
+    const char *nb = cw_test_env("CW_TEST_NO_WARM_BAKE");
+    if (pend > 0 && !(nb && atoi(nb)) && warm.bake_frames < WARM_BAKE_MAX && warm.bake_stall < WARM_BAKE_STALL) {
+      if (!warm.bake_frames || pend < warm.bake_best) warm.bake_best = pend, warm.bake_stall = 0;
+      else warm.bake_stall++;
+      if (pend > warm.bake_total) warm.bake_total = pend;
+      warm.bake_frames++;
+      int part = WARM_BAR - shader_part;
+      cw_loading_set(base + shader_part + part * (warm.bake_total - pend) / warm.bake_total, total, CW_LOAD_SCENE);
+      cw__loading_renders = true;
+      return false;
+    }
+    warm.bake_over = true;
+    cw__loading_renders = false;
+  }
   /* (a deterministic run calls this to the end inside one frame, with no renders between) */
   if (warm.final || warm.frame > WARM_MAX_FRAMES) {
     warm.done = true;
@@ -343,7 +375,7 @@ static bool r_warmup(void *u) {
     return true;
   }
   /* frame 0 only names the stage (it shows before the first compile) */
-  cw_loading_set(base + (warm.n ? WARM_BAR * warm.shown / warm.n : 0), total, CW_LOAD_SHADERS);
+  cw_loading_set(base + (warm.n ? shader_part * warm.shown / warm.n : 0), total, CW_LOAD_SHADERS);
   warm.frame++;
   return false;
 }
@@ -420,7 +452,7 @@ static void warm_render(int w, int h, double alpha) {
   cw_load_stage st;
   int done, total;
   cw_loading_get(&done, &total, &st);
-  if (!warm.final && warm.n) cw_loading_set((warm.whole_bar ? 0 : WARM_BAR) + WARM_BAR * warm.shown / warm.n, total, st);
+  if (!warm.final && warm.n) cw_loading_set((warm.whole_bar ? 0 : WARM_BAR) + (warm.bake_bar ? WARM_BAR * 3 / 4 : WARM_BAR) * warm.shown / warm.n, total, st);
 }
 
 static void r_shutdown(void *u) {

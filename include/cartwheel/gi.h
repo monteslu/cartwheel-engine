@@ -135,6 +135,23 @@ void cw_reflection_probe_update(cw_node probe);
 /* Capture every probe of a LightProbeGrid3D again (one sweep, at once). */
 void cw_light_probe_grid_rebake(cw_node grid);
 
+#define CW_HAS_PROBE_CAPTURE_HOOK 1
+/* A probe's capture hook (cw_reflection_probe_set_capture_hook). */
+typedef void (*cw_probe_capture_fn)(cw_node probe, bool before, void *user);
+/* Called around each capture of this probe (a whole capture, or each frame's steps of a spread one): before = true
+ * just before its faces are drawn, false just after, inside the frame's renders: change three.c objects there
+ * (cw_node3d_object: visible, position, a material's values; the faces' renders bring world matrices up to date), not
+ * node properties, which reach three.c before the frame's renders; put it back in the after call. The faces use the
+ * frame's shadow maps as they stand, so a caster moved here casts no new shadow in them. A course of ONCE probes, each
+ * captured with a moving object placed where that probe is (a ball shown in its own reflection's light), is one hook.
+ * NULL removes it. */
+void cw_reflection_probe_set_capture_hook(cw_node probe, cw_probe_capture_fn fn, void *user);
+/* Captures the tree still owes before its reflections and bounce light are whole: probes with no capture yet (or at
+ * the wrong size), ON_DEMAND requests, ONCE and requested captures in flight, and a LightProbeGrid3D bake not finished.
+ * A scene app's warm-up (cw_scene_app) renders whole frames under the loading screen until this is 0, so they are
+ * made before play starts (up to the capture budget a frame: see Quality above). */
+int cw_gi_pending(cw_tree *t);
+
 typedef struct cw_gi_stats {
   int reflection_probes;   /* ReflectionProbe3D nodes in the tree */
   int captures;            /* captures made in the last frame */

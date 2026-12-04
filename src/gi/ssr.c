@@ -635,6 +635,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
 #else
   const int draw_maps = 0;
 #endif
+  bool held = t3_renderer_get_shadow_hold(r); /* (an app's hold, put back after) */
   if (!draw_maps) t3_renderer_set_shadow_hold(r, true);
   bool ok = true;
   /* the G-buffer target, cleared to 0 (metalness 0: no reflection) and depth 1 */
@@ -680,7 +681,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     t3_renderer_set_framebuffer(r, ctx->pipeline->bound_fbo);
     t3_renderer_reset_bindings(r);
   }
-  t3_renderer_set_shadow_hold(r, false);
+  t3_renderer_set_shadow_hold(r, held);
   cw__gi_gbuf_drawn();
   g->mode = 0;
   cw__material_hook_hold(false);

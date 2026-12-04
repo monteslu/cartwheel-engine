@@ -1273,9 +1273,10 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
     int srect[4], sn = 0;
     if (sharp_wanted(ctx, d, rw, vw)) sn = sharp_select(ctx, wt, d, v, wpos, up, lift, vw, vh, sobj, srect, d->sharp_rect);
     for (int i = 0; i < sn; i++) sobj[i]->visible = false;
+    bool held = t3_renderer_get_shadow_hold(ctx->renderer); /* (an app's hold, put back after) */
     if (sn) t3_renderer_set_shadow_hold(ctx->renderer, true);
     render_refr(ctx, wt, d, v, rw, rh);
-    if (sn) t3_renderer_set_shadow_hold(ctx->renderer, false);
+    if (sn) t3_renderer_set_shadow_hold(ctx->renderer, held);
     for (int i = 0; i < sn; i++) sobj[i]->visible = true;
     if (sn && cw__water_sharp_render(ctx, d, v, sobj, sn, vw, vh, srect)) d->sharp_n = sn;
     memcpy(d->refr_inv, v->projection_matrix_inverse.e, sizeof d->refr_inv);

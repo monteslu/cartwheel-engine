@@ -240,6 +240,7 @@ static void render_faces(t3_renderer *r, cw_tree *lit, t3_scene *sc, t3_vec3 at,
                          unsigned restore_fbo) {
   if (f0 >= f1) return;
   bool wg = on_wgpu();
+  bool held = t3_renderer_get_shadow_hold(r); /* (an app's hold, put back after) */
   t3_renderer_set_shadow_hold(r, true);
   if (lit) cw__lighting_capture(lit, true);
 #if CW_WGPU
@@ -253,7 +254,7 @@ static void render_faces(t3_renderer *r, cw_tree *lit, t3_scene *sc, t3_vec3 at,
   }
   t3_release(c);
   if (lit) cw__lighting_capture(lit, false);
-  t3_renderer_set_shadow_hold(r, false);
+  t3_renderer_set_shadow_hold(r, held);
   if (!wg) t3_renderer_reset_bindings(r);
 }
 

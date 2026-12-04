@@ -1114,6 +1114,190 @@ static const char *BL_COMP_FS = S(
     o = vec4(max(c.rgb + u_k * (bloom - prefilter(c.rgb)), vec3(0.0)), c.a);
   });
 
+/* ── the scene exposure on the GPU (cw_pipeline_set_scene_exposure_texture) and the highlight roll-off
+ * (cw_pipeline_set_scene_highlight_rolloff): variants of bloom's first level and composite and of the tonemap pass that
+ * scale by u_pre times the texel's scale (u_se_p.x: 0 no texture, 1 its rgb, 2 EV100 and gains) and roll off from knee
+ * (u_se_p.y) toward max (u_se_p.z; u_se_p.w: log2(e) / (max - knee)) */
+static const char *SE_GLSL =
+    "uniform vec4 u_se_p;\nuniform sampler2D u_se_tex;\n"
+    "vec3 se_scale(vec3 pre) {\n"
+    "  vec4 t = texelFetch(u_se_tex, ivec2(0), 0);\n"
+    "  vec3 s = u_se_p.x > 1.5 ? t.gba / (1.2 * exp2(t.r)) : t.rgb;\n"
+    "  return u_se_p.x < 0.5 ? pre : pre * s;\n"
+    "}\n"
+    "vec3 se_roll(vec3 c) {\n"
+    "  float m = max(c.r, max(c.g, c.b)), r = u_se_p.z - u_se_p.y;\n"
+    "  if (r > 0.0 && m > u_se_p.y) c *= (u_se_p.y + r * (1.0 - exp2((u_se_p.y - m) * u_se_p.w))) / m;\n"
+    "  return c;\n"
+    "}\n";
+/* (WGSL: the texture's binding is the program's own, %d) */
+static const char *SE_WGSL_FMT =
+    "@group(0) @binding(%d) var u_se_tex: texture_2d<f32>;\n"
+    "fn se_scale(pre: vec3f) -> vec3f {\n"
+    "  if (u.u_se_p.x < 0.5) { return pre; }\n"
+    "  let t = textureLoad(u_se_tex, vec2i(0), 0);\n"
+    "  return pre * select(t.rgb, t.gba / (1.2 * exp2(t.r)), u.u_se_p.x > 1.5);\n"
+    "}\n"
+    "fn se_roll(c: vec3f) -> vec3f {\n"
+    "  let m = max(c.r, max(c.g, c.b)); let r = u.u_se_p.z - u.u_se_p.y;\n"
+    "  if (r > 0.0 && m > u.u_se_p.y) { return c * ((u.u_se_p.y + r * (1.0 - exp2((u.u_se_p.y - m) * u.u_se_p.w))) / m); }\n"
+    "  return c;\n"
+    "}\n"
+    "%s";
+/* every occurrence of from in src replaced by to (a variant's text) */
+static char *swap_all(const char *src, const char *from, const char *to) {
+  size_t fl = strlen(from), tl = strlen(to), n = 0;
+  for (const char *a = strstr(src, from); a; a = strstr(a + fl, from)) n++;
+  CW_ASSERT(n > 0, "a scene exposure variant's text lacks what it replaces");
+  char *out = malloc(strlen(src) + n * (tl > fl ? tl - fl : 0) + 1), *o = out;
+  const char *at = src;
+  for (const char *a = strstr(at, from); a; a = strstr(at, from)) {
+    memcpy(o, at, (size_t)(a - at)), o += a - at;
+    memcpy(o, to, tl), o += tl;
+    at = a + fl;
+  }
+  strcpy(o, at);
+  return out;
+}
+/* CW_TEST_SCENE_EXPOSURE_TEX=skip (native test runs): the texture is not read (only u_pre and the roll-off): the
+ * gate post-exposure-texture's control */
+static bool scene_exposure_tex_skip_test(void) {
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_SCENE_EXPOSURE_TEX");
+    v = e && !strcmp(e, "skip");
+  }
+  return v;
+}
+static unsigned exposure_neutral(void);
+/* a scene exposure variant's values: the texture on unit (bound; the neutral state when there is none, which is
+ * never read) and u_se_p */
+static void se_uniforms(const cw_pipeline *pl, unsigned prog, int unit) {
+  bool tex = pl->se_tex && !scene_exposure_tex_skip_test();
+  cw_pass_bind_texture(unit, tex ? pl->se_tex->tex : exposure_neutral());
+  cw_pass_uniform1i(prog, "u_se_tex", unit);
+  /* (w: log2(e) / (max - knee), the roll-off's exponent as an exp2, 0 when it is off) */
+  float r = pl->se_max - pl->se_knee;
+  cw_pass_uniform4f(prog, "u_se_p", tex ? (pl->se_decode == CW_EXPOSURE_TEXEL_EV100 ? 2.0f : 1.0f) : 0.0f, pl->se_knee, pl->se_max,
+                    r > 0 ? 1.4426950408889634f / r : 0.0f);
+}
+static unsigned bl_down_se_prog, bl_down4_se_prog, bl_comp_se_prog;
+/* bloom's first level with the scale and the roll-off: every tap read and scaled first (the scale worked out once a
+ * pixel), then rolled off only where any of them passes the knee (a branch whole waves take alike: away from the
+ * highlights none does), then prefiltered and Karis-averaged as BL_DOWN_FS's first level does. Rolling each tap in
+ * line cost the 780M about 0.1 ms at 1080p, more than the pass it replaces. */
+static const char *BL_DOWN_SE_GLSL =
+    "uniform sampler2D u_src; uniform vec2 u_texel; uniform int u_first; uniform vec4 u_pre;\n"
+    "out vec4 o;\n"
+    "vec3 karis(vec3 a, vec3 b, vec3 c, vec3 d) {\n"
+    "  float wa = 1.0 / (1.0 + luma(a)), wb = 1.0 / (1.0 + luma(b)), wc = 1.0 / (1.0 + luma(c)), wd = 1.0 / (1.0 + luma(d));\n"
+    "  return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);\n"
+    "}\n"
+    "float mx(vec3 c) { return max(c.r, max(c.g, c.b)); }\n"
+    "void main() {\n"
+    "  vec2 t = u_texel; vec3 s = se_scale(u_pre.rgb);\n"
+    "  vec3 T[13];\n"
+    "  T[0] = texture(u_src, v_uv + t * vec2(-2.0, 2.0)).rgb; T[1] = texture(u_src, v_uv + t * vec2(0.0, 2.0)).rgb;\n"
+    "  T[2] = texture(u_src, v_uv + t * vec2(2.0, 2.0)).rgb; T[3] = texture(u_src, v_uv + t * vec2(-1.0, 1.0)).rgb;\n"
+    "  T[4] = texture(u_src, v_uv + t * vec2(1.0, 1.0)).rgb; T[5] = texture(u_src, v_uv + t * vec2(-2.0, 0.0)).rgb;\n"
+    "  T[6] = texture(u_src, v_uv).rgb; T[7] = texture(u_src, v_uv + t * vec2(2.0, 0.0)).rgb;\n"
+    "  T[8] = texture(u_src, v_uv + t * vec2(-1.0, -1.0)).rgb; T[9] = texture(u_src, v_uv + t * vec2(1.0, -1.0)).rgb;\n"
+    "  T[10] = texture(u_src, v_uv + t * vec2(-2.0, -2.0)).rgb; T[11] = texture(u_src, v_uv + t * vec2(0.0, -2.0)).rgb;\n"
+    "  T[12] = texture(u_src, v_uv + t * vec2(2.0, -2.0)).rgb;\n"
+    "  float m = 0.0;\n"
+    "  for (int i = 0; i < 13; i++) { T[i] *= s; m = max(m, mx(T[i])); }\n"
+    "  if (u_se_p.z > u_se_p.y && m > u_se_p.y) for (int i = 0; i < 13; i++) T[i] = se_roll(T[i]);\n"
+    "  for (int i = 0; i < 13; i++) T[i] = prefilter(T[i]);\n"
+    "  vec3 r = karis(T[3], T[4], T[8], T[9]) * 0.5 + karis(T[0], T[1], T[5], T[6]) * 0.125 + karis(T[1], T[2], T[6], T[7]) * 0.125 +\n"
+    "           karis(T[5], T[6], T[10], T[11]) * 0.125 + karis(T[6], T[7], T[11], T[12]) * 0.125;\n"
+    "  o = vec4(r, 1.0);\n"
+    "}\n";
+static const char *BL_DOWN_SE_WGSL =
+    "struct U { u_thresh: vec4f, u_texel: vec2f, u_first: i32, u_pre: vec4f, u_se_p: vec4f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+    "fn karis(a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec3f {\n"
+    "  let wa = 1.0 / (1.0 + luma(a)); let wb = 1.0 / (1.0 + luma(b)); let wc = 1.0 / (1.0 + luma(c)); let wd = 1.0 / (1.0 + luma(d));\n"
+    "  return (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);\n"
+    "}\n"
+    "fn mx(c: vec3f) -> f32 { return max(c.r, max(c.g, c.b)); }\n"
+    "fn rd(p: vec2f) -> vec3f { return textureSampleLevel(u_src, cw_linear, p, 0.0).rgb; }\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let t = u.u_texel; let s = se_scale(u.u_pre.rgb);\n"
+    "  var T = array<vec3f, 13>(rd(uv + t * vec2f(-2.0, 2.0)), rd(uv + t * vec2f(0.0, 2.0)), rd(uv + t * vec2f(2.0, 2.0)),\n"
+    "    rd(uv + t * vec2f(-1.0, 1.0)), rd(uv + t * vec2f(1.0, 1.0)), rd(uv + t * vec2f(-2.0, 0.0)), rd(uv), rd(uv + t * vec2f(2.0, 0.0)),\n"
+    "    rd(uv + t * vec2f(-1.0, -1.0)), rd(uv + t * vec2f(1.0, -1.0)), rd(uv + t * vec2f(-2.0, -2.0)), rd(uv + t * vec2f(0.0, -2.0)),\n"
+    "    rd(uv + t * vec2f(2.0, -2.0)));\n"
+    "  var m = 0.0;\n"
+    "  for (var i = 0; i < 13; i++) { T[i] = T[i] * s; m = max(m, mx(T[i])); }\n"
+    "  if (u.u_se_p.z > u.u_se_p.y && m > u.u_se_p.y) { for (var i = 0; i < 13; i++) { T[i] = se_roll(T[i]); } }\n"
+    "  for (var i = 0; i < 13; i++) { T[i] = prefilter(T[i]); }\n"
+    "  let r = karis(T[3], T[4], T[8], T[9]) * 0.5 + karis(T[0], T[1], T[5], T[6]) * 0.125 + karis(T[1], T[2], T[6], T[7]) * 0.125 +\n"
+    "          karis(T[5], T[6], T[10], T[11]) * 0.125 + karis(T[6], T[7], T[11], T[12]) * 0.125;\n"
+    "  return vec4f(r, 1.0);\n"
+    "}\n";
+/* the light first level (Low) the same way: its four taps */
+static const char *BL_DOWN4_SE_GLSL =
+    "uniform sampler2D u_src; uniform vec2 u_texel; uniform vec4 u_pre;\n"
+    "out vec4 o;\n"
+    "float mx(vec3 c) { return max(c.r, max(c.g, c.b)); }\n"
+    "void main() {\n"
+    "  vec2 t = u_texel; vec3 s = se_scale(u_pre.rgb);\n"
+    "  vec3 D = texture(u_src, v_uv + t * vec2(-1.0, 1.0)).rgb * s, E = texture(u_src, v_uv + t * vec2(1.0, 1.0)).rgb * s;\n"
+    "  vec3 I = texture(u_src, v_uv + t * vec2(-1.0, -1.0)).rgb * s, J = texture(u_src, v_uv + t * vec2(1.0, -1.0)).rgb * s;\n"
+    "  if (u_se_p.z > u_se_p.y && max(max(mx(D), mx(E)), max(mx(I), mx(J))) > u_se_p.y) { D = se_roll(D); E = se_roll(E); I = se_roll(I); J = se_roll(J); }\n"
+    "  D = prefilter(D); E = prefilter(E); I = prefilter(I); J = prefilter(J);\n"
+    "  float wd = 1.0 / (1.0 + luma(D)), we = 1.0 / (1.0 + luma(E)), wi = 1.0 / (1.0 + luma(I)), wj = 1.0 / (1.0 + luma(J));\n"
+    "  o = vec4((D * wd + E * we + I * wi + J * wj) / (wd + we + wi + wj), 1.0);\n"
+    "}\n";
+static const char *BL_DOWN4_SE_WGSL =
+    "struct U { u_thresh: vec4f, u_texel: vec2f, u_pre: vec4f, u_se_p: vec4f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
+    "fn mx(c: vec3f) -> f32 { return max(c.r, max(c.g, c.b)); }\n"
+    "fn rd(p: vec2f) -> vec3f { return textureSampleLevel(u_src, cw_linear, p, 0.0).rgb; }\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+    "  let t = u.u_texel; let s = se_scale(u.u_pre.rgb);\n"
+    "  var D = rd(uv + t * vec2f(-1.0, 1.0)) * s; var E = rd(uv + t * vec2f(1.0, 1.0)) * s;\n"
+    "  var I = rd(uv + t * vec2f(-1.0, -1.0)) * s; var J = rd(uv + t * vec2f(1.0, -1.0)) * s;\n"
+    "  if (u.u_se_p.z > u.u_se_p.y && max(max(mx(D), mx(E)), max(mx(I), mx(J))) > u.u_se_p.y) { D = se_roll(D); E = se_roll(E); I = se_roll(I); J = se_roll(J); }\n"
+    "  D = prefilter(D); E = prefilter(E); I = prefilter(I); J = prefilter(J);\n"
+    "  let wd = 1.0 / (1.0 + luma(D)); let we = 1.0 / (1.0 + luma(E)); let wi = 1.0 / (1.0 + luma(I)); let wj = 1.0 / (1.0 + luma(J));\n"
+    "  return vec4f((D * wd + E * we + I * wi + J * wj) / (wd + we + wi + wj), 1.0);\n"
+    "}\n";
+static void se_bloom_programs(void) {
+  if (bl_down_se_prog) return;
+  bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
+  char buf[16384], fns[4096];
+  if (wg) {
+    /* the first levels: u_src at binding 1, the exposure texture at 2 */
+    snprintf(fns, sizeof fns, SE_WGSL_FMT, 2, "");
+    snprintf(buf, sizeof buf, "%s%s%s%s", WGSL_COMMON, BL_DOWN_SE_WGSL, WGSL_BL_PREFILTER, fns);
+    bl_down_se_prog = cw_pass_program_wgsl("bloom.down+exposure", buf);
+    snprintf(buf, sizeof buf, "%s%s%s%s", WGSL_COMMON, BL_DOWN4_SE_WGSL, WGSL_BL_PREFILTER, fns);
+    bl_down4_se_prog = cw_pass_program_wgsl("bloom.down4+exposure", buf);
+    /* bloom.composite: u_src 1, u_bloom 2, the exposure texture 3 */
+    char *a = swap_all(WGSL_BL_COMP, "u_pre: vec4f };", "u_pre: vec4f, u_se_p: vec4f };");
+    char *b = swap_all(a, "vec4f(c0.rgb * u.u_pre.rgb, c0.a)", "vec4f(se_roll(c0.rgb * se_scale(u.u_pre.rgb)), c0.a)");
+    snprintf(fns, sizeof fns, SE_WGSL_FMT, 3, "");
+    snprintf(buf, sizeof buf, "%s%s%s%s", WGSL_COMMON, b, WGSL_BL_PREFILTER, fns);
+    bl_comp_se_prog = cw_pass_program_wgsl("bloom.composite+exposure", buf);
+    free(a), free(b);
+    return;
+  }
+  snprintf(buf, sizeof buf, "%s%s%s%s", GLSL_COMMON, BL_PREFILTER, SE_GLSL, BL_DOWN_SE_GLSL);
+  bl_down_se_prog = cw_pass_program("bloom.down+exposure", buf);
+  snprintf(buf, sizeof buf, "%s%s%s%s", GLSL_COMMON, BL_PREFILTER, SE_GLSL, BL_DOWN4_SE_GLSL);
+  bl_down4_se_prog = cw_pass_program("bloom.down4+exposure", buf);
+  char head[4096];
+  snprintf(head, sizeof head, "out vec4 o;\n%s", SE_GLSL);
+  char *a = swap_all(BL_COMP_FS, "out vec4 o;", head);
+  char *b = swap_all(a, "c.rgb *= u_pre.rgb;", "c.rgb = se_roll(c.rgb * se_scale(u_pre.rgb));");
+  snprintf(buf, sizeof buf, "%s%s%s", GLSL_COMMON, BL_PREFILTER, b);
+  bl_comp_se_prog = cw_pass_program("bloom.composite+exposure", buf);
+  free(a), free(b);
+}
+
 static bool bloom_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
   return ctx->settings->bloom;
@@ -1145,6 +1329,11 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
   }
   if (light && !bl_down4_prog) light = false;
   if (!bl_down_prog || !bl_up_prog || !bl_comp_prog) return;
+  /* the app's scene exposure on the GPU or a roll-off: the first level and the composite in their variants */
+  cw_pipeline *spl = ctx->pipeline;
+  bool se = CW__SE_GPU(spl);
+  if (se) se_bloom_programs();
+  if (se && !(bl_down_se_prog && bl_comp_se_prog && (!light || bl_down4_se_prog))) se = false;
   cw_rt_format f = ctx->src->format == CW_RT_RGBA8 || ctx->src->format == CW__RT_RG11B10F ? ctx->src->format : CW_RT_RGBA16F;
   enum { MAXL = 10 };
   const cw_rt *down[MAXL] = { 0 }, *up[MAXL] = { 0 };
@@ -1164,7 +1353,8 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     if (!down[i]) break;
     /* the first level: the light one on effects detail Low (bloom.down4), else the 13-tap one */
     unsigned prog = i == 0 && light ? bl_down4_prog : bl_down_prog;
-    if (i == 0 || (i == 1 && light)) {
+    if (i == 0 && se) prog = light ? bl_down4_se_prog : bl_down_se_prog;
+    if (i == 0 || (i == 1 && (light || se))) {
       cw_pass_use(prog);
       cw_pass_uniform1i(prog, "u_src", 0);
       bloom_thresh(prog, s);
@@ -1172,9 +1362,10 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_bind_target(ctx, down[i]);
     cw_pass_bind_texture(0, prev->tex);
     cw_pass_uniform2f(prog, "u_texel", 1.0f / (float)prev->w, 1.0f / (float)prev->h);
-    if (prog == bl_down_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
+    if (prog == bl_down_prog || prog == bl_down_se_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
     const float *pre = i == 0 && ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
     cw_pass_uniform4f(prog, "u_pre", pre[0], pre[1], pre[2], 1);
+    if (i == 0 && se) se_uniforms(spl, prog, 1);
     cw_pass_fullscreen();
     prev = down[i];
     n++;
@@ -1210,20 +1401,22 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     return;
   }
   cw_pass_bind_target(ctx, ctx->dst);
-  cw_pass_use(bl_comp_prog);
+  unsigned comp = se ? bl_comp_se_prog : bl_comp_prog;
+  cw_pass_use(comp);
   cw_pass_bind_texture(0, ctx->src->tex);
   cw_pass_bind_texture(1, up[skip]->tex);
-  cw_pass_uniform1i(bl_comp_prog, "u_src", 0);
-  cw_pass_uniform1i(bl_comp_prog, "u_bloom", 1);
+  cw_pass_uniform1i(comp, "u_src", 0);
+  cw_pass_uniform1i(comp, "u_bloom", 1);
   {
     const float *pre = ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
-    cw_pass_uniform4f(bl_comp_prog, "u_pre", pre[0], pre[1], pre[2], 1);
+    cw_pass_uniform4f(comp, "u_pre", pre[0], pre[1], pre[2], 1);
   }
-  cw_pass_uniform2f(bl_comp_prog, "u_texel", 1.0f / (float)up[skip]->w, 1.0f / (float)up[skip]->h);
-  cw_pass_uniform1f(bl_comp_prog, "u_radius", s->bloom_radius);
-  cw_pass_uniform1f(bl_comp_prog, "u_k", CW_CLAMP(s->bloom_intensity, 0.0f, 1.0f));
-  cw_pass_uniform1f(bl_comp_prog, "u_norm", 1.0f / (float)(n - skip));
-  bloom_thresh(bl_comp_prog, s);
+  if (se) se_uniforms(spl, comp, 2);
+  cw_pass_uniform2f(comp, "u_texel", 1.0f / (float)up[skip]->w, 1.0f / (float)up[skip]->h);
+  cw_pass_uniform1f(comp, "u_radius", s->bloom_radius);
+  cw_pass_uniform1f(comp, "u_k", CW_CLAMP(s->bloom_intensity, 0.0f, 1.0f));
+  cw_pass_uniform1f(comp, "u_norm", 1.0f / (float)(n - skip));
+  bloom_thresh(comp, s);
   cw_pass_fullscreen();
   if (s->debug_view == CW_VIEW_BLOOM) {
     const cw_rt *keep = cw_pipeline_rt_persistent(ctx->pipeline, "bloom.view", up[skip]->w, up[skip]->h, f, NULL);
@@ -1685,7 +1878,7 @@ static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, cons
 static unsigned tm_variant(bool bloom, bool grade, bool lens, bool dist, bool aa, bool fog, const cw_pipeline *pl) {
   static unsigned progs[16];
   int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
-  if (pl && (pl->sg_glsl || pl->se_on)) return tm_variant_sg(bloom, grade, lens, dist, pl);
+  if (pl && (pl->sg_glsl || CW__SE_ANY(pl))) return tm_variant_sg(bloom, grade, lens, dist, pl);
   if (aa || fog) return tm_cheap_variant(bloom, grade, lens, aa, fog);
   if (progs[k]) return progs[k];
   static const char *const names[16] = { "tonemap", "tonemap+bloom", "tonemap+grade", "tonemap+bloom+grade",
@@ -1730,35 +1923,39 @@ static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, cons
   int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
   if (progs[k]) return progs[k];
   char name[96];
-  bool sg = pl->sg_glsl != NULL, se = pl->se_on;
-  snprintf(name, sizeof name, "tonemap%s%s%s%s%s%s", se ? "+exposure" : "", sg ? "+scenegrade" : "", bloom ? "+bloom" : "", grade ? "+grade" : "",
+  bool sg = pl->sg_glsl != NULL, se = CW__SE_ANY(pl), seg = CW__SE_GPU(pl);
+  snprintf(name, sizeof name, "tonemap%s%s%s%s%s%s%s", se ? "+exposure" : "", seg ? "+gpu" : "", sg ? "+scenegrade" : "", bloom ? "+bloom" : "", grade ? "+grade" : "",
            lens ? "+lens" : "", dist ? "+dist" : "");
   bool skip = !sg || scene_grade_skip_test();
-  if (scene_exposure_skip_test()) se = false;
+  if (scene_exposure_skip_test()) se = seg = false;
   static char buf[65536];
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
     static char head[4096], fs[1024], tail[512];
     swap_once(head, sizeof head, WGSL_TM_FUSED_HEAD, "u_frame: i32 };",
-              dist ? "u_frame: i32, u_dp: vec4f, u_dsoft: vec4f, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f };"
-                   : "u_frame: i32, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f };");
+              dist ? "u_frame: i32, u_dp: vec4f, u_dsoft: vec4f, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f };"
+                   : "u_frame: i32, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f };");
+    /* (the exposure texture at binding 7, unit 6) */
+    static char sefns[4096];
+    if (seg) snprintf(sefns, sizeof sefns, SE_WGSL_FMT, 7, "");
+    else sefns[0] = 0;
     const char *fsrc = dist ? swap_once(fs, sizeof fs, WGSL_TM_FUSED_FS, "textureSampleLevel(u_src, cw_linear, uv, 0.0)", "distort_src(uv)")
                             : WGSL_TM_FUSED_FS;
-    snprintf(tail, sizeof tail, "%s%s%s", se ? "c = vec4f(q16(c.rgb * u.u_pre.rgb), c.a);\n" : "", bloom ? "c = fuse_bloom(c, uv);\n" : "",
+    snprintf(tail, sizeof tail, "%s%s%s", !se ? "" : seg ? "c = vec4f(q16(se_roll(c.rgb * se_scale(u.u_pre.rgb))), c.a);\n" : "c = vec4f(q16(c.rgb * u.u_pre.rgb), c.a);\n", bloom ? "c = fuse_bloom(c, uv);\n" : "",
              skip ? "" : "c = vec4f(q16(cw_scene_grade(c.rgb, uv)), c.a);\n");
-    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s\n%s%s%s%s", head, WGSL_COMMON, WGSL_BL_PREFILTER, cw__fuse_round_wgsl(),
-             WGSL_FUSE_BLOOM_GRADE, WGSL_FUSE_LENS, WGSL_TM_FNS, sg ? pl->sg_wgsl : "", dist ? TM_DIST_WGSL : "", fsrc, tail, WGSL_TM_FUSED_CURVES);
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s%s\n%s%s%s%s", head, WGSL_COMMON, WGSL_BL_PREFILTER, cw__fuse_round_wgsl(),
+             WGSL_FUSE_BLOOM_GRADE, WGSL_FUSE_LENS, WGSL_TM_FNS, sefns, sg ? pl->sg_wgsl : "", dist ? TM_DIST_WGSL : "", fsrc, tail, WGSL_TM_FUSED_CURVES);
     size_t n = strlen(buf);
     snprintf(buf + n, sizeof buf - n, "%s  var o = vec4f(x, 1.0);\n%s  return o;\n}\n", grade ? "x = fuse_grade(x);\n" : "",
              lens ? "o = fuse_lens(o, uv, pos);\n" : "");
     return progs[k] = cw_pass_program_wgsl(name, buf);
   }
   char in[256];
-  snprintf(in, sizeof in, "%s%s%s", se ? "c.rgb = q16(c.rgb * u_pre.rgb);" : "", bloom ? " c = fuse_bloom(c);" : "", skip ? "" : " c = vec4(q16(cw_scene_grade(c.rgb, v_uv)), c.a);");
+  snprintf(in, sizeof in, "%s%s%s", !se ? "" : seg ? "c.rgb = q16(se_roll(c.rgb * se_scale(u_pre.rgb)));" : "c.rgb = q16(c.rgb * u_pre.rgb);", bloom ? " c = fuse_bloom(c);" : "", skip ? "" : " c = vec4(q16(cw_scene_grade(c.rgb, v_uv)), c.a);");
   snprintf(buf, sizeof buf, "#define TM_SRC %s\n#define TM_FUSED_IN %s\n#define TM_FUSED_OUT %s\n#define TM_FUSED_LENS %s\n%s%s%s%s%s%s%s%s"
-           "uniform vec4 u_sg0;\nuniform vec4 u_sg1;\nuniform vec4 u_pre;\n%s\n%s",
+           "uniform vec4 u_sg0;\nuniform vec4 u_sg1;\nuniform vec4 u_pre;\n%s%s\n%s",
            dist ? "distort_src(v_uv)" : "texture(u_src, v_uv)", in, grade ? "x = fuse_grade(x);" : "", lens ? "o = fuse_lens(o);" : "",
            cw__fusion_raw() ? "#define FUSE_RAW 1\n" : "", GLSL_COMMON, BL_PREFILTER, TM_FS, FUSE_ROUND, FUSE_FS, FUSE_LENS,
-           dist ? TM_DIST_GLSL : "", sg ? pl->sg_glsl : "", TM_MAIN);
+           dist ? TM_DIST_GLSL : "", seg ? SE_GLSL : "", sg ? pl->sg_glsl : "", TM_MAIN);
   return progs[k] = cw_pass_program(name, buf);
 }
 
@@ -1782,7 +1979,7 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
   unsigned lut = grade ? cw__lut_texture(s->grade_lut, &n, dmin, dmax) : 0;
   if (grade && !lut) grade = false;
   bool aa = pl->fuse_aa_tm, fog = pl->fuse_fog_tm;
-  if (pl->sg_glsl || pl->se_on) aa = fog = false; /* (plan_fusion fuses neither with a scene grade or exposure) */
+  if (pl->sg_glsl || CW__SE_ANY(pl)) aa = fog = false; /* (plan_fusion fuses neither with a scene grade or exposure) */
   unsigned prog = tm_variant(bloom, grade, lens, dist, aa, fog, pl);
   if (!prog) return;
   const cw_rt *dbuf = dist ? cw__fx_take_distortion(ctx->tree) : NULL;
@@ -1817,7 +2014,12 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
    * texture, which a texture_3d binding rejects. The empty unit binds a
    * dummy 3D texture the program never samples. */
   else if (cw_gpu_backend() == CW_GPU_WEBGPU) cw_pass_bind_texture_3d(2, 0);
-  if (pl->se_on) cw_pass_uniform4f(prog, "u_pre", pl->se[0], pl->se[1], pl->se[2], 1);
+  if (CW__SE_ANY(pl)) {
+    const float *pre = pl->se_on ? pl->se : (const float[3]){ 1, 1, 1 };
+    cw_pass_uniform4f(prog, "u_pre", pre[0], pre[1], pre[2], 1);
+  }
+  /* unit 6 (WebGPU binding 7): the app's exposure texture (cw_pipeline_set_scene_exposure_texture) */
+  if (CW__SE_GPU(pl) && !scene_exposure_skip_test()) se_uniforms(pl, prog, 6);
   if (pl->sg_glsl) {
     cw_pass_uniform4f(prog, "u_sg0", pl->sg_params[0], pl->sg_params[1], pl->sg_params[2], pl->sg_params[3]);
     cw_pass_uniform4f(prog, "u_sg1", pl->sg_params[4], pl->sg_params[5], pl->sg_params[6], pl->sg_params[7]);

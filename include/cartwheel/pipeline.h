@@ -502,6 +502,31 @@ void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const 
  * own. */
 void cw_pipeline_set_scene_exposure(cw_pipeline *p, const float rgb[3]);
 
+#define CW_HAS_SCENE_EXPOSURE_TEXTURE 1
+/* How cw_pipeline_set_scene_exposure_texture reads its texel t. */
+typedef enum {
+  CW_EXPOSURE_TEXEL_RGB,   /* the scale is t.rgb */
+  CW_EXPOSURE_TEXEL_EV100, /* a photographic camera: EV100 in t.r and a gain per channel in t.g, t.b, t.a (a metered
+                            * white balance; 1, 1, 1 for none): the scale is t.gba / (1.2 x 2^t.r), the exposure that
+                            * renders a scene metered at that EV100 as middle grey (Lagarde and de Rousiers) */
+} cw_exposure_texel;
+/* The scene exposure read on the GPU: a 1 x 1 texture an app's pass wrote this frame (a metering pass's state, with no
+ * read back to the CPU) gives the scale, times cw_pipeline_set_scene_exposure's rgb when that is set too (a white
+ * balance of the app's). Applied where cw_pipeline_set_scene_exposure applies its scale (bloom's first level and its
+ * composite, the tonemap pass's read): the picture of an app POST pass of its own before bloom that multiplies the
+ * frame by the texel's scale, one full-frame pass fewer. The texture is read in the frame's bloom and tonemap passes,
+ * so a pass that ping-pongs its targets sets the one it wrote, each frame (the setter costs nothing; only turning the
+ * texture on or off, or changing how it is read, builds the programs again). NULL removes it. Needs an HDR scene
+ * (PostProcess hdr: the tonemap pass); a pipeline without the texture draws as before, byte for byte. */
+void cw_pipeline_set_scene_exposure_texture(cw_pipeline *p, const cw_rt *texel, cw_exposure_texel decode);
+/* A highlight roll-off after the scene exposure (cw_pipeline_set_scene_exposure and / or its texture): a colour whose
+ * brightest channel m is over knee is scaled by (knee + r (1 - e^((knee - m) / r))) / m, r = max - knee, so it nears
+ * max without passing it and keeps its hue (the channels keep their ratios); under knee nothing changes. Bloom then
+ * glows from what is rolled off, as it would from an app pass that did it (bloom's first level rolls off its bilinear
+ * reads, where such a pass rolled off each pixel before them: highlights' edges glow a little differently). max <=
+ * knee turns it off (the default). */
+void cw_pipeline_set_scene_highlight_rolloff(cw_pipeline *p, float knee, float max);
+
 /* Settings (read/write). A PostProcess node in the tree overwrites them every
  * frame: set its properties instead when there is one. */
 cw_post_settings *cw_pipeline_settings(cw_pipeline *p);

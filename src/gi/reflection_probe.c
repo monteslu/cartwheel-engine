@@ -188,8 +188,12 @@ static void mask_walk(t3_object *o, uint32_t mask, mask_list *changed) {
  * forgotten either way; the probe's cull_mask applied, and put back after. The shadow maps are held: the faces use
  * the maps as the last frame drew them (with every caster, where a map drawn here would miss what cull_mask hides)
  * and the frame's own render draws this frame's, so a capture costs no shadow pass of its own */
+static bool held_before; /* the hold a capture found (an app's), put back after it */
+static cw_node hook_node;
 static void capture_begin(gi_tree *g, cw_pass_ctx *ctx, refl_probe *p, mask_list *changed) {
   t3_renderer *r = ctx->renderer;
+  if (p->hook) p->hook(hook_node, true, p->hook_user);
+  held_before = t3_renderer_get_shadow_hold(r);
   t3_renderer_set_shadow_hold(r, true);
   cw__lighting_capture(ctx->tree, true);
   if (cw_gpu_backend() == CW_GPU_WEBGPU) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
@@ -197,12 +201,13 @@ static void capture_begin(gi_tree *g, cw_pass_ctx *ctx, refl_probe *p, mask_list
   if (!g->pmrem) g->pmrem = t3_pmrem_generator_new(r);
   if (p->cull_mask != -1) mask_walk(&ctx->scene3d->base, (uint32_t)p->cull_mask, changed);
 }
-static void capture_end(cw_pass_ctx *ctx, mask_list *changed) {
+static void capture_end(cw_pass_ctx *ctx, refl_probe *p, mask_list *changed) {
   for (int i = 0; i < changed->count; i++) changed->data[i].o->layers = changed->data[i].layers, changed->data[i].o->visible = changed->data[i].visible;
   cw_array_free(changed);
-  t3_renderer_set_shadow_hold(ctx->renderer, false);
+  t3_renderer_set_shadow_hold(ctx->renderer, held_before);
   cw__lighting_capture(ctx->tree, false);
   if (cw_gpu_backend() != CW_GPU_WEBGPU) t3_renderer_reset_bindings(ctx->renderer);
+  if (p->hook) p->hook(hook_node, false, p->hook_user);
 }
 /* a finished PMREM becomes the front target (the scene sampled the old one while it was drawn) */
 static void capture_done(refl_probe *p, t3_render_target *next, int size) {
@@ -233,12 +238,13 @@ static t3_pmrem_scene_options capture_options(cw_node n, refl_probe *p, int size
 /* a whole capture in this frame */
 static bool capture(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p) {
   mask_list changed = { 0 };
+  hook_node = n;
   capture_begin(g, ctx, p, &changed);
   int size = probe_size(p);
   /* drawn into the back target while the scene samples the front one */
   t3_pmrem_scene_options so = capture_options(n, p, size);
   t3_render_target *next = t3_pmrem_from_scene_ex(g->pmrem, ctx->scene3d, 0, p->near, p->far, &so);
-  capture_end(ctx, &changed);
+  capture_end(ctx, p, &changed);
   g->faces_drawn = true;
   g->stats.filter_share = 1;
   if (!next) return false;
@@ -270,8 +276,9 @@ static void job_start(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p, in
   p->job_per_frame = p->job_first = (steps + frames - 1) / frames;
 }
 /* this frame's steps of a probe's job; true when it finished the capture */
-static bool job_step(gi_tree *g, cw_pass_ctx *ctx, refl_probe *p) {
+static bool job_step(gi_tree *g, cw_pass_ctx *ctx, cw_node node, refl_probe *p) {
   mask_list changed = { 0 };
+  hook_node = node;
   capture_begin(g, ctx, p, &changed);
   /* the faces' steps come first: a step with any of them draws the scene */
   if (t3_pmrem_scene_job_steps_left(p->job) > p->job_pieces) g->faces_drawn = true;
@@ -284,7 +291,7 @@ static bool job_step(gi_tree *g, cw_pass_ctx *ctx, refl_probe *p) {
   int ran = (left < p->job_pieces ? left : p->job_pieces) - (after < p->job_pieces ? after : p->job_pieces);
   float share = (float)ran / (float)(p->job_pieces > 0 ? p->job_pieces : 1);
   if (share > g->stats.filter_share) g->stats.filter_share = share;
-  capture_end(ctx, &changed);
+  capture_end(ctx, p, &changed);
   if (!next) return false;
   capture_done(p, next, p->job_size);
   return true;
@@ -683,7 +690,11 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   g->hook_ready = true;
   cw__gi_tag_indexed(g, ctx->scene3d);
   /* the grid first: probes captured after it see its bounce light */
-  if (!later_view && !cw__warm_partial) {
+  /* (and while the shadow maps as last drawn hold part of the scene, a warm-up slice's: the faces would use them as
+   * they stand, and a ONCE capture keep a few casters' shadows for good; they wait for the frame after a whole render,
+   * cw__render3d_shadows_partial. CW_TEST_PARTIAL_HOLD=probe|both: they do not wait, the gate shadow-hold-warm's control) */
+  bool partial_maps = cw__render3d_shadows_partial(ctx->tree) && !cw__partial_hold_probe_off();
+  if (!later_view && !cw__warm_partial && !partial_maps) {
     cw__gi_grids_exec(g, ctx);
     captures(g, ctx);
   }
@@ -720,7 +731,7 @@ static void captures(gi_tree *g, cw_pass_ctx *ctx) {
       continue;
     }
     if (budget > 0) budget--;
-    if (job_step(g, ctx, p)) {
+    if (job_step(g, ctx, g->probes.data[i], p)) {
       g->stats.captures++;
       g->stats.captures_total++;
     }
@@ -756,7 +767,7 @@ static void captures(gi_tree *g, cw_pass_ctx *ctx) {
     if (p->update_mode == CW_PROBE_UPDATE_EVERY_N_FRAMES && every > 1 && !p->requested && p->rt[p->front] && p->size_now == probe_size(p)) {
       job_start(g, ctx, list[i].n, p, every);
       p->age = 0;
-      if (job_step(g, ctx, p)) {
+      if (job_step(g, ctx, list[i].n, p)) {
         g->stats.captures++;
         g->stats.captures_total++;
       }
@@ -904,6 +915,24 @@ void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user) {
 void cw_reflection_probe_update(cw_node probe) {
   refl_probe *p = cw_node_data_t(probe, probe_t);
   if (p) p->requested = true;
+}
+
+void cw_reflection_probe_set_capture_hook(cw_node probe, cw_probe_capture_fn fn, void *user) {
+  refl_probe *p = cw_node_data_t(probe, probe_t);
+  if (p) p->hook = fn, p->hook_user = user;
+}
+
+int cw_gi_pending(cw_tree *t) {
+  gi_tree *g = t ? cw_tree_slot(t, "gi") : NULL;
+  if (!g) return 0;
+  int n = 0;
+  for (int i = 0; i < g->probes.count; i++) {
+    refl_probe *p = cw_node_data_t(g->probes.data[i], probe_t);
+    if (!p || p->hidden) continue;
+    if (!p->rt[p->front] || p->size_now != probe_size(p) || p->requested) n++;
+    else if (p->job && t3_pmrem_scene_job_steps_left(p->job) && p->update_mode != CW_PROBE_UPDATE_EVERY_N_FRAMES) n++;
+  }
+  return n + cw__gi_grids_pending(g);
 }
 
 static bool m_update(cw_node self, const cw_value *args, int argc, cw_value *ret, void *user) {

@@ -94,6 +94,8 @@ bool cw__loading_mid_step(void) {
   return true;
 }
 bool cw__loading_mid(void) { return mid_on; }
+/* a scene app's warm-up renders the app under the loading screen past its shader stage (the probe bake, src/scene/runner.c) */
+bool cw__loading_renders;
 bool cw__loading_mid_has_step(void) { return mid_step != NULL; }
 static const char *const LOAD_LABEL[CW_LOAD_STAGE_COUNT] = { "Loading", "Loading assets", "Making textures",
                                                              "Building meshes", "Compiling shaders", "Building the scene" };
@@ -924,7 +926,7 @@ static void frame_body(double now) {
       /* the shader stage renders the app under the loading screen: its
        * first renders build the programs the scene needs (a scene app
        * renders a slice of the scene per frame, src/scene/runner.c) */
-      if (loading[2] == CW_LOAD_SHADERS && p->app.render) p->app.render(p->app.user, 0);
+      if ((loading[2] == CW_LOAD_SHADERS || cw__loading_renders) && p->app.render) p->app.render(p->app.user, 0);
       loading_screen();
       cw__host_debug_update();
       p->frame++;

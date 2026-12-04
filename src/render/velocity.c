@@ -527,6 +527,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
     bool had_bg = sc->has_background;
     if (bg) t3_retain(bg), t3_scene_set_background_texture(sc, NULL);
     sc->has_background = false;
+    bool held = t3_renderer_get_shadow_hold(r); /* (an app's hold, put back after) */
     t3_renderer_set_shadow_hold(r, true); /* the program reads no shadow map */
 #if CW_WGPU
     if (cw_gpu_backend() == CW_GPU_WEBGPU) {
@@ -610,7 +611,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
       cw__pass_state_reset();
     }
-    t3_renderer_set_shadow_hold(r, false);
+    t3_renderer_set_shadow_hold(r, held);
     cw__render3d_count(ctx->tree);
     sc->has_background = had_bg;
     if (bg) t3_scene_set_background_texture(sc, bg), t3_release(bg);

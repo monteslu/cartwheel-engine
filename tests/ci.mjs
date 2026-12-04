@@ -89,6 +89,7 @@ export const LOCAL_ONLY = {
   'noise-gpu': 'romdev and Chromium legs',
   'text-floor': 'romdev (tools/check-text.mjs runs each screen of the sample on romdev)',
   'warm-states': 'romdev (a cart loaded with no seed, as a player\'s host runs it)',
+  'shadow-hold-warm': 'romdev (a cart loaded with no seed, as a player\'s host runs it)',
   'water-surface': 'romdev and Chromium legs',
   'water-open-sea-surface': 'romdev and Chromium legs',
   'water-see-through': 'romdev (GL and WebGPU frames of the water_see_through sample)',

@@ -30,6 +30,8 @@ typedef struct refl_probe {
   int job_first;           /* steps of the job's first frame (then job_per_frame) */
   int job_pieces;          /* the job's filter steps (its last steps; the faces come before them) */
   bool hidden;             /* hidden by itself or an ancestor (cw_node_visible_in_tree, read once a view): binds to no draw, captures nothing */
+  cw_probe_capture_fn hook; /* cw_reflection_probe_set_capture_hook */
+  void *hook_user;
 } refl_probe;
 
 typedef struct probe_grid {
@@ -108,6 +110,8 @@ void cw__gi_grid_tree_free(gi_tree *g);
 void cw__gi_grids_sky_changed(gi_tree *g);
 /* each grid's `hidden` from the visibility rule (once a view); the count hidden */
 int cw__gi_grids_visibility(gi_tree *g);
+/* 1 while the tree's grid owes a bake (or a rebake), else 0 (cw_gi_pending) */
+int cw__gi_grids_pending(gi_tree *g);
 void cw__register_probe_grid(void);
 /* give every Standard / Physical material under o the gi part */
 void cw__gi_tag(gi_tree *g, t3_object *o);

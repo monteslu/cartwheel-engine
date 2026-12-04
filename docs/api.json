@@ -3850,6 +3850,18 @@
      "inline": false
     },
     {
+     "name": "cw_reflection_probe_set_capture_hook",
+     "signature": "void cw_reflection_probe_set_capture_hook(cw_node probe, cw_probe_capture_fn fn, void *user)",
+     "doc": "Called around each capture of this probe (a whole capture, or each frame's steps of a spread one): before = true\njust before its faces are drawn, false just after, inside the frame's renders: change three.c objects there\n(cw_node3d_object: visible, position, a material's values; the faces' renders bring world matrices up to date), not\nnode properties, which reach three.c before the frame's renders; put it back in the after call. The faces use the\nframe's shadow maps as they stand, so a caster moved here casts no new shadow in them. A course of ONCE probes, each\ncaptured with a moving object placed where that probe is (a ball shown in its own reflection's light), is one hook.\nNULL removes it.",
+     "inline": false
+    },
+    {
+     "name": "cw_gi_pending",
+     "signature": "int cw_gi_pending(cw_tree *t)",
+     "doc": "Captures the tree still owes before its reflections and bounce light are whole: probes with no capture yet (or at\nthe wrong size), ON_DEMAND requests, ONCE and requested captures in flight, and a LightProbeGrid3D bake not finished.\nA scene app's warm-up (cw_scene_app) renders whole frames under the loading screen until this is 0, so they are\nmade before play starts (up to the capture budget a frame: see Quality above).",
+     "inline": false
+    },
+    {
      "name": "cw_gi_get_stats",
      "signature": "void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out)",
      "doc": "The tree's GI counters (zeros for a tree without GI nodes).",
@@ -3868,12 +3880,22 @@
      "decl": "typedef enum { CW_PROBE_FILTER_GGX, CW_PROBE_FILTER_FAST, CW_PROBE_FILTER_MIRROR } cw_probe_filter;"
     },
     {
+     "name": "cw_probe_capture_fn",
+     "doc": "A probe's capture hook (cw_reflection_probe_set_capture_hook).",
+     "decl": "typedef void (*cw_probe_capture_fn)(cw_node probe, bool before, void *user);"
+    },
+    {
      "name": "cw_gi_stats",
      "doc": "",
      "decl": "typedef struct cw_gi_stats {\n  int reflection_probes;   /* ReflectionProbe3D nodes in the tree */\n  int captures;            /* captures made in the last frame */\n  int captures_total;      /* since the tree started */\n  int materials;           /* materials carrying the gi part */\n  int probes_bound_max;    /* the most probes one draw had bound in the last frame (0..2) */\n  int grid_updates;        /* light probe grid probes captured in the last frame */\n  int hidden;              /* ReflectionProbe3D and LightProbeGrid3D nodes hidden by themselves or an ancestor (they shade and capture nothing) */\n  float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */\n} cw_gi_stats;"
     }
    ],
-   "macros": []
+   "macros": [
+    {
+     "name": "CW_HAS_PROBE_CAPTURE_HOOK",
+     "doc": ""
+    }
+   ]
   },
   {
    "header": "cartwheel/gl.h",
@@ -10414,6 +10436,18 @@
      "inline": false
     },
     {
+     "name": "cw_pipeline_set_scene_exposure_texture",
+     "signature": "void cw_pipeline_set_scene_exposure_texture(cw_pipeline *p, const cw_rt *texel, cw_exposure_texel decode)",
+     "doc": "The scene exposure read on the GPU: a 1 x 1 texture an app's pass wrote this frame (a metering pass's state, with no\nread back to the CPU) gives the scale, times cw_pipeline_set_scene_exposure's rgb when that is set too (a white\nbalance of the app's). Applied where cw_pipeline_set_scene_exposure applies its scale (bloom's first level and its\ncomposite, the tonemap pass's read): the picture of an app POST pass of its own before bloom that multiplies the\nframe by the texel's scale, one full-frame pass fewer. The texture is read in the frame's bloom and tonemap passes,\nso a pass that ping-pongs its targets sets the one it wrote, each frame (the setter costs nothing; only turning the\ntexture on or off, or changing how it is read, builds the programs again). NULL removes it. Needs an HDR scene\n(PostProcess hdr: the tonemap pass); a pipeline without the texture draws as before, byte for byte.",
+     "inline": false
+    },
+    {
+     "name": "cw_pipeline_set_scene_highlight_rolloff",
+     "signature": "void cw_pipeline_set_scene_highlight_rolloff(cw_pipeline *p, float knee, float max)",
+     "doc": "A highlight roll-off after the scene exposure (cw_pipeline_set_scene_exposure and / or its texture): a colour whose\nbrightest channel m is over knee is scaled by (knee + r (1 - e^((knee - m) / r))) / m, r = max - knee, so it nears\nmax without passing it and keeps its hue (the channels keep their ratios); under knee nothing changes. Bloom then\nglows from what is rolled off, as it would from an app pass that did it (bloom's first level rolls off its bilinear\nreads, where such a pass rolled off each pixel before them: highlights' edges glow a little differently). max <=\nknee turns it off (the default).",
+     "inline": false
+    },
+    {
      "name": "cw_pipeline_settings",
      "signature": "cw_post_settings *cw_pipeline_settings(cw_pipeline *p)",
      "doc": "Settings (read/write). A PostProcess node in the tree overwrites them every\nframe: set its properties instead when there is one.",
@@ -10795,6 +10829,11 @@
      "decl": "typedef struct cw_pass_desc {\n  const char *name;         /* unique in the pipeline (copied); \"bloom\" */\n  cw_pass_phase phase;\n  int order;                /* within the phase, ascending */\n  uint32_t reads, writes;   /* CW_RES_* */\n  bool disabled;            /* start disabled (cw_pipeline_set_pass_enabled turns it on) */\n  /* POST writers: dst has the format of src unless the pass turns HDR into\n   * display values (the tonemap pass): then dst is RGBA8 */\n  bool ldr_output;\n  /* optional: called each frame before scheduling; false skips the pass this\n   * frame (and its reads do not count). For passes driven by settings. */\n  bool (*active)(const cw_pass_ctx *ctx, void *user);\n  void (*execute)(cw_pass_ctx *ctx, void *user);\n  void (*destroy)(void *user); /* when removed or the pipeline is freed */\n  void *user;\n  /* execute works on WebGPU (cartwheel/gpu.h): it draws through the\n   * backend-neutral helpers below (cw_pass_use, cw_pass_fullscreen, ...) with\n   * a WGSL program on WebGPU, or records its own WebGPU passes. On a WebGPU\n   * run a pass without it is skipped (logged once): GL calls there would\n   * trap. Ignored on GL. */\n  bool webgpu;\n  /* Split screen in one pass: how the pass takes several views over one target (cw_pipeline_set_views_array).\n   * NONE (the default): it cannot, and a frame with it active draws each view on its own as before. EACH: it runs\n   * once per view and draws only in that view's rectangle (cw_pass_ctx.view_rect). ONCE: it runs once for every\n   * view (camera independent work, or the scene pass, which draws through a t3_array_camera). */\n  uint8_t views;\n} cw_pass_desc;"
     },
     {
+     "name": "cw_exposure_texel",
+     "doc": "How cw_pipeline_set_scene_exposure_texture reads its texel t.",
+     "decl": "typedef enum {\n  CW_EXPOSURE_TEXEL_RGB,   /* the scale is t.rgb */\n  CW_EXPOSURE_TEXEL_EV100, /* a photographic camera: EV100 in t.r and a gain per channel in t.g, t.b, t.a (a metered\n                            * white balance; 1, 1, 1 for none): the scale is t.gba / (1.2 x 2^t.r), the exposure that\n                            * renders a scene metered at that EV100 as middle grey (Lagarde and de Rousiers) */\n} cw_exposure_texel;"
+    },
+    {
      "name": "cw_view",
      "doc": "",
      "decl": "typedef struct cw_view {\n  cw_node camera;\n  float x, y, w, h;\n} cw_view;"
@@ -10822,6 +10861,10 @@
     },
     {
      "name": "CW_HAS_SCENE_GRADE",
+     "doc": ""
+    },
+    {
+     "name": "CW_HAS_SCENE_EXPOSURE_TEXTURE",
      "doc": ""
     },
     {

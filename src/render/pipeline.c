@@ -458,6 +458,7 @@ void cw__scene_warm_draw(cw_pass_ctx *ctx, t3_texture *env, bool gi) {
    * would otherwise be drawn in a state no program table was surveyed with (a missing state reported) */
   cw__show_keep keep = { 0 };
   if (p->post_warm_have) cw__scene_show_all(sc, &keep);
+  bool held = t3_renderer_get_shadow_hold(r); /* (an app's hold, put back after) */
   t3_renderer_set_shadow_hold(r, true);
   if (wg) {
     cw__pw_bind_target(ms ? &p->warm_m : &p->warm_c);
@@ -497,7 +498,7 @@ void cw__scene_warm_draw(cw_pass_ctx *ctx, t3_texture *env, bool gi) {
     t3_renderer_reset_state(r);
     glBindFramebuffer(GL_FRAMEBUFFER, p->bound_fbo);
   }
-  t3_renderer_set_shadow_hold(r, false);
+  t3_renderer_set_shadow_hold(r, held);
   cw__scene_show_restore(&keep);
   if (n0 >= 0) cw__gi_untag_from(ctx->tree, n0);
   if (env) {
@@ -645,7 +646,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * them draws colour but a bloom whose composite is fused there too), one full-frame blend fewer. With bloom (Low) the
    * glow is gathered from the scene before the fog, the composite adds it after */
   /* (only in a run that drew its own view: split screen's shared post has no one camera or depth for it) */
-  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && !p->se_on && cw__quality_fused_post() &&
+  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && cw__quality_fused_post() &&
       fx_post_adjacent_but(p, fg, tm, p->fuse_bloom ? bl : -1)) {
     p->fuse_fog_tm = true;
     fuse_off(p, fg);
@@ -654,7 +655,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * scene (a display luma approximated from each read), one full-frame pass fewer. With bloom's composite fused in
    * (Low) each read FXAA blends takes the glow at the pixel (the glow is smooth over FXAA's few pixels). Not with the
    * distortion fused in (FXAA reads its neighbours, which it would have to be worked out for too) */
-  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && !p->se_on && cw__quality_fused_post() &&
+  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && cw__quality_fused_post() &&
       post_adjacent(p, tm, aa)) {
     p->fuse_aa_tm = true;
     fuse_off(p, aa);
@@ -683,6 +684,21 @@ void cw_pipeline_set_scene_exposure(cw_pipeline *p, const float rgb[3]) {
   p->se_on = rgb != NULL;
   if (rgb) memcpy(p->se, rgb, sizeof p->se);
   if (was != p->se_on) p->sg_gen++; /* (the tonemap programs that carry it are built again) */
+}
+void cw_pipeline_set_scene_exposure_texture(cw_pipeline *p, const cw_rt *texel, cw_exposure_texel decode) {
+  if (!p) return;
+  if (texel && (texel->w != 1 || texel->h != 1)) cw_warn("cw_pipeline_set_scene_exposure_texture: a %dx%d texture (its texel 0, 0 is read)", texel->w, texel->h);
+  bool was = CW__SE_GPU(p);
+  int dec = p->se_decode;
+  p->se_tex = texel;
+  p->se_decode = (int)decode;
+  if (was != CW__SE_GPU(p) || (texel && dec != (int)decode)) p->sg_gen++;
+}
+void cw_pipeline_set_scene_highlight_rolloff(cw_pipeline *p, float knee, float max) {
+  if (!p) return;
+  bool was = CW__SE_GPU(p);
+  p->se_knee = knee, p->se_max = max;
+  if (was != CW__SE_GPU(p)) p->sg_gen++;
 }
 void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]) {
   if (!p) return;
@@ -1079,8 +1095,44 @@ static void step_end(int slot) {
   else timer_end(slot);
 }
 
+/* The shadow guard. A held shadow map (t3_renderer_set_shadow_hold, set by an app's pass to keep a map of a world that
+ * does not move) is kept as it was last drawn. A warm-up slice (src/scene/runner.c: the scene shown a slice at a time
+ * under the loading screen, cw__warm_partial) draws the maps with the casters of that slice alone, so a hold that took
+ * effect there froze a map of a few casters for good (a world drawn without its shadows, or in their place light where
+ * a wall should shade). While the maps as last drawn are partial, or this render is, the frame's renders draw them
+ * whatever hold is set: at the frame's start (the gi pass's captures, a probe grid's bake) and again before its first
+ * scene render (an app pass of the SHADOW phase may have set the hold since); the hold found is put back when the frame
+ * ends, so the app's hold takes effect from the first frame whose maps hold the whole scene. Deterministic runs (no
+ * slices) never get here. CW_TEST_PARTIAL_HOLD=scene|both turns it off (the gate shadow-hold-warm's control). */
+static int partial_hold_test(void) {
+  const char *e = cw_test_env("CW_TEST_PARTIAL_HOLD");
+  return !e ? 0 : !strcmp(e, "both") ? 3 : !strcmp(e, "scene") ? 1 : !strcmp(e, "probe") ? 2 : 0;
+}
+bool cw__partial_hold_probe_off(void) { return (partial_hold_test() & 2) != 0; }
+static void shadow_guard(cw_pipeline *p, cw_tree *t, t3_renderer *r) {
+  if (!r || p->backdrop_run || (partial_hold_test() & 1)) return;
+  if (!cw__warm_partial && !cw__render3d_shadows_partial(t)) return;
+  if (p->sh_frame != p->frame + 1) p->sh_frame = p->frame + 1, p->sh_guarded = false, p->sh_saved = false;
+  if (t3_renderer_get_shadow_hold(r)) p->sh_saved = true;
+  if (!p->sh_guarded) t3_renderer_shadow_needs_update(r);
+  p->sh_guarded = true;
+  t3_renderer_set_shadow_hold(r, false);
+}
+/* the frame's end: the hold put back, and whether the maps the frame drew hold the whole scene */
+static void shadow_guard_end(cw_pipeline *p, cw_tree *t) {
+  if (p->backdrop_run) return;
+  t3_renderer *r = cw_render3d_renderer(t);
+  if (!r) return;
+  if (p->sh_guarded && p->sh_frame == p->frame) {
+    t3_renderer_set_shadow_hold(r, p->sh_saved);
+    p->sh_guarded = false;
+  }
+  if (p->drew3d) cw__render3d_set_shadows_partial(t, cw__warm_partial);
+}
+
 static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
+  if ((r->d.phase == CW_PHASE_PREPASS || r->d.phase == CW_PHASE_OPAQUE) && ctx->renderer) shadow_guard(p, ctx->tree, ctx->renderer);
   cw__pass_state_reset();
   if (CW_PROFILE_ON()) cw_profile_begin(cw__profile_name2("pass ", r->name));
   const char *lane = CW_PROFILE_ON() ? gpu_lane_name(p, r) : r->name;
@@ -1464,9 +1516,15 @@ static void extra_views_run(cw_tree *t, cw_pipeline *p, double alpha) {
   p->view_post_split = keep_split;
 }
 
+static void pipeline_render_frame(cw_tree *t, cw_pipeline *p, int w, int h, double alpha);
 void cw_pipeline_render(cw_tree *t, int w, int h, double alpha) {
   CW_PROFILE_SCOPE("pipeline.render");
   cw_pipeline *p = cw_pipeline_of(t);
+  shadow_guard(p, t, cw_render3d_renderer(t)); /* (before the SHADOW phase: the gi pass's captures and bake) */
+  pipeline_render_frame(t, p, w, h, alpha);
+  shadow_guard_end(p, t);
+}
+static void pipeline_render_frame(cw_tree *t, cw_pipeline *p, int w, int h, double alpha) {
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   cw__pipeline_probe_caps();
   /* backdrops (cartwheel/backdrop.h): their worlds drawn into their pictures first, each through its own pipeline */

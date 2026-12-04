@@ -256,6 +256,13 @@ int cw__gi_grids_visibility(gi_tree *g) {
   return n;
 }
 
+/* captures a grid still owes before its light is whole (cw_gi_pending): a bake not finished or a rebake asked for */
+int cw__gi_grids_pending(gi_tree *g) {
+  if (!g->grids.count) return 0;
+  probe_grid *p = cw_node_data_t(g->grids.data[0], grid_t); /* (one grid shades a tree) */
+  return p && !p->hidden && (!p->baked || p->requested) ? 1 : 0;
+}
+
 /* a new sky: a baked grid sweeps again (it holds the old sky's light) */
 void cw__gi_grids_sky_changed(gi_tree *g) {
   for (int i = 0; i < g->grids.count; i++) {

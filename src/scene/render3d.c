@@ -45,6 +45,7 @@ typedef struct render3d_state {
   int w, h;
   bool shadows_enabled;
   bool shadows_keep; /* cw__render3d_keep_shadows: the next prepare reuses the maps */
+  bool shadows_partial; /* cw__render3d_set_shadows_partial: the maps were last drawn by a render of part of the scene */
   cw_node world_static[8]; /* cw_render3d_set_world_static: top-level nodes the engine's world update leaves alone */
   int n_world_static;
   /* the frame's draws over every pipeline render of the scene (splitscreen:
@@ -1523,6 +1524,15 @@ void cw__render3d_count(cw_tree *t) {
 bool cw__render3d_shadows_kept(cw_tree *t) {
   render3d_state *s = cw_tree_slot(t, "render3d");
   return s && s->shadows_keep;
+}
+
+bool cw__render3d_shadows_partial(cw_tree *t) {
+  render3d_state *s = cw_tree_slot(t, "render3d");
+  return s && s->shadows_partial;
+}
+void cw__render3d_set_shadows_partial(cw_tree *t, bool partial) {
+  render3d_state *s = cw_tree_slot(t, "render3d");
+  if (s) s->shadows_partial = partial;
 }
 
 void cw__render3d_keep_shadows(cw_tree *t, bool keep) {
