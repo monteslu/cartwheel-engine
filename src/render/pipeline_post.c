@@ -60,14 +60,21 @@ static const char *GLSL_COMMON =
 /* ── depth prepass ──────────────────────────────────────────────────── */
 
 extern int cw__test_prepass; /* pipeline.c: pipeline_test prepass */
-/* WebGPU with depth_prepass_layers: the prepass is drawn inside the scene pass, from the scene render's own sorted list
- * (three.c t3_renderer_set_prepass_layers), not by a render of its own: no second walk and sort of the scene on the
- * CPU and no pass of its own. CW_TEST_PREPASS_SEPARATE=1 keeps the separate pass (the control). */
+/* WebGPU (and GL with three.c's T3_PREPASS_LAYERS_GL) with depth_prepass_layers: the prepass is drawn inside the scene
+ * pass, from the scene render's own sorted list (three.c t3_renderer_set_prepass_layers), not by a render of its own: no
+ * second walk and sort of the scene on the CPU and no pass of its own. CW_TEST_PREPASS_SEPARATE=1 keeps the separate
+ * pass (the control). */
 static bool prepass_inline(const cw_pass_ctx *ctx) {
-#if CW_WGPU && defined(T3_PREPASS_LAYERS)
+#if defined(T3_PREPASS_LAYERS) && (CW_WGPU || defined(T3_PREPASS_LAYERS_GL))
   static int sep = -1;
   if (sep < 0) { const char *e = cw_test_env("CW_TEST_PREPASS_SEPARATE"); sep = e && *e ? atoi(e) != 0 : 0; if (!e) sep = -1; }
-  return sep <= 0 && cw_gpu_backend() == CW_GPU_WEBGPU && ctx->settings->depth_prepass && ctx->settings->depth_prepass_layers &&
+#ifdef T3_PREPASS_LAYERS_GL
+  /* (GL: not for an ArrayCamera's views, which three.c's GL render draws as before) */
+  bool backend = cw_gpu_backend() == CW_GPU_WEBGPU || ctx->view_count <= 0;
+#else
+  bool backend = cw_gpu_backend() == CW_GPU_WEBGPU;
+#endif
+  return sep <= 0 && backend && ctx->settings->depth_prepass && ctx->settings->depth_prepass_layers &&
          cw__test_prepass < 0 && ctx->pipeline->arr_part <= 1;
 #else
   (void)ctx;
