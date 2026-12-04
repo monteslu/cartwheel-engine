@@ -614,6 +614,24 @@ The room in `samples/gi_room` has both:
 How it fits together:
 
 - Captures run in the SHADOW phase (the "gi" pass, after the sky's environment is made), so this frame's scene draws with them. Each probe keeps two targets, drawn into one while the scene samples the other, and nothing is allocated after the first capture. `update_mode` picks when a probe captures: ONCE (its first frame, and again when the sky is re-rendered), ON_DEMAND (`cw_reflection_probe_update` or `call <probe> update`), or EVERY_N_FRAMES (`update_every`). A capture sees what `cull_mask` lets it see (three.c object layers): give a cheap stand-in of a level a layer the camera does not draw and the probe captures the stand-in. A split-screen frame captures probes and updates the probe grid once, in its first view (frames, not views, count for EVERY_N_FRAMES and the grid budget); each view still draws its own screen-space G-buffer.
+- What a capture costs, and how to pay less. A capture is six renders of the scene at `resolution` and the filter that makes its blurred levels (what rough surfaces read; a mirror reads level 0, the faces themselves). r187's filter (`filter = GGX`, the default) takes 256 GGX samples a texel on the sharp levels and reads 768 texels a texel on the three roughest, whose cost is the same at any resolution, so a smaller probe saves little. Two cheaper filters, opt in per probe:
+  - `filter = FAST`: 32 samples on the sharp levels and an 8-texel source on the rough ones, about a seventh of the reads, nearly the same picture (three.c's `test/test_pmrem_filter.c`: metal balls of roughness 0.02 to 1 within 1.7 8-bit levels of GGX's on average, 25 at most at a bright lamp's edge). The choice for a probe refreshed every frame.
+  - `filter = MIRROR`: the faces' own mip chain copied into the sharp levels (no sampling), the rough ones as FAST: the cheapest, for a probe only near-mirror surfaces read (a polished steel ball, chrome, still water). Slightly rough pixels see a sharper reflection than GGX's, without its soft glow round bright spots (up to about 12 levels on average on a ball of roughness 0.2).
+  - `spread_filter = true` with `update_every` 2 or more: the six faces in the first frame of each capture and the filter split over all the frames, so the worst frame no longer carries the whole filter. The capture is the same; the faces are drawn in its first frame instead of spread.
+  Measured on a 780M at fixed clocks (reference unit), `samples/gi_room` as `probe_filter_perf` at 1920x1080: one probe of 256 on a steel ball, captured every frame (`tests/probe-filter-perf.mjs`), frame p95 GPU ms:
+
+  | probe | WebGPU | GL |
+  |---|---|---|
+  | GGX, every frame | 8.02 | 8.95 |
+  | FAST, every frame | 4.82 | 5.60 |
+  | MIRROR, every frame | 4.52 | 5.36 |
+  | GGX, every 2 frames | 7.55 | 8.44 |
+  | GGX, every 2 frames, `spread_filter` | 6.23 | 6.95 |
+  | GGX, every 4 frames | 7.03 | 7.99 |
+  | GGX, every 4 frames, `spread_filter` | 5.39 | 6.15 |
+  | FAST, every 2 frames, `spread_filter` | 4.53 | 5.23 |
+
+  The "gi" pass itself went from 5.36 ms (GGX) to 2.16 (FAST) and 1.88 (MIRROR) on WebGPU. What is left is mostly the six face renders: with the faces drawing only the sky (`cull_mask = 0`) a MIRROR capture of 256 still costs 1.40 ms there, and 0.91 at 64, so a probe refreshed every frame is still best kept small and its `cull_mask` to what it must show.
 - The shading is r187 TSL in a three.c extension, the "gi" shading part ([shading.h](header:shading.h)): every Standard and Physical material in a tree with a probe or a grid carries it, and the app's program tables need its states (`standard+senv+l1101+xgi`; `tools/programs.mjs` adds them like any other). A material carries more than one engine part this way, composed by name (`xterrain_gi`). The gi part composes after the lighting parts, the clustered lights' `cluster` and the forward sun's cascades `csm` (`xcluster_gi`, `xcsm_gi`, `xcsm_plain_gi` on Very Low), and with lit mesh decals, skin shading and a game's own surfaces ([Writing your own surface](#writing-your-own-surface): `xdissolve_gi` on forward lighting, `xcluster_csm_dissolve_gi` on clustered). A part a game wrote by hand without saying it is a surface (`cw_shading_part` alone) takes the probes only together with a lighting part; while the tree has a probe or a grid the log names each material the probes leave alone, with the fix. A mesh whose material carries the gi part is a draw of its own: each mesh picks its own probes, so the part's hook reads the object.
 - A capture is lit with its own camera's light data, as three.js r187 lights any render: under CLUSTERED lighting
   each cube face gets the clustered lights in its own view space, all of them in one cluster (the view's froxels

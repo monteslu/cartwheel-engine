@@ -28,7 +28,11 @@
  * 0), and the boxes on screen batch again into one draw (gi.draws, the frame's
  * draw calls: 20 with the part, 9 without).
  *
- * Debug state: gi.captures, gi.bound, gi.materials, gi.draws. */
+ * GI_FILTER=FAST|MIRROR sets the probe's filter, GI_SPREAD=1 its spread_filter (with GI_EVERY), and GI_ROUGH=r the
+ * ball's roughness (a rough ball reads the filtered levels).
+ *
+ * Debug state: gi.captures, gi.bound, gi.materials, gi.draws, gi.filter_share (the largest share of a capture's filter
+ * one frame ran, from frame 20 on: 1 when a frame ran a whole filter). */
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,6 +43,7 @@
 #include "cartwheel/scene_file.h"
 
 static int32_t captures, bound, materials, draws;
+static float filter_share;
 static bool set, leave;
 
 static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
@@ -49,6 +54,7 @@ static void init(void *u) {
   cw_debug_i32("gi.bound", &bound);
   cw_debug_i32("gi.materials", &materials);
   cw_debug_i32("gi.draws", &draws);
+  cw_debug_f32("gi.filter_share", &filter_share);
 }
 
 static void fixed_update(void *u, double dt) {
@@ -92,6 +98,12 @@ static void fixed_update(void *u, double dt) {
   if (e) cw_node_set(node("Box/Probe"), "update_mode", cw_val_enum("EVERY_N_FRAMES")), cw_node_set(node("Box/Probe"), "update_every", cw_val_int(atoi(e)));
   e = cw_test_env("GI_RES");
   if (e) cw_node_set(node("Box/Probe"), "resolution", cw_val_int(atoi(e)));
+  e = cw_test_env("GI_FILTER");
+  if (e) cw_node_set(node("Box/Probe"), "filter", cw_val_enum(e));
+  e = cw_test_env("GI_SPREAD");
+  if (e) cw_node_set(node("Box/Probe"), "spread_filter", cw_val_bool(!strcmp(e, "1")));
+  e = cw_test_env("GI_ROUGH");
+  if (e) cw_node_set(node("Box/Ball"), "roughness", cw_val_float((float)atof(e)));
 }
 
 static void render(void *u, double alpha) {
@@ -110,6 +122,7 @@ static void render(void *u, double alpha) {
   captures = s.captures_total;
   bound = s.probes_bound_max;
   materials = s.materials;
+  if (cw_frame_index() >= 20 && s.filter_share > filter_share) filter_share = s.filter_share;
   t3_renderer *r = cw_render3d_renderer(cw_scene_app_tree());
   draws = r ? (int32_t)t3_renderer_info(r)->calls : 0;
 }

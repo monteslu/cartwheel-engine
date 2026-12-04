@@ -15,6 +15,8 @@ typedef struct refl_probe {
   int update_every;
   float near, far;
   int cull_mask;
+  int filter;              /* cw_probe_filter */
+  bool spread_filter;
   /* runtime */
   t3_render_target *rt[2]; /* front: sampled; the other: the next capture */
   int front;
@@ -25,6 +27,8 @@ typedef struct refl_probe {
   /* a capture spread over frames (EVERY_N_FRAMES): three.c's scene job, drawing into rt[front ^ 1] */
   t3_pmrem_scene_job *job;
   int job_size, job_per_frame; /* its cube size, steps a frame */
+  int job_first;           /* steps of the job's first frame (then job_per_frame) */
+  int job_pieces;          /* the job's filter steps (its last steps; the faces come before them) */
   bool hidden;             /* hidden by itself or an ancestor (cw_node_visible_in_tree, read once a view): binds to no draw, captures nothing */
 } refl_probe;
 

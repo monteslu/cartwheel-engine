@@ -93,7 +93,7 @@
   {
     "name": "gi-probe",
     "script": "tests/gi-probe.mjs",
-    "note": "reflection probes and bounce light against known answers natively on GL and WebGPU: walls where a mirror ball must show them, box projection acting, the grid tinting the ceiling by the coloured walls; controls with the probe and the grid off must fail"
+    "note": "reflection probes and bounce light against known answers natively on GL and WebGPU: walls where a mirror ball must show them, box projection acting, the grid tinting the ceiling by the coloured walls; controls with the probe and the grid off must fail. The probe filters FAST and MIRROR keep the mirror ball's walls and change a rough ball within bounds (control: every probe as GGX), spread_filter runs at most half a filter a frame with the whole capture's picture (control: without it a frame runs a whole filter)"
   },
   {
     "name": "hello-input",

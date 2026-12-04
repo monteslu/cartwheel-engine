@@ -397,6 +397,8 @@ cw_add_app(lightmap_room SOURCES lightmap_room/main.c ASSETS ${CMAKE_CURRENT_SOU
 cw_add_app(gi_room SOURCES gi_room/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/gi_room/assets PROGRAMS gi_room/programs/gi_room.txt)
 cw_add_app(gi_room_perf SOURCES gi_room/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/gi_room/assets PROGRAMS gi_room/programs/gi_room.txt)
 target_compile_definitions(gi_room_perf PRIVATE GI_PERF=1)
+cw_add_app(probe_filter_perf SOURCES gi_room/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/gi_room/assets PROGRAMS gi_room/programs/gi_room.txt)
+target_compile_definitions(probe_filter_perf PRIVATE GI_PROBE_PERF=1)
 cw_add_app(gi_probe_check SOURCES gi_probe_check/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/gi_probe_check/assets PROGRAMS gi_room/programs/gi_room.txt)
 cw_add_app(ssgi_lambert SOURCES ssgi_lambert/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/ssgi_lambert/assets PROGRAMS ssgi_lambert/programs/ssgi_lambert.txt)
 cw_add_app(gi_shadow SOURCES gi_shadow/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/gi_shadow/assets PROGRAMS gi_shadow/programs/gi_shadow.txt)

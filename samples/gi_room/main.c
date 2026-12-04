@@ -34,9 +34,16 @@
  * carrying the gi shading part); gi.ms_capture (GPU ms of the
  * "gi" pass: probe captures, grid updates and the G-buffer), gi.ms_ssr and
  * gi.ms_ssgi (those passes), and gi.ms_frame
- * (every pass), 16-frame averages, reported and never compared (natively,
+ * (every pass), 16-frame averages (gi.ms_last: the gi pass's latest frame, not averaged), reported and never compared (natively,
  * with the timers on: CW_GPU_TIMERS=1). gi_room_perf is the same room at
- * 1280x720 for the timing report (tests/gi-perf.mjs). */
+ * 1280x720 for the timing report (tests/gi-perf.mjs).
+ *
+ * probe_filter_perf (GI_PROBE_PERF) is the room at 1920x1080 as a game with one polished steel ball would have it:
+ * the porch probe, the grid, SSR and SSGI gone, RoomProbe at the ball (roughness 0.02) captured EVERY frame at 256
+ * (tests/probe-filter-perf.mjs times its "gi" pass and its frame). Switches it reads every tick (the debug channel's
+ * env request sets them on any host): PF_FILTER (GGX, FAST or MIRROR: the probe's filter), PF_EVERY (update_every),
+ * PF_SPREAD (spread_filter 1/0), PF_SKY=1 (cull_mask 0: the faces draw only the sky, so the filter is most of the
+ * capture), PF_RES (resolution). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,13 +58,32 @@
 #include "cartwheel/scene_file.h"
 
 static int32_t tick, probes, captures, bound, materials;
-static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1;
+static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date */
 static int32_t world_static; /* GI_MOVE_GOLD: the gold ball slides side to side (a caster that moves under the sun) */
 
 static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
+
+#ifdef GI_PROBE_PERF
+/* the probe's switches, applied when one changes */
+static void probe_perf_switches(void) {
+  static char last[160];
+  char now[160];
+  const char *f = cw_test_env("PF_FILTER"), *e = cw_test_env("PF_EVERY"), *sp = cw_test_env("PF_SPREAD"), *sky = cw_test_env("PF_SKY"),
+             *res = cw_test_env("PF_RES");
+  snprintf(now, sizeof now, "%s|%s|%s|%s|%s", f ? f : "", e ? e : "", sp ? sp : "", sky ? sky : "", res ? res : "");
+  if (!strcmp(now, last)) return;
+  memcpy(last, now, sizeof last);
+  cw_node p = node("Room/RoomProbe");
+  cw_node_set(p, "filter", cw_val_enum(f && *f ? f : "GGX"));
+  cw_node_set(p, "update_every", cw_val_int(e && *e ? atoi(e) : 1));
+  cw_node_set(p, "spread_filter", cw_val_bool(sp && !strcmp(sp, "1")));
+  cw_node_set(p, "cull_mask", cw_val_int(sky && !strcmp(sky, "1") ? 0 : -1));
+  cw_node_set(p, "resolution", cw_val_int(res && *res ? atoi(res) : 256));
+}
+#endif
 
 static void init(void *u) {
   (void)u;
@@ -71,12 +97,26 @@ static void init(void *u) {
   cw_debug_i32("gi.world_static", &world_static);
   cw_debug_f32("gi.ms_ssgi", &ms_ssgi);
   cw_debug_f32("gi.ms_frame", &ms_frame);
+  cw_debug_f32("gi.ms_last", &ms_gi_last);
 }
 
 static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   tick++;
+#ifdef GI_PROBE_PERF
+  if (tick == 1) {
+    cw_node_free(node("Room/PorchProbe"));
+    cw_node_free(node("Room/Bounce"));
+    cw_node_set(node("Room/Post"), "ssr", cw_val_bool(false));
+    cw_node_set(node("Room/Post"), "ssgi", cw_val_bool(false));
+    cw_node_set(node("Room/Chrome"), "roughness", cw_val_float(0.02f));
+    cw_node p = node("Room/RoomProbe");
+    cw_node_set(p, "origin_offset", cw_val_vec3(0, -0.9f, 0));
+    cw_node_set(p, "update_mode", cw_val_enum("EVERY_N_FRAMES"));
+  }
+  probe_perf_switches();
+#endif
   if (tick == 2) { /* the gate switches from frame 2, when every host has them (cw_test_env, cartwheel/debug.h) */
     const char *e = cw_test_env("GI_PROBES");
     if (e && !strcmp(e, "0")) {
@@ -172,7 +212,7 @@ static void render(void *u, double alpha) {
   float total = 0;
   bool timed = false;
   for (int i = 0; i < n; i++) {
-    if (!strcmp(st[i].name, "gi")) ms_capture = st[i].gpu_ms_avg;
+    if (!strcmp(st[i].name, "gi")) ms_capture = st[i].gpu_ms_avg, ms_gi_last = st[i].gpu_ms;
     if (!strcmp(st[i].name, "ssr")) ms_ssr = st[i].ran ? st[i].gpu_ms_avg : 0;
     if (!strcmp(st[i].name, "ssgi")) ms_ssgi = st[i].ran ? st[i].gpu_ms_avg : 0;
     if (st[i].ran && st[i].gpu_ms_avg >= 0) total += st[i].gpu_ms_avg, timed = true;
@@ -185,6 +225,9 @@ cw_app_desc cw_main(int argc, char **argv) {
   (void)argv;
 #ifdef GI_PERF
   static cw_app_desc base = { .title = "gi_room_perf", .width = 1280, .height = 720, .debug = true, .init = init,
+                              .fixed_update = fixed_update, .render = render };
+#elif defined(GI_PROBE_PERF)
+  static cw_app_desc base = { .title = "probe_filter_perf", .width = 1920, .height = 1080, .debug = true, .init = init,
                               .fixed_update = fixed_update, .render = render };
 #else
   static cw_app_desc base = { .title = "gi_room", .width = 640, .height = 360, .debug = true, .init = init,

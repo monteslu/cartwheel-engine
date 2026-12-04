@@ -107,7 +107,7 @@ export function fmtMs(ms, scale) {
 /**
  * Load a cart on romdev and time it.
  * @param {{cart: string, gpu: 'gl'|'webgpu', frames: number, warmup?: number, window?: number, commands?: string[],
- *   passTimers?: boolean|string, debugFields?: string[], input?: string|object[], seed?: number|null, maxSeconds?: number,
+ *   passTimers?: boolean|string, debugFields?: string[], series?: boolean, input?: string|object[], seed?: number|null, maxSeconds?: number,
  *   preferredSize?: {width: number, height: number}, firstCommand?: string}} o - firstCommand: a debug request answered
  *   in the load's first frame (`env NAME=value` for a switch the game reads from frame 1; needs romdev's firstCommand) - seed null: a load with no seed (the cart then sizes itself
  *   from preferredSize; a deterministic run keeps its default 1080 lines)
@@ -138,7 +138,7 @@ export async function romdevTiming(o) {
     const t = await post('frame', { op: 'timing', frames: o.frames, warmup: o.warmup ?? 0, window: o.window ?? Math.min(120, o.frames),
       ...(o.commands && o.commands.length ? { commands: o.commands } : {}), ...(o.passTimers ? { passTimers: o.passTimers } : {}),
       ...(o.debugFields ? { debugFields: o.debugFields } : {}), ...(o.input ? { input: o.input } : {}),
-      ...(o.maxSeconds ? { maxSeconds: o.maxSeconds } : {}) }, session, limit);
+      ...(o.maxSeconds ? { maxSeconds: o.maxSeconds } : {}), ...(o.series ? { series: true } : {}) }, session, limit);
     if (t.gpu && t.gpu.onPinnedGpu === false) throw new Error(`romdev: GPU work went off the test GPU: ${JSON.stringify(t.gpu.workByDeviceMs)}`);
     // the timing scale for this backend, when the environment sets one: the raw gpuMs stay, scaledMs is the reference-GPU
     // equivalent (null, with scaleNote, when the frame time lies outside the fit's band)

@@ -36,6 +36,34 @@
  *                   layer the view camera does not draw (t3_object_set_layers
  *                   on the camera and the stand-in): the capture draws what
  *                   the mask keeps whatever its layers.
+ *   filter          how the capture's blurred levels (what rough surfaces
+ *                   read) are made; level 0, what a mirror reads, is the
+ *                   faces themselves in every mode:
+ *                     GGX     three.js r187's (the default): 256 GGX
+ *                             samples a texel on the sharp levels, 768
+ *                             reads a texel over a 16-texel source on the
+ *                             three roughest (those three cost the same at
+ *                             any resolution, so a smaller probe saves
+ *                             little)
+ *                     FAST    32 samples on the sharp levels and a 8-texel
+ *                             source on the rough ones: about a seventh of
+ *                             GGX's reads at 256 for nearly the same
+ *                             picture (a few 8-bit levels on average, a soft
+ *                             highlight's edge up to about 10%: three.c's
+ *                             test/test_pmrem_filter.c)
+ *                     MIRROR  the faces' own mip chain (a box filter, no
+ *                             sampling) on the sharp levels, the rough ones
+ *                             as FAST: the cheapest, for a probe only
+ *                             near-mirror surfaces (roughness 0.05 or less)
+ *                             read; slightly rough pixels see a sharper
+ *                             reflection than GGX's, without its soft glow
+ *                             round bright spots
+ *   spread_filter   with an EVERY_N_FRAMES probe captured over several
+ *                   frames (below): the six faces in the first frame and
+ *                   the filter split over all of them, so no frame pays for
+ *                   the whole filter (off: the faces spread and the filter
+ *                   in the last frame). The capture is the same either way;
+ *                   only when the faces are drawn moves.
  *
  * Shading. Every Standard and Physical material in a tree that has a probe
  * gets the "gi" shading part (cartwheel/shading.h): r187 TSL that samples up
@@ -99,6 +127,8 @@ extern "C" {
 #endif
 
 typedef enum { CW_PROBE_UPDATE_ONCE, CW_PROBE_UPDATE_ON_DEMAND, CW_PROBE_UPDATE_EVERY_N_FRAMES } cw_probe_update;
+/* ReflectionProbe3D.filter (v0.100.0) */
+typedef enum { CW_PROBE_FILTER_GGX, CW_PROBE_FILTER_FAST, CW_PROBE_FILTER_MIRROR } cw_probe_filter;
 
 /* Capture this probe again at the next opportunity (any update mode). */
 void cw_reflection_probe_update(cw_node probe);
@@ -113,6 +143,7 @@ typedef struct cw_gi_stats {
   int probes_bound_max;    /* the most probes one draw had bound in the last frame (0..2) */
   int grid_updates;        /* light probe grid probes captured in the last frame */
   int hidden;              /* ReflectionProbe3D and LightProbeGrid3D nodes hidden by themselves or an ancestor (they shade and capture nothing) */
+  float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */
 } cw_gi_stats;
 /* The tree's GI counters (zeros for a tree without GI nodes). */
 void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out);

@@ -4,6 +4,20 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.100.0 (2026-12-03)
+
+### Added
+
+- **Cheaper reflection probe filters, opt in per probe** (`cartwheel/gi.h`, ReflectionProbe3D `filter`): `GGX` (the default, three.js r187's filter, unchanged), `FAST` (32 GGX samples a texel on the sharp levels where r187 takes 256, and an 8-texel source on the three roughest where it reads 16: about a seventh of the filter's work, metal balls of roughness 0.02 to 1 within 1.7 8-bit levels of GGX's on average) and `MIRROR` (the faces' own mip chain on the sharp levels, the rough ones as FAST: the cheapest, for a probe only near-mirror surfaces read; slightly rough pixels see a sharper reflection, without GGX's glow round bright spots). Level 0, what a mirror reads, is the faces in every mode. A probe of 256 on a steel ball captured every frame at 1920x1080 (`probe_filter_perf`, `tests/probe-filter-perf.mjs`) on a 780M at fixed clocks: frame p95 8.02 ms with GGX, 4.82 with FAST, 4.52 with MIRROR on WebGPU; 8.95, 5.60 and 5.36 on GL. The rest of a capture is its six face renders (1.40 ms for a MIRROR capture of 256 whose faces draw only the sky, 0.91 at 64).
+- **`spread_filter`** (ReflectionProbe3D): an EVERY_N_FRAMES probe captured over several frames draws its six faces in the first frame and splits the filter over all of them (three.c's `filter_steps`, pieces of about equal work), so no frame carries the whole filter: frame p95 7.55 to 6.23 ms captured every 2 frames, 7.03 to 5.39 every 4 (WebGPU; GL 8.44 to 6.95 and 7.99 to 6.15). The capture is the same; only when its faces are drawn moves. Off by default (the faces spread and the filter in the last frame, as before).
+- `cw_gi_stats.filter_share`: the largest share of one capture's filter a probe ran in the last frame (1: a whole filter).
+- Gate `gi-probe`: FAST and MIRROR keep the mirror ball's walls where they are and change a rough ball's reflection within bounds (control `CW_TEST_PROBE_FILTER_GGX=1`, every probe filtered as GGX, must fail the difference); spread_filter over 3 frames runs at most a third of a filter a frame with the whole capture's picture (control: without it a frame runs a whole filter). The default filter draws what v0.99.3 drew, byte for byte, on GL and WebGPU (gi_probe_check once, every 3 frames, rough, 64 pixels; gi_room).
+
+### Changed
+
+- **three.c v0.187.37** (e1ddb29): `t3_pmrem_scene_options` `ggx_samples`, `integration_size`, `filter` (`T3_PMREM_FILTER_MIRROR`) and `filter_steps` (`T3_PMREM_FILTER_OPTIONS`); without them a capture is drawn as before, draw for draw.
+- `tools/lib/romdev-timing.mjs` passes `series` through (every measured frame's values).
+
 ## v0.99.3 (2026-12-03)
 
 ### Fixed

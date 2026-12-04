@@ -15,7 +15,12 @@
 //      CW_TEST_GI_NO_PART=1 (no material gets the gi part) must fail both. And
 //      the last probe leaving the tree (GI_LEAVE=1) takes the gi part off every
 //      material (gi.materials 0) so look-alike meshes batch again (fewer draws);
-//      control: CW_TEST_GI_KEEP_PART=1 (the part stays, as before) must fail.
+//      control: CW_TEST_GI_KEEP_PART=1 (the part stays, as before) must fail. The probe's
+//      filter FAST and MIRROR: the mirror ball still shows the walls, and a rough ball (GI_ROUGH=0.3)
+//      differs from GGX's within a bound; control: CW_TEST_PROBE_FILTER_GGX=1 (every probe as GGX) must
+//      fail the difference. spread_filter (GI_EVERY=3 GI_SPREAD=1): no frame runs more than half a
+//      filter (gi.filter_share) and the picture is the whole capture's; control: without it a frame runs
+//      a whole filter.
 //   2. gi_room: the light probe grid's bounce light tints the ceiling red by
 //      the red wall and green by the green one; with the grid's intensity at
 //      0 (the control) the tint must be gone.
@@ -113,6 +118,38 @@ for (const gpu of ['gl', 'webgpu']) {
   const fo = fwdOld.err ? [fwdOld.err] : ballProblems(fwdOld.img, BALL);
   report(!fwdOld.err && fo.length > 0 && fwdOld.state['gi.materials'] === 0,
     `${gpu}: control (no material gets the gi part) fails: ${fo.length} of ${BALL.length} wrong, gi.materials ${fwdOld.state ? fwdOld.state['gi.materials'] : '?'}`);
+  // the probe's filter (ReflectionProbe3D filter): FAST and MIRROR keep level 0, so the mirror ball shows the walls
+  // where they are; on a rough ball (roughness 0.3, the filtered levels) each is a different picture from GGX's,
+  // within a bound (pixels over 16 levels apart). Control: CW_TEST_PROBE_FILTER_GGX=1 (every probe filtered as GGX)
+  // draws FAST's rough ball as GGX's, so the difference the check needs is gone
+  for (const f of ['FAST', 'MIRROR']) {
+    const m = run('gi_probe_check', gpu, 10, `check.filter.${f}.${gpu}`, { GI_FILTER: f });
+    const mp = m.err ? [m.err] : ballProblems(m.img, BALL);
+    report(!mp.length, `${gpu}: filter ${f}: the mirror ball shows the six walls where they are${mp.length ? ': ' + mp.join('; ') : ''}`);
+  }
+  const roughG = run('gi_probe_check', gpu, 10, `check.rough.GGX.${gpu}`, { GI_ROUGH: '0.3' });
+  const roughF = run('gi_probe_check', gpu, 10, `check.rough.FAST.${gpu}`, { GI_ROUGH: '0.3', GI_FILTER: 'FAST' });
+  const roughM = run('gi_probe_check', gpu, 10, `check.rough.MIRROR.${gpu}`, { GI_ROUGH: '0.3', GI_FILTER: 'MIRROR' });
+  const roughC = run('gi_probe_check', gpu, 10, `check.rough.FAST.ctl.${gpu}`, { GI_ROUGH: '0.3', GI_FILTER: 'FAST', CW_TEST_PROBE_FILTER_GGX: '1' });
+  if (roughG.err || roughF.err || roughM.err || roughC.err) report(false, `${gpu}: rough ball: ${roughG.err || roughF.err || roughM.err || roughC.err}`);
+  else {
+    const dF = diffImages(roughG.img, roughF.img), dM = diffImages(roughG.img, roughM.img), dC = diffImages(roughG.img, roughC.img);
+    report(dF.any > 0 && dF.gt16 < 0.01 && dM.any > 0 && dM.gt16 < 0.05,
+      `${gpu}: a rough ball's reflection by FAST and MIRROR differs from GGX's (${(dF.any * 100).toFixed(2)}% and ${(dM.any * 100).toFixed(2)}% of pixels; ${(dF.gt16 * 100).toFixed(3)}% and ${(dM.gt16 * 100).toFixed(3)}% over 16, bounds 1% and 5%)`);
+    report(!(dC.any > 0), `${gpu}: control (every probe filtered as GGX) draws FAST's rough ball as GGX's (${(dC.any * 100).toFixed(3)}% of pixels differ)`);
+  }
+  // spread_filter with captures every 3 frames: the faces in the first frame and the filter split over the three, so
+  // no frame runs more than about a third of it (gi.filter_share), and the capture is the whole one's. Control: the
+  // same without spread_filter runs a whole filter in one frame (share 1)
+  const spread = run('gi_probe_check', gpu, 40, `check.spread.${gpu}`, { GI_EVERY: '3', GI_SPREAD: '1' });
+  const nospread = run('gi_probe_check', gpu, 40, `check.nospread.${gpu}`, { GI_EVERY: '3' });
+  if (spread.err || nospread.err || box.err) report(false, `${gpu}: spread filter: ${spread.err || nospread.err}`);
+  else {
+    const sp2 = ballProblems(spread.img, BALL), d = diffImages(box.img, spread.img), share = spread.state['gi.filter_share'];
+    report(!sp2.length && spread.state['gi.captures'] >= 8 && d.gt16 < 0.002 && share > 0 && share <= 0.5,
+      `${gpu}: spread_filter over 3 frames: ${spread.state['gi.captures']} captures, the most of one filter a frame ran ${share}, the whole capture's picture (${(d.gt16 * 100).toFixed(3)}% over 16 levels)${sp2.length ? ': ' + sp2.join('; ') : ''}`);
+    report(nospread.state['gi.filter_share'] === 1, `${gpu}: control (without spread_filter) runs a whole filter in a frame (${nospread.state['gi.filter_share']})`);
+  }
   const small = run('gi_probe_check', gpu, 10, `check.res64.${gpu}`, { GI_RES: '64' });
   const sp = small.err ? [small.err] : ballProblems(small.img, BALL);
   report(!sp.length, `${gpu}: a 64-pixel capture shows the six walls where they are${sp.length ? ': ' + sp.join('; ') : ''}`);

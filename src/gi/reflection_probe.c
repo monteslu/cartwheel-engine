@@ -20,6 +20,7 @@
 #include "render/ext_slots.h"
 
 static const char *const update_names[] = { "ONCE", "ON_DEMAND", "EVERY_N_FRAMES", NULL };
+static const char *const filter_names[] = { "GGX", "FAST", "MIRROR", NULL };
 
 static const cw_node_type *probe_t;
 
@@ -212,11 +213,21 @@ static void capture_done(refl_probe *p, t3_render_target *next, int size) {
   p->size_now = size;
   p->captures++;
 }
-/* the cube below 256 too: the probe's resolution (as its quality preset scales it) is the size drawn */
+/* the cube below 256 too: the probe's resolution (as its quality preset scales it) is the size drawn. The filter
+ * (gi.h): GGX is r187's; FAST GGX-samples the sharp levels 32 times a texel (r187: 256) and integrates the rough ones
+ * over an 8-texel source (r187: 16); MIRROR copies the faces' own mip chain into the sharp levels, the rough ones as
+ * FAST's */
 static t3_pmrem_scene_options capture_options(cw_node n, refl_probe *p, int size) {
   float c[3], h[3], o[3];
   probe_box(n, p, c, h, o);
-  return (t3_pmrem_scene_options){ .size = size, .position = { o[0], o[1], o[2] }, .render_target = p->rt[p->front ^ 1], .min_size = 16 };
+  t3_pmrem_scene_options so = { .size = size, .position = { o[0], o[1], o[2] }, .render_target = p->rt[p->front ^ 1], .min_size = 16 };
+  /* (CW_TEST_PROBE_FILTER_GGX=1: every probe filtered as GGX, the control of tests/gi-probe.mjs's filter checks) */
+  static int ggx_only = -1;
+  if (ggx_only < 0) { const char *e = getenv("CW_TEST_PROBE_FILTER_GGX"); ggx_only = e && atoi(e); }
+  if (ggx_only) return so;
+  if (p->filter == CW_PROBE_FILTER_FAST) so.ggx_samples = 32, so.integration_size = 8;
+  else if (p->filter == CW_PROBE_FILTER_MIRROR) so.filter = T3_PMREM_FILTER_MIRROR, so.integration_size = 8;
+  return so;
 }
 
 /* a whole capture in this frame */
@@ -229,6 +240,7 @@ static bool capture(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p) {
   t3_render_target *next = t3_pmrem_from_scene_ex(g->pmrem, ctx->scene3d, 0, p->near, p->far, &so);
   capture_end(ctx, &changed);
   g->faces_drawn = true;
+  g->stats.filter_share = 1;
   if (!next) return false;
   capture_done(p, next, size);
   return true;
@@ -236,24 +248,42 @@ static bool capture(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p) {
 
 /* a capture spread over the frames until the probe is due again (EVERY_N_FRAMES): a face or a few of the scene a
  * frame, then the filtered levels in a frame of their own, so no frame carries the whole capture. The faces are
- * drawn in the frames of their steps; the scene samples the last finished capture until the new one is done. */
+ * drawn in the frames of their steps; the scene samples the last finished capture until the new one is done.
+ * spread_filter: the six faces in the first frame and the filter split over all the frames (three.c's filter_steps:
+ * pieces of about equal work), so no frame carries the whole filter either. */
 static void job_start(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p, int frames) {
   if (!g->pmrem) g->pmrem = t3_pmrem_generator_new(ctx->renderer);
   if (!p->job) p->job = t3_pmrem_scene_job_new(g->pmrem);
   p->job_size = probe_size(p);
   t3_pmrem_scene_options so = capture_options(n, p, p->job_size);
+  if (p->spread_filter) so.filter_steps = frames;
   t3_pmrem_scene_job_start(p->job, 0, p->near, p->far, &so);
   int steps = t3_pmrem_scene_job_steps_left(p->job);
+  p->job_pieces = p->spread_filter ? steps - 6 : 1;
+  if (p->spread_filter) {
+    /* the faces and the first piece now, a piece a frame after (fewer pieces than frames: finished early) */
+    p->job_first = 6 + 1;
+    p->job_per_frame = 1;
+    return;
+  }
   if (frames > steps) frames = steps;
-  p->job_per_frame = (steps + frames - 1) / frames;
+  p->job_per_frame = p->job_first = (steps + frames - 1) / frames;
 }
 /* this frame's steps of a probe's job; true when it finished the capture */
 static bool job_step(gi_tree *g, cw_pass_ctx *ctx, refl_probe *p) {
   mask_list changed = { 0 };
   capture_begin(g, ctx, p, &changed);
   /* the faces' steps come first: a step with any of them draws the scene */
-  if (t3_pmrem_scene_job_steps_left(p->job) > 1) g->faces_drawn = true;
-  t3_render_target *next = t3_pmrem_scene_job_step(p->job, ctx->scene3d, p->job_per_frame);
+  if (t3_pmrem_scene_job_steps_left(p->job) > p->job_pieces) g->faces_drawn = true;
+  int n = p->job_first ? p->job_first : p->job_per_frame;
+  p->job_first = 0;
+  int left = t3_pmrem_scene_job_steps_left(p->job);
+  t3_render_target *next = t3_pmrem_scene_job_step(p->job, ctx->scene3d, n);
+  /* the filter's pieces this step ran (they are the job's last steps), as a share of the filter */
+  int after = next ? 0 : t3_pmrem_scene_job_steps_left(p->job);
+  int ran = (left < p->job_pieces ? left : p->job_pieces) - (after < p->job_pieces ? after : p->job_pieces);
+  float share = (float)ran / (float)(p->job_pieces > 0 ? p->job_pieces : 1);
+  if (share > g->stats.filter_share) g->stats.filter_share = share;
   capture_end(ctx, &changed);
   if (!next) return false;
   capture_done(p, next, p->job_size);
@@ -600,6 +630,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   bool later_view = ctx->view_count > 0 ? ctx->view_index > 0 : ctx->pipeline && ctx->pipeline->view_i > 0;
   if (!later_view) {
     g->stats.captures = 0;
+    g->stats.filter_share = 0;
     g->faces_drawn = false;
     g->stats.probes_bound_max = g->bound_max;
     g->bound_max = 0;
@@ -893,6 +924,7 @@ static void probe_init(cw_node n, void *data) {
   p->near = 0.1f;
   p->far = 100;
   p->cull_mask = -1;
+  p->job_pieces = 1;
 }
 
 static void probe_free_targets(refl_probe *p) {
@@ -947,6 +979,11 @@ static const cw_prop probe_props[] = {
   CW_PROP_FIELD_RANGE(refl_probe, near, CW_T_FLOAT, 0.001, 1000, "Capture near clip."),
   CW_PROP_FIELD_RANGE(refl_probe, far, CW_T_FLOAT, 0.01, 100000, "Capture far clip."),
   CW_PROP_FIELD(refl_probe, cull_mask, CW_T_INT, CW_PROP_DEFAULT, "Layers the capture sees (three.c object layers; -1 = all)."),
+  { .name = "filter", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(refl_probe, filter), .size = sizeof(int),
+    .enum_names = filter_names,
+    .doc = "How the capture's blurred levels are made: GGX (three.js r187's), FAST (about a seventh of GGX's work, nearly the same picture) or MIRROR (cheapest, for near-mirror surfaces)." },
+  CW_PROP_FIELD(refl_probe, spread_filter, CW_T_BOOL, CW_PROP_DEFAULT,
+                "EVERY_N_FRAMES spread captures: the faces in the first frame and the filter split over every frame (no frame carries the whole filter)."),
   CW_PROP_ACCESSOR("captures", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_captures, NULL, "Captures made so far."),
   CW_PROP_END,
 };

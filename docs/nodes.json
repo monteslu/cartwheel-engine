@@ -14316,6 +14316,27 @@
      "doc": "Layers the capture sees (three.c object layers; -1 = all)."
     },
     {
+     "name": "filter",
+     "type": "enum",
+     "default": "GGX",
+     "stored": true,
+     "readonly": false,
+     "enum": [
+      "GGX",
+      "FAST",
+      "MIRROR"
+     ],
+     "doc": "How the capture's blurred levels are made: GGX (three.js r187's), FAST (about a seventh of GGX's work, nearly the same picture) or MIRROR (cheapest, for near-mirror surfaces)."
+    },
+    {
+     "name": "spread_filter",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "EVERY_N_FRAMES spread captures: the faces in the first frame and the filter split over every frame (no frame carries the whole filter)."
+    },
+    {
      "name": "captures",
      "type": "int",
      "default": "0",
