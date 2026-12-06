@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.105.0 (2026-12-05)
+
+### Changed
+
+- **The scene pass leaves the depth to the prepass for what the prepass drew** (three.c v0.187.42, pinned since v0.104.2): after a depth prepass (PostProcess `depth_prepass`, a pass of its own or inside the scene pass with `depth_prepass_layers`), the meshes it drew are drawn with no depth written. Their depth is already the prepass's to the bit, so the picture and the depth are the same byte for byte, and a draw that writes no depth can be depth tested before its fragment program runs even when that program discards: an alpha-tested leaf card behind the nearest leaf is no longer shaded and thrown away. Ember Throne's wood on a Radeon 780M at 1920 x 1080 High: WebGPU 29.0 to 21.5 ms a frame (p95 30.1 to 22.2; the scene pass 18.3 to 10.8 ms), GL 34.4 to 25.3 ms (p95 36.6 to 26.3); the spire WebGPU p95 24.8 to 20.0, GL 30.1 to 23.0; on an RX 7600 the wood WebGPU p95 8.69 to 6.73 ms, GL 9.31 to 7.34. Its frames byte for byte on both backends. Automatic, nothing to turn on; a mesh off the prepass's layers writes its own depth as before. Debug field `render.prepass_loaded` (the scene render's draws that left their depth to the prepass); `T3_TEST_PREPASS_DEPTH_WRITE=1` writes depth from every draw as before. Gate `prepass-loaded` (samples/prepass_layers, its own prepass pass and the prepass inside the scene pass, GL and WebGPU: the picture and the depth buffer on screen, `PL_VIEW=depth`, byte for byte those of every draw writing depth; its control `T3_TEST_PREPASS_LOADED_ALL=1` must change the depth buffer). The rendering guide, "A depth prepass for the big occluders alone".
+- **GL: a depth prepass of its own draws with the depth programs** (three.c v0.187.42, pinned since v0.104.2) where they draw the colour programs' depth, as WebGPU's has: before, each mesh drew its colour program with colour writes off.
+- Gate `scatter-layers` runs 10 frames and 8 runs a backend (was 60 and 9): its checks pass and its controls fail the same at 8, 16 and 60 frames, and it took about 40 minutes of a CI shard on software rendering.
+
 ## v0.104.2 (2026-12-05)
 
 ### Changed

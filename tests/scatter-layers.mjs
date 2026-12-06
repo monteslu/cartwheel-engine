@@ -1,5 +1,6 @@
 // A terrain's scatter on render layers of its own and casting from a far LOD (TerrainScatter3D render_layers and
-// cast_shadow_lods; samples/scatter_layers), native, GL and WebGPU, frame 60.
+// cast_shadow_lods; samples/scatter_layers), native, GL and WebGPU, frame 10 (the scatter and its shadows are in place by
+// then: the checks pass at 8, 16 and 60 frames, their controls failing; 8 runs a backend, about 40 s on llvmpipe; SL_GATE_FRAMES=n).
 //   - render_layers: the grass and the trees on layer 1 with the camera drawing layers 0 and 1 draw the picture of the
 //     scatter on layer 0 (byte for byte); with PostProcess depth_prepass_layers 1 (the terrain's prepass alone, inside
 //     the scene pass) the picture of no prepass (at most 0.05% of pixels over 2/255, none over 16/255);
@@ -33,6 +34,7 @@ const argv = process.argv.slice(2);
 const gi = argv.findIndex((a) => a === '--gpus' || a === '--gpu');
 const GPUS = (gi >= 0 ? argv[gi + 1] : 'gl,webgpu').split(',').flatMap((g) => (g === 'both' ? ['gl', 'webgpu'] : [g]));
 const MAX_GT2 = 0.0005, MIN_GONE = 0.1, MIN_CAST = 0.002;
+const FRAMES = process.env.SL_GATE_FRAMES || '10';
 
 function run(gpu, tag, extra) {
   const app = 'scatter_layers';
@@ -40,7 +42,7 @@ function run(gpu, tag, extra) {
   if (!existsSync(exe)) try { exe = JSON.parse(readFileSync(join(PROJ, 'build/native/apps', `${app}.json`), 'utf8')).binary; } catch {}
   if (!exe || !existsSync(exe)) throw new Error(`no native build of ${app} (scripts/build.sh)`);
   const shot = join(OUT, `${gpu}-${tag}.png`);
-  const env = { ...process.env, CW_GPU: gpu, CW_FRAMES: '60', CW_SCREENSHOT: shot, SDL_AUDIODRIVER: 'dummy', CW_DEBUG_CMDS: 'pipeline',
+  const env = { ...process.env, CW_GPU: gpu, CW_FRAMES: FRAMES, CW_SCREENSHOT: shot, SDL_AUDIODRIVER: 'dummy', CW_DEBUG_CMDS: 'pipeline',
     CW_ASSETS: exe + '.assets', ...(gpu === 'webgpu' ? wgpuPin().env : {}), ...extra };
   return new Promise((res, rej) => {
     const p = spawn('timeout', ['-s', 'KILL', '300', exe], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -79,7 +81,7 @@ for (const gpu of GPUS) {
   if (gc > MIN_GONE) problems.push(`CONTROL PASSED: with render_layers ignored a layer-0 camera still changes ${pct(gc)}`);
   notes.push(`a layer-0 camera leaves the scatter out (${pct(g)} of pixels; control ${pct(gc)})`);
   // cast_shadow_lods
-  const c0 = await run(gpu, 'cast0', {});
+  const c0 = base; /* (the default: no prepass, LOD 0 casting) */
   const c1 = await run(gpu, 'cast1', { SL_CAST: '1' });
   const c2 = await run(gpu, 'cast2', { SL_CAST: '2' });
   const cc = await run(gpu, 'cast2-control', { SL_CAST: '2', CW_TEST_SCATTER_CAST_LODS: '1' });

@@ -8,6 +8,7 @@
  *   PL_MODE=layers         the depth prepass of layer 2 alone
  *   CW_TEST_PREPASS_SHIFT=1 (engine) the prepass's depth squeezed into half the range: what it drew shows (the
  *                          gate's controls)
+ *   PL_VIEW=depth          the depth buffer on screen (PostProcess debug_view DEPTH: tests/prepass-loaded.mjs)
  * Debug field: pl.mode (0 off, 1 full, 2 layers). */
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,8 @@ static void init(void *u) {
   cw_node sun = cw_node_get(root, "Level/Sun");
   if (cw_node_valid(sun)) cw_node_set(sun, "energy", cw_val_float(60));
   if (mode) cw_node_set(post, "depth_prepass", cw_val_bool(true));
+  const char *v = getenv("PL_VIEW");
+  if (v && !strcmp(v, "depth")) cw_node_set(post, "debug_view", cw_val_enum("DEPTH"));
   if (mode == 2) {
     cw_node_set(post, "depth_prepass_layers", cw_val_int(2));
     static const char *const OCC[] = { "Level/CrateA", "Level/CrateB" };

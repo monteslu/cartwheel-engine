@@ -5255,6 +5255,11 @@
     "note": "three.c checks the instanced meshes' culling spheres once a frame (t3_renderer_begin_frame at the start of each cw_pipeline_render) instead of at every render: samples/motion_vectors with its crowd (13 instanced swarms written every frame) at frames 75 and 200 and samples/foliage_field under a dollying camera at frame 150, natively on GL and WebGPU, draw the pictures of every render checking (CW_TEST_T3_FRAME=0) byte for byte. Control: the crowd's two frames must differ; three.c's own control (test/test_inst_frame.c, T3_TEST_INST_PER_PASS=1) must fail"
   },
   {
+    "name": "prepass-loaded",
+    "script": "tests/prepass-loaded.mjs",
+    "note": "the colour draws over a depth prepass write no depth for the meshes it drew (three.c 0.187.42): samples/prepass_layers at frame 60, its own prepass pass (PL_MODE=full, CW_TEST_PREPASS_SEPARATE=1) and layer 2 inside the scene pass, GL and WebGPU: the picture and the depth buffer on screen (PL_VIEW=depth) byte for byte those of every draw writing depth (T3_TEST_PREPASS_DEPTH_WRITE=1), render.prepass_loaded above 0 (0 writing depth); CONTROL: T3_TEST_PREPASS_LOADED_ALL=1 (no opaque draw writes depth) must change the layers depth buffer; native"
+  },
+  {
     "name": "velocity-objects",
     "script": "tests/velocity-objects.mjs",
     "note": "the GL velocity pass's moved meshes with their previous poses uploaded in one run before the draws and the target's framebuffer kept (src/render/velocity.c): samples/motion_vectors with its crowd (MV_CROWD=1, 63 meshes in the velocity target: skinned, instanced and plain) reads back the same velocity buffer bit for bit (cw.velocity.hash) and the same picture as the way before (CW_TEST_VELOCITY_LEGACY=1), at frames 75 and 200, and the same again with the whole-scene render the pass used before its own pass (CW_TEST_VELOCITY_SCENE_RENDER=1); CONTROL: camera motion only (CW_TEST_VELOCITY_OBJECTS=0) must change the hash. samples/foliage_field with DITHER fades under a dollying camera: the meshes drawn into the velocity target the same as with no grass (FOL_NOGRASS=1; the cells only rescale their instances); CONTROL: CW_TEST_VELOCITY_SCALE_ONLY=0 draws cells and changes the buffer; native GL"

@@ -219,13 +219,29 @@ static void prepass_exec(cw_pass_ctx *ctx, void *u) {
 
 /* the scene pass's render: the opaque queue alone when the transparent one draws after the fog (the
  * "transparents" pass, environment_internal.h) */
+#ifdef T3_PREPASS_LOADED
+static int32_t prepass_loaded_draws; /* render.prepass_loaded: the last scene render's colour draws over the prepass's depth with none written */
+#endif
 static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
 #ifdef T3_PREPASS_LAYERS
   bool inl = prepass_inline(ctx);
   if (inl) t3_renderer_set_prepass_layers(r, (uint32_t)ctx->settings->depth_prepass_layers);
 #endif
+#ifdef T3_PREPASS_LOADED
+  /* over the depth prepass's depth (its own pass ran this frame, into this target): the meshes it drew write no depth
+   * again, so their fragments can be depth tested before they are shaded, alpha-tested ones too (three.c
+   * t3_renderer_set_prepass_loaded; the same depth to the bit, the same picture) */
+  bool loaded = ctx->pipeline->prepass_ran && prepass_active(ctx, NULL) && !prepass_shift();
+  if (loaded) t3_renderer_set_prepass_loaded(r, true);
+#endif
   if (ctx->pipeline->defer_trans) t3_renderer_render_opaque(r, ctx->scene3d, ctx->camera);
   else t3_renderer_render(r, ctx->scene3d, ctx->camera);
+#ifdef T3_PREPASS_LOADED
+  if (loaded) t3_renderer_set_prepass_loaded(r, false);
+  static bool pl_field;
+  if (!pl_field) pl_field = true, cw_debug_i32("render.prepass_loaded", &prepass_loaded_draws);
+  prepass_loaded_draws = (int32_t)t3_renderer_info(r)->prepass_loaded;
+#endif
 #ifdef T3_PREPASS_LAYERS
   if (inl) t3_renderer_set_prepass_layers(r, 0);
 #endif
