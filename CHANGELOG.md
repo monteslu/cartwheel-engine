@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.110.2 (2026-12-06)
+
+### Fixed
+
+- **Triangle culling in a cart no longer draws wrong triangles** (three.c v0.187.49): its cached bind groups were keyed by buffer handles, and a cart's handles are addresses reused as soon as an object is let go, so a culling scratch buffer that grew could find the old one's bind group; the compute then wrote into the old buffer while the draws read the new one. Erosion's canyon came out in shards on WebGPU through romdev and its frame on a Radeon 780M at fixed clocks went to 15.85 ms against 12.52 with culling off (windows up to 24.8 ms); native runs were never wrong. Each cached bind group now holds a reference to its buffers. Erosion's frames are byte for byte the ones culling off draws again.
+
+### Changed
+
+- **The scene render culls triangles only when it holds enough of them** (three.c v0.187.49): its large meshes (2,048 triangles or more a draw) must hold 524,288 triangles in all before the culling pass runs; below that they draw as before. The pass costs the CPU 0.13 to 0.16 ms a frame of its own, which a canyon of 300,000 triangles does not repay and a city of a million does: Erosion draws as with culling off, Slop New York keeps its gain (RX 7600M XT at fixed clocks GPU 7.29 to 6.89 ms, frame 7.98 to 7.60 ms; Radeon 780M GPU 23.21 to 22.87 ms, frame 24.03 to 23.70 ms). `pipeline_test triangle_cull 2048` culls every render whatever its size, `pipeline_test triangle_cull 0` none. Rendering guide.
+- Gate `triangle-cull-cart` (new, WebGPU): samples/procedural_lod as the dual cart through romdev, culling every render with its scratch buffers made again at every run and kept, every frame byte for byte the one culling off draws, with culled draws made; control `T3_TEST_TRICULL_UNHELD=1` (the bind groups hold no reference, as before) must differ.
+
 ## v0.110.1 (2026-12-06)
 
 ### Fixed
