@@ -861,6 +861,13 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   static int skip = -1;
   if (skip < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SKIP"); skip = e && !strcmp(e, "ao") ? 1 : e && !strcmp(e, "comp") ? 2 : 0; }
   if (skip != 1) cw_pass_fullscreen();
+  if (ctx->pipeline->fuse_ao_taa && !fog && ctx->view_count == 0) {
+    /* the TAA pass filters and applies the occlusion (pipeline_internal.h fuse_ao_taa): the colour goes on as it came */
+    ctx->pipeline->ao_half = ao;
+    ctx->pipeline->ao_k = s->ssao_intensity;
+    ctx->result = ctx->src;
+    return;
+  }
   cw_pass_bind_target(ctx, ctx->dst);
   cw_pass_use(comp);
   set_pz(comp, ctx);
@@ -917,7 +924,35 @@ static const char *TAA_FS = S(
                            * w: disocclusion, the velocity change allowed as a share of the speed */
   uniform float u_feedback;
   uniform int u_fresh;
+  /* SSAO fused in (fuse_ao_taa) when u_ao_on is 1: the half-size occlusion (visibility, view distance), filtered at this
+   * pixel as the SSAO composite did, its factor applied to every colour read here */
+  uniform sampler2D u_ao;
+  uniform int u_ao_on;
+  uniform vec2 u_ao_size;
+  uniform float u_ao_k;
+  uniform mat4 u_inv_proj;
   out vec4 o;
+  float g_aof = 1.0;
+  float ao_factor(float d) {
+    if (d >= 1.0) return 1.0;
+    vec4 p = u_inv_proj * vec4(v_uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    float z = -p.z / p.w;
+    vec2 base = v_uv * u_ao_size - 0.5;
+    vec2 f = floor(base);
+    float sum = 0.0, wsum = 0.0;
+    for (int j = -1; j <= 2; j++)
+      for (int i = -1; i <= 2; i++) {
+        vec2 t = clamp(f + vec2(float(i), float(j)), vec2(0.0), u_ao_size - 1.0);
+        vec2 a = texelFetch(u_ao, ivec2(t), 0).rg;
+        vec2 dd = base - t;
+        float ws = exp(-dot(dd, dd) * 0.35);
+        float rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+        float w = ws * exp(-rz * rz);
+        sum += a.x * w;
+        wsum += w;
+      }
+    return mix(1.0, wsum > 1e-4 ? sum / wsum : 1.0, u_ao_k);
+  }
   vec3 to_ycocg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
   vec3 from_ycocg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   vec3 hist_catmull(vec2 uv) {
@@ -951,7 +986,7 @@ static const char *TAA_FS = S(
     ivec2 top = ivec2(u_size) - 1;
     for (int j = 0; j < 4; j++)
       for (int i = 0; i < 4; i++) {
-        vec3 s = texelFetch(u_src, clamp(ivec2(b0) + ivec2(i - 1, j - 1), ivec2(0), top), 0).rgb;
+        vec3 s = texelFetch(u_src, clamp(ivec2(b0) + ivec2(i - 1, j - 1), ivec2(0), top), 0).rgb * g_aof;
         s = s / (1.0 + max(s.r, max(s.g, s.b)));
         acc += (w[i].x * w[j].y) * s;
         if (i >= 1 && i <= 2 && j >= 1 && j <= 2) { lo = min(lo, s); hi = max(hi, s); }
@@ -961,12 +996,14 @@ static const char *TAA_FS = S(
   }
   void main() {
     vec4 cur = texture(u_src, v_uv);
+    if (u_ao_on != 0) g_aof = ao_factor(texture(u_depth, v_uv).r);
+    cur.rgb *= g_aof;
     if (u_fresh != 0) { o = cur; return; }
     vec2 px = 1.0 / u_size;
     vec3 m1 = vec3(0.0), m2 = vec3(0.0), mn = vec3(1e9), mx = vec3(-1e9);
     for (int j = -1; j <= 1; j++)
       for (int i = -1; i <= 1; i++) {
-        vec3 c = to_ycocg(texture(u_src, v_uv + vec2(float(i), float(j)) * px).rgb);
+        vec3 c = to_ycocg(texture(u_src, v_uv + vec2(float(i), float(j)) * px).rgb * g_aof);
         m1 += c; m2 += c * c; mn = min(mn, c); mx = max(mx, c);
       }
     m1 /= 9.0;
@@ -1058,6 +1095,20 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_bind_texture(4, vprev ? vprev->tex : ctx->velocity->tex);
   cw_pass_uniform1i(taa_prog, "u_vel_prev", 4);
   cw_pass_uniform1i(taa_prog, "u_has_prev", vprev ? 1 : 0);
+  /* SSAO's occlusion (fuse_ao_taa), taken for this run; without it a texture the program does not read.
+   * CW_TEST_AO_TAA=2: fused, the occlusion never applied (tests/ssao-taa-fusion.mjs's control) */
+  const cw_rt *aoh = ctx->pipeline->ao_half;
+  ctx->pipeline->ao_half = NULL;
+  static int ao_ctl = -1;
+  if (ao_ctl < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_TAA"); ao_ctl = e && !strcmp(e, "2"); }
+  cw_pass_bind_texture(5, aoh ? aoh->tex : ctx->velocity->tex);
+  cw_pass_uniform1i(taa_prog, "u_ao", 5);
+  cw_pass_uniform1i(taa_prog, "u_ao_on", aoh && ao_ctl != 1 ? 1 : 0);
+  if (aoh) {
+    cw_pass_uniform2f(taa_prog, "u_ao_size", (float)aoh->w, (float)aoh->h);
+    cw_pass_uniform1f(taa_prog, "u_ao_k", ctx->pipeline->ao_k);
+    cw_pass_uniform_mat4(taa_prog, "u_inv_proj", &ctx->pipeline->inv_proj_jittered);
+  }
   cw_pass_uniform2f(taa_prog, "u_size", (float)ctx->width, (float)ctx->height);
   cw_pass_uniform2f(taa_prog, "u_jit", ctx->jitter[0], ctx->jitter[1]);
   cw_pass_uniform4f(taa_prog, "u_motion", m[0], m[1], m[2], m[3]);

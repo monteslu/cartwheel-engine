@@ -640,8 +640,17 @@ static void fuse_off(cw_pipeline *p, int i) {
   r->active = false;
   r->stat.ran = r->stat.fused = true;
 }
+/* CW_TEST_AO_TAA=0: the SSAO composite darkens the colour itself and TAA reads that, as before the fusion (the
+ * reference of tests/ssao-taa-fusion.mjs and of timing) */
+static bool ao_taa_on(void) {
+  static int v = -1;
+  if (v < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_AO_TAA"); v = e && *e ? atoi(e) != 0 : 1; }
+  return v != 0;
+}
 static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bool own_view) {
   p->fuse_fog = p->fuse_bloom = p->fuse_grade = p->fuse_lens = p->fuse_lens_tm = p->fuse_distort = p->fuse_aa_tm = p->fuse_fog_tm = false;
+  p->fuse_ao_taa = false;
+  p->ao_half = NULL;
   p->bloom_glow = NULL;
   if (!post || s->debug_view != CW_VIEW_NONE || test_no_fusion()) return;
   int bl = active_index(p, "bloom"), tm = active_index(p, "tonemap"), gr = active_index(p, "grade");
@@ -654,6 +663,11 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
     p->fuse_fog = true;
     fuse_off(p, fg);
   }
+  /* SSAO's occlusion inside TAA: the two next to each other in the chain, one view (a split screen's views run SSAO
+   * each in their rectangle) */
+  int ta = active_index(p, "taa");
+  if (ao >= 0 && ta >= 0 && s->taa && !p->fuse_fog && own_view && p->nviews < 2 && post_adjacent(p, ao, ta) && ao_taa_on())
+    p->fuse_ao_taa = true;
   if (tm >= 0 && post_adjacent(p, bl, tm)) p->fuse_bloom = true;
   /* the distortion read inside the tonemap pass (opt in): nothing but a fused bloom between them */
   int ds = active_index(p, "distort");
@@ -2394,7 +2408,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         const cw_rt *prev = chain;
         chain = ctx.result ? ctx.result : ctx.dst;
         /* the image the chain moved past goes back to the pool */
-        if (prev != scene) cw_pass_rt_release(&ctx, prev);
+        if (prev != scene && prev != chain) cw_pass_rt_release(&ctx, prev); /* (a pass that passed its image on as it came) */
         if (ctx.result && ctx.dst != output) cw_pass_rt_release(&ctx, ctx.dst);
         /* the last writer redirected (into a history buffer): copy it out */
         if (i == last_writer && ctx.result && ctx.result != output) cw__pass_copy(&ctx, ctx.result->tex, output);

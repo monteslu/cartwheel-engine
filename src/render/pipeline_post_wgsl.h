@@ -478,13 +478,37 @@ WGSL_DECL WGSL_EXP_ADAPT = S(
   });
 
 WGSL_DECL WGSL_TAA = S(
-  struct U { u_size: vec2f, u_jit: vec2f, u_motion: vec4f, u_feedback: f32, u_fresh: i32, u_has_prev: i32 };
+  struct U { u_size: vec2f, u_jit: vec2f, u_motion: vec4f, u_feedback: f32, u_fresh: i32, u_has_prev: i32, u_ao_on: i32, u_ao_size: vec2f,
+             u_ao_k: f32 };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
   @group(0) @binding(2) var u_hist: texture_2d<f32>;
   @group(0) @binding(3) var u_vel: texture_2d<f32>;
   @group(0) @binding(4) var u_depth: texture_2d<f32>;
   @group(0) @binding(5) var u_vel_prev: texture_2d<f32>;
+  /* SSAO fused in (pipeline_post.c TAA_FS): the half-size occlusion, filtered at this pixel, its factor on every colour */
+  @group(0) @binding(6) var u_ao: texture_2d<f32>;
+  var<private> g_aof: f32 = 1.0;
+  fn ao_factor(uv: vec2f, z: f32) -> f32 {
+    if (z > 1e30) { return 1.0; }
+    let base = uv * u.u_ao_size - 0.5;
+    let f = floor(base);
+    var sum = 0.0;
+    var wsum = 0.0;
+    for (var j = -1; j <= 2; j++) {
+      for (var i = -1; i <= 2; i++) {
+        let t = clamp(f + vec2f(f32(i), f32(j)), vec2f(0.0), u.u_ao_size - 1.0);
+        let a = textureLoad(u_ao, vec2i(t), 0).rg;
+        let dd = base - t;
+        let ws = exp(-dot(dd, dd) * 0.35);
+        let rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+        let w = ws * exp(-rz * rz);
+        sum += a.x * w;
+        wsum += w;
+      }
+    }
+    return mix(1.0, select(1.0, sum / wsum, wsum > 1e-4), u.u_ao_k);
+  }
   fn to_ycocg(c: vec3f) -> vec3f { return vec3f(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
   fn from_ycocg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   fn H(p: vec2f) -> vec3f { return textureSampleLevel(u_hist, cw_linear, p, 0.0).rgb; }
@@ -521,7 +545,7 @@ WGSL_DECL WGSL_TAA = S(
     let top = vec2i(u.u_size) - 1;
     for (var j = 0; j < 4; j++) {
       for (var i = 0; i < 4; i++) {
-        var s = textureLoad(u_src, clamp(vec2i(b0) + vec2i(i - 1, j - 1), vec2i(0), top), 0).rgb;
+        var s = textureLoad(u_src, clamp(vec2i(b0) + vec2i(i - 1, j - 1), vec2i(0), top), 0).rgb * g_aof;
         s = s / (1.0 + max(s.r, max(s.g, s.b)));
         acc += (w[i].x * w[j].y) * s;
         if (i >= 1 && i <= 2 && j >= 1 && j <= 2) { lo = min(lo, s); hi = max(hi, s); }
@@ -531,7 +555,9 @@ WGSL_DECL WGSL_TAA = S(
     return acc / max(1.0 - max(acc.r, max(acc.g, acc.b)), 1e-4);
   }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-    let cur = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    var cur = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    if (u.u_ao_on != 0) { g_aof = ao_factor(uv, cw_load(u_depth, uv).r); }
+    cur = vec4f(cur.rgb * g_aof, cur.a);
     if (u.u_fresh != 0) { return cur; }
     let px = 1.0 / u.u_size;
     var m1 = vec3f(0.0);
@@ -540,7 +566,7 @@ WGSL_DECL WGSL_TAA = S(
     var mx = vec3f(-1e9);
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
-        let c = to_ycocg(textureSampleLevel(u_src, cw_linear, uv + vec2f(f32(i), f32(j)) * px, 0.0).rgb);
+        let c = to_ycocg(textureSampleLevel(u_src, cw_linear, uv + vec2f(f32(i), f32(j)) * px, 0.0).rgb * g_aof);
         m1 += c; m2 += c * c; mn = min(mn, c); mx = max(mx, c);
       }
     }

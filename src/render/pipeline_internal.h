@@ -203,6 +203,13 @@ struct cw_pipeline {
   bool fuse_fog, fuse_bloom, fuse_grade, fuse_lens, fuse_lens_tm, fuse_distort;
   bool fuse_aa_tm;  /* FXAA inside the tonemap pass (effects detail Very Low) */
   bool fuse_fog_tm; /* the height fog inside the tonemap pass (effects detail Very Low) */
+  /* SSAO's occlusion applied inside the TAA pass: the SSAO pass draws its half-size occlusion and leaves the colour as
+   * it was; the TAA pass filters the occlusion at its pixel as the composite did (4x4, by distance and depth) and
+   * scales every colour it reads by that one factor (one full-frame read and write of the colour and a read of the
+   * depth fewer). ao_half: this run's occlusion, set by the SSAO pass and taken by the TAA pass; ao_k: its intensity */
+  bool fuse_ao_taa;
+  const cw_rt *ao_half;
+  float ao_k;
   /* the app's scene grade (cw_pipeline_set_scene_grade): its GLSL and WGSL functions, the generation (bumped by each
    * set, so the tonemap programs that carry it are built again) and its two vec4 parameters */
   char *sg_glsl, *sg_wgsl;
