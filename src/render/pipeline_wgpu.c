@@ -910,6 +910,12 @@ static bool used_as_arg(const char *src, const char *fn, const char *name) {
     while ((*a >= 'a' && *a <= 'z') || (*a >= 'A' && *a <= 'Z')) a++;
     if (*a != '(') continue;
     a = skip_ws(a + 1);
+    /* textureGather(component, t, s, uv): the texture is the second argument when a component comes first */
+    if (!strcmp(fn, "textureGather") && *a >= '0' && *a <= '9') {
+      while (*a && *a != ',' && *a != ')') a++;
+      if (*a != ',') continue;
+      a = skip_ws(a + 1);
+    }
     if (!strncmp(a, name, l) && !((a[l] >= 'a' && a[l] <= 'z') || (a[l] >= 'A' && a[l] <= 'Z') || (a[l] >= '0' && a[l] <= '9') || a[l] == '_'))
       return true;
   }
@@ -955,8 +961,8 @@ static bool reflect(pw_prog *pr, const char *src) {
     else if (!strncmp(type, "texture_depth_2d", 16)) pb->kind = B_DEPTH;
     else if (!strncmp(type, "texture_2d", 10)) {
       /* unfilterable (R32F linear depth) when it is read with textureLoad /
-       * cw_load and never given to textureSample* */
-      pb->kind = used_as_arg(src, "textureSample", name) || !(used_as_arg(src, "textureLoad", name) || used_as_arg(src, "cw_load", name))
+       * cw_load and never given to textureSample* or textureGather (which takes a filtering sampler here) */
+      pb->kind = used_as_arg(src, "textureSample", name) || used_as_arg(src, "textureGather", name) || !(used_as_arg(src, "textureLoad", name) || used_as_arg(src, "cw_load", name))
                      ? B_TEX2D : B_TEX2D_UNF;
     } else {
       cw_error("pipeline pass '%s': binding %d (%s: %s) is not a type cw_pass_program_wgsl binds", pr->name, binding, name, type);

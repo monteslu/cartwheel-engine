@@ -303,10 +303,13 @@ WGSL_DECL WGSL_AO_COMP_BODY = S(
       sum = acc.x;
       wsum = acc.y;
     } else {
+    /* each texel read exactly (textureLoad at t, already clamped to the view): a linear sample at the texel's centre is
+     * not exact everywhere (lavapipe's filter weights put up to 1/255 of a neighbour in), and the gathers above read
+     * exact texels */
     for (var j = -1; j <= 2; j++) {
       for (var i = -1; i <= 2; i++) {
         let t = clamp(f + vec2f(f32(i), f32(j)), u.u_ao_rect.xy, u.u_ao_rect.zw);
-        let a = textureSampleLevel(u_ao, cw_linear, (t + 0.5) / u.u_ao_size, 0.0).rg;
+        let a = textureLoad(u_ao, vec2i(t), 0).rg;
         let dd = base - t;
         let ws = exp(-dot(dd, dd) * 0.35);
         let rz = abs(a.y - z) / (0.06 * max(z, 1e-3));

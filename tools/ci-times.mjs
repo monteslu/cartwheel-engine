@@ -3,7 +3,7 @@
 // shares. A gate's time is the gap between its result line and the line before
 // it (gate.mjs runs gates one after another and prints one line per gate).
 //
-//   node tools/ci-times.mjs [run-id ...]     default: the last 3 successful CI runs on main
+//   node tools/ci-times.mjs [run-id ...]     default: the last 3 successful CI runs on main (each run's finished jobs)
 //   node tools/ci-times.mjs --print [run-id] print the table, write nothing
 //
 // Needs the GitHub CLI (gh), logged in. Several runs are averaged per gate.
@@ -32,7 +32,9 @@ const T = (line) => Date.parse(line.slice(0, 28));
 for (const run of runs) {
   const jobs = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`)).jobs;
   for (const job of jobs) {
-    if (job.conclusion !== 'success') continue;
+    // a failed or cancelled job's result lines time its gates as well as a passing one's (a new slow gate shows up
+    // first in the run it made too long)
+    if (!['success', 'failure', 'cancelled'].includes(job.conclusion)) continue;
     const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`).split('\n');
     let prev = 0;
     for (const line of log) {

@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.104.1 (2026-12-05)
+
+### Fixed
+
+- **WebGPU SSAO: the composite's 16-sample filter reads exact texels** (`src/render/pipeline_post_wgsl.h`): the loop a one-pass split screen draws (and gate `ssao-gather`'s reference) took each AO texel with a linear sample at its centre, which is not exact on every driver: on lavapipe (CI's WebGPU) its filter weights put up to 1/255 of a neighbour in, so the gathers of v0.103.0 (exact texels) differed from it by 1/255 there and `ssao-gather` failed in CI. The loop now reads each texel with `textureLoad`; on a GPU the picture is the same byte for byte (`ssao-gather` on an RX 7600: post_stack and split_array byte for byte, control still differs), on lavapipe both now match.
+- **WebGPU passes: a texture read with `textureGather` and `textureLoad` is bound as filterable** (`src/render/pipeline_wgpu.c`): the binding's sample type was worked out from `textureSample*` alone, and `textureGather`'s texture (its second argument after a component) was not seen, so such a pass failed validation.
+
+### Changed
+
+- **CI: each gate under a watchdog, a hang named in minutes** (`tests/ci.mjs`, `tools/lib/gate-watchdog.mjs`): each gate runs in its own `tests/gate.mjs` process under a limit of 300 s plus four times its measured time (an hour when it has none yet), and the share under `CW_CI_DEADLINE_S` (79 minutes, under the job's 90). A gate past its limit is logged as `HANG` with what every process under it was doing (process tree, threads' kernel wait channels, gdb backtraces, Node processes' JavaScript stacks and live handles; the reports are kept as the job's `ci-watchdog-<share>` artifact), killed and run once more (`RETRY`, a warning on the run); a second hang fails it by name, and a share out of time fails the gate in flight by name and lists the gates never reached. Before, a hang ran into the job's limit and the job was cancelled with no log. Gate `ci-watchdog` (control `CW_TEST_CI_WATCHDOG_OFF=1`, no limit, must run until killed).
+- **CI times measured again** (`tests/ci-times.json`, from failed and cancelled jobs' result lines too: `tools/ci-times.mjs`): `scatter-layers` was counted at the 30 second default and takes about 40 minutes on CI's llvmpipe, which put v0.104.0's gl-2of14 past its 90 minute limit (it was cancelled while its last gates ran, not hung).
+
 ## v0.104.0 (2026-12-04)
 
 ### Changed

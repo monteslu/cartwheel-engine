@@ -14,7 +14,18 @@
 // (WebGPU) run, balanced by each gate's measured CI time in tests/ci-times.json (gates
 // not in it count as DEFAULT_SECONDS), so CI spreads a run over n jobs. Refresh the times
 // with `node tools/ci-times.mjs` after gates are added or get slower.
-import { spawn } from 'node:child_process';
+//
+// Each gate runs in its own tests/gate.mjs process under a time limit scaled to its measured time
+// (limitFor: 300 s + 4 x its seconds; UNMEASURED_LIMIT_S for a gate not in tests/ci-times.json), and the whole share under CW_CI_DEADLINE_S (CI sets it under the job's
+// limit). A gate past its limit is a hang: what each of its processes was doing goes to the log (process tree,
+// kernel wait channels, gdb backtraces of every thread, each Node process's JS stack and live libuv handles:
+// tools/lib/gate-watchdog.mjs), the tree is killed, and the gate runs once more (CW_CI_RETRY_HUNG=0: never),
+// the log saying so (HANG, RETRY, and a ::warning:: annotation; a second hang fails it by name). A share out of time
+// fails the gate it was in by name and lists the gates it never reached. A cancelled job (SIGINT / SIGTERM) dumps
+// the running gate's tree before it goes.
+// CW_CI_ONLY=a,b: only these gates of the share (a loop over a few gates); CW_CI_GATE: a stand-in for
+// tests/gate.mjs (tests/ci-watchdog.mjs), CW_CI_LIMIT_S every gate's limit.
+import { runWatched } from '../tools/lib/gate-watchdog.mjs';
 import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,9 +145,6 @@ const gl = gates.filter((g) => g.app && g.gl !== false && native(g)).map((g) => 
 const wgpu = gates.filter((g) => g.app && g.webgpu && native(g)).map((g) => g.name); // a romdev-only gate stays local
 const scripts = gates.filter((g) => g.script && !LOCAL_ONLY[g.name]).map((g) => g.name);
 
-function gate(args) {
-  return new Promise((res) => spawn('node', [join(ROOT, 'tests/gate.mjs'), ...args], { stdio: 'inherit' }).on('close', (c) => res(c ?? 1)));
-}
 const list = process.argv.includes('--list'); // print the share's gates and their measured seconds, run nothing
 const part = process.argv.slice(2).find((a) => a !== '--list') || '';
 const shard = /^(gl|webgpu)-(\d+)of(\d+)$/.exec(part);
@@ -172,10 +180,63 @@ if (list) {
   }
   process.exit(0);
 }
+/** a gate's limit in seconds: generous over its measured time (a slow runner took 3.7 x once); a gate with no measured
+ * time yet gets UNMEASURED_LIMIT_S (a new gate can be slow on CI: scatter-layers counted as 30 s and took 40 minutes) */
+const UNMEASURED_LIMIT_S = 3600;
+const limitFor = (t) => (t === undefined ? UNMEASURED_LIMIT_S : Math.round(300 + 4 * t));
+const only = process.env.CW_CI_ONLY ? new Set(process.env.CW_CI_ONLY.split(',')) : null;
+const deadlineS = +(process.env.CW_CI_DEADLINE_S || 0);
+const deadline = deadlineS ? Date.now() + deadlineS * 1000 : 0;
+const retryHung = process.env.CW_CI_RETRY_HUNG !== '0';
+const reportDir = join(ROOT, 'out', 'ci-watchdog');
+const gateScript = process.env.CW_CI_GATE || join(ROOT, 'tests/gate.mjs');
+let running = null; // the gate run in flight, for a cancel
+for (const sig of ['SIGINT', 'SIGTERM'])
+  process.on(sig, async () => {
+    console.log(`ci: ${sig} (the job was cancelled or ran out of time)${running ? ` in gate ${running.name}` : ''}`);
+    if (running) await running.run.abort(`cancelled (${sig})`);
+    process.exit(130);
+  });
+const annotate = (kind, text) => { if (process.env.GITHUB_ACTIONS) console.log(`::${kind}::${text}`); };
 let failed = 0;
+const hung = [], failedNames = [], notRun = [], ran = [];
 for (const [what, args] of runs) {
-  console.log(`\n== ${what}: ${args.filter((a) => !a.startsWith('--') && !['native', 'webgpu'].includes(a)).length} gates`);
-  if (await gate(args)) { failed++; console.log(`== ${what}: FAILED`); }
+  const names = args.filter((a) => !a.startsWith('--') && !['native', 'webgpu'].includes(a)).filter((n) => !only || only.has(n));
+  const flags = args.filter((a, i) => a.startsWith('--') || ['native', 'webgpu'].includes(a) && args[i - 1]?.startsWith('--'));
+  const times = what === 'GL' ? TIMES.gl : TIMES.webgpu;
+  console.log(`\n== ${what}: ${names.length} gates`);
+  let bad = 0;
+  ran.push(`${what} ${names.length}`);
+  for (const [i, name] of names.entries()) {
+    if (deadline && Date.now() >= deadline) { notRun.push(...names.slice(i).map((n) => `${n} [${what}]`)); bad++; break; }
+    // CW_CI_LIMIT_S: every gate's limit (tests/ci-watchdog.mjs); CW_TEST_CI_WATCHDOG_OFF=1: no limit (its control)
+    const limitS = process.env.CW_TEST_CI_WATCHDOG_OFF === '1' ? 0 : +(process.env.CW_CI_LIMIT_S || 0) || limitFor(times[name]);
+    let r;
+    for (let attempt = 1; ; attempt++) {
+      const run = runWatched('node', [gateScript, name, ...flags], { name: `${name} [${what}]`, limitS, deadline, reportDir });
+      running = { name, run };
+      r = await run;
+      running = null;
+      if (!r.timedOut) break;
+      hung.push(`${name} [${what}] (try ${attempt}, ${Math.round(r.seconds)} s)`);
+      if (attempt === 1 && retryHung) {
+        console.log(`RETRY ${name} [${what}]: it hung (no result within ${limitS} s; its processes above). Treated as a hang on the runner: running the gate once more`);
+        annotate('warning', `gate ${name} [${what}] hung (no result within ${limitS} s) and was run once more: see HANG in the log`);
+        continue;
+      }
+      console.log(`FAIL ${name} [${what}]: hung, no result within ${limitS} s (${attempt} tries; the stacks are above)`);
+      break;
+    }
+    if (r.deadline) {
+      console.log(`FAIL ${name} [${what}]: the share ran out of its time (CW_CI_DEADLINE_S ${deadlineS}) while this gate ran (its limit ${limitS} s; the stacks are above)`);
+      notRun.push(...names.slice(i + 1).map((n) => `${n} [${what}]`));
+    }
+    if (r.code) { bad++; failedNames.push(`${name} [${what}]`); annotate('error', `gate ${name} [${what}] failed${r.why ? `: ${r.why}` : ''}`); }
+    else if (hung.some((h) => h.startsWith(`${name} [${what}]`))) console.log(`ok   ${name} [${what}] on its second try (the first hung: HANG above)`);
+    if (r.deadline) break;
+  }
+  if (bad) { failed++; console.log(`== ${what}: FAILED (${failedNames.filter((n) => n.endsWith(`[${what}]`)).join(', ') || 'none failed'}${notRun.length ? `; never reached: ${notRun.join(', ')}` : ''})`); }
 }
-console.log(failed ? `ci: ${failed} run(s) failed` : `ok   ci ${part || 'all'} (${runs.map(([what, args]) => `${what} ${args.filter((a) => !a.startsWith('--') && !['native', 'webgpu'].includes(a)).length}`).join(', ')}; ${Object.keys(LOCAL_ONLY).length} scripted gates local only)`);
+if (hung.length) console.log(`ci: hung gate run(s), each dumped and killed at its limit: ${hung.join(', ')}`);
+console.log(failed ? `ci: ${failed} run(s) failed` : `ok   ci ${part || 'all'} (${ran.join(', ')}; ${Object.keys(LOCAL_ONLY).length} scripted gates local only)`);
 process.exit(failed ? 1 : 0);

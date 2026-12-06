@@ -1,7 +1,9 @@
 // The SSAO composite's 4x4 depth-aware filter read with gathers on WebGPU (8 textureGather for its 16 texels, where the
 // view has the whole AO target) draws the picture of the 16 samples byte for byte: post_stack's SSAO segment (frame
 // 60) and split_array's one-pass split screen (each view a part of the target: the samples keep the clamp), native
-// WebGPU, default against CW_TEST_AO_GATHER=0. GL draws the samples always (no gathers in GLSL ES 3.0).
+// WebGPU, default against CW_TEST_AO_GATHER=0. GL draws the samples always (no gathers in GLSL ES 3.0). Both read exact
+// texels (the samples with textureLoad since v0.104.1: a linear sample at a texel's centre put up to 1/255 of a
+// neighbour in on lavapipe, CI's WebGPU), so this holds on software rendering as on a GPU.
 // CONTROL: CW_TEST_AO_GATHER=2 (each block's rows read the wrong way round) must change post_stack's picture, so the
 // default really reads the gathers.
 //
