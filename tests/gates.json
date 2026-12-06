@@ -6258,6 +6258,16 @@
     "note": "vis_city without its VisibilityManager on native WebGPU, its whole walk with every frame captured: PostProcess occlusion_cull leaves meshes out (cw.occlusion.culled > 0, applied) and every frame matches the run without it (at most 8 pixels off by more than 24 levels); two runs without it are identical; control: CW_TEST_OCCLUSION=2 culls too much and must fail the frame check"
   },
   {
+    "name": "procedural-lod",
+    "script": "tests/procedural-lod.mjs",
+    "note": "samples/procedural_lod natively on GL and WebGPU, a walk down a slot canyon of procedural walls with every frame captured: cw_mesh3d_set_procedural_lod chunks at level 0 draw the plain mesh's frames (at most 8 pixels of a frame differ: exact depth ties between triangles of different chunks); with the walls white on black, every pixel the LOD changes lies within ceil(lod_error_px) + 1 pixels of the plain mesh's silhouettes at budgets 1 and 3 (a pixel counts when it is past the bound in both of two runs, and not where two runs of the reference differ: a run is not always the same in a few pixels of a frame), with fewer triangles drawn. Control: CW_TEST_PLOD_ERROR_SCALE=0.05 (levels' errors reported 20 times too small) must break the bound"
+  },
+  {
+    "name": "vis-held-casters",
+    "script": "tests/vis-held-casters.mjs",
+    "note": "samples/procedural_lod natively on GL and WebGPU, the walk with every frame captured, against the same walk with no VisibilityManager: cull_held_casters culls shadow casters under the game's held sun map (thousands over the walk) and every frame is the reference's; with the hold dropped for a frame after the visibility pass (the casters shown again before the map is drawn) and with the map resized in play (a held map of a new size is drawn: casters kept that frame) too. Controls, which must differ: CW_TEST_VIS_HELD_UNSAFE=1 (not shown again) and CW_TEST_VIS_HELD_KEY=0 (the resize not seen)"
+  },
+  {
     "name": "csm-specular",
     "script": "tests/csm-specular.mjs",
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"

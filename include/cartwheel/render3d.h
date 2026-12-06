@@ -68,8 +68,56 @@ extern "C" {
  * the mesh with copies of its materials (the node's opacity under 1, an
  * impostor crossfade, a Surface node), each copy takes its material's values
  * every frame, so those writes show there too. NULL restores property-driven geometry. No automatic LOD chain is
- * inferred. Returns false for another node type or an already-parented mesh. */
+ * inferred (cw_mesh3d_set_procedural_lod builds one). Returns false for another node type or an already-parented mesh. */
 bool cw_mesh3d_set_procedural(cw_node node, t3_mesh *mesh);
+
+/* cw_mesh3d_set_procedural_lod's options (all 0: the defaults). */
+typedef struct cw_procedural_lod_desc {
+  int chunk_triangles; /* at most this many triangles a chunk (0: 8192) */
+  int levels;          /* levels a chunk may have, level 0 included (0: 4; at most 8) */
+  float ratio;         /* a level's target triangles, of the level before (0: 0.25) */
+  float max_error;     /* the coarsest error a level may reach, mesh units (0: no limit) */
+  float normal_weight; /* how much a level must keep NORMAL (0: positions alone; about 0.5 to 1 keeps shading) */
+  float color_weight;  /* how much a level must keep COLOR (0: positions alone) */
+} cw_procedural_lod_desc;
+/* Distance LOD for a procedural mesh: coarser triangles far away, within the VisibilityManager's lod_error_px.
+ *
+ *   cw_mesh3d_set_procedural(wall, mesh);
+ *   cw_mesh3d_set_procedural_lod(wall, &(cw_procedural_lod_desc){ 0 });   // the defaults
+ *
+ * The node's procedural mesh is cut into spatial chunks of about chunk_triangles triangles, each drawn as a mesh of
+ * its own (in the source's material, flags, layers and transform, followed every frame), so three.c frustum-culls
+ * each chunk, PostProcess occlusion_cull tests each, and a VisibilityManager keeps a record of each (frustum, occlusion
+ * queries, portals: a long wall whose far end is hidden behind a bend is culled there). Each chunk has up to `levels`
+ * levels: level 0 is the mesh's own triangles in that chunk, in their order, with their vertices bit for bit (a chunk
+ * at level 0 draws the pixels the whole mesh drew there, but where two triangles of different chunks tie exactly in
+ * depth: the draw order decides those); each coarser level is meshoptimizer's simplification of
+ * the one before to `ratio` of its triangles, every vertex on the chunk's open edges locked, so chunks at different
+ * levels meet without cracks. A level's error is the simplifier's absolute error in the mesh's units, summed over
+ * the levels it was made through. With a VisibilityManager whose lod is on, each drawn chunk draws the coarsest
+ * level whose error, at the chunk's distance from the camera, is at most lod_error_px pixels on screen (times the
+ * node's lod_bias and the quality preset's LOD bias); without one, every chunk draws level 0 (the picture the mesh
+ * drew). VisibilityManager lod_counts counts chunks.
+ *
+ * Cost: the build runs once, on the job pool, when this is called (a loading screen's work);
+ * the chunks' vertices are copies (the source's geometry is kept, as is the mesh). The geometry is read once: change it
+ * and call this again. Coarser levels move what a far pixel shows a little (the screen-space error is geometric);
+ * normal_weight and color_weight keep a level's NORMAL and COLOR (vertex colours, baked light) closer, at the cost of
+ * less reduction. Refused (false, nothing changed): a node without a procedural t3_mesh, a mesh of more than one
+ * material, groups, morph targets, a draw range or instanced attributes, a static batch (`batch`) or a LightmapGI
+ * STATIC mesh. NULL turns it off (the source mesh drawn again). Opt in: nothing calls it for you. */
+bool cw_mesh3d_set_procedural_lod(cw_node node, const cw_procedural_lod_desc *desc);
+/* cw_mesh3d_procedural_lod_info's answer. */
+typedef struct cw_procedural_lod_info {
+  int chunks;
+  int tris[8];
+  float min_error[8], max_error[8];
+  int drawn_tris;
+} cw_procedural_lod_info;
+/* A node's procedural LOD as built: its chunks (0: none), per level the triangles over all chunks (a chunk with fewer
+ * levels counted at its coarsest) and the smallest and largest error of any chunk that has the level (mesh units), and
+ * the triangles its chunks draw at the levels they drew last frame (culled chunks included). */
+int cw_mesh3d_procedural_lod_info(cw_node node, cw_procedural_lod_info *out);
 
 /* Reorder an indexed geometry's triangles for the GPU's post-transform vertex cache (meshoptimizer's
  * optimizeVertexCache, Forsyth-style): the same triangles and vertices, an order in which each vertex is

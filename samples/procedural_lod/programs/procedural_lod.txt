@@ -1,0 +1,13 @@
+# r187 program states procedural_lod draws (cmake/programs.cmake, tools/programs.mjs)
+# surveyed (tools/programs.mjs): 6 state(s) the runs drew
+depth+xplain
+standard+shadow+ds+l1001+xplain
+standard+l1001+xplain
+standard+shadow+ds+l1001
+standard+l1001
+basic+ds
+# closure (tools/programs.mjs): 4 state(s), the surveyed materials in the environments surveyed for their class
+standard+ds+l1001
+standard+ds+l1001+xplain
+standard+shadow+l1001
+standard+shadow+l1001+xplain

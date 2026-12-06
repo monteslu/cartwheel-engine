@@ -1,4 +1,5 @@
 /* The tree's 3D scene and the 3D render node types. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,7 @@
 #include "cartwheel/toon.h"
 #include "render/static_batch_internal.h"
 #include "render/material_follow.h"
+#include "procedural_lod.h"
 #include "cartwheel/gl.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
@@ -359,6 +361,7 @@ typedef struct mesh3d {
   cw__mesh_vis vis; /* culling, LOD, impostors (visibility.h) */
   /* built */
   bool procedural; /* caller-owned geometry/materials, retained by node group */
+  struct cw__plod *plod; /* cw_mesh3d_set_procedural_lod: the chunks drawn in the procedural mesh's place */
   int built_primitive;
   t3_mesh *t3;
   t3_material *mat;
@@ -744,7 +747,7 @@ static bool mesh_physical(const mesh3d *m) {
 
 /* a static batch draws it (cartwheel/static_batch.h); a mesh with a lightmap of its own keeps its own draw */
 static void mesh_batch(cw_node n, mesh3d *m) {
-  if (m->batch && !m->lm_mat && !m->lightmapped && m->opacity >= 1) { /* a see-through mesh draws on its own, sorted */
+  if (m->batch && !m->plod && !m->lm_mat && !m->lightmapped && m->opacity >= 1) { /* a see-through mesh draws on its own, sorted */
     t3_object *drawn = m->res_obj ? m->res_obj : m->t3 ? &m->t3->base : NULL;
     bool cast = m->procedural && m->t3 ? m->t3->base.cast_shadow : m->cast_shadow;
     bool receive = m->procedural && m->t3 ? m->t3->base.receive_shadow : m->receive_shadow;
@@ -758,7 +761,8 @@ static void mesh_pre_render(cw_node n, void *data, double alpha) {
   (void)alpha;
   mesh3d *m = data;
   if (m->procedural) {
-    if (m->opacity < 1 || m->ghost_n) ghost_sync(m, m->t3 ? &m->t3->base : NULL);
+    if (m->plod) cw__plod_sync(m->plod);
+    if (m->opacity < 1 || m->ghost_n) ghost_sync(m, m->plod ? m->plod->root : m->t3 ? &m->t3->base : NULL);
     mesh_batch(n, m);
     return;
   }
@@ -786,6 +790,7 @@ static void mesh_destroy(cw_node n, void *data) {
   mesh3d *m = data;
   cw__sbatch_remove(&m->batch_rec);
   ghost_restore(m);
+  if (m->plod) { cw__plod_free(m->plod); m->plod = NULL; } /* (the node's object, and the chunks with it, go with the node) */
   cw_free(m->ghost);
   m->ghost = NULL;
   m->ghost_cap = 0;
@@ -872,12 +877,24 @@ static cw_node_type mesh3d_type = {
 
 const cw_node_type *cw__mesh3d_type(void) { return mesh3d_t; }
 
+/* procedural LOD off: the chunks out of the node; restore = the source mesh drawn again in their place */
+static void plod_drop(cw_node n, mesh3d *m, bool restore) {
+  if (!m->plod) return;
+  if (m->ghost_n) ghost_restore(m); /* the clones were the chunks' */
+  t3_object *group = cw_node3d_object(n);
+  t3_object_remove(group, m->plod->root);
+  if (restore && m->plod->src) t3_object_add(group, m->plod->src);
+  cw__plod_free(m->plod);
+  m->plod = NULL;
+}
+
 bool cw_mesh3d_set_procedural(cw_node n, t3_mesh *mesh) {
   mesh3d *m = cw_node_data_t(n, mesh3d_t);
   if (!m) return false;
   if (m->procedural && m->t3 == mesh) return true;
   if (mesh && mesh->base.parent) return false;
   t3_object *group = cw_node3d_object(n);
+  plod_drop(n, m, true); /* the source back in its place first */
   if (m->t3) { t3_object_remove(group, m->t3); m->t3 = NULL; }
   if (m->res_obj) { t3_object_remove(group, m->res_obj); m->res_obj = NULL; }
   cw_res_release(m->res); m->res = (cw_res){0};
@@ -921,8 +938,9 @@ bool cw__mesh3d_info(cw_node n, cw__mesh_info *out) {
   if (m->procedural && m->t3) {
     /* Cached mission scenery is parented into raw three.c groups. Do not
      * classify or report a procedural cell whose authored ancestors hide it. */
-    for (t3_object *p = m->t3->base.parent; p; p = p->parent) if (!p->visible) return false;
-    out->obj = &m->t3->base;
+    t3_object *drawn = m->plod ? m->plod->root : &m->t3->base;
+    for (t3_object *p = drawn->parent; p; p = p->parent) if (!p->visible) return false;
+    out->obj = drawn;
     out->cast_shadow = m->t3->base.cast_shadow;
     out->kind = CW__MESH_PRIMITIVE;
     out->lod_levels = 1;
@@ -1001,6 +1019,89 @@ void cw__mesh3d_set_lod(cw_node n, int level) {
   t3_release(m->t3->geometry);
   m->t3->geometry = g;
   m->lod = level;
+}
+
+/* ── procedural LOD (cw_mesh3d_set_procedural_lod; the chunks: procedural_lod.c) ── */
+
+static void structure_changed(cw_node n) {
+  cw_tree *t = cw_node_tree(n);
+  if (t) t->structure_version++;
+}
+
+bool cw_mesh3d_set_procedural_lod(cw_node n, const cw_procedural_lod_desc *desc) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (!m || !m->procedural || !m->t3) return false;
+  if (!desc) {
+    if (m->plod) {
+      plod_drop(n, m, true);
+      structure_changed(n); /* the VisibilityManager's records: one again, not one a chunk */
+    }
+    return true;
+  }
+  if (m->batch || m->lm_mat || m->lightmapped || m->gi_mode != 0) return false;
+  t3_mesh *src = m->plod ? m->plod->src : m->t3;
+  cw__plod *pl = cw__plod_build(src, desc);
+  if (!pl) return false;
+  if (m->plod) plod_drop(n, m, true);
+  if (m->ghost_n) ghost_restore(m);
+  t3_object *group = cw_node3d_object(n);
+  t3_object_remove(group, src); /* (pl holds it) */
+  t3_object_add(group, pl->root);
+  m->plod = pl;
+  structure_changed(n);
+  return true;
+}
+
+int cw_mesh3d_procedural_lod_info(cw_node n, cw_procedural_lod_info *out) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  memset(out, 0, sizeof *out);
+  if (!m || !m->plod) return 0;
+  for (int l = 0; l < 8; l++) out->min_error[l] = l ? 1e30f : 0;
+  for (int i = 0; i < m->plod->count; i++) {
+    const cw__plod_chunk *c = &m->plod->chunks[i];
+    for (int l = 0; l < 8; l++) {
+      out->tris[l] += c->tris[l < c->levels ? l : CW_MAX(c->levels - 1, 0)];
+      if (l < c->levels) {
+        out->min_error[l] = fminf(out->min_error[l], c->error[l]);
+        out->max_error[l] = fmaxf(out->max_error[l], c->error[l]);
+      }
+    }
+    out->drawn_tris += c->tris[c->lod];
+  }
+  for (int l = 0; l < 8; l++)
+    if (out->min_error[l] > 1e29f) out->min_error[l] = 0;
+  out->chunks = m->plod->count;
+  return out->chunks;
+}
+
+int cw__mesh3d_chunks(cw_node n) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  return m && m->procedural && m->plod ? m->plod->count : 0;
+}
+
+bool cw__mesh3d_chunk_info(cw_node n, int chunk, cw__mesh_info *out) {
+  cw__mesh_info whole;
+  if (!cw__mesh3d_info(n, &whole)) return false;
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (!m->plod || chunk < 0 || chunk >= m->plod->count) return false;
+  if (!m->plod->root->visible) return false;
+  *out = whole;
+  out->obj = &m->plod->chunks[chunk].mesh->base;
+  out->lod_levels = m->plod->chunks[chunk].levels;
+  out->look_key = out->obj->id;
+  return true;
+}
+
+float cw__mesh3d_chunk_lod_error(cw_node n, int chunk, int level) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (!m || !m->plod || chunk < 0 || chunk >= m->plod->count) return 0;
+  const cw__plod_chunk *c = &m->plod->chunks[chunk];
+  return level <= 0 || level >= c->levels ? 0 : c->error[level];
+}
+
+void cw__mesh3d_set_chunk_lod(cw_node n, int chunk, int level) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (m && m->plod) cw__plod_set_level(m->plod, chunk, level);
 }
 
 /* ── lights ─────────────────────────────────────────────────────────── */
@@ -1176,6 +1277,17 @@ static void light_pre_render(cw_node n, void *data, double alpha) {
     cw_tree *t = cw_node_tree(n);
     if (t) cw__vfog_push_light(t, l->light, l->kind, l->shadow, l->fog_energy);
   }
+}
+
+uint64_t cw__light3d_shadow_key(cw_node n, bool *cascaded) {
+  light3d *l = cw_node_data_t(n, light3d_t);
+  if (cascaded) *cascaded = false;
+  if (!l || !l->light || !l->light->base.cast_shadow) return 0;
+  if (cascaded) *cascaded = l->kind == 0 && l->shadow_cascades > 0;
+  uint64_t k = mix_key(1469598103934665603ull, n.id);
+  k = mix_key(k, (uint64_t)l->kind);
+  if (l->light->shadow) k = mix_key(k, (uint64_t)l->light->shadow->map_width << 20 | (uint64_t)l->light->shadow->map_height);
+  return k | 1;
 }
 
 static const cw_prop light_props[] = {

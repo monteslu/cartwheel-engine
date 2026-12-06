@@ -44,6 +44,9 @@
  *                       simplification error stays within lod_error_px pixels
  *                       on screen); SPHERE and CYLINDER primitives have
  *                       built-in coarser tessellations picked the same way
+ *                       (and each chunk of a procedural mesh with
+ *                       cw_mesh3d_set_procedural_lod, render3d.h: a record
+ *                       a chunk, culled and queried on its own)
  *     lod_error_px      the screen-space error budget (1 pixel)
  *     impostors         far meshes with `impostor` set draw as octahedral
  *                       impostors (below)
@@ -53,13 +56,30 @@
  *                       occlusion or portal culled while a DirectionalLight3D
  *                       casts shadows; with an omni or spot light casting
  *                       shadows, casters are not culled at all
+ *     cull_held_casters (false) a game that holds its shadow maps
+ *                       (t3_renderer_set_shadow_hold) draws no map while they
+ *                       are held, so casters need not be kept for one: while
+ *                       the renderer holds its maps (set by a pass before the
+ *                       visibility pass), the maps hold the whole scene and
+ *                       every shadow light is as it was last frame (the same
+ *                       lights, maps of the same size; no cascaded sun),
+ *                       casters are culled as any mesh (frustum without the
+ *                       sweep, occlusion queries, portals). A frame that may
+ *                       draw the maps culls no caster at all (shadow_distance
+ *                       is not applied: the map it draws is the one held). If
+ *                       the hold is dropped after the cull, the casters are
+ *                       shown again before the first PREPASS or OPAQUE pass
+ *                       (stat held_unculled). A pass of the game's own that
+ *                       renders the scene with the hold off after the
+ *                       visibility pass sees them culled
  *     stats (read-only) meshes, static_meshes, visible, frustum_culled,
  *                       occlusion_culled, portal_culled, distance_culled,
  *                       queries (issued last frame), query_latency (frames
  *                       the last result took), lod_counts (vec4: meshes drawn
  *                       at LOD 0, 1, 2, 3 and coarser), impostors (drawn),
  *                       impostor_fading (drawn with their mesh, crossfading),
- *                       bvh_nodes, rooms_visible, cull_ms (CPU)
+ *                       bvh_nodes, rooms_visible, cull_ms (CPU),
+ *                       held_casters_culled, held_unculled
  *   MeshInstance3D gains:
  *     static            the mesh does not move: it joins the BVH (moving it
  *                       later is allowed; the BVH is refitted)
@@ -118,6 +138,8 @@ typedef struct cw_visibility_stats {
   int impostors, impostor_fading, impostor_atlases;
   int bvh_nodes, rooms, rooms_visible;
   float cull_ms;
+  int held_casters_culled; /* shadow casters culled under a held shadow map (cull_held_casters) */
+  int held_unculled;       /* of those, shown again because the hold was dropped after the cull */
 } cw_visibility_stats;
 /* The last frame's numbers (zero without a VisibilityManager). */
 void cw_visibility_get_stats(cw_tree *t, cw_visibility_stats *out);

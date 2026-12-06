@@ -45,6 +45,12 @@ bool cw__render3d_shadows_kept(cw_tree *t);
  * slice at a time under the loading screen), so no render may keep them as they stand (a held map, t3_renderer_set_shadow_hold,
  * would freeze a few casters for good) until a render of the whole scene has drawn them again (src/render/pipeline.c) */
 bool cw__render3d_shadows_partial(cw_tree *t);
+/* A light's shadow maps as they stand (0: it casts none): the node, its kind and its map size, so a change between frames
+ * shows (a held map of a new size is drawn again). cascaded: a cascaded sun (src/render/lighting_csm.c). */
+uint64_t cw__light3d_shadow_key(cw_node n, bool *cascaded);
+/* Before each PREPASS or OPAQUE pass (src/render/pipeline.c): casters the VisibilityManager culled under a held
+ * shadow map are shown again if the hold has been dropped since, so no map is drawn without them. */
+void cw__visibility_hold_check(cw_tree *t, t3_renderer *r);
 void cw__render3d_set_shadows_partial(cw_tree *t, bool partial);
 /* the scene's world matrices up to date, but the subtrees the game keeps itself (cw_render3d_set_world_static) */
 void cw__render3d_update_world(cw_tree *t, t3_scene *sc);
@@ -69,5 +75,11 @@ t3_camera *cw__render3d_view_camera(cw_node cam, int w, int h);
 float cw__mesh3d_lod_error(cw_node n, int level);
 /* Draw level `level` (clamped to the chain). */
 void cw__mesh3d_set_lod(cw_node n, int level);
+/* A procedural mesh drawn as chunks (cw_mesh3d_set_procedural_lod): how many (0: none), and each chunk as a mesh of
+ * its own: its info (the node's, with the chunk's object and levels), its levels' object-space errors, its level. */
+int cw__mesh3d_chunks(cw_node n);
+bool cw__mesh3d_chunk_info(cw_node n, int chunk, cw__mesh_info *out);
+float cw__mesh3d_chunk_lod_error(cw_node n, int chunk, int level);
+void cw__mesh3d_set_chunk_lod(cw_node n, int chunk, int level);
 
 #endif

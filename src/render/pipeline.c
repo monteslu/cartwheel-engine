@@ -1132,7 +1132,10 @@ static void shadow_guard_end(cw_pipeline *p, cw_tree *t) {
 
 static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
-  if ((r->d.phase == CW_PHASE_PREPASS || r->d.phase == CW_PHASE_OPAQUE) && ctx->renderer) shadow_guard(p, ctx->tree, ctx->renderer);
+  if ((r->d.phase == CW_PHASE_PREPASS || r->d.phase == CW_PHASE_OPAQUE) && ctx->renderer) {
+    shadow_guard(p, ctx->tree, ctx->renderer);
+    cw__visibility_hold_check(ctx->tree, ctx->renderer); /* (after the guard: it may drop the hold) */
+  }
   cw__pass_state_reset();
   if (CW_PROFILE_ON()) cw_profile_begin(cw__profile_name2("pass ", r->name));
   const char *lane = CW_PROFILE_ON() ? gpu_lane_name(p, r) : r->name;

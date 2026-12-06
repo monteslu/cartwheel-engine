@@ -9769,6 +9769,14 @@
      "doc": "Shadow casters' boxes are swept this far along the light."
     },
     {
+     "name": "cull_held_casters",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Cull shadow casters as any mesh while the shadow maps are held (t3_renderer_set_shadow_hold) and the shadow lights are unchanged: no map is drawn then. Shown again if the hold is dropped after the cull."
+    },
+    {
      "name": "meshes",
      "type": "int",
      "default": "0",
@@ -9887,6 +9895,22 @@
      "stored": false,
      "readonly": true,
      "doc": "CPU milliseconds of the visibility pass."
+    },
+    {
+     "name": "held_casters_culled",
+     "type": "int",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Shadow casters culled under a held shadow map (cull_held_casters)."
+    },
+    {
+     "name": "held_unculled",
+     "type": "int",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Of those, shown again because the hold was dropped after the cull."
     }
    ]
   },

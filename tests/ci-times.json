@@ -54,6 +54,8 @@
   "backdrop-env-water": 192,
   "terrain-coverage": 189,
   "occlusion-cull": 187,
+  "procedural-lod": 600,
+  "vis-held-casters": 600,
   "material-hook": 185,
   "director-shake": 183,
   "look-env-end-tone": 172,
@@ -494,6 +496,8 @@
   "web-pads": 0
  },
  "webgpu": {
+  "procedural-lod": 600,
+  "vis-held-casters": 600,
   "water-open-sea": 2060,
   "open-world-drive": 1726,
   "terrain-drive": 1147,

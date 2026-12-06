@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "cartwheel/debug.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/profile.h"
@@ -29,8 +30,10 @@ typedef struct vis_manager {
   int occlusion_interval, occlusion_requery_occluded;
   bool occlusion_guard;
   float lod_error_px, shadow_distance;
+  bool cull_held_casters;
   /* stats */
   int meshes, static_meshes, visible, frustum_culled, occlusion_culled, portal_culled, distance_culled;
+  int held_casters_culled, held_unculled;
   int queries, query_latency;
   float lod_counts[4];
   int impostors_drawn, impostor_fading, bvh_nodes, rooms_visible;
@@ -61,6 +64,7 @@ typedef struct fade_cache {
 
 typedef struct vrec {
   cw_node node;
+  int chunk;              /* a procedural LOD chunk of the node (cw_mesh3d_set_procedural_lod), -1 for the whole node */
   cw__mesh_vis *vis;
   t3_object *obj;
   int kind, lod_levels;
@@ -116,6 +120,9 @@ typedef struct vis_state {
   CW_ARRAY(vportal) portals;
   CW_ARRAY(room_frusta) rf;
   CW_ARRAY(t3_object *) hidden;
+  CW_ARRAY(t3_object *) held_hidden; /* casters hidden this frame under a held shadow map (cw__visibility_hold_check) */
+  uint64_t shadow_key;                /* the shadow lights as the last frame had them (cw__light3d_shadow_key) */
+  bool shadow_key_valid, held;
   CW_ARRAY(fade_cache *) faded; /* swapped in this frame: swapped back by the restore pass */
   CW_ARRAY(t3_object *) fade_lights; /* fade_draw's scratch: lights given FADE_LAYER for its render */
   vis_impostors *imp;
@@ -160,6 +167,7 @@ static void state_free(void *p) {
   for (int i = 0; i < s->rf.count; i++) cw_array_free(&s->rf.data[i].f);
   cw_array_free(&s->rf);
   cw_array_free(&s->hidden);
+  cw_array_free(&s->held_hidden);
   cw__vis_impostors_free(s->imp);
   if (s->box_prog) glDeleteProgram(s->box_prog);
   if (s->box_vbo) glDeleteBuffers(1, &s->box_vbo);
@@ -204,7 +212,13 @@ static bool collect_fn(cw_node n, void *u) {
   if (cw_node_get_type(n) && cw_node_type_is(cw_node_get_type(n), "MeshInstance3D")) {
     vrec r = { 0 };
     r.node = n;
+    int chunks = cw__mesh3d_chunks(n); /* a record a chunk: each culled, queried and given its level on its own */
+    r.chunk = chunks ? 0 : -1;
     cw_array_push(&s->recs, r);
+    for (int k = 1; k < chunks; k++) {
+      r.chunk = k;
+      cw_array_push(&s->recs, r);
+    }
   } else if (cw_node_data_t(n, room_t)) {
     cw_array_push(&s->rooms, (vroom){ .node = n });
   } else if (cw_node_data_t(n, portal_t)) {
@@ -242,7 +256,7 @@ static void rebuild_records(vis_state *s) {
 /* returns true when the drawn object changed (the BVH must be rebuilt) */
 static bool refresh_info(vrec *r) {
   cw__mesh_info info;
-  if (!cw__mesh3d_info(r->node, &info)) {
+  if (r->chunk >= 0 ? !cw__mesh3d_chunk_info(r->node, r->chunk, &info) : !cw__mesh3d_info(r->node, &info)) {
     bool had = r->obj != NULL;
     r->obj = NULL;
     return had;
@@ -584,13 +598,13 @@ static void classify_range(int begin, int end, int worker, void *u) {
       float d = fmaxf(dist - r->radius, 1e-3f);
       float budget = c->lod_budget * r->vis->lod_bias;
       for (int l = 1; l < r->lod_levels; l++) {
-        float px = cw__mesh3d_lod_error(r->node, l) * r->scale * c->proj_scale / d;
+        float px = (r->chunk >= 0 ? cw__mesh3d_chunk_lod_error(r->node, r->chunk, l) : cw__mesh3d_lod_error(r->node, l)) * r->scale * c->proj_scale / d;
         if (px <= budget) lod = l;
         else break;
       }
     }
     r->lod = lod;
-    if (r->vis->impostor) {
+    if (r->vis->impostor && r->chunk < 0) {
       float D = r->vis->impostor_distance, F = r->vis->impostor_fade;
       if (dist >= D) r->imp_alpha = 1;
       else if (F > 0 && dist > D - F) r->imp_alpha = (dist - (D - F)) / F;
@@ -999,6 +1013,39 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   }
   if (keep_casters) shadows = true;
 
+  /* a held shadow map (cull_held_casters): while the renderer holds its maps (t3_renderer_set_shadow_hold, set by a
+   * pass before this one) and every shadow light is as it was last frame (the same lights, maps of the same size: a
+   * held map that changes size is drawn again), this frame draws no shadow map, so the casters need not be kept for
+   * one: they are culled as any mesh is (frustum without the sweep, occlusion, portals). Not while the maps hold part
+   * of the scene (the warm-up's slices: the pipeline's shadow guard draws them whatever the hold), nor under a
+   * cascaded sun. If the hold is dropped after this cull, cw__visibility_hold_check shows the casters again before the
+   * first render that could draw a map. */
+  s->held = false;
+  if (mg->cull_held_casters && shadows && ctx->renderer) {
+    uint64_t key = 1;
+    bool csm = false;
+    for (int pass = 0; pass < 2; pass++) {
+      const cw_node *ls = pass ? s->local_lights.data : s->dir_lights.data;
+      int n = pass ? s->local_lights.count : s->dir_lights.count;
+      for (int i = 0; i < n; i++) {
+        bool c = false;
+        uint64_t k = cw_node_valid(ls[i]) ? cw__light3d_shadow_key(ls[i], &c) : 0;
+        key = (key ^ k) * 0x100000001B3ull;
+        csm |= c;
+      }
+    }
+    const char *tk = cw_test_env("CW_TEST_VIS_HELD_KEY"); /* 0: the light check off (a control) */
+    bool same = (tk && *tk && atoi(tk) == 0) || (s->shadow_key_valid && key == s->shadow_key);
+    s->held = t3_renderer_get_shadow_hold(ctx->renderer) && same && !csm && !cw__warm_partial && !cw__render3d_shadows_partial(ctx->tree);
+    s->shadow_key = key;
+    s->shadow_key_valid = true;
+  } else s->shadow_key_valid = false;
+  bool caster_rules = shadows; /* the shadow rules casters would have had (counted as held_casters_culled) */
+  if (s->held) shadows = keep_casters = false;
+  /* a frame that may draw the maps, with cull_held_casters on: the game holds what they draw, so they get every caster
+   * (shadow_distance's sweep would leave out casters outside it, and the held map would lack them for good) */
+  else if (mg->cull_held_casters && shadows) keep_casters = true;
+
   /* occlusion results from the frame before */
   if (mg->occlusion_cull) read_queries(s, mg->occlusion_wait);
 
@@ -1054,6 +1101,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   /* serial: glTF LODs, occlusion, impostors, hiding */
   cw__vis_impostors_begin_frame(s->imp);
   cw_array_clear(&s->hidden);
+  cw_array_clear(&s->held_hidden);
   for (int i = 0; i < s->recs.count; i++) {
     vrec *r = &s->recs.data[i];
     r->want_query = false;
@@ -1088,6 +1136,10 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
       r->vis->lod = -1;
       r->obj->visible = false;
       cw_array_push(&s->hidden, r->obj);
+      if (s->held && caster_rules && r->cast_shadow) {
+        s->stats.held_casters_culled++;
+        cw_array_push(&s->held_hidden, r->obj);
+      }
       continue;
     }
     /* drawn */
@@ -1111,6 +1163,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
           r->vis->lod = 100;
           r->obj->visible = false;
           cw_array_push(&s->hidden, r->obj);
+          if (s->held && caster_rules && r->cast_shadow) cw_array_push(&s->held_hidden, r->obj);
           continue;
         }
         s->stats.impostor_fading++;
@@ -1124,7 +1177,8 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
       if (r->kind == CW__MESH_GLTF) {
         cw_gltf_instance_auto_lod(r->obj, ctx->camera, (float)ctx->height, mg->lod_error_px * cw__quality_lod_bias() * r->vis->lod_bias);
         r->lod = cw_gltf_instance_lod(r->obj);
-      } else cw__mesh3d_set_lod(r->node, r->lod);
+      } else if (r->chunk >= 0) cw__mesh3d_set_chunk_lod(r->node, r->chunk, r->lod);
+      else cw__mesh3d_set_lod(r->node, r->lod);
     }
     r->vis->lod = r->lod;
     s->stats.lod_counts[CW_CLAMP(r->lod, 0, 3)]++;
@@ -1505,6 +1559,7 @@ static void restore_exec(cw_pass_ctx *ctx, void *u) {
   for (int i = 0; i < s->hidden.count; i++) s->hidden.data[i]->visible = true;
   fade_restore(s);
   cw_array_clear(&s->hidden);
+  cw_array_clear(&s->held_hidden);
   /* publish the stats on the manager */
   vis_manager *m = s->mgr;
   if (!m) return;
@@ -1524,6 +1579,18 @@ static void restore_exec(cw_pass_ctx *ctx, void *u) {
   m->bvh_nodes = st->bvh_nodes;
   m->rooms_visible = st->rooms_visible;
   m->cull_ms = st->cull_ms;
+  m->held_casters_culled = st->held_casters_culled;
+  m->held_unculled = st->held_unculled;
+}
+
+void cw__visibility_hold_check(cw_tree *t, t3_renderer *r) {
+  vis_state *s = t ? cw_tree_slot(t, "visibility") : NULL;
+  if (!s || !s->held_hidden.count || t3_renderer_get_shadow_hold(r)) return;
+  const char *e = cw_test_env("CW_TEST_VIS_HELD_UNSAFE"); /* 1: leave them hidden (the gate's control: the map must lose them) */
+  if (e && *e && atoi(e) == 1) return;
+  for (int i = 0; i < s->held_hidden.count; i++) s->held_hidden.data[i]->visible = true;
+  s->stats.held_unculled += s->held_hidden.count;
+  cw_array_clear(&s->held_hidden);
 }
 
 /* A split-screen view omits PRESENT; restore before the next view's GI,
@@ -1544,9 +1611,13 @@ bool cw_visibility_drawn(cw_node mesh) {
   cw_tree *t = cw_node_tree(mesh);
   vis_state *s = t ? cw_tree_slot(t, "visibility") : NULL;
   if (!s || !s->ran) return true;
+  bool found = false; /* (a procedural LOD mesh: drawn if any chunk is) */
   for (int i = 0; i < s->recs.count; i++)
-    if (s->recs.data[i].node.id == mesh.id) return s->recs.data[i].drawn != 0;
-  return true;
+    if (s->recs.data[i].node.id == mesh.id) {
+      if (s->recs.data[i].drawn) return true;
+      found = true;
+    }
+  return !found;
 }
 
 static void add_passes(cw_tree *t) {
@@ -1603,6 +1674,7 @@ static const cw_prop mgr_props[] = {
   CW_PROP_FIELD_RANGE(vis_manager, lod_error_px, CW_T_FLOAT, 0, 1000, "LOD error budget in pixels."),
   MF(impostors, CW_T_BOOL, "Draw far meshes with `impostor` set as octahedral impostors."),
   CW_PROP_FIELD_RANGE(vis_manager, shadow_distance, CW_T_FLOAT, 0, 1e6, "Shadow casters' boxes are swept this far along the light."),
+  MF(cull_held_casters, CW_T_BOOL, "Cull shadow casters as any mesh while the shadow maps are held (t3_renderer_set_shadow_hold) and the shadow lights are unchanged: no map is drawn then. Shown again if the hold is dropped after the cull."),
   MS(meshes, CW_T_INT, "MeshInstance3D nodes considered last frame."),
   MS(static_meshes, CW_T_INT, "Of those, static (in the BVH)."),
   MS(visible, CW_T_INT, "Drawn (as a mesh or an impostor)."),
@@ -1618,6 +1690,8 @@ static const cw_prop mgr_props[] = {
   MS(bvh_nodes, CW_T_INT, "BVH nodes visited."),
   MS(rooms_visible, CW_T_INT, "Rooms the camera sees into."),
   MS(cull_ms, CW_T_FLOAT, "CPU milliseconds of the visibility pass."),
+  MS(held_casters_culled, CW_T_INT, "Shadow casters culled under a held shadow map (cull_held_casters)."),
+  MS(held_unculled, CW_T_INT, "Of those, shown again because the hold was dropped after the cull."),
   CW_PROP_END,
 };
 
