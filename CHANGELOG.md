@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.110.1 (2026-12-06)
+
+### Fixed
+
+- **Triangle culling keeps its tile spheres when draw ranges change** (three.c v0.187.48): the spheres are made once for a geometry's whole index and kept on it, so a mesh whose level of detail switches between geometries or ranges finds them made; v0.110.0 made them for each draw range in a table that filled and was cleared, making them again on the CPU and in the vertex arena. The same pictures.
+
 ## v0.110.0 (2026-12-06)
 
 ### Changed
