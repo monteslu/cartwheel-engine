@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.107.1 (2026-12-06)
+
+### Changed
+
+- **WebGPU: InstancedMeshes partly in view draw only their instances in view** (three.c v0.187.45 and v0.187.46, `t3__instance_runs`): blocks of consecutive instances are tested against the view (a shadow cascade's cull box for its map) and, for blocks of 8 or more, against the occlusion culling depth (PostProcess `occlusion_cull`); the instances in view draw as one run (a second only around more than 32,768 hidden triangles), each instance in its place with its own instance index, so the picture is the same to the bit. RDNA3's Vulkan driver (Mesa's RADV) does not cull triangles in the vertex stage as its GL driver does, so on WebGPU every instance out of view cost its whole vertex and primitive work. Slop New York's route on an RX 7600M XT at fixed clocks in Chromium: GPU 7.40 to 7.29 ms a frame, frame 8.09 to 8.03 ms; its route frames 300 to 4150 byte for byte on WebGPU (reference `T3_TEST_INSTANCE_RUNS=0`; the control `=2`, the spheres shrunk, differs on every frame) and GL, Ember Throne and Erosion runs byte for byte. GL draws every instance as before.
+- three.c v0.187.46 (was v0.187.44).
+
 ## v0.107.0 (2026-12-06)
 
 ### Added
