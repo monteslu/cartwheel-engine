@@ -18,6 +18,8 @@ extern bool cw__warm_partial;
 /* the app's scene exposure in any form (cw_pipeline_set_scene_exposure, its texture, the roll-off), and the GPU parts of it */
 #define CW__SE_GPU(p) ((p)->se_tex != NULL || (p)->se_max > (p)->se_knee)
 #define CW__SE_ANY(p) ((p)->se_on || CW__SE_GPU(p))
+/* the local highlight compression (cw_pipeline_set_scene_highlight_compression) */
+#define CW__HC_ON(p) ((p)->hc_pivot > 0 && (p)->hc_ratio < 1)
 /* CW_TEST_PARTIAL_HOLD=probe|both: probe captures do not wait for shadow maps of the whole scene (src/render/pipeline.c) */
 bool cw__partial_hold_probe_off(void);
 const char *cw__programs_fix_command(void);
@@ -214,6 +216,13 @@ struct cw_pipeline {
   const cw_rt *se_tex;
   int se_decode;
   float se_knee, se_max;
+  /* cw_pipeline_set_scene_highlight_compression (on while CW__HC_ON): its values, and the half-size log brightest channel this
+   * frame's bloom first level (in its alpha, hc_ch 3) or "highlight_base" pass (hc_ch 0) wrote for the tonemap pass
+   * (hc_base_frame: the frame it was written; hc_keep: bloom's level, which the tonemap pass releases) */
+  float hc_pivot, hc_ratio, hc_edge, hc_sat;
+  const cw_rt *hc_base, *hc_keep;
+  uint64_t hc_base_frame;
+  int hc_ch;
   const cw_rt *bloom_glow;   /* fuse_bloom: bloom's glow, released by the tonemap pass */
   float bloom_texel[2], bloom_norm;
   /* backdrops (src/render/backdrop.c, cartwheel/backdrop.h): bd_frame renders this frame's pictures at the start of

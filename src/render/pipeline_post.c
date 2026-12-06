@@ -26,14 +26,29 @@
 #include "pipeline_post_wgsl.h"
 
 /* a program for this run's backend, from pieces (GLSL or WGSL) */
+static const char *prog_src_last; /* (prog_of's last source) */
 static unsigned prog_of(const char *name, const char *g1, const char *g2, const char *g3, const char *w1, const char *w2,
                         const char *w3) {
   static char buf[32768];
   bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
   snprintf(buf, sizeof buf, "%s%s%s", wg ? (w1 ? w1 : "") : (g1 ? g1 : ""), wg ? (w2 ? w2 : "") : (g2 ? g2 : ""),
            wg ? (w3 ? w3 : "") : (g3 ? g3 : ""));
+  prog_src_last = buf;
   return wg ? cw_pass_program_wgsl(name, buf) : cw_pass_program(name, buf);
 }
+/* bloom's first-level programs' sources, kept for their twins that also write the highlight compression's base
+ * (hc_twin, below) */
+static struct { unsigned prog, twin; char *src; } kept_src[8];
+static void keep_src(unsigned prog, const char *src) {
+  if (!prog) return;
+  for (int i = 0; i < 8; i++)
+    if (!kept_src[i].prog) {
+      kept_src[i].prog = prog, kept_src[i].src = strdup(src);
+      return;
+    }
+}
+static unsigned hc_twin(unsigned prog);
+static bool hc_own_pass_test(void);
 
 /* WebGPU: the projection's z rows, which turn the linear depth back into
  * GL's window depth (a no-op uniform on GL) */
@@ -1234,10 +1249,12 @@ static void plain_bloom_programs(void) {
                       "textureSampleLevel(u_src, cw_linear, p, 0.0).rgb");
   snprintf(w, sizeof w, "%s%s", wd, WGSL_BL_PREFILTER);
   bl_down_pl_prog = prog_of("bloom.down+plain", GLSL_COMMON, BL_PREFILTER, gd, WGSL_COMMON, w, NULL);
+  keep_src(bl_down_pl_prog, prog_src_last);
   char *g4 = swap_all(BL_DOWN4_FS, ".rgb * u_pre.rgb)", ".rgb)");
   char *w4 = swap_all(WGSL_BL_DOWN4, ".rgb * u.u_pre.rgb)", ".rgb)");
   snprintf(w, sizeof w, "%s%s", w4, WGSL_BL_PREFILTER);
   bl_down4_pl_prog = prog_of("bloom.down4+plain", GLSL_COMMON, BL_PREFILTER, g4, WGSL_COMMON, w, NULL);
+  keep_src(bl_down4_pl_prog, prog_src_last);
   char *gc = swap_all(BL_COMP_FS, "c.rgb *= u_pre.rgb;", "");
   char *wc = swap_all(WGSL_BL_COMP, "vec4f(c0.rgb * u.u_pre.rgb, c0.a)", "c0");
   snprintf(w, sizeof w, "%s%s", wc, WGSL_BL_PREFILTER);
@@ -1336,8 +1353,10 @@ static void se_bloom_programs(void) {
     snprintf(fns, sizeof fns, SE_WGSL_FMT, 2, "");
     snprintf(buf, sizeof buf, "%s%s%s%s", WGSL_COMMON, BL_DOWN_SE_WGSL, WGSL_BL_PREFILTER, fns);
     bl_down_se_prog = cw_pass_program_wgsl("bloom.down+exposure", buf);
+    keep_src(bl_down_se_prog, buf);
     snprintf(buf, sizeof buf, "%s%s%s%s", WGSL_COMMON, BL_DOWN4_SE_WGSL, WGSL_BL_PREFILTER, fns);
     bl_down4_se_prog = cw_pass_program_wgsl("bloom.down4+exposure", buf);
+    keep_src(bl_down4_se_prog, buf);
     /* bloom.composite: u_src 1, u_bloom 2, the exposure texture 3 */
     char *a = swap_all(WGSL_BL_COMP, "u_pre: vec4f };", "u_pre: vec4f, u_se_p: vec4f };");
     char *b = swap_all(a, "vec4f(c0.rgb * u.u_pre.rgb, c0.a)", "vec4f(se_roll(c0.rgb * se_scale(u.u_pre.rgb)), c0.a)");
@@ -1349,8 +1368,10 @@ static void se_bloom_programs(void) {
   }
   snprintf(buf, sizeof buf, "%s%s%s%s", GLSL_COMMON, BL_PREFILTER, SE_GLSL, BL_DOWN_SE_GLSL);
   bl_down_se_prog = cw_pass_program("bloom.down+exposure", buf);
+  keep_src(bl_down_se_prog, buf);
   snprintf(buf, sizeof buf, "%s%s%s%s", GLSL_COMMON, BL_PREFILTER, SE_GLSL, BL_DOWN4_SE_GLSL);
   bl_down4_se_prog = cw_pass_program("bloom.down4+exposure", buf);
+  keep_src(bl_down4_se_prog, buf);
   char head[4096];
   snprintf(head, sizeof head, "out vec4 o;\n%s", SE_GLSL);
   char *a = swap_all(BL_COMP_FS, "out vec4 o;", head);
@@ -1379,6 +1400,7 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     char w[8192];
     snprintf(w, sizeof w, "%s%s", WGSL_BL_DOWN, WGSL_BL_PREFILTER);
     bl_down_prog = prog_of("bloom.down", GLSL_COMMON, BL_PREFILTER, BL_DOWN_FS, WGSL_COMMON, w, NULL);
+    keep_src(bl_down_prog, prog_src_last);
     bl_up_prog = prog_of("bloom.up", BL_UP_FS, NULL, NULL, WGSL_BL_UP, NULL, NULL);
     snprintf(w, sizeof w, "%s%s", WGSL_BL_COMP, WGSL_BL_PREFILTER);
     bl_comp_prog = prog_of("bloom.composite", GLSL_COMMON, BL_PREFILTER, BL_COMP_FS, WGSL_COMMON, w, NULL);
@@ -1388,6 +1410,7 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     char w[4096];
     snprintf(w, sizeof w, "%s%s", WGSL_BL_DOWN4, WGSL_BL_PREFILTER);
     bl_down4_prog = prog_of("bloom.down4", GLSL_COMMON, BL_PREFILTER, BL_DOWN4_FS, WGSL_COMMON, w, NULL);
+    keep_src(bl_down4_prog, prog_src_last);
   }
   if (light && !bl_down4_prog) light = false;
   if (!bl_down_prog || !bl_up_prog || !bl_comp_prog) return;
@@ -1401,8 +1424,12 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
   if (plain) plain_bloom_programs();
   if (plain && !(bl_down_pl_prog && bl_comp_pl_prog && (!light || bl_down4_pl_prog))) plain = false;
   bool pre_on = spl->se_on; /* (the CPU scale: the first level and the composite multiply by it) */
+  spl->hc_keep = NULL;
   bloom_plain_dbg = 0;
   cw_rt_format f = ctx->src->format == CW_RT_RGBA8 || ctx->src->format == CW__RT_RG11B10F ? ctx->src->format : CW_RT_RGBA16F;
+  /* the highlight compression (cw_pipeline_set_scene_highlight_compression) takes its base from the first level's alpha
+   * where the levels have one at half float (else the highlight_base pass makes it) */
+  bool hcb = CW__HC_ON(spl) && cw__caps.float_render && f == CW_RT_RGBA16F && !hc_own_pass_test();
   enum { MAXL = 10 };
   const cw_rt *down[MAXL] = { 0 }, *up[MAXL] = { 0 };
   /* render scale: at 2x the first level holds what the full frame held at
@@ -1425,7 +1452,14 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     if (pl_here) prog = i == 0 && light ? bl_down4_pl_prog : bl_down_pl_prog;
     if (i == 0 && se) prog = light ? bl_down4_se_prog : bl_down_se_prog, pl_here = false;
     if (pl_here) bloom_plain_dbg++;
-    if (i == 0 || (i == 1 && (light || se || (plain && pre_on)))) {
+    /* the highlight compression's base: the first level's twin writes it in its alpha (hc_twin) */
+    unsigned which = prog;
+    if (i == 0 && hcb) {
+      unsigned tw = hc_twin(prog);
+      if (tw) prog = tw;
+      else hcb = false;
+    }
+    if (i == 0 || (i == 1 && (light || se || (plain && pre_on) || hcb))) {
       cw_pass_use(prog);
       cw_pass_uniform1i(prog, "u_src", 0);
       bloom_thresh(prog, s);
@@ -1433,7 +1467,7 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_bind_target(ctx, down[i]);
     cw_pass_bind_texture(0, prev->tex);
     cw_pass_uniform2f(prog, "u_texel", 1.0f / (float)prev->w, 1.0f / (float)prev->h);
-    if (prog == bl_down_prog || prog == bl_down_se_prog || prog == bl_down_pl_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
+    if (which == bl_down_prog || which == bl_down_se_prog || which == bl_down_pl_prog) cw_pass_uniform1i(prog, "u_first", i == 0);
     if (!pl_here) {
       const float *pre = i == 0 && ctx->pipeline->se_on ? ctx->pipeline->se : (const float[3]){ 1, 1, 1 };
       cw_pass_uniform4f(prog, "u_pre", pre[0], pre[1], pre[2], 1);
@@ -1444,6 +1478,8 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     n++;
   }
   if (!n) return;
+  /* (the first level, with the base in its alpha, kept for the tonemap pass, which releases it) */
+  if (hcb) spl->hc_base = spl->hc_keep = down[0], spl->hc_base_frame = ctx->frame, spl->hc_ch = 3;
   if (skip > n - 1) skip = n - 1;
   /* up: up[i] = down[i] + tent(up[i + 1]); the coarsest is its own up */
   up[n - 1] = down[n - 1];
@@ -1468,7 +1504,7 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     pl->bloom_texel[1] = 1.0f / (float)up[skip]->h;
     pl->bloom_norm = 1.0f / (float)(n - skip);
     for (int i = 0; i < n; i++) {
-      if (down[i] != up[skip]) cw_pass_rt_release(ctx, down[i]);
+      if (down[i] != up[skip] && down[i] != spl->hc_keep) cw_pass_rt_release(ctx, down[i]);
       if (up[i] && up[i] != down[i] && up[i] != up[skip]) cw_pass_rt_release(ctx, up[i]);
     }
     return;
@@ -1498,7 +1534,7 @@ static void bloom_exec(cw_pass_ctx *ctx, void *u) {
     if (keep) cw__pass_copy(ctx, up[skip]->tex, keep);
   }
   for (int i = 0; i < n; i++) {
-    cw_pass_rt_release(ctx, down[i]);
+    if (down[i] != spl->hc_keep) cw_pass_rt_release(ctx, down[i]);
     if (up[i] && up[i] != down[i]) cw_pass_rt_release(ctx, up[i]);
   }
 }
@@ -1634,6 +1670,204 @@ static void exposure_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_fullscreen();
   cw_pass_rt_release(ctx, cur);
   pl->auto_exposure_tex = dst->tex;
+}
+
+/* ── the local highlight compression's neighbourhood (cw_pipeline_set_scene_highlight_compression) ──
+ * The frame's log2 brightest channel at half its size, each texel the log of a 4 x 4 block's mean (four bilinear reads at the
+ * block's inner corners), before bloom's prefilter and any scene exposure (the tonemap pass adds the exposure's log).
+ * With bloom on a half-float chain, bloom's first level writes it in its alpha (its twin program, hc_twin: the first
+ * level reads the frame there anyway; its alpha was unused), and the level is kept for the tonemap pass: no pass of its
+ * own (on WebGPU a small pass costs a 780M about 0.15 ms at 1080p whatever it does). Else the highlight_base pass
+ * draws it into a half-size target of its own. */
+static unsigned hc_down_prog;
+static const char *HC_DOWN_FS = S(
+  uniform sampler2D u_src;
+  uniform vec2 u_texel;
+  out vec4 o;
+  float hc_alpha() {
+    vec2 t = u_texel;
+    vec3 c = texture(u_src, v_uv + vec2(-t.x, -t.y)).rgb + texture(u_src, v_uv + vec2(t.x, -t.y)).rgb +
+             texture(u_src, v_uv + vec2(-t.x, t.y)).rgb + texture(u_src, v_uv + vec2(t.x, t.y)).rgb;
+    return clamp(log2(max(max(c.r, max(c.g, c.b)) * 0.25, 1e-7)), -24.0, 24.0);
+  }
+  void main() { o = vec4(hc_alpha(), 0.0, 0.0, 1.0); });
+static const char *WGSL_HC_ALPHA =
+    "fn hc_alpha(uv: vec2f) -> f32 {\n"
+    "  let t = u.u_texel;\n"
+    "  let c = textureSampleLevel(u_src, cw_linear, uv + vec2f(-t.x, -t.y), 0.0).rgb + textureSampleLevel(u_src, cw_linear, uv + vec2f(t.x, -t.y), 0.0).rgb +\n"
+    "          textureSampleLevel(u_src, cw_linear, uv + vec2f(-t.x, t.y), 0.0).rgb + textureSampleLevel(u_src, cw_linear, uv + vec2f(t.x, t.y), 0.0).rgb;\n"
+    "  return clamp(log2(max(max(c.r, max(c.g, c.b)) * 0.25, 1e-7)), -24.0, 24.0);\n"
+    "}\n";
+static const char *WGSL_HC_DOWN_HEAD =
+    "struct U { u_texel: vec2f };\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(1) var u_src: texture_2d<f32>;\n";
+static const char *WGSL_HC_DOWN_FS =
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f { return vec4f(hc_alpha(uv), 0.0, 0.0, 1.0); }\n";
+/* bloom's first level that also writes the base in its alpha: its source with its main renamed and a main that runs it
+ * and sets the alpha (built once a program; 0: no source kept for it) */
+static unsigned hc_twin(unsigned prog) {
+  for (int i = 0; i < 8; i++) {
+    if (kept_src[i].prog != prog) continue;
+    if (kept_src[i].twin) return kept_src[i].twin;
+    bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
+    const char *sig = "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f";
+    if (!strstr(kept_src[i].src, wg ? sig : "void main()")) return 0;
+    char *a = swap_all(kept_src[i].src, wg ? sig : "void main()", wg ? "fn bl_fs(pos: vec4f, uv: vec2f) -> vec4f" : "void bl_main()");
+    size_t n = strlen(a) + 4096;
+    char *b = malloc(n);
+    if (wg)
+      snprintf(b, n, "%s%s@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n"
+                     "  var r = bl_fs(pos, uv); r.a = hc_alpha(uv); return r;\n}\n", a, WGSL_HC_ALPHA);
+    else {
+      /* (GLSL: the hc_alpha of HC_DOWN_FS, after the program's own uniforms) */
+      const char *fn = strstr(HC_DOWN_FS, "float hc_alpha()"), *end = strstr(HC_DOWN_FS, "void main()");
+      snprintf(b, n, "%s%.*svoid main() { bl_main(); o.a = hc_alpha(); }\n", a, (int)(end - fn), fn);
+    }
+    kept_src[i].twin = wg ? cw_pass_program_wgsl("bloom.first+hc", b) : cw_pass_program("bloom.first+hc", b);
+    free(a), free(b);
+    return kept_src[i].twin;
+  }
+  return 0;
+}
+/* (in the tonemap pass: the pixel's brightest channel m, its log l at the curve's input; a pixel under the knee (pivot
+ * less half a stop) with no highlight in its block (the base at the pixel) is left as it is. Else its base, by joint
+ * bilateral upsampling of the half-size log: five bilinear reads, the pixel's and four 8 pixels away diagonally, each
+ * weighted by how near its log is to l (exp2(-(d / edge)^2): reads across a highlight's rim count little; none near: l
+ * itself), held within a third of the edge of l (so a rim's base never strays far from the pixel's own: no halo).
+ * The exposure's log added to every read. Then the base's stops over the pivot kept by ratio, with a soft knee a stop
+ * wide, the pixel scaled by what its base lost and its colour's ratios to m raised to 1 + saturation x w (w: the stops
+ * it lost, or near a brighter highlight that one's, as far as the pixel is from the darkest read to the brightest; full
+ * from 2.5 stops; ramped in over the knee's lower half, fz, so nothing jumps where the pass leaves a pixel alone).
+ * A pixel well under the brightest read round it (an edge's antialiasing, which mixes a little of a highlight many
+ * times brighter into the dark beside it) has the part over its base taken as that highlight's and brought down as
+ * the highlight is. u_hc: log2 pivot, ratio, 1 / edge stops, 1 (the exposure's log in); u_hc_t: the base's size, the
+ * saturation, the hold; u_hc_ch: 1 when the base is in alpha, the edge stops) */
+static const char *HC_GLSL =
+    "uniform vec4 u_hc;\nuniform vec4 u_hc_t;\nuniform vec4 u_hc_ch;\nuniform sampler2D u_hc_base;\n"
+    "float hc_at(vec2 p) { vec4 v = textureLod(u_hc_base, p, 0.0); return mix(v.r, v.a, u_hc_ch.x); }\n"
+    "float hc_g(float x) { return x <= -0.5 ? x : x >= 0.5 ? u_hc.y * x : x - (1.0 - u_hc.y) * (x + 0.5) * (x + 0.5) * 0.5; }\n"
+    "vec3 hc_apply(vec3 c, vec3 s) {\n"
+    "  float m = max(c.r, max(c.g, c.b)), y = m * toneMappingExposure;\n"
+    "  if (y <= u_hc_ch.z) return c;\n"
+    "  float l = log2(max(y, 1e-20));\n"
+    "  float e = log2(max(luma(s), 1e-20)) * u_hc.w + log2(max(toneMappingExposure, 1e-20));\n"
+    "  float hb = hc_at(v_uv) + e, hi = hb, fz = smoothstep(u_hc.x - 0.5, u_hc.x, max(l, hb));\n"
+    "  if (max(l, hi) <= u_hc.x - 0.5 && u_hc.z > 0.0) return c;\n"
+    "  vec2 t = 4.0 / u_hc_t.xy;\n"
+    "  float d0 = (hb - l) * u_hc.z, w0 = exp2(-d0 * d0), num = w0 * hb, den = w0, lo = hb;\n"
+    "  for (int k = 0; k < 4; k++) {\n"
+    "    float b = hc_at(v_uv + vec2(k == 1 || k == 3 ? 1.0 : -1.0, k < 2 ? -1.0 : 1.0) * t) + e, d = (b - l) * u_hc.z, w = exp2(-d * d);\n"
+    "    num += w * b, den += w, hi = max(hi, b), lo = min(lo, b);\n"
+    "  }\n"
+    "  float base = den > 1e-3 ? num / den : l;\n"
+    "  float x = clamp(base - l, -u_hc_t.w, u_hc_t.w) + l - u_hc.x, g = hc_g(x);\n"
+    "  float wl = smoothstep(u_hc_ch.y, 2.0 * u_hc_ch.y, hi - l), xh = hi - u_hc.x;\n"
+    "  float ex = fz * wl * max(y - exp2(base) * 1.25, 0.0), yo = (y - ex) * exp2(g - x) + ex * exp2(hc_g(xh) - xh);\n"
+    "  float sh = smoothstep(0.0, 2.5, xh - hc_g(xh));\n"
+    "  float k = 1.0 + u_hc_t.z * fz * max(smoothstep(0.0, 2.5, x - g), sh * smoothstep(0.0, 1.0, (l - lo) / max(hi - lo, 1e-3)));\n"
+    "  return pow(max(c, 0.0) / max(m, 1e-20), vec3(k)) * (m * yo / max(y, 1e-20));\n"
+    "}\n";
+static const char *HC_WGSL =
+    "@group(0) @binding(8) var u_hc_base: texture_2d<f32>;\n"
+    "fn hc_at(p: vec2f) -> f32 { let v = textureSampleLevel(u_hc_base, cw_linear, p, 0.0); return mix(v.r, v.a, u.u_hc_ch.x); }\n"
+    "fn hc_g(x: f32) -> f32 {\n"
+    "  if (x >= 0.5) { return u.u_hc.y * x; }\n"
+    "  if (x > -0.5) { return x - (1.0 - u.u_hc.y) * (x + 0.5) * (x + 0.5) * 0.5; }\n"
+    "  return x;\n"
+    "}\n"
+    "fn hc_apply(c: vec3f, s: vec3f, uv: vec2f) -> vec3f {\n"
+    "  let m = max(c.r, max(c.g, c.b)); let y = m * tm_exp;\n"
+    "  if (y <= u.u_hc_ch.z) { return c; }\n"
+    "  let l = log2(max(y, 1e-20));\n"
+    "  let e = log2(max(luma(s), 1e-20)) * u.u_hc.w + log2(max(tm_exp, 1e-20));\n"
+    "  let hb = hc_at(uv) + e; var hi = hb; let fz = smoothstep(u.u_hc.x - 0.5, u.u_hc.x, max(l, hb));\n"
+    "  if (max(l, hi) <= u.u_hc.x - 0.5 && u.u_hc.z > 0.0) { return c; }\n"
+    "  let t = 4.0 / u.u_hc_t.xy;\n"
+    "  let d0 = (hb - l) * u.u_hc.z; let w0 = exp2(-d0 * d0); var num = w0 * hb; var den = w0; var lo = hb;\n"
+    "  for (var k = 0; k < 4; k++) {\n"
+    "    let b = hc_at(uv + vec2f(select(-1.0, 1.0, k == 1 || k == 3), select(1.0, -1.0, k < 2)) * t) + e; let d = (b - l) * u.u_hc.z; let w = exp2(-d * d);\n"
+    "    num += w * b; den += w; hi = max(hi, b); lo = min(lo, b);\n"
+    "  }\n"
+    "  let base = select(l, num / den, den > 1e-3);\n"
+    "  let x = clamp(base - l, -u.u_hc_t.w, u.u_hc_t.w) + l - u.u_hc.x; let g = hc_g(x);\n"
+    "  let wl = smoothstep(u.u_hc_ch.y, 2.0 * u.u_hc_ch.y, hi - l); let xh = hi - u.u_hc.x;\n"
+    "  let ex = fz * wl * max(y - exp2(base) * 1.25, 0.0); let yo = (y - ex) * exp2(g - x) + ex * exp2(hc_g(xh) - xh);\n"
+    "  let sh = smoothstep(0.0, 2.5, xh - hc_g(xh));\n"
+    "  let k = 1.0 + u.u_hc_t.z * fz * max(smoothstep(0.0, 2.5, x - g), sh * smoothstep(0.0, 1.0, (l - lo) / max(hi - lo, 1e-3)));\n"
+    "  return pow(max(c, vec3f(0.0)) / max(m, 1e-20), vec3f(k)) * (m * yo / max(y, 1e-20));\n"
+    "}\n";
+/* CW_TEST_HC=skip (native test runs): the tonemap pass leaves the compression out (the base is still made); =noedge:
+ * no edge weight and no knee test, every pixel's base its neighbourhood's (a plain blur's halos); =noexp: the
+ * neighbourhood without the scene exposure's log (it no longer matches the pixel's). The gate highlight-compression's
+ * controls */
+static int hc_test(void) {
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_HC");
+    v = !e ? 0 : !strcmp(e, "skip") ? 1 : !strcmp(e, "noedge") ? 2 : !strcmp(e, "noexp") ? 3 : 0;
+  }
+  return v;
+}
+/* CW_TEST_HC_OWN=1 (native test runs): the base from the highlight_base pass even with bloom on (the gate compares it
+ * with bloom's) */
+static bool hc_own_pass_test(void) {
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_HC_OWN");
+    v = e && atoi(e);
+  }
+  return v;
+}
+static bool hc_base_active(const cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  return CW__HC_ON(ctx->pipeline) && cw__caps.float_render;
+}
+static void hc_base_exec(cw_pass_ctx *ctx, void *u) {
+  (void)u;
+  cw_pipeline *pl = ctx->pipeline;
+  if (!ctx->src) return;
+  /* (bloom's first level writes it: nothing to draw here) */
+  bool half = ctx->src->format != CW_RT_RGBA8 && ctx->src->format != CW__RT_RG11B10F;
+  if (ctx->settings->bloom && half && !hc_own_pass_test()) return;
+  if (!hc_down_prog) {
+    char w[4096];
+    snprintf(w, sizeof w, "%s%s%s", WGSL_HC_DOWN_HEAD, WGSL_HC_ALPHA, WGSL_HC_DOWN_FS);
+    hc_down_prog = prog_of("highlight_base", GLSL_COMMON, HC_DOWN_FS, NULL, WGSL_COMMON, w, NULL);
+  }
+  if (!hc_down_prog) return;
+  char key[32];
+  snprintf(key, sizeof key, "hc.base.%d", pl->view_i >= 0 ? pl->view_i : 0);
+  bool fresh;
+  const cw_rt *base = cw_pipeline_rt_persistent(pl, key, CW_MAX(1, (ctx->src->w + 1) / 2), CW_MAX(1, (ctx->src->h + 1) / 2), CW_RT_R16F, &fresh);
+  if (!base) return;
+  cw_pass_bind_target(ctx, base);
+  cw_pass_use(hc_down_prog);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  cw_pass_uniform1i(hc_down_prog, "u_src", 0);
+  cw_pass_uniform2f(hc_down_prog, "u_texel", 1.0f / (float)ctx->src->w, 1.0f / (float)ctx->src->h);
+  cw_pass_fullscreen();
+  pl->hc_base = base;
+  pl->hc_base_frame = ctx->frame;
+  pl->hc_ch = 0;
+}
+/* the compression's values for a tonemap program that carries it (unit 7, WebGPU binding 8: the base) */
+static void hc_uniforms(cw_pass_ctx *ctx, unsigned prog, int unit) {
+  cw_pipeline *pl = ctx->pipeline;
+  bool have = pl->hc_base && pl->hc_base_frame == ctx->frame;
+  cw_pass_bind_texture(unit, have ? pl->hc_base->tex : exposure_neutral());
+  cw_pass_uniform1i(prog, "u_hc_base", unit);
+  /* (no base this frame: every pixel its own base, the compression of its own luminance) */
+  float inv_edge = !have ? 1e4f : hc_test() == 2 ? 0.0f : 1.0f / pl->hc_edge;
+  cw_pass_uniform4f(prog, "u_hc", log2f(pl->hc_pivot), CW_CLAMP(pl->hc_ratio, 0.0f, 1.0f), inv_edge, hc_test() == 3 ? 0.0f : 1.0f);
+  float w = have ? (float)pl->hc_base->w : 1.0f, h = have ? (float)pl->hc_base->h : 1.0f;
+  /* (z: the saturation; w: how far a base may be from the pixel's own log, a third of the edge) */
+  cw_pass_uniform4f(prog, "u_hc_t", w, h, CW_CLAMP(pl->hc_sat, 0.0f, 2.0f), hc_test() == 2 ? 1e4f : pl->hc_edge / 3.0f);
+  /* (x: the base in alpha; y: the edge stops, from which a pixel under the brightest read round it is an edge's) */
+  bool alpha = have && pl->hc_ch == 3;
+  /* (z: under it (half a stop under the knee) a pixel is left as it is before any read: its block cannot lift it into the
+   * knee by enough to matter) */
+  cw_pass_uniform4f(prog, "u_hc_ch", alpha ? 1.0f : 0.0f, !have || hc_test() == 2 ? 1e4f : pl->hc_edge, hc_test() == 2 ? -1.0f : pl->hc_pivot * 0.5f, 0);
 }
 
 /* ── tonemap: exposure, tone curve, sRGB transfer ────────────────────── */
@@ -1953,7 +2187,7 @@ static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, cons
 static unsigned tm_variant(bool bloom, bool grade, bool lens, bool dist, bool aa, bool fog, const cw_pipeline *pl) {
   static unsigned progs[16];
   int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
-  if (pl && (pl->sg_glsl || CW__SE_ANY(pl))) return tm_variant_sg(bloom, grade, lens, dist, pl);
+  if (pl && (pl->sg_glsl || CW__SE_ANY(pl) || CW__HC_ON(pl))) return tm_variant_sg(bloom, grade, lens, dist, pl);
   if (aa || fog) return tm_cheap_variant(bloom, grade, lens, aa, fog);
   if (progs[k]) return progs[k];
   static const char *const names[16] = { "tonemap", "tonemap+bloom", "tonemap+grade", "tonemap+bloom+grade",
@@ -1998,39 +2232,51 @@ static unsigned tm_variant_sg(bool bloom, bool grade, bool lens, bool dist, cons
   int k = (bloom ? 1 : 0) | (grade ? 2 : 0) | (lens ? 4 : 0) | (dist ? 8 : 0);
   if (progs[k]) return progs[k];
   char name[96];
-  bool sg = pl->sg_glsl != NULL, se = CW__SE_ANY(pl), seg = CW__SE_GPU(pl);
-  snprintf(name, sizeof name, "tonemap%s%s%s%s%s%s%s", se ? "+exposure" : "", seg ? "+gpu" : "", sg ? "+scenegrade" : "", bloom ? "+bloom" : "", grade ? "+grade" : "",
-           lens ? "+lens" : "", dist ? "+dist" : "");
+  bool sg = pl->sg_glsl != NULL, se = CW__SE_ANY(pl), seg = CW__SE_GPU(pl), hc = CW__HC_ON(pl);
+  snprintf(name, sizeof name, "tonemap%s%s%s%s%s%s%s%s", se ? "+exposure" : "", seg ? "+gpu" : "", hc ? "+hc" : "", sg ? "+scenegrade" : "", bloom ? "+bloom" : "",
+           grade ? "+grade" : "", lens ? "+lens" : "", dist ? "+dist" : "");
   bool skip = !sg || scene_grade_skip_test();
   if (scene_exposure_skip_test()) se = seg = false;
+  /* the compression in the scene's read, after the exposure and before the roll-off (hc_apply: the colour and the scale) */
+  bool hcin = hc && hc_test() != 1;
   static char buf[65536];
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
-    static char head[4096], fs[1024], tail[512];
+    static char head[4096], fs[1024], tail[1024];
     swap_once(head, sizeof head, WGSL_TM_FUSED_HEAD, "u_frame: i32 };",
-              dist ? "u_frame: i32, u_dp: vec4f, u_dsoft: vec4f, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f };"
-                   : "u_frame: i32, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f };");
+              dist ? "u_frame: i32, u_dp: vec4f, u_dsoft: vec4f, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f, u_hc: vec4f, u_hc_t: vec4f, u_hc_ch: vec4f };"
+                   : "u_frame: i32, u_sg0: vec4f, u_sg1: vec4f, u_pre: vec4f, u_se_p: vec4f, u_hc: vec4f, u_hc_t: vec4f, u_hc_ch: vec4f };");
     /* (the exposure texture at binding 7, unit 6) */
     static char sefns[4096];
     if (seg) snprintf(sefns, sizeof sefns, SE_WGSL_FMT, 7, "");
     else sefns[0] = 0;
     const char *fsrc = dist ? swap_once(fs, sizeof fs, WGSL_TM_FUSED_FS, "textureSampleLevel(u_src, cw_linear, uv, 0.0)", "distort_src(uv)")
                             : WGSL_TM_FUSED_FS;
-    snprintf(tail, sizeof tail, "%s%s%s", !se ? "" : seg ? "c = vec4f(q16(se_roll(c.rgb * se_scale(u.u_pre.rgb))), c.a);\n" : "c = vec4f(q16(c.rgb * u.u_pre.rgb), c.a);\n", bloom ? "c = fuse_bloom(c, uv);\n" : "",
+    /* (with the compression: the scale, bloom's composite, the compression, then the roll-off) */
+    const char *rd = hcin ? (!se ? "let s_ = vec3f(1.0);\n" : seg ? "let s_ = se_scale(u.u_pre.rgb); c = vec4f(q16(c.rgb * s_), c.a);\n"
+                                                         : "let s_ = u.u_pre.rgb; c = vec4f(q16(c.rgb * s_), c.a);\n")
+                     : !se ? "" : seg ? "c = vec4f(q16(se_roll(c.rgb * se_scale(u.u_pre.rgb))), c.a);\n" : "c = vec4f(q16(c.rgb * u.u_pre.rgb), c.a);\n";
+    const char *hcw = !hcin ? "" : seg ? "c = vec4f(q16(se_roll(hc_apply(c.rgb, s_, uv))), c.a);\n" : "c = vec4f(q16(hc_apply(c.rgb, s_, uv)), c.a);\n";
+    snprintf(tail, sizeof tail, "%s%s%s%s", rd, bloom ? "c = fuse_bloom(c, uv);\n" : "", hcw,
              skip ? "" : "c = vec4f(q16(cw_scene_grade(c.rgb, uv)), c.a);\n");
-    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s%s\n%s%s%s%s", head, WGSL_COMMON, WGSL_BL_PREFILTER, cw__fuse_round_wgsl(),
-             WGSL_FUSE_BLOOM_GRADE, WGSL_FUSE_LENS, WGSL_TM_FNS, sefns, sg ? pl->sg_wgsl : "", dist ? TM_DIST_WGSL : "", fsrc, tail, WGSL_TM_FUSED_CURVES);
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s%s%s\n%s%s%s%s", head, WGSL_COMMON, WGSL_BL_PREFILTER, cw__fuse_round_wgsl(),
+             WGSL_FUSE_BLOOM_GRADE, WGSL_FUSE_LENS, WGSL_TM_FNS, sefns, hcin ? HC_WGSL : "", sg ? pl->sg_wgsl : "", dist ? TM_DIST_WGSL : "", fsrc, tail,
+             WGSL_TM_FUSED_CURVES);
     size_t n = strlen(buf);
     snprintf(buf + n, sizeof buf - n, "%s  var o = vec4f(x, 1.0);\n%s  return o;\n}\n", grade ? "x = fuse_grade(x);\n" : "",
              lens ? "o = fuse_lens(o, uv, pos);\n" : "");
     return progs[k] = cw_pass_program_wgsl(name, buf);
   }
-  char in[256];
-  snprintf(in, sizeof in, "%s%s%s", !se ? "" : seg ? "c.rgb = q16(se_roll(c.rgb * se_scale(u_pre.rgb)));" : "c.rgb = q16(c.rgb * u_pre.rgb);", bloom ? " c = fuse_bloom(c);" : "", skip ? "" : " c = vec4(q16(cw_scene_grade(c.rgb, v_uv)), c.a);");
+  char in[512];
+  const char *rd = hcin ? (!se ? "vec3 s_ = vec3(1.0);" : seg ? "vec3 s_ = se_scale(u_pre.rgb); c.rgb = q16(c.rgb * s_);"
+                                                       : "vec3 s_ = u_pre.rgb; c.rgb = q16(c.rgb * s_);")
+                   : !se ? "" : seg ? "c.rgb = q16(se_roll(c.rgb * se_scale(u_pre.rgb)));" : "c.rgb = q16(c.rgb * u_pre.rgb);";
+  const char *hcg = !hcin ? "" : seg ? " c.rgb = q16(se_roll(hc_apply(c.rgb, s_)));" : " c.rgb = q16(hc_apply(c.rgb, s_));";
+  snprintf(in, sizeof in, "%s%s%s%s", rd, bloom ? " c = fuse_bloom(c);" : "", hcg, skip ? "" : " c = vec4(q16(cw_scene_grade(c.rgb, v_uv)), c.a);");
   snprintf(buf, sizeof buf, "#define TM_SRC %s\n#define TM_FUSED_IN %s\n#define TM_FUSED_OUT %s\n#define TM_FUSED_LENS %s\n%s%s%s%s%s%s%s%s"
-           "uniform vec4 u_sg0;\nuniform vec4 u_sg1;\nuniform vec4 u_pre;\n%s%s\n%s",
+           "uniform vec4 u_sg0;\nuniform vec4 u_sg1;\nuniform vec4 u_pre;\n%s%s%s\n%s",
            dist ? "distort_src(v_uv)" : "texture(u_src, v_uv)", in, grade ? "x = fuse_grade(x);" : "", lens ? "o = fuse_lens(o);" : "",
            cw__fusion_raw() ? "#define FUSE_RAW 1\n" : "", GLSL_COMMON, BL_PREFILTER, TM_FS, FUSE_ROUND, FUSE_FS, FUSE_LENS,
-           dist ? TM_DIST_GLSL : "", seg ? SE_GLSL : "", sg ? pl->sg_glsl : "", TM_MAIN);
+           dist ? TM_DIST_GLSL : "", seg ? SE_GLSL : "", hcin ? HC_GLSL : "", sg ? pl->sg_glsl : "", TM_MAIN);
   return progs[k] = cw_pass_program(name, buf);
 }
 
@@ -2054,7 +2300,7 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
   unsigned lut = grade ? cw__lut_texture(s->grade_lut, &n, dmin, dmax) : 0;
   if (grade && !lut) grade = false;
   bool aa = pl->fuse_aa_tm, fog = pl->fuse_fog_tm;
-  if (pl->sg_glsl || CW__SE_ANY(pl)) aa = fog = false; /* (plan_fusion fuses neither with a scene grade or exposure) */
+  if (pl->sg_glsl || CW__SE_ANY(pl) || CW__HC_ON(pl)) aa = fog = false; /* (plan_fusion fuses neither with a scene grade or exposure) */
   unsigned prog = tm_variant(bloom, grade, lens, dist, aa, fog, pl);
   if (!prog) return;
   const cw_rt *dbuf = dist ? cw__fx_take_distortion(ctx->tree) : NULL;
@@ -2095,6 +2341,8 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
   }
   /* unit 6 (WebGPU binding 7): the app's exposure texture (cw_pipeline_set_scene_exposure_texture) */
   if (CW__SE_GPU(pl) && !scene_exposure_skip_test()) se_uniforms(pl, prog, 6);
+  /* unit 7 (WebGPU binding 8): the highlight compression's neighbourhood (cw_pipeline_set_scene_highlight_compression) */
+  if (CW__HC_ON(pl) && hc_test() != 1) hc_uniforms(ctx, prog, 7);
   if (pl->sg_glsl) {
     cw_pass_uniform4f(prog, "u_sg0", pl->sg_params[0], pl->sg_params[1], pl->sg_params[2], pl->sg_params[3]);
     cw_pass_uniform4f(prog, "u_sg1", pl->sg_params[4], pl->sg_params[5], pl->sg_params[6], pl->sg_params[7]);
@@ -2117,6 +2365,11 @@ static void tonemap_exec(cw_pass_ctx *ctx, void *u) {
   if (grade && cw_gpu_backend() != CW_GPU_WEBGPU) {
     glBindTexture(GL_TEXTURE_3D, 0);
     glActiveTexture(GL_TEXTURE0);
+  }
+  /* bloom's first level, kept for the highlight compression's base */
+  if (pl->hc_keep) {
+    if (pl->hc_keep != pl->bloom_glow) cw_pass_rt_release(ctx, pl->hc_keep);
+    pl->hc_keep = NULL;
   }
   if (pl->bloom_glow) {
     cw_pass_rt_release(ctx, pl->bloom_glow);
@@ -2983,6 +3236,8 @@ void cw__pipeline_add_builtin_passes(cw_pipeline *p) {
                                            .active = motion_blur_active, .execute = motion_blur_exec, .webgpu = true });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "exposure", .phase = CW_PHASE_POST, .order = 290, .reads = CW_RES_COLOR,
                                            .active = exposure_active, .execute = exposure_exec, .webgpu = true });
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "highlight_base", .phase = CW_PHASE_POST, .order = 295, .reads = CW_RES_COLOR,
+                                           .active = hc_base_active, .execute = hc_base_exec, .webgpu = true });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "bloom", .phase = CW_PHASE_POST, .order = 300,
                                            .reads = CW_RES_COLOR, .writes = CW_RES_COLOR,
                                            .active = bloom_active, .execute = bloom_exec, .webgpu = true });

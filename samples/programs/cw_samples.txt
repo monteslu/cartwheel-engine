@@ -399,3 +399,5 @@ standard+l1001+xgi_gimrt
 standard+vcol+instbig+shadow+senv+icol+l1001+xcluster_plain_gi_gimrt
 standard+vcol+instbig+shadow+senv+icol+l1001+xcluster_gi_gimrt
 standard+vcol+instbig+shadow+senv+icol+l1001+xgi_gimrt
+standard+map+rep+nearest+l0111+xplain
+standard+map+rep+nearest+l0111

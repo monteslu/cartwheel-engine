@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.108.0 (2026-12-06)
+
+### Added
+
+- **Local highlight compression** (`cw_pipeline_set_scene_highlight_compression(p, pivot, ratio, edge_stops, saturation)`, pipeline.h, `CW_HAS_SCENE_HIGHLIGHT_COMPRESSION`): bright regions are brought down into the tone curve's range while the texture inside them keeps its contrast and the colour stays the surface's, so a pool of sun many times white on a sandy floor keeps its grain and its sand colour instead of clipping to white or flattening to cream under a roll-off. Each pixel's brightest channel, in log2 at the curve's input, splits into its neighbourhood's base and the detail above it; over `pivot` the base keeps `ratio` of its stops (soft knee a stop wide), the detail is kept and the channels are scaled alike; a pixel under the knee with no highlight beside it is left as it is. The neighbourhood is the frame's log brightest channel at half size, in the alpha of bloom's first level (or one small `highlight_base` pass without bloom), read by joint bilateral upsampling from five reads with the base held near the pixel's own, so a rim is compressed as its middle; an edge's antialiasing that mixes a little of a highlight into the dark beside it is brought down as the highlight is (no pale outline). `saturation` (0 to 2) raises the compressed colour's ratios to its brightest channel by the stops the region lost, so light that clips whiter than the lit surface (a white sun on sand) does not read as a grey decal; a region just over the pivot keeps its colour. Runs after bloom's composite and before the scene grade and the curve; works with the scene exposure, its 1 x 1 texture and the highlight roll-off (which then runs after the compression). For Erosion: pivot 3, ratio 0.05, edge 1, saturation 2 (its sunlit walls unchanged). Off by default: a pipeline without it draws as before, byte for byte (four samples against v0.106.0's builds, GL and WebGPU). Cost on a 780M at 1080p (Erosion High, its settings): about 0.08 ms a frame on WebGPU and GL (6-round A/B; the tonemap pass 0.07 ms more by pass timers).
+- `samples/highlight_compression`: a beam about thirty times white on a sandy floor beside a wall; gate `highlight-compression` (GL and WebGPU: grain kept, no bright rim, the dim floor unchanged, the pool's colour the lit sand's, the exposure texture's picture the same; controls `CW_TEST_HC=skip`, `CW_TEST_HC=noedge`, `CW_TEST_HC=noexp`, `HC_SAT=0`, a pivot under the floor).
+
 ## v0.107.1 (2026-12-06)
 
 ### Changed

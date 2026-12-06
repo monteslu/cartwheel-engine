@@ -646,7 +646,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * them draws colour but a bloom whose composite is fused there too), one full-frame blend fewer. With bloom (Low) the
    * glow is gathered from the scene before the fog, the composite adds it after */
   /* (only in a run that drew its own view: split screen's shared post has no one camera or depth for it) */
-  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && cw__quality_fused_post() &&
+  if (own_view && !p->fuse_fog && fg >= 0 && tm >= 0 && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && !CW__HC_ON(p) && cw__quality_fused_post() &&
       fx_post_adjacent_but(p, fg, tm, p->fuse_bloom ? bl : -1)) {
     p->fuse_fog_tm = true;
     fuse_off(p, fg);
@@ -655,7 +655,7 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
    * scene (a display luma approximated from each read), one full-frame pass fewer. With bloom's composite fused in
    * (Low) each read FXAA blends takes the glow at the pixel (the glow is smooth over FXAA's few pixels). Not with the
    * distortion fused in (FXAA reads its neighbours, which it would have to be worked out for too) */
-  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && cw__quality_fused_post() &&
+  if (tm >= 0 && aa >= 0 && s->aa == CW_AA_FXAA && !p->fuse_distort && !p->sg_glsl && !CW__SE_ANY(p) && !CW__HC_ON(p) && cw__quality_fused_post() &&
       post_adjacent(p, tm, aa)) {
     p->fuse_aa_tm = true;
     fuse_off(p, aa);
@@ -699,6 +699,16 @@ void cw_pipeline_set_scene_highlight_rolloff(cw_pipeline *p, float knee, float m
   bool was = CW__SE_GPU(p);
   p->se_knee = knee, p->se_max = max;
   if (was != CW__SE_GPU(p)) p->sg_gen++;
+}
+void cw_pipeline_set_scene_highlight_compression(cw_pipeline *p, float pivot, float ratio, float edge_stops, float saturation) {
+  if (!p) return;
+  bool was = CW__HC_ON(p);
+  p->hc_pivot = pivot, p->hc_ratio = CW_MAX(ratio, 0.0f), p->hc_edge = edge_stops, p->hc_sat = saturation;
+  if (CW__HC_ON(p) && !(edge_stops > 0)) {
+    cw_warn("cw_pipeline_set_scene_highlight_compression: edge_stops %g (must be over 0; 1.5 used)", (double)edge_stops);
+    p->hc_edge = 1.5f;
+  }
+  if (was != CW__HC_ON(p)) p->sg_gen++;
 }
 void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]) {
   if (!p) return;

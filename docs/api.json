@@ -10448,6 +10448,12 @@
      "inline": false
     },
     {
+     "name": "cw_pipeline_set_scene_highlight_compression",
+     "signature": "void cw_pipeline_set_scene_highlight_compression(cw_pipeline *p, float pivot, float ratio, float edge_stops, float saturation)",
+     "doc": "A local highlight compression in the tonemap pass, after the scene exposure and bloom's composite and before the scene\ngrade and the tone curve: bright regions are brought down toward the curve's range while the texture inside them keeps\nits contrast and the colour stays the surface's (a sunlit floor many times white keeps its grain and its sand colour\ninstead of flattening to white or cream).\nEach pixel's brightest channel, in log2 at the curve's input (after the scene exposure, its texture and the PostProcess\nexposure), splits into a base, its neighbourhood's, and the detail above it. Over `pivot` (that value; 1 is where a\nlinear curve reaches white) the base keeps `ratio` of its stops (0.25: a region 4 stops over the pivot ends 1 stop\nover; 0: flattened to the pivot), with a soft knee a stop wide; the detail is kept, so the texture's contrast stays as\nit was, and the channels are scaled alike (the hue holds). A pixel under the knee (half a stop under the pivot) with no\nhighlight beside it is left as it is, and one more than half a stop under the knee is left whatever is beside it.\nThe neighbourhood: the frame's log brightest channel at half its size (bloom's first level writes it in its alpha\nwhen bloom runs on a half-float chain; else one small pass before bloom, \"highlight_base\"), read by joint bilateral\nupsampling from five reads, the pixel's and four 8 pixels away: the reads count by how near they are to the\npixel's own value (within about `edge_stops`), and the base stays within a third of `edge_stops` of it, so a\nhighlight's rim is compressed as its middle is (no bright or dark line round a pool). A pixel well under the brightest\nread round it (an edge's antialiasing, which mixes a little of a highlight many times brighter into the dark beside\nit) has the part over its own base brought down as that highlight is, so no pale outline is left where it was.\n`saturation` (0 to 2): the light that clips is often whiter than the surface it falls on looks (a white sun on\nsand), and a curve's shoulder whitens it more, so brought down it reads as a grey or cream decal on a warm floor.\nThe compressed colour's ratios to its brightest channel are raised to 1 + saturation x w, w growing with the stops\nthe region lost (full from 2.5): 0 keeps the light's own colour, 1 to 2 gives a pool of sun the colour of the lit\nsurface. A region just over the pivot (a sunlit wall) loses little and keeps its colour.\nedge_stops a little over the texture's own range (0.6 to 1.5) keeps the most texture with the thinnest rims. Bloom\nglows from the frame before the compression and its glow is compressed with the frame. With the highlight roll-off\n(cw_pipeline_set_scene_highlight_rolloff) set too, the tonemap pass rolls off after the compression (what it leaves\nover the knee), so the roll-off no longer flattens a highlight before the compression reads its texture (bloom's\nlevels still glow from the rolled-off frame). pivot <= 0 or ratio >= 1 turns it off (the default; a pipeline without\nit draws as before, byte for byte). Needs an HDR scene (PostProcess hdr).",
+     "inline": false
+    },
+    {
      "name": "cw_pipeline_settings",
      "signature": "cw_post_settings *cw_pipeline_settings(cw_pipeline *p)",
      "doc": "Settings (read/write). A PostProcess node in the tree overwrites them every\nframe: set its properties instead when there is one.",
@@ -10865,6 +10871,10 @@
     },
     {
      "name": "CW_HAS_SCENE_EXPOSURE_TEXTURE",
+     "doc": ""
+    },
+    {
+     "name": "CW_HAS_SCENE_HIGHLIGHT_COMPRESSION",
      "doc": ""
     },
     {

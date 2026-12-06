@@ -102,6 +102,7 @@
   "action2d-keys": 79,
   "vis-impostor": 79,
   "post-exposure-texture": 76,
+  "highlight-compression": 60,
   "post-scene-grade": 76,
   "action2d": 75,
   "post-glints": 75,
