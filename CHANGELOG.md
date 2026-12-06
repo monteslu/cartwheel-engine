@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.110.0 (2026-12-06)
+
+### Changed
+
+- **WebGPU: triangles that cannot draw a sample are left out before rasterisation** (three.c v0.187.47, `t3_renderer_set_triangle_culling`): a plain mesh of 2,048 triangles or more in the scene render gets a compute pass, before the render's pass, that leaves out its triangles outside a clip plane, facing away under the material's side, or covering no sample of the pass's pattern, each test with a margin for rounding and the rasteriser's snapping; the kept triangles keep their order and indices and the colour pass and the depth prepass draw them indirectly, so the picture is the same to the bit. RDNA3's Vulkan driver (RADV) culls no triangles in its vertex stage where its GL driver does. Slop New York on an RX 7600M XT at fixed clocks in Chromium: WebGPU GPU 7.29 to 6.89 ms a frame, frame 8.06 / 8.01 to 7.63 / 7.62 ms, the route's frames 300 to 4150 byte for byte (control: the faces the pipeline keeps culled, differs on every frame); Erosion's scene pass on a 780M about 8.6 to 4.2 ms, its native frames byte for byte; Ember Throne's native frames byte for byte. Debug fields `render.triangle_cull_draws`, `render.triangle_cull_tested`; `pipeline_test triangle_cull <n>` (0 off, -1 the default) and `pipeline_test triangle_cull_stats` (native: the triangles the last scene render kept of those tested).
+- **Occlusion culling's tests read the depth grid's pyramids** (three.c v0.187.47): the same answer as the texel loops every time, at a fraction of the reads. Slop New York's main thread in Chromium 6.86 / 6.78 to 6.32 / 6.27 ms a frame (with the culling above). `pipeline_test instance_runs <0|1|2>`: three.c's instance runs off, on, or the control, for A/B on one cart.
+
 ## v0.109.0 (2026-12-06)
 
 ### Added

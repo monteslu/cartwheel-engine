@@ -281,6 +281,9 @@ static void views_stall(void) {
 /* pipeline_test prepass 0|1: the depth prepass forced off or on whatever the settings say (-1: the settings'), for
  * A/B timing on one running cart (pipeline_post.c prepass_active) */
 int cw__test_prepass = -1;
+/* pipeline_test triangle_cull <n>: three.c's triangle culling for draws of n triangles or more on the scene render (0
+ * off; -1: three.c's default), for A/B timing and pictures on one running cart (pipeline_post.c scene_render) */
+int cw__test_tricull = -1;
 static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
   if (argc == 2 && !strcmp(argv[1], "gl_msaa_on_webgpu")) {
     test_gl_msaa_on_webgpu = true;
@@ -291,7 +294,34 @@ static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
   } else if (argc == 3 && !strcmp(argv[1], "prepass")) {
     cw__test_prepass = atoi(argv[2]);
     cw_reply_printf(r, "{\"prepass\":%d}", cw__test_prepass);
-  } else cw_reply_error(r, "usage: pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1");
+  } else if (argc == 3 && !strcmp(argv[1], "triangle_cull")) {
+    cw__test_tricull = atoi(argv[2]);
+    cw_reply_printf(r, "{\"triangle_cull\":%d}", cw__test_tricull);
+  } else if (argc == 2 && !strcmp(argv[1], "triangle_cull_stats")) {
+    /* the last scene render's culling pass: the triangles it kept of those it tested, and its tiles of 128 triangles
+     * with none kept (a blocking read back: native WebGPU runs only) */
+#if defined(T3_TRIANGLE_CULL) && CW_WGPU && !defined(__wasm__)
+    extern t3_renderer *cw__scene_renderer;
+    bool t3__triangle_cull_kept(t3_renderer *r, uint64_t *kept, uint64_t *tested, uint32_t tiles[2]);
+    uint64_t kept = 0, tested = 0;
+    uint32_t tiles[2] = { 0, 0 };
+    bool ok = cw__scene_renderer && t3__triangle_cull_kept(cw__scene_renderer, &kept, &tested, tiles);
+    cw_reply_printf(r, "{\"ok\":%s,\"kept\":%llu,\"tested\":%llu,\"empty_tiles\":%u,\"tiles\":%u}", ok ? "true" : "false",
+                    (unsigned long long)kept, (unsigned long long)tested, tiles[0], tiles[1]);
+#else
+    cw_reply_error(r, "triangle_cull_stats: native WebGPU runs only");
+#endif
+  } else if (argc == 3 && !strcmp(argv[1], "instance_runs")) {
+    void t3__instance_runs_test(int mode);
+    t3__instance_runs_test(atoi(argv[2]));
+    cw_reply_printf(r, "{\"instance_runs\":%d}", atoi(argv[2]));
+  } else if (argc == 3 && !strcmp(argv[1], "triangle_cull_mode")) {
+#ifdef T3_TRIANGLE_CULL
+    void t3__triangle_cull_mode(int mode);
+    t3__triangle_cull_mode(atoi(argv[2]));
+#endif
+    cw_reply_printf(r, "{\"triangle_cull_mode\":%d}", atoi(argv[2]));
+  } else cw_reply_error(r, "usage: pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1 | triangle_cull -1|0|<n>");
 }
 
 static int32_t views_submits_dbg;
