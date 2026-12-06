@@ -72,11 +72,26 @@
  *                       (stat held_unculled). A pass of the game's own that
  *                       renders the scene with the hold off after the
  *                       visibility pass sees them culled
+ *     shadow_lod        (CAMERA) the level the shadow maps draw a mesh at, lod
+ *                       on: CAMERA the level picked for the camera; FULL level
+ *                       0 (the camera's level can then be coarser without the
+ *                       shadows changing; a map drawn every frame draws the
+ *                       whole mesh each frame, a held map once); LIGHT the
+ *                       coarsest level within shadow_lod_texels texels of the
+ *                       shadow map where the mesh is, and within the map's
+ *                       depth forgiveness (bias over its depth range plus
+ *                       normal_bias). Shadow maps draw it through three.c's
+ *                       t3_mesh_set_shadow_geometry; glTF scenes keep the
+ *                       camera's. A coarser caster covers the small sunlit
+ *                       relief of a surface that shades itself: FULL keeps
+ *                       such a wall's picture (rendering-3d guide)
+ *     shadow_lod_texels (1) LIGHT's budget in shadow-map texels
  *     stats (read-only) meshes, static_meshes, visible, frustum_culled,
  *                       occlusion_culled, portal_culled, distance_culled,
  *                       queries (issued last frame), query_latency (frames
  *                       the last result took), lod_counts (vec4: meshes drawn
- *                       at LOD 0, 1, 2, 3 and coarser), impostors (drawn),
+ *                       at LOD 0, 1, 2, 3 and coarser), shadow_lod_counts
+ *                       (vec4: casters given a shadow level of their own), impostors (drawn),
  *                       impostor_fading (drawn with their mesh, crossfading),
  *                       bvh_nodes, rooms_visible, cull_ms (CPU),
  *                       held_casters_culled, held_unculled
@@ -140,6 +155,7 @@ typedef struct cw_visibility_stats {
   float cull_ms;
   int held_casters_culled; /* shadow casters culled under a held shadow map (cull_held_casters) */
   int held_unculled;       /* of those, shown again because the hold was dropped after the cull */
+  int shadow_lod_counts[4]; /* shadow casters given a shadow level of their own (shadow_lod FULL or LIGHT) at 0..3+ */
 } cw_visibility_stats;
 /* The last frame's numbers (zero without a VisibilityManager). */
 void cw_visibility_get_stats(cw_tree *t, cw_visibility_stats *out);

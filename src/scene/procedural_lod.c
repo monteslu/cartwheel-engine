@@ -320,6 +320,7 @@ cw__plod *cw__plod_build(t3_mesh *src, const cw_procedural_lod_desc *desc) {
     t3_object_add(pl->root, ch->mesh);
     t3_release(ch->mesh);
     ch->lod = 0;
+    ch->shadow_lod = -1;
   }
   cw__plod_sync(pl);
   return pl;
@@ -376,4 +377,13 @@ void cw__plod_set_level(cw__plod *pl, int chunk, int level) {
   t3_release(ch->mesh->geometry);
   ch->mesh->geometry = ch->level[level];
   ch->lod = level;
+}
+
+void cw__plod_set_shadow_level(cw__plod *pl, int chunk, int level) {
+  if (!pl || chunk < 0 || chunk >= pl->count) return;
+  cw__plod_chunk *ch = &pl->chunks[chunk];
+  level = level < 0 ? -1 : CW_CLAMP(level, 0, ch->levels - 1);
+  if (level == ch->shadow_lod) return;
+  t3_mesh_set_shadow_geometry(ch->mesh, level < 0 ? NULL : ch->level[level]);
+  ch->shadow_lod = level;
 }

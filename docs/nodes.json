@@ -9777,6 +9777,29 @@
      "doc": "Cull shadow casters as any mesh while the shadow maps are held (t3_renderer_set_shadow_hold) and the shadow lights are unchanged: no map is drawn then. Shown again if the hold is dropped after the cull."
     },
     {
+     "name": "shadow_lod",
+     "type": "enum",
+     "default": "CAMERA",
+     "stored": true,
+     "readonly": false,
+     "enum": [
+      "CAMERA",
+      "FULL",
+      "LIGHT"
+     ],
+     "doc": "The level the shadow maps draw a mesh at (lod on): CAMERA the level picked for the camera; FULL level 0, the whole mesh; LIGHT the coarsest level within shadow_lod_texels texels of the shadow map where the mesh is."
+    },
+    {
+     "name": "shadow_lod_texels",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000,
+     "doc": "shadow_lod LIGHT: the error budget in shadow-map texels."
+    },
+    {
      "name": "meshes",
      "type": "int",
      "default": "0",
@@ -9855,6 +9878,14 @@
      "stored": false,
      "readonly": true,
      "doc": "Meshes drawn at LOD 0, 1, 2, 3+."
+    },
+    {
+     "name": "shadow_lod_counts",
+     "type": "vec4",
+     "default": "vec4(0, 0, 0, 0)",
+     "stored": false,
+     "readonly": true,
+     "doc": "Shadow casters given a shadow level of their own (shadow_lod FULL or LIGHT) at 0, 1, 2, 3+."
     },
     {
      "name": "impostors_drawn",

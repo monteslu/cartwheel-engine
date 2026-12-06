@@ -173,7 +173,7 @@ static void gather_casters(cw__atlas *a, const t3_object *o) {
   if (!o->visible) return;
   if ((o->type == T3_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SKINNED_MESH || o->type == T3_BATCHED_MESH) && o->cast_shadow) {
     const t3_mesh *m = (const t3_mesh *)o;
-    t3_geometry *g = m->geometry;
+    t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry; /* (the geometry the shadow maps draw) */
     if (g && g->attributes[T3_ATTR_POSITION]) {
       if (!g->has_bounding_sphere) t3_geometry_compute_bounding_sphere(g);
       caster c;
@@ -398,10 +398,13 @@ static void copy_rect_wgpu(cw__atlas *a, int x, int y, int s) {
 }
 #endif
 
+/* (a shadow map: meshes cast their shadow_geometry, t3_mesh_set_shadow_geometry: the VisibilityManager's shadow_lod) */
 void cw__render_shadow_depth(t3_renderer *r, t3_scene *scene, t3_camera *cam, const t3_external_target *et) {
   bool rev = cw_gpu_reversed_depth();
   if (rev) t3_renderer_set_reversed_depth(r, false);
-  t3_renderer_render_depth_to(r, scene, cam, et);
+  t3_external_target t = *et;
+  t.shadow_map = true;
+  t3_renderer_render_depth_to(r, scene, cam, &t);
   if (rev) t3_renderer_set_reversed_depth(r, true);
 }
 
@@ -409,7 +412,14 @@ void cw__render_shadow_depth_views(t3_renderer *r, t3_scene *scene, t3_camera *c
 #ifdef T3_RENDER_DEPTH_VIEWS
   bool rev = cw_gpu_reversed_depth();
   if (rev) t3_renderer_set_reversed_depth(r, false);
-  t3_renderer_render_depth_views(r, scene, cams, et, n);
+  t3_external_target t[8];
+  if (n > 8) {
+    for (int i = 0; i < n; i++) cw__render_shadow_depth(r, scene, cams[i], &et[i]);
+    if (rev) t3_renderer_set_reversed_depth(r, true);
+    return;
+  }
+  for (int i = 0; i < n; i++) t[i] = et[i], t[i].shadow_map = true;
+  t3_renderer_render_depth_views(r, scene, cams, t, n);
   if (rev) t3_renderer_set_reversed_depth(r, true);
 #else
   for (int i = 0; i < n; i++) cw__render_shadow_depth(r, scene, cams[i], &et[i]);

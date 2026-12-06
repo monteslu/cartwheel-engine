@@ -56,6 +56,7 @@
   "occlusion-cull": 187,
   "procedural-lod": 600,
   "vis-held-casters": 600,
+  "shadow-lod": 400,
   "material-hook": 185,
   "director-shake": 183,
   "look-env-end-tone": 172,
@@ -498,6 +499,7 @@
  "webgpu": {
   "procedural-lod": 600,
   "vis-held-casters": 600,
+  "shadow-lod": 400,
   "water-open-sea": 2060,
   "open-world-drive": 1726,
   "terrain-drive": 1147,

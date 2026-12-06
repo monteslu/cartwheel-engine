@@ -484,6 +484,11 @@ void cw__lighting_csm_light(cw_tree *t, t3_light *sun, const cw__csm_cfg *cfg) {
   L->cfg_next = *cfg;
 }
 
+int cw__lighting_csm_texels(cw_tree *t, float *depth_end, float *texel) {
+  lighting *L = t ? cw_tree_slot(t, "lighting") : NULL;
+  return L && L->csm ? cw__csm_texels(L->csm, depth_end, texel) : 0;
+}
+
 bool cw__lighting_takes(cw_tree *t, const t3_object *light) {
   lighting *L = t ? cw_tree_slot(t, "lighting") : NULL;
   if (!L) return false;

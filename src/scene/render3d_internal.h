@@ -81,5 +81,8 @@ int cw__mesh3d_chunks(cw_node n);
 bool cw__mesh3d_chunk_info(cw_node n, int chunk, cw__mesh_info *out);
 float cw__mesh3d_chunk_lod_error(cw_node n, int chunk, int level);
 void cw__mesh3d_set_chunk_lod(cw_node n, int chunk, int level);
+/* the level the shadow maps draw (t3_mesh_set_shadow_geometry; the VisibilityManager's shadow_lod): -1 the level drawn
+ * for the camera; a mesh resource's LOD chain, a SPHERE or CYLINDER primitive, or a chunk (chunk >= 0) */
+void cw__mesh3d_set_shadow_lod(cw_node n, int chunk, int level);
 
 #endif

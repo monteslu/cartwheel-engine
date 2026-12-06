@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.107.0 (2026-12-06)
+
+### Added
+
+- **Shadow maps draw meshes at a level of their own** (VisibilityManager `shadow_lod`, `shadow_lod_texels`, stat `shadow_lod_counts`; three.c v0.187.44 `t3_mesh_set_shadow_geometry`): CAMERA (the default, as before) draws each caster at the level picked for the camera; FULL draws every caster at level 0 in the shadow maps whatever the camera drew, so a game can make its camera LOD coarser (a bigger `lod_error_px`, or `cw_procedural_lod_desc` weights of 0) and keep its shadows; LIGHT picks a caster's level by its error in shadow-map texels where it lies (a single map's, a cascade's at its view depth, an omni or spot map's at its distance) within the map's depth forgiveness (bias over its depth range plus normal_bias). Procedural LOD chunks, mesh resources' LOD chains and SPHERE / CYLINDER primitives; glTF scenes keep the camera's level. Every shadow map takes it: three.c's own, the sun's cascades, the spot and omni atlas and the fog's shadow tiles (`cw__render_shadow_depth` marks its depth renders `shadow_map`; the cascades' and the atlas's caster keys follow the shadow geometry). A held map keeps the levels it was drawn with. LIGHT on a surface that shades itself at a grazing sun covers its small sunlit relief (the rendering guide says when to use which). Erosion with its walls' chunk weights at 0 and FULL under its held sun map: the sun spots of the level-0 picture on its title camera (CAMERA moved them), p95 the same as CAMERA's, 0.2 ms under the weights of 0.5 on an RX 7600 (GL 4.87 to 4.69, WebGPU 4.81 to 4.62 ms) and 0.6 on a 780M (GL 18.4 to 17.8, WebGPU 18.9 to 18.3; WebGPU, 1080p, two rounds each).
+- Gate `shadow-lod` (samples/procedural_lod, GL and WebGPU): the sun's map drawn every frame up to tick 150 and held after, the manager's `lod` off from the frame after; with `lod_error_px` 8 and FULL every frame after the hold is the reference's (lod off throughout) byte for byte, also with `cull_held_casters`; LIGHT gives coarser shadow levels. Control: CAMERA must differ. samples/procedural_lod: PL_SHADOW_LOD, PL_SHADOW_TEXELS, PL_HOLD_AT, PL_LOD_OFF, fields pl.slod, pl.lod_seen, pl.slod_seen, pl.slod_coarse_seen.
+
+### Changed
+
+- The VisibilityManager with `lod` off sets a mesh it had left at a coarser level back to level 0 (before, turning `lod` off in play left each mesh at the last level picked).
+- three.c v0.187.44 (was v0.187.43).
+
 ## v0.106.0 (2026-12-06)
 
 ### Added

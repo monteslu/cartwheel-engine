@@ -97,7 +97,8 @@ typedef struct cw_procedural_lod_desc {
  * the levels it was made through. With a VisibilityManager whose lod is on, each drawn chunk draws the coarsest
  * level whose error, at the chunk's distance from the camera, is at most lod_error_px pixels on screen (times the
  * node's lod_bias and the quality preset's LOD bias); without one, every chunk draws level 0 (the picture the mesh
- * drew). VisibilityManager lod_counts counts chunks.
+ * drew). VisibilityManager lod_counts counts chunks. The shadow maps draw the camera's level unless the manager's
+ * shadow_lod says FULL (level 0: the camera's level can then be coarser without the shadows changing) or LIGHT.
  *
  * Cost: the build runs once, on the job pool, when this is called (a loading screen's work);
  * the chunks' vertices are copies (the source's geometry is kept, as is the mesh). The geometry is read once: change it

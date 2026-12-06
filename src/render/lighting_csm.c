@@ -41,6 +41,8 @@ struct cw__csm {
   float mats[4][16];          /* world -> atlas uv (before r187's y flip) and depth */
   float ranges[8];
   float near, far;
+  bool fitted;                /* texel[] holds a fit */
+  float texel[4];             /* each cascade's texel, world units (the VisibilityManager's shadow_lod LIGHT) */
   float dir[4], color[4], bias[4];
   float wdir[3]; /* the direction to the sun in world space (a capture's camera turns it into its view space) */
   uint64_t key[4], ckey[4]; /* each cascade's matrix key and the casters' key it was drawn with */
@@ -103,6 +105,15 @@ void cw__csm_free(cw__csm *c) {
   t3_release(c->cam);
   for (int i = 0; i < 4; i++) t3_release(c->cams[i]);
   cw_free(c);
+}
+
+int cw__csm_texels(const cw__csm *c, float *depth_end, float *texel) {
+  if (!c || !c->count || !c->fitted) return 0;
+  for (int i = 0; i < c->count; i++) {
+    depth_end[i] = c->near + c->ranges[2 * i + 1] * (c->far - c->near);
+    texel[i] = c->texel[i];
+  }
+  return c->count;
 }
 
 void cw__csm_stats(const cw__csm *c, cw__csm_info *out) {
@@ -279,7 +290,8 @@ static uint64_t casters_key(const t3_object *o, uint64_t h) {
       for (int i = 0; i < 16; i++) h = mixf(h, o->matrix_world.e[i]);
     else
       h = mix64(h, o->_world_version);
-    if (m->geometry) h = mix64(mix64(h, (uint64_t)(uintptr_t)m->geometry), m->geometry->version);
+    const t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry; /* (the geometry the maps draw) */
+    if (g) h = mix64(mix64(h, (uint64_t)(uintptr_t)g), g->version);
     for (int i = 0; i < m->material_count; i++)
       if (m->materials[i]) h = mix64(h, m->materials[i]->version);
     if (o->type == T3_INSTANCED_MESH) {
@@ -432,6 +444,8 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       width += 0.25f * lin * lin * (fmax - near);
     }
     float half = width / 2, texel = width / (float)size;
+    c->texel[i] = texel;
+    c->fitted = true;
     /* r187 updateBefore: the slice's box in light space, its centre snapped to texels */
     float mn[3] = { 1e30f, 1e30f, 1e30f }, mx[3] = { -1e30f, -1e30f, -1e30f };
     for (int k = 0; k < 8; k++) {

@@ -9,6 +9,7 @@ typedef struct cw__plod_chunk {
   float error[8];          /* object-space error of each level (0 for level 0) */
   int tris[8];
   int levels, lod;
+  int shadow_lod;          /* the level the shadow maps draw (its geometry the mesh's shadow_geometry), -1: lod's */
 } cw__plod_chunk;
 
 typedef struct cw__plod {
@@ -25,4 +26,5 @@ cw__plod *cw__plod_build(t3_mesh *src, const cw_procedural_lod_desc *desc);
 void cw__plod_free(cw__plod *pl);
 void cw__plod_sync(cw__plod *pl);
 void cw__plod_set_level(cw__plod *pl, int chunk, int level);
+void cw__plod_set_shadow_level(cw__plod *pl, int chunk, int level);
 #endif

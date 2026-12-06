@@ -6268,6 +6268,11 @@
     "note": "samples/procedural_lod natively on GL and WebGPU, the walk with every frame captured, against the same walk with no VisibilityManager: cull_held_casters culls shadow casters under the game's held sun map (thousands over the walk) and every frame is the reference's; with the hold dropped for a frame after the visibility pass (the casters shown again before the map is drawn) and with the map resized in play (a held map of a new size is drawn: casters kept that frame) too. Controls, which must differ: CW_TEST_VIS_HELD_UNSAFE=1 (not shown again) and CW_TEST_VIS_HELD_KEY=0 (the resize not seen)"
   },
   {
+    "name": "shadow-lod",
+    "script": "tests/shadow-lod.mjs",
+    "note": "samples/procedural_lod natively on GL and WebGPU: the sun's map drawn every frame up to tick 150 and held after, the VisibilityManager's lod turned off the frame after, so the frames then differ from the reference (lod off throughout) only where the held map does. With lod_error_px 8 (coarse camera levels) and shadow_lod FULL every frame is the reference's byte for byte, also with cull_held_casters in both runs; shadow_lod LIGHT (3 texels) gives coarser shadow levels. Control: shadow_lod CAMERA (the map drawn from the camera's levels) must differ"
+  },
+  {
     "name": "csm-specular",
     "script": "tests/csm-specular.mjs",
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"

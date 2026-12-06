@@ -23,9 +23,15 @@
  *   PL_STOP    a tick: the camera stops there (default: never)
  *   PL_SIZE    a tick: the sun's shadow_size changes to 1024 there (a held map of a new size is drawn again: the manager must
  *              keep the casters that frame; control CW_TEST_VIS_HELD_KEY=0)
+ *   PL_SHADOW_LOD    the manager's shadow_lod: 0 CAMERA (default), 1 FULL, 2 LIGHT
+ *   PL_SHADOW_TEXELS the manager's shadow_lod_texels (default 1)
+ *   PL_HOLD_AT a tick: the sun's map drawn every frame up to it, held after (in place of the first renders' hold)
+ *   PL_LOD_OFF a tick: the manager's lod turned off there (every chunk drawn at level 0 again)
  *
  * Debug fields: pl.tick, pl.built, pl.chunks, pl.tris (4: the walls' triangles at levels 0..3 summed over chunks),
  * pl.drawn_tris (the triangles the walls' chunks drew at their levels last frame), pl.lod (4: chunks at LOD 0..3+),
+ * pl.slod (4: chunks given a shadow level 0..3+), pl.lod_seen / pl.slod_seen (the most chunks at camera levels above 0 /
+ * given a shadow level in any frame of the run, and the most given a shadow level above 0: pl.slod_coarse_seen),
  * pl.visible, pl.frustum, pl.occluded, pl.held_culled, pl.held_unculled (this frame), pl.held_total, pl.unculled_total (summed over the run), pl.draws, pl.triangles (three.c's
  * counts of the last frame), pl.proj_scale (pixels a unit at one metre: viewport height / (2 tan(fov / 2))),
  * pl.min_err1 (the smallest level-1 error of any chunk, metres). */
@@ -49,6 +55,7 @@
 static cw_tree *tree;
 static cw_node world, cam, mgr, walls[2];
 static uint32_t tick;
+static int32_t slodc[4], lod_seen, slod_seen, slod_coarse_seen;
 static int32_t built, chunks, tris[4], drawn_tris, lodc[4], visible, frustum, occluded, held_culled, held_unculled, draws, triangles;
 static float proj_scale, min_err1;
 static bool flat;
@@ -128,6 +135,11 @@ static t3_geometry *wall_geometry(int side) {
 static void hold_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   if (!ctx->renderer || !env_i("PL_HOLD", 1) || flat) return;
+  int at = env_i("PL_HOLD_AT", -1);
+  if (at >= 0) {
+    t3_renderer_set_shadow_hold(ctx->renderer, built && (int)tick > at);
+    return;
+  }
   if (!built || hold_runs < 2) { /* the map drawn whole in the first renders after the build, then held */
     hold_runs += built;
     t3_renderer_set_shadow_hold(ctx->renderer, false);
@@ -195,6 +207,9 @@ static void build(void) {
     cw_node_set(mgr, "occlusion_wait", cw_val_bool(true));
     cw_node_set(mgr, "impostors", cw_val_bool(false));
     cw_node_set(mgr, "cull_held_casters", cw_val_bool(env_i("PL_HELD", 0) != 0));
+    static const char *const sl[] = { "CAMERA", "FULL", "LIGHT" };
+    cw_node_set(mgr, "shadow_lod", cw_val_enum(sl[CW_CLAMP(env_i("PL_SHADOW_LOD", 0), 0, 2)]));
+    cw_node_set(mgr, "shadow_lod_texels", cw_val_float(env_f("PL_SHADOW_TEXELS", 1)));
     cw_node_add_child(world, mgr);
   }
   t3_material *mat;
@@ -244,6 +259,10 @@ static void init(void *u) {
   cw_debug_field("pl.tris", tris, CW_DBG_I32, 4);
   cw_debug_i32("pl.drawn_tris", &drawn_tris);
   cw_debug_field("pl.lod", lodc, CW_DBG_I32, 4);
+  cw_debug_field("pl.slod", slodc, CW_DBG_I32, 4);
+  cw_debug_i32("pl.lod_seen", &lod_seen);
+  cw_debug_i32("pl.slod_seen", &slod_seen);
+  cw_debug_i32("pl.slod_coarse_seen", &slod_coarse_seen);
   cw_debug_i32("pl.visible", &visible);
   cw_debug_i32("pl.frustum", &frustum);
   cw_debug_i32("pl.occluded", &occluded);
@@ -265,6 +284,7 @@ static void fixed(void *u, double dt) {
   tick++;
   if (!built && tick >= 2) build();
   if (built) place_camera();
+  if (built && cw_node_valid(mgr) && (int)tick == env_i("PL_LOD_OFF", -1)) cw_node_set(mgr, "lod", cw_val_bool(false));
   if (built && (int)tick == env_i("PL_SIZE", -1)) cw_node_set(sun, "shadow_size", cw_val_int(1024)); /* a held map of a new size is drawn again */
 }
 
@@ -283,7 +303,10 @@ static void render(void *u, double alpha) {
   }
   cw_visibility_stats vs;
   cw_visibility_get_stats(tree, &vs);
-  for (int k = 0; k < 4; k++) lodc[k] = vs.lod_counts[k];
+  for (int k = 0; k < 4; k++) lodc[k] = vs.lod_counts[k], slodc[k] = vs.shadow_lod_counts[k];
+  lod_seen = CW_MAX(lod_seen, lodc[1] + lodc[2] + lodc[3]);
+  slod_seen = CW_MAX(slod_seen, slodc[0] + slodc[1] + slodc[2] + slodc[3]);
+  slod_coarse_seen = CW_MAX(slod_coarse_seen, slodc[1] + slodc[2] + slodc[3]);
   visible = vs.visible, frustum = vs.frustum_culled, occluded = vs.occlusion_culled;
   held_culled = vs.held_casters_culled, held_unculled = vs.held_unculled;
   unculled_total += held_unculled, held_total += held_culled;

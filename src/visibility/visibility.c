@@ -31,14 +31,18 @@ typedef struct vis_manager {
   bool occlusion_guard;
   float lod_error_px, shadow_distance;
   bool cull_held_casters;
+  int shadow_lod;            /* SHADOW_LOD_*: the level the shadow maps draw a mesh at */
+  float shadow_lod_texels;   /* LIGHT: the error budget in shadow-map texels */
   /* stats */
   int meshes, static_meshes, visible, frustum_culled, occlusion_culled, portal_culled, distance_culled;
   int held_casters_culled, held_unculled;
   int queries, query_latency;
-  float lod_counts[4];
+  float lod_counts[4], shadow_lod_counts[4];
   int impostors_drawn, impostor_fading, bvh_nodes, rooms_visible;
   float cull_ms;
 } vis_manager;
+
+enum { SHADOW_LOD_CAMERA, SHADOW_LOD_FULL, SHADOW_LOD_LIGHT };
 
 typedef struct room3d { t3_vec3 extents; } room3d;
 typedef struct portal3d { cw_vec2 size; bool enabled; } portal3d;
@@ -80,6 +84,8 @@ typedef struct vrec {
   uint8_t cand, was_cand, drawn, reason;
   uint8_t vdrawn; /* one-pass split screen: the views that drew it this frame (bit k: view k) */
   int lod;
+  int slod;       /* the level the shadow maps draw it at this frame (-1: lod's) */
+  int slod_set;   /* the level last given to the mesh (-1: none, the camera's) */
   float imp_alpha;
   bool want_query;
   /* the crossfade: transparent clones of the mesh's materials, swapped in
@@ -210,7 +216,7 @@ typedef struct collect { vis_state *s; } collect;
 static bool collect_fn(cw_node n, void *u) {
   vis_state *s = ((collect *)u)->s;
   if (cw_node_get_type(n) && cw_node_type_is(cw_node_get_type(n), "MeshInstance3D")) {
-    vrec r = { 0 };
+    vrec r = { 0 }; /* (slod_set 0: the first frame clears any shadow level a record before it gave the mesh) */
     r.node = n;
     int chunks = cw__mesh3d_chunks(n); /* a record a chunk: each culled, queried and given its level on its own */
     r.chunk = chunks ? 0 : -1;
@@ -535,6 +541,13 @@ typedef struct cull_ctx {
   uint8_t *in;
   float viewport_h, proj_scale, lod_budget;
   bool lod, use_rooms, shadows, keep_casters;
+  /* shadow_lod: the mode, LIGHT's budget (texels) and the shadow maps' texels: a single sun map's (world units), a
+   * cascaded sun's by view depth, each omni or spot light's per metre from it */
+  int shadow_lod;
+  float sh_dir_tex, sh_dir_tol, csm_tol, cam_fwd[3]; /* (world units: the texel bound, the depth compare's) */
+  int csm_n, n_local;
+  float csm_end[4], csm_tex[4];
+  const float *local; /* n_local x { x, y, z, the texel bound a metre, the compare's at 0 m and a metre } */
 } cull_ctx;
 
 static void bounds_range(int begin, int end, int worker, void *u) {
@@ -604,12 +617,100 @@ static void classify_range(int begin, int end, int worker, void *u) {
       }
     }
     r->lod = lod;
+    r->slod = -1;
+    if (c->lod && c->shadow_lod != SHADOW_LOD_CAMERA && r->lod_levels > 1 && r->kind != CW__MESH_GLTF && r->cast_shadow) {
+      if (c->shadow_lod == SHADOW_LOD_FULL) r->slod = 0;
+      else {
+        /* LIGHT: the smallest error any shadow map takes where the mesh is (shadow_allow), the coarsest level within it */
+        float lb = r->vis->lod_bias, allow = fminf(c->sh_dir_tex * lb, c->sh_dir_tol);
+        if (c->csm_n) {
+          float depth = (r->center[0] - s->cam[0]) * c->cam_fwd[0] + (r->center[1] - s->cam[1]) * c->cam_fwd[1] +
+                        (r->center[2] - s->cam[2]) * c->cam_fwd[2] - r->radius;
+          int k = 0;
+          while (k < c->csm_n - 1 && depth > c->csm_end[k]) k++;
+          allow = fminf(allow, fminf(c->csm_tex[k] * lb, c->csm_tol));
+        }
+        for (int k = 0; k < c->n_local; k++) {
+          const float *L = c->local + k * 6;
+          float lx = r->center[0] - L[0], ly = r->center[1] - L[1], lz = r->center[2] - L[2];
+          float d = fmaxf(sqrtf(lx * lx + ly * ly + lz * lz) - r->radius, 0.05f);
+          allow = fminf(allow, fminf(L[3] * d * lb, L[4] + L[5] * d));
+        }
+        int sl = 0;
+        if (allow < 1e30f) {
+          for (int l = 1; l < r->lod_levels; l++) {
+            float e = (r->chunk >= 0 ? cw__mesh3d_chunk_lod_error(r->node, r->chunk, l) : cw__mesh3d_lod_error(r->node, l)) * r->scale;
+            if (e <= allow) sl = l;
+            else break;
+          }
+        } else sl = lod; /* (no shadow map: the camera's level) */
+        r->slod = sl;
+      }
+    }
     if (r->vis->impostor && r->chunk < 0) {
       float D = r->vis->impostor_distance, F = r->vis->impostor_fade;
       if (dist >= D) r->imp_alpha = 1;
       else if (F > 0 && dist > D - F) r->imp_alpha = (dist - (D - F)) / F;
     }
   }
+}
+
+/* shadow_lod LIGHT: how far a caster's level may stray (world units) in the shadow maps this frame draws. Two bounds:
+ * shadow_lod_texels of the map's texel there (a silhouette moved by that many texels at most), and the depth the map's
+ * compare forgives (bias over the map's depth range, plus normal_bias): a caster that strays further than that from the
+ * surface it shades (its own receiving faces, drawn finer) would shadow it or let light through. A directional light's
+ * single map: its shadow camera's width over its size; a cascaded sun's: each cascade's far end and texel as the
+ * lighting pass last fitted them; an omni or spot light's: its map's texel at one metre (a 90 degree face, or the cone's
+ * width) and its forgiveness, scaled by the distance. *local is a frame allocation of 6 floats a local light. */
+int cw__lighting_csm_texels(cw_tree *t, float *depth_end, float *texel); /* src/render/lighting.c */
+static float shadow_tol(const t3_light_shadow *sh) {
+  const t3_camera *sc = sh->camera;
+  float range = sc ? fabsf(sc->far - sc->near) : 0;
+  return fabsf(sh->bias) * range + fabsf(sh->normal_bias);
+}
+static void shadow_texels(vis_state *s, cw_pass_ctx *ctx, cull_ctx *c, float budget, float **local) {
+  const float *we = ctx->camera->base.matrix_world.e;
+  float fwd[3] = { -we[8], -we[9], -we[10] }, fl = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
+  for (int k = 0; k < 3; k++) c->cam_fwd[k] = fwd[k] / (fl > 0 ? fl : 1);
+  c->sh_dir_tex = c->sh_dir_tol = c->csm_tol = 1e30f;
+  c->csm_n = 0;
+  c->n_local = 0;
+  for (int i = 0; i < s->dir_lights.count; i++) {
+    cw_node n = s->dir_lights.data[i];
+    bool cascaded = false;
+    if (!cw_node_valid(n) || !cw__light3d_shadow_key(n, &cascaded)) continue;
+    const t3_light *l = (const t3_light *)cw_node3d_object(n);
+    if (!l || !l->shadow || !l->shadow->camera) continue;
+    if (cascaded) {
+      float tex[4];
+      c->csm_n = cw__lighting_csm_texels(s->tree, c->csm_end, tex);
+      for (int k = 0; k < c->csm_n; k++) c->csm_tex[k] = tex[k] * budget;
+      c->csm_tol = shadow_tol(l->shadow);
+      if (!c->csm_n) c->sh_dir_tex = 0; /* (not fitted yet: level 0 this frame) */
+      continue;
+    }
+    if (l->shadow->map_width <= 0 || l->shadow->map_height <= 0) continue;
+    const t3_camera *sc = l->shadow->camera;
+    float z = sc->zoom > 0 ? sc->zoom : 1;
+    float tx = fabsf(sc->right - sc->left) / z / (float)l->shadow->map_width, ty = fabsf(sc->top - sc->bottom) / z / (float)l->shadow->map_height;
+    c->sh_dir_tex = fminf(c->sh_dir_tex, fminf(tx, ty) * budget);
+    c->sh_dir_tol = fminf(c->sh_dir_tol, shadow_tol(l->shadow));
+  }
+  if (!s->local_lights.count) return;
+  float *L = cw_frame_alloc(sizeof(float) * 6 * (size_t)s->local_lights.count);
+  for (int i = 0; i < s->local_lights.count; i++) {
+    cw_node n = s->local_lights.data[i];
+    if (!cw_node_valid(n) || !cw__light3d_shadow_key(n, NULL)) continue;
+    const t3_light *l = (const t3_light *)cw_node3d_object(n);
+    if (!l || !l->shadow || l->shadow->map_width <= 0) continue;
+    float half = l->base.type == T3_SPOT_LIGHT ? tanf(CW_MIN(l->angle, 1.5f)) : 1; /* (an omni face: 90 degrees) */
+    t3_vec3 p = t3_mat4_get_position(&l->base.matrix_world);
+    float *o = L + c->n_local++ * 6;
+    /* (a perspective map's depth compare forgives more with distance: bias times the distance is the least of it) */
+    o[0] = p.x, o[1] = p.y, o[2] = p.z, o[3] = 2 * half / (float)l->shadow->map_width * budget;
+    o[4] = fabsf(l->shadow->normal_bias), o[5] = fabsf(l->shadow->bias);
+  }
+  *local = L;
 }
 
 /* ── the mesh side of an impostor crossfade ──────────────────────────── */
@@ -1090,6 +1191,10 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   cc.proj_scale = ctx->camera->base.type == T3_PERSPECTIVE_CAMERA ? vh / (2 * tanf(fov * (CW_PI / 360))) : vh / 2;
   cc.lod_budget = mg->lod_error_px * cw__quality_lod_bias(); /* cartwheel/quality.h: effects detail */
   cc.lod = mg->lod;
+  cc.shadow_lod = s->held ? SHADOW_LOD_CAMERA : mg->shadow_lod; /* (a held map draws nothing: levels left as they are) */
+  float *local = NULL;
+  if (cc.lod && cc.shadow_lod == SHADOW_LOD_LIGHT) shadow_texels(s, ctx, &cc, mg->shadow_lod_texels * cw__quality_lod_bias(), &local);
+  cc.local = local;
   cc.use_rooms = use_rooms;
   cc.shadows = shadows;
   cc.keep_casters = keep_casters;
@@ -1179,7 +1284,17 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
         r->lod = cw_gltf_instance_lod(r->obj);
       } else if (r->chunk >= 0) cw__mesh3d_set_chunk_lod(r->node, r->chunk, r->lod);
       else cw__mesh3d_set_lod(r->node, r->lod);
+    } else if (!mg->lod && r->lod_levels > 1 && r->kind != CW__MESH_GLTF) {
+      /* lod off: level 0 (a mesh the manager left at a coarser level when lod was turned off is drawn whole again) */
+      if (r->chunk >= 0) cw__mesh3d_set_chunk_lod(r->node, r->chunk, 0);
+      else cw__mesh3d_set_lod(r->node, 0);
     }
+    /* shadow_lod: the level the shadow maps draw (held maps: as it was) */
+    if (!s->held && r->kind != CW__MESH_GLTF && (r->slod >= 0 || r->slod_set >= 0)) {
+      cw__mesh3d_set_shadow_lod(r->node, r->chunk, r->slod);
+      r->slod_set = r->slod;
+    }
+    if (r->slod >= 0) s->stats.shadow_lod_counts[CW_CLAMP(r->slod, 0, 3)]++;
     r->vis->lod = r->lod;
     s->stats.lod_counts[CW_CLAMP(r->lod, 0, 3)]++;
   }
@@ -1573,7 +1688,7 @@ static void restore_exec(cw_pass_ctx *ctx, void *u) {
   m->distance_culled = st->distance_culled;
   m->queries = st->queries;
   m->query_latency = st->query_latency;
-  for (int k = 0; k < 4; k++) m->lod_counts[k] = (float)st->lod_counts[k];
+  for (int k = 0; k < 4; k++) m->lod_counts[k] = (float)st->lod_counts[k], m->shadow_lod_counts[k] = (float)st->shadow_lod_counts[k];
   m->impostors_drawn = st->impostors;
   m->impostor_fading = st->impostor_fading;
   m->bvh_nodes = st->bvh_nodes;
@@ -1652,6 +1767,8 @@ static void mgr_init(cw_node n, void *data) {
   m->occlusion_guard = true;
   m->lod_error_px = 1;
   m->shadow_distance = 50;
+  m->shadow_lod = SHADOW_LOD_CAMERA;
+  m->shadow_lod_texels = 1;
 }
 
 static void mgr_enter(cw_node n, void *data) {
@@ -1659,6 +1776,7 @@ static void mgr_enter(cw_node n, void *data) {
   add_passes(cw_node_tree(n));
 }
 
+static const char *const shadow_lod_names[] = { "CAMERA", "FULL", "LIGHT", NULL };
 #define MF(field, ty, doc) CW_PROP_FIELD(vis_manager, field, ty, CW_PROP_DEFAULT, doc)
 #define MS(field, ty, doc) CW_PROP_FIELD(vis_manager, field, ty, CW_PROP_EDITOR | CW_PROP_READONLY, doc)
 static const cw_prop mgr_props[] = {
@@ -1675,6 +1793,10 @@ static const cw_prop mgr_props[] = {
   MF(impostors, CW_T_BOOL, "Draw far meshes with `impostor` set as octahedral impostors."),
   CW_PROP_FIELD_RANGE(vis_manager, shadow_distance, CW_T_FLOAT, 0, 1e6, "Shadow casters' boxes are swept this far along the light."),
   MF(cull_held_casters, CW_T_BOOL, "Cull shadow casters as any mesh while the shadow maps are held (t3_renderer_set_shadow_hold) and the shadow lights are unchanged: no map is drawn then. Shown again if the hold is dropped after the cull."),
+  { .name = "shadow_lod", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(vis_manager, shadow_lod), .size = sizeof(int),
+    .enum_names = shadow_lod_names,
+    .doc = "The level the shadow maps draw a mesh at (lod on): CAMERA the level picked for the camera; FULL level 0, the whole mesh; LIGHT the coarsest level within shadow_lod_texels texels of the shadow map where the mesh is." },
+  CW_PROP_FIELD_RANGE(vis_manager, shadow_lod_texels, CW_T_FLOAT, 0, 1000, "shadow_lod LIGHT: the error budget in shadow-map texels."),
   MS(meshes, CW_T_INT, "MeshInstance3D nodes considered last frame."),
   MS(static_meshes, CW_T_INT, "Of those, static (in the BVH)."),
   MS(visible, CW_T_INT, "Drawn (as a mesh or an impostor)."),
@@ -1685,6 +1807,7 @@ static const cw_prop mgr_props[] = {
   MS(queries, CW_T_INT, "Occlusion queries issued."),
   MS(query_latency, CW_T_INT, "Frames the last query result took."),
   MS(lod_counts, CW_T_VEC4, "Meshes drawn at LOD 0, 1, 2, 3+."),
+  MS(shadow_lod_counts, CW_T_VEC4, "Shadow casters given a shadow level of their own (shadow_lod FULL or LIGHT) at 0, 1, 2, 3+."),
   MS(impostors_drawn, CW_T_INT, "Meshes drawn as impostors only."),
   MS(impostor_fading, CW_T_INT, "Impostors fading in over their mesh."),
   MS(bvh_nodes, CW_T_INT, "BVH nodes visited."),

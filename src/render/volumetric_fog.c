@@ -860,7 +860,7 @@ static void render_tile(cw_pass_ctx *ctx, vf_slot *S, t3_camera *cam, int tile, 
     return;
   }
   t3_renderer_reset_bindings(r);
-  t3_external_target et = { .color = S->gl.shadow_fbo, .load_depth = false, .clear_depth = 1, .x = x, .y = y, .w = ts, .h = ts };
+  t3_external_target et = { .color = S->gl.shadow_fbo, .load_depth = false, .clear_depth = 1, .x = x, .y = y, .w = ts, .h = ts, .shadow_map = true };
   t3_renderer_render_depth_to(r, ctx->scene3d, cam, &et);
   t3_renderer_reset_bindings(r);
 }

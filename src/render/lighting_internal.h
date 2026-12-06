@@ -26,6 +26,8 @@ void cw__lighting_frame_begin(cw_tree *t);
  * and whether a cascaded sun leaves three.c's list */
 int cw__lighting_cluster_kinds(cw_tree *t);
 bool cw__lighting_takes(cw_tree *t, const t3_object *light);
+/* the tree's cascaded sun as last fitted: each cascade's far end (view depth) and texel (world units); 0 when none */
+int cw__lighting_csm_texels(cw_tree *t, float *depth_end, float *texel);
 /* the scene indexes the lighting pass built so far: once, then again only when the scene's structure moves */
 unsigned long cw__lighting_index_builds(cw_tree *t);
 
@@ -51,6 +53,8 @@ void cw__csm_fill_draw(cw__csm *c, t3_extension_ctx *x);
 void cw__lighting_capture(cw_tree *t, bool on);
 typedef struct cw__csm_info { int cascades, rendered, size; } cw__csm_info;
 void cw__csm_stats(const cw__csm *c, cw__csm_info *out);
+/* the cascades as last fitted: each one's far end (view depth from the camera) and texel (world units); 0 before a fit */
+int cw__csm_texels(const cw__csm *c, float *depth_end, float *texel);
 
 /* WebGPU: clear a rect of a Depth32Float view to the far depth with a draw on
  * the frame's encoder (a render pass would clear the whole view) */

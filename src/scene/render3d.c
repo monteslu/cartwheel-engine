@@ -1104,6 +1104,29 @@ void cw__mesh3d_set_chunk_lod(cw_node n, int chunk, int level) {
   if (m && m->plod) cw__plod_set_level(m->plod, chunk, level);
 }
 
+void cw__mesh3d_set_shadow_lod(cw_node n, int chunk, int level) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (!m) return;
+  if (chunk >= 0) {
+    if (m->plod) cw__plod_set_shadow_level(m->plod, chunk, level);
+    return;
+  }
+  if (m->procedural || m->lightmapped) return;
+  t3_mesh *t = NULL;
+  t3_geometry *g = NULL;
+  if (m->res_obj) {
+    const cw_mesh *cm = cw_res_mesh(m->res);
+    if (!cm || m->res_obj->type != T3_MESH) return;
+    t = (t3_mesh *)m->res_obj;
+    if (level >= 0) g = cm->lod[CW_CLAMP(level, 0, CW_MAX(cm->lod_count, 1) - 1)];
+  } else {
+    if (!m->t3) return;
+    t = m->t3;
+    if (level >= 0) g = prim_geometry(cw_node_tree(n), m->primitive, level);
+  }
+  t3_mesh_set_shadow_geometry(t, g);
+}
+
 /* ── lights ─────────────────────────────────────────────────────────── */
 
 typedef struct light3d {
