@@ -219,7 +219,7 @@ struct cw_pipeline {
   /* cw_pipeline_set_scene_highlight_compression (on while CW__HC_ON): its values, and the half-size log brightest channel this
    * frame's bloom first level (in its alpha, hc_ch 3) or "highlight_base" pass (hc_ch 0) wrote for the tonemap pass
    * (hc_base_frame: the frame it was written; hc_keep: bloom's level, which the tonemap pass releases) */
-  float hc_pivot, hc_ratio, hc_edge, hc_sat;
+  float hc_pivot, hc_ratio, hc_edge, hc_sat, hc_detail; /* (hc_detail: 0 or 1 is 1) */
   const cw_rt *hc_base, *hc_keep;
   uint64_t hc_base_frame;
   int hc_ch;

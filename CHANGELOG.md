@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.109.0 (2026-12-06)
+
+### Added
+
+- **Detail gain for the local highlight compression** (`cw_pipeline_set_scene_highlight_detail(p, gain)`, pipeline.h): a grade whose shoulder is nearly flat where the compression leaves a highlight shows the texture inside at a fraction of its contrast (Erosion's filmic curve at the level that leaves its sunlit walls alone has a slope of about 0.1, so a pool of sun's grain, about 1% like the shaded sand's, showed as a flat cream). The gain (1 to 8, default 1: as before) scales the fine texture inside a compressed region, how far a pixel stands from its own 4 x 4 block up to about 0.2 stop (more is an edge or a pebble and is left alone, so nothing is haloed), ramped in with the stops the region lost. Erosion: pivot 3, ratio 0.05, edge 1, saturation 1, detail 6 (warm cream pools with the grain readable at 1:1, its sunlit walls unchanged). Cost on a 780M at 1080p with those settings: the tonemap pass about 0.07 ms more, bloom's first level 0.01 (WebGPU pass timers); the whole frame in a 6-round A/B, WebGPU +0.11 ms (95% 0.08 to 0.14), GL +0.07 ms (0.03 to 0.11). Gate `highlight-compression`: a gain of 3 brings the sample pool's grain up by 1.25 at least with no bright rim (control `HC_DETAIL=1`).
+
 ## v0.108.0 (2026-12-06)
 
 ### Added

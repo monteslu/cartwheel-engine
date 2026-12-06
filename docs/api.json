@@ -10454,6 +10454,12 @@
      "inline": false
     },
     {
+     "name": "cw_pipeline_set_scene_highlight_detail",
+     "signature": "void cw_pipeline_set_scene_highlight_detail(cw_pipeline *p, float gain)",
+     "doc": "The texture inside a compressed highlight, scaled by `gain` (1 to 8; 1, the default, keeps it as it was): the stops\na pixel stands over or under its neighbourhood's base (at most a third of edge_stops either way) times gain, ramped\nin with the stops the region lost (full from 2.5), so a region just over the pivot keeps its own. For a grade whose\nshoulder flattens what the compression leaves near white: a pool of sun many times white, brought down to where the\ncurve is nearly flat, keeps its grain only scaled up by about what the curve takes (2 to 4).",
+     "inline": false
+    },
+    {
      "name": "cw_pipeline_settings",
      "signature": "cw_post_settings *cw_pipeline_settings(cw_pipeline *p)",
      "doc": "Settings (read/write). A PostProcess node in the tree overwrites them every\nframe: set its properties instead when there is one.",

@@ -12,13 +12,14 @@
 //     after it too (HC_ROLL=1);
 //   - the pool keeps the sand's colour: its mean saturation at least MIN_SAT of the unclipped sand's beside it and its
 //     hue within MAX_HUE degrees (a compression that kept the clipped light's own ratios drew a pale cream);
+//   - a detail gain of 3 (HC_DETAIL=3) brings the pool's grain up by MIN_DETAIL at least, its rim still no brighter;
 //   - set and turned off again (HC_MODE=onoff), the picture of HC_MODE=off byte for byte, its highlight_base pass not run;
 //   - the base from bloom's first level (its alpha) and from the highlight_base pass of its own (CW_TEST_HC_OWN=1, as
 //     without bloom) draw the same picture (at most MAX_OWN_GT2 of the pixels over 2/255).
 // CONTROLS: the tonemap pass without the compression (CW_TEST_HC=skip) must break the grain bound; no edge weight
 // (CW_TEST_HC=noedge, a plain blur's base) must break the rim bound; a pivot under the dim floor (HC_PIVOT=0.02) must
 // break the dim bound; the neighbourhood without the scene exposure's log (CW_TEST_HC=noexp) must break the texture bound;
-// no saturation (HC_SAT=0) must break the colour bound.
+// no saturation (HC_SAT=0) must break the colour bound; a detail gain of 1 (HC_DETAIL=1) must break the detail bound.
 //
 //   node tests/highlight-compression.mjs [--gpus gl,webgpu]
 import { spawn } from 'node:child_process';
@@ -40,7 +41,7 @@ mkdirSync(OUT, { recursive: true });
 const argv = process.argv.slice(2);
 const gi = argv.findIndex((a) => a === '--gpus' || a === '--gpu');
 const GPUS = (gi >= 0 ? argv[gi + 1] : 'gl,webgpu').split(',').flatMap((g) => (g === 'both' ? ['gl', 'webgpu'] : [g]));
-const MIN_SAT = 0.8, MAX_HUE = 10, MIN_GRAIN = 2, MAX_FLAT = 1, MAX_DARK = 0.001, MAX_RIM = 1, MAX_TEX_GT2 = 0.005, MAX_OWN_GT2 = 0.0005, MAX_TEX_D = 8, MIN_POOL = 0.02;
+const MIN_DETAIL = 1.25, MIN_SAT = 0.8, MAX_HUE = 10, MIN_GRAIN = 2, MAX_FLAT = 1, MAX_DARK = 0.001, MAX_RIM = 1, MAX_TEX_GT2 = 0.005, MAX_OWN_GT2 = 0.0005, MAX_TEX_D = 8, MIN_POOL = 0.02;
 
 function run(gpu, tag, extra) {
   const app = 'highlight_compression';
@@ -158,6 +159,8 @@ for (const gpu of GPUS) {
   const own = await run(gpu, 'own-pass', { HC_MODE: 'on', CW_TEST_HC_OWN: '1' });
   const cPivot = await run(gpu, 'control-pivot', { HC_MODE: 'on', HC_PIVOT: '0.02' });
   const cSat = await run(gpu, 'control-sat', { HC_MODE: 'on', HC_SAT: '0' });
+  const det = await run(gpu, 'detail', { HC_MODE: 'on', HC_DETAIL: '3' });
+  const cDet = await run(gpu, 'control-detail', { HC_MODE: 'on', HC_DETAIL: '1' });
   const problems = [];
   const m = masks(off.img);
   if (!(m.np > MIN_POOL)) problems.push(`the pool is too small to measure: ${(m.np * 100).toFixed(2)}% of the frame clips`);
@@ -183,6 +186,10 @@ for (const gpu of GPUS) {
   const dh = Math.abs(((cOn.hue - sand.hue + 540) % 360) - 180);
   if (!(cOn.sat >= MIN_SAT * sand.sat && dh <= MAX_HUE)) problems.push(`the pool's colour: saturation ${cOn.sat.toFixed(3)} against the sand's ${sand.sat.toFixed(3)}, hue ${cOn.hue.toFixed(1)} against ${sand.hue.toFixed(1)}`);
   if (cS.sat >= MIN_SAT * sand.sat) problems.push(`CONTROL PASSED: with no saturation (HC_SAT=0) the pool's saturation is ${cS.sat.toFixed(3)}, the check sees nothing`);
+  // a detail gain of 3 (cw_pipeline_set_scene_highlight_detail) brings the grain up by MIN_DETAIL, the rim still no brighter
+  const gD = grain(det.img, m.pool), gC = grain(cDet.img, m.pool), rD = rimOver(det.img, m);
+  if (!(gD >= MIN_DETAIL * g.on && rD <= MAX_RIM)) problems.push(`detail 3: grain ${gD.toFixed(2)} against ${g.on.toFixed(2)}, rim ${rD.toFixed(1)}/255`);
+  if (gC >= MIN_DETAIL * g.on) problems.push(`CONTROL PASSED: detail 1 (HC_DETAIL=1) has grain ${gC.toFixed(2)}, the check sees nothing`);
   const o = diffImages(off.img, onoff.img);
   if (!(o.comparable && o.any === 0)) problems.push(`set and turned off: ${(o.any * 100).toFixed(3)}% of pixels differ from off (max ${o.max})`);
   if (onoff.ran.includes('highlight_base') || off.ran.includes('highlight_base')) problems.push('highlight_base ran with the compression off');
@@ -192,6 +199,6 @@ for (const gpu of GPUS) {
     fail++;
     console.log(`FAIL highlight-compression ${gpu}\n  ${problems.join('\n  ')}`);
   } else
-    console.log(`ok   highlight-compression ${gpu}: pool ${(m.np * 100).toFixed(1)}% of the frame, grain off ${g.off.toFixed(2)} / roll-off ${g.roll.toFixed(2)} / on ${g.on.toFixed(2)} / on+roll-off ${g.onR.toFixed(2)} (control ${g.skip.toFixed(2)}); rim over inside ${rOn.toFixed(1)}/255 (control ${rEdge.toFixed(1)}); dim near the pool changed ${(dOn * 100).toFixed(2)}% of ${m.nd} (control ${(dPivot * 100).toFixed(1)}%); texture vs on ${(t.gt2 * 100).toFixed(3)}% over 2/255 max ${t.max}, with the roll-off ${(tR.gt2 * 100).toFixed(3)}% max ${tR.max} (control ${(tC.gt2 * 100).toFixed(1)}% max ${tC.max}); set and off: byte for byte; own pass vs bloom's alpha ${(ow.any * 100).toFixed(3)}% differ, max ${ow.max}; pool saturation ${cOn.sat.toFixed(3)} hue ${cOn.hue.toFixed(1)} against the sand's ${sand.sat.toFixed(3)} ${sand.hue.toFixed(1)} (control ${cS.sat.toFixed(3)})`);
+    console.log(`ok   highlight-compression ${gpu}: pool ${(m.np * 100).toFixed(1)}% of the frame, grain off ${g.off.toFixed(2)} / roll-off ${g.roll.toFixed(2)} / on ${g.on.toFixed(2)} / on+roll-off ${g.onR.toFixed(2)} (control ${g.skip.toFixed(2)}); rim over inside ${rOn.toFixed(1)}/255 (control ${rEdge.toFixed(1)}); dim near the pool changed ${(dOn * 100).toFixed(2)}% of ${m.nd} (control ${(dPivot * 100).toFixed(1)}%); texture vs on ${(t.gt2 * 100).toFixed(3)}% over 2/255 max ${t.max}, with the roll-off ${(tR.gt2 * 100).toFixed(3)}% max ${tR.max} (control ${(tC.gt2 * 100).toFixed(1)}% max ${tC.max}); set and off: byte for byte; own pass vs bloom's alpha ${(ow.any * 100).toFixed(3)}% differ, max ${ow.max}; pool saturation ${cOn.sat.toFixed(3)} hue ${cOn.hue.toFixed(1)} against the sand's ${sand.sat.toFixed(3)} ${sand.hue.toFixed(1)} (control ${cS.sat.toFixed(3)}); detail 3 grain ${gD.toFixed(2)} rim ${rD.toFixed(1)} (control ${gC.toFixed(2)})`);
 }
 process.exit(fail ? 1 : 0);

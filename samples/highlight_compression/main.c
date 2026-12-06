@@ -15,7 +15,8 @@
  *   onoff         the compression set and then turned off again (the picture of `off`, byte for byte)
  * HC_ROLL=1 adds the roll-off (1.5, 4 at the curve's input) after the compression in `on` and `texture`; HC_PIVOT=<v>
  * sets the pivot (the gate's control: a pivot under the dim floor changes it); HC_SAT=<v> the saturation (0: the
- * colour's own ratios, the gate's control for the pool's colour).
+ * colour's own ratios, the gate's control for the pool's colour); HC_DETAIL=<v> the detail gain
+ * (cw_pipeline_set_scene_highlight_detail; 1 by default).
  * Debug fields: hc.mode (0 on, 1 off, 2 rolloff, 3 texture, 4 onoff, -1 not applied yet). */
 #include <math.h>
 #include <stdint.h>
@@ -31,7 +32,7 @@
 
 static int32_t mode = -1;
 static int roll = -1;
-static float pivot = -1, sat = -1;
+static float pivot = -1, sat = -1, detail = -1;
 static const float PIVOT = 0.6f, RATIO = 0.25f, EDGE = 1.0f, SAT = 1.0f, KNEE = 1.5f, MAXV = 4.0f, THRESH = 1.2f, TEX_SCALE = 2.0f;
 static unsigned scale_prog;
 static cw_node post;
@@ -59,12 +60,12 @@ static void scale_exec(cw_pass_ctx *ctx, void *u) {
 }
 
 static void apply_mode(void) {
-  const char *m = cw_test_env("HC_MODE"), *r = cw_test_env("HC_ROLL"), *pv = cw_test_env("HC_PIVOT"), *sv = cw_test_env("HC_SAT");
+  const char *m = cw_test_env("HC_MODE"), *r = cw_test_env("HC_ROLL"), *pv = cw_test_env("HC_PIVOT"), *sv = cw_test_env("HC_SAT"), *dv = cw_test_env("HC_DETAIL");
   int want = !m || !strcmp(m, "on") ? 0 : !strcmp(m, "off") ? 1 : !strcmp(m, "rolloff") ? 2 : !strcmp(m, "texture") ? 3 : !strcmp(m, "onoff") ? 4 : 0;
   int want_roll = r && atoi(r) ? 1 : 0;
-  float want_pivot = pv ? (float)atof(pv) : PIVOT, want_sat = sv ? (float)atof(sv) : SAT;
-  if (want == mode && want_roll == roll && want_pivot == pivot && want_sat == sat) return;
-  mode = want, roll = want_roll, pivot = want_pivot, sat = want_sat;
+  float want_pivot = pv ? (float)atof(pv) : PIVOT, want_sat = sv ? (float)atof(sv) : SAT, want_detail = dv ? (float)atof(dv) : 1.0f;
+  if (want == mode && want_roll == roll && want_pivot == pivot && want_sat == sat && want_detail == detail) return;
+  mode = want, roll = want_roll, pivot = want_pivot, sat = want_sat, detail = want_detail;
   cw_pipeline *p = cw_pipeline_of(cw_scene_app_tree());
   bool tex = mode == 3;
   float k = tex ? TEX_SCALE : 1.0f;
@@ -73,6 +74,7 @@ static void apply_mode(void) {
   if (!tex) cw_pipeline_set_scene_exposure_texture(p, NULL, CW_EXPOSURE_TEXEL_RGB);
   bool hc = mode == 0 || mode == 3 || mode == 4;
   cw_pipeline_set_scene_highlight_compression(p, hc ? pivot : 0, RATIO, EDGE, sat);
+  cw_pipeline_set_scene_highlight_detail(p, detail);
   if (mode == 4) cw_pipeline_set_scene_highlight_compression(p, 0, 1, EDGE, SAT);
   bool ro = mode == 2 || (roll && (mode == 0 || mode == 3));
   cw_pipeline_set_scene_highlight_rolloff(p, ro ? KNEE * k : 0, ro ? MAXV * k : 0);

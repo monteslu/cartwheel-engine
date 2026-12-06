@@ -710,6 +710,9 @@ void cw_pipeline_set_scene_highlight_compression(cw_pipeline *p, float pivot, fl
   }
   if (was != CW__HC_ON(p)) p->sg_gen++;
 }
+void cw_pipeline_set_scene_highlight_detail(cw_pipeline *p, float gain) {
+  if (p) p->hc_detail = gain;
+}
 void cw_pipeline_set_scene_grade_params(cw_pipeline *p, const float a[4], const float b[4]) {
   if (!p) return;
   if (a) memcpy(p->sg_params, a, 4 * sizeof(float));

@@ -1763,7 +1763,7 @@ static const char *HC_GLSL =
     "  float base = den > 1e-3 ? num / den : l;\n"
     "  float x = clamp(base - l, -u_hc_t.w, u_hc_t.w) + l - u_hc.x, g = hc_g(x);\n"
     "  float wl = smoothstep(u_hc_ch.y, 2.0 * u_hc_ch.y, hi - l), xh = hi - u_hc.x;\n"
-    "  float ex = fz * wl * max(y - exp2(base) * 1.25, 0.0), yo = (y - ex) * exp2(g - x) + ex * exp2(hc_g(xh) - xh);\n"
+    "  float ex = fz * wl * max(y - exp2(base) * 1.25, 0.0), yo = (y - ex) * exp2(g - x + u_hc_ch.w * smoothstep(0.0, 2.5, x - g) * (l - hb) * (1.0 - smoothstep(0.1, 0.25, abs(l - hb)))) + ex * exp2(hc_g(xh) - xh);\n"
     "  float sh = smoothstep(0.0, 2.5, xh - hc_g(xh));\n"
     "  float k = 1.0 + u_hc_t.z * fz * max(smoothstep(0.0, 2.5, x - g), sh * smoothstep(0.0, 1.0, (l - lo) / max(hi - lo, 1e-3)));\n"
     "  return pow(max(c, 0.0) / max(m, 1e-20), vec3(k)) * (m * yo / max(y, 1e-20));\n"
@@ -1792,7 +1792,7 @@ static const char *HC_WGSL =
     "  let base = select(l, num / den, den > 1e-3);\n"
     "  let x = clamp(base - l, -u.u_hc_t.w, u.u_hc_t.w) + l - u.u_hc.x; let g = hc_g(x);\n"
     "  let wl = smoothstep(u.u_hc_ch.y, 2.0 * u.u_hc_ch.y, hi - l); let xh = hi - u.u_hc.x;\n"
-    "  let ex = fz * wl * max(y - exp2(base) * 1.25, 0.0); let yo = (y - ex) * exp2(g - x) + ex * exp2(hc_g(xh) - xh);\n"
+    "  let ex = fz * wl * max(y - exp2(base) * 1.25, 0.0); let yo = (y - ex) * exp2(g - x + u.u_hc_ch.w * smoothstep(0.0, 2.5, x - g) * (l - hb) * (1.0 - smoothstep(0.1, 0.25, abs(l - hb)))) + ex * exp2(hc_g(xh) - xh);\n"
     "  let sh = smoothstep(0.0, 2.5, xh - hc_g(xh));\n"
     "  let k = 1.0 + u.u_hc_t.z * fz * max(smoothstep(0.0, 2.5, x - g), sh * smoothstep(0.0, 1.0, (l - lo) / max(hi - lo, 1e-3)));\n"
     "  return pow(max(c, vec3f(0.0)) / max(m, 1e-20), vec3f(k)) * (m * yo / max(y, 1e-20));\n"
@@ -1867,7 +1867,7 @@ static void hc_uniforms(cw_pass_ctx *ctx, unsigned prog, int unit) {
   bool alpha = have && pl->hc_ch == 3;
   /* (z: under it (half a stop under the knee) a pixel is left as it is before any read: its block cannot lift it into the
    * knee by enough to matter) */
-  cw_pass_uniform4f(prog, "u_hc_ch", alpha ? 1.0f : 0.0f, !have || hc_test() == 2 ? 1e4f : pl->hc_edge, hc_test() == 2 ? -1.0f : pl->hc_pivot * 0.5f, 0);
+  cw_pass_uniform4f(prog, "u_hc_ch", alpha ? 1.0f : 0.0f, !have || hc_test() == 2 ? 1e4f : pl->hc_edge, hc_test() == 2 ? -1.0f : pl->hc_pivot * 0.5f, CW_CLAMP(pl->hc_detail, 1.0f, 8.0f) - 1.0f);
 }
 
 /* ── tonemap: exposure, tone curve, sRGB transfer ────────────────────── */

@@ -557,6 +557,12 @@ void cw_pipeline_set_scene_highlight_rolloff(cw_pipeline *p, float knee, float m
  * levels still glow from the rolled-off frame). pivot <= 0 or ratio >= 1 turns it off (the default; a pipeline without
  * it draws as before, byte for byte). Needs an HDR scene (PostProcess hdr). */
 void cw_pipeline_set_scene_highlight_compression(cw_pipeline *p, float pivot, float ratio, float edge_stops, float saturation);
+/* The texture inside a compressed highlight, scaled by `gain` (1 to 8; 1, the default, keeps it as it was): the stops
+ * a pixel stands over or under its neighbourhood's base (at most a third of edge_stops either way) times gain, ramped
+ * in with the stops the region lost (full from 2.5), so a region just over the pivot keeps its own. For a grade whose
+ * shoulder flattens what the compression leaves near white: a pool of sun many times white, brought down to where the
+ * curve is nearly flat, keeps its grain only scaled up by about what the curve takes (2 to 4). */
+void cw_pipeline_set_scene_highlight_detail(cw_pipeline *p, float gain);
 
 /* Settings (read/write). A PostProcess node in the tree overwrites them every
  * frame: set its properties instead when there is one. */
