@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.104.2 (2026-12-05)
+
+### Changed
+
+- **WebGPU fragment programs hold fewer values across their light loops** (three.c v0.187.43, `t3_gen_sink_statements`): when three.c builds a WebGPU program it moves each statement of the fragment program whose result is only read after a loop or an if to just after it, when the move holds nothing else longer and nothing it passes depends on it. The lighting model's indirect terms, computed before the clustered lights' loop and read only after it, no longer sit in registers through it: on an RX 7600 (RDNA3) Slop New York's clustered-lights road and sidewalk programs go from 96 registers to 80 (10 to 12 waves a SIMD), 387 of its 1,083 fragment programs need fewer. The pictures are the same byte for byte: 26 samples (lit, shadowed, GI, foliage, water, decals) with three.c's pass on and off on native WebGPU, and Slop New York's route frames 300 to 4150 on WebGPU and GL. GL programs keep r187's order. On the route the GPU time moved 7.40 to 7.39 ms (scene pass 5.35 to 5.33 ms): within the run-to-run spread.
+- three.c v0.187.43 (was v0.187.41; v0.187.42: the colour draws over a depth prepass write no depth for the meshes the prepass drew).
+
 ## v0.104.1 (2026-12-05)
 
 ### Fixed
