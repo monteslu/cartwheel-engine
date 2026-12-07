@@ -29,7 +29,8 @@
  * Debug fields: td.applied (1 once the switches are in), td.gpu_ms (the
  * pipeline's GPU ms averaged from frame 60, with CW_GPU_TIMERS=1), td.frames
  * (frames in that average), td.fx (1 while the near terrain draws with the
- * near-ground options' program, a terrainfx part). */
+ * near-ground options' program, a terrainfx part), td.uv (1 while that
+ * program is the one with the rotation blend across texels, terrainfx*uv). */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +51,7 @@ static cw_tree *tree;
 static cw_node cam, terrain_node;
 static int32_t applied, frames;
 static float gpu_ms, gpu_sum, ground_y;
-static int32_t fx;
+static int32_t fx, uv;
 
 /* ── tileable noise ──────────────────────────────────────────────────── */
 
@@ -244,6 +245,7 @@ static void init(void *u) {
   cw_debug_f32("td.gpu_ms", &gpu_ms);
   cw_debug_f32("td.ground", &ground_y);
   cw_debug_i32("td.fx", &fx);
+  cw_debug_i32("td.uv", &uv);
 }
 
 static void fixed_update(void *u, double dt) {
@@ -256,7 +258,8 @@ static void render(void *u, double alpha) {
   (void)u;
   (void)alpha;
   const t3_material *m = cw_terrain_material(cw_terrain_of(terrain_node));
-  fx = m && (cw_shading_has(m, "terrainfx") || cw_shading_has(m, "terrainfxlow") || cw_shading_has(m, "terrainfxmin"));
+  uv = m && (cw_shading_has(m, "terrainfxuv") || cw_shading_has(m, "terrainfxlowuv") || cw_shading_has(m, "terrainfxminuv"));
+  fx = uv || (m && (cw_shading_has(m, "terrainfx") || cw_shading_has(m, "terrainfxlow") || cw_shading_has(m, "terrainfxmin")));
   if (cw_frame_index() < 60) return;
   float g = cw_pipeline_gpu_ms(cw_pipeline_of(tree));
   if (g > 0) gpu_sum += g, frames++, gpu_ms = gpu_sum / (float)frames;

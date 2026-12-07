@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.111.0 (2026-12-07)
+
+### Changed
+
+- **The near terrain's uv rotation blend is a program of its own** (`terrainfxuv`, `terrainfxlowuv` and `terrainfxminuv` surface parts): a terrain drawing the near-ground options' program (macro tint, macro layer, parallax, or the blend) draws the one with the blend only while `uv_blend` is on and neighbouring control texels differ in rotation or scale, and otherwise the options' program without it, which reads every point's nearest texel as the blend does wherever the four texels agree. The same picture from a fragment program half the size: the blend's reads of each layer at up to four rotations held GPU registers even where they never ran. Ember Throne's near ground (macro tint and parallax, one rotation) draws the same frames to the bit on GL and WebGPU, its scene pass 0.2 to 0.46 ms faster a frame on an RX 7600-class GPU at 1080p High (wood, start and meadow). Debug field `cw.terrain.uv` counts the terrains drawing the blend. A table regenerated without the uv parts draws a terrain that needs them with the program without the blend (three.c's cover, said as loudly as a missing state, and the survey adds them).
+- **The sky behind a depth prepass is shaded only where it shows** (three.c v0.187.50): the scene pass over the prepass's depth draws the background depth tested, left out wherever the prepass drew a mesh, whose colour draw covers that pixel anyway. The same picture, byte for byte (Ember Throne's wood, start and meadow on GL and WebGPU), about 0.15 ms of a 780M frame at 1080p where a forest hides the sky.
+- Gate `terrain-uv-split` (new, local: native and romdev, GL and WebGPU): samples/terrain_detail with macro tint, parallax and side detile draws the fx program without the blend over one rotation (`td.uv` 0) and with it over a rotation per block (`td.uv` 1); the two programs draw the same frame within 1/255 from a play and a grazing camera (control: the rotation per block without the blend, its seams, differs by more); the forced blend program costs more GPU ms than the noise of interleaved rounds (control: the program without it against itself within the noise). Test switch `CW_TEST_TERRAIN_UV_BLEND=1|0` forces the blend program or none. `terrain-fx-cost`'s control forces the blend program with the fx program, the cost it compares against.
+- The program tables of terrain_detail (with its uv parts), terrain_demo, open_world, foliage_field, scatter_layers and cw_samples regenerated. Terrain guide, rendering guide, `cartwheel/shading.h` part list.
+
 ## v0.110.2 (2026-12-06)
 
 ### Fixed

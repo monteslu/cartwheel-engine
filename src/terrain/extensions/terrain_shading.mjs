@@ -31,7 +31,12 @@
 //
 // Names after "ext." are what the C fill hook sets (terrain_render.c).
 
-export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, detail = false) {
+// uvBlend (the fx programs only): control texels of different uv rotation or scale read and blended across the texel
+// (blendUv below). Without it every point reads its nearest texel's rotation and scale, as the blend program does
+// wherever the four texels agree, and the fragment program is half the size: the blend's reads of each layer at up
+// to four rotations are code the GPU holds registers for even where it never runs. terrain_render.c draws the blend
+// program only while a terrain with uv_blend has neighbouring texels that differ (near_ext).
+export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, detail = false, uvBlend = false) {
   const {
     Fn, If, Loop, uniform, texture, textureLoad, sharedUniformGroup, positionLocal, positionWorld, cameraViewMatrix,
     vec2, vec3, vec4, float, ivec2, clamp, fract, floor, round, exp2, mix, max, min, abs, sqrt, length, normalize,
@@ -440,9 +445,10 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
       // the four texels' uv rotation and scale (w4's order), and whether they all agree (the nearest texel's is then
       // every texel's). terrainCam.w set (a test's control): the nearest texel's everywhere, as before the blend
       const corner = (dx, dz) => decode(textureLoad(ctlMap, ivec2(clamp(i0.x.add(dx), 0, hgt.z), clamp(i0.y.add(dz), 0, hgt.w))));
-      const c4 = detail ? [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)] : null;
-      const key = detail ? c4.map((c) => c.angle.mul(8).add(c.scl).toVar()) : null;
-      const oneUv = detail ? key[0].equal(key[1]).and(key[0].equal(key[2])).and(key[0].equal(key[3])).or(cam.w.greaterThan(0.5)) : null;
+      const blend = detail && uvBlend;
+      const c4 = blend ? [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)] : null;
+      const key = blend ? c4.map((c) => c.angle.mul(8).add(c.scl).toVar()) : null;
+      const oneUv = blend ? key[0].equal(key[1]).and(key[0].equal(key[2])).and(key[0].equal(key[3])).or(cam.w.greaterThan(0.5)) : null;
       // every layer's share at the cell's four texels, made on the CPU (terrain_render.c, pair_rows): up to three
       // layers, each with its share at the four corners (a byte each, the texels in w4's order), so a layer's weight
       // is one dot product. The cell of i0 is texel i0 + 1 (the one past the edge, i0 = -1, has its own)
@@ -555,7 +561,7 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
           });
         });
       };
-      if (detail) If(oneUv, nearestUv).Else(blendUv);
+      if (blend) If(oneUv, nearestUv).Else(blendUv);
       else nearestUv();
       // a tint over tens of metres on the near ground (brightness and a little hue, from world-space noise), so one
       // layer over a wide field stops reading as wallpaper

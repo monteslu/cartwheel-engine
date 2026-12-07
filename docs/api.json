@@ -15955,7 +15955,7 @@
     {
      "name": "cw_shading_part_engine_owned",
      "signature": "bool cw_shading_part_engine_owned(const char *name)",
-     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, skinshade, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfar, water, waterlow, waterline. A game's cw_shading_part,\ncw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching with one of them (or a surface,\ncartwheel/surface.h, of that name) is refused with an error naming the part and its engine module: two parts of one\nname share one program state and one hook, so the engine's or the game's shading silently replaced the other. Name\nthe game's part something else.",
+     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, skinshade, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,\nwaterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching\nwith one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its\nengine module: two parts of one name share one program state and one hook, so the engine's or the game's shading\nsilently replaced the other. Name the game's part something else.",
      "inline": false
     },
     {

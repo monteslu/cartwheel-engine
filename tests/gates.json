@@ -2718,7 +2718,12 @@
   {
     "name": "terrain-fx-cost",
     "script": "tests/terrain-fx-cost.mjs",
-    "note": "a terrain using none of Terrain3D's near-ground options draws with the program it always had (samples/terrain_detail: a random uv rotation on every control texel, side_detile 1, uv_blend off), native and romdev, GL and WebGPU: no terrainfx part (td.fx 0; CONTROL CW_TEST_TERRAIN_FX=1 has one, uv_blend on over a rotation per block has one, uv_blend on over one rotation has none); natively on a real GPU, GPU ms at 1080p in interleaved rounds within the noise of the same field with one rotation (CONTROL: the fx program forced costs more than the noise)"
+    "note": "a terrain using none of Terrain3D's near-ground options draws with the program it always had (samples/terrain_detail: a random uv rotation on every control texel, side_detile 1, uv_blend off), native and romdev, GL and WebGPU: no terrainfx part (td.fx 0; CONTROL CW_TEST_TERRAIN_FX=1 has one, uv_blend on over a rotation per block has one, uv_blend on over one rotation has none); natively on a real GPU, GPU ms at 1080p in interleaved rounds within the noise of the same field with one rotation (CONTROL: the fx program with its rotation blend forced costs more than the noise)"
+  },
+  {
+    "name": "terrain-uv-split",
+    "script": "tests/terrain-uv-split.mjs",
+    "note": "the near terrain's uv rotation blend is a program of its own (terrainfx*uv): samples/terrain_detail with macro tint, parallax and side detile (the fx program) and one rotation draws the fx program without the blend (td.fx 1, td.uv 0), a rotation per block the blend program (td.uv 1; CONTROL CW_TEST_TERRAIN_UV_BLEND=1 forces it), native and romdev, GL and WebGPU; the two programs draw the same frame within 1/255 from a play and a grazing camera (CONTROL: the rotation per block without the blend, its seams, differs by more); natively the forced blend program costs more GPU ms than the noise of interleaved rounds (CONTROL: the program without it against itself within the noise)"
   },
   {
     "name": "terrain-detail-perf",

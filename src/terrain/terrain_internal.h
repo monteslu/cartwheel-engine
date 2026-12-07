@@ -25,6 +25,7 @@ typedef struct tr_gpu {
   int mw, mh, mdiv;
   int near_q;                  /* the quality the near material's program is for */
   bool near_fx;                /* and whether it is the program with the near-ground options (terrainfx*) */
+  bool near_uv;                /* and of those, the one with the rotation blend across control texels (terrainfx*uv) */
   int *uvdiff_rows;            /* per pair row: cells whose four texels differ in uv rotation or scale (pair word 0 bit 31) */
   int uvdiff;                  /* their sum: the near-ground program is needed while it is not 0 */
   /* one-pass split screen (src/render/view_layers.h): views after the first draw their own selection with meshes of

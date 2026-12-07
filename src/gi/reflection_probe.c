@@ -378,7 +378,9 @@ static int tag_verdict(const t3_material *mat, int mrt) {
    * cw__shading_part_lights) and surfaces compose with gi. */
   else if (ext && !lights_any(ext) && !surface_only(ext))
     v = !cw_shading_has(mat, "terrain") && !cw_shading_has(mat, "terrainlow") && !cw_shading_has(mat, "terrainfx") &&
-                !cw_shading_has(mat, "terrainfxlow") && !cw_shading_has(mat, "terrainfar") && !cw_shading_has(mat, "water")
+                !cw_shading_has(mat, "terrainfxlow") && !cw_shading_has(mat, "terrainfxmin") &&
+                !cw_shading_has(mat, "terrainfxuv") && !cw_shading_has(mat, "terrainfxlowuv") && !cw_shading_has(mat, "terrainfxminuv") &&
+                !cw_shading_has(mat, "terrainfar") && !cw_shading_has(mat, "water")
             ? TAG_ALONE_WARN
             : TAG_ALONE;
   else v = TAG_ADD;

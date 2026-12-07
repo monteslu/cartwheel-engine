@@ -13,7 +13,8 @@ enum { NAME_MAX_ = 64, PART_MAX_ = 16 };
 
 /* the fixed order: surface, lighting, (others by name), indirect */
 static int rank_of(const char *p) {
-  static const char *const surface[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfar", "water", "waterlow" };
+  static const char *const surface[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin",
+                                         "terrainfxuv", "terrainfxlowuv", "terrainfxminuv", "terrainfar", "water", "waterlow" };
   for (size_t i = 0; i < sizeof surface / sizeof surface[0]; i++)
     if (!strcmp(p, surface[i])) return 0;
   if (!strcmp(p, "cluster") || !strcmp(p, "clusteries")) return 1;
@@ -186,7 +187,8 @@ static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] =
   { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
-  { "terrainfxmin", "terrain" }, { "terrainfar", "terrain" }, { "water", "water" }, { "waterlow", "water" }, { "waterline", "waterline" },
+  { "terrainfxmin", "terrain" }, { "terrainfxuv", "terrain" }, { "terrainfxlowuv", "terrain" }, { "terrainfxminuv", "terrain" },
+  { "terrainfar", "terrain" }, { "water", "water" }, { "waterlow", "water" }, { "waterline", "waterline" },
 };
 static const char *engine_module(const char *name) {
   for (size_t i = 0; name && i < sizeof ENGINE_PARTS / sizeof ENGINE_PARTS[0]; i++)
@@ -563,7 +565,8 @@ static int drop_cost(const char *p, bool caster) {
   if (!caster) return -1;
   /* a caster: what does not move vertices or cut the shape keeps the same shadow */
   static const char *const SHAPE[] = { "foliage", "folalpha", "water", "waterlow", "terrain", "terrainlow", "terrainmin",
-                                       "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfar", "meshdecal" };
+                                       "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfxuv", "terrainfxlowuv",
+                                       "terrainfxminuv", "terrainfar", "meshdecal" };
   for (size_t i = 0; i < sizeof SHAPE / sizeof SHAPE[0]; i++)
     if (!strcmp(SHAPE[i], p)) return -1;
   unsigned tr = cw_shading_part_traits_of(p);
@@ -571,19 +574,34 @@ static int drop_cost(const char *p, bool caster) {
   return tr & CW_PART_SURFACE ? 1 : -1; /* (a game's surface may cut its shape with alpha: approximate) */
 }
 int cw__shading_cover_ext(void *user, const char *want, const char *have, bool caster);
+/* a surface part a program may carry in place of the material's: the near terrain's rotation blend program
+ * (terrainfx*uv) drawn by the one without it, which reads every point's nearest texel (seams where a rotation changes:
+ * approximate; the same shape, so exact for a caster) */
+static const struct { const char *want, *have; } STAND_IN[] = {
+  { "terrainfxuv", "terrainfx" }, { "terrainfxlowuv", "terrainfxlow" }, { "terrainfxminuv", "terrainfxmin" },
+};
+static bool stands_in(const char *have, const char *want) {
+  for (size_t i = 0; i < sizeof STAND_IN / sizeof STAND_IN[0]; i++)
+    if (!strcmp(STAND_IN[i].want, want) && !strcmp(STAND_IN[i].have, have)) return true;
+  return false;
+}
 int cw__shading_cover_ext(void *user, const char *want, const char *have, bool caster) {
   (void)user;
   char w[CW_SHADING_MAX_PARTS + 1][PART_MAX_], h[CW_SHADING_MAX_PARTS + 1][PART_MAX_];
   int nw = split(want, w), nh = split(have, h), cost = 0;
   for (int i = 0; i < nh; i++) {
     bool in = false;
-    for (int j = 0; j < nw && !in; j++) in = !strcmp(h[i], w[j]);
+    for (int j = 0; j < nw && !in; j++) in = !strcmp(h[i], w[j]) || stands_in(h[i], w[j]);
     if (!in) return -1;
   }
   for (int j = 0; j < nw; j++) {
-    bool in = false;
-    for (int i = 0; i < nh && !in; i++) in = !strcmp(h[i], w[j]);
+    bool in = false, sub = false;
+    for (int i = 0; i < nh && !in; i++) in = !strcmp(h[i], w[j]), sub = sub || stands_in(h[i], w[j]);
     if (in) continue;
+    if (sub) {
+      cost += caster ? 0 : 1;
+      continue;
+    }
     int c = drop_cost(w[j], caster);
     if (c < 0) return -1;
     cost += c;

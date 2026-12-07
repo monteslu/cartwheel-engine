@@ -27,6 +27,7 @@
  *             linear + mipmaps, repeat-wrapped (albedo + height as sRGB
  *             data decoded in the shader; normal + roughness). */
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cartwheel/debug.h"
@@ -61,13 +62,14 @@ static cw_terrain *terrain_of_obj(const void *obj) {
   return g_objs_init && cw_map_get(&g_objs, (uint64_t)(uintptr_t)obj, &v) ? (cw_terrain *)(uintptr_t)v : NULL;
 }
 
-/* terrains drawing their near patches with the near-ground options' program (debug field cw.terrain.fx) */
-static int32_t g_fx_terrains;
+/* terrains drawing their near patches with the near-ground options' program (debug field cw.terrain.fx), and of those
+ * the ones with the rotation blend across texels (cw.terrain.uv) */
+static int32_t g_fx_terrains, g_uv_terrains;
 
 static tr_gpu *gpu(cw_terrain *t) {
   if (!t->gpu) {
     static bool reg;
-    if (!reg) reg = true, cw_debug_i32("cw.terrain.fx", &g_fx_terrains);
+    if (!reg) reg = true, cw_debug_i32("cw.terrain.fx", &g_fx_terrains), cw_debug_i32("cw.terrain.uv", &g_uv_terrains);
     tr_gpu *g = cw_calloc(1, sizeof(tr_gpu), CW_MEM_RENDER);
     g->root = t3_group_new();
     t->gpu = g;
@@ -83,13 +85,29 @@ float cw__terrain_far(const cw_terrain *t) {
 }
 
 /* the near program: the quality's, with the near-ground options (rotation blend, macro variation, parallax) only while
- * the terrain uses one, so a terrain that uses none draws the program it always drew */
-static const char *near_ext(int q, bool fx) {
+ * the terrain uses one, so a terrain that uses none draws the program it always drew; and of those, the one with the
+ * rotation blend across control texels (terrainfx*uv) only while it has texels to blend (wants_uv) */
+static const char *near_ext(int q, bool fx, bool uv) {
+  if (fx && uv) return q >= CW_QUALITY_HIGH ? "terrainfxuv" : q > CW_QUALITY_VERY_LOW ? "terrainfxlowuv" : "terrainfxminuv";
   if (fx) return q >= CW_QUALITY_HIGH ? "terrainfx" : q > CW_QUALITY_VERY_LOW ? "terrainfxlow" : "terrainfxmin";
   return q >= CW_QUALITY_HIGH ? "terrain" : q > CW_QUALITY_VERY_LOW ? "terrainlow" : "terrainmin";
 }
 /* parallax steps per pixel at each quality (Very Low .. Ultra) */
 static const float POM_STEPS[CW_QUALITY_COUNT] = { 0, 0, 4, 8, 16 };
+/* uv_blend on and neighbouring control texels that differ in uv rotation or scale: the blend program. Without such
+ * texels the blend reads every point as its nearest texel, as the program without it does. CW_TEST_TERRAIN_UV_BLEND=1:
+ * the blend program whenever an fx program draws (a control: the same picture from the larger program); =0: never (a
+ * control: rotations drawn with their seams) */
+static bool wants_uv(const cw_terrain *t) {
+  static int force = -2;
+  if (force == -2 && cw_frame_index() > 0) {
+    const char *e = cw_test_env("CW_TEST_TERRAIN_UV_BLEND");
+    force = e && *e ? atoi(e) != 0 : -1;
+  }
+  if (force >= 0) return force > 0;
+  const tr_gpu *g = t->gpu;
+  return t->def.uv_blend && g && g->uvdiff > 0;
+}
 static bool wants_fx(const cw_terrain *t, int q) {
   const tr_gpu *g = t->gpu;
   /* CW_TEST_TERRAIN_FX=1: the fx program whatever the terrain uses (a gate's control: what it costs a terrain
@@ -386,8 +404,8 @@ static void ensure_gpu(cw_terrain *t) {
   g->mat_near->roughness = 1;
   g->mat_near->metalness = 0;
   g->near_q = cw__terrain_quality(t);
-  g->near_fx = false;
-  t3_material_set_extension(g->mat_near, near_ext(g->near_q, false));
+  g->near_fx = g->near_uv = false;
+  t3_material_set_extension(g->mat_near, near_ext(g->near_q, false, false));
   g->mat_far = t3_mesh_standard_material_new(0xffffff);
   g->mat_far->roughness = 1;
   g->mat_far->metalness = 0;
@@ -433,6 +451,7 @@ void cw__terrain_gpu_free(cw_terrain *t) {
   t3_release(g->root);
   cw_free(g->uvdiff_rows);
   if (g->near_fx) g_fx_terrains--;
+  if (g->near_uv) g_uv_terrains--;
   cw_free(g);
   t->gpu = NULL;
 }
@@ -517,13 +536,14 @@ void cw__terrain_gpu_update(cw_terrain *t) {
     t->layers_dirty = false;
   }
   int q = cw__terrain_quality(t);
-  bool fx = wants_fx(t, q);
-  if (q != g->near_q || fx != g->near_fx) {
+  bool fx = wants_fx(t, q), uv = fx && wants_uv(t);
+  if (q != g->near_q || fx != g->near_fx || uv != g->near_uv) {
     /* swap the surface part only: parts a game added (cartwheel/shading.h) and the lighting's stay */
-    cw_shading_remove(g->mat_near, near_ext(g->near_q, g->near_fx));
+    cw_shading_remove(g->mat_near, near_ext(g->near_q, g->near_fx, g->near_uv));
     g_fx_terrains += (int)fx - (int)g->near_fx;
-    g->near_q = q, g->near_fx = fx;
-    cw_shading_add(g->mat_near, near_ext(q, fx));
+    g_uv_terrains += (int)uv - (int)g->near_uv;
+    g->near_q = q, g->near_fx = fx, g->near_uv = uv;
+    cw_shading_add(g->mat_near, near_ext(q, fx, uv));
   }
   t->stats.upload_ms = (float)(tr_now_ms() - t0);
 }
@@ -657,7 +677,7 @@ static void fill(t3_extension_ctx *c, void *user) {
 
 void cw_terrain_bind_renderer(cw_terrain *t, t3_renderer *r) {
   if (!r) return;
-  static const char *names[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfar" };
+  static const char *names[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfxuv", "terrainfxlowuv", "terrainfxminuv", "terrainfar" };
   for (int i = 0; i < (int)CW_ARRAY_LEN(names); i++) cw_shading_part(r, names[i], fill, t); /* (parts: they compose with others, cartwheel/shading.h) */
 }
 

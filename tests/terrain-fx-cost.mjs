@@ -7,7 +7,7 @@
 //   2. GPU time, natively on a real GPU (skipped on software rendering): the pipeline's GPU ms at 1080p, interleaved
 //      rounds, the least of the rounds. The jumbled map within the noise of the same field with one rotation (the
 //      same program: what any terrain without the options cost before them). CONTROL: the jumbled map with the fx
-//      program forced (what it cost from v0.71.0 to v0.77.1) must be over the noise.
+//      program and its rotation blend forced (what it cost from v0.71.0 to v0.77.1) must be over the noise.
 //   node tests/terrain-fx-cost.mjs [--hosts native,romdev] [--gpu gl,webgpu] [--rounds 3] [--frames 240]
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -41,7 +41,8 @@ function run(host, gpu, tag, env, frames, timers) {
 
 const JUMBLE = { TD_PAINT: 'jumble', TD_UV_BLEND: '0', TD_DETILE: '1' };
 const PLAIN = { TD_PAINT: 'plain', TD_UV_BLEND: '0', TD_DETILE: '1' };
-const FORCED = { ...JUMBLE, CW_TEST_TERRAIN_FX: '1' };
+// (with the rotation blend's program, as the fx program was before it had one of its own: terrain-uv-split)
+const FORCED = { ...JUMBLE, CW_TEST_TERRAIN_FX: '1', CW_TEST_TERRAIN_UV_BLEND: '1' };
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
 

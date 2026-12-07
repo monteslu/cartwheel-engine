@@ -27,12 +27,16 @@ export const ENV_FEATURES = new Set(['fog', 'fog2', 'shadow', 'rdepth', 'senv'])
 export const ENV_PARTS = new Set(['cluster', 'clusteries', 'csm', 'plain', 'hfog', 'gi', 'gimrt', 'gimrta', 'gimrtn', 'gimrtna']);
 /** the near terrain's parts, one per quality (src/terrain/terrain_render.c near_ext): a preset switch swaps them */
 export const TERRAIN_NEAR = ['terrain', 'terrainlow', 'terrainmin', 'terrainfx', 'terrainfxlow', 'terrainfxmin'];
+/** and the rotation blend's (terrainfx*uv): a terrain surveyed with one may switch to any (a preset switch, or a paint
+ * that leaves no texels to blend); one surveyed without never draws them, so its table is spared their size */
+export const TERRAIN_NEAR_UV = ['terrainfxuv', 'terrainfxlowuv', 'terrainfxminuv'];
+const TERRAIN_ANY = [...TERRAIN_NEAR, ...TERRAIN_NEAR_UV];
 /** parts that make a pass of their own: their states are a class apart */
 const PASS_PARTS = new Set(['gibuf', 'giproj', 'velbuf']);
 /** parts set as a plain extension (not cw_shading_part): the lighting parts never compose with them */
 const ALONE_PARTS = new Set(['water', 'waterlow', 'velbuf']);
 /** the engine's part order (src/render/shading.c rank_of) */
-const SURFACE_PARTS = new Set([...TERRAIN_NEAR, 'terrainfar', 'water', 'waterlow']);
+const SURFACE_PARTS = new Set([...TERRAIN_ANY, 'terrainfar', 'water', 'waterlow']);
 const rank = (p) => (SURFACE_PARTS.has(p) ? 0 : p === 'cluster' || p === 'clusteries' ? 1 : p === 'gi' || p === 'gibuf' || p === 'gimrt' || p === 'gimrta' || p === 'gimrtn' || p === 'gimrtna' ? 3 : 2);
 export const partOrder = (a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 const LIT = new Set(['lambert', 'phong', 'standard', 'physical', 'toon']);
@@ -100,9 +104,9 @@ export function closure(states, order) {
   }
   const add = new Set();
   for (const m of mats.values()) {
-    const terrains = m.parts.some((p) => TERRAIN_NEAR.includes(p)) ? TERRAIN_NEAR : [null];
+    const terrains = m.parts.some((p) => TERRAIN_NEAR_UV.includes(p)) ? TERRAIN_ANY : m.parts.some((p) => TERRAIN_NEAR.includes(p)) ? TERRAIN_NEAR : [null];
     for (const tq of terrains) {
-      const parts = tq ? [...m.parts.filter((p) => !TERRAIN_NEAR.includes(p)), tq] : m.parts;
+      const parts = tq ? [...m.parts.filter((p) => !TERRAIN_ANY.includes(p)), tq] : m.parts;
       for (const e of (envs.get(m.cls) ?? new Map()).values()) {
         // what cannot apply to this material: the scene's environment over its own envMap, lighting parts on water,
         // lights and shadows on an unlit kind, the plain model on a kind that is not physically based
