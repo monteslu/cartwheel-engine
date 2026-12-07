@@ -14,6 +14,7 @@
  * agree with nothing: the cart remembers the names read before the first
  * `env` request, and setting one of them fails the request, naming it. */
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,17 +42,37 @@ static bool delivered;
 
 char *__real_getenv(const char *name);
 
+/* the early names by hash (an index into early + 1; 0 empty): a lookup is one or two string compares, where a scan of
+ * the list was hundreds a call (a frame's getenv calls cost a forest's frame 0.15 ms in Chromium) */
+#define EARLY_SLOTS 1024
+static uint16_t early_slot[EARLY_SLOTS];
+static uint32_t name_hash(const char *s) {
+  uint32_t h = 2166136261u;
+  for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+  return h;
+}
+static bool early_seen(const char *name, uint32_t h) {
+  for (uint32_t k = h & (EARLY_SLOTS - 1);; k = (k + 1) & (EARLY_SLOTS - 1)) {
+    int i = early_slot[k];
+    if (!i) return false;
+    if (!strcmp(early[i - 1], name)) return true;
+  }
+}
+static void early_add(const char *name, uint32_t h) {
+  if (nearly >= EARLY_MAX || strlen(name) >= ENV_NAME) { early_full = true; return; }
+  snprintf(early[nearly++], ENV_NAME, "%s", name);
+  uint32_t k = h & (EARLY_SLOTS - 1);
+  while (early_slot[k]) k = (k + 1) & (EARLY_SLOTS - 1);
+  early_slot[k] = (uint16_t)nearly;
+}
+
 char *__wrap_getenv(const char *name) {
   if (!name) return NULL;
   for (int i = 0; i < nvars; i++)
     if (!strcmp(vars[i].name, name)) return vars[i].value;
   if (!delivered) {
-    bool seen = false;
-    for (int i = 0; i < nearly && !seen; i++) seen = !strcmp(early[i], name);
-    if (!seen) {
-      if (nearly < EARLY_MAX && strlen(name) < ENV_NAME) snprintf(early[nearly++], ENV_NAME, "%s", name);
-      else early_full = true;
-    }
+    uint32_t h = name_hash(name);
+    if (!early_seen(name, h)) early_add(name, h);
   }
   return __real_getenv(name);
 }

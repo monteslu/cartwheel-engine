@@ -93,7 +93,7 @@ int cw__gi_tag_scene(cw_tree *t, t3_renderer *r, t3_scene *sc) {
   gi_tree *g = cw__gi_tree(t);
   int n0 = g->mats.count;
   if (g->hook_renderer != r) {
-    cw_shading_part(r, "gi", cw__gi_fill, g);
+    cw__gi_hooks(r, g);
     g->hook_renderer = r;
   }
   cw__gi_tag(g, &sc->base);
@@ -653,7 +653,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   g->stats.hidden += cw__gi_grids_visibility(g);
   if (!ctx->renderer || !ctx->scene3d) return;
   if (g->hook_renderer != ctx->renderer) {
-    cw_shading_part(ctx->renderer, "gi", cw__gi_fill, g);
+    cw__gi_hooks(ctx->renderer, g);
     g->hook_renderer = ctx->renderer;
   }
   /* the sky's environment changed (a new sky render): what was captured once
@@ -867,6 +867,31 @@ static void set_slot(t3_extension_ctx *c, gi_tree *g, char k, const cand *q) {
   cw_ext_texture_at(c, &ps[4], tn, tex);
 }
 
+/* The values a draw's program gets are the two probes its sphere reaches (or none) and the grid's, which no draw changes.
+ * The grid's are set once a render for each program (its render hook); each draw's two probes are set only when they are
+ * not the two the program got for its last draw in the same render, the program keeps what was set (and its textures stay
+ * set for the render, the part having a render hook). The many draws of one program near one probe then cost the
+ * probe choice alone. CW_TEST_GI_FILL_EVERY=1: every value set on every draw, as before (a reference) */
+static bool fill_every(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_GI_FILL_EVERY"); v = e && atoi(e); }
+  return v;
+}
+enum { FILL_MEMO = 256 };
+typedef struct fill_memo {
+  const void *prog;
+  const t3_renderer *r;
+  uint32_t stamp;
+  int nb;
+  const refl_probe *p[2];
+  const t3_texture *tex[2];
+} fill_memo;
+static fill_memo fmemo[FILL_MEMO];
+static unsigned long fill_skips; /* draws whose probe values were the program's already (cw__gi_fill_skips) */
+unsigned long cw__gi_fill_skips(void) { return fill_skips; }
+
+static const t3_texture *cand_tex(const cand *q) { return q ? q->p->rt[q->p->front]->texture : NULL; }
+
 void cw__gi_fill(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   const t3_object *o = t3_extension_object(c);
@@ -900,9 +925,41 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
     }
   }
   if (nb > g->bound_max) g->bound_max = nb;
-  set_slot(c, g, 'A', nb > 0 ? &best[0] : NULL);
-  set_slot(c, g, 'B', nb > 1 ? &best[1] : NULL);
+  const cand *qa = nb > 0 ? &best[0] : NULL, *qb = nb > 1 ? &best[1] : NULL;
+  if (fill_every()) {
+    set_slot(c, g, 'A', qa);
+    set_slot(c, g, 'B', qb);
+    cw__gi_fill_grid(c, g);
+    return;
+  }
+  /* (what a probe's slot holds is the probe's box, blend, intensity, flags and texture: none of them changes during a
+   * render, but its texture is compared too) */
+  const void *prog = t3_extension_program(c);
+  const t3_renderer *r = t3_extension_renderer(c);
+  uint32_t stamp = t3_extension_render_stamp(c);
+  fill_memo *m = &fmemo[((uintptr_t)prog >> 4 ^ (uintptr_t)prog >> 12) & (FILL_MEMO - 1)];
+  const refl_probe *pa = qa ? qa->p : NULL, *pb = qb ? qb->p : NULL;
+  const t3_texture *ta = cand_tex(qa), *tb = cand_tex(qb);
+  if (m->prog == prog && m->r == r && m->stamp == stamp && m->nb == nb && m->p[0] == pa && m->p[1] == pb && m->tex[0] == ta && m->tex[1] == tb) {
+    fill_skips++;
+    return;
+  }
+  set_slot(c, g, 'A', qa);
+  set_slot(c, g, 'B', qb);
+  *m = (fill_memo){ prog, r, stamp, nb, { pa, pb }, { ta, tb } };
+}
+/* the render hook: the grid's values, the same for every draw (and, with CW_TEST_GI_FILL_EVERY=1, set again by each) */
+static void gi_fill_render(t3_extension_ctx *c, void *user) {
+  gi_tree *g = user;
+  /* (a program's first draw of the render sets its probes: its last render's are not this one's) */
+  const void *prog = t3_extension_program(c);
+  fill_memo *m = &fmemo[((uintptr_t)prog >> 4 ^ (uintptr_t)prog >> 12) & (FILL_MEMO - 1)];
+  if (m->prog == prog) m->prog = NULL;
   cw__gi_fill_grid(c, g);
+}
+void cw__gi_hooks(t3_renderer *r, gi_tree *g) {
+  cw_shading_part(r, "gi", cw__gi_fill, g);
+  cw__shading_part_render(r, "gi", gi_fill_render, g);
 }
 
 /* the G-buffer program's only value (ssr.c) */

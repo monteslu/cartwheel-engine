@@ -100,4 +100,11 @@ bool cw__atlas_lookup(cw__atlas *a, const t3_light *l, cw__shadow_out *out);
 uint64_t cw__atlas_layout_key(const cw__atlas *a);
 void cw__atlas_get_info(const cw__atlas *a, cw__atlas_info *out);
 
+/* cw_froxel_grid_bin in two halves: the second on a worker while the caller goes on (src/render/froxel.c); wait before
+ * anything reads the grid */
+#include "cartwheel/froxel.h"
+#include "cartwheel/jobs.h"
+cw_job *cw__froxel_grid_bin_start(cw_froxel_grid *g, const cw_froxel_volume *in, int n);
+void cw__froxel_grid_bin_wait(cw_job *j);
+
 #endif

@@ -933,6 +933,113 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
    * index buffer: a crash in the driver). */
   if (cw_gpu_backend() != CW_GPU_WEBGPU) t3_renderer_reset_bindings(ctx->renderer);
   if (clustered) first_inputs(L, ctx);
+  /* the clustered lights gathered and their binning started before the sun's cascades: a worker bins them while this
+   * thread draws the cascades' casters (CW_TEST_FROXEL_BIN_INLINE=1 bins them on this thread, as before) */
+  int n = 0, w = 0, spots = 0;
+  float *px = NULL;
+  uint32_t cam_layers = ctx->camera->base.layers;
+  cw_job *bin_job = NULL;
+  if (clustered) {
+    /* this view's clustered lights: the taken ones shown here, on its layers;
+     * the forward ones only counted */
+    cw_array_clear(&L->lights);
+    for (int i = 0; i < L->taken.count; i++) {
+      const taken *tk = &L->taken.data[i];
+      t3_light *l = tk->light;
+      if (!(tk->layers & cam_layers) || !shown_in(&l->base, ctx->scene3d)) continue;
+      /* a dark light lights nothing (and is out of three.c's list too) */
+      if (!(l->intensity > 0 && (l->color.r > 0 || l->color.g > 0 || l->color.b > 0))) continue;
+      cl_light c = { l, l->base.cast_shadow && l->shadow, 0, l->base.id };
+      cw_array_push(&L->lights, c);
+    }
+    tg = wall_ms();
+    n = L->lights.count;
+    if (n > L->s.max_lights) {
+      L->stats.dropped = n - L->s.max_lights;
+      if (!L->warned_max) {
+        L->warned_max = true;
+        cw_warn("lighting: %d clustered lights, more than LightingSettings.max_lights (%d): the last %d in scene order "
+                "light nothing; raise max_lights",
+                n, L->s.max_lights, n - L->s.max_lights);
+      }
+      n = L->s.max_lights;
+    }
+    const t3_mat4 *view = &ctx->view;
+    for (int i = 0; i < n; i++) {
+      cl_light *c = &L->lights.data[i];
+      c->vz = t3_vec3_apply_mat4(t3_mat4_get_position(&c->l->base.matrix_world), view).z;
+    }
+    qsort(L->lights.data, (size_t)n, sizeof *L->lights.data, cmp_light);
+    L->n_tex = n;
+    /* the light texture: view-space data, one column a light */
+    /* (never narrower than it was: split screen views differ in light counts, and a
+     * texture made again each view would cost WebGPU every bind group that samples it) */
+    w = pow2_at_least(CW_MAX(n, 16));
+    if (L->light_tex && L->light_tex->width > w) w = L->light_tex->width;
+    if (!L->light_tex || L->light_tex->width != w) {
+      if (L->light_tex) t3_release(L->light_tex);
+      L->light_tex = t3_data_texture_new_typed(w, ROWS, NULL, T3_FLOAT_TYPE);
+    }
+    px = (float *)L->light_tex->pixels;
+    memset(px, 0, (size_t)w * ROWS * 4 * sizeof(float));
+    if (L->vols_cap < n) {
+      L->vols_cap = n + 64;
+      L->vols = cw_realloc(L->vols, (size_t)L->vols_cap * sizeof *L->vols, CW_MEM_RENDER);
+    }
+    spots = 0;
+    for (int i = 0; i < n; i++) {
+      const t3_light *l = L->lights.data[i].l;
+      t3_vec3 wp = t3_mat4_get_position(&l->base.matrix_world);
+      t3_vec3 vp = t3_vec3_apply_mat4(wp, view);
+      float inten = l->intensity * CW_MAX(l->color.r, CW_MAX(l->color.g, l->color.b));
+      float range = l->distance > 0 ? l->distance : sqrtf(inten / CW_MAX(L->s.light_cutoff, 1e-6f));
+      float *t0 = px + 4 * (size_t)i, *t1 = t0 + 4 * (size_t)w, *t2 = t1 + 4 * (size_t)w, *t3 = t2 + 4 * (size_t)w;
+      t0[0] = vp.x, t0[1] = vp.y, t0[2] = vp.z, t0[3] = range;
+      t1[0] = l->color.r * l->intensity, t1[1] = l->color.g * l->intensity, t1[2] = l->color.b * l->intensity;
+      t1[3] = l->decay;
+      cw_froxel_volume *v = &L->vols[i];
+      v->x = vp.x, v->y = vp.y, v->z = vp.z, v->radius = range;
+      v->cos_angle = -2;
+      t2[3] = -2;
+      if (l->base.type == T3_SPOT_LIGHT && l->target) {
+        t3_vec3 tp = t3_mat4_get_position(&l->target->matrix_world);
+        /* r187 lightTargetDirection: from the target to the light, in view space */
+        t3_vec3 d = t3_vec3_normalize(t3_vec3_transform_direction(t3_vec3_sub(wp, tp), view));
+        float cc = cw_cos(l->angle), pc = cw_cos(l->angle * (1 - l->penumbra));
+        t2[0] = d.x, t2[1] = d.y, t2[2] = d.z, t2[3] = cc;
+        t3[0] = pc;
+        v->dir[0] = -d.x, v->dir[1] = -d.y, v->dir[2] = -d.z;
+        v->cos_angle = cc;
+        v->sin_angle = cw_sin(l->angle);
+        spots++;
+      }
+      /* an IES profile: the light's shape comes from the atlas (the cone test and the cone go), read around the light's
+       * own axes: the tilt off its -Z, the twist around it from its +Y (three.js r187's IESSpotLightNode reads the
+       * same angles from the shadow camera's axes, which are these when the light has no roll) */
+      const ies_slot *ies = L->ies_on && l->ies_map ? ies_find(L, l->ies_map) : NULL;
+      if (ies) {
+        const float *m = l->base.matrix_world.e;
+        t3_vec3 z = t3_vec3_normalize(t3_vec3_transform_direction(t3_v3(m[8], m[9], m[10]), view));
+        t3_vec3 y = t3_vec3_normalize(t3_vec3_transform_direction(t3_v3(m[4], m[5], m[6]), view));
+        float *t10 = t3 + 28 * (size_t)w, *t11 = t10 + 4 * (size_t)w;
+        t2[0] = z.x, t2[1] = z.y, t2[2] = z.z, t2[3] = -3;
+        t10[0] = y.x, t10[1] = y.y, t10[2] = y.z, t10[3] = (float)ies->x;
+        t11[0] = (float)ies->y, t11[1] = ies->rows > 1 ? 360.0f : 0.0f;
+        v->cos_angle = -2; /* binned as a sphere: a profile may light outside the cone */
+        L->stats.ies++;
+      }
+    }
+    /* the grid over this view (the unjittered projection) */
+    /* effects detail keeps fewer lights a cluster on Low and Medium (cartwheel/quality.h) */
+    int mpc = (int)((float)L->s.max_per_cluster * cw_quality_scale("lights") + 0.5f);
+    cw_froxel_config fc = { L->s.tile_px, L->s.z_slices, CW_CLAMP(mpc, 1, 255) };
+    t3_camera *cam = ctx->camera;
+    float cn = cam->near, cf = L->s.cluster_far > 0 ? L->s.cluster_far : cam->far;
+    cw_froxel_grid_setup(L->grid, &fc, ctx->width, ctx->height, ctx->proj.e, cn, cf);
+
+    tb = wall_ms();
+    bin_job = cw__froxel_grid_bin_start(L->grid, L->vols, n);
+  }
   if (sun) {
     if (!L->csm) L->csm = cw__csm_new();
     shadow_span(false);
@@ -967,100 +1074,12 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
     L->stats.cpu_ms = (float)(wall_ms() - t0);
     return;
   }
-  /* this view's clustered lights: the taken ones shown here, on its layers;
-   * the forward ones only counted */
-  cw_array_clear(&L->lights);
-  uint32_t cam_layers = ctx->camera->base.layers;
-  for (int i = 0; i < L->taken.count; i++) {
-    const taken *tk = &L->taken.data[i];
-    t3_light *l = tk->light;
-    if (!(tk->layers & cam_layers) || !shown_in(&l->base, ctx->scene3d)) continue;
-    /* a dark light lights nothing (and is out of three.c's list too) */
-    if (!(l->intensity > 0 && (l->color.r > 0 || l->color.g > 0 || l->color.b > 0))) continue;
-    cl_light c = { l, l->base.cast_shadow && l->shadow, 0, l->base.id };
-    cw_array_push(&L->lights, c);
-  }
+  /* (the forward lights only counted, with the sun taken or given back above) */
   for (int i = 0; i < L->ix_lights.count; i++) {
     const t3_light *l = L->ix_lights.data[i];
     if (!clusters(L, l) && (l->base.layers & cam_layers) && shown_in(&l->base, ctx->scene3d)) L->stats.forward++;
   }
   tg = wall_ms();
-  int n = L->lights.count;
-  if (n > L->s.max_lights) {
-    L->stats.dropped = n - L->s.max_lights;
-    if (!L->warned_max) {
-      L->warned_max = true;
-      cw_warn("lighting: %d clustered lights, more than LightingSettings.max_lights (%d): the last %d in scene order "
-              "light nothing; raise max_lights",
-              n, L->s.max_lights, n - L->s.max_lights);
-    }
-    n = L->s.max_lights;
-  }
-  const t3_mat4 *view = &ctx->view;
-  for (int i = 0; i < n; i++) {
-    cl_light *c = &L->lights.data[i];
-    c->vz = t3_vec3_apply_mat4(t3_mat4_get_position(&c->l->base.matrix_world), view).z;
-  }
-  qsort(L->lights.data, (size_t)n, sizeof *L->lights.data, cmp_light);
-  L->n_tex = n;
-  /* the light texture: view-space data, one column a light */
-  /* (never narrower than it was: split screen views differ in light counts, and a
-   * texture made again each view would cost WebGPU every bind group that samples it) */
-  int w = pow2_at_least(CW_MAX(n, 16));
-  if (L->light_tex && L->light_tex->width > w) w = L->light_tex->width;
-  if (!L->light_tex || L->light_tex->width != w) {
-    if (L->light_tex) t3_release(L->light_tex);
-    L->light_tex = t3_data_texture_new_typed(w, ROWS, NULL, T3_FLOAT_TYPE);
-  }
-  float *px = (float *)L->light_tex->pixels;
-  memset(px, 0, (size_t)w * ROWS * 4 * sizeof(float));
-  if (L->vols_cap < n) {
-    L->vols_cap = n + 64;
-    L->vols = cw_realloc(L->vols, (size_t)L->vols_cap * sizeof *L->vols, CW_MEM_RENDER);
-  }
-  int spots = 0;
-  for (int i = 0; i < n; i++) {
-    const t3_light *l = L->lights.data[i].l;
-    t3_vec3 wp = t3_mat4_get_position(&l->base.matrix_world);
-    t3_vec3 vp = t3_vec3_apply_mat4(wp, view);
-    float inten = l->intensity * CW_MAX(l->color.r, CW_MAX(l->color.g, l->color.b));
-    float range = l->distance > 0 ? l->distance : sqrtf(inten / CW_MAX(L->s.light_cutoff, 1e-6f));
-    float *t0 = px + 4 * (size_t)i, *t1 = t0 + 4 * (size_t)w, *t2 = t1 + 4 * (size_t)w, *t3 = t2 + 4 * (size_t)w;
-    t0[0] = vp.x, t0[1] = vp.y, t0[2] = vp.z, t0[3] = range;
-    t1[0] = l->color.r * l->intensity, t1[1] = l->color.g * l->intensity, t1[2] = l->color.b * l->intensity;
-    t1[3] = l->decay;
-    cw_froxel_volume *v = &L->vols[i];
-    v->x = vp.x, v->y = vp.y, v->z = vp.z, v->radius = range;
-    v->cos_angle = -2;
-    t2[3] = -2;
-    if (l->base.type == T3_SPOT_LIGHT && l->target) {
-      t3_vec3 tp = t3_mat4_get_position(&l->target->matrix_world);
-      /* r187 lightTargetDirection: from the target to the light, in view space */
-      t3_vec3 d = t3_vec3_normalize(t3_vec3_transform_direction(t3_vec3_sub(wp, tp), view));
-      float cc = cw_cos(l->angle), pc = cw_cos(l->angle * (1 - l->penumbra));
-      t2[0] = d.x, t2[1] = d.y, t2[2] = d.z, t2[3] = cc;
-      t3[0] = pc;
-      v->dir[0] = -d.x, v->dir[1] = -d.y, v->dir[2] = -d.z;
-      v->cos_angle = cc;
-      v->sin_angle = cw_sin(l->angle);
-      spots++;
-    }
-    /* an IES profile: the light's shape comes from the atlas (the cone test and the cone go), read around the light's
-     * own axes: the tilt off its -Z, the twist around it from its +Y (three.js r187's IESSpotLightNode reads the
-     * same angles from the shadow camera's axes, which are these when the light has no roll) */
-    const ies_slot *ies = L->ies_on && l->ies_map ? ies_find(L, l->ies_map) : NULL;
-    if (ies) {
-      const float *m = l->base.matrix_world.e;
-      t3_vec3 z = t3_vec3_normalize(t3_vec3_transform_direction(t3_v3(m[8], m[9], m[10]), view));
-      t3_vec3 y = t3_vec3_normalize(t3_vec3_transform_direction(t3_v3(m[4], m[5], m[6]), view));
-      float *t10 = t3 + 28 * (size_t)w, *t11 = t10 + 4 * (size_t)w;
-      t2[0] = z.x, t2[1] = z.y, t2[2] = z.z, t2[3] = -3;
-      t10[0] = y.x, t10[1] = y.y, t10[2] = y.z, t10[3] = (float)ies->x;
-      t11[0] = (float)ies->y, t11[1] = ies->rows > 1 ? 360.0f : 0.0f;
-      v->cos_angle = -2; /* binned as a sphere: a profile may light outside the cone */
-      L->stats.ies++;
-    }
-  }
   /* the shadowed ones: a tile each in the atlas, sized by how big the light
    * is on screen (at most its shadow_size, a power of two) */
   if (L->reqs_cap < n) {
@@ -1129,15 +1148,7 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   L->shadow_tex = cw__atlas_texture(L->atlas);
   L->atlas_px = (float)(L->shadow_tex ? L->shadow_tex->width : 1);
   L->light_tex->version++;
-  /* the grid over this view (the unjittered projection) */
-  /* effects detail keeps fewer lights a cluster on Low and Medium (cartwheel/quality.h) */
-  int mpc = (int)((float)L->s.max_per_cluster * cw_quality_scale("lights") + 0.5f);
-  cw_froxel_config fc = { L->s.tile_px, L->s.z_slices, CW_CLAMP(mpc, 1, 255) };
-  t3_camera *cam = ctx->camera;
-  float cn = cam->near, cf = L->s.cluster_far > 0 ? L->s.cluster_far : cam->far;
-  cw_froxel_grid_setup(L->grid, &fc, ctx->width, ctx->height, ctx->proj.e, cn, cf);
-  tb = wall_ms();
-  cw_froxel_grid_bin(L->grid, L->vols, n);
+  cw__froxel_grid_bin_wait(bin_job);
   tt = wall_ms();
   int nx, ny, nz, rw, iw;
   float zs, zb;

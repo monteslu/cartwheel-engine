@@ -594,7 +594,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     if (!cw__rt_create(rt, w, h, CW_RT_RGBA16F, true)) return false;
   }
   if (g->hook_renderer != r) {
-    cw_shading_part(r, "gi", cw__gi_fill, g);
+    cw__gi_hooks(r, g);
     g->hook_renderer = r;
   }
   if (g->gbuf_hook != r) {

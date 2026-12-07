@@ -100,6 +100,9 @@ typedef struct gi_tree {
 
 gi_tree *cw__gi_tree(cw_tree *t);
 void cw__gi_fill(t3_extension_ctx *c, void *user);
+/* the gi part's hooks on r: the draw hook (cw__gi_fill) and the render hook (the grid's values) */
+void cw__gi_hooks(t3_renderer *r, gi_tree *g);
+void cw__shading_part_render(t3_renderer *r, const char *name, t3_extension_fill fill, void *user);
 void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user);
 void cw__register_reflection_probe(void);
 t3_texture *cw__gi_dummy(gi_tree *g);

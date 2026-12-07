@@ -389,9 +389,16 @@ int cw_foliage_apply_tree(t3_object *root, const cw_foliage_desc *d) {
 
 static float band_lo(float a) { return a > 0 ? a : 0; }
 
+static cw__fill_memo fill_memo[CW_FILL_MEMO];
 static void fill(t3_extension_ctx *c, void *u) {
   (void)u;
-  int i = find(t3_extension_material(c));
+  /* (its values: the material's description, whether the object has an instance colour, and the render's clock, wind
+   * movers and targets: the same for every draw of one material in a render) */
+  const t3_material *mat = t3_extension_material(c);
+  const t3_object *ob = t3_extension_object(c);
+  bool icol = ob && ob->type == T3_INSTANCED_MESH && ((const t3_instanced_mesh *)ob)->instance_color;
+  if (cw__fill_memo_hit(fill_memo, c, (uint64_t)(uintptr_t)mat << 1 | icol)) return;
+  int i = find(mat);
   float frame[4] = { cw_foliage_time(), (float)F.taa_frame * 5.588238f, F.pixel_dither ? 1.0f : 0.0f, F.lockstep ? 0.0f : 2.0f };
   float wind[4] = { 0, 0.5f, 1, 0 }, wind2[4] = { 0, 14, 1, 0 }, mode[4] = { 0, 0, 0, 0 }, fade[4] = { 0, 0, 0, 0 },
         root[4] = { 0.36f, 0, 0, 0 }, bend[4] = { 0, 0, 0, 0 };
@@ -443,8 +450,10 @@ static void fill(t3_extension_ctx *c, void *u) {
   if (o && o->type == T3_INSTANCED_MESH && ((const t3_instanced_mesh *)o)->instance_color) cw_ext_uniform(c, "folRoot", root, 4);
 }
 
+static cw__fill_memo fill_alpha_memo[CW_FILL_MEMO];
 static void fill_alpha(t3_extension_ctx *c, void *u) {
   (void)u;
+  if (cw__fill_memo_hit(fill_alpha_memo, c, 1)) return;
   float frame[4] = { cw_foliage_time(), (float)F.taa_frame * 5.588238f, F.msaa ? 1.0f : 2.0f, 0 };
   cw_ext_uniform(c, "folAlphaFrame", frame, 4);
 }

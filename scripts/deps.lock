@@ -1,17 +1,17 @@
 # Pinned dependency sources. fetch-deps.sh reads this file.
 # name        source (git URL, archive URL, or a ../sibling checkout)                 revision / version          sha256 (archives); a git
 # source pins "<commit>" or "<version tag> <full commit hash>"
-three.c       https://github.com/monteslu/three.c.git        v0.187.51                   14db68cb2094bd3cbf3d37b9538ffefe24ad8069
+three.c       https://github.com/monteslu/three.c.git        v0.187.52                   2b1971b79202ef404570c3d4435a96d592374362
 box2d         https://github.com/erincatto/box2d.git         v3.2.0                      178495ba35695aefe9c321e569d2277f06db3b90
 box3d         https://github.com/erincatto/box3d.git         29bf523ce7bc4590aba9f17c9db791cdc5c4397e
 sdl2          https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.32.8.tar.gz   2.32.8   -
 wasi-sdk      https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz   33.0   0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce
 # Binaryen's wasm-opt: carts are optimized after the link (-O3, threads + SIMD; CW_WASM_OPT, CMakeLists.txt)
 binaryen      https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz   123   e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
-wasmcart      https://github.com/wasmcart/wasmcart.git       v0.41.0              c7ac70a576acb5d20ef344dbc997aa3fc945b779
+wasmcart      https://github.com/wasmcart/wasmcart.git       v0.43.0              6b3fc9abceaf34adbcd2d39cb645389906e23a72
 # WebGPU tier (wasmcart v0.41.0, released): the hosts and wgpu-wasi/ kit
 # the cart build uses (build/cart-wgpu, the dual GL + WebGPU cart); the wasmcart pin above is the Node GL test host
-wasmcart-wgpu https://github.com/wasmcart/wasmcart.git       v0.41.0              c7ac70a576acb5d20ef344dbc997aa3fc945b779
+wasmcart-wgpu https://github.com/wasmcart/wasmcart.git       v0.43.0              6b3fc9abceaf34adbcd2d39cb645389906e23a72
 # Dawn's emdawnwebgpu port at the release the tier freezes its imports to (wasmcart scripts/wgpu/emdawnwebgpu.json):
 # wgpu-wasi compiles its webgpu.cpp into WebGPU carts
 emdawnwebgpu  https://github.com/google/dawn/releases/download/v20261002.154047/emdawnwebgpu_pkg-v20261002.154047.zip   v20261002.154047   6b14532b85c7f4d51154b6eeb6bd3fcf7735ad5c7cfd698d83985dd21a1c15c2
