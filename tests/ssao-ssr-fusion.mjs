@@ -4,9 +4,11 @@
 // composite takes the colour times the occlusion, filtered at its pixel as the SSAO composite did, plus the reflection.
 // samples/gi_room natively (SSAO on, SSGI and FXAA off, 60 frames), GL and WebGPU, default against CW_TEST_AO_SSR=0 (the
 // SSAO composite darkens the colour and SSR reads that, as before):
-//   - with a reflection mask nothing passes (GI_SSR_MASK 0.05: SSR runs and adds nothing), byte for byte on WebGPU: the
-//     occlusion is applied exactly as the composite applied it (native GL: within its own run-to-run noise on this room,
-//     0.001% of the pixels, 2/255);
+//   - with a reflection mask nothing passes (GI_SSR_MASK 0.05: SSR runs and adds nothing), the picture of the SSAO
+//     composite with SSR off (GI_SSR=0), byte for byte on WebGPU: the occlusion is applied exactly as the composite
+//     applies it (native GL: within its own run-to-run noise on this room, 0.001% of the pixels, 2/255). (Against the
+//     two separate passes with nothing reflected: the same on a GPU; on lavapipe the separate SSR composite itself moves
+//     2.3% of the pixels by 1/255 from SSR off, which the fused pass does not, so SSR off is the reference);
 //   - as the room is (its polished floor reflects a third of the picture): at most 16/255 and 0.5% of the picture over
 //     2/255 (a hit's reflection carries its texel's occlusion where before its four filtered texels each carried their
 //     own).
@@ -43,13 +45,14 @@ let fail = 0;
 const bad = (m) => { console.log('  FAIL ' + m); fail++; };
 const pc = (x) => `${(100 * x).toFixed(4)}%`;
 for (const gpu of GPUS) {
-  const ref0 = run(gpu, 'ref-none', { CW_TEST_AO_SSR: '0', ...NONE });
+  const ref0 = run(gpu, 'nossr', { CW_TEST_AO_SSR: '0', GI_SSR: '0' });
+  const sep0 = diffImages(run(gpu, 'ref-none', { CW_TEST_AO_SSR: '0', ...NONE }), ref0);
   const d0 = diffImages(run(gpu, 'fused-none', NONE), ref0);
   const k = diffImages(run(gpu, 'control-none', { CW_TEST_AO_SSR: '2', ...NONE }), ref0);
   const ref = run(gpu, 'ref', { CW_TEST_AO_SSR: '0' });
   const d = diffImages(run(gpu, 'fused'), ref);
-  const r = diffImages(ref, ref0);
-  console.log(`${gpu}: nothing reflecting, ${pc(d0.any)} of the pixels from the composite (control: ${pc(k.any)}); as the room is ` +
+  const r = diffImages(ref, ref0); /* (SSR on against off: what the room reflects) */
+  console.log(`${gpu}: nothing reflecting, ${pc(d0.any)} of the pixels from the composite with SSR off (the separate passes: ${pc(sep0.any)}, at most ${sep0.max}/255; control: ${pc(k.any)}); as the room is ` +
     `(SSR moves ${pc(r.any)}), at most ${d.max}/255, ${pc(d.gt2)} over 2/255`);
   /* (native GL draws this room a few pixels apart from one run to the next by itself: gi-mrt-order flakes the same way; WebGPU is held to the bit) */
   const exact = gpu === 'gl' ? d0.any <= 1e-5 && d0.max <= 2 : d0.any === 0;
