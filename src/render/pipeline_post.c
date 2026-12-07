@@ -177,11 +177,15 @@ static void gl_view_end(cw_pass_ctx *ctx, const int sc[5]) {
 }
 
 /* the prepass's draw: with depth_prepass_layers set, the objects on those layers in place of the camera's */
+static int32_t prepass_alpha_draws; /* render.prepass_alpha: the last GL prepass's draws made with a colour program reduced to its alpha */
 static void prepass_render(cw_pass_ctx *ctx, t3_renderer *r) {
   uint32_t keep = ctx->camera->base.layers;
   if (ctx->settings->depth_prepass_layers) ctx->camera->base.layers = (uint32_t)ctx->settings->depth_prepass_layers;
   t3_renderer_render_prepass(r, ctx->scene3d, ctx->camera);
   ctx->camera->base.layers = keep;
+  static bool pa_field;
+  if (!pa_field) pa_field = true, cw_debug_i32("render.prepass_alpha", &prepass_alpha_draws);
+  prepass_alpha_draws = (int32_t)t3_renderer_info(r)->prepass_alpha;
 }
 
 static void prepass_exec(cw_pass_ctx *ctx, void *u) {

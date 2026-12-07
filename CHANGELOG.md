@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.0 (2026-12-07)
+
+### Changed
+
+- **The near terrain's splat costs less a pixel** (`src/terrain/extensions/terrain_shading.mjs`): a layer's top-down albedo and normal read the same stochastic cells, now made once for both (the cells, their two offset hashes and the share) instead of once for each read; a cell whose share is 0 is not read (its read times 0 added nothing: across the floor's band round each cell's middle, a quarter of the ground, one read in place of two); the macro colour (its texture read, sRGB decode and eight noise hashes) is made only past the far fade's start, where it shows; and the macro normal is read once at the top of the splat and kept, where it was read again outside the branch that first needed it. The same picture within rounding: Ember Throne's frames over a moving camera (frames 300, 600 and 900, where play starts and in the wood, GL and WebGPU) differ on at most 0.004% of pixels by at most 3 levels in 255 (the control, the minimum-quality splat, differs on 53% by more than 2). The terrain's colour draw on an RX 7600 (GL, per-draw timers) 1.55 to 1.42 ms where play starts and 0.86 to 0.76 ms in the wood; on a Radeon 780M at 2600 MHz (GL, the first two of the changes) 2.75 to 2.44 and 1.34 to 1.23 ms, WebGPU scene pass 4.45 to 4.38 and 4.52 to 4.36 ms. Programs folded into a loop over the two layers or the two side projections were tried and dropped: a smaller program, but 128 registers in place of 96 and slower.
+- **A GL depth prepass skips the lighting of its alpha-tested and skinned draws** (three.c v0.187.53): such a draw keeps its colour program, now built with its colour reduced to its alpha, so the driver drops the lighting it ran with colour writes off; the same depth to the bit. Ember Throne on a Radeon 780M at 2600 MHz (GL, per-draw timers): the prepass 1.22 to 0.99 ms where play starts and 2.13 to 1.61 ms in the wood; on an RX 7600 the GL frame 4.63 to 4.38 and 3.99 to 3.84 ms. Debug field `render.prepass_alpha` counts those draws.
+- The program tables of cw_samples, terrain_demo, terrain_detail, open_world, foliage_field and scatter_layers regenerated for the terrain programs.
+
 ## v0.116.1 (2026-12-07)
 
 ### Fixed

@@ -141,6 +141,9 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
     return normalize(vec3(e.x, sqrt(max(float(1).sub(dot(e, e)), 0)), e.y));
   };
   const worldNormal = Fn(() => normalOf(texture(normalMap, gridUv))).once()();
+  // (the near programs: the macro normal read once, at the top of the splat, and kept for each later use; read where
+  // it was first needed, inside a branch, it was read again outside it)
+  const pWN = property('vec3', 'terrainWN');
   const dist = length(wp.sub(cam.xyz));
   // Smooth hash noise avoids the periodic crosshatch of multiplied sines.
   const hash2 = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
@@ -223,6 +226,13 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
       const p = texture(image, uv).depth(int(id)).grad(gx, gy);
       return nrm ? p : vec4(sRGBTransferEOTF(p.rgb), p.a);
     }
+    return readCells(nrm, id, uv, cellsOf(uv), gx, gy);
+  };
+
+  // the stochastic cells at uv: the two cells read and their offsets, and the first's share (sampleLayer). into: vars
+  // made beforehand (a layer's albedo and its normal read the same cells: made once, kept for both reads)
+  const offset = (p) => fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))).mul(43758.5453));
+  const cellsOf = (uv, into = null) => {
     const skew = vec2(uv.x.sub(uv.y.mul(0.57735027)), uv.y.mul(1.15470054));
     const cell = floor(skew), f = fract(skew), upper = f.x.add(f.y).greaterThan(1);
     const a = select(upper, cell.add(vec2(1, 1)), cell);
@@ -230,22 +240,38 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
     const c = select(upper, cell.add(vec2(1, 0)), cell.add(vec2(0, 1)));
     const w = select(upper, vec3(f.x.add(f.y).sub(1), float(1).sub(f.x), float(1).sub(f.y)),
       vec3(float(1).sub(f.x).sub(f.y), f.x, f.y));
-    const offset = (p) => fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))).mul(43758.5453));
-    const tex = (p) => texture(image, uv.add(offset(p))).depth(int(id)).grad(gx, gy);
     // Two reads in place of three: each cell's share is its barycentric weight less a floor, renormalized, and the
     // floor is CELL_EDGE or the least of the three weights, whichever is more, so the least-weighted cell's share
     // is always 0 and it is never read. Away from a triangle's middle (the least weight under CELL_EDGE) that is
     // the three-cell blend with each cell fading out a little sooner; round the middle the two others carry it,
     // meeting at the very centre. The shares stay continuous (where two weights tie for least, both shares are 0),
-    // the cells and their offsets are the same, and the two reads are issued together (no branch between them).
+    // and the cells and their offsets are the same.
     const leastA = w.x.lessThanEqual(w.y).and(w.x.lessThanEqual(w.z)), leastB = leastA.not().and(w.y.lessThanEqual(w.z));
     const p = select(leastA, b, a), q = select(leastA.or(leastB), c, b);
     const wp = select(leastA, w.y, w.x), wq = select(leastA.or(leastB), w.z, w.y);
     const floorW = max(CELL_EDGE, min(min(w.x, w.y), w.z));
     const kp = max(wp.sub(floorW), 0), kq = max(wq.sub(floorW), 0), ks = kp.add(kq);
     // (the exact centre, where both are 0: an even mix of the two)
-    const sp = select(ks.greaterThan(1e-6), kp.div(max(ks, 1e-6)), float(0.5)).toVar();
-    const t = tex(p).mul(sp).add(tex(q).mul(float(1).sub(sp)));
+    const sp = select(ks.greaterThan(1e-6), kp.div(max(ks, 1e-6)), float(0.5));
+    if (into) {
+      into.op.assign(offset(p));
+      into.oq.assign(offset(q));
+      into.sp.assign(sp);
+      return into;
+    }
+    return { op: offset(p).toVar(), oq: offset(q).toVar(), sp: sp.toVar() };
+  };
+  const cellVars = () => ({ op: vec2(0).toVar(), oq: vec2(0).toVar(), sp: float(0).toVar() });
+  // a layer read at those cells: a cell whose share is 0 is not read (its read times 0 added nothing: sp is exactly 1
+  // or 0 across the floor's band round each cell's middle, a quarter of the ground), so the blend is the other read to
+  // the bit
+  const readCells = (nrm, id, uv, cl, gx, gy) => {
+    const image = nrm ? normalArr : albedoArr;
+    const tex = (o) => texture(image, uv.add(o)).depth(int(id)).grad(gx, gy);
+    const tp = vec4(0).toVar(), tq = vec4(0).toVar();
+    If(cl.sp.greaterThan(0), () => { tp.assign(tex(cl.op)); });
+    If(cl.sp.lessThan(1), () => { tq.assign(tex(cl.oq)); });
+    const t = tp.mul(cl.sp).add(tq.mul(float(1).sub(cl.sp)));
     return nrm ? t : vec4(sRGBTransferEOTF(t.rgb), t.a);
   };
 
@@ -308,7 +334,9 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
     // the top-down projection's uv: parallax moves it (where on)
     const uvT = detail ? uv.toVar() : uv;
     // the top-down projection, unless the ground is steep enough that the sides carry it all
-    const topNrm = () => toTop(sampleLayer(true, id, uvT, gx, gy, mode === 'min'));
+    // (the top-down albedo and normal read the same cells: made once, with the albedo)
+    const tc = mode === 'min' ? null : cellVars();
+    const topNrm = () => toTop(tc ? readCells(true, id, uvT, tc, gx, gy) : sampleLayer(true, id, uvT, gx, gy, true));
     If(g.tri.lessThan(0.999), () => {
       if (detail) {
         // parallax occlusion: the ray from the eye marched down into the layer's height (its albedo's alpha) to where
@@ -318,7 +346,7 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
         If(mdist.w.greaterThan(0.5).and(depth.greaterThan(1e-4)), () => {
           const v = normalize(cam.xyz.sub(wp));
           // world metres the ray moves sideways for each metre it goes down, then into the layer's uv
-          const along = v.xz.negate().div(max(dot(v, worldNormal), 0.2));
+          const along = v.xz.negate().div(max(dot(v, pWN), 0.2));
           const duv = rot(along.mul(sc), ctl.angle).mul(depth).toVar();
           const steps = mdist.w.toVar();
           const prevD = float(0).toVar(), prevGap = float(0).toVar(), hit = float(1).toVar(), found = float(0).toVar();
@@ -340,7 +368,7 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
           uvT.assign(uv.add(duv.mul(hit)));
         });
       }
-      alb.assign(sampleLayer(false, id, uvT, gx, gy, mode === 'min'));
+      alb.assign(tc ? readCells(false, id, uvT, cellsOf(uvT, tc), gx, gy) : sampleLayer(false, id, uvT, gx, gy, true));
       if (detail) {
         // the same layer read again with a larger tile, blended in by distance: the repeat of the tile at its own size
         // fades where a camera sees many of them at once
@@ -418,11 +446,12 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
   // share of the macro colour (1 past the far distance)
   const pAlb = property('vec4', 'terrainAlb'), pNrm = property('vec4', 'terrainNrm');
   const shade = Fn(() => {
+    pWN.assign(worldNormal);
     const g = {
       dx: dFdx(wp.xz).toVar(), dy: dFdy(wp.xz).toVar(), dx3: dFdx(wp).toVar(), dy3: dFdy(wp).toVar(),
       ux: dFdx(gridUv).toVar(), uy: dFdy(gridUv).toVar(),
       // triplanar weight: 0 on gentle slopes and at low quality
-      tri: select(far.w.greaterThan(0.5), clamp(slope.x.sub(worldNormal.y).div(max(slope.y, 1e-3)), 0, 1), float(0)).toVar(),
+      tri: select(far.w.greaterThan(0.5), clamp(slope.x.sub(pWN.y).div(max(slope.y, 1e-3)), 0, 1), float(0)).toVar(),
     };
     const fade = clamp(dist.sub(far.x).mul(far.y), 0, 1).toVar();
     pAlb.assign(vec4(0));
@@ -586,12 +615,19 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
   // detail normal on the macro normal: the splat's world-space nudge (each projection's tangent-space map, +Y up as
   // Terrain3D packs them, turned into its own plane in layerAt), a UDN blend
   const shadedNormal = Fn(() => {
-    const n = worldNormal;
+    const n = pWN;
     const nd = normalize(n.add(pNrm.xyz));
     return normalize(mix(nd, n, shade));
   })();
 
-  mat.colorNode = vec4(mix(pAlb.rgb, macroColor, shade).mul(materialColor.rgb), 1);
+  // the macro colour (a texture read, its decode and eight noise hashes) only where it shows: past the far fade's start;
+  // nearer, the mix with a share of 0 gave the splat itself
+  const macroShown = Fn(() => {
+    const m = vec3(0).toVar();
+    If(shade.greaterThan(0), () => { m.assign(macroColor); });
+    return m;
+  })();
+  mat.colorNode = vec4(mix(pAlb.rgb, macroShown, shade).mul(materialColor.rgb), 1);
   mat.roughnessNode = mix(pNrm.a, float(0.9), shade).mul(materialRoughness);
   mat.normalNode = viewNormal(shadedNormal);
 }
