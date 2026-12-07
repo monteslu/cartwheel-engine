@@ -12,7 +12,7 @@
 // file is the build's own interface with one prefix swapped for ${CW_ROOT}.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirHash, engineExtensionDirs } from './lib/program-sources.mjs';
 
@@ -188,7 +188,19 @@ if (CART) {
   for (const wc of WGPU ? ['wasmcart-wgpu'] : ['wasmcart']) {
     const d = join(SRC, 'deps', wc);
     const files = ['package.json', 'LICENSE', 'bin/wasmcart-pack.js', 'src/abi.js', 'src/cartArt.js', 'src/cartVersion.js'];
-    if (WGPU) files.push('src/wgpu/host.js', 'src/wgpu/glue-loader.js', 'src/wgpu/emdawnwebgpu-glue.mjs', 'src/wgpu/emdawnwebgpu-glue-manifest.js', 'src/cartMemory.js', 'src/wgpu/release.js');
+    // (the WebGPU host and every module it imports, followed as the web export follows them: a fixed list left out a
+    // module wasmcart added, and every cart built against the SDK failed its import check)
+    if (WGPU) {
+      const todo = ['src/wgpu/host.js'], seen = new Set();
+      while (todo.length) {
+        const f = todo.pop();
+        if (seen.has(f)) continue;
+        seen.add(f);
+        for (const m of readFileSync(join(d, f), 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]+)\1/g))
+          todo.push(posix.normalize(posix.join(posix.dirname(f), m[2])));
+      }
+      files.push(...[...seen].sort());
+    }
     for (const f of files) copyFile(join(d, f), join(OUT, 'deps', wc, f));
     for (const m of ['yazl', 'buffer-crc32']) copyTree(join(d, 'node_modules', m), join(OUT, 'deps', wc, 'node_modules', m));
   }

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.116.1 (2026-12-07)
+
+### Fixed
+
+- **The cart-wgpu SDK carries wasmcart's `src/wgpu/fast-imports.js`** (`tools/sdk-pack.mjs`, which now packs the host and every module it imports, followed as the web export follows them): v0.116.0's SDK packed the WebGPU host's files by a fixed list that wasmcart v0.43.0's new module was not on, so a game's cart built against it failed at the import check (`check-imports --wgpu`: "Cannot find module ... src/wgpu/fast-imports.js"). The web export follows the host's imports and was not affected.
+
 ## v0.116.0 (2026-12-07)
 
 ### Changed
