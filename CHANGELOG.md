@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.3 (2026-12-07)
+
+### Fixed
+
+- **One render drawn twice draws one picture** (three.c v0.187.55): a render kept the instance runs it found for an InstancedMesh under a key two stamps shared, so after a camera move the first render of a scene with a shadow map and InstancedMeshes could draw some instances with the runs the render before found for another view, and the next identical render drew them right. Each render's runs now have a key of their own, and a shadow pass no longer leaves them standing. Slop New York's route frames 300 to 4150 every 150 are the same to the bit on WebGPU and GL.
+
 ## v0.117.2 (2026-12-07)
 
 ### Changed
