@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.114.0 (2026-12-07)
+
+### Changed
+
+- **GL velocity pass: one upload a frame instead of one per moving mesh**: on GL, the previous bone and instance matrices of every mesh drawn into the velocity target now go into one texture the engine owns. They are written with one `glTexSubImage2D` before the first draw, and each mesh reads its own texels from an offset (`ext.velInfo`: x the texture's width, y the mesh's first texel, z for a skinned mesh the distance to last frame's bones). Before, each mesh had its own texture and its own upload, and Mesa radeonsi makes every texture upload a GPU copy with a wait around it. In Ember Throne's wood (86 meshes moved a frame) the GL velocity pass took 0.37 ms on a Navi 33 GPU (Radeon RX 7600 class) against 0.19 on WebGPU, and 0.18 with the uploads left out. WebGPU keeps its own texture for each mesh, with an offset of 0. The velocity buffer and the picture are the same bit for bit: Ember Throne's wood frames match the cart before the change on GL and WebGPU, and `tests/velocity-objects.mjs` holds the velocity buffer to the legacy path (`CW_TEST_VELOCITY_LEGACY=1`). A new control that must fail, `CW_TEST_VELOCITY_ATLAS_SHIFT=1`, makes each mesh read 4 texels past its own. Rendering guide.
+- **Program tables**: the velocity extension (`src/render/extensions/velbuf.mjs`) changed, so every program table's stamp changed with it. The engine's tables are regenerated, and only their stamp lines differ. A project regenerates its tables when it moves to this release (`node tools/programs.mjs --table ...`, as the configure says), and its programs come out unchanged.
+
 ## v0.113.0 (2026-12-07)
 
 ### Changed

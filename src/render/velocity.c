@@ -17,10 +17,11 @@
  * are written only for the meshes drawn. Blended materials are left to the camera's motion (they write no
  * depth); so are sprites, points and lines.
  *
- * GL: the previous poses go up in one run before the draws, into textures the engine owns (three.c binds them
- * as they are), not one upload between each pair of draws (a texture written while earlier draws may still
- * read it costs the GPU a wait on some drivers, every time); the framebuffer of the velocity target with the
- * scene's depth is made once per pair of textures and kept. CW_TEST_VELOCITY_LEGACY=1 (a gate control) draws
+ * GL: the previous poses of every mesh drawn go into ONE texture the engine owns (the atlas: each mesh's texels
+ * from an offset the program reads in ext.velInfo, three.c binds it as it is), written with one upload a frame
+ * before the draws: an upload is a GPU copy with a wait around it on radeonsi, and one a mesh (86 a frame in
+ * Ember Throne's wood) cost the Steam Machine's 7600 0.19 of the pass's 0.37 ms. The framebuffer of the
+ * velocity target with the scene's depth is made once per pair of textures and kept. CW_TEST_VELOCITY_LEGACY=1 (a gate control) draws
  * the way it did before both: three.c's data textures, uploaded as each mesh is drawn, and the framebuffer
  * attached and checked every frame. CW_TEST_VELOCITY_HASH=1 reads the velocity target back after the pass
  * (GL) into cw.velocity.hash, so a gate can hold the two ways to the same bits. */
@@ -36,7 +37,7 @@
 #include "pipeline_wgpu.h"
 #endif
 
-#define VEL_INST_W 1024 /* texels a row of the previous instance matrices (256 instances) */
+#define VEL_INST_W 1024 /* texels a row of the previous instance matrices (256 instances), and of the GL atlas */
 #define VEL_MAX_BONES 1024
 
 typedef struct vel_obj {
@@ -57,13 +58,8 @@ typedef struct vel_obj {
   bool inst_same; /* inst[1] was not written: the last frame's matrices are inst[0]'s */
   t3_texture *inst_tex;
   uint64_t inst_tex_frame; /* the frame the texture holds the previous matrices of (+ 1) */
-  /* GL: bone_tex and inst_tex wrap these engine-made textures (adopted: three.c never uploads to them), and
-   * what was last uploaded to each, so an unchanged pose is not sent again */
-  bool gl_owned;
-  unsigned bone_gl, inst_gl;
-  int inst_gl_rows;
-  float *bone_up, *inst_up;
-  int inst_up_n, inst_up_rows;
+  /* GL: the mesh's first texel in the atlas this frame (skinned: this frame's bones, then the last frame's) */
+  int atlas_base;
 } vel_obj;
 
 /* a framebuffer of a velocity target's colour with the scene's depth (GL), kept while both textures live */
@@ -79,6 +75,14 @@ typedef struct vel_state {
   vel_fbo fbos[2]; /* GL: one per velocity target (they alternate by frame parity), with the depth attached */
   unsigned fbo_cur; /* (the one gl_fbo picked) */
   int fbo_last;     /* (its slot) */
+  /* GL: the atlas (one RGBA32F texture VEL_INST_W texels wide, every drawn mesh's previous pose), its rows, the
+   * texels written this frame (staged in atlas_up) and what was last uploaded (atlas_last, atlas_last_n texels) */
+  unsigned atlas_gl;
+  t3_texture *atlas_tex;
+  int atlas_rows, atlas_cap_rows, atlas_used, atlas_last_n;
+  float *atlas_up, *atlas_last;
+  bool atlas_on; /* this frame's draws read the atlas (GL, not CW_TEST_VELOCITY_LEGACY) */
+  bool atlas_shift; /* CW_TEST_VELOCITY_ATLAS_SHIFT=1 (a gate control): each mesh reads from 4 texels past its own */
   int32_t drawn, tracked;
   uint32_t hash; /* CW_TEST_VELOCITY_HASH: the velocity target's bits after the pass */
   bool fields, hash_field;
@@ -91,8 +95,6 @@ static void obj_free(vel_obj *e) {
   cw_free(e->inst[1]);
   if (e->bone_tex) t3_release(e->bone_tex); /* (an adopted texture deletes its GL texture) */
   if (e->inst_tex) t3_release(e->inst_tex);
-  cw_free(e->bone_up);
-  cw_free(e->inst_up);
   cw_free(e);
 }
 
@@ -102,6 +104,9 @@ static void state_free(void *p) {
     if (cw_map_live(&v->objs, i)) obj_free((vel_obj *)(uintptr_t)v->objs.vals[i]);
   cw_map_free(&v->objs);
   if (v->mat) t3_release(v->mat);
+  if (v->atlas_tex) t3_release(v->atlas_tex); /* (adopted: deletes its GL texture) */
+  cw_free(v->atlas_up);
+  cw_free(v->atlas_last);
   if (cw_gpu_backend() != CW_GPU_WEBGPU) {
     if (v->fbo) glDeleteFramebuffers(1, &v->fbo);
     for (int i = 0; i < 2; i++)
@@ -167,9 +172,6 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
       }
       if (e->bone_tex) t3_release(e->bone_tex);
       e->bone_tex = NULL;
-      e->bone_gl = 0;
-      cw_free(e->bone_up);
-      e->bone_up = NULL;
       e->nb = nb;
       fresh = true;
     }
@@ -283,13 +285,22 @@ static void fill(t3_extension_ctx *c, void *user) {
   vel_obj *e = (vel_obj *)(uintptr_t)val;
   cw_ext_uniform(c, "velModel", e->now.e, 16);
   cw_ext_uniform(c, "velPrevModel", e->before.e, 16);
+  /* ext.velInfo: x the texture's width in texels, y the mesh's first texel, z (skinned) the texels from this frame's
+   * bones to the last frame's */
   if (o->type == T3_SKINNED_MESH) {
     cw_ext_uniform(c, "velBind", e->bind.e, 16);
-    if (e->bone_tex) cw_ext_texture(c, "velBones", e->bone_tex);
-  } else if (o->type == T3_INSTANCED_MESH) {
-    float info[4] = { VEL_INST_W, 0, 0, 0 };
+    float info[4] = { (float)(e->nb * 4), 0, (float)(e->nb * 4), 0 };
+    if (v->atlas_on) info[0] = VEL_INST_W, info[1] = (float)e->atlas_base;
+    if (v->atlas_on && v->atlas_shift) info[1] += 4; /* (CW_TEST_VELOCITY_ATLAS_SHIFT: a control, the wrong texels) */
     cw_ext_uniform(c, "velInfo", info, 4);
-    if (e->inst_tex) cw_ext_texture(c, "velInst", e->inst_tex);
+    t3_texture *t = v->atlas_on ? v->atlas_tex : e->bone_tex;
+    if (t) cw_ext_texture(c, "velBones", t);
+  } else if (o->type == T3_INSTANCED_MESH) {
+    float info[4] = { VEL_INST_W, v->atlas_on ? (float)e->atlas_base : 0, 0, 0 };
+    if (v->atlas_on && v->atlas_shift) info[1] += 4;
+    cw_ext_uniform(c, "velInfo", info, 4);
+    t3_texture *t = v->atlas_on ? v->atlas_tex : e->inst_tex;
+    if (t) cw_ext_texture(c, "velInst", t);
   }
 }
 
@@ -343,61 +354,57 @@ static t3_texture *gl_float_texture(unsigned *name, int w, int h) {
   return t;
 }
 
-/* GL: the textures a mesh about to be drawn reads, written now (all of a frame's before its first draw) */
-static void obj_textures_gl(vel_state *v, vel_obj *e, const t3_object *o) {
-  if (!e->gl_owned) { /* (made the other way: CW_TEST_VELOCITY_LEGACY was switched) */
-    if (e->bone_tex) t3_release(e->bone_tex);
-    if (e->inst_tex) t3_release(e->inst_tex);
-    e->bone_tex = e->inst_tex = NULL;
-    e->bone_gl = e->inst_gl = 0;
-    e->gl_owned = true;
+/* GL: n texels of src staged in the atlas; returns their first texel */
+static int atlas_put(vel_state *v, const float *src, int n) {
+  int base = v->atlas_used;
+  int rows = (base + n + VEL_INST_W - 1) / VEL_INST_W;
+  if (rows > v->atlas_cap_rows) {
+    int cap = v->atlas_cap_rows ? v->atlas_cap_rows : 4;
+    while (cap < rows) cap *= 2;
+    float *up = cw_calloc((size_t)cap * VEL_INST_W * 4, sizeof(float), CW_MEM_RENDER);
+    if (base) memcpy(up, v->atlas_up, (size_t)base * 4 * sizeof(float));
+    cw_free(v->atlas_up);
+    v->atlas_up = up;
+    v->atlas_cap_rows = cap;
   }
+  memcpy(v->atlas_up + (size_t)base * 4, src, (size_t)n * 4 * sizeof(float));
+  v->atlas_used = base + n;
+  return base;
+}
+
+/* GL: the previous pose a mesh about to be drawn reads, staged in the atlas */
+static void obj_atlas_gl(vel_state *v, vel_obj *e, const t3_object *o) {
+  e->atlas_base = 0;
   if (o->type == T3_SKINNED_MESH) {
-    int w = e->nb * 4;
-    size_t bytes = (size_t)e->nb * 16 * sizeof(float);
-    if (!e->bone_tex) {
-      e->bone_tex = gl_float_texture(&e->bone_gl, w, 2);
-      if (!e->bone_up) e->bone_up = cw_alloc(bytes * 2, CW_MEM_RENDER);
-      memset(e->bone_up, 0xff, bytes * 2); /* (no bits a pose can have: the first frame uploads) */
-    }
-    /* row 0 this frame's, row 1 the last frame's, one upload (bone_up holds the two rows as the texture does) */
-    float *up1 = e->bone_up + (size_t)e->nb * 16;
-    if (memcmp(e->bone_up, e->bones[0], bytes) != 0 || memcmp(up1, e->bones[1], bytes) != 0) {
-      memcpy(e->bone_up, e->bones[0], bytes);
-      memcpy(up1, e->bones[1], bytes);
-      glBindTexture(GL_TEXTURE_2D, e->bone_gl);
-      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, 2, GL_RGBA, GL_FLOAT, e->bone_up);
-    }
+    e->atlas_base = atlas_put(v, e->bones[0], e->nb * 4);
+    atlas_put(v, e->bones[1], e->nb * 4);
   } else if (o->type == T3_INSTANCED_MESH) {
-    int rows = (e->inst_n * 4 + VEL_INST_W - 1) / VEL_INST_W;
-    if (e->inst_tex && e->inst_gl_rows < rows) {
-      t3_release(e->inst_tex);
-      e->inst_tex = NULL;
-    }
-    if (!e->inst_tex) {
-      e->inst_tex = gl_float_texture(&e->inst_gl, VEL_INST_W, rows);
-      e->inst_gl_rows = rows;
-      e->inst_tex_frame = 0;
-      e->inst_up_n = 0;
-    }
-    if (e->inst_tex_frame != v->frame) {
-      const float *prev = e->inst_live ? t3_attribute_f32(((const t3_instanced_mesh *)o)->instance_matrix) : e->inst_same ? e->inst[0] : e->inst[1];
-      size_t bytes = (size_t)e->inst_n * 16 * sizeof(float);
-      if (e->inst_up_n != e->inst_n || memcmp(e->inst_up, prev, bytes) != 0) {
-        /* (whole rows, one upload: the staging copy is the texture's size, the texels past the last instance unread) */
-        if (!e->inst_up || e->inst_up_rows < rows) {
-          cw_free(e->inst_up);
-          e->inst_up = cw_calloc((size_t)rows * VEL_INST_W * 4, sizeof(float), CW_MEM_RENDER);
-          e->inst_up_rows = rows;
-        }
-        memcpy(e->inst_up, prev, bytes);
-        e->inst_up_n = e->inst_n;
-        glBindTexture(GL_TEXTURE_2D, e->inst_gl);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VEL_INST_W, rows, GL_RGBA, GL_FLOAT, e->inst_up);
-      }
-      e->inst_tex_frame = v->frame;
-    }
+    const float *prev = e->inst_live ? t3_attribute_f32(((const t3_instanced_mesh *)o)->instance_matrix) : e->inst_same ? e->inst[0] : e->inst[1];
+    e->atlas_base = atlas_put(v, prev, e->inst_n * 4);
   }
+}
+
+/* GL: the frame's staged texels in one upload (none when they are the ones uploaded last); false when nothing was
+ * staged */
+static bool atlas_upload(vel_state *v) {
+  if (!v->atlas_used) return false;
+  int rows = (v->atlas_used + VEL_INST_W - 1) / VEL_INST_W;
+  if (!v->atlas_tex || v->atlas_rows < rows) {
+    if (v->atlas_tex) t3_release(v->atlas_tex);
+    v->atlas_tex = gl_float_texture(&v->atlas_gl, VEL_INST_W, v->atlas_cap_rows);
+    v->atlas_rows = v->atlas_cap_rows;
+    v->atlas_last_n = 0;
+    cw_free(v->atlas_last);
+    v->atlas_last = cw_alloc((size_t)v->atlas_cap_rows * VEL_INST_W * 4 * sizeof(float), CW_MEM_RENDER);
+  }
+  size_t bytes = (size_t)v->atlas_used * 4 * sizeof(float);
+  if (v->atlas_last_n == v->atlas_used && memcmp(v->atlas_last, v->atlas_up, bytes) == 0) return true;
+  memcpy(v->atlas_last, v->atlas_up, bytes);
+  v->atlas_last_n = v->atlas_used;
+  /* (whole rows: the staging is whole rows, the texels past the last mesh's unread) */
+  glBindTexture(GL_TEXTURE_2D, v->atlas_gl);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VEL_INST_W, rows, GL_RGBA, GL_FLOAT, v->atlas_up);
+  return true;
 }
 
 /* GL: the framebuffer of this velocity target with the scene's depth (made once, kept: the targets alternate) */
@@ -500,22 +507,16 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       t3_renderer_set_extension(r, "velbuf", fill, v);
       v->hook = r;
     }
+    v->atlas_on = gl && !legacy;
+    v->atlas_shift = test_on("CW_TEST_VELOCITY_ATLAS_SHIFT");
+    v->atlas_used = 0;
     for (int i = 0; i < draws.count; i++) {
       vel_draw *d = &draws.data[i];
       uint64_t val = 0;
       cw_map_get(&v->objs, d->m->base.id, &val);
       vel_obj *e = (vel_obj *)(uintptr_t)val;
-      if (gl && !legacy) obj_textures_gl(v, e, &d->m->base);
-      else {
-        if (e->gl_owned) { /* (made the GL way: CW_TEST_VELOCITY_LEGACY was switched on) */
-          if (e->bone_tex) t3_release(e->bone_tex);
-          if (e->inst_tex) t3_release(e->inst_tex);
-          e->bone_tex = e->inst_tex = NULL;
-          e->bone_gl = e->inst_gl = 0;
-          e->gl_owned = false;
-        }
-        obj_textures(v, e, &d->m->base);
-      }
+      if (gl && !legacy) obj_atlas_gl(v, e, &d->m->base);
+      else obj_textures(v, e, &d->m->base);
       /* one material for every group of the mesh, its own put back after the draw */
       d->mats = d->m->materials;
       d->n = d->m->material_count;
@@ -523,6 +524,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       d->m->materials = &d->one;
       d->m->material_count = 1;
     }
+    if (v->atlas_on) atlas_upload(v);
     t3_scene *sc = ctx->scene3d;
     t3_texture *bg = sc->background_texture;
     bool had_bg = sc->has_background;
