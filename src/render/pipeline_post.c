@@ -796,11 +796,46 @@ static const char *AO_COMP_FS = S(
     o = vec4(c.rgb * mix(1.0, ao, u_intensity), c.a);
   });
 
+/* the composite's occlusion as a function of the colour, for a pass that takes it in (fuse_ao_ssr: the SSR composite,
+ * whose u_depth and u_view are the same textures and values): the same reads and math as AO_COMP_FS */
+static const char *AO_APPLY_GLSL = S(
+  uniform sampler2D u_ao;
+  uniform mat4 u_inv_proj;
+  uniform vec2 u_ao_size;
+  uniform float u_intensity;
+  uniform vec4 u_ao_rect;
+  vec4 ao_apply(vec4 c) {
+    float d = texture(u_depth, v_uv).r;
+    vec2 lq = (v_uv - u_view.xy) / u_view.zw;
+    if (d >= 1.0) return c;
+    vec4 p = u_inv_proj * vec4(lq * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    float z = -p.z / p.w;
+    vec2 base = v_uv * u_ao_size - 0.5;
+    vec2 f = floor(base);
+    float sum = 0.0, wsum = 0.0;
+    for (int j = -1; j <= 2; j++)
+      for (int i = -1; i <= 2; i++) {
+        vec2 t = clamp(f + vec2(float(i), float(j)), u_ao_rect.xy, u_ao_rect.zw);
+        vec2 a = texture(u_ao, (t + 0.5) / u_ao_size).rg;
+        vec2 dd = base - t;
+        float ws = exp(-dot(dd, dd) * 0.35);
+        float rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+        float wz = exp(-rz * rz);
+        float w = ws * wz;
+        sum += a.x * w;
+        wsum += w;
+      }
+    float ao = wsum > 1e-4 ? sum / wsum : 1.0;
+    return vec4(c.rgb * mix(1.0, ao, u_intensity), c.a);
+  });
+const char *cw__ssao_apply_glsl(void) { return AO_APPLY_GLSL; }
+
 static bool ssao_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
   return ctx->settings->ssao;
 }
 
+static void ao_comp_draw(cw_pass_ctx *ctx, unsigned comp, const cw_rt *ao, const int ar[4], const t3_mat4 *ip, bool fog, int skip);
 static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   const cw_post_settings *s = ctx->settings;
@@ -861,13 +896,28 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   static int skip = -1;
   if (skip < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SKIP"); skip = e && !strcmp(e, "ao") ? 1 : e && !strcmp(e, "comp") ? 2 : 0; }
   if (skip != 1) cw_pass_fullscreen();
-  if (ctx->pipeline->fuse_ao_taa && !fog && ctx->view_count == 0) {
-    /* the TAA pass filters and applies the occlusion (pipeline_internal.h fuse_ao_taa): the colour goes on as it came */
+  if ((ctx->pipeline->fuse_ao_taa || ctx->pipeline->fuse_ao_ssr) && !fog && ctx->view_count == 0) {
+    /* the TAA pass or the SSR composite filters and applies the occlusion (pipeline_internal.h fuse_ao_taa,
+     * fuse_ao_ssr): the colour goes on as it came */
     ctx->pipeline->ao_half = ao;
     ctx->pipeline->ao_k = s->ssao_intensity;
     ctx->result = ctx->src;
     return;
   }
+  ao_comp_draw(ctx, comp, ao, ar, ip, fog, skip);
+}
+
+/* the 4x4 filter's read mode on WebGPU (u_ao_mode.x): the composite's 16 texels from 8 gathers where the view has the
+ * whole target (0), each texel loaded (1: CW_TEST_AO_GATHER=0, tests/ssao-gather.mjs's reference), the gathers' rows
+ * the wrong way round (2: CW_TEST_AO_GATHER=2, its control) */
+float cw__ssao_gather_mode(const cw_pass_ctx *ctx) {
+  static int gather = -1;
+  if (gather < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_GATHER"); gather = e && *e ? atoi(e) : 1; }
+  return gather == 0 ? 1.0f : gather == 2 ? 2.0f : 0.0f;
+}
+
+static void ao_comp_draw(cw_pass_ctx *ctx, unsigned comp, const cw_rt *ao, const int ar[4], const t3_mat4 *ip, bool fog, int skip) {
+  int hw = ao->w, hh = ao->h;
   cw_pass_bind_target(ctx, ctx->dst);
   cw_pass_use(comp);
   set_pz(comp, ctx);
@@ -879,21 +929,26 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform1i(comp, "u_depth", 2);
   cw_pass_uniform_mat4(comp, "u_inv_proj", ip);
   cw_pass_uniform2f(comp, "u_ao_size", (float)hw, (float)hh);
-  cw_pass_uniform1f(comp, "u_intensity", s->ssao_intensity);
+  cw_pass_uniform1f(comp, "u_intensity", ctx->settings->ssao_intensity);
   {
     float vu[4];
     cw_pass_view_uv(ctx, vu);
     cw_pass_uniform4f(comp, "u_view", vu[0], vu[1], vu[2], vu[3]);
     cw_pass_uniform4f(comp, "u_ao_rect", (float)ar[0], (float)ar[1], (float)(ar[0] + ar[2] - 1), (float)(ar[1] + ar[3] - 1));
     /* WebGPU: the composite's 4x4 filter reads its texels with gathers where the view has the whole target (8 gathers
-     * for 16 samples, the same values in the same order). CW_TEST_AO_GATHER=0: the 16 samples (tests/ssao-gather.mjs's
-     * reference); =2: the gathers' rows the wrong way round (its control) */
-    static int gather = -1;
-    if (gather < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_GATHER"); gather = e && *e ? atoi(e) : 1; }
-    cw_pass_uniform4f(comp, "u_ao_mode", gather == 0 ? 1.0f : gather == 2 ? 2.0f : 0.0f, 0, 0, 0);
+     * for 16 samples, the same values in the same order; cw__ssao_gather_mode) */
+    cw_pass_uniform4f(comp, "u_ao_mode", cw__ssao_gather_mode(ctx), 0, 0, 0);
   }
   if (fog) cw__fog_fused_uniforms(ctx, comp); /* the fog pass's own uniforms (fog.c) */
   if (skip != 2) cw_pass_fullscreen();
+}
+
+/* the SSAO composite for a pass that was to take the occlusion in (fuse_ao_ssr) and draws no composite of its own this
+ * run: ctx->src darkened into ctx->dst, as the SSAO pass would have (one view, no fog: what the fusion requires) */
+void cw__ssao_composite(cw_pass_ctx *ctx, const cw_rt *ao) {
+  if (!ao_comp_prog || !ao || !ctx->src || !ctx->dst) return;
+  int ar[4] = { 0, 0, ao->w, ao->h };
+  ao_comp_draw(ctx, ao_comp_prog, ao, ar, &ctx->pipeline->inv_proj_jittered, false, 0);
 }
 
 /* ── TAA ────────────────────────────────────────────────────────────────

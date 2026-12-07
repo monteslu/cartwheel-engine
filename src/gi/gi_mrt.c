@@ -203,6 +203,20 @@ static const char *GATHER_WGSL = S(
 );
 #endif
 
+static int direct_on = -1;
+int cw__gi_mrt_direct_mode(void) { return direct_on; }
+bool cw__gi_mrt_direct(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v) {
+  int on = direct_on;
+  if (on < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_GI_MRT_DIRECT"); direct_on = on = e && *e ? atoi(e) : 1; }
+  if (!on || !packed() || g->mrt_n != 1 || !g->mrt_seq || !g->mrt_full[0].tex || !g->mrt_full[1].tex) return false;
+  int k = v->k;
+  if (g->mrt_resolved[k] != g->mrt_seq) {
+    g->mrt_resolved[k] = g->mrt_seq;
+    g->gbuf_ok[k] = true;
+  }
+  return g->gbuf_ok[k];
+}
+
 /* view v's half-size G-buffer (and SSGI's diffuse colour) from its rectangle of what the scene pass wrote: once after
  * each scene render that wrote it (the first screen-space pass to read it) */
 bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v) {

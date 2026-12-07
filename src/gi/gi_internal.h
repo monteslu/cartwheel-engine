@@ -152,6 +152,11 @@ void cw__gi_add_ssgi_pass(cw_pipeline *p);
  * copies of them (gbuf[k], gbuf_ok; albedo[k], albedo_ok with two) once its scene pass wrote them */
 bool cw__gi_mrt_possible(const cw_pass_ctx *ctx);
 bool cw__gi_mrt_resolve(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
+/* WebGPU with the G-buffer alone (no SSGI): view v's G-buffer read straight from the scene pass's attachments
+ * (mrt_full[0], mrt_full[1]) at the texels the half-size copy takes, no copy drawn; true (and gbuf_ok) once this
+ * frame's scene pass wrote them, as cw__gi_mrt_resolve would have drawn it. CW_TEST_GI_MRT_DIRECT=0: never (the copy) */
+bool cw__gi_mrt_direct(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
+int cw__gi_mrt_direct_mode(void); /* CW_TEST_GI_MRT_DIRECT: 2 reads the two attachments the wrong way round (the control) */
 void cw__gi_gbuf_drawn(void); /* (a draw of the scene of its own for the G-buffer or the diffuse colour, counted: gi.gbuf_draws) */
 
 #endif

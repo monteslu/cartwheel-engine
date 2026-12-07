@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/debug.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/quality.h"
@@ -157,7 +158,7 @@ static const char *TRACE_GLSL = S(
  * four, and a ring whose radius grows with roughness squared) weighted by how
  * close their depth is to its own, so reflections do not bleed across
  * silhouettes from the half-resolution trace */
-static const char *COMP_GLSL = S(
+static const char *COMP_GLSL_HEAD = S(
   uniform sampler2D u_src;
   uniform sampler2D u_ssr;
   uniform sampler2D u_depth;
@@ -169,11 +170,14 @@ static const char *COMP_GLSL = S(
   float lin_at(ivec2 p) {
     float d = texelFetch(u_depth, ivec2(u_vr.xy) + clamp(p, ivec2(0), ivec2(u_size.xy) - 1), 0).r;
     return (u_cam.x * u_cam.y) / (u_cam.y - (u_cam.y - u_cam.x) * d);
-  }
+  });
+/* (SSR_AO_IN: nothing, or SSAO's occlusion on the colour, fuse_ao_ssr) */
+static const char *COMP_GLSL_MAIN = S(
   void main() {
     /* the colour at this fragment's own texel (src and dst are the same size): a filtered read at the texel centre
      * is the texel on a GPU but not on every rasteriser (llvmpipe moved 1.8% of the pixels by 1/255 or more) */
     vec4 c = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0);
+    SSR_AO_IN
     ivec2 fp = ivec2(gl_FragCoord.xy) - ivec2(u_vr.xy);
     float z0 = lin_at(fp);
     vec2 hp = (v_uv - u_view.xy) / u_view.zw * u_size.zw - 0.5;
@@ -326,16 +330,30 @@ static const char *TRACE_WGSL = S(
     return vec4f(max(col, vec3f(0.0)), gb.b);
   });
 
-static const char *COMP_WGSL = S(
+static const char *COMP_WGSL_HEAD = S(
   struct U { u_size: vec4f, u_cam: vec4f, u_vr: vec4f, u_view: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
   @group(0) @binding(2) var u_ssr: texture_2d<f32>;
   @group(0) @binding(3) var u_depth: texture_2d<f32>;
+  fn ao_in(uv: vec2f, c: vec4f) -> vec4f { return c; });
+/* with SSAO's occlusion taken in (fuse_ao_ssr): the SSAO composite's uniforms, its filter (WGSL_AO_COMP_BODY's
+ * ao_composite) and its depth read (the same linear depth, u_depth) */
+static const char *COMP_WGSL_AO_HEAD = S(
+  struct U { u_inv_proj: mat4x4f, u_size: vec4f, u_cam: vec4f, u_vr: vec4f, u_view: vec4f, u_pz: vec4f, u_ao_rect: vec4f,
+             u_ao_mode: vec4f, u_ao_size: vec2f, u_intensity: f32 };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_src: texture_2d<f32>;
+  @group(0) @binding(2) var u_ssr: texture_2d<f32>;
+  @group(0) @binding(3) var u_depth: texture_2d<f32>;
+  @group(0) @binding(4) var u_ao: texture_2d<f32>;);
+static const char *COMP_WGSL_AO_IN = S(
+  fn ao_in(uv: vec2f, c: vec4f) -> vec4f { return ao_composite(uv, c, win_depth(cw_load(u_depth, uv).r, u.u_pz)); });
+static const char *COMP_WGSL = S(
   /* the R32F linear depth: view distance (3e38 where nothing was drawn) */
   fn lin_at(p: vec2i) -> f32 { return textureLoad(u_depth, vec2i(u.u_vr.xy) + clamp(p, vec2i(0), vec2i(u.u_size.xy) - 1), 0).r; }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-    let c = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    let c = ao_in(uv, textureSampleLevel(u_src, cw_linear, uv, 0.0));
     let fp = vec2i(cw_frag_coord(pos)) - vec2i(u.u_vr.xy);
     let z0 = lin_at(fp);
     let hp = (uv - u.u_view.xy) / u.u_view.zw * u.u_size.zw - 0.5;
@@ -726,41 +744,273 @@ void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo) {
 
 /* ── the pass ───────────────────────────────────────────────────────── */
 
-static unsigned trace_prog, comp_prog, trace_bd_prog;
-static bool trace_bd_failed;
+/* the trace's programs by what they carry (TR_*): flags 1 the grid's test (WebGPU), 2 the G-buffer read straight from
+ * the attachments (WebGPU, cw__gi_mrt_direct), 4 SSAO's occlusion at the hit (fuse_ao_ssr); bd: with the backdrop
+ * fallback */
+enum { TR_NEAR = 1, TR_DIRECT = 2, TR_AO = 4, TR_N = 8 };
+static unsigned trace_progs[TR_N], trace_bd_progs[TR_N], comp_prog, comp_ao_prog, near_prog;
+static bool trace_failed[TR_N], trace_bd_failed[TR_N];
+static bool trace_near; /* (WebGPU: the trace programs carry the grid's test) */
+static bool trace_near_batch = true; /* (its loop four steps at a time; CW_TEST_SSR_NEAR=3: one at a time, the timing A/B) */
 
-/* the trace with the backdrop fallback (made on first use) */
-static unsigned trace_bd_program(bool wg) {
-  if (trace_bd_prog || trace_bd_failed) return trace_bd_prog;
-  static char buf[24576];
-  bool ok;
+/* WebGPU: the march's steps that cannot be behind the depth, told from a grid of the nearest view z of each 4 x 4
+ * pixels of the view (ssr.near, R32F, a quarter of the view a side; 0.5 MB at 1080p, where the full linear depth the
+ * steps read is 8 MB): a step whose ray z is farther in front than its block's nearest z is in front of the pixel it
+ * would read, so the full-resolution read is left out and the step goes on as it would have. The same steps test the
+ * depth, the same hit, the same picture; on a GPU whose cache holds the grid and not the depth (an iGPU's 2 MB) most
+ * steps then read no memory. Each grid texel is the largest of its pixels' view z worked out as the trace works it
+ * out (nothing drawn: the far plane's), held a millionth further out so no rounding can make it nearer than a pixel.
+ * CW_TEST_SSR_NEAR=0: the trace without it (the reference and the timing A/B); =2: the grid holds the farthest z of
+ * each block instead (steps that could hit are left out: the control, the picture must differ); =3: the grid tested a
+ * step at a time, not four steps' texels read together (the timing A/B of NEAR_LOOP_WGSL) */
+static const char *NEAR_WGSL = S(
+  struct U { u_size: vec4f, u_vr: vec4f, u_cam: vec4f };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_depth: texture_2d<f32>;
+  fn view_z(d: f32) -> f32 { return (u.u_cam.x * u.u_cam.y) / ((u.u_cam.y - u.u_cam.x) * d - u.u_cam.y); }
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
+    let o = vec2i(cw_frag_coord(pos)) * 4;
+    let lim = vec2i(u.u_size.xy) - 1;
+    let far = view_z(1.0);
+    var m = select(-3.0e38, 3.0e38, u.u_cam.w > 0.5);
+    for (var j = 0; j < 4; j++) {
+      for (var i = 0; i < 4; i++) {
+        let zl = textureLoad(u_depth, vec2i(u.u_vr.xy) + clamp(o + vec2i(i, j), vec2i(0), lim), 0).r;
+        let vz = select(-zl, far, zl > 1e30);
+        m = select(max(m, vz), min(m, vz), u.u_cam.w > 0.5);
+      }
+    }
+    return vec4f(m + abs(m) * 1e-6, 0.0, 0.0, 1.0);
+  });
+static int near_mode(const cw_pass_ctx *ctx) {
+  static int v = -1;
+  if (v < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_SSR_NEAR"); v = e && *e ? atoi(e) : 1; }
+  return v < 0 ? 1 : v;
+}
+/* WebGPU with the G-buffer read straight from the scene pass's attachments (gi_mrt.c cw__gi_mrt_direct): the texel the
+ * half-size copy takes for a trace texel (the view's corner plus twice it, held to the attachment), the normal from the
+ * RG16F one and roughness and metalness from the RG8 one, each held to the half the copy's RGBA16F would hold (h16: the
+ * colour export's rounding toward zero), so the trace reads the values it read from the copy */
+static const char *GBUF_DIRECT_WGSL = S(
+  @group(0) @binding(2) var u_gn: texture_2d<f32>;
+  @group(0) @binding(7) var u_grm: texture_2d<f32>;
+  fn gbuf_px(q: vec2i) -> vec2i { return min(vec2i(u.u_vr.xy) + q * 2, vec2i(textureDimensions(u_gn)) - 1); }
+  fn gbuf_at(q: vec2i) -> vec4f {
+    let p = gbuf_px(q);
+    let rm = textureLoad(u_grm, p, 0).rg;
+    return vec4f(textureLoad(u_gn, p, 0).rg, h16(rm.x), h16(rm.y));
+  });
+/* With SSAO's occlusion taken into the SSR composite (fuse_ao_ssr) the colour the trace reads is not darkened yet; the
+ * reflection it takes at a hit is scaled by the occlusion of the full-size texel under the hit, filtered as the SSAO
+ * composite filters it there (the same 4 x 4 texels, weights and intensity): the reflection carries the occlusion of
+ * what it reflects as before, where before the hit's four filtered texels each carried their own (the same wherever
+ * the occlusion is the same across them). One view (the fusion's condition): the texel is the view's. */
+static const char *AO_HIT_WGSL = S(
+  @group(0) @binding(6) var u_ao: texture_2d<f32>;
+  fn ssr_aof(hit_uv: vec2f) -> f32 {
+    let t = clamp(vec2i(hit_uv * u.u_size.xy), vec2i(0), vec2i(u.u_size.xy) - 1);
+    let uv = (vec2f(t) + 0.5) / u.u_size.xy;
+    let d = win_depth(textureLoad(u_depth, t, 0).r, u.u_pz);
+    if (d >= 1.0) { return 1.0; }
+    let p = u.u_ao_ip * vec4f(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    let z = -p.z / p.w;
+    let base = uv * u.u_ao_p.xy - 0.5;
+    let f = floor(base);
+    var sum = 0.0;
+    var wsum = 0.0;
+    for (var j = -1; j <= 2; j++) {
+      for (var i = -1; i <= 2; i++) {
+        let tt = clamp(f + vec2f(f32(i), f32(j)), vec2f(0.0), u.u_ao_p.xy - 1.0);
+        let a = textureLoad(u_ao, vec2i(tt), 0).rg;
+        let dd = base - tt;
+        let ws = exp(-dot(dd, dd) * 0.35);
+        let rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+        let wz = exp(-rz * rz);
+        let w = ws * wz;
+        sum += a.x * w;
+        wsum += w;
+      }
+    }
+    let ao = select(1.0, sum / wsum, wsum > 1e-4);
+    return mix(1.0, ao, u.u_ao_p.z);
+  });
+static const char *AO_HIT_GLSL = S(
+  uniform sampler2D u_ao;
+  uniform mat4 u_ao_ip;
+  uniform vec4 u_ao_p;
+  float ssr_aof(vec2 hit_uv) {
+    ivec2 t = clamp(ivec2(hit_uv * u_size.xy), ivec2(0), ivec2(u_size.xy) - 1);
+    vec2 uv = (vec2(t) + 0.5) / u_size.xy;
+    float d = texelFetch(u_depth, ivec2(u_vr.xy) + t, 0).r;
+    if (d >= 1.0) return 1.0;
+    vec4 p = u_ao_ip * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    float z = -p.z / p.w;
+    vec2 base = uv * u_ao_p.xy - 0.5;
+    vec2 f = floor(base);
+    float sum = 0.0, wsum = 0.0;
+    for (int j = -1; j <= 2; j++)
+      for (int i = -1; i <= 2; i++) {
+        vec2 tt = clamp(f + vec2(float(i), float(j)), vec2(0.0), u_ao_p.xy - 1.0);
+        vec2 a = texelFetch(u_ao, ivec2(tt), 0).rg;
+        vec2 dd = base - tt;
+        float ws = exp(-dot(dd, dd) * 0.35);
+        float rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
+        float wz = exp(-rz * rz);
+        float w = ws * wz;
+        sum += a.x * w;
+        wsum += w;
+      }
+    float ao = wsum > 1e-4 ? sum / wsum : 1.0;
+    return mix(1.0, ao, u_ao_p.z);
+  });
+
+#if CW_WGPU
+#define TRACE_WGSL_SRC TRACE_WGSL
+#else
+#define TRACE_WGSL_SRC ""
+#endif
+/* WebGPU, with the grid: the march's loop four steps at a time, each four's grid texels read together before the
+ * first is tested (each step's read of the grid depends on nothing the step before read, so the GPU waits once for
+ * four), then the steps one by one as the plain loop takes them: the same tests in the same order, the same breaks and
+ * the same hit. %s: the hit's view normal read (the copy's, or the attachment's with the direct read) */
+static const char *NEAR_LOOP_WGSL =
+  "var i = 1; var done = false; "
+  "loop { "
+  "if (done || i >= total) { break; } "
+  "let nz = vec4f(near_at(d0 + stepv * f32(i)), near_at(d0 + stepv * f32(i + 1)), near_at(d0 + stepv * f32(i + 2)), near_at(d0 + stepv * f32(i + 3))); "
+  "for (var k = 0; k < 4; k++) { "
+  "let ii = i + k; "
+  "if (ii >= total) { done = true; break; } "
+  "let s = f32(ii) / f32(total); "
+  "let xy = d0 + stepv * f32(ii); "
+  "if (xy.x < 0.0 || xy.y < 0.0 || xy.x > u.u_size.z || xy.y > u.u_size.w) { done = true; break; } "
+  "let uvs = xy / u.u_size.zw; "
+  "let rayz = 1.0 / (rz0 + s * (rz1 - rz0)); "
+  "if (rayz > nz[k]) { continue; } "
+  "let vz = view_z_at(uvs); "
+  "if (rayz <= vz) { "
+  "let ds = depth_at(uvs); "
+  "let vp = view_pos(uvs, ds); "
+  "let away = line_dist(vp, P, P1); "
+  "let vpn = view_pos(uvs + vec2f(texel_x, 0.0), ds); "
+  "let tk = max((vpn.x - vp.x) * 3.0, u.u_params.y); "
+  "if (away <= tk) { "
+  "let gq = clamp(vec2i(uvs * u.u_size.zw), vec2i(0), vec2i(u.u_size.zw) - 1); "
+  "let vn = oct_decode(%s); "
+  "if (dot(R, vn) >= 0.0) { continue; } "
+  "if (plane_dist(vp, P, N) > maxd) { done = true; break; } "
+  "found = true; "
+  "s_lo = f32(ii - 1) / f32(total); "
+  "s_hi = s; "
+  "done = true; break; "
+  "} } } "
+  "i += 4; "
+  "} ";
+/* (the grid texel of the step at xy: the texel view_z_at reads there, a quarter of it) */
+static const char *NEAR_AT_WGSL =
+  "@group(0) @binding(5) var u_near: texture_2d<f32>; "
+  "fn near_at(xy: vec2f) -> f32 { let uvs = xy / u.u_size.zw; "
+  "return textureLoad(u_near, clamp(vec2i(uvs * u.u_size.xy), vec2i(0), vec2i(u.u_size.xy) - 1) >> vec2u(2u), 0).r; } ";
+/* src with the text from the first 'from' up to (not taking) the first 'to' after it replaced by 'with' */
+static bool splice_range(char *out, size_t cap, const char *src, const char *from, const char *to, const char *with) {
+  const char *a = strstr(src, from), *b = a ? strstr(a, to) : NULL;
+  if (!a || !b) return false;
+  size_t na = (size_t)(a - src), nw = strlen(with), nb = strlen(b);
+  if (na + nw + nb + 1 > cap) return false;
+  memcpy(out, src, na), memcpy(out + na, with, nw), memcpy(out + na + nw, b, nb + 1);
+  return true;
+}
+
+/* the trace's source for flags (spliced from TRACE_WGSL / TRACE_GLSL; NULL: it did not splice) */
+static const char *trace_src(bool wg, int fl) {
+  static char buf[2][TR_N][24576];
+  static int done[2][TR_N]; /* 1 made, -1 failed */
+  int b = wg ? 1 : 0;
+  if (!fl) return wg ? TRACE_WGSL_SRC : TRACE_GLSL;
+  if (!done[b][fl]) {
+    const char *find[8], *with[8];
+    int n = 0;
+    static char dec[TR_N][8192], fns[TR_N][8192];
+    if (wg) {
+      if (fl & TR_AO) find[n] = "struct U { u_proj: mat4x4f,", with[n++] = "struct U { u_ao_ip: mat4x4f, u_ao_p: vec4f, u_proj: mat4x4f,";
+      if (fl & TR_DIRECT) find[n] = "@group(0) @binding(2) var u_gbuf: texture_2d<f32>;", with[n++] = "";
+      /* (the declarations and functions the flags add, after the colour's binding: every binding and the uniform
+       * block are declared by then) */
+      snprintf(dec[fl], sizeof dec[fl], "@group(0) @binding(3) var u_color: texture_2d<f32>; %s%s%s%s",
+               fl & TR_NEAR ? NEAR_AT_WGSL : "", fl & TR_DIRECT ? WGSL_FUSE_ROUND : "",
+               fl & TR_DIRECT ? GBUF_DIRECT_WGSL : "", fl & TR_AO ? AO_HIT_WGSL : "");
+      find[n] = "@group(0) @binding(3) var u_color: texture_2d<f32>;", with[n++] = dec[fl];
+      if (fl & TR_DIRECT) find[n] = "let gb = textureLoad(u_gbuf, q, 0);", with[n++] = "let gb = gbuf_at(q);";
+      bool batch = (fl & TR_NEAR) && trace_near_batch;
+      if ((fl & TR_NEAR) && !batch) find[n] = "let vz = view_z_at(uvs); let rayz = 1.0 / (rz0 + s * (rz1 - rz0));",
+                                   with[n++] = "let rayz = 1.0 / (rz0 + s * (rz1 - rz0)); if (rayz > near_at(xy)) { continue; } let vz = view_z_at(uvs);";
+      if ((fl & TR_DIRECT) && !batch) find[n] = "let vn = oct_decode(textureLoad(u_gbuf, gq, 0).rg);", with[n++] = "let vn = oct_decode(textureLoad(u_gn, gbuf_px(gq), 0).rg);";
+      if (fl & TR_AO) find[n] = "/ u.u_vr.zw, 0.0).rgb * metal;", with[n++] = "/ u.u_vr.zw, 0.0).rgb * metal * ssr_aof(hit_uv);";
+    } else {
+      /* GL: the occlusion alone (the grid and the direct read are WebGPU's) */
+      snprintf(fns[fl], sizeof fns[fl], "%s void main() {", AO_HIT_GLSL);
+      find[n] = "void main() {", with[n++] = fns[fl];
+      find[n] = "/ u_vr.zw).rgb * metal;", with[n++] = "/ u_vr.zw).rgb * metal * ssr_aof(hit_uv);";
+    }
+    done[b][fl] = splice(buf[b][fl], sizeof buf[b][fl], wg ? TRACE_WGSL_SRC : TRACE_GLSL, find, with, n) ? 1 : -1;
+    if (done[b][fl] > 0 && wg && (fl & TR_NEAR) && trace_near_batch) {
+      static char loop[4096], tmp[24576];
+      snprintf(loop, sizeof loop, NEAR_LOOP_WGSL, fl & TR_DIRECT ? "textureLoad(u_gn, gbuf_px(gq), 0).rg" : "textureLoad(u_gbuf, gq, 0).rg");
+      memcpy(tmp, buf[b][fl], strlen(buf[b][fl]) + 1);
+      if (!splice_range(buf[b][fl], sizeof buf[b][fl], tmp, "for (var i = 1; i < 1024; i++) {", "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }", loop))
+        done[b][fl] = -1;
+    }
+    if (done[b][fl] < 0) cw_error("ssr: the trace with flags %d did not splice", fl);
+  }
+  return done[b][fl] > 0 ? buf[b][fl] : NULL;
+}
+/* the trace program for flags, with the backdrop fallback or not (made on first use; 0: it did not build) */
+static unsigned trace_program(bool wg, int fl, bool bd) {
+  unsigned *pp = bd ? &trace_bd_progs[fl] : &trace_progs[fl];
+  bool *failed = bd ? &trace_bd_failed[fl] : &trace_failed[fl];
+  if (*pp || *failed) return *pp;
+  static char buf[32768];
+  char name[48];
+  snprintf(name, sizeof name, "ssr.trace%s%s%s%s", bd ? "_backdrop" : "", fl & TR_NEAR ? "_near" : "", fl & TR_DIRECT ? "_direct" : "", fl & TR_AO ? "_ao" : "");
+  const char *src = trace_src(wg, fl);
+  bool ok = src != NULL;
 #if CW_WGPU
   if (wg) {
-    char tr[16384];
-    const char *find[] = { "u_vr: vec4f };", "@fragment fn fs", "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }" };
-    const char *with[] = { "u_vr: vec4f, u_bd_rect: vec4f };", NULL, "if (!found) { return vec4f(bd_miss(P, R, I, uv, metal), gb.b); }" };
-    char head[8192];
-    snprintf(head, sizeof head, "%s@fragment fn fs", BD_WGSL);
-    with[1] = head;
-    ok = splice(tr, sizeof tr, TRACE_WGSL, find, with, 3);
-    if (ok) snprintf(buf, sizeof buf, "%s%s", WGSL_COMMON, tr);
-    trace_bd_prog = ok ? cw_pass_program_wgsl("ssr.trace_backdrop", buf) : 0;
+    static char tr[24576];
+    if (ok && bd) {
+      const char *find[] = { "u_vr: vec4f };", "@fragment fn fs", "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }" };
+      const char *with[] = { "u_vr: vec4f, u_bd_rect: vec4f };", NULL, "if (!found) { return vec4f(bd_miss(P, R, I, uv, metal), gb.b); }" };
+      static char head[8192];
+      snprintf(head, sizeof head, "%s@fragment fn fs", BD_WGSL);
+      with[1] = head;
+      ok = splice(tr, sizeof tr, src, find, with, 3);
+      src = tr;
+    }
+    if (ok) snprintf(buf, sizeof buf, "%s%s", WGSL_COMMON, src);
+    *pp = ok ? cw_pass_program_wgsl(name, buf) : 0;
   } else
 #endif
   {
-    (void)wg;
-    char head[8192];
-    snprintf(head, sizeof head, "%svoid main() {", BD_GLSL);
-    const char *find[] = { "void main() {", "if (!found) return;" };
-    const char *with[] = { head, "if (!found) { o = vec4(bd_miss(P, R, I, uv, metal), gb.b); return; }" };
-    ok = splice(buf, sizeof buf, TRACE_GLSL, find, with, 2);
-    trace_bd_prog = ok ? cw_pass_program("ssr.trace_backdrop", buf) : 0;
+    if (ok && bd) {
+      static char head[8192];
+      snprintf(head, sizeof head, "%svoid main() {", BD_GLSL);
+      const char *find[] = { "void main() {", "if (!found) return;" };
+      const char *with[] = { head, "if (!found) { o = vec4(bd_miss(P, R, I, uv, metal), gb.b); return; }" };
+      ok = splice(buf, sizeof buf, src, find, with, 2);
+    } else if (ok) snprintf(buf, sizeof buf, "%s", src);
+    *pp = ok ? cw_pass_program(name, buf) : 0;
   }
-  if (!trace_bd_prog) {
-    trace_bd_failed = true;
-    cw_error("ssr: the trace with the backdrop fallback did not build; reflections fall back to the plain trace");
+  if (!*pp) {
+    *failed = true;
+    cw_error("ssr: the trace program %s did not build%s", name, fl || bd ? "; the plain trace runs" : "");
   }
-  return trace_bd_prog;
+  return *pp;
+}
+
+/* a run that took SSAO's occlusion in (fuse_ao_ssr) and draws no composite: the SSAO composite in its place, so the
+ * colour goes on darkened as it would have; otherwise the colour goes on as it came */
+static void ao_left(cw_pass_ctx *ctx, const cw_rt *aoh) {
+  if (aoh) cw__ssao_composite(ctx, aoh);
 }
 
 static bool ssr_active(const cw_pass_ctx *ctx, void *u) {
@@ -772,29 +1022,56 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   const cw_post_settings *s = ctx->settings;
   bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
-  if (!trace_prog) {
+  /* SSAO's occlusion, for the composite to apply (pipeline_internal.h fuse_ao_ssr); a run that draws no composite has
+   * the SSAO composite drawn instead (ao_left). CW_TEST_AO_SSR=2: fused, the occlusion never applied (the control) */
+  const cw_rt *aoh = ctx->pipeline->fuse_ao_ssr ? ctx->pipeline->ao_half : NULL;
+  ctx->pipeline->ao_half = NULL;
+  if (!comp_prog) {
+    static char buf[32768];
 #if CW_WGPU
     if (wg) {
-      static char buf[16384];
-      snprintf(buf, sizeof buf, "%s%s", WGSL_COMMON, TRACE_WGSL);
-      trace_prog = cw_pass_program_wgsl("ssr.trace", buf);
-      comp_prog = cw_pass_program_wgsl("ssr.composite", COMP_WGSL);
+      trace_near = near_mode(ctx) != 0;
+      trace_near_batch = near_mode(ctx) != 3;
+      if (trace_near && !(near_prog = cw_pass_program_wgsl("ssr.near", NEAR_WGSL))) trace_near = false; /* (the trace without the test) */
+      snprintf(buf, sizeof buf, "%s%s", COMP_WGSL_HEAD, COMP_WGSL);
+      comp_prog = cw_pass_program_wgsl("ssr.composite", buf);
+      snprintf(buf, sizeof buf, "%s%s%s%s%s", WGSL_COMMON, COMP_WGSL_AO_HEAD, WGSL_AO_COMP_BODY, COMP_WGSL_AO_IN, COMP_WGSL);
+      comp_ao_prog = cw_pass_program_wgsl("ssr.composite_ao", buf);
     } else
 #endif
     {
-      trace_prog = cw_pass_program("ssr.trace", TRACE_GLSL);
-      comp_prog = cw_pass_program("ssr.composite", COMP_GLSL);
+      snprintf(buf, sizeof buf, "#define SSR_AO_IN\n%s%s", COMP_GLSL_HEAD, COMP_GLSL_MAIN);
+      comp_prog = cw_pass_program("ssr.composite", buf);
+      snprintf(buf, sizeof buf, "#define SSR_AO_IN c = ao_apply(c);\n%s%s%s", COMP_GLSL_HEAD, cw__ssao_apply_glsl(), COMP_GLSL_MAIN);
+      comp_ao_prog = cw_pass_program("ssr.composite_ao", buf);
     }
   }
-  if (!trace_prog || !comp_prog || !ctx->depth_tex) return;
+  unsigned trace_prog = trace_program(wg, wg && trace_near ? TR_NEAR : 0, false);
+  if (!trace_prog || !comp_prog || !ctx->depth_tex) { ao_left(ctx, aoh); return; }
   gi_tree *g = cw__gi_tree(ctx->tree);
   gi_view v = cw__gi_view(ctx);
   int hw = v.hw, hh = v.hh;
-  cw__gi_mrt_resolve(ctx, g, &v); /* (the scene pass's MRT output, gi_mrt.c) */
-  if (!g->gbuf_ok[v.k] || g->gbuf[v.k].w != hw || g->gbuf[v.k].h != hh) return; /* (drawn by the gi pass, reflection_probe.c) */
+  /* the G-buffer: WebGPU's attachments read straight (no SSGI), else the half-size copy (the scene pass's MRT output,
+   * gi_mrt.c, or drawn by the gi pass, reflection_probe.c) */
+  bool direct = wg && trace_program(wg, (trace_near ? TR_NEAR : 0) | TR_DIRECT, false) && cw__gi_mrt_direct(ctx, g, &v);
+  if (!direct) {
+    cw__gi_mrt_resolve(ctx, g, &v);
+    if (!g->gbuf_ok[v.k] || g->gbuf[v.k].w != hw || g->gbuf[v.k].h != hh) { ao_left(ctx, aoh); return; }
+  }
   char nm[40];
   const cw_rt *tr = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.trace", v.k, nm), hw, hh, CW_RT_RGBA16F, NULL);
-  if (!tr) return;
+  if (!tr) { ao_left(ctx, aoh); return; }
+  static int ao_ctl = -1;
+  if (ao_ctl < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR"); ao_ctl = e && !strcmp(e, "2"); }
+  unsigned cp = aoh && comp_ao_prog && ao_ctl != 1 ? comp_ao_prog : comp_prog;
+  static int ao_hit = -1; /* CW_TEST_AO_SSR_HIT=0: the trace takes no occlusion at its hits (the timing A/B of AO_HIT_WGSL) */
+  if (ao_hit < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR_HIT"); ao_hit = e && *e ? atoi(e) != 0 : 1; }
+  int fl = (wg && trace_near ? TR_NEAR : 0) | (direct ? TR_DIRECT : 0) | (aoh && ao_ctl != 1 && ao_hit != 0 ? TR_AO : 0);
+  /* (a program the fusion needs did not build: the SSAO composite as before, the trace reads its colour) */
+  if (aoh && ao_ctl != 1 && (cp == comp_prog || !trace_program(wg, fl, false))) {
+    ao_left(ctx, aoh);
+    return;
+  }
   const t3_camera *cam = ctx->camera;
   const t3_mat4 *ip = ctx->view_count > 0 ? &ctx->inv_proj : &ctx->pipeline->inv_proj_jittered;
   float vr[4] = { (float)v.rect[0], (float)v.rect[1], (float)ctx->width, (float)ctx->height }, vu[4];
@@ -803,18 +1080,42 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   bool clip = cw__vclip.on;
   cw__vclip.on = false;
   /* the backdrops where a ray leaves the screen's scene (cw_post_settings.ssr_backdrop; backdrop.c makes the composite) */
-  unsigned bd_tex = 0, tp = trace_prog;
+  unsigned bd_tex = 0, tp0 = trace_program(wg, fl, false), tp = tp0;
   float bd_rect[4];
   if (s->ssr_backdrop && cw__backdrop_ssr(ctx, &bd_tex, bd_rect)) {
-    unsigned bp = trace_bd_program(wg);
+    unsigned bp = trace_program(wg, fl, true);
     if (bp) tp = bp;
+  }
+  const cw_rt *near = NULL;
+  if (wg && trace_near) {
+    int nw = (v.rect[2] + 3) / 4, nh = (v.rect[3] + 3) / 4;
+    near = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.near", v.k, nm), nw, nh, CW__RT_R32F, NULL);
+    if (near) {
+      cw_pass_bind_target(ctx, near);
+      cw_pass_use(near_prog);
+      cw_pass_bind_texture(0, ctx->depth_tex);
+      cw_pass_uniform4f(near_prog, "u_size", (float)v.rect[2], (float)v.rect[3], (float)nw, (float)nh);
+      cw_pass_uniform4f(near_prog, "u_vr", vr[0], vr[1], vr[2], vr[3]);
+      cw_pass_uniform4f(near_prog, "u_cam", cam->near, cam->far, 0, near_mode(ctx) == 2 ? 1.0f : 0.0f);
+      cw_pass_fullscreen();
+    }
   }
   cw_pass_bind_target(ctx, tr);
   cw_pass_use(tp);
   cw_pass_bind_texture(0, ctx->depth_tex);
-  cw_pass_bind_texture(1, g->gbuf[v.k].tex);
+  bool swap = direct && cw__gi_mrt_direct_mode() == 2;
+  cw_pass_bind_texture(1, direct ? g->mrt_full[swap ? 1 : 0].tex : g->gbuf[v.k].tex);
   cw_pass_bind_texture(2, ctx->src->tex);
-  if (tp != trace_prog) {
+  if (wg && trace_near) cw_pass_bind_texture(4, near ? near->tex : ctx->depth_tex);
+  if (direct) cw_pass_bind_texture(6, g->mrt_full[swap ? 0 : 1].tex);
+  if (fl & TR_AO) {
+    /* SSAO's occlusion at the hit (AO_HIT_WGSL / AO_HIT_GLSL): the SSAO composite's own values, one view */
+    cw_pass_bind_texture(5, aoh->tex);
+    if (!wg) cw_pass_uniform1i(tp, "u_ao", 5);
+    cw_pass_uniform_mat4(tp, "u_ao_ip", &ctx->pipeline->inv_proj_jittered);
+    cw_pass_uniform4f(tp, "u_ao_p", (float)aoh->w, (float)aoh->h, ctx->pipeline->ao_k, 0);
+  }
+  if (tp != tp0) {
     cw_pass_bind_texture(3, bd_tex);
     cw_pass_uniform4f(tp, "u_bd_rect", bd_rect[0], bd_rect[1], bd_rect[2], bd_rect[3]);
     if (!wg) cw_pass_uniform1i(tp, "u_bd", 3);
@@ -838,19 +1139,31 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_fullscreen();
   cw__vclip.on = clip;
   cw_pass_bind_target(ctx, ctx->dst);
-  cw_pass_use(comp_prog);
+  cw_pass_use(cp);
   cw_pass_bind_texture(0, ctx->src->tex);
   cw_pass_bind_texture(1, tr->tex);
   cw_pass_bind_texture(2, ctx->depth_tex);
   if (!wg) {
-    cw_pass_uniform1i(comp_prog, "u_src", 0);
-    cw_pass_uniform1i(comp_prog, "u_ssr", 1);
-    cw_pass_uniform1i(comp_prog, "u_depth", 2);
+    cw_pass_uniform1i(cp, "u_src", 0);
+    cw_pass_uniform1i(cp, "u_ssr", 1);
+    cw_pass_uniform1i(cp, "u_depth", 2);
   }
-  cw_pass_uniform4f(comp_prog, "u_size", (float)v.rect[2], (float)v.rect[3], (float)hw, (float)hh);
-  cw_pass_uniform4f(comp_prog, "u_cam", cam->near, cam->far, 0, 0);
-  cw_pass_uniform4f(comp_prog, "u_vr", vr[0], vr[1], vr[2], vr[3]);
-  cw_pass_uniform4f(comp_prog, "u_view", vu[0], vu[1], vu[2], vu[3]);
+  cw_pass_uniform4f(cp, "u_size", (float)v.rect[2], (float)v.rect[3], (float)hw, (float)hh);
+  cw_pass_uniform4f(cp, "u_cam", cam->near, cam->far, 0, 0);
+  cw_pass_uniform4f(cp, "u_vr", vr[0], vr[1], vr[2], vr[3]);
+  cw_pass_uniform4f(cp, "u_view", vu[0], vu[1], vu[2], vu[3]);
+  if (cp == comp_ao_prog) {
+    /* the SSAO composite's own values (pipeline_post.c ssao_exec): one view, the whole AO target */
+    cw_pass_bind_texture(3, aoh->tex);
+    if (!wg) cw_pass_uniform1i(cp, "u_ao", 3);
+    const float *e = cam->projection_matrix.e;
+    cw_pass_uniform4f(cp, "u_pz", e[10], e[14], e[11], e[15]);
+    cw_pass_uniform_mat4(cp, "u_inv_proj", &ctx->pipeline->inv_proj_jittered);
+    cw_pass_uniform2f(cp, "u_ao_size", (float)aoh->w, (float)aoh->h);
+    cw_pass_uniform1f(cp, "u_intensity", ctx->pipeline->ao_k);
+    cw_pass_uniform4f(cp, "u_ao_rect", 0, 0, (float)(aoh->w - 1), (float)(aoh->h - 1));
+    cw_pass_uniform4f(cp, "u_ao_mode", cw__ssao_gather_mode(ctx), 0, 0, 0);
+  }
   cw_pass_fullscreen();
 }
 

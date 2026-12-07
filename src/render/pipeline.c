@@ -647,9 +647,16 @@ static bool ao_taa_on(void) {
   if (v < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_AO_TAA"); v = e && *e ? atoi(e) != 0 : 1; }
   return v != 0;
 }
+/* CW_TEST_AO_SSR=0: the SSAO composite darkens the colour itself and the SSR pass reads that, as before the fusion
+ * (the reference of tests/ssao-ssr-fusion.mjs and of timing; =2 is its control) */
+static bool ao_ssr_on(void) {
+  static int v = -1;
+  if (v < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR"); v = e && *e ? atoi(e) != 0 : 1; }
+  return v != 0;
+}
 static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bool own_view) {
   p->fuse_fog = p->fuse_bloom = p->fuse_grade = p->fuse_lens = p->fuse_lens_tm = p->fuse_distort = p->fuse_aa_tm = p->fuse_fog_tm = false;
-  p->fuse_ao_taa = false;
+  p->fuse_ao_taa = p->fuse_ao_ssr = false;
   p->ao_half = NULL;
   p->bloom_glow = NULL;
   if (!post || s->debug_view != CW_VIEW_NONE || test_no_fusion()) return;
@@ -668,6 +675,10 @@ static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bo
   int ta = active_index(p, "taa");
   if (ao >= 0 && ta >= 0 && s->taa && !p->fuse_fog && own_view && p->nviews < 2 && post_adjacent(p, ao, ta) && ao_taa_on())
     p->fuse_ao_taa = true;
+  /* without TAA: SSAO's occlusion inside the SSR composite, the two next to each other in the chain, one view */
+  int sr = active_index(p, "ssr");
+  if (ao >= 0 && sr >= 0 && !s->taa && !p->fuse_fog && own_view && p->nviews < 2 && post_adjacent(p, ao, sr) && ao_ssr_on())
+    p->fuse_ao_ssr = true;
   if (tm >= 0 && post_adjacent(p, bl, tm)) p->fuse_bloom = true;
   /* the distortion read inside the tonemap pass (opt in): nothing but a fused bloom between them */
   int ds = active_index(p, "distort");

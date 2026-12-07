@@ -208,6 +208,12 @@ struct cw_pipeline {
    * scales every colour it reads by that one factor (one full-frame read and write of the colour and a read of the
    * depth fewer). ao_half: this run's occlusion, set by the SSAO pass and taken by the TAA pass; ao_k: its intensity */
   bool fuse_ao_taa;
+  /* SSAO's occlusion applied inside the SSR composite (no TAA): the SSAO pass leaves the colour as it came, the SSR
+   * trace reads that colour (the scene pass's, as r187's SSR and GTAO nodes both read it) and the composite takes
+   * colour times the occlusion, filtered at its pixel as the SSAO composite did, plus the reflection: one full-frame
+   * read and write of the colour fewer. The SSR pass takes ao_half; when it draws no composite it runs the SSAO
+   * composite itself (cw__ssao_composite) */
+  bool fuse_ao_ssr;
   const cw_rt *ao_half;
   float ao_k;
   /* the app's scene grade (cw_pipeline_set_scene_grade): its GLSL and WGSL functions, the generation (bumped by each
@@ -347,6 +353,11 @@ bool cw__program_has_step(const char *program, const char *step);
  * fused program in use */
 const char *cw__fog_glsl(void);
 void cw__fog_fused_uniforms(cw_pass_ctx *ctx, unsigned prog);
+/* SSAO (pipeline_post.c) for a pass that takes its occlusion in (fuse_ao_ssr): the composite itself, the GLSL of its
+ * factor (ao_apply(c), reading u_depth and u_view as that pass has them) and the WebGPU filter read mode (u_ao_mode.x) */
+void cw__ssao_composite(cw_pass_ctx *ctx, const cw_rt *ao);
+const char *cw__ssao_apply_glsl(void);
+float cw__ssao_gather_mode(const cw_pass_ctx *ctx);
 /* engine-internal target formats: R32F (the WebGPU linear depth), RG8 (SMAA's edges) */
 #define CW__RT_R32F ((cw_rt_format)CW_RT_FORMAT_COUNT)
 #define CW__RT_RG8 ((cw_rt_format)(CW_RT_FORMAT_COUNT + 1))
