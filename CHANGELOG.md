@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.112.0 (2026-12-07)
+
+### Changed
+
+- **Less main-thread time in a large scene's frame** (three.c v0.187.51): the scene walk reads only the meshes it draws (an InstancedMesh's culling sphere is checked when the walk first reaches it shown, and the occlusion depth is tested only for the meshes the walk reaches shown and on the camera's layers, so the meshes under hidden groups are not read at all); the cascades after the first test only the casters the first listed and leave one out of view without reading it; instance runs decide every 8 blocks of instances with one sphere first; GL binds an InstancedMesh's program VAO alone and skips the named-attribute lookup while it is kept. The same pictures. Slop New York in Chromium on an RX 7600 at automatic clocks: WebGPU main thread 6.16 / 6.04 to 5.24 / 5.24 ms a frame, frame 6.69 / 6.55 to 5.74 / 5.74 ms; GL main thread median 5.09 / 5.03 to 4.79 / 4.78 ms; its benchmark route's frames 300 to 4150 byte for byte on WebGPU and GL (a control differs).
+- **Clustered light binning keeps each depth slice's totals as it counts** (`src/render/froxel.c`): no second pass over every cell of the grid a frame; the same lists, records and stats (unit-froxel, froxel-determinism). CW_LIGHTING_TRACE and CW_FROXEL_TRACE are read once, not each frame.
+- Gates instanced-attributes, multimesh, unit-multimesh, foliage, foliage-field, occlusion-cull, shadow-lod, triangle-cull-cart, vis-held-casters, csm-cull, prepass-loaded, unit-froxel, froxel-determinism, lighting-index and warm-culled on GL and WebGPU.
+
 ## v0.111.0 (2026-12-07)
 
 ### Changed

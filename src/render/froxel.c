@@ -329,6 +329,10 @@ static void bin_slices(int begin, int end, int worker, void *ctx) {
       t0[0] = t0[1] = t0[2] = t0[3] = 0;
       continue;
     }
+    /* the slice's totals (references, overflowed cells, dropped, the most in a cell), kept as cells are counted:
+     * no pass over the slice's cells after */
+    int *t = g->sl + 5 * k;
+    t[0] = t[1] = t[2] = t[3] = 0;
     float z_near = -g->slice[k], z_far = -g->slice[k + 1];
     for (int q = g->slice_start[k]; q < g->slice_start[k + 1]; q++) {
       int vi = g->slice_vols[q];
@@ -358,19 +362,18 @@ static void bin_slices(int begin, int end, int worker, void *ctx) {
           size_t cell = base + (size_t)j * nx + i;
           if (v->cone && !cone_hits(v, g->sph + 4 * cell)) continue;
           uint16_t *n = &g->count[cell];
-          if (*n < mpc) g->scratch[cell * mpc + *n] = (uint16_t)vi;
-          if (*n < 0xffff) ++*n;
+          int c = *n;
+          if (c < mpc) {
+            g->scratch[cell * mpc + c] = (uint16_t)vi;
+            t[0]++;
+            if (c + 1 > t[3]) t[3] = c + 1;
+          } else if (c < 0xffff) {
+            if (c == mpc) t[1]++;
+            t[2]++;
+          }
+          if (c < 0xffff) *n = (uint16_t)(c + 1);
         }
       }
-    }
-    /* the slice's totals, for the compaction */
-    int *t = g->sl + 5 * k;
-    t[0] = t[1] = t[2] = t[3] = 0;
-    for (size_t c = base; c < base + (size_t)nx * ny; c++) {
-      int cnt = g->count[c];
-      if (cnt > mpc) t[1]++, t[2] += cnt - mpc, cnt = mpc;
-      if (cnt > t[3]) t[3] = cnt;
-      t[0] += cnt;
     }
   }
 }
@@ -485,7 +488,9 @@ void cw_froxel_grid_bin(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
   g->stats.references = total;
   g->tex_dirty = true;
   g->stats.bin_ms = (float)(now_ms() - t0);
-  if (getenv("CW_FROXEL_TRACE")) cw_info("froxel: prep %.3f slices %.3f compact %.3f ms", t1 - t0, t2 - t1, now_ms() - t2);
+  static int trace = -1;
+  if (trace < 0) trace = getenv("CW_FROXEL_TRACE") != NULL;
+  if (trace) cw_info("froxel: prep %.3f slices %.3f compact %.3f ms", t1 - t0, t2 - t1, now_ms() - t2);
 }
 
 const uint32_t *cw_froxel_records(const cw_froxel_grid *g, int *cells) {

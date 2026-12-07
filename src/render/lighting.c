@@ -864,11 +864,17 @@ static void pass_lights(cw_pass_ctx *ctx, void *user) {
   if (csm && k >= 0) cw__pipeline_array_refuse(ctx, "lights");
   cw__pipeline_set_pass_views(ctx->pipeline, "lights", csm ? CW_PASS_VIEWS_NONE : CW_PASS_VIEWS_EACH);
 }
+/* CW_LIGHTING_TRACE, read once (a getenv each frame was a scan of the environment) */
+static bool lighting_trace(void) {
+  static int v = -1;
+  if (v < 0) v = getenv("CW_LIGHTING_TRACE") != NULL;
+  return v;
+}
 static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   CW_PROFILE_SCOPE("lighting.pass");
   lighting *L = user;
   double t0 = wall_ms(), tg = 0, tb = 0, tt = 0;
-  if (getenv("CW_LIGHTING_TRACE") && ctx->renderer) { const char *e = t3_renderer_last_error(ctx->renderer); if (e && *e) cw_info("three.c: %s", e); }
+  if (lighting_trace() && ctx->renderer) { const char *e = t3_renderer_last_error(ctx->renderer); if (e && *e) cw_info("three.c: %s", e); }
   memset(&L->stats, 0, sizeof L->stats);
   if (!ctx->renderer || !ctx->camera || !ctx->scene3d) {
     give_back(L);
@@ -1143,7 +1149,7 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   L->stats.clustered_spots = spots;
   cw_froxel_grid_stats(L->grid, &L->stats.grid);
   L->stats.cpu_ms = (float)(wall_ms() - t0);
-  if (getenv("CW_LIGHTING_TRACE"))
+  if (lighting_trace())
     cw_info("lighting: gather %.3f, lights %.3f, bin %.3f, textures %.3f ms (%d lights, %d meshes indexed)", tg - t0, tb - tg,
             tt - tb, wall_ms() - tt, L->ix_lights.count, L->ix_meshes.count);
 }
