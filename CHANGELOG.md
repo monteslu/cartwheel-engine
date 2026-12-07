@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.115.0 (2026-12-07)
+
+### Changed
+
+- **Less main-thread time a frame in large scenes** (three.c v0.187.52, wasmcart v0.43.0, and the engine's own hooks and lighting). Slop New York in Chromium on the Steam Machine's RX 7600 (automatic clocks, the two carts interleaved in one timing hold): WebGPU main thread 5.24 / 5.28 to 4.69 / 4.73 ms, frame 5.73 / 5.80 to 5.45 / 5.44 ms, its route frames 300 to 4150 byte for byte on WebGPU and GL. Ember Throne on the same GPU: wood 8.29 / 8.18 to 6.78 / 6.78 ms, meadow 9.82 / 9.77 to 8.20 / 8.62, spire 6.40 / 6.43 to 5.43 / 5.62, thorn 6.64 / 6.56 to 6.05 / 6.37, king 4.80 / 4.64 to 4.31 / 4.28.
+- **Draw hooks set a program's values once for each key it meets in a render** (`src/render/ext_slots.h` `cw__fill_memo_hit`, three.c's `t3_extension_program`): the foliage, surface (a surface with no texture that moves no vertex), rim light and skin shading parts set a program's values once a render for each material it draws, not once a draw; the gi part sets a draw's two probes only when they are not the two the program got for its last draw in the render, and the probe grid's values once a render (its render hook). The same values reach every draw. `CW_TEST_FILL_MEMO_OFF=1` and `CW_TEST_GI_FILL_EVERY=1` set every value on every draw, as before.
+- **Clustered lights are binned on a worker while the cascades draw** (`src/render/lighting.c`, `src/render/froxel.c`): a view's clustered lights are gathered and their froxel binning started before the sun's cascades, and the binning's slices and compaction run on a worker while the main thread draws the casters; the grid is waited for before its textures are made. The same lists and records (`CW_TEST_FROXEL_BIN_INLINE=1` bins on the calling thread, as before).
+- **`getenv` in a cart looks its early names up by hash** (`src/core/env.c`): before a test's `env` request arrives the cart records every name read, and each read scanned the whole list with string compares; a frame's reads cost Ember Throne's meadow 0.15 ms.
+- The web player's WebGPU host is wasmcart v0.43.0: a render pass's state and draw calls and buffer writes go straight to the glue's object table, without the general import path's per-call wrapper.
+
 ## v0.114.0 (2026-12-07)
 
 ### Changed

@@ -22,6 +22,7 @@
 #include "cartwheel/math.h"
 #include "cartwheel/profile.h"
 #include "three.h"
+#include "render/lighting_internal.h"
 
 #define RECORDS_W 1024 /* texels a row of the records texture */
 #define ITEMS_W 1024   /* texels a row of the items texture (two items a texel) */
@@ -39,6 +40,8 @@ typedef struct vol {
 
 struct cw_froxel_grid {
   cw_froxel_config cfg;
+  double bin_t0; /* (a binning in two halves: its start, and its references) */
+  int bin_refs;
   int w, h, nx, ny, nz;
   float proj[16], near, far, zscale, zbias;
   bool ready;
@@ -402,11 +405,13 @@ static void compact_slices(int begin, int end, int worker, void *ctx) {
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-void cw_froxel_grid_bin(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
+/* the binning's first half on the caller (each volume's sphere and slices, each slice's volumes): false when there is
+ * nothing more to do */
+static bool bin_prep(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
   CW_PROFILE_SCOPE("froxel.bin");
-  double t0 = now_ms();
+  g->bin_t0 = now_ms();
   memset(&g->stats, 0, sizeof g->stats);
-  if (!g->ready) return;
+  if (!g->ready) return false;
   n = CW_CLAMP(n, 0, 65535);
   int nz = g->nz;
   g->stats.nx = g->nx, g->stats.ny = g->ny, g->stats.nz = nz, g->stats.volumes = n;
@@ -462,6 +467,15 @@ void cw_froxel_grid_bin(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
   memcpy(fill, g->slice_start, (size_t)nz * sizeof(int));
   for (int i = 0; i < n; i++)
     for (int k = g->vols[i].k0; k <= g->vols[i].k1; k++) g->slice_vols[fill[k]++] = i;
+  g->bin_refs = refs;
+  return true;
+}
+
+/* its second half (each slice's cells, then their records and items), on the caller or a worker */
+static void bin_rest(void *ctx) {
+  cw_froxel_grid *g = ctx;
+  int nz = g->nz, refs = g->bin_refs;
+  double t0 = g->bin_t0;
   /* a pool wake-up costs tens of microseconds a thread: a few volumes bin on
    * this thread (the lists are the same either way: slices are independent) */
   double t1 = now_ms();
@@ -491,6 +505,30 @@ void cw_froxel_grid_bin(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
   static int trace = -1;
   if (trace < 0) trace = getenv("CW_FROXEL_TRACE") != NULL;
   if (trace) cw_info("froxel: prep %.3f slices %.3f compact %.3f ms", t1 - t0, t2 - t1, now_ms() - t2);
+}
+
+
+void cw_froxel_grid_bin(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
+  if (bin_prep(g, in, n)) bin_rest(g);
+}
+/* the same, its second half on a worker while the caller goes on (a frame's shadow casters, say): every cell is the
+ * same as cw_froxel_grid_bin's (slices are independent, each filled by one thread). cw__froxel_grid_bin_wait before
+ * anything reads the grid. Inline when there is no worker. CW_TEST_FROXEL_BIN_INLINE=1: always
+ * inline (a reference) */
+cw_job *cw__froxel_grid_bin_start(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
+  if (!bin_prep(g, in, n)) return NULL;
+  static int inl = -1;
+  if (inl < 0) { const char *e = getenv("CW_TEST_FROXEL_BIN_INLINE"); inl = e && atoi(e); }
+  /* (however few the volumes: what a slice costs is its cells as much as its volumes, and on a worker none of it is the
+   * caller's) */
+  if (inl || cw_jobs_thread_count() < 2) {
+    bin_rest(g);
+    return NULL;
+  }
+  return cw_job_background(bin_rest, g);
+}
+void cw__froxel_grid_bin_wait(cw_job *j) {
+  if (j) cw_job_wait(j);
 }
 
 const uint32_t *cw_froxel_records(const cw_froxel_grid *g, int *cells) {

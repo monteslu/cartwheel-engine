@@ -113,8 +113,11 @@ int cw_skin_shading_apply_named(t3_object *root, const char *material_name, cons
 }
 
 /* ── the part's hook: the drawn material's values ─────────────────────── */
+static cw__fill_memo fill_memo[CW_FILL_MEMO];
 static void fill(t3_extension_ctx *c, void *u) {
   (void)u;
+  /* (the material's values: once a render for each program that meets the material) */
+  if (cw__fill_memo_hit(fill_memo, c, (uint64_t)(uintptr_t)t3_extension_material(c))) return;
   int i = find(t3_extension_material(c));
   if (i < 0) return; /* a material copied with the part on it: keeps the last values drawn */
   const cw_skin_shading_desc *d = &recs.data[i].d;

@@ -51,6 +51,7 @@ typedef struct surface {
   cw_node_type *node_type;
   cw_prop *node_props;
   char said[256]; /* the last complaint (each said once in a row) */
+  cw__fill_memo *memo; /* (fill: a program's values per material in a render, for a surface with no texture that moves nothing) */
 } surface;
 
 static surface **S;
@@ -103,7 +104,15 @@ static bool is_tex(cw_surface_type t) { return t == CW_SURFACE_TEXTURE || t == C
 /* ── the fill hook ────────────────────────────────────────────────────── */
 static void fill(t3_extension_ctx *c, void *u) {
   surface *s = u;
-  int ri = find_rec(s, t3_extension_material(c));
+  const t3_material *mat = t3_extension_material(c);
+  /* (a surface's values are the material's, else its globals and defaults, all the same for the whole render: a program
+   * that met this material in the render has them already. Not with a texture, cleared between draws, nor with the
+   * object's inverse matrix) */
+  if (!s->moves && !s->ntex) {
+    if (!s->memo) s->memo = cw_calloc(CW_FILL_MEMO, sizeof *s->memo, CW_MEM_RENDER);
+    if (cw__fill_memo_hit(s->memo, c, (uint64_t)(uintptr_t)mat)) return;
+  }
+  int ri = find_rec(s, mat);
   const srec *r = ri >= 0 ? &s->recs.data[ri] : NULL; /* (a material copied with the part on it draws the surface's values) */
   for (int i = 0; i < s->np; i++) {
     sparam *p = &s->p[i];

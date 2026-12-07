@@ -116,8 +116,11 @@ int cw_rim_light_remove_tree(t3_object *root) {
 }
 
 /* ── the part's hook: the drawn material's values ─────────────────────── */
+static cw__fill_memo fill_memo[CW_FILL_MEMO];
 static void fill(t3_extension_ctx *c, void *u) {
   (void)u;
+  /* (the material's values: once a render for each program that meets the material) */
+  if (cw__fill_memo_hit(fill_memo, c, (uint64_t)(uintptr_t)t3_extension_material(c))) return;
   int i = find(t3_extension_material(c));
   float col[4] = { 0, 0, 0, 0 }, shape[4] = { 3, 6, 20, 0.15f };
   if (i >= 0) { /* (a material copied with the part on it draws no rim) */
