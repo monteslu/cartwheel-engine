@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.1 (2026-12-07)
+
+### Changed
+
+- **Fewer WebGPU bind group changes a frame** (three.c v0.187.54): programs whose frame group is a uniform block alone share one bind group, and frame blocks with the same bytes are streamed once, so a program change leaves the frame group bound; a render's item signatures are taken once for its depth prepass and colour pass. Slop New York: setBindGroup 1,387 to 1,071 calls a frame; main thread on the Steam Machine's RX 7600 (automatic clocks, interleaved) 4.70 / 4.69 to 4.58 / 4.64 ms; route frames 300 to 4150 byte for byte on WebGPU and GL.
+- The SDK workflow keeps the KEMAR measurements between runs (actions/cache keyed on the archive's hash in `scripts/deps.lock`): an outside site's timeout (sound.media.mit.edu) failed v0.116.1's cart SDK job once.
+
 ## v0.117.0 (2026-12-07)
 
 ### Changed
