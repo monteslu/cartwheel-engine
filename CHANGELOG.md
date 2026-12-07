@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.113.0 (2026-12-07)
+
+### Changed
+
+- **SSAO under TAA costs one full-frame pass less**: when TAA is the next pass after SSAO (one view), the SSAO pass draws its half-resolution occlusion only, and the TAA pass filters it at each pixel with the composite's own depth-aware 4x4 filter and darkens what it reads by that factor. The composite pass, a full-frame read and write of the colour and a read of the depth, no longer runs. Ember Throne's wood at 1920 x 1080 on a Radeon 780M at full clocks (sclk 2600 MHz): SSAO and TAA together 2.13 to 1.59 ms on WebGPU (the frame 10.91 to 10.52 ms) and 2.91 to 2.44 ms on GL (13.07 to 12.34 ms). The pixel is darkened exactly as before; the neighbours that bound TAA's history take the pixel's factor, so a thin edge where the occlusion changes moves a little: over Ember Throne's moving camera, a mean difference of 0.56/255, 1.4% of pixels over 8/255, no area that differs and the same frame-to-frame change, on GL and WebGPU alike. Erosion (no SSAO) draws the same frames to the bit. `CW_TEST_AO_TAA=0` keeps the composite. Gate `ssao-taa-fusion` (new, GL and WebGPU: post_stack's full segment against the composite; control `CW_TEST_AO_TAA=2`, the occlusion never applied, must break the bound). Rendering guide## v0.112.0 (2026-12-07)
+
 ## v0.112.0 (2026-12-07)
 
 ### Changed
