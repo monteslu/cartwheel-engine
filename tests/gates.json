@@ -6128,7 +6128,7 @@
     "controlEnv": {
       "CW_TEST_INJECT_FAIL": "1"
     },
-    "note": "the froxel grid (cartwheel/froxel.h): r187 ClusteredLighting dimensions and exponential slices, 256 lights and cones binned: lists in input order, no point inside a light misses it in its cell, cones reference fewer cells than their spheres, no more references than a brute-force sphere vs cell-box test, overflow keeps the first lights; the binned lists hash into unit.checksum, equal on every host (tests/froxel-determinism.mjs: every pool size)"
+    "note": "the froxel grid (cartwheel/froxel.h): r187 ClusteredLighting dimensions and exponential slices, 256 lights and cones binned: lists in input order, no point inside a light misses it in its cell, cones reference fewer cells than their spheres, no more references than a brute-force sphere vs cell-box test, overflow keeps the first lights; a grid of 84 slices binned on every thread holds about its records, spheres and items (each thread scratches one slice at a time: the whole grid's scratch lists of before, 29 MB at 1080p, fail the bound); the binned lists hash into unit.checksum, equal on every host (tests/froxel-determinism.mjs: every pool size)"
   },
   {
     "name": "night-street",
@@ -6204,6 +6204,11 @@
     "name": "cluster-parity",
     "script": "tests/cluster-parity.mjs",
     "note": "night_street with 7 omni and 7 spot lights (NS_PARITY): CLUSTERED and FORWARD (three.c own lights) draw the same image on GL and on WebGPU (no pixel off by more than 2 levels); control: FORWARD with one light fewer must differ"
+  },
+  {
+    "name": "light-skip",
+    "script": "tests/light-skip.mjs", "webgpu": false,
+    "note": "the lit programs skip what adds exactly 0 (src/render/extensions/cluster_part.mjs directScaledByNdotL): the lighting models whose every direct term scales by saturate(N.L) (r187's physical model without clearcoat, Phong / Lambert, the plain part's) and those that never skip (clearcoat, toon, a model with its own direct(), one skinshade wraps); in cw_samples' GLSL and WGSL every standard / physical program guards each clustered light (inside its cone, the pixel facing it) and the cascaded sun (not black, the pixel facing it) before its shadow and BRDF, toon and skinshade programs keep every light. Controls: the predicate as it was (no model skips) fails; CW_TEST_LIGHT_SKIP_TABLES=<a samples/programs directory generated before the skips> fails"
   },
   {
     "name": "atlas-parity",

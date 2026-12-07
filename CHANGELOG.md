@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.2 (2026-12-07)
+
+### Changed
+
+- **Lit pixels skip lights that add nothing** (`src/render/extensions/cluster_part.mjs`, `csm_part.mjs`): a clustered light inside its range but outside its spot cone, or at or below the surface for a lighting model that scales every direct term by saturate(N.L) (r187's physical model without clearcoat, Lambert and Phong, the plain model of Very Low), no longer filters its shadow or runs its BRDF; the cascaded sun skips its cascades' filters and its BRDF where it is black or at or below the surface. Those terms were multiplied by 0, so the pictures are the same to the bit (Slop New York's route frames 300 to 4050 every 150 on WebGPU and GL). Toon, clearcoat and skinshade materials, whose light reaches past N.L, keep every light. Slop New York on a Radeon 780M at automatic clocks (sclk 2600 MHz): WebGPU GPU 12.04 / 12.06 to 11.88 / 11.95 ms, scene pass 7.85 to 7.70, GL frame 15.33 to 15.00; on the Steam Machine's RX 7600: GPU 4.83 / 4.85 to 4.71 / 4.73, frame 5.39 / 5.41 to 5.31 / 5.32, GL frame 5.76 to 5.59. Ember Throne on the 780M at 938 MHz: WebGPU 15.66 to 15.55 ms where play starts, GL 17.31 to 17.08. Gate `light-skip`. Every program table regenerated.
+- **The clustered lights' binning keeps one depth slice per thread in scratch** (`src/render/froxel.c`): each thread bins a slice into its own scratch (one slice's cells) and writes that slice's lists, and the slices are joined in order; before, the scratch held the whole grid's lists (22 MB at 1080p and 84 slices), which the workers wrote while the main thread walked the scene. The same lists to the bit at every worker count. Slop New York on the Steam Machine (WebGPU): main thread 4.84 to 4.73 ms at 28 slices, 5.18 to 4.90 at 84. `unit-froxel` bounds the binning's memory (the old scratch fails it) and times 24, 28 and 84 slices.
+
 ## v0.117.1 (2026-12-07)
 
 ### Changed

@@ -8,7 +8,9 @@
 #include <string.h>
 #include <time.h>
 
+#include "cartwheel/core.h"
 #include "cartwheel/froxel.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
 #include "test.h"
 
@@ -235,24 +237,61 @@ static double now_ms(void) {
   return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec * 1e-6;
 }
 
+/* the binning's memory: a thread's scratch holds one slice's cells (lists of max_per_froxel indices), not the whole
+ * grid's, so a grid of 84 slices binned on every thread holds about its records, spheres and items; the whole grid's
+ * lists (2 bytes x max_per_froxel a cell, as the binning kept them before: 29 MB in all here) fail it */
+static void test_scratch(void) {
+  make_proj();
+  enum { N = 256 };
+  static cw_froxel_volume v[N];
+  lights(v, N, 3);
+  cw_mem_stats a, b;
+  cw_mem_get_stats(&a);
+  cw_froxel_grid *g = cw_froxel_grid_new();
+  cw_froxel_config c = CW_FROXEL_CONFIG_DEFAULT;
+  c.z_slices = 84;
+  cw_froxel_grid_setup(g, &c, W, H, proj, near_, far_);
+  cw_froxel_grid_bin(g, v, N);
+  cw_mem_get_stats(&b);
+  int nx, ny, nz;
+  cw_froxel_grid_dims(g, &nx, &ny, &nz, NULL, NULL);
+  cw_froxel_stats st;
+  cw_froxel_grid_stats(g, &st);
+  int64_t cells = (int64_t)nx * ny * nz, slice = (int64_t)nx * ny;
+  int64_t threads = cw_jobs_thread_count() > 0 ? cw_jobs_thread_count() : 1;
+  /* records 4 + sphere 16 a cell, a thread's slice scratch and counts, the items twice (the slices' lists and the
+   * joined ones, with room to grow), and 1 MB for the rest */
+  int64_t bound = cells * 20 + threads * slice * (c.max_per_froxel + 1) * 2 + (int64_t)st.references * 2 * 3 + (1 << 20);
+  int64_t used = b.bytes[CW_MEM_RENDER] - a.bytes[CW_MEM_RENDER];
+  cw_info("froxel scratch: %lld bytes for %lld cells, %d references, %lld threads (bound %lld)", (long long)used,
+          (long long)cells, st.references, (long long)threads, (long long)bound);
+  CHECK(used > 0 && used <= bound);
+  cw_froxel_grid_free(g);
+}
+
 static void test_bench(void) {
   make_proj();
   enum { N = 256 };
   static cw_froxel_volume v[N];
   lights(v, N, 3);
-  cw_froxel_grid *g = cw_froxel_grid_new();
-  cw_froxel_config c = CW_FROXEL_CONFIG_DEFAULT;
-  cw_froxel_grid_setup(g, &c, W, H, proj, near_, far_);
-  cw_froxel_grid_bin(g, v, N);
-  double t0 = now_ms();
-  for (int i = 0; i < 20; i++) cw_froxel_grid_bin(g, v, N);
-  double ms = (now_ms() - t0) / 20;
-  cw_froxel_stats st;
-  cw_froxel_grid_stats(g, &st);
-  cw_info("froxel bench: %d lights at %dx%d, %d references: %.3f ms a bin", N, W, H, st.references, ms);
-  CHECK(st.references > 0);
-  cw_froxel_grid_free(g);
+  /* r187's default slices, and finer grids (a game that bins its lights in thinner slices) */
+  static const int slices[] = { 24, 28, 84 };
+  for (int s = 0; s < 3; s++) {
+    cw_froxel_grid *g = cw_froxel_grid_new();
+    cw_froxel_config c = CW_FROXEL_CONFIG_DEFAULT;
+    c.z_slices = slices[s];
+    cw_froxel_grid_setup(g, &c, W, H, proj, near_, far_);
+    cw_froxel_grid_bin(g, v, N);
+    double t0 = now_ms();
+    for (int i = 0; i < 20; i++) cw_froxel_grid_bin(g, v, N);
+    double ms = (now_ms() - t0) / 20;
+    cw_froxel_stats st;
+    cw_froxel_grid_stats(g, &st);
+    cw_info("froxel bench: %d lights at %dx%d, %d slices, %d references: %.3f ms a bin", N, W, H, slices[s], st.references, ms);
+    CHECK(st.references > 0);
+    cw_froxel_grid_free(g);
+  }
 }
 
 CW_TEST_SUITE("froxel", { "grid", test_grid }, { "bin", test_bin }, { "overflow", test_overflow },
-              { "empty", test_empty }, { "bench", test_bench })
+              { "empty", test_empty }, { "scratch", test_scratch }, { "bench", test_bench })

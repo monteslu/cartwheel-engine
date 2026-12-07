@@ -28,6 +28,13 @@ export async function apply(ctx, next) {
   } = TSL;
 
   class PlainLightingModel extends THREE.LightingModel {
+    constructor() {
+      super();
+      // every direct term below is scaled by saturate(N.L): a light at or below the surface adds exactly 0, and the
+      // lighting parts may skip it (cluster_part.mjs directScaledByNdotL)
+      this.cwDirectScaledByNdotL = true;
+    }
+
     direct({ lightDirection, lightColor, reflectedLight }) {
       const dotNL = normalView.dot(lightDirection).clamp();
       const irradiance = dotNL.mul(lightColor);

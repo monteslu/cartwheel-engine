@@ -50,11 +50,15 @@ struct cw_froxel_grid {
   float *slice;         /* nz + 1 slice depths */
   float *corner;        /* per tile corner: two points on its line of sight (6 floats) */
   float *sph;           /* per cell: bounding sphere (cone tests) */
-  /* binning */
-  uint16_t *scratch;    /* per cell: max_per_froxel indices */
-  uint16_t *count;      /* per cell: volumes that touched it (may exceed max) */
-  size_t scratch_cap;
-  int count_cap;
+  /* binning: each thread bins a slice at a time into its own scratch (one slice's cells: max_per_froxel indices and a
+   * count each, small enough to stay in a core's cache), then writes the slice's records (from the slice's first item)
+   * and items into the slice's own list; the lists are joined in slice order after */
+  uint16_t **scratch;   /* per thread: a slice's cells x max_per_froxel indices */
+  uint16_t **count;     /* per thread: a slice's cells: volumes that touched each (may exceed max) */
+  int scratch_threads;
+  size_t scratch_cap;   /* per thread, indices */
+  uint16_t **sitems;    /* per slice: its items in cell order */
+  int *sitems_cap, sitems_n;
   vol *vols;
   int vols_cap;
   int *slice_start, *slice_vols, slice_vols_cap; /* per slice: the volumes reaching it, in input order */
@@ -80,8 +84,12 @@ void cw_froxel_grid_free(cw_froxel_grid *g) {
   cw_free(g->slice);
   cw_free(g->corner);
   cw_free(g->sph);
+  for (int t = 0; t < g->scratch_threads; t++) cw_free(g->scratch[t]), cw_free(g->count[t]);
   cw_free(g->scratch);
   cw_free(g->count);
+  for (int k = 0; k < g->sitems_n; k++) cw_free(g->sitems[k]);
+  cw_free(g->sitems);
+  cw_free(g->sitems_cap);
   cw_free(g->vols);
   cw_free(g->slice_start);
   cw_free(g->slice_vols);
@@ -231,17 +239,6 @@ void cw_froxel_grid_setup(cw_froxel_grid *g, const cw_froxel_config *c, int w, i
         s[0] = mn[0] + hx, s[1] = mn[1] + hy, s[2] = mn[2] + hz;
         s[3] = sqrtf(hx * hx + hy * hy + hz * hz);
       }
-  size_t need = (size_t)cells * (size_t)cfg.max_per_froxel;
-  if (need > g->scratch_cap) {
-    cw_free(g->scratch);
-    g->scratch = cw_alloc(need * sizeof(uint16_t), CW_MEM_RENDER);
-    g->scratch_cap = need;
-  }
-  if (cells > g->count_cap) {
-    cw_free(g->count);
-    g->count = cw_alloc((size_t)cells * sizeof(uint16_t), CW_MEM_RENDER);
-    g->count_cap = cells;
-  }
   g->ready = true;
 }
 
@@ -320,18 +317,22 @@ static bool cone_hits(const vol *v, const float *s) {
   return true;
 }
 
+/* each slice's cells into the thread's scratch, then the slice's records (offsets from the slice's first item: the join
+ * adds where the slice starts) and its items into its own list */
 static void bin_slices(int begin, int end, int worker, void *ctx) {
-  (void)worker;
   cw_froxel_grid *g = ctx;
   int nx = g->nx, ny = g->ny, mpc = g->cfg.max_per_froxel;
+  size_t per = (size_t)nx * ny;
+  uint16_t *scratch = g->scratch[worker], *count = g->count[worker];
   for (int k = begin; k < end; k++) {
-    size_t base = (size_t)k * nx * ny;
-    memset(g->count + base, 0, (size_t)nx * ny * sizeof *g->count);
+    size_t base = (size_t)k * per;
     if (g->slice_start[k] == g->slice_start[k + 1]) { /* nothing reaches this slice: its totals are zero (no cell to count) */
       int *t0 = g->sl + 5 * k;
       t0[0] = t0[1] = t0[2] = t0[3] = 0;
+      memset(g->records + base, 0, per * sizeof *g->records);
       continue;
     }
+    memset(count, 0, per * sizeof *count);
     /* the slice's totals (references, overflowed cells, dropped, the most in a cell), kept as cells are counted:
      * no pass over the slice's cells after */
     int *t = g->sl + 5 * k;
@@ -362,12 +363,12 @@ static void bin_slices(int begin, int end, int worker, void *ctx) {
         }
         if (!axis_range(g->colp, nx, x, y, z, rr, &i0, &i1)) continue;
         for (int i = i0; i <= i1; i++) {
-          size_t cell = base + (size_t)j * nx + i;
-          if (v->cone && !cone_hits(v, g->sph + 4 * cell)) continue;
-          uint16_t *n = &g->count[cell];
+          size_t cell = (size_t)j * nx + i;
+          if (v->cone && !cone_hits(v, g->sph + 4 * (base + cell))) continue;
+          uint16_t *n = &count[cell];
           int c = *n;
           if (c < mpc) {
-            g->scratch[cell * mpc + c] = (uint16_t)vi;
+            scratch[cell * mpc + c] = (uint16_t)vi;
             t[0]++;
             if (c + 1 > t[3]) t[3] = c + 1;
           } else if (c < 0xffff) {
@@ -378,28 +379,35 @@ static void bin_slices(int begin, int end, int worker, void *ctx) {
         }
       }
     }
-  }
-}
-
-/* each slice's records and items, from its first item on */
-static void compact_slices(int begin, int end, int worker, void *ctx) {
-  (void)worker;
-  cw_froxel_grid *g = ctx;
-  int mpc = g->cfg.max_per_froxel;
-  size_t per = (size_t)g->nx * g->ny;
-  for (int k = begin; k < end; k++) {
-    int at = g->sl[5 * k + 4];
-    if (!g->sl[5 * k]) { /* an empty slice: every record points at the same place, none has items */
-      for (size_t c = (size_t)k * per; c < (size_t)(k + 1) * per; c++) g->records[c] = (uint32_t)at << 8;
-      continue;
+    /* the slice's records and its items, in cell order (the scratch stays in this thread's cache) */
+    if (g->sitems_cap[k] < t[0]) {
+      g->sitems_cap[k] = t[0] + t[0] / 4 + 64;
+      cw_free(g->sitems[k]);
+      g->sitems[k] = cw_alloc((size_t)g->sitems_cap[k] * sizeof(uint16_t), CW_MEM_RENDER);
     }
-    for (size_t c = (size_t)k * per; c < (size_t)(k + 1) * per; c++) {
-      int cnt = CW_MIN((int)g->count[c], mpc);
-      g->records[c] = (uint32_t)at << 8 | (uint32_t)cnt;
-      /* Empty cells still get a record, but have no item storage to copy. */
-      if (cnt) memcpy(g->items + at, g->scratch + c * mpc, (size_t)cnt * sizeof(uint16_t));
+    uint16_t *out = g->sitems[k];
+    uint32_t *rec = g->records + base;
+    int at = 0;
+    for (size_t c = 0; c < per; c++) {
+      int cnt = CW_MIN((int)count[c], mpc);
+      rec[c] = (uint32_t)at << 8 | (uint32_t)cnt;
+      if (cnt) memcpy(out + at, scratch + c * mpc, (size_t)cnt * sizeof(uint16_t));
       at += cnt;
     }
+  }
+}
+/* the slices' lists joined in slice order: each slice's items after the ones before it, its records moved on by as
+ * many (a record is first item << 8 | count) */
+static void join_slices(int begin, int end, int worker, void *ctx) {
+  (void)worker;
+  cw_froxel_grid *g = ctx;
+  size_t per = (size_t)g->nx * g->ny;
+  for (int k = begin; k < end; k++) {
+    uint32_t at = (uint32_t)g->sl[5 * k + 4], add = at << 8;
+    if (g->sl[5 * k]) memcpy(g->items + at, g->sitems[k], (size_t)g->sl[5 * k] * sizeof(uint16_t));
+    if (!add) continue;
+    uint32_t *rec = g->records + (size_t)k * per;
+    for (size_t c = 0; c < per; c++) rec[c] += add;
   }
 }
 
@@ -471,6 +479,34 @@ static bool bin_prep(cw_froxel_grid *g, const cw_froxel_volume *in, int n) {
   return true;
 }
 
+/* each thread's scratch for one slice's cells, and the slices' item lists (a thread count or grid that grew since
+ * reallocates them; called before a binning's slices start) */
+static void ensure_scratch(cw_froxel_grid *g) {
+  int nx = g->nx, ny = g->ny, nz = g->nz;
+  const cw_froxel_config cfg = g->cfg;
+  int threads = CW_MAX(cw_jobs_thread_count(), 1);
+  size_t need = (size_t)nx * ny * (size_t)cfg.max_per_froxel;
+  if (need > g->scratch_cap || threads > g->scratch_threads) {
+    for (int t = 0; t < g->scratch_threads; t++) cw_free(g->scratch[t]), cw_free(g->count[t]);
+    cw_free(g->scratch);
+    cw_free(g->count);
+    g->scratch = cw_alloc((size_t)threads * sizeof *g->scratch, CW_MEM_RENDER);
+    g->count = cw_alloc((size_t)threads * sizeof *g->count, CW_MEM_RENDER);
+    for (int t = 0; t < threads; t++) {
+      g->scratch[t] = cw_alloc(need * sizeof(uint16_t), CW_MEM_RENDER);
+      g->count[t] = cw_alloc((size_t)nx * ny * sizeof(uint16_t), CW_MEM_RENDER);
+    }
+    g->scratch_threads = threads;
+    g->scratch_cap = need;
+  }
+  if (nz > g->sitems_n) {
+    g->sitems = cw_realloc(g->sitems, (size_t)nz * sizeof *g->sitems, CW_MEM_RENDER);
+    g->sitems_cap = cw_realloc(g->sitems_cap, (size_t)nz * sizeof *g->sitems_cap, CW_MEM_RENDER);
+    for (int k = g->sitems_n; k < nz; k++) g->sitems[k] = NULL, g->sitems_cap[k] = 0;
+    g->sitems_n = nz;
+  }
+}
+
 /* its second half (each slice's cells, then their records and items), on the caller or a worker */
 static void bin_rest(void *ctx) {
   cw_froxel_grid *g = ctx;
@@ -478,8 +514,9 @@ static void bin_rest(void *ctx) {
   double t0 = g->bin_t0;
   /* a pool wake-up costs tens of microseconds a thread: a few volumes bin on
    * this thread (the lists are the same either way: slices are independent) */
+  ensure_scratch(g);
   double t1 = now_ms();
-  if (refs < 256 || cw_jobs_thread_count() < 2) bin_slices(0, nz, 0, g);
+  if (refs < 256 || cw_jobs_thread_count() < 2) bin_slices(0, nz, cw_jobs_worker_index(), g);
   else cw_parallel_for(nz, 1, bin_slices, g);
   double t2 = now_ms();
   /* compaction in cell order: each slice from its offset, in parallel */
@@ -496,8 +533,8 @@ static void bin_rest(void *ctx) {
     g->items_cap = total + 4096;
     g->items = cw_realloc(g->items, (size_t)g->items_cap * sizeof(uint16_t), CW_MEM_RENDER);
   }
-  if (refs < 256 || cw_jobs_thread_count() < 2) compact_slices(0, nz, 0, g);
-  else cw_parallel_for(nz, 1, compact_slices, g);
+  if (refs < 256 || cw_jobs_thread_count() < 2) join_slices(0, nz, 0, g);
+  else cw_parallel_for(nz, 1, join_slices, g);
   g->item_count = total;
   g->stats.references = total;
   g->tex_dirty = true;

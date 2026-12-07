@@ -71,6 +71,19 @@ export function froxelRecord(TSL, { records, grid, depth }) {
   return textureLoad(records, ivec2(f.mod(w), f.div(w))).r;
 }
 
+/** The lighting model scales every direct term of a light by saturate(dot(normalView, L)) (three.js r187: the
+ * physical model without clearcoat, whose layer has its own normal, and the Phong / Lambert model; a model of the engine's
+ * own that sets cwDirectScaledByNdotL, the plain part's): a light whose
+ * direction is at or below the surface then adds exactly 0, so a part may skip its shadow and its BRDF there. A
+ * model whose direct() is another (toon, a subclass that overrides it, one a part wrapped) never skips. */
+export function directScaledByNdotL(THREE, model) {
+  if (!model) return false;
+  // (a model of the engine's own that says so, the plain part's, unless a part wrapped its direct(): skinshade's)
+  if (model.cwDirectScaledByNdotL === true) return !Object.hasOwn(model, 'direct');
+  if (model.direct === THREE.PhysicalLightingModel.prototype.direct) return model.clearcoat !== true;
+  return model.direct === THREE.PhongLightingModel.prototype.direct;
+}
+
 // opts.ies: the "clusteries" part, the same loop with IES profiles (clusteries.mjs)
 export async function apply(ctx, next, opts = {}) {
   const { TSL, THREE, mat, props, sentinel, kind } = ctx;
@@ -78,7 +91,7 @@ export async function apply(ctx, next, opts = {}) {
   if (kind === 'depth' || !LIT_KINDS.has(kind)) return next ? next(ctx) : undefined;
   const {
     Fn, If, Loop, uniform, sharedUniformGroup, textureLoad, directPointLight, positionView, positionWorld, normalWorld,
-    screenCoordinate, interleavedGradientNoise, vogelDiskSample,
+    screenCoordinate, interleavedGradientNoise, vogelDiskSample, normalView,
     int, uint, float, vec2, vec3, vec4, mat4, ivec2, smoothstep, dot, normalize, select, abs, floor, clamp, mix, min, max,
     texture, textureSize, acos, atan, cross,
   } = TSL;
@@ -205,6 +218,7 @@ export async function apply(ctx, next, opts = {}) {
     setup(builder) {
       const lightsNode = builder.lightsNode;
       const reflected = builder.context.reflectedLight;
+      const ndotl = directScaledByNdotL(THREE, builder.context.lightingModel);
       // declared before the loop (r187's ClusteredLightsNode.setupLights does the same)
       reflected.directDiffuse.toStack();
       reflected.directSpecular.toStack();
@@ -233,9 +247,16 @@ export async function apply(ctx, next, opts = {}) {
               If(c.w.lessThan(-2.5), () => shaped.assign(iesShape(li, c, lightVector)));
               cone = shaped;
             }
-            const shadow = float(1).toVar();
-            If(d.y.greaterThan(0.5), () => shadow.assign(lightShadow(li, d)));
-            lightsNode.setupDirectLight(builder, this, { lightDirection: point.lightDirection, lightColor: point.lightColor.mul(cone).mul(shadow) });
+            // a light outside its cone, or (a model that scales its direct terms by N.L) at or below the surface,
+            // adds exactly 0: its shadow and its BRDF are skipped (the same sums, a light at a time)
+            const coneV = float(cone).toVar();
+            let reaches = coneV.greaterThan(0);
+            if (ndotl) reaches = reaches.and(dot(normalView, point.lightDirection).greaterThan(0));
+            If(reaches, () => {
+              const shadow = float(1).toVar();
+              If(d.y.greaterThan(0.5), () => shadow.assign(lightShadow(li, d)));
+              lightsNode.setupDirectLight(builder, this, { lightDirection: point.lightDirection, lightColor: point.lightColor.mul(coneV).mul(shadow) });
+            });
           });
         });
       }, 'void')();
