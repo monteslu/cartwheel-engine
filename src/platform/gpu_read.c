@@ -155,7 +155,26 @@ static void on_map(WGPUMapAsyncStatus st, WGPUStringView msg, void *u1, void *u2
 }
 
 WGPUTexture cw__pw_texture(unsigned id); /* render/pipeline_wgpu.c: a cw_rt's texture */
+void cw__pw_flush(void);                  /* render/pipeline_wgpu.c: submits the pipeline's pending commands */
+/* CW_TEST_READ_RT_NO_FLUSH=1 (native test runs): a target's copy goes ahead of the pipeline's pending commands, as before
+ * v0.117.4 (it read the target as the last submit left it, a frame old): tests/gpu-read-now.mjs's control */
+static bool read_rt_no_flush_test(void) {
+#if CW_CART
+  return false;
+#else
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_READ_RT_NO_FLUSH");
+    v = e && atoi(e);
+  }
+  return v;
+#endif
+}
 static void wgpu_take(gpu_read *r) {
+  /* a target is read as it is now: the passes recorded into the pipeline's encoder so far (the one that drew into it,
+   * say) are submitted first, so the copy's own submit comes after them in the queue (the window is read at the end of
+   * the frame, after everything has been submitted) */
+  if (r->rt && !read_rt_no_flush_test()) cw__pw_flush();
   WGPUTexture tex = r->rt ? cw__pw_texture(r->rt->tex) : cw__wgpu_frame_texture();
   if (!tex) {
     if (r->rt) cw_error("cw_gpu_read_rt: the target has no texture to read (a cw_rt_new target can be read)");
