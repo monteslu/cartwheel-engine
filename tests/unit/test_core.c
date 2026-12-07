@@ -301,3 +301,25 @@ CW_TEST_SUITE("core", { "pool", test_pool }, { "map", test_map }, { "array_arena
               { "channel_split", test_channel_split },
               { "job_chunks", test_job_chunks },
               { "log_remove_waits", test_log_remove_waits }, { "fit", test_fit })
+
+/* cw_test_env keeps each name's answer until an env request changes the environment (src/core/env.c): a switch read
+ * for every node costs a lookup, and a request still reaches every later read. Late: cw_test_env answers from frame 2. */
+const char *cw__env_set(const char *name, const char *value, bool check_only); /* core/env.c */
+void cw_test_late(void) {
+  const char *k = "CW_TEST_ENV_CACHE_CHECK";
+  CHECK(cw__env_set(k, "a", false) == NULL);
+  const char *v = cw_test_env(k);
+  CHECK(v && !strcmp(v, "a"));
+  CHECK(cw_test_env(k) == v); /* the same answer again */
+  CHECK(cw__env_set(k, "b", false) == NULL);
+  v = cw_test_env(k);
+  CHECK(v && !strcmp(v, "b")); /* the request reached it */
+  /* a setenv outside the request (natively a getenv would see it at once): cw_test_env answers from what it kept, and
+   * the next request moves it (the same checks on every host, so the suites count alike) */
+  setenv(k, "c", 1);
+  v = cw_test_env(k);
+  CHECK(v && !strcmp(v, "b"));
+  CHECK(cw__env_set(k, "d", false) == NULL);
+  v = cw_test_env(k);
+  CHECK(v && !strcmp(v, "d"));
+}

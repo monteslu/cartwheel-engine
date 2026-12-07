@@ -103,7 +103,10 @@ bool cw__debug_remote_requested(void); /* platform: CW_REMOTE is set (native) */
  * it), the variable from frame 2 on. A game reads its gate switches with it
  * where it first needs them, never in its init, and never caches a NULL from
  * the first frame; a mode its init sets up (a match length, a level) is
- * applied when the switch is first seen, on every host alike. */
+ * applied when the switch is first seen, on every host alike. Each name's
+ * answer is kept until an env request changes the environment, so a switch
+ * read for every node or draw costs a table lookup, not a getenv (a setenv
+ * outside the env request is not seen once the name has been read). */
 const char *cw_test_env(const char *name);
 
 /* ── the debugger's pause (play-in-editor) ─────────────────────────────

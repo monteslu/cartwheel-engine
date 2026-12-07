@@ -13,6 +13,7 @@
  * init, or a value it cached in frame 1) would run with the value missing and
  * agree with nothing: the cart remembers the names read before the first
  * `env` request, and setting one of them fails the request, naming it. */
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +27,26 @@
 #define ENV_MAX 64
 #define ENV_NAME 64
 #define ENV_VALUE 256
+
+/* cw_test_env keeps what getenv answered for each name until the environment changes (an env request: cw__env_set
+ * moves env_gen), so a switch read for every node or draw (the velocity pass reads one for each instanced mesh) costs a
+ * lookup here instead of a getenv each time (in a cart: the request's table, the early names and wasi-libc's walk of
+ * the environment). A name the table has no room for is read with getenv each time, as before. */
+#define TE_SLOTS 256
+static struct {
+  char name[ENV_NAME];
+  const char *value;
+  uint32_t gen; /* env_gen when read (0: an empty slot) */
+} te[TE_SLOTS];
+static uint32_t env_gen = 1;
+static atomic_flag te_lock = ATOMIC_FLAG_INIT; /* (a switch can be read on a job thread) */
+
+/* cw_test_env reads every name again */
+static void env_changed(void) {
+  while (atomic_flag_test_and_set_explicit(&te_lock, memory_order_acquire)) {}
+  if (++env_gen == 0) env_gen = 1; /* (0 marks an empty slot) */
+  atomic_flag_clear_explicit(&te_lock, memory_order_release);
+}
 
 #if CW_CART
 static struct {
@@ -130,12 +151,31 @@ const char *cw__env_set(const char *name, const char *value, bool check_only) {
     return why;
   }
 #endif
+  env_changed(); /* (after the write: a read in between keeps the old value under the old generation) */
   return NULL;
 }
 
 const char *cw_test_env(const char *name) {
   if (cw_frame_index() == 0) return NULL; /* the first frame: no cart host has delivered the env request yet */
-  return getenv(name);
+  size_t n = strlen(name);
+  if (n >= ENV_NAME) return getenv(name);
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)name[i]) * 16777619u;
+  while (atomic_flag_test_and_set_explicit(&te_lock, memory_order_acquire)) {}
+  const char *v = NULL;
+  bool found = false;
+  for (uint32_t k = h & (TE_SLOTS - 1), tries = 0; tries < 16; k = (k + 1) & (TE_SLOTS - 1), tries++) {
+    if (te[k].gen && strcmp(te[k].name, name)) continue; /* another name's slot */
+    if (te[k].gen != env_gen) { /* empty, or read before the environment last changed */
+      memcpy(te[k].name, name, n + 1);
+      te[k].value = getenv(name);
+      te[k].gen = env_gen;
+    }
+    v = te[k].value, found = true;
+    break;
+  }
+  atomic_flag_clear_explicit(&te_lock, memory_order_release);
+  return found ? v : getenv(name);
 }
 
 /* After the first `env` request getenv stops remembering names. */
