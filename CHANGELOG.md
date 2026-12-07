@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.116.0 (2026-12-07)
+
+### Changed
+
+- **SSAO's composite inside the SSR composite** (no TAA, SSR the next pass of the chain, one view): the SSAO pass draws its half-resolution occlusion only, the SSR trace reads the colour as the scene pass drew it and scales the reflection it takes at a hit by the occlusion of the texel under the hit (filtered as the composite filters it there), and the SSR composite takes its pixel's colour times its filtered occlusion plus the reflection. One full-frame read and write of the HDR colour fewer. A pixel nothing reflects in is the composite's byte for byte (WebGPU; native GL within its own run-to-run noise); reflections carry the occlusion of the texel under their hit where before the hit's four filtered texels each carried their own (samples/gi_room's mirror floor: at most 8/255, 0.03% of the picture over 2/255; Slop New York's route: PSNR 66.8 to 73.0 dB, 0.004% of the pixels at most by more than 4/255). `CW_TEST_AO_SSR=0` keeps the composite (2: the control, the occlusion never applied); `CW_TEST_AO_SSR_HIT=0` leaves the occlusion at the hits out (timing).
+- **The SSR trace reads less memory on WebGPU, the same picture byte for byte**: a small pass keeps the nearest view depth of each 4 x 4 pixels (R32F, a quarter of the view a side: 0.5 MB at 1080p against the 8 MB depth the march reads), the march reads four steps' grid texels together and skips the full-resolution read at a step whose ray lies in front of its block's nearest depth; with SSGI off the trace reads the G-buffer straight from the scene pass's two attachments at the texels its half-size copy took (roughness and metalness held to the half the copy held), so the copy is not drawn. `CW_TEST_SSR_NEAR=0` (2: control, 3: a step at a time) and `CW_TEST_GI_MRT_DIRECT=0` (2: control) turn them off.
+- Slop New York's route at 1920 x 1080 on a Radeon 780M at full clocks (sclk 2600 MHz): WebGPU GPU 12.83 / 12.85 to 12.14 / 12.16 ms a frame, frame 13.63 / 13.67 to 13.02 / 13.02 ms (the trace 1.06 to 0.88 ms with the grid's pass 0.08, the SSAO composite's 0.54 and the G-buffer copy's 0.15 gone, the SSR composite 0.59 to 0.69); GL frame 15.53 to 15.14 ms. On an RX 7600 (32 MB of cache) the GPU time is about the same: the change saves memory traffic.
+- Gates `ssao-ssr-fusion` and `ssr-trace-exact` (new, native GL and WebGPU); samples/gi_room takes `GI_SSAO=1` and `GI_AA=0`. Rendering guide.
+
 ## v0.115.0 (2026-12-07)
 
 ### Changed
