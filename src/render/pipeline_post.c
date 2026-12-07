@@ -945,9 +945,8 @@ static const char *TAA_FS = S(
         vec2 t = clamp(f + vec2(float(i), float(j)), vec2(0.0), u_ao_size - 1.0);
         vec2 a = texelFetch(u_ao, ivec2(t), 0).rg;
         vec2 dd = base - t;
-        float ws = exp(-dot(dd, dd) * 0.35);
         float rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
-        float w = ws * exp(-rz * rz);
+        float w = exp(-dot(dd, dd) * 0.35 - rz * rz); /* (the composite's two weights in one exp) */
         sum += a.x * w;
         wsum += w;
       }

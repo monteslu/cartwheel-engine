@@ -500,9 +500,8 @@ WGSL_DECL WGSL_TAA = S(
         let t = clamp(f + vec2f(f32(i), f32(j)), vec2f(0.0), u.u_ao_size - 1.0);
         let a = textureLoad(u_ao, vec2i(t), 0).rg;
         let dd = base - t;
-        let ws = exp(-dot(dd, dd) * 0.35);
         let rz = abs(a.y - z) / (0.06 * max(z, 1e-3));
-        let w = ws * exp(-rz * rz);
+        let w = exp(-dot(dd, dd) * 0.35 - rz * rz);
         sum += a.x * w;
         wsum += w;
       }
