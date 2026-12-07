@@ -4155,7 +4155,7 @@
     {
      "name": "cw_gpu_read_rt",
      "signature": "uint32_t cw_gpu_read_rt(const struct cw_rt *rt, int x, int y, int w, int h)",
-     "doc": "A read of a 3D pipeline target (cw_rt_new; a cw_target_rt cannot be read): the\nregion (x, y, w, h, top-left origin) as it is now, top-down RGBA8 like the window's.\nTaken at once; it arrives as the window's reads do.",
+     "doc": "A read of a 3D pipeline target (cw_rt_new; a cw_target_rt cannot be read): the\nregion (x, y, w, h, top-left origin) as it is now, top-down RGBA8 like the window's (a float target's\nchannels clamped to 0..1, times 255, rounded to nearest even; a one-channel target's green and blue 0, alpha 255).\nTaken at once; it arrives as the window's reads do.",
      "inline": false
     },
     {

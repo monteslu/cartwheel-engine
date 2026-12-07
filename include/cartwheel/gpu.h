@@ -122,7 +122,8 @@ uint32_t cw_gpu_read_window_now(int x, int y, int w, int h);
 /* Take a read's pixels (top-down RGBA8) once they arrived: 1, 0 (not yet) or -1 (above). */
 int cw_gpu_read_result(uint32_t ticket, void *rgba);
 /* A read of a 3D pipeline target (cw_rt_new; a cw_target_rt cannot be read): the
- * region (x, y, w, h, top-left origin) as it is now, top-down RGBA8 like the window's.
+ * region (x, y, w, h, top-left origin) as it is now, top-down RGBA8 like the window's (a float target's
+ * channels clamped to 0..1, times 255, rounded to nearest even; a one-channel target's green and blue 0, alpha 255).
  * Taken at once; it arrives as the window's reads do. */
 uint32_t cw_gpu_read_rt(const struct cw_rt *rt, int x, int y, int w, int h);
 /* cw_gpu_read_result, but natively it waits for a WebGPU read to arrive (a tool or an

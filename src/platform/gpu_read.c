@@ -9,6 +9,7 @@
  * encoder of its own, submitted after the frame's work, and maps it: the
  * pixels arrive when the map completes (natively at the next frame's events,
  * in a cart between frames; a cart never waits). */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,6 +35,8 @@ typedef struct gpu_read {
 #if CW_WGPU
   WGPUBuffer buf;
   uint32_t row; /* bytes per buffer row (256-aligned) */
+  int texel;    /* bytes a texel in the buffer */
+  WGPUTextureFormat fmt;
   bool bgra, flip;
 #endif
   bool dropped; /* cw_gpu_read_drop while it was on its way: released when it lands */
@@ -47,6 +50,41 @@ static gpu_read *find(uint32_t ticket) {
   for (int i = 0; i < NREADS; i++)
     if (reads[i].state != R_FREE && reads[i].ticket == ticket) return &reads[i];
   return NULL;
+}
+
+/* A float channel as an RGBA8 read holds it, on both APIs: clamped to 0..1, times 255, rounded to nearest even (a NaN
+ * is 0). A float target is read as floats and converted with this, so GL and WebGPU give the same bytes. */
+static uint8_t unorm8(float v) {
+  if (!(v > 0)) return 0;
+  if (v >= 1) return 255;
+  return (uint8_t)rintf(v * 255.0f);
+}
+#if CW_WGPU
+static float half_to_float(uint16_t h) {
+  int e = (h >> 10) & 31, m = h & 1023;
+  float v = e == 0 ? ldexpf((float)m, -24) : e == 31 ? (m ? NAN : INFINITY) : ldexpf((float)(m | 1024), e - 25);
+  return (h & 0x8000) ? -v : v;
+}
+/* an unsigned float of the packed RG11B10 format: 5 exponent bits over mbits mantissa bits */
+static float ufloat_to_float(uint32_t u, int mbits) {
+  int e = (int)(u >> mbits) & 31, m = (int)(u & ((1u << mbits) - 1));
+  return e == 0 ? ldexpf((float)m, -14 - mbits) : e == 31 ? (m ? NAN : INFINITY) : ldexpf((float)(m | 1 << mbits), e - 15 - mbits);
+}
+#endif
+
+/* CW_TEST_READ_RT_RAW=1 (native test runs): a float target is read as before v0.117.4 (WebGPU copied its first 4 bytes a
+ * texel, GL asked for RGBA8 bytes a float target does not give): tests/gpu-read-now.mjs's control */
+static bool read_rt_raw_test(void) {
+#if CW_CART
+  return false;
+#else
+  static int v = -1;
+  if (v < 0) {
+    const char *e = getenv("CW_TEST_READ_RT_RAW");
+    v = e && atoi(e);
+  }
+  return v;
+#endif
 }
 
 static void release(gpu_read *r) {
@@ -141,7 +179,28 @@ static void on_map(WGPUMapAsyncStatus st, WGPUStringView msg, void *u1, void *u2
   for (int yy = 0; yy < r->h; yy++) {
     const uint8_t *s = p + (size_t)(r->flip ? r->h - 1 - yy : yy) * r->row;
     uint8_t *d = r->px + (size_t)yy * (size_t)r->w * 4;
-    if (!r->bgra) memcpy(d, s, (size_t)r->w * 4);
+    if (r->fmt != WGPUTextureFormat_RGBA8Unorm && r->fmt != WGPUTextureFormat_RGBA8UnormSrgb && !r->bgra)
+      for (int xx = 0; xx < r->w; xx++) { /* a float or one-channel target: RGBA8 as GL reads it (missing green and blue 0, alpha 1) */
+        const uint8_t *t = s + (size_t)xx * (size_t)r->texel;
+        float c[4] = { 0, 0, 0, 1 };
+        uint16_t hv[4];
+        uint32_t pk;
+        switch (r->fmt) {
+        case WGPUTextureFormat_RGBA16Float: memcpy(hv, t, 8); for (int k = 0; k < 4; k++) c[k] = half_to_float(hv[k]); break;
+        case WGPUTextureFormat_RG16Float: memcpy(hv, t, 4); c[0] = half_to_float(hv[0]), c[1] = half_to_float(hv[1]); break;
+        case WGPUTextureFormat_R16Float: memcpy(hv, t, 2); c[0] = half_to_float(hv[0]); break;
+        case WGPUTextureFormat_R32Float: memcpy(&c[0], t, 4); break;
+        case WGPUTextureFormat_R8Unorm: c[0] = (float)t[0] / 255.0f; break;
+        case WGPUTextureFormat_RG8Unorm: c[0] = (float)t[0] / 255.0f, c[1] = (float)t[1] / 255.0f; break;
+        case WGPUTextureFormat_RG11B10Ufloat:
+          memcpy(&pk, t, 4);
+          c[0] = ufloat_to_float(pk & 2047, 6), c[1] = ufloat_to_float(pk >> 11 & 2047, 6), c[2] = ufloat_to_float(pk >> 22, 5);
+          break;
+        default: break;
+        }
+        for (int k = 0; k < 4; k++) d[4 * xx + k] = unorm8(c[k]);
+      }
+    else if (!r->bgra) memcpy(d, s, (size_t)r->w * 4);
     else
       for (int xx = 0; xx < r->w; xx++) {
         d[4 * xx + 0] = s[4 * xx + 2];
@@ -193,7 +252,20 @@ static void wgpu_take(gpu_read *r) {
   uint32_t oy = (uint32_t)(r->flip ? th - r->y - r->h : r->y);
   WGPUTextureFormat f = wgpuTextureGetFormat(tex);
   r->bgra = f == WGPUTextureFormat_BGRA8Unorm || f == WGPUTextureFormat_BGRA8UnormSrgb;
-  r->row = ((uint32_t)r->w * 4 + 255) & ~255u;
+  r->fmt = f;
+  switch (f) {
+  case WGPUTextureFormat_RGBA16Float: r->texel = 8; break;
+  case WGPUTextureFormat_R16Float: case WGPUTextureFormat_RG8Unorm: r->texel = 2; break;
+  case WGPUTextureFormat_R8Unorm: r->texel = 1; break;
+  case WGPUTextureFormat_RGBA8Unorm: case WGPUTextureFormat_RGBA8UnormSrgb: case WGPUTextureFormat_BGRA8Unorm: case WGPUTextureFormat_BGRA8UnormSrgb:
+  case WGPUTextureFormat_RG16Float: case WGPUTextureFormat_R32Float: case WGPUTextureFormat_RG11B10Ufloat: r->texel = 4; break;
+  default:
+    cw_error("%s: a target of WebGPU format %d cannot be read", r->rt ? "cw_gpu_read_rt" : "cw_gpu_read_window", (int)f);
+    r->state = R_FAILED;
+    return;
+  }
+  if (read_rt_raw_test()) r->texel = 4, r->fmt = WGPUTextureFormat_RGBA8Unorm;
+  r->row = ((uint32_t)r->w * (uint32_t)r->texel + 255) & ~255u;
   WGPUDevice dev = cw__wgpu_device();
   r->buf = wgpuDeviceCreateBuffer(dev, &(WGPUBufferDescriptor){ .label = CW_WGPU_SV("cw_gpu_read_window"),
                                                               .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
@@ -239,7 +311,20 @@ static void gl_take(gpu_read *r) {
   }
   glBindFramebuffer(GL_FRAMEBUFFER, r->rt ? r->rt->fbo : 0);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(r->x, wh - r->y - r->h, r->w, r->h, GL_RGBA, GL_UNSIGNED_BYTE, tmp); /* GL rows are bottom-up */
+  /* a float target reads only as floats (GL ES: RGBA / UNSIGNED_BYTE is for normalized ones): converted as WebGPU's are */
+  bool fl = r->rt && r->rt->format != CW_RT_RGBA8 && r->rt->format != CW_RT_R8 && (int)r->rt->format != (int)CW_RT_FORMAT_COUNT + 1 /* (the engine's RG8) */ &&
+            !read_rt_raw_test();
+  if (fl) {
+    float *ft = malloc((size_t)r->w * (size_t)r->h * 16);
+    if (!ft) {
+      free(tmp);
+      r->state = R_FAILED;
+      return;
+    }
+    glReadPixels(r->x, wh - r->y - r->h, r->w, r->h, GL_RGBA, GL_FLOAT, ft);
+    for (size_t i = 0; i < (size_t)r->w * (size_t)r->h * 4; i++) tmp[i] = unorm8(ft[i]);
+    free(ft);
+  } else glReadPixels(r->x, wh - r->y - r->h, r->w, r->h, GL_RGBA, GL_UNSIGNED_BYTE, tmp); /* GL rows are bottom-up */
   if (r->rt) glBindFramebuffer(GL_FRAMEBUFFER, 0);
   size_t row = (size_t)r->w * 4;
   for (int yy = 0; yy < r->h; yy++) memcpy(r->px + (size_t)yy * row, tmp + (size_t)(r->h - 1 - yy) * row, row);
