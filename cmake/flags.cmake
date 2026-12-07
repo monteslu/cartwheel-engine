@@ -26,7 +26,8 @@ if(CW_CART)
   # -msimd128 at -O3 (a 3-trip fmaxf reduction drops an iteration; a game's
   # texture hash diverged from native), so a cart could silently compute
   # different state from native. Explicit wasm_simd128 code and the SLP
-  # vectorizer are unaffected. Repro: tests/repro/wasm-loop-vectorize.c.
+  # vectorizer are unaffected. Repro: tests/repro/wasm-loop-vectorize.c (and
+  # its ThinLTO link below).
   add_compile_options(-msimd128 -fno-vectorize -pthread)
   add_link_options(-pthread)
   # ThinLTO: three.c, the physics libraries and the engine inline across their
@@ -41,9 +42,17 @@ if(CW_CART)
   endif()
   if(CW_CART_LTO)
     add_compile_options(-flto=thin)
+    # ThinLTO runs the optimisation pipeline again at the link, where the
+    # compile-time -fno-vectorize does not reach: the link turns the loop
+    # vectorizer off itself, or the miscompile above comes back in every release
+    # cart (a game texture hash differed between dev and release carts).
+    # Gate: tests/cart-lto-vectorize.mjs.
+    add_link_options(-Wl,-mllvm,-vectorize-loops=false)
     # (not -flto at the link: clang would then link wasi-sdk's LTO libc, whose
     # __wasilibc_use_busy_futex fails to link; wasm-ld does the LTO of the bitcode objects itself)
-    add_link_options(-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache)
+    # The cache keys its entries without -mllvm options: a cache written before the link
+    # turned the vectorizer off would hand back the miscompiled code, so this one has a new name.
+    add_link_options(-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache-novec)
   endif()
   # Binaryen's wasm-opt over each linked cart (scripts/deps.lock: binaryen)
   set(CW_WASM_OPT ${CW_ROOT}/deps/binaryen/bin/wasm-opt CACHE FILEPATH "wasm-opt for carts (empty: none)")

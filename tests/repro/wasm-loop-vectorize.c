@@ -1,7 +1,8 @@
 /* wasi-sdk clang 22, -O3 -msimd128: the loop vectorizer drops the third
  * iteration of rings() and it returns 0 instead of 0x1.239a8p-4 (found when
  * a game's texture hash diverged from native). Cart builds pass
- * -fno-vectorize (CMakeLists.txt). Re-check on a toolchain update:
+ * -fno-vectorize, and their ThinLTO links -mllvm -vectorize-loops=false (cmake/flags.cmake;
+ * gate tests/cart-lto-vectorize.mjs). Re-check on a toolchain update:
  *   deps/wasi-sdk/bin/clang --target=wasm32-wasip1 -O3 -msimd128 -ffp-contract=off \
  *     tests/repro/wasm-loop-vectorize.c -o out/r.wasm -lm   (then run it with node: WASI) */
 #include <stdio.h>

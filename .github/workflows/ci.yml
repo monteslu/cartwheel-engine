@@ -195,9 +195,9 @@ jobs:
       - name: Cache the release carts' ThinLTO
         uses: actions/cache@v6
         with:
-          path: build/carts-release/lto-cache
-          key: lto-${{ runner.os }}-${{ hashFiles('scripts/deps.lock', 'src/**', 'include/**', 'cmake/**', 'samples/**', 'games/**') }}
-          restore-keys: lto-${{ runner.os }}-
+          path: build/carts-release/lto-cache-novec
+          key: lto-novec-${{ runner.os }}-${{ hashFiles('scripts/deps.lock', 'src/**', 'include/**', 'cmake/**', 'samples/**', 'games/**') }}
+          restore-keys: lto-novec-${{ runner.os }}-
       # release carts as games ship them: the smallest app, the plugin and project path, a 3D game, a 2D sample
       - name: Build release carts
         run: ninja -C build/carts-release hello plugin_demo platformer3d tiles2d
