@@ -53,6 +53,16 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ver" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ver" >> "$GITHUB_ENV"
           echo "CW_SDK_NDK_VERSION=$ver" >> "$GITHUB_ENV"
+      # the KEMAR measurements come from an outside site (sound.media.mit.edu) whose timeout once failed a release's cart SDK:
+      # kept between runs, keyed on the archive's hash in scripts/deps.lock, so a run fetches it only when the pin changes
+      - name: KEMAR's hash
+        id: kemar
+        run: echo "sha=$(awk '$1 == "kemar" { print $4 }' scripts/deps.lock)" >> "$GITHUB_OUTPUT"
+      - name: Cache KEMAR
+        uses: actions/cache@v6
+        with:
+          path: deps/kemar
+          key: kemar-${{ steps.kemar.outputs.sha }}
       - name: Fetch dependencies
         run: |
           case "${{ matrix.target }}" in
