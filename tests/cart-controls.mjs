@@ -5,8 +5,9 @@
 //   - the build: samples/plugin_demo's packed cart (build/cart-wgpu) carries what its project.cwproj gives;
 //   - the pack: tools/cart-version.mjs packing that cart.wasm with --controls from an override project and from a
 //     `controls = none` project writes the list and [] (wasmcart-pack leaves an empty list out by itself).
-// Controls that must fail: the same cart packed with no --controls (the field missing), and `--controls none` handed
-// to wasmcart-pack directly (a ["none"] list, not the empty one).
+// Controls that must fail: the same cart packed with no --controls (the field missing), and one packed with a project
+// override where `controls = none` is meant (wasmcart-pack itself takes `--controls none` as the empty list since
+// wasmcart 0.42, so handing it `none` directly is no longer a control).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -95,7 +96,7 @@ check(eq(derived.controls, projectControls(MAP)), `pack, derived from an input m
 // ── the controls ──
 const bare = pack('control-bare', null);
 check(!eq(bare.controls, projectControls(MAP)), `control (no --controls): ${JSON.stringify(bare.controls)}, must not pass as the derived list`);
-const direct = pack('control-direct', 'none', true);
-check(!eq(direct.controls, []), `control (--controls none straight to wasmcart-pack): ${JSON.stringify(direct.controls)}, must not pass as []`);
+const wrong = pack('control-override', flag(MAP + 'controls = a, b, start\n'));
+check(!eq(wrong.controls, []), `control (an override packed where none is meant): ${JSON.stringify(wrong.controls)}, must not pass as []`);
 rmSync(OUT, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);
