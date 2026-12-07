@@ -12,7 +12,8 @@
 // it to the environment it starts the gate with). gdb attaching to a process that is not its child needs
 // /proc/sys/kernel/yama/ptrace_scope 0 (CI sets it) or root; without it the dump says so and keeps the rest.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, existsSync, createWriteStream } from 'node:fs';
+import { dirname } from 'node:path';
 import { join } from 'node:path';
 
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
@@ -140,13 +141,25 @@ export function killTreeOf(root) {
  * epoch; limitS 0: none). At either, dump the tree (dumpTree) to `log`, kill it, and resolve with timedOut (or deadline) set.
  * `abort` (a function the caller may call, e.g. on a cancel signal) dumps quickly and kills.
  */
-export function runWatched(cmd, args, { name, limitS, deadline = 0, env = process.env, log = console.log, reportDir = null } = {}) {
+export function runWatched(cmd, args, { name, limitS, deadline = 0, env = process.env, log = console.log, reportDir = null, logFile = null } = {}) {
   if (reportDir) mkdirSync(reportDir, { recursive: true });
   const t0 = Date.now();
   const childEnv = reportDir ? { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, watchdogNodeOptions(reportDir)].filter(Boolean).join(' ') } : env;
-  const child = spawn(cmd, args, { stdio: 'inherit', env: childEnv });
+  // logFile: the run's output goes to the log as before and to this file too (tests/ci.mjs keeps a failed gate's)
+  const child = spawn(cmd, args, { stdio: logFile ? ['inherit', 'pipe', 'pipe'] : 'inherit', env: childEnv });
+  let tee = null;
+  if (logFile) {
+    mkdirSync(dirname(logFile), { recursive: true });
+    tee = createWriteStream(logFile, { flags: 'a' });
+    child.stdout.on('data', (d) => { process.stdout.write(d); tee.write(d); });
+    child.stderr.on('data', (d) => { process.stderr.write(d); tee.write(d); });
+  }
   let fired = null, closed = false;
-  const done = new Promise((res) => child.on('close', (code, signal) => { closed = true; res({ code, signal }); }));
+  const done = new Promise((res) => child.on('close', (code, signal) => {
+    closed = true;
+    if (tee) tee.end(() => res({ code, signal }));
+    else res({ code, signal });
+  }));
   const fire = async (why, quick = false) => {
     if (fired || closed) return;
     fired = why;

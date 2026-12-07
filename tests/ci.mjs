@@ -26,8 +26,8 @@
 // CW_CI_ONLY=a,b: only these gates of the share (a loop over a few gates); CW_CI_GATE: a stand-in for
 // tests/gate.mjs (tests/ci-watchdog.mjs), CW_CI_LIMIT_S every gate's limit.
 import { runWatched } from '../tools/lib/gate-watchdog.mjs';
-import { readFileSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -191,6 +191,46 @@ const deadline = deadlineS ? Date.now() + deadlineS * 1000 : 0;
 const retryHung = process.env.CW_CI_RETRY_HUNG !== '0';
 const reportDir = join(ROOT, 'out', 'ci-watchdog');
 const gateScript = process.env.CW_CI_GATE || join(ROOT, 'tests/gate.mjs');
+// A failed gate's evidence (CI uploads out/ci-failed when the job fails): its whole output (gate.log) and every file
+// under out/ it wrote while it ran (files/: its pictures, states and logs, wherever under out/ the gate keeps them), the
+// smallest first up to EVIDENCE_MAX_MB a gate (CW_CI_EVIDENCE_MAX_MB; what did not fit is listed in left-out.txt), so a
+// failure that does not come back on a rerun leaves its pictures behind. CW_CI_EVIDENCE=0: none kept (the control of
+// tests/ci-evidence.mjs).
+// (CW_CI_EVIDENCE_DIR: another folder for it, tests/ci-evidence.mjs's)
+const OUT_DIR = join(ROOT, 'out'), gateLogs = join(OUT_DIR, 'ci-gate-logs');
+const evidenceDir = process.env.CW_CI_EVIDENCE_DIR ? resolve(process.env.CW_CI_EVIDENCE_DIR) : join(OUT_DIR, 'ci-failed');
+const evidence = process.env.CW_CI_EVIDENCE !== '0';
+const EVIDENCE_MAX_MB = +(process.env.CW_CI_EVIDENCE_MAX_MB || 300);
+const slug = (s) => s.replace(/[^A-Za-z0-9._-]+/g, '_');
+/** every file under dir (but the CI's own folders) changed since t0 (ms), as {path, size} */
+function writtenSince(dir, t0, list = []) {
+  let ents = [];
+  try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return list; }
+  for (const e of ents) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) { if (![evidenceDir, gateLogs, reportDir].includes(p)) writtenSince(p, t0, list); continue; }
+    if (!e.isFile()) continue;
+    try { const st = statSync(p); if (st.mtimeMs >= t0) list.push({ path: p, size: st.size }); } catch { /* gone meanwhile */ }
+  }
+  return list;
+}
+function keepEvidence(label, logFile, t0) {
+  const dir = join(evidenceDir, slug(label));
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, 'files'), { recursive: true });
+  if (existsSync(logFile)) copyFileSync(logFile, join(dir, 'gate.log'));
+  const files = writtenSince(OUT_DIR, t0).sort((a, b) => a.size - b.size);
+  let bytes = 0, kept = 0;
+  const left = [];
+  for (const f of files) {
+    if (bytes + f.size > EVIDENCE_MAX_MB * 2 ** 20) { left.push(`${relative(OUT_DIR, f.path)} (${f.size} bytes)`); continue; }
+    const to = join(dir, 'files', relative(OUT_DIR, f.path));
+    mkdirSync(dirname(to), { recursive: true });
+    try { copyFileSync(f.path, to); bytes += f.size; kept++; } catch { left.push(`${relative(OUT_DIR, f.path)} (could not be copied)`); }
+  }
+  if (left.length) writeFileSync(join(dir, 'left-out.txt'), left.join('\n') + '\n');
+  console.log(`ci: ${label}: its log and ${kept} file(s) it wrote (${(bytes / 2 ** 20).toFixed(1)} MB${left.length ? `, ${left.length} left out` : ''}) kept in ${relative(ROOT, dir)}`);
+}
 let running = null; // the gate run in flight, for a cancel
 for (const sig of ['SIGINT', 'SIGTERM'])
   process.on(sig, async () => {
@@ -213,8 +253,11 @@ for (const [what, args] of runs) {
     // CW_CI_LIMIT_S: every gate's limit (tests/ci-watchdog.mjs); CW_TEST_CI_WATCHDOG_OFF=1: no limit (its control)
     const limitS = process.env.CW_TEST_CI_WATCHDOG_OFF === '1' ? 0 : +(process.env.CW_CI_LIMIT_S || 0) || limitFor(times[name]);
     let r;
+    const t0 = Date.now() - 2000; // (a file system's mtime can lag the clock a little)
+    const logFile = evidence ? join(gateLogs, `${slug(`${name} [${what}]`)}.log`) : null;
+    if (logFile) rmSync(logFile, { force: true }); // (each try appends: a hung first try's output stays)
     for (let attempt = 1; ; attempt++) {
-      const run = runWatched('node', [gateScript, name, ...flags], { name: `${name} [${what}]`, limitS, deadline, reportDir });
+      const run = runWatched('node', [gateScript, name, ...flags], { name: `${name} [${what}]`, limitS, deadline, reportDir, logFile });
       running = { name, run };
       r = await run;
       running = null;
@@ -232,8 +275,13 @@ for (const [what, args] of runs) {
       console.log(`FAIL ${name} [${what}]: the share ran out of its time (CW_CI_DEADLINE_S ${deadlineS}) while this gate ran (its limit ${limitS} s; the stacks are above)`);
       notRun.push(...names.slice(i + 1).map((n) => `${n} [${what}]`));
     }
-    if (r.code) { bad++; failedNames.push(`${name} [${what}]`); annotate('error', `gate ${name} [${what}] failed${r.why ? `: ${r.why}` : ''}`); }
-    else if (hung.some((h) => h.startsWith(`${name} [${what}]`))) console.log(`ok   ${name} [${what}] on its second try (the first hung: HANG above)`);
+    if (r.code) {
+      bad++;
+      failedNames.push(`${name} [${what}]`);
+      annotate('error', `gate ${name} [${what}] failed${r.why ? `: ${r.why}` : ''}`);
+      if (evidence) keepEvidence(`${name} [${what}]`, logFile, t0);
+    } else if (hung.some((h) => h.startsWith(`${name} [${what}]`))) console.log(`ok   ${name} [${what}] on its second try (the first hung: HANG above)`);
+    if (logFile) rmSync(logFile, { force: true });
     if (r.deadline) break;
   }
   if (bad) { failed++; console.log(`== ${what}: FAILED (${failedNames.filter((n) => n.endsWith(`[${what}]`)).join(', ') || 'none failed'}${notRun.length ? `; never reached: ${notRun.join(', ')}` : ''})`); }

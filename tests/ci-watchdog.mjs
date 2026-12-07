@@ -49,7 +49,8 @@ function ci(env, killAfterMs = 120000) {
   return new Promise((res) => {
     const p = spawn('node', [join(ROOT, 'tests/ci.mjs'), 'gl'], {
       // (GITHUB_ACTIONS left out: the stand-in's hangs must not become warnings and errors on the real run)
-      env: { ...process.env, GITHUB_ACTIONS: '', CW_CI_DEADLINE_S: '', CW_TEST_GPU: 'software', CW_CI_GATE: fileURLToPath(import.meta.url), CW_WATCHDOG_STANDIN: '1', CW_CI_LIMIT_S: '3', ...env },
+      env: { ...process.env, GITHUB_ACTIONS: '', CW_CI_DEADLINE_S: '', CW_TEST_GPU: 'software', CW_CI_GATE: fileURLToPath(import.meta.url), CW_WATCHDOG_STANDIN: '1', CW_CI_LIMIT_S: '3',
+        CW_CI_EVIDENCE: '0', ...env }, // (no evidence kept: the stand-in's failures are not the real run's)
       stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '';
     p.stdout.on('data', (d) => (out += d));

@@ -121,6 +121,16 @@ jobs:
         env:
           CW_CI_DEADLINE_S: 4740
         run: node tests/ci.mjs ${{ matrix.part }}
+      # a failed gate's output and the files it wrote (tests/ci.mjs keeps them in out/ci-failed): a failure that a rerun
+      # does not show again still leaves its pictures and logs
+      - name: Failed gates' evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-failed-${{ matrix.part }}
+          path: out/ci-failed
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Hung gates' Node reports
         if: always()
         uses: actions/upload-artifact@v7
