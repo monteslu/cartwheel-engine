@@ -9,7 +9,8 @@
 //      the toon programs keep the light at or below the surface (their gradient map lights it).
 //   CONTROLS (must fail): the predicate as it was (no model skips), and CW_TEST_LIGHT_SKIP_TABLES=<a samples/programs
 //   directory generated before the skips> (the tables without them).
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync, inflateRawSync } from 'node:zlib';
@@ -19,7 +20,14 @@ let bad = 0;
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} light-skip: ${name}${ok ? '' : ': ' + extra}`); if (!ok) bad++; };
 
 // 1. the predicate (three.js as three.c's capture tools fetch it: deps/three.c/build/three-r187)
-const THREE = await import(pathToFileURL(join(ROOT, 'deps/three.c/build/three-r187/package/build/three.webgpu.js')).href);
+// (fetched once, where three.c's capture tools keep it, as tools/gen-programs.mjs does when a table is made)
+const THREE_PKG = join(ROOT, 'deps/three.c/build/three-r187');
+if (!existsSync(join(THREE_PKG, 'package/build/three.webgpu.js'))) {
+  mkdirSync(THREE_PKG, { recursive: true });
+  execFileSync('npm', ['pack', 'three@0.187.0', '--silent'], { cwd: THREE_PKG, stdio: 'ignore' });
+  execFileSync('tar', ['-xzf', 'three-0.187.0.tgz'], { cwd: THREE_PKG });
+}
+const THREE = await import(pathToFileURL(join(THREE_PKG, 'package/build/three.webgpu.js')).href);
 const { directScaledByNdotL } = await import(pathToFileURL(join(ROOT, 'src/render/extensions/cluster_part.mjs')).href);
 class OwnDirect extends THREE.PhysicalLightingModel { direct() {} }
 // the plain part's model (src/render/extensions/plain.mjs sets the flag), and one a part wrapped as skinshade.mjs does
