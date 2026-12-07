@@ -9,6 +9,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ### Fixed
 
 - **The cart-wgpu SDK carries wasmcart's `src/wgpu/fast-imports.js`** (`tools/sdk-pack.mjs`, which now packs the host and every module it imports, followed as the web export follows them): v0.116.0's SDK packed the WebGPU host's files by a fixed list that wasmcart v0.43.0's new module was not on, so a game's cart built against it failed at the import check (`check-imports --wgpu`: "Cannot find module ... src/wgpu/fast-imports.js"). The web export follows the host's imports and was not affected.
+- **The SDK check builds a dual cart's import check from the packed cart SDK** (`scripts/sdk-link-check.sh cart-wgpu`): it ran only the SDK's wasmcart-pack, which never imports the WebGPU host; it now runs the SDK's `tools/check-imports.mjs` on a dual cart against the SDK's `src/wgpu/host.js`, as every cart build does (v0.116.0's SDK fails it; `CW_TEST_SDK_DROP=<file>` removes a file from the unpacked SDK first, a control that must fail).
 
 ## v0.116.0 (2026-12-07)
 
