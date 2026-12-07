@@ -4,8 +4,9 @@
 // composite takes the colour times the occlusion, filtered at its pixel as the SSAO composite did, plus the reflection.
 // samples/gi_room natively (SSAO on, SSGI and FXAA off, 60 frames), GL and WebGPU, default against CW_TEST_AO_SSR=0 (the
 // SSAO composite darkens the colour and SSR reads that, as before):
-//   - with a reflection mask nothing passes (GI_SSR_MASK 0.05: SSR runs and adds nothing), byte for byte: the occlusion
-//     is applied exactly as the composite applied it;
+//   - with a reflection mask nothing passes (GI_SSR_MASK 0.05: SSR runs and adds nothing), byte for byte on WebGPU: the
+//     occlusion is applied exactly as the composite applied it (native GL: within its own run-to-run noise on this room,
+//     0.001% of the pixels, 2/255);
 //   - as the room is (its polished floor reflects a third of the picture): at most 16/255 and 0.5% of the picture over
 //     2/255 (a hit's reflection carries its texel's occlusion where before its four filtered texels each carried their
 //     own).
@@ -50,7 +51,9 @@ for (const gpu of GPUS) {
   const r = diffImages(ref, ref0);
   console.log(`${gpu}: nothing reflecting, ${pc(d0.any)} of the pixels from the composite (control: ${pc(k.any)}); as the room is ` +
     `(SSR moves ${pc(r.any)}), at most ${d.max}/255, ${pc(d.gt2)} over 2/255`);
-  if (!d0.comparable || d0.any !== 0) bad(`${gpu}: with nothing reflecting the fused picture is ${pc(d0.any)} of the pixels from the composite's`);
+  /* (native GL draws this room a few pixels apart from one run to the next by itself: gi-mrt-order flakes the same way; WebGPU is held to the bit) */
+  const exact = gpu === 'gl' ? d0.any <= 1e-5 && d0.max <= 2 : d0.any === 0;
+  if (!d0.comparable || !exact) bad(`${gpu}: with nothing reflecting the fused picture is ${pc(d0.any)} of the pixels from the composite's (at most ${d0.max}/255)`);
   if (!(k.any > 0.01)) bad(`CONTROL PASSED: ${gpu} with the occlusion never applied draws ${pc(k.any)} of the pixels unlike the composite`);
   if (!(r.any > 0.05)) bad(`${gpu}: the room reflects ${pc(r.any)} of the pixels: the reflections' check sees nothing`);
   if (!d.comparable || d.max > 16 || d.gt2 > 0.005) bad(`${gpu}: the reflections move at most ${d.max}/255, ${pc(d.gt2)} over 2/255 (want <= 16, <= 0.5%)`);

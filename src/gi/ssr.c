@@ -171,7 +171,7 @@ static const char *COMP_GLSL_HEAD = S(
     float d = texelFetch(u_depth, ivec2(u_vr.xy) + clamp(p, ivec2(0), ivec2(u_size.xy) - 1), 0).r;
     return (u_cam.x * u_cam.y) / (u_cam.y - (u_cam.y - u_cam.x) * d);
   });
-/* (SSR_AO_IN: nothing, or SSAO's occlusion on the colour, fuse_ao_ssr) */
+/* (SSR_AO_IN: nothing, or SSAO's occlusion on the colour, fuse_ao_ssr: read as the SSAO composite reads it) */
 static const char *COMP_GLSL_MAIN = S(
   void main() {
     /* the colour at this fragment's own texel (src and dst are the same size): a filtered read at the texel centre
@@ -1042,7 +1042,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     {
       snprintf(buf, sizeof buf, "#define SSR_AO_IN\n%s%s", COMP_GLSL_HEAD, COMP_GLSL_MAIN);
       comp_prog = cw_pass_program("ssr.composite", buf);
-      snprintf(buf, sizeof buf, "#define SSR_AO_IN c = ao_apply(c);\n%s%s%s", COMP_GLSL_HEAD, cw__ssao_apply_glsl(), COMP_GLSL_MAIN);
+      snprintf(buf, sizeof buf, "#define SSR_AO_IN c = ao_apply(texture(u_src, v_uv));\n%s%s%s", COMP_GLSL_HEAD, cw__ssao_apply_glsl(), COMP_GLSL_MAIN);
       comp_ao_prog = cw_pass_program("ssr.composite_ao", buf);
     }
   }
