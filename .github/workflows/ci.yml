@@ -27,12 +27,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # the packages' .debs cached between runs (scripts/ci-apt.sh): a stalled mirror once took 78 of a job's 90 minutes.
+      # Keyed on the runner image (its variables are not in the env context: a step puts them there)
+      - name: Runner image
+        run: echo "CW_RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Cache system packages
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-debs
+          key: apt-build-${{ env.CW_RUNNER_IMAGE }}-${{ hashFiles('scripts/ci-apt.sh') }}
+          restore-keys: apt-build-
       - name: System packages
         run: |
-          # a stalled mirror once held apt-get update for the job's whole time limit: each try times out and retries
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts > /dev/null
-          for i in 1 2 3; do timeout 300 sudo apt-get update && break; [ "$i" = 3 ] && exit 1; sleep 10; done
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl2-dev libegl-dev libgles-dev
+          scripts/ci-apt.sh build
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
@@ -89,13 +96,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # the packages' .debs cached between runs (scripts/ci-apt.sh): a stalled mirror once took 78 of a job's 90 minutes.
+      # Keyed on the runner image (its variables are not in the env context: a step puts them there)
+      - name: Runner image
+        run: echo "CW_RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Cache system packages
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-debs
+          key: apt-native-${{ env.CW_RUNNER_IMAGE }}-${{ hashFiles('scripts/ci-apt.sh') }}
+          restore-keys: apt-native-
       - name: System packages
         run: |
-          # a stalled mirror once held apt-get update for the job's whole time limit: each try times out and retries
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts > /dev/null
-          for i in 1 2 3; do timeout 300 sudo apt-get update && break; [ "$i" = 3 ] && exit 1; sleep 10; done
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl2-dev \
-            libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 gdb
+          scripts/ci-apt.sh native
           # tests/ci.mjs's watchdog backtraces a hung gate's processes with gdb, which attaches to processes that are
           # not its children only with ptrace_scope 0
           echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
@@ -172,12 +185,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # the packages' .debs cached between runs (scripts/ci-apt.sh): a stalled mirror once took 78 of a job's 90 minutes.
+      # Keyed on the runner image (its variables are not in the env context: a step puts them there)
+      - name: Runner image
+        run: echo "CW_RUNNER_IMAGE=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Cache system packages
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-debs
+          key: apt-build-${{ env.CW_RUNNER_IMAGE }}-${{ hashFiles('scripts/ci-apt.sh') }}
+          restore-keys: apt-build-
       - name: System packages
         run: |
-          # a stalled mirror once held apt-get update for the job's whole time limit: each try times out and retries
-          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts > /dev/null
-          for i in 1 2 3; do timeout 300 sudo apt-get update && break; [ "$i" = 3 ] && exit 1; sleep 10; done
-          sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl2-dev libegl-dev libgles-dev
+          scripts/ci-apt.sh build
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
