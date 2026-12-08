@@ -253,7 +253,9 @@ for (const [what, args] of runs) {
     // CW_CI_LIMIT_S: every gate's limit (tests/ci-watchdog.mjs); CW_TEST_CI_WATCHDOG_OFF=1: no limit (its control)
     const limitS = process.env.CW_TEST_CI_WATCHDOG_OFF === '1' ? 0 : +(process.env.CW_CI_LIMIT_S || 0) || limitFor(times[name]);
     let r;
-    const t0 = Date.now() - 2000; // (a file system's mtime can lag the clock a little)
+    // (a file's mtime comes from the kernel's coarse clock, a tick or so behind this one: 50 ms of slack, not more, or the
+    // last files of the gate before land in this one's evidence)
+    const t0 = Date.now() - 50;
     const logFile = evidence ? join(gateLogs, `${slug(`${name} [${what}]`)}.log`) : null;
     if (logFile) rmSync(logFile, { force: true }); // (each try appends: a hung first try's output stays)
     for (let attempt = 1; ; attempt++) {

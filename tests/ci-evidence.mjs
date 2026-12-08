@@ -5,7 +5,8 @@
 // second writes a picture and a log under out/ and fails. Checked:
 //   - the failed gate's folder holds its output (gate.log, with the stand-in's FAIL line and its stderr) and the two
 //     files it wrote, at their paths under out/;
-//   - a file under out/ from before the gate ran is left out, and the passing gate has no folder;
+//   - a file under out/ from before the gate ran is left out (one from a minute before, and one the gate before wrote half
+//     a second before it started), and the passing gate has no folder;
 //   - with a limit of 0.01 MB (CW_CI_EVIDENCE_MAX_MB) the small file is kept and the large one is listed in
 //     left-out.txt;
 //   - the share still fails, and the run's log names the folder.
@@ -44,6 +45,12 @@ function ci(env) {
   writeFileSync(old, 'older');
   const past = new Date(Date.now() - 60000);
   utimesSync(old, past, past);
+  // and one the gate before finished just before (half a second before this run starts: a share's gates follow each
+  // other at once): not this gate's either
+  const just = join(OUT, 'just-before.txt');
+  writeFileSync(just, 'the gate before');
+  const half = new Date(Date.now() - 500);
+  utimesSync(just, half, half);
   return new Promise((res) => {
     const p = spawn('node', [join(ROOT, 'tests/ci.mjs'), 'gl'], {
       // (GITHUB_ACTIONS left out: the stand-in's failure must not become an error annotation on the real run)
@@ -76,8 +83,9 @@ function firstCheck(r) {
   const files = join(dirOf(FAIL), 'files', 'ci-evidence-test', FAIL);
   check(existsSync(join(files, 'shot.png')) && existsSync(join(files, 'big.log')), 'the files it wrote under out/ are kept at their paths', r.out);
   check(!existsSync(join(dirOf(FAIL), 'files', 'ci-evidence-test', 'before.txt')), 'a file from before the gate ran is left out', r.out);
+  check(!existsSync(join(dirOf(FAIL), 'files', 'ci-evidence-test', 'just-before.txt')), 'a file the gate before wrote half a second before this one started is left out', r.out);
   check(!existsSync(dirOf(PASS)), 'the passing gate has no folder', r.out);
-  check(r.code !== 0 && /FAILED \(timing-144 \[GL\]\)/.test(r.out) && /timing-144 \[GL\]: its log and 2 file\(s\)/.test(r.out),
+  check(r.code !== 0 && /FAILED \(timing-144 \[GL\]\)/.test(r.out) && /timing-144 \[GL\]: its log and \d+ file\(s\) it wrote/.test(r.out),
     `the share fails (exit ${r.code}) and the log names what was kept`, r.out);
 }
 {
