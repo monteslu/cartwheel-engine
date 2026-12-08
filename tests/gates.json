@@ -5280,6 +5280,11 @@
     "note": "the colour draws over a depth prepass write no depth for the meshes it drew (three.c 0.187.42): samples/prepass_layers at frame 60, its own prepass pass (PL_MODE=full, CW_TEST_PREPASS_SEPARATE=1) and layer 2 inside the scene pass, GL and WebGPU: the picture and the depth buffer on screen (PL_VIEW=depth) byte for byte those of every draw writing depth (T3_TEST_PREPASS_DEPTH_WRITE=1), render.prepass_loaded above 0 (0 writing depth); CONTROL: T3_TEST_PREPASS_LOADED_ALL=1 (no opaque draw writes depth) must change the layers depth buffer; native"
   },
   {
+    "name": "prepass-equal",
+    "script": "tests/prepass-equal.mjs",
+    "note": "the colour draws over a depth prepass whose programs discard are tested depth EQUAL (three.c 0.187.60): samples/foliage_field's crossed alpha-tested leaf cards (FOL_SCENE=cards) with the depth prepass on (pipeline_test prepass 1), single sampled and with 4x MSAA (the cards' alpha to coverage), GL and WebGPU at frame 30: the picture byte for byte that of the draws as before (T3_TEST_PREPASS_EQUAL=0), render.prepass_equal above 0 (0 as before); CONTROL: T3_TEST_PREPASS_EQUAL=2 (the discards and alpha to coverage dropped under LessEqual) must change the picture; native"
+  },
+  {
     "name": "velocity-objects",
     "script": "tests/velocity-objects.mjs",
     "note": "the GL velocity pass's moved meshes with their previous poses in one texture (one upload a frame, each mesh at its offset) and the target's framebuffer kept (src/render/velocity.c): samples/motion_vectors with its crowd (MV_CROWD=1, 63 meshes in the velocity target: skinned, instanced and plain) reads back the same velocity buffer bit for bit (cw.velocity.hash) and the same picture as the way before (CW_TEST_VELOCITY_LEGACY=1), at frames 75 and 200, and the same again with the whole-scene render the pass used before its own pass (CW_TEST_VELOCITY_SCENE_RENDER=1); CONTROL: camera motion only (CW_TEST_VELOCITY_OBJECTS=0) must change the hash; CONTROL: each mesh reading the texture 4 texels past its own (CW_TEST_VELOCITY_ATLAS_SHIFT=1) must change it. samples/foliage_field with DITHER fades under a dollying camera: the meshes drawn into the velocity target the same as with no grass (FOL_NOGRASS=1; the cells only rescale their instances); CONTROL: CW_TEST_VELOCITY_SCALE_ONLY=0 draws cells and changes the buffer; native GL"

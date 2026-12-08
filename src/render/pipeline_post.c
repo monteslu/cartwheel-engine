@@ -242,6 +242,9 @@ static void prepass_exec(cw_pass_ctx *ctx, void *u) {
 #ifdef T3_PREPASS_LOADED
 static int32_t prepass_loaded_draws; /* render.prepass_loaded: the last scene render's colour draws over the prepass's depth with none written */
 #endif
+#ifdef T3_PREPASS_EQUAL
+static int32_t prepass_equal_draws; /* render.prepass_equal: of those, the draws made without their discards, tested depth EQUAL */
+#endif
 #ifdef T3_TRIANGLE_CULL
 extern int cw__test_tricull; /* pipeline.c: pipeline_test triangle_cull */
 static int32_t tricull_draws; /* render.triangle_cull_draws: the last scene render's draws from three.c's culled triangle lists */
@@ -284,6 +287,11 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
   static bool pl_field;
   if (!pl_field) pl_field = true, cw_debug_i32("render.prepass_loaded", &prepass_loaded_draws);
   prepass_loaded_draws = (int32_t)t3_renderer_info(r)->prepass_loaded;
+#endif
+#ifdef T3_PREPASS_EQUAL
+  static bool pe_field;
+  if (!pe_field) pe_field = true, cw_debug_i32("render.prepass_equal", &prepass_equal_draws);
+  prepass_equal_draws = (int32_t)t3_renderer_info(r)->prepass_equal;
 #endif
 #ifdef T3_TRIANGLE_CULL
   static bool tc_field;
