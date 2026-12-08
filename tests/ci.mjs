@@ -26,11 +26,13 @@
 // CW_CI_ONLY=a,b: only these gates of the share (a loop over a few gates); CW_CI_GATE: a stand-in for
 // tests/gate.mjs (tests/ci-watchdog.mjs), CW_CI_LIMIT_S every gate's limit.
 import { runWatched } from '../tools/lib/gate-watchdog.mjs';
+import { exitSafe } from '../tools/lib/node-exit.mjs';
 import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+exitSafe(); // no process.exit deadlock in this process or any it starts (tools/lib/node-exit.mjs)
 if (process.env.CW_TEST_GPU !== 'software') {
   console.error('tests/ci.mjs runs on software rendering only: set CW_TEST_GPU=software');
   process.exit(2);
@@ -186,8 +188,13 @@ if (list) {
 const UNMEASURED_LIMIT_S = 3600;
 const limitFor = (t) => (t === undefined ? UNMEASURED_LIMIT_S : Math.round(300 + 4 * t));
 const only = process.env.CW_CI_ONLY ? new Set(process.env.CW_CI_ONLY.split(',')) : null;
+// CW_CI_DEADLINE_S counts from CW_CI_JOB_T0 (the job's start, epoch seconds, set by its first step) when it is set, else
+// from now: a slow setup (apt-get once took 43 of the job's 90 minutes) leaves the gates less time, never more than the
+// job has, so a share runs out of time as a named failure here and not as a cancel at the job's limit
 const deadlineS = +(process.env.CW_CI_DEADLINE_S || 0);
-const deadline = deadlineS ? Date.now() + deadlineS * 1000 : 0;
+const deadlineFrom = process.env.CW_CI_JOB_T0 ? +process.env.CW_CI_JOB_T0 * 1000 : Date.now();
+const deadline = deadlineS ? deadlineFrom + deadlineS * 1000 : 0;
+if (deadline && process.env.CW_CI_JOB_T0) console.log(`ci: the share's deadline is ${Math.round((deadline - Date.now()) / 1000)} s from now (CW_CI_DEADLINE_S ${deadlineS} from the job's start)`);
 const retryHung = process.env.CW_CI_RETRY_HUNG !== '0';
 const reportDir = join(ROOT, 'out', 'ci-watchdog');
 const gateScript = process.env.CW_CI_GATE || join(ROOT, 'tests/gate.mjs');

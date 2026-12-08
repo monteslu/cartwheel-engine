@@ -10,7 +10,7 @@
 //   - hang every time: the gate FAILs by name after two tries, the share fails;
 //   - an ordinary failure is not retried;
 //   - out of the share's time (CW_CI_DEADLINE_S): the gate in flight FAILs by name and the gate after it is named as
-//     never reached.
+//     never reached; the time counts from the job's start (CW_CI_JOB_T0) when CI gives it, so a slow setup shortens it.
 //   CONTROL: no watchdog (CW_TEST_CI_WATCHDOG_OFF=1): the hung share does not end on its own (killed from here after
 //   15 s), so the first check must fail.
 //   node tests/ci-watchdog.mjs
@@ -49,7 +49,7 @@ function ci(env, killAfterMs = 120000) {
   return new Promise((res) => {
     const p = spawn('node', [join(ROOT, 'tests/ci.mjs'), 'gl'], {
       // (GITHUB_ACTIONS left out: the stand-in's hangs must not become warnings and errors on the real run)
-      env: { ...process.env, GITHUB_ACTIONS: '', CW_CI_DEADLINE_S: '', CW_TEST_GPU: 'software', CW_CI_GATE: fileURLToPath(import.meta.url), CW_WATCHDOG_STANDIN: '1', CW_CI_LIMIT_S: '3',
+      env: { ...process.env, GITHUB_ACTIONS: '', CW_CI_DEADLINE_S: '', CW_CI_JOB_T0: '', CW_TEST_GPU: 'software', CW_CI_GATE: fileURLToPath(import.meta.url), CW_WATCHDOG_STANDIN: '1', CW_CI_LIMIT_S: '3',
         CW_CI_EVIDENCE: '0', ...env }, // (no evidence kept: the stand-in's failures are not the real run's)
       stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '';
@@ -101,6 +101,16 @@ check(plain.code === 1 && !/RETRY|HANG/.test(plain.out), 'an ordinary failure fa
 const late = await ci({ CW_WATCHDOG_MODE: 'hang-first', CW_WATCHDOG_FIRST: 'shell-start-second', CW_CI_ONLY: 'shell-start-second,input-players', CW_CI_LIMIT_S: '60', CW_CI_DEADLINE_S: '4' });
 check(late.code === 1 && /^FAIL shell-start-second \[GL\]: the share ran out of its time/m.test(late.out) && /never reached: input-players \[GL\]/.test(late.out),
   'out of the share\'s time: the gate in flight fails by name and the next is named as never reached', late.out);
+for (const p of leftovers()) { try { process.kill(+p, 'SIGKILL'); } catch {} }
+
+// the deadline counts from the job's start (CW_CI_JOB_T0): a job whose setup took 10 of its 12 s has 2 s for its gates,
+// so the first gate (hanging) is stopped at that, not at 12 s from the share's start
+const setupT0 = Math.floor(Date.now() / 1000) - 10;
+const slow = await ci({ CW_WATCHDOG_MODE: 'hang-first', CW_WATCHDOG_FIRST: 'shell-start-second', CW_CI_ONLY: 'shell-start-second,input-players', CW_CI_LIMIT_S: '60',
+  CW_CI_DEADLINE_S: '12', CW_CI_JOB_T0: String(setupT0) });
+const slowS = +(/^HANG shell-start-second \[GL\]: the share ran out of time \(CW_CI_DEADLINE_S\) after (\d+) s/m.exec(slow.out)?.[1] ?? NaN);
+check(slow.code === 1 && slowS <= 4 && /never reached: input-players \[GL\]/.test(slow.out),
+  `a slow setup: the deadline counts from the job's start (CW_CI_JOB_T0), the hung gate stopped after ${slowS} s (at most 4, not 12)`, slow.out);
 for (const p of leftovers()) { try { process.kill(+p, 'SIGKILL'); } catch {} }
 
 console.log(fail ? `FAIL ci-watchdog (${fail})` : 'ok   ci-watchdog');

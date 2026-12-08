@@ -82,6 +82,9 @@ jobs:
         # gates under the 90 min limit (at least 25% headroom for a slower runner)
         part: [gl-1of14, gl-2of14, gl-3of14, gl-4of14, gl-5of14, gl-6of14, gl-7of14, gl-8of14, gl-9of14, gl-10of14, gl-11of14, gl-12of14, gl-13of14, gl-14of14, webgpu-1of8, webgpu-2of8, webgpu-3of8, webgpu-4of8, webgpu-5of8, webgpu-6of8, webgpu-7of8, webgpu-8of8]
     steps:
+      # the gates' deadline (CW_CI_DEADLINE_S) counts from here, so time lost in setup comes out of the gates' share
+      - name: Job start
+        run: echo "CW_CI_JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -125,11 +128,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger
           sudo chmod 0666 /dev/uinput
-      # each gate under a limit scaled to its measured time and the share under CW_CI_DEADLINE_S (79 min, under the
-      # job's 90 with its setup): a hang is dumped (stacks of every process), killed and named, never a silent cancel
+      # each gate under a limit scaled to its measured time and the share under CW_CI_DEADLINE_S (84 min from the job's
+      # start, under its 90, leaving time for a hang's dump and the uploads): a hang is dumped (stacks of every process),
+      # killed and named, never a silent cancel
       - name: Gates (native, software rendering)
         env:
-          CW_CI_DEADLINE_S: 4740
+          CW_CI_DEADLINE_S: 5040
         run: node tests/ci.mjs ${{ matrix.part }}
       # a failed gate's output and the files it wrote (tests/ci.mjs keeps them in out/ci-failed): a failure that a rerun
       # does not show again still leaves its pictures and logs

@@ -32,6 +32,8 @@ import { armGuard } from '../tools/lib/gpu-guard.mjs';
 import { testEnv } from '../tools/lib/wgpu-pin.mjs';
 import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
 import { textFloorProblem, FLOOR_MIN } from '../tools/lib/text-floor.mjs';
+import { exitSafe } from '../tools/lib/node-exit.mjs';
+exitSafe(); // no process.exit deadlock in this process or any it starts (tools/lib/node-exit.mjs)
 if (process.argv.includes('--cpu')) process.env.CW_TEST_GPU = 'software'; // see the header
 await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
 
