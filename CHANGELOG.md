@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.7 (2026-12-08)
+
+### Fixed
+
+- **The web player keeps GL at most 3 frames ahead of the GPU, as WebGPU** (`tools/cwexport/templates/web/player.js`): a fence after each frame, and the next frame waits (yielding to the event loop) for the fence three frames back. WebGL had no limit, so a run without the display's pacing ran ahead until the browser's command queue was full and then waited for all of it at once: Slop New York on a Radeon 780M had a frame of 70 to 115 ms every 15 frames or so (p99 96 ms against WebGPU's 16). With the limit its p99 is 32 ms, its worst frame 41 ms from 115, and the frame callback 8.7 ms from 13.2 (the GPU holds the frame there, so the mean frame stays about the same). Gate `web-gl-pace` (CI): the player's pacing code against a fake WebGL2 context whose GPU is slower than the page stays within 3 frames; its control, the limit off, runs 44 ahead.
+
+### Changed
+
+- three.c v0.187.58 (from v0.187.56): GLES makes fewer GL calls a draw. A texture every program reads from one source (a shadow map, the DFG table, the engine's cluster and cascade textures) has one texture unit for every program, and a uniform block whose bytes another program holds this render (the camera, lights and fog, the engine's lighting values) is read from that program's buffer, so a program change binds neither again. Slop New York's browser route on GL: 7,583 WebGL calls a frame to 4,597, the same pictures.
+
 ## v0.117.6 (2026-12-08)
 
 ### Changed

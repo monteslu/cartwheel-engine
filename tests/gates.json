@@ -1392,6 +1392,11 @@
     "note": "the web export's gamepads: each keeps the pad slot it got when it appeared (the first free one); one going away leaves the others in place"
   },
   {
+    "name": "web-gl-pace",
+    "script": "tests/web-gl-pace.mjs", "webgpu": false,
+    "note": "the web export on WebGL keeps at most 3 frames the GPU has not finished (a fence a frame, the next frame waits for the one three back): player.js's pacing code run against a fake WebGL2 context whose GPU is slower than the page; control: the same code with the limit off runs far ahead"
+  },
+  {
     "name": "input-keys",
     "app": "input_demo",
     "webgpu": true,
