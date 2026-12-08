@@ -261,7 +261,6 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
   bool inl = prepass_inline(ctx);
   if (inl) t3_renderer_set_prepass_layers(r, (uint32_t)ctx->settings->depth_prepass_layers);
 #endif
-#ifdef T3_PREPASS_ENCLOSING
   /* the plain opaque meshes around the camera (a sky box, a sea or ground plane, a room) drawn depth-only first, inside
    * the scene render, those of at most CW_PREPASS_ENCLOSING_TRIANGLES triangles (whose depth-only draw costs next to
    * nothing): the painter sort places such a mesh by its centre, often before the meshes in front of it, so it
@@ -271,7 +270,6 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
   if (enc_env == -2) { const char *e = cw_test_env("CW_TEST_PREPASS_ENCLOSING"); enc_env = e && *e ? atoi(e) : -1; if (enc_env >= 0) cw__test_prepass_enclosing = enc_env; }
   bool enclosing = cw__test_prepass_enclosing > 0 && !prepass_active(ctx, NULL);
   if (enclosing) t3_renderer_set_prepass_enclosing(r, cw__test_prepass_enclosing);
-#endif
 #ifdef T3_PREPASS_LOADED
   /* over the depth prepass's depth (its own pass ran this frame, into this target): the meshes it drew write no depth
    * again, so their fragments can be depth tested before they are shaded, alpha-tested ones too (three.c
@@ -296,9 +294,7 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
 #ifdef T3_PREPASS_LAYERS
   if (inl) t3_renderer_set_prepass_layers(r, 0);
 #endif
-#ifdef T3_PREPASS_ENCLOSING
   if (enclosing) t3_renderer_set_prepass_enclosing(r, 0);
-#endif
 }
 
 static void scene_exec(cw_pass_ctx *ctx, void *u) {
