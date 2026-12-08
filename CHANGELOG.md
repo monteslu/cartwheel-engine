@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.9 (2026-12-08)
+
+### Changed
+
+Every change below draws the same pictures, byte for byte.
+
+- **Clustered lights find their records with a mask and a shift** (`src/render/froxel.c`, `cluster_part`): the records and items textures are always 1024 texels a row, so a program finds a froxel's record and a light's item with a mask and a shift instead of an integer division and remainder by a width it is not told (on AMD's GPUs some 35 instructions each, their multiplies at a quarter rate: once a fragment, and once a light of the loop).
+- **A scene with no shadowed clustered light draws with the shadowless cluster variant, `clusterns`**: the same light loop without the shadow lookup it never takes, so fewer registers a program (Slop New York's road 96 to 80, a plain standard material 72 to 64 on RADV). Materials switch to and from `cluster` as a shadowed clustered light comes and goes, as `clusteries` does, and the variant closure (`tools/lib/program-closure.mjs`) pairs every clustered state with its `clusterns` twin. Every program table is regenerated: a game's own tables need regenerating too (`node tools/programs.mjs --all-tables`, or its survey). Regeneration adds every clustered state's twin (`cluster` and `clusterns`) even in a table with the variant closure off (`# twins: off` leaves them out) and fails a table that ends without them; gate `programs-twins` checks the checked-in tables (no GPU; control: a lone `cluster` state is reported). `clusterns` programs are not given the shadow atlas they do not read.
+- **TAA reads its taps as texel loads** (`src/render/pipeline_post.c`): the pixel's own colour, its 3x3 neighbourhood, the nearest depth of the 3x3 and the velocity there, at texel centres. Ember Throne natively on a Radeon 780M at 1920 x 1080 High: the GL TAA pass 1.105 to 0.982 ms in the wood, 1.015 to 0.932 at the start. Gate `taa-taps` (control: the loads a pixel off).
+- **WebGPU draws the sun disk in the pipeline's open render pass** (`src/render/sky.c`) instead of a render pass of its own. Gate `sky-sun-pass` (control: no disk).
+- **WebGPU uploads the previous poses of moved meshes in one texture a frame, as GL does** (`src/render/velocity.c`): the velocity pass's moved meshes read one atlas instead of a texture each (87 uploads a frame in Ember Throne's wood). Gate `velocity-objects` on WebGPU (control: the atlas read a texel off).
+
 ## v0.117.8 (2026-12-08)
 
 ### Fixed
