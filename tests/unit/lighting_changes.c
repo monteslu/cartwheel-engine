@@ -109,7 +109,7 @@ static void frame_hook(cw_tree *t, double dt, void *u) {
     }
     if (st.cascades != 2) cascades_bad++;
     if (swapped && remark < 0) {
-      remark = cw_shading_has(swapped, "cluster") && cw_shading_has(swapped, "csm");
+      remark = (cw_shading_has(swapped, "cluster") || cw_shading_has(swapped, "clusterns")) && cw_shading_has(swapped, "csm");
       if (!remark) cw_error("lighting_changes: the swapped-in material carries no shading parts");
     }
   }

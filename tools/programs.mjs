@@ -92,7 +92,7 @@ import { enterGpuSandbox } from './lib/gpu-sandbox.mjs';
 import { testEnv, wgpuPin } from './lib/wgpu-pin.mjs';
 import { checkWgsl } from './lib/wgsl-check.mjs';
 import { tableStamp } from './lib/program-sources.mjs';
-import { closure, featureOrder } from './lib/program-closure.mjs';
+import { closure, featureOrder, twins } from './lib/program-closure.mjs';
 import { sceneEnvs, sceneLabel, surveyTree } from './lib/programs-args.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -250,7 +250,7 @@ function closureOf(manifest) {
 // any. Over the bound it fails, naming the counts: an app with that many materials and environments sets its own.
 function addClosureStates(manifest, logs) {
   const { on, max } = closureOf(manifest);
-  if (!on) return false;
+  if (!on) { addTwinStates(manifest, logs); return false; }
   const text = existsSync(manifest) ? readFileSync(manifest, 'utf8') : '';
   const have = statesOf(manifest);
   const fromLogs = [...new Set(logs.flatMap((l) => statesOf(l)))].filter((s) => !have.includes(s));
@@ -269,6 +269,21 @@ function addClosureStates(manifest, logs) {
   }
   console.log(`${basename(manifest)}: variant closure of ${c.materials} materials in ${c.environments} environments: +${c.add.length} state(s)`);
   return true;
+}
+// A closure-off table still takes each clustered state's twin (tools/lib/program-closure.mjs twins): the engine switches a
+// scene between "cluster" and "clusterns" at run time, so a table with one draws nothing when the other is asked for.
+// The twins go under a "# closure" line (a capture that fails is skipped as a closure state is); "# twins: off" leaves them out.
+function addTwinStates(manifest, logs) {
+  const text = existsSync(manifest) ? readFileSync(manifest, 'utf8') : '';
+  if (/^#\s*twins:\s*off\b/m.test(text)) return;
+  const have = statesOf(manifest);
+  const fromLogs = [...new Set(logs.flatMap((l) => statesOf(l)))].filter((s) => !have.includes(s));
+  const states = [...have, ...fromLogs];
+  if (!states.length) return;
+  const add = twins(states, featureOrder(readFileSync(join(THREE, 'src', 'gen', 'programs.h'), 'utf8')));
+  if (!add.length) return;
+  writeFileSync(manifest, text.replace(/\n?$/, '\n') + `# closure (tools/programs.mjs): ${add.length} clustered twin state(s) (cluster and clusterns, the closure being off)\n` + add.join('\n') + '\n');
+  console.log(`${basename(manifest)}: closure off, ${add.length} clustered twin state(s) added`);
 }
 // A closure block of a manifest: the states under a "# closure (tools/programs.mjs)" line, up to the next comment line
 // (a regeneration writes the states it merges from runs under a "# surveyed" line).
@@ -383,6 +398,12 @@ function regenerate(manifest, logs = []) {
     console.error(`${name}: closure state ${f.state} SKIPPED: ${why}`);
     skipped.push({ state: f.state, why });
     skipClosureState(manifest, f.state, why);
+  }
+  // every clustered state with its twin (a twin whose capture failed was skipped above): a table that draws one and
+  // lacks the other skips every lit draw the moment the scene switches (tests/programs-twins.mjs checks the checked-in tables)
+  if (!/^#\s*twins:\s*off\b/m.test(readFileSync(manifest, 'utf8'))) {
+    const lack = twins(statesOf(manifest), featureOrder(readFileSync(join(THREE, 'src', 'gen', 'programs.h'), 'utf8')));
+    if (lack.length) throw new Error(`${name}: ${lack.length} clustered state(s) without their twin (cluster and clusterns are one scene's, switched at run time):\n  ${lack.join('\n  ')}`);
   }
   if (skipped.length) reportSkipped(name, skipped);
   // the captures ran on a mock GPU, which takes any WGSL: compile each WebGPU program with Dawn's own compiler

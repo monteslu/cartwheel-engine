@@ -8,3 +8,8 @@ depth+xcluster_csm_plain
 standard+l0001+xcluster_csm_plain
 standard+l0001+xplain
 standard+l1110+xplain
+# closure (tools/programs.mjs): 4 clustered twin state(s) (cluster and clusterns, the closure being off)
+depth+xclusterns_csm
+depth+xclusterns_csm_plain
+standard+l0001+xclusterns_csm_plain
+standard+l0301+xclusterns_csm

@@ -291,6 +291,7 @@
   "post-bloom": 6,
   "procedural-color": 6,
   "programs-closure-skip": 6,
+  "programs-twins": 1,
   "quality-unit": 6,
   "shell-settings-save": 6,
   "tiles2d": 6,

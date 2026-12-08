@@ -410,8 +410,7 @@ static t3_texture *capture_lights(lighting *L, const t3_camera *cam) {
   e->tex->version++;
   return e->tex;
 }
-static void fill_cluster(t3_extension_ctx *c, void *user) {
-  lighting *L = user;
+static void fill_cluster_part(t3_extension_ctx *c, lighting *L, bool shadows) {
   const t3_camera *cam = L->capture && L->light_tex ? t3_extension_camera(c) : NULL;
   if (cam) {
     /* a capture's camera: its own view space, every light in one cluster */
@@ -423,7 +422,7 @@ static void fill_cluster(t3_extension_ctx *c, void *user) {
     cw_ext_texture(c, "clusterLights", lt);
     cw_ext_texture(c, "clusterRecords", L->cap_rec);
     cw_ext_texture(c, "clusterItems", L->cap_items);
-    cw_ext_texture(c, "clusterShadows", L->shadow_tex);
+    if (shadows) cw_ext_texture(c, "clusterShadows", L->shadow_tex);
     return;
   }
   if (L->lv_n > 1) { /* one-pass split screen: the draw's view */
@@ -441,7 +440,7 @@ static void fill_cluster(t3_extension_ctx *c, void *user) {
         cw_ext_texture(c, "clusterLights", v->light_tex);
         cw_ext_texture(c, "clusterRecords", v->rec_tex);
         cw_ext_texture(c, "clusterItems", v->item_tex);
-        cw_ext_texture(c, "clusterShadows", L->shadow_tex);
+        if (shadows) cw_ext_texture(c, "clusterShadows", L->shadow_tex);
         if (L->ies_tex) cw_ext_texture(c, "clusterIes", L->ies_tex);
         return;
       }
@@ -451,9 +450,13 @@ static void fill_cluster(t3_extension_ctx *c, void *user) {
   cw_ext_texture(c, "clusterLights", L->light_tex);
   cw_ext_texture(c, "clusterRecords", L->rec_tex);
   cw_ext_texture(c, "clusterItems", L->item_tex);
-  cw_ext_texture(c, "clusterShadows", L->shadow_tex);
+  if (shadows) cw_ext_texture(c, "clusterShadows", L->shadow_tex);
   if (L->ies_tex) cw_ext_texture(c, "clusterIes", L->ies_tex); /* (the clusteries program alone samples it) */
 }
+
+static void fill_cluster(t3_extension_ctx *c, void *user) { fill_cluster_part(c, user, true); }
+/* clusterns: the same values without the shadow atlas, which its programs do not read */
+static void fill_clusterns(t3_extension_ctx *c, void *user) { fill_cluster_part(c, user, false); }
 static void fill_plain(t3_extension_ctx *c, void *user) {
   (void)c;
   (void)user;
@@ -925,12 +928,12 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
       cw_shading_part(ctx->renderer, "csm", fill_csm_draw, L);
       cw__shading_part_render(ctx->renderer, PART, fill_cluster, L);
       cw__shading_part_render(ctx->renderer, PART_IES, fill_cluster, L);
-      cw__shading_part_render(ctx->renderer, PART_NS, fill_cluster, L);
+      cw__shading_part_render(ctx->renderer, PART_NS, fill_clusterns, L);
       cw__shading_part_render(ctx->renderer, "csm", fill_csm_render, L);
     } else {
       cw_shading_part(ctx->renderer, PART, fill_cluster, L);
       cw_shading_part(ctx->renderer, PART_IES, fill_cluster, L);
-      cw_shading_part(ctx->renderer, PART_NS, fill_cluster, L);
+      cw_shading_part(ctx->renderer, PART_NS, fill_clusterns, L);
       cw_shading_part(ctx->renderer, "csm", fill_csm, L);
     }
     L->hooked = ctx->renderer;

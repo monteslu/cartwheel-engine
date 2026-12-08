@@ -168,3 +168,21 @@ export function featureOrder(src) {
   if (!m) throw new Error('T3_GEN_FEATURE_NAMES not found in programs.h');
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 }
+
+/** Each state's clustered-light twin ("cluster" <-> "clusterns") that `states` lacks. Not a guess like the closure's
+ * variants: the engine switches a scene's lit materials between the two as its one shadowed clustered light comes and
+ * goes (src/render/lighting.c), so a table with either needs the other; regeneration adds them even where the closure
+ * is off (a manifest line "# twins: off" leaves them out). */
+export function twins(states, order) {
+  const twin = { cluster: 'clusterns', clusterns: 'cluster' };
+  const have = new Set(states);
+  const add = new Set();
+  for (const s of states) {
+    const st = parseState(s);
+    const p = st.parts.find((q) => twin[q]);
+    if (!p) continue;
+    const name = stateName({ ...st, parts: st.parts.map((q) => (q === p ? twin[p] : q)) }, order);
+    if (!have.has(name)) add.add(name);
+  }
+  return [...add].sort();
+}
