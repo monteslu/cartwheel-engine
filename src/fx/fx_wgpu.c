@@ -574,6 +574,27 @@ float cw__wg_half(uint16_t h) {
 
 uint32_t cw__wg_readback_count(const cw__wg_readback *r) { return r ? r->delivered : 0; }
 
+void cw__wgpu_process_events(void);   /* platform/gpu.c */
+bool cw__wg_readback_wait(cw__wg_readback *r) {
+#if CW_CART
+  (void)r;
+  return false;
+#else
+  if (!r) return false;
+  bool mapping = false;
+  for (int i = 0; i < r->n; i++) mapping |= r->slots[i].state == RB_MAPPING;
+  if (!mapping) return false;
+  cw__wgpu_wait_idle();   /* (the copies are done; their maps complete as events are processed) */
+  for (int k = 0; k < 10000; k++) {
+    cw__wgpu_process_events();
+    mapping = false;
+    for (int i = 0; i < r->n; i++) mapping |= r->slots[i].state == RB_MAPPING;
+    if (!mapping) break;
+  }
+  return true;
+#endif
+}
+
 cw__wg_readback *cw__wg_readback_new_fifo(size_t bytes, int slots, const char *label) {
   cw__wg_readback *r = cw__wg_readback_new(bytes, slots, label);
   r->fifo = true;

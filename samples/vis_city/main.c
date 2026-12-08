@@ -44,7 +44,7 @@
  * host).
  *
  * Debug state: city.meshes, city.visible, city.frustum, city.occluded,
- * city.portal, city.distance, city.queries, city.lod (4 counts),
+ * city.portal, city.distance, city.queries, city.cull_hash (every frame's counts folded), city.lod (4 counts),
  * city.impostors, city.rooms_visible, city.draws (three.c draw calls),
  * city.tick, and timings (reported, never compared): city.frame_ms,
  * city.cpu_ms (update start to a GPU sync after the frame), city.cull_ms,
@@ -79,6 +79,9 @@ static cw_tree *tree;
 static cw_node world, cam, mgr;
 static cw_rng rng;
 static uint32_t tick;
+/* every frame's visible, occluded and query counts folded together: the whole walk's culling, so a run that culls one
+ * mesh differently on any frame differs here (city.visible and city.occluded are the last frame's alone) */
+static uint32_t cull_hash = 2166136261u;
 static int32_t meshes, visible, frustum, occluded, portal, distance, queries, lod[4], impostors, rooms_vis, draws;
 static float frame_ms, cpu_ms, cull_ms, draws_avg, visible_avg, tris_k, gpu_ms;
 static double sum_draws, sum_visible;
@@ -319,6 +322,7 @@ static void init(void *u) {
   cw_debug_i32("city.portal", &portal);
   cw_debug_i32("city.distance", &distance);
   cw_debug_i32("city.queries", &queries);
+  cw_debug_u32("city.cull_hash", &cull_hash);
   cw_debug_field("city.lod", lod, CW_DBG_I32, 4);
   cw_debug_i32("city.impostors", &impostors);
   cw_debug_i32("city.rooms_visible", &rooms_vis);
@@ -453,6 +457,11 @@ static void render(void *u, double a) {
   static_meshes = st.static_meshes;
   late_total += st.queries_late;
   for (int k = 0; k < 4; k++) lod[k] = st.lod_counts[k];
+  {
+    const int32_t v[3] = { visible, occluded, queries };
+    const uint8_t *b = (const uint8_t *)v;
+    for (size_t k = 0; k < sizeof v; k++) cull_hash = (cull_hash ^ b[k]) * 16777619u;
+  }
   impostors = st.impostors;
   rooms_vis = st.rooms_visible;
   cull_ms = st.cull_ms;

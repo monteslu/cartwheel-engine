@@ -151,6 +151,10 @@ const void *cw__wg_readback_latest(cw__wg_readback *r, uint64_t *tag);
  * oldest delivered result (bytes) to out; false when none is waiting. */
 cw__wg_readback *cw__wg_readback_new_fifo(size_t bytes, int slots, const char *label);
 bool cw__wg_readback_take(cw__wg_readback *r, void *out, uint64_t *tag);
+/* Native: wait until every result already being mapped (requested in an earlier frame) is delivered, so a reader that
+ * must see the last frame's answer, as a GL read that waits does, sees it; true when one was waited for. Carts never
+ * wait (their results arrive between frames). */
+bool cw__wg_readback_wait(cw__wg_readback *r);
 /* results delivered so far / requests made */
 uint32_t cw__wg_readback_count(const cw__wg_readback *r);
 /* map everything requested this frame: called by the device module at the

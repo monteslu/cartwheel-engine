@@ -9680,7 +9680,7 @@
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "GPU occlusion queries on bounding boxes (one frame of latency, never pops)."
+     "doc": "GPU occlusion queries on bounding boxes (occlusion_latency frames of latency, never pops)."
     },
     {
      "name": "occlusion_wait",
@@ -9688,7 +9688,7 @@
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "Read every query result at the next frame, waiting if needed (same counts on every host)."
+     "doc": "Wait for the query answers due each frame when the GPU is behind (natively; the same counts on every host)."
     },
     {
      "name": "occlusion_margin",
@@ -9707,6 +9707,16 @@
      "stored": true,
      "readonly": false,
      "doc": "Visible meshes are re-queried every this many frames (staggered)."
+    },
+    {
+     "name": "occlusion_latency",
+     "type": "int",
+     "default": "2",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 3,
+     "doc": "Frames from a query to the frame that uses its answer, the same on every backend: a frame uses the answers of the queries issued this many frames before, and an answer not back by then counts as visible (with occlusion_wait it is waited for). So the culled set follows the scene, not the GPU's timing."
     },
     {
      "name": "occlusion_requery_occluded",

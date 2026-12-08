@@ -159,7 +159,7 @@ energy = 4.39823
 [node name="Vis" parent="." type="VisibilityManager"]
 occlusion_cull = true
 occlusion_margin = 0.02
-occlusion_wait = false
+occlusion_wait = true
 impostors = false
 lod = false
 

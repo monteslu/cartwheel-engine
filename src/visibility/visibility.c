@@ -27,7 +27,7 @@
 typedef struct vis_manager {
   bool frustum_cull, occlusion_cull, occlusion_wait, portals, lod, impostors;
   float occlusion_margin;
-  int occlusion_interval, occlusion_requery_occluded;
+  int occlusion_interval, occlusion_requery_occluded, occlusion_latency;
   bool occlusion_guard;
   float lod_error_px, shadow_distance;
   bool cull_held_casters;
@@ -94,6 +94,7 @@ typedef struct vrec {
   /* occlusion */
   GLuint q;
   bool q_pending, occluded;
+  int8_t q_res;   /* WebGPU: the pending query's answer when it came back before its frame (-1: not yet; 0 visible, 1 hidden) */
   uint64_t q_frame;
 } vrec;
 
@@ -866,20 +867,27 @@ static void fade_draw(vis_state *s, cw_pass_ctx *ctx) {
 }
 
 #if CW_WGPU
-static void read_queries_wgpu(vis_state *s, bool wait);
+static void read_queries_wgpu(vis_state *s, bool wait, int latency);
 #endif
 
-/* read last frame's query results */
-static void read_queries(vis_state *s, bool wait) {
+/* the answers of the queries issued occlusion_latency frames ago: each one is used at exactly that frame on every backend,
+ * an answer not back by then counts as visible and is dropped (with wait: waited for), so which meshes are culled
+ * follows the scene and not the GPU's timing. (Before, an answer was taken whenever it came back, up to two frames
+ * late, and a mesh with an answer pending was not queried again: GL, which waits, and WebGPU, whose answers come back
+ * when the GPU gets to them, culled different meshes; vis-city-check's counts split on lavapipe.) */
+static void read_queries(vis_state *s, bool wait, int latency) {
 #if CW_WGPU
   if (cw__wgpu_on()) {
-    read_queries_wgpu(s, wait);
+    read_queries_wgpu(s, wait, latency);
     return;
   }
 #endif
+  /* CW_TEST_VIS_LATENCY_SPLIT=1: GL one frame whatever the setting, WebGPU the setting (vis-city-check's control: the two
+   * backends' culling must then differ on some frame of the walk) */
+  if (cw_test_env("CW_TEST_VIS_LATENCY_SPLIT")) latency = 1; /* (asked each frame: the first frame has no test env yet) */
   for (int i = 0; i < s->recs.count; i++) {
     vrec *r = &s->recs.data[i];
-    if (!r->q_pending) continue;
+    if (!r->q_pending || s->frame - r->q_frame < (uint64_t)latency) continue;
     GLuint avail = 0, samples = 1;
     glGetQueryObjectuiv(r->q, GL_QUERY_RESULT_AVAILABLE, &avail);
 #if !defined(__wasm__)
@@ -887,17 +895,15 @@ static void read_queries(vis_state *s, bool wait) {
 #else
     (void)wait;
 #endif
+    r->q_pending = false;
     if (avail) {
       glGetQueryObjectuiv(r->q, GL_QUERY_RESULT, &samples);
-      r->q_pending = false;
       r->occluded = samples == 0;
       s->stats.query_latency = (int)(s->frame - r->q_frame);
     } else {
+      /* late: visible, the answer dropped (the query object is asked again when the mesh is) */
       s->stats.queries_late++;
-      /* late: in wait mode (a host whose results only arrive between
-       * frames) at once, otherwise after two frames, it counts as visible
-       * until the answer comes */
-      if (wait || s->frame - r->q_frame > 2) r->occluded = false;
+      r->occluded = false;
     }
   }
 }
@@ -1148,7 +1154,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   else if (mg->cull_held_casters && shadows) keep_casters = true;
 
   /* occlusion results from the frame before */
-  if (mg->occlusion_cull) read_queries(s, mg->occlusion_wait);
+  if (mg->occlusion_cull) read_queries(s, mg->occlusion_wait, CW_CLAMP(mg->occlusion_latency, 1, 3));
 
   /* portals */
   bool use_rooms = mg->portals && s->rooms.count > 0;
@@ -1371,6 +1377,26 @@ static bool queries_active(const cw_pass_ctx *ctx, void *u) {
 static void queries_exec_wgpu(cw_pass_ctx *ctx, vis_state *s);
 #endif
 
+/* GL's query target: ANY_SAMPLES_PASSED, the exact answer WebGPU's occlusion queries give (a sample passed or not), so
+ * both backends cull the same meshes. ANY_SAMPLES_PASSED_CONSERVATIVE lets the driver answer "passed" for a box none of
+ * whose samples pass. CW_TEST_VIS_QUERY_CONSERVATIVE=1: the conservative query, as before */
+static GLenum vis_query_target(void) {
+  return cw_test_env("CW_TEST_VIS_QUERY_CONSERVATIVE") ? GL_ANY_SAMPLES_PASSED_CONSERVATIVE : GL_ANY_SAMPLES_PASSED;
+}
+/* llvmpipe (Mesa's software GL) can answer "a sample passed" for an occlusion query whose box has no fragment passing
+ * when the query is binned in the same scene as the frame's opaque draws: on vis-city-check one box at tick 654 came back
+ * passed on GL, though the same box drawn with colour there writes no pixel and the same query after a flush says none
+ * (WebGPU, whose queries run in a render pass of their own, says none). So on llvmpipe the opaque draws are flushed to
+ * the rasterizer before the query boxes (glFlush: nothing waits). CW_TEST_VIS_NO_QUERY_FLUSH=1: no flush (vis-city-check's
+ * control, which must split GL's culling from WebGPU's) */
+static bool query_flush(void) {
+  static int llvmpipe = -1;
+  if (llvmpipe < 0) {
+    const char *rn = (const char *)glGetString(GL_RENDERER);
+    llvmpipe = rn && strstr(rn, "llvmpipe");
+  }
+  return llvmpipe && !cw_test_env("CW_TEST_VIS_NO_QUERY_FLUSH");
+}
 static void queries_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   vis_state *s = vstate(ctx->tree);
@@ -1388,6 +1414,7 @@ static void queries_exec(cw_pass_ctx *ctx, void *u) {
   t3_mat4 view, vp;
   t3_mat4_invert(&view, &ctx->camera->base.matrix_world);
   t3_mat4_multiply(&vp, &ctx->camera->projection_matrix, &view);
+  if (query_flush()) glFlush();
   glUniformMatrix4fv(lvp, 1, GL_FALSE, vp.e);
   glBindVertexArray(s->box_vao);
   glEnable(GL_DEPTH_TEST);
@@ -1403,9 +1430,9 @@ static void queries_exec(cw_pass_ctx *ctx, void *u) {
     float m = query_margin(s, r);
     glUniform3f(lmn, r->bmin[0] - m, r->bmin[1] - m, r->bmin[2] - m);
     glUniform3f(lmx, r->bmax[0] + m, r->bmax[1] + m, r->bmax[2] + m);
-    glBeginQuery(GL_ANY_SAMPLES_PASSED_CONSERVATIVE, r->q);
+    glBeginQuery(vis_query_target(), r->q);
     glDrawArrays(GL_TRIANGLES, 0, 36);
-    glEndQuery(GL_ANY_SAMPLES_PASSED_CONSERVATIVE);
+    glEndQuery(vis_query_target());
     r->q_pending = true;
     r->q_frame = s->frame;
     n++;
@@ -1418,16 +1445,19 @@ static void queries_exec(cw_pass_ctx *ctx, void *u) {
 
 #if CW_WGPU
 /* ── occlusion queries on WebGPU ──────────────────────────────────────
- * One occlusion query set; each frame the boxes that want a query are drawn
- * depth-tested (no depth writes, no colour) against the scene depth in one
- * render pass, the set is resolved into a buffer and read back
+ * Occlusion query sets of at most 4096 queries (WebGPU's limit), room for a
+ * query per record; each frame the boxes that want a query are drawn
+ * depth-tested (no depth writes, no colour) against the scene depth, a
+ * render pass per set, the sets are resolved into a buffer and read back
  * asynchronously. A result names the frame it was made in; read_queries
  * applies it to the records queried that frame (results arrive a frame or
  * more late, as GL's do: late = visible after two frames, at once in wait
  * mode; a result that never arrives also leaves its records visible). */
 #define WQ_PEND 8
+#define WQ_SET_MAX 4096 /* WebGPU's largest query set */
 typedef struct vis_wq {
-  WGPUQuerySet set;
+  WGPUQuerySet *sets; /* ceil(cap / WQ_SET_MAX) sets: a frame's queries run in a pass per set */
+  int nsets;
   WGPUBuffer resolve, ubo, vbo;
   int cap;
   cw__wg_readback *rb;
@@ -1445,7 +1475,8 @@ static void wq_reset(vis_wq *q) {
 
 static void wq_free(vis_wq *q) {
   if (!q) return;
-  if (q->set) wgpuQuerySetRelease(q->set);
+  for (int i = 0; i < q->nsets; i++) wgpuQuerySetRelease(q->sets[i]);
+  cw_free(q->sets);
   if (q->resolve) wgpuBufferRelease(q->resolve);
   if (q->ubo) wgpuBufferRelease(q->ubo);
   if (q->vbo) wgpuBufferRelease(q->vbo);
@@ -1462,9 +1493,9 @@ static const char WGSL_QBOX[] =
     "@vertex fn vs(@location(0) a: vec3f) -> @builtin(position) vec4f {\n"
     "  return cw_clip(u.vp * vec4f(mix(u.mn.xyz, u.mx.xyz, a), 1.0), u.mn.w); }\n";
 
-static void read_queries_wgpu(vis_state *s, bool wait) {
+/* the answers that came back, kept on their meshes until their frame (q_res) */
+static void take_queries_wgpu(vis_state *s, uint64_t *res) {
   vis_wq *q = s->wq;
-  uint64_t *res = q && q->rb ? cw_frame_alloc((size_t)q->cap * 8) : NULL;
   uint64_t tag;
   while (res && cw__wg_readback_take(q->rb, res, &tag)) {
     {
@@ -1474,20 +1505,38 @@ static void read_queries_wgpu(vis_state *s, bool wait) {
           int ri = q->pend[p].recs[k];
           if (ri >= s->recs.count) continue;
           vrec *r = &s->recs.data[ri];
-          if (!r->q_pending || r->q_frame != tag) continue;
-          r->q_pending = false;
-          r->occluded = res[k] == 0;
-          s->stats.query_latency = (int)(s->frame - r->q_frame);
+          if (!r->q_pending || r->q_frame != tag) continue;   /* (an answer dropped as late: ignored) */
+          r->q_res = res[k] == 0 ? 1 : 0;
         }
         q->pend[p].n = 0;
       }
     }
   }
+}
+static void read_queries_wgpu(vis_state *s, bool wait, int latency) {
+  vis_wq *q = s->wq;
+  uint64_t *res = q && q->rb ? cw_frame_alloc((size_t)q->cap * 8) : NULL;
+  take_queries_wgpu(s, res);
+  if (wait && res) {
+    /* the answers due this frame waited for (natively; a cart's come back between frames) */
+    bool due = false;
+    for (int i = 0; i < s->recs.count && !due; i++) {
+      const vrec *r = &s->recs.data[i];
+      due = r->q_pending && r->q_res < 0 && s->frame - r->q_frame >= (uint64_t)latency;
+    }
+    if (due && cw__wg_readback_wait(q->rb)) take_queries_wgpu(s, res);
+  }
   for (int i = 0; i < s->recs.count; i++) {
     vrec *r = &s->recs.data[i];
-    if (!r->q_pending) continue;
-    s->stats.queries_late++;
-    if (wait || s->frame - r->q_frame > 2) r->occluded = false;
+    if (!r->q_pending || s->frame - r->q_frame < (uint64_t)latency) continue;
+    r->q_pending = false;
+    if (r->q_res >= 0) {
+      r->occluded = r->q_res == 1;
+      s->stats.query_latency = (int)(s->frame - r->q_frame);
+    } else {
+      s->stats.queries_late++;
+      r->occluded = false;
+    }
   }
 }
 
@@ -1507,15 +1556,22 @@ static void queries_exec_wgpu(cw_pass_ctx *ctx, vis_state *s) {
   vis_wq *q = s->wq;
   WGPUDevice dev = cw__wgpu_device();
   if (q->cap < n) {
+    /* room for every record, not just this frame's queries: a new ring drops the answers on their way back (the meshes
+     * waiting for them count as visible), which GL never does, so it is made again only when records are added */
     int cap = 64;
-    while (cap < n) cap <<= 1;
-    if (q->set) wgpuQuerySetRelease(q->set);
+    while (cap < n || cap < s->recs.count) cap <<= 1;
+    for (int i = 0; i < q->nsets; i++) wgpuQuerySetRelease(q->sets[i]);
+    cw_free(q->sets);
     if (q->resolve) wgpuBufferRelease(q->resolve);
     if (q->ubo) wgpuBufferRelease(q->ubo);
     cw__wg_readback_free(q->rb);
-    WGPUQuerySetDescriptor qd = { .label = CW_WGPU_SV("visibility occlusion"), .type = WGPUQueryType_Occlusion,
-                                  .count = (uint32_t)cap };
-    q->set = wgpuDeviceCreateQuerySet(dev, &qd);
+    q->nsets = (cap + WQ_SET_MAX - 1) / WQ_SET_MAX;
+    q->sets = cw_alloc(sizeof(WGPUQuerySet) * (size_t)q->nsets, CW_MEM_RENDER);
+    for (int i = 0; i < q->nsets; i++) {
+      WGPUQuerySetDescriptor qd = { .label = CW_WGPU_SV("visibility occlusion"), .type = WGPUQueryType_Occlusion,
+                                    .count = (uint32_t)CW_MIN(cap - i * WQ_SET_MAX, WQ_SET_MAX) };
+      q->sets[i] = wgpuDeviceCreateQuerySet(dev, &qd);
+    }
     q->resolve = cw__wg_buffer((size_t)cap * 8, WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc, "occlusion results");
     q->ubo = cw__wg_buffer((size_t)cap * 256, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst, "occlusion boxes");
     q->rb = cw__wg_readback_new_fifo((size_t)cap * 8, 4, "occlusion readback");
@@ -1585,25 +1641,28 @@ static void queries_exec_wgpu(cw_pass_ctx *ctx, vis_state *s) {
     da.stencilLoadOp = WGPULoadOp_Load;
     da.stencilStoreOp = WGPUStoreOp_Store;
   }
-  WGPURenderPassDescriptor rp = { .label = CW_WGPU_SV("occlusion_queries"), .depthStencilAttachment = &da,
-                                  .occlusionQuerySet = q->set };
-  WGPURenderPassEncoder p = wgpuCommandEncoderBeginRenderPass(tg->enc, &rp);
-  wgpuRenderPassEncoderSetViewport(p, 0, 0, (float)tg->w, (float)tg->h, 0, 1);
-  wgpuRenderPassEncoderSetPipeline(p, q->pipe);
-  wgpuRenderPassEncoderSetVertexBuffer(p, 0, q->vbo, 0, WGPU_WHOLE_SIZE);
   cw__wg_entry e = { .buffer = q->ubo, .size = 96 };
   WGPUBindGroup bg = cw__wg_group(q->bgl, &e, 1);
-  for (int i = 0; i < n; i++) {
-    uint32_t off = (uint32_t)(256 * i);
-    wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 1, &off);
-    wgpuRenderPassEncoderBeginOcclusionQuery(p, (uint32_t)i);
-    wgpuRenderPassEncoderDraw(p, 36, 1, 0, 0);
-    wgpuRenderPassEncoderEndOcclusionQuery(p);
+  for (int base = 0, si = 0; base < n; base += WQ_SET_MAX, si++) {
+    int cnt = CW_MIN(n - base, WQ_SET_MAX);
+    WGPURenderPassDescriptor rp = { .label = CW_WGPU_SV("occlusion_queries"), .depthStencilAttachment = &da,
+                                    .occlusionQuerySet = q->sets[si] };
+    WGPURenderPassEncoder p = wgpuCommandEncoderBeginRenderPass(tg->enc, &rp);
+    wgpuRenderPassEncoderSetViewport(p, 0, 0, (float)tg->w, (float)tg->h, 0, 1);
+    wgpuRenderPassEncoderSetPipeline(p, q->pipe);
+    wgpuRenderPassEncoderSetVertexBuffer(p, 0, q->vbo, 0, WGPU_WHOLE_SIZE);
+    for (int i = 0; i < cnt; i++) {
+      uint32_t off = (uint32_t)(256 * (base + i));
+      wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 1, &off);
+      wgpuRenderPassEncoderBeginOcclusionQuery(p, (uint32_t)i);
+      wgpuRenderPassEncoderDraw(p, 36, 1, 0, 0);
+      wgpuRenderPassEncoderEndOcclusionQuery(p);
+    }
+    wgpuRenderPassEncoderEnd(p);
+    wgpuRenderPassEncoderRelease(p);
+    wgpuCommandEncoderResolveQuerySet(tg->enc, q->sets[si], 0, (uint32_t)cnt, q->resolve, (uint64_t)base * 8);
   }
-  wgpuRenderPassEncoderEnd(p);
-  wgpuRenderPassEncoderRelease(p);
   wgpuBindGroupRelease(bg);
-  wgpuCommandEncoderResolveQuerySet(tg->enc, q->set, 0, (uint32_t)n, q->resolve, 0);
   if (!cw__wg_readback_request(q->rb, tg->enc, q->resolve, 0, s->frame)) {
     /* every readback slot is still in flight: no query this frame */
     cw_free(recs);
@@ -1618,6 +1677,7 @@ static void queries_exec_wgpu(cw_pass_ctx *ctx, vis_state *s) {
   for (int i = 0; i < n; i++) {
     vrec *r = &s->recs.data[recs[i]];
     r->q_pending = true;
+    r->q_res = -1;
     r->q_frame = s->frame;
   }
   s->stats.queries = n;
@@ -1764,6 +1824,7 @@ static void mgr_init(cw_node n, void *data) {
   m->occlusion_margin = 0.5f;
   m->occlusion_interval = 4;
   m->occlusion_requery_occluded = 1;
+  m->occlusion_latency = 2;
   m->occlusion_guard = true;
   m->lod_error_px = 1;
   m->shadow_distance = 50;
@@ -1781,10 +1842,11 @@ static const char *const shadow_lod_names[] = { "CAMERA", "FULL", "LIGHT", NULL 
 #define MS(field, ty, doc) CW_PROP_FIELD(vis_manager, field, ty, CW_PROP_EDITOR | CW_PROP_READONLY, doc)
 static const cw_prop mgr_props[] = {
   MF(frustum_cull, CW_T_BOOL, "Frustum culling: a SIMD BVH4 over static meshes, a flat pass over the rest."),
-  MF(occlusion_cull, CW_T_BOOL, "GPU occlusion queries on bounding boxes (one frame of latency, never pops)."),
-  MF(occlusion_wait, CW_T_BOOL, "Read every query result at the next frame, waiting if needed (same counts on every host)."),
+  MF(occlusion_cull, CW_T_BOOL, "GPU occlusion queries on bounding boxes (occlusion_latency frames of latency, never pops)."),
+  MF(occlusion_wait, CW_T_BOOL, "Wait for the query answers due each frame when the GPU is behind (natively; the same counts on every host)."),
   CW_PROP_FIELD_RANGE(vis_manager, occlusion_margin, CW_T_FLOAT, 0, 1e6, "Query boxes grow by this (plus 3 frames of camera motion)."),
   MF(occlusion_interval, CW_T_INT, "Visible meshes are re-queried every this many frames (staggered)."),
+  CW_PROP_FIELD_RANGE(vis_manager, occlusion_latency, CW_T_INT, 1, 3, "Frames from a query to the frame that uses its answer, the same on every backend: a frame uses the answers of the queries issued this many frames before, and an answer not back by then counts as visible (with occlusion_wait it is waited for). So the culled set follows the scene, not the GPU's timing."),
   MF(occlusion_requery_occluded, CW_T_INT, "Occluded meshes are re-queried every this many frames (1: every frame; more saves queries but shows disocclusion late)."),
   MF(occlusion_guard, CW_T_BOOL, "Grow query boxes by the camera's motion and parallax over the latency, and trust no result while the camera brushes an occluder (off: plain one-frame-late queries, which pop)."),
   MF(portals, CW_T_BOOL, "Room3D / Portal3D culling."),

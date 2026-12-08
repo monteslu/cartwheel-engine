@@ -7661,6 +7661,7 @@
       "city.visible",
       "city.frustum",
       "city.occluded",
+      "city.cull_hash",
       "city.portal",
       "city.pop_free"
     ],
@@ -7671,7 +7672,7 @@
     "controlEnv": {
       "VIS_MODE": "naive"
     },
-    "note": "never pops: along the whole walk every frame of the culled city (frustum, occlusion, portals) is compared with the same city in a second tree drawn with no culling: no frame loses a mesh (pop_frames counts frames with more than 64 pixels off by >24). Control: occlusion_guard off (plain one-frame-late queries pop a dozen frames) (pop_frames itself is not compared: Chromium shows one isolated small frame in some runs)"
+    "note": "GL and WebGPU agree on every count: occlusion answers are used at the same latency on both (occlusion_latency; city.cull_hash folds every frame's counts, so a frame that culls one mesh differently anywhere on the walk fails; CW_TEST_VIS_LATENCY_SPLIT=1, GL one frame and WebGPU two, must fail, and so must CW_TEST_VIS_NO_QUERY_FLUSH=1, GL's queries on llvmpipe binned with the opaque draws). never pops: along the whole walk every frame of the culled city (frustum, occlusion, portals) is compared with the same city in a second tree drawn with no culling: no frame loses a mesh (pop_frames counts frames with more than 64 pixels off by >24). Control: occlusion_guard off (plain one-frame-late queries pop a dozen frames) (pop_frames itself is not compared: Chromium shows one isolated small frame in some runs)"
   },
   {
     "name": "vis-city-batch",

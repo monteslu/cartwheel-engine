@@ -12,18 +12,20 @@
  *                       moving ones
  *     occlusion_cull    GPU occlusion queries (ANY_SAMPLES_PASSED_CONSERVATIVE)
  *                       on each candidate's bounding box against the depth the
- *                       scene just drew; results are read a frame later, so a
- *                       frame draws the PREVIOUS frame's visible set. Boxes are
- *                       inflated by occlusion_margin plus the camera's motion
- *                       over the query latency, objects new to the frustum
- *                       start visible, and a result that is late more than
- *                       two frames counts as visible: disocclusion is seen
- *                       before the object is, so nothing pops in. Visible
- *                       objects are re-queried every occlusion_interval frames
+ *                       scene just drew; a frame uses the answers of the
+ *                       queries made occlusion_latency (2) frames before it,
+ *                       on GL and WebGPU alike, and an answer not back by then
+ *                       counts as visible (never a wait in play), so the
+ *                       culled set follows the scene, not the GPU's timing.
+ *                       Boxes are inflated by occlusion_margin plus the
+ *                       camera's motion over the latency, objects new to the
+ *                       frustum start visible: disocclusion is seen before
+ *                       the object is, so nothing pops in. Visible objects
+ *                       are re-queried every occlusion_interval frames
  *                       (staggered), occluded ones every frame.
- *                       occlusion_wait reads each result as soon as the next
- *                       frame starts, waiting for it if the GPU is behind (the
- *                       same counts on every host: tests)
+ *                       occlusion_wait waits for the answers due when the GPU
+ *                       is behind (natively; the same counts on every host:
+ *                       tests)
  *     occlusion_guard   (true) what keeps queries from popping a moving
  *                       camera: boxes also grow by tan(6 x turn + 6 x step /
  *                       distance to the nearest drawn static box) per metre
