@@ -75,6 +75,7 @@ static const char *GLSL_COMMON =
 /* ── depth prepass ──────────────────────────────────────────────────── */
 
 extern int cw__test_prepass; /* pipeline.c: pipeline_test prepass */
+extern int cw__test_prepass_enclosing; /* pipeline.c: pipeline_test prepass_enclosing */
 /* WebGPU (and GL with three.c's T3_PREPASS_LAYERS_GL) with depth_prepass_layers: the prepass is drawn inside the scene
  * pass, from the scene render's own sorted list (three.c t3_renderer_set_prepass_layers), not by a render of its own: no
  * second walk and sort of the scene on the CPU and no pass of its own. CW_TEST_PREPASS_SEPARATE=1 keeps the separate
@@ -260,6 +261,17 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
   bool inl = prepass_inline(ctx);
   if (inl) t3_renderer_set_prepass_layers(r, (uint32_t)ctx->settings->depth_prepass_layers);
 #endif
+#ifdef T3_PREPASS_ENCLOSING
+  /* the plain opaque meshes around the camera (a sky box, a sea or ground plane, a room) drawn depth-only first, inside
+   * the scene render, those of at most CW_PREPASS_ENCLOSING_TRIANGLES triangles (whose depth-only draw costs next to
+   * nothing): the painter sort places such a mesh by its centre, often before the meshes in front of it, so it
+   * shaded every pixel they cover (three.c t3_renderer_set_prepass_enclosing; the same picture). Not under a separate
+   * prepass, which drew them already. CW_TEST_PREPASS_ENCLOSING=0 or pipeline_test prepass_enclosing 0: off */
+  static int enc_env = -2;
+  if (enc_env == -2) { const char *e = cw_test_env("CW_TEST_PREPASS_ENCLOSING"); enc_env = e && *e ? atoi(e) : -1; if (enc_env >= 0) cw__test_prepass_enclosing = enc_env; }
+  bool enclosing = cw__test_prepass_enclosing > 0 && !prepass_active(ctx, NULL);
+  if (enclosing) t3_renderer_set_prepass_enclosing(r, cw__test_prepass_enclosing);
+#endif
 #ifdef T3_PREPASS_LOADED
   /* over the depth prepass's depth (its own pass ran this frame, into this target): the meshes it drew write no depth
    * again, so their fragments can be depth tested before they are shaded, alpha-tested ones too (three.c
@@ -283,6 +295,9 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
 #endif
 #ifdef T3_PREPASS_LAYERS
   if (inl) t3_renderer_set_prepass_layers(r, 0);
+#endif
+#ifdef T3_PREPASS_ENCLOSING
+  if (enclosing) t3_renderer_set_prepass_enclosing(r, 0);
 #endif
 }
 

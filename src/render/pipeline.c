@@ -281,6 +281,11 @@ static void views_stall(void) {
 /* pipeline_test prepass 0|1: the depth prepass forced off or on whatever the settings say (-1: the settings'), for
  * A/B timing on one running cart (pipeline_post.c prepass_active) */
 int cw__test_prepass = -1;
+/* pipeline_test prepass_enclosing <n> (CW_TEST_PREPASS_ENCLOSING=<n> at start): the scene render's meshes of at most n
+ * triangles around the camera on its inline depth prepass (pipeline_post.c scene_render; 0 none), for A/B timing and
+ * pictures */
+#define CW_PREPASS_ENCLOSING_TRIANGLES 8192
+int cw__test_prepass_enclosing = CW_PREPASS_ENCLOSING_TRIANGLES;
 /* pipeline_test triangle_cull <n>: three.c's triangle culling for draws of n triangles or more on the scene render (0
  * off; -1: three.c's default), for A/B timing and pictures on one running cart (pipeline_post.c scene_render) */
 int cw__test_tricull = -1;
@@ -311,6 +316,9 @@ static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
 #else
     cw_reply_error(r, "triangle_cull_stats: native WebGPU runs only");
 #endif
+  } else if (argc == 3 && !strcmp(argv[1], "prepass_enclosing")) {
+    cw__test_prepass_enclosing = atoi(argv[2]);
+    cw_reply_printf(r, "{\"prepass_enclosing\":%d}", cw__test_prepass_enclosing);
   } else if (argc == 3 && !strcmp(argv[1], "instance_runs")) {
     void t3__instance_runs_test(int mode);
     t3__instance_runs_test(atoi(argv[2]));
