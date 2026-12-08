@@ -1064,15 +1064,19 @@ static const char *TAA_FS = S(
     return acc / max(1.0 - max(acc.r, max(acc.g, acc.b)), 1e-4);
   }
   void main() {
-    vec4 cur = texture(u_src, v_uv);
+    /* the taps at texel centres are texel loads: the pixel's own texel and its neighbours (a linear sample there takes
+     * the same texel but costs a filtered read). The pixel from the fragment's position, not from v_uv * u_size: the
+     * product shared with unjittered() changed how the compiler fused its multiply-adds (pictures off by up to 21/255) */
+    ivec2 top = ivec2(u_size) - 1;
+    ivec2 px0 = clamp(ivec2(gl_FragCoord.xy), ivec2(0), top);
+    vec4 cur = texelFetch(u_src, px0, 0);
     if (u_ao_on != 0) g_aof = ao_factor(texture(u_depth, v_uv).r);
     cur.rgb *= g_aof;
     if (u_fresh != 0) { o = cur; return; }
-    vec2 px = 1.0 / u_size;
     vec3 m1 = vec3(0.0), m2 = vec3(0.0), mn = vec3(1e9), mx = vec3(-1e9);
     for (int j = -1; j <= 1; j++)
       for (int i = -1; i <= 1; i++) {
-        vec3 c = to_ycocg(texture(u_src, v_uv + vec2(float(i), float(j)) * px).rgb * g_aof);
+        vec3 c = to_ycocg(texelFetch(u_src, clamp(px0 + ivec2(i, j), ivec2(0), top), 0).rgb * g_aof);
         m1 += c; m2 += c * c; mn = min(mn, c); mx = max(mx, c);
       }
     m1 /= 9.0;
@@ -1080,15 +1084,15 @@ static const char *TAA_FS = S(
     vec3 bmin = max(mn, m1 - sigma * 1.25), bmax = min(mx, m1 + sigma * 1.25);
     /* the motion of the nearest surface in the 3x3 neighbourhood: a moving object's antialiased edge follows
      * the object, on both sides of the edge */
-    vec2 near_uv = v_uv;
-    float near_d = texture(u_depth, v_uv).r;
+    ivec2 near_px = px0;
+    float near_d = texelFetch(u_depth, px0, 0).r;
     for (int j = -1; j <= 1; j++)
       for (int i = -1; i <= 1; i++) {
-        vec2 q = v_uv + vec2(float(i), float(j)) * px;
-        float d = texture(u_depth, q).r;
-        if (d < near_d) { near_d = d; near_uv = q; }
+        ivec2 q = clamp(px0 + ivec2(i, j), ivec2(0), top);
+        float d = texelFetch(u_depth, q, 0).r;
+        if (d < near_d) { near_d = d; near_px = q; }
       }
-    vec2 vel = texture(u_vel, near_uv).xy;
+    vec2 vel = texelFetch(u_vel, near_px, 0).xy;
     vec2 prev = v_uv - vel;
     float speed = length(vel * u_size);
     /* the history surface left: the last frame's motion where the history is read is not this pixel's */
@@ -1118,6 +1122,54 @@ static const char *TAA_FS = S(
     o = vec4(from_ycocg(r), cur.a);
   });
 
+/* CW_TEST_TAA_TAPS (tests/taa-taps.mjs): "filtered" builds the program with the taps it had before they were texel
+ * loads (linear samples at the texel centres, at v_uv + offset), the gate's reference; "shift" loads them a pixel to the
+ * right, the gate's control. The program's text with each pair's first string replaced by its second. */
+static char *str_sub(const char *src, const char *const *pairs, int n) {
+  char *cur = cw_strdup(src, CW_MEM_RENDER);
+  for (int i = 0; cur && i < n; i++) {
+    const char *a = pairs[2 * i], *b = pairs[2 * i + 1];
+    char *p = strstr(cur, a);
+    if (!p) { cw_error("taa: CW_TEST_TAA_TAPS: no \"%s\" in the program", a); cw_free(cur); return NULL; }
+    size_t la = strlen(a), lb = strlen(b), lc = strlen(cur), at = (size_t)(p - cur);
+    char *nw = cw_alloc(lc - la + lb + 1, CW_MEM_RENDER);
+    memcpy(nw, cur, at);
+    memcpy(nw + at, b, lb);
+    memcpy(nw + at + lb, p + la, lc - at - la + 1);
+    cw_free(cur);
+    cur = nw;
+  }
+  return cur;
+}
+static unsigned taa_program(void) {
+  const char *t = cw_test_env("CW_TEST_TAA_TAPS");
+  if (!t || !*t) return prog_of("taa", TAA_FS, NULL, NULL, WGSL_TAA, NULL, NULL);
+  bool shift = !strcmp(t, "shift");
+  static const char *const G[] = {
+    "vec4 cur = texelFetch(u_src, px0, 0);", "vec4 cur = texture(u_src, v_uv); vec2 px = 1.0 / u_size;",
+    "texelFetch(u_src, clamp(px0 + ivec2(i, j), ivec2(0), top), 0).rgb", "texture(u_src, v_uv + vec2(float(i), float(j)) * px).rgb",
+    "ivec2 near_px = px0; float near_d = texelFetch(u_depth, px0, 0).r;", "vec2 near_uv = v_uv; float near_d = texture(u_depth, v_uv).r;",
+    "ivec2 q = clamp(px0 + ivec2(i, j), ivec2(0), top); float d = texelFetch(u_depth, q, 0).r; if (d < near_d) { near_d = d; near_px = q; }",
+    "vec2 q = v_uv + vec2(float(i), float(j)) * px; float d = texture(u_depth, q).r; if (d < near_d) { near_d = d; near_uv = q; }",
+    "vec2 vel = texelFetch(u_vel, near_px, 0).xy;", "vec2 vel = texture(u_vel, near_uv).xy;",
+  };
+  static const char *const W[] = {
+    "var cur = textureLoad(u_src, px0, 0);", "var cur = textureSampleLevel(u_src, cw_linear, uv, 0.0); let px = 1.0 / u.u_size;",
+    "textureLoad(u_src, clamp(px0 + vec2i(i, j), vec2i(0), top), 0).rgb", "textureSampleLevel(u_src, cw_linear, uv + vec2f(f32(i), f32(j)) * px, 0.0).rgb",
+    "var near_px = px0;", "var near_uv = uv;",
+    "let q = clamp(px0 + vec2i(i, j), vec2i(0), top); let d = textureLoad(u_depth, min(q, dtop), 0).r; if (d < near_d) { near_d = d; near_px = q; }",
+    "let q = uv + vec2f(f32(i), f32(j)) * px; let d = cw_load(u_depth, q).r; if (d < near_d) { near_d = d; near_uv = q; }",
+    "let vel = textureLoad(u_vel, near_px, 0).xy;", "let vel = textureSampleLevel(u_vel, cw_linear, near_uv, 0.0).xy;",
+  };
+  static const char *const GS[] = { "ivec2 px0 = clamp(ivec2(gl_FragCoord.xy), ivec2(0), top);", "ivec2 px0 = clamp(ivec2(gl_FragCoord.xy) + ivec2(1, 0), ivec2(0), top);" };
+  static const char *const WS[] = { "let px0 = clamp(vec2i(pos.xy), vec2i(0), top);", "let px0 = clamp(vec2i(pos.xy) + vec2i(1, 0), vec2i(0), top);" };
+  bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
+  char *src = shift ? str_sub(wg ? WGSL_TAA : TAA_FS, wg ? WS : GS, 1) : str_sub(wg ? WGSL_TAA : TAA_FS, wg ? W : G, 5);
+  if (!src) return 0;
+  unsigned p = prog_of(shift ? "taa.test_shift" : "taa.test_filtered", src, NULL, NULL, src, NULL, NULL);
+  cw_free(src);
+  return p;
+}
 static bool taa_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
   return ctx->settings->taa;
@@ -1136,7 +1188,7 @@ static void taa_motion(float m[4]) {
 
 static void taa_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
-  if (!taa_prog) taa_prog = prog_of("taa", TAA_FS, NULL, NULL, WGSL_TAA, NULL, NULL);
+  if (!taa_prog) taa_prog = taa_program();
   if (!taa_prog || !ctx->velocity) return;
   /* ping-pong between two histories by frame parity */
   bool odd = (ctx->frame & 1) != 0;

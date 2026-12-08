@@ -93,6 +93,7 @@
   "multimesh": 104,
   "anim-robe-figures": 100,
   "ssao-gather": 99,
+  "taa-taps": 120,
   "ssgi-lambert": 98,
   "post-aces-post": 92,
   "csm-specular": 90,

@@ -554,18 +554,20 @@ WGSL_DECL WGSL_TAA = S(
     return acc / max(1.0 - max(acc.r, max(acc.g, acc.b)), 1e-4);
   }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
-    var cur = textureSampleLevel(u_src, cw_linear, uv, 0.0);
+    /* the taps at texel centres are texel loads (pipeline_post.c TAA_FS), the pixel from the fragment's position */
+    let top = vec2i(u.u_size) - 1;
+    let px0 = clamp(vec2i(pos.xy), vec2i(0), top);
+    var cur = textureLoad(u_src, px0, 0);
     if (u.u_ao_on != 0) { g_aof = ao_factor(uv, cw_load(u_depth, uv).r); }
     cur = vec4f(cur.rgb * g_aof, cur.a);
     if (u.u_fresh != 0) { return cur; }
-    let px = 1.0 / u.u_size;
     var m1 = vec3f(0.0);
     var m2 = vec3f(0.0);
     var mn = vec3f(1e9);
     var mx = vec3f(-1e9);
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
-        let c = to_ycocg(textureSampleLevel(u_src, cw_linear, uv + vec2f(f32(i), f32(j)) * px, 0.0).rgb * g_aof);
+        let c = to_ycocg(textureLoad(u_src, clamp(px0 + vec2i(i, j), vec2i(0), top), 0).rgb * g_aof);
         m1 += c; m2 += c * c; mn = min(mn, c); mx = max(mx, c);
       }
     }
@@ -573,16 +575,17 @@ WGSL_DECL WGSL_TAA = S(
     let sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
     let bmin = max(mn, m1 - sigma * 1.25);
     let bmax = min(mx, m1 + sigma * 1.25);
-    var near_uv = uv;
+    var near_px = px0;
     var near_d = cw_load(u_depth, uv).r;
+    let dtop = vec2i(textureDimensions(u_depth)) - 1;
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
-        let q = uv + vec2f(f32(i), f32(j)) * px;
-        let d = cw_load(u_depth, q).r;
-        if (d < near_d) { near_d = d; near_uv = q; }
+        let q = clamp(px0 + vec2i(i, j), vec2i(0), top);
+        let d = textureLoad(u_depth, min(q, dtop), 0).r;
+        if (d < near_d) { near_d = d; near_px = q; }
       }
     }
-    let vel = textureSampleLevel(u_vel, cw_linear, near_uv, 0.0).xy;
+    let vel = textureLoad(u_vel, near_px, 0).xy;
     let prev = uv - vel;
     let speed = length(vel * u.u_size);
     var gone = false;
