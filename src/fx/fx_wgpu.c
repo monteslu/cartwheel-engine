@@ -41,6 +41,8 @@ void cw__fx_wgpu_set_test_targets(const cw__wgpu_pass_targets *t) {
   } else test_targets = NULL;
 }
 
+bool cw__fx_wgpu_test_targets(void) { return test_targets != NULL; }
+
 const cw__wgpu_pass_targets *cw__fx_pass_targets(cw_pass_ctx *ctx) {
   return test_targets ? test_targets : cw__pass_wgpu_targets(ctx);
 }

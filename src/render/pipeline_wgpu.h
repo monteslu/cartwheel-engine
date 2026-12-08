@@ -73,6 +73,13 @@ WGPUCommandEncoder cw__pw_encoder(void);
 WGPUBuffer cw__pw_ubo(const void *data, size_t size, uint64_t *offset);
 /* a bind group / view to release after the flush */
 void cw__pw_defer_bind_group(WGPUBindGroup g);
+/* the render pass the engine's pass draws into the bound target are recorded in (the open one, or one begun now), for
+ * a pass's own pipeline to draw in beside them: the next engine draw into the same target continues it, so the two
+ * share one render pass instead of each beginning and ending its own (on a tiler or a GPU that compresses its targets,
+ * a pass boundary costs a store and a load of every attachment). NULL without a target. End it with
+ * cw__pw_open_pass_done, never wgpuRenderPassEncoderEnd. Not for a pass that clears or changes the attachments */
+WGPURenderPassEncoder cw__pw_open_pass(void);
+void cw__pw_open_pass_done(WGPURenderPassEncoder p);
 #endif
 
 /* backend-neutral entry points pipeline.c / pipeline_gl.c call (stubs

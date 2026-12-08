@@ -2,8 +2,10 @@
  * the sun it drives, the sky cube (background + environment), the sun disk. */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/debug.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/environment.h"
 #include "cartwheel/render3d.h"
@@ -935,16 +937,41 @@ static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s) {
   cw__wg_write(ubo, 0, u, sizeof u);
   cw__wg_entry e = { .buffer = ubo };
   WGPUBindGroup bg = cw__wg_group(bgl, &e, 1);
-  cw__pw_timing_span((void *)cw__pw_encoder(), false); /* its own render pass: timed as a span of its pass */
-  WGPURenderPassEncoder p = cw__wg_scene_pass(tg, true, "sky_sun");
+  /* drawn in the pipeline's open render pass into the scene target, which the next pass drawing there (the height fog)
+   * continues: its own render pass cost a pass boundary, about 0.2 ms on a Radeon 780M, for a disk of a few hundred
+   * pixels. The same pipeline, draw and order, so the same picture. CW_TEST_SKY_SUN_OWN_PASS=1: its own render pass as
+   * before (a gate's reference); =2: no disk (the gate's control). A test's own targets: its own pass too */
+  static int own_env = -1; /* (read once the cart host has delivered its env: cw_test_env answers nothing on frame 0) */
+  if (own_env < 0 && cw_frame_index() > 0) {
+    const char *e = cw_test_env("CW_TEST_SKY_SUN_OWN_PASS");
+    own_env = e ? atoi(e) : 0;
+  }
+  if (own_env == 2) {
+    wgpuBindGroupRelease(bg);
+    return;
+  }
+  WGPURenderPassEncoder p = own_env == 1 || cw__fx_wgpu_test_targets() ? NULL : cw__pw_open_pass();
+  bool own = !p;
+  if (own) {
+    cw__pw_timing_span((void *)cw__pw_encoder(), false); /* its own render pass: timed as a span of its pass */
+    p = cw__wg_scene_pass(tg, true, "sky_sun");
+  }
   wgpuRenderPassEncoderSetPipeline(p, pipe);
   wgpuRenderPassEncoderSetScissorRect(p, (uint32_t)sc[0], (uint32_t)sc[1], (uint32_t)sc[2], (uint32_t)sc[3]);
   wgpuRenderPassEncoderSetBindGroup(p, 0, bg, 0, NULL);
   wgpuRenderPassEncoderDraw(p, 3, 1, 0, 0);
-  wgpuRenderPassEncoderEnd(p);
-  wgpuRenderPassEncoderRelease(p);
-  cw__pw_timing_span((void *)cw__pw_encoder(), true);
-  wgpuBindGroupRelease(bg);
+  if (own) {
+    wgpuRenderPassEncoderEnd(p);
+    wgpuRenderPassEncoderRelease(p);
+    cw__pw_timing_span((void *)cw__pw_encoder(), true);
+    wgpuBindGroupRelease(bg);
+  } else {
+    cw__pw_open_pass_done(p);
+    cw__pw_defer_bind_group(bg); /* (the open pass still records with it) */
+    /* CW_TEST_SKY_SUN_LOG=1: say so once (tests/sky-sun-pass.mjs: the shared pass is the one drawn) */
+    static bool said;
+    if (!said && cw_test_env("CW_TEST_SKY_SUN_LOG")) said = true, cw_log(CW_LOG_INFO, "sky_sun: drawn in the open render pass");
+  }
 }
 
 WGPUTexture cw__sky_cube_wgpu(cw_tree *t, int *size);

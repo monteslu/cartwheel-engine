@@ -784,6 +784,15 @@ static void pass_done(WGPURenderPassEncoder p) {
   if (p != OP.p) end(p);
 }
 
+WGPURenderPassEncoder cw__pw_open_pass(void) {
+  att a;
+  if (!target_att(W.target, &a)) return NULL;
+  WGPURenderPassEncoder p = pass_for(&a, NULL, false, true);
+  wgpuRenderPassEncoderSetViewport(p, 0, 0, (float)a.w, (float)a.h, 0, 1);
+  return p;
+}
+void cw__pw_open_pass_done(WGPURenderPassEncoder p) { if (p) pass_done(p); }
+
 /* ── programs ───────────────────────────────────────────────────────── */
 
 enum { U_F32, U_I32, U_U32, U_V2, U_V3, U_V4, U_M4, U_ARRAY };

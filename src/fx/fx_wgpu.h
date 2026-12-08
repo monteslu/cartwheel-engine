@@ -26,6 +26,8 @@ const cw__wgpu_pass_targets *cw__fx_pass_targets(cw_pass_ctx *ctx);
 /* Tests (and anything driving fx passes without the pipeline core): the
  * targets every pass gets until cleared with NULL. */
 void cw__fx_wgpu_set_test_targets(const cw__wgpu_pass_targets *t);
+/* a test's targets are set (cw__fx_pass_targets returns them, not the pipeline's) */
+bool cw__fx_wgpu_test_targets(void);
 
 /* ── resources ───────────────────────────────────────────────────────── */
 
