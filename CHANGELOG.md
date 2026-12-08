@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.5 (2026-12-08)
+
+### Fixed
+
+- **`cw_gpu_read_rt` reads a target as it is at the call on WebGPU** (`src/platform/gpu_read.c`): the copy was submitted ahead of the pipeline's pending passes, so a read right after a pass that drew into the target got what the last submit left there, a frame old. The pending passes are now submitted first. Sample `gpu_read_now`, gate `gpu-read-now` (control `CW_TEST_READ_RT_NO_FLUSH=1`).
+- **`cw_gpu_read_rt` returns RGBA8 for a float target on both APIs**: each channel clamped to 0..1, times 255 and rounded to nearest even, a one-channel target with green and blue 0 and alpha 255, the same bytes on GL and WebGPU. Before, WebGPU copied the first 4 bytes of each texel (raw half floats) and GL asked a float target for RGBA8 bytes it does not give. Gate `gpu-read-now` (control `CW_TEST_READ_RT_RAW=1`).
+- `prompts-device-keys` passes on Chromium again: the gate keeps the engine's touch controls in the cart (`CW_TEST_TOUCH_CONTROLS=1`, as `prompts-glyphs` does).
+
+### Changed
+
+- **CI keeps a failed gate's evidence** (`tests/ci.mjs`, on main since v0.117.4's tag): its whole output and every file it wrote under `out/` while it ran go to `out/ci-failed/<gate>` (up to `CW_CI_EVIDENCE_MAX_MB`, 300 by default), and a failed job uploads them as its `ci-failed-<share>` artifact, so a failure that a rerun does not show again still leaves its pictures and logs. Gate `ci-evidence` (control `CW_CI_EVIDENCE=0`); testing guide.
+
 ## v0.117.4 (2026-12-07)
 
 ### Fixed
