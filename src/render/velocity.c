@@ -81,7 +81,8 @@ typedef struct vel_state {
   t3_texture *atlas_tex;
   int atlas_rows, atlas_cap_rows, atlas_used, atlas_last_n;
   float *atlas_up, *atlas_last;
-  bool atlas_on; /* this frame's draws read the atlas (GL, not CW_TEST_VELOCITY_LEGACY) */
+  bool atlas_on; /* this frame's draws read the atlas (not CW_TEST_VELOCITY_LEGACY; WebGPU: not CW_TEST_VELOCITY_ATLAS=0) */
+  bool atlas_t3;  /* the atlas is a three.c data texture (WebGPU), its texels written into its pixels */
   bool atlas_shift; /* CW_TEST_VELOCITY_ATLAS_SHIFT=1 (a gate control): each mesh reads from 4 texels past its own */
   int32_t drawn, tracked;
   uint32_t hash; /* CW_TEST_VELOCITY_HASH: the velocity target's bits after the pass */
@@ -354,7 +355,7 @@ static t3_texture *gl_float_texture(unsigned *name, int w, int h) {
   return t;
 }
 
-/* GL: n texels of src staged in the atlas; returns their first texel */
+/* n texels of src staged in the atlas; returns their first texel */
 static int atlas_put(vel_state *v, const float *src, int n) {
   int base = v->atlas_used;
   int rows = (base + n + VEL_INST_W - 1) / VEL_INST_W;
@@ -372,7 +373,7 @@ static int atlas_put(vel_state *v, const float *src, int n) {
   return base;
 }
 
-/* GL: the previous pose a mesh about to be drawn reads, staged in the atlas */
+/* the previous pose a mesh about to be drawn reads, staged in the atlas */
 static void obj_atlas_gl(vel_state *v, vel_obj *e, const t3_object *o) {
   e->atlas_base = 0;
   if (o->type == T3_SKINNED_MESH) {
@@ -384,14 +385,17 @@ static void obj_atlas_gl(vel_state *v, vel_obj *e, const t3_object *o) {
   }
 }
 
-/* GL: the frame's staged texels in one upload (none when they are the ones uploaded last); false when nothing was
+/* the frame's staged texels in one upload (none when they are the ones uploaded last); false when nothing was
  * staged */
 static bool atlas_upload(vel_state *v) {
   if (!v->atlas_used) return false;
   int rows = (v->atlas_used + VEL_INST_W - 1) / VEL_INST_W;
   if (!v->atlas_tex || v->atlas_rows < rows) {
     if (v->atlas_tex) t3_release(v->atlas_tex);
-    v->atlas_tex = gl_float_texture(&v->atlas_gl, VEL_INST_W, v->atlas_cap_rows);
+    /* WebGPU: a three.c float data texture (nearest, one level, as the meshes' own were), uploaded by three.c when its
+     * version moves: one upload a frame where each moved mesh's own texture was one (87 a frame in Ember Throne's wood) */
+    v->atlas_tex = v->atlas_t3 ? t3_data_texture_new_typed(VEL_INST_W, v->atlas_cap_rows, NULL, T3_FLOAT_TYPE)
+                               : gl_float_texture(&v->atlas_gl, VEL_INST_W, v->atlas_cap_rows);
     v->atlas_rows = v->atlas_cap_rows;
     v->atlas_last_n = 0;
     cw_free(v->atlas_last);
@@ -401,6 +405,11 @@ static bool atlas_upload(vel_state *v) {
   if (v->atlas_last_n == v->atlas_used && memcmp(v->atlas_last, v->atlas_up, bytes) == 0) return true;
   memcpy(v->atlas_last, v->atlas_up, bytes);
   v->atlas_last_n = v->atlas_used;
+  if (v->atlas_t3) {
+    memcpy(v->atlas_tex->pixels, v->atlas_up, bytes);
+    v->atlas_tex->version++;
+    return true;
+  }
   /* (whole rows: the staging is whole rows, the texels past the last mesh's unread) */
   glBindTexture(GL_TEXTURE_2D, v->atlas_gl);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VEL_INST_W, rows, GL_RGBA, GL_FLOAT, v->atlas_up);
@@ -507,7 +516,11 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       t3_renderer_set_extension(r, "velbuf", fill, v);
       v->hook = r;
     }
-    v->atlas_on = gl && !legacy;
+    /* the previous poses in one texture (the atlas) on both backends; CW_TEST_VELOCITY_ATLAS=0 (WebGPU, a gate's
+     * reference): each mesh its own texture, as before */
+    const char *ae = cw_test_env("CW_TEST_VELOCITY_ATLAS");
+    v->atlas_on = !legacy && (gl || !(ae && *ae == '0'));
+    v->atlas_t3 = !gl;
     v->atlas_shift = test_on("CW_TEST_VELOCITY_ATLAS_SHIFT");
     v->atlas_used = 0;
     for (int i = 0; i < draws.count; i++) {
@@ -515,7 +528,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       uint64_t val = 0;
       cw_map_get(&v->objs, d->m->base.id, &val);
       vel_obj *e = (vel_obj *)(uintptr_t)val;
-      if (gl && !legacy) obj_atlas_gl(v, e, &d->m->base);
+      if (v->atlas_on) obj_atlas_gl(v, e, &d->m->base);
       else obj_textures(v, e, &d->m->base);
       /* one material for every group of the mesh, its own put back after the draw */
       d->mats = d->m->materials;

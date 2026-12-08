@@ -18,7 +18,10 @@
 // are still), at frames 60 and 120; CONTROL: with those writes counted as motion (CW_TEST_VELOCITY_SCALE_ONLY=0)
 // cells are drawn and the velocity buffer differs.
 // On WebGPU (since v0.102.4) the moved meshes are drawn the same way: the velocity buffer on screen and the picture equal,
-// byte for byte, to the whole-scene render's (CW_TEST_VELOCITY_SCENE_RENDER=1), and unlike camera motion only. Native only.
+// byte for byte, to the whole-scene render's (CW_TEST_VELOCITY_SCENE_RENDER=1), and unlike camera motion only. Their
+// previous poses are in one atlas there too (a three.c float data texture, one upload a frame): the velocity buffer on
+// screen and the picture byte for byte as with each mesh's own texture (CW_TEST_VELOCITY_ATLAS=0); CONTROL: the atlas
+// read 4 texels off (CW_TEST_VELOCITY_ATLAS_SHIFT=1) must change the velocity buffer on screen. Native only.
 //   node tests/velocity-objects.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -79,6 +82,12 @@ for (const frames of [75, 200]) {
   const now = run(`wg.${frames}`, frames, {}, 'motion_vectors', 'webgpu');
   const scene = run(`wg-scene.${frames}`, frames, { CW_TEST_VELOCITY_SCENE_RENDER: '1' }, 'motion_vectors', 'webgpu');
   const off = run(`wg-off.${frames}`, frames, { CW_TEST_VELOCITY_OBJECTS: '0' }, 'motion_vectors', 'webgpu');
+  const own = run(`wg-own.${frames}`, frames, { CW_TEST_VELOCITY_ATLAS: '0' }, 'motion_vectors', 'webgpu');
+  if (!now.png.equals(own.png)) bad(`webgpu frame ${frames}: the atlas's picture differs from each mesh's own texture's`);
+  if (frames === 75) {
+    const shift = run('wg-shift.75', frames, { CW_TEST_VELOCITY_ATLAS_SHIFT: '1' }, 'motion_vectors', 'webgpu');
+    if (shift.png.equals(now.png)) bad('CONTROL PASSED: webgpu frame 75 with the atlas read 4 texels off draws the same velocity buffer');
+  }
   console.log(`webgpu frame ${frames}: ${now.objects} meshes drawn, the picture ${now.png.equals(scene.png) ? 'equal to' : 'unlike'} the whole-scene way's`);
   if (now.objects !== 63) bad(`webgpu frame ${frames}: ${now.objects} meshes drawn, 63 expected`);
   if (!now.png.equals(scene.png)) bad(`webgpu frame ${frames}: the picture differs from the whole-scene render's`);
