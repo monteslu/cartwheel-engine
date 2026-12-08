@@ -1655,6 +1655,7 @@
         "chromium"
       ]
     },
+    "env": { "CW_TEST_TOUCH_CONTROLS": "1" },
     "frames": 40,
     "input": "prompts-device-keys.json",
     "controlInput": "prompts-device-keys-control.json",
@@ -1673,7 +1674,7 @@
       "prompt.devices": [3, 1, 1, 1, 0, 0, 0, 0],
       "prompt.errors": 0
     },
-    "note": "the keyboard and mouse in an input script: a key, a pad button, a key, a mouse click (romdev has no keyboard op). Control: the pad button alone"
+    "note": "the keyboard and mouse in an input script: a key, a pad button, a key, a mouse click (romdev has no keyboard op). Control: the pad button alone. CW_TEST_TOUCH_CONTROLS=1 keeps the engine's touch controls in the cart, as natively (prompts-glyphs does the same): without it the cart's touch player was shown the host's pad buttons (v0.50.0), so its prompt counts differed from native (sample.missing_touch 1 vs 0, prompt.missing 4 vs 6) and the gate failed on Chromium from v0.50.0 on; CI runs no Chromium host"
   },
   {
     "name": "prompts-device-env",
