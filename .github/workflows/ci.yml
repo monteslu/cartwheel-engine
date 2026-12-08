@@ -38,6 +38,16 @@ jobs:
         with:
           path: deps
           key: deps-${{ runner.os }}-${{ hashFiles('scripts/deps.lock', 'scripts/fetch-deps.sh', 'patches/**') }}
+      # the SDK workflow's KEMAR cache (sdk.yml), saved here on main: a cache saved by a tag's run is that tag's alone, so
+      # each release's run missed it and went to sound.media.mit.edu; one saved on main every ref can restore
+      - name: KEMAR's hash
+        id: kemar
+        run: echo "sha=$(awk '$1 == "kemar" { print $4 }' scripts/deps.lock)" >> "$GITHUB_OUTPUT"
+      - name: Cache KEMAR
+        uses: actions/cache@v6
+        with:
+          path: deps/kemar
+          key: kemar-${{ steps.kemar.outputs.sha }}
       - name: Fetch dependencies
         run: scripts/fetch-deps.sh
       - name: Build native

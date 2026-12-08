@@ -156,6 +156,27 @@ fetch_git() { # name src rev
   echo "$name: $rev"
 }
 
+# An archive from its own site, retried; when that site does not answer, an archive pinned by sha256 comes from the
+# engine's deps mirror (CW_DEPS_MIRROR, default the deps-mirror release of the engine repository: assets named
+# <name>-<file>), checked against the same sha256. An outside site timing out once failed a release's SDK job
+# (sound.media.mit.edu, KEMAR). CW_DEPS_NO_ORIGIN=1 skips the site (tests the mirror).
+DEPS_MIRROR="${CW_DEPS_MIRROR:-https://github.com/monteslu/cartwheel-engine/releases/download/deps-mirror}"
+download() { # name url sha dst
+  local name=$1 url=$2 sha=$3 dst=$4
+  if [ "${CW_DEPS_NO_ORIGIN:-0}" != 1 ] && curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 "$url" -o "$dst.part"; then
+    mv -f "$dst.part" "$dst"; return
+  fi
+  rm -f "$dst.part"
+  if [ "$sha" != - ]; then
+    local m="$DEPS_MIRROR/$name-$(basename "$url")"
+    echo "$name: $url did not answer; the deps mirror: $m" >&2
+    if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 "$m" -o "$dst.part"; then mv -f "$dst.part" "$dst"; return; fi
+    rm -f "$dst.part"
+  fi
+  echo "$name: download failed: $url" >&2
+  exit 1
+}
+
 fetch_archive() { # name url version sha
   local name=$1 url=$2 ver=$3 sha=$4 dst="$DEPS/$1"
   if [ "$VERIFY" = 1 ]; then
@@ -167,7 +188,7 @@ fetch_archive() { # name url version sha
   fi
   local tgz="$DEPS/.dl/$(basename "$url")"
   mkdir -p "$DEPS/.dl"
-  [ -f "$tgz" ] || curl -fsSL "$url" -o "$tgz"
+  [ -f "$tgz" ] || download "$name" "$url" "$sha" "$tgz"
   if [ "$sha" != - ]; then
     echo "$sha  $tgz" | sha_check || { echo "$name: sha256 mismatch" >&2; exit 1; }
   fi
