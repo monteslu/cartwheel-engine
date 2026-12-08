@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.6 (2026-12-08)
+
+### Changed
+
+- **The meshes around the camera are drawn depth-only first** (`src/render/pipeline_post.c`): the scene render's inline depth prepass also takes the plain opaque meshes of at most 2,048 triangles whose bounding sphere holds the camera (a sky box, a sea or ground plane under a level, a room around the view; three.c `t3_renderer_set_prepass_enclosing`). The opaque queue sorts a mesh by its sphere's centre, and such a mesh has no front or back as a whole, so it often sorted near the front and shaded every pixel the meshes in front of it then covered. Its depth is now laid first and those pixels fail the depth test before they are shaded; the colour draws keep their order, so the pictures are the same. Slop New York (a harbour plane under the city): on a Radeon 780M the scene pass at the street 8.57 to 7.30 ms on GL and 7.55 to 6.66 on WebGPU, the browser route's WebGPU GPU time 11.56 to 11.29 ms; on an RX 7600 the GL scene pass 3.88 to 3.26 ms. Up to 2,048 triangles: larger limits took island-wide chunks whose vertex work saved little. `pipeline_test prepass_enclosing <n>` or `CW_TEST_PREPASS_ENCLOSING=<n>` sets the limit (0: off). Rendering guide.
+- three.c v0.187.56 (from v0.187.55).
+
 ## v0.117.5 (2026-12-08)
 
 ### Fixed
