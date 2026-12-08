@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.10 (2026-12-08)
+
+### Changed
+
+- **Alpha-tested cards over the depth prepass are drawn with their depth tested EQUAL** (three.c v0.187.60, from v0.187.59): a foliage card the prepass drew with its own colour program keeps exactly the fragments the prepass kept, and its cut-out parts fail the depth test before the fragment program runs, where they were shaded and discarded. The same picture byte for byte. Ember Throne on a Radeon 780M at a fixed 2600 MHz, WebGPU GPU frame mean / p95: wood 9.79 / 10.38 to 9.12 / 9.66 ms, spire 8.99 / 9.85 to 8.68 / 9.34, start 8.86 / 9.40 to 8.68 / 9.16, meadow 8.96 / 9.42 to 8.71 / 9.24. Debug field `render.prepass_equal` (the scene render's draws tested EQUAL); `T3_TEST_PREPASS_EQUAL=0` draws as before. Gate `prepass-equal` (samples/foliage_field's alpha-tested leaf cards over the prepass, single sampled and with 4x MSAA, GL and WebGPU: byte for byte; control `T3_TEST_PREPASS_EQUAL=2` must fail).
+- three.c v0.187.60 also fixes its own test `test_prepass_enclosing_gl`, whose rug check failed on real GPUs (the feature was right).
+
 ## v0.117.9 (2026-12-08)
 
 ### Changed
