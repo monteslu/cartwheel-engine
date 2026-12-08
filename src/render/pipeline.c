@@ -284,7 +284,7 @@ int cw__test_prepass = -1;
 /* pipeline_test prepass_enclosing <n> (CW_TEST_PREPASS_ENCLOSING=<n> at start): the scene render's meshes of at most n
  * triangles around the camera on its inline depth prepass (pipeline_post.c scene_render; 0 none), for A/B timing and
  * pictures */
-#define CW_PREPASS_ENCLOSING_TRIANGLES 8192
+#define CW_PREPASS_ENCLOSING_TRIANGLES 2048
 int cw__test_prepass_enclosing = CW_PREPASS_ENCLOSING_TRIANGLES;
 /* pipeline_test triangle_cull <n>: three.c's triangle culling for draws of n triangles or more on the scene render (0
  * off; -1: three.c's default), for A/B timing and pictures on one running cart (pipeline_post.c scene_render) */
