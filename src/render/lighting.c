@@ -44,10 +44,13 @@ static void shadow_span(bool end) {
 #define PART "cluster" /* the clustered lights' shading part; the sun's is "csm" (cartwheel/shading.h) */
 /* the parts a material is marked with: the clustered lights, the cascaded sun, and the plain lighting model
  * (effects detail Very Low: cw_quality_scale("shading") 0; src/render/extensions/plain.mjs) */
-enum { ON_CLUSTER = 1, ON_CSM = 2, ON_PLAIN = 4, ON_IES = 8 };
+enum { ON_CLUSTER = 1, ON_CSM = 2, ON_PLAIN = 4, ON_IES = 8, ON_SHADOW = 16 };
 /* the clustered lights' part when a clustered light has an IES profile: the same loop, and a light's shape read
  * from the profile atlas (src/render/extensions/clusteries.mjs). Scenes without a profile keep the cheaper program. */
 #define PART_IES "clusteries"
+/* the clustered lights' part when no clustered light of the scene casts a shadow: the same loop without the shadow
+ * lookup (src/render/extensions/clusterns.mjs), a program holding fewer registers. A scene that has one keeps "cluster". */
+#define PART_NS "clusterns"
 static bool plain_wanted(void) { return cw_quality_scale("shading") < 0.5f; }
 
 typedef struct taken { t3_light *light; uint32_t layers; } taken;
@@ -144,6 +147,7 @@ typedef struct lighting {
   CW_ARRAY(ies_slot) ies_slots;
   t3_texture *ies_tex;
   bool ies_on; /* a clustered light of the scene has a profile this frame */
+  bool shadow_on; /* a clustered light of the scene casts a shadow this frame (else the materials carry PART_NS) */
   cw__shadow_req *reqs;
   cw__shadow_out *outs;
   int *req_light;
@@ -265,7 +269,7 @@ static bool lit_type(t3_material_type t) {
  * (cartwheel/shading.h): terrain's surface parts and the GI parts compose
  * with them; a material with any other extension of its own keeps it alone */
 static bool composes(const char *ext) {
-  static const char *const ok[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfxuv", "terrainfxlowuv", "terrainfxminuv", "terrainfar", PART, PART_IES, "csm", "plain", "gi", "gimrt", "gimrta", "gimrtn", "gimrtna", "meshdecal", "foliage" };
+  static const char *const ok[] = { "terrain", "terrainlow", "terrainmin", "terrainfx", "terrainfxlow", "terrainfxmin", "terrainfxuv", "terrainfxlowuv", "terrainfxminuv", "terrainfar", PART, PART_IES, PART_NS, "csm", "plain", "gi", "gimrt", "gimrta", "gimrtn", "gimrtna", "meshdecal", "foliage" };
   if (!ext) return true;
   for (const char *p = ext; *p;) {
     const char *e = strchr(p, '_');
@@ -291,12 +295,13 @@ static bool composes(const char *ext) {
  * A city's thousands of materials then cost an array read each, not a
  * composed name each. (Extension ids are small: three.c numbers them as
  * they are first named.) */
-typedef struct mark_memo { uint16_t known, counts; } mark_memo; /* known, counts: bit `on` (ON_CLUSTER | ON_CSM | ON_PLAIN | ON_IES) */
+typedef struct mark_memo { uint32_t known, counts; } mark_memo; /* known, counts: bit `on` (ON_CLUSTER | ON_CSM | ON_PLAIN | ON_IES | ON_SHADOW) */
 static mark_memo *memo;
 static int memo_cap;
 
 static int mark_one(t3_material *mt, int on) {
-  bool ies = (on & ON_CLUSTER) && (on & ON_IES), cluster = (on & ON_CLUSTER) && !ies, csm = on & ON_CSM;
+  bool ies = (on & ON_CLUSTER) && (on & ON_IES), cluster = (on & ON_CLUSTER) && !ies && (on & ON_SHADOW),
+       ns = (on & ON_CLUSTER) && !ies && !(on & ON_SHADOW), csm = on & ON_CSM;
   /* the plain part (effects detail Very Low): the physically based materials only, whose model it replaces */
   bool plain = (on & ON_PLAIN) && (mt->type == T3_MESH_STANDARD_MATERIAL || mt->type == T3_MESH_PHYSICAL_MATERIAL);
   uint16_t from = mt->extension;
@@ -307,13 +312,15 @@ static int mark_one(t3_material *mt, int on) {
     /* (the one going first: a material holds a bounded number of parts) */
     if (!cluster) cw_shading_remove(mt, PART);
     if (!ies) cw_shading_remove(mt, PART_IES);
+    if (!ns) cw_shading_remove(mt, PART_NS);
     if (cluster) cw_shading_add(mt, PART);
+    if (ns) cw_shading_add(mt, PART_NS);
     if (ies) cw_shading_add(mt, PART_IES);
     if (csm) cw_shading_add(mt, "csm");
     else cw_shading_remove(mt, "csm");
     if (plain) cw_shading_add(mt, "plain");
     else cw_shading_remove(mt, "plain");
-    counts = cluster || ies || csm;
+    counts = cluster || ies || ns || csm;
   }
   /* (only a fixed point is remembered: one that marking leaves as it is) */
   if (mt->extension == from) {
@@ -323,8 +330,8 @@ static int mark_one(t3_material *mt, int on) {
       memset(memo + memo_cap, 0, (size_t)(cap - memo_cap) * sizeof *memo);
       memo_cap = cap;
     }
-    memo[from].known |= (uint16_t)(1u << on);
-    memo[from].counts |= (uint16_t)((unsigned)counts << on);
+    memo[from].known |= 1u << on;
+    memo[from].counts |= (uint32_t)counts << on;
   }
   return counts;
 }
@@ -609,6 +616,15 @@ static bool clusters(const lighting *L, const t3_light *l) {
   if (l->base.type == T3_SPOT_LIGHT && !L->s.cluster_spot_lights) return false;
   return !(l->base.cast_shadow && l->shadow) || L->s.shadow_atlas;
 }
+/* does a light the clustered lights take cast a shadow (a tile of the atlas)? the scene's lights, whether shown or not,
+ * so the materials keep one program while a shadowed light comes and goes from view */
+static bool shadows_clustered(const lighting *L) {
+  for (int i = 0; i < L->ix_lights.count; i++) {
+    const t3_light *l = L->ix_lights.data[i];
+    if (l->base.cast_shadow && l->shadow && clusters(L, l)) return true;
+  }
+  return false;
+}
 static void take_lights(lighting *L) {
   for (int i = 0; i < L->ix_lights.count; i++) {
     t3_light *l = L->ix_lights.data[i];
@@ -738,7 +754,9 @@ static void frame_part(lighting *L, cw_pass_ctx *ctx) {
    * whose sun is on other layers, or whose cascades cannot be made, marks
    * again for itself) */
   L->ies_on = clustered && ies_update(L);
-  int on = (clustered ? ON_CLUSTER : 0) | (L->sun ? ON_CSM : 0) | (plain ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0);
+  L->shadow_on = clustered && shadows_clustered(L);
+  int on = (clustered ? ON_CLUSTER : 0) | (L->sun ? ON_CSM : 0) | (plain ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0) |
+           (L->shadow_on ? ON_SHADOW : 0);
   /* with three.c's material hook (material_hook.c) the materials are marked as they are drawn: the walk of every mesh
    * runs only when the index was built again (a new mesh, a material a hidden mesh holds) */
   bool hooked = cw__material_hook_bind(ctx->renderer, CW__MH_LIGHTING, L);
@@ -903,13 +921,16 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
     if (render_fill_on()) {
       cw_shading_part(ctx->renderer, PART, fill_none, L);
       cw_shading_part(ctx->renderer, PART_IES, fill_none, L);
+      cw_shading_part(ctx->renderer, PART_NS, fill_none, L);
       cw_shading_part(ctx->renderer, "csm", fill_csm_draw, L);
       cw__shading_part_render(ctx->renderer, PART, fill_cluster, L);
       cw__shading_part_render(ctx->renderer, PART_IES, fill_cluster, L);
+      cw__shading_part_render(ctx->renderer, PART_NS, fill_cluster, L);
       cw__shading_part_render(ctx->renderer, "csm", fill_csm_render, L);
     } else {
       cw_shading_part(ctx->renderer, PART, fill_cluster, L);
       cw_shading_part(ctx->renderer, PART_IES, fill_cluster, L);
+      cw_shading_part(ctx->renderer, PART_NS, fill_cluster, L);
       cw_shading_part(ctx->renderer, "csm", fill_csm, L);
     }
     L->hooked = ctx->renderer;
@@ -919,6 +940,7 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
     /* neither hook reads the object beyond receive_shadow, which a batch shares */
     cw_shading_part_batching(ctx->renderer, PART, L->s.batching);
     cw_shading_part_batching(ctx->renderer, PART_IES, L->s.batching);
+    cw_shading_part_batching(ctx->renderer, PART_NS, L->s.batching);
     cw_shading_part_batching(ctx->renderer, "csm", L->s.batching);
     L->batching = L->s.batching;
   }
@@ -1062,7 +1084,8 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
     t3_release(L->sun);
     L->sun_taken = false;
   }
-  int on = (clustered ? ON_CLUSTER : 0) | (csm ? ON_CSM : 0) | (plain_wanted() ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0);
+  int on = (clustered ? ON_CLUSTER : 0) | (csm ? ON_CSM : 0) | (plain_wanted() ? ON_PLAIN : 0) | (L->ies_on ? ON_IES : 0) |
+           (L->shadow_on ? ON_SHADOW : 0);
   if (on != L->ix_on) {
     /* this view's parts differ from the frame's: every material again (the
      * index may be out of date: a walk) */

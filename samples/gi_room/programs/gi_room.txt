@@ -160,3 +160,37 @@ standard+instbig+shadow+senv+l1101+xgi_gimrt
 # surveyed (tools/programs.mjs): 2 state(s) the runs drew
 basic+xgimrtn
 basic+xgimrtna
+# closure (tools/programs.mjs): 33 state(s), the surveyed materials in the environments surveyed for their class
+depth+xclusterns_csm_gi
+depth+xclusterns_csm_gi_gimrt
+depth+xclusterns_csm_gi_gimrta
+standard+instbig+l0001+xclusterns_csm_gi
+standard+instbig+l0001+xclusterns_gi
+standard+instbig+l0001+xclusterns_plain_gi
+standard+instbig+l1101+xclusterns_csm_gi
+standard+instbig+l1101+xclusterns_csm_gi_gimrt
+standard+instbig+l1101+xclusterns_csm_gi_gimrta
+standard+instbig+l1101+xclusterns_gi
+standard+instbig+l1101+xclusterns_gi_gimrt
+standard+instbig+l1101+xclusterns_gi_gimrta
+standard+instbig+l1101+xclusterns_plain_gi
+standard+instbig+l1101+xclusterns_plain_gi_gimrt
+standard+instbig+l1101+xclusterns_plain_gi_gimrta
+standard+l0001+xclusterns_csm_gi
+standard+l0001+xclusterns_csm_gi_gimrt
+standard+l0001+xclusterns_csm_gi_gimrta
+standard+l0001+xclusterns_gi
+standard+l0001+xclusterns_gi_gimrt
+standard+l0001+xclusterns_gi_gimrta
+standard+l0001+xclusterns_plain_gi
+standard+l0001+xclusterns_plain_gi_gimrt
+standard+l0001+xclusterns_plain_gi_gimrta
+standard+l1101+xclusterns_csm_gi
+standard+l1101+xclusterns_csm_gi_gimrt
+standard+l1101+xclusterns_csm_gi_gimrta
+standard+l1101+xclusterns_gi
+standard+l1101+xclusterns_gi_gimrt
+standard+l1101+xclusterns_gi_gimrta
+standard+l1101+xclusterns_plain_gi
+standard+l1101+xclusterns_plain_gi_gimrt
+standard+l1101+xclusterns_plain_gi_gimrta

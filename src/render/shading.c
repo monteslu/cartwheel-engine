@@ -17,7 +17,7 @@ static int rank_of(const char *p) {
                                          "terrainfxuv", "terrainfxlowuv", "terrainfxminuv", "terrainfar", "water", "waterlow" };
   for (size_t i = 0; i < sizeof surface / sizeof surface[0]; i++)
     if (!strcmp(p, surface[i])) return 0;
-  if (!strcmp(p, "cluster") || !strcmp(p, "clusteries")) return 1;
+  if (!strcmp(p, "cluster") || !strcmp(p, "clusteries") || !strcmp(p, "clusterns")) return 1;
   if (!strcmp(p, "gi") || !strcmp(p, "gibuf") || !strcmp(p, "gimrt") || !strcmp(p, "gimrta") || !strcmp(p, "gimrtn") ||
       !strcmp(p, "gimrtna"))
     return 3;
@@ -182,7 +182,7 @@ static void reinstall(t3_renderer *r, const char *name) {
  * the Very Low model, once missed from gi's own list: every Very Low material without lights or cascades lost its
  * probe light) is taken by each. */
 static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] = {
-  { "cluster", "render", true }, { "clusteries", "render", true }, { "csm", "render", true }, { "plain", "render", true },
+  { "cluster", "render", true }, { "clusteries", "render", true }, { "clusterns", "render", true }, { "csm", "render", true }, { "plain", "render", true },
   { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
   { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
@@ -558,7 +558,7 @@ void cw_shading_remove(t3_material *m, const char *name) {
  * program; from a caster, only when it moves nothing. A program with a part the material lacks is never taken. */
 static int drop_cost(const char *p, bool caster) {
   static const struct { const char *part; int cost; } LOOK[] = {
-    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "gimrta", 2 }, { "gimrtn", 2 }, { "gimrtna", 2 }, { "hfog", 2 },
+    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "clusterns", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "gimrta", 2 }, { "gimrtn", 2 }, { "gimrtna", 2 }, { "hfog", 2 },
   };
   for (size_t i = 0; i < sizeof LOOK / sizeof LOOK[0]; i++)
     if (!strcmp(LOOK[i].part, p)) return caster ? 0 : LOOK[i].cost;

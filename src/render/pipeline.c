@@ -92,7 +92,7 @@ bool cw__ext_miss_quiet;
 bool cw__ext_miss_direct_only;
 /* does a program state light anything through the lighting model's direct()? A directional, omni or spot light in its
  * vector (lDPSH; a lit state without one has three.c's default l1100), or a part whose lights reach direct(): cluster,
- * clusteries, csm (src/render/lighting.c) */
+ * clusteries, clusterns, csm (src/render/lighting.c) */
 bool cw__state_has_direct_light(const char *state) {
   if (!state) return true;
   bool vector = false;
@@ -105,7 +105,8 @@ bool cw__state_has_direct_light(const char *state) {
     } else if (len > 1 && t[0] == 'x') {
       for (const char *p = t + 1; p < t + len;) {
         size_t n = strcspn(p, "_+");
-        if ((n == 3 && !strncmp(p, "csm", 3)) || (n == 7 && !strncmp(p, "cluster", 7)) || (n == 10 && !strncmp(p, "clusteries", 10))) return true;
+        if ((n == 3 && !strncmp(p, "csm", 3)) || (n == 7 && !strncmp(p, "cluster", 7)) || (n == 10 && !strncmp(p, "clusteries", 10)) ||
+            (n == 9 && !strncmp(p, "clusterns", 9))) return true;
         p += n;
         if (*p == '_') p++;
         else break;

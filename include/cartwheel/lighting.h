@@ -31,6 +31,8 @@
  *     one, read from an atlas of the scene's profiles as three.js r187's IESSpotLight reads its iesMap (the tilt
  *     off the light's -Z, the twist around it from its +Y), on spot and omni lights alike. Materials then draw
  *     with the "clusteries" part; a scene without a profile keeps the cheaper "cluster" program.
+ *   - a scene none of whose clustered lights casts a shadow draws its lit materials with the "clusterns" part: the
+ *     same loop without the shadow lookup (a program holding fewer registers); "cluster" while one does.
  * Directional, hemisphere and ambient lights stay on three.c's path. Beyond
  * r187: r187 clusters only shadowless point lights; spot lights here get SpotLightNode's cone in the same loop, and
  * are binned with a cone test (Filament's Froxelizer). A light with range 0

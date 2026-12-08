@@ -30,11 +30,16 @@
 //                       r187's PCF filter (five Vogel-disk taps rotated by interleaved gradient
 //                       noise), each tap a 2 x 2 bilinear depth compare done by hand (WGSL forbids
 //                       textureSampleCompare in the per-light loop, a branch on the fragment's data)
-//   ext.clusterRecords  R32UI, one texel a froxel (froxel f at (f % width, f / width)):
+//   ext.clusterRecords  R32UI, one texel a froxel, 1024 texels a row (froxel f at (f & 1023, f >> 10)):
 //                       first item << 8 | count
-//   ext.clusterItems    R32UI, two 16-bit light indices a texel (item k: texel k >> 1, its low half when k is even)
-//   ext.clusterGrid     vec4: froxels x, y, z, records texture width
-//   ext.clusterDepth    vec4: z slice = floor(log(view depth) * x + y); z: items texture width; w: atlas size
+//   ext.clusterItems    R32UI, two 16-bit light indices a texel, 1024 texels a row (item k: texel t = k >> 1 at
+//                       (t & 1023, t >> 10), its low half when k is even)
+//   ext.clusterGrid     vec4: froxels x, y, z, records texture width (1024)
+//   ext.clusterDepth    vec4: z slice = floor(log(view depth) * x + y); z: items texture width (1024); w: atlas size
+// Both textures are 1024 texels wide (src/render/froxel.c RECORDS_W and ITEMS_W; the one row of a capture's lists is
+// at most 128 texels, which the same mask and shift address), so the texel of an index is a mask and a shift, not an
+// integer division and remainder by a width the program is not told (on AMD's GPUs some 35 instructions each, their
+// multiplies at a quarter rate, once a fragment for its record and once a light of the loop for its item).
 // The froxel of a fragment comes from its view position through the camera's
 // projection (froxel x = floor((ndc.x * 0.5 + 0.5) * nx), y the same from the
 // bottom row up), so a render target's orientation never matters.
@@ -44,6 +49,8 @@ export const part = 'cluster';
 export const order = 200;
 
 export const LIGHT_ROWS = 10;
+// texels a row of the records and items textures (src/render/froxel.c RECORDS_W, ITEMS_W), and its log2
+export const GRID_ROW = 1024, GRID_ROW_SHIFT = 10;
 
 // the omni shadow faces (src/render/lighting_atlas.c FACE_DIR / FACE_UP): each face camera's
 // right (X), up (Y) and view direction (D), as three.js lookAt builds them
@@ -67,8 +74,7 @@ export function froxelRecord(TSL, { records, grid, depth }) {
   const vz = max(positionView.z.negate(), float(1e-4));
   const tz = clamp(floor(log(vz).mul(depth.x).add(depth.y)), 0, grid.z.sub(1));
   const f = int(tx).add(int(grid.x).mul(int(ty).add(int(grid.y).mul(int(tz))))).toVar();
-  const w = int(grid.w);
-  return textureLoad(records, ivec2(f.mod(w), f.div(w))).r;
+  return textureLoad(records, ivec2(f.bitAnd(GRID_ROW - 1), f.shiftRight(GRID_ROW_SHIFT))).r;
 }
 
 /** The lighting model scales every direct term of a light by saturate(dot(normalView, L)) (three.js r187: the
@@ -84,7 +90,8 @@ export function directScaledByNdotL(THREE, model) {
   return model.direct === THREE.PhongLightingModel.prototype.direct;
 }
 
-// opts.ies: the "clusteries" part, the same loop with IES profiles (clusteries.mjs)
+// opts.ies: the "clusteries" part, the same loop with IES profiles (clusteries.mjs); opts.shadows false: the
+// "clusterns" part, the same loop without the shadow lookup (clusterns.mjs: a scene with no shadowed clustered light)
 export async function apply(ctx, next, opts = {}) {
   const { TSL, THREE, mat, props, sentinel, kind } = ctx;
   // only lit surfaces gather lights; a caster (depth+x...) carries nothing of this part
@@ -226,10 +233,13 @@ export async function apply(ctx, next, opts = {}) {
         const rec = froxelRecord(TSL, { records, grid, depth }).toVar();
         const first = int(rec.shiftRight(uint(8))).toVar();
         const count = int(rec.bitAnd(uint(255))).toVar();
-        const iw = int(depth.z);
+        // clusterns: the shadow every light of the loop takes, 1 (a value set in a branch no fragment takes, so not a
+        // constant the compiler folds into the light's expression; once a fragment, not once a light)
+        const unshadowed = opts.shadows === false ? float(1).toVar() : null;
+        if (unshadowed) If(count.lessThan(0), () => unshadowed.assign(float(0)));
         Loop({ start: int(0), end: count, type: 'int', condition: '<' }, ({ i }) => {
           const k = first.add(i);
-          const word = textureLoad(items, ivec2(k.shiftRight(1).mod(iw), k.shiftRight(1).div(iw))).r;
+          const word = textureLoad(items, ivec2(k.shiftRight(1).bitAnd(GRID_ROW - 1), k.shiftRight(GRID_ROW_SHIFT + 1))).r;
           const li = int(word.shiftRight(uint(k.bitAnd(1).mul(16))).bitAnd(uint(0xffff))).toVar();
           const a = textureLoad(lights, ivec2(li, 0)).toVar();
           const lightVector = a.xyz.sub(positionView).toVar();
@@ -253,9 +263,16 @@ export async function apply(ctx, next, opts = {}) {
             let reaches = coneV.greaterThan(0);
             if (ndotl) reaches = reaches.and(dot(normalView, point.lightDirection).greaterThan(0));
             If(reaches, () => {
-              const shadow = float(1).toVar();
-              If(d.y.greaterThan(0.5), () => shadow.assign(lightShadow(li, d)));
-              lightsNode.setupDirectLight(builder, this, { lightDirection: point.lightDirection, lightColor: point.lightColor.mul(coneV).mul(shadow) });
+              if (opts.shadows === false) {
+                // (no light of the scene casts a shadow: no lookup, and a light that casts one before the materials
+                // switch back to "cluster" is lit unshadowed. The colour is still multiplied by a value the compiler
+                // cannot fold, as the shadow's is, so GLES compilers that rebalance expressions round it as before)
+                lightsNode.setupDirectLight(builder, this, { lightDirection: point.lightDirection, lightColor: point.lightColor.mul(coneV).mul(unshadowed) });
+              } else {
+                const shadow = float(1).toVar();
+                If(d.y.greaterThan(0.5), () => shadow.assign(lightShadow(li, d)));
+                lightsNode.setupDirectLight(builder, this, { lightDirection: point.lightDirection, lightColor: point.lightColor.mul(coneV).mul(shadow) });
+              }
             });
           });
         });

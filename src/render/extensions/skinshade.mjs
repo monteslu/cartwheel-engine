@@ -22,7 +22,7 @@ export const part = 'skinshade';
 
 const LIT = new Set(['standard', 'physical']);
 /** the parts whose lights reach the model's direct() (src/render/lighting.c) */
-const DIRECT_PARTS = new Set(['cluster', 'clusteries', 'csm']);
+const DIRECT_PARTS = new Set(['cluster', 'clusteries', 'clusterns', 'csm']);
 
 /** does the state's program light anything through direct()? (its vector's first three counts, or a lighting part) */
 function hasDirectLight(state, lights) {

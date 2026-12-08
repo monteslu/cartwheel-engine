@@ -24,7 +24,7 @@
 /** the environment's own features (the scene and the preset decide them, not the material) */
 export const ENV_FEATURES = new Set(['fog', 'fog2', 'shadow', 'rdepth', 'senv']);
 /** the shading parts the engine puts on every lit material by itself (src/render/lighting.c, fog.c, gi/) */
-export const ENV_PARTS = new Set(['cluster', 'clusteries', 'csm', 'plain', 'hfog', 'gi', 'gimrt', 'gimrta', 'gimrtn', 'gimrtna']);
+export const ENV_PARTS = new Set(['cluster', 'clusteries', 'clusterns', 'csm', 'plain', 'hfog', 'gi', 'gimrt', 'gimrta', 'gimrtn', 'gimrtna']);
 /** the near terrain's parts, one per quality (src/terrain/terrain_render.c near_ext): a preset switch swaps them */
 export const TERRAIN_NEAR = ['terrain', 'terrainlow', 'terrainmin', 'terrainfx', 'terrainfxlow', 'terrainfxmin'];
 /** and the rotation blend's (terrainfx*uv): a terrain surveyed with one may switch to any (a preset switch, or a paint
@@ -37,7 +37,7 @@ const PASS_PARTS = new Set(['gibuf', 'giproj', 'velbuf']);
 const ALONE_PARTS = new Set(['water', 'waterlow', 'velbuf']);
 /** the engine's part order (src/render/shading.c rank_of) */
 const SURFACE_PARTS = new Set([...TERRAIN_ANY, 'terrainfar', 'water', 'waterlow']);
-const rank = (p) => (SURFACE_PARTS.has(p) ? 0 : p === 'cluster' || p === 'clusteries' ? 1 : p === 'gi' || p === 'gibuf' || p === 'gimrt' || p === 'gimrta' || p === 'gimrtn' || p === 'gimrtna' ? 3 : 2);
+const rank = (p) => (SURFACE_PARTS.has(p) ? 0 : p === 'cluster' || p === 'clusteries' || p === 'clusterns' ? 1 : p === 'gi' || p === 'gibuf' || p === 'gimrt' || p === 'gimrta' || p === 'gimrtn' || p === 'gimrtna' ? 3 : 2);
 export const partOrder = (a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0);
 const LIT = new Set(['lambert', 'phong', 'standard', 'physical', 'toon']);
 
@@ -82,6 +82,16 @@ function classOf(st, matFeats, matParts) {
  * @returns {{ add: string[], materials: number, environments: number }}
  */
 export function closure(states, order) {
+  // (to its fixed point: the clustered lights' twins of one pass are states the next pass pairs again)
+  let all = [...states], first = null;
+  for (;;) {
+    const r = closureOnce(all, order);
+    first ??= r;
+    if (!r.add.length) return { ...first, add: all.slice(states.length).sort() };
+    all = [...all, ...r.add];
+  }
+}
+function closureOnce(states, order) {
   const have = new Set(states);
   const mats = new Map(); // material key -> { kind, feats, parts, cls }
   const envs = new Map(); // class -> Map(env key -> { feats, parts, cast, ies, lights })
@@ -101,6 +111,21 @@ export function closure(states, order) {
     if (!e) byEnv.set(ek, { feats: envFeats, parts: envParts, cast: st.cast, ies: st.ies, lights: st.lights ? [...st.lights] : null });
     else if (st.lights) e.lights = e.lights ? e.lights.map((v, i) => Math.max(v, st.lights[i])) : [...st.lights];
     if (st.lights) most.set(cls, most.has(cls) ? most.get(cls).map((v, i) => Math.max(v, st.lights[i])) : [...st.lights]);
+  }
+  // the clustered lights' two programs are one environment's: "cluster" while a clustered light of the scene casts a
+  // shadow, "clusterns" while none does (src/render/lighting.c), so a scene that gains or loses its one shadowed light
+  // switches every lit material between them; each environment surveyed with either is paired with the other too
+  const twin = { cluster: 'clusterns', clusterns: 'cluster' };
+  for (const byEnv of envs.values()) {
+    for (const e of [...byEnv.values()]) {
+      const p = e.parts.find((q) => twin[q]);
+      if (!p) continue;
+      const parts = e.parts.map((q) => (q === p ? twin[p] : q)).sort();
+      const ek = [...e.feats, 'x', ...parts, 'c', String(e.cast ?? ''), e.ies].join('+');
+      const o = byEnv.get(ek);
+      if (!o) byEnv.set(ek, { ...e, parts, lights: e.lights ? [...e.lights] : null });
+      else if (e.lights) o.lights = o.lights ? o.lights.map((v, i) => Math.max(v, e.lights[i])) : [...e.lights];
+    }
   }
   const add = new Set();
   for (const m of mats.values()) {
@@ -124,6 +149,15 @@ export function closure(states, order) {
         }
       }
     }
+  }
+  // and each state itself (its own light vector) with its twin: the environments' vectors above are the most lights
+  // seen with them, so a twin made from them alone would draw the usual case with a program for more lights
+  for (const s of [...states, ...add]) {
+    const st = parseState(s);
+    const p = st.parts.find((q) => twin[q]);
+    if (!p) continue;
+    const name = stateName({ ...st, parts: st.parts.map((q) => (q === p ? twin[p] : q)) }, order);
+    if (!have.has(name)) add.add(name);
   }
   return { add: [...add].sort(), materials: mats.size, environments: [...envs.values()].reduce((a, m) => a + m.size, 0) };
 }

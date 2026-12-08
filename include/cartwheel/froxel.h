@@ -26,11 +26,12 @@
  *
  * Results: one record per cell, (first item << 8) | count (count <= 255),
  * into one item list of uint16 volume indices, cells in linear order. The
- * GPU copies (cw_froxel_grid_textures) are R32UI DataTextures read with
- * textureLoad: the records one texel a cell (cell f at (f % width, f /
- * width)), the items two to a texel (item k in texel k >> 1, the low 16 bits
- * when k is even). src/render/extensions/cluster_part.mjs (froxelRecord) is
- * the TSL that finds a fragment's record.
+ * GPU copies (cw_froxel_grid_textures) are R32UI DataTextures 1024 texels
+ * wide, read with textureLoad: the records one texel a cell (cell f at
+ * (f & 1023, f >> 10)), the items two to a texel (item k in texel t = k >> 1
+ * at (t & 1023, t >> 10), the low 16 bits when k is even).
+ * src/render/extensions/cluster_part.mjs (froxelRecord) is the TSL that
+ * finds a fragment's record.
  *
  * Cost: O(cells a volume's bounds cover) box tests per volume, spread over
  * the pool once a frame has more than a few thousand tests; memory: 4 bytes

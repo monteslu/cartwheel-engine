@@ -24,8 +24,10 @@
 #include "three.h"
 #include "render/lighting_internal.h"
 
-#define RECORDS_W 1024 /* texels a row of the records texture */
-#define ITEMS_W 1024   /* texels a row of the items texture (two items a texel) */
+/* texels a row of the records and the items textures (two items a texel): always these widths, a grid of fewer cells
+ * included, since the programs address them with a mask and a shift (cluster_part.mjs GRID_ROW) */
+#define RECORDS_W 1024
+#define ITEMS_W 1024
 
 typedef struct plane { float x, y, z, d; } plane;
 
@@ -610,7 +612,7 @@ void cw_froxel_grid_textures(cw_froxel_grid *g, t3_texture **records, int *recor
                              int *items_width) {
   if (g->tex_dirty || !g->rec_tex || !g->item_tex) {
     int cells = CW_MAX(g->cells, 1);
-    int rw = CW_MIN(cells, RECORDS_W), rh = (cells + rw - 1) / rw;
+    int rw = RECORDS_W, rh = (cells + rw - 1) / rw;
     t3_texture *rt = g->rec_tex;
     g->rec_tex = uint_tex(g->rec_tex, rw, rh);
 #ifdef T3_TEXTURE_UPDATE_RANGES
