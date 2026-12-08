@@ -544,18 +544,50 @@ function pollVibrate() {
 
 window.cwStatus = { ok: true, frames: 0, width: info.width, height: info.height };
 let shown = false;
-// WebGPU: at most FRAMES_IN_FLIGHT frames the GPU has not finished. With the display's pacing the browser keeps it
+// WebGPU and WebGL: at most FRAMES_IN_FLIGHT frames the GPU has not finished. With the display's pacing the browser keeps it
 // near that by itself; without it (a browser run without vsync or frame-rate limit, a fast display over a slower GPU)
 // the page ran up to 30 frames ahead of the GPU: what the game read back from the GPU (its occlusion depth, its
 // exposure) came that late, the picture lagged input by as much, and the WebGPU calls waited on full queues instead.
 // The next frame waits for the frame that many back to finish (?inflight=N for a test, 0: no limit).
 const FRAMES_IN_FLIGHT = (() => { const q = new URLSearchParams(location.search).get('inflight'); return q !== null && q !== '' ? +q : 3; })();
 const inflight = [];
+// WebGL has no completion promise: a fence after each frame, and the next frame waits (yielding to the event loop, where
+// a WebGL fence's status changes) for the fence that many frames back. Without it a GL run without the display's
+// pacing ran frames ahead until the browser's command queue was full and then waited for all of it at once: on a
+// slower GPU every 15 frames or so a frame of about 100 ms (Slop New York on a Radeon 780M: 93 such frames over its
+// route, p99 90 ms on GL against 16 on WebGPU).
+const glFences = [];
+let glPaceCtx;
+/* (a message, not setTimeout: nested timeouts are clamped to 4 ms) */
+const paceChan = new MessageChannel(), paceWaits = [];
+paceChan.port1.onmessage = () => { const r = paceWaits.shift(); if (r) r(); };
+const yieldTask = () => new Promise((r) => { paceWaits.push(r); paceChan.port2.postMessage(0); });
 async function gpuPace() {
+  if (!FRAMES_IN_FLIGHT) return;
   const dev = host.usesWgpu && host._wgpu && host._wgpu.device;
-  if (!dev || !FRAMES_IN_FLIGHT) return;
-  inflight.push(dev.queue.onSubmittedWorkDone().catch(() => {}));
-  while (inflight.length >= FRAMES_IN_FLIGHT) await inflight.shift();
+  if (dev) {
+    inflight.push(dev.queue.onSubmittedWorkDone().catch(() => {}));
+    while (inflight.length >= FRAMES_IN_FLIGHT) await inflight.shift();
+    return;
+  }
+  if (glPaceCtx === undefined) glPaceCtx = (!host.usesWgpu && canvas.getContext('webgl2')) || null;
+  const gl = glPaceCtx;
+  if (!gl || gl.isContextLost()) return;
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  glFences.push(fence);
+  const t0 = performance.now();
+  while (glFences.length >= FRAMES_IN_FLIGHT) {
+    const oldest = glFences[0];
+    if (gl.getSyncParameter(oldest, gl.SYNC_STATUS) !== gl.SIGNALED) {
+      /* (a message for the first millisecond, then timers: a long wait does not keep a CPU busy) */
+      if (performance.now() - t0 < 1) await yieldTask(); else await new Promise((r) => setTimeout(r, 1));
+      if (gl.isContextLost()) return;
+      continue;
+    }
+    gl.deleteSync(glFences.shift());
+  }
 }
 enter('frame');
 async function frame() {
