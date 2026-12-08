@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.117.4 (2026-12-07)
+
+### Fixed
+
+- **Release carts compute what dev carts and native builds compute** (`cmake/flags.cmake`). Cart code is compiled with `-fno-vectorize` because wasi-sdk's clang 22 loop vectorizer miscompiles some loops under `-msimd128` (`tests/repro/wasm-loop-vectorize.c`: a three-trip `fmaxf` loop loses an iteration). A release cart links with ThinLTO, which runs the optimization pipeline again at the link, and the compile flag does not reach that step. So loop vectorization was back on in every release cart (and in a game's release build against the SDK), and a release cart could compute different results from its dev cart and from native. Dev carts, which link without ThinLTO, were not affected. Seen in a skate game's procedural textures: their hash was 317137375 in every release cart and 534662009 in its dev cart and natively, 61 pixels apart at one frame. The ThinLTO link now turns the loop vectorizer off as well (`-Wl,-mllvm,-vectorize-loops=false`), and the release cart's hash is 534662009. A release cart's picture or simulation changes where the miscompile reached it. The ThinLTO cache directory is now `lto-cache-novec`: the cache leaves `-mllvm` options out of its keys, so an old cache would hand back the miscompiled code (CI's cache key moves with it). Gate `cart-lto-vectorize`: the repro built through the real `flags.cmake` and `cart.cmake`, linked with ThinLTO and then through wasm-opt, prints the native answer; its control (`flags.cmake` without the link option) prints 0.
+- `tests/env-romdev.mjs`'s control could no longer fail: run-cart sends `--env` with the load, before the game reads anything. The control now sends unit_core's `CW_TEST_EARLY_READ` as an env request after the first frame, which the cart must refuse.
+
+### Changed
+
+- **`cw_test_env` keeps each name's answer until an env request changes the environment** (`src/core/env.c`), so a test switch read for every node or draw costs a table lookup instead of a getenv. Ember Throne read about 200 switches a frame: `CW_TEST_VELOCITY_SCALE_ONLY` 125 times (once for each scale-only instanced mesh in the velocity pass), the foliage, scatter, prompt, fog, shadow-hold, prepass, occlusion and cascade switches the rest. A switch set later by an env request is still seen at its next read. A `setenv` outside the request is not seen once the name has been read (`cartwheel/debug.h`). `unit-core` checks both.
+- wasmcart v0.44.0 (from v0.43.0): a render bundle encoder's WebGPU calls skip the host's general import path, and a call given a released object names itself.
+
 ## v0.117.3 (2026-12-07)
 
 ### Fixed
