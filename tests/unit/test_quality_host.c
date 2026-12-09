@@ -4,6 +4,7 @@
  *   HOSTQ_SAVE=ultra  the player picks Ultra in the Graphics menu and the shell saves it (the first run of a restart)
  *   HOSTQ_AUTO=1      the game's own default is Auto (cw_quality_auto(true, 0)), as most games' is
  *   HOSTQ_PICK=1      then the player picks High in the Graphics menu: their choice, saved
+ *   HOSTQ_FORGET=1    the game forgets the saved choice (cw_quality_forget) and the shell saves again
  * Each line: the label, the preset, Auto or not, the rung, the host's preference as the quality command reports it,
  * and the save word. */
 #include <stdlib.h>
@@ -41,6 +42,11 @@ static void test_start(void) {
   if (getenv("HOSTQ_PICK")) {
     cw_quality_set(CW_QUALITY_HIGH, true);
     report("pick");
+  }
+  if (getenv("HOSTQ_FORGET")) {
+    cw_quality_forget();
+    cw_shell_save_commit();
+    report("forget");
   }
   CHECK(1);
 }

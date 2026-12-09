@@ -46,11 +46,27 @@ void cw__quality_menu_register(void) {
   cw_debug_f32("quality_menu.overflow", &M.overflow);
 }
 
+/* CW_TEST_QUALITY_MENU_OPEN_PRESS=1 (native, tests/quality-auto-default.mjs control): the old page, which read the press
+ * that opened it when the game opened it from a tick and the frame ran another tick after it */
+static bool open_press_control(void) {
+#if !CW_CART
+  static int v = -1;
+  if (v < 0) v = getenv("CW_TEST_QUALITY_MENU_OPEN_PRESS") && atoi(getenv("CW_TEST_QUALITY_MENU_OPEN_PRESS")) > 0;
+  return v;
+#else
+  return false;
+#endif
+}
+
 void cw_quality_menu_open(void) {
   M.open = true;
   M.changed = false;
   M.row = 0;
   M.n_rects = 0;
+  /* the press that opened it is not the page's: cw_quality_menu_update reads this frame's input from the next frame on
+   * (a game that opens it from a fixed tick runs a second tick in a slow frame, whose update read the same press as
+   * accept and turned High into Ultra) */
+  if (!open_press_control()) M.last_frame = cw_frame_index();
 }
 void cw_quality_menu_close(void) { M.open = false; }
 bool cw_quality_menu_is_open(void) { return M.open; }

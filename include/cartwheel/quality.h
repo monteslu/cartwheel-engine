@@ -18,7 +18,7 @@
  * Each setting is something the player can pick on its own; a preset picks
  * them all:
  *
- *                    Very Low   Low      Medium   High (default)  Ultra
+ *                    Very Low   Low      Medium   High            Ultra
  *   ambient occl.    off        off      on       on              on
  *   shadows          Minimal    Low      Medium   High            Ultra
  *   anti-aliasing    FXAA       FXAA     SMAA     Full            Full
@@ -144,9 +144,22 @@
  * choice in the game's save data (cw_quality_saved / cw_quality_restore
  * below).
  *
- * Auto: the engine picks, and holds the frame's cost under a budget. While
- * the game says it is in play (cw_quality_auto_measure(true) every frame) it
- * averages the cost: the GPU time of the frame's passes where the host
+ * What a game starts at, first match wins:
+ *   1. the player's choice: picked in a menu, or a saved one (cw_quality_restore)
+ *   2. a test: CW_QUALITY (natively), a deterministic run, a test host's
+ *      `quality lock`: High, or CW_QUALITY's preset, fixed
+ *   3. the host's preferred preset (wasmcart's preferred_quality 1..5, a
+ *      player's setting on a web player; natively CW_HOST_QUALITY): that
+ *      preset, fixed, Auto off
+ *   4. the game's own preset (cw_quality_set(q, false), or
+ *      cw_quality_auto(false, ...) for High)
+ *   5. Auto, from its top rung (High). A game need not ask for it.
+ *
+ * Auto: the engine picks, and holds the frame's cost under a budget. It
+ * measures at the end of every frame by itself, in play unless a loading
+ * phase runs or the debugger holds the game; a game that calls
+ * cw_quality_auto_measure(in_play) every frame decides what counts as play
+ * instead (a menu that costs nothing, say). It averages the cost: the GPU time of the frame's passes where the host
  * times them cheaply (native WebGPU's timestamps), else the frame-to-frame
  * time on the real clock (GL, a cart: a frame the GPU cannot finish in time
  * arrives late, even where the host delivers a fixed step). It walks a
@@ -162,9 +175,11 @@
  * seconds of play instead of stuttering through every rung. Where it
  * measures GPU time it also steps back up when the cost has stayed well
  * under budget, never into a rung that was over it in this run. It never
- * changes Resolution: below Very Low it stays at Very Low. A game makes
- * Auto the starting choice with cw_quality_auto(true, budget); the player
- * can always pick it. The rung it reached is saved, and the next run starts
+ * changes Resolution: below Very Low it stays at Very Low. It starts at the
+ * top, never a rung lower: where only frame time is measured (GL, a browser)
+ * Auto does not climb, so a lower start would hold a fast machine below High
+ * for good, and a slow one reaches its rung within a couple of seconds. It
+ * never picks Ultra. The player can always pick it. The rung it reached is saved, and the next run starts
  * one rung above it: that rung is saved only once it has held for a couple
  * of seconds of play, and a run where it goes over budget steps back down
  * and saves the old one. One bad session does not last for good. A game
@@ -319,11 +334,19 @@ void cw_quality_on_change(cw_quality_change_fn fn, void *user); /* the change ca
 /* ── Auto ──────────────────────────────────────────────────────────── */
 
 /* on: Auto is the choice until the player picks something else (a save
- * with a choice in it wins). budget_ms <= 0 keeps the default: 19 ms of
+ * with a choice in it wins); it is the default already, so this sets the
+ * budget. off: High, the game's own preset. Neither changes a player's
+ * choice or a host's preferred preset. budget_ms <= 0 keeps the default: 19 ms of
  * frame time (a 60 Hz display that keeps missing frames), or three quarters
  * of it of GPU time where the GPU is timed. Off in a deterministic run. */
 void cw_quality_auto(bool on, float budget_ms);
-void cw_quality_auto_measure(bool in_play); /* every frame: true while the frame time means something */
+/* every frame: true while the frame time means something. Optional: without it the engine measures every frame
+ * outside loading; once a game calls it, the game's calls decide. */
+void cw_quality_auto_measure(bool in_play);
+/* Forget the player's choice: back to where nothing was chosen (the host's preferred preset, else Auto), as if the
+ * game never saved one. For a game whose old version saved a choice the player did not make. The next save keeps
+ * nothing until the player picks. Not in a deterministic run. */
+void cw_quality_forget(void);
 /* Kept so older games still build: Auto never changes Resolution and no
  * preset does, whatever this is given (Resolution and its upscaler are the
  * player's choice alone). A no-op. */

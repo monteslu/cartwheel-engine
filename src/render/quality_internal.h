@@ -5,6 +5,7 @@
 #include "cartwheel/pipeline.h"
 
 void cw__quality_init(void);                  /* the platform, before the app's init */
+void cw__quality_frame_end(void);             /* the platform, at every frame's end: Auto's own measure */
 void cw__quality_post(cw_post_settings *s);   /* the frame's post settings, capped / raised */
 int cw__quality_shadow_size(int authored);    /* a light's shadow map size */
 bool cw__quality_soft_shadows(void);          /* soft PCF (else plain PCF) */

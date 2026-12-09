@@ -58,7 +58,7 @@ void cw_quality_menu_open(void);     /* show it, the preset row highlighted */
 void cw_quality_menu_close(void);    /* hide it (Back and the back press do too) */
 bool cw_quality_menu_is_open(void);  /* it is showing */
 /* Drive it from the frame's raw input (once a frame, however often it is
- * called). True while it is open: the page owns this frame's presses, so the
+ * called; not in the frame it opened, whose press opened it). True while it is open: the page owns this frame's presses, so the
  * game's own menu should not act on them. */
 bool cw_quality_menu_update(void);
 /* Drive it from the game's own mapping: dy -1 / +1 up / down, dx -1 / +1

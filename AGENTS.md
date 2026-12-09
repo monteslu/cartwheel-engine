@@ -251,7 +251,9 @@ point). `SpringArm3D` for a follow camera that does not go through walls. `Visib
 `cw_shell_draw()`. Lay each player's HUD inside `cw_shell_player_rect(i)`.
 
 **Quality presets** (`quality.h`, [Graphics settings and presets](docs/guides/rendering-3d.md#graphics-settings-and-presets)):
-five presets (Very Low to Ultra) plus Auto. `cw_quality_auto(true, 16.6f)` holds a frame budget;
+five presets (Very Low to Ultra) plus Auto, the default: a game that names no quality starts on Auto, which the engine
+measures every frame by itself. `cw_quality_auto(true, 16.6f)` sets its frame budget; a preset the game sets
+(`cw_quality_set(q, false)`) turns it off, so set none unless the game needs one;
 `cw_quality_on_change(fn, user)` re-applies a game's own levers; `cw_quality_count(n, "density")` and
 `cw_quality_density()` thin scenery; `cw_gfx_effective(CW_GFX_EFFECTS)` says what is drawn now.
 

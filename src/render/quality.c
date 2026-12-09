@@ -143,7 +143,16 @@ static bool no_jump;  /* CW_TEST_QUALITY_NO_JUMP: Auto steps one rung at a time,
  * chosen nothing; never in a deterministic run. cw.quality_host is what the host asked for, as it wrote it (0 none). */
 static int32_t host_q;
 static bool host_start; /* the settings started at the host's preset */
-static int auto_from;   /* the rung the game's own Auto default started on (the host's preset's, else 0) */
+static int auto_from;   /* the rung Auto started on when nothing was chosen (0, the top) */
+/* Auto is on as the engine's own default: nothing was chosen, the host prefers no preset and the game asked for neither
+ * Auto nor a preset. The game's first preset (cw_quality_set(q, false)) or cw_quality_auto(false) turns it off. */
+static bool auto_default;
+/* the game measures Auto itself (it called cw_quality_auto_measure): the engine's own measure at each frame's end
+ * (cw__quality_frame_end) steps aside */
+static bool game_measures;
+/* CW_TEST_QUALITY_OLD_DEFAULT (native, tests/quality-auto-default.mjs control): the old default, High with Auto off and
+ * no measuring by the engine, unless the game asks */
+static bool old_default;
 /* CW_TEST_QUALITY_HOST (native, tests/quality-host.mjs controls): ignore = the host's preset never applies; over_save =
  * it applies over a saved choice; det = it applies in a deterministic run */
 enum { HOST_CTL_NONE, HOST_CTL_IGNORE, HOST_CTL_OVER_SAVE, HOST_CTL_DET };
@@ -207,14 +216,9 @@ static int host_preset(void) {
   if (cw_is_deterministic_run() && host_ctl != HOST_CTL_DET) return -1;
   return host_q - 1;
 }
-/* Auto's first rung at or below the host's preset (High's, the top, without one or for Ultra) */
-static int host_rung(void) {
-  int hp = host_preset(), r = 0;
-  while (hp >= 0 && r < LADDER_N - 1 && LADDER[r].level > hp) r++;
-  return r;
-}
 
 static void auto_start(int rung);
+static void measure(bool in_play);
 static void apply_preset(cw_quality q);
 static void changed(void);
 
@@ -320,18 +324,38 @@ void cw__quality_init(void) {
   host_ctl = !hc ? HOST_CTL_NONE : !strcmp(hc, "ignore") ? HOST_CTL_IGNORE : !strcmp(hc, "over_save") ? HOST_CTL_OVER_SAVE
            : !strcmp(hc, "det") ? HOST_CTL_DET : HOST_CTL_NONE;
   if (host_ctl) cw_warn("CW_TEST_QUALITY_HOST=%s: the host's preferred quality is handled wrongly (a gate control)", hc);
+  old_default = env_on("CW_TEST_QUALITY_OLD_DEFAULT");
+  if (old_default) cw_warn("CW_TEST_QUALITY_OLD_DEFAULT: High with Auto off when nothing is chosen (a gate control)");
 #endif
-  /* the host's preferred preset (a web player on a laptop asks for Medium): the start when nothing is chosen. A saved
-   * choice (cw_quality_restore) and the player's choice replace it; Auto, the game's default, starts from its rung. */
+  /* the host's preferred preset (a player's setting on a web player): a fixed preset when nothing is chosen, Auto off. A
+   * saved choice (cw_quality_restore) and the player's choice replace it. */
   host_q = (int32_t)cw__host_quality();
   int hp = host_preset();
   if (hp >= 0) {
     apply_preset((cw_quality)hp);
     Q.mode = MODE_PRESET;
     host_start = true;
-    cw_info("quality: the host prefers %s: starting there until the player chooses", NAMES[hp]);
+    cw_info("quality: the host asks for %s: kept until the player chooses", NAMES[hp]);
+  } else if (!locked() && !old_default) {
+    /* nothing chosen and no preset asked for: Auto from the top rung (High), measured by the engine at each frame's
+     * end. The top, not a rung lower: where only frame time is measured (GL, a browser) Auto never climbs, so a lower
+     * start would hold a fast machine below High for good; a slow one jumps to its rung within a couple of seconds. */
+    auto_default = true;
+    auto_from = 0;
+    auto_start(0);
   }
   scale_apply();
+}
+
+/* the engine's own measure for Auto, at the end of every frame (src/platform/pixel.c): in play unless a loading phase
+ * runs or the debugger holds the game. A game that calls cw_quality_auto_measure itself decides instead. */
+void cw__quality_frame_end(void) {
+  if (game_measures || old_default) return;
+  int done = 0, total = 0;
+  cw_load_stage st;
+  cw_loading_get(&done, &total, &st);
+  bool loading = total > 0 && done < total;
+  measure(!loading && !cw_debug_paused());
 }
 
 cw_quality cw_quality_get(void) { return (cw_quality)Q.level; }
@@ -340,9 +364,10 @@ const char *cw_quality_name(cw_quality q) { return q >= 0 && q < CW_QUALITY_COUN
 void cw_quality_set(cw_quality q, bool user) {
   init_once();
   if (forced || q < 0 || q >= CW_QUALITY_COUNT) return;
-  if (user) {
-    Q.chosen = true;
+  if (user || (auto_default && !Q.chosen && Q.mode == MODE_AUTO)) { /* the player's choice, or the game's own preset over the engine's Auto default */
+    Q.chosen = Q.chosen || user;
     Q.mode = MODE_PRESET;
+    auto_default = false;
   }
   if (Q.mode == MODE_AUTO) { /* the game or a tool: Auto goes on from the first rung at or below that preset */
     int r = 0;
@@ -508,14 +533,38 @@ bool cw_quality_is_full_resolution(void) { return true; }
 void cw_quality_auto(bool on, float budget_ms) {
   init_once();
   if (budget_ms > 0) Q.budget = budget_ms;
-  if (locked() || Q.chosen) return;
+  /* the player's choice and the host's preset are overrides: Auto stays as they set it */
+  if (locked() || Q.chosen || host_start) return;
+  auto_default = false;
   if (on && Q.mode != MODE_AUTO) {
-    auto_from = host_rung();
-    auto_start(auto_from);
+    auto_from = 0;
+    auto_start(0);
   } else if (!on && Q.mode == MODE_AUTO) {
     Q.mode = MODE_PRESET;
-    int hp = host_preset();
-    cw_quality_set(hp >= 0 ? (cw_quality)hp : CW_QUALITY_HIGH, false);
+    cw_quality_set(CW_QUALITY_HIGH, false);
+  }
+}
+
+void cw_quality_forget(void) {
+  init_once();
+  if (locked()) return;
+  Q.chosen = false;
+  Q.retrying = false;
+  auto_default = false;
+  int hp = host_preset();
+  if (hp >= 0) {
+    Q.mode = MODE_PRESET;
+    host_start = true;
+    apply_preset((cw_quality)hp);
+    changed();
+  } else if (old_default) {
+    Q.mode = MODE_PRESET;
+    apply_preset(CW_QUALITY_HIGH);
+    changed();
+  } else {
+    auto_default = true;
+    auto_from = 0;
+    auto_start(0);
   }
 }
 bool cw_quality_is_auto(void) { return Q.mode == MODE_AUTO && !locked(); }
@@ -547,6 +596,11 @@ static double test_slow_ms = -1; /* CW_TEST_FRAME_MS (native): every frame of pl
 #endif
 
 void cw_quality_auto_measure(bool in_play) {
+  game_measures = true;
+  measure(in_play);
+}
+
+static void measure(bool in_play) {
   /* the real clock, not cw_time(): a host may deliver a fixed step whatever the frame took (a libretro core does, for its
    * audio), and on that clock every frame looks on time */
   double now = (double)cw_profile_now_ns() / 1e9;

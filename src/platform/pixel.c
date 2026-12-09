@@ -565,9 +565,11 @@ void cw__pixel_ui_begin(void) {
 
 static void pixel_frame_end(void);
 void cw__gpu_reads_frame_end(void); /* gpu_read.c */
+void cw__quality_frame_end(void);   /* src/render/quality.c: Auto measures every frame, whether the game does or not */
 void cw__pixel_frame_end(void) {
   pixel_frame_end();
   cw__gpu_reads_frame_end(); /* the composed picture: window reads take it now */
+  cw__quality_frame_end();
 }
 static void pixel_frame_end(void) {
   cw_platform *p = &cw__plat;
