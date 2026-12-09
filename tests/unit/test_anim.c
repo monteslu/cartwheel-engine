@@ -11,6 +11,7 @@
 #include "cartwheel/vfs.h"
 #include "cartwheel/scene_file.h"
 #include "test.h"
+#include "../../src/anim/anim_internal.h"
 
 #define NEAR(a, b, eps) CHECK(fabs((double)(a) - (double)(b)) <= (eps))
 
@@ -32,6 +33,40 @@ static cw_value sample(cw_anim a, int track, float t) {
 }
 
 /* ── interpolation ─────────────────────────────────────────────────── */
+
+/* a sampler's key hint (cw__track_sample_hint, what a mixer keeps per track) gives the binary search's answer to the
+ * bit: forward in small and large steps, back, onto keys, before the first and after the last, on every kind of key */
+static void test_track_hint(void) {
+  cw_anim a = cw_anim_new("hint", 4, CW_LOOP_NONE);
+  int tr[4];
+  cw_interp kinds[4] = { CW_INTERP_LINEAR, CW_INTERP_NEAREST, CW_INTERP_CUBIC, CW_INTERP_LINEAR };
+  for (int k = 0; k < 4; k++) {
+    tr[k] = cw_anim_add_value_track(a, k == 3 ? "B:q" : k == 2 ? "B:c" : k == 1 ? "B:n" : "B:v", kinds[k]);
+    for (int i = 0; i < 37; i++) {
+      float tk = (float)i * 0.1f + (i % 3) * 0.013f;
+      cw_value v = k == 3 ? (cw_value){ .type = CW_T_QUAT, .v = { sinf((float)i), cosf((float)i), 0.3f, 0.8f } } : cw_val_vec3((float)i, sinf((float)i), (float)(i * i) * 0.01f);
+      if (k == 3) { float l = sqrtf(v.v[0] * v.v[0] + v.v[1] * v.v[1] + v.v[2] * v.v[2] + v.v[3] * v.v[3]); for (int c = 0; c < 4; c++) v.v[c] /= l; }
+      cw_anim_add_key(a, tr[k], tk, v);
+    }
+  }
+  anim_rec *rec = cw__anim(a);
+  int same = 0, total = 0;
+  for (int k = 0; k < 4; k++) {
+    const anim_track *t = &rec->tracks.data[tr[k]];
+    int hint = 0;
+    float times[] = { -1, 0, 0.05f, 0.1f, 0.113f, 0.2f, 0.21f, 0.5f, 0.51f, 0.52f, 2.0f, 1.0f, 1.01f, 3.6f, 3.7f, 9, 0.3f, 0.3f, 0.31f, 0.4f };
+    for (int s = 0; s < (int)(sizeof times / sizeof times[0]); s++)
+      for (float d = 0; d < 0.2f; d += 0.0167f) {
+        float at = times[s] + d;
+        cw_value x = { 0 }, y = { 0 };
+        bool ox = cw__track_sample_hint(t, at, CW_T_NONE, &x, &hint), oy = cw__track_sample(t, at, CW_T_NONE, &y);
+        same += ox == oy && !memcmp(&x, &y, sizeof x);
+        total++;
+        fold_value(&x);
+      }
+  }
+  CHECK_EQ_INT(same, total);
+}
 
 static void test_interpolation(void) {
   cw_anim a = cw_anim_new("interp", 3, CW_LOOP_NONE);
@@ -1529,7 +1564,7 @@ static void test_events_and_lod(void) {
   free_scene();
 }
 
-CW_TEST_SUITE("anim", { "interpolation", test_interpolation }, { "loop_edges", test_loop_edges },
+CW_TEST_SUITE("anim", { "interpolation", test_interpolation }, { "track_hint", test_track_hint }, { "loop_edges", test_loop_edges },
               { "player_values", test_player_values }, { "scene_format", test_scene_format }, { "tweens", test_tweens },
               { "tree", test_tree }, { "tree_text", test_tree_text }, { "retarget", test_retarget }, { "root_motion", test_root_motion }, { "skeletal", test_skeletal },
               { "events_and_lod", test_events_and_lod })

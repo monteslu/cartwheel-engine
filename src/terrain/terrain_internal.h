@@ -178,6 +178,10 @@ float cw__terrain_far(const cw_terrain *t);
 void cw__scatter_free(tr_scatter *s);
 t3_geometry *cw__scatter_geometry(const cw_terrain *t, int layer, int lod, int part); /* a layer's mesh (tests) */
 void cw__scatter_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views);
+/* the same update, its cells posed on the job pool while the caller goes on; _end finishes it (before anything reads the
+ * layers' instances; any wait for placement finishes it too) */
+void cw__scatter_update_begin(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views);
+void cw__scatter_update_end(cw_terrain *t);
 void cw__scatter_attach(cw_terrain *t, tr_scatter *s);
 void cw__scatter_shift(cw_terrain *t, t3_vec3 d);
 void cw__scatter_sync(cw_terrain *t); /* placement in flight done (before heights, control or origin change) */

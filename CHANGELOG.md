@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.122.0 (2026-12-09)
+
+### Changed
+
+- **Less main-thread work a frame, the same pictures** (Ember Throne in the web player, bazzite's CPU with the whole host held, RX 7600 lane, frame CPU ms, two interleaved rounds each, sclk 2276 MHz: WebGPU wood 5.24 to 4.73, start 6.64 to 6.19; GL wood 4.79 to 4.40, start 6.43 to 6.21. BAR780, Chromium at auto clocks, sclk median 2422 / 2498 MHz: WebGPU wood 7.59 to 6.88, start 9.16 to 8.50; GL wood 6.81 to 5.74, start 8.70 to 8.10. Pictures byte for byte through romdev with a moving camera against v0.121.0: Ember's wood and start on WebGPU, its wood on GL (its start on GL differs between runs of v0.121.0 itself, 1 to 14 pixels by at most 5/255 near the top of the first 100 frames, and the changes fall in the same set of outcomes), and 28 engine samples on GL and WebGPU, each switch below's reference too):
+  - **TerrainScatter3D poses its cells while the terrain's followers update** (`src/terrain/scatter.c`, `src/terrain/terrain_render.c`): the cells to pose go to the job pool and the main thread moves the objects kept on the drawn ground (`cw_terrain_follow`) meanwhile, then finishes the pose (spheres, rows to upload, stats); it used to pose with the main thread waiting, then move the followers. The followers now update after the terrain's patches and the scatter's new cells are set up (neither reads what the other writes). `CW_TEST_SCATTER_POSE_WAIT=1` poses and waits where it starts, as before (a reference); `=2` never uploads the posed rows (a control that must draw other pictures).
+  - **An animation mixer samples each track from the key it found last** (`src/anim/anim.c` `cw__track_sample_hint`, `src/anim/blend.c`): the key is checked against the time (or the next one, as time moves on), else searched as before, so the answer is the search's. `CW_TEST_TRACK_HINT=0` searches every sample (a reference); `=2` takes the key unchecked (a control). Unit test anim/track_hint.
+  - **`cw_morph_set` and `cw_morph_get` read a kept list of the subtree's meshes** (`src/render/morph.c`): a face set each frame, morph by morph, walked its figure's whole skeleton for every call; the list, in walk order, is made again when the graph changes (`t3_graph_version`), on the main thread only. `CW_TEST_MORPH_WALK=1` walks every call (a reference); `=2` sets the first mesh alone (a control).
+  - three.c v0.187.67: a skeleton's bone matrices are computed again only for the bones that moved (see its CHANGELOG: a bone's `matrix_world` written directly, or `bone_inverses` changed in place, is seen when that bone's own world matrix is next recomputed).
+- three.c v0.187.67 (from v0.187.66).
+
 ## v0.121.0 (2026-12-09)
 
 ### Added

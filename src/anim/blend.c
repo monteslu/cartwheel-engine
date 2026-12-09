@@ -196,8 +196,8 @@ static mix_cache *cache_for(cw__amix *m, cw_anim anim, anim_rec *a) {
     break;
   }
   mix_cache c = { anim.id, a->version, NULL, a->tracks.count };
-  c.idx = cw_alloc(sizeof(int) * (size_t)(c.n ? c.n : 1), CW_MEM_ANIM);
-  for (int i = 0; i < c.n; i++) c.idx[i] = bind_track(m, &a->tracks.data[i], a->name);
+  c.idx = cw_alloc(sizeof(int) * 2 * (size_t)(c.n ? c.n : 1), CW_MEM_ANIM);
+  for (int i = 0; i < c.n; i++) c.idx[i] = bind_track(m, &a->tracks.data[i], a->name), c.idx[c.n + i] = 0;
   cw_array_push(&m->caches, c);
   return &m->caches.data[m->caches.count - 1];
 }
@@ -356,7 +356,7 @@ void cw__amix_sample(cw__amix *m, cw_anim anim, float time, float w, const cw_ma
     if (bi < 0 || !t->enabled || !allowed(filter, t)) continue;
     mix_binding *b = &m->b.data[bi];
     cw_value v;
-    if (!cw__track_sample(t, time, b->type, &v)) continue;
+    if (!cw__track_sample_hint(t, time, b->type, &v, &c->idx[c->n + i])) continue;
     if (m->rm_track && t->path == m->rm_track && b->type == CW_T_VEC3) {
       b->root_motion = true;
       m->rm_binding = bi;

@@ -783,9 +783,12 @@ void cw_terrain_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp) {
   }
   cw__terrain_gpu_update(t);
   cw__terrain_select(t, cam, vp);
-  cw__terrain_follow_update(t, cam);
+  /* the scatter's cells are posed on the job pool while the objects kept on the drawn ground follow it here (neither
+   * reads what the other writes: both read the levels the selection chose) */
   cw__terrain_gpu_draw_setup(t, 0);
-  cw__scatter_update(t, cam, vp, 0, t->gpu ? ((tr_gpu *)t->gpu)->views : 0);
+  cw__scatter_update_begin(t, cam, vp, 0, t->gpu ? ((tr_gpu *)t->gpu)->views : 0);
+  cw__terrain_follow_update(t, cam);
+  cw__scatter_update_end(t);
 }
 
 void cw__terrain_update_view(cw_terrain *t, int view, int views, t3_vec3 cam, const t3_mat4 *vp) {

@@ -39,6 +39,8 @@ typedef struct anim_rec {
 anim_rec *cw__anim(cw_anim a);
 /* sample a value/bone track; want != NONE coerces the keys (int -> float...) */
 bool cw__track_sample(const anim_track *t, float time, cw_type want, cw_value *out);
+/* the same, starting from the key *hint the caller's last sample of t found (checked, then kept): the same answer */
+bool cw__track_sample_hint(const anim_track *t, float time, cw_type want, cw_value *out, int *hint);
 int cw__value_ncomp(cw_type t);
 bool cw__value_interpolable(cw_type t);
 /* dst := mix(dst, src, w) for a value of type t (quats slerp/nlerp) */
@@ -96,7 +98,7 @@ typedef struct mix_binding {
 typedef struct mix_cache {
   uint64_t anim;
   uint32_t version;
-  int *idx; /* per track: binding index or -1 */
+  int *idx; /* per track: binding index or -1; then per track the key the last sample found (cw__track_sample_hint) */
   int n;
 } mix_cache;
 

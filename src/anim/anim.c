@@ -4,6 +4,8 @@
 #include <stdlib.h>
 
 #include "anim_internal.h"
+#include "cartwheel/debug.h"
+#include "cartwheel/platform.h"
 
 static cw_pool pool;
 static bool pool_ready;
@@ -317,7 +319,17 @@ static float catmull(float p0, float p1, float p2, float p3, float t) {
   return 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
 
-bool cw__track_sample(const anim_track *t, float time, cw_type want, cw_value *out) {
+bool cw__track_sample(const anim_track *t, float time, cw_type want, cw_value *out) { return cw__track_sample_hint(t, time, want, out, NULL); }
+
+/* CW_TEST_TRACK_HINT=0: every sample searches its keys (a reference); =2: the hint taken unchecked (a control that must
+ * draw other pictures) */
+static int track_hint_mode(void) {
+  static int m = -1;
+  if (m < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_TRACK_HINT"); m = e ? atoi(e) : 1; }
+  return m < 0 ? 1 : m;
+}
+
+bool cw__track_sample_hint(const anim_track *t, float time, cw_type want, cw_value *out, int *hint) {
   int n = t->values.count;
   if (t->kind != CW_TRACK_VALUE || !n) return false;
   cw_type type = want != CW_T_NONE ? want : t->values.data[0].type;
@@ -329,11 +341,21 @@ bool cw__track_sample(const anim_track *t, float time, cw_type want, cw_value *o
   if (n == 1 || time <= t->times.data[0]) { KEYV(0, *out); return true; }
   if (time >= t->times.data[n - 1]) { KEYV(n - 1, *out); return true; }
   int lo = 0, hi = n; /* first key with time > t */
+  int hm = hint ? track_hint_mode() : 0;
+  const float *T = t->times.data;
+  /* (the keys are in time order: a key h with T[h - 1] <= time < T[h] is the first later than time; the hint's key or
+   * the next one, as time moves on) */
+  if (hm && *hint > 0 && *hint < n) {
+    int h = *hint;
+    if (hm == 2 || (T[h - 1] <= time && time < T[h])) lo = hi = h;
+    else if (h + 1 < n && T[h] <= time && time < T[h + 1]) lo = hi = h + 1;
+  }
   while (lo < hi) {
     int mid = (lo + hi) >> 1;
-    if (t->times.data[mid] <= time) lo = mid + 1;
+    if (T[mid] <= time) lo = mid + 1;
     else hi = mid;
   }
+  if (hint) *hint = lo;
   int i1 = lo, i0 = lo - 1;
   cw_value a, b;
   KEYV(i0, a);

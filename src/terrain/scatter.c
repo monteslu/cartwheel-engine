@@ -80,9 +80,12 @@ struct tr_scatter {
   float xfade_wide;               /* XF_SWAP: the share of the dip its width takes (its height takes all of it) */
   float foliage_top;              /* LOD 0's top (the foliage parts' height) */
   float tint[3];                  /* the terrain material's colour when cells were last placed (root_from_terrain) */
+  struct scatter_pend *pend;      /* cells being posed on the job pool while the main thread goes on (scatter_one with
+                                   * defer: cw__scatter_update_end, or any wait for placement, finishes them) */
 };
 
 static bool gen_collect(tr_scatter *s, bool wait);
+static void pose_join(tr_scatter *s);
 
 cw_scatter_def cw_scatter_default_def(void) {
   cw_wind w = cw_wind_default();
@@ -514,6 +517,7 @@ typedef struct gen_job {
 
 /* the batch in flight: adopt it once placed (wait: now) */
 static bool gen_collect(tr_scatter *s, bool wait) {
+  if (wait) pose_join(s);
   if (!s->gen) return true;
   if (!wait && !cw_job_done(s->gen)) return false;
   cw_job_wait(s->gen);
@@ -771,7 +775,33 @@ static int scatter_cast_lods(const cw_scatter_def *d) {
   return one > 0 || d->cast_shadow_lods < 1 ? 1 : d->cast_shadow_lods;
 }
 
-static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frustum *fr, int view, int views) {
+/* the cells of one update being posed (pose_cells) and what the update does with them after */
+typedef struct scatter_pend {
+  cw_job *job;
+  pose_job pj;
+  int np, view;
+  int x0, x1, z0, z1;
+} scatter_pend;
+static void pose_finish(cw_terrain *t, tr_scatter *s, sc_cell **pose, int np, int view, int x0, int x1, int z0, int z1);
+static void pose_join(tr_scatter *s) {
+  scatter_pend *p = s->pend;
+  if (!p) return;
+  s->pend = NULL;
+  cw_job_wait(p->job);
+  pose_finish((cw_terrain *)p->pj.t, s, p->pj.list, p->np, p->view, p->x0, p->x1, p->z0, p->z1);
+  cw_free(p->pj.list);
+  cw_free(p);
+}
+/* CW_TEST_SCATTER_POSE_WAIT=1: the update poses its cells and waits for them where it starts them (a reference); =2:
+ * posed on the pool, the rows a pose changed never uploaded (a control that must draw other pictures) */
+static int pose_wait_mode(void) {
+  static int m = -1;
+  if (m < 0 && cw_frame_index() > 0) { const char *e = cw_test_env("CW_TEST_SCATTER_POSE_WAIT"); m = e ? atoi(e) : 0; }
+  return m > 0 ? m : 0;
+}
+
+/* defer: the cells to pose are started on the job pool and finished by pose_join (cw__scatter_update_end) */
+static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frustum *fr, int view, int views, bool defer) {
   /* the layer this view's copies are on: layer 0 while the views draw one at a time */
   uint32_t layer = views ? cw__view_layer(view) : scatter_render_layers(&s->def);
   if (view) s->view_used[view] = true;
@@ -795,6 +825,7 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
           c->v[view].im[l][p]->mesh.base.cast_shadow = l < casts && view == 0;
         }
   }
+  (void)sp;
   if (x1 < x0 || z1 < z0) return;
   int span = (x1 - x0 + 1) * (z1 - z0 + 1);
   sc_cell **gen = cw_alloc(sizeof(sc_cell *) * (size_t)span, CW_MEM_RENDER);
@@ -927,10 +958,25 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
       memcpy(cv->posed_cam, camv, sizeof camv);
       pose[np++] = c;
     }
+  pose_job pj = { t, s, pose, { cam.x, cam.y, cam.z }, { t->def.origin.x, t->def.origin.z }, density, view, morph0 };
+  cw_free(gen);
+  if (np && defer && pose_wait_mode() != 1) {
+    scatter_pend *p = cw_alloc(sizeof *p, CW_MEM_RENDER);
+    *p = (scatter_pend){ NULL, pj, np, view, x0, x1, z0, z1 };
+    p->job = cw_job_range(np, 1, pose_cells, &p->pj);
+    s->pend = p;
+    return;
+  }
+  if (np) cw_parallel_for(np, 1, pose_cells, &pj);
+  pose_finish(t, s, pose, np, view, x0, x1, z0, z1);
+  cw_free(pose);
+}
+
+/* after the cells are posed: their spheres, the rows to upload, the stats */
+static void pose_finish(cw_terrain *t, tr_scatter *s, sc_cell **pose, int np, int view, int x0, int x1, int z0, int z1) {
+  const cw_scatter_def *d = &s->def;
   if (np) {
     bool rows_all = scatter_rows_all();
-    pose_job pj = { t, s, pose, { cam.x, cam.y, cam.z }, { t->def.origin.x, t->def.origin.z }, density, view, morph0 };
-    cw_parallel_for(np, 1, pose_cells, &pj);
     for (int i = 0; i < np; i++) {
       sc_view *pv = &pose[i]->v[view];
       if (pv->olo < 0 || pv->ohi > 0) {
@@ -950,7 +996,7 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
         t3_instanced_mesh *im = pose[i]->v[view].im[l][0];
         int lo = pv->dlo[l], hi = CW_MIN(pv->dhi[l], im->count);
         if (rows_all) lo = 0, hi = im->count;
-        if (lo < hi) {
+        if (lo < hi && pose_wait_mode() != 2) {
           im->instance_matrix->version++;
           t3_attribute_add_update_range(im->instance_matrix, lo, hi - lo);
           if (s->icol) {
@@ -972,12 +1018,9 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
         for (int l = 0; l < s->nlod; l++) t->stats.scatter_draws += (c->v[view].im[l][0]->count > 0) * s->nparts[l];
       }
     }
-  cw_free(gen);
-  cw_free(pose);
-  (void)sp;
 }
 
-void cw__scatter_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views) {
+static void scatter_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views, bool defer) {
   double t0 = tr_now_ms();
   /* the views draw one at a time: later views' copies go (the first view's are the ones drawn) */
   if (view == 0 && views == 0)
@@ -997,9 +1040,23 @@ void cw__scatter_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view,
     if (t->scatter[i]) {
       cw__scatter_attach(t, t->scatter[i]);
       if (view == 0) pixel_dither_tick(t->scatter[i]), xfade_tick(t->scatter[i]);
-      scatter_one(t, t->scatter[i], cam, vp ? &fr : NULL, view, views);
+      scatter_one(t, t->scatter[i], cam, vp ? &fr : NULL, view, views, defer);
     }
   t->stats.scatter_ms = (float)(tr_now_ms() - t0);
+}
+void cw__scatter_update(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views) {
+  scatter_update(t, cam, vp, view, views, false);
+}
+/* the update with its posing left running on the job pool (the same work, the same results): the caller does other
+ * main-thread work that touches no scatter layer, then cw__scatter_update_end */
+void cw__scatter_update_begin(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp, int view, int views) {
+  scatter_update(t, cam, vp, view, views, true);
+}
+void cw__scatter_update_end(cw_terrain *t) {
+  double t0 = tr_now_ms();
+  for (int i = 0; i < TR_MAX_SCATTER; i++)
+    if (t->scatter[i]) pose_join(t->scatter[i]);
+  t->stats.scatter_ms += (float)(tr_now_ms() - t0);
 }
 
 /* The terrain moved by d (cw_terrain_set_origin): placement is the same in
