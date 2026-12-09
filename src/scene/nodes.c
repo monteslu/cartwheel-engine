@@ -154,7 +154,9 @@ static void write_object(cw_node3d *d, double alpha) {
                (!same_v3(o->position, p) || !same_v3(o->scale, d->scale) || memcmp(&o->quaternion, &q, sizeof q));
   o->position = p;
   o->scale = d->scale;
-  t3_object_set_quaternion(o, q);
+  /* (the same rotation, bit for bit: the object's quaternion and the euler angles taken from it stand; most nodes do
+   * not turn in a frame, and the angles cost a matrix and three inverse trig calls) */
+  if (memcmp(&o->quaternion, &q, sizeof q)) t3_object_set_quaternion(o, q);
   /* CW_TEST_WORLD_STATIC_NODES=0: not (gate world-static's control: a moved node inside a static world stays where it was) */
   static int nodes_off = -1;
   if (nodes_off < 0) { const char *e = getenv("CW_TEST_WORLD_STATIC_NODES"); nodes_off = e && !atoi(e); }

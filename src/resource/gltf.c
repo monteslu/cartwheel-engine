@@ -917,7 +917,17 @@ static void auto_lod(t3_object *o, void *ctx) {
 int cw_gltf_instance_auto_lod(t3_object *instance, const t3_camera *camera, float viewport_height, float max_error_px) {
   if (!instance || !camera) return 0;
   ensure_maps();
-  t3_object_update_world_matrix(instance, true, true);
+  /* the instance's world matrices up to date: its parents and itself, then its subtree by the scene update's rule (an
+   * object recomputed only when its own transform or its parent's world changed), not a forced multiply of every
+   * object (a figure's hundred bones a call, each frame). CW_TEST_LOD_WORLD_FORCED=1: every object multiplied again,
+   * as before (a reference) */
+  static int forced = -1;
+  if (forced < 0) forced = getenv("CW_TEST_LOD_WORLD_FORCED") != NULL;
+  if (forced) t3_object_update_world_matrix(instance, true, true);
+  else {
+    t3_object_update_world_matrix(instance, true, false);
+    for (int i = 0; i < instance->child_count; i++) t3_object_update_matrix_world(instance->children[i], true);
+  }
   t3_object_update_world_matrix((void *)camera, true, false);
   auto_ctx c = { t3_mat4_get_position(&camera->base.matrix_world), 0, max_error_px,
                  camera->base.type == T3_ORTHOGRAPHIC_CAMERA, 0 };

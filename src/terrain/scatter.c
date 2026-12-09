@@ -43,6 +43,7 @@ typedef struct sc_view {
   float olo, ohi;                 /* the lowest and highest offset onto the drawn ground its last pose gave */
   bool ground;                    /* it reaches where the terrain's levels morph: its instances take the offsets */
   int drawn;
+  int dlo[CW_SCATTER_LODS], dhi[CW_SCATTER_LODS]; /* the rows its last pose changed, each LOD (none: dlo >= dhi) */
 } sc_view;
 
 typedef struct sc_cell {
@@ -560,6 +561,19 @@ typedef struct pose_job {
   float morph0;    /* where the finest level starts to morph (metres from the camera) */
 } pose_job;
 
+/* row i of a LOD's instances (its matrix and colour) where they differ from what the row holds, noting it changed: a
+ * pose that leaves a cell's rows as they were uploads none of them (the camera moved a little where the ground under
+ * it is not morphed, a cell that came back to the pose it had) */
+static void put_row(float *dst, float *col, int i, const float *m, const float *c3, int *lo, int *hi) {
+  bool ch = memcmp(dst + 16 * i, m, 16 * sizeof(float)) != 0;
+  if (ch) memcpy(dst + 16 * i, m, 16 * sizeof(float));
+  if (col && memcmp(col + 3 * i, c3, 3 * sizeof(float))) memcpy(col + 3 * i, c3, 3 * sizeof(float)), ch = true;
+  if (ch) {
+    if (i < *lo) *lo = i;
+    if (i + 1 > *hi) *hi = i + 1;
+  }
+}
+
 /* instance in's offset from the samples' ground to the ground as drawn for the job's camera (cw_terrain_follow's,
  * for each scatter instance: past the finest level's reach the coarser levels draw a steep face metres off) */
 static float drawn_offset(const pose_job *j, const float *in) {
@@ -594,6 +608,8 @@ static void pose_cells(int begin, int end, int worker, void *u) {
     int cnt[CW_SCATTER_LODS] = { 0 };
     sc_view *cv = &c->v[j->view];
     float olo = 0, ohi = 0;
+    for (int l = 0; l < CW_SCATTER_LODS; l++) cv->dlo[l] = INT32_MAX, cv->dhi[l] = 0;
+    float mt[16];
     for (int l = 0; l < nl; l++) {
       dst[l] = t3_attribute_f32(cv->im[l][0]->instance_matrix);
       if (j->s->icol) col[l] = t3_attribute_f32(cv->im[l][0]->instance_color);
@@ -649,11 +665,11 @@ static void pose_cells(int begin, int end, int worker, void *u) {
              * centimetre apart at their roots, a fifth of that at a fifth of the size) */
             float gy = 1 - dip * e, gx = 1 - dip * wide * e, kl = k * gy;
             if (kl >= 0.02f) {
-              if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-              float *mm = dst[l] + 16 * cnt[l]++;
+              float *mm = mt;
               write_matrix(mm, in, kl, j->origin[0], j->origin[1], oy);
               if (gx != gy)
                 for (int c = 0; c < 3; c++) mm[c] *= gx / gy, mm[8 + c] *= gx / gy; /* (local x and z: the width) */
+              put_row(dst[l], col[l], cnt[l]++, mm, &in[9], &cv->dlo[l], &cv->dhi[l]);
             }
             continue;
           }
@@ -671,8 +687,8 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             }
             float kl = k * grow * shrink;
             if (kl >= 0.02f) {
-              if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-              write_matrix(dst[l] + 16 * cnt[l]++, in, kl, j->origin[0], j->origin[1], oy);
+              write_matrix(mt, in, kl, j->origin[0], j->origin[1], oy);
+              put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
             }
             if (next_grow <= 0) break;
             grow = next_grow;
@@ -686,8 +702,8 @@ static void pose_cells(int begin, int end, int worker, void *u) {
           for (int l = 0; l < nl; l++) {
             if (l > 0 && dist < d->lod_distance[l - 1] - hw - rr) continue;
             if (l + 1 < nl && dist >= d->lod_distance[l] + hw + rr) continue;
-            if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-            write_matrix(dst[l] + 16 * cnt[l]++, in, 1, j->origin[0], j->origin[1], oy);
+            write_matrix(mt, in, 1, j->origin[0], j->origin[1], oy);
+            put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
           }
           continue;
         }
@@ -695,8 +711,8 @@ static void pose_cells(int begin, int end, int worker, void *u) {
         float f = dist > fs ? 1 - cw_smoothstep(fs, vr, dist) : 1;
         int l = 0;
         while (l + 1 < nl && dist >= d->lod_distance[l]) l++;
-        if (col[l]) memcpy(col[l] + 3 * cnt[l], &in[9], sizeof(float) * 3);
-        write_matrix(dst[l] + 16 * cnt[l]++, in, f, j->origin[0], j->origin[1], oy);
+        write_matrix(mt, in, f, j->origin[0], j->origin[1], oy);
+        put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
       }
     }
     int drawn = 0;
@@ -710,6 +726,11 @@ static void pose_cells(int begin, int end, int worker, void *u) {
     cv->drawn = drawn;
     cv->olo = olo, cv->ohi = ohi;
   }
+}
+
+static bool scatter_rows_all(void) {
+  const char *e = cw_test_env("CW_TEST_SCATTER_ROWS");
+  return e && *e == '0';
 }
 
 static float cell_dist2(const float cam[3], const float mn[3], const float mx[3]) {
@@ -907,6 +928,7 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
       pose[np++] = c;
     }
   if (np) {
+    bool rows_all = scatter_rows_all();
     pose_job pj = { t, s, pose, { cam.x, cam.y, cam.z }, { t->def.origin.x, t->def.origin.z }, density, view, morph0 };
     cw_parallel_for(np, 1, pose_cells, &pj);
     for (int i = 0; i < np; i++) {
@@ -923,14 +945,17 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
         for (int l = 0; l < s->nlod; l++)
           for (int p = 0; p < s->nparts[l]; p++) t3_instanced_mesh_set_bounding_sphere(pv->im[l][p], &sph);
       }
+      /* the rows the pose changed go up (CW_TEST_SCATTER_ROWS=0: every drawn row, as before, a reference) */
       for (int l = 0; l < s->nlod; l++) {
         t3_instanced_mesh *im = pose[i]->v[view].im[l][0];
-        if (im->count) {
+        int lo = pv->dlo[l], hi = CW_MIN(pv->dhi[l], im->count);
+        if (rows_all) lo = 0, hi = im->count;
+        if (lo < hi) {
           im->instance_matrix->version++;
-          t3_attribute_add_update_range(im->instance_matrix, 0, im->count);
+          t3_attribute_add_update_range(im->instance_matrix, lo, hi - lo);
           if (s->icol) {
             im->instance_color->version++;
-            t3_attribute_add_update_range(im->instance_color, 0, im->count);
+            t3_attribute_add_update_range(im->instance_color, lo, hi - lo);
           }
         }
       }

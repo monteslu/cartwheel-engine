@@ -85,6 +85,14 @@ typedef struct vel_state {
   bool atlas_t3;  /* the atlas is a three.c data texture (WebGPU), its texels written into its pixels */
   bool atlas_shift; /* CW_TEST_VELOCITY_ATLAS_SHIFT=1 (a gate control): each mesh reads from 4 texels past its own */
   int32_t drawn, tracked;
+  /* the scene in tree order without the subtrees that hold nothing the pass draws (a figure's bones, empty groups):
+   * each entry's object and the entry past its subtree (a hidden object skips it), kept while the graph is
+   * (t3_graph_version); the walk reads these instead of every object */
+  const t3_scene *flat_scene;
+  uint32_t flat_ver;
+  bool flat_have;
+  CW_ARRAY(t3_object *) flat_obj;
+  CW_ARRAY(int) flat_end;
   uint32_t hash; /* CW_TEST_VELOCITY_HASH: the velocity target's bits after the pass */
   bool fields, hash_field;
 } vel_state;
@@ -104,6 +112,7 @@ static void state_free(void *p) {
   for (int i = 0; i < v->objs.count; i++)
     if (cw_map_live(&v->objs, i)) obj_free((vel_obj *)(uintptr_t)v->objs.vals[i]);
   cw_map_free(&v->objs);
+  cw_array_free(&v->flat_obj), cw_array_free(&v->flat_end);
   if (v->mat) t3_release(v->mat);
   if (v->atlas_tex) t3_release(v->atlas_tex); /* (adopted: deletes its GL texture) */
   cw_free(v->atlas_up);
@@ -241,9 +250,48 @@ typedef struct vel_draw { t3_mesh *m; t3_material **mats; int n; t3_material *on
 typedef CW_ARRAY(vel_draw) draw_list;
 typedef CW_ARRAY(t3_object *) hide_list;
 
+static bool vel_drawable(const t3_object *o) {
+  return o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SPRITE ||
+         o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS || o->type == T3_LINE_LOOP;
+}
+/* o and its subtree into the flat list unless nothing in it is drawable (then nothing is added; false) */
+static bool flat_add(vel_state *v, t3_object *o) {
+  int i = v->flat_obj.count;
+  cw_array_push(&v->flat_obj, o);
+  cw_array_push(&v->flat_end, 0);
+  bool any = vel_drawable(o);
+  for (int c = 0; c < o->child_count; c++) any |= flat_add(v, o->children[c]);
+  if (!any) { v->flat_obj.count = v->flat_end.count = i; return false; }
+  v->flat_end.data[i] = v->flat_obj.count;
+  return true;
+}
+/* CW_TEST_VELOCITY_WALK=1: the recursive walk of every object, as before (a reference) */
+static bool walk_old(void) { return test_on("CW_TEST_VELOCITY_WALK"); }
+
 /* collect the meshes that moved; hidden: what the velocity draw leaves out is hidden (a whole-scene render) */
+static void visit(vel_state *v, t3_object *o, draw_list *draws, hide_list *hidden);
 static void walk(vel_state *v, t3_object *o, draw_list *draws, hide_list *hidden) {
   if (!o->visible) return;
+  visit(v, o, draws, hidden);
+  for (int i = 0; i < o->child_count; i++) walk(v, o->children[i], draws, hidden);
+}
+/* the scene's objects in tree order, a hidden one's subtree skipped, as walk visits them, from the flat list */
+static void walk_scene(vel_state *v, t3_scene *sc, draw_list *draws, hide_list *hidden) {
+  if (walk_old()) { walk(v, &sc->base, draws, hidden); return; }
+  uint32_t ver = t3_graph_version();
+  if (!v->flat_have || v->flat_scene != sc || v->flat_ver != ver) {
+    cw_array_clear(&v->flat_obj), cw_array_clear(&v->flat_end);
+    flat_add(v, &sc->base);
+    v->flat_scene = sc, v->flat_ver = ver, v->flat_have = true;
+  }
+  for (int i = 0; i < v->flat_obj.count;) {
+    t3_object *o = v->flat_obj.data[i];
+    if (!o->visible) { i = v->flat_end.data[i]; continue; }
+    visit(v, o, draws, hidden);
+    i++;
+  }
+}
+static void visit(vel_state *v, t3_object *o, draw_list *draws, hide_list *hidden) {
   bool drawable = o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SPRITE ||
                   o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS || o->type == T3_LINE_LOOP;
   if (drawable) {
@@ -273,7 +321,6 @@ static void walk(vel_state *v, t3_object *o, draw_list *draws, hide_list *hidden
       cw_array_push(hidden, o);
     }
   }
-  for (int i = 0; i < o->child_count; i++) walk(v, o->children[i], draws, hidden);
 }
 
 static void fill(t3_extension_ctx *c, void *user) {
@@ -501,7 +548,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
   v->prev_view_proj = ctx->prev_view_proj;
   draw_list draws = { 0 };
   hide_list hidden = { 0 };
-  walk(v, &ctx->scene3d->base, &draws, objs ? NULL : &hidden);
+  walk_scene(v, ctx->scene3d, &draws, objs ? NULL : &hidden);
   v->tracked = cw_map_size(&v->objs);
   if (draws.count) {
     if (!v->mat) {

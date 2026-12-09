@@ -48,8 +48,11 @@ typedef struct render3d_state {
   bool shadows_enabled;
   bool shadows_keep; /* cw__render3d_keep_shadows: the next prepare reuses the maps */
   bool shadows_partial; /* cw__render3d_set_shadows_partial: the maps were last drawn by a render of part of the scene */
-  cw_node world_static[8]; /* cw_render3d_set_world_static: top-level nodes the engine's world update leaves alone */
-  int n_world_static;
+  /* cw_render3d_set_world_static: Node3Ds (anywhere in the tree) whose subtrees the engine's world update leaves alone */
+  CW_ARRAY(cw_node) world_static;
+  /* the walk's scratch: the static objects and their ancestors (the path to them), sorted by address */
+  CW_ARRAY(const t3_object *) ws_objs;
+  CW_ARRAY(const t3_object *) ws_path;
   /* the frame's draws over every pipeline render of the scene (splitscreen:
    * each view's), cw__render3d_count; frame_counted: some were */
   unsigned frame_calls, frame_triangles;
@@ -96,6 +99,7 @@ static void state_free(void *p) {
       if (s->prim_cache[k][l]) t3_release(s->prim_cache[k][l]);
   for (int i = 0; i < s->look_count; i++) t3_release(s->looks[i].mat);
   cw_free(s->looks);
+  cw_array_free(&s->world_static), cw_array_free(&s->ws_objs), cw_array_free(&s->ws_path);
   if (s->renderer) cw_shading_forget(s->renderer), t3_renderer_destroy(s->renderer);
   if (s->scene) t3_release(s->scene);
   cw_free(s);
@@ -114,31 +118,58 @@ static render3d_state *state(cw_tree *t) {
 t3_scene *cw_render3d_scene(cw_tree *t) { return state(t)->scene; }
 
 static uint32_t cw__world_static_skipped; /* (debug field render.world_static_skipped: subtrees left alone, last update) */
+/* the scene o's object is under (walking up its parents), NULL: none */
+static const t3_object *scene_of(const t3_object *o) {
+  while (o && o->parent) o = o->parent;
+  return o && o->type == T3_SCENE ? o : NULL;
+}
 bool cw_render3d_set_world_static(cw_node n, bool on) {
   static bool field;
   if (!field) field = true, cw_debug_u32("render.world_static_skipped", &cw__world_static_skipped);
   cw_tree *t = cw_node_tree(n);
   t3_object *o = cw_node3d_object(n);
-  if (!t || !o || o->parent != &cw_render3d_scene(t)->base) {
-    cw_error("cw_render3d_set_world_static: the node must be a Node3D with no Node3D above it in a tree (its object directly "
-             "under the tree's scene)");
+  if (!t || !o || o->type == T3_SCENE || scene_of(o) != &cw_render3d_scene(t)->base) {
+    cw_error("cw_render3d_set_world_static: the node must be a Node3D in a tree (its object under the tree's scene)");
     return false;
   }
   render3d_state *s = state(t);
   int k = 0;
-  while (k < s->n_world_static && s->world_static[k].id != n.id) k++;
+  while (k < s->world_static.count && s->world_static.data[k].id != n.id) k++;
   extern int cw__world_static_any; /* (src/scene/nodes.c: moved nodes update their own world matrices) */
   if (!on) {
-    if (k < s->n_world_static) s->world_static[k] = s->world_static[--s->n_world_static], cw__world_static_any--;
+    if (k < s->world_static.count) cw_array_remove_swap(&s->world_static, k), cw__world_static_any--;
     return true;
   }
-  if (k == s->n_world_static) {
-    if (k == 8) { cw_error("cw_render3d_set_world_static: at most 8 nodes a tree"); return false; }
-    s->world_static[s->n_world_static++] = n;
+  if (k == s->world_static.count) {
+    cw_array_push(&s->world_static, n);
     cw__world_static_any++;
   }
+  if (o->parent) t3_object_update_world_matrix(o->parent, true, false); /* (its parents first: it may sit anywhere) */
   t3_object_update_matrix_world(o, true);
   return true;
+}
+
+static int ptr_cmp(const void *a, const void *b) {
+  uintptr_t x = (uintptr_t)*(const t3_object *const *)a, y = (uintptr_t)*(const t3_object *const *)b;
+  return x < y ? -1 : x > y;
+}
+static bool ptr_in(const t3_object *const *v, int n, const t3_object *o) {
+  return n && bsearch(&o, v, (size_t)n, sizeof *v, ptr_cmp) != NULL;
+}
+/* the children of o brought up to date: a static one left alone, one on the path to a static one updated by itself and
+ * walked, any other updated with all below it. force: o's world may have changed in this update (below the scene: a
+ * child recomputes when its parent's world version moved; t3's update skips the work otherwise, so the matrices are
+ * the ones the whole walk computes) */
+static void ws_walk(render3d_state *s, t3_object *o, bool force) {
+  for (int i = 0; i < o->child_count; i++) {
+    t3_object *c = o->children[i];
+    if (ptr_in(s->ws_objs.data, s->ws_objs.count, c)) { cw__world_static_skipped++; continue; }
+    if (ptr_in(s->ws_path.data, s->ws_path.count, c)) {
+      if (c->on_update_matrix_world) c->on_update_matrix_world(c);
+      t3_object_update_world_matrix(c, false, false);
+      ws_walk(s, c, true);
+    } else t3_object_update_matrix_world(c, force);
+  }
 }
 
 /* the scene's world matrices brought up to date (the pipeline's once-a-view update): all of it, or all but the
@@ -147,26 +178,30 @@ void cw__render3d_update_world(cw_tree *t, t3_scene *sc) {
   render3d_state *s = t ? cw_tree_slot(t, "render3d") : NULL;
   int n = 0;
   if (s)
-    for (int k = 0; k < s->n_world_static; k++)
-      if (cw_node_valid(s->world_static[k])) s->world_static[n++] = s->world_static[k];
-  if (s && n < s->n_world_static) {
+    for (int k = 0; k < s->world_static.count; k++)
+      if (cw_node_valid(s->world_static.data[k])) s->world_static.data[n++] = s->world_static.data[k];
+  if (s && n < s->world_static.count) {
     extern int cw__world_static_any;
-    cw__world_static_any -= s->n_world_static - n; /* (freed nodes) */
-    s->n_world_static = n;
+    cw__world_static_any -= s->world_static.count - n; /* (freed nodes) */
+    s->world_static.count = n;
   }
   /* CW_TEST_WORLD_STATIC_OFF=1: the whole scene, as before (a control) */
   static int off = -1;
   if (off < 0) { const char *e = getenv("CW_TEST_WORLD_STATIC_OFF"); off = e && atoi(e); }
   cw__world_static_skipped = 0;
   if (!n || off) { t3_object_update_matrix_world(sc, false); return; }
-  t3_object_update_world_matrix(&sc->base, false, false);
-  for (int i = 0; i < sc->base.child_count; i++) {
-    t3_object *c = sc->base.children[i];
-    bool skip = false;
-    for (int k = 0; k < n && !skip; k++) skip = cw_node3d_object(s->world_static[k]) == c;
-    if (skip) cw__world_static_skipped++;
-    else t3_object_update_matrix_world(c, false);
+  /* the static objects under this scene, and every object between one and the scene */
+  cw_array_clear(&s->ws_objs), cw_array_clear(&s->ws_path);
+  for (int k = 0; k < n; k++) {
+    const t3_object *o = cw_node3d_object(s->world_static.data[k]);
+    if (!o || scene_of(o) != &sc->base) continue; /* (out of the scene for now: nothing to leave alone) */
+    cw_array_push(&s->ws_objs, o);
+    for (const t3_object *p = o->parent; p && p != &sc->base; p = p->parent) cw_array_push(&s->ws_path, p);
   }
+  qsort(s->ws_objs.data, (size_t)s->ws_objs.count, sizeof *s->ws_objs.data, ptr_cmp);
+  qsort(s->ws_path.data, (size_t)s->ws_path.count, sizeof *s->ws_path.data, ptr_cmp);
+  t3_object_update_world_matrix(&sc->base, false, false);
+  ws_walk(s, &sc->base, false);
 }
 t3_renderer *cw_render3d_renderer(cw_tree *t) {
   render3d_state *s = cw_tree_slot(t, "render3d");

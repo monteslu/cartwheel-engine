@@ -61,7 +61,8 @@ static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
- * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date */
+ * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
+ * =2: eleven nodes inside the room are, each (the count taken) */
 static int32_t world_static; /* GI_MOVE_GOLD: the gold ball slides side to side (a caster that moves under the sun) */
 
 static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
@@ -176,7 +177,12 @@ static void fixed_update(void *u, double dt) {
       t3_release(mat);
     }
     move_gold = cw_test_env("GI_MOVE_GOLD") != NULL;
-    if (cw_test_env("GI_WORLD_STATIC")) {
+    const char *ws = cw_test_env("GI_WORLD_STATIC");
+    if (ws && atoi(ws) == 2) { /* =2: ten still nodes inside the room and the gold ball (which GI_MOVE_GOLD moves: a static node that moves brings its own matrices up to date), each static (more than the eight top nodes of before) */
+      static const char *const still[] = { "Room/Floor", "Room/Ceiling", "Room/Back", "Room/Left", "Room/Right", "Room/Plinth",
+                                           "Room/Chrome", "Room/Lamp", "Room/RoomProbe", "Room/PorchProbe", "Room/Gold" };
+      for (int i = 0; i < (int)(sizeof still / sizeof *still); i++) world_static += cw_render3d_set_world_static(node(still[i]), true);
+    } else if (ws) {
       world_static = cw_render3d_set_world_static(node("Room"), true) ? 1 : -1;
     }
   }

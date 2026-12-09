@@ -5,6 +5,9 @@
 //   - the picture is the one the engine's whole-scene update draws (CW_TEST_WORLD_STATIC_OFF=1), byte for byte;
 //   - the engine left the room alone (render.world_static_skipped 1; gi.world_static 1: the node was taken);
 //   - CONTROL: moved nodes not updating their own matrices (CW_TEST_WORLD_STATIC_NODES=0) must draw them where they were.
+// Then eleven nodes inside the room static, each (GI_WORLD_STATIC=2: more than the eight top nodes allowed before
+// v0.119; the gold ball among them, moving): the same picture, the engine left all eleven alone (render.world_static_skipped
+// 11), and the same control must fail (the gold ball drawn where it was).
 //   node tests/world-static.mjs [--gpu gl|webgpu]
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -42,12 +45,15 @@ function differing(a, b) {
 
 let fail = 0;
 const bad = (m) => { console.log('  FAIL ' + m); fail++; };
-const st = run('static'), whole = run('whole', { CW_TEST_WORLD_STATIC_OFF: '1' }), stale = run('noupdate', { CW_TEST_WORLD_STATIC_NODES: '0' });
-const d = differing(st.img, whole.img), c = differing(stale.img, whole.img);
-console.log(`${gpu}: static world vs whole-scene update ${d} pixel(s) differ; subtrees left alone ${st.skipped}; moved nodes not updated ${c} pixel(s) differ`);
-if (st.taken !== 1) bad(`the room was not taken as a static world (gi.world_static ${st.taken})`);
-if (st.skipped !== 1) bad(`the engine's update left ${st.skipped} subtree(s) alone, not 1`);
-if (d) bad(`the picture differs from the whole-scene update's in ${d} pixel(s)`);
-if (!c) bad('CONTROL PASSED: moved nodes that did not update their matrices draw where they moved');
+const whole = run('whole', { CW_TEST_WORLD_STATIC_OFF: '1' });
+for (const [mode, ws, want] of [['static', '1', 1], ['nested', '2', 11]]) {
+  const st = run(mode, { GI_WORLD_STATIC: ws }), stale = run(mode + '-noupdate', { GI_WORLD_STATIC: ws, CW_TEST_WORLD_STATIC_NODES: '0' });
+  const d = differing(st.img, whole.img), c = differing(stale.img, whole.img);
+  console.log(`${gpu} ${mode}: static world vs whole-scene update ${d} pixel(s) differ; subtrees left alone ${st.skipped}; moved nodes not updated ${c} pixel(s) differ`);
+  if (st.taken !== want) bad(`${mode}: ${st.taken} node(s) taken as static, not ${want}`);
+  if (st.skipped !== want) bad(`${mode}: the engine's update left ${st.skipped} subtree(s) alone, not ${want}`);
+  if (d) bad(`${mode}: the picture differs from the whole-scene update's in ${d} pixel(s)`);
+  if (!c) bad(`${mode}: CONTROL PASSED: moved nodes that did not update their matrices draw where they moved`);
+}
 console.log(fail ? `FAIL world-static (${fail})` : 'ok   world-static');
 process.exit(fail ? 1 : 0);

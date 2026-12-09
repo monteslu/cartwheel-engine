@@ -4,6 +4,22 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.120.0 (2026-12-09)
+
+### Added
+
+- **cw_render3d_set_world_static takes any Node3D in a tree, as many as the game likes** (`src/scene/render3d.c`): before, only top nodes (no Node3D above them), at most eight a tree. Now a still building, rock or tree inside a world whose other children move can be left out of the engine's once-a-view world update; the nodes between it and the scene are updated each by itself and the rest of the scene as before. Ember Throne's eight slots went to its figures, so the 5,900 objects of its world were walked every view (about 0.5 ms a frame of its main thread on a Radeon 780M's CPU). Gate world-static runs gi_room a second way, eleven nodes inside the room static (the moving gold ball among them): the whole-scene update's picture byte for byte, `render.world_static_skipped` 11, and its control (moved nodes not updating their matrices, `CW_TEST_WORLD_STATIC_NODES=0`) must differ. Rendering guide, render3d.h.
+
+### Changed
+
+- **Less main-thread work a frame, the same pictures** (Ember Throne in the web player on WebGPU, bazzite's CPU with the host held, interleaved: wood frame CPU 8.05 / 7.69 to 6.23 / 6.38 ms, start 9.24 / 9.15 to 8.18 / 7.65; wall wood 8.72 / 8.36 to 6.83 / 6.99, p95 10.00 / 9.73 to 8.00 / 8.12; Ember's areas through romdev with a moving camera byte for byte on WebGPU (wood, start, meadow, thorn, spire) and GL against v0.118.0):
+  - three.c v0.187.65: a skeleton's bone matrices are kept across the renders of a frame while no world matrix changed (each render recomputed every bone: the depth passes, the prepass, the colour and transparent passes); the flattened scene's walks skip subtrees of bones, empty groups and cameras; a scattered model's parts share one instance record, and a record made again writes only its changed rows where it sits.
+  - A TerrainScatter3D cell posed again marks only the rows whose matrix or colour changed (`src/terrain/scatter.c`): one whose pose came out the same uploads nothing, and a few changed rows upload those (every drawn row went up at each pose, the camera moving every frame; with three.c's records written by their rows, Ember's queue writes fell by most of a millisecond a frame on the 780M's CPU). `CW_TEST_SCATTER_ROWS=0` marks every drawn row, as before (a reference).
+  - The velocity pass finds the meshes that moved through a list of the scene kept while its graph is (`t3_graph_version`), without the subtrees that hold nothing it draws (a figure's bones), in place of a walk of every object a frame (`src/render/velocity.c`; `CW_TEST_VELOCITY_WALK=1` walks, as before).
+  - `cw_gltf_instance_auto_lod` brings the instance's world matrices up to date by the scene update's rule (an object recomputed only when its transform or its parent's world changed) instead of multiplying every object of it, a figure's bones included, each call (`CW_TEST_LOD_WORLD_FORCED=1`: as before).
+  - A Node3D whose rotation did not change leaves its object's quaternion and euler angles as they are (the angles cost a matrix and three inverse trig calls a node a frame).
+- three.c v0.187.65 (from v0.187.64).
+
 ## v0.119.0 (2026-12-09)
 
 ### Added

@@ -133,14 +133,18 @@ bool cw_geometry_optimize_vertex_cache(t3_geometry *g, float *acmr_before, float
 
 /* The tree's three.c scene, created on first use and owned by the tree (freed with it). */
 t3_scene *cw_render3d_scene(cw_tree *t);
-/* A Node3D with no Node3D above it (its object directly under the scene) whose world matrices the game keeps up to date itself, as three.js code does
- * with scene.matrixWorldAutoUpdate = false and an updateMatrixWorld() of the parts that move: the engine's update of the
+/* A Node3D whose world matrices the game keeps up to date itself, as three.js code does with
+ * scene.matrixWorldAutoUpdate = false and an updateMatrixWorld() of the parts that move: the engine's update of the
  * scene's world matrices (once a view) leaves it and everything below it alone, and the rest of the scene is updated
- * as before. Setting it brings its matrices up to date once (updateMatrixWorld(true)). A city of tens of thousands of
- * still meshes then costs no walk a frame. A Node3D inside it that moves brings its own matrices up to date (the engine
- * writes its object each frame); three.c objects the game moves itself it updates itself (t3_object_update_matrix_world
- * on its traffic, its crowds' roots, a light it turns), after moving them and before the frame's render. on = false gives it back to the
- * engine's update. Any other node is refused (false). */
+ * as before. Any Node3D in a tree, at any depth and as many as the game likes: a top node holding a whole region, or
+ * each still building, rock and tree inside a world whose other children move (the nodes between such a node and the
+ * scene are still updated, each by itself). Setting it brings its matrices up to date once (updateMatrixWorld(true),
+ * after its parents'). A city of tens of thousands of still meshes then costs no walk a frame. A Node3D inside it, or
+ * the node itself, that moves brings its own matrices up to date (the engine writes its object each frame); three.c
+ * objects the game moves itself it updates itself (t3_object_update_matrix_world on its traffic, its crowds' roots, a
+ * light it turns), after moving them and before the frame's render, and so does a game that moves a node above a
+ * static one (the static subtree keeps the world matrices it had). on = false gives it back to the engine's update.
+ * A node with no object under the tree's scene is refused (false). */
 bool cw_render3d_set_world_static(cw_node n, bool on);
 t3_renderer *cw_render3d_renderer(cw_tree *t); /* NULL before the first draw */
 /* A three.c renderer an app drives itself (t3_renderer_render, no scene
