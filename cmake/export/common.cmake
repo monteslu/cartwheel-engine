@@ -9,7 +9,12 @@ list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES CW_EXPORT_DEPS) # compiler chec
 # llvm-mingw's clang + lld cross-compile every target but Apple's and
 # Android's (macos-arm64.cmake builds on a Mac with Xcode's clang)
 set(CW_LLVM ${CW_EXPORT_DEPS}/llvm-mingw/bin)
-if(NOT CW_EXPORT_NATIVE_APPLE AND NOT EXISTS ${CW_LLVM}/clang)
+# on a Windows host (Git Bash: the windows-x64 SDK as a host SDK) llvm-mingw's Windows build, whose tools are .exe
+set(CW_EXE "")
+if(CMAKE_HOST_WIN32)
+  set(CW_EXE .exe)
+endif()
+if(NOT CW_EXPORT_NATIVE_APPLE AND NOT EXISTS ${CW_LLVM}/clang${CW_EXE})
   message(FATAL_ERROR "deps/export/llvm-mingw is missing: run scripts/fetch-deps.sh --export")
 endif()
 # exports build SDL2 from deps/sdl2 and link it statically

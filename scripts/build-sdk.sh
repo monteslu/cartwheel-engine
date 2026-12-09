@@ -12,6 +12,7 @@
 #   windows-x64     export/llvm-mingw export/native-dawn-win32-x64 export/angle-gles-win32-x64
 #   android-arm64   export/native-dawn-android-arm64 (and an NDK: ANDROID_NDK_HOME or ANDROID_HOME)
 #   macos-arm64     export/native-dawn-darwin-arm64 export/angle-gles-darwin-arm64 (on a Mac)
+#   macos-x64       export/native-dawn-darwin-x64 export/angle-gles-darwin-x64 (on a Mac; CI: an Intel one)
 #   cart-wgpu       (the default fetch: wasi-sdk, binaryen, wasmcart-wgpu, emdawnwebgpu)
 #                   the dual GL + WebGPU cart SDK (the only cart SDK)
 #
@@ -27,10 +28,10 @@ source "$ROOT/scripts/lib/build-lock.sh"   # one build of a tree at a time
 build_lock "$B"
 ARGS=(-G Ninja -DCMAKE_BUILD_TYPE="$BT" -DCW_ENGINE_ONLY=ON -DCW_SDK=ON -DCW_THREE_BUILDER=OFF)
 case "$T" in
-  linux-x64|linux-arm64|windows-x64|android-arm64|macos-arm64)
+  linux-x64|linux-arm64|windows-x64|android-arm64|macos-arm64|macos-x64)
     ARGS+=(-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/export/$T.cmake" -DCW_WGPU=ON) ;;
   cart-wgpu) ARGS+=(-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/cart.cmake" -DCW_WGPU=ON) ;;
-  *) echo "unknown SDK target: $T (linux-x64 linux-arm64 windows-x64 android-arm64 macos-arm64 cart-wgpu)" >&2; exit 2 ;;
+  *) echo "unknown SDK target: $T (linux-x64 linux-arm64 windows-x64 android-arm64 macos-arm64 macos-x64 cart-wgpu)" >&2; exit 2 ;;
 esac
 cmake -S "$ROOT" -B "$B" "${ARGS[@]}" >/dev/null
 ninja -C "$B" cw_sdk

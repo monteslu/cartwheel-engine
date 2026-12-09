@@ -11,11 +11,12 @@ the audio codecs, SDL2 and the rest come prebuilt.
 | `cartwheel-sdk-<v>-linux-arm64` | Ubuntu arm64, the same toolchain built for arm64 hosts | `bin/cwpack`, native-dawn |
 | `cartwheel-sdk-<v>-windows-x64` | Ubuntu x64, llvm-mingw (UCRT) | `bin/cwpack.exe`, native-dawn (`webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll`), ANGLE (D3D11) |
 | `cartwheel-sdk-<v>-macos-arm64` | macOS arm64, Xcode's clang | `bin/cwpack`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
+| `cartwheel-sdk-<v>-macos-x64` | macOS x64 (Intel), Xcode's clang | `bin/cwpack`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
 | `cartwheel-sdk-<v>-android-arm64` | Ubuntu x64, Android NDK 27.2 (API 24) | native-dawn (`libwebgpu_dawn.so`), SDL2's Java activity |
 | `cartwheel-sdk-<v>-cart-wgpu` | Ubuntu x64, wasi-sdk (wasm32-wasip1-threads) | carts (the dual GL + WebGPU cart): the emdawnwebgpu port, wasmcart-pack and the import checker |
 
 The native SDKs come as Release builds and, with `-debug` in the name, Debug
-builds. Each tarball has a `.sha256` beside it: eleven SDKs, 22 files per
+builds. Each tarball has a `.sha256` beside it: thirteen SDKs, 26 files per
 release. There is one cart SDK: a game ships one cart, the dual one, which
 runs with WebGPU on WebGPU hosts and with GL on GL hosts (releases up to
 v0.18.0 also carried an older `cart` SDK).
@@ -44,6 +45,42 @@ Inside each SDK:
   `runtime`: the shared libraries a game runs with, which exports copy beside
   the executable.
 
+## Development hosts
+
+A game is developed (built natively, run, built as a cart and checked) on
+each of these, with the SDKs of one release and the toolchains their
+`scripts/fetch-deps.sh` fetches, every one pinned by sha256 in
+`scripts/deps.lock`:
+
+| Host | Native SDK | Native compiler | Cart toolchain |
+|---|---|---|---|
+| Linux x64 | `linux-x64` | the system's C compiler | wasi-sdk 33 and Binaryen 123, x86_64 Linux builds |
+| Linux arm64 | `linux-arm64` | the system's C compiler | the same, arm64 Linux builds |
+| macOS arm64 (Apple silicon) | `macos-arm64` | Xcode's clang | the same, arm64 macOS builds |
+| macOS x64 (Intel) | `macos-x64` | Xcode's clang | the same, x86_64 macOS builds |
+| Windows x64 (10 or later) | `windows-x64` | llvm-mingw (UCRT), the Windows build of the release the SDK was built with (`--only export/llvm-mingw`), through `cmake/export/windows-x64.cmake` | the same, x86_64 Windows builds |
+
+On Windows the scripts run in Git Bash (Git for Windows). The Windows SDK's
+libraries are built by llvm-mingw's clang against libc++ and mingw-w64's UCRT
+runtime, so only that toolchain links them: MSVC's C++ library and its
+name mangling are a different ABI. Each NAME@<os>-<arch> line in the lock
+(`wasi-sdk@windows-x86_64`, `export/llvm-mingw@windows-x86_64`, ...) replaces
+NAME on that kind of host.
+
+The cart SDK's libraries are ThinLTO bitcode from one clang; every host's
+wasi-sdk is the same release (the same clang commit), so each reads it. The
+same game builds the same `.wasc`, byte for byte, on every host and in any
+directory: a cart's link drops the producers section (wasi-sdk's Windows build
+names its clang `22.1.0`, the others `22.1.0-wasi-sdk`) and ThinLTO's
+`.llvm.<module hash>` name suffixes (the hash covers each source file's
+absolute path) from the module (`tools/wasm-normalize.mjs`), and every entry of
+the archive gets one fixed time and mode (`tools/lib/wasc-normalize.mjs`).
+The archive's entries are deflated by Node's zlib, so the same Node release
+gives the same bytes. The release workflow builds a sample with art on each host from
+that release's SDKs, runs it headless, and fails when the hosts' carts differ
+(`scripts/sdk-host-check.sh`, `.github/workflows/sdk.yml` jobs `hosts` and
+`hosts-agree`).
+
 ## Versions
 
 An engine release's SDKs never change once published: the release workflow
@@ -70,7 +107,7 @@ cw_add_app(mygame SOURCES main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/assets/roots.t
 ```
 
 ```sh
-# Linux x64, this machine's compiler
+# this machine (Linux x64 here; on Windows in Git Bash add -DCMAKE_TOOLCHAIN_FILE=<sdk>/windows-x64/cmake/export/windows-x64.cmake)
 cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -Dcartwheel_DIR=<sdk>/linux-x64/lib/cmake/cartwheel
 # any target with its toolchain (here Windows from Linux; CW_EXPORT_DEPS: where llvm-mingw is)
 cmake -S . -B build/windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release \

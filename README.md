@@ -74,6 +74,7 @@ their licenses next to them (`CREDITS`, `CREDITS.txt`, `*-OFL.txt`).
 | Linux arm64 | the `linux-arm64` export, natively on an arm64 machine or cross-compiled | built and run (CI, arm64 runner) |
 | Windows x64 | the `windows-x64` export, cross-compiled from Linux with llvm-mingw | built; run in CI on a Windows runner |
 | macOS arm64 | the `macos` export, on a Mac with Xcode's clang | built; run in CI on a macOS runner; signed ad hoc, not notarized |
+| macOS x64 | the `macos-x64` SDK (development on an Intel Mac); packages for Intel Macs are not exported yet | built and run by the SDK workflow on an Intel macOS runner |
 | Android arm64 | the `android-arm64` export (NDK, Gradle) | built; run on the Android emulator |
 | Web | the `web` export: a static site around the wasmcart web player | built and run in Chromium |
 | wasmcart | `scripts/build.sh` (see below) | built and run on the wasmcart hosts listed below |
@@ -90,7 +91,11 @@ covered in [docs/export.md](docs/export.md).
 
 Each release also carries prebuilt SDKs, one per target: a game builds
 against the SDK and compiles only its own code
-([docs/sdk.md](docs/sdk.md)). [docs/shipping.md](docs/shipping.md) goes
+([docs/sdk.md](docs/sdk.md)). A game is developed with them (built and run
+natively, built as a cart, checked) on Linux x64, Linux arm64, macOS on Apple
+silicon, macOS on Intel and Windows x64 (in Git Bash), and every one of those
+hosts builds the same `.wasc`, byte for byte ([docs/sdk.md](docs/sdk.md),
+"Development hosts"). The engine itself builds from source on Linux. [docs/shipping.md](docs/shipping.md) goes
 from a game repository to published builds for every platform, and
 [cartwheel-starter](https://github.com/monteslu/cartwheel-starter) is a
 template repository with all of it set up.

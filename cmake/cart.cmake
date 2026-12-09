@@ -19,7 +19,7 @@ set(CMAKE_CXX_FLAGS_INIT "-pthread")
 # wasi-threads requires --import-memory; wasi requires --export-memory
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-Wl,--import-memory -Wl,--export-memory")
 
-if(WIN32)
+if(CMAKE_HOST_WIN32) # the toolchain's own host (wasi-sdk's Windows build), not the target
   set(WASI_HOST_EXE_SUFFIX ".exe")
 else()
   set(WASI_HOST_EXE_SUFFIX "")

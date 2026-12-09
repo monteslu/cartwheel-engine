@@ -33,6 +33,7 @@ import { testEnv } from '../tools/lib/wgpu-pin.mjs';
 import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
 import { textFloorProblem, FLOOR_MIN } from '../tools/lib/text-floor.mjs';
 import { exitSafe } from '../tools/lib/node-exit.mjs';
+import { stateDiff } from '../tools/lib/state-diff.mjs';
 exitSafe(); // no process.exit deadlock in this process or any it starts (tools/lib/node-exit.mjs)
 if (process.argv.includes('--cpu')) process.env.CW_TEST_GPU = 'software'; // see the header
 await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
@@ -181,29 +182,6 @@ function checkTextFloor(problems, g, runs) {
   }
 }
 
-// a byte field of text (cw.gpu.first_error): a native dump gives its bytes as hex, romdev as the text; both compare as the
-// text up to its first NUL
-const asText = (v) => (typeof v !== 'string' ? v
-  : (v.length >= 64 && v.length % 2 === 0 && /^[0-9a-f]*$/.test(v) ? Buffer.from(v, 'hex').toString('latin1') : v).replace(/\0[\s\S]*$/, ''));
-function stateDiff(a, b, tol, fields) {
-  const diffs = [];
-  // the debug channel's mailboxes are transport, not state
-  // host.* fields describe the machine (adapter, job threads), never the run
-  // text.*_where name the smallest string for a person (a byte field romdev's state does not carry); the shares are compared
-  const keys = fields || Object.keys(a).filter((k) => !k.startsWith('dbg.') && !k.startsWith('host.') && !/^text\..*_where$/.test(k));
-  for (const k of keys) {
-    const va = asText(a[k]), vb = asText(b[k]);
-    if (vb === undefined) { diffs.push(`${k}: missing`); continue; }
-    const xa = [].concat(va), xb = [].concat(vb);
-    if (xa.length !== xb.length) { diffs.push(`${k}: length ${xa.length} vs ${xb.length}`); continue; }
-    for (let i = 0; i < xa.length; i++) {
-      const d = typeof xa[i] === 'number' ? Math.abs(xa[i] - xb[i]) : xa[i] === xb[i] ? 0 : Infinity;
-      const scale = Math.max(1, Math.abs(xa[i]));
-      if (d > tol * scale) { diffs.push(`${k}[${i}]: ${xa[i]} vs ${xb[i]}`); break; }
-    }
-  }
-  return diffs;
-}
 
 
 // ── the WebGPU axis (--gpu webgpu) ───────────────────────────────────────

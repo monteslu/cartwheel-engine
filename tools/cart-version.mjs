@@ -21,6 +21,8 @@
 //     --controls none in the pack command (cw_add_app, a project with `controls = none`): the manifest gets an
 //     empty controls list, which wasmcart-pack cannot write itself (it leaves an empty list out); the flag is
 //     taken out of the command the packer runs and the manifest is rewritten after it (tools/lib/wasc-splice.mjs).
+// Every cart written gets one fixed time and mode on each entry (tools/lib/wasc-normalize.mjs), so the same
+// game builds the same .wasc on every machine.
 // A version that is not semver fails either step.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -28,6 +30,13 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileS
 import { join } from 'node:path';
 import { resolveAppVersion, semverProblem } from './lib/app-version.mjs';
 import { readNamedEntries, spliceEntry, spliceWasm } from './lib/wasc-splice.mjs';
+import { normalizeWasc } from './lib/wasc-normalize.mjs';
+
+/** every entry's time and mode fixed (tools/lib/wasc-normalize.mjs): the same game gives the same cart on every machine */
+function normalize(file) {
+  const ok = normalizeWasc(file);
+  if (ok !== true) die(`${file}: fixing its entries' times and modes failed (${ok})`);
+}
 
 const argv = process.argv.slice(2);
 const mode = argv[0];
@@ -73,6 +82,7 @@ function pack(cmd, version, wasc, record, reuse = false) {
   if (last && last.key === key && w >= 0) {
     const ok = spliceWasm(wasc, cmd[w + 1], tmp);
     if (ok === true) {
+      normalize(tmp);
       renameSync(tmp, wasc);
       writeFileSync(record, JSON.stringify({ version, command: cmd, key }) + '\n');
       if (process.env.CW_CART_PACK_VERBOSE) console.log(`cart-version: ${wasc}: cart.wasm spliced in, assets kept`);
@@ -86,6 +96,7 @@ function pack(cmd, version, wasc, record, reuse = false) {
   const r = spawnSync(run[0], [...run.slice(1), '--version', version, '--output', tmp], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (r.status !== 0) die(`packing ${wasc} failed (${r.error ? r.error.message : `exit ${r.status}`})`);
   if (noControls) emptyControls(tmp);
+  normalize(tmp);
   renameSync(tmp, wasc);
   writeFileSync(record, JSON.stringify({ version, command: cmd, ...(key ? { key } : {}) }) + '\n');
 }

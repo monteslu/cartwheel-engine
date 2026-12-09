@@ -6,8 +6,24 @@ box2d         https://github.com/erincatto/box2d.git         v3.2.0             
 box3d         https://github.com/erincatto/box3d.git         29bf523ce7bc4590aba9f17c9db791cdc5c4397e
 sdl2          https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.32.8.tar.gz   2.32.8   -
 wasi-sdk      https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.tar.gz   33.0   0ba8b5bfaeb2adf3f29bab5841d76cf5318ab8e1642ea195f88baba1abd47bce
+# the same wasi-sdk built for each development host (a cart SDK's ThinLTO bitcode needs this exact clang
+# version, and each host's build of it reads it): NAME@<os>-<arch> lines replace NAME on that kind of host
+wasi-sdk@linux-aarch64 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-linux.tar.gz   33.0   4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844
+wasi-sdk@darwin-arm64 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-arm64-macos.tar.gz   33.0   85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78
+wasi-sdk@darwin-x86_64 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-macos.tar.gz   33.0   18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3
+wasi-sdk@windows-x86_64 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-windows.tar.gz   33.0   df14ca2a2127c2d6b6be07e6f5549b3af9c1b3c0112430c200a4749970c59f06
+# wasi-sdk's sysroot (libc, libc++, crt1) and compiler-rt builtins as the release publishes them once for every host:
+# fetch-deps.sh puts them into deps/wasi-sdk on every host, so every host links a cart against the same bytes (each
+# host's own build of them differs: the build machine's paths in libc++abi's asserts, its producers). On Linux x64
+# they are the bytes wasi-sdk ships there
+wasi-sdk-sysroot https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sysroot-33.0%2Bm.tar.gz   33.0+m   063bc1b56582b9923e08ac9b89e58789618d851763f01530b3ff20b9e5df0ca3
+wasi-sdk-builtins https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/libclang_rt-33.0%2Bm.tar.gz   33.0+m   d3302760b78c8c50f2875650833b3584479131eab9ec2e6c72f7dfec26288be3
 # Binaryen's wasm-opt: carts are optimized after the link (-O3, threads + SIMD; CW_WASM_OPT, CMakeLists.txt)
 binaryen      https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz   123   e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
+binaryen@linux-aarch64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-aarch64-linux.tar.gz   123   4b6bd61ba6cd3b18c993b4657d93426c782f9b91b74be0d38018cd8be1319376
+binaryen@darwin-arm64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-arm64-macos.tar.gz   123   74428be348c1a09863e7b642a1fa948cabf8ec9561052233d8288e941951725b
+binaryen@darwin-x86_64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-macos.tar.gz   123   cc18b14d2b673d9c66bf54f31ff2b0ceb23ba5132455b893965ae2792f9e00dd
+binaryen@windows-x86_64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-windows.tar.gz   123   7b3568424a0f871a52865d5c78177db646b1832a8c487321e27703103f936880
 wasmcart      https://github.com/wasmcart/wasmcart.git       v0.46.0              b9d1e997dcf3ed16b5e2bcbf0ff209f82eaf0c61
 # WebGPU tier (wasmcart v0.44.0, released): the hosts and wgpu-wasi/ kit
 # the cart build uses (build/cart-wgpu, the dual GL + WebGPU cart); the wasmcart pin above is the Node GL test host
@@ -51,6 +67,8 @@ font:noto-sans-arabic-OFL.txt https://github.com/google/fonts/raw/7085eb89a950e8
 # llvm-mingw: clang + lld + mingw-w64 (UCRT) for Windows, and the clang/lld every cross build links with
 export/llvm-mingw https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-ubuntu-22.04-x86_64.tar.xz 20260922 bb7bb7654b33d5aa8712acb837c963b2e0c56352560c76105270a3268c665c21
 export/llvm-mingw@linux-aarch64 https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-ubuntu-22.04-aarch64.tar.xz 20260922 07d21263c56bfe9a713db6fdb3f7434bf4c121a005e40397d3b4c0170fb06769
+# on a Windows host: the same llvm-mingw release built to run on Windows (the windows-x64 SDK as a host SDK)
+export/llvm-mingw@windows-x86_64 https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-x86_64.zip 20260922 e3ad77d117a4bea19a7a3b333341824d79a5a371004a10e25b8504e7b3047666
 # Debian bullseye sysroots (glibc 2.31) as Chromium builds against them: the Linux exports' ABI floor
 export/sysroot-linux-x64 https://commondatastorage.googleapis.com/chrome-linux-sysroot/52d61d4446ffebfaa3dda2cd02da4ab4876ff237853f46d273e7f9b666652e1d bullseye-amd64 52d61d4446ffebfaa3dda2cd02da4ab4876ff237853f46d273e7f9b666652e1d
 export/sysroot-linux-arm64 https://commondatastorage.googleapis.com/chrome-linux-sysroot/c7176a4c7aacbf46bda58a029f39f79a68008d3dee6518f154dcf5161a5486d8 bullseye-arm64 c7176a4c7aacbf46bda58a029f39f79a68008d3dee6518f154dcf5161a5486d8
@@ -60,12 +78,14 @@ export/native-dawn-linux-x64 https://github.com/monteslu/native-dawn/releases/do
 export/native-dawn-linux-arm64 https://github.com/monteslu/native-dawn/releases/download/v0.1.5/native-dawn-v0.1.5-linux-arm64.tar.gz 0.1.5 9cd6ec966b76ca6154cf527eb3aafc94dc67d70e0469852cbecd058c21c296f7
 export/native-dawn-win32-x64 https://github.com/monteslu/native-dawn/releases/download/v0.1.5/native-dawn-v0.1.5-win32-x64.tar.gz 0.1.5 11b90d6192141246203ead4f8562ec7119e8d5a164a042cfb6e6d3534925dfaf
 export/native-dawn-darwin-arm64 https://github.com/monteslu/native-dawn/releases/download/v0.1.5/native-dawn-v0.1.5-darwin-arm64.tar.gz 0.1.5 ef7752155832c6fcb71092a9c204e44d834ed0ed893a7fcb7875c7126028d289
+export/native-dawn-darwin-x64 https://github.com/monteslu/native-dawn/releases/download/v0.1.5/native-dawn-v0.1.5-darwin-x64.tar.gz 0.1.5 6d4620d65c3b3d79ebea2a0550e804908bd508258366ebe8a55b1cc6fc8e48ec
 export/native-dawn-android-arm64 https://github.com/monteslu/native-dawn/releases/download/v0.1.5/native-dawn-v0.1.5-android-arm64.tar.gz 0.1.5 b2284b1f8bedbd3effdb92ce5285c3da8ca2e87ff3da52672341fbf0a474fc3f
 # ANGLE (libEGL + libGLESv2, BSD-3-Clause): GLES 3.0 where the platform has none of its own, from
 # native-gles' releases (include/ + lib/). Windows: D3D11, static CRT, import libraries for lld;
 # macOS: Metal. iOS: kivy/angle-builder's Metal xcframeworks (staged into the iOS template).
 export/angle-gles-win32-x64 https://github.com/monteslu/native-gles/releases/download/v0.7.2/angle-v0.7.2-win32-x64.tar.gz 0.7.2 ab436cf891bce0403f3bba49d78a4669c6504903e277e0a4824698349368302c
 export/angle-gles-darwin-arm64 https://github.com/monteslu/native-gles/releases/download/v0.7.2/angle-v0.7.2-darwin-arm64.tar.gz 0.7.2 b9b21777e92f0f413c18c53a9539e8358f0329be490807daaac8d73acc5bea84
+export/angle-gles-darwin-x64 https://github.com/monteslu/native-gles/releases/download/v0.7.2/angle-v0.7.2-darwin-x64.tar.gz 0.7.2 58f780a7f32688b864829bfafd7ee08934bfd499945daa05b83340cd82d6bc51
 export/angle-ios https://github.com/kivy/angle-builder/releases/download/chromium-7151_rev1/angle-iphoneall-universal.tar.gz chromium-7151_rev1 ac2b6bff844ce3463fc8386f28d05081ab529a297d7edfe2163a0aefb858a8e2
 # AppImage type 2 runtimes (the AppImage is runtime + a squashfs the system mksquashfs makes)
 export/appimage-runtime-x64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 20251108 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d

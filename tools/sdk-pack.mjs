@@ -180,6 +180,10 @@ if (CART) {
   // the manifest version every build (cw_add_app): the tool and its rule
   engineFile('tools/cart-version.mjs');
   engineFile('tools/lib/app-version.mjs');
+  // the fixed entry times and modes every cart gets, and the release cart's name section without module hashes:
+  // the same game builds the same .wasc on every development host
+  engineFile('tools/lib/wasc-normalize.mjs');
+  engineFile('tools/wasm-normalize.mjs');
   // the manifest controls from a project's input map (cw_add_app)
   engineFile('tools/cart-controls.mjs');
   engineFile('tools/lib/cart-controls.mjs');
@@ -289,7 +293,7 @@ if (CART) {
 } else if (TARGET === 'android-arm64') {
   toolchains.ndk = process.env.CW_SDK_NDK_VERSION || null;
   toolchains.android_platform = 'android-24';
-} else if (TARGET === 'macos-arm64') {
+} else if (TARGET.startsWith('macos')) {
   toolchains.xcode = process.env.CW_SDK_XCODE_VERSION || null;
   toolchains.macos_min = '11.0';
 } else {

@@ -1,0 +1,6 @@
+# Checked out with LF on every host, Windows included (Git for Windows converts text to CRLF by default):
+# Git Bash runs the scripts, fetch-deps.sh reads the lock line by line, and the SDK host check
+# (scripts/sdk-host-check.sh) packs this sample, whose cart must be byte for byte the same on every host
+*.sh text eol=lf
+scripts/deps.lock text eol=lf
+samples/gltf_scene/** text=auto eol=lf

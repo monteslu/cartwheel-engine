@@ -40,9 +40,34 @@ done
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPS="$ROOT/deps"
 mkdir -p "$DEPS"
-HOST="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
+# this machine as the lock's NAME@<os>-<arch> lines name it: linux-x86_64, linux-aarch64, darwin-arm64,
+# darwin-x86_64, windows-x86_64 (Git Bash, whose uname -s is MINGW64_NT-<version>)
+case "$(uname -s)" in
+  Linux) HOST_OS=linux ;;
+  Darwin) HOST_OS=darwin ;;
+  MINGW*|MSYS*|CYGWIN*) HOST_OS=windows ;;
+  *) HOST_OS="$(uname -s | tr '[:upper:]' '[:lower:]')" ;;
+esac
+case "$(uname -m)" in
+  amd64|x86_64) HOST_ARCH=x86_64 ;;
+  arm64|aarch64) [ "$HOST_OS" = darwin ] && HOST_ARCH=arm64 || HOST_ARCH=aarch64 ;;
+  *) HOST_ARCH="$(uname -m)" ;;
+esac
+HOST="$HOST_OS-$HOST_ARCH"
 # sha256sum where there is one (Linux), shasum on macOS
 sha_check() { if command -v sha256sum >/dev/null; then sha256sum -c --quiet -; else shasum -a 256 -c --quiet -; fi; }
+# unzip_to <zip> <dst>: its contents into dst, the one top directory stripped when it has one. unzip where there
+# is one; else bsdtar (macOS's tar, and Windows' own tar.exe: Git for Windows ships no unzip)
+unzip_to() {
+  local zip=$1 dst=$2 tmp="$DEPS/.dl/unzip-$(basename "$2")"
+  rm -rf "$tmp" && mkdir -p "$tmp"
+  if command -v unzip >/dev/null; then unzip -q "$zip" -d "$tmp"
+  elif [ "$HOST_OS" = windows ]; then "$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe" -xf "$(cygpath -w "$zip")" -C "$(cygpath -w "$tmp")"
+  else tar -xf "$zip" -C "$tmp"
+  fi
+  if [ "$(ls -A "$tmp" | wc -l)" = 1 ] && [ -d "$tmp/$(ls -A "$tmp")" ]; then cp -a "$tmp/$(ls -A "$tmp")/." "$dst/"; else cp -a "$tmp/." "$dst/"; fi
+  rm -rf "$tmp"
+}
 # --only: is this lock name one of the requested (comma separated globs)?
 wanted() {
   local pat IFS=,
@@ -194,11 +219,7 @@ fetch_archive() { # name url version sha
   fi
   rm -rf "$dst" && mkdir -p "$dst"
   case "$url" in
-    *.zip) # one top directory (emdawnwebgpu_pkg/): its contents land in deps/<name>
-      local tmp="$DEPS/.dl/unzip-$name"
-      rm -rf "$tmp" && mkdir -p "$tmp" && unzip -q "$tgz" -d "$tmp"
-      if [ "$(ls -A "$tmp" | wc -l)" = 1 ] && [ -d "$tmp/$(ls -A "$tmp")" ]; then cp -a "$tmp/$(ls -A "$tmp")/." "$dst/"; else cp -a "$tmp/." "$dst/"; fi
-      rm -rf "$tmp" ;;
+    *.zip) unzip_to "$tgz" "$dst" ;; # one top directory (emdawnwebgpu_pkg/): its contents land in deps/<name>
     *) # strip the top directory when the archive has one (native-dawn's tarball is a bare prefix)
       local tops; tops="$(tar -tzf "$tgz" | sed 's|^\./||' | cut -d/ -f1 | sort -u | grep -c .)"
       if [ "$tops" = 1 ]; then tar -xzf "$tgz" -C "$dst" --strip-components=1; else tar -xzf "$tgz" -C "$dst"; fi ;;
@@ -229,12 +250,40 @@ fetch_export() { # name url version sha
     *) case "$url" in
          *.tar.xz|*.tar.gz|*.tgz) tar -xf "$file" -C "$dst" --strip-components=1 ;;
          *.pkg.tar.zst) tar -xf "$file" -C "$dst" --strip-components=1 --exclude=".[A-Z]*" ;; # MSYS2 package: <prefix>/{bin,lib,include,share}
-         *.zip) unzip -q -o "$file" -d "$dst" ;;
+         *.zip) unzip_to "$file" "$dst" ;; # llvm-mingw's Windows build: its top directory stripped
          *) cp "$file" "$dst/$(basename "$url")"; chmod +x "$dst/$(basename "$url")" ;;
        esac ;;
   esac
   echo "$ver" > "$dst/.version"
   echo "$name: $ver"
+}
+
+# wasi-sdk's sysroot and builtins from the lock's wasi-sdk-sysroot and wasi-sdk-builtins (host-independent archives of
+# the same release) in place of the ones this host's wasi-sdk build carries: every host links carts against the same
+# libc, libc++ and compiler-rt, so the same game gives the same .wasc everywhere. Fetched with wasi-sdk (also on
+# --only wasi-sdk); a WASI_SDK of one's own is left as it is.
+wasi_sysroot() {
+  local line name url ver sha want have rd
+  want=""
+  for name in wasi-sdk-sysroot wasi-sdk-builtins; do
+    line="$(grep -E "^$name[[:space:]]" "$ROOT/scripts/deps.lock")" || { echo "scripts/deps.lock pins no $name" >&2; exit 1; }
+    read -r name url ver sha <<< "$line"
+    if [ "$VERIFY" = 1 ]; then fetch_archive "$name" "$url" "$ver" "$sha"; else fetch_archive "$name" "$url" "$ver" "$sha" >/dev/null; fi
+    want="$want $name=$ver"
+  done
+  [ "$VERIFY" = 1 ] && return 0
+  have="$(cat "$DEPS/wasi-sdk/.sysroot" 2>/dev/null || true)"
+  [ "$have" = "$want" ] && [ "${FORCE:-0}" != 1 ] && return 0
+  rd="$(ls -d "$DEPS/wasi-sdk/lib/clang/"*/lib | head -1)"
+  [ -d "$rd" ] || { echo "wasi-sdk: no lib/clang/<version>/lib in $DEPS/wasi-sdk" >&2; exit 1; }
+  rm -rf "$DEPS/wasi-sdk/share/wasi-sysroot"
+  mkdir -p "$DEPS/wasi-sdk/share/wasi-sysroot" && cp -a "$DEPS/wasi-sdk-sysroot/." "$DEPS/wasi-sdk/share/wasi-sysroot/"
+  rm -f "$DEPS/wasi-sdk/share/wasi-sysroot/.version"
+  for d in "$DEPS/wasi-sdk-builtins"/*/; do
+    mkdir -p "$rd/$(basename "$d")" && cp -a "$d." "$rd/$(basename "$d")/"
+  done
+  echo "$want" > "$DEPS/wasi-sdk/.sysroot"
+  echo "wasi-sdk: sysroot and builtins:$want"
 }
 
 # font:<file> lines: one file into deps/fonts/<file>, sha256-checked (fonts and their licenses)
@@ -274,7 +323,9 @@ while read -r name src rev sha; do
       if [ -n "${WASI_SDK:-}" ]; then
         rm -rf "$DEPS/wasi-sdk"; ln -sfn "$WASI_SDK" "$DEPS/wasi-sdk"; echo "wasi-sdk: $WASI_SDK (WASI_SDK)"; continue
       fi
-      fetch_archive "$name" "$src" "$rev" "$sha" ;;
+      fetch_archive "$name" "$src" "$rev" "$sha"
+      wasi_sysroot ;;
+    wasi-sdk-sysroot|wasi-sdk-builtins) ;; # with wasi-sdk (wasi_sysroot)
     *)
       # a git source pins a commit: "<rev>", or "<version tag> <full hash>" (the hash is what is checked out)
       grev="$rev"; [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && grev="$sha"

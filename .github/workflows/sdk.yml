@@ -32,6 +32,7 @@ jobs:
           - { target: windows-x64, os: ubuntu-24.04, deps: 'export/llvm-mingw,export/native-dawn-win32-x64,export/angle-gles-win32-x64' }
           - { target: android-arm64, os: ubuntu-24.04, deps: 'export/llvm-mingw,export/native-dawn-android-arm64' }
           - { target: macos-arm64, os: macos-15, deps: 'export/native-dawn-darwin-arm64,export/angle-gles-darwin-arm64' }
+          - { target: macos-x64, os: macos-15-intel, deps: 'export/native-dawn-darwin-x64,export/angle-gles-darwin-x64' }
           - { target: cart-wgpu, os: ubuntu-24.04, deps: '' }
     steps:
       - uses: actions/checkout@v7
@@ -91,9 +92,82 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Each development host builds a game from these SDKs as a game repository does (scripts/sdk-host-check.sh):
+  # its native SDK and the cart SDK, their toolchains fetched by the SDKs' own fetch-deps.sh, a sample with art
+  # built natively and launched headless, and its release cart, whose sha256 must match every other host's.
+  # Windows runs it in Git Bash, as a developer does.
+  hosts:
+    name: Host ${{ matrix.target }}
+    needs: sdk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-24.04 }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: macos-arm64, os: macos-15 }
+          - { target: macos-x64, os: macos-15-intel }
+          - { target: windows-x64, os: windows-2022 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Tools (Linux; Mesa's software GL and Vulkan for the headless run)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build \
+            libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1
+      - name: Tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - name: Tools (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja --no-progress -y
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-${{ matrix.target }}
+          path: sdk
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-cart-wgpu
+          path: sdk
+      - name: A game from the SDKs on this host
+        run: |
+          t=${{ matrix.target }}
+          scripts/sdk-host-check.sh "$(ls sdk/cartwheel-sdk-*-$t.tar.gz)" "$(ls sdk/cartwheel-sdk-*-cart-wgpu.tar.gz)" out/hosts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-${{ matrix.target }}
+          path: out/hosts/*
+          if-no-files-found: error
+          retention-days: 30
+
+  hosts-agree:
+    name: Hosts agree (one cart)
+    needs: hosts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: host-*
+          path: hosts
+          merge-multiple: true
+      - name: Every host built the same .wasc
+        run: |
+          for f in hosts/*.sha256; do echo "$(basename "$f" .sha256): $(cat "$f")"; done
+          [ "$(ls hosts/*.sha256 | wc -l)" = 5 ] || { echo "a host's cart is missing" >&2; exit 1; }
+          [ "$(cat hosts/*.sha256 | sort -u | wc -l)" = 1 ] || { echo "the hosts built different carts from the same game and SDKs" >&2; exit 1; }
+
   release:
     name: Release
-    needs: sdk
+    needs: [sdk, hosts-agree]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 360 # GitHub's limit for one job: most of it is the wait for CI below
@@ -143,6 +217,7 @@ jobs:
           done
       - uses: actions/download-artifact@v8
         with:
+          pattern: sdk-* # the SDKs only (host-* are the host checks' carts)
           path: sdk
           merge-multiple: true
       - name: Attach the SDKs to the release

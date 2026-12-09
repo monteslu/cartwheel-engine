@@ -30,6 +30,15 @@ if(CW_CART)
   # its ThinLTO link below).
   add_compile_options(-msimd128 -fno-vectorize -pthread)
   add_link_options(-pthread)
+  # the machine's paths never reach a cart: __FILE__ (assert, a game's own logging) named the source file by its
+  # absolute path, so the same game built in another directory, or on another development host, gave another
+  # cart. The game's tree, its build tree, the engine (or the SDK) and wasi-sdk each get a fixed name (clang tries
+  # the longest prefix first, so an SDK or build tree inside the game's tree keeps its own)
+  add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=game -ffile-prefix-map=${CMAKE_BINARY_DIR}=build
+                      -ffile-prefix-map=${CW_ROOT}=cartwheel)
+  if(WASI_SDK_PREFIX)
+    add_compile_options(-ffile-prefix-map=${WASI_SDK_PREFIX}=wasi-sdk)
+  endif()
   # ThinLTO: three.c, the physics libraries and the engine inline across their
   # archives into each cart (the determinism gates hold every host to native)
   option(CW_CART_LTO "carts: ThinLTO across the engine and its libraries" ON)
@@ -55,7 +64,11 @@ if(CW_CART)
     add_link_options(-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache-novec)
   endif()
   # Binaryen's wasm-opt over each linked cart (scripts/deps.lock: binaryen)
-  set(CW_WASM_OPT ${CW_ROOT}/deps/binaryen/bin/wasm-opt CACHE FILEPATH "wasm-opt for carts (empty: none)")
+  if(CMAKE_HOST_WIN32)
+    set(CW_WASM_OPT ${CW_ROOT}/deps/binaryen/bin/wasm-opt.exe CACHE FILEPATH "wasm-opt for carts (empty: none)")
+  else()
+    set(CW_WASM_OPT ${CW_ROOT}/deps/binaryen/bin/wasm-opt CACHE FILEPATH "wasm-opt for carts (empty: none)")
+  endif()
   if(CW_CART_DEV)
     set(CW_WASM_OPT "")
   endif()

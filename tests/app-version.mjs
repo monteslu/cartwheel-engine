@@ -107,11 +107,17 @@ expect('outside git, project.cwproj 1.2', resolveAppVersion({ dir: nogit, fallba
 expect('outside git, nothing', resolveAppVersion({ dir: nogit }).version, '0.1.0');
 delete process.env.GIT_CEILING_DIRECTORIES;
 
-// 3. pack and repack (a stand-in pack command that writes its --version)
+// 3. pack and repack (a stand-in pack command that writes its --version into a zip, stored, as a cart is one:
+// cart-version.mjs normalizes every cart's entries, tools/lib/wasc-normalize.mjs)
 const fake = join(OUT, 'fake-pack.mjs');
-writeFileSync(fake, `import { writeFileSync } from 'node:fs';
+writeFileSync(fake, `import { createWriteStream } from 'node:fs';
+import { createRequire } from 'node:module';
+const yazl = createRequire(${JSON.stringify(join(ROOT, 'deps/wasmcart/package.json'))})('yazl');
 const a = process.argv.slice(2);
-writeFileSync(a[a.indexOf('--output') + 1], 'version=' + a[a.indexOf('--version') + 1] + '\\n');
+const z = new yazl.ZipFile();
+z.addBuffer(Buffer.from('version=' + a[a.indexOf('--version') + 1] + '\\n'), 'v.txt', { compress: false });
+z.outputStream.pipe(createWriteStream(a[a.indexOf('--output') + 1]));
+z.end();
 `);
 const cart = join(OUT, 'game.wasc');
 const vfile = join(OUT, 'game.version');

@@ -365,6 +365,9 @@ function(cw_add_app name)
       set(_opt_cmd COMMAND ${CMAKE_COMMAND} -E env BINARYEN_CORES=${CW_CART_LINK_JOBS}
         ${CW_WASM_OPT} -O3 -g --enable-threads --enable-simd $<TARGET_FILE:${name}> -o $<TARGET_FILE:${name}>)
     endif()
+    # no producers section and no ThinLTO module hashes in the names (tools/wasm-normalize.mjs): the same game
+    # builds the same cart in any checkout on any development host
+    list(APPEND _opt_cmd COMMAND node ${CW_ROOT}/tools/wasm-normalize.mjs $<TARGET_FILE:${name}>)
     # wasmcart keeps the archive open and reads assets on demand. Replacing the
     # file in place can invalidate a running cart's ZIP offsets mid-ride.
     set(_wasc ${CMAKE_BINARY_DIR}/carts/${name}.wasc)

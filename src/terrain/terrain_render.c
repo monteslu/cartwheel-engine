@@ -348,13 +348,13 @@ static void bc_arrays(cw_terrain *t, tr_gpu *g) {
 /* the arrays a draw reads: BC7 where the device samples it in hardware (WebGPU texture-compression-bc; GL, the format proven by a
  * draw, cw__tex_bc7_ok; not a software device, cw__gpu_software) and the terrain has them. CW_TEST_TERRAIN_BC=0: RGBA8
  * always (the control) */
-static int32_t bc_drawn; /* debug field terrain.bc7: the last frame's terrain drew its layers in BC7 */
-static int32_t bc_device; /* debug field terrain.bc7_device: 1 the device samples BC7 in hardware (the BC7 arrays are
+static int32_t bc_drawn; /* debug field host.terrain.bc7: the last frame's terrain drew its layers in BC7 */
+static int32_t bc_device; /* debug field host.terrain.bc7_device: 1 the device samples BC7 in hardware (the BC7 arrays are
                            * drawn), 2 it samples BC7 but rasterises in software (decoding blocks per fetch: the RGBA8
                            * arrays are drawn, cw__gpu_software), 0 it does not sample BC7 */
 static bool bc_use(const t3_renderer *r, const tr_gpu *g) {
   static bool field;
-  if (!field) field = true, cw_debug_i32("terrain.bc7", &bc_drawn), cw_debug_i32("terrain.bc7_device", &bc_device);
+  if (!field) field = true, cw_debug_i32("host.terrain.bc7", &bc_drawn), cw_debug_i32("host.terrain.bc7_device", &bc_device);
   const char *e = cw_test_env("CW_TEST_TERRAIN_BC");   /* (read each time: NULL in the first frame, cw_test_env) */
   bool off = e && *e && !atoi(e);
   static int ok = -1, sw = 0;
