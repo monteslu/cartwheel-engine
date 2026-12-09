@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.1 (2026-12-09)
+
+### Fixed
+
+- **The release SDKs reach their GitHub release again**: the macOS host check (`scripts/sdk-host-check.sh`) stopped at `TOOLCHAIN[@]: unbound variable` (macOS bash 3.2 treats an empty array as unset under `set -u`), so the v0.124.0 to v0.126.0 tag runs built every SDK but skipped the release. An empty toolchain list now expands to nothing.
+
 ## v0.126.0 (2026-12-09)
 
 ### Added
