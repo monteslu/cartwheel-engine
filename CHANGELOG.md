@@ -4,6 +4,21 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.125.0 (2026-12-09)
+
+### Changed
+
+- **Auto is the graphics default**: a game that names no quality starts on Auto at its top rung (High) and the engine measures it at the end of every frame by itself (in play unless a loading phase runs or the debugger holds the game), so a game need not call `cw_quality_auto` or `cw_quality_auto_measure`; one that calls `cw_quality_auto_measure(in_play)` still decides what counts as play. What a game starts at, first match wins: the player's choice (picked, or saved and restored); a test (`CW_QUALITY`, a deterministic run, `quality lock`: a fixed preset); the host's preferred preset; the game's own preset (`cw_quality_set(q, false)`, or `cw_quality_auto(false, ...)` for High); else Auto. Auto starts at the top because where only frame time is measured (GL, every browser) it never climbs: a slow device reaches its rung within a couple of seconds, a fast one stays at High. The graphics page shows Auto as the choice. Gate `quality-auto-default`, with controls (`CW_TEST_QUALITY_OLD_DEFAULT=1`, the old default, fails it).
+- **The host's preferred quality is a fixed preset, Auto off**: a host that asks for one (wasmcart `preferred_quality` 1 to 5, a player's setting on a web player) overrides Auto, also for a game that asks for Auto; the player's choice in the game overrides the host's. A host that asks for none (0) gets Auto. Gate `quality-host` updated.
+
+### Added
+
+- `cw_quality_forget()`: drop a saved graphics choice and go back to where nothing was chosen (the host's preset, else Auto), for a game whose older version saved a choice the player never made.
+
+### Fixed
+
+- **The graphics page no longer reads the press that opened it**: a game that opens it from a fixed tick (`cw_quality_menu_open`, then `cw_quality_menu_update` in its ticks) ran a second tick in a slow frame (under 60 frames a second), whose update took the same press as accept and moved the preset one forward: High became Ultra, and the shell saved it, so a weak machine kept drawing Ultra. Gate `quality-auto-default` (control `CW_TEST_QUALITY_MENU_OPEN_PRESS=1`).
+
 ## v0.124.0 (2026-12-09)
 
 ### Added
