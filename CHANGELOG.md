@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.124.0 (2026-12-09)
+
+### Added
+
+- **Develop a game on every desktop host**: Linux x64 and arm64, macOS on Apple silicon and Intel, and Windows x64 (in Git Bash, which Git for Windows brings). Each host gets wasi-sdk 33 and Binaryen 123 built for it (sha256 pinned in the SDK's `fetch-deps.sh`), with the release's host-independent wasi sysroot and builtins, so a cart builds on any of them. A new `macos-x64` SDK, and the `windows-x64` SDK builds games on Windows itself with llvm-mingw's Windows build of the release the SDK is made with (the SDK's libraries are clang, libc++ and mingw-w64 objects, which MSVC cannot link). The SDK workflow builds a sample natively on each of the five hosts, runs it headless and packs its release cart, and a release needs the five cart hashes to be one. SDK guide ("Development hosts").
+- **The same game builds the same `.wasc`, byte for byte, on every host and in any folder**: no producers section and no ThinLTO module hashes in the cart (`tools/wasm-normalize.mjs`), source paths mapped (`-ffile-prefix-map`), and fixed zip entry times and modes (`tools/lib/wasc-normalize.mjs`). Unit test `cart-normalize`, with controls.
+
+### Changed
+
+- **Fields that are facts of the device or backend are no longer compared between GL and WebGPU**: `host.terrain.bc7` and `host.terrain.bc7_device` (were `terrain.bc7` and `terrain.bc7_device`; a GL host reads 1 where WebGPU reads 0) and `cw.gpu.pass_builds` (was `cw.pass_builds`: the passes and pipelines a backend built). Every dual-backend game with terrain failed its gate on them. One shared rule (`vsGlFields`, `tools/lib/state-diff.mjs`) now decides which fields GL and WebGPU runs are compared on, where `tests/gate.mjs` had it written three times; the native comparisons now also skip `text.*_where`, as the romdev one did. Unit test `state-diff`, with controls (each old field name fails).
+
 ## v0.123.0 (2026-12-09)
 
 ### Added
