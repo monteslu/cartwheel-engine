@@ -33,7 +33,7 @@ import { testEnv } from '../tools/lib/wgpu-pin.mjs';
 import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
 import { textFloorProblem, FLOOR_MIN } from '../tools/lib/text-floor.mjs';
 import { exitSafe } from '../tools/lib/node-exit.mjs';
-import { stateDiff } from '../tools/lib/state-diff.mjs';
+import { stateDiff, vsGlFields } from '../tools/lib/state-diff.mjs';
 exitSafe(); // no process.exit deadlock in this process or any it starts (tools/lib/node-exit.mjs)
 if (process.argv.includes('--cpu')) process.env.CW_TEST_GPU = 'software'; // see the header
 await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
@@ -322,7 +322,7 @@ async function wgpuGates(list) {
           const da = diffAreas(glImg, r === ref ? refImg : readImage(r.shot));
           if (da.comparable && da.share > w.maxArea) problems.push(`${r.h} WebGPU vs native GL: ${(da.share * 100).toFixed(3)}% of the frame in solid areas that differ (bound ${w.maxArea * 100}%)`);
         }
-      const sg = stateDiff(glState, refState, g.tol ?? 0, g.fields || Object.keys(glState).filter((k) => !/^(dbg|host|cw\.gpu)\./.test(k)));
+      const sg = stateDiff(glState, refState, g.tol ?? 0, vsGlFields(glState, g));
       if (sg.length) problems.push(`GL vs WebGPU: state ${sg.slice(0, 4).join('; ')}`);
       if (dual) {
         const dd = diffImages(glImg, readImage(dq.shot));
@@ -354,7 +354,7 @@ async function wgpuGates(list) {
         const sd = stateDiff(refState, cs, g.tol ?? 0, g.fields);
         if (d.gt16 <= bound && !sd.length) problems.push('CONTROL PASSED: the WebGPU cross-host check cannot tell a different run apart');
         const dv = diffImages(glImg, ci);
-        const sv = stateDiff(glState, cs, g.tol ?? 0, g.fields || Object.keys(glState).filter((k) => !/^(dbg|host|cw\.gpu)\./.test(k)));
+        const sv = stateDiff(glState, cs, g.tol ?? 0, vsGlFields(glState, g));
         if (dv.gt16 <= vsGl && !sv.length) problems.push('CONTROL PASSED: the GL-vs-WebGPU check cannot tell a different run apart');
       }
       for (const [i, k] of (w.controls || []).entries()) {
@@ -450,8 +450,7 @@ async function romdevGates(list) {
     // WebGPU against GL, the same cart on the same host
     if (leg.gl && leg.webgpu) {
       const vsGl = w.vsGl ?? g.vsGl ?? 0.01; // a gate with no webgpu block can bound it too (top-level vsGl)
-      const fields = (g.fields || Object.keys(leg.gl.st).filter((k) => !/^(dbg|host|cw\.gpu)\./.test(k) && !/^text\..*_where$/.test(k)))
-        .filter((k) => !(g.glOnlyFields || []).includes(k));
+      const fields = vsGlFields(leg.gl.st, g).filter((k) => !(g.glOnlyFields || []).includes(k));
       // vsGlTol: how far a number may differ between the backends (GPU readbacks round differently), else the gate's tol
       const tolW = g.vsGlTol ?? g.tol ?? 0;
       const dg = diffImages(leg.gl.img, leg.webgpu.img);

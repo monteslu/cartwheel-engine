@@ -2,6 +2,9 @@
 // - host.* fields (facts of the machine: host.terrain.bc7_device, host.terrain.bc7, host.gpu.*) never count:
 //   a GL run whose device samples BC7 and a WebGPU run whose device does not reach the same state;
 // - CONTROL: a game field that differs is still reported (the comparison can fail);
+// - GL against WebGPU (vsGlFields) leaves the backend's own facts out too: cw.gpu.pass_builds (the passes and pipelines
+//   each backend built: 25 against 18 in cartwheel-starter's gates on romdev); CONTROL: under its old name
+//   (cw.pass_builds) it is compared and fails;
 // - the engine registers every device fact under host. (a debug field naming a device or an adapter outside
 //   host. would fail every dual-backend gate on a host whose two APIs differ, as terrain.bc7_device did);
 //   CONTROL: the same scan over a source that registers terrain.bc7_device flags it.
@@ -9,7 +12,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stateDiff } from '../tools/lib/state-diff.mjs';
+import { stateDiff, vsGlFields } from '../tools/lib/state-diff.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let fail = 0;
@@ -23,6 +26,18 @@ const c = stateDiff(gl, { ...webgpu, 'game.done': 0 }, 0);
 ok(c.length === 1 && c[0].startsWith('game.done'), `CONTROL: a game field that differs is reported (${c.join('; ')})`);
 const old = stateDiff({ ...gl, 'terrain.bc7_device': 1 }, { ...webgpu, 'terrain.bc7_device': 0 }, 0);
 ok(old.length === 1, `CONTROL: the field under its old name (terrain.bc7_device) fails the comparison (${old.join('; ')})`);
+
+// the backend's facts between GL and WebGPU
+const glSt = { 'game.done': 1, 'cw.gpu.api': 1, 'cw.gpu.pass_builds': 25, 'host.gpu.backend': 4, 'text.min_where': 'a' };
+const wgSt = { 'game.done': 1, 'cw.gpu.api': 2, 'cw.gpu.pass_builds': 18, 'host.gpu.backend': 2, 'text.min_where': 'b' };
+const vf = vsGlFields(glSt);
+ok(stateDiff(glSt, wgSt, 0, vf).length === 0 && vf.includes('game.done'), `GL against WebGPU: the backend's facts left out, game fields kept (${vf.join(', ')})`);
+ok(stateDiff({ ...glSt, 'game.done': 0 }, wgSt, 0, vsGlFields({ ...glSt, 'game.done': 0 })).length === 1, 'CONTROL: GL against WebGPU, a game field that differs is reported');
+const oldSt = { ...glSt, 'cw.pass_builds': 25 };
+ok(stateDiff(oldSt, { ...wgSt, 'cw.pass_builds': 18 }, 0, vsGlFields(oldSt)).length === 1, 'CONTROL: the pass count under its old name (cw.pass_builds) fails GL against WebGPU');
+ok(vsGlFields(glSt, { fields: ['game.done'] }).join() === 'game.done', "a gate's own field list wins");
+const pipe = readFileSync(join(ROOT, 'src/render/pipeline.c'), 'utf8');
+ok(/cw_debug_i32\("cw\.gpu\.pass_builds", /.test(pipe) && !/"cw\.pass_builds"/.test(pipe), 'the engine registers cw.gpu.pass_builds');
 
 // device and adapter facts registered as debug fields outside host.
 const DEVICE = /cw_debug_\w+\(\s*"([^"]*(?:_device|adapter|bc7_device)[^"]*)"/g;

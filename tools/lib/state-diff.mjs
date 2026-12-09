@@ -1,7 +1,9 @@
 // What two runs' debug states disagree on (tests/gate.mjs: a gate's hosts and GPUs against each other).
 // Fields that describe the machine rather than the run are left out: every `host.*` field (the adapter,
 // job threads, which texture formats the device samples: host.gpu.*, host.jobs.*, host.terrain.*), so a
-// field that is a fact of the host goes under host. and never fails a GL against WebGPU comparison.
+// field that is a fact of the host goes under host. and never fails a GL against WebGPU comparison. Between GL and
+// WebGPU (vsGlFields) the backend's own facts are left out too: cw.gpu.* (the API, the pipelines and passes it built:
+// cw.gpu.pass_builds), so a field that counts what one backend does goes under cw.gpu.
 // Unit test: tests/state-diff.mjs.
 
 // a byte field of text (cw.gpu.first_error): a native dump gives its bytes as hex, romdev as the text; both compare as the
@@ -26,4 +28,11 @@ export function stateDiff(a, b, tol, fields) {
     }
   }
   return diffs;
+}
+
+/** the fields a GL run and a WebGPU run of the same game are compared on: the gate's own list, else every field of
+ *  the GL state but the debug channel's (dbg.), the machine's (host.), the graphics backend's (cw.gpu.) and the
+ *  text-size sources (text.*_where) */
+export function vsGlFields(glState, g = {}) {
+  return g.fields || Object.keys(glState).filter((k) => !/^(dbg|host|cw\.gpu)\./.test(k) && !/^text\..*_where$/.test(k));
 }

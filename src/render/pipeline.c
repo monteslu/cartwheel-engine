@@ -2485,7 +2485,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   if (!missing_field) {
     missing_field = true;
     cw_debug_i32("cw.three.missing", &missing_count);
-    cw_debug_i32("cw.pass_builds", &cw__pass_builds);
+    cw_debug_i32("cw.gpu.pass_builds", &cw__pass_builds); /* a backend fact: GL and WebGPU build differently */
     cw_debug_bytes("cw.three.missing_states", missing_text, sizeof missing_text);
     cw_debug_i32("cw.three.covered", &covered_count);
     cw_debug_i32("cw.three.undrawn", &cw__missing_programs); /* the states no program covered: their draws skipped (the banner) */
