@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.123.0 (2026-12-09)
+
+### Added
+
+- **The host's preferred quality is where the graphics settings start** (`src/render/quality.c`, `src/platform/cart.c`): a cart now sets wasmcart's `WC_FLAG_HOST_QUALITY` and reads `wc_host_info_t.preferred_quality` (wasmcart v0.46.0: Very Low to Ultra, or none). When the player has chosen nothing, the settings start at that preset instead of High, and a game whose default is Auto (`cw_quality_auto(true, ...)`) starts Auto on that preset's rung (Ultra's is High's, the top; Auto still steps up from it where it times the GPU). A saved choice and the player's choice on the graphics page replace it, and nothing is saved for the host's start itself. A deterministic run and a test host (`test_run`, `quality lock`) ignore it and draw High, as before. The web player on play.wasmcart.org asks for Medium unless its player picks another, so a game opens at a load a laptop can carry. The debug field `cw.quality_host` holds what the host asked for (0 none, 1 Very Low to 5 Ultra), the `quality` command reports it as `host` and `host_start`, and natively `CW_HOST_QUALITY=medium` (or `0` to `5`) plays such a host. A game that sets Auto's rung itself after init (`cw_quality_set(CW_QUALITY_HIGH, false)` while on Auto) still moves it there. Gate `quality-host` (`tests/quality-host.mjs`, `tests/unit/test_quality_host.c`, no GPU): a host preferring Medium starts at Medium and an Auto default on Medium's rung, the player's pick replaces it and is saved, a saved Ultra stays Ultra, a deterministic run stays High, and the cart in wasmcart's Node host with `preferredQuality: 3` starts at Medium. Controls: `CW_TEST_QUALITY_HOST=ignore`, `=over_save` and `=det` each fail their case, and the cart with no preference starts at High. Rendering guide ("Graphics settings and presets"), testing guide.
+
+### Changed
+
+- wasmcart v0.46.0 (from v0.45.0), for `wc_host_info_t.preferred_quality`.
+
 ## v0.122.1 (2026-12-09)
 
 ### Changed

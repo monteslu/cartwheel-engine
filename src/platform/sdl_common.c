@@ -1078,6 +1078,8 @@ uint64_t cw_frame_index(void) { return cw__plat.frame; }
 uint64_t cw_tick_index(void) { return cw__plat.tick; }
 double cw_fixed_dt(void) { return cw__plat.fixed_dt; }
 bool cw_is_deterministic_run(void) { return cw__plat.deterministic_run; }
+int cw__host_quality(void); /* src/render/quality.c */
+int cw__host_quality(void) { return cw__plat.host_quality; }
 void *cw_save_data(size_t *size) {
   if (size) *size = cw__plat.app.save ? cw__plat.app.save_size : 0;
   return cw__plat.app.save;

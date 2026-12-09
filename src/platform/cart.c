@@ -133,8 +133,9 @@ __attribute__((export_name("wc_get_info"))) wc_info_t *wc_get_info(void) {
 #else
   info.gpu_api = 1; /* WebGL2 / GLES 3.0 */
 #endif
-  /* WC_FLAG_HOST_THREADS: host_info has hardware_threads, which sizes the job pool */
-  info.flags = WC_FLAG_AUDIO_F32 | WC_FLAG_POINTER | WC_FLAG_KEYBOARD | WC_FLAG_HOST_THREADS;
+  /* WC_FLAG_HOST_THREADS: host_info has hardware_threads, which sizes the job pool; WC_FLAG_HOST_QUALITY: and
+   * preferred_quality, where the graphics settings start when the player has chosen nothing (src/render/quality.c) */
+  info.flags = WC_FLAG_AUDIO_F32 | WC_FLAG_POINTER | WC_FLAG_KEYBOARD | WC_FLAG_HOST_THREADS | WC_FLAG_HOST_QUALITY;
   if (cw__plat.app.deterministic) info.flags |= WC_FLAG_DETERMINISTIC;
   if (cw__plat.app.debug) info.flags |= WC_FLAG_DEBUG;
   if (cw__plat.app.net) info.flags |= WC_FLAG_NET_PEER;
@@ -153,6 +154,8 @@ __attribute__((export_name("wc_init"))) void wc_init(void) {
   __wasilibc_enable_futex_busywait_on_current_thread();
   load_app();
   p->deterministic_run = (host_info.flags & WC_HOST_FLAG_DETERMINISTIC) != 0;
+  /* the host's preferred quality preset (WC_FLAG_HOST_QUALITY), before cw__sdl_init starts the graphics settings */
+  p->host_quality = host_info.preferred_quality <= WC_QUALITY_ULTRA ? (int)host_info.preferred_quality : 0;
   /* The host's preferred frame size (written before wc_init) settles the
    * size here, before the window and GPU exist: a RetroArch "Internal
    * Resolution" of 960x540 gets a 960x540 frame. wc_info is updated for hosts

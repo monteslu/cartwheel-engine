@@ -21,6 +21,8 @@ cw_add_app(unit_cloth SOURCES test_cloth.c)
 cw_add_app(unit_weakgpu SOURCES test_weakgpu.c)
 # graphics settings: Resolution beside the presets, old save words, levers, Auto's jump (cartwheel/quality.h; tests/quality-unit.mjs)
 cw_add_app(unit_quality SOURCES test_quality.c)
+# graphics settings: where they start when the host prefers a quality preset (tests/quality-host.mjs)
+cw_add_app(unit_quality_host SOURCES test_quality_host.c)
 # terrain: Box3D-exact heights, CDLOD's crack-free selection, physics, vehicles and characters on it, scatter
 cw_add_app(unit_terrain SOURCES test_terrain.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/terrain_assets)
 cw_add_app(unit_terrain_ground SOURCES test_terrain_ground.c)

@@ -21,6 +21,11 @@ typedef struct cw_platform {
    * read at wc_init): an auto render scale fits the logical size into it.
    * 0 = no preference; never set in a deterministic run, or natively. */
   int host_pref_w, host_pref_h;
+  /* The host's preferred quality preset (wc_host_info_t preferred_quality,
+   * read at wc_init; natively CW_HOST_QUALITY): wasmcart's scale, 0 = none,
+   * 1 Very Low .. 5 Ultra. src/render/quality.c starts there when the player
+   * has chosen nothing, never in a deterministic run. */
+  int host_quality;
   /* the logical size the run was sized with (cw__resolve_scale): the design
    * size, or under cw_app_desc.fit the host preference's aspect within the
    * app's bounds (cw_fit_logical_size) */

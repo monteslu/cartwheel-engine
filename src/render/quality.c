@@ -22,6 +22,7 @@
 void cw__render_scale_apply(float s);
 void cw__output_size(int *w, int *h);
 void cw__quality_menu_register(void); /* src/shell/quality_menu.c: its debug command */
+int cw__host_quality(void);           /* the host's preferred preset: wasmcart's preferred_quality, 0 none, 1 Very Low .. 5 Ultra */
 
 /* ── the settings and the presets ──────────────────────────────────── */
 
@@ -138,6 +139,15 @@ static bool flat; /* CW_TEST_QUALITY_FLAT (native): every preset draws High's se
 static bool old_res;  /* CW_TEST_QUALITY_OLD_RES: a preset sets Resolution to 100% and only 100% matches a preset */
 static bool v2_only;  /* CW_TEST_QUALITY_V2_ONLY: every saved word read with the new layout */
 static bool no_jump;  /* CW_TEST_QUALITY_NO_JUMP: Auto steps one rung at a time, never jumps */
+/* the host's preferred preset (cw__host_quality, read at cw__quality_init): where the settings start when the player has
+ * chosen nothing; never in a deterministic run. cw.quality_host is what the host asked for, as it wrote it (0 none). */
+static int32_t host_q;
+static bool host_start; /* the settings started at the host's preset */
+static int auto_from;   /* the rung the game's own Auto default started on (the host's preset's, else 0) */
+/* CW_TEST_QUALITY_HOST (native, tests/quality-host.mjs controls): ignore = the host's preset never applies; over_save =
+ * it applies over a saved choice; det = it applies in a deterministic run */
+enum { HOST_CTL_NONE, HOST_CTL_IGNORE, HOST_CTL_OVER_SAVE, HOST_CTL_DET };
+static int host_ctl;
 /* a setting as drawn: the player's value, lowered by every scope that caps it */
 static int ev(int s) {
   int v = Q.v[s];
@@ -173,6 +183,7 @@ static void init_once(void) {
   cw_debug_field("cw.quality_mode", &Q.mode, CW_DBG_I32, 1);
   cw_debug_field("cw.quality_rung", &Q.rung, CW_DBG_I32, 1);
   cw_debug_field("cw.quality_scopes", &n_scopes, CW_DBG_I32, 1);
+  cw_debug_field("cw.quality_host", &host_q, CW_DBG_I32, 1);
   cw_debug_command("quality",
                    "quality [verylow|low|medium|high|ultra|auto|lock | set <setting> <value> | scope push <setting>=<cap>... | scope pop]: "
                    "the graphics settings (cartwheel/quality.h); settings and values (a name or its number): resolution 50|60|67|75|85|100 "
@@ -189,6 +200,19 @@ static void init_once(void) {
  * replays alike). CW_QUALITY fixes the preset against everything. */
 static bool test_lock; /* cw__quality_lock: a test host that is not a deterministic run */
 static bool locked(void) { return forced || test_lock || cw_is_deterministic_run(); }
+
+/* the host's preferred preset as an engine preset, or -1: none, a fixed preset (CW_QUALITY), a test host, a deterministic run */
+static int host_preset(void) {
+  if (host_ctl == HOST_CTL_IGNORE || host_q < 1 || host_q > CW_QUALITY_COUNT || forced || test_lock) return -1;
+  if (cw_is_deterministic_run() && host_ctl != HOST_CTL_DET) return -1;
+  return host_q - 1;
+}
+/* Auto's first rung at or below the host's preset (High's, the top, without one or for Ultra) */
+static int host_rung(void) {
+  int hp = host_preset(), r = 0;
+  while (hp >= 0 && r < LADDER_N - 1 && LADDER[r].level > hp) r++;
+  return r;
+}
 
 static void auto_start(int rung);
 static void apply_preset(cw_quality q);
@@ -220,7 +244,7 @@ float cw_quality_fsr_sharpness_get(void) { return FSR.sharpness; }
 void cw__quality_lock(void) {
   init_once();
   test_lock = true;
-  if (Q.mode == MODE_AUTO) {
+  if (Q.mode == MODE_AUTO || (host_start && !Q.chosen)) { /* a test draws High, whatever the host prefers */
     Q.mode = MODE_PRESET;
     cw_quality_set(CW_QUALITY_HIGH, false);
   }
@@ -292,7 +316,21 @@ void cw__quality_init(void) {
   const char *fl = getenv("CW_TEST_QUALITY_FLAT");
   flat = fl && atoi(fl) > 0;
   if (flat) cw_warn("CW_TEST_QUALITY_FLAT: every preset draws High's settings (a gate control)");
+  const char *hc = getenv("CW_TEST_QUALITY_HOST");
+  host_ctl = !hc ? HOST_CTL_NONE : !strcmp(hc, "ignore") ? HOST_CTL_IGNORE : !strcmp(hc, "over_save") ? HOST_CTL_OVER_SAVE
+           : !strcmp(hc, "det") ? HOST_CTL_DET : HOST_CTL_NONE;
+  if (host_ctl) cw_warn("CW_TEST_QUALITY_HOST=%s: the host's preferred quality is handled wrongly (a gate control)", hc);
 #endif
+  /* the host's preferred preset (a web player on a laptop asks for Medium): the start when nothing is chosen. A saved
+   * choice (cw_quality_restore) and the player's choice replace it; Auto, the game's default, starts from its rung. */
+  host_q = (int32_t)cw__host_quality();
+  int hp = host_preset();
+  if (hp >= 0) {
+    apply_preset((cw_quality)hp);
+    Q.mode = MODE_PRESET;
+    host_start = true;
+    cw_info("quality: the host prefers %s: starting there until the player chooses", NAMES[hp]);
+  }
   scale_apply();
 }
 
@@ -471,10 +509,13 @@ void cw_quality_auto(bool on, float budget_ms) {
   init_once();
   if (budget_ms > 0) Q.budget = budget_ms;
   if (locked() || Q.chosen) return;
-  if (on && Q.mode != MODE_AUTO) auto_start(0);
-  else if (!on && Q.mode == MODE_AUTO) {
+  if (on && Q.mode != MODE_AUTO) {
+    auto_from = host_rung();
+    auto_start(auto_from);
+  } else if (!on && Q.mode == MODE_AUTO) {
     Q.mode = MODE_PRESET;
-    cw_quality_set(CW_QUALITY_HIGH, false);
+    int hp = host_preset();
+    cw_quality_set(hp >= 0 ? (cw_quality)hp : CW_QUALITY_HIGH, false);
   }
 }
 bool cw_quality_is_auto(void) { return Q.mode == MODE_AUTO && !locked(); }
@@ -616,9 +657,10 @@ const char *cw_render_res_label(void) {
 enum { W_V2 = 7, C_AUTO = 5, C_CUSTOM = 6 };
 uint32_t cw_quality_saved(void) {
   uint32_t res = (uint32_t)Q.user_res << 6 | (uint32_t)(Q.v[CW_GFX_UPSCALER] & 1) << 30;
-  if (Q.mode == MODE_AUTO) { /* a rung still being retried is not saved; a game's own Auto default counts once it has stepped */
+  if (Q.mode == MODE_AUTO) { /* a rung still being retried is not saved; a game's own Auto default counts once it has stepped
+                             * down from where it started */
     int rung = CW_MIN(Q.rung + Q.retrying, LADDER_N - 1);
-    return Q.chosen || rung > 0 ? W_V2 | (uint32_t)C_AUTO << 3 | res | (uint32_t)rung << 9 : 0;
+    return Q.chosen || rung > auto_from ? W_V2 | (uint32_t)C_AUTO << 3 | res | (uint32_t)rung << 9 : 0;
   }
   if (!Q.chosen) return 0;
   if (Q.mode == MODE_PRESET) return W_V2 | (uint32_t)Q.level << 3 | res;
@@ -650,9 +692,19 @@ static void restore_res(int res) {
   Q.v[CW_GFX_RESOLUTION] = Q.user_res;
 }
 
+static void restore_word(uint32_t saved);
 void cw_quality_restore(uint32_t saved) {
   init_once();
   if (locked()) return;
+  restore_word(saved);
+  int hp = host_ctl == HOST_CTL_OVER_SAVE ? host_preset() : -1;
+  if (hp >= 0) { /* the gate control: the host's preset over the player's saved choice */
+    Q.mode = MODE_PRESET;
+    apply_preset((cw_quality)hp);
+    changed();
+  }
+}
+static void restore_word(uint32_t saved) {
   uint32_t m = saved & 7;
   if (m == W_V2 || (v2_only && saved)) {
     uint32_t c = saved >> 3 & 7;
@@ -793,9 +845,9 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
       changed();
     }
   }
-  cw_reply_printf(r, "{\"quality\":\"%s\",\"preset\":\"%s\",\"auto\":%s,\"rung\":%d,\"locked\":%s,\"cost_ms\":%.2f,\"gpu_timed\":%s,\"saved\":%u,\"settings\":{",
+  cw_reply_printf(r, "{\"quality\":\"%s\",\"preset\":\"%s\",\"auto\":%s,\"rung\":%d,\"locked\":%s,\"cost_ms\":%.2f,\"gpu_timed\":%s,\"saved\":%u,\"host\":%d,\"host_start\":%s,\"settings\":{",
                   cw_quality_label(), NAMES[Q.level], cw_quality_is_auto() ? "true" : "false", Q.rung, locked() ? "true" : "false",
-                  (double)cw_quality_auto_cost(), Q.gpu_timed ? "true" : "false", cw_quality_saved());
+                  (double)cw_quality_auto_cost(), Q.gpu_timed ? "true" : "false", cw_quality_saved(), (int)host_q, host_start ? "true" : "false");
   for (int i = 0; i < cw_gfx_count(); i++) cw_reply_printf(r, "%s\"%s\":\"%s\"", i ? "," : "", cw_gfx_name(i), cw_gfx_value_label(i));
   cw_reply_printf(r, "},\"upscaler_drawn\":\"%s\",\"fsr_sharpness\":%g,\"fsr_denoise\":%s,\"fsr_stage\":%d,\"particles\":%g,\"density\":%g,\"flat\":%s}",
                   UPSCALERS[cw__quality_upscaler()], (double)FSR.sharpness, FSR.denoise ? "true" : "false", FSR.stage,

@@ -595,6 +595,22 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
       p->host_pref_h = ph;
     }
   }
+  { /* CW_HOST_QUALITY=0..5 (wasmcart's preferred_quality: 1 Very Low .. 5 Ultra) or a preset's name: be a host that
+     * prefers that quality preset (a web player asking for Medium), for src/render/quality.c */
+    const char *hq = getenv("CW_HOST_QUALITY");
+    if (hq && *hq) {
+      static const char *const NAMES[] = { "none", "verylow", "low", "medium", "high", "ultra" };
+      char *end;
+      long n = strtol(hq, &end, 10);
+      p->host_quality = *end == 0 && n >= 0 && n <= 5 ? (int)n : -1;
+      for (int i = 0; i < 6 && p->host_quality < 0; i++)
+        if (!strcmp(hq, NAMES[i])) p->host_quality = i;
+      if (p->host_quality < 0) {
+        fprintf(stderr, "CW_HOST_QUALITY=%s: expected 0-5 or none|verylow|low|medium|high|ultra\n", hq);
+        return 1;
+      }
+    }
+  }
   cw__resolve_scale();
   p->fixed_dt = 1.0 / (p->app.fixed_hz > 0 ? p->app.fixed_hz : 60);
   long fixed_frames = getenv("CW_FRAMES") ? strtol(getenv("CW_FRAMES"), NULL, 0) : 0;
