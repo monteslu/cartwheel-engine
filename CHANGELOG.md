@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.118.1 (2026-12-09)
+
+### Fixed
+
+- **Terrain layers stay RGBA8 on a software rasteriser** (`cw__gpu_software`, `src/resource/texture.c`): a CPU WebGPU adapter (lavapipe, SwiftShader) or a software GL renderer (llvmpipe, softpipe, swrast) samples BC7 by decoding blocks on every fetch, far slower than reading RGBA8, and v0.118.0 drew its BC7 arrays there too (a terrain scene's frames timed out on Mesa's software renderers). BC7 is now drawn only where the device samples it in hardware. New debug field `terrain.bc7_device` (1 BC7 in hardware, 2 BC7 on a software rasteriser, 0 none); `CW_TEST_TERRAIN_BC_SOFTWARE=1` takes the device as a software one. Gate `terrain-bc7` covers both sides: on a GPU the BC7 arrays are drawn, and taken as software the picture is the RGBA8 one byte for byte; on a software device (`CW_TEST_GPU=software`) the RGBA8 picture byte for byte.
+
 ## v0.118.0 (2026-12-08)
 
 ### Added
