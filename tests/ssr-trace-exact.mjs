@@ -7,6 +7,8 @@
 // on (the copy stays, the grid alone), each the default against both off, byte for byte.
 // CONTROLS (each must differ from the reference): CW_TEST_SSR_NEAR=2 (the grid holds each block's farthest depth:
 // steps that hit are left out) and CW_TEST_GI_MRT_DIRECT=2 (the two attachments read the wrong way round).
+// gi_room on GL is not the same run to run in a few pixels by 1/255 (two runs of the reference, nothing changed: 2 pixels
+// on an RX 7600 with radeonsi), so on GL the reference is drawn twice and a pixel where the two disagree is not counted.
 // GL (since v0.121) has both too: its grid is an R32F target (EXT_color_buffer_float) of the window depth's view z, and
 // its direct read takes the copy's texel of the one RGBA16F attachment.
 //   node tests/ssr-trace-exact.mjs [--gpu webgpu|gl|both]   (default both)
@@ -47,7 +49,19 @@ for (const ssgi of ['0', '1']) {
   const ref = run(`ref-ssgi${ssgi}`, { GI_SSGI: ssgi, ...OFF });
   const def = run(`default-ssgi${ssgi}`, { GI_SSGI: ssgi });
   const off = run(`nossr-ssgi${ssgi}`, { GI_SSGI: ssgi, GI_SSR: '0', ...OFF });
-  const d = diffImages(def, ref), r = diffImages(ref, off);
+  const r = diffImages(ref, off);
+  let d = diffImages(def, ref);
+  if (GPU === 'gl' && d.comparable && d.any) {
+    const ref2 = run(`ref2-ssgi${ssgi}`, { GI_SSGI: ssgi, ...OFF });
+    let n = 0, unstable = 0;
+    for (let i = 0; i < ref.rgba.length; i += 4) {
+      let rr = false, dd = false;
+      for (let c = 0; c < 3; c++) { if (ref.rgba[i + c] !== ref2.rgba[i + c]) rr = true; if (def.rgba[i + c] !== ref.rgba[i + c]) dd = true; }
+      if (rr) unstable++; else if (dd) n++;
+    }
+    console.log(`gl SSGI ${ssgi}: ${unstable} pixels differ between two runs of the reference; the default differs at ${n} of the others`);
+    d = { ...d, any: n / (ref.rgba.length / 4) };
+  }
   console.log(`${GPU} SSGI ${ssgi}: the default ${pc(d)} of the pixels from the trace without the shortcuts (SSR itself moves ${pc(r)})`);
   if (!d.comparable || d.any !== 0) bad(`${GPU} SSGI ${ssgi}: the default draws ${pc(d)} of the pixels unlike the trace without the shortcuts`);
   if (!(r.any > 0.01)) bad(`${GPU} SSGI ${ssgi}: the room reflects nothing (${pc(r)} of the pixels from SSR off): nothing here could fail`);

@@ -782,25 +782,27 @@ static const char *NEAR_WGSL = S(
     }
     return vec4f(m + abs(m) * 1e-6, 0.0, 0.0, 1.0);
   });
-/* GL: the same grid from the window depth the GL trace reads (each texel the largest view z of its 4 x 4 pixels, as the
- * trace's view_z works it out, held a millionth further out) */
+/* GL: the grid of the window depth the GL trace reads: each texel the smallest (nearest) depth of its 4 x 4 pixels, as
+ * read (an R32F copy of a depth value is exact). The trace turns it into a view z with its own view_z, which only grows
+ * as the depth falls (the division's operands move one way, and rounding keeps their order), so a step in front of it is in
+ * front of every pixel of the block: no margin, and none of the cancellation a view z made in another program could carry
+ * near the far plane. u_cam.w 1: the farthest depth (the control) */
 static const char *NEAR_GLSL = S(
   uniform sampler2D u_depth;
   uniform vec4 u_size;
   uniform vec4 u_vr;
   uniform vec4 u_cam;
   out vec4 o;
-  float view_z(float d) { return (u_cam.x * u_cam.y) / ((u_cam.y - u_cam.x) * d - u_cam.y); }
   void main() {
     ivec2 b = ivec2(gl_FragCoord.xy) * 4;
     ivec2 lim = ivec2(u_size.xy) - 1;
-    float m = u_cam.w > 0.5 ? 3.0e38 : -3.0e38;
+    float m = u_cam.w > 0.5 ? -1.0 : 2.0;
     for (int j = 0; j < 4; j++)
       for (int i = 0; i < 4; i++) {
-        float vz = view_z(texelFetch(u_depth, ivec2(u_vr.xy) + clamp(b + ivec2(i, j), ivec2(0), lim), 0).r);
-        m = u_cam.w > 0.5 ? min(m, vz) : max(m, vz);
+        float d = texelFetch(u_depth, ivec2(u_vr.xy) + clamp(b + ivec2(i, j), ivec2(0), lim), 0).r;
+        m = u_cam.w > 0.5 ? max(m, d) : min(m, d);
       }
-    o = vec4(m + abs(m) * 1e-6, 0.0, 0.0, 1.0);
+    o = vec4(m, 0.0, 0.0, 1.0);
   });
 /* GL with the G-buffer read straight from the scene pass's resolved attachment (one RGBA16F on GL, gi_mrt.c): the texel
  * the half-size copy takes for a trace texel (the view's corner plus twice it, held to the attachment), the copy's own
@@ -808,11 +810,12 @@ static const char *NEAR_GLSL = S(
 static const char *GBUF_DIRECT_GLSL =
   "uniform float u_gctl; "
   "ivec2 gbuf_px(ivec2 q) { return min(ivec2(u_vr.xy) + q * 2 + ivec2(int(u_gctl), 0), textureSize(u_gbuf, 0) - 1); } ";
-/* (GL: the grid texel of the step at xy, the texel depth_at reads there, a quarter of it) */
+/* (GL: the view z of the grid texel of the step at xy, the texel depth_at reads there, a quarter of it, by the trace's
+ * own view_z) */
 static const char *NEAR_AT_GLSL =
   "uniform sampler2D u_near; "
   "float near_at(vec2 xy) { vec2 uvs = xy / u_size.zw; "
-  "return texelFetch(u_near, clamp(ivec2(uvs * u_size.xy), ivec2(0), ivec2(u_size.xy) - 1) >> 2, 0).r; } ";
+  "return view_z(texelFetch(u_near, clamp(ivec2(uvs * u_size.xy), ivec2(0), ivec2(u_size.xy) - 1) >> 2, 0).r); } ";
 static int near_mode(const cw_pass_ctx *ctx) {
   static int v = -1;
   if (v < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_SSR_NEAR"); v = e && *e ? atoi(e) : 1; }
