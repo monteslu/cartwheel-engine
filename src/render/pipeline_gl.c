@@ -89,6 +89,9 @@ static void rt_formats(cw_rt_format f, GLenum *ifmt, GLenum *fmt, GLenum *type) 
   case CW_RT_R16F: *ifmt = GL_R16F; *fmt = GL_RED; *type = GL_HALF_FLOAT; break;
   case CW_RT_R8: *ifmt = GL_R8; *fmt = GL_RED; *type = GL_UNSIGNED_BYTE; break;
   case CW__RT_RG8: *ifmt = GL_RG8; *fmt = GL_RG; *type = GL_UNSIGNED_BYTE; break;
+  /* (renderable where the context has EXT_color_buffer_float; a target that is not comes back incomplete, and its
+   * creation fails) */
+  case CW__RT_R32F: *ifmt = GL_R32F; *fmt = GL_RED; *type = GL_FLOAT; break;
   case CW__RT_RG11B10F: *ifmt = GL_R11F_G11F_B10F; *fmt = GL_RGB; *type = GL_UNSIGNED_INT_10F_11F_11F_REV; break;
   default: *ifmt = GL_RGBA8; *fmt = GL_RGBA; *type = GL_UNSIGNED_BYTE; break;
   }
@@ -105,8 +108,10 @@ bool cw__rt_create(cw_rt *rt, int w, int h, cw_rt_format f, bool depth) {
   glGenTextures(1, &rt->tex);
   glBindTexture(GL_TEXTURE_2D, rt->tex);
   glTexImage2D(GL_TEXTURE_2D, 0, (GLint)ifmt, w, h, 0, fmt, type, NULL);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  /* (32-bit float textures filter only with OES_texture_float_linear; without it a linear one is incomplete and reads 0) */
+  GLint filt = ifmt == GL_R32F ? GL_NEAREST : GL_LINEAR;
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   if (depth) {
