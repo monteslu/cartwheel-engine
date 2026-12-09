@@ -1,0 +1,15 @@
+# r187 program states terrain_bc7 draws (cmake/programs.cmake, tools/programs.mjs)
+# surveyed (tools/programs.mjs): 3 state(s) the runs drew
+standard+instbig+l1001+xterrainmin_plain
+standard+instbig+l1001+xterrainlow
+standard+instbig+l1001+xterrain
+# closure (tools/programs.mjs): 9 state(s), the surveyed materials in the environments surveyed for their class
+standard+instbig+l1001+xterrain_plain
+standard+instbig+l1001+xterrainfx
+standard+instbig+l1001+xterrainfx_plain
+standard+instbig+l1001+xterrainfxlow
+standard+instbig+l1001+xterrainfxlow_plain
+standard+instbig+l1001+xterrainfxmin
+standard+instbig+l1001+xterrainfxmin_plain
+standard+instbig+l1001+xterrainlow_plain
+standard+instbig+l1001+xterrainmin

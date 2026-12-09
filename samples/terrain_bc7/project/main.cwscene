@@ -1,0 +1,36 @@
+[scene format=1]
+
+[node name="World" type="Node3D"]
+
+[node name="Env" parent="." type="WorldEnvironment"]
+ambient_energy = 0.3
+hemi_energy = 0.6
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+rotation = vec3(-0.75, 0.6, 0)
+energy = 2.5
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 6, 0)
+rotation = vec3(-0.5, 0, 0)
+fov = 60
+near = 0.1
+far = 500
+
+[node name="Terrain" parent="." type="Terrain3D"]
+size_x = 256
+size_z = 256
+region_size = 128
+vertex_spacing = 1
+min_height = 0
+max_height = 6
+grid_quads = 32
+generate_seed = 5
+generate_feature = 120
+generate_amplitude = 0.05
+generate_octaves = 3
+far_distance = 300
+physics = false
+layer0_albedo = "layers/stone_ah.png"
+layer0_normal = "layers/stone_nr.png"
+layer0_uv_scale = 0.35

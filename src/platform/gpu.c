@@ -726,7 +726,7 @@ bool cw__wgpu_init(void) {
   WGPUDawnTogglesDescriptor toggles = { .chain = { .sType = WGPUSType_DawnTogglesDescriptor },
                                         .enabledToggleCount = 1, .enabledToggles = skip_validation };
   const char *tse = getenv("CW_WGPU_TIMESTAMPS");
-  WGPUFeatureName feats[3];
+  WGPUFeatureName feats[4];
   size_t nfeats = 0;
   if (!(tse && !strcmp(tse, "0")) && wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_TimestampQuery))
     feats[nfeats++] = WGPUFeatureName_TimestampQuery;
@@ -737,6 +737,10 @@ bool cw__wgpu_init(void) {
   const char *f32 = getenv("CW_WGPU_F32_FILTER");
   if (!(f32 && !strcmp(f32, "0")) && wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_Float32Filterable))
     feats[nfeats++] = WGPUFeatureName_Float32Filterable;
+  /* block-compressed textures where the adapter samples them (three.c CompressedArrayTexture). CW_WGPU_BC=0: without */
+  const char *bce = getenv("CW_WGPU_BC");
+  if (!(bce && !strcmp(bce, "0")) && wgpuAdapterHasFeature(G.adapter, WGPUFeatureName_TextureCompressionBC))
+    feats[nfeats++] = WGPUFeatureName_TextureCompressionBC;
   WGPUDeviceDescriptor dd = {
     .nextInChain = validate ? NULL : &toggles.chain,
     .label = CW_WGPU_SV("cartwheel"),

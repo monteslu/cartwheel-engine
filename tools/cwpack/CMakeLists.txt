@@ -23,7 +23,7 @@ target_include_directories(cw_toolcore PUBLIC ${CMAKE_SOURCE_DIR}/include ${CMAK
   ${CW_THREE_DIR}/include)
 target_link_libraries(cw_toolcore PUBLIC meshoptimizer m pthread)
 
-add_executable(cwpack main.c util.c import_gltf.c import_retarget.c import_texture.c import_audio.c import_font.c basis_enc.cpp)
+add_executable(cwpack main.c util.c import_gltf.c import_retarget.c import_texture.c import_audio.c import_font.c basis_enc.cpp layer_enc.cpp)
 target_include_directories(cwpack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${DEPS}/meshoptimizer/extern ${_bu}/zstd)
 target_compile_options(cwpack PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers>)
 # three's archive itself, not its target: cwpack uses its loaders and math,

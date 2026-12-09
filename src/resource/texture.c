@@ -153,6 +153,21 @@ static bool probe_format(int target, GLenum fmt) {
   return ok;
 }
 
+bool cw__tex_bc7_ok(void) {
+  static int ok = -1;
+  if (ok >= 0) return ok;
+  ok = 0;
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) return false;
+  cw__ktx2_init();
+  const char *exts = (const char *)glGetString(GL_EXTENSIONS);
+  if (!exts) exts = "";
+  bool listed = has_ext(exts, "GL_EXT_texture_compression_bptc") || has_ext(exts, "GL_ARB_texture_compression_bptc") ||
+                has_ext(exts, "EXT_texture_compression_bptc");
+  ok = listed && probe_format(CW_KTX2_BC7, GL_COMPRESSED_RGBA_BPTC_UNORM_EXT_);
+  cw_info("textures: BC7 layer arrays %s", ok ? "on (the context samples BC7)" : "off (the context does not sample BC7)");
+  return ok;
+}
+
 void cw__tex_pick_ktx2_target(void) {
   if (ktx2_target >= 0) return;
   cw__ktx2_init();

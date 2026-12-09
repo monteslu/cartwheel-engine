@@ -35,6 +35,9 @@ size_t cw__tex_upload(struct t3_texture *t, cw_tex_cpu *cpu);
 /* Choose the KTX2 transcode target for the current GL context (main
  * thread, once, before any KTX2 decode job). */
 void cw__tex_pick_ktx2_target(void);
+/* GL: the context samples BC7 (EXT/ARB_texture_compression_bptc listed and proven by a draw, as the KTX2 targets are);
+ * false on WebGPU (three.c asks the device there). Once per process. */
+bool cw__tex_bc7_ok(void);
 /* A glTF shows the image file at path (its texture resource) as colour
  * (srgb) or data, before it asks for that resource: true when the resource
  * is, or will load, in that colour space (the first claim before it loads

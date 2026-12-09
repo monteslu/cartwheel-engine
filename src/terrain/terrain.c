@@ -6,6 +6,7 @@
  * cast on it, in the order a world ray cast does its arithmetic, so a query
  * and a physics ray agree to the bit. */
 #include <math.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,8 @@
 #include "cartwheel/vfs.h"
 #include "physics/physics3d_internal.h"
 #include "terrain_internal.h"
+#include "layer_bc.h"
+_Static_assert(CW_LAYER_BC_TILE == TR_TILE, "the BC7 layer files are made for the layer tile");
 
 /* three.c's stb_image (src/gltf.c) */
 unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp, int req_comp);
@@ -122,6 +125,8 @@ void cw_terrain_destroy(cw_terrain *t) {
   for (int i = 0; i < CW_TERRAIN_LAYERS; i++) {
     cw_free(t->layer[i].albedo);
     cw_free(t->layer[i].normal);
+    cw_free(t->layer[i].bc_albedo);
+    cw_free(t->layer[i].bc_normal);
   }
   cw_free(t->regions);
   cw_free(t->h);
@@ -381,6 +386,29 @@ static uint8_t *load_rgba(const char *path, int *w, int *h) {
   return px;
 }
 
+/* <path>.cwlayer's level blocks (layer_bc.h), checked, or NULL: no file, another tile size, another format */
+static uint8_t *load_layer_bc(const char *path) {
+  char p[1024];
+  snprintf(p, sizeof p, "%s.cwlayer", path);
+  if (!cw_vfs_exists(p)) return NULL;
+  size_t len = 0;
+  uint8_t *bytes = cw_vfs_read(p, &len);
+  if (!bytes) return NULL;
+  cw_layer_bc_header hd;
+  size_t body = cw_layer_bc_bytes(TR_TILE);
+  uint8_t *out = NULL;
+  if (len == sizeof hd + body) {
+    memcpy(&hd, bytes, sizeof hd);
+    if (hd.magic == CW_LAYER_BC_MAGIC && hd.version == CW_LAYER_BC_VERSION && hd.tile == TR_TILE &&
+        hd.levels == (uint32_t)cw_layer_bc_levels(TR_TILE) && hd.format == CW_LAYER_BC_FORMAT) {
+      out = cw_alloc(body, CW_MEM_RENDER);
+      memcpy(out, bytes + sizeof hd, body);
+    }
+  }
+  free(bytes);
+  return out;
+}
+
 bool cw_terrain_import_control(cw_terrain *t, const char *path) {
   if (!t || !path) return false;
   int w, h;
@@ -476,6 +504,9 @@ void cw_terrain_set_layer_pixels(cw_terrain *t, int i, const uint8_t *albedo, co
   }
   cw_free(t->layer[i].albedo);
   cw_free(t->layer[i].normal);
+  cw_free(t->layer[i].bc_albedo);
+  cw_free(t->layer[i].bc_normal);
+  t->layer[i].bc_albedo = t->layer[i].bc_normal = NULL;   /* (pixels from code: no BC7 chain matches them) */
   t->layer[i].albedo = albedo ? resize_tile(albedo, w, h) : NULL;
   t->layer[i].normal = normal ? resize_tile(normal, w, h) : NULL;
   t->layer[i].uv_scale = uv_scale > 0 ? uv_scale : 0.25f;
@@ -506,7 +537,10 @@ void cw_terrain_share_layers(cw_terrain *t, cw_terrain *src) {
   for (int i = 0; i < CW_TERRAIN_LAYERS; i++) {
     cw_free(t->layer[i].albedo);
     cw_free(t->layer[i].normal);
+    cw_free(t->layer[i].bc_albedo);
+    cw_free(t->layer[i].bc_normal);
     t->layer[i].albedo = t->layer[i].normal = NULL; /* the pixels stay with src */
+    t->layer[i].bc_albedo = t->layer[i].bc_normal = NULL;
     t->layer[i].uv_scale = src->layer[i].uv_scale;
     t->layer[i].sharpness = src->layer[i].sharpness;
     t->layer[i].parallax = src->layer[i].parallax;
@@ -534,6 +568,9 @@ bool cw_terrain_set_layer(cw_terrain *t, int i, const char *albedo_height, const
   if (n) t->layer[i].normal = resize_tile(n, nw, nh);
   if (a) stbi_image_free(a);
   if (n) stbi_image_free(n);
+  /* the images' BC7 mip chains cwpack made beside them (layer_bc.h), for a device that samples BC7 */
+  if (a && aw == TR_TILE && ah == TR_TILE) t->layer[i].bc_albedo = load_layer_bc(albedo_height);
+  if (n && nw == TR_TILE && nh == TR_TILE) t->layer[i].bc_normal = load_layer_bc(normal_rough);
   return ok;
 }
 

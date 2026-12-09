@@ -49,6 +49,7 @@ void cwp_set_reporter(void (*fn)(const char *msg, void *user), void *user);
 #define CWP_IMPORT_AUDIO_VERSION 1
 #define CWP_IMPORT_L10N_VERSION 1
 #define CWP_IMPORT_FONT_VERSION 1
+#define CWP_IMPORT_LAYER_VERSION 1
 
 /* glTF/GLB -> optimized GLB. read() fetches files beside the source (buffers);
  * every file it read is reported to note(). */
@@ -89,6 +90,9 @@ uint8_t *cwp_import_audio(const char *name, const uint8_t *src, size_t len, cons
  * closure and composite components) and no variation tables (import_font.c). */
 uint8_t *cwp_subset_font(const char *name, const uint8_t *src, size_t len, const uint32_t *cps, int ncp, size_t *out_len,
                          char *note, size_t note_cap);
+/* A terrain layer image (RGBA8, w x h) -> its .cwlayer file (layer_enc.cpp, src/terrain/layer_bc.h): the GPU's mip
+ * chain, each level BC7; an image that is not the layer tile's size gets a file with no levels. NULL: out of memory. */
+uint8_t *cwp_layer_encode(const uint8_t *rgba, int w, int h, size_t *out_len);
 /* RGBA8 -> KTX2 through Basis Universal (basis_enc.cpp). */
 typedef struct cwp_basis_opts { bool uastc, srgb, mips; int quality, effort; } cwp_basis_opts;
 /* Once, before encoding from several threads. */

@@ -324,6 +324,29 @@ static bool scene_refs(const char *res, const uint8_t *text, size_t len, str_lis
       cw_array_push(qr, cw_strdup(file, CW_MEM_GENERAL));
       cw_array_push(qs, cw_strdup(src, CW_MEM_GENERAL));
     }
+    /* a Terrain3D layer image (layer<N>_albedo / layer<N>_normal = "path"): its BC7 mip chain beside it, the image
+     * itself the source (src/terrain/layer_bc.h; the image is packed by its own reference, as before) */
+    {
+      const char *k = line;
+      while (*k == ' ' || *k == '\t') k++;
+      if (!strncmp(k, "layer", 5) && k[5] >= '0' && k[5] <= '7' && (!strncmp(k + 6, "_albedo", 7) || !strncmp(k + 6, "_normal", 7))) {
+        const char *q = strchr(k, '"'), *qe = q ? strchr(q + 1, '"') : NULL;
+        char img[CWP_PATH_MAX], c[CWP_PATH_MAX], lay[CWP_PATH_MAX + 16], src[CWP_PATH_MAX];
+        if (q && qe && qe > q + 1) {
+          snprintf(img, sizeof img, "%.*s", (int)(qe - q - 1), q + 1);
+          if (!cw__res_canon(img, c, sizeof c)) {
+            fprintf(stderr, "cwpack: res://%s:%d: path \"%s\" leaves the project root\n", res, lineno, img);
+            ok = false;
+          } else {
+            source_of(c, src, sizeof src);
+            snprintf(lay, sizeof lay, "%s.cwlayer", c);
+            add_dep(deps, lay);
+            cw_array_push(qr, cw_strdup(lay, CW_MEM_GENERAL));
+            cw_array_push(qs, cw_strdup(src, CW_MEM_GENERAL));
+          }
+        }
+      }
+    }
     if (dep[0]) {
       char c[CWP_PATH_MAX], src[CWP_PATH_MAX];
       if (!cw__res_canon(dep, c, sizeof c)) {
@@ -343,6 +366,10 @@ static bool scene_refs(const char *res, const uint8_t *text, size_t len, str_lis
 }
 
 
+/* stb_image (three.c, linked in) */
+unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp, int req);
+void stbi_image_free(void *p);
+const char *stbi_failure_reason(void);
 /* localization helpers (below) */
 static bool rl_is(const char *path, const char *ext);
 /* an .ies file three.c's IESLoader (three.js r187's) reads: checked at pack time, loaded as text at run time */
@@ -502,6 +529,27 @@ static bool process(const char *res, const char *src, const char *referrer, str_
       for (int i = 0; mats && i < mats->count; i++) { snprintf(sub, sizeof sub, "material material/%d", i); cw_array_push(&e->subs, cw_strdup(sub, CW_MEM_GENERAL)); }
       for (int i = 0; txs && i < txs->count; i++) { snprintf(sub, sizeof sub, "texture texture/%d", i); cw_array_push(&e->subs, cw_strdup(sub, CW_MEM_GENERAL)); }
       cwj_free(r2);
+    }
+  } else if (rl_is(res, ".cwlayer")) {
+    /* a terrain layer image's BC7 mip chain (src/terrain/layer_bc.h), queued by the scene that names the image */
+    imp = "layer";
+    canon = cw_strdup("", CW_MEM_GENERAL);
+    key = cw_hash_bytes("layer", 5, CWP_IMPORT_LAYER_VERSION);
+    key = cw_hash_bytes(bytes, len, key);
+    e->data = cache_get(key, imp, &e->len);
+    e->cached = e->data != NULL;
+    if (!e->data) {
+      int w = 0, h = 0, comp = 0;
+      unsigned char *px = stbi_load_from_memory(bytes, (int)len, &w, &h, &comp, 4);
+      if (!px) {
+        fprintf(stderr, "cwpack: res://%s: its image is not a PNG or JPEG (%s)\n", res, stbi_failure_reason());
+        ok = false;
+      } else {
+        e->data = cwp_layer_encode(px, w, h, &e->len);
+        stbi_image_free(px);
+        if (!e->data) ok = false;
+        else cache_put(key, imp, e->data, e->len);
+      }
     }
   } else if (!strcmp(e->type, "texture")) {
     imp = "texture";

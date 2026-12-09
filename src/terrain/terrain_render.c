@@ -40,6 +40,9 @@
 #include "../render/pipeline_internal.h"
 #include "../render/view_layers.h"
 #include "render/ext_slots.h"
+#include "layer_bc.h"
+#include "cartwheel/gpu.h"
+#include "../resource/resource_internal.h"
 
 
 
@@ -297,6 +300,66 @@ static void build_layers(cw_terrain *t, t3_texture *tex, bool normal) {
   tex->version++;
 }
 
+/* ── BC7 layer arrays (layer_bc.h) ─────────────────────────────────── */
+/* the default layers' colours (build_layers' def_albedo, def_normal) as one BC7 block each, bc7e's, decoding to them
+ * exactly (a default layer is one colour on every level) */
+static const uint8_t bc_def[2][16] = {
+  { 0x20, 0xa1, 0x7f, 0xe8, 0x1f, 0xfa, 0x03, 0x02, 0xae, 0xaa, 0xaa, 0xaa, 0x00, 0x00, 0x00, 0x00 },
+  { 0x20, 0xa1, 0x7f, 0xe8, 0xff, 0xff, 0x9b, 0x9b, 0xaf, 0xaa, 0xaa, 0xaa, 0x00, 0x00, 0x00, 0x00 },
+};
+/* one array (normal: the normal-roughness maps) in BC7 from the layers' chains, or NULL when a layer with pixels has
+ * none (pixels set from code, an image of another size, no .cwlayer file) */
+static t3_texture *bc_array(const cw_terrain *t, bool normal) {
+  for (int i = 0; i < CW_TERRAIN_LAYERS; i++) {
+    const uint8_t *px = normal ? t->layer[i].normal : t->layer[i].albedo, *bc = normal ? t->layer[i].bc_normal : t->layer[i].bc_albedo;
+    if (px && !bc) return NULL;
+  }
+  int levels = cw_layer_bc_levels(TR_TILE);
+  size_t total = cw_layer_bc_bytes(TR_TILE) * CW_TERRAIN_LAYERS;
+  uint8_t *d = cw_alloc(total, CW_MEM_RENDER), *o = d;
+  size_t at = 0;   /* (the level's offset in each layer's chain) */
+  for (int l = 0; l < levels; l++) {
+    size_t lb = cw_layer_bc_level_bytes(TR_TILE, l);
+    for (int i = 0; i < CW_TERRAIN_LAYERS; i++) {
+      const uint8_t *bc = normal ? t->layer[i].bc_normal : t->layer[i].bc_albedo;
+      if (bc) memcpy(o, bc + at, lb);
+      else for (size_t k = 0; k < lb; k += 16) memcpy(o + k, bc_def[normal], 16);
+      o += lb;
+    }
+    at += lb;
+  }
+  t3_texture *x = t3_compressed_array_texture_new(TR_TILE, TR_TILE, CW_TERRAIN_LAYERS, T3_RGBA_BPTC_FORMAT, levels, d, total);
+  cw_free(d);
+  if (x) {   /* (as layer_array's) */
+    x->mag_filter = T3_LINEAR;
+    x->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+    x->anisotropy = 8;
+    x->wrap_s = x->wrap_t = T3_REPEAT;
+  }
+  return x;
+}
+static void bc_arrays(cw_terrain *t, tr_gpu *g) {
+  if (g->albedo_bc) t3_release(g->albedo_bc);
+  if (g->lnormal_bc) t3_release(g->lnormal_bc);
+  g->albedo_bc = bc_array(t, false);
+  g->lnormal_bc = g->albedo_bc ? bc_array(t, true) : NULL;
+  if (!g->lnormal_bc && g->albedo_bc) { t3_release(g->albedo_bc); g->albedo_bc = NULL; }
+}
+/* the arrays a draw reads: BC7 where the device samples it (WebGPU texture-compression-bc; GL, the format proven by a
+ * draw, cw__tex_bc7_ok) and the terrain has them. CW_TEST_TERRAIN_BC=0: RGBA8 always (the control) */
+static int32_t bc_drawn; /* debug field terrain.bc7: the last frame's terrain drew its layers in BC7 */
+static bool bc_use(const t3_renderer *r, const tr_gpu *g) {
+  static bool field;
+  if (!field) field = true, cw_debug_i32("terrain.bc7", &bc_drawn);
+  const char *e = cw_test_env("CW_TEST_TERRAIN_BC");   /* (read each time: NULL in the first frame, cw_test_env) */
+  bool off = e && *e && !atoi(e);
+  static int ok = -1;
+  if (ok < 0 && r) ok = cw_gpu_backend() == CW_GPU_WEBGPU ? t3_renderer_texture_format_supported(r, T3_RGBA_BPTC_FORMAT) : cw__tex_bc7_ok();
+  bool use = !off && ok > 0 && g->albedo_bc && g->lnormal_bc;
+  bc_drawn = use;
+  return use;
+}
+
 static t3_texture *layer_array(void) {
   t3_texture *x = t3_data_array_texture_new(TR_TILE, TR_TILE, CW_TERRAIN_LAYERS, NULL, T3_RGBA_FORMAT, T3_UNSIGNED_BYTE_TYPE);
   x->mag_filter = T3_LINEAR;
@@ -440,7 +503,7 @@ void cw__terrain_gpu_free(cw_terrain *t) {
         t3_object_remove(g->root, im);
         t3_release(im);
       }
-  t3_texture *tx[] = { g->heights, g->normals, g->control, g->pair, g->macro, g->albedo, g->lnormal };
+  t3_texture *tx[] = { g->heights, g->normals, g->control, g->pair, g->macro, g->albedo, g->lnormal, g->albedo_bc, g->lnormal_bc };
   for (int i = 0; i < (int)CW_ARRAY_LEN(tx); i++)
     if (tx[i]) t3_release(tx[i]);
   if (g->grid[0]) t3_release(g->grid[0]);
@@ -486,6 +549,7 @@ void cw__terrain_gpu_share_layers(cw_terrain *t, cw_terrain *src) {
   if (src->layers_dirty && !src->layers_shared) {
     build_layers(src, sg->albedo, false);
     build_layers(src, sg->lnormal, true);
+    bc_arrays(src, sg);
     src->layers_dirty = false;
   }
   tr_gpu *g = gpu(t);
@@ -493,6 +557,10 @@ void cw__terrain_gpu_share_layers(cw_terrain *t, cw_terrain *src) {
   if (g->lnormal) t3_release(g->lnormal);
   g->albedo = t3_retain(sg->albedo);
   g->lnormal = t3_retain(sg->lnormal);
+  if (g->albedo_bc) t3_release(g->albedo_bc);
+  if (g->lnormal_bc) t3_release(g->lnormal_bc);
+  g->albedo_bc = sg->albedo_bc ? t3_retain(sg->albedo_bc) : NULL;
+  g->lnormal_bc = sg->lnormal_bc ? t3_retain(sg->lnormal_bc) : NULL;
 }
 
 void cw__terrain_gpu_set_origin(cw_terrain *t) { (void)t; /* the uniforms carry the origin */ }
@@ -533,6 +601,7 @@ void cw__terrain_gpu_update(cw_terrain *t) {
   if (t->layers_dirty) {
     build_layers(t, g->albedo, false);
     build_layers(t, g->lnormal, true);
+    bc_arrays(t, g);
     t->layers_dirty = false;
   }
   int q = cw__terrain_quality(t);
@@ -670,8 +739,11 @@ static void fill(t3_extension_ctx *c, void *user) {
   cw__ext_miss_quiet = far_mat;
   cw_ext_texture(c, "terrainControl", g->control);
   cw_ext_texture(c, "terrainPair", g->pair);
-  cw_ext_texture(c, "terrainAlbedo", g->albedo);
-  cw_ext_texture(c, "terrainLayerNormals", g->lnormal);
+  bool bc = bc_use(t3_extension_renderer(c), g);
+  const char *sw = cw_test_env("CW_TEST_TERRAIN_BC_SWAP");   /* =1: the two BC7 arrays swapped (a control) */
+  bool swap = sw && *sw && atoi(sw);
+  cw_ext_texture(c, "terrainAlbedo", bc ? (swap ? g->lnormal_bc : g->albedo_bc) : g->albedo);
+  cw_ext_texture(c, "terrainLayerNormals", bc ? (swap ? g->albedo_bc : g->lnormal_bc) : g->lnormal);
   cw__ext_miss_quiet = false;
 }
 

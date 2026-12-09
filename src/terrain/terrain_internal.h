@@ -21,6 +21,9 @@ typedef struct tr_gpu {
   t3_instanced_mesh *im[2][2]; /* [far][half] */
   int cap[2][2];
   t3_texture *heights, *normals, *control, *macro, *albedo, *lnormal;
+  /* the layer arrays in BC7 (layer_bc.h), drawn in place of albedo and lnormal where the device samples BC7; NULL
+   * while a set layer has no BC7 chain (its arrays stay RGBA8) */
+  t3_texture *albedo_bc, *lnormal_bc;
   t3_texture *pair; /* (nx + 1) x (nz + 1) RGBA32UI: each control cell's layers and their shares (terrain_render.c, pair_rows) */
   int mw, mh, mdiv;
   int near_q;                  /* the quality the near material's program is for */
@@ -105,6 +108,9 @@ struct cw_terrain {
   /* layers */
   struct {
     uint8_t *albedo, *normal; /* TR_TILE^2 RGBA8, NULL = default */
+    /* each image's BC7 mip chain from its .cwlayer file (layer_bc.h: the level blocks, cw_layer_bc_bytes(TR_TILE)),
+     * NULL when it has none (set from pixels, or no such file) */
+    uint8_t *bc_albedo, *bc_normal;
     float uv_scale;
     float sharpness;          /* height-blend sharpness (0 = the def's) */
     float parallax;           /* parallax depth, metres (0 = flat) */

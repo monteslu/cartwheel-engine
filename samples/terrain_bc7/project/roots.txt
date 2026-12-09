@@ -1,0 +1,5 @@
+# terrain_bc7: what cwpack packs. The layer images are made by gen.mjs (CC0); cwpack also writes each one's BC7 mip
+# chain beside it (<image>.cwlayer), found from main.cwscene's layer<N>_albedo / layer<N>_normal.
+main.cwscene
+layers/stone_ah.png
+layers/stone_nr.png

@@ -98,6 +98,9 @@ cw_add_app(nav_perf SOURCES nav_perf/main.c)
 # terrain (cartwheel/terrain.h): CDLOD, splat layers, scatter, a car on Box3D's height field
 # cloth and ropes as nodes (cartwheel/cloth.h): a flag in wind, a cape on a walking hero, a rope holding a crate, a chain of links
 cw_add_app(cloth_demo SOURCES cloth_demo/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/cloth_demo/assets)
+# a terrain whose layer images cwpack also writes as BC7 mip chains, drawn from them where BC7 is sampled (gate terrain-bc7)
+cw_add_app(terrain_bc7 SOURCES terrain_bc7/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_bc7/project/roots.txt
+  PROGRAMS terrain_bc7/programs/terrain_bc7.txt)
 cw_add_app(terrain_demo SOURCES terrain_demo/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_demo/project/roots.txt
   PROGRAMS terrain_demo/programs/terrain_demo.txt)
 cw_add_app(terrain_lights SOURCES terrain_demo/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/terrain_demo/project/roots.txt
