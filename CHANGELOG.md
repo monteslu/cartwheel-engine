@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.122.1 (2026-12-09)
+
+### Changed
+
+- **WebGPU: the velocity pass's camera motion is written by the linear depth copy, the same pictures** (`src/render/pipeline_wgpu.c` `cw__pw_depth_copy_vel`, `src/render/pipeline_post.c` `cw__velocity_fused_copy`): the copy of the depth the passes after the opaque phase sample writes the camera's motion as its second attachment, with the full-screen program's arithmetic on the same linear depth at the same pixel and uv, so the velocity target holds the same bits and the velocity pass draws only the meshes that moved; the frame reads its depth once less. Ember Throne at 1920 x 1080 on a Radeon 780M (WebGPU, 2600 MHz, six areas, one interleaved run): the velocity pass 0.29 to 0.47 ms down to 0.10 to 0.26 ms, the frame's GPU time down by 0.04 to 0.14 ms. Gate velocity-copy (post_stack, physical_materials, showcase, motion_vectors byte for byte; `CW_TEST_VEL_COPY=0` the separate pass, control `CW_TEST_VEL_COPY=2`). GL is unchanged. Rendering guide.
+
 ## v0.122.0 (2026-12-09)
 
 ### Changed

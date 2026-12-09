@@ -29,6 +29,11 @@ void cw__pw_rt_destroy(cw_rt *rt) { (void)rt; }
 bool cw__pw_msaa_create(cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; return false; }
 void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, const float pz[4]) { (void)ctx, (void)src, (void)dst, (void)pz; }
 void cw__pw_depth_copy_flip(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, const float pz[4]) { (void)ctx, (void)src, (void)dst, (void)pz; }
+bool cw__pw_depth_copy_vel(const cw_rt *src, const cw_rt *dst, unsigned vel_tex, const float pz[4], const float vpz[4],
+                           const float *inv_vp_j, const float *vp, const float *prev_vp, float vm_depth) {
+  (void)src, (void)dst, (void)vel_tex, (void)pz, (void)vpz, (void)inv_vp_j, (void)vp, (void)prev_vp, (void)vm_depth;
+  return false;
+}
 void cw__pw_color_copy_flip(unsigned src_tex, const cw_rt *dst) { (void)src_tex, (void)dst; }
 void cw__pw_msaa_retarget(cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; }
 void cw__pw_depth_resolve(const cw_rt *msaa, const cw_rt *scene) { (void)msaa, (void)scene; }
@@ -75,8 +80,8 @@ typedef struct pw_obj {
   WGPUTextureFormat fmt;
   WGPUTextureDimension dim; /* read once when made: unit_view checks it every binding */
   int samples;
-  /* targets: ids of the attachments */
-  unsigned color, depth, resolve;
+  /* targets: ids of the attachments (color2: a second colour attachment, location 1: cw__pw_target_mrt) */
+  unsigned color, depth, resolve, color2;
   int w, h;
 } pw_obj;
 
@@ -408,6 +413,16 @@ unsigned cw__pw_target_wrap(WGPUTexture color, int w, int h) {
                                                                        .arrayLayerCount = 1, .aspect = WGPUTextureAspect_All });
   return target_new(cid, 0, 0, w, h, 1);
 }
+/* a target of two colour textures of the registry (location 0 and 1, the same size; no depth), released with
+ * cw__pw_release */
+unsigned cw__pw_target_mrt(unsigned color, unsigned color2, int w, int h) {
+  init();
+  pw_obj *c = obj(color), *c2 = obj(color2);
+  if (!c || !c2 || !c->attach || !c2->attach || c2->fmt > 63) return 0;
+  unsigned id = target_new(color, 0, 0, w, h, 1);
+  obj(id)->color2 = color2;
+  return id;
+}
 void cw__pw_target_unwrap(unsigned target) {
   pw_obj *t = obj(target);
   if (!t) return;
@@ -443,8 +458,8 @@ void cw__pw_msaa_retarget(cw_rt *msaa, const cw_rt *scene) {
 
 /* the attachments of a target id (0 = the window) */
 typedef struct att {
-  WGPUTextureView color, depth, resolve;
-  WGPUTextureFormat cfmt, dfmt;
+  WGPUTextureView color, depth, resolve, color2;
+  WGPUTextureFormat cfmt, dfmt, cfmt2;
   int samples, w, h;
   bool window;
 } att;
@@ -467,6 +482,8 @@ static bool target_att(unsigned id, att *a) {
   a->cfmt = c->fmt;
   if (d) a->depth = d->attach, a->dfmt = d->fmt;
   if (r) a->resolve = r->attach;
+  pw_obj *c2 = obj(t->color2);
+  if (c2) a->color2 = c2->attach, a->cfmt2 = c2->fmt;
   a->samples = t->samples;
   a->w = t->w;
   a->h = t->h;
@@ -742,13 +759,16 @@ void cw__pw_timing_poll(void) {
 /* ── render passes ──────────────────────────────────────────────────── */
 
 static WGPURenderPassEncoder begin(const att *a, const WGPUColor *clear, bool clear_depth, bool timed) {
-  WGPURenderPassColorAttachment ca = { .view = a->color, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED, .resolveTarget = a->resolve,
-                                       .loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load, .storeOp = WGPUStoreOp_Store };
-  if (clear) ca.clearValue = *clear;
+  WGPURenderPassColorAttachment ca[2] = {
+    { .view = a->color, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED, .resolveTarget = a->resolve,
+      .loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load, .storeOp = WGPUStoreOp_Store },
+    { .view = a->color2, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED,
+      .loadOp = clear ? WGPULoadOp_Clear : WGPULoadOp_Load, .storeOp = WGPUStoreOp_Store } };
+  if (clear) ca[0].clearValue = ca[1].clearValue = *clear;
   WGPURenderPassDepthStencilAttachment da = { .view = a->depth, .depthLoadOp = clear_depth ? WGPULoadOp_Clear : WGPULoadOp_Load,
                                               .depthStoreOp = WGPUStoreOp_Store, .depthClearValue = cw_gpu_reversed_depth() ? 0.0f : 1.0f };
   WGPUPassTimestampWrites tw;
-  WGPURenderPassDescriptor rp = { .colorAttachmentCount = 1, .colorAttachments = &ca, .depthStencilAttachment = a->depth ? &da : NULL,
+  WGPURenderPassDescriptor rp = { .colorAttachmentCount = a->color2 ? 2 : 1, .colorAttachments = ca, .depthStencilAttachment = a->depth ? &da : NULL,
                                   .timestampWrites = timed && timing_writes(&tw) ? &tw : NULL };
   return wgpuCommandEncoderBeginRenderPass(raw_encoder(), &rp);
 }
@@ -1168,13 +1188,14 @@ static WGPURenderPipeline pipeline(unsigned prog, const att *a, int blend, int d
   pw_prog *pr = prog_of(prog);
   uint64_t key = (uint64_t)prog | ((uint64_t)a->cfmt << 16) | ((uint64_t)blend << 32) | ((uint64_t)dmode << 36) |
                  ((uint64_t)(a->depth != NULL) << 40) | ((uint64_t)a->dfmt << 41) | ((uint64_t)(a->samples > 1) << 56) |
-                 ((uint64_t)nocolor << 57);
+                 ((uint64_t)nocolor << 57) | ((uint64_t)(a->color2 ? a->cfmt2 & 63 : 0) << 58);
   for (int i = 0; i < pipes.count; i++)
     if (pipes.data[i].key == key) return pipes.data[i].p;
   WGPUBlendState bs = blend_of((cw_pass_blend)blend);
   WGPUColorTargetState ct = { .format = a->cfmt, .blend = blend ? &bs : NULL,
                               .writeMask = nocolor ? WGPUColorWriteMask_None : WGPUColorWriteMask_All };
-  WGPUFragmentState fs = { .module = pr->mod, .entryPoint = SV(pr->entry), .targetCount = 1, .targets = &ct };
+  WGPUColorTargetState cts[2] = { ct, { .format = a->cfmt2, .writeMask = WGPUColorWriteMask_All } };
+  WGPUFragmentState fs = { .module = pr->mod, .entryPoint = SV(pr->entry), .targetCount = a->color2 ? 2 : 1, .targets = cts };
   WGPUDepthStencilState ds = {
     .format = a->dfmt, .depthWriteEnabled = (dmode & 2) ? WGPUOptionalBool_True : WGPUOptionalBool_False,
     .depthCompare = (dmode & 1) ? (cw_gpu_reversed_depth() ? WGPUCompareFunction_Greater : WGPUCompareFunction_Less) : WGPUCompareFunction_Always,
@@ -1433,6 +1454,82 @@ void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst, con
   cw__pw_bind_texture(0, src->depth_tex);
   cw__pw_uniform(*pp, "pz", 4, pz, 0);
   draw(false, 3);
+}
+
+/* The copy and the velocity pass's camera motion in one pass (pipeline_post.c cw__velocity_fused_copy): the R32F
+ * linear depth at location 0 and, at location 1, the camera's motion the velocity pass's full-screen program (WGSL_VEL)
+ * works out from that very linear depth at the same pixel and uv, the same arithmetic: its RG16F target holds the same
+ * bits, and the velocity pass draws only the meshes that moved over it. */
+static const char *VEL_TAIL =
+    "fn win_depth(zl: f32, pz: vec4f) -> f32 {\n"
+    "  if (zl > 1e30) { return 1.0; }\n"
+    "  let zv = -zl;\n"
+    "  return (pz.x * zv + pz.y) / (pz.z * zv + pz.w) * 0.5 + 0.5;\n"
+    "}\n"
+    "struct O { @location(0) lin: vec4f, @location(1) vel: vec4f };\n"
+    "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> O {\n"
+    "  var o: O;\n"
+    "  o.lin = depth_lin(pos, uv);\n"
+    "  let d = win_depth(o.lin.r, u.u_vpz);\n"
+    "  if (d < u.u_vm_depth) { o.vel = vec4f(0.0, 0.0, 0.0, 1.0); return o; }\n"
+    "  var w = u.u_inv_vp_j * vec4f(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);\n"
+    "  w = w / w.w;\n"
+    "  let c = u.u_vp * w;\n"
+    "  let p = u.u_prev_vp * w;\n"
+    "  o.vel = vec4f((c.xy / c.w - p.xy / p.w) * 0.5, 0.0, 1.0);\n"
+    "  return o;\n"
+    "}\n";
+static unsigned vel_copy_program(const char *base) {
+  static const char *U0 = "struct U { pz: vec4f };\n";
+  static const char *F0 = "@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {\n";
+  const char *a = strstr(base, U0), *b = strstr(base, F0);
+  if (!a || !b || b < a) return 0;
+  static const char *U1 = "struct U { pz: vec4f, u_vpz: vec4f, u_inv_vp_j: mat4x4f, u_vp: mat4x4f, u_prev_vp: mat4x4f, u_vm_depth: f32 };\n";
+  static const char *F1 = "fn depth_lin(pos: vec4f, uv: vec2f) -> vec4f {\n";
+  size_t n = strlen(base) + strlen(U1) + strlen(F1) + strlen(VEL_TAIL) + 1;
+  char *t = cw_alloc(n, CW_MEM_RENDER);
+  snprintf(t, n, "%.*s%s%.*s%s%s%s", (int)(a - base), base, U1, (int)(b - (a + strlen(U0))), a + strlen(U0), F1, b + strlen(F0), VEL_TAIL);
+  unsigned p = cw__pw_program("depth_copy_velocity", t);
+  cw_free(t);
+  return p;
+}
+bool cw__pw_depth_copy_vel(const cw_rt *src, const cw_rt *dst, unsigned vel_tex, const float pz[4], const float vpz[4],
+                           const float *inv_vp_j, const float *vp, const float *prev_vp, float vm_depth) {
+  static unsigned prog, prog_load, prog_ms;
+  static struct { unsigned lin, vel, target; } mrt[4];
+  pw_obj *d = obj(src->depth_tex);
+  if (!d) return false;
+  bool core = cw__wgpu_core();
+  if (d->samples > 1 && !core) return false;
+  unsigned *pp = d->samples > 1 ? &prog_ms : core ? &prog_load : &prog;
+  if (!*pp && !(*pp = vel_copy_program(d->samples > 1 ? DEPTH_COPY_MS : core ? DEPTH_COPY_LOAD : DEPTH_COPY))) return false;
+  /* the two-attachment target of this copy and this velocity texture (they alternate by frame parity), kept */
+  unsigned target = 0;
+  for (int i = 0; i < 4 && !target; i++)
+    if (mrt[i].lin == dst->tex && mrt[i].vel == vel_tex && obj(mrt[i].target)) target = mrt[i].target;
+  if (!target) {
+    static int next;
+    int k = next++ & 3;
+    if (mrt[k].target) cw__pw_release(mrt[k].target);
+    mrt[k].lin = dst->tex, mrt[k].vel = vel_tex;
+    mrt[k].target = target = cw__pw_target_mrt(dst->tex, vel_tex, dst->w, dst->h);
+    if (!target) return false;
+  }
+  cw__pw_state_reset();
+  cw__vclip.bound_w = dst->w, cw__vclip.bound_h = dst->h;
+  W.target = target;
+  W.target_w = dst->w;
+  W.target_h = dst->h;
+  cw__pw_use(*pp);
+  cw__pw_bind_texture(0, src->depth_tex);
+  cw__pw_uniform(*pp, "pz", 4, pz, 0);
+  cw__pw_uniform(*pp, "u_vpz", 4, vpz, 0);
+  cw__pw_uniform(*pp, "u_inv_vp_j", 16, inv_vp_j, 0);
+  cw__pw_uniform(*pp, "u_vp", 16, vp, 0);
+  cw__pw_uniform(*pp, "u_prev_vp", 16, prev_vp, 0);
+  cw__pw_uniform(*pp, "u_vm_depth", 1, &vm_depth, 0);
+  draw(false, 3);
+  return true;
 }
 
 /* the same copy with its rows turned over (dst row r from src row h - 1 - r): a bottom-up scene target (GL's row order,

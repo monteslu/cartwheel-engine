@@ -60,6 +60,9 @@ unsigned cw__pw_ms_texture(int w, int h, WGPUTextureFormat f, int samples);
 /* a target drawing into layer 0 of an embedder's colour texture (no depth), and its release */
 unsigned cw__pw_target_wrap(WGPUTexture color, int w, int h);
 void cw__pw_target_unwrap(unsigned target);
+/* a target drawing into two colour textures of the registry (@location(0) and @location(1)), no depth; 0 when they
+ * cannot be (released with cw__pw_release) */
+unsigned cw__pw_target_mrt(unsigned color, unsigned color2, int w, int h);
 /* upload a 2D texture (rows top-down as given; for GL parity pass rows the
  * way glTexImage2D would get them: row 0 = v 0) */
 unsigned cw__pw_texture_2d(int w, int h, WGPUTextureFormat f, const void *data, uint32_t bytes_per_row);
@@ -97,6 +100,9 @@ void cw__pw_depth_resolve(const cw_rt *msaa, const cw_rt *scene);
 bool cw__pw_core(void);
 /* R32F linear depth from the depth attachment of src (multisampled: core WebGPU only) */
 void cw__pw_depth_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst_r32f, const float proj_z[4]);
+/* the copy with the velocity pass's camera motion beside it (vel_tex, RG16F, the copy's size): false when it cannot */
+bool cw__pw_depth_copy_vel(const cw_rt *src, const cw_rt *dst_r32f, unsigned vel_tex, const float proj_z[4], const float vel_pz[4],
+                           const float *inv_vp_j, const float *vp, const float *prev_vp, float vm_depth);
 /* the same with the rows turned over (a bottom-up scene target into a top-down copy) */
 void cw__pw_depth_copy_flip(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *dst_r32f, const float proj_z[4]);
 /* a colour texture of the registry into dst, texel for texel, rows turned over */

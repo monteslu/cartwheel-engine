@@ -2263,7 +2263,8 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
           array_view_end(&ctx, p);
           ctx.depth_tex = lin->tex;
         } else if (lin) {
-          cw__pw_depth_copy(&ctx, scene_draw, lin, pz);
+          /* with the velocity pass on: the camera's motion written beside the copy (pipeline_post.c) */
+          if (!(velocity && velocity->active && cw__velocity_fused_copy(&ctx, scene_draw, lin, pz))) cw__pw_depth_copy(&ctx, scene_draw, lin, pz);
           ctx.depth_tex = lin->tex;
         }
       }

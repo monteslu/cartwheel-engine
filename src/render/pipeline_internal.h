@@ -414,6 +414,8 @@ void cw__velocity_scale_only(const t3_object *o, bool on);
 void cw__pipeline_add_builtin_passes(cw_pipeline *p);
 /* GL helpers (pipeline_gl.c) */
 bool cw__rt_create(cw_rt *rt, int w, int h, cw_rt_format f, bool depth);
+/* WebGPU: the linear depth copy with the velocity pass's camera motion beside it (pipeline_post.c); false: copy alone */
+bool cw__velocity_fused_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *lin, const float pz[4]);
 /* the persistent target `key` as it is now (any size and format), NULL when there is none:
  * for a reader that must not resize or recreate what its writer kept */
 const cw_rt *cw__pipeline_rt_find(cw_pipeline *p, const char *key);

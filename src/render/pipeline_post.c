@@ -657,6 +657,45 @@ static const char *VEL_FS = S(
     o = vec4((c.xy / c.w - p.xy / p.w) * 0.5, 0.0, 1.0);
   });
 
+/* WebGPU: the camera's motion written by the linear depth copy after the opaque phase, as its second attachment
+ * (pipeline_wgpu.c cw__pw_depth_copy_vel: the full-screen program's arithmetic on the same linear depth at the same
+ * pixel and uv), one full-frame read of the depth fewer; the velocity pass then draws only the meshes that moved over it.
+ * The same bits in the velocity target (tests/velocity-copy.mjs). CW_TEST_VEL_COPY=0: the velocity pass draws it (the
+ * reference); 2: written as if the last frame's view sat a hundredth of the frame aside (the test's control: the picture must change). */
+static struct { cw_pipeline *p; uint64_t frame; unsigned tex; } vel_copied;
+static bool vm_still_of(cw_pass_ctx *ctx) {
+  const char *vm_test = cw_test_env("CW_TEST_VIEWMODEL_MOTION");
+  return cw__render3d_viewmodel_camera(ctx->tree) && !(vm_test && !strcmp(vm_test, "camera"));
+}
+bool cw__velocity_fused_copy(cw_pass_ctx *ctx, const cw_rt *src, const cw_rt *lin, const float pz[4]) {
+#if CW_WGPU
+  static int mode = -1;
+  if (mode < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_VEL_COPY"); mode = e && *e ? atoi(e) : 1; }
+  if (mode <= 0 || cw_gpu_backend() != CW_GPU_WEBGPU || ctx->view_count > 0) return false;
+#if !CW_CART
+  /* CW_TEST_BREAK_PROGRAM=velocity (gate controls): the velocity pass's own program draws, broken */
+  const char *bp = getenv("CW_TEST_BREAK_PROGRAM");
+  if (bp && cw__program_has_step("velocity", bp)) return false;
+#endif
+  if (lin->w != ctx->width || lin->h != ctx->height) return false;
+  bool odd = (ctx->frame & 1) != 0;
+  const cw_rt *v = cw_pipeline_rt_persistent(ctx->pipeline, odd ? "velocity.b" : "velocity", ctx->width, ctx->height, CW_RT_RG16F, NULL);
+  if (!v) return false;
+  const float *e = ctx->camera->projection_matrix.e;
+  float vpz[4] = { e[10], e[14], e[11], e[15] };
+  t3_mat4 prev = ctx->prev_view_proj;
+  if (mode == 2) prev.e[12] += prev.e[15] * 0.02f; /* (the control: the last frame's view moved a hundredth of the frame) */
+  if (!cw__pw_depth_copy_vel(src, lin, v->tex, pz, vpz, ctx->pipeline->inv_view_proj_jittered.e, ctx->view_proj.e, prev.e,
+                             vm_still_of(ctx) ? VIEWMODEL_DEPTH : 0.0f))
+    return false;
+  vel_copied.p = ctx->pipeline, vel_copied.frame = ctx->frame, vel_copied.tex = v->tex;
+  return true;
+#else
+  (void)ctx, (void)src, (void)lin, (void)pz;
+  return false;
+#endif
+}
+
 static void velocity_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   if (!vel_prog) vel_prog = prog_of("velocity", VEL_FS, NULL, NULL, WGSL_COMMON, WGSL_VEL, NULL);
@@ -676,10 +715,9 @@ static void velocity_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform_mat4(vel_prog, "u_vp", &ctx->view_proj);
   cw_pass_uniform_mat4(vel_prog, "u_prev_vp", &ctx->prev_view_proj);
   /* CW_TEST_VIEWMODEL_MOTION=camera (a gate control): the viewmodel's pixels take the camera's motion like the rest */
-  const char *vm_test = cw_test_env("CW_TEST_VIEWMODEL_MOTION");
-  bool vm_still = cw__render3d_viewmodel_camera(ctx->tree) && !(vm_test && !strcmp(vm_test, "camera"));
-  cw_pass_uniform1f(vel_prog, "u_vm_depth", vm_still ? VIEWMODEL_DEPTH : 0.0f);
-  cw_pass_fullscreen();
+  cw_pass_uniform1f(vel_prog, "u_vm_depth", vm_still_of(ctx) ? VIEWMODEL_DEPTH : 0.0f);
+  /* (written already by the depth copy: cw__velocity_fused_copy) */
+  if (!(vel_copied.p == ctx->pipeline && vel_copied.frame == ctx->frame && vel_copied.tex == v->tex)) cw_pass_fullscreen();
   cw__velocity_objects(ctx, v);
   ctx->velocity = v;
 }
