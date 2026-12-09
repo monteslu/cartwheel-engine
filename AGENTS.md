@@ -63,6 +63,7 @@ Every game here is complete, runs on GL and WebGPU, and has its own gates. Paths
 | `roots.txt` / `assets/` | what gets packed into the game; scenes reach the rest ([resources](docs/guides/resources.md)) |
 | `programs/<app>.txt` | the three.c program table: every material, light and shadow state the game draws ([Program tables](docs/guides/rendering-3d.md#program-tables)) |
 | `tests/gates.json` | the gates: runs of the cart on romdev, GL and WebGPU, that must agree ([testing](docs/guides/testing.md)) |
+| `art/` | the cart's pictures for launchers, named by `art = art` in `project.cwproj` ([Cart art](#cart-art-what-launchers-show)) |
 | `<app>_auto` | the same game with an autopilot: the gates, screenshots and soaks run it |
 
 The game shell (`cartwheel/shell.h`, [game-shell](docs/guides/game-shell.md)) gives every game its title, player
@@ -329,6 +330,46 @@ Checks a game should run (all shipped in the SDK under `tools/`):
   GL and WebGPU.
 - `node tools/programs.mjs <app>`, then `node tools/programs.mjs --carts <app>`: the program table covers every
   preset, a preset switched in play, and the cart's own states.
+
+## Cart art: what launchers show
+
+A `.wasc` carries its own pictures (the manifest's `art`), and launchers (play.wasmcart.org, ES-DE, RetroArch, a
+player's library) show them before the game runs. A cart without them is a blank tile: a game is not done until its
+cart has them. This is separate from the art inside the game.
+
+- **Wire it.** In `project.cwproj`: `art = art` (a directory relative to the project), `title = "Sunlit Isles"`,
+  `description = "..."`, `author = "..."`. `cw_add_app` reads those keys for the app the project names (`app`); any
+  other app passes them itself: `cw_add_app(mygame SOURCES ... ART art TITLE "..." DESCRIPTION "..." AUTHOR "...")`.
+  `ART` takes one directory (relative to the calling CMakeLists.txt, or absolute; a path that is not a directory stops
+  the configure). The cart build hands it to `wasmcart-pack --art`: the pictures go under `art/` in the `.wasc`,
+  outside the assets (the game never loads them), and the manifest gets `art`, `title`, `description` and `author`.
+  Native builds and exports do not use them.
+- **Make these files** in that directory, from the game itself:
+
+  | file | shape | size |
+  |---|---|---|
+  | `icon.png` | square, no text, the subject in the centre | 512 x 512 (256 at least) |
+  | `cover.png` / `.jpg` | portrait 2:3, the game's name on it, in the game's font | 600 x 900 or more |
+  | `background.jpg` | 16:9 key art, no text | 1920 x 1080 or more |
+  | `logo.png` | the name, a PNG with real transparency, wider than tall | 1280 wide or 720 tall, or more |
+  | `title.png` | the title screen as the game shows it | 1920 x 1080 (a cart takes the host's size) |
+  | `screenshot-1.png` ... | real play, 3 to 6 of them, each labelled | 1920 x 1080 |
+
+  Without an `art.json` the packer finds files by those names. To label the screenshots (the checker requires it), add
+  `art/art.json` and name every file in it: `{"icon":"icon.png", ..., "screenshots":[{"path":"screenshot-1.png",
+  "label":"Trading in a busy harbour"}]}` (the full example is in [shipping](docs/shipping.md#give-the-cart-its-art)).
+  Title and screenshots are frames of the running cart taken through romdev (`frame({op:'screenshot', ...})`), never
+  mock-ups. Never commit a placeholder picture: whatever is in the directory ships.
+- **What the build says.** A file that is not a PNG or JPEG stops the build; a wrong shape, a small picture or a logo
+  without transparency is a warning in the build log. Read it.
+- **Check the built cart.** `node tools/check-art.mjs build/cart-wgpu/carts/<game>.wasc` (or a directory of carts)
+  exits 1 unless the manifest has a `title` and all of icon, cover, background, logo, title and at least one screenshot,
+  each a whole PNG or JPEG of the right shape and size (aspects held to 1%), every screenshot labelled, the logo really
+  transparent. `npx wasmcart check <game>.wasc` is wasmcart's own list of what a cart lacks (art, title, description,
+  author; `--strict` exits 1). Neither reads text in a picture: look at the cover (the name on it) and the background
+  (no text) yourself.
+
+Shapes and what each picture is for: wasmcart's [art guide](https://github.com/wasmcart/wasmcart/blob/main/docs/art.md).
 
 ## Rules that keep a game from failing
 
