@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.119.0 (2026-12-09)
+
+### Added
+
+- **The view's culling tests on the job pool while the shadow maps draw** (the `cull_ahead` pass, three.c v0.187.64's `t3_renderer_cull_ahead`): with an occlusion depth applied (WebGPU's `occlusion_cull`), a worker walks the flattened scene as the scene render will and the pool tests what it reaches (each mesh's sphere against the frustum and the occlusion depth, the blocks of instances an InstancedMesh draws in runs against the depth) while the main thread draws the cascades; the scene render reads each answer in place of its test, only for the very sphere values and world version tested. The same objects and instances drawn: Slop New York's route frames 300 to 4150 byte for byte on WebGPU and GL. A render that comes first stops the run and waits at most 50 us for it; a run whose thread is preempted is left to end on its own (read by nothing) and joined before the post chain (`cull_ahead_end`); after 4 such runs in a row none starts for 120 frames. Slop New York, Steam Machine RX 7600 at automatic clocks, the browser route: WebGPU main thread 4.44 / 4.51 / 4.44 to 4.17 / 4.15 / 4.17 ms on all its CPUs; with the browser held to 4 CPUs (GPU at 2370 MHz), three runs each: WebGPU 4.51 / 5.09 / 5.05 to 4.85 / 4.92 / 4.86 ms (p95 5.66 / 6.58 / 6.42 to 6.20 / 6.29 / 6.24, p99 6.29 / 7.69 / 7.53 to 7.23 / 7.24 / 7.20), with the crowd rigs below as well 4.95 / 4.78 / 4.86; GL with both 5.22 / 5.30 / 5.29 to 5.07 / 5.06 / 5.04 (p95 6.50 / 6.59 / 6.58 to 6.34 / 6.33 / 6.36). The GPU time is unchanged. `CW_TEST_CULL_AHEAD=0` turns it off, `=2` also without an occlusion depth, `CW_TEST_CULL_AHEAD_WAIT=1` waits for every run; debug fields `render.cull_ahead.*`. Gate `cull-ahead` (vis_city on native WebGPU, every frame byte for byte with the run waited for and racing the shadow maps; control `T3_TEST_CULL_AHEAD_WRONG=1` must break the bound).
+- **`cw_parallel_each(count, min_batch, each, ctx)`** (`cartwheel/jobs.h`): a loop of independent items on the job pool, each item once on any thread, its result the serial loop's to the bit at any thread count (file-scope scratch made `_Thread_local`). `CW_TEST_JOBS_SERIAL=1` runs them in order on the caller. Slop New York's crowd updates its pedestrians' rigs with it after the loop that decides their walk, the same rigs and pictures to the bit. unit_core case `parallel_each`.
+
+### Changed
+
+- **The clustered lights' froxel grid is taken by the first lit draw** instead of at the end of the lights pass: the main thread goes on to the scene's lists while the binning's last slices finish on the pool (`CW_TEST_LIGHTS_JOIN_NOW=1`: at the pass's end, as before).
+- three.c v0.187.64 (from v0.187.63): the culling tests made ahead (v0.187.61), their timing built without POSIX clocks (v0.187.62), the bounded wait for a preempted run (v0.187.64). three.c's CI now builds and runs its WebGPU tests (lavapipe).
+
 ## v0.118.1 (2026-12-09)
 
 ### Fixed

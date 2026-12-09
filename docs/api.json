@@ -5470,6 +5470,12 @@
      "inline": false
     },
     {
+     "name": "cw_parallel_each",
+     "signature": "void cw_parallel_each(int count, int min_batch, cw_each_fn each, void *ctx)",
+     "doc": "A loop of independent items on the pool: each(i, ctx) once for every i in [0, count), in chunks of at least\nmin_batch, on any thread; returns when every item ran. For the part of a game's loop where each item reads its own\nstate and writes only its own (a crowd's rigs, a fleet's poses): the loop keeps its order-dependent part (what one\nitem reads of another, a shared random stream, appends to a shared list) and hands the rest here, then does what must\nfollow in order (appending each item's result) itself. Each item's result is the same as in a serial loop, on every\nhost and at any thread count, so long as items share nothing they write (file-scope scratch included: make it\n_Thread_local). CW_TEST_JOBS_SERIAL=1 (read once): every item on the calling thread, in order (a reference).",
+     "inline": false
+    },
+    {
      "name": "cw_jobs_get_stats",
      "signature": "void cw_jobs_get_stats(cw_jobs_stats *out)",
      "doc": "cumulative jobs and chunks run, per thread index; never reset",
@@ -5493,6 +5499,11 @@
      "decl": "typedef void (*cw_single_fn)(void *ctx);"
     },
     {
+     "name": "cw_each_fn",
+     "doc": "",
+     "decl": "typedef void (*cw_each_fn)(int i, void *ctx);"
+    },
+    {
      "name": "cw_jobs_stats",
      "doc": "",
      "decl": "typedef struct cw_jobs_stats {\n  uint64_t jobs, chunks;\n  uint64_t chunks_by_thread[64];\n} cw_jobs_stats;"
@@ -5501,6 +5512,10 @@
    "macros": [
     {
      "name": "CW_JOB_CHUNKS",
+     "doc": ""
+    },
+    {
+     "name": "CW_PARALLEL_EACH",
      "doc": ""
     }
    ]

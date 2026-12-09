@@ -406,6 +406,19 @@ void cw_job_wait(cw_job *j) {
   atomic_store_explicit(&j->in_use, 0, memory_order_release);
 }
 
+struct each_ctx { cw_each_fn each; void *ctx; };
+static void each_chunk(int begin, int end, int worker, void *c) {
+  (void)worker;
+  const struct each_ctx *e = c;
+  for (int i = begin; i < end; i++) e->each(i, e->ctx);
+}
+void cw_parallel_each(int count, int min_batch, cw_each_fn each, void *ctx) {
+  static int serial = -1;
+  if (serial < 0) { const char *v = getenv("CW_TEST_JOBS_SERIAL"); serial = v && *v == '1'; }
+  if (serial) { for (int i = 0; i < count; i++) each(i, ctx); return; }
+  struct each_ctx e = { each, ctx };
+  cw_parallel_for(count, min_batch < 1 ? 1 : min_batch, each_chunk, &e);
+}
 void cw_parallel_for(int count, int min_batch, cw_range_fn fn, void *ctx) {
   if (count <= 0) return;
   if (count <= min_batch || count == 1) {

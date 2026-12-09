@@ -3396,9 +3396,11 @@ static void app_exec(cw_pass_ctx *ctx, void *u) {
 
 /* ── registration ───────────────────────────────────────────────────── */
 
-void cw__occlusion_add_passes(cw_pipeline *p); /* occlusion.c */
+void cw__occlusion_add_passes(cw_pipeline *p);  /* occlusion.c */
+void cw__cull_ahead_add_passes(cw_pipeline *p); /* cull_ahead.c */
 void cw__pipeline_add_builtin_passes(cw_pipeline *p) {
   cw__occlusion_add_passes(p);
+  cw__cull_ahead_add_passes(p);
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "depth_prepass", .phase = CW_PHASE_PREPASS, .order = 0,
                                            .active = prepass_active, .execute = prepass_exec,
                                            .views = CW_PASS_VIEWS_ONCE /* through the array camera, as the scene pass */,

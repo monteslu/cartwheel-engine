@@ -6294,6 +6294,12 @@
     "note": "vis_city without its VisibilityManager on native WebGPU, its whole walk with every frame captured: PostProcess occlusion_cull leaves meshes out (cw.occlusion.culled > 0, applied) and every frame matches the run without it (at most 8 pixels off by more than 24 levels); two runs without it are identical; control: CW_TEST_OCCLUSION=2 culls too much and must fail the frame check"
   },
   {
+    "name": "cull-ahead",
+    "script": "tests/cull-ahead.mjs",
+    "gl": false,
+    "note": "vis_city without its VisibilityManager on native WebGPU with occlusion culling, its whole walk with every frame captured: the view camera's culling tests made on a worker while the shadow maps draw (the cull_ahead pass, three.c t3_renderer_cull_ahead), waited for (CW_TEST_CULL_AHEAD_WAIT=1: every answer read) and racing them, give every frame of the run that makes them in the render (CW_TEST_CULL_AHEAD=0), at most 8 pixels off by more than 24 levels (the occlusion read back lands a frame earlier or later as the CPU timing moves), with answers read and meshes culled; control: T3_TEST_CULL_AHEAD_WRONG=1 (seen spheres read as hidden) must break the bound"
+  },
+  {
     "name": "procedural-lod",
     "script": "tests/procedural-lod.mjs",
     "note": "samples/procedural_lod natively on GL and WebGPU, a walk down a slot canyon of procedural walls with every frame captured: cw_mesh3d_set_procedural_lod chunks at level 0 draw the plain mesh's frames (at most 8 pixels of a frame differ: exact depth ties between triangles of different chunks); with the walls white on black, every pixel the LOD changes lies within ceil(lod_error_px) + 1 pixels of the plain mesh's silhouettes at budgets 1 and 3 (a pixel counts when it is past the bound in both of two runs, and not where two runs of the reference differ: a run is not always the same in a few pixels of a frame), with fewer triangles drawn. Control: CW_TEST_PLOD_ERROR_SCALE=0.05 (levels' errors reported 20 times too small) must break the bound"

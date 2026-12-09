@@ -67,6 +67,16 @@ void cw_job_wait(cw_job *job);
 bool cw_job_done(const cw_job *job);
 /* Range job + wait in one call: the usual parallel-for. */
 void cw_parallel_for(int count, int min_batch, cw_range_fn fn, void *ctx);
+typedef void (*cw_each_fn)(int i, void *ctx);
+/* A loop of independent items on the pool: each(i, ctx) once for every i in [0, count), in chunks of at least
+ * min_batch, on any thread; returns when every item ran. For the part of a game's loop where each item reads its own
+ * state and writes only its own (a crowd's rigs, a fleet's poses): the loop keeps its order-dependent part (what one
+ * item reads of another, a shared random stream, appends to a shared list) and hands the rest here, then does what must
+ * follow in order (appending each item's result) itself. Each item's result is the same as in a serial loop, on every
+ * host and at any thread count, so long as items share nothing they write (file-scope scratch included: make it
+ * _Thread_local). CW_TEST_JOBS_SERIAL=1 (read once): every item on the calling thread, in order (a reference). */
+void cw_parallel_each(int count, int min_batch, cw_each_fn each, void *ctx);
+#define CW_PARALLEL_EACH 1
 
 typedef struct cw_jobs_stats {
   uint64_t jobs, chunks;

@@ -296,7 +296,34 @@ static void test_fit(void) {
   FOLD(h);
 }
 
-CW_TEST_SUITE("core", { "pool", test_pool }, { "map", test_map }, { "array_arena_intern", test_array_arena_intern },
+/* cw_parallel_each: every item once, each item's result the serial loop's to the bit, with file-scope scratch made
+ * _Thread_local (a crowd's rigs, slop-newyork's pedestrians); the results fold into the checksum (every host and thread
+ * count the same) */
+static _Thread_local double each_scratch[8];
+static double each_out[4096], each_ref[4096];
+static int each_runs[4096];
+static void each_item(int i, void *ctx) {
+  double *out = ctx;
+  for (int k = 0; k < 8; k++) each_scratch[k] = sin(i * 0.37 + k) * 1.5 + cos(i * 0.11 * k);
+  double v = 0;
+  for (int r = 0; r < 200; r++)
+    for (int k = 0; k < 8; k++) v = v * 0.999 + each_scratch[k] * each_scratch[(k + r) & 7];
+  out[i] = v;
+  if (out == each_out) __atomic_fetch_add(&each_runs[i], 1, __ATOMIC_RELAXED);
+}
+static void test_parallel_each(void) {
+  for (int i = 0; i < 4096; i++) each_item(i, each_ref);
+  cw_parallel_each(4096, 16, each_item, each_out);
+  int once = 1, same = 1;
+  for (int i = 0; i < 4096; i++) once &= each_runs[i] == 1, same &= !memcmp(&each_out[i], &each_ref[i], sizeof(double));
+  CHECK(once);
+  CHECK(same);
+  FOLD(each_out);
+  cw_parallel_each(0, 1, each_item, each_out); /* nothing to do */
+  CHECK(1);
+}
+
+CW_TEST_SUITE("core", { "pool", test_pool }, { "parallel_each", test_parallel_each }, { "map", test_map }, { "array_arena_intern", test_array_arena_intern },
               { "rng_hash", test_rng_hash }, { "mem_stats", test_mem_stats }, { "jobs", test_jobs },
               { "channel_split", test_channel_split },
               { "job_chunks", test_job_chunks },

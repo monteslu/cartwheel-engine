@@ -78,6 +78,8 @@ Two job shapes:
 
 [cw_parallel_for](api:cw_parallel_for) is a range job plus a wait. The waiting thread never parks while work is queued: it runs pending chunks (its own first) until its job is done, so a job that waits on its own sub-jobs cannot deadlock, and the main thread never blocks on a condition variable (a browser main thread could not).
 
+[cw_parallel_each](api:cw_parallel_each)`(count, min_batch, each, ctx)` is the same for a loop of independent items: `each(i, ctx)` once for every item, on any thread. It suits the part of a game's loop where each item reads its own state and writes only its own (a crowd's rigs, a fleet's poses): the loop keeps its order-dependent part (what one item reads of another, a shared random stream, appends to a shared list), hands the rest to it, then does what must follow in order (appending each result) itself. Each item's result is the serial loop's to the bit on every host and at any thread count, as long as the items share nothing they write; file-scope scratch they use must be `_Thread_local`. `CW_TEST_JOBS_SERIAL=1` runs every item on the calling thread in order (a reference). The unit_core case `parallel_each` holds it.
+
 `r2d_bench` animates 100,000 sprites this way. The worker function is a pure function of the item index and the tick, writing only its own slots:
 
 @include samples/r2d_bench/main.c#animate

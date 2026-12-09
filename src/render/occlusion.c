@@ -144,9 +144,11 @@ static void poll(occl_state *s) {
   }
 }
 
+void cw__cull_ahead_finish(t3_renderer *r); /* cull_ahead.c */
 static void hiz_exec(cw_pass_ctx *ctx, void *u) {
   occl_state *s = u;
   if (!ctx->depth_tex) return;
+  cw__cull_ahead_finish(ctx->renderer); /* (a run reading the grid is done before the grid is taken again in place) */
   int w = (ctx->width + OCCL_BLOCK - 1) / OCCL_BLOCK, h = (ctx->height + OCCL_BLOCK - 1) / OCCL_BLOCK;
   if (!s->rt || s->w != w || s->h != h) {
     cw_rt_free(s->rt), cw_rt_free(s->mid);
@@ -212,6 +214,7 @@ static void apply_exec(cw_pass_ctx *ctx, void *u) {
   occl_state *s = u;
   if (!ctx->renderer) return;
   s->renderer = ctx->renderer;
+  cw__cull_ahead_finish(ctx->renderer);
   poll(s);
   s->applied = 0;
   t3_vec3 eye = t3_mat4_get_position(&ctx->camera->base.matrix_world);
@@ -233,6 +236,10 @@ static void apply_exec(cw_pass_ctx *ctx, void *u) {
   s->applied = 1;
   dbg_applied = 1;
 }
+
+/* this frame's occlusion depth handed to three.c (occlusion_apply ran and applied a grid) */
+bool cw__occlusion_applied(const t3_renderer *r);
+bool cw__occlusion_applied(const t3_renderer *r) { return last && last->renderer == r && last->applied; }
 
 static void cmd_occlusion(int argc, const char **argv, cw_reply *r) {
   if (argc >= 2) test_force = atoi(argv[1]);
@@ -284,4 +291,6 @@ void cw__occlusion_add_passes(cw_pipeline *p) {
 #else
 void cw__occlusion_add_passes(cw_pipeline *p);
 void cw__occlusion_add_passes(cw_pipeline *p) { (void)p; }
+bool cw__occlusion_applied(const t3_renderer *r);
+bool cw__occlusion_applied(const t3_renderer *r) { (void)r; return false; }
 #endif

@@ -114,6 +114,12 @@ typedef struct lighting {
   float grid_u[4], depth_u[4];
   t3_texture *rec_tex, *item_tex;
   int n_tex; /* the lights in light_tex (its first columns) */
+  /* the froxel binning still running on a worker when the lights pass returned (one view): its grid is taken
+   * (lights_join) by the first draw that reads it, or whatever reads the grid or the stats first */
+  cw_job *bin_job;
+  bool bin_pending;
+  int pend_n, pend_spots;
+  double pend_t0, pend_tg, pend_tb;
   /* one-pass split screen: views after the first keep their clustered lights here (the first uses the fields above),
    * swapped in while the pass runs for that view; the scene's draws pick a view's by the draw's camera */
   struct lview { cw_froxel_grid *grid; t3_texture *light_tex, *rec_tex, *item_tex; float grid_u[4], depth_u[4]; int n_tex;
@@ -155,8 +161,10 @@ typedef struct lighting {
   cw_lighting_stats stats;
 } lighting;
 
+static void lights_join(lighting *L);
 static void lighting_free(void *p) {
   lighting *L = p;
+  lights_join(L);
   if (L->hook_r) cw__material_hook_bind(L->hook_r, CW__MH_LIGHTING, NULL);
   for (int i = 0; i < L->taken.count; i++) {
     L->taken.data[i].light->base.layers = L->taken.data[i].layers;
@@ -228,12 +236,14 @@ void cw__lighting_frame_begin(cw_tree *t) {
 
 void cw_lighting_get_stats(cw_tree *t, cw_lighting_stats *out) {
   lighting *L = cw_tree_slot(t, "lighting");
+  if (L) lights_join(L);
   if (L) *out = L->stats;
   else memset(out, 0, sizeof *out);
 }
 
 cw_froxel_grid *cw_lighting_froxels(cw_tree *t) {
   lighting *L = cw_tree_slot(t, "lighting");
+  if (L) lights_join(L);
   return L && L->s.mode == CW_LIGHTING_CLUSTERED && L->stats.grid.nx ? L->grid : NULL;
 }
 
@@ -242,6 +252,7 @@ static void cmd_lighting(int argc, const char **argv, cw_reply *r) {
   (void)argv;
   cw_tree *t = cw_current_tree();
   lighting *L = t ? cw_tree_slot(t, "lighting") : NULL;
+  if (L) lights_join(L);
   if (!L) {
     cw_reply_printf(r, "{\"mode\":\"FORWARD\",\"clustered\":0}");
     return;
@@ -411,6 +422,7 @@ static t3_texture *capture_lights(lighting *L, const t3_camera *cam) {
   return e->tex;
 }
 static void fill_cluster_part(t3_extension_ctx *c, lighting *L, bool shadows) {
+  lights_join(L);
   const t3_camera *cam = L->capture && L->light_tex ? t3_extension_camera(c) : NULL;
   if (cam) {
     /* a capture's camera: its own view space, every light in one cluster */
@@ -793,6 +805,7 @@ static void first_inputs(lighting *L, cw_pass_ctx *ctx) {
 
 static void pass_lights_view(cw_pass_ctx *ctx, void *user);
 static void lv_swap(lighting *L, struct lview *v) {
+  lights_join(L);
   cw_froxel_grid *g = L->grid; L->grid = v->grid; v->grid = g;
   t3_texture *t = L->light_tex; L->light_tex = v->light_tex; v->light_tex = t;
   t = L->rec_tex; L->rec_tex = v->rec_tex; v->rec_tex = t;
@@ -894,7 +907,8 @@ static bool lighting_trace(void) {
 static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   CW_PROFILE_SCOPE("lighting.pass");
   lighting *L = user;
-  double t0 = wall_ms(), tg = 0, tb = 0, tt = 0;
+  lights_join(L); /* (the last frame's, if nothing drew with it) */
+  double t0 = wall_ms(), tg = 0, tb = 0;
   if (lighting_trace() && ctx->renderer) { const char *e = t3_renderer_last_error(ctx->renderer); if (e && *e) cw_info("three.c: %s", e); }
   memset(&L->stats, 0, sizeof L->stats);
   if (!ctx->renderer || !ctx->camera || !ctx->scene3d) {
@@ -1174,8 +1188,22 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
   L->shadow_tex = cw__atlas_texture(L->atlas);
   L->atlas_px = (float)(L->shadow_tex ? L->shadow_tex->width : 1);
   L->light_tex->version++;
-  cw__froxel_grid_bin_wait(bin_job);
-  tt = wall_ms();
+  L->bin_job = bin_job, L->pend_n = n, L->pend_spots = spots, L->pend_t0 = t0, L->pend_tg = tg, L->pend_tb = tb;
+  L->bin_pending = true;
+  /* one view: the binning may go on while the frame goes on to the scene's lists; the scene's first lit draw takes
+   * it (CW_TEST_LIGHTS_JOIN_NOW=1: taken here, as before) */
+  static int now = -1;
+  if (now < 0) { const char *e = getenv("CW_TEST_LIGHTS_JOIN_NOW"); now = e && atoi(e); }
+  if (ctx->view_count > 0 || now || !bin_job) lights_join(L);
+}
+/* the froxel binning's grid taken: its textures, the shaders' values and the stats */
+static void lights_join(lighting *L) {
+  if (!L->bin_pending) return;
+  L->bin_pending = false;
+  cw__froxel_grid_bin_wait(L->bin_job);
+  L->bin_job = NULL;
+  int n = L->pend_n, spots = L->pend_spots;
+  double t0 = L->pend_t0, tg = L->pend_tg, tb = L->pend_tb, tt = wall_ms();
   int nx, ny, nz, rw, iw;
   float zs, zb;
   cw_froxel_grid_dims(L->grid, &nx, &ny, &nz, &zs, &zb);
