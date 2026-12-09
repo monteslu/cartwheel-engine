@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.118.0 (2026-12-08)
+
+### Added
+
+- **Terrain layers drawn block-compressed where the device samples BC7** (`src/terrain/layer_bc.h`, `tools/cwpack/layer_enc.cpp`, three.c v0.187.63's CompressedArrayTexture): cwpack writes each layer image a scene names (Terrain3D `layer<N>_albedo` / `layer<N>_normal`) also as `<image>.cwlayer`, its mip chain in BC7 (Basis Universal's bc7e, its slow preset), each level made with the GPU mip pass's own rounding, so only the compression differs from the RGBA8 arrays. The terrain draws its BC7 arrays where the device samples BC7 (WebGPU texture-compression-bc: a cart's host device carries it where the adapter has it since wasmcart 0.45.0, and native WebGPU now requests it; GL's BPTC, proven by a draw) and draws the RGBA8 arrays everywhere else, from the same packed images. Ember Throne on a Radeon 780M at a fixed 2600 MHz: start, meadow and wood about 0.8 to 1.0 ms a frame faster natively (the layer reads are bandwidth bound there); against the RGBA8 arrays PSNR 46.5 to 58.1 dB. Debug field `terrain.bc7`; `CW_TEST_TERRAIN_BC=0` draws RGBA8 (the reference), `CW_TEST_TERRAIN_BC_SWAP=1` swaps the two BC7 arrays (a control). Sample `terrain_bc7`, gate `terrain-bc7` (GL and WebGPU: the BC7 arrays drawn, within PSNR 40 dB of RGBA8; the swapped control must fall under it). Terrain guide.
+- wasmcart 0.45.0 (from 0.44.0): its header declares `glCompressedTexImage3D` and `glGetStringi`; its hosts' WebGPU device carries texture-compression-bc, -bc-sliced-3d, -etc2 and -astc where the adapter has them; its GL_EXTENSIONS lists a compressed format only where WebGL has it.
+
 ## v0.117.10 (2026-12-08)
 
 ### Changed
