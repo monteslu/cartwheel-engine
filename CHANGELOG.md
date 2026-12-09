@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.0 (2026-12-09)
+
+### Added
+
+- **The loading screen never stands still**: a soft light sweeps over the bar on every frame it draws, and a stage that has run past 1.5 s shows the seconds it has taken, so a long stage no longer looks like a game that has locked up (under reduced motion, the seconds alone). Gate `loading-screen`, with controls (`CW_TEST_LOADING_STILL=1`, the old still screen, fails it).
+
+### Changed
+
+- **Loading frames are shorter**: with a spread warm-up (every player's host), a scene app's main scene loads in a frame of its own, the app's `init` runs in the next, and the first warm-up step in the one after, so the scene's load, a long init and a long first step never add up to one frame the screen cannot be drawn in. A test (a deterministic run) still does all of it in its first frame. Gate `loading-screen` (control `CW_TEST_LOADING_INIT_SHARED=1`). The guide (app platform, warm-up) says to keep each warm-up step to a few tens of milliseconds and to put long CPU work on `cw_job_background`.
+
 ## v0.125.0 (2026-12-09)
 
 ### Changed
