@@ -176,6 +176,9 @@ fetch_git() { # name src rev
     rm -rf "$dst" && git init -q "$dst"
     git -C "$dst" fetch -q --depth 1 "$src" "$rev" 2>/dev/null || git -C "$dst" fetch -q "$src" "+refs/heads/*:refs/remotes/src/*" "+refs/tags/*:refs/tags/*"
   fi
+  # the files as committed, on Windows too (Git for Windows converts text to CRLF by default): a dependency's
+  # files reach carts (three.c's test models' LICENSE.md in the SDK host check), the same bytes on every host
+  git -C "$dst" config core.autocrlf false
   git -C "$dst" -c advice.detachedHead=false checkout -q "$rev"
   apply_patches "$name" "$dst"
   echo "$name: $rev"

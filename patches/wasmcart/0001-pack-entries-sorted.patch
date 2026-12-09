@@ -1,0 +1,15 @@
+diff --git a/bin/wasmcart-pack.js b/bin/wasmcart-pack.js
+index 3f737df..4badb20 100644
+--- a/bin/wasmcart-pack.js
++++ b/bin/wasmcart-pack.js
+@@ -383,7 +383,9 @@ if (writeFiles) {
+ // Collect asset files
+ function walkDir(dir, base) {
+   const files = [];
+-  const entries = readdirSync(dir);
++  // sorted by code unit: the directory order is the file system's (NTFS lists names case-insensitively),
++  // and the archive's entry order must be the same on every host for the same cart bytes
++  const entries = readdirSync(dir).sort();
+ 
+   for (const entry of entries) {
+     if (entry.startsWith('.')) continue;

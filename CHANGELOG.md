@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.2 (2026-12-09)
+
+### Fixed
+
+- **The same .wasc on every development host, so the release SDKs reach their GitHub release**: the hosts packed three different carts from one game. cwpack now makes an sRGB texture's mip chain itself (Basis Universal's Kaiser filter, its tables computed without the C library's `powf`, which macOS arm64 rounds differently: its base colour mips differed); the archive lists each asset directory sorted (`patches/wasmcart*/`: wasmcart-pack took the file system's order, case-insensitive on Windows); and dependency checkouts keep their committed line endings on Windows (`core.autocrlf false` in `scripts/fetch-deps.sh`; three.c's LICENSE.md files were packed with CRLF). Linux carts are unchanged byte for byte. Control: `CW_TEST_CWPACK_LIBM_SRGB_MIPS=1` restores the old mips, which change when `powf` moves by one ulp; the new ones do not.
+
 ## v0.126.1 (2026-12-09)
 
 ### Fixed
