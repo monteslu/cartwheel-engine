@@ -38,6 +38,10 @@ void cw__tex_pick_ktx2_target(void);
 /* GL: the context samples BC7 (EXT/ARB_texture_compression_bptc listed and proven by a draw, as the KTX2 targets are);
  * false on WebGPU (three.c asks the device there). Once per process. */
 bool cw__tex_bc7_ok(void);
+/* The device rasterises in software (a CPU WebGPU adapter: lavapipe, SwiftShader; a software GL renderer: llvmpipe,
+ * softpipe, swrast, SwiftShader): it samples BC7 by decoding blocks per fetch, which costs far more than reading RGBA8,
+ * so block-compressed arrays are no gain there. Once per process. */
+bool cw__gpu_software(void);
 /* A glTF shows the image file at path (its texture resource) as colour
  * (srgb) or data, before it asks for that resource: true when the resource
  * is, or will load, in that colour space (the first claim before it loads

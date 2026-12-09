@@ -5,7 +5,10 @@
 //   - the picture against the reference: not the same (the compressed texels are drawn), and close: PSNR at least
 //     MIN_PSNR dB and no channel over MAX_DIFF/255 apart (BC7 is near lossless; on WebGPU the mip levels are the same
 //     as the reference's but for the compression);
-//   - CONTROL: CW_TEST_TERRAIN_BC_SWAP=1 (the albedo and normal arrays swapped) must fall under MIN_PSNR.
+//   - CONTROL: CW_TEST_TERRAIN_BC_SWAP=1 (the albedo and normal arrays swapped) must fall under MIN_PSNR;
+//   - a software device (CW_TEST_GPU=software: llvmpipe, lavapipe) samples BC7 by decoding blocks per fetch, no gain:
+//     there terrain.bc7_device 2, terrain.bc7 0 and the picture the RGBA8 one byte for byte; on a GPU terrain.bc7_device 1,
+//     and CW_TEST_TERRAIN_BC_SOFTWARE=1 (the device taken as a software one) must give that software picture.
 //   node tests/terrain-bc7.mjs [--gpus gl,webgpu]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -33,7 +36,8 @@ function run(gpu, name, env) {
     '--shot', png, '--state', st], { encoding: 'utf8', env: { ...process.env, ...env } });
   if (r.status !== 0) throw new Error(`${gpu} ${name}: ${((r.stderr || '') + (r.stdout || '')).trim().split('\n').slice(-3).join(' | ')}`);
   if (!existsSync(st)) throw new Error(`${gpu} ${name}: no state written`);
-  return { img: readImage(png), bc7: JSON.parse(readFileSync(st, 'utf8'))['terrain.bc7'] };
+  const j = JSON.parse(readFileSync(st, 'utf8'));
+  return { img: readImage(png), bc7: j['terrain.bc7'], dev: j['terrain.bc7_device'] };
 }
 function compare(a, b) {
   let se = 0, mx = 0, n = 0;
@@ -50,15 +54,27 @@ function compare(a, b) {
 
 let fail = 0;
 const bad = (m) => { console.log('  FAIL ' + m); fail++; };
+const SOFTWARE = process.env.CW_TEST_GPU === 'software';
 for (const gpu of GPUS) {
-  const ref = run(gpu, 'rgba8', { CW_TEST_TERRAIN_BC: '0' }), bc = run(gpu, 'bc7', {}), sw = run(gpu, 'swap', { CW_TEST_TERRAIN_BC_SWAP: '1' });
-  const c = compare(ref.img, bc.img), s = compare(ref.img, sw.img);
-  console.log(`${gpu}: terrain.bc7 ${bc.bc7} (${ref.bc7} with CW_TEST_TERRAIN_BC=0); BC7 against RGBA8: PSNR ${c.psnr.toFixed(2)} dB, worst ${c.max}/255, ${c.differ} values apart; swapped: PSNR ${s.psnr.toFixed(2)} dB`);
+  const ref = run(gpu, 'rgba8', { CW_TEST_TERRAIN_BC: '0' }), bc = run(gpu, 'bc7', {});
+  if (SOFTWARE) {
+    const c = compare(ref.img, bc.img);
+    console.log(`${gpu} (software): terrain.bc7_device ${bc.dev}, terrain.bc7 ${bc.bc7}; against RGBA8: ${c.differ} values apart`);
+    if (bc.dev !== 2) bad(`${gpu}: terrain.bc7_device ${bc.dev} on a software device, 2 expected`);
+    if (bc.bc7 !== 0) bad(`${gpu}: terrain.bc7 ${bc.bc7} on a software device: the BC7 arrays were drawn`);
+    if (c.differ) bad(`${gpu}: the software device's picture is not the RGBA8 one (${c.differ} values apart)`);
+    continue;
+  }
+  const sw = run(gpu, 'swap', { CW_TEST_TERRAIN_BC_SWAP: '1' }), so = run(gpu, 'soft', { CW_TEST_TERRAIN_BC_SOFTWARE: '1' });
+  const c = compare(ref.img, bc.img), s = compare(ref.img, sw.img), o = compare(ref.img, so.img);
+  console.log(`${gpu}: terrain.bc7_device ${bc.dev}, terrain.bc7 ${bc.bc7} (${ref.bc7} with CW_TEST_TERRAIN_BC=0); BC7 against RGBA8: PSNR ${c.psnr.toFixed(2)} dB, worst ${c.max}/255, ${c.differ} values apart; swapped: PSNR ${s.psnr.toFixed(2)} dB; taken as software: device ${so.dev}, terrain.bc7 ${so.bc7}, ${o.differ} values apart`);
+  if (bc.dev !== 1) bad(`${gpu}: terrain.bc7_device ${bc.dev} on a GPU, 1 expected`);
   if (bc.bc7 !== 1) bad(`${gpu}: terrain.bc7 ${bc.bc7}: the BC7 arrays were not drawn`);
   if (ref.bc7 !== 0) bad(`${gpu}: terrain.bc7 ${ref.bc7} with CW_TEST_TERRAIN_BC=0, 0 expected`);
   if (!c.differ) bad(`${gpu}: the BC7 picture is the RGBA8 one byte for byte (the compressed texels were not drawn)`);
   if (!(c.psnr >= MIN_PSNR) || c.max > MAX_DIFF) bad(`${gpu}: BC7 against RGBA8 PSNR ${c.psnr.toFixed(2)} dB (at least ${MIN_PSNR}), worst ${c.max} (at most ${MAX_DIFF})`);
   if (s.psnr >= MIN_PSNR) bad(`CONTROL PASSED: ${gpu} with the BC7 arrays swapped reads PSNR ${s.psnr.toFixed(2)} dB`);
+  if (so.dev !== 2 || so.bc7 !== 0 || o.differ) bad(`${gpu}: taken as software: terrain.bc7_device ${so.dev} (2 expected), terrain.bc7 ${so.bc7} (0 expected), ${o.differ} values apart from RGBA8 (0 expected)`);
 }
 console.log(fail ? `FAIL terrain-bc7 (${fail})` : 'ok   terrain-bc7');
 process.exit(fail ? 1 : 0);

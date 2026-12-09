@@ -153,6 +153,20 @@ static bool probe_format(int target, GLenum fmt) {
   return ok;
 }
 
+bool cw__gpu_software(void) {
+  static int sw = -1;
+  if (sw >= 0) return sw;
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) {
+    sw = cw_gpu_adapter_info()->adapter_type == 3; /* WGPUAdapterType_CPU */
+  } else {
+    const char *rn = (const char *)glGetString(GL_RENDERER);
+    sw = rn && (strstr(rn, "llvmpipe") || strstr(rn, "softpipe") || strstr(rn, "swrast") || strstr(rn, "SwiftShader") ||
+                strstr(rn, "lavapipe"));
+  }
+  if (sw) cw_info("textures: the device rasterises in software");
+  return sw;
+}
+
 bool cw__tex_bc7_ok(void) {
   static int ok = -1;
   if (ok >= 0) return ok;
