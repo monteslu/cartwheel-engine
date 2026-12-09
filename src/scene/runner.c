@@ -10,6 +10,7 @@
 #include "cartwheel/gl.h"
 #include "cartwheel/ik.h"
 #include "cartwheel/look.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
@@ -105,8 +106,12 @@ static void status_hook(cw_reply *r) {
   }
 }
 
-static void r_init(void *u) {
-  (void)u;
+/* the tree and its main scene, before the app's init: in a frame of their own when the warm-up is spread (the
+ * platform's pre-init hook), else at the start of the init's */
+static bool preinited;
+static void r_preinit(void) {
+  if (preinited) return;
+  preinited = true;
   cw_scene_register_builtin_types();
   run.tree = cw_tree_new();
   cw_set_current_tree(run.tree);
@@ -117,12 +122,17 @@ static void r_init(void *u) {
     cw_debug_i32("render.draw_calls", &run.draw_calls);
   }
   if (run.main_scene) {
+    CW_PROFILE_SCOPE("scene.main");
     cw_node s = cw_scene_instance_path(run.main_scene);
     if (CW_HANDLE_IS_NULL(s)) cw_error("main scene '%s' failed to load", run.main_scene);
     else cw_node_add_child(cw_tree_root(run.tree), s);
     run.current = s;
     run.scene_path = cw_intern(run.main_scene);
   }
+}
+static void r_init(void *u) {
+  (void)u;
+  r_preinit();
   cw__debug_status_hook = status_hook;
   cw_debug_command("change_scene", "change_scene <scene.cwscene>: replace the main scene (the project layer's copy wins over the asset)", cmd_change_scene);
   cw_debug_command("reload_scene", "reload_scene [scene.cwscene]: re-read the scene's text (project layer, then assets) and "
@@ -234,6 +244,7 @@ bool cw__loading_mid_step(void);
 bool cw__loading_mid_has_step(void);
 extern bool cw__loading_renders; /* (src/platform/sdl_common.c: the bake's frames render under the loading screen) */
 void cw__loading_set_restart_hook(void (*fn)(void));
+void cw__set_preinit_hook(void (*fn)(void));
 /* cw_loading_begin: the phase starts over (the step, then the new scene's programs) */
 static void warm_restart(void) {
   prewarm_done = false; /* the new content: prewarmed at the phase's end */
@@ -473,6 +484,7 @@ cw_app_desc cw_scene_app(const char *main_scene, const cw_app_desc *base) {
   d.shutdown = r_shutdown;
   d.warmup = r_warmup; /* the app's warm-up (if any), then the shader phase */
   cw__loading_set_restart_hook(warm_restart); /* a loading phase in play runs the same way (cw_loading_begin) */
+  cw__set_preinit_hook(r_preinit);            /* the main scene loads in a frame before the app's init */
   d.user = NULL;
   return d;
 }

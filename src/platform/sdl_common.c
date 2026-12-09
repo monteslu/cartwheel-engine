@@ -78,6 +78,11 @@ static void *mid_user;
 static bool mid_on;
 static void (*mid_restart_hook)(void); /* the scene runner's: its shader phase starts over (src/scene/runner.c) */
 void cw__loading_set_restart_hook(void (*fn)(void)) { mid_restart_hook = fn; }
+/* work the app's init needs done first, in a frame of its own when the warm-up is spread (the scene runner instances
+ * the main scene here, src/scene/runner.c): a scene's load and a long init never share a frame */
+static void (*preinit_hook)(void);
+static bool preinit_done;
+void cw__set_preinit_hook(void (*fn)(void)) { preinit_hook = fn; }
 bool cw_loading_active(void) { return (cw__plat.app.warmup || mid_on) && !warmed; }
 void cw_loading_begin(bool (*step)(void *user), void *user) {
   mid_step = step, mid_user = user, mid_on = true;
@@ -100,20 +105,52 @@ bool cw__loading_mid_has_step(void) { return mid_step != NULL; }
 static const char *const LOAD_LABEL[CW_LOAD_STAGE_COUNT] = { "Loading", "Loading assets", "Making textures",
                                                              "Building meshes", "Compiling shaders", "Building the scene" };
 /* the built-in loading screen: the stage and a thin bar, centred on a dark
- * page (the web export's panel looks the same, so the hand-off is seamless) */
+ * page (the web export's panel looks the same, so the hand-off is seamless).
+ * Every frame of it moves, so a stage whose bar stands still for a while never
+ * looks like a game that has locked up: a soft light sweeps over the bar (the
+ * web panel's shine: 1.1 s across, no flash), and a stage that has taken more
+ * than a second and a half says how long it has taken (the web panel's
+ * counter). Under reduced motion (cw_ui_set_reduced_motion) the counter alone.
+ * A frame that never ends shows nothing at all, so a game's loading steps must
+ * each stay short (cw_app_desc.warmup). CW_TEST_LOADING_STILL=1: the screen as
+ * it was, standing still (the control of gate loading-screen). */
+static double ld_stage_at = -1; /* when the stage on the screen began (cw_time) */
+static int ld_stage_seen = -1;
 static void loading_screen(void) {
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = true, .clear_color = cw_rgba(0.063f, 0.075f, 0.102f, 1) });
   cw_vec2 cs = cw_r2d_canvas_size();
-  float s = cs.y / 540.0f, bw = fminf(cs.x * 0.6f, 420 * s), x = (cs.x - bw) * 0.5f, y = cs.y * 0.5f;
+  float s = cs.y / 540.0f, bw = fminf(cs.x * 0.6f, 420 * s), x = (cs.x - bw) * 0.5f, y = cs.y * 0.5f, bh = 6 * s;
   float frac = loading[1] > 0 ? (float)loading[0] / (float)loading[1] : 0;
   if (frac > 1) frac = 1;
-  cw_r2d_rect(cw_rect_make(x, y, bw, 6 * s), cw_rgba(0.165f, 0.188f, 0.271f, 1));
-  cw_r2d_rect(cw_rect_make(x, y, bw * frac, 6 * s), cw_rgba(1, 0.698f, 0.243f, 1));
-  char label[64];
   int stage = loading[2] >= 0 && loading[2] < CW_LOAD_STAGE_COUNT ? loading[2] : 0;
+  double now = cw_time();
+  if (stage != ld_stage_seen || ld_stage_at < 0) ld_stage_seen = stage, ld_stage_at = now;
+  const bool still = cw_test_env("CW_TEST_LOADING_STILL") != NULL;
+  cw_r2d_rect(cw_rect_make(x, y, bw, bh), cw_rgba(0.165f, 0.188f, 0.271f, 1));
+  cw_r2d_rect(cw_rect_make(x, y, bw * frac, bh), cw_rgba(1, 0.698f, 0.243f, 1));
+  if (!still && !cw_ui_reduced_motion()) {
+    /* the shine: a band 30% of the bar wide, brightest in its middle, from off the left end to off the right one; drawn
+     * as thin strips, each clipped to the bar */
+    enum { STRIPS = 64 };
+    const double period = 1.1;
+    float t = (float)fmod(now, period) / (float)period, sw = bw * 0.3f, sx = x - sw + (bw + sw) * t;
+    for (int i = 0; i < STRIPS; i++) {
+      float a0 = sx + sw * i / STRIPS, a1 = sx + sw * (i + 1) / STRIPS, l = fmaxf(a0, x), r = fminf(a1, x + bw);
+      if (r <= l) continue;
+      float u = (i + 0.5f) / STRIPS, k = 1 - fabsf(2 * u - 1);
+      cw_r2d_rect(cw_rect_make(l, y, r - l, bh), cw_rgba(1, 1, 1, 0.45f * k * k));
+    }
+  }
+  char label[64];
+  const cw_text_style st = { .size = 16 * s, .color = cw_rgba(0.604f, 0.631f, 0.714f, 1) };
   snprintf(label, sizeof label, "%s\xe2\x80\xa6 %d%%", LOAD_LABEL[stage], (int)(frac * 100));
-  cw_r2d_text(cw_ui_font_sans(), label, cw_v2(x, y + 14 * s),
-              &(cw_text_style){ .size = 16 * s, .color = cw_rgba(0.604f, 0.631f, 0.714f, 1) });
+  cw_r2d_text(cw_ui_font_sans(), label, cw_v2(x, y + 14 * s), &st);
+  double took = now - ld_stage_at;
+  if (!still && took >= 1.5) { /* it runs on: how long this stage has taken */
+    snprintf(label, sizeof label, "%d s", (int)took);
+    cw_text_metrics m = cw_font_measure(cw_ui_font_sans(), label, &st);
+    cw_r2d_text(cw_ui_font_sans(), label, cw_v2(x + bw - m.width, y + 14 * s), &st);
+  }
   cw_r2d_end();
 }
 
@@ -875,11 +912,38 @@ static void frame_body(double now) {
       cw__debug_frame_end();
       return;
     }
+    const bool alone = p->app.warmup && warmup_spread && !cw_test_env("CW_TEST_LOADING_INIT_SHARED");
+    if (preinit_hook && !preinit_done) {
+      preinit_done = true;
+      CW_PROFILE_BEGIN("app.preinit");
+      preinit_hook();
+      CW_PROFILE_END();
+      if (alone) {
+        loading_screen();
+        cw__host_debug_update();
+        p->frame++;
+        cw__pixel_frame_end();
+        cw__debug_frame_end();
+        return;
+      }
+    }
     app_inited = true;
     CW_PROFILE_BEGIN("app.init");
     if (p->app.init) p->app.init(p->app.user);
     CW_PROFILE_END();
     cw__debug_channel_app_ready();
+    /* with a spread warm-up the init has its frame to itself: the first warm-up step starts in the next one, so a
+     * long init and a long first step never add up to one frame the screen cannot be drawn in.
+     * CW_TEST_LOADING_INIT_SHARED=1: the scene's load, the init and the first step in one frame, as before (the
+     * control of gate loading-screen) */
+    if (alone) {
+      loading_screen();
+      cw__host_debug_update();
+      p->frame++;
+      cw__pixel_frame_end();
+      cw__debug_frame_end();
+      return;
+    }
   }
   if (dbg.paused) {
     /* a step frame runs exactly one tick and an update of one fixed dt, as an

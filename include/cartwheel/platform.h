@@ -219,9 +219,15 @@ typedef struct cw_app_desc {
    * across frames instead of one long blocking first frame. Called once per
    * frame, before any tick, until it returns true; report progress with
    * cw_loading_set. Meanwhile the engine draws a minimal loading screen (a
-   * bar and the stage) and runs no ticks. A deterministic run (a test) calls
-   * it until done inside the first frame, so frame counts and input timing
-   * are the same as without it. NULL = none. */
+   * bar and the stage, a light sweeping over the bar every frame, and the
+   * seconds a stage has taken once it passes 1.5 s) and runs no ticks. The
+   * init has a frame of its own before the first step (and a scene app's
+   * main scene one before the init). The screen is drawn
+   * only between calls: keep each step to a few tens of milliseconds (one
+   * texture set, one model, one region), or the window freezes on it. A
+   * deterministic run (a test) calls it until done inside the first frame,
+   * right after the init, so frame counts and input timing are the same as
+   * without it. NULL = none. */
   bool (*warmup)(void *user);
   /* Save data: a buffer of the app's that persists between runs (best
    * scores, settings, progress). Its contents are restored before init and

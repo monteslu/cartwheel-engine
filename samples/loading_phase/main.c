@@ -3,9 +3,11 @@
  * cw_loading_set; the scene runner's shader phase follows. While it loads no tick runs and the bar never steps back.
  * Debug state: lp.tick (ticks run), lp.steps (step calls), lp.pieces (pieces built), lp.loading (cw_loading_active),
  * lp.ticks_loading (ticks run while loading: always 0), lp.back (times the bar stepped back: always 0), lp.done
- * (phases finished: the frame path saw cw_loading_active go false after a begin), lp.frames (frames drawn while loading).
+ * (phases finished: the frame path saw cw_loading_active go false after a begin), lp.frames (frames drawn while loading),
+ * lp.init_frame and lp.warm_frame (the frames the init and the app's first warm-up step ran in).
  * LP_LOAD_AT=<tick> LP_LOAD_N=<n> start the load at that tick by itself (tests/loading-phase.mjs); LP_SYNC=1 builds the
- * level in that tick instead, all at once with no loading phase (the frozen frame the phase replaces: the gate's control). */
+ * level in that tick instead, all at once with no loading phase (the frozen frame the phase replaces: the gate's control);
+ * LP_STEP_HOLD=<n> builds a piece every n frames, the bar standing still between (tests/loading-screen.mjs). */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -14,13 +16,18 @@
 #include "cartwheel/scene.h"
 #include "cartwheel/scene_file.h"
 
+static int32_t init_frame = -1, warm_frame = -1; /* lp.init_frame, lp.warm_frame: the frames the init and the app's first warm-up step ran in */
 static int32_t ticks, steps, pieces, want, loading, ticks_loading, back, done, frames, last_bar = -1, first_bar = -1;
 static cw_node level;
 
+static int hold = 1; /* LP_STEP_HOLD=<n>: a piece every n frames, the bar standing still between (gate loading-screen) */
 static bool load_step(void *user) {
   (void)user;
   steps++;
   if (pieces >= want) return true;
+  static int held;
+  if (hold > 1 && ++held < hold) return false;
+  held = 0;
   /* one piece: a row of shapes (enough work that a real level would take seconds in one frame) */
   static const char *const PRIM[3] = { "BOX", "SPHERE", "CYLINDER" };
   for (int i = 0; i < 6; i++) {
@@ -63,6 +70,9 @@ static void cmd_load(int argc, const char **argv, cw_reply *r) {
 static void each_frame(cw_raw_input *in, uint64_t frame, void *user);
 static void init(void *user) {
   (void)user;
+  init_frame = (int32_t)cw_frame_index();
+  cw_debug_i32("lp.init_frame", &init_frame);
+  cw_debug_i32("lp.warm_frame", &warm_frame);
   cw_debug_i32("lp.tick", &ticks);
   cw_debug_i32("lp.steps", &steps);
   cw_debug_i32("lp.pieces", &pieces);
@@ -76,11 +86,19 @@ static void init(void *user) {
   cw_debug_command("load", "load [n]: load a level of n pieces in play under the loading screen", cmd_load);
 }
 
+/* the app's warm-up: one step, noting its frame (a spread warm-up gives the init a frame of its own) */
+static bool warmup(void *user) {
+  (void)user;
+  if (warm_frame < 0) warm_frame = (int32_t)cw_frame_index();
+  return true;
+}
+
 static void fixed(void *user, double dt) {
   (void)user, (void)dt;
   ticks++;
   if (cw_loading_active()) ticks_loading++;
   const char *at = getenv("LP_LOAD_AT");
+  if (getenv("LP_STEP_HOLD")) hold = atoi(getenv("LP_STEP_HOLD"));
   if (at && ticks == atoi(at)) start_load(getenv("LP_LOAD_N") ? atoi(getenv("LP_LOAD_N")) : 8, getenv("LP_SYNC") != NULL);
 }
 
@@ -104,6 +122,6 @@ static void each_frame(cw_raw_input *in, uint64_t frame, void *user) {
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
   cw_scene_register_builtin_types();
-  static cw_app_desc base_app = { .title = "loading_phase", .width = 480, .height = 270, .debug = true, .init = init, .fixed_update = fixed };
+  static cw_app_desc base_app = { .title = "loading_phase", .width = 480, .height = 270, .debug = true, .init = init, .warmup = warmup, .fixed_update = fixed };
   return cw_scene_app("main.cwscene", &base_app);
 }
