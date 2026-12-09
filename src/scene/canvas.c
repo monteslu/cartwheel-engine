@@ -84,6 +84,11 @@ typedef struct canvas_state {
   bool has_cam;
   cw_rect viewport;
   cw_canvas_stats stats;
+  /* the topmost nodes the walk acts on (CanvasLayer, Node2D, CanvasSettings: none above them), in tree order, while
+   * the tree's structure stands (tops_version): the walk starts from them, as above them it only passes through */
+  CW_ARRAY(cw_node) tops;
+  uint64_t tops_version;
+  bool tops_ok;
 } canvas_state;
 
 static void state_free(void *p) {
@@ -92,6 +97,7 @@ static void state_free(void *p) {
   cw_array_free(&s->ctxs);
   cw_array_free(&s->passes);
   cw_array_free(&s->cameras);
+  cw_array_free(&s->tops);
   cw_free(s);
 }
 
@@ -258,6 +264,21 @@ static void walk(canvas_state *s, cw_node n, wstate st, double alpha) {
   for (int i = 0; i < r->children.count; i++) walk(s, r->children.data[i], st, alpha);
 }
 
+/* a node the walk acts on: its state, an item, a camera or the settings (any other only passes the walk on) */
+static bool walk_acts(cw_node n) {
+  return (cw__canvas_layer_t && cw_node_data_t(n, cw__canvas_layer_t)) || cw_node_data_t(n, cw__node2d_t) ||
+         cw_node_data_t(n, cw__settings2d_t);
+}
+static void find_tops(canvas_state *s, cw_node n) {
+  node_rec *r = cw__node_rec(n);
+  if (!r) return;
+  if (walk_acts(n)) {
+    cw_array_push(&s->tops, n);
+    return;
+  }
+  for (int i = 0; i < r->children.count; i++) find_tops(s, r->children.data[i]);
+}
+
 static int ctx_cmp(const void *a, const void *b) {
   const canvas_ctx *x = *(canvas_ctx *const *)a, *y = *(canvas_ctx *const *)b;
   if (x->layer != y->layer) return x->layer < y->layer ? -1 : 1;
@@ -307,7 +328,20 @@ static bool canvas_draw(cw_tree *t, int w, int h, double alpha, bool clear, cons
   memset(&s->stats, 0, sizeof s->stats);
   new_ctx(s, 0, true, false, cw_v2(1, 1)); /* the default canvas */
   wstate st = { 0, cw_xform2d_identity(), CW_WHITE, 0 };
-  walk(s, cw_tree_root(t), st, alpha);
+  /* CW_TEST_CANVAS_WALK_ALL=1: the walk from the root every frame (the reference); =2: from no node (a test's control
+   * that must draw another picture where a tree has 2D) */
+  static int all = -1;
+  if (all < 0) { const char *e = getenv("CW_TEST_CANVAS_WALK_ALL"); all = e ? atoi(e) : 0; }
+  if (all == 1) walk(s, cw_tree_root(t), st, alpha);
+  else if (all == 2) {}
+  else {
+    if (!s->tops_ok || s->tops_version != t->structure_version) {
+      cw_array_clear(&s->tops);
+      find_tops(s, cw_tree_root(t));
+      s->tops_version = t->structure_version, s->tops_ok = true;
+    }
+    for (int i = 0; i < s->tops.count; i++) walk(s, s->tops.data[i], st, alpha);
+  }
   cw__canvas_settings *cs = cw_node_data_t(s->settings, cw__settings2d_t);
   if (cs) s->ctxs.data[0].y_sort = cs->y_sort;
   /* screenshot by layer (cartwheel/debug.h): the tree's 2D is WORLD, the

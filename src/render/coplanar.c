@@ -127,6 +127,7 @@ static bool on_visit(cw_node n, void *u) {
   t3_object_set_quaternion(o, cw_node3d_quaternion(n));
   if (cw_node_get_prop(n, "scale", &v)) o->scale = (t3_vec3){ v.v[0], v.v[1], v.v[2] };
   if (cw_node_get_prop(n, "visible", &v)) o->visible = v.b;
+  cw_node3d_object_touched(n); /* (written here, not by the node: it writes them again before the next frame renders) */
   char path[256];
   if (cw_node_path(n, root, path, sizeof path) <= 0) return true;
   /* the first two names of the path, and the node's own when it is deeper (digits dropped: "Insert12" is "Insert") */
@@ -1184,6 +1185,7 @@ static void sweep_hook(cw_tree *t, double dt, void *u) {
   t3_object *o = cw_node3d_object(cam); /* (the nodes wrote their objects before this hook: this frame draws from these) */
   o->position = cw_node3d_position(cam);
   t3_object_set_quaternion(o, cw_node3d_quaternion(cam));
+  cw_node3d_object_touched(cam);
   t3_object_update_world_matrix(o, true, true);
 }
 

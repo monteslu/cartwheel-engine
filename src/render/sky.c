@@ -662,7 +662,15 @@ static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
   float box[4];
   if (!sun_ndc_box(ctx, s->sun, r, box)) return;
   int vp[4], sc[4];
-  glGetIntegerv(GL_VIEWPORT, vp);
+  /* run by the pipeline, the pass starts on its target's whole viewport with the scissor off (bind_phase_target or
+   * array_view, then cw__pass_state_reset): nothing to ask GL, whose answers stall a browser's main thread until its
+   * GPU process has caught up (CW_TEST_SUN_GL_QUERY=1: asked, as before, a reference; tests' own contexts always; =2
+   * not asked and the viewport taken as half the target's width, a test's control that must draw another picture) */
+  static int query = -1;
+  if (query < 0) { const char *e = getenv("CW_TEST_SUN_GL_QUERY"); query = e ? atoi(e) : 0; }
+  bool known = cw__pass_entry_state && query != 1;
+  if (known) vp[0] = vp[1] = 0, vp[2] = query == 2 ? cw__vclip.bound_w / 2 : cw__vclip.bound_w, vp[3] = cw__vclip.bound_h;
+  else glGetIntegerv(GL_VIEWPORT, vp);
   /* one-pass split screen: the box within the view's rectangle */
   int rect[4] = { 0, 0, vp[2], vp[3] };
   if (ctx->view_count > 0) cw__view_clip_rect(vp[2], vp[3], rect);
@@ -670,9 +678,11 @@ static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
   if (sc[2] <= 0 || sc[3] <= 0) return;
   sc[0] += rect[0], sc[1] += rect[1];
   GLint had_scissor = 0;
-  glGetIntegerv(GL_SCISSOR_TEST, &had_scissor); /* (a capability's glGet is its state: glIsEnabled is not on every host) */
-  int old_sc[4];
-  glGetIntegerv(GL_SCISSOR_BOX, old_sc);
+  int old_sc[4] = { 0, 0, 0, 0 };
+  if (!known) {
+    glGetIntegerv(GL_SCISSOR_TEST, &had_scissor); /* (a capability's glGet is its state: glIsEnabled is not on every host) */
+    glGetIntegerv(GL_SCISSOR_BOX, old_sc);
+  }
   glEnable(GL_SCISSOR_TEST);
   glScissor(vp[0] + sc[0], vp[1] + sc[1], sc[2], sc[3]);
   glEnable(GL_DEPTH_TEST);
@@ -695,7 +705,7 @@ static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
   glDepthMask(GL_TRUE);
   glDisable(GL_BLEND);
   glDisable(GL_DEPTH_TEST);
-  glScissor(old_sc[0], old_sc[1], old_sc[2], old_sc[3]);
+  if (!known) glScissor(old_sc[0], old_sc[1], old_sc[2], old_sc[3]);
   if (!had_scissor) glDisable(GL_SCISSOR_TEST);
 }
 

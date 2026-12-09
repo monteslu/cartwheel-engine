@@ -131,7 +131,8 @@ static bool prepass_color(void) {
 #endif
 }
 static unsigned prepass_depth_fbo(const cw_pipeline *p) {
-  static unsigned fbo;
+  static unsigned fbo, att_rb, att_tex, att_gen;
+  static bool att_ok, att_valid;
   if (prepass_color() || (!p->bound_depth_tex && !p->bound_depth_rb)) return p->bound_fbo;
   if (!fbo) {
     glGenFramebuffers(1, &fbo);
@@ -140,11 +141,21 @@ static unsigned prepass_depth_fbo(const cw_pipeline *p) {
     glDrawBuffers(1, &none);
   } else
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  /* attached every time: the scene target may be another one (split screen, a resize, MSAA on or off) */
-  if (p->bound_depth_rb) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, p->bound_depth_rb);
-  else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, p->bound_depth_tex, 0);
-  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return p->bound_fbo;
-  return fbo;
+  /* attached again when the scene target is another one (split screen, a resize, MSAA on or off) or a target's
+   * storage was deleted or made again since (cw__rt_gl_generation: a name may come back for other storage); the same
+   * attachment keeps its answer, as glCheckFramebufferStatus stalls a browser's main thread until its GPU process has
+   * caught up (CW_TEST_PREPASS_FBO_EVERY=1: attached and checked every frame, as before, a reference; =2: attached
+   * once and never again, a test's control that must draw another picture once the scene target is made again) */
+  static int every = -1;
+  if (every < 0) { const char *e = getenv("CW_TEST_PREPASS_FBO_EVERY"); every = e ? atoi(e) : 0; }
+  if (every == 2 && att_valid) return att_ok ? fbo : p->bound_fbo;
+  if (every == 1 || att_rb != p->bound_depth_rb || att_tex != p->bound_depth_tex || att_gen != cw__rt_gl_generation || !att_valid) {
+    if (p->bound_depth_rb) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, p->bound_depth_rb);
+    else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, p->bound_depth_tex, 0);
+    att_ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    att_rb = p->bound_depth_rb, att_tex = p->bound_depth_tex, att_gen = cw__rt_gl_generation, att_valid = true;
+  }
+  return att_ok ? fbo : p->bound_fbo;
 }
 
 /* GL, a one-pass split screen drawn view by view (pipeline.c arr_part > 1): the renderer's clears and draws held to

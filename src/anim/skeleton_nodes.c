@@ -353,6 +353,7 @@ static void attach_update(cw_node n, attach3d *a, bool direct) {
       o->position = p;
       o->scale = sc;
       t3_object_set_quaternion(o, q);
+      cw_node3d_object_touched(n);
     }
   }
 }

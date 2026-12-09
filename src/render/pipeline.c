@@ -236,6 +236,7 @@ static void pipeline_free(void *ptr) {
     glDeleteFramebuffers(1, &p->msaa_fbo);
     glDeleteRenderbuffers(1, &p->msaa_color);
     glDeleteRenderbuffers(1, &p->msaa_depth);
+    cw__rt_gl_generation++; /* (a name that may come back for other storage) */
   }
   cw_array_free(&p->stats);
   cw_free(p->missing_states);
@@ -956,6 +957,7 @@ static unsigned msaa_fbo(cw_pipeline *p, int w, int h, cw_rt_format f, int sampl
   glBindRenderbuffer(GL_RENDERBUFFER, p->msaa_color);
   glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, f == CW_RT_RGBA16F ? GL_RGBA16F : f == CW__RT_RG11B10F ? GL_R11F_G11F_B10F : GL_RGBA8, w, h);
   glBindRenderbuffer(GL_RENDERBUFFER, p->msaa_depth);
+  cw__rt_gl_generation++; /* (new storage: framebuffers that hold it check again) */
   glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
   glBindRenderbuffer(GL_RENDERBUFFER, 0);
   glBindFramebuffer(GL_FRAMEBUFFER, p->msaa_fbo);
@@ -967,6 +969,7 @@ static unsigned msaa_fbo(cw_pipeline *p, int w, int h, cw_rt_format f, int sampl
     glDeleteFramebuffers(1, &p->msaa_fbo);
     glDeleteRenderbuffers(1, &p->msaa_color);
     glDeleteRenderbuffers(1, &p->msaa_depth);
+    cw__rt_gl_generation++; /* (a name that may come back for other storage) */
     p->msaa_fbo = 0;
     p->msaa_failed = (int)f + 1;
     return 0;
@@ -1222,7 +1225,9 @@ static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
   ctx->user = r->d.user;
   double t0 = cw__render3d_now_ms();
   GL_FEATURE(r->name);
+  cw__pass_entry_state = true;
   r->d.execute(ctx, r->d.user);
+  cw__pass_entry_state = false;
   GL_FEATURE(NULL);
   r->frame_cpu += (float)(cw__render3d_now_ms() - t0);
   if (wgpu && CW_PROFILE_ON()) cw__pw_timing_whole(true);
@@ -1232,6 +1237,7 @@ static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
   CW_PROFILE_END();
 }
 
+bool cw__pass_entry_state;
 /* bind the target a phase draws into */
 static void bind_phase_target(cw_pass_ctx *ctx, const cw_rt *rt) {
   cw__vclip.bound_w = rt->w;

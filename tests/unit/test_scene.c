@@ -693,10 +693,162 @@ static void test_procedural_mesh(void) {
   t3_release(mesh);t3_release(mat);t3_release(g);
 }
 
+
+/* run_phase's kept list of calls: the walk's calls in the walk's order, a change made by a call (processing, pause,
+ * freeing) seen by the nodes after it, a type reloaded with other callbacks */
+static char order_buf[1024];
+static cw_node ord_victim;
+static int ord_action; /* what the first node's fixed_update does to ord_victim: 1 processing off, 2 disabled, 3 freed, 4 the tree paused */
+static void ord_log(const char *ph, cw_node n) {
+  char tmp[64];
+  snprintf(tmp, sizeof tmp, "%s:%s ", ph, cw_node_name(n));
+  strncat(order_buf, tmp, sizeof order_buf - strlen(order_buf) - 1);
+}
+static void ob_fixed(cw_node n, void *d, double dt) {
+  (void)d; (void)dt;
+  ord_log("bf", n);
+  if (!strcmp(cw_node_name(n), "A") && cw_node_valid(ord_victim)) {
+    if (ord_action == 1) cw_node_set_process(ord_victim, false, true);
+    if (ord_action == 2) cw_node_set_pause_mode(ord_victim, CW_PAUSE_DISABLED);
+    if (ord_action == 3) cw_node_free(ord_victim);
+    if (ord_action == 4) cw_tree_set_paused(cw_node_tree(n), true);
+    ord_action = 0;
+  }
+}
+static void ob_update(cw_node n, void *d, double dt) { (void)d; (void)dt; ord_log("bu", n); }
+static void ob_pre(cw_node n, void *d, double a) { (void)d; (void)a; ord_log("bp", n); }
+static void os_fixed(cw_node n, void *d, double dt) { (void)d; (void)dt; ord_log("sf", n); }
+static void os_pre(cw_node n, void *d, double a) { (void)d; (void)a; ord_log("sp", n); }
+static void os_pre2(cw_node n, void *d, double a) { (void)d; (void)a; ord_log("sq", n); }
+static cw_node_type ordb_type = { .name = "OrdBase", .parent = "Node", .fixed_update = ob_fixed, .update = ob_update, .pre_render = ob_pre };
+static cw_node_type ords_type = { .name = "OrdSub", .parent = "OrdBase", .fixed_update = os_fixed, .pre_render = os_pre };
+
+static void test_phase_calls(void) {
+  setup();
+  cw_node_type_register(&ordb_type);
+  cw_node_type_register(&ords_type);
+  cw_tree *t = cw_tree_new();
+  cw_node a = cw_node_new("OrdBase", "A"), b = cw_node_new("OrdSub", "B"), c = cw_node_new("OrdBase", "C"), e = cw_node_new("Node", "E");
+  cw_node_add_child(cw_tree_root(t), a);
+  cw_node_add_child(a, b);
+  cw_node_add_child(a, e);
+  cw_node_add_child(cw_tree_root(t), c);
+  order_buf[0] = 0;
+  cw_tree_fixed_update(t, 1.0 / 60), cw_tree_update(t, 1.0 / 60), cw_tree_pre_render(t, 1);
+  CHECK(!strcmp(order_buf, "bf:A bf:B sf:B bf:C bu:A bu:B bu:C bp:A bp:B sp:B bp:C "));
+  /* a call turns a later node's processing off, disables it, frees it, pauses the tree: the nodes after it see it */
+  for (int k = 1; k <= 4; k++) {
+    ord_victim = k == 3 ? c : b, ord_action = k;
+    order_buf[0] = 0;
+    cw_tree_fixed_update(t, 1.0 / 60);
+    if (k == 1) CHECK(!strcmp(order_buf, "bf:A bf:C "));
+    if (k == 2) CHECK(!strcmp(order_buf, "bf:A bf:C "));
+    if (k == 3) CHECK(!strcmp(order_buf, "bf:A bf:B sf:B "));
+    if (k == 4) CHECK(!strcmp(order_buf, "bf:A "));
+    if (k == 1) cw_node_set_process(b, true, true);
+    if (k == 2) cw_node_set_pause_mode(b, CW_PAUSE_INHERIT);
+    if (k == 4) cw_tree_set_paused(t, false);
+  }
+  CHECK(!cw_node_valid(c));
+  order_buf[0] = 0;
+  cw_tree_fixed_update(t, 1.0 / 60);
+  CHECK(!strcmp(order_buf, "bf:A bf:B sf:B "));
+  /* paused: a node set to run while paused runs, the others not; the list follows the pause */
+  cw_tree_set_paused(t, true);
+  cw_node_set_pause_mode(b, CW_PAUSE_WHEN_PAUSED);
+  order_buf[0] = 0;
+  cw_tree_fixed_update(t, 1.0 / 60);
+  CHECK(!strcmp(order_buf, "bf:B sf:B "));
+  cw_tree_set_paused(t, false);
+  cw_node_set_pause_mode(b, CW_PAUSE_INHERIT);
+  /* a node added and one moved: the next phase's calls in the new order */
+  cw_node d = cw_node_new("OrdSub", "D");
+  cw_node_add_child_at(cw_tree_root(t), d, 0);
+  order_buf[0] = 0;
+  cw_tree_pre_render(t, 1);
+  CHECK(!strcmp(order_buf, "bp:D sp:D bp:A bp:B sp:B "));
+  /* the type reloaded with another pre_render: the next phase calls the new one */
+  static cw_node_type ords2 = { .name = "OrdSub", .parent = "OrdBase", .fixed_update = os_fixed, .pre_render = os_pre2 };
+  ords2.data_size = ords_type.data_size;
+  cw_node_type_register(&ords2);
+  order_buf[0] = 0;
+  cw_tree_pre_render(t, 1);
+  CHECK(!strcmp(order_buf, "bp:D sq:D bp:A bp:B sq:B "));
+  cw_tree_free(t);
+}
+
+/* a Node3D writes its object only when what it would write changed (or the object was marked touched) */
+static void test_node3d_writes(void) {
+  setup();
+  cw_tree *t = cw_tree_new();
+  cw_node p = cw_node_new("Node3D", "P"), n = cw_node_new("Node3D", "N");
+  cw_node_add_child(cw_tree_root(t), p);
+  cw_node_add_child(p, n);
+  t3_object *po = cw_node3d_object(p), *o = cw_node3d_object(n);
+  cw_node3d *d = cw_node_data(n, "Node3D");
+  cw_node3d_set_position(n, (t3_vec3){ 1, 2, 3 });
+  cw_tree_pre_render(t, 1);
+  CHECK(o->position.x == 1 && o->position.y == 2 && o->position.z == 3);
+  /* the public fields written directly */
+  d->position.x = 5, d->scale.y = 2, d->visible = false;
+  cw_tree_pre_render(t, 1);
+  CHECK(o->position.x == 5 && o->scale.y == 2 && !o->visible);
+  d->visible = true;
+  cw_node3d_set_quaternion(n, (t3_quat){ 0, 0.6f, 0, 0.8f });
+  cw_tree_pre_render(t, 1);
+  CHECK(o->visible && o->quaternion.y == 0.6f && o->quaternion.w == 0.8f);
+  /* the object written by something else: left as it is until the node changes or the object is marked touched */
+  o->position.x = 9;
+  cw_tree_pre_render(t, 1);
+  CHECK(o->position.x == 9);
+  cw_node3d_object_touched(n);
+  cw_tree_pre_render(t, 1);
+  CHECK(o->position.x == 5);
+  /* layers: a parent's reach its children; a child's own stand; a child's object added later takes them */
+  cw_node_set(p, "layers", cw_val_int(4));
+  cw_tree_pre_render(t, 1);
+  CHECK(po->layers == 4 && o->layers == 4);
+  t3_object *late = t3_group_new();
+  t3_object_add(o, late);
+  cw_tree_pre_render(t, 1);
+  CHECK(late->layers == 4);
+  cw_node_set(n, "layers", cw_val_int(2));
+  cw_tree_pre_render(t, 1);
+  CHECK(po->layers == 4 && o->layers == 2 && late->layers == 2);
+  cw_tree_pre_render(t, 1);
+  CHECK(o->layers == 2 && late->layers == 2);
+  cw_node_set(n, "layers", cw_val_int(1));
+  cw_node_set(p, "layers", cw_val_int(1));
+  cw_tree_pre_render(t, 1);
+  CHECK(po->layers == 1 && o->layers == 1 && late->layers == 1);
+  /* interpolated: the blend of the last two ticks each frame, the latest at alpha 1 */
+  d->interpolate = true;
+  d->prev_position = (t3_vec3){ 0, 0, 0 }, d->position = (t3_vec3){ 2, 0, 0 };
+  cw_tree_pre_render(t, 0.5);
+  CHECK(o->position.x == 1);
+  cw_tree_pre_render(t, 0.5);
+  CHECK(o->position.x == 1);
+  cw_tree_pre_render(t, 1);
+  CHECK(o->position.x == 2);
+  /* reparented under a layered parent, and a new object for the node */
+  cw_node q = cw_node_new("Node3D", "Q");
+  cw_node_add_child(cw_tree_root(t), q);
+  cw_node_set(q, "layers", cw_val_int(8));
+  cw_node_reparent(n, q);
+  cw_tree_pre_render(t, 1);
+  CHECK(o->layers == 8);
+  t3_object *g = t3_group_new();
+  cw_node3d_set_object(n, g);
+  CHECK(g->position.x == 2 && g->layers == 8);
+  t3_release(g);
+  cw_tree_free(t);
+}
+
 CW_TEST_SUITE("scene", { "all_types_reflect", test_all_types_reflect }, { "lifecycle_and_paths", test_lifecycle_and_paths }, { "processing_and_deferred", test_processing_and_deferred },
               { "signals", test_signals }, { "reflection", test_reflection }, { "scene_roundtrip", test_scene_roundtrip },
               { "nested_instance_save", test_nested_instance_save },
               { "look_at_rotated_parent", test_look_at_rotated_parent }, { "null_tree", test_null_tree },
               { "scene_node_refs", test_scene_node_refs }, { "canvas_passes", test_canvas_passes },
               { "mesh_materials_shared", test_mesh_materials_shared }, { "light_cap_warning", test_light_cap_warning },
-              { "light_energy_range", test_light_energy_range }, { "procedural_mesh", test_procedural_mesh })
+              { "light_energy_range", test_light_energy_range }, { "procedural_mesh", test_procedural_mesh },
+              { "phase_calls", test_phase_calls }, { "node3d_writes", test_node3d_writes })

@@ -425,6 +425,9 @@ void cw__rt_destroy(cw_rt *rt);
 /* GL: moves on whenever a target's textures are deleted (velocity.c keeps framebuffers of other targets' textures) */
 extern unsigned cw__rt_gl_generation;
 void cw__pass_state_reset(void);
+/* true while a pass the pipeline runs executes: on GL it started on the whole viewport of its target (cw__vclip.bound_w
+ * x bound_h) with the scissor test off */
+extern bool cw__pass_entry_state;
 /* split screen in one pass: the view rectangle the pass helpers scissor to (pixels of a full_w x full_h target,
  * from the bottom left); on = false outside a view run. A bound target of another size gets the rectangle scaled
  * (a half-size intermediate: half the rectangle). */

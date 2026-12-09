@@ -28,7 +28,11 @@ const char *cw_node_type_source(const cw_node_type *t, int *line) {
   return i >= 0 ? type_src_file[i] : NULL;
 }
 
+static uint64_t cw__proc_gen = 1; /* bumped when a node's processing or pause mode changes (run_phase's kept calls) */
+static uint64_t cw__frees_queued; /* nodes queued for freeing while their tree processes (run_phase's kept calls) */
+static uint32_t type_gen = 1; /* bumped by every registration (a reload swaps a type's callbacks) */
 void cw_node_type_register_at(cw_node_type *t, const char *file, int line) {
+  type_gen++;
   if (!type_by_name.slot_cap && !type_by_name.count) cw_map_init(&type_by_name, CW_MEM_SCENE);
   t->name = cw_intern(t->name);
   uint64_t existing;
@@ -473,6 +477,7 @@ void cw_node_free(cw_node n) {
   if (!r || r->queued_free) return;
   if (defer(n, (cw_node){ 0 }, CW__OP_FREE, 0)) {
     r->queued_free = true;
+    cw__frees_queued++;
     return;
   }
   do_free(n);
@@ -636,12 +641,13 @@ void cw_node_walk(cw_node root, bool (*fn)(cw_node, void *), void *user) { walk_
 void cw_node_set_process(cw_node n, bool fixed, bool frame) {
   node_rec *r = cw__node_rec(n);
   if (!r) return;
+  if (r->proc_fixed != fixed || r->proc_frame != frame) cw__proc_gen++;
   r->proc_fixed = fixed;
   r->proc_frame = frame;
 }
 void cw_node_set_pause_mode(cw_node n, cw_pause_mode m) {
   node_rec *r = cw__node_rec(n);
-  if (r) r->pause = m;
+  if (r && r->pause != m) r->pause = m, cw__proc_gen++;
 }
 void cw_node_set_user(cw_node n, void *u) {
   node_rec *r = cw__node_rec(n);
@@ -753,6 +759,7 @@ void cw_tree_free(cw_tree *t) {
   cw_map_free(&t->by_uid);
   cw_map_free(&t->groups);
   cw_array_free(&t->order);
+  for (int p = 0; p < 3; p++) cw_array_free(&t->calls[p].c);
   cw_array_free(&t->deferred_ops);
   cw_array_free(&t->deferred_signals);
   for (int p = 0; p < 3; p++) cw_array_free(&t->hooks[p]);
@@ -821,6 +828,7 @@ void cw__tree_order(cw_tree *t) {
   cw_array_clear(&t->order);
   build_order_rec(t, t->root);
   t->order_dirty = false;
+  t->order_gen++;
 }
 
 static bool effective_pause_allows(cw_tree *t, node_rec *r) {
@@ -850,23 +858,30 @@ static void run_hooks(cw_tree *t, int phase, bool before, double dt) {
   }
 }
 
-static void run_phase(cw_tree *t, int phase, double dt) {
-  static const char *const zone[3] = { "tree.fixed_update", "tree.update", "tree.pre_render" };
-  CW_PROFILE_SCOPE(zone[phase]);
-  run_hooks(t, phase, true, dt);
-  cw__tree_order(t);
-  t->processing = true;
+/* CW_TEST_PHASE_LIST=0: each phase walks every node and its type chain (the reference) instead of the kept list of
+ * calls */
+static int phase_list_on(void) {
+  static int v = -1;
+  if (v < 0) { const char *e = getenv("CW_TEST_PHASE_LIST"); v = e ? atoi(e) : 1; }
+  return v;
+}
+/* the walk of a phase from order index i0: every node, the calls of its type chain that the phase runs. d0 > 0: node i0
+ * is under way (its calls below depth d0 made): its remaining calls follow without its checks again */
+static void walk_phase(cw_tree *t, int phase, double dt, int i0, int d0) {
   int n = t->order.count;
-  for (int i = 0; i < n; i++) {
+  for (int i = i0; i < n; i++, d0 = 0) {
     cw_node node = t->order.data[i];
     node_rec *r = cw__node_rec(node);
-    if (!r || r->queued_free || r->tree != t) continue;
-    if (phase == 0 && !r->proc_fixed) continue;
-    if (phase == 1 && !r->proc_frame) continue;
-    if (phase != 2 && !effective_pause_allows(t, r)) continue;
+    if (!r) continue;
+    if (!d0) {
+      if (r->queued_free || r->tree != t) continue;
+      if (phase == 0 && !r->proc_fixed) continue;
+      if (phase == 1 && !r->proc_frame) continue;
+      if (phase != 2 && !effective_pause_allows(t, r)) continue;
+    }
     const cw_node_type *chain[CW__MAX_TYPE_DEPTH];
     for (const cw_node_type *c = r->type; c; c = c->base) chain[c->depth] = c;
-    for (int d = 0; d <= r->type->depth; d++) {
+    for (int d = d0; d <= r->type->depth; d++) {
       void *data = r->data ? r->data + r->data_off[d] : NULL;
       if (phase == 0 && chain[d]->fixed_update) chain[d]->fixed_update(node, data, dt);
       else if (phase == 1 && chain[d]->update) chain[d]->update(node, data, dt);
@@ -875,6 +890,57 @@ static void run_phase(cw_tree *t, int phase, double dt) {
       if (!r) break;
     }
   }
+}
+static cw__node_cb phase_cb(const cw_node_type *c, int phase) {
+  return phase == 0 ? c->fixed_update : phase == 1 ? c->update : c->pre_render;
+}
+/* A phase from its kept list: the calls the walk above would make, in its order, listed again only when the order,
+ * the node types' callbacks (a reload), a node's processing or pause mode or the tree's pause changed (proc_gen). Nodes
+ * are added, moved and freed only after the phase (deferred while the tree processes); should a call change a node's
+ * processing or pause, or queue one for freeing, the phase goes on as the walk from the next call. */
+static void list_phase(cw_tree *t, int phase, double dt) {
+  cw__phase_list *L = &t->calls[phase];
+  if (L->order_gen != t->order_gen || L->type_gen != type_gen || L->proc_gen != cw__proc_gen || L->paused != t->paused || !L->built) {
+    cw_array_clear(&L->c);
+    for (int i = 0; i < t->order.count; i++) {
+      cw_node node = t->order.data[i];
+      node_rec *r = cw__node_rec(node);
+      if (!r || r->queued_free || r->tree != t) continue;
+      if (phase == 0 && !r->proc_fixed) continue;
+      if (phase == 1 && !r->proc_frame) continue;
+      if (phase != 2 && !effective_pause_allows(t, r)) continue;
+      const cw_node_type *chain[CW__MAX_TYPE_DEPTH];
+      for (const cw_node_type *c = r->type; c; c = c->base) chain[c->depth] = c;
+      for (int d = 0; d <= r->type->depth; d++)
+        if (phase_cb(chain[d], phase)) {
+          struct cw__phase_call pc = { node, phase_cb(chain[d], phase), r->data ? r->data + r->data_off[d] : NULL, i, d };
+          cw_array_push(&L->c, pc);
+        }
+    }
+    L->order_gen = t->order_gen, L->type_gen = type_gen, L->proc_gen = cw__proc_gen, L->paused = t->paused, L->built = true;
+  }
+  uint64_t frees = cw__frees_queued, proc = cw__proc_gen;
+  bool paused = t->paused;
+  for (int i = 0; i < L->c.count; i++) {
+    struct cw__phase_call pc = L->c.data[i];
+    if (frees != cw__frees_queued || proc != cw__proc_gen || paused != t->paused) {
+      /* (from just after the last call made: the node under way, or the next one) */
+      const struct cw__phase_call *last = &L->c.data[i - 1]; /* (i > 0: nothing changed before the first call) */
+      walk_phase(t, phase, dt, last->order_i, last->depth + 1);
+      return;
+    }
+    pc.fn(pc.node, pc.data, dt);
+  }
+}
+
+static void run_phase(cw_tree *t, int phase, double dt) {
+  static const char *const zone[3] = { "tree.fixed_update", "tree.update", "tree.pre_render" };
+  CW_PROFILE_SCOPE(zone[phase]);
+  run_hooks(t, phase, true, dt);
+  cw__tree_order(t);
+  t->processing = true;
+  if (phase_list_on()) list_phase(t, phase, dt);
+  else walk_phase(t, phase, dt, 0, 0);
   t->processing = false;
   cw__tree_apply_deferred(t);
   cw__signals_flush(t);

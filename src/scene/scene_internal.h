@@ -53,6 +53,11 @@ typedef struct cw__changes {
   uint64_t rev; /* the next revision; a client that saw rev - 1 is current */
 } cw__changes;
 
+typedef void (*cw__node_cb)(cw_node, void *, double);
+/* a phase's call: the node, the callback of one type in its chain, that type's data, the node's order index and the
+ * type's depth */
+struct cw__phase_call { cw_node node; cw__node_cb fn; void *data; int order_i, depth; };
+typedef struct { CW_ARRAY(struct cw__phase_call) c; uint64_t order_gen, proc_gen; uint32_t type_gen; bool paused, built; } cw__phase_list;
 struct cw_tree {
   cw_node root;
   cw_map by_uid;
@@ -70,6 +75,8 @@ struct cw_tree {
   CW_ARRAY(cw__queued_signal) deferred_signals;
   CW_ARRAY(tree_hook) hooks[3];
   cw__changes *changes; /* NULL until a debug client asks */
+  uint64_t order_gen; /* bumped when order is rebuilt */
+  cw__phase_list calls[3]; /* each phase's calls in tree order (node.c run_phase) */
 };
 
 node_rec *cw__node_rec(cw_node n);

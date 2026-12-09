@@ -118,6 +118,7 @@ static void node3d_enter(cw_node n, void *data) {
   cw_node3d *d = data;
   t3_object *parent = object_parent(n);
   if (parent && d->object && !d->object->parent) t3_object_add(parent, d->object);
+  d->written_epoch = 0; /* (under another parent, maybe on other layers: written again) */
 }
 
 static void node3d_exit(cw_node n, void *data) {
@@ -136,11 +137,34 @@ static void apply_layers(t3_object *o, uint32_t mask) {
   for (int i = 0; i < o->child_count; i++) apply_layers(o->children[i], mask);
 }
 
+/* CW_TEST_NODE3D_WRITE: 1 (default) a node whose values are what it last wrote leaves its object alone; 0 every node
+ * writes its object every frame (the reference); 2 as 1, and a node it leaves alone checks its object still holds what
+ * it wrote (debug field render.node3d_stale counts those that do not, and the first is named in the log); 3 a node
+ * writes its object once and never again (a test's control that must draw different pictures) */
+static int write_mode(void) {
+  static int m = -1;
+  if (m < 0) { const char *e = getenv("CW_TEST_NODE3D_WRITE"); m = e ? atoi(e) : 1; }
+  return m;
+}
+/* (debug fields render.node3d_writes: objects written, render.node3d_kept: left alone, render.node3d_stale: mode 2's
+ * misses, since the start) */
+static uint32_t n3d_writes, n3d_kept, n3d_stale;
+static bool same_q(t3_quat a, t3_quat b) { return !memcmp(&a, &b, sizeof a); }
+static bool same_v3(t3_vec3 a, t3_vec3 b) { return !memcmp(&a, &b, sizeof a); }
 /* a static world exists (cw_render3d_set_world_static): a node that moves brings its own world matrices up to date, as
  * the engine's update of the scene may leave it alone (a node inside a static world) */
 int cw__world_static_any;
-static bool same_v3(t3_vec3 a, t3_vec3 b) { return !memcmp(&a, &b, sizeof a); }
-static void write_object(cw_node3d *d, double alpha) {
+/* the node's values (interpolated by alpha) into its object. Left alone when they are bitwise what it last wrote, the
+ * node is on the default layers and was last under objects on them (a node on other layers writes them over its subtree
+ * every frame, as an ancestor's do over it), and nothing marked the object touched since (written_epoch). What it
+ * would write is then what the object holds, unless something else wrote the object (cw_node3d_object). */
+static void write_object(cw_node3d *d, double alpha, cw_node n) {
+  static bool fields;
+  if (!fields) {
+    fields = true;
+    cw_debug_u32("render.node3d_writes", &n3d_writes), cw_debug_u32("render.node3d_kept", &n3d_kept);
+    cw_debug_u32("render.node3d_stale", &n3d_stale);
+  }
   t3_object *o = d->object;
   if (!o) return;
   t3_vec3 p = d->position;
@@ -150,6 +174,23 @@ static void write_object(cw_node3d *d, double alpha) {
     p = t3_vec3_lerp(d->prev_position, d->position, a);
     q = t3_quat_slerp(d->prev_quaternion, d->quaternion, a); /* rendering only */
   }
+  int mode = write_mode();
+  if (mode && d->written_epoch && d->layers == 1 && d->written_layers == 1 && same_v3(p, d->written_position) &&
+      same_q(q, d->written_quaternion) && same_v3(d->scale, d->written_scale) && d->visible == d->written_visible) {
+    n3d_kept++;
+    if (mode == 2 && (!same_v3(o->position, p) || !same_q(o->quaternion, q) || !same_v3(o->scale, d->scale) ||
+                      o->visible != d->visible || o->layers != 1)) {
+      if (!n3d_stale++) {
+        char path[256] = "?";
+        if (!CW_HANDLE_IS_NULL(n)) cw_node_path(n, cw_node_tree(n) ? cw_tree_root(cw_node_tree(n)) : n, path, sizeof path);
+        cw_warn("Node3D %s: its object's transform, visible or layers changed by something other than the node "
+                "(cw_node3d_object)", path);
+      }
+    }
+    return;
+  }
+  if (mode == 3 && d->written_epoch) return;
+  n3d_writes++;
   bool moved = cw__world_static_any > 0 &&
                (!same_v3(o->position, p) || !same_v3(o->scale, d->scale) || memcmp(&o->quaternion, &q, sizeof q));
   o->position = p;
@@ -164,11 +205,21 @@ static void write_object(cw_node3d *d, double alpha) {
   o->visible = d->visible;
   uint32_t want = d->layers != 1 ? (uint32_t)d->layers : o->parent ? o->parent->layers : 1u; /* own layers, else the parent's */
   if (want != 1 || o->layers != 1) apply_layers(o, want);
+  d->written_position = p;
+  d->written_quaternion = q;
+  d->written_scale = d->scale;
+  d->written_visible = d->visible;
+  d->written_layers = want;
+  d->written_epoch = 1;
+}
+
+void cw_node3d_object_touched(cw_node n) {
+  cw_node3d *d = cw_node_data_t(n, node3d_t);
+  if (d) d->written_epoch = 0;
 }
 
 static void node3d_pre_render(cw_node n, void *data, double alpha) {
-  (void)n;
-  write_object(data, alpha);
+  write_object(data, alpha, n);
 }
 
 /* every Node3D's three.c object under (and at) n written from its node as it stands (no interpolation), as the next
@@ -179,7 +230,7 @@ static bool sync_visit(cw_node n, void *u) {
   sync_ctx *c = u;
   cw_node3d *d = cw_node_data_t(n, node3d_t);
   if (d) {
-    write_object(d, 1.0);
+    write_object(d, 1.0, n);
     if (c->visit && d->object) c->visit(n, d->object, c->u);
   }
   return true;
@@ -277,7 +328,8 @@ void cw_node3d_set_object(cw_node n, t3_object *obj) {
   d->object = obj;
   if (!parent && cw_node_in_tree(n)) parent = object_parent(n);
   if (parent) t3_object_add(parent, obj);
-  write_object(d, 1);
+  d->written_epoch = 0; /* (a new object: written whatever the node's values) */
+  write_object(d, 1, n);
 }
 
 void cw_node3d_set_position(cw_node n, t3_vec3 p) {

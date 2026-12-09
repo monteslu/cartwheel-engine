@@ -370,10 +370,23 @@ typedef struct cw_node3d {
   bool interpolate;    /* render between the last two fixed ticks (physics bodies set it) */
   t3_vec3 prev_position;
   t3_quat prev_quaternion;
+  /* engine-owned: what the node last wrote into its object (the render's pre-pass writes a node again only when what it
+   * would write differs, or something else may have written the object since: see cw_node3d_object) */
+  t3_vec3 written_position, written_scale;
+  t3_quat written_quaternion;
+  uint32_t written_layers, written_epoch;
+  bool written_visible;
   t3_mat4 world;       /* last computed world matrix */
 } cw_node3d;
 
-t3_object *cw_node3d_object(cw_node n); /* owned by the node; NULL when n is not a Node3D */
+/* Owned by the node; NULL when n is not a Node3D. Its position, quaternion, scale, visible and layers are the node's:
+ * before a frame renders, a node whose values (or interpolated values) changed since it last wrote them writes them
+ * into the object again, and an unchanged node leaves the object as it is. Change the node, not those fields of its
+ * object; code that changes them for a pass puts them back after it, or calls cw_node3d_object_touched. */
+t3_object *cw_node3d_object(cw_node n);
+/* Something other than the node wrote n's object's position, quaternion, scale, visible or layers: the node writes
+ * its object again before the next frame renders, whether or not its own values changed. */
+void cw_node3d_object_touched(cw_node n);
 void cw_node3d_set_object(cw_node n, t3_object *obj); /* replaces the node's three.c object (retained) */
 void cw_node3d_set_position(cw_node n, t3_vec3 p); /* local, parent space; no-op unless Node3D */
 void cw_node3d_set_rotation(cw_node n, t3_vec3 euler_xyz); /* radians; also updates the quaternion */
