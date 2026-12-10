@@ -1,0 +1,7 @@
+# unit_programs_rungs (tests/programs-rungs.mjs): tools/programs.mjs unit_programs_rungs
+# closure: off (the rungs' states come from the survey alone)
+depth+xplain
+standard+instbig+shadow+l1000
+standard+instbig+shadow+l1200
+standard+instbig+shadow+l1200+s100+xplain
+standard+instbig+shadow+l1200+xplain

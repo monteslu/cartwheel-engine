@@ -151,6 +151,12 @@ cw_add_app(unit_programs_cover SOURCES test_programs_switch.c ASSETS ${CMAKE_CUR
 # the same scene with unit_programs_switch_start's surveyed states and their variant closure (tests/programs-closure.mjs)
 cw_add_app(unit_programs_closure SOURCES test_programs_switch.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/programs_switch_assets
            PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/programs/programs_closure.txt)
+# Auto's rungs between the presets (tests/programs-rungs.mjs): the same scene, one table surveyed as the tool ships
+# (every rung of Auto's ladder), one with --no-rungs (the presets alone, the control)
+cw_add_app(unit_programs_rungs SOURCES test_programs_switch.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/programs_switch_assets
+           PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/programs/programs_rungs.txt)
+cw_add_app(unit_programs_rungs_off SOURCES test_programs_switch.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/programs_switch_assets
+           PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/programs/programs_rungs_off.txt)
 # a game's shading part may not take a name the engine owns (cartwheel/shading.h; gate shading-names)
 cw_add_app(unit_shading_names SOURCES test_shading_names.c)
 # what the shading parts cost a big scene each frame: names split once per extension, gi verdicts kept (gate shading-cache)

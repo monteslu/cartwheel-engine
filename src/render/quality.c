@@ -194,8 +194,10 @@ static void init_once(void) {
   cw_debug_field("cw.quality_scopes", &n_scopes, CW_DBG_I32, 1);
   cw_debug_field("cw.quality_host", &host_q, CW_DBG_I32, 1);
   cw_debug_command("quality",
-                   "quality [verylow|low|medium|high|ultra|auto|lock | set <setting> <value> | scope push <setting>=<cap>... | scope pop]: "
-                   "the graphics settings (cartwheel/quality.h); settings and values (a name or its number): resolution 50|60|67|75|85|100 "
+                   "quality [verylow|low|medium|high|ultra|auto|lock | rung <0-6> | set <setting> <value> | scope push <setting>=<cap>... | scope pop]: "
+                   "the graphics settings (cartwheel/quality.h); rung: Auto on that rung of its ladder (0 High, 1 High with shadows "
+                   "Medium, 2 Medium, 3 Medium with ambient occlusion off, 4 Low, 5 Low with effects Very Low, 6 Very Low), held "
+                   "there in a test run; settings and values (a name or its number): resolution 50|60|67|75|85|100 "
                    "(0-5), ssao off|on (0-1), shadows minimal|low|medium|high|ultra (0-4), aa off|fxaa|smaa|full (0-3), effects "
                    "verylow|low|medium|high|ultra (0-4), upscaler bicubic|fsr1 (0-1), or a game setting's name (spaces as _) and its "
                    "value's label or number | fsr <sharpness 0..2> [denoise 0|1]: FSR 1's RCAS | fsr_stage full|easu|input: what the "
@@ -293,6 +295,14 @@ static void set_rung(int rung) {
   Q.level = r->level;
 }
 
+/* a rung of Auto's ladder as typed after "rung": "5", " 5" (0 High .. LADDER_N - 1 Very Low), or -1 */
+static int rung_by_name(const char *s) {
+  while (*s == ' ') s++;
+  char *end;
+  long v = strtol(s, &end, 10);
+  return *s && !*end && v >= 0 && v < LADDER_N ? (int)v : -1;
+}
+
 /* a preset's name as typed: "Very Low", "verylow", "very_low", "vlow" */
 static bool same_name(const char *a, const char *b);
 static int preset_by_name(const char *s) {
@@ -309,13 +319,19 @@ void cw__quality_init(void) {
     Q.mode = MODE_PRESET;
   }
 #if !CW_CART
-  /* CW_QUALITY=verylow|low|medium|high|ultra: a fixed preset (comparing presets in a test run) */
+  /* CW_QUALITY=verylow|low|medium|high|ultra: a fixed preset (comparing presets in a test run); rung0..rung6: Auto's
+   * ladder held on that rung (tools/programs.mjs surveys the rungs between the presets: High with shadows Medium...) */
   const char *env = getenv("CW_QUALITY");
   int q = env && *env ? preset_by_name(env) : -1;
+  int qr = env && !strncmp(env, "rung", 4) ? rung_by_name(env + 4) : -1;
   if (q >= 0) {
     apply_preset((cw_quality)q);
     Q.mode = MODE_PRESET;
     forced = true;
+  } else if (qr >= 0) {
+    forced = true; /* locked: Auto measures nothing, so the rung holds */
+    Q.chosen = true;
+    auto_start(qr);
   }
   const char *fl = getenv("CW_TEST_QUALITY_FLAT");
   flat = fl && atoi(fl) > 0;
@@ -839,6 +855,14 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
       }
     } else if (!strcasecmp(argv[1], "lock")) {
       cw__quality_lock();
+    } else if (!strcasecmp(argv[1], "rung")) { /* Auto on a rung of its ladder: in a locked run it measures nothing, so it holds */
+      int n = argc > 2 ? rung_by_name(argv[2]) : -1;
+      if (n < 0) {
+        cw_reply_error(r, "quality rung <0-6>: a rung of Auto's ladder (0 High .. 6 Very Low)");
+        return;
+      }
+      Q.chosen = true;
+      auto_start(n);
     } else if (!strcasecmp(argv[1], "fsr")) { /* fsr <sharpness> [denoise] */
       if (argc > 2) cw_quality_fsr_sharpness((float)atof(argv[2]));
       if (argc > 3) FSR.denoise = atoi(argv[3]) != 0;

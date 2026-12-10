@@ -1,0 +1,6 @@
+# unit_programs_rungs_off (tests/programs-rungs.mjs): tools/programs.mjs unit_programs_rungs_off --no-rungs
+# closure: off (the control: the presets alone, without Auto's rungs between them)
+depth+xplain
+standard+instbig+shadow+l1000
+standard+instbig+shadow+l1200
+standard+instbig+shadow+l1200+s100+xplain

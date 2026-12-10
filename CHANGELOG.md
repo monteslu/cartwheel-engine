@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.4 (2026-12-10)
+
+### Fixed
+
+- **The program survey walks Auto's ladder, not just the presets** (`tools/programs.mjs`, `tools/lib/programs-args.mjs` `qualityRuns`): Auto steps through rungs between the presets (High with shadows Medium, Medium with ambient occlusion off, Low with effects Very Low), and those ask for program states no preset asks for (Low's omni shadows with Very Low's plain lighting model, say). The survey switched only between presets, so a game Auto stepped onto such a rung drew those meshes with near programs (no shadows or fog) and logged an error for each (one game's table lacked 16). Every native and `--carts` survey now runs each rung from the start, High to each and back, and every step of the ladder both ways; `--presets` takes `rung1`, `rung3`, `rung5` and `--no-rungs` leaves them out (the old runs exactly). Re-survey a game's tables to pick up what its rungs draw. New debug request `quality rung <0-6>` (and natively `CW_QUALITY=rung<0-6>`): Auto on that rung of its ladder, held there in a test run. Gate `programs-rungs` (apps `unit_programs_rungs`, `unit_programs_rungs_off`: natively on GL and WebGPU, the dual cart through romdev, the survey native and `--carts`; controls: the table surveyed `--no-rungs` misses `standard+instbig+shadow+l1200+xplain`, and the survey with `--no-rungs` finds nothing). Rendering guide, "Program tables".
+- **A program table of thousands of states regenerates** (three.c v0.187.68): three.c's `tools/gen-project-table.mjs` handed its state lists to its generators as one argument, which Linux caps at 128 KiB, so a 3,582-state table failed with "gen-project-table failed (exit 1)" and no cause. The lists now go in files; a failed regeneration names the step and its cause (`tools/programs.mjs` prints the generator's last line, or the spawn error).
+
 ## v0.126.3 (2026-12-09)
 
 ### Fixed

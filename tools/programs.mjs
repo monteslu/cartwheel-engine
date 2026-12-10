@@ -28,12 +28,16 @@
 //       Every run must survey something: one that fails, never renders a frame or has no state list to read (a cart
 //       that draws without the engine's pipeline) stops the survey with exit 1, naming the app and the host, and no
 //       table changes; no carts to survey is an error too (it names the directory it looked in).
-//   --presets a,b   the graphics presets each native app run goes through (default every one: verylow, low, medium,
-//       high, ultra; cartwheel/quality.h), since each asks for states of its own
-//   Every survey (native and --carts) also switches the preset half way through a run, from High to each other
-//   preset and from each back to High: what a game built on one preset draws on another (a player's settings
-//   change, or Auto stepping down in play) asks for states neither preset asks for from the start (High's
-//   lights on Very Low's shadows, say), and those draws vanished mid-game. --no-switch leaves these runs out.
+//   --presets a,b   the graphics states each app run goes through (native and --carts) (default every one: the presets verylow, low,
+//       medium, high, ultra, and the rungs of Auto's ladder between them, rung1 High with shadows Medium, rung3 Medium
+//       with ambient occlusion off, rung5 Low with effects Very Low; cartwheel/quality.h), since each asks for states of
+//       its own: Auto reaches the rungs in play, and a table surveyed on the presets alone missed what they draw
+//       (--no-rungs leaves the rungs out)
+//   Every survey (native and --carts) also switches the state half way through a run, from High to each other
+//   state and from each back to High, and along every step of Auto's ladder, down and up (tools/lib/programs-args.mjs
+//   qualityRuns): what a game built on one preset draws on another (a player's settings change, or Auto stepping in
+//   play) asks for states neither asks for from the start (High's lights on Very Low's shadows, say), and those draws
+//   vanished mid-game. --no-switch leaves these runs out.
 //   --scenes NAME=a,b,c   runs each app once per value with environment NAME set to it (on GL and on WebGPU; with
 //       --carts each cart run too), for a game that picks its scene from the environment or runs a different scene
 //       per level: the table gets the union of every scene's states (a runtime-created light or particle needs its
@@ -82,8 +86,6 @@
 // GPU (byte-identical to a real device): Node only, no GPU. Running the apps
 // does use the test GPU, inside the GPU sandbox.
 import { spawnSync } from 'node:child_process';
-// the graphics presets every native survey run goes through (--presets narrows it)
-const PRESETS = ['verylow', 'low', 'medium', 'high', 'ultra'];
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -93,7 +95,7 @@ import { testEnv, wgpuPin } from './lib/wgpu-pin.mjs';
 import { checkWgsl } from './lib/wgsl-check.mjs';
 import { tableStamp } from './lib/program-sources.mjs';
 import { closure, featureOrder, twins } from './lib/program-closure.mjs';
-import { sceneEnvs, sceneLabel, surveyTree } from './lib/programs-args.mjs';
+import { sceneEnvs, sceneLabel, surveyTree, PRESETS, RUNGS, qualityRuns, qualityCmd, qualityLabel } from './lib/programs-args.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -390,7 +392,9 @@ function regenerate(manifest, logs = []) {
     if (r.stderr) process.stderr.write(r.stderr);
     if (r.status === 0) break;
     const f = failedCapture(r.stderr, args);
-    const why = f ? `capture ${f.state} ${f.backend} failed: ${f.why}` : `gen-project-table failed (${r.signal || 'exit ' + r.status})`;
+    // not a capture: the generator's own last words (three.c 0.187.68 on names the step and the cause), or the spawn's error
+    const last = (r.stderr || '').trim().split('\n').filter(Boolean).at(-1);
+    const why = f ? `capture ${f.state} ${f.backend} failed: ${f.why}` : `gen-project-table failed (${r.error ? r.error.code || r.error.message : r.signal || 'exit ' + r.status})${last ? ': ' + last : ''}`;
     if (!f || !closureStatesOf(manifest).has(f.state)) {
       if (skipped.length) reportSkipped(name, skipped);
       throw new Error(`${name}: ${why}`);
@@ -513,10 +517,11 @@ if (argv.includes('--projects')) {
 // ── run the apps ──────────────────────────────────────────────────────
 if (!argv.includes('--no-run')) await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
 const frames = one('--frames') || '120';
-// the preset switch half way through a run (see --presets): [from, to] pairs, High to each other preset and back
+// the graphics states each app runs on (see --presets): each from the start, then each switch half way through a run
+// ([start, to] pairs: High to each other state and back, every step of Auto's ladder both ways)
 const switchAt = Math.max(3, Math.floor(+frames / 2));
-const switches = (presets) => argv.includes('--no-switch') ? [] :
-  presets.filter((p) => p !== 'high').flatMap((p) => [['high', p], [p, 'high']]);
+const qualityStates = (one('--presets') || [...PRESETS, ...RUNGS].join(',')).split(',');
+const runPairs = qualityRuns(qualityStates, { noSwitch: argv.includes('--no-switch'), noRungs: argv.includes('--no-rungs') });
 const runDir = join(BUILD, 'programs-logs');
 const droppedSeen = new Set(); // "<app>: <state> uniform|texture <name>"
 const CARTS = argv.includes('--carts');
@@ -573,11 +578,13 @@ if (CARTS && !argv.includes('--no-run')) {
   if (!argv.includes('--gl-only')) legs.push(['webgpu', ['--gpu', 'webgpu']]);
   const gates = argv.includes('--gates') ? gateFile().filter((g) => g.app && !g.script) : [];
   for (const app of todo) {
-    // every preset but the default High, switched to at frame 2 (cartwheel/quality.h: each asks for states of its own)
-    const runs0 = [{ tag: app, args: ['--frames', frames] }, ...PRESETS.filter((p) => p !== 'high').map((p) => ({ tag: `${app}.${p}`, args: ['--frames', frames, '--start-cmds', `quality ${p}`] }))];
-    // the preset switched in play, both ways (the cart starts on High)
-    for (const [from, to] of switches(PRESETS))
-      runs0.push({ tag: `${app}.${from}-to-${to}`, args: ['--frames', frames, '--start-cmds', [...(from !== 'high' ? [`quality ${from}`] : []), `@${switchAt} quality ${to}`].join(';')] });
+    // every state but the default High (a preset or a rung of Auto's ladder), switched to at frame 2 (cartwheel/quality.h:
+    // each asks for states of its own), then each switch in play (the cart starts on High)
+    const runs0 = [];
+    for (const [from, to] of runPairs) {
+      const cmds = [...(from !== 'high' ? [qualityCmd(from)] : []), ...(to ? [`@${switchAt} ${qualityCmd(to)}`] : [])];
+      runs0.push({ tag: to ? `${app}.${from}-to-${to}` : from === 'high' ? app : `${app}.${from}`, args: ['--frames', frames, ...(cmds.length ? ['--start-cmds', cmds.join(';')] : [])] });
+    }
     for (const g of gates.filter((x) => x.app === app))
       runs0.push({ tag: g.name, args: ['--frames', String(g.frames), ...(g.input ? ['--input', join(PROJ, 'tests', g.input)] : [])] });
     // as a player's host runs it: no seed, so the warm-up spreads over frames under the loading screen (its slices draw
@@ -620,20 +627,18 @@ if (!CARTS && !argv.includes('--no-run')) {
   const legs = [['gl', {}]];
   if (wgpu && !argv.includes('--gl-only')) legs.push(['webgpu', { CW_GPU: 'webgpu', ...wgpuPin().env }]);
   const scenes = sceneEnvs(argv); // --scenes / --scene (tools/lib/programs-args.mjs): one run per value, commas kept with ';' or --scene
-  // every graphics preset (cartwheel/quality.h): each asks for its own states (hard filtering, one cascade, no bloom)
-  const presets = (one('--presets') || PRESETS.join(',')).split(',');
   for (const a of list) {
     for (const [leg, extra] of legs.filter(([l]) => l === 'gl' || a.name !== 'unit_pipeline')) {
-      // each preset from the start, then each switch in play (CW_START_CMDS "@N quality <to>", src/platform/native.c)
-      const runs = [...presets.map((p) => [p, null]), ...switches(presets)];
-      for (const scene of scenes) for (const [preset, to] of runs) {
+      // each graphics state from the start (CW_QUALITY: a preset, or rung<N> of Auto's ladder held there; each asks for its
+      // own states: hard filtering, one cascade, no bloom), then each switch in play (CW_START_CMDS "@N quality <to>")
+      for (const scene of scenes) for (const [preset, to] of runPairs) {
         const r = spawnSync(a.binary, [], {
           cwd: dirname(a.binary), encoding: 'utf8', timeout: 180000,
           env: testEnv({ ...process.env, ...extra, ...scene, CW_FRAMES: frames, SDL_AUDIODRIVER: 'dummy', CW_PROGRAMS_LOG_DIR: runDir, CW_QUALITY: preset,
-            ...(to ? { CW_START_CMDS: `@${switchAt} quality ${to}` } : {}) }),
+            ...(to ? { CW_START_CMDS: `@${switchAt} ${qualityCmd(to)}` } : {}) }),
         });
         if (r.status !== 0) {
-          const run = `${a.name} (${leg} ${preset}${to ? ' to ' + to : ''}${Object.keys(scene).length ? ' ' + sceneLabel(scene) : ''}): ${r.signal || 'exit ' + r.status}`;
+          const run = `${a.name} (${leg} ${qualityLabel(preset)}${to ? ' to ' + qualityLabel(to) : ''}${Object.keys(scene).length ? ' ' + sceneLabel(scene) : ''}): ${r.signal || 'exit ' + r.status}`;
           failed.push(run);
           console.log(run);
         }

@@ -66,3 +66,41 @@ export function surveyTree({ root, cwd, env, build, carts }) {
   }
   return { proj, build: out };
 }
+
+/**
+ * The graphics states a survey run starts on or switches between (cartwheel/quality.h): the five presets, and the rungs
+ * of Auto's ladder between them, which Auto reaches in play and no preset draws (High with shadows Medium, Medium with
+ * ambient occlusion off, Low with effects Very Low). LADDER is Auto's ladder top first, as src/render/quality.c's.
+ */
+export const PRESETS = ['verylow', 'low', 'medium', 'high', 'ultra'];
+export const RUNGS = ['rung1', 'rung3', 'rung5'];
+export const LADDER = ['high', 'rung1', 'medium', 'rung3', 'low', 'rung5', 'verylow'];
+const RUNG_NAMES = { rung1: 'High with shadows Medium', rung3: 'Medium with ambient occlusion off', rung5: 'Low with effects Very Low' };
+/** a state as people read it: "Low with effects Very Low (rung5)", "verylow" */
+export const qualityLabel = (q) => (RUNG_NAMES[q] ? `${RUNG_NAMES[q]} (${q})` : q);
+/** the debug request that puts a run on the state (CW_START_CMDS / run-cart --start-cmds): "quality low", "quality rung 5" */
+export const qualityCmd = (q) => (/^rung\d$/.test(q) ? `quality rung ${q.slice(4)}` : `quality ${q}`);
+
+/**
+ * The runs of one app: [start, switchTo | null] pairs. Each state from the start; then, unless noSwitch, each state
+ * switched to half way through from High and back to High (content a game built on one state drawn with another's
+ * renderer state), and every step Auto takes along its ladder, down and up (High to High with shadows Medium, it to
+ * Medium, ...), between states both listed. noRungs leaves the in-between rungs out (the survey before v0.126.4: a
+ * test's control).
+ * @param {string[]} states  presets and rungs (--presets; default PRESETS and RUNGS)
+ * @param {{ noSwitch?: boolean, noRungs?: boolean }} [o]
+ * @returns {[string, string | null][]}
+ */
+export function qualityRuns(states, { noSwitch = false, noRungs = false } = {}) {
+  const list = states.filter((q) => !noRungs || !RUNGS.includes(q));
+  for (const q of list) if (!PRESETS.includes(q) && !RUNGS.includes(q)) throw new Error(`--presets: unknown state ${q} (${[...PRESETS, ...RUNGS].join(', ')})`);
+  const runs = list.map((q) => [q, null]);
+  if (noSwitch) return runs;
+  const pairs = list.filter((q) => q !== 'high' && list.includes('high')).flatMap((q) => [['high', q], [q, 'high']]);
+  for (let i = 0; i + 1 < LADDER.length; i++) {
+    const [a, b] = [LADDER[i], LADDER[i + 1]];
+    if (a === 'high' || !list.includes(a) || !list.includes(b)) continue; // High's steps are among the pairs above
+    pairs.push([a, b], [b, a]);
+  }
+  return [...runs, ...pairs];
+}
