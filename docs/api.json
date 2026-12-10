@@ -16139,6 +16139,12 @@
      "inline": false
     },
     {
+     "name": "cw_shell_prompts_shown",
+     "signature": "bool cw_shell_prompts_shown(void)",
+     "doc": "Should the game draw its reminders of the controls (a line or a column of button prompts: move, turn, drop)? True\nuntil a player turns Settings > Show controls off (the row shows with cw_shell_desc.prompts_setting; without it\nalways true). Only reminders go: keep a prompt that asks for something now (Press to open) and touch buttons.",
+     "inline": false
+    },
+    {
      "name": "cw_shell_players",
      "signature": "int cw_shell_players(void)",
      "doc": "players in the match (1..max_players)",

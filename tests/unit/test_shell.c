@@ -287,6 +287,37 @@ static void press(uint32_t b) {
   shell_tick(b);
   shell_tick(0);
 }
+/* Settings > Show controls (prompts_setting): On by default, the row after Controls; a left turns it off, the save
+ * keeps it, a game that does not ask for the row always shows its controls. */
+static void test_show_controls(void) {
+  cw_shell_desc with = { .title = "t", .prompts_setting = true };
+  cw_shell_init(&with);
+  CHECK(cw_shell_prompts_shown());
+  cw_shell_to_title();
+  press(1u << CW_PAD_DOWN); /* Settings */
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_SETTINGS);
+  for (int i = 0; i < 6; i++) press(1u << CW_PAD_DOWN); /* Show controls */
+  press(1u << CW_PAD_RIGHT); /* On already: stays */
+  CHECK(cw_shell_prompts_shown());
+  press(1u << CW_PAD_LEFT);
+  CHECK(!cw_shell_prompts_shown());
+  cw_shell_init(&with); /* the save kept it */
+  CHECK(!cw_shell_prompts_shown());
+  cw_shell_init(&(cw_shell_desc){ .title = "t" }); /* no row: always shown */
+  CHECK(cw_shell_prompts_shown());
+  cw_shell_init(&with);
+  cw_shell_to_title();
+  press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  for (int i = 0; i < 6; i++) press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH); /* accept goes round */
+  CHECK(cw_shell_prompts_shown());
+  press(1u << CW_PAD_DOWN); /* Back follows it */
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_TITLE);
+}
+
 static void test_title_items(void) {
   mu_calls = ti_calls = 0, ti_index = -1, mu_start = false;
   memset(&sraw, 0, sizeof sraw);
@@ -338,4 +369,4 @@ void cw_test_late(void) {
 }
 CW_TEST_SUITE("shell", { "one player", test_one_player },
               { "screen shake setting", test_screen_shake }, { "text settings", test_text_settings }, { "cpu seats", test_cpu_seats }, { "hot seats", test_hot_seats },
-              { "title items", test_title_items });
+              { "title items", test_title_items }, { "show controls", test_show_controls });

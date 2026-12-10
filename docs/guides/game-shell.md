@@ -164,6 +164,15 @@ The rows are saved with the shell's own settings: `cw_shell_save_commit` (which 
 - a saved index past the choices, with no label that matches, gives the default (logged);
 - a value the game sets itself is saved at the next `cw_shell_save_commit`.
 
+A game that draws its controls on screen during play (a line or a column of button prompts) sets `prompts_setting` in `cw_shell_desc`: Settings gets a saved "Show controls" row, On by default, between Controls and the game's own rows. Draw the reminder only when [cw_shell_prompts_shown](api:cw_shell_prompts_shown) says so. Keep prompts that ask for something now ("open", "revive"), and touch buttons, whatever it says. The debug field `shell.prompts` publishes it.
+
+```c
+if (cw_shell_hud_shown()) {
+  draw_hud();
+  if (cw_shell_prompts_shown()) draw_controls_line();
+}
+```
+
 The shell copies the rows at init, so the strings and the ints must outlive it. `cw_shell_set_settings_items` replaces them (rename a row, translate its choices, show a row only in some modes): the page shows the new rows from its next frame, a row whose key is new loads its saved choice, and the others keep their ints. A game with no rows gets the shell's Settings page, the same pixels as before. The `shell_settings` sample has three rows; gates `shell-settings-rows`, `shell-settings-change`, `shell-settings-pause`, `shell-settings-none`, `shell-settings-touch` and `shell-settings-save` check the order, the index and value given to the hook, the path from the pause menu, the page without rows, a tap, and a restart through the save (with an out-of-range save falling back), and `unit-save` the migrations.
 
 The game's HUD goes away under the shell's menus: `cw_shell_hud_shown()` is true only in play, and false under the pause menu, the settings opened from it, the join screen opened during play and on the title and loading screens. The menus are drawn over the game's frame and dim it only lightly, so a HUD left on screen sits under the menu's lines, and at a large text size (150% and 200%) they overlap. Keep drawing the world and the views; leave out the HUD, the hint lines and the banners.

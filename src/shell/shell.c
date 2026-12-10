@@ -36,7 +36,8 @@ typedef struct shell_save {
   uint8_t shake;     /* the old Screen shake setting, kept so saves keep their layout; no longer applied (screen shake is gone) */
   uint8_t text;      /* cw_text_scale_saved: Text size and Text background (0: none chosen, also a save from before them) */
   uint8_t seats[3];  /* the join screen's hot seats and CPUs, three bits a seat for eight (0 none, 1 a hot seat, 2 + cw_shell_cpu_level); zeros in older saves */
-  uint8_t reserved[3];
+  uint8_t hide_prompts; /* Show controls: 1 Off (0, also a save from before it: On) */
+  uint8_t reserved[2];
   uint8_t game[CW_SHELL_GAME_SAVE_MAX];
 } shell_save;
 static shell_save SAVE;
@@ -117,6 +118,7 @@ static struct {
   int page_slot;       /* its row on the title (1 .. n_title) */
   cw_shell_setting set[CW_SHELL_SETTINGS_MAX]; /* the game's Settings rows (copied from the desc, or the setter) */
   int n_set, dbg_settings;
+  int32_t dbg_prompts; /* shell.prompts */
 } S;
 
 static void sound(cw_shell_sound s) {
@@ -442,6 +444,8 @@ void cw_shell_init(const cw_shell_desc *d) {
   cw_debug_field("shell.starting", &S.dbg_starting, CW_DBG_I32, 1);
   cw_debug_field("shell.hud", &S.dbg_hud, CW_DBG_I32, 1);
   cw_debug_field("shell.settings", &S.dbg_settings, CW_DBG_I32, 1);
+  S.dbg_prompts = cw_shell_prompts_shown();
+  cw_debug_field("shell.prompts", &S.dbg_prompts, CW_DBG_I32, 1);
   /* CPU seats: each seat's CPU in the match (-1 none, else its level), on the join screen (0 none, 1 + level), the cursor */
   for (int i = 0; i < SEATS; i++) S.seat_cpu[i] = -1, S.seat_hot[i] = 0;
   S.turn = -1;
@@ -468,6 +472,7 @@ void cw_shell_init(const cw_shell_desc *d) {
 
 cw_shell_screen cw_shell_screen_now(void) { return S.screen; }
 bool cw_shell_hud_shown(void) { return S.screen == CW_SHELL_PLAY; }
+bool cw_shell_prompts_shown(void) { return !S.d.prompts_setting || !SAVE.hide_prompts; }
 int cw_shell_players(void) { return S.players; }
 cw_bus cw_shell_music_bus(void) { return S.music; }
 cw_bus cw_shell_sfx_bus(void) { return S.sfx; }
@@ -698,7 +703,7 @@ static bool any_pad_start(void) {
 }
 
 typedef struct { const char *label; char value[48]; } item;
-enum { MAX_ITEMS = 16 }; /* the settings page: the shell's seven rows and CW_SHELL_SETTINGS_MAX of the game's */
+enum { MAX_ITEMS = 16 }; /* the settings page: the shell's eight rows and CW_SHELL_SETTINGS_MAX of the game's */
 static item items[MAX_ITEMS];
 static int n_items;
 static cw_rect item_rects[MAX_ITEMS];
@@ -731,7 +736,10 @@ static void pause_items(void) {
 }
 /* no Screen shake row: nothing shakes. The game's rows (S.set) follow Controls, then Back */
 enum { SET_GRAPHICS, SET_MUSIC, SET_SFX, SET_TEXT, SET_TEXT_BG, SET_CONTROLS, SET_GAME };
-static int set_back(void) { return SET_GAME + S.n_set; }
+/* Show controls, when the game asks for it (prompts_setting), stands between Controls and the game's rows */
+static int set_prompts(void) { return S.d.prompts_setting ? SET_GAME : -1; }
+static int set_game(void) { return SET_GAME + (S.d.prompts_setting ? 1 : 0); }
+static int set_back(void) { return set_game() + S.n_set; }
 static void settings_items(void) {
   n_items = 0;
   items[n_items] = (item){ "Graphics", "" };
@@ -745,6 +753,10 @@ static void settings_items(void) {
   items[n_items] = (item){ "Text background", "" };
   snprintf(items[n_items++].value, sizeof items[0].value, "%s", cw_text_backdrop_label());
   items[n_items++] = (item){ "Controls", "" };
+  if (S.d.prompts_setting) {
+    items[n_items] = (item){ "Show controls", "" };
+    snprintf(items[n_items++].value, sizeof items[0].value, "%s", SAVE.hide_prompts ? "Off" : "On");
+  }
   for (int i = 0; i < S.n_set; i++) {
     const cw_shell_setting *it = &S.set[i];
     int v = *it->value;
@@ -802,7 +814,12 @@ static void settings_change(int dir) { /* dir -1 / +1: left / right; 0: accept *
     break;
   }
   default: {
-    int g = S.item - SET_GAME;
+    if (S.item == set_prompts()) { /* Off, On: left / right stop at the ends, accept goes round */
+      SAVE.hide_prompts = (uint8_t)(!dir ? !SAVE.hide_prompts : dir < 0);
+      S.dbg_prompts = cw_shell_prompts_shown();
+      break;
+    }
+    int g = S.item - set_game();
     if (g < 0 || g >= S.n_set) return;
     /* the game's row: left / right step and stop at the ends, accept steps forward and goes round (as Text size) */
     cw_shell_setting *it = &S.set[g];

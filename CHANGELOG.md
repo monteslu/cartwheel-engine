@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.0 (2026-12-10)
+
+### Added
+
+- **Show controls** (`cartwheel/shell.h`): a game that draws its controls on screen during play sets
+  `cw_shell_desc.prompts_setting`, and Settings gets a saved "Show controls: On / Off" row, On by default, between
+  Controls and the game's own rows. `cw_shell_prompts_shown()` says whether to draw the reminder; the debug field
+  `shell.prompts` publishes it. A game that does not ask for it keeps its Settings page as it was.
+
 ## v0.126.7 (2026-12-10)
 
 ### Fixed

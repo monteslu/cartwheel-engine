@@ -277,6 +277,9 @@ typedef struct cw_shell_desc {
    * ticked comes after the game read the name unset, and romdev refuses it, naming the variable (src/core/env.c: a name
    * read before the first env request cannot be set by it). */
   void (*menu_update)(cw_shell_screen screen, void *user);
+  /* Settings > Show controls: On / Off (On by default, saved), for a game that draws its controls on screen during
+   * play and asks cw_shell_prompts_shown before it does. False: no row. */
+  bool prompts_setting;
 } cw_shell_desc;
 
 /* The save region for cw_app_desc.save / save_size: the shell's settings and
@@ -307,6 +310,10 @@ cw_shell_screen cw_shell_screen_now(void); /* the screen showing */
  * game's frame, so a HUD left on screen sits under the menu's lines (at a large text scale they overlap); draw the
  * HUD only when this is true. The world, the views and the game's draw_background stay: only the HUD goes. */
 bool cw_shell_hud_shown(void);
+/* Should the game draw its reminders of the controls (a line or a column of button prompts: move, turn, drop)? True
+ * until a player turns Settings > Show controls off (the row shows with cw_shell_desc.prompts_setting; without it
+ * always true). Only reminders go: keep a prompt that asks for something now (Press to open) and touch buttons. */
+bool cw_shell_prompts_shown(void);
 int cw_shell_players(void); /* players in the match (1..max_players) */
 /* Start a match now with n players (pads 0..n-1, player 0 also on the
  * keyboard, mouse and touch): an autopilot build or a test skips the menus. No seat is a CPU (cw_shell_start_seats). */
