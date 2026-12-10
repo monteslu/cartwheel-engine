@@ -3018,7 +3018,7 @@
     {
      "name": "cw_debug_field",
      "signature": "void cw_debug_field(const char *name, void *ptr, cw_debug_type type, uint32_t len)",
-     "doc": "Registers (or re-points) a named value: len elements of type at ptr (len 0 = 1). name and ptr are kept,\nnot copied, so both must outlive the app. Up to 512 fields; main thread only.",
+     "doc": "Registers (or re-points) a named value: len elements of type at ptr (len 0 = 1). name and ptr are kept,\nnot copied, so both must outlive the app. Up to 1024 fields (what wasmcart hosts read); a field past them is not\nregistered and logs one error. Main thread only.",
      "inline": false
     },
     {

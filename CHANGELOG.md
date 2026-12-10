@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.5 (2026-12-10)
+
+### Fixed
+
+- **A game with many debug fields no longer writes over the engine's statics** (`src/debug/fields.c`): the debug field table held 512 fields, and a release build (where `CW_ASSERT` is compiled out) went on writing past it into the statics that follow. Sky Fighter registers over 520 by its 719th frame and overwrote the effects' uniform location cache: natively a SIGSEGV in `cw_map_get` (from `psys_prepare`), in carts a memory access out of bounds. The table now holds 1,024 fields (what wasmcart hosts read of a cart's table); a field past it is not registered and logs one error, in every build. Gate `debug-fields-full` (app `unit_debug_fields`: 1,100 more fields at frame 2, the table full and each field past it refused, a field already in it still re-pointed; control `CW_TEST_DEBUG_FIELDS_UNBOUNDED=1`, no bound as before, into spare room past the table).
+- **A native WebGPU game with triangle culling on no longer crashes now and then** (three.c v0.187.69): each draw asked which opaque item it was by a pointer subtraction, the items of the other draw lists (transparent ones, say) too; an item of another list got any index, and a negative one read the culled-draw table far out of bounds (a SIGSEGV in `wgpu_draw_prog` every few runs of Gingerbread Builders natively; where the lists sat in memory decided it, so the same run passed or crashed). An index that landed in range could also draw a transparent mesh with an opaque one's culled list. The index is now taken only for an item of the opaque list.
+
 ## v0.126.4 (2026-12-10)
 
 ### Fixed

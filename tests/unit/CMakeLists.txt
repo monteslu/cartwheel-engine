@@ -3,6 +3,7 @@ set(CW_PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/programs/cw_tests.txt)
 # Unit test suites: apps that run natively and as dual carts (see test.h). unit_pipeline reads GL
 # framebuffers itself: a native test binary, never a cart (below).
 cw_add_app(unit_core SOURCES test_core.c)
+cw_add_app(unit_debug_fields SOURCES test_debug_fields.c)
 cw_add_app(unit_math SOURCES test_math.c)
 cw_add_app(unit_froxel SOURCES test_froxel.c)
 # noise: FastNoiseLite as cw_noise_*, the job-pool fill, gen://noise textures (pinned, cross-host)

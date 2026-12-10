@@ -3,7 +3,14 @@
 
 #include "cartwheel/debug.h"
 
-#define MAX_FIELDS 512
+/* the table's size: wasmcart hosts read at most 1024 fields of a cart's table (wasmcart src/debugState.js). Until
+ * v0.126.5 it was 512 and a release build (CW_ASSERT compiled out) went on writing past it into the statics that
+ * follow: Sky Fighter registered over 520 fields by frame 719 and wrote over fx_gl.c's uniform location cache (natively
+ * a SIGSEGV in cw_map_get, a memory trap in carts). A field past it is now refused, with one error. */
+#define MAX_FIELDS 1024
+/* (CW_TEST_DEBUG_FIELDS_UNBOUNDED=1, a test's control: no bound at MAX_FIELDS, as before; it writes on into this
+ * spare room, which nothing else uses, so the control fails its checks instead of corrupting the next statics) */
+#define SPARE_FIELDS 256
 
 /* Same layout as wasmcart's wc_debug_field_t (16 bytes, 32-bit pointers):
  * in a cart this array IS the table wc_debug_state() returns. */
@@ -13,10 +20,14 @@ typedef struct {
   uint32_t len;
 } wc_field;
 
-static struct { const char *name; void *ptr; cw_debug_type type; uint32_t len; } fields[MAX_FIELDS];
+static struct { const char *name; void *ptr; cw_debug_type type; uint32_t len; } fields[MAX_FIELDS + SPARE_FIELDS];
 static int field_count;
+static int fields_refused;
+int cw__debug_field_count(void) { return field_count; }
+int cw__debug_field_cap(void) { return MAX_FIELDS; }
+int cw__debug_fields_refused(void) { return fields_refused; }
 #if CW_CART
-static wc_field table[MAX_FIELDS + 1];
+static wc_field table[MAX_FIELDS + SPARE_FIELDS + 1];
 #endif
 
 void cw_debug_field(const char *name, void *ptr, cw_debug_type type, uint32_t len) {
@@ -25,7 +36,10 @@ void cw_debug_field(const char *name, void *ptr, cw_debug_type type, uint32_t le
       fields[i].ptr = ptr; fields[i].type = type; fields[i].len = len;
       return;
     }
-  CW_ASSERT(field_count < MAX_FIELDS, "more than %d debug fields", MAX_FIELDS);
+  if (field_count >= MAX_FIELDS && (field_count >= MAX_FIELDS + SPARE_FIELDS || !cw_test_env("CW_TEST_DEBUG_FIELDS_UNBOUNDED"))) {
+    if (!fields_refused++) cw_error("debug fields: the table holds %d; '%s' and any field after it are not registered", MAX_FIELDS, name);
+    return;
+  }
   fields[field_count].name = name;
   fields[field_count].ptr = ptr;
   fields[field_count].type = type;

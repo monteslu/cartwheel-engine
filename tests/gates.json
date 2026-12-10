@@ -1111,6 +1111,17 @@
     }
   },
   {
+    "name": "debug-fields-full",
+    "app": "unit_debug_fields",
+    "frames": 3,
+    "minColors": 1,
+    "fields": ["unit.passed", "unit.failed", "unit.checksum", "unit.done", "unit.debug_probe"],
+    "controlFrames": 3,
+    "expect": { "unit.failed": 0, "unit.done": 1, "unit.debug_probe": 9 },
+    "controlEnv": { "CW_TEST_DEBUG_FIELDS_UNBOUNDED": "1" },
+    "note": "the debug field table is bounded: 1,100 fields more than an app has are registered at frame 2, the table fills (1,024, what wasmcart hosts read), each field past it is refused with one error and nothing past the table is written; a field already in it is still re-pointed. Until v0.126.5 a release build wrote on past its 512 entries into the statics after it (Sky Fighter: a SIGSEGV natively, a memory trap in carts). Control: CW_TEST_DEBUG_FIELDS_UNBOUNDED=1 registers past the table as before (into spare room, so the control fails its checks, not memory)"
+  },
+  {
     "name": "shading-names",
     "app": "unit_shading_names",
     "frames": 3,
