@@ -308,10 +308,9 @@ bool cw_loading_active(void);
  * replaces its step and starts the phase over. step may render the tree
  * (a warm-up drawing every graphics preset a few renders a frame) and free
  * nodes, its last call too: the shader phase collects the scene afresh for
- * every render. A list of the scene's objects (t3_object pointers) kept by
- * the game across renders stays valid as long as the nodes holding them
- * live: the engine keeps the objects it owns under a node (a Water3D's
- * surface, rebuilt at a preset change) across its renders. */
+ * every render. Do not keep a list of the scene's t3_object pointers
+ * across renders: a render may replace objects the engine owns under a node
+ * (terrain, a MultiMesh, a glTF model); list them again, or retain them. */
 void cw_loading_begin(bool (*step)(void *user), void *user);
 void cw_window_size(int *w, int *h);   /* logical */
 void cw_design_size(int *w, int *h);   /* cw_app_desc width x height: what the game was laid out for */
