@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.7 (2026-12-10)
+
+### Fixed
+
+- **CI shares fit their time again** (`tests/ci-times.json`, measured from three CI runs): `velocity-copy` takes about 16 minutes and had no measured time, so it counted as 30 seconds, and the share it landed in ran out of time; v0.126.6 was tagged but not released for it.
+- **`cw_loading_begin` documentation**: it said a list of `t3_object` pointers stays valid across renders; it does not (terrain, a MultiMesh or a glTF model can replace theirs in a render).
+
 ## v0.126.6 (2026-12-10)
 
 ### Fixed
