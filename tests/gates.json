@@ -6036,6 +6036,11 @@
     "note": "a level loaded in play under the loading screen (cw_loading_begin, samples/loading_phase), on GL and WebGPU through romdev: as a player gets it the screen shows for every step, no tick runs while it loads and the bar never steps back; a test run does the whole phase in one frame, its ticks equal to the level built in its tick; controls: LP_SYNC=1 (built in one frozen frame) fails the player bound, CW_TEST_LOADING_NO_SHARE=1 steps the bar back"
   },
   {
+    "name": "loading-free",
+    "script": "tests/loading-free.mjs",
+    "note": "a loading phase's step that keeps a list of the scene's objects across its renders and frees a node in its last call (samples/loading_phase LP_RUNGS=1 LP_FREE_IN_STEP=1, the profiler on), on GL and WebGPU, natively and through romdev (native alone under CW_TEST_GPU=software): every listed object is still in the scene after each later render although a Water3D rebuilds its surface in them, and the phase ends with the cart running on; control: CW_TEST_WATER_NEW_MESH=1 (the rebuild makes a new mesh, as before) leaves a listed object stale"
+  },
+  {
     "name": "loading-screen",
     "script": "tests/loading-screen.mjs",
     "note": "the built-in loading screen never stands still and a long init never shares a frame with the first warm-up step (samples/loading_phase on GL and WebGPU, loaded as a player's host loads it, natively through run-cart and as a cart through romdev; native alone under CW_TEST_GPU=software, as CI runs it): the main scene's load, the init and the first step each in a frame of its own (a seeded test run: one frame); two consecutive frames of a bar held still differ (a light sweeps over it) and the stage's seconds show past 1.5 s; controls: CW_TEST_LOADING_INIT_SHARED=1 (one frame) and CW_TEST_LOADING_STILL=1 (the old still screen) must fail"

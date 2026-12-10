@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.6 (2026-12-10)
+
+### Fixed
+
+- **A Water3D keeps its surface's mesh object when it rebuilds it** (`src/water/water.c`): the surface is rebuilt in the water pass, inside a render, at a graphics preset change (and for a new grid, size or wave height), and the rebuild made a new mesh object and freed the old one. A game that keeps a list of the scene's objects across renders then wrote through a freed object: Tinsel Tracks' warm-up draws every graphics rung a few renders a frame under a loading screen, hiding and showing each kind of shadow caster from a list made before the first, and its river is a Water3D. Under AddressSanitizer that is a heap-use-after-free in the game's warm-up, the object freed by `water_exec` in the render before; in a cart it trapped (memory access out of bounds) now and then, most often with the profiler on, whose allocations land in the freed memory. The mesh object now stays and takes the new geometry, as an engine mesh's level-of-detail swap does; the pictures are byte for byte those of before (water_shore after Very Low and back to High, GL and WebGPU on romdev). Two suspects cleared on the way: freeing nodes inside a loading phase's step is safe (the shader phase after it collects the scene afresh for every render; Tinsel Tracks freeing its kept stop and showcase in the step's last call ran clean under AddressSanitizer through the free and the shader phase after it), and the profiler's GPU lanes keep pass names interned for good (`cw_intern`), so reading them frames later is safe too. Gate loading-free: `samples/loading_phase` `LP_RUNGS=1 LP_FREE_IN_STEP=1` (a step that renders once a call with a Water3D's grid changed each time, keeps a list of the scene's objects from its first render and frees a node in its last call), the profiler on, GL and WebGPU, natively and through romdev; every listed object is still in the scene after each later render (matched by address and id, never read through the list), and the cart runs on past the phase; control `CW_TEST_WATER_NEW_MESH=1` (a new mesh, as before) leaves one stale. `cw_loading_begin` says a step may render and free nodes.
+
 ## v0.126.5 (2026-12-10)
 
 ### Fixed

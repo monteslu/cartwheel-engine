@@ -305,7 +305,13 @@ bool cw_loading_active(void);
  * loads, and the frames it takes are not game time. A test (no spread
  * warm-up) runs the whole phase inside one frame. step NULL: the shader
  * phase alone (for a scene built already). A call while a phase runs
- * replaces its step and starts the phase over. */
+ * replaces its step and starts the phase over. step may render the tree
+ * (a warm-up drawing every graphics preset a few renders a frame) and free
+ * nodes, its last call too: the shader phase collects the scene afresh for
+ * every render. A list of the scene's objects (t3_object pointers) kept by
+ * the game across renders stays valid as long as the nodes holding them
+ * live: the engine keeps the objects it owns under a node (a Water3D's
+ * surface, rebuilt at a preset change) across its renders. */
 void cw_loading_begin(bool (*step)(void *user), void *user);
 void cw_window_size(int *w, int *h);   /* logical */
 void cw_design_size(int *w, int *h);   /* cw_app_desc width x height: what the game was laid out for */

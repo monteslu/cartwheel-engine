@@ -654,11 +654,6 @@ static void build(cw_node n, water3d *d) {
   if (d->mesh && d->built_sub == sub && d->built_size[0] == sx && d->built_size[1] == sz && d->built_amp == amp && d->built_horizon == d->horizon_distance
       && d->built_mode == d->grid_mode && d->built_min_cell == d->grid_min_cell) return;
   t3_object *group = cw_node3d_object(n);
-  if (d->mesh) {
-    t3_object_remove(group, d->mesh);
-    t3_release(d->mesh);
-    d->mesh = NULL;
-  }
   int nx = sx >= sz ? sub : (int)ceilf((float)sub * sx / sz), nz = sz >= sx ? sub : (int)ceilf((float)sub * sz / sx);
   if (nx < 1) nx = 1;
   if (nz < 1) nz = 1;
@@ -678,13 +673,30 @@ static void build(cw_node n, water3d *d) {
     d->ext_low = false;
   }
   d->mat->roughness = d->roughness;
-  d->mesh = t3_mesh_new(g, d->mat);
-  t3_release(g);
-  d->mesh->base.user_data = d;
-  d->mesh->base.receive_shadow = true;
-  d->mesh->base.cast_shadow = false;
-  if (view) d->mesh->base.frustum_culled = false; /* it is wherever the camera is */
-  t3_object_add(group, d->mesh);
+  /* A rebuild (a quality change, a new size or wave height) gives the mesh it has the new geometry: the object stays, as
+   * an engine mesh's LOD swap keeps its object. The rebuild runs inside a render (this pass), and a game that keeps a
+   * list of the scene's objects across renders (a warm-up drawing every graphics rung over several frames) held a freed
+   * object when the rebuild made a new mesh: a use-after-free natively, a memory trap or a corrupt heap in a cart.
+   * CW_TEST_WATER_NEW_MESH=1 makes a new mesh as before (the control of gate water-rebuild-keeps-mesh). */
+  const char *nm = cw_test_env("CW_TEST_WATER_NEW_MESH");
+  if (d->mesh && nm && atoi(nm)) {
+    t3_object_remove(group, d->mesh);
+    t3_release(d->mesh);
+    d->mesh = NULL;
+  }
+  if (d->mesh) {
+    t3_release(d->mesh->geometry);
+    d->mesh->geometry = g; /* (the reference made above passes to the mesh) */
+    if (view != (d->built_mode == 1)) d->mesh->base.frustum_culled = !view;
+  } else {
+    d->mesh = t3_mesh_new(g, d->mat);
+    t3_release(g);
+    d->mesh->base.user_data = d;
+    d->mesh->base.receive_shadow = true;
+    d->mesh->base.cast_shadow = false;
+    if (view) d->mesh->base.frustum_culled = false; /* it is wherever the camera is */
+    t3_object_add(group, d->mesh);
+  }
   d->built_sub = sub;
   d->built_size[0] = sx, d->built_size[1] = sz;
   d->built_amp = amp;
