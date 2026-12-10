@@ -6026,7 +6026,7 @@
   {
     "name": "loading-screen",
     "script": "tests/loading-screen.mjs",
-    "note": "the built-in loading screen never stands still and a long init never shares a frame with the first warm-up step (samples/loading_phase through romdev, GL and WebGPU, loaded as a player's host loads it): the main scene's load, the init and the first step each in a frame of its own (a seeded test run: one frame); two consecutive frames of a bar held still differ (a light sweeps over it) and the stage's seconds show past 1.5 s; controls: CW_TEST_LOADING_INIT_SHARED=1 (one frame) and CW_TEST_LOADING_STILL=1 (the old still screen) must fail"
+    "note": "the built-in loading screen never stands still and a long init never shares a frame with the first warm-up step (samples/loading_phase on GL and WebGPU, loaded as a player's host loads it, natively through run-cart and as a cart through romdev; native alone under CW_TEST_GPU=software, as CI runs it): the main scene's load, the init and the first step each in a frame of its own (a seeded test run: one frame); two consecutive frames of a bar held still differ (a light sweeps over it) and the stage's seconds show past 1.5 s; controls: CW_TEST_LOADING_INIT_SHARED=1 (one frame) and CW_TEST_LOADING_STILL=1 (the old still screen) must fail"
   },
   {
     "name": "warm-culled",

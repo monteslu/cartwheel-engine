@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.126.3 (2026-12-09)
+
+### Fixed
+
+- **Gate `loading-screen` runs in CI**: it ran only through romdev, which CI does not have, so main CI failed from v0.126.0 on and the v0.126.2 SDKs never reached their release. It now runs natively too (`tools/run-cart.mjs --warmup-spread` on the fixed clock; two consecutive frames of the held bar from one run's frame dump), on GL and WebGPU, with the same checks and controls (`CW_TEST_LOADING_INIT_SHARED=1`, `CW_TEST_LOADING_STILL=1`); `--hosts native,romdev` (native alone under `CW_TEST_GPU=software`).
+
 ## v0.126.2 (2026-12-09)
 
 ### Fixed
