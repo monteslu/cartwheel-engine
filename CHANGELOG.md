@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.1 (2026-12-11)
+
+### Fixed
+
+- **An instanced model whose geometry is swapped draws whole on GL** (three.c v0.187.70): a t3_instanced_mesh given another geometry at the same version (a level of detail, another body) drew the new geometry's index count from the old one's buffers: figures missing parts, or a crash when the old geometry had been freed. One that casts with a `shadow_geometry` of its own had the same fault. Its vertex array is now kept by the geometry's id. WebGPU drew these right.
+- **Instance matrices or colours replaced by another attribute are drawn and culled as they are** (three.c v0.187.70, GL and WebGPU): the instances' bounds, and on GL the buffers, were kept from the attribute before when the two were at one version.
+- **Triangle culling on WebGPU no longer drops triangles of geometries that share an index** (three.c v0.187.70): the second was culled by where the first one's triangles are.
+
 ## v0.127.0 (2026-12-10)
 
 ### Added
