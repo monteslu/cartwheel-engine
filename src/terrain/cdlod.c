@@ -479,9 +479,10 @@ void cw_terrain_follow(cw_terrain *t, t3_object *o) {
     if (t->follow.data[i].o == o) return;
   tr_follow f = { t3_retain(o), 0, NULL };
   cw_array_push(&t->follow, f);
-  /* (placed at once for the last camera: the first frame draws it there) */
+  /* Place just the new follower for the last camera. Revisiting the rest
+   * here would re-pose every earlier instance for each batch added. */
   if (t->tree_dirty) cw__terrain_tree_rebuild(t);
-  cw__terrain_follow_update(t, t->camera);
+  follow_one(t, &t->follow.data[t->follow.count - 1], t->camera, false);
 }
 
 void cw_terrain_unfollow(cw_terrain *t, t3_object *o) {

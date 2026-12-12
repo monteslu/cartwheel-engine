@@ -162,7 +162,31 @@ static void test_follow(void) {
   one->base.position = (t3_vec3){ f0[12], f0[13], f0[14] };
   float one_placed = f0[13];
   cw_terrain_update(t, c0, NULL);
-  if (!control) cw_terrain_follow(t, &fol->mesh.base), cw_terrain_follow(t, &one->base);
+
+  if (!control) {
+    cw_terrain_follow(t, &fol->mesh.base);
+    cw_terrain_follow(t, &one->base);
+    /* Pick a point the camera sees on a coarser slope. Registering a
+     * new follower must not consume a pending move of the first. */
+    float *m = t3_attribute_f32(fol->instance_matrix);
+    const float *original = t3_attribute_f32(raw->instance_matrix);
+    int i = 0;
+    while (i < N && fabsf(m[16 * i + 13] - original[16 * i + 13]) < 0.5f) i++;
+    CHECK(i < N);
+    if (i < N) {
+      float *p = m + 16 * i + 12;
+      float drawn = p[1], placed_y = original[16 * i + 13];
+      p[1] = placed_y + 3;
+      t3_mesh *extra = t3_mesh_new(g, mat);
+      extra->base.position = (t3_vec3){ p[0], placed_y, p[2] };
+      cw_terrain_follow(t, &extra->base);
+      CHECK(fabsf(extra->base.position.y - drawn) < 0.001f);
+      CHECK(p[1] == placed_y + 3);
+      cw_terrain_unfollow(t, &extra->base);
+      t3_release(extra);
+      p[1] = drawn;
+    }
+  }
   float fa = 0, fu = 0, ra = 0, ru = 0, one_gap = 0;
   int frames = 0;
   for (int q = 0; q < 2; q++) {

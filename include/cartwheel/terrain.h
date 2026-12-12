@@ -292,7 +292,8 @@ float cw_terrain_drawn_height_at(cw_terrain *t, float x, float z);
  * level draws instead of floating off it. Within the finest level's unmorphed reach the offset is 0. The offset is
  * vertical in the world; o's own placement is kept: moving an instance (or o) to another height places it again (the
  * offset taken from there), a move along x and z alone (a floating origin's shift) keeps following. Instances added
- * later (count raised) follow too. Retains o; cw_terrain_unfollow puts it back where it was placed and releases it.
+ * later (count raised) follow too. Registration places o immediately for the last camera. Other followers wait for the
+ * next update. Retains o until cw_terrain_unfollow restores its original placement and releases it.
  * Split screen: the first view's camera (a later view sees the surface its own camera morphs within the morph band). */
 void cw_terrain_follow(cw_terrain *t, t3_object *o);
 /* Stops following o: it goes back where its owner placed it (the offset taken out) and is released. */

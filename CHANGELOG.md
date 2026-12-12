@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.2 (2026-12-12)
+
+### Fixed
+
+- **Adding many terrain followers is fast** (`cw_terrain_follow`): registering an object places only that object for the last camera instead of re-placing every follower already registered. A game adding 768 batches of eight instances spent 432 ms on registration; it now takes 1.4 ms. Registering an object also no longer applies another follower's pending height change early; the rest follow at the next `cw_terrain_update` as before.
+
 ## v0.127.1 (2026-12-11)
 
 ### Fixed
