@@ -58,6 +58,7 @@ void cw__pw_bind_texture(int unit, unsigned tex) { (void)unit, (void)tex; }
 void cw__pw_clear(float r, float g, float b, float a, bool depth) { (void)r, (void)g, (void)b, (void)a, (void)depth; }
 void cw__pw_set_blend(cw_pass_blend b) { (void)b; }
 void cw__pw_set_depth(bool test, bool write) { (void)test, (void)write; }
+void cw__pw_set_scissor(const int *rect) { (void)rect; }
 void cw__pw_uniform(unsigned prog, const char *name, int kind, const float *f, int i) { (void)prog, (void)name, (void)kind, (void)f, (void)i; }
 unsigned cw__pw_lut(int size, const uint16_t *half) { (void)size, (void)half; return 0; }
 void cw__pw_tex_free(unsigned id) { (void)id; }

@@ -18,11 +18,11 @@
 #include "cartwheel/math.h"
 #include "cartwheel/profile.h"
 #include "lighting_internal.h"
+#include "quality_internal.h"
 #include "render/ext_slots.h"
 #if CW_WGPU
 #include "pipeline_wgpu.h"
 #include "platform/wgpu.h"
-#include "quality_internal.h"
 #endif
 
 #define LIGHT_MARGIN 200.0f /* r187 CSMShadowNode lightMargin */

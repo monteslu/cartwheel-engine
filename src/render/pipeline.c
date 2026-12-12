@@ -500,6 +500,7 @@ void cw__scene_warm_draw(cw_pass_ctx *ctx, t3_texture *env, bool gi) {
   if (p->post_warm_have) cw__scene_show_all(sc, &keep);
   bool held = t3_renderer_get_shadow_hold(r); /* (an app's hold, put back after) */
   t3_renderer_set_shadow_hold(r, true);
+#if CW_WGPU
   if (wg) {
     cw__pw_bind_target(ms ? &p->warm_m : &p->warm_c);
     const cw__wgpu_pass_targets *pt = cw__pass_wgpu_targets(ctx);
@@ -515,7 +516,9 @@ void cw__scene_warm_draw(cw_pass_ctx *ctx, t3_texture *env, bool gi) {
       t3_renderer_render(r, sc, ctx->camera);
       t3_renderer_set_external_target(r, NULL);
     }
-  } else {
+  } else
+#endif
+  {
     int bw, bh, vx, vy, vw, vh, sx, sy, sw, sh;
     t3_renderer_get_size(r, &bw, &bh);
     t3_renderer_get_viewport(r, &vx, &vy, &vw, &vh);
