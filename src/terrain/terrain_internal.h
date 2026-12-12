@@ -150,7 +150,11 @@ void cw__terrain_select(cw_terrain *t, t3_vec3 cam, const t3_mat4 *vp);
  * sample-space (fx, fz), metres; and its offset from the finest level's surface there (0 where the finest level draws
  * unmorphed). The quadtree must be current (any thread). *lod: the level drawn there (may be NULL). */
 float cw__terrain_drawn_m(const cw_terrain *t, t3_vec3 cam, float fx, float fz, int *lod);
-float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz);
+/* Zero once per camera update or worker job. Never share across cameras or workers. */
+typedef struct tr_level_cache {
+  uint32_t slots[128];
+} tr_level_cache;
+float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz, tr_level_cache *levels);
 /* cw_terrain_follow's objects moved to the drawn ground for cam (cw_terrain_update); and freed */
 void cw__terrain_follow_update(cw_terrain *t, t3_vec3 cam);
 void cw__terrain_follow_free(cw_terrain *t);

@@ -580,10 +580,10 @@ static void put_row(float *dst, float *col, int i, const float *m, const float *
 
 /* instance in's offset from the samples' ground to the ground as drawn for the job's camera (cw_terrain_follow's,
  * for each scatter instance: past the finest level's reach the coarser levels draw a steep face metres off) */
-static float drawn_offset(const pose_job *j, const float *in) {
+static float drawn_offset(const pose_job *j, const float *in, tr_level_cache *levels) {
   float sp = j->t->def.vertex_spacing;
   t3_vec3 cam = { j->cam[0], j->cam[1], j->cam[2] };
-  return cw__terrain_lod_offset(j->t, cam, in[0] / sp, in[2] / sp);
+  return cw__terrain_lod_offset(j->t, cam, in[0] / sp, in[2] / sp, levels);
 }
 
 /* instance i's matrix (column major) at scale k */
@@ -599,6 +599,7 @@ static void write_matrix(float *m, const float *in, float k, float ox, float oz,
 static void pose_cells(int begin, int end, int worker, void *u) {
   (void)worker;
   pose_job *j = u;
+  tr_level_cache levels = { 0 };
   const cw_scatter_def *d = &j->s->def;
   int nl = j->s->nlod;
   float vr = d->visible_range, fs = vr - d->fade;
@@ -634,7 +635,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
         if (in[8] >= j->density) continue;
         float dist = sqrtf(d2[k]);
         /* (0 where the finest level draws its triangles unmorphed: well inside its morph start, its vertices are too) */
-        float oy = cv->ground && dist > j->morph0 - 10 * j->t->def.vertex_spacing ? drawn_offset(j, in) : 0;
+        float oy = cv->ground && dist > j->morph0 - 10 * j->t->def.vertex_spacing ? drawn_offset(j, in, &levels) : 0;
         olo = CW_MIN(olo, oy), ohi = CW_MAX(ohi, oy);
         if (dither && !per_pixel) {
           /* each instance crosses each band at its own point (inst_hash), over its own share of the band, and over
