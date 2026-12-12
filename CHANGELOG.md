@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.3 (2026-12-12)
+
+### Changed
+
+- **Objects kept on the drawn ground update faster** (`cw_terrain_follow`, and scatter's ground offsets): points in the same finest terrain patch share one level-of-detail lookup within a camera update or worker job; each point still gets its own height and morph. The follower update for 768 batches of eight nearby instances fell from 756 to 572 microseconds.
+
+### Fixed
+
+- **A native build with `CW_WGPU=OFF` compiles and links again** (shadows, water and scene warm-up). Carts still ship with both GL and WebGPU.
+
 ## v0.127.2 (2026-12-12)
 
 ### Fixed
