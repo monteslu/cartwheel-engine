@@ -449,9 +449,27 @@ float cw__terrain_drawn_m(const cw_terrain *t, t3_vec3 cam, float fx, float fz, 
   return tr_height_m(t, 0) + surface_q(t, c, l, fx, fz, &moved) * t->sy;
 }
 
-float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz) {
+/* Every point in a finest-grid patch takes the same path through level_at:
+ * its ancestors cover power-of-two multiples of that patch. Cache only
+ * the level. The triangle and its morph still depend on the exact point. */
+static int follow_level(const cw_terrain *t, const float cam[3], float fx, float fz, tr_level_cache *levels) {
+  if (!levels || fx < 0 || fz < 0 || fx >= (float)t->def.size_x || fz >= (float)t->def.size_z)
+    return level_at(t, cam, fx, fz);
+  float grid = (float)t->def.grid_quads;
+  uint32_t x = (uint32_t)(fx / grid), z = (uint32_t)(fz / grid);
+  /* At most 1024 x 1024 patches. Keep the full index above the low byte
+   * so collisions only evict an entry. Zero denotes an empty slot. */
+  uint32_t key = 1 + z * (uint32_t)t->lnx[0] + x;
+  uint32_t *slot = &levels->slots[key % CW_ARRAY_LEN(levels->slots)];
+  if ((*slot >> 8) == key) return (int)(*slot & 255);
+  int l = level_at(t, cam, fx, fz);
+  *slot = (key << 8) | (uint32_t)l;
+  return l;
+}
+
+float cw__terrain_lod_offset(const cw_terrain *t, t3_vec3 cam, float fx, float fz, tr_level_cache *levels) {
   float c[3] = { cam.x, cam.y, cam.z };
-  int l = level_at(t, c, fx, fz);
+  int l = follow_level(t, c, fx, fz, levels);
   bool moved = false;
   float q = surface_q(t, c, l, fx, fz, &moved);
   if (l == 0 && !moved) return 0; /* the finest level, unmorphed: the samples' own triangles */
@@ -471,7 +489,7 @@ float cw_terrain_drawn_height_at(cw_terrain *t, float x, float z) {
 
 /* ── objects kept on the drawn ground ───────────────────────────────── */
 
-static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore);
+static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore, tr_level_cache *levels);
 
 void cw_terrain_follow(cw_terrain *t, t3_object *o) {
   if (!t || !o) return;
@@ -482,7 +500,7 @@ void cw_terrain_follow(cw_terrain *t, t3_object *o) {
   /* Place just the new follower for the last camera. Revisiting the rest
    * here would re-pose every earlier instance for each batch added. */
   if (t->tree_dirty) cw__terrain_tree_rebuild(t);
-  follow_one(t, &t->follow.data[t->follow.count - 1], t->camera, false);
+  follow_one(t, &t->follow.data[t->follow.count - 1], t->camera, false, NULL);
 }
 
 void cw_terrain_unfollow(cw_terrain *t, t3_object *o) {
@@ -490,7 +508,7 @@ void cw_terrain_unfollow(cw_terrain *t, t3_object *o) {
   for (int i = 0; i < t->follow.count; i++) {
     tr_follow *f = &t->follow.data[i];
     if (f->o != o) continue;
-    follow_one(t, f, t->camera, true); /* back where its owner placed it */
+    follow_one(t, f, t->camera, true, NULL); /* back where its owner placed it */
     cw_free(f->st);
     t3_release(f->o);
     t->follow.data[i] = t->follow.data[--t->follow.count];
@@ -505,7 +523,7 @@ void cw__terrain_follow_free(cw_terrain *t) {
 
 /* the vertical offsets of n translations (stride floats apart, in the space whose world matrix is W) moved to the drawn
  * ground for cam; true when one changed */
-static bool follow_points(const cw_terrain *t, t3_vec3 cam, const t3_mat4 *W, float *tr, int stride, int n, float *st, bool restore) {
+static bool follow_points(const cw_terrain *t, t3_vec3 cam, const t3_mat4 *W, float *tr, int stride, int n, float *st, bool restore, tr_level_cache *levels) {
   t3_mat4 inv;
   t3_mat4_invert(&inv, W);
   /* world up in the local space (column 1 of the inverse: a vertical world offset as a local one) */
@@ -519,7 +537,7 @@ static bool follow_points(const cw_terrain *t, t3_vec3 cam, const t3_mat4 *W, fl
     if (tr[1] != st[2]) st[0] = 0;
     float b[3] = { tr[0] - st[0] * u[0], tr[1] - st[0] * u[1], tr[2] - st[0] * u[2] }; /* where it was placed */
     float px = w[0] * b[0] + w[4] * b[1] + w[8] * b[2] + w[12], pz = w[2] * b[0] + w[6] * b[1] + w[10] * b[2] + w[14];
-    float off = restore ? 0 : cw__terrain_lod_offset(t, cam, (px - ox) / sp, (pz - oz) / sp);
+    float off = restore ? 0 : cw__terrain_lod_offset(t, cam, (px - ox) / sp, (pz - oz) / sp, levels);
     if (off != st[0]) {
       float dv = off - st[0];
       tr[0] += dv * u[0], tr[1] += dv * u[1], tr[2] += dv * u[2];
@@ -530,7 +548,7 @@ static bool follow_points(const cw_terrain *t, t3_vec3 cam, const t3_mat4 *W, fl
   return changed;
 }
 
-static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore) {
+static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore, tr_level_cache *levels) {
   {
     t3_object *o = f->o;
     int n = o->type == T3_INSTANCED_MESH ? ((t3_instanced_mesh *)o)->count : 1;
@@ -542,7 +560,7 @@ static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore) {
     if (o->type == T3_INSTANCED_MESH) {
       t3_instanced_mesh *im = (t3_instanced_mesh *)o;
       t3_object_update_world_matrix(o, true, false);
-      if (im->count > 0 && follow_points(t, cam, &o->matrix_world, t3_attribute_f32(im->instance_matrix) + 12, 16, im->count, f->st, restore)) {
+      if (im->count > 0 && follow_points(t, cam, &o->matrix_world, t3_attribute_f32(im->instance_matrix) + 12, 16, im->count, f->st, restore, levels)) {
         im->instance_matrix->version++;
         t3_attribute_add_update_range(im->instance_matrix, 0, im->count);
       }
@@ -552,11 +570,13 @@ static void follow_one(cw_terrain *t, tr_follow *f, t3_vec3 cam, bool restore) {
         t3_object_update_world_matrix(o->parent, true, false);
         P = o->parent->matrix_world;
       }
-      follow_points(t, cam, &P, &o->position.x, 3, 1, f->st, restore);
+      follow_points(t, cam, &P, &o->position.x, 3, 1, f->st, restore, levels);
     }
   }
 }
 
 void cw__terrain_follow_update(cw_terrain *t, t3_vec3 cam) {
-  for (int i = 0; i < t->follow.count; i++) follow_one(t, &t->follow.data[i], cam, false);
+  if (!t->follow.count) return;
+  tr_level_cache levels = { 0 };
+  for (int i = 0; i < t->follow.count; i++) follow_one(t, &t->follow.data[i], cam, false, &levels);
 }

@@ -236,9 +236,45 @@ static void test_follow(void) {
   cw_terrain_destroy(t);
 }
 
+/* Two points in a patch share a level but not a height. Distant patches
+ * can land in the same slot. Compare both, including the sample exactly
+ * on each boundary, against a fresh tree walk. */
+static void test_level_cache(void) {
+  cw_terrain *t = make();
+  int grid = t->def.grid_quads;
+  int count = t->lnx[0] * t->lnz[0];
+  int mismatches = 0, different = 0;
+  for (int ci = 0; ci < NCAM; ci++) {
+    t3_vec3 cam = cam_at(t, ci, 0);
+    cw_terrain_update(t, cam, NULL);
+    tr_level_cache cache = { 0 };
+    int stride = (int)CW_ARRAY_LEN(cache.slots);
+    for (int i = 0; i < count; i++) {
+      float first = 0;
+      for (int j = i; j < count; j += stride) {
+        float x = (float)(j % t->lnx[0] * grid), z = (float)(j / t->lnx[0] * grid);
+        float samples[][2] = { { x, z }, { x + 1.75f, z + 0.5f }, { x + (float)grid - 0.01f, z + 3 }, { x + (float)grid, z } };
+        for (int k = 0; k < 4; k++) {
+          float fx = samples[k][0], fz = samples[k][1];
+          float ref = cw__terrain_lod_offset(t, cam, fx, fz, NULL);
+          if (cw__terrain_lod_offset(t, cam, fx, fz, &cache) != ref) mismatches++;
+          if (k == 1) {
+            if (i == j) first = ref;
+            else if (first != ref) different++;
+          }
+        }
+      }
+    }
+  }
+  CHECK(different > 0);
+  CHECK_EQ_INT(mismatches, 0);
+  cw_terrain_destroy(t);
+}
+
 static void test_cases(void) {
   test_drawn_height();
   test_follow();
+  test_level_cache();
 }
 
 /* (late: the control's switch, CW_TEST_TERRAIN_NO_FOLLOW, reaches a cart at frame 2) */
