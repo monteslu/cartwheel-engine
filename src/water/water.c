@@ -27,10 +27,10 @@
 #include "cartwheel/water.h"
 #include "water_internal.h"
 #include "render/ext_slots.h"
+#include "render/quality_internal.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
 #include "render/pipeline_wgpu.h"
-#include "render/quality_internal.h"
 #else
 static inline bool cw__wgpu_on(void) { return false; } /* a build without WebGPU never renders with it */
 #endif
