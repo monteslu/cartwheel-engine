@@ -6352,7 +6352,6 @@
   },
   {
     "name": "fog-volumetric",
-    "env": { "FOG_SHAFTS_IDLE": "1" },
     "app": "fog_shafts",
     "frames": 40,
     "maxGt16": 0.003,
@@ -6393,6 +6392,18 @@
       ]
     },
     "note": "volumetric fog (froxels): sun shafts through a cross-barred window with the bars in them, a spot light cone cut by a pillar, a FogVolume3D of noisy mist; the grid built with its own shadow tiles, temporal reprojection. Control: the same fog analytic (no shafts)"
+  },
+  {
+    "name": "fog-volumetric-idle",
+    "app": "fog_shafts",
+    "env": { "FOG_SHAFTS_IDLE": "1" },
+    "frames": 12,
+    "fields": ["vfog.active", "vfog.lights", "vfog.shadowed"],
+    "controlFrames": 12,
+    "controlEnv": { "FOG_SHAFTS_IDLE": "0" },
+    "expect": { "vfog.active": 1, "vfog.lights": 1, "vfog.shadowed": 1 },
+    "webgpu": { "vsGl": 0.003 },
+    "note": "Only the sun consumes a fog slot when the spot is idle. Control restores the spot."
   },
   {
     "name": "fog-volumetric-moving",
