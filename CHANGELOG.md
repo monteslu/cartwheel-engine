@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.4 (2026-12-13)
+
+### Fixed
+
+- **Large uploads no longer abort WebGPU on a scene change** (three.c v0.187.71): geometry, index, instance and culling data each went to the GPU queue as one write of any size, and a write of tens of MiB could abort in Dawn (seen on Vulkan when a game changed scenes and uploaded the new one's geometry at once). Each upload now goes in writes of 4 MiB at most, as the 2D renderer's stream already did; the buffers hold the same bytes.
+- **A light at zero energy no longer takes a volumetric fog slot** (`fog_energy`; `src/scene/render3d.c`): the fog lights a fixed number of lights, taken in tree order, and a shown light with energy 0 (a pooled ExplosionFlash waiting for its next blast) took one, so with enough of them idle a light later in the tree lit no fog. Checked every frame, so a light takes its slot again when its energy returns. Gate `fog-volumetric-idle` (samples/fog_shafts with the spot at energy 0: one fog light, the sun; its control restores the spot).
+
 ## v0.127.3 (2026-12-12)
 
 ### Changed
