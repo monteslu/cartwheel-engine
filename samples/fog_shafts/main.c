@@ -77,6 +77,8 @@ static void init(void *u) {
     cw_pipeline_split(cw_pipeline_of(cw_scene_app_tree()), cams, 4);
   }
 #endif
+  /* Reuse the room's spot so the idle case exercises the same surface shaders. */
+  if (getenv("FOG_SHAFTS_IDLE") && !strcmp(getenv("FOG_SHAFTS_IDLE"), "1")) cw_node_set(node("Room/Spot"), "energy", cw_val_float(0));
   hot = getenv("FOG_SHAFTS_HOT") ? (strcmp(getenv("FOG_SHAFTS_HOT"), "nan") == 0 ? 2 : 1) : 0;
   spot_pos = cw_node3d_position(node("Room/Spot"));
   cw_value sv;
