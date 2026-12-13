@@ -6352,6 +6352,7 @@
   },
   {
     "name": "fog-volumetric",
+    "env": { "FOG_SHAFTS_IDLE": "1" },
     "app": "fog_shafts",
     "frames": 40,
     "maxGt16": 0.003,

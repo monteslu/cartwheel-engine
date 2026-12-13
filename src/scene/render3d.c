@@ -1330,7 +1330,9 @@ static void light_pre_render(cw_node n, void *data, double alpha) {
       cw__lighting_csm_light(t, l->light, &cfg);
     }
   }
-  if (shown && l->fog_energy > 0) {
+  /* Idle pooled lights (e.g. ExplosionFlash) must leave the finite fog slots
+   * available for lights later in tree order. Recheck every frame on reuse. */
+  if (shown && l->fog_energy > 0 && l->light->intensity != 0) {
     void cw__vfog_push_light(cw_tree *t, const t3_light *l, int kind, bool shadow, float fog_energy); /* src/render/volumetric_fog.c */
     cw_tree *t = cw_node_tree(n);
     if (t) cw__vfog_push_light(t, l->light, l->kind, l->shadow, l->fog_energy);

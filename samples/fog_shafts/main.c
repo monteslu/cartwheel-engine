@@ -77,6 +77,15 @@ static void init(void *u) {
     cw_pipeline_split(cw_pipeline_of(cw_scene_app_tree()), cams, 4);
   }
 #endif
+  /* The fog-volumetric gate expects only the sun and the spot to count.
+   * A pool of idle lights used to fill all remaining slots. */
+  if (getenv("FOG_SHAFTS_IDLE")) {
+    for (int i = 0; i < 8; i++) {
+      cw_node light = cw_node_new("OmniLight3D", "Idle");
+      cw_node_set(light, "energy", cw_val_float(0));
+      cw_node_add_child(node("Room"), light);
+    }
+  }
   hot = getenv("FOG_SHAFTS_HOT") ? (strcmp(getenv("FOG_SHAFTS_HOT"), "nan") == 0 ? 2 : 1) : 0;
   spot_pos = cw_node3d_position(node("Room/Spot"));
   cw_value sv;
