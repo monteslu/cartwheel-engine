@@ -9,7 +9,7 @@
 set(CW_APP_VERSION "" CACHE STRING "the version in each cart's manifest (semver); empty: the app's git checkout's (tools/lib/app-version.mjs)")
 
 # ── cw_add_app(name SOURCES ... [ASSETS dir] [NET domain...] [PLUGINS dir] [NO_PLUGINS] [PROGRAMS table.txt...]
-#               [ART dir] [TITLE text] [DESCRIPTION text] [AUTHOR text] [VERSION semver] [CONTROLS token... | none]) ──
+#               [ART dir] [TITLE text] [DESCRIPTION text] [AUTHOR text] [VERSION semver] [CONTROLS token... | none] [PLAYERS n]) ──
 # Native: an executable. Cart: <name>.wasm packed into <name>.wasc (with the
 # asset directory) by wasmcart-pack, after the import audit. Every cart is
 # the dual GL + WebGPU one, and every app draws through the engine on both
@@ -25,6 +25,10 @@ set(CW_APP_VERSION "" CACHE STRING "the version in each cart's manifest (semver)
 # AUTHOR go in its manifest beside them. Without them, the app a project names
 # (`app` in project.cwproj) takes the project's `art` (a directory relative
 # to the project), `title`, `description` and `author` keys. Native builds do not use them.
+# PLAYERS <n> (1 to 4) is the manifest's `players`: the most pads the game
+# reads at the same time (a game that passes one pad between players is 1).
+# Without it, the app a project names takes the project's `players` key; with
+# neither, or with 1, the manifest has no `players` (a host reads that as 1).
 # The manifest's version is semver (1.4.2, 1.5.0-rc.1, 1.4.2-dev.g1a2b3c4),
 # worked out on every build (tools/cart-version.mjs, the rule in
 # tools/lib/app-version.mjs): VERSION, else CW_APP_VERSION, else the git
@@ -38,7 +42,7 @@ set(CW_APP_VERSION "" CACHE STRING "the version in each cart's manifest (semver)
 # Plugins (cmake/plugins.cmake): the runtime plugins of PLUGINS <dir>,
 # default <the calling directory>/plugins when it exists, are compiled in.
 function(cw_add_app name)
-  cmake_parse_arguments(A "NO_PLUGINS;QUIET_PLUGINS;NO_PROJECT_EDITOR" "ASSETS;PACK;PLUGINS;ART;TITLE;DESCRIPTION;AUTHOR;VERSION" "SOURCES;NET;PROGRAMS;CONTROLS" ${ARGN})
+  cmake_parse_arguments(A "NO_PLUGINS;QUIET_PLUGINS;NO_PROJECT_EDITOR" "ASSETS;PACK;PLUGINS;ART;TITLE;DESCRIPTION;AUTHOR;VERSION;PLAYERS" "SOURCES;NET;PROGRAMS;CONTROLS" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "cw_add_app(${name}): unknown arguments ${A_UNPARSED_ARGUMENTS} (every app is a dual GL + WebGPU cart: there is no opt-out)")
   endif()
@@ -64,6 +68,17 @@ function(cw_add_app name)
           cw__project_value(A_${_K} ${_k})
         endif()
       endforeach()
+      # the most pads the game reads at once (players = 4), when the call passes no PLAYERS
+      if(NOT DEFINED A_PLAYERS)
+        cw__project_value(A_PLAYERS players)
+      endif()
+    endif()
+  endif()
+  # the manifest's players (wasmcart SPEC: the most pads the game reads at the same time): a whole number, 1 to 4
+  if(DEFINED A_PLAYERS AND NOT "${A_PLAYERS}" STREQUAL "")
+    cw__check_players(_bad "${A_PLAYERS}")
+    if(_bad)
+      message(FATAL_ERROR "cw_add_app(${name}): players \"${A_PLAYERS}\" ${_bad}: PLAYERS (or `players` in project.cwproj) is the most pads the game reads at the same time, a whole number from 1 to 4")
     endif()
   endif()
   # the manifest's controls (wasmcart SPEC: the pad parts a host drawing on-screen controls shows; in a
@@ -347,6 +362,9 @@ function(cw_add_app name)
     if(A_AUTHOR)
       list(APPEND _meta --author "${A_AUTHOR}")
     endif()
+    if(DEFINED A_PLAYERS AND NOT "${A_PLAYERS}" STREQUAL "")
+      list(APPEND _meta --players ${A_PLAYERS}) # 1 leaves the field out (wasmcart-pack: a host reads none as 1)
+    endif()
     if(A_CONTROLS)
       list(APPEND _meta --controls "${A_CONTROLS}") # "none": an empty list (tools/cart-version.mjs writes it)
     endif()
@@ -427,6 +445,16 @@ function(cw__check_semver out v)
         endif()
       endforeach()
     endif()
+  endif()
+  set(${out} "${_why}" PARENT_SCOPE)
+endfunction()
+
+# cw__check_players(<out> <players>): empty when <players> is a whole number
+# from 1 to 4 (the manifest's `players`), else what is wrong with it
+function(cw__check_players out v)
+  set(_why "")
+  if(NOT v MATCHES "^[1-4]$")
+    set(_why "is not a whole number from 1 to 4")
   endif()
   set(${out} "${_why}" PARENT_SCOPE)
 endfunction()

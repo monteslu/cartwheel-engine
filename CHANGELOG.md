@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.128.0 (2026-12-14)
+
+### Added
+
+- **A cart says how many play at once** (`cw_add_app(... PLAYERS n)`, or `players = n` in `project.cwproj` for the app the project names; `cmake/app.cmake`): the manifest's `players`, the most pads the game reads at the same time, from 1 to 4. A game that passes one pad between players is 1. A launcher or a site reads it to offer a game to several people (play.wasmcart.org does for a value above 1). Without it, or with 1, the manifest has no `players` and a host reads that as one player; a value that is not a whole number from 1 to 4 stops the configure. The project templates carry a commented-out `players` key, and [Ship your game](docs/shipping.md) has a section on it. Test `tests/cart-players.mjs` (the rule, the project key, the configure, the pack tool, the built `shell_join` carts; its controls must fail).
+
 ## v0.127.5 (2026-12-14)
 
 ### Changed

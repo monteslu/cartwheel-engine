@@ -28,11 +28,12 @@ cw_add_app(texture_filtering SOURCES texture_filtering/main.c)
 # an image file's texture as colour (sRGB) or data, measured on screen: plain PNG, cw_res_texture_set_srgb, KTX2 sRGB / linear / default (cartwheel/resource.h)
 cw_add_app(texture_color SOURCES texture_color/main.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/texture_color/project/roots.txt)
 # the game shell's join screen opened during a match: seats added and dropped between rounds
-cw_add_app(shell_join SOURCES shell_join/main.c)
+# (PLAYERS: its four seats each read a pad at the same time, the manifest's `players`; tests/cart-players.mjs)
+cw_add_app(shell_join SOURCES shell_join/main.c PLAYERS 4)
 # a hex board game for people and CPUs: hex grids (cartwheel/hex.h), CPU seats on the join screen, CPUs pressing actions (cw_input_set_actions) recorded and replayed
 cw_add_app(hex_board SOURCES hex_board/main.c)
 # the same with two seats and a start that takes about 300 ms
-cw_add_app(shell_join_slow SOURCES shell_join/main.c)
+cw_add_app(shell_join_slow SOURCES shell_join/main.c PLAYERS 2)
 target_compile_definitions(shell_join_slow PRIVATE SHELL_JOIN_SEATS=2 SHELL_JOIN_START_WORK=300000000u)
 # the game's own items in the pause menu (restart, change colour) between Resume and Settings
 cw_add_app(shell_pause SOURCES shell_pause/main.c)

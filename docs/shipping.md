@@ -123,6 +123,19 @@ project's input map (the packed `project.cwproj` and the one beside
 game plays by touch alone); `cw_add_app(... CONTROLS ...)` does the same for an
 app without a project. The input guide (Touch controls) has the full mapping.
 
+## Declare how many play at once
+
+A launcher or a site reads the manifest's `players` to know how many pads a
+game takes: play.wasmcart.org offers a game to several people only when it
+is above 1. It is the most pads the game reads at the same time, from 1 to
+4: a split-screen race for four is 4, a two-seat versus game is 2, and a
+game that passes one pad between players (a hot seat) is 1. `players = 4` in
+`project.cwproj` sets it for the app the project names;
+`cw_add_app(... PLAYERS 4)` does the same for an app without a project.
+Without either, or with 1, the manifest has no `players` and a host reads
+that as one player. A value that is not a whole number from 1 to 4 stops the
+configure.
+
 ## Tag a release
 
 Releases come from CI on a `v*` tag: build each platform with its SDK,

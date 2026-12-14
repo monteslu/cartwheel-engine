@@ -24,3 +24,5 @@ export.cart.output = exports/cart
 # art = art
 # description = "What the game is, in a sentence or two."
 # author = "Your Name"
+# the most pads the game reads at the same time, 1 to 4 (a game that passes one pad between players is 1)
+# players = 2
