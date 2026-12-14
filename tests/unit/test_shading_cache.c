@@ -28,12 +28,7 @@
 #include "cartwheel/shading.h"
 
 /* engine internals (src/render/shading.c, src/gi/reflection_probe.c) */
-typedef struct gi_tree gi_tree;
-gi_tree *cw__gi_tree(cw_tree *t);
-void cw__gi_tag(gi_tree *g, t3_object *o);
-unsigned long cw__gi_tag_decisions(void);
-void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc);
-unsigned long cw__gi_meshes_tagged(void);
+#include "../../src/gi/gi_internal.h"
 
 static void test_parts(void) {
   enum { N = 300 };
@@ -119,6 +114,29 @@ static void test_gi_tag(void) {
   for (size_t i = 0; i < CW_ARRAY_LEN(mats); i++) t3_release(mats[i]);
 }
 
+/* An engine water material keeps its own lighting on every preset.
+ * Exercise the same material switching quality while a probe is live. */
+static void test_gi_water(void) {
+  cw_tree *t = cw_tree_new();
+  gi_tree *g = cw__gi_tree(t);
+  cw_node_add_child(cw_tree_root(t), cw_node_new("ReflectionProbe3D", "Probe"));
+  CHECK(g->probes.count == 1);
+  t3_material *mat = t3_mesh_standard_material_new(0x808080);
+  t3_geometry *geo = t3_box_geometry_new(1, 1, 1, 1, 1, 1);
+  t3_mesh *mesh = t3_mesh_new(geo, mat);
+  const char *parts[] = { "water", "waterlow", "water" };
+  for (size_t i = 0; i < CW_ARRAY_LEN(parts); i++) {
+    t3_material_set_extension(mat, parts[i]);
+    cw__gi_tag(g, &mesh->base);
+    CHECK(cw_shading_has(mat, parts[i]) && !cw_shading_has(mat, "gi"));
+    CHECK(g->warned_mats == 0);
+  }
+  t3_release(mesh);
+  t3_release(geo);
+  t3_release(mat);
+  cw_tree_free(t);
+}
+
 static void test_gi_index(void) {
   cw_tree *t = cw_tree_new();
   gi_tree *g = cw__gi_tree(t);
@@ -166,4 +184,4 @@ static void test_gi_index(void) {
   t3_release(a), t3_release(b), t3_release(d);
 }
 
-CW_TEST_SUITE("shading_cache", { "parts", test_parts }, { "gi_tag", test_gi_tag }, { "gi_index", test_gi_index })
+CW_TEST_SUITE("shading_cache", { "parts", test_parts }, { "gi_tag", test_gi_tag }, { "gi_index", test_gi_index }, { "gi_water", test_gi_water })
