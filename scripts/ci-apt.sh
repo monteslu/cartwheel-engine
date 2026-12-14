@@ -22,6 +22,13 @@ printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Tim
   | sudo tee /etc/apt/apt.conf.d/80-ci-apt > /dev/null
 cached=$(find "$cache" -maxdepth 1 -name '*.deb' | wc -l)
 if [ "$cached" -gt 0 ]; then sudo cp "$cache"/*.deb /var/cache/apt/archives/; fi
+# Every dependency here ships in Ubuntu. Limit these two commands to the
+# runner's signed Ubuntu sources so an unavailable third-party feed cannot
+# break the build. Older images may still use the default sources.list.
+apt=(sudo apt-get)
+if [ -s /etc/apt/sources.list.d/ubuntu.sources ]; then
+  apt+=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+fi
 t0=$(date +%s)
 ok=0
 for i in 1 2 3; do
@@ -30,7 +37,7 @@ for i in 1 2 3; do
     printf 'http://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
   fi
   sudo dpkg --configure -a || true
-  if timeout 300 sudo apt-get update && timeout 600 sudo apt-get install -y --no-install-recommends "${pkgs[@]}"; then ok=1; break; fi
+  if timeout 300 "${apt[@]}" update && timeout 600 "${apt[@]}" install -y --no-install-recommends "${pkgs[@]}"; then ok=1; break; fi
   echo "ci-apt: try $i failed or ran out of time"
   sleep 10
 done
