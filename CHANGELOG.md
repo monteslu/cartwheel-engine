@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.127.5 (2026-12-14)
+
+### Changed
+
+- **Fewer first-draw stalls when new characters or expressions appear on WebGPU** (three.c v0.187.72): skinned meshes whose skeletons differ by a few bones now share one shader program, and morphed meshes share one whatever their vertex count, so a new rig or facial expression mesh no longer builds its own pipeline the first time it draws. In a four-player Street Toughs fight, new pipelines over the first fight fell from 31 to 10.
+
+### Fixed
+
+- **No false "unsupported material" error for water on Very Low with a reflection probe** (`src/gi/reflection_probe.c`): Water3D switches its material to the `waterlow` extension on the Very Low preset, and global illumination left it alone as it does `water`, but still logged it as a material it could not light. Test case `shading_cache/gi_water`.
+- CI installs its Ubuntu packages from the runner's Ubuntu sources only, so an unavailable third-party package feed no longer stops a build.
+
 ## v0.127.4 (2026-12-13)
 
 ### Fixed
