@@ -335,6 +335,18 @@ __attribute__((export_name("wc_render"))) void wc_render(void) {
     cw__perf_mark(CW_PERF_AUDIO);
   }
   audio.planned = false;
+  /* The player chose another Display resolution during this frame (cartwheel/quality.h): wc_info_t says the size
+   * the NEXT frame draws at. The host re-reads it after every wc_render and adopts the size (wasmcart SPEC.md
+   * "Resolution changes": a GPU cart's frame is its GL default framebuffer or WebGPU surface, and the host gives a
+   * GL cart a default framebuffer of the new size), and the engine takes it up at the start of that frame. */
+  if (p->window) {
+    int w, h;
+    cw__display_next_size(&w, &h);
+    if (info.width != (uint32_t)w || info.height != (uint32_t)h) {
+      info.width = (uint32_t)w;
+      info.height = (uint32_t)h;
+    }
+  }
 }
 
 /* ── assets: the cart's own bundle ─────────────────────────────────── */

@@ -65,6 +65,7 @@ export const LOCAL_ONLY = {
   'gpu-guard': 'tests the GPU guards against a real card (VRAM, kernel log)',
   'gpu-no-display': 'runs wasmcart-native',
   'quality-lock': 'Chromium and wasmcart-native',
+  'display-resolution': 'Chromium and romdev',
   'wcnative-pads': 'runs wasmcart-native',
   'gpu-cleanup': 'runs wasmcart-native',
   'pipeline-perf': 'GPU timings, and romdev and Chromium legs',

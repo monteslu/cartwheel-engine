@@ -10,6 +10,13 @@
  *                3 seconds of play (control CW_TEST_QUALITY_NO_JUMP: one rung every 150 frames)
  *   cycle        the graphics row steps through Very Low, Low, Medium, High, Ultra, Auto and back again
  *   upscaler     the Upscaler is the player's: every preset and Auto leave it, the preset's name stays, the save keeps it
+ *   display      Display resolution (CW_TEST_DISPLAY=1 offers it natively as a cart does):
+ *                Auto is the size the run starts at; 1080p and 1440p resize the output between two frames while the logical
+ *                size stays; no preset, Auto or Resolution changes it; every choice's save word keeps it and an older
+ *                engine's word reads as Auto; the graphics page asks before it keeps a larger size and goes back on
+ *                no, on ten seconds of silence and when it is closed (control CW_TEST_DISPLAY_NO_TRIAL: kept at
+ *                once); without CW_TEST_DISPLAY (a native window) it is not offered (control CW_TEST_DISPLAY=stuck:
+ *                the engine before it, whose output stays the host's size)
  *   restart      QUALITY_PHASE=1 saves 75% and Medium through the shell; QUALITY_PHASE=2 (a new process on the same
  *                CW_SAVE_FILE) must load both */
 #include <stdlib.h>
@@ -17,6 +24,7 @@
 
 #include "cartwheel/profile.h"
 #include "cartwheel/quality.h"
+#include "cartwheel/quality_menu.h"
 #include "cartwheel/shell.h"
 #define CW_TEST_SAVE cw_shell_save_region()
 #define CW_TEST_SAVE_SIZE cw_shell_save_region_size()
@@ -236,6 +244,194 @@ static void test_upscaler(void) {
   cw_quality_set(CW_QUALITY_HIGH, true);
 }
 
+/* Display resolution. The suite's design size is 64x64 at a render scale of 8, so Auto (what the
+ * run starts at) is 512x512 and 1080p is 1080x1080. */
+static bool display_case(void) { return timed() && !phase() && getenv("CW_TEST_DISPLAY") != NULL; }
+static bool label_of_display(const char *want) {
+  bool ok = !strcmp(cw_gfx_value_label(CW_GFX_DISPLAY), want);
+  if (!ok) cw_error("display label %s, expected %s", cw_gfx_value_label(CW_GFX_DISPLAY), want);
+  return ok;
+}
+static void test_display(void) {
+  if (!timed() || phase()) return;
+  if (!getenv("CW_TEST_DISPLAY")) { /* a native window: the window is the output, nothing to choose */
+    CHECK(!cw_gfx_offered(CW_GFX_DISPLAY));
+    CHECK_EQ_INT(cw_gfx_value_count(CW_GFX_DISPLAY), 1);
+    cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_1440);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_AUTO);
+    CHECK(cw_gfx_offered(CW_GFX_RESOLUTION) && cw_gfx_offered(CW_GFX_UPSCALER));
+    for (int i = 0; i < cw_gfx_count(); i++) CHECK(strcmp(cw_gfx_name(i), "Display resolution") != 0); /* not in the list */
+    return;
+  }
+  CHECK(cw_gfx_offered(CW_GFX_DISPLAY));
+  CHECK_EQ_INT(cw_gfx_value_count(CW_GFX_DISPLAY), 5);
+  CHECK(!strcmp(cw_gfx_name(CW_GFX_DISPLAY), "Display resolution"));
+  CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_AUTO);
+  CHECK(label_of_display("Auto  512x512"));
+  cw_quality_set(CW_QUALITY_HIGH, true);
+  cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_1440);
+  CHECK(label_is("High")); /* the output's size alone is no Custom */
+  CHECK(label_of_display("1440x1440"));
+  /* every preset, Auto and a Custom choice keep it, in the settings and through the save word (three bits: 13-15
+   * under Auto, 9-11 otherwise): each value is put into a word and restored, then set and read back from the word */
+  for (int c = 0; c < CW_QUALITY_COUNT + 2; c++) {
+    if (c < CW_QUALITY_COUNT) cw_quality_set((cw_quality)c, true);
+    else if (c == CW_QUALITY_COUNT) {
+      cw_quality_set(CW_QUALITY_ULTRA, true);
+      cw_quality_cycle(); /* Auto */
+      CHECK(label_is("Auto"));
+    } else {
+      cw_quality_set(CW_QUALITY_HIGH, true);
+      cw_gfx_set(CW_GFX_SSAO, CW_GFX_SSAO_OFF);
+      cw_gfx_set(CW_GFX_SHADOWS, CW_GFX_SHADOWS_MINIMAL);
+      CHECK(label_is("Custom"));
+    }
+    cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_75);
+    cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_FSR1);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1440); /* no preset, Auto or setting moved it */
+    char was[16];
+    snprintf(was, sizeof was, "%s", cw_quality_label());
+    int shift = c == CW_QUALITY_COUNT ? 13 : 9;
+    uint32_t base = cw_quality_saved() & ~(7u << shift);
+    FOLD(base);
+    for (int v = 0; v < 5; v++) {
+      cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
+      cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_BICUBIC);
+      cw_quality_restore(base | (uint32_t)v << shift);
+      CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), v);
+      CHECK_EQ_INT(cw_quality_saved() >> shift & 7, v); /* and it is in the word again */
+      CHECK_EQ_INT(cw_gfx_get(CW_GFX_RESOLUTION), CW_GFX_RES_75);
+      CHECK_EQ_INT(cw_gfx_get(CW_GFX_UPSCALER), CW_GFX_UPSCALER_FSR1);
+      CHECK(label_is(was));
+      /* set by the game or a tool (cw_gfx_set): in the word at once */
+      cw_gfx_set(CW_GFX_DISPLAY, (v + 2) % 5);
+      CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), (v + 2) % 5);
+      CHECK_EQ_INT(cw_quality_saved() >> shift & 7, (v + 2) % 5);
+    }
+    cw_quality_restore(base | (uint32_t)CW_GFX_DISPLAY_1440 << shift);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1440);
+    cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
+    cw_gfx_set(CW_GFX_UPSCALER, CW_GFX_UPSCALER_BICUBIC);
+  }
+  /* a word from an engine before the setting (High, 75%: 7 | 3 << 3 | 3 << 6) holds none: Auto */
+  cw_quality_restore(7u | 3u << 3 | 3u << 6);
+  CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_AUTO);
+  CHECK(label_is("High"));
+  /* The graphics page asks before it keeps a larger size (row 1 is Display resolution here; Auto is 512x512, so
+   * 720p is larger): the picture's size is the pick at once, the save word holds the size before until the player
+   * accepts, and back, ten seconds of no answer or closing the page go back to it. A smaller size is kept at once. */
+  {
+    void cw__quality_menu_trial_tick(float seconds);
+    cw_quality_set(CW_QUALITY_HIGH, true);
+    cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
+    cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_AUTO);
+    cw_quality_menu_open();
+    cw_quality_menu_input(1, 0, false, false); /* down to the row */
+    cw_quality_menu_input(0, 1, false, false); /* right: 720p, on trial */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_AUTO); /* not kept yet */
+    CHECK(!cw_quality_menu_changed());
+    cw_quality_menu_input(1, 0, false, false); /* up and down do nothing under the question */
+    cw_quality_menu_input(0, 0, true, false);  /* accept: keep */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_720);
+    CHECK(cw_quality_menu_changed() && cw_quality_menu_is_open());
+    cw_quality_menu_input(0, 1, false, false); /* 1080p on trial */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1080);
+    cw_quality_menu_input(0, 0, false, true);  /* back: the size before, the page stays open */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_720);
+    CHECK(cw_quality_menu_is_open());
+    cw_quality_menu_input(0, 1, false, false); /* 1080p on trial again: nobody answers */
+    cw__quality_menu_trial_tick(9.0f);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1080);
+    cw__quality_menu_trial_tick(2.0f);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    cw_quality_menu_input(0, 1, false, false); /* on trial, then two more to the right under the question: 2160p */
+    cw_quality_menu_input(0, 1, false, false);
+    cw_quality_menu_input(0, 1, false, false);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_2160);
+    CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_720);
+    cw_quality_menu_close();                   /* the game closed the page under the question */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    cw_quality_menu_open();
+    cw_quality_menu_input(1, 0, false, false);
+    cw_quality_menu_input(0, -1, false, false); /* left: Auto, fewer pixels, kept at once and no question */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_AUTO);
+    CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_AUTO);
+    cw_quality_menu_input(1, 0, false, false); /* so down moves on to Resolution */
+    cw_quality_menu_input(0, -1, false, false);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_RESOLUTION), CW_GFX_RES_85);
+    cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
+    cw_quality_menu_close();
+  }
+  /* Auto under the question: a size on trial that costs too much takes Auto down its ladder, and going back puts Auto
+   * where it was (a frame-timed Auto never climbs back by itself); a kept larger size keeps the rung it reached, and
+   * a kept smaller one starts Auto from the top again, as a run does */
+  {
+    cw_quality_set(CW_QUALITY_ULTRA, true);
+    cw_quality_cycle(); /* Auto, on its top rung (High) */
+    CHECK(label_is("Auto"));
+    cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_720);
+    cw_quality_menu_open();
+    cw_quality_menu_input(1, 0, false, false);
+    cw_quality_menu_input(0, 1, false, false); /* 1080p on trial */
+    cw_free(cw_debug_run("quality rung 4"));   /* what Auto does over budget: Low */
+    CHECK_EQ_INT(cw_quality_get(), CW_QUALITY_LOW);
+    cw_quality_menu_input(0, 0, false, true);  /* go back */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    CHECK_EQ_INT(cw_quality_get(), CW_QUALITY_HIGH);
+    CHECK(label_is("Auto"));
+    cw_quality_menu_input(0, 1, false, false); /* on trial again, and kept this time */
+    cw_free(cw_debug_run("quality rung 4"));
+    cw_quality_menu_input(0, 0, true, false);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1080);
+    CHECK_EQ_INT(cw_quality_get(), CW_QUALITY_LOW);
+    cw_quality_menu_input(0, -1, false, false); /* 720p: fewer pixels, kept at once */
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_720);
+    CHECK_EQ_INT(cw_quality_get(), CW_QUALITY_HIGH);
+    CHECK(label_is("Auto"));
+    cw_quality_menu_close();
+    cw_quality_set(CW_QUALITY_HIGH, true);
+    cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_AUTO);
+  }
+  /* the step wraps: Auto, 720p, 1080p, 1440p, 2160p, Auto */
+  for (int v = 1; v <= 5; v++) {
+    cw_gfx_step(CW_GFX_DISPLAY, 1);
+    CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), v % 5);
+  }
+  /* a scope caps nothing of it (its id is outside the list a cap array covers), and the list did not grow */
+  CHECK(CW_GFX_DISPLAY >= CW_GFX_ENGINE_COUNT + CW_GFX_MAX_LEVERS);
+  for (int i = 0; i < cw_gfx_count(); i++) CHECK(strcmp(cw_gfx_name(i), "Display resolution") != 0);
+  cw_gfx_set(CW_GFX_DISPLAY, CW_GFX_DISPLAY_1080);
+  int8_t caps[CW_GFX_ENGINE_COUNT] = { 0 };
+  CHECK(cw_quality_scope_push("t", caps));
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1080);
+  cw_quality_scope_pop();
+  cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_100);
+  CHECK(label_of_display("1080x1080"));
+  /* the output is still the host's size in this frame: it changes between two frames (cw_test_late checks it) */
+  int w0, h0;
+  cw_drawable_size(&w0, &h0);
+  CHECK_EQ_INT(w0, 512);
+  CHECK_EQ_INT(h0, 512);
+}
+/* frame 2: the output took the 1080 lines test_display left chosen, and the logical size did not move */
+void cw_test_late(void) {
+  if (!display_case()) return;
+  int before = cw_test_failed, w, h, lw, lh;
+  cw_drawable_size(&w, &h);
+  cw_window_size(&lw, &lh);
+  CHECK_EQ_INT(w, 1080);
+  CHECK_EQ_INT(h, 1080);
+  CHECK_EQ_INT(lw, 64);
+  CHECK_EQ_INT(lh, 64);
+  CHECK(!strcmp(cw_gfx_value_label(CW_GFX_RESOLUTION), "100%  1080x1080"));
+  CHECK_EQ_INT(cw_gfx_get(CW_GFX_DISPLAY), CW_GFX_DISPLAY_1080);
+  CHECK_EQ_INT(cw_quality_saved() >> 9 & 7, CW_GFX_DISPLAY_1080);
+  cw_info("quality.display_output: %s (%dx%d output, %dx%d logical)", cw_test_failed == before ? "ok" : "FAILED", w, h, lw, lh);
+}
+
 static void test_restart(void) {
   if (!timed() || !phase()) return;
   cw_shell_init(&(cw_shell_desc){ .title = "t", .max_players = 1 });
@@ -252,4 +448,4 @@ static void test_restart(void) {
 }
 
 CW_TEST_SUITE("quality", { "resolution", test_resolution }, { "save_compat", test_save_compat }, { "levers", test_levers },
-              { "auto_jump", test_auto_jump }, { "cycle", test_cycle }, { "upscaler", test_upscaler }, { "restart", test_restart })
+              { "auto_jump", test_auto_jump }, { "cycle", test_cycle }, { "upscaler", test_upscaler }, { "display", test_display }, { "restart", test_restart })

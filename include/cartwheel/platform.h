@@ -146,6 +146,10 @@ typedef struct cw_app_desc {
    * (a test's pixels never depend on the host) auto outputs 1080 lines:
    * 1080 / height when height < 1080, else 1.
    *
+   * In a cart the player can replace all of this with a number of lines
+   * (the Display resolution graphics setting, cartwheel/quality.h: 720p,
+   * 1080p, 1440p, 2160p); its Auto is the size described here.
+   *
    * > 0 is fixed and wins over a host preference too: an app that sets it
    * depends on the pixel count (a benchmark timing a size, a test reading
    * back W x H, the editor), so the host's preference never clamps it; the

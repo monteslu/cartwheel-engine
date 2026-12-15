@@ -3,9 +3,10 @@
  *
  * One row per choice: the preset (Very Low, Low, Medium, High, Ultra, Auto, or Custom
  * once a setting was changed on its own), then every setting of
- * cartwheel/quality.h (resolution with the pixel size it renders at,
- * ambient occlusion, shadows, anti-aliasing, effects detail), then the
- * game's own levers (cw_quality_lever_add), then Back.
+ * cartwheel/quality.h that is offered on this run (Display resolution first,
+ * in a cart: the output's size; resolution with the pixel size it renders
+ * at, ambient occlusion, shadows, anti-aliasing, effects detail, upscaler),
+ * then the game's own levers (cw_quality_lever_add), then Back.
  *
  *   // from the pause menu's "Graphics" entry (render-only: update, not the simulation)
  *   cw_quality_menu_open();
@@ -22,7 +23,11 @@
  * with its own input mapping drives it with cw_quality_menu_input instead.
  *
  * Every change applies at once (cw_quality_* settings); none reaches the
- * simulation. */
+ * simulation. A Display resolution with more pixels than the one in use is
+ * asked about first: the picture takes the size, the hint line becomes "Keep
+ * 2560x1440?" with a ten second countdown, accept keeps it and back (or no
+ * answer, or cw_quality_menu_close) goes back to the size before; until then
+ * up and down do nothing and cw_quality_saved holds the size before. */
 #ifndef CW_QUALITY_MENU_H
 #define CW_QUALITY_MENU_H
 

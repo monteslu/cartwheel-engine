@@ -356,17 +356,17 @@ static void open_pad(int device_index) {
  * (pixel_scale centres it with bars when the output is not a multiple) */
 static int32_t view_dbg[6];
 
-void cw__resolve_scale(void) {
-  cw_platform *p = &cw__plat;
+/* The frame of a logical size lw x lh: its scale (pixels per logical unit) and its size in pixels, for a chosen
+ * number of lines (the Display resolution setting; 0: none chosen). *fit says the host's preference sized it.
+ * Reads the app and the host's preference and writes nothing else: the settings page asks it for the sizes of
+ * values that are not in use (cw__display_size_for) while the frame's jobs read the platform's own. */
+static float frame_for(int lines, int lw, int lh, int *w, int *h, bool *fit_out) {
+  const cw_platform *p = &cw__plat;
   float s = p->app.render_scale;
 #if !CW_CART
   const char *env = getenv("CW_RENDER_SCALE");
   if (env && *env) s = strtof(env, NULL);
 #endif
-  /* the logical size: the design size, or under cw_app_desc.fit the host
-   * preference's aspect within the app's bounds */
-  cw_fit_logical_size(&p->app, p->host_pref_w, p->host_pref_h, &p->fit_w, &p->fit_h);
-  const int lw = p->fit_w, lh = p->fit_h;
   /* auto with a host preference (a cart, cw_app_desc.render_scale): the
    * largest scale whose frame fits the preferred size, so the host's 540, 720
    * or 1080 lines are the frame's lines for a game of the host's aspect, and a
@@ -375,7 +375,13 @@ void cw__resolve_scale(void) {
    * the frame IS the preference) and never declares a frame larger than the
    * host asked for */
   bool fit = !(s > 0) && (p->host_pref_w > 0 || p->host_pref_h > 0);
-  if (fit) {
+  /* the player's Display resolution (cartwheel/quality.h): that many lines whatever the host prefers or the app's
+   * scale says, the width from the logical size's aspect (the host's under a fit mode, else the design's) */
+  bool chosen = lines > 0 && cw__display_offered();
+  if (chosen) {
+    fit = false;
+    s = (float)lines / (float)lh;
+  } else if (fit) {
     float sw = p->host_pref_w > 0 ? (float)p->host_pref_w / (float)lw : 1e9f;
     float sh = p->host_pref_h > 0 ? (float)p->host_pref_h / (float)lh : 1e9f;
     s = CW_MIN(sw, sh);
@@ -384,16 +390,39 @@ void cw__resolve_scale(void) {
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(SDL_VIDEO_DRIVER_UIKIT))
   s = 1; /* a phone's window is the screen: its density is the scale */
 #endif
-  if (s > 8) s = 8;
+  if (s > 8 && !chosen) s = 8; /* a chosen Display resolution is its lines whatever the design size */
+  int pw = CW_MAX(1, (int)lroundf((float)lw * s)), ph = CW_MAX(1, (int)lroundf((float)lh * s));
+  if (chosen) {
+    /* never a frame the GPU cannot hold in one texture (2160 lines of a 21:9 picture are 5040 across, past a
+     * device whose limit is 4096): the largest of that shape which fits */
+    int max = cw__display_max_side();
+    if (max > 0 && (pw > max || ph > max)) {
+      s *= CW_MIN((float)max / (float)pw, (float)max / (float)ph);
+      pw = CW_CLAMP((int)floorf((float)lw * s), 1, max);
+      ph = CW_CLAMP((int)floorf((float)lh * s), 1, max);
+    }
+    pw -= pw & 1 && pw > 1; /* an even width, as every standard size has (odd from a rounded aspect only) */
+  }
+  if (fit) { /* rounding never takes a side past the preference */
+    if (p->host_pref_w > 0) pw = CW_MIN(pw, p->host_pref_w);
+    if (p->host_pref_h > 0) ph = CW_MIN(ph, p->host_pref_h);
+  }
+  *w = pw, *h = ph;
+  if (fit_out) *fit_out = fit;
+  return s;
+}
+
+void cw__resolve_scale(void) {
+  cw_platform *p = &cw__plat;
+  /* the logical size: the design size, or under cw_app_desc.fit the host
+   * preference's aspect within the app's bounds */
+  cw_fit_logical_size(&p->app, p->host_pref_w, p->host_pref_h, &p->fit_w, &p->fit_h);
+  const int lw = p->fit_w, lh = p->fit_h;
+  bool fit = false;
+  float s = frame_for(p->display_lines, lw, lh, &p->px_w, &p->px_h, &fit);
   p->scale = s;
   p->scale_pts = s;
   p->dpi = 1;
-  p->px_w = CW_MAX(1, (int)lroundf((float)lw * s));
-  p->px_h = CW_MAX(1, (int)lroundf((float)lh * s));
-  if (fit) { /* rounding never takes a side past the preference */
-    if (p->host_pref_w > 0) p->px_w = CW_MIN(p->px_w, p->host_pref_w);
-    if (p->host_pref_h > 0) p->px_h = CW_MIN(p->px_h, p->host_pref_h);
-  }
   /* pixel_scale and crisp UI (cw_app_desc.pixel_scale, ui_min_lines) */
   int n = p->app.pixel_scale, floor_lines = p->app.ui_min_lines;
 #if !CW_CART
@@ -472,6 +501,177 @@ static void pixel_layout(int w, int h) {
   }
 }
 
+/* ── the Display resolution setting (cartwheel/quality.h) ─────────────
+ *
+ * A cart's output is its own to size (wasmcart SPEC.md "Resolution changes"): the host's preferred size is where
+ * it starts, and the player's choice of lines replaces it. Natively the window (or the screen, fullscreen) is the
+ * output, so nothing is offered; nor in a deterministic run (its size is fixed), nor for an app whose picture is a
+ * fixed pixel size the host scales (pixel_scale, ui_min_lines). */
+/* CW_TEST_DISPLAY (tests/quality-unit.mjs natively, where it is read at init; tests/display-resolution.mjs in a
+ * cart, a gate switch its host delivers at frame 2): 1 = offer the setting natively as a cart does, the window
+ * standing in for the cart's frame; stuck = offer it and never resize (the engine before the setting: the output
+ * stays the host's size whatever the player picks), the gates' control */
+static int display_test(void) {
+#if CW_CART
+  const char *e = cw_test_env("CW_TEST_DISPLAY");
+#else
+  const char *e = getenv("CW_TEST_DISPLAY");
+#endif
+  return !e || !*e ? 0 : !strcmp(e, "stuck") ? 2 : atoi(e) > 0;
+}
+/* the host did not follow a size change (display_verify): nothing is offered for the rest of the run */
+static bool display_refused;
+static bool display_pending;                   /* a size change waits for the frame's end */
+static int display_verify_w, display_verify_h; /* a size change the next frame checks the host followed (0: none) */
+bool cw__display_offered(void) {
+  cw_platform *p = &cw__plat;
+#if !CW_CART
+  if (!display_test()) return false;
+#endif
+  if (display_refused) return false;
+  return !p->deterministic_run && p->app.pixel_scale <= 1 && p->app.ui_min_lines <= 0;
+}
+/* The largest side of a frame this GPU holds in one 2D texture, 0 before the device exists (WebGPU: the device's
+ * maxTextureDimension2D; GL: GL_MAX_TEXTURE_SIZE, read once). */
+int cw__display_max_side(void) {
+  static int gl_max;
+  if (!cw__plat.window) return 0;
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) return cw__display_wgpu_max_side();
+  if (!gl_max) {
+    GLint v = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &v);
+    gl_max = v > 0 ? (int)v : 4096;
+  }
+  return gl_max;
+}
+/* the output a number of lines gives (0: the host's preferred size, as the run would start), for the setting's
+ * label and the page's question. Computed aside: the platform's own size is not touched. */
+void cw__display_size_for(int lines, int *w, int *h);
+void cw__display_size_for(int lines, int *w, int *h) {
+  const cw_platform *p = &cw__plat;
+  int lw = p->fit_w > 0 ? p->fit_w : p->app.width, lh = p->fit_h > 0 ? p->fit_h : p->app.height;
+  frame_for(lines, CW_MAX(1, lw), CW_MAX(1, lh), w, h, NULL);
+}
+/* cw.display: the lines chosen (0: the host's size), and 1 once a host refused a size change */
+static int32_t display_dbg[2];
+void (*cw__display_refused_hook)(void);        /* quality.c: the setting is back on Auto */
+void cw__display_lines_apply(int lines) {
+  cw_platform *p = &cw__plat;
+  if (lines < 0) lines = 0;
+  if (lines == p->display_lines) return;
+  if (display_test() == 2) return; /* the control */
+  p->display_lines = lines;
+  display_dbg[0] = lines;
+  /* before the window exists (a saved choice restored in init runs after it; this is a tool or a test setting it
+   * early) the first resolve takes it; after, the size changes between two frames (cw__display_apply_pending) */
+  if (p->window) display_pending = true;
+  else if (p->scale > 0) cw__resolve_scale();
+}
+static void set_window_px(int w, int h);
+/* The size the next frame will have: the output's, or the one a pending Display resolution change gives. A cart
+ * writes it into wc_info_t at the end of wc_render (cart.c), so the host has resized the frame it hands the cart
+ * (its GL redirect framebuffer, its canvas) before the frame that draws at it. Nothing of the platform changes
+ * here: jobs still running for the frame just drawn read the size it was drawn at. */
+void cw__display_next_size(int *w, int *h) {
+  const cw_platform *p = &cw__plat;
+  *w = p->px_w, *h = p->px_h;
+  if (display_pending && p->window) cw__display_size_for(p->display_lines, w, h);
+}
+
+/* The start of a frame, where a resized native window is taken up too: the output takes the size the setting now
+ * gives (the host adopted it after the last wc_render). The logical size stays; the scale changes with it, so the
+ * app sees a CW_EVENT_RESIZE of the same logical size and every target sized from the output follows. */
+bool cw__display_apply_pending(void) {
+  cw_platform *p = &cw__plat;
+  if (!display_pending) return false;
+  display_pending = false;
+  int ow = p->px_w, oh = p->px_h;
+  cw__resolve_scale();
+  if (!p->window || (p->px_w == ow && p->px_h == oh)) return false;
+  SDL_SetWindowSize(p->window, p->px_w, p->px_h);
+  set_window_px(p->px_w, p->px_h);
+  cw_event e = { .type = CW_EVENT_RESIZE };
+  e.size.w = p->win_w;
+  e.size.h = p->win_h;
+  emit(&e);
+  cw_info("display: %dx%d", p->px_w, p->px_h);
+  display_verify_w = p->px_w, display_verify_h = p->px_h;
+  return true;
+}
+
+#if CW_CART
+/* GL: does the default framebuffer hold a pixel at the far corner of a w x h frame? That one pixel is cleared
+ * through the scissor to a known colour and read back, twice with two colours; a framebuffer that ends before it
+ * leaves the read untouched (WebGL) or undefined (never both colours in turn). The scissor, the colour mask and
+ * the framebuffer binding are read first and put back (the 2D renderer and three.c keep both across frames); the
+ * clear colour is every clear's own. */
+#ifndef GL_SCISSOR_BOX
+#define GL_SCISSOR_BOX 0x0C10
+#endif
+#ifndef GL_COLOR_WRITEMASK
+#define GL_COLOR_WRITEMASK 0x0C23
+#endif
+#ifndef GL_FRAMEBUFFER_BINDING
+#define GL_FRAMEBUFFER_BINDING 0x8CA6
+#endif
+static bool gl_frame_holds(int w, int h) {
+  static const unsigned char probe[2][3] = { { 51, 102, 204 }, { 204, 51, 102 } };
+  GLint scissor[4] = { 0 }, box[4] = { 0 }, mask[4] = { 1, 1, 1, 1 }, fb[4] = { 0 };
+  glGetIntegerv(GL_SCISSOR_TEST, scissor);
+  glGetIntegerv(GL_SCISSOR_BOX, box);
+  glGetIntegerv(GL_COLOR_WRITEMASK, mask);
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(w - 1, h - 1, 1, 1);
+  glColorMask(1, 1, 1, 1);
+  bool ok = true;
+  for (int i = 0; i < 2 && ok; i++) {
+    unsigned char px[4] = { 0, 0, 0, 0 };
+    glClearColor((float)probe[i][0] / 255.0f, (float)probe[i][1] / 255.0f, (float)probe[i][2] / 255.0f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glReadPixels(w - 1, h - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (int c = 0; c < 3; c++) ok = ok && abs((int)px[c] - (int)probe[i][c]) <= 2;
+  }
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glScissor(box[0], box[1], box[2], box[3]);
+  if (!scissor[0]) glDisable(GL_SCISSOR_TEST);
+  glColorMask(mask[0] != 0, mask[1] != 0, mask[2] != 0, mask[3] != 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fb[0]);
+  return ok;
+}
+#endif
+
+/* The first frame after a size change, before anything draws: a GL host that did not give the cart a frame of the
+ * new size (a host from before wasmcart's GPU resize: its redirect framebuffer keeps its first size, and the
+ * picture would be a cropped corner) is found out, the output goes back to the host's size, and the setting is no
+ * longer offered on this run. A WebGPU cart configures its own surface, so its frame always has the size. */
+static void display_verify(void) {
+  if (!display_verify_w) return;
+  int w = display_verify_w, h = display_verify_h;
+  display_verify_w = display_verify_h = 0;
+  (void)w, (void)h;
+#if CW_CART
+  cw_platform *p = &cw__plat;
+  if (cw_gpu_backend() == CW_GPU_WEBGPU || !p->window || w != p->px_w || h != p->px_h) return;
+  if (gl_frame_holds(w, h)) return;
+  display_refused = true;
+  p->display_lines = 0;
+  display_dbg[0] = 0, display_dbg[1] = 1;
+  cw__resolve_scale();
+  SDL_SetWindowSize(p->window, p->px_w, p->px_h);
+  set_window_px(p->px_w, p->px_h);
+  cw_event e = { .type = CW_EVENT_RESIZE };
+  e.size.w = p->win_w;
+  e.size.h = p->win_h;
+  emit(&e);
+  cw_warn("display: this host kept a %dx%d frame when the game asked for %dx%d (wasmcart SPEC.md \"Resolution changes\", "
+          "GPU carts); Display resolution is not offered on it", p->px_w, p->px_h, w, h);
+  if (cw__display_refused_hook) cw__display_refused_hook();
+#endif
+}
+
 static bool render_scale_pending;
 void cw__render_scale_apply(float s) {
   cw_platform *p = &cw__plat;
@@ -522,6 +722,7 @@ bool cw__sdl_init(void) {
 #endif
   cw_debug_field("cw.loading", loading, CW_DBG_I32, 3);
   cw_debug_field("cw.view", view_dbg, CW_DBG_I32, 6);
+  cw_debug_field("cw.display", display_dbg, CW_DBG_I32, 2);
   cw__quality_init(); /* cartwheel/quality.h: High and fixed in a deterministic run */
   cw_debug_command("warmup_spread", "warmup_spread [1|0]: one warm-up step per frame (cw_app_desc.warmup)", cmd_warmup_spread);
   cw_debug_command("test_run", "test_run: warmup_spread 0 and quality lock, for a test host with a real clock", cmd_test_run);
@@ -881,6 +1082,8 @@ static void frame_body(double now) {
   p->frame_dt = dt;
   p->now = now - dbg.held;
   cw__perf_frame_begin();
+  cw__display_apply_pending(); /* a Display resolution picked in the last frame (a cart announced it at its end) */
+  display_verify();
   if (render_scale_pending) {
     if (p->px_w > 0 && p->px_h > 0) pixel_layout(p->px_w, p->px_h);
     render_scale_pending = false;

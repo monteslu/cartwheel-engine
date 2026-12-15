@@ -10,10 +10,11 @@
  *   player's alone: no preset sets it, Auto never changes it (a lower
  *   resolution and its upscaler are the player's choice), a preset with any resolution still
  *   shows the preset's name (High at 75% is "High", the resolution row says
- *   75%), and the save keeps both. The output's own size (a 720p window on a
- *   4K screen, a 4K display) is the host's: its window or display settings
- *   (RetroArch: Quick Menu > Core Options > Internal Resolution). The
- *   resolution row is the 3D scene's share of that output.
+ *   75%), and the save keeps both. The resolution row is the 3D scene's
+ *   share of the output, whose own size is the Display resolution's.
+ *
+ *   Display resolution (the output's size) is the player's alone in the same
+ *   way: Auto, 720p, 1080p, 1440p or 2160p. See "Display resolution" below.
  *
  * Each setting is something the player can pick on its own; a preset picks
  * them all:
@@ -48,6 +49,29 @@
  * stays at full resolution. At 100% neither filter runs. A game's own
  * cw_quality_scene_scale look always uses Bicubic. The engine never lowers
  * Resolution or turns FSR 1 on by itself: the player chooses both.
+ *
+ * Display resolution: the size of the picture the game hands its host, as a PC game's resolution list. Auto (the
+ * default) is the size the host prefers: a web player's own setting, RetroArch's Quick Menu > Core Options >
+ * Internal Resolution, 1080 lines where the host says nothing. 720p, 1080p, 1440p and 2160p are that many lines
+ * whatever the host prefers, the width from the picture's shape (the host's under cw_app_desc.fit, else the game's
+ * design size; 16:9 gives 1280x720, 1920x1080, 2560x1440, 3840x2160). It is offered in a cart only (cw_gfx_offered):
+ * a cart sizes its own frame at run time (wasmcart SPEC.md "Resolution changes": the GL default framebuffer or the
+ * WebGPU surface takes the new size between two frames, wc_info_t says so, and the host adopts it and scales the
+ * picture to its window). Natively the window, or the screen when fullscreen, is the output, so the setting has
+ * Auto alone and menus leave it out. Not offered in a deterministic run (a test's frame size is fixed) or for an
+ * app with pixel_scale or ui_min_lines (its picture has its own pixel size). The game's logical size does not
+ * change (cw_window_size, the 2D canvas, the UI's layout): only the pixels per unit do, so text and HUD get
+ * sharper, never smaller; the app gets a CW_EVENT_RESIZE. Resolution and the Upscaler apply on top (75% of 1440p).
+ * Like them it is the player's alone: no preset sets it, a preset's name stays, Auto never touches it, no scope
+ * caps it, and the save keeps it. A size is never larger than the GPU holds in one texture (2160 lines of a 21:9
+ * picture on a device limited to 4096 across become the largest frame of that shape that fits; the row shows the
+ * size it gives). The graphics page (cartwheel/quality_menu.h) asks before it keeps a larger size than the one in
+ * use: the picture changes at once, the page shows "Keep 2560x1440?" and goes back to the size before after ten
+ * seconds unless the player accepts, and the save word holds the size before until then. A size the device cannot
+ * draw (a black picture, a lost GPU, a dead page) is so never what the next run starts at. cw_gfx_set from a
+ * game's own menu or a tool keeps its value at once. Auto (the preset) after a change of size: going back from the
+ * question puts it on the rung it had (a size on trial may have taken it down, and a frame-timed Auto never climbs
+ * by itself), a kept larger size goes on from the rung it reached, a kept smaller one starts from the top again.
  *
  * Ambient occlusion: GTAO as the scene's PostProcess asks for it (On) or
  * none (Off); its sample count follows effects detail (1 slice of 4 steps on
@@ -230,7 +254,12 @@ typedef enum {
   CW_GFX_AA,         /* CW_GFX_AA_*: Off, FXAA, SMAA, Full */
   CW_GFX_EFFECTS,    /* a cw_quality: Very Low, Low, Medium, High, Ultra */
   CW_GFX_UPSCALER,   /* CW_GFX_UPSCALER_*: Bicubic, FSR 1 (how a Resolution under 100% is scaled up) */
-  CW_GFX_ENGINE_COUNT
+  CW_GFX_ENGINE_COUNT,
+  /* Display resolution, CW_GFX_DISPLAY_*: Auto, 720p, 1080p, 1440p, 2160p (a cart's output size). Its id is outside
+   * the listed settings (0 .. cw_gfx_count() - 1): no preset, Auto step or scope touches it and it is offered on
+   * some runs only, so a loop over the list never meets it and a scope's cap array has no entry for it. Every
+   * cw_gfx_* call below takes it by this id. */
+  CW_GFX_DISPLAY = 64
 } cw_gfx_setting;
 /* Each setting's values by name (cw_gfx_get, cw_gfx_set, scope caps): a value's number can move when one is added. */
 enum { CW_GFX_RES_50, CW_GFX_RES_60, CW_GFX_RES_67, CW_GFX_RES_75, CW_GFX_RES_85, CW_GFX_RES_100 };
@@ -238,13 +267,20 @@ enum { CW_GFX_SSAO_OFF, CW_GFX_SSAO_ON };
 enum { CW_GFX_SHADOWS_MINIMAL, CW_GFX_SHADOWS_LOW, CW_GFX_SHADOWS_MEDIUM, CW_GFX_SHADOWS_HIGH, CW_GFX_SHADOWS_ULTRA };
 enum { CW_GFX_AA_OFF, CW_GFX_AA_FXAA, CW_GFX_AA_SMAA, CW_GFX_AA_FULL };
 enum { CW_GFX_UPSCALER_BICUBIC, CW_GFX_UPSCALER_FSR1 };
+enum { CW_GFX_DISPLAY_AUTO, CW_GFX_DISPLAY_720, CW_GFX_DISPLAY_1080, CW_GFX_DISPLAY_1440, CW_GFX_DISPLAY_2160 };
 enum { CW_GFX_MAX_LEVERS = 4, CW_GFX_LEVER_MAX_VALUES = 4 };
 
 /* Settings shown: the engine's, then the game's levers (ids
- * CW_GFX_ENGINE_COUNT + i, in the order they were added). */
+ * CW_GFX_ENGINE_COUNT + i, in the order they were added). Display resolution
+ * (CW_GFX_DISPLAY) is not in this list: a menu puts its row first where
+ * cw_gfx_offered(CW_GFX_DISPLAY) (cartwheel/quality_menu.h does). */
 int cw_gfx_count(void);
 const char *cw_gfx_name(int s);        /* "Resolution", "Ambient occlusion", ... or the lever's name */
 int cw_gfx_value_count(int s);         /* how many values s has */
+/* s is a choice on this run: every listed setting always is; Display resolution (CW_GFX_DISPLAY) only in a cart,
+ * outside a deterministic run, on a host that resizes (a menu leaves it out elsewhere; cartwheel/quality_menu.h
+ * does). Where it is not offered it has one value, Auto, and setting it changes nothing. */
+bool cw_gfx_offered(int s);
 int cw_gfx_get(int s);                 /* its value now (an index) */
 /* its value as a menu shows it: "75%  1440x810", "On", "SMAA", ... */
 const char *cw_gfx_value_label(int s);
@@ -374,16 +410,18 @@ void cw_quality_cycle_back(void);
 const char *cw_quality_label(void);
 /* The render resolution as a graphics menu shows it: "<lines>p" of the
  * scene's render size (cw_render_size, the resolution setting applied),
- * e.g. "720p", "1080p". The output's size is the host's (RetroArch: Quick
- * Menu > Core Options > Internal Resolution). */
+ * e.g. "720p", "1080p". The output's size is the Display resolution's (in a
+ * cart; its Auto is the host's: RetroArch's Quick Menu > Core Options >
+ * Internal Resolution), natively the window's. */
 const char *cw_render_res_label(void);
 
 /* Save data: a word the game keeps in its save (0 = nothing to keep). It holds
  * the choice (a preset, Auto and the rung it reached, also when Auto is the
  * game's own default and has stepped down, or every setting of a Custom
- * choice, the game's levers too) and the Resolution with it;
+ * choice, the game's levers too) and the Resolution, the Upscaler and the
+ * Display resolution with it;
  * cw_quality_restore applies it (at init, after the save loaded and the
- * levers were added; not in a deterministic run). It takes 30 bits: keep
+ * levers were added; not in a deterministic run). It takes 31 bits: keep
  * four bytes. A word written by an older engine (a byte 1..4, an Auto or a
  * Custom word) still restores the choice it held. */
 uint32_t cw_quality_saved(void);

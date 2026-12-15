@@ -21,6 +21,9 @@
 /* the platform (src/platform): the scene's share of the output, and the output's size */
 void cw__render_scale_apply(float s);
 void cw__output_size(int *w, int *h);
+bool cw__display_offered(void);                         /* the Display resolution setting applies on this run */
+void cw__display_lines_apply(int lines);                /* the output's lines (0: the host's size) */
+void cw__display_size_for(int lines, int *w, int *h);   /* the output a number of lines gives */
 void cw__quality_menu_register(void); /* src/shell/quality_menu.c: its debug command */
 int cw__host_quality(void);           /* the host's preferred preset: wasmcart's preferred_quality, 0 none, 1 Very Low .. 5 Ultra */
 
@@ -30,9 +33,13 @@ static const float RES[] = { 0.5f, 0.6f, 2.0f / 3.0f, 0.75f, 0.85f, 1.0f };
 enum { RES_N = 6, RES_100 = CW_GFX_RES_100 };
 enum { SH_MIN = CW_GFX_SHADOWS_MINIMAL, SH_LOW, SH_MEDIUM, SH_HIGH, SH_ULTRA, SH_N };
 enum { AA_OFF = CW_GFX_AA_OFF, AA_FXAA, AA_SMAA, AA_FULL, AA_N };
+enum { DISP_N = CW_GFX_DISPLAY_2160 + 1 };
 static const int VALUES[CW_GFX_ENGINE_COUNT] = { RES_N, 2, SH_N, AA_N, CW_QUALITY_COUNT, CW_UPSCALE_COUNT };
 static const char *const SETTING_NAMES[CW_GFX_ENGINE_COUNT] = { "Resolution", "Ambient occlusion", "Shadows", "Anti-aliasing",
                                                                 "Effects detail", "Upscaler" };
+/* the Display resolution setting's lines (0: Auto, the host's preferred size) */
+static const int DISPLAY_LINES[DISP_N] = { 0, 720, 1080, 1440, 2160 };
+static const char *const DISPLAYS[DISP_N] = { "Auto", "720p", "1080p", "1440p", "2160p" };
 static const char *const NAMES[CW_QUALITY_COUNT] = { "Very Low", "Low", "Medium", "High", "Ultra" };
 static const char *const ONOFF[2] = { "Off", "On" };
 static const char *const SHADOWS[SH_N] = { "Minimal", "Low", "Medium", "High", "Ultra" };
@@ -111,6 +118,12 @@ static struct {
   int32_t mode;    /* cw.quality_mode */
   uint8_t v[CW_GFX_ENGINE_COUNT + CW_GFX_MAX_LEVERS];
   uint8_t user_res; /* the player's Resolution (a resolution rung of Auto draws below it) */
+  uint8_t display;  /* the player's Display resolution (CW_GFX_DISPLAY_*): outside v, which presets, Auto and scopes work on */
+  /* The Display resolution the save word carries: the choice, except while the graphics page tries a larger size
+   * (cw__quality_display_trial: the page asks the player to keep it and goes back when nobody answers). A size the
+   * device cannot draw, where the picture is black, the GPU is lost or the page dies, is then never what the next
+   * run starts at: until it is kept the word holds the size before. */
+  uint8_t display_kept;
   lever levers[CW_GFX_MAX_LEVERS];
   int n_levers;
   bool chosen;     /* the player (or a save) chose: the game's Auto default no longer applies */
@@ -167,6 +180,79 @@ static int ev(int s) {
 }
 
 static void cmd_quality(int argc, const char **argv, cw_reply *r);
+static void changed(void);
+/* the platform found the host does not resize (a GL host from before wasmcart's GPU resize): back on Auto */
+extern void (*cw__display_refused_hook)(void);
+static void display_refused(void) {
+  Q.display = Q.display_kept = CW_GFX_DISPLAY_AUTO;
+  changed();
+}
+/* The graphics page's trial of a Display resolution (src/shell/quality_menu.c). While on, a pick changes the output
+ * and not the kept choice; keep makes the pick the kept one, and turning the trial off without it goes back. */
+static bool display_trial;
+static void init_once(void);
+static void auto_start(int rung);
+static void set_rung(int rung);
+static bool locked(void);
+static long display_px(int v);
+/* Auto as it was when a trial began. A size on trial may cost more than the frame's budget, and Auto steps down under
+ * it; where only frame time is measured (GL, a browser) Auto never climbs back, so a size the player turned down
+ * would leave the rest of the session a rung or more lower. Going back puts Auto where it was. */
+static struct {
+  bool on;
+  int rung, fail_rung;
+  bool retrying;
+  float rung_cost[LADDER_N];
+} trial_auto;
+/* The kept Display resolution changed (from value `before`): what Auto measured belongs to the old size. Fewer pixels:
+ * Auto starts again from the top, as a run does (a rung it left at the larger size may fit now, and a frame-timed
+ * Auto never climbs to find out). More: it goes on from its rung and measures again. */
+/* CW_TEST_DISPLAY_AUTO_STAYS (native, tests/quality-unit.mjs control): Auto is left wherever a size took it */
+static bool display_auto_stays(void) {
+#if !CW_CART
+  return getenv("CW_TEST_DISPLAY_AUTO_STAYS") != NULL;
+#else
+  return false;
+#endif
+}
+static void auto_after_display(int before) {
+  if (Q.mode != MODE_AUTO || locked() || before == Q.display_kept || display_auto_stays()) return;
+  if (display_px(Q.display_kept) < display_px(before)) auto_start(0);
+  else memset(Q.rung_cost, 0, sizeof Q.rung_cost);
+}
+void cw__quality_display_trial(bool on, bool keep);
+int cw__quality_display_kept(void);
+int cw__quality_display_kept(void) { return Q.display_kept; }
+void cw__quality_display_trial(bool on, bool keep) {
+  init_once();
+  if (on) {
+    if (!display_trial) {
+      trial_auto.on = Q.mode == MODE_AUTO;
+      trial_auto.rung = Q.rung, trial_auto.fail_rung = Q.fail_rung, trial_auto.retrying = Q.retrying;
+      memcpy(trial_auto.rung_cost, Q.rung_cost, sizeof Q.rung_cost);
+    }
+    display_trial = true;
+    return;
+  }
+  if (!display_trial) return;
+  display_trial = false;
+  if (keep) {
+    if (Q.display_kept != Q.display) {
+      int before = Q.display_kept;
+      Q.display_kept = Q.display;
+      auto_after_display(before);
+      changed(); /* the word changed: a game that keeps it from its change callback writes it now */
+    }
+  } else if (Q.display != Q.display_kept) {
+    cw_gfx_set(CW_GFX_DISPLAY, Q.display_kept);
+    if (trial_auto.on && Q.mode == MODE_AUTO && !locked() && !display_auto_stays()) {
+      Q.fail_rung = trial_auto.fail_rung, Q.retrying = trial_auto.retrying;
+      memcpy(Q.rung_cost, trial_auto.rung_cost, sizeof Q.rung_cost);
+      if (Q.rung != trial_auto.rung) set_rung(trial_auto.rung);
+      changed();
+    }
+  }
+}
 /* FSR 1's parameters (the Upscaler setting's FSR 1): RCAS sharpness in stops as three.js and AMD default it */
 static cw_fsr1_params FSR = { .sharpness = 0.2f };
 static bool forced; /* CW_QUALITY (native): this preset whatever else asks */
@@ -199,11 +285,13 @@ static void init_once(void) {
                    "Medium, 2 Medium, 3 Medium with ambient occlusion off, 4 Low, 5 Low with effects Very Low, 6 Very Low), held "
                    "there in a test run; settings and values (a name or its number): resolution 50|60|67|75|85|100 "
                    "(0-5), ssao off|on (0-1), shadows minimal|low|medium|high|ultra (0-4), aa off|fxaa|smaa|full (0-3), effects "
-                   "verylow|low|medium|high|ultra (0-4), upscaler bicubic|fsr1 (0-1), or a game setting's name (spaces as _) and its "
+                   "verylow|low|medium|high|ultra (0-4), upscaler bicubic|fsr1 (0-1), display auto|720|1080|1440|2160 (a cart's output, "
+                   "cartwheel/quality.h Display resolution), or a game setting's name (spaces as _) and its "
                    "value's label or number | fsr <sharpness 0..2> [denoise 0|1]: FSR 1's RCAS | fsr_stage full|easu|input: what the "
                    "upscale draws (a test's view of EASU alone, or the scene's own pixels 1:1 at the top-left)",
                    cmd_quality);
   cw__quality_menu_register();
+  cw__display_refused_hook = display_refused;
 }
 
 /* Auto, and a saved choice, never apply in a deterministic run (every host
@@ -400,19 +488,30 @@ void cw_quality_keep_msaa(bool on) { Q.keep_msaa = on; }
 
 /* ── the settings ──────────────────────────────────────────────────── */
 
+/* a listed setting (the engine's, the game's levers); Display resolution has its own id outside the list */
 static bool valid(int s) { return s >= 0 && s < CW_GFX_ENGINE_COUNT + Q.n_levers; }
 int cw_gfx_count(void) { return CW_GFX_ENGINE_COUNT + Q.n_levers; }
 const char *cw_gfx_name(int s) {
+  if (s == CW_GFX_DISPLAY) return "Display resolution";
   if (!valid(s)) return "?";
   return s < CW_GFX_ENGINE_COUNT ? SETTING_NAMES[s] : Q.levers[s - CW_GFX_ENGINE_COUNT].name;
 }
+bool cw_gfx_offered(int s) { return s == CW_GFX_DISPLAY ? cw__display_offered() : valid(s); }
 int cw_gfx_value_count(int s) {
+  if (s == CW_GFX_DISPLAY) return cw__display_offered() ? DISP_N : 1; /* Auto alone: the window, or a fixed size, is the output */
   if (!valid(s)) return 0;
   return s < CW_GFX_ENGINE_COUNT ? VALUES[s] : Q.levers[s - CW_GFX_ENGINE_COUNT].count;
 }
-int cw_gfx_get(int s) { return valid(s) ? Q.v[s] : 0; }
+int cw_gfx_get(int s) { return s == CW_GFX_DISPLAY ? Q.display : valid(s) ? Q.v[s] : 0; }
 float cw_gfx_render_scale(void) { return RES[ev(CW_GFX_RESOLUTION)]; }
-int cw_gfx_effective(int s) { return valid(s) ? (s < CW_GFX_ENGINE_COUNT ? ev(s) : Q.v[s]) : 0; }
+int cw_gfx_effective(int s) { return s == CW_GFX_DISPLAY ? Q.display : valid(s) ? (s < CW_GFX_ENGINE_COUNT ? ev(s) : Q.v[s]) : 0; }
+
+/* the pixels of the output a Display resolution value gives */
+static long display_px(int v) {
+  int w = 0, h = 0;
+  cw__display_size_for(DISPLAY_LINES[CW_CLAMP(v, 0, DISP_N - 1)], &w, &h);
+  return (long)w * h;
+}
 
 static const char *value_name(int s, int v) {
   static char buf[48];
@@ -423,12 +522,21 @@ static const char *value_name(int s, int v) {
   case CW_GFX_AA: return AAS[v];
   case CW_GFX_EFFECTS: return NAMES[v];
   case CW_GFX_UPSCALER: return UPSCALERS[v];
+  case CW_GFX_DISPLAY: return DISPLAYS[CW_CLAMP(v, 0, DISP_N - 1)];
   default: return Q.levers[s - CW_GFX_ENGINE_COUNT].values[v];
   }
 }
 
 const char *cw_gfx_value_label(int s) {
   static char buf[48];
+  if (s == CW_GFX_DISPLAY) { /* "Auto  1280x720" (what the host's size gives), "1920x1080" */
+    int w = 0, h = 0, v = Q.display;
+    if (!cw__display_offered()) cw__output_size(&w, &h); /* the window is the output */
+    else cw__display_size_for(DISPLAY_LINES[v], &w, &h);
+    if (w > 0 && h > 0) snprintf(buf, sizeof buf, v ? "%dx%d" : "Auto  %dx%d", w, h);
+    else snprintf(buf, sizeof buf, "%s", DISPLAYS[v]);
+    return buf;
+  }
   if (!valid(s)) return "?";
   int v = Q.v[s];
   if (s == CW_GFX_RESOLUTION) {
@@ -449,6 +557,17 @@ static void set_value(int s, int value) {
   Q.chosen = true;
   if (s == CW_GFX_UPSCALER) { /* the player's alone, as Resolution: no preset, Custom or Auto change follows */
     Q.v[s] = (uint8_t)value;
+    changed();
+    return;
+  }
+  if (s == CW_GFX_DISPLAY) { /* the player's alone too: the output's size, from the next frame */
+    int before = Q.display_kept;
+    Q.display = (uint8_t)value;
+    cw__display_lines_apply(DISPLAY_LINES[value]);
+    if (!display_trial) { /* set by the game or a tool: kept at once (the page keeps its own picks, cw__quality_display_trial) */
+      Q.display_kept = Q.display;
+      auto_after_display(before);
+    }
     changed();
     return;
   }
@@ -473,7 +592,7 @@ static void set_value(int s, int value) {
 
 void cw_gfx_set(int s, int value) {
   init_once();
-  if (forced || !valid(s)) return;
+  if (forced || !(valid(s) || s == CW_GFX_DISPLAY)) return;
   set_value(s, value);
 }
 
@@ -721,12 +840,16 @@ const char *cw_render_res_label(void) {
 /* The save word.
  *   v2 (written now): bits 0-2 = 7; bits 3-5 the choice (0..4 a preset, 5 Auto, 6 Custom); bits 6-8 Resolution;
  *   Auto: bits 9-12 the rung; Custom: bit 13 ambient occlusion, 14-16 shadows, 17-18 anti-aliasing, 19-21 effects,
- *   22-29 the game's levers (2 bits each); bit 30 the Upscaler (any choice). 31 bits.
+ *   22-29 the game's levers (2 bits each); bit 30 the Upscaler (any choice). The Display resolution (0 Auto, 1..4 720p,
+ *   1080p, 1440p, 2160p) is in three bits the choice leaves free: 13-15 under Auto, 9-11 under a preset or Custom. An
+ *   engine from before it reads those bits as nothing and keeps the rest. 31 bits.
  *   Older words (read as before): 0 none, 1-4 Low..Ultra + 1, 5 Auto (its old ladder's rung in bits 3-5), 6 Custom
  *   (bits 3-5 resolution, 6 ssao, 7-8 shadows Low..Ultra, 9-10 aa Off/FXAA/SMAA, 11-12 effects Low..Ultra, 13-20 levers). */
 enum { W_V2 = 7, C_AUTO = 5, C_CUSTOM = 6 };
 uint32_t cw_quality_saved(void) {
   uint32_t res = (uint32_t)Q.user_res << 6 | (uint32_t)(Q.v[CW_GFX_UPSCALER] & 1) << 30;
+  uint32_t disp = (uint32_t)(Q.display_kept & 7);
+  res |= disp << (Q.mode == MODE_AUTO ? 13 : 9);
   if (Q.mode == MODE_AUTO) { /* a rung still being retried is not saved; a game's own Auto default counts once it has stepped
                              * down from where it started */
     int rung = CW_MIN(Q.rung + Q.retrying, LADDER_N - 1);
@@ -762,6 +885,13 @@ static void restore_res(int res) {
   Q.v[CW_GFX_RESOLUTION] = Q.user_res;
 }
 
+/* the saved Display resolution: only where it applies (a cart), and a value this engine knows */
+static void restore_display(int v) {
+  if (v < 0 || v >= cw_gfx_value_count(CW_GFX_DISPLAY)) v = CW_GFX_DISPLAY_AUTO;
+  Q.display = Q.display_kept = (uint8_t)v;
+  cw__display_lines_apply(DISPLAY_LINES[v]);
+}
+
 static void restore_word(uint32_t saved);
 void cw_quality_restore(uint32_t saved) {
   init_once();
@@ -780,6 +910,7 @@ static void restore_word(uint32_t saved) {
     uint32_t c = saved >> 3 & 7;
     restore_res((int)(saved >> 6 & 7));
     Q.v[CW_GFX_UPSCALER] = (uint8_t)(saved >> 30 & 1);
+    if (c <= C_CUSTOM) restore_display((int)(saved >> (c == C_AUTO ? 13 : 9) & 7));
     if (c < CW_QUALITY_COUNT) cw_quality_set((cw_quality)c, true);
     else if (c == C_AUTO) restore_auto((int)(saved >> 9 & 15));
     else if (c == C_CUSTOM) {
@@ -817,6 +948,7 @@ static bool same_name(const char *a, const char *b) {
 }
 static int setting_by_name(const char *n) {
   static const char *const short_names[CW_GFX_ENGINE_COUNT] = { "resolution", "ssao", "shadows", "aa", "effects", "upscaler" };
+  if (same_name(n, "display") || same_name(n, "Display resolution")) return CW_GFX_DISPLAY;
   for (int i = 0; i < CW_GFX_ENGINE_COUNT; i++)
     if (same_name(n, short_names[i]) || same_name(n, SETTING_NAMES[i])) return i;
   for (int i = 0; i < Q.n_levers; i++)
@@ -837,6 +969,10 @@ static int value_by_name(int s, const char *t) {
   if (s == CW_GFX_EFFECTS) {
     int q = preset_by_name(t);
     if (q >= 0) return q;
+  }
+  if (s == CW_GFX_DISPLAY) { /* its lines: "1080" is 1080p, never the value numbered 1080 */
+    for (int v = 1; v < DISP_N; v++)
+      if (atoi(t) == DISPLAY_LINES[v]) return v;
   }
   char *end;
   long v = strtol(t, &end, 10);
@@ -905,7 +1041,7 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
       int s = argc > 3 ? setting_by_name(argv[2]) : -1;
       int v = s >= 0 ? value_by_name(s, argv[3]) : -1;
       if (s < 0 || v < 0) {
-        cw_reply_error(r, "quality set <resolution|ssao|shadows|aa|effects|upscaler|a game setting> <value>");
+        cw_reply_error(r, "quality set <resolution|ssao|shadows|aa|effects|upscaler|display|a game setting> <value>");
         return;
       }
       bool was_chosen = Q.chosen;
@@ -927,6 +1063,7 @@ static void cmd_quality(int argc, const char **argv, cw_reply *r) {
                   cw_quality_label(), NAMES[Q.level], cw_quality_is_auto() ? "true" : "false", Q.rung, locked() ? "true" : "false",
                   (double)cw_quality_auto_cost(), Q.gpu_timed ? "true" : "false", cw_quality_saved(), (int)host_q, host_start ? "true" : "false");
   for (int i = 0; i < cw_gfx_count(); i++) cw_reply_printf(r, "%s\"%s\":\"%s\"", i ? "," : "", cw_gfx_name(i), cw_gfx_value_label(i));
+  cw_reply_printf(r, ",\"%s\":\"%s\"", cw_gfx_name(CW_GFX_DISPLAY), cw_gfx_value_label(CW_GFX_DISPLAY));
   cw_reply_printf(r, "},\"upscaler_drawn\":\"%s\",\"fsr_sharpness\":%g,\"fsr_denoise\":%s,\"fsr_stage\":%d,\"particles\":%g,\"density\":%g,\"flat\":%s}",
                   UPSCALERS[cw__quality_upscaler()], (double)FSR.sharpness, FSR.denoise ? "true" : "false", FSR.stage,
                   (double)fx()->particles, (double)fx()->density, flat ? "true" : "false");

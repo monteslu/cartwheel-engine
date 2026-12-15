@@ -21,6 +21,9 @@ typedef struct cw_platform {
    * read at wc_init): an auto render scale fits the logical size into it.
    * 0 = no preference; never set in a deterministic run, or natively. */
   int host_pref_w, host_pref_h;
+  /* The Display resolution setting (cartwheel/quality.h): the output's lines the player chose in a cart, 0 = the
+   * host's preferred size (Auto). Applied by cw__resolve_scale where cw__display_offered(). */
+  int display_lines;
   /* The host's preferred quality preset (wc_host_info_t preferred_quality,
    * read at wc_init; natively CW_HOST_QUALITY): wasmcart's scale, 0 = none,
    * 1 Very Low .. 5 Ultra. src/render/quality.c starts there when the player
@@ -86,6 +89,12 @@ void cw__pixel_frame_end(void);     /* end of a frame: the picture into the outp
 int cw__pixel_target(void);         /* what draws now: 0 output, 1 scene, 2 UI (view-sized) */
 void cw__pixel_shutdown(void);
 void cw__render_scale_apply(float s); /* sdl_common.c: the render resolution setting's scale (quality.c) */
+bool cw__display_offered(void);       /* sdl_common.c: the Display resolution setting applies here (a cart, not a deterministic run) */
+void cw__display_lines_apply(int lines); /* the output's lines (0: the host's preferred size), from the next frame */
+bool cw__display_apply_pending(void); /* the start of a frame: resize the output to it; true when the size changed */
+void cw__display_next_size(int *w, int *h); /* the size the next frame will have (a pending change's, else the output's) */
+int cw__display_max_side(void);       /* the largest side of a frame the GPU holds (0 before the device exists) */
+int cw__display_wgpu_max_side(void);  /* gpu.c: the WebGPU device's maxTextureDimension2D (0 without a device) */
 bool cw__sdl_init(void);            /* SDL_Init + window + GL context */
 void cw__sdl_poll(void);            /* events -> raw input + app events */
 void cw__frame(double now_seconds); /* one rendered frame: ticks, update, render */

@@ -171,6 +171,7 @@ void cw__wgpu_frame_end(bool present) { (void)present; }
 bool cw__wgpu_readback(unsigned char **px, int *w, int *h) { (void)px, (void)w, (void)h; return false; }
 void cw__wgpu_shutdown(void) {}
 void cw__wgpu_drawable_size(int *w, int *h) { (void)w, (void)h; }
+int cw__display_wgpu_max_side(void) { return 0; }
 void cw_gpu_clear_window(float r, float g, float b, float a) {
   int w, h;
   cw_drawable_size(&w, &h);
@@ -236,6 +237,7 @@ bool cw__wgpu_on(void) { return backend == CW_GPU_WEBGPU; }
 WGPUDevice cw__wgpu_device(void) { return G.device; }
 WGPUQueue cw__wgpu_queue(void) { return G.queue; }
 const WGPULimits *cw__wgpu_limits(void) { return &G.limits; }
+int cw__display_wgpu_max_side(void) { return G.device ? (int)G.limits.maxTextureDimension2D : 0; }
 WGPUTextureFormat cw__wgpu_frame_format(void) { return G.format; }
 bool cw__wgpu_timestamps(void) { return G.timestamps; }
 bool cw__wgpu_core(void) { return G.core; }
@@ -420,11 +422,8 @@ static void acquire(void) {
     G.frame_tex = G.offscreen;
     G.frame_from_surface = false;
   } else {
-#if CW_CART
-    if (!G.surf_w) configure_surface(w, h); /* the cart's own size, once */
-#else
+    /* a cart: its own size, again when the Display resolution setting changes it (cartwheel/quality.h) */
     if (G.surf_w != w || G.surf_h != h) configure_surface(w, h);
-#endif
     WGPUSurfaceTexture st = { 0 };
     wgpuSurfaceGetCurrentTexture(G.surface, &st);
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
