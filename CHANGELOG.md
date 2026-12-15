@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.129.2 (2026-12-14)
+
+### Fixed
+
+- **Clustered lighting: a larger output after a lower graphics preset no longer writes past the light grid's counts.** The froxel grid's per-thread counts (one for each cell of a depth slice) were made again only when its scratch grew, and the scratch is a slice's cells times the lights a cell keeps: Low and Very Low effects detail keep fewer lights a cell, so a grid that then got more cells (a window made larger, or since v0.129.0 a cart's Display resolution raised) still fit the scratch it had and kept the counts of the smaller grid, and binning the lights wrote past them. The damaged heap stopped the game some frames later, wherever the block was next walked or freed. The counts now grow with the cells. Found by picking a larger Display resolution on Very Low in a game with clustered lights. Unit case `froxel.regrow` (control `CW_TEST_FROXEL_COUNTS=old`).
+
 ## v0.129.1 (2026-12-14)
 
 ### Fixed

@@ -59,6 +59,7 @@ struct cw_froxel_grid {
   uint16_t **count;     /* per thread: a slice's cells: volumes that touched each (may exceed max) */
   int scratch_threads;
   size_t scratch_cap;   /* per thread, indices */
+  size_t count_cap;     /* per thread, a slice's cells */
   uint16_t **sitems;    /* per slice: its items in cell order */
   int *sitems_cap, sitems_n;
   vol *vols;
@@ -487,8 +488,19 @@ static void ensure_scratch(cw_froxel_grid *g) {
   int nx = g->nx, ny = g->ny, nz = g->nz;
   const cw_froxel_config cfg = g->cfg;
   int threads = CW_MAX(cw_jobs_thread_count(), 1);
-  size_t need = (size_t)nx * ny * (size_t)cfg.max_per_froxel;
-  if (need > g->scratch_cap || threads > g->scratch_threads) {
+  size_t slice = (size_t)nx * ny, need = slice * (size_t)cfg.max_per_froxel;
+  /* The counts are a slice's cells, whatever each cell keeps: a grid with more cells and fewer volumes a cell (a
+   * larger output after a lower preset) needs larger counts under a scratch that still fits. Sized by the scratch
+   * alone, a slice's memset ran past the counts of the smaller grid. */
+  bool grew = need > g->scratch_cap || slice > g->count_cap;
+#if !CW_CART
+  /* CW_TEST_FROXEL_COUNTS=old (native, tests/unit/test_froxel.c control): the counts follow the scratch alone */
+  const char *old_counts = getenv("CW_TEST_FROXEL_COUNTS");
+  if (old_counts && !strcmp(old_counts, "old")) grew = need > g->scratch_cap;
+#endif
+  if (grew || threads > g->scratch_threads) {
+    need = CW_MAX(need, g->scratch_cap);
+    slice = CW_MAX(slice, g->count_cap);
     for (int t = 0; t < g->scratch_threads; t++) cw_free(g->scratch[t]), cw_free(g->count[t]);
     cw_free(g->scratch);
     cw_free(g->count);
@@ -496,10 +508,11 @@ static void ensure_scratch(cw_froxel_grid *g) {
     g->count = cw_alloc((size_t)threads * sizeof *g->count, CW_MEM_RENDER);
     for (int t = 0; t < threads; t++) {
       g->scratch[t] = cw_alloc(need * sizeof(uint16_t), CW_MEM_RENDER);
-      g->count[t] = cw_alloc((size_t)nx * ny * sizeof(uint16_t), CW_MEM_RENDER);
+      g->count[t] = cw_alloc(slice * sizeof(uint16_t), CW_MEM_RENDER);
     }
     g->scratch_threads = threads;
     g->scratch_cap = need;
+    g->count_cap = slice;
   }
   if (nz > g->sitems_n) {
     g->sitems = cw_realloc(g->sitems, (size_t)nz * sizeof *g->sitems, CW_MEM_RENDER);
@@ -581,6 +594,10 @@ const uint16_t *cw_froxel_items(const cw_froxel_grid *g, int *count) {
 }
 
 void cw_froxel_grid_stats(const cw_froxel_grid *g, cw_froxel_stats *out) { *out = g->stats; }
+
+/* a thread's counts hold this many cells (tests/unit/test_froxel.c: never fewer than a slice has) */
+size_t cw__froxel_count_cells(const cw_froxel_grid *g);
+size_t cw__froxel_count_cells(const cw_froxel_grid *g) { return g->count_cap; }
 
 uint64_t cw_froxel_grid_hash(const cw_froxel_grid *g) {
   uint64_t h = 1469598103934665603ull;

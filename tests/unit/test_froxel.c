@@ -293,5 +293,49 @@ static void test_bench(void) {
   }
 }
 
-CW_TEST_SUITE("froxel", { "grid", test_grid }, { "bin", test_bin }, { "overflow", test_overflow },
+/* A grid that gets more cells and keeps fewer volumes a cell (a larger output after a lower graphics preset: 1280x720
+ * at 64 a cell, then 2560x1440 at 8) still fits its scratch, and its per-slice counts must grow with the cells all
+ * the same: sized by the scratch alone they stayed a 1280x720 slice long, and binning the larger grid wrote past them
+ * (heap corruption a few frames after a window or a cart's output grew on Low or Very Low). Control
+ * CW_TEST_FROXEL_COUNTS=old. The larger grid's lists are also those of a grid made at that size. */
+size_t cw__froxel_count_cells(const cw_froxel_grid *g);
+static void test_regrow(void) {
+  make_proj();
+  enum { N = 256 };
+  static cw_froxel_volume v[N];
+  lights(v, N, 5);
+  cw_froxel_grid *g = cw_froxel_grid_new(), *fresh = cw_froxel_grid_new();
+  cw_froxel_config c = CW_FROXEL_CONFIG_DEFAULT;
+  c.max_per_froxel = 64;
+  cw_froxel_grid_setup(g, &c, 1280, 720, proj, near_, far_);
+  cw_froxel_grid_bin(g, v, N);
+  int nx, ny, nz;
+  cw_froxel_grid_dims(g, &nx, &ny, &nz, NULL, NULL);
+  size_t small = (size_t)nx * ny;
+  CHECK(cw__froxel_count_cells(g) >= small);
+  c.max_per_froxel = 8;
+  cw_froxel_grid_setup(g, &c, 2560, 1440, proj, near_, far_);
+  cw_froxel_grid_dims(g, &nx, &ny, &nz, NULL, NULL);
+  size_t large = (size_t)nx * ny;
+  CHECK(large > small && large * 8 <= small * 64); /* more cells, under the scratch the smaller grid made */
+#if !CW_CART
+  const char *old_counts = getenv("CW_TEST_FROXEL_COUNTS");
+  if (old_counts && !strcmp(old_counts, "old")) { /* the control: never bin into counts that are too short */
+    cw_froxel_grid_bin(g, NULL, 0);
+    CHECK(cw__froxel_count_cells(g) >= large);
+    cw_froxel_grid_free(g);
+    cw_froxel_grid_free(fresh);
+    return;
+  }
+#endif
+  cw_froxel_grid_bin(g, v, N);
+  CHECK(cw__froxel_count_cells(g) >= large);
+  cw_froxel_grid_setup(fresh, &c, 2560, 1440, proj, near_, far_);
+  cw_froxel_grid_bin(fresh, v, N);
+  CHECK(cw_froxel_grid_hash(g) == cw_froxel_grid_hash(fresh));
+  cw_froxel_grid_free(g);
+  cw_froxel_grid_free(fresh);
+}
+
+CW_TEST_SUITE("froxel", { "regrow", test_regrow }, { "grid", test_grid }, { "bin", test_bin }, { "overflow", test_overflow },
               { "empty", test_empty }, { "scratch", test_scratch }, { "bench", test_bench })
