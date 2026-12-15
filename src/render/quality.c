@@ -181,12 +181,10 @@ static int ev(int s) {
 
 static void cmd_quality(int argc, const char **argv, cw_reply *r);
 static void changed(void);
-/* the platform found the host does not resize (a GL host from before wasmcart's GPU resize): back on Auto */
-extern void (*cw__display_refused_hook)(void);
-static void display_refused(void) {
-  Q.display = Q.display_kept = CW_GFX_DISPLAY_AUTO;
-  changed();
-}
+/* the platform found the host does not resize (a GL host from before wasmcart's GPU resize): back on the lines the
+ * host's frame has (Auto, the size at load, on every host that refuses) */
+extern void (*cw__display_refused_hook)(int lines);
+static void display_refused(int lines);
 /* The graphics page's trial of a Display resolution (src/shell/quality_menu.c). While on, a pick changes the output
  * and not the kept choice; keep makes the pick the kept one, and turning the trial off without it goes back. */
 static bool display_trial;
@@ -513,6 +511,14 @@ static long display_px(int v) {
   return (long)w * h;
 }
 
+static void display_refused(int lines) {
+  int v = CW_GFX_DISPLAY_AUTO;
+  for (int i = 1; i < DISP_N; i++)
+    if (DISPLAY_LINES[i] == lines) v = i;
+  Q.display = Q.display_kept = (uint8_t)v;
+  changed();
+}
+
 static const char *value_name(int s, int v) {
   static char buf[48];
   switch (s) {
@@ -592,7 +598,7 @@ static void set_value(int s, int value) {
 
 void cw_gfx_set(int s, int value) {
   init_once();
-  if (forced || !(valid(s) || s == CW_GFX_DISPLAY)) return;
+  if (forced || !(valid(s) || (s == CW_GFX_DISPLAY && cw__display_offered()))) return; /* (not offered: setting it changes nothing) */
   set_value(s, value);
 }
 

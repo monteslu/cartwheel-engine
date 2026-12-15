@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.129.1 (2026-12-14)
+
+### Fixed
+
+- **Display resolution: a GL host that does not resize is found out for a smaller size too.** v0.129.0 looked only for a frame too small (the far corner of the new frame). On a wasmcart host before 0.47.2 a pick under the size the host made at load (720p in the game where the web player asks for 1440p) passed that check, and the game drew a 1280x720 picture into the corner of the host's 2560x1440 frame, the rest of it stale. The first frame after a change now also reads the pixels just past the new frame's right and top edges: where they exist the host kept its larger frame, the output goes back to the size the host's frame has before anything draws, and the setting is no longer offered on that run. `cw_gfx_set(CW_GFX_DISPLAY, ...)` does nothing where the setting is not offered, as its header says. Gate `display-resolution` picks 720p under Auto's 1080 lines on GL (control `CW_TEST_DISPLAY=grow`, the check of v0.129.0: the corner picture).
+
 ## v0.129.0 (2026-12-14)
 
 ### Added

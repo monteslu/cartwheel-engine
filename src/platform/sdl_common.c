@@ -510,14 +510,15 @@ static void pixel_layout(int w, int h) {
 /* CW_TEST_DISPLAY (tests/quality-unit.mjs natively, where it is read at init; tests/display-resolution.mjs in a
  * cart, a gate switch its host delivers at frame 2): 1 = offer the setting natively as a cart does, the window
  * standing in for the cart's frame; stuck = offer it and never resize (the engine before the setting: the output
- * stays the host's size whatever the player picks), the gates' control */
+ * stays the host's size whatever the player picks), the gates' control; grow = a GL host is only checked for a frame
+ * too small (the check of v0.129.0), the control of the smaller-size check */
 static int display_test(void) {
 #if CW_CART
   const char *e = cw_test_env("CW_TEST_DISPLAY");
 #else
   const char *e = getenv("CW_TEST_DISPLAY");
 #endif
-  return !e || !*e ? 0 : !strcmp(e, "stuck") ? 2 : atoi(e) > 0;
+  return !e || !*e ? 0 : !strcmp(e, "stuck") ? 2 : !strcmp(e, "grow") ? 3 : atoi(e) > 0;
 }
 /* the host did not follow a size change (display_verify): nothing is offered for the rest of the run */
 static bool display_refused;
@@ -554,7 +555,9 @@ void cw__display_size_for(int lines, int *w, int *h) {
 }
 /* cw.display: the lines chosen (0: the host's size), and 1 once a host refused a size change */
 static int32_t display_dbg[2];
-void (*cw__display_refused_hook)(void);        /* quality.c: the setting is back on Auto */
+void (*cw__display_refused_hook)(int lines);   /* quality.c: the setting is back on the lines the host's frame has */
+/* the lines the host's frame is known to have: the run's first, then each change the host followed */
+static int display_good_lines;
 void cw__display_lines_apply(int lines) {
   cw_platform *p = &cw__plat;
   if (lines < 0) lines = 0;
@@ -565,7 +568,10 @@ void cw__display_lines_apply(int lines) {
   /* before the window exists (a saved choice restored in init runs after it; this is a tool or a test setting it
    * early) the first resolve takes it; after, the size changes between two frames (cw__display_apply_pending) */
   if (p->window) display_pending = true;
-  else if (p->scale > 0) cw__resolve_scale();
+  else {
+    display_good_lines = lines; /* the frame the host makes at load */
+    if (p->scale > 0) cw__resolve_scale();
+  }
 }
 static void set_window_px(int w, int h);
 /* The size the next frame will have: the output's, or the one a pending Display resolution change gives. A cart
@@ -600,11 +606,10 @@ bool cw__display_apply_pending(void) {
 }
 
 #if CW_CART
-/* GL: does the default framebuffer hold a pixel at the far corner of a w x h frame? That one pixel is cleared
- * through the scissor to a known colour and read back, twice with two colours; a framebuffer that ends before it
- * leaves the read untouched (WebGL) or undefined (never both colours in turn). The scissor, the colour mask and
- * the framebuffer binding are read first and put back (the 2D renderer and three.c keep both across frames); the
- * clear colour is every clear's own. */
+/* GL: does the default framebuffer hold the pixel (x, y)? The pixel is cleared through the scissor to a known colour
+ * and read back, twice with two colours; a framebuffer that ends before it leaves the read untouched (WebGL) or
+ * undefined (never both colours in turn). The scissor, the colour mask and the framebuffer binding are read first
+ * and put back (the 2D renderer and three.c keep both across frames); the clear colour is every clear's own. */
 #ifndef GL_SCISSOR_BOX
 #define GL_SCISSOR_BOX 0x0C10
 #endif
@@ -614,8 +619,23 @@ bool cw__display_apply_pending(void) {
 #ifndef GL_FRAMEBUFFER_BINDING
 #define GL_FRAMEBUFFER_BINDING 0x8CA6
 #endif
-static bool gl_frame_holds(int w, int h) {
+static bool gl_pixel_holds(int x, int y) {
   static const unsigned char probe[2][3] = { { 51, 102, 204 }, { 204, 51, 102 } };
+  glScissor(x, y, 1, 1);
+  bool ok = true;
+  for (int i = 0; i < 2 && ok; i++) {
+    unsigned char px[4] = { 0, 0, 0, 0 };
+    glClearColor((float)probe[i][0] / 255.0f, (float)probe[i][1] / 255.0f, (float)probe[i][2] / 255.0f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (int c = 0; c < 3; c++) ok = ok && abs((int)px[c] - (int)probe[i][c]) <= 2;
+  }
+  return ok;
+}
+/* GL: is the default framebuffer a w x h frame? Its far corner must be there (a host that kept a smaller frame would
+ * show a cropped corner of a larger picture), and the pixels just past its right and top edges must not (a host that
+ * kept a larger frame would show a smaller picture in its corner, the rest of it stale). */
+static bool gl_frame_is(int w, int h) {
   GLint scissor[4] = { 0 }, box[4] = { 0 }, mask[4] = { 1, 1, 1, 1 }, fb[4] = { 0 };
   glGetIntegerv(GL_SCISSOR_TEST, scissor);
   glGetIntegerv(GL_SCISSOR_BOX, box);
@@ -623,16 +643,11 @@ static bool gl_frame_holds(int w, int h) {
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, fb);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glEnable(GL_SCISSOR_TEST);
-  glScissor(w - 1, h - 1, 1, 1);
   glColorMask(1, 1, 1, 1);
-  bool ok = true;
-  for (int i = 0; i < 2 && ok; i++) {
-    unsigned char px[4] = { 0, 0, 0, 0 };
-    glClearColor((float)probe[i][0] / 255.0f, (float)probe[i][1] / 255.0f, (float)probe[i][2] / 255.0f, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glReadPixels(w - 1, h - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    for (int c = 0; c < 3; c++) ok = ok && abs((int)px[c] - (int)probe[i][c]) <= 2;
-  }
+  bool ok = gl_pixel_holds(w - 1, h - 1);
+  /* CW_TEST_DISPLAY=grow (tests/display-resolution.mjs control): the far corner alone, as v0.129.0 checked */
+  if (ok && display_test() != 3) ok = !gl_pixel_holds(w, h - 1) && !gl_pixel_holds(w - 1, h);
+  glScissor(0, 0, w, h);
   glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT);
   glScissor(box[0], box[1], box[2], box[3]);
@@ -645,31 +660,34 @@ static bool gl_frame_holds(int w, int h) {
 
 /* The first frame after a size change, before anything draws: a GL host that did not give the cart a frame of the
  * new size (a host from before wasmcart's GPU resize: its redirect framebuffer keeps its first size, and the
- * picture would be a cropped corner) is found out, the output goes back to the host's size, and the setting is no
+ * picture would be a cropped corner of a larger frame, or a smaller frame in the corner of the old one) is found
+ * out, the output goes back to the size the host's frame has (the one before the change), and the setting is no
  * longer offered on this run. A WebGPU cart configures its own surface, so its frame always has the size. */
 static void display_verify(void) {
   if (!display_verify_w) return;
   int w = display_verify_w, h = display_verify_h;
   display_verify_w = display_verify_h = 0;
+  cw_platform *p = &cw__plat;
   (void)w, (void)h;
 #if CW_CART
-  cw_platform *p = &cw__plat;
-  if (cw_gpu_backend() == CW_GPU_WEBGPU || !p->window || w != p->px_w || h != p->px_h) return;
-  if (gl_frame_holds(w, h)) return;
-  display_refused = true;
-  p->display_lines = 0;
-  display_dbg[0] = 0, display_dbg[1] = 1;
-  cw__resolve_scale();
-  SDL_SetWindowSize(p->window, p->px_w, p->px_h);
-  set_window_px(p->px_w, p->px_h);
-  cw_event e = { .type = CW_EVENT_RESIZE };
-  e.size.w = p->win_w;
-  e.size.h = p->win_h;
-  emit(&e);
-  cw_warn("display: this host kept a %dx%d frame when the game asked for %dx%d (wasmcart SPEC.md \"Resolution changes\", "
-          "GPU carts); Display resolution is not offered on it", p->px_w, p->px_h, w, h);
-  if (cw__display_refused_hook) cw__display_refused_hook();
+  if (cw_gpu_backend() != CW_GPU_WEBGPU && p->window && w == p->px_w && h == p->px_h && !gl_frame_is(w, h)) {
+    display_refused = true;
+    p->display_lines = display_good_lines;
+    display_dbg[0] = display_good_lines, display_dbg[1] = 1;
+    cw__resolve_scale();
+    SDL_SetWindowSize(p->window, p->px_w, p->px_h);
+    set_window_px(p->px_w, p->px_h);
+    cw_event e = { .type = CW_EVENT_RESIZE };
+    e.size.w = p->win_w;
+    e.size.h = p->win_h;
+    emit(&e);
+    cw_warn("display: this host kept a %dx%d frame when the game asked for %dx%d (wasmcart SPEC.md \"Resolution changes\", "
+            "GPU carts); Display resolution is not offered on it", p->px_w, p->px_h, w, h);
+    if (cw__display_refused_hook) cw__display_refused_hook(display_good_lines);
+    return;
+  }
 #endif
+  display_good_lines = p->display_lines;
 }
 
 static bool render_scale_pending;

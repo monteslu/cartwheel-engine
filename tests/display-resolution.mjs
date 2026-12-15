@@ -15,6 +15,10 @@
 //   gl         a GL host either follows (wasmcart with the GPU resize: the scene is 2560x1440) or does not (a host
 //              from before it: the engine finds its frame was not resized before drawing into it, goes back to the
 //              host's size and stops offering the setting). Either way the picture is whole: never a cropped corner
+//   gl smaller a size under the frame the host made at load (720p under Auto's 1080 lines): a host that follows gives a
+//              1280x720 frame; one that does not keeps its 1920x1080 frame, which the engine finds is larger than
+//              asked and goes back to before a smaller picture is drawn into its corner. Control CW_TEST_DISPLAY=grow
+//              (only a frame too small is looked for, as v0.129.0 did): the corner picture, which must fail
 //   romdev     a deterministic run keeps its fixed size: the setting is not offered and `quality set display 1440`
 //              changes nothing
 //
@@ -60,6 +64,26 @@ function alike(a, b) {
   return same / (b.w * b.h);
 }
 const lit = (img) => { let n = 0; for (let i = 0; i < img.rgba.length; i += 4) if (img.rgba[i] + img.rgba[i + 1] + img.rgba[i + 2] > 300) n++; return n / (img.w * img.h); };
+// Two frames of the same page at two sizes, both box-filtered to 640x360 (ka, kb: each one's factor): the overlap over
+// the union of their lit pixels (the text), with the setting rows blanked (18% to 68% of the height: two of them say
+// another size, and the page centres its two columns on the widest name and value, so every row moves sideways a
+// little with them; the title above, and Back, the plate and the hint below, do not move). The page is mostly dark,
+// so agreement over every pixel proves little: the text must be in the same places.
+function textOverlap(imgA, ka, imgB, kb) {
+  const half = (img, k) => { const w = img.w / k, h = img.h / k, o = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let t = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) t += img.rgba[4 * ((y * k + j) * img.w + x * k + i) + c]; o[4 * (y * w + x) + c] = t / (k * k); }
+    return { w, h, rgba: o }; };
+  const a = half(imgA, ka), b = half(imgB, kb);
+  if (a.w !== b.w || a.h !== b.h) return 0;
+  for (const im of [a, b]) for (let y = Math.floor(im.h * 0.18); y < Math.floor(im.h * 0.68); y++) for (let x = 0; x < im.w; x++) im.rgba.fill(0, 4 * (y * im.w + x), 4 * (y * im.w + x) + 3);
+  let both = 0, either = 0;
+  for (let i = 0; i < a.rgba.length; i += 4) {
+    const la = a.rgba[i] + a.rgba[i + 1] + a.rgba[i + 2] > 240, lb = b.rgba[i] + b.rgba[i + 1] + b.rgba[i + 2] > 240;
+    if (la && lb) both++;
+    if (la || lb) either++;
+  }
+  return either ? both / either : 0;
+}
 let fail = 0;
 const bad = (m) => { fail++; console.log('FAIL ' + m); };
 const view = (s) => s['cw.view'], disp = (s) => s['cw.display'];
@@ -77,23 +101,7 @@ if (resized) {
   const textShare = lit(pick.img);
   if (!(textShare > 0.01)) bad(`webgpu: the 1440 line frame is nearly empty (${(textShare * 100).toFixed(2)}% lit)`);
   // 2560x1440 against 1920x1080 is 4:3: compare both at 640x360
-  const half = (img, k) => { const w = img.w / k, h = img.h / k, o = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let s = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) s += img.rgba[4 * ((y * k + j) * img.w + x * k + i) + c]; o[4 * (y * w + x) + c] = s / (k * k); }
-    return { w, h, rgba: o }; };
-  const a = half(pick.img, 4), b = half(base.img, 3);
-  // blank the setting rows (18% to 68% of the height): two of them say another size, and the page centres its two
-  // columns on the widest name and value, so every row moves sideways a little with them. The title above, and
-  // Back, the plate and the hint below, do not move
-  for (const im of [a, b]) for (let y = Math.floor(im.h * 0.18); y < Math.floor(im.h * 0.68); y++) for (let x = 0; x < im.w; x++) im.rgba.fill(0, 4 * (y * im.w + x), 4 * (y * im.w + x) + 3);
-  // the page is mostly dark, so agreement over every pixel proves little: the lit pixels (the text) must be in the
-  // same places. Their overlap over their union, at 640x360
-  let both = 0, either = 0;
-  for (let i = 0; i < a.rgba.length; i += 4) {
-    const la = a.rgba[i] + a.rgba[i + 1] + a.rgba[i + 2] > 240, lb = b.rgba[i] + b.rgba[i + 1] + b.rgba[i + 2] > 240;
-    if (la && lb) both++;
-    if (la || lb) either++;
-  }
-  const iou = either ? both / either : 0;
+  const iou = textOverlap(pick.img, 4, base.img, 3);
   if (iou < 0.8) bad(`webgpu: the 1440 line frame is not the 1080 line picture (the text overlaps ${(iou * 100).toFixed(1)}% at 640x360; a cropped or stretched frame)`);
   else console.log(`ok   webgpu: Display resolution 1440p in the Graphics page gives a 2560x1440 frame, ${bv[0]}x${bv[1]} logical as before, the same picture (text overlap ${(iou * 100).toFixed(1)}% at 640x360)`);
 }
@@ -122,6 +130,35 @@ if (gd[1] === 1) { // a host from before the GPU resize
   console.log('ok   gl: the host followed, the scene is 2560x1440');
 } else bad(`gl: neither resized nor refused (view ${gv}, display ${gd})`);
 
+// GL, a smaller size than the frame the host made at load: followed (a 1280x720 frame), or refused before a smaller
+// picture is drawn into the corner of the frame the host kept
+{
+  const SMALL = STEP.filter((s) => s.frame < 82); // right once: 720p, under Auto's 1080 lines, kept at once
+  const whole = (r) => {
+    const v = view(r.state), d = disp(r.state);
+    if (d[1] === 1) { // the host kept its frame: back at the size before, the page as it was
+      if (v[2] !== 1920 || v[3] !== 1080 || d[0] !== 0) return `refused, but the output is not back at the host's size (view ${v}, display ${d})`;
+      const share = alike(r.img, glBase.img);
+      return share < 0.995 ? `after the refusal the frame is not the page as it was (${(share * 100).toFixed(2)}% agree)` : '';
+    }
+    if (v[2] !== 1280 || v[3] !== 720 || d[0] !== 720) return `neither resized nor refused (view ${v}, display ${d})`;
+    if (r.img.w !== 1280 || r.img.h !== 720) return `the game draws 1280x720 into a ${r.img.w}x${r.img.h} frame (a picture in the corner of the frame the host kept)`;
+    const iou = textOverlap(r.img, 2, glBase.img, 3);
+    return iou < 0.8 ? `the 720 line frame is not the 1080 line picture (the text overlaps ${(iou * 100).toFixed(1)}% at 640x360)` : '';
+  };
+  const small = run('gl-720', 'chromium', 'gl', SMALL);
+  const why = whole(small);
+  if (why) bad('gl smaller: ' + why);
+  else console.log(disp(small.state)[1] === 1 ? 'ok   gl smaller: this host keeps its 1920x1080 frame; the engine went back to it before drawing a 1280x720 picture into its corner'
+    : 'ok   gl smaller: the host followed, the frame is 1280x720 and the same picture');
+  if (disp(small.state)[1] === 1) { // the control only means something on a host that does not follow
+    const ctl = run('gl-720-grow', 'chromium', 'gl', SMALL, ['--env', JSON.stringify({ CW_TEST_DISPLAY: 'grow' })]);
+    const cw = whole(ctl);
+    if (!cw) bad('CONTROL PASSED: CW_TEST_DISPLAY=grow (only a frame too small is looked for) still gave a whole picture');
+    else console.log('ok   control CW_TEST_DISPLAY=grow: ' + cw);
+  }
+}
+
 // a deterministic run (romdev's load): a fixed size, nothing offered
 if (!process.argv.includes('--no-romdev')) {
   const det = run('romdev-det', 'romdev', 'gl', OPEN, ['--start-cmds', '@90 quality set display 1440']);
@@ -129,5 +166,5 @@ if (!process.argv.includes('--no-romdev')) {
   if (disp(det.state)[0] !== 0 || dv[2] !== 1920 || dv[3] !== 1080) bad(`romdev: a deterministic run changed size (view ${dv}, display ${disp(det.state)})`);
   else console.log(`ok   romdev: a deterministic run keeps its ${dv[2]}x${dv[3]} frame, the setting is not offered`);
 }
-console.log(fail ? `display-resolution: ${fail} failures` : 'ok   display-resolution (WebGPU resizes and goes back, the control does not resize, GL is whole, a deterministic run is fixed)');
+console.log(fail ? `display-resolution: ${fail} failures` : 'ok   display-resolution (WebGPU resizes and goes back, the control does not resize, GL is whole larger and smaller, a deterministic run is fixed)');
 process.exit(fail ? 1 : 0);
