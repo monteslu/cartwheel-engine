@@ -10,6 +10,7 @@
 #include "cartwheel/gl.h"
 #include "cartwheel/ik.h"
 #include "cartwheel/look.h"
+#include "cartwheel/net.h"
 #include "cartwheel/profile.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
@@ -130,10 +131,42 @@ static void r_preinit(void) {
     run.scene_path = cw_intern(run.main_scene);
   }
 }
+/* A debugger slot holds a reflected tree snapshot, including physics and
+ * registered state hooks. External game globals require a full replay. */
+static cw_state *checkpoint;
+static uint64_t saved_tick;
+static void cmd_checkpoint(int argc, const char **argv, cw_reply *r) {
+  const char *op = argc > 1 ? argv[1] : "status";
+  if (!strcmp(op, "save")) {
+    if (!checkpoint) checkpoint = cw_state_new();
+    cw_state_save(checkpoint, run.tree);
+    saved_tick = cw_tree_tick(run.tree);
+  } else if (!strcmp(op, "restore")) {
+    if (!checkpoint) { cw_reply_error(r, "no checkpoint saved"); return; }
+    if (!cw_debug_paused() || cw_debug_steps_left()) {
+      cw_reply_error(r, "pause before restoring a tree checkpoint");
+      return;
+    }
+    cw_state_load(checkpoint, run.tree);
+    run.tick = (uint32_t)cw_tree_tick(run.tree);
+    run.node_count = cw_tree_node_count(run.tree);
+  } else if (!strcmp(op, "clear")) {
+    cw_state_free(checkpoint);
+    checkpoint = NULL;
+  } else if (strcmp(op, "status")) {
+    cw_reply_error(r, "checkpoint save|status|restore|clear");
+    return;
+  }
+  if (!checkpoint) { cw_reply_raw(r, "{\"saved\":false}"); return; }
+  cw_reply_printf(r, "{\"saved\":true,\"scope\":\"tree\",\"tick\":%llu,\"hash\":%u,\"bytes\":%llu}",
+                  (unsigned long long)saved_tick, cw_state_hash(checkpoint), (unsigned long long)cw_state_bytes(checkpoint));
+}
+
 static void r_init(void *u) {
   (void)u;
   r_preinit();
   cw__debug_status_hook = status_hook;
+  cw_debug_command("checkpoint", "checkpoint save|status|restore|clear: reflected tree state only, restore while paused", cmd_checkpoint);
   cw_debug_command("change_scene", "change_scene <scene.cwscene>: replace the main scene (the project layer's copy wins over the asset)", cmd_change_scene);
   cw_debug_command("reload_scene", "reload_scene [scene.cwscene]: re-read the scene's text (project layer, then assets) and "
                                    "restart it; default the current scene", cmd_reload_scene);
@@ -469,6 +502,8 @@ static void warm_render(int w, int h, double alpha) {
 static void r_shutdown(void *u) {
   (void)u;
   if (run.base.shutdown) run.base.shutdown(run.base.user);
+  cw_state_free(checkpoint);
+  checkpoint = NULL;
   cw_tree_free(run.tree);
   run.tree = NULL;
 }

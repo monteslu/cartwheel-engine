@@ -2,6 +2,75 @@
 
 Every feature runs natively and as a cart, and a gate proves both agree. This page covers the gate file, the hosts, controls, unit suites, scripted gates, input scripts and how to name debug state so a gate can read it.
 
+## CPU simulation and C iteration
+
+From a native source checkout, build with the normal dependencies and CMake settings.
+
+```sh
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build/native cwhot hello hot_demo hot_demo_hot.so hex_board ui_interact platformer3d platformer3d_hot.so platformer3d_edit.so
+node tests/simulation.mjs
+node tests/diagnostics.mjs
+node tests/iteration-session.mjs
+node tests/iteration.mjs 30
+node tests/platformer-iteration.mjs 30
+```
+
+The CPU path can run without a display, graphics adapter, audio output or GPU test lock. Use it for fixed-clock game logic, input, scene updates and physics. It skips the render callback and presentation. Resource decoding, UI layout, audio logic and game initialization can still cost time. Games that perform simulation in draw callbacks, initialize a graphics API themselves or depend on readback require separate rendered checks. Test the same inputs on the rendered hosts before declaring a fixture compatible. Keep normal release gates enabled.
+
+```sh
+node tools/run-cart.mjs --host native --simulate --app platformer3d --frames 168 --input tests/platformer3d-input.json --state out/jump.json
+node tools/simulate.mjs build/native/samples/hex_board --frames 200 --count 32 --jobs 4 --seed-key HEX_BOARD_SEED --env '{"HEX_BOARD_SEATS":"0,1,2"}' --fields game.state_hash,game.turn --repeat --out out/matches.json
+```
+
+Direct native launches take `CW_SIMULATE=1 CW_FRAMES=N`. Screenshot, frame dump, player timing and spread warm-up are incompatible. A completed run exposes `cw.simulation=1`. The sweep starts each seed in a fresh process with engine workers disabled. Its `--input` accepts the same frame-indexed JSON as run-cart. Choose a seed variable the game actually reads. Results include the seed, selected fields, timing and a SHA-256 fingerprint of the tick count, input hash when present and selected state. Use `--expect '{"field":1}'` to verify completion. A fixed frame budget alone cannot prove the game finished. Replace `--repeat` with `--against out/matches.json` to compare a second build or machine with the same options. A matching digest establishes equality only for the measured state.
+
+### Locate a regression
+
+```sh
+node tools/bench-gates.mjs --simulate --control --trace --out out/jump-test platformer3d
+node tools/state-trace.mjs out/jump-test/platformer3d-0.jsonl out/jump-test/platformer3d-0-control.jsonl
+node tools/seek.mjs out/jump-test/report.json 0 168
+node tools/reduce-replay.mjs platformer3d tests/platformer3d-input.json 400 '{"player.jumps":1}' out/repro
+```
+
+The comparison exits 1 on the deliberate difference at frame 168. Use `state-trace.mjs FILE --tick N` for a single snapshot. Use `seek.mjs REPORT ROW TICK [EXE]` to simulate from the beginning and compare every recorded frame through that tick. The row index starts at zero. Supply a new executable explicitly to diagnose a changed build. The tool checks the input hash and reports the first difference with the last five frames of debug events. Keep the original assets and environment available. Traces sample at frame boundaries. Use matching frame and simulation rates for tick-level resolution.
+
+The reducer takes the first exact match on the requested fields and removes events while preserving that first frame, tick and signature. It verifies twice from fresh starts. The result is minimal under individual event deletion and may have other equivalent solutions. Capture a specific failure signature so unrelated bugs cannot count as reproductions. Output includes the reduced input, the reproduction command and recent decisions. For direct native runs set `CW_STATE_TRACE` to a JSONL path and `CW_TRACE_FIELDS` to a space-separated list of field names.
+
+### Edit a running C game
+
+```sh
+node tools/iterate.mjs build/native games/platformer3d_hot.so
+```
+
+Send one JSON request per line. The first request starts the paused game. Edit a source file between requests and keep stdin open. Close stdin to shut down.
+
+```json
+{"steps":5,"fields":["level.ticks","cw.tick"]}
+{"rebuild":true,"steps":1,"fields":["level.ticks"]}
+{"commands":["reload audio/jump.wav","perf slow 5"]}
+{"rebuild":"programs","steps":1,"expect":{"game.state":0}}
+```
+
+The driver rebuilds the CMake target incrementally. A failed build returns source locations, a log path and the running module digest. Correct the source and repeat the request. A code-only edit uses the `_edit.so` target and reuses resident shader tables. Use `"rebuild":"programs"` for a complete `_hot.so` swap after regenerating a changed shader table. The driver reports hashes of the loaded module and last full module. Use `reload_scene path.cwscene` to restart a scene from edited text. Use `reload path` on a loaded resource that supports in-place reload. Scene replacement can invalidate pointers to old nodes. Use the game's own transition command if it maintains additional state.
+
+Use `--render` on a graphics host for visual checks. CPU verification measures a completed tick. To verify visuals capture a rendered frame separately. The driver uses the original executable's adjacent pack or asset directory. Set `CW_ASSETS` or `CW_PAK` explicitly for other locations.
+
+Engine objects and node data survive compatible swaps. For module globals, see platformer3d. The optional export `void *cw_hot_attach(void *previous)` returns a stable storage address on initial load and rebinds to that same address on each subsequent load before `cw_main`. Export `unsigned cw_hot_schema(void)` and change its value whenever stored data layouts become incompatible. The host rejects mismatches. Send `{"restart":true,"rebuild":true}` to intentionally discard live state. The host keeps old modules mapped to preserve existing references. Restart long sessions periodically to reclaim them.
+
+### Measure the workflow
+
+`node tests/build-times.mjs 4` measures configuration, a clean build using existing dependencies, an unchanged rebuild and two launches with four build jobs. The iteration tests compile disposable edits using flags and prebuilt objects from build/native. They report wall time through verification, compiler time and module load time in out/iteration.
+
+Use `bench-gates.mjs --inventory` to find declarative gates. Supply `--project DIR --build DIR` for an external project. Run without `--simulate` on a graphics host for rendered metrics. Compare both modes with `node tests/simulation-parity.mjs PROJECT BUILD GATE ...`. Reports include binary and input hashes, wall time, frame timings and peak resident KiB when GNU time is available. Use `--repeat N` for repeated observations. Keep host load comparable.
+
+`node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.
+
+### Check rendered frames
+
+With Pillow and NumPy installed, run `python3 tests/visual.py` for numerical controls and `python3 tools/visual_audit.py --references approved --material --out out/visual.json captures/*.png` on matched frames. Use identical camera, seed, resolution, light and exposure within a pair. Repeat across lighting setups. The tool compares exposure, highlight run lengths, clipping, colour range, spatial detail at 1, 4 and 16 pixels, and the worst 64-pixel tile. For labels add `--labels DIR` with one same-stem JSON array of objects containing name, box [x,y,width,height] and optional marker [x,y] in output pixels. Contrast estimates use the interior's 5th and 95th percentile relative luminance. Pixel statistics can flag regressions for inspection. They cannot judge material identity or certify legibility on their own.
+
 ## Before the first run
 
 Test runs are pinned to one GPU and cannot reach the desktop: every gate runs inside a bubblewrap (`bwrap`) mount namespace that shows only the test GPU, with SDL's offscreen driver and no display variables. Name the GPU once:

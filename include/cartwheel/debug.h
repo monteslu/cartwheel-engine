@@ -85,6 +85,11 @@ void cw_reply_defer(cw_reply *r, cw_debug_wait_fn wait, void *state); /* answer 
 /* Run one request now (used by the channel and by native tests). Returns a
  * cw_alloc'd JSON reply. */
 char *cw_debug_run(const char *request);
+/* Whether the debug channel is collecting events (why on). Main thread only. */
+bool cw_debug_tracing(void);
+/* Record a decision in the rolling history when tracing. Strings are copied.
+ * Main thread only. Use seat -1 for events shared by the whole game. */
+void cw_debug_note(const char *kind, int seat, const char *subject, const char *detail);
 void cw__debug_channel_init(void); /* platform: when .debug (or CW_REMOTE natively) */
 void cw__debug_channel_poll(void); /* platform: start of every frame */
 void cw__debug_channel_app_ready(void); /* platform: after the app's init (answers requests held for its commands) */

@@ -49,6 +49,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "cartwheel/debug.h"
 #include "cartwheel/platform.h"
@@ -67,6 +68,11 @@ static char last_error[2400];
 static long swap_at = -1;
 static const char *swap_path;
 static int generation;
+/* Optional module export: unsigned cw_hot_schema(void). Change it whenever
+ * persistent user/node state changes layout. Check before touching any callbacks. */
+static unsigned schema;
+static void *resident;
+static bool has_attach;
 
 /* the module's program tables, by position: registered with three.c once
  * (it keeps the pointers and reads them at each lookup), refilled from every
@@ -109,34 +115,73 @@ static void file_sig(const char *path, long long *mtime_ns, long long *size) {
 }
 
 /* Load a generation; false (last_error says why, *d untouched) on failure. */
-static bool load(const char *path, cw_app_desc *d) {
+static bool load(const char *path, cw_app_desc *d, bool code_only) {
   /* dlopen caches by path: load each generation from its own copy */
   char copy[1100];
-  snprintf(copy, sizeof copy, "%s.gen%d", path, generation);
-  FILE *in = fopen(path, "rb"), *out = in ? fopen(copy, "wb") : NULL;
-  if (!in || !out) {
-    snprintf(last_error, sizeof last_error, "cannot copy %s to %s", path, copy);
-    if (in) fclose(in);
+  if (snprintf(copy, sizeof copy, "%s.gen%d.XXXXXX", path, generation) >= (int)sizeof copy) {
+    snprintf(last_error, sizeof last_error, "module path too long");
     return false;
   }
-  char buf[65536];
-  size_t n;
-  while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
-  fclose(in);
-  fclose(out);
+  FILE *in = fopen(path, "rb");
+  int fd = in ? mkstemp(copy) : -1;
+  FILE *out = fd >= 0 ? fdopen(fd, "wb") : NULL;
+  bool ok = out != NULL;
+  if (out) {
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+      if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
+    }
+    if (ferror(in) || ferror(out)) ok = false;
+    if (fclose(out)) ok = false;
+  } else if (fd >= 0) close(fd);
+  if (in) fclose(in);
+  if (!ok) {
+    if (fd >= 0) remove(copy);
+    snprintf(last_error, sizeof last_error, "cannot copy %s to %s", path, copy);
+    return false;
+  }
   void *h = dlopen(copy, RTLD_NOW | RTLD_LOCAL);
+  /* POSIX keeps the mapping alive through the loader handle. */
+  remove(copy);
   if (!h) {
     snprintf(last_error, sizeof last_error, "%s", dlerror());
-    remove(copy);
     return false;
   }
   cw_app_desc (*fn)(int, char **) = (cw_app_desc(*)(int, char **))dlsym(h, "cw_main");
   if (!fn) {
     snprintf(last_error, sizeof last_error, "%s has no cw_main", path);
+    dlclose(h);
     return false;
   }
+  unsigned (*version)(void) = (unsigned (*)(void))dlsym(h, "cw_hot_schema");
+  unsigned next = version ? version() : 0;
+  if (generation && next != schema) {
+    snprintf(last_error, sizeof last_error, "state schema %u -> %u requires restart", schema, next);
+    dlclose(h);
+    return false;
+  }
+  /* The first module owns persistent storage. Old generations stay mapped,
+   * so callbacks and debug fields keep stable addresses across edits. */
+  void *(*attach)(void *) = (void *(*)(void *))dlsym(h, "cw_hot_attach");
+  if (generation && has_attach != (attach != NULL)) {
+    snprintf(last_error, sizeof last_error, "changing cw_hot_attach requires restart");
+    dlclose(h);
+    return false;
+  }
+  if (attach) {
+    void *bound = attach(resident);
+    if (!bound || (resident && bound != resident)) {
+      snprintf(last_error, sizeof last_error, "cannot attach resident game state");
+      dlclose(h);
+      return false;
+    }
+    resident = bound;
+    has_attach = true;
+  }
+  schema = next;
   generation++;
-  adopt_tables(h);
+  if (!code_only) adopt_tables(h);
   void (*reload)(void) = (void (*)(void))dlsym(h, "cw_hot_reload");
   void (*types)(void) = (void (*)(void))dlsym(h, "cw_game_register_types");
   *d = fn(g_argc, g_argv);
@@ -153,6 +198,7 @@ static void cmd_hot_status(int argc, const char **argv, cw_reply *r);
 
 /* forwarders: the platform holds these; they call whatever code is current */
 static void f_init(void *u) {
+  cw_debug_command("hot_code", "hot_code <module>: keep current program tables while replacing gameplay code", cmd_hot_reload);
   cw_debug_command("hot_reload", "hot_reload [module.so]: swap in rebuilt code now (cwhot)", cmd_hot_reload);
   cw_debug_command("hot_status", "hot_status: the module cwhot runs, its generation, the last load error", cmd_hot_status);
   if (cur.init) cur.init(u);
@@ -163,10 +209,10 @@ static void f_render(void *u, double a) { if (cur.render) cur.render(u, a); }
 static void f_shutdown(void *u) { if (cur.shutdown) cur.shutdown(u); }
 static void f_event(void *u, const cw_event *e) { if (cur.event) cur.event(u, e); }
 
-static bool swap(const char *path) {
+static bool swap(const char *path, bool code_only) {
   void *user = cur.user;
   cw_app_desc d;
-  if (!load(path, &d)) {
+  if (!load(path, &d, code_only)) {
     cw_error("cwhot: %s did not load, the running code stays: %s", path, last_error);
     return false;
   }
@@ -186,7 +232,7 @@ static void cmd_hot_reload(int argc, const char **argv, cw_reply *r) {
   const char *path = argc > 1 ? argv[1] : module_path;
   double t0 = now_ms();
   int types_before = cw_node_type_count();
-  if (!swap(path)) {
+  if (!swap(path, !strcmp(argv[0], "hot_code"))) {
     cw_reply_error(r, "hot_reload %s failed, the old code keeps running: %s (fix the module and send hot_reload again)", path,
                    last_error);
     return;
@@ -210,10 +256,10 @@ static void cmd_hot_status(int argc, const char **argv, cw_reply *r) {
 static void frame_hook(void) {
   long f = (long)cw_frame_index();
   if (swap_at >= 0 && f == swap_at && swap_path) {
-    swap(swap_path);
+    swap(swap_path, false);
     return;
   }
-  if (f % 6) return; /* ten polls a second */
+  if (f % 6 || getenv("CW_HOT_MANUAL")) return; /* ten polls a second */
   long long m, s;
   file_sig(module_path, &m, &s);
   bool changed = m != loaded.mtime_ns || s != loaded.size;
@@ -221,7 +267,7 @@ static void frame_hook(void) {
   seen.mtime_ns = m, seen.size = s;
   if (m < 0 || !changed || !still) return; /* missing, unchanged, or still being written */
   loaded = seen;
-  swap(module_path);
+  swap(module_path, false);
 }
 
 static cw_app_desc app(int argc, char **argv) {
@@ -229,7 +275,7 @@ static cw_app_desc app(int argc, char **argv) {
   (void)argv;
   file_sig(module_path, &loaded.mtime_ns, &loaded.size);
   seen = loaded;
-  if (!load(module_path, &cur)) {
+  if (!load(module_path, &cur, false)) {
     fprintf(stderr, "cwhot: %s\n", last_error);
     exit(1);
   }

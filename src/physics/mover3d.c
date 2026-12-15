@@ -10,7 +10,9 @@
  * is what lets the mover stand on and walk over edges up to step_height
  * (below the capsule radius the rounded bottom rides over them; above it
  * the explicit up / across / down step does). */
+#include "cartwheel/debug.h"
 #include <string.h>
+#include <stdio.h>
 
 #include "physics3d_internal.h"
 
@@ -317,6 +319,17 @@ void cw_mover3d_move(cw_mover3d *m, float dt) {
 
   m->position = t3v(pos);
   m->velocity = t3v(v);
+  if (cw_debug_tracing()) {
+    if (!m->on_floor && ci.on_floor) {
+      char detail[144];
+      snprintf(detail, sizeof detail, "body %llu, floor normal (%.3g, %.3g, %.3g)",
+               (unsigned long long)b3StoreBodyId(b3Shape_GetBody(ci.floor_shape)), ci.floor_normal.x, ci.floor_normal.y, ci.floor_normal.z);
+      cw_debug_note("contact", -1, "mover3d", detail);
+    }
+    if (m->on_floor != ci.on_floor) cw_debug_note("physics", -1, "mover3d", ci.on_floor ? "landed" : "left floor");
+    if (m->on_wall != ci.on_wall) cw_debug_note("physics", -1, "mover3d", ci.on_wall ? "wall contact" : "left wall");
+    if (m->on_ceiling != ci.on_ceiling) cw_debug_note("physics", -1, "mover3d", ci.on_ceiling ? "ceiling contact" : "left ceiling");
+  }
   m->on_floor = ci.on_floor;
   m->on_wall = ci.on_wall;
   m->on_ceiling = ci.on_ceiling;

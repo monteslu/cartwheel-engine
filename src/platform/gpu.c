@@ -173,6 +173,7 @@ void cw__wgpu_shutdown(void) {}
 void cw__wgpu_drawable_size(int *w, int *h) { (void)w, (void)h; }
 int cw__display_wgpu_max_side(void) { return 0; }
 void cw_gpu_clear_window(float r, float g, float b, float a) {
+  if (cw__plat.simulation) return;
   int w, h;
   cw_drawable_size(&w, &h);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -465,6 +466,7 @@ WGPUTextureView cw__wgpu_output_view(void) {
 }
 
 void cw_gpu_clear_window(float r, float g, float b, float a) {
+  if (cw__plat.simulation) return;
   if (!cw__wgpu_on()) {
     int w, h;
     cw_drawable_size(&w, &h);

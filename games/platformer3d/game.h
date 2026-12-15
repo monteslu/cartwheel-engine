@@ -53,7 +53,12 @@ typedef struct game {
   /* input actions */
   cw_action a_left, a_right, a_forward, a_back, a_jump, a_dash, a_start;
 } game;
+#ifdef CW_HOT_MODULE
+extern game *platform_game;
+#define G (*platform_game)
+#else
 extern game G;
+#endif
 
 /* nodes.c */
 void game_register_types(void);

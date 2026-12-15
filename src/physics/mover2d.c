@@ -2,7 +2,9 @@
  * mover3d.c step for step (up is +y). Simulation code: + - * / sqrt only.
  * The feet are a double position (a large world); a move works in floats relative to where the feet started
  * (mover.org), which is what Box2D's mover queries take, so it is as precise at 500 km as at the origin. */
+#include "cartwheel/debug.h"
 #include <string.h>
+#include <stdio.h>
 
 #include "physics2d_internal.h"
 
@@ -313,6 +315,17 @@ void cw_mover2d_move(cw_mover2d *m, float dt) {
 
   m->position = cw_pos2_add(m->position, cwv(pos));
   m->velocity = cwv(v);
+  if (cw_debug_tracing()) {
+    if (!m->on_floor && ci.on_floor) {
+      char detail[144];
+      snprintf(detail, sizeof detail, "body %llu, floor normal (%.3g, %.3g)",
+               (unsigned long long)b2StoreBodyId(b2Shape_GetBody(ci.floor_shape)), ci.floor_normal.x, ci.floor_normal.y);
+      cw_debug_note("contact", -1, "mover2d", detail);
+    }
+    if (m->on_floor != ci.on_floor) cw_debug_note("physics", -1, "mover2d", ci.on_floor ? "landed" : "left floor");
+    if (m->on_wall != ci.on_wall) cw_debug_note("physics", -1, "mover2d", ci.on_wall ? "wall contact" : "left wall");
+    if (m->on_ceiling != ci.on_ceiling) cw_debug_note("physics", -1, "mover2d", ci.on_ceiling ? "ceiling contact" : "left ceiling");
+  }
   m->on_floor = ci.on_floor;
   m->on_wall = ci.on_wall;
   m->on_ceiling = ci.on_ceiling;

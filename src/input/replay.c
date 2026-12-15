@@ -25,7 +25,7 @@
 
 typedef CW_ARRAY(uint8_t) bytes;
 
-static struct {
+typedef struct {
   bool on;
   bool skip_set; /* CW_TEST_SET_UNRECORDED (read at record_begin): the gate control, actions the game set are not recorded */
   bool pointer;  /* the pointer channel was on at record_begin: version 2, the pointer recorded and hashed */
@@ -34,7 +34,25 @@ static struct {
   bytes header, body, out;
   uint32_t idle, ticks, hash;
   cw__snapshot prev;
-} rec;
+} recording;
+static recording rec;
+static struct {
+  cw__snapshot *data;
+  uint64_t total;
+  int capacity, count;
+  bool pointer;
+  recording clip;
+} window;
+
+void cw__input_history_tick(const cw__snapshot *s) {
+  if (!window.capacity) return;
+  if (I.count != window.count || I.pointer_on != window.pointer) {
+    window.total = 0;
+    window.count = I.count;
+    window.pointer = I.pointer_on;
+  }
+  window.data[window.total++ % window.capacity] = *s;
+}
 
 static struct {
   bool on;
@@ -62,32 +80,36 @@ static uint32_t zigzag(int32_t v) { return ((uint32_t)v << 1) ^ (uint32_t)(v >> 
 static int32_t unzigzag(uint32_t v) { return (int32_t)(v >> 1) ^ -(int32_t)(v & 1); }
 static bool ptr_same(const cw__ptr *a, const cw__ptr *b) { return a->flags == b->flags && a->x == b->x && a->y == b->y; }
 
-void cw_input_record_begin(void) {
-  cw__input_ensure_init();
-  cw_array_clear(&rec.header);
-  cw_array_clear(&rec.body);
-  I.tick_rec = false; /* a tick still open (record_begin inside fixed_update) is not this recording's: it starts at the next */
-  rec.on = true;
-  rec.skip_set = cw_test_env("CW_TEST_SET_UNRECORDED") != NULL;
-  if (rec.skip_set) cw_warn("input: CW_TEST_SET_UNRECORDED: actions the game sets are left out of this recording (a gate control)");
-  rec.pointer = I.pointer_on;
-  rec.skip_ptr = rec.pointer && cw_test_env("CW_TEST_POINTER_UNRECORDED") != NULL;
-  if (rec.skip_ptr) cw_warn("input: CW_TEST_POINTER_UNRECORDED: the pointer is left out of this recording (a gate control)");
-  rec.count = I.count;
-  rec.idle = rec.ticks = 0;
-  rec.hash = CW_HASH32_INIT;
-  memset(&rec.prev, 0, sizeof rec.prev);
-  for (int i = 0; i < 4; i++) put(&rec.header, (uint8_t)MAGIC[i]);
-  put(&rec.header, rec.pointer ? VERSION_PTR : VERSION);
-  put(&rec.header, CW_INPUT_MAX_PLAYERS);
-  put(&rec.header, (uint8_t)rec.count);
-  for (int a = 0; a < rec.count; a++) {
+static void start_recording(recording *dest) {
+  cw_array_clear(&dest->header);
+  cw_array_clear(&dest->body);
+  dest->on = true;
+  dest->skip_set = cw_test_env("CW_TEST_SET_UNRECORDED") != NULL;
+  if (dest->skip_set) cw_warn("input: CW_TEST_SET_UNRECORDED: actions the game sets are left out of this recording (a gate control)");
+  dest->pointer = I.pointer_on;
+  dest->skip_ptr = dest->pointer && cw_test_env("CW_TEST_POINTER_UNRECORDED") != NULL;
+  if (dest->skip_ptr) cw_warn("input: CW_TEST_POINTER_UNRECORDED: the pointer is left out of this recording (a gate control)");
+  dest->count = I.count;
+  dest->idle = dest->ticks = 0;
+  dest->hash = CW_HASH32_INIT;
+  memset(&dest->prev, 0, sizeof dest->prev);
+  for (int i = 0; i < 4; i++) put(&dest->header, (uint8_t)MAGIC[i]);
+  put(&dest->header, dest->pointer ? VERSION_PTR : VERSION);
+  put(&dest->header, CW_INPUT_MAX_PLAYERS);
+  put(&dest->header, (uint8_t)dest->count);
+  for (int a = 0; a < dest->count; a++) {
     size_t n = strlen(I.actions[a].name);
     if (n > 255) n = 255;
-    put(&rec.header, (uint8_t)n);
-    for (size_t i = 0; i < n; i++) put(&rec.header, (uint8_t)I.actions[a].name[i]);
+    put(&dest->header, (uint8_t)n);
+    for (size_t i = 0; i < n; i++) put(&dest->header, (uint8_t)I.actions[a].name[i]);
   }
-  if (rec.pointer) put(&rec.header, 1); /* channels: the pointer */
+  if (dest->pointer) put(&dest->header, 1); /* channels: the pointer */
+}
+
+void cw_input_record_begin(void) {
+  cw__input_ensure_init();
+  I.tick_rec = false; /* a tick still open (record_begin inside fixed_update) is not this recording's: it starts at the next */
+  start_recording(&rec);
 }
 
 /* a tick open when the recording ends (record_end inside fixed_update) is still recorded when it closes, with what the
@@ -98,57 +120,68 @@ bool cw_input_recording_active(void) { return rec.on; }
 uint32_t cw_input_record_ticks(void) { return rec.ticks; }
 uint32_t cw_input_record_hash(void) { return rec.hash; }
 
-void cw__input_record_tick(const cw__snapshot *s) {
-  if (!rec.header.count) return;
-  rec.ticks++;
-  rec.hash = cw__snapshot_hash(s, rec.count, rec.hash);
-  if (rec.pointer) rec.hash = cw__pointer_hash(&s->ptr, rec.hash);
+static void append_tick(recording *dest, const cw__snapshot *s) {
+  if (!dest->header.count) return;
+  dest->ticks++;
+  dest->hash = cw__snapshot_hash(s, dest->count, dest->hash);
+  if (dest->pointer) dest->hash = cw__pointer_hash(&s->ptr, dest->hash);
   uint32_t n = 0;
   for (int p = 0; p < CW_INPUT_MAX_PLAYERS; p++)
-    for (int a = 0; a < rec.count; a++)
-      if (s->s[p][a].flags != rec.prev.s[p][a].flags || s->s[p][a].raw != rec.prev.s[p][a].raw) n++;
-  bool ptr = rec.pointer && !rec.skip_ptr && !ptr_same(&s->ptr, &rec.prev.ptr);
+    for (int a = 0; a < dest->count; a++)
+      if (s->s[p][a].flags != dest->prev.s[p][a].flags || s->s[p][a].raw != dest->prev.s[p][a].raw) n++;
+  bool ptr = dest->pointer && !dest->skip_ptr && !ptr_same(&s->ptr, &dest->prev.ptr);
   n += ptr;
   if (!n) {
-    rec.idle++;
+    dest->idle++;
     return;
   }
-  put_varint(&rec.body, rec.idle);
-  put_varint(&rec.body, n);
-  rec.idle = 0;
+  put_varint(&dest->body, dest->idle);
+  put_varint(&dest->body, n);
+  dest->idle = 0;
   for (int p = 0; p < CW_INPUT_MAX_PLAYERS; p++)
-    for (int a = 0; a < rec.count; a++) {
+    for (int a = 0; a < dest->count; a++) {
       const cw__slot *v = &s->s[p][a];
-      if (v->flags == rec.prev.s[p][a].flags && v->raw == rec.prev.s[p][a].raw) continue;
-      put_varint(&rec.body, (uint32_t)(p * rec.count + a));
-      put(&rec.body, v->flags);
-      put(&rec.body, (uint8_t)(v->raw & 0xff));
-      put(&rec.body, (uint8_t)((uint16_t)v->raw >> 8));
-      rec.prev.s[p][a] = *v;
+      if (v->flags == dest->prev.s[p][a].flags && v->raw == dest->prev.s[p][a].raw) continue;
+      put_varint(&dest->body, (uint32_t)(p * dest->count + a));
+      put(&dest->body, v->flags);
+      put(&dest->body, (uint8_t)(v->raw & 0xff));
+      put(&dest->body, (uint8_t)((uint16_t)v->raw >> 8));
+      dest->prev.s[p][a] = *v;
     }
   if (ptr) {
-    put_varint(&rec.body, (uint32_t)(CW_INPUT_MAX_PLAYERS * rec.count));
-    put(&rec.body, s->ptr.flags);
-    put_varint(&rec.body, zigzag((int32_t)((uint32_t)s->ptr.x - (uint32_t)rec.prev.ptr.x)));
-    put_varint(&rec.body, zigzag((int32_t)((uint32_t)s->ptr.y - (uint32_t)rec.prev.ptr.y)));
-    rec.prev.ptr = s->ptr;
+    put_varint(&dest->body, (uint32_t)(CW_INPUT_MAX_PLAYERS * dest->count));
+    put(&dest->body, s->ptr.flags);
+    put_varint(&dest->body, zigzag((int32_t)((uint32_t)s->ptr.x - (uint32_t)dest->prev.ptr.x)));
+    put_varint(&dest->body, zigzag((int32_t)((uint32_t)s->ptr.y - (uint32_t)dest->prev.ptr.y)));
+    dest->prev.ptr = s->ptr;
   }
 }
 
-const uint8_t *cw_input_recording(size_t *len) {
-  if (!rec.header.count) {
+static const uint8_t *encode_recording(recording *dest, size_t *len) {
+  if (!dest->header.count) {
     if (len) *len = 0;
     return NULL;
   }
-  cw_array_clear(&rec.out);
-  cw_array_reserve(&rec.out, rec.header.count + rec.body.count + 10);
-  memcpy(rec.out.data, rec.header.data, (size_t)rec.header.count);
-  if (rec.body.count) memcpy(rec.out.data + rec.header.count, rec.body.data, (size_t)rec.body.count);
-  rec.out.count = rec.header.count + rec.body.count;
-  put_varint(&rec.out, rec.idle);
-  put_varint(&rec.out, 0);
-  if (len) *len = (size_t)rec.out.count;
-  return rec.out.data;
+  cw_array_clear(&dest->out);
+  cw_array_reserve(&dest->out, dest->header.count + dest->body.count + 10);
+  memcpy(dest->out.data, dest->header.data, (size_t)dest->header.count);
+  if (dest->body.count) memcpy(dest->out.data + dest->header.count, dest->body.data, (size_t)dest->body.count);
+  dest->out.count = dest->header.count + dest->body.count;
+  put_varint(&dest->out, dest->idle);
+  put_varint(&dest->out, 0);
+  if (len) *len = (size_t)dest->out.count;
+  return dest->out.data;
+}
+
+void cw__input_record_tick(const cw__snapshot *s) { append_tick(&rec, s); }
+const uint8_t *cw_input_recording(size_t *len) { return encode_recording(&rec, len); }
+
+static void clear_window(void) {
+  cw_free(window.data);
+  cw_array_free(&window.clip.header);
+  cw_array_free(&window.clip.body);
+  cw_array_free(&window.clip.out);
+  memset(&window, 0, sizeof window);
 }
 
 /* ── replay ────────────────────────────────────────────────────────── */
@@ -196,6 +229,7 @@ static bool validate(const uint8_t *d, size_t len, size_t pos, int slots, bool p
 }
 
 void cw__input_replay_free(void) {
+  clear_window();
   cw_free(rep.data);
   memset(&rep, 0, sizeof rep);
   cw_array_free(&rec.header);
@@ -362,6 +396,43 @@ static void rec_status(cw_reply *r) {
                   (unsigned long long)cw_tick_index());
 }
 
+/* Freeze the requested suffix into an independent CWIR stream. Chunked
+ * reads keep returning that clip while new ticks arrive in the ring. */
+static void cmd_window(int argc, const char **argv, cw_reply *r) {
+  const char *op = argc > 1 ? argv[1] : "status";
+  char *end = NULL;
+  long arg = argc > 2 ? strtol(argv[2], &end, 10) : 0;
+  if ((end && (*end || end == argv[2])) || arg < 0) { cw_reply_error(r, "expected a nonnegative integer"); return; }
+  if (!strcmp(op, "start")) {
+    if (!arg || arg > 4096) { cw_reply_error(r, "history start needs 1..4096 ticks"); return; }
+    clear_window();
+    window.data = cw_alloc(sizeof *window.data * (size_t)arg, CW_MEM_CORE);
+    window.capacity = (int)arg;
+  } else if (!strcmp(op, "clear")) clear_window();
+  else if (!strcmp(op, "freeze")) {
+    if (!window.total || window.count != I.count || window.pointer != I.pointer_on) {
+      cw_reply_error(r, "no history for these actions"); return;
+    }
+    start_recording(&window.clip);
+    uint64_t start = window.total > (uint64_t)window.capacity ? window.total - window.capacity : 0;
+    for (uint64_t i = start; i < window.total; i++) append_tick(&window.clip, &window.data[i % window.capacity]);
+    encode_recording(&window.clip, NULL);
+  } else if (!strcmp(op, "fetch")) {
+    size_t len = (size_t)window.clip.out.count;
+    if ((size_t)arg >= len) { cw_reply_error(r, "freeze history first or check offset"); return; }
+    size_t n = len - (size_t)arg;
+    if (n > REC_CHUNK) n = REC_CHUNK;
+    char *b64 = cw_base64_encode(window.clip.out.data + arg, n);
+    cw_reply_printf(r, "{\"offset\":%ld,\"bytes\":%zu,\"more\":%s,\"base64\":", arg, n, arg + n < len ? "true" : "false");
+    cw_reply_str(r, b64);
+    cw_reply_raw(r, "}");
+    cw_free(b64);
+    return;
+  } else if (strcmp(op, "status")) { cw_reply_error(r, "history start N|status|freeze|fetch [offset]|clear"); return; }
+  cw_reply_printf(r, "{\"capacity\":%d,\"total\":%llu,\"frozen\":%u,\"hash\":%u}", window.capacity,
+                  (unsigned long long)window.total, window.clip.ticks, window.clip.hash);
+}
+
 static void cmd_record(int argc, const char **argv, cw_reply *r) {
   const char *op = argc > 1 ? argv[1] : "status";
   if (!strcmp(op, "start")) {
@@ -409,6 +480,7 @@ static void cmd_record(int argc, const char **argv, cw_reply *r) {
 }
 
 void cw__input_register_commands(void) {
+  cw_debug_command("history", "history start N|status|freeze|fetch [offset]|clear: rolling CWIR input", cmd_window);
   cw_debug_command("record", "record start|stop|status|fetch [offset]|replay <base64 | vfs:path>|replay_stop: record the "
                              "input stream (action snapshots per tick), fetch it as base64, replay it", cmd_record);
 }

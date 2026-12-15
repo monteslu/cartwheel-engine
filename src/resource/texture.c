@@ -2,6 +2,7 @@
  * Universal, transcoded to what the context supports), decoded on workers,
  * uploaded on the main thread straight into a three.c texture's GL object
  * (on WebGPU into its texels, which three.c uploads). */
+#include "platform/internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -184,6 +185,12 @@ bool cw__tex_bc7_ok(void) {
 
 void cw__tex_pick_ktx2_target(void) {
   if (ktx2_target >= 0) return;
+  if (cw__plat.simulation) {
+    cw__ktx2_init();
+    ktx2_target = CW_KTX2_RGBA32;
+    ktx2_target_name = "rgba8";
+    return;
+  }
   cw__ktx2_init();
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
     /* three.c's WebGPU textures are uncompressed (and there is no GL context

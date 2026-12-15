@@ -1,0 +1,150 @@
+"""Read-only frame checks. Requires Pillow and numpy. Boxes use output pixels."""
+import argparse
+import json
+import math
+from itertools import combinations
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+
+def pixels(path):
+    with Image.open(path) as im:
+        return np.asarray(im.convert("RGB"), dtype=np.float32) / 255
+
+
+def luma(rgb):
+    return .2126 * rgb[..., 0] + .7152 * rgb[..., 1] + .0722 * rgb[..., 2]
+
+
+def metrics(rgb):
+    y = luma(rgb)
+    low, mid, high, sparkle = np.percentile(y, [5, 50, 95, 99.5])
+    result = dict(shadow=low, light=mid, contrast=high-low, highlights=sparkle-high,
+                  clipped=np.mean((y > .995) | (y < .005)),
+                  saturation=np.mean(rgb.max(axis=2)-rgb.min(axis=2)))
+    for size in (1, 4, 16):
+        if min(y.shape) <= size:
+            continue
+        xedge = abs(y[:, size:] - y[:, :-size])
+        yedge = abs(y[size:] - y[:-size])
+        result['detail' + str(size)] = (xedge.mean() + yedge.mean()) / 2
+        if size == 1:
+            result["sharpness"] = max(np.percentile(xedge, 97), np.percentile(yedge, 97))
+    if min(y.shape) > 16:
+        # Mean horizontal run length of bright pixels, in output pixels.
+        mask = y > .85
+        starts = np.count_nonzero(mask[:, 0]) + np.count_nonzero(mask[:, 1:] & ~mask[:, :-1])
+        result["highlightWidth"] = mask.sum() / max(starts, 1)
+    return {k: round(float(v), 5) for k, v in result.items()}
+
+
+def inspect(rgb, labels=(), reference=None, material=False, expected=None):
+    scores = metrics(rgb)
+    problems = []
+    def flag(kind, **data):
+        problems.append(dict(issue=kind, **data))
+    if scores["contrast"] < .32:
+        flag("flat lighting")
+    if scores["saturation"] < .13:
+        flag("weak colour")
+    if scores["clipped"] > .1:
+        flag("clipping")
+    if reference is not None:
+        if reference.shape != rgb.shape:
+            flag("resolution")
+        else:
+            target = metrics(reference)
+            delta = abs(rgb-reference).mean(axis=2)
+            scores["meanError"] = float(delta.mean())
+            if scores["meanError"] > .035:
+                flag("frame changed")
+            # Locate changes even when only one small region regressed.
+            tiles = [(float(delta[y:y+64, x:x+64].mean()), x, y)
+                     for y in range(0, len(delta), 64) for x in range(0, delta.shape[1], 64)]
+            worst, x, y = max(tiles)
+            scores["worstTile"] = worst
+            if worst > .16:
+                flag("local change", x=x, y=y)
+            for key in ("contrast", "saturation", "sharpness", "detail1", "detail4", "detail16"):
+                if key in scores and scores[key] < .8*target[key] - .002:
+                    flag(key + " loss")
+            if material:
+                for key in ("shadow", "light", "highlights", "clipped"):
+                    if abs(scores[key]-target[key]) > .06:
+                        flag("material " + key)
+                if "highlightWidth" in target and abs(scores["highlightWidth"]-target["highlightWidth"]) > max(2, .4*target["highlightWidth"]):
+                    flag("material highlight width")
+                def scale(m):
+                    return m["detail1"] / max(m["detail16"], .001)
+                if "detail16" in scores and abs(scale(scores)-scale(target)) > .12:
+                    flag("texture scale")
+    if expected is not None:
+        actual = {label["name"] for label in labels}
+        for name in sorted(set(expected) - actual):
+            flag("missing label", name=name)
+        for name in sorted(actual - set(expected)):
+            flag("unexpected label", name=name)
+    results = {}
+    for label in labels:
+        name = label["name"]
+        x, y, w, h = label["box"]
+        if name in results or min(x,y) < 0 or x+w > rgb.shape[1] or y+h > len(rgb) or min(w,h) < 10:
+            flag("invalid bounds", name=name)
+            continue
+        crop = rgb[y+2:y+h-2, x+3:x+w-3]
+        m = metrics(crop)
+        linear = np.where(crop <= .04045, crop/12.92, ((crop+.055)/1.055)**2.4)
+        dark, bright = np.percentile(luma(linear), [5, 95])
+        m["contrastRatio"] = round(float((bright+.05)/(dark+.05)), 2)
+        results[name] = m
+        if "marker" in label:
+            a, b = label["marker"]
+            distance = math.hypot(max(x-a, a-x-w, 0), max(y-b, b-y-h, 0))
+            if not (0 <= a < rgb.shape[1] and 0 <= b < len(rgb)) or distance > h:
+                flag("detached marker", name=name)
+        if m["sharpness"] < .26 or m["contrastRatio"] < 4.5:
+            flag("unreadable", name=name)
+        for other in labels:
+            if "marker" in other:
+                a, b = other["marker"]
+                if x <= a < x+w and y <= b < y+h:
+                    flag("covered marker", name=name, city=other["name"])
+    for a, b in combinations(labels, 2):
+        x, y, w, h = a["box"]
+        u, v, i, j = b["box"]
+        if x < u+i and u < x+w and y < v+j and v < y+h:
+            flag("overlap", names=[a["name"], b["name"]])
+    return dict(metrics=scores, labels=results, issues=problems)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("frames", type=Path, nargs="+")
+    p.add_argument("--references", type=Path)
+    p.add_argument("--labels", type=Path)
+    p.add_argument("--material", action="store_true")
+    p.add_argument("--out", required=True, type=Path)
+    args = p.parse_args()
+    rows = {}
+    for path in args.frames:
+        labels = []
+        if args.labels:
+            labels = json.loads((args.labels/(path.stem+".json")).read_text())
+            if not labels:
+                raise ValueError("Missing labels for " + str(path))
+        reference = pixels(args.references/path.name) if args.references else None
+        row = inspect(pixels(path), labels, reference, args.material)
+        rows[str(path)] = row
+        if row["issues"]:
+            print(path.name, row["issues"][:3])
+    args.out.parent.mkdir(exist_ok=True, parents=True)
+    args.out.write_text(json.dumps(rows, indent=2)+"\n")
+    failures = sum(bool(r["issues"]) for r in rows.values())
+    print(len(rows), "frames,", failures, "flagged")
+    return int(failures > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -50,6 +50,10 @@ static bool app_inited;    /* the app's init has run (cw__frame) */
  * deterministic mode) */
 static bool warmup_spread;
 static void cmd_warmup_spread(int argc, const char **argv, cw_reply *r) {
+  if (cw__plat.simulation && argc > 1 && atoi(argv[1])) {
+    cw_reply_error(r, "simulation requires synchronous warm-up");
+    return;
+  }
   if (argc > 1) warmup_spread = atoi(argv[1]) != 0;
   cw_reply_printf(r, "{\"warmup_spread\":%s}", warmup_spread ? "true" : "false");
 }
@@ -117,6 +121,7 @@ static const char *const LOAD_LABEL[CW_LOAD_STAGE_COUNT] = { "Loading", "Loading
 static double ld_stage_at = -1; /* when the stage on the screen began (cw_time) */
 static int ld_stage_seen = -1;
 static void loading_screen(void) {
+  if (cw__plat.simulation) return;
   cw_r2d_begin(&(cw_r2d_pass_desc){ .clear = true, .clear_color = cw_rgba(0.063f, 0.075f, 0.102f, 1) });
   cw_vec2 cs = cw_r2d_canvas_size();
   float s = cs.y / 540.0f, bw = fminf(cs.x * 0.6f, 420 * s), x = (cs.x - bw) * 0.5f, y = cs.y * 0.5f, bh = 6 * s;
@@ -755,6 +760,15 @@ bool cw__sdl_init(void) {
 #endif
   cw_debug_command("crisp_ui", "crisp_ui [1|0]: the UI at the picture's resolution (cw_app_desc.ui_min_lines; a no-op unless the app offers it)", cmd_crisp_ui);
   cw_debug_command("touch_primary", "touch_primary [1|0]: the device is touch-first (cw_platform_touch_primary)", cmd_touch_primary);
+  if (p->simulation) {
+    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
+      cw_error("simulation SDL_Init: %s", SDL_GetError());
+      return false;
+    }
+    set_window_px(p->px_w, p->px_h);
+    warmup_spread = false;
+    goto register_debug;
+  }
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
 #if !CW_CART && defined(__APPLE__)
 #define CW_WGPU_WINDOW_FLAGS SDL_WINDOW_METAL
@@ -882,6 +896,7 @@ bool cw__sdl_init(void) {
     set_window_px(w, h);
   }
   for (int i = 0; i < SDL_NumJoysticks(); i++) open_pad(i);
+register_debug:
   if (p->app.debug || cw__debug_remote_requested()) { /* the platform's own state, readable by name */
     cw__debug_channel_init();
     cw_debug_field("cw.frame", &p->frame, CW_DBG_U32, 1);
@@ -898,7 +913,8 @@ bool cw__sdl_init(void) {
     }
     cw_debug_field("cw.vibrate", vibrate_req, CW_DBG_U32, 2);
     cw_debug_field("cw.rumble", cw__rumble_req, CW_DBG_U32, 5);
-    cw__gpu_debug_register();
+    cw_debug_field("cw.simulation", &p->simulation, CW_DBG_U8, 1);
+    if (!p->simulation) cw__gpu_debug_register();
   }
   return true;
 }
@@ -1106,7 +1122,7 @@ static void frame_body(double now) {
     if (p->px_w > 0 && p->px_h > 0) pixel_layout(p->px_w, p->px_h);
     render_scale_pending = false;
   }
-  cw__pixel_frame_begin(); /* pixel_scale / crisp UI: the scene's target (pixel.c) */
+  if (!p->simulation) cw__pixel_frame_begin(); /* pixel_scale / crisp UI: the scene's target (pixel.c) */
   cw_frame_arena_begin(p->frame);
   if (cw__res_frame_hook) {
     CW_PROFILE_SCOPE("resources.frame");
@@ -1129,7 +1145,7 @@ static void frame_body(double now) {
       loading_screen();
       cw__host_debug_update();
       p->frame++;
-      cw__pixel_frame_end();
+      if (!p->simulation) cw__pixel_frame_end();
       cw__debug_frame_end();
       return;
     }
@@ -1143,7 +1159,7 @@ static void frame_body(double now) {
         loading_screen();
         cw__host_debug_update();
         p->frame++;
-        cw__pixel_frame_end();
+        if (!p->simulation) cw__pixel_frame_end();
         cw__debug_frame_end();
         return;
       }
@@ -1161,7 +1177,7 @@ static void frame_body(double now) {
       loading_screen();
       cw__host_debug_update();
       p->frame++;
-      cw__pixel_frame_end();
+      if (!p->simulation) cw__pixel_frame_end();
       cw__debug_frame_end();
       return;
     }
@@ -1178,11 +1194,11 @@ static void frame_body(double now) {
     if (!step) {
       cw__profile_frame_render();
       CW_PROFILE_BEGIN("render");
-      if (p->app.render) p->app.render(p->app.user, p->accumulator / p->fixed_dt);
-      if (touch_overlay) touch_overlay();
+      if (!p->simulation && p->app.render) p->app.render(p->app.user, p->accumulator / p->fixed_dt);
+      if (!p->simulation && touch_overlay) touch_overlay();
       CW_PROFILE_END();
       p->frame++;
-      cw__pixel_frame_end();
+      if (!p->simulation) cw__pixel_frame_end();
       cw__debug_frame_end();
       return;
     }
@@ -1215,7 +1231,7 @@ static void frame_body(double now) {
       loading_screen();
       cw__host_debug_update();
       p->frame++;
-      cw__pixel_frame_end();
+      if (!p->simulation) cw__pixel_frame_end();
       cw__debug_frame_end();
       return;
     }
@@ -1257,14 +1273,14 @@ static void frame_body(double now) {
   if (cw__update_done_hook) cw__update_done_hook();
   cw__profile_frame_render();
   CW_PROFILE_BEGIN("render");
-  if (p->app.render) p->app.render(p->app.user, p->accumulator / p->fixed_dt);
-  if (touch_overlay) touch_overlay(); /* the engine's on-screen touch controls, over the HUD (src/input/touch.c) */
-  missing_programs_banner();
+  if (!p->simulation && p->app.render) p->app.render(p->app.user, p->accumulator / p->fixed_dt);
+  if (!p->simulation && touch_overlay) touch_overlay(); /* the engine's on-screen touch controls, over the HUD (src/input/touch.c) */
+  if (!p->simulation) missing_programs_banner();
   CW_PROFILE_END();
   cw__perf_mark(CW_PERF_RENDER);
   cw__host_debug_update();
   p->frame++;
-  cw__pixel_frame_end();
+  if (!p->simulation) cw__pixel_frame_end();
   cw__debug_frame_end();
 }
 
@@ -1309,6 +1325,7 @@ void cw_design_size(int *w, int *h) {
 }
 void cw_drawable_size(int *w, int *h) {
   cw_platform *p = &cw__plat;
+  if (p->simulation) { *w = p->px_w; *h = p->px_h; return; }
   int t = cw__pixel_target();
   if (t == 1) { /* the scene's target */
     *w = p->scene_w;

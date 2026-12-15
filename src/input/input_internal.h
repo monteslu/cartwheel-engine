@@ -125,6 +125,7 @@ uint32_t cw__pointer_hash(const cw__ptr *p, uint32_t h); /* a tick's pointer int
 
 /* replay.c */
 void cw__input_register_commands(void); /* the debug channel's record command */
+void cw__input_history_tick(const cw__snapshot *s);
 void cw__input_record_tick(const cw__snapshot *s);
 void cw__input_tick_close(void); /* input.c: hash (and record) the open tick */
 bool cw__input_record_skip_set(void); /* replay.c: the gate control CW_TEST_SET_UNRECORDED (set actions left out of the recording) */

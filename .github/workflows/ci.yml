@@ -61,6 +61,13 @@ jobs:
         run: |
           cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
           ninja -C build/native
+      - name: CPU simulation and replay controls
+        run: |
+          ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
+          node tests/simulation.mjs
+          node tests/diagnostics.mjs
+          node tests/iteration.mjs 10
+          node tests/iteration-session.mjs
       - name: API and docs checks
         run: |
           node tools/gen-api.mjs --check

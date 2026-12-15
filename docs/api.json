@@ -3070,6 +3070,18 @@
      "inline": false
     },
     {
+     "name": "cw_debug_tracing",
+     "signature": "bool cw_debug_tracing(void)",
+     "doc": "Whether the debug channel is collecting events (why on). Main thread only.",
+     "inline": false
+    },
+    {
+     "name": "cw_debug_note",
+     "signature": "void cw_debug_note(const char *kind, int seat, const char *subject, const char *detail)",
+     "doc": "Record a decision in the rolling history when tracing. Strings are copied.\nMain thread only. Use seat -1 for events shared by the whole game.",
+     "inline": false
+    },
+    {
      "name": "cw__debug_channel_init",
      "signature": "void cw__debug_channel_init(void)",
      "doc": "platform: when .debug (or CW_REMOTE natively)",

@@ -48,7 +48,7 @@ void cw_test_late(void) __attribute__((weak));
   static const cw_test_case cw__cases[] = { __VA_ARGS__ }; \
   static int32_t cw__done; \
   static int32_t cw__injected; \
-  static void cw__test_render(void *u, double a) { /* green = passed, red = failed (GL or WebGPU) */ \
+  static void cw__test_update(void *u, double a) { /* Late controls also run in device-free simulations. */ \
     (void)u; (void)a; \
     /* the gate control's injected failure, from the first frame every host can set it (cw_test_env: frame 2, a cart \
      * host's first request) */ \
@@ -58,6 +58,9 @@ void cw_test_late(void) __attribute__((weak));
       if (cw_test_env("CW_TEST_INJECT_FAIL")) CHECK(!"injected failure (the gate control)"); \
       cw__done = 1; \
     } \
+  } \
+  static void cw__test_render(void *u, double a) { /* green = passed, red = failed (GL or WebGPU) */ \
+    (void)u; (void)a; \
     cw_gpu_clear_window(cw_test_failed ? 0.8f : 0.1f, cw_test_failed ? 0.1f : 0.7f, 0.2f, 1); \
   } \
   static void cw__test_init(void *u) { \
@@ -78,7 +81,7 @@ void cw_test_late(void) __attribute__((weak));
   cw_app_desc cw_main(int argc, char **argv) { \
     (void)argc; (void)argv; \
     return (cw_app_desc){ .title = suite_name " tests", .width = 64, .height = 64, .debug = true, \
-                          .init = cw__test_init, .render = cw__test_render, .save = CW_TEST_SAVE, .save_size = CW_TEST_SAVE_SIZE }; \
+                          .init = cw__test_init, .update = cw__test_update, .render = cw__test_render, .save = CW_TEST_SAVE, .save_size = CW_TEST_SAVE_SIZE }; \
   }
 
 #endif
