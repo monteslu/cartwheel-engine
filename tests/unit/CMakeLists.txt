@@ -73,6 +73,8 @@ if(NOT CW_CART)
   cw_add_app(unit_pipeline SOURCES test_pipeline.c)
   cw_add_app(unit_hotreload SOURCES test_hotreload.c)
   add_dependencies(unit_hotreload cwpack)
+  # a game that ends holding glTF instances and sub-resources: shutdown lets go of them (tests/res-shutdown-live.mjs)
+  cw_add_app(unit_res_shutdown_live SOURCES res_shutdown_live.c PACK ${CMAKE_CURRENT_SOURCE_DIR}/res_project/roots.txt)
 endif()
 # animation. The glTF sample model comes from deps (Khronos glTF sample,
 # CC-BY-4.0, license copied beside it) and is staged at configure time, not

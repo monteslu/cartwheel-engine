@@ -718,6 +718,18 @@ static void payload_free_internals(gltf_payload *p) {
 
 static void gltf_unload(void *payload, void *u) {
   gltf_payload *p = payload;
+  if (p->instances.count && cw__res_shutting_down() && !cw__res_shutdown_strict()) {
+    /* Shutdown frees every resource whatever holds it, and an instance holds its scene until three.c destroys it: the
+     * instances a game still has when it ends (in a three.c scene of its own, or under a node whose object it kept a
+     * reference to) are let go of here. Each keeps its own references to the geometry and materials it draws, and
+     * stops being an instance: destroyed later, it finds no scene to tell. */
+    for (int i = 0; i < p->instances.count; i++) {
+      cw_map_remove(&inst_map, PKEY(p->instances.data[i]));
+      cw_map_remove(&inst_lod, PKEY(p->instances.data[i]));
+    }
+    p->instances.count = 0;
+  }
+  if (p->instances.count && cw__res_shutting_down()) cw_fatal(__FILE__, __LINE__, "a glTF scene freed with %d live instances", p->instances.count);
   CW_ASSERT(!p->instances.count, "a glTF scene freed with %d live instances", p->instances.count);
   payload_free_internals(p);
   cw_array_free(&p->instances);

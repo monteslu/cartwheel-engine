@@ -13283,7 +13283,7 @@
     {
      "name": "cw__text_caller",
      "signature": "void cw__text_caller(const char *file, int line)",
-     "doc": "debug builds of a game: the caller's file and line for the `text` request",
+     "doc": "debug builds of a game: the caller's file and line for the `text` request (variadic: a style written in the call,\n`&(cw_text_style){ .size = 20, .color = c }`, has commas of its own)",
      "inline": false
     },
     {
@@ -13592,7 +13592,7 @@
      "doc": ""
     },
     {
-     "name": "cw_r2d_text(f, s, p, st)",
+     "name": "cw_r2d_text(...)",
      "doc": ""
     },
     {

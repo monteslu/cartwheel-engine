@@ -320,11 +320,13 @@ static void free_slot(uint64_t id, res_slot *s) {
   s->decoded = NULL;
   if (s->cached) { s->cached = false; R.cached_bytes -= s->cached_size; }
   /* owned sub-resources go with their parent (none can be referenced: a
-   * referenced sub holds the parent) */
+   * referenced sub holds the parent; at shutdown the parent goes whatever
+   * holds it, and a reference the app never released goes with it) */
   for (int i = 0; i < s->sub_count; i++) {
     res_slot *c = cw_pool_get(&R.slots, s->subs[i]);
     if (!c) continue;
-    CW_ASSERT(c->refs == 0, "sub-resource %s still referenced while its parent is freed", c->path);
+    if (!R.shutting_down) CW_ASSERT(c->refs == 0, "sub-resource %s still referenced while its parent is freed", c->path);
+    else if (c->refs && cw__res_shutdown_strict()) cw_fatal(__FILE__, __LINE__, "sub-resource %s still referenced while its parent is freed", c->path);
     uint64_t v;
     if (cw_map_get(&R.by_path, cw_hash_str(c->path), &v) && v == s->subs[i]) cw_map_remove(&R.by_path, cw_hash_str(c->path));
     if (cw_map_get(&R.by_uid, c->uid, &v) && v == s->subs[i]) cw_map_remove(&R.by_uid, c->uid);
@@ -1367,6 +1369,16 @@ void cw_res_get_stats(cw_res_stats *o) {
   o->cached_bytes = R.cached_bytes;
   o->evicted = R.evicted;
   o->cancelled = R.cancelled_n;
+}
+
+bool cw__res_shutting_down(void) { return R.shutting_down; }
+bool cw__res_shutdown_strict(void) {
+#if !CW_CART
+  const char *v = getenv("CW_TEST_RES_SHUTDOWN");
+  return v && !strcmp(v, "strict");
+#else
+  return false;
+#endif
 }
 
 void cw_res_shutdown(void) {

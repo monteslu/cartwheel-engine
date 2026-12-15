@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.129.3 (2026-12-15)
+
+### Fixed
+
+- **A debug build of a game no longer stops at shutdown over what the game still holds.** `cw_res_shutdown` frees every resource whatever holds it, and two of its checks called that an error: a glTF scene with instances still alive ("a glTF scene freed with N live instances") and a sub-resource, such as `model.glb#material/0`, that was never released ("sub-resource ... still referenced while its parent is freed"). Games do not release what they loaded before they end: instances stay in a three.c scene of the game's own that nothing frees, or under a node whose object the game kept a reference to (the tree is freed at shutdown, the object is not). Both are let go of at shutdown now: an instance keeps its own references to the geometry and materials it draws and stops being an instance. Outside shutdown both checks stand as they were. Release builds have no asserts and were not affected; the debug SDKs were. Gate `res-shutdown-live` (`unit_res_shutdown_live` ends holding three instances and two sub-resources; controls `CW_TEST_RES_SHUTDOWN=strict`), which `scripts/sanitize.sh` also runs under ASan.
+- **A debug build compiles `cw_r2d_text` with a style written in the call.** Without `NDEBUG` the header wraps `cw_r2d_text` in a macro that notes the caller's file and line; it named four arguments, and the commas of `&(cw_text_style){ .size = 20, .color = c }` are arguments to the preprocessor, so the call did not compile ("macro cw_r2d_text passed 5 arguments, but takes just 4"). The macro is variadic. Gate `text-caller-macro` (control: the four-argument macro).
+
 ## v0.129.2 (2026-12-14)
 
 ### Fixed

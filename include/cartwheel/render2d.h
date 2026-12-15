@@ -947,10 +947,11 @@ const char *cw_text_backdrop_label(void);  /* "Off", "Outline", "Panel" */
 uint8_t cw_text_scale_saved(void);
 void cw_text_scale_restore(uint8_t saved); /* apply a cw_text_scale_saved byte (0 or a byte from elsewhere: nothing changes) */
 
-/* debug builds of a game: the caller's file and line for the `text` request */
+/* debug builds of a game: the caller's file and line for the `text` request (variadic: a style written in the call,
+ * `&(cw_text_style){ .size = 20, .color = c }`, has commas of its own) */
 void cw__text_caller(const char *file, int line);
 #if !defined(NDEBUG) && !defined(CW_TEXT_NO_CALLER)
-#define cw_r2d_text(f, s, p, st) (cw__text_caller(__FILE__, __LINE__), cw_r2d_text(f, s, p, st))
+#define cw_r2d_text(...) (cw__text_caller(__FILE__, __LINE__), cw_r2d_text(__VA_ARGS__))
 #endif
 
 /* ── tilemaps ────────────────────────────────────────────────────────────

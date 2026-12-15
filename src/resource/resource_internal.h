@@ -72,6 +72,13 @@ void cw__foliage_shutdown(void);       /* src/render/foliage.c */
 void cw__surface_shutdown(void);       /* src/render/surface.c */
 
 uint64_t cw__res_frame_index(void);
+/* cw_res_shutdown is freeing everything: what the app still holds (a reference to a sub-resource, an instance of a
+ * glTF scene) is let go with it, since a game that ends has no duty to release first. An unload that finds something
+ * of its own still held asks this before it calls that an error. */
+bool cw__res_shutting_down(void);
+/* CW_TEST_RES_SHUTDOWN=strict (native; tests/res-shutdown-live.mjs' control): what the app still holds at shutdown
+ * stops the program, as a debug build did */
+bool cw__res_shutdown_strict(void);
 /* payload when READY and of type t */
 void *cw__res_get_typed(cw_res h, cw_res_type t);
 
