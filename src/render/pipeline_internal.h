@@ -308,6 +308,7 @@ bool cw__gi_mrt_scene_begin(cw_pass_ctx *ctx, int w, int h, int samples, cw__gi_
 void cw__gi_mrt_scene_end(cw_pass_ctx *ctx, bool drawn);
 void cw__gi_mrt_clear_wgpu(const cw__gi_mrt_att *a, void *enc); /* (WebGPU: before a scene pass that loads its colour) */
 unsigned long cw__gi_mrt_count(void);
+unsigned cw__gi_material_view(const cw_pass_ctx *ctx);
 /* the scene runner's prewarm: the post prewarm settings kept on the pipeline armed again for its next render (on), or
  * held (off: CW_TEST_NO_PREWARM) */
 void cw__post_prewarm_again(cw_pipeline *p, bool on);

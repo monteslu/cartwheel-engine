@@ -183,9 +183,18 @@ do not alter these geometric normals. Transparent surfaces that do not
 write depth expose the surface behind them. Use the [capture walkthrough](guide:playtesting)
 to compare both spaces at the same pixel.
 
+## Inspect material properties
+
+The PostProcess views `ROUGHNESS` and `METALNESS` encode their values as
+grayscale from zero to one. `DIFFUSE` returns the linear diffuse contribution
+used for indirect illumination, including the metallic attenuation. These
+views draw the half-resolution material buffer separately, so their frame
+times include diagnostic work. Use a normal render for performance tests.
+See [playtesting](guide:playtesting) for pixel inspection on both backends.
+
 ## The post stack
 
-The post settings are the fields of `cw_post_settings`, mirrored as PostProcess properties: MSAA, depth prepass, exposure (a multiplier and stops, and automatic exposure that follows the picture), tone curve (r187's: AGX by default, NEUTRAL, ACES_FILMIC, CINEON, REINHARD, LINEAR), energy-conserving bloom, GTAO at half resolution, TAA (Halton jitter, reprojection by the camera's and each moving mesh's motion, neighbourhood clip), FXAA or SMAA 1x, a 3D LUT grade loaded from a `.cube` file (`cw_lut_load_cube`), vignette, grain and chromatic aberration. `debug_view` shows depth, normals, AO, velocity or the bloom chain instead of the image. Nothing is lowered automatically: quality settings are the developer's.
+The post settings are the fields of `cw_post_settings`, mirrored as PostProcess properties: MSAA, depth prepass, exposure (a multiplier and stops, and automatic exposure that follows the picture), tone curve (r187's: AGX by default, NEUTRAL, ACES_FILMIC, CINEON, REINHARD, LINEAR), energy-conserving bloom, GTAO at half resolution, TAA (Halton jitter, reprojection by the camera's and each moving mesh's motion, neighbourhood clip), FXAA or SMAA 1x, a 3D LUT grade loaded from a `.cube` file (`cw_lut_load_cube`), vignette, grain and chromatic aberration. `debug_view` shows depth, normals, material properties, AO, velocity or the bloom chain instead of the image. Nothing is lowered automatically: quality settings are the developer's.
 
 **Depth of field** (`dof`, PostProcess properties `dof_focus_distance`, `dof_focus_range`, `dof_blur`, `dof_near_blur`) blurs what is nearer or farther than the focus, as a long lens does: a character select screen, a portrait, a cut scene. It runs on the HDR image before bloom, at full resolution: each pixel works out its blur from its view depth and gathers 32 samples on a golden-angle disk. A sample that lies behind the pixel counts only up to the pixel's own blur, so a sharp face never picks up the blurred wall behind it, while a blurred foreground still spreads over what is behind. `dof_blur` is the largest radius in pixels of a 1080 line image (it scales with the output height); `dof_near_blur` is the share of it used in front of the focus. A game usually turns it on for a menu or a close camera and off in play (set the properties on its PostProcess node from code). Very Low and Low effects detail turn it off. Cost: 32 colour and 32 depth reads a pixel at full resolution. On the Radeon 890M at 1920 x 1080 (post_stack, its depth of field segment against its plain segment, tools/perf-frame.mjs --gpu-timers, load average 10 to 12) it added about 0.5 ms of GPU time on GL and 1.2 ms on WebGPU; a Vega 8 (about a quarter of an 890M) should expect 2 to 5 ms, so keep it to menus and close cameras. Its gate is `post-dof`.
 

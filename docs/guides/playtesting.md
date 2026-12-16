@@ -345,6 +345,26 @@ bloom views require the corresponding source pass to be active. These
 captures show separate deterministic runs. They do not measure the cost
 of rendering all views in one frame.
 
+### Inspect the material under a pixel
+
+```sh
+./cw capture tests/playtests/materials.json --gpu both --post Room/Post --views roughness,metalness,diffuse --out out/materials
+./cw probe out/materials 960 993
+```
+
+At 1920 × 1080 the example samples the floor. Its bright reflection hides
+a dark material. Expect roughly 0.12 roughness, 0.6 metalness and
+`diffuseLinear` near `[0.02,0.02,0.024]`. The last value is linear base
+color multiplied by one minus metalness. Pure metal therefore has a
+black diffuse contribution. Read the raw values from `rgb` to see the
+eight-bit quantization.
+
+These views request the GI material buffer even with SSR and SSGI off.
+Include the `gibuf` program variants for the materials in your game.
+The command checks that the buffer was bound and no draw was skipped.
+Only surfaces represented in the half-resolution G-buffer contribute.
+Sample away from edges, transparent overlays and the sky.
+
 ## Check screenshot quality and motion
 
 Run `./cw visual shots.json` on aligned RGB or RGBA PNG captures from the

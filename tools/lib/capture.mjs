@@ -7,7 +7,7 @@ import { check, executable, read, record, root } from './playtest.mjs';
 import { compare } from '../state-trace.mjs';
 import { readImage } from './png.mjs';
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom'];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse'];
 export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const modes=[...new Set(['color',...list.split(',')])];
@@ -39,6 +39,8 @@ export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,ve
       if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
         'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key});
       const state=read(base+'.json');
+      if (['roughness','metalness','diffuse'].includes(view))
+        check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key});
       check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
         state['cw.frame']===p.frames,'Unexpected graphics state','RENDER_FAILED',{key});
       const comparison=await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
@@ -77,6 +79,8 @@ export function probe(dir,x,y) {
       data.velocityUV=rgb.slice(0,2).map(n=>(n/255-.5)/20);
       data.velocityAtLimit=rgb.slice(0,2).some(n=>n===0 || n===255);
     }
+    if (view==='roughness' || view==='metalness') data[view]=rgb[0]/255;
+    if (view==='diffuse') data.diffuseLinear=rgb.map(v=>v/255);
     if (view==='ao') data.visibility=rgb[0]/255;
   }
   for (const data of Object.values(backends)) if (data.worldNormal===null) data.viewDepth=null;

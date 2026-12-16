@@ -672,10 +672,12 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* the G-buffer from the scene pass's MRT outputs where it can (gi_mrt.c), decided by the frame's first view: the
    * tagging below puts the gimrt part (with SSGI, gimrta: its diffuse colour too) on the gi materials while it is on,
    * and takes it off after */
-  bool want = ctx->settings->ssr || ctx->settings->ssgi;
+  cw_debug_view debug = ctx->settings->debug_view;
+  bool material_view = debug >= CW_VIEW_ROUGHNESS && debug <= CW_VIEW_DIFFUSE;
+  bool want = material_view || ctx->settings->ssr || ctx->settings->ssgi;
   /* (SSGI over Lambert materials: their G-buffer entries come only from the G-buffer's own draw, ssr.c) */
   bool lambert_gbuf = ctx->settings->ssgi && g->lambert_seen && !cw__gi_no_lambert();
-  if (!later_view) g->mrt_n = want && !lambert_gbuf && cw__gi_mrt_possible(ctx) ? (ctx->settings->ssgi ? 2 : 1) : 0;
+  if (!later_view) g->mrt_n = want && !material_view && !lambert_gbuf && cw__gi_mrt_possible(ctx) ? (ctx->settings->ssgi ? 2 : 1) : 0;
   /* (the opaque surfaces without gi lose their G-buffer part when the scene pass stops writing it) */
   if (!g->mrt_n && g->mrtn_mats.count) mrtn_strip(g);
   if (g->mrt_n && g->mrt_hook != ctx->renderer) {
@@ -710,8 +712,10 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
     /* (the scene pass writes them; cw__gi_mrt_resolve makes the half-size copies the screen-space passes read) */
     g->gbuf_ok[v.k] = g->albedo_ok[v.k] = false;
   } else {
-    g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1, ctx->settings->ssgi);
-    g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
+    /* Diagnostic views use the explicit half-size draw. SSR can otherwise
+     * consume MRTs directly without creating a sampleable packed copy. */
+    g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1, material_view || ctx->settings->ssgi);
+    g->albedo_ok[v.k] = (ctx->settings->ssgi || debug == CW_VIEW_DIFFUSE) && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
   }
   g->tagged_now = false;
   /* The first render of a frame draws the sun's shadow maps (the view armed them). The probe faces and the G-buffer
@@ -1101,8 +1105,17 @@ static bool mrt_stale_test(void) {
   return v;
 }
 
+unsigned cw__gi_material_view(const cw_pass_ctx *ctx) {
+  const gi_tree *g = cw_tree_slot(ctx->tree, "gi");
+  if (!g || !ctx->scene3d || !ctx->renderer) return 0;
+  int k = cw__gi_view(ctx).k;
+  if (ctx->settings->debug_view == CW_VIEW_DIFFUSE) return g->albedo_ok[k] ? g->albedo[k].tex : 0;
+  return g->gbuf_ok[k] ? g->gbuf[k].tex : 0;
+}
+
 static bool gi_active(const cw_pass_ctx *ctx, void *user) {
   (void)user;
+  if (ctx->settings->debug_view >= CW_VIEW_ROUGHNESS && ctx->settings->debug_view <= CW_VIEW_DIFFUSE) return true;
   if (ctx->settings->ssr || ctx->settings->ssgi) return true;
   const gi_tree *g = cw_tree_slot(ctx->tree, "gi");
   if (!g) return false;

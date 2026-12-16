@@ -30,7 +30,7 @@ with `./cw balance`. Replay a loss from the saved plan.
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights with a per-frame probe budget.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
-with `./cw capture`. Use `./cw probe` to inspect a pixel offline.
+with `./cw capture`. Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels and motion trails.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and
 compare [WebGPU meshlet culling](docs/guides/rendering-3d.md#webgpu-meshlet-culling)

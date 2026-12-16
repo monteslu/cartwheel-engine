@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Material inspection.** Capture roughness, metalness and linear diffuse contribution with `cw capture`. Use `cw probe` to read the values at a pixel on GL and WebGPU.
+
 - **Local bounce lighting.** LightProbeGrid3D can refresh nearby probes when point or spot lights change. Choose `DIRTY` with `track_lights`, or queue world-space boxes with `cw_light_probe_grid_invalidate`. Inspect `dirty_probes` for work remaining.
 
 ### Fixed

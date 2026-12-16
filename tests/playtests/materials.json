@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "app": "gi_room",
+  "frames": 5,
+  "env": {"GI_NONE": "1"},
+  "fields": ["cw.tick", "gi.tick"],
+  "assertions": [{"frame": 5, "field": "gi.tick", "equals": 5}]
+}
