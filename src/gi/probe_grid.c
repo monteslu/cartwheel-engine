@@ -265,13 +265,9 @@ static void capture_probe(gi_tree *g, t3_renderer *r, t3_scene *scene, cw_node n
 
 /* ── per frame ───────────────────────────────────────────────────────── */
 
-void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
-  g->stats.grid_updates = 0;
-  if (!g->grids.count) return;
+static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p) {
   t3_renderer *r = ctx->renderer;
-  cw_node n = g->grids.data[0]; /* one grid shades a tree (gi.h) */
-  probe_grid *p = cw_node_data_t(n, grid_t);
-  if (!p || p->hidden) return; /* hidden: no captures; shown again its sweep goes on where it was */
+  if (p->hidden) return; /* hidden: no captures; shown again its sweep goes on where it was */
   int res[3];
   grid_res(p, res);
   int total = res[0] * res[1] * res[2];
@@ -351,20 +347,77 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
   if (!wgpu) t3_renderer_reset_bindings(r);
 }
 
+void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
+  g->stats.grid_updates = 0;
+  for (int i = 0; i < g->grids.count; i++) {
+    cw_node n = g->grids.data[i];
+    probe_grid *p = cw_node_data_t(n, grid_t);
+    if (!p || (!p->bounded && i != g->global_grid)) continue;
+    /* During a sweep only this volume's previous light contributes.
+     * Otherwise an earlier grid gives a later one an extra bounce. */
+    g->capturing_grid = p;
+    grid_exec(g, ctx, n, p);
+    g->capturing_grid = NULL;
+  }
+}
+
 int cw__gi_grids_visibility(gi_tree *g) {
   int n = 0;
+  g->bounded_grids = false;
+  g->global_grid = -1;
   for (int i = 0; i < g->grids.count; i++) {
     probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
-    if (p && (p->hidden = !cw_node_visible_in_tree(g->grids.data[i]))) n++;
+    if (!p) continue;
+    if (!p->bounded && g->global_grid < 0) g->global_grid = i;
+    p->hidden = !cw_node_visible_in_tree(g->grids.data[i]);
+    if (p->hidden) { n++; continue; }
+    if (!p->bounded) continue;
+    g->bounded_grids = true;
+    float lo[3], hi[3];
+    cw__grid_bounds(g->grids.data[i], p, lo, hi);
+    if (p->atlas && (memcmp(lo, p->lo, sizeof lo) || memcmp(hi, p->hi, sizeof hi))) {
+      /* A moved volume cannot sample the light from its old room, even on
+       * the first face of a rebake. Keep the allocation for equal sizes. */
+      p->next = p->sweeps = 0;
+      p->baked = p->requested = false;
+      p->clear_atlas = true;
+      if (p->dirty_count) memset(p->dirty, 0, (size_t)p->res_now[0] * p->res_now[1] * p->res_now[2]);
+      p->dirty_count = 0;
+    }
+    memcpy(p->lo, lo, sizeof lo);
+    memcpy(p->hi, hi, sizeof hi);
+    p->volume = 1;
+    for (int k = 0; k < 3; k++) p->volume *= p->hi[k] - p->lo[k];
   }
   return n;
 }
 
-/* captures a grid still owes before its light is whole (cw_gi_pending): a bake not finished or a rebake asked for */
+/* The smallest containing box owns the entire draw, including during its
+ * first sweep. Falling back while it bakes would flash another room's light. */
+int cw__gi_grid_at(gi_tree *g, const float center[3]) {
+  int best = g->global_grid;
+  float volume = 0;
+  for (int i = 0; i < g->grids.count; i++) {
+    probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
+    if (!p || !p->bounded || p->hidden || p->volume <= 0 || (volume && p->volume >= volume)) continue;
+    int k = 0;
+    while (k < 3 && p->lo[k] <= center[k] && center[k] <= p->hi[k]) k++;
+    if (k == 3) best = i, volume = p->volume;
+  }
+  return best;
+}
+
+/* Also called before the first view, when global_grid is not yet known. */
 int cw__gi_grids_pending(gi_tree *g) {
-  if (!g->grids.count) return 0;
-  probe_grid *p = cw_node_data_t(g->grids.data[0], grid_t); /* (one grid shades a tree) */
-  return p && !p->hidden && (!p->baked || p->requested) ? 1 : 0;
+  int n = 0;
+  bool global = false;
+  for (int i = 0; i < g->grids.count; i++) {
+    probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
+    if (!p || (!p->bounded && global)) continue;
+    if (!p->bounded) global = true;
+    if (!p->hidden && (!p->baked || p->requested)) n++;
+  }
+  return n;
 }
 
 /* a new sky: a baked grid sweeps again (it holds the old sky's light) */
@@ -375,10 +428,11 @@ void cw__gi_grids_sky_changed(gi_tree *g) {
   }
 }
 
-void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g) {
+void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
   float v[4] = { 0, 0, 0, 0 };
-  probe_grid *p = g->grids.count ? cw_node_data_t(g->grids.data[0], grid_t) : NULL;
-  if (!p || p->hidden || !p->atlas || (!p->baked && p->sweeps == 0)) {
+  probe_grid *p = index >= 0 && index < g->grids.count ? cw_node_data_t(g->grids.data[index], grid_t) : NULL;
+  if (!p || p->hidden || !p->atlas || (!p->baked && p->sweeps == 0) ||
+      (g->capturing_grid && g->capturing_grid != p)) {
     cw_ext_uniform(c, "giGridMin", v, 4);
     cw_ext_uniform(c, "giGridMax", v, 4);
     cw_ext_uniform(c, "giGridRes", v, 4);
@@ -386,7 +440,7 @@ void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g) {
     return;
   }
   float lo[3], hi[3];
-  cw__grid_bounds(g->grids.data[0], p, lo, hi);
+  cw__grid_bounds(g->grids.data[index], p, lo, hi);
   v[0] = lo[0], v[1] = lo[1], v[2] = lo[2], v[3] = p->intensity;
   cw_ext_uniform(c, "giGridMin", v, 4);
   v[0] = hi[0], v[1] = hi[1], v[2] = hi[2], v[3] = p->normal_offset;
@@ -461,6 +515,8 @@ static void ro_count(cw_node n, void *d, cw_value *o) {
 
 static const cw_prop grid_props[] = {
   CW_PROP_FIELD(probe_grid, size, CW_T_VEC3, CW_PROP_DEFAULT, "The grid's box (world units, axis aligned; the node's scale applies)."),
+  CW_PROP_FIELD(probe_grid, bounded, CW_T_BOOL, CW_PROP_DEFAULT,
+                "Only light draws centered inside this box. The smallest enclosing grid wins."),
   CW_PROP_FIELD(probe_grid, probes, CW_T_VEC3, CW_PROP_DEFAULT,
                 "Probes along x, y, z (2 .. 32 each; 0 = one a metre plus one, as r187)."),
   CW_PROP_FIELD_RANGE(probe_grid, cube_size, CW_T_INT, 4, 32, "Each probe's capture face size in pixels (r187: 8)."),

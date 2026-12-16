@@ -6,8 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.135.0 (2026-12-16)
+
 ### Added
 
+- Bounded LightProbeGrid3D volumes separate bounce light across room boundaries. Moving a volume restarts its bake, and moving receivers select a grid per draw.
+- three.c v0.187.74 generates shader tables with concurrent mock captures and checks each new state twice. Set `T3_CAPTURE_JOBS` to adjust concurrency.
 - `cw explore` saves verified recordings for reduced failures and successful routes. Inspect the first violation with `cw diagnose` and retest the saved plan after a fix. Replay plans now support timed commands, field limits and delayed progress checks.
 - `cw explore` and `cw balance` build standalone projects before running trials. Variants and seeds share one build per project.
 

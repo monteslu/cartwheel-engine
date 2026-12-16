@@ -71,8 +71,9 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 
 - 3D lighting: hundreds of clustered omni and spot lights, a shadow atlas,
   cascaded sun shadows, lightmaps.
-- Global illumination: reflection probes, a light probe grid, screen-space
-  reflections and bounce light.
+- Global illumination with reflection probes,
+  [room-sized bounce light grids](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
+  and screen-space reflections and bounce light.
 - Volumetric fog and light shafts, height fog, sky, post effects, GPU
   particles, decals on surfaces and meshes.
 - Terrain (CDLOD, splat layers, scatter, collision), water with waves,

@@ -2,7 +2,7 @@
 # name        source (git URL, archive URL, or a ../sibling checkout)                 revision / version          sha256 (archives); a git
 # source pins "<commit>" or "<version tag> <full commit hash>"
 bq_websocket  https://github.com/bqqbarbhg/bq_websocket.git 6c188d3f0edca38d7a8926e0d30f4c145414ba4c
-three.c       https://github.com/monteslu/three.c.git        v0.187.73                   d55dda98c6e6272ad166c8a28e08203b57b737a8
+three.c       https://github.com/monteslu/three.c.git        v0.187.74                   19a5d8314a0732d3e94d0bafb008ed5d1f1a1300
 box2d         https://github.com/erincatto/box2d.git         v3.2.0                      178495ba35695aefe9c321e569d2277f06db3b90
 box3d         https://github.com/erincatto/box3d.git         29bf523ce7bc4590aba9f17c9db791cdc5c4397e
 sdl2          https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.32.8.tar.gz   2.32.8   -

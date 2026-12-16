@@ -113,9 +113,15 @@
  * every frame (moving lights, opening doors). DIRTY only refreshes the
  * regions queued with cw_light_probe_grid_invalidate, at the same budget.
  * cw_light_probe_grid_rebake
- * (or `call <grid> rebake`) sweeps it again. Like r187's it has no
- * visibility term: light leaks through walls thinner than the probe spacing.
- * One grid lights a tree (the first in it). Cost per probe: six renders of
+ * (or `call <grid> rebake`) sweeps it again.
+ *
+ * With bounded=true the grid only lights draws whose world bounding-sphere
+ * center lies in its box. The smallest visible enclosing grid wins, ties
+ * in tree entry order. The first unbounded grid is the fallback. Split
+ * receivers at room boundaries to keep interpolation inside one room.
+ * There is no per-pixel wall visibility within a grid. Each bounded grid
+ * has its own bake and refresh budget. Moving its box restarts the bake.
+ * Cost per probe: six renders of
  * the scene at cube_size and seven one-texel draws. Quality: Low refreshes
  * nothing after the bake and caps faces at 8 pixels; Medium refreshes half of
  * probes_per_frame, High as authored, Ultra twice. */

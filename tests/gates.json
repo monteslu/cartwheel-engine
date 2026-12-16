@@ -113,6 +113,12 @@
     "note": "a reversed depth buffer on WebGPU draws what forward depth draws on 41 samples, no program missing; far_view shows what it is for; controls: engine WGSL left on forward depth, far_view on forward depth"
   },
   {
+    "name": "gi-rooms",
+    "script": "tests/gi-rooms.mjs",
+    "webgpu": false,
+    "note": "GL and WebGPU bounded bounce grids, global fallback, moving receivers, visibility and nested volumes"
+  },
+  {
     "name": "gi-dirty",
     "script": "tests/gi-dirty.mjs",
     "webgpu": false,

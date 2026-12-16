@@ -52,7 +52,8 @@ typedef struct probe_grid {
   int next, sweeps, updates;
   uint8_t *dirty;            /* allocated only on the first local invalidation */
   int dirty_count, dirty_cursor;
-  bool track_lights;
+  bool bounded, track_lights;
+  float lo[3], hi[3], volume; /* world box for draw selection, refreshed per view */
   CW_ARRAY(grid_light) previous;
   bool baked, requested, clear_atlas;
   bool hidden;             /* hidden by itself or an ancestor (once a view): shades nothing, captures nothing */
@@ -62,6 +63,9 @@ typedef struct gi_ix { t3_mesh *m; uint64_t sum; } gi_ix; /* a mesh of the tagge
 typedef struct gi_tree {
   CW_ARRAY(cw_node) probes;
   CW_ARRAY(cw_node) grids;
+  bool bounded_grids;
+  int global_grid;
+  const probe_grid *capturing_grid;
   const t3_material *warned[8]; /* materials the gi part could not join, said once each (cw__gi_tag) */
   int warned_mats;
   /* the grid's capture: six faces, the projection quad */
@@ -120,7 +124,8 @@ void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user);
 void cw__register_reflection_probe(void);
 t3_texture *cw__gi_dummy(gi_tree *g);
 /* the light probe grid's values for a draw (probe_grid.c) */
-void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g);
+int cw__gi_grid_at(gi_tree *g, const float center[3]);
+void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index);
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx);
 void cw__gi_grid_tree_free(gi_tree *g);
 void cw__gi_grids_sky_changed(gi_tree *g);

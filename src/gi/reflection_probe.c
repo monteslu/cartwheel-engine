@@ -874,8 +874,8 @@ static void set_slot(t3_extension_ctx *c, gi_tree *g, char k, const cand *q) {
   cw_ext_texture_at(c, &ps[4], tn, tex);
 }
 
-/* The values a draw's program gets are the two probes its sphere reaches (or none) and the grid's, which no draw changes.
- * The grid's are set once a render for each program (its render hook); each draw's two probes are set only when they are
+/* The values a draw's program gets are the two probes its sphere reaches (or none) and one bounce grid.
+ * A global grid alone is set once a render for each program (its render hook); each draw's two probes are set only when they are
  * not the two the program got for its last draw in the same render, the program keeps what was set (and its textures stay
  * set for the render, the part having a render hook). The many draws of one program near one probe then cost the
  * probe choice alone. CW_TEST_GI_FILL_EVERY=1: every value set on every draw, as before (a reference) */
@@ -892,6 +892,7 @@ typedef struct fill_memo {
   int nb;
   const refl_probe *p[2];
   const t3_texture *tex[2];
+  int grid;
 } fill_memo;
 static fill_memo fmemo[FILL_MEMO];
 static unsigned long fill_skips; /* draws whose probe values were the program's already (cw__gi_fill_skips) */
@@ -903,10 +904,12 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   const t3_object *o = t3_extension_object(c);
   cand best[2];
+  int grid = g->global_grid;
   int nb = 0;
   if (o) {
     float oc[3], orad;
     world_sphere(o, oc, &orad);
+    if (g->bounded_grids) grid = cw__gi_grid_at(g, oc);
     for (int i = 0; i < g->probes.count; i++) {
       cw_node n = g->probes.data[i];
       refl_probe *p = cw_node_data_t(n, probe_t);
@@ -936,7 +939,7 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
   if (fill_every()) {
     set_slot(c, g, 'A', qa);
     set_slot(c, g, 'B', qb);
-    cw__gi_fill_grid(c, g);
+    cw__gi_fill_grid(c, g, grid);
     return;
   }
   /* (what a probe's slot holds is the probe's box, blend, intensity, flags and texture: none of them changes during a
@@ -947,22 +950,23 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
   fill_memo *m = &fmemo[((uintptr_t)prog >> 4 ^ (uintptr_t)prog >> 12) & (FILL_MEMO - 1)];
   const refl_probe *pa = qa ? qa->p : NULL, *pb = qb ? qb->p : NULL;
   const t3_texture *ta = cand_tex(qa), *tb = cand_tex(qb);
-  if (m->prog == prog && m->r == r && m->stamp == stamp && m->nb == nb && m->p[0] == pa && m->p[1] == pb && m->tex[0] == ta && m->tex[1] == tb) {
+  if (m->prog == prog && m->r == r && m->stamp == stamp && m->grid == grid && m->nb == nb && m->p[0] == pa && m->p[1] == pb && m->tex[0] == ta && m->tex[1] == tb) {
     fill_skips++;
     return;
   }
   set_slot(c, g, 'A', qa);
   set_slot(c, g, 'B', qb);
-  *m = (fill_memo){ prog, r, stamp, nb, { pa, pb }, { ta, tb } };
+  if (g->bounded_grids) cw__gi_fill_grid(c, g, grid);
+  *m = (fill_memo){ prog, r, stamp, nb, { pa, pb }, { ta, tb }, grid };
 }
-/* the render hook: the grid's values, the same for every draw (and, with CW_TEST_GI_FILL_EVERY=1, set again by each) */
+/* With bounded grids the draw hook chooses the atlas per receiver. */
 static void gi_fill_render(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   /* (a program's first draw of the render sets its probes: its last render's are not this one's) */
   const void *prog = t3_extension_program(c);
   fill_memo *m = &fmemo[((uintptr_t)prog >> 4 ^ (uintptr_t)prog >> 12) & (FILL_MEMO - 1)];
   if (m->prog == prog) m->prog = NULL;
-  cw__gi_fill_grid(c, g);
+  if (!g->bounded_grids) cw__gi_fill_grid(c, g, g->global_grid);
 }
 void cw__gi_hooks(t3_renderer *r, gi_tree *g) {
   cw_shading_part(r, "gi", cw__gi_fill, g);

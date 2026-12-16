@@ -657,7 +657,7 @@ Sample: `samples/lightmap_yard` (a dusk yard: the sun and two bake-only floodlig
 [gi.h](header:gi.h) adds two node types that make a scene light itself, both captured from the scene on the GPU, on GL and WebGPU, natively and in carts:
 
 - **ReflectionProbe3D**: shiny things reflect their real surroundings instead of the sky. A probe renders the scene around a point into a prefiltered radiance map, three.js r187's `PMREMGenerator.fromScene` with its `size`, `position` and `renderTarget` options, and every lit surface in its box reflects that. With `box_projection` on, reflections are traced to the box's faces (r187's `getParallaxCorrectNormal`), so a polished floor shows the wall where the wall is: use it in rooms and corridors and size the box to the room, a little larger so the floor and walls sit inside it. `origin_offset` moves the capture point off the box centre (out of a pillar, up from the floor) and the projection still lines up. Overlapping probes blend: inside its box a probe's weight falls to 0 over `blend_distance` at the faces, the probes' reflections are averaged by weight, and the sky fills the rest. Each object takes the two probes whose boxes reach it. `ambient` makes the probe the surface's diffuse ambient light too, in place of the sky's.
-- **LightProbeGrid3D**: bounce light, three.js r187's `LightProbeGrid`. A grid of probes over a box, each rendering the scene into six small faces (`cube_size`, 8 pixels by default) that are projected onto L2 spherical harmonics on the GPU. Every lit surface inside the box adds the grid's irradiance at its position: a red wall tints the floor and ceiling next to it, a lit floor lifts the underside of a table. The grid bakes at load (`bounces` extra sweeps, each one more bounce, since each sweep sees the light the last one stored); `update_mode = INCREMENTAL` then refreshes `probes_per_frame` probes every frame for lights that move. Like r187's it has no visibility term, so light leaks through walls thinner than the probe spacing: keep a grid inside one room, or keep the walls thick.
+- **LightProbeGrid3D**: bounce light, three.js r187's `LightProbeGrid`. A grid of probes over a box, each rendering the scene into six small faces (`cube_size`, 8 pixels by default) that are projected onto L2 spherical harmonics on the GPU. Every lit surface inside the box adds the grid's irradiance at its position: a red wall tints the floor and ceiling next to it, a lit floor lifts the underside of a table. The grid bakes at load (`bounces` extra sweeps, each one more bounce, since each sweep sees the light the last one stored); `update_mode = INCREMENTAL` then refreshes `probes_per_frame` probes every frame for lights that move. Interpolation can carry light across thin walls. Use a bounded grid per room to separate the samples.
 
 The room in `samples/gi_room` has both:
 
@@ -692,7 +692,7 @@ How it fits together:
   cascade (the cascades follow the view's camera, so a face's depth cannot pick one). The reflections then match
   what FORWARD lighting captures, on GL and WebGPU alike. A face shades every clustered light (up to 255) where the
   view shades the few of a cluster, so a room with many lamps costs a little more per captured pixel.
-- One LightProbeGrid3D lights a tree (the first one). Probe boxes are axis aligned: a node's rotation is ignored, its scale applies.
+- The first unbounded LightProbeGrid3D provides fallback light. Probe boxes are axis aligned. A node's scale applies and rotation is ignored.
 - Everything here is render only: nothing reaches the simulation, and `samples/gi_probe_check` and `tests/gi-probe.mjs` check the pictures against known answers (a mirror ball in a box of six coloured walls must show each wall where it is).
 
 Quality (effects detail):
@@ -704,6 +704,38 @@ Quality (effects detail):
 | Captures a frame | 1 | 1 | 2 | 4 |
 | Grid refresh (INCREMENTAL or DIRTY) | the bake only | half of `probes_per_frame` | as authored | twice |
 | Grid face size | at most 8 | as authored | as authored | as authored |
+### Separate bounce light between rooms
+
+Set `bounded = true` on each room's LightProbeGrid3D. Keep its outer
+probes inside the walls. Each draw samples one grid, chosen by the world
+center of its bounding sphere. If several visible boxes contain that
+point, the smallest by volume wins. Equal boxes use tree entry order.
+A point outside all local boxes uses the first unbounded grid if it is
+visible. Omit that grid for no probe light outside the rooms.
+
+```ini
+[node name="WestBounce" parent="." type="LightProbeGrid3D"]
+position = vec3(-2, 1.5, 0)
+size = vec3(3.8, 2.8, 4)
+probes = vec3(4, 3, 4)
+bounded = true
+bake_per_frame = 8
+```
+
+Split a floor, wall or instanced batch that spans rooms into separate
+draws. The choice changes when the center crosses a boundary. There is
+no blend across that boundary or pixel-level visibility check within a
+box. A mesh can receive light from a grid even when some vertices lie
+outside it. Hiding a grid restores fallback lighting.
+
+Each grid owns an atlas and its own capture budget. During a bake only
+the grid's own prior light can contribute another bounce. Moving or
+resizing a bounded box restarts its bake. Keep the boxes fixed when
+characters move. Use `baked`, `updates` and `dirty_probes` to inspect each
+grid and `cw_gi_pending` to check remaining initial or requested bakes.
+Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
+light on white surfaces separated by a thin wall on GL and WebGPU.
+
 ### Update bounce light near a change
 
 Set `LightProbeGrid3D.update_mode = DIRTY` to keep the initial bake and

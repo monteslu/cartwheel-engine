@@ -60,6 +60,8 @@
 static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
+/* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
+static int rooms;
 static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
@@ -112,6 +114,24 @@ static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   tick++;
+  if (rooms) {
+    if ((tick == 1 && rooms == 9) || (tick == 8 && rooms == 10)) {
+      cw_node3d_set_position(node("Room/Left"), (t3_vec3){ 1.1f, 0, 0.7f });
+      cw_node3d_set_position(node("Room/Right"), (t3_vec3){ -1.1f, 0, 0.7f });
+    }
+    if (tick == 1) {
+      if (rooms == 8) cw_node_set(node("Room/Global"), "bounded", cw_val_bool(true));
+      if (rooms == 1) cw_node_free(node("Room/Left"));
+      if (rooms == 1 || rooms == 3 || rooms == 4) cw_node_free(node("Room/Right"));
+      if (rooms == 4 || rooms == 5) cw_node_free(node("Room/Global"));
+    }
+    if (tick == 3 && rooms == 6) cw_node_set(node("Room/Right"), "visible", cw_val_bool(false));
+    if (tick == 3 && rooms == 7) {
+      cw_node3d_set_position(node("Room/West"), (t3_vec3){ 1, 0, -0.6f });
+      cw_node3d_set_position(node("Room/East"), (t3_vec3){ -1, 0, -0.6f });
+    }
+    return;
+  }
   const char *tracking = tick == 1 ? getenv("GI_DIRTY") : NULL;
   if (tracking && (atoi(tracking) == 6 || atoi(tracking) == 7)) {
     cw_node grid = node("Room/Bounce");
@@ -232,6 +252,17 @@ static void fixed_update(void *u, double dt) {
 static void render(void *u, double alpha) {
   (void)u;
   (void)alpha;
+  if (rooms) {
+    cw_value value;
+    const char *grids[] = { "Room/Global", "Room/Left", "Room/Right" };
+    refreshed = 0;
+    for (int i = 0; i < 3; i++) {
+      cw_node grid = node(grids[i]);
+      if (grid.id && cw_node_get_prop(grid, "updates", &value)) refreshed += (int)value.i;
+    }
+    remaining = cw_gi_pending(cw_scene_app_tree());
+    return;
+  }
   static bool once_set;
   if (!once_set) { /* (before the first capture: the tick-2 switches come too late for it, so getenv, natively) */
     once_set = true;
@@ -286,5 +317,7 @@ cw_app_desc cw_main(int argc, char **argv) {
   static cw_app_desc base = { .title = "gi_room", .width = 640, .height = 360, .debug = true, .init = init,
                               .fixed_update = fixed_update, .render = render };
 #endif
-  return cw_scene_app("main.cwscene", &base);
+  const char *test = getenv("GI_ROOMS");
+  rooms = test ? atoi(test) : 0;
+  return cw_scene_app(rooms ? "rooms.cwscene" : "main.cwscene", &base);
 }
