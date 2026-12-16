@@ -85,6 +85,21 @@ It relies on the evaluator to run the tests and verify evidence. It includes
 failures in totals and shows direct time and token pairs only for mutual
 successes. Omit `--suite` for a custom matched task list.
 
+Read `comparison.ratios` with the engines in `sides` order. Each estimate
+divides the first engine's total per accepted task by the second engine's.
+A charged time ratio of 0.8 means the first used 20% less charged time
+per success. Check completion counts and independently graded quality
+alongside those ratios.
+
+The scorer draws 10,000 deterministic paired bootstrap samples within
+each task, holding the model, protocol and machine fixed. The 95% interval
+uses the 2.5th and 97.5th percentiles. If either side has zero accepted
+tasks or the denominator is zero, the ratio is undefined. The scorer
+reports `null` for the interval if any sample is undefined or any task
+has fewer than two pairs. Small trial sets can give misleadingly narrow
+intervals. Treat the three-repeat suite as a pilot and predeclare a larger
+custom trial set before making a performance claim.
+
 ### Check rendered frames
 
 With Pillow and NumPy installed, run `python3 tests/visual.py` for numerical controls and `python3 tools/visual_audit.py --references approved --material --out out/visual.json captures/*.png` on matched frames. Use identical camera, seed, resolution, light and exposure within a pair. Repeat across lighting setups. The tool compares exposure, highlight run lengths, clipping, colour range, spatial detail at 1, 4 and 16 pixels, and the worst 64-pixel tile. For labels add `--labels DIR` with one same-stem JSON array of objects containing name, box [x,y,width,height] and optional marker [x,y] in output pixels. Contrast estimates use the interior's 5th and 95th percentile relative luminance. Pixel statistics can flag regressions for inspection. They cannot judge material identity or certify legibility on their own.

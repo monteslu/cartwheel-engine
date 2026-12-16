@@ -1,5 +1,6 @@
 // Aggregate anonymized task receipts. Usage and price come from the client or provider.
 // node tools/agent-score.mjs attempts.jsonl
+import { pairedTrials } from './lib/paired-trials.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 if (process.argv.includes('--suite') && !process.argv.includes('--paired')) throw Error('--suite requires --paired');
@@ -67,6 +68,8 @@ if (process.argv.includes('--paired')) {
       }
     }
   }
+  for (const field of ['protocol','machine'])
+    if (new Set(raw.map(a=>a[field])).size!==1) throw Error('Mixed '+field+' across trials');
   const tasks = [];
   for (const [key, [left, right]] of pairs) {
     if (!left || !right) throw Error('Missing paired attempt ' + key);
@@ -81,5 +84,6 @@ if (process.argv.includes('--paired')) {
     }
     tasks.push(row);
   }
-  console.log(JSON.stringify({ sides, tasks }));
+  const comparison = pairedTrials([...pairs.values()]);
+  console.log(JSON.stringify({ sides, tasks, comparison }));
 }

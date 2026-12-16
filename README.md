@@ -24,6 +24,9 @@ with `./cw actions` and `./cw explore`. Save a reduced replay when a resource li
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)
 with `./cw balance`. Replay a loss from the saved plan.
 
+[Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
+`./cw assets samples/gltf_scene/project/roots.txt`. Check UVs, LODs, notices and size budgets.
+
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels and motion trails.

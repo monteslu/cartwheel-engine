@@ -88,6 +88,18 @@ assert.equal(result.sides[1].accepted, 1);
 assert.equal(result.sides[1].chargedMs, 650);
 assert.deepEqual(result.tasks[0].tokens, [9,9]);
 assert.equal(result.tasks[1].tokens, undefined);
+assert.equal(result.comparison.ratios.chargedMs.estimate,150/650);
+assert.equal(result.comparison.ratios.chargedMs.interval95,null);
+assert(result.comparison.ratios.costUSD.undefinedSamples>0);
+const fast = {...left,costUSD:.005,elapsedMs:75};
+const matched = [fast,right,{...fast,trial:'2'},{...right,trial:'2'}];
+const ratios = JSON.parse(score(matched,0).stdout).comparison.ratios;
+assert.deepEqual(ratios.costUSD.interval95,[.5,.5]);
+assert.deepEqual(ratios.chargedMs.interval95,[.5,.5]);
+assert.deepEqual(ratios.tokens.interval95,[1,1]);
+const noWins = matched.map(r=>({...r,accepted:false}));
+assert.equal(JSON.parse(score(noWins,0).stdout).comparison.ratios.costUSD.estimate,null);
+score(matched.map(r=>r.trial==='2'?{...r,machine:'different'}:r),1);
 for (const change of [{ trial: '2' }, { promptHash: 'b'.repeat(64) }, { model: 'other' },
   { machine: 'other' }, { limitMs: 600 }, { protocol: '' }]) score([left, { ...right, ...change }], 1);
 const suite = JSON.parse(readFileSync('tests/agent-tasks.json'));

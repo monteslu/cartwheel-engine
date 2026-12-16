@@ -8,6 +8,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Paired benchmark intervals.** The agent scorer reports time, cost and token ratios per accepted task with paired bootstrap intervals. Mixed machines or protocols fail validation.
+- **Asset audits.** `cw assets` builds a game pack, checks packed model references and reports file hashes, duplicate bytes, LODs and model notices. Use `--limits` to fail builds over budget.
+- **Vertex deduplication.** Enable `mesh.deduplicate` in cwpack to merge identical vertices before mesh optimization while preserving UV seams and morph deltas.
 - **Spatial worlds.** Run `cwrelay.mjs --world` to exchange nearby snapshots with 32-bit player IDs. `tools/bench-world.mjs` tests up to 5,000 connections in a single world and reports relay CPU and memory separately.
 - **Cross-host multiplayer.** `cw_net_websocket_new` connects a native player and a wasmcart player to the same relay. Native builds use bq_websocket with unencrypted IPv4 `ws://` connections. Run `scripts/fetch-deps.sh --only bq_websocket` when updating an existing native source build.
 - **Paired balance tests.** `cw balance` compares bots and playthroughs across seeds, records completion and win rates, checks for regressions against a previous build and saves replay plans.

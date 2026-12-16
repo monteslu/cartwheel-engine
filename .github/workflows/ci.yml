@@ -68,6 +68,7 @@ jobs:
         run: |
           ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
           node tests/simulation.mjs
+          node tests/assets.mjs
           node tests/balance.mjs
           node tests/cw-cli.mjs
           node tests/timeline.mjs

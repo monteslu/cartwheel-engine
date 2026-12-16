@@ -4,6 +4,7 @@
  *   mesh.optimize   true: per primitive vertex-cache and overdraw order,
  *                   then vertex-fetch order (unused vertices dropped) over
  *                   the vertex buffer the primitives share
+ *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
  *   mesh.lods       "0.5 0.25": simplified index buffers at those triangle
  *                   ratios (meshopt_simplify), listed in the primitive's
  *                   extras.cw_lods; "" for none
@@ -157,9 +158,30 @@ static void parse_lods(const char *s, float *r, int *n) {
   }
 }
 
+/* Map identical vertices back to a representative in the original streams.
+ * The fetch pass later compacts the referenced representatives. Comparing
+ * all attributes preserves UV seams, skin weights and morph deltas. */
+static void weld_indices(const acc_view *av, int n, size_t nv, uint32_t **ix,
+                         const size_t *counts, int prims, uint32_t *remap) {
+  struct meshopt_Stream streams[16];
+  if (n < 1 || n > 16) return; /* meshoptimizer's stream limit */
+  for (int k = 0; k < n; k++) {
+    if (av[k].es > 256 || av[k].es > av[k].stride) return;
+    streams[k] = (struct meshopt_Stream){ av[k].data, av[k].es, av[k].stride };
+  }
+  size_t unique = meshopt_generateVertexRemapMulti(remap, NULL, nv, nv, streams, (size_t)n);
+  if (unique == nv) return;
+  uint32_t *source = cw_alloc(unique * sizeof *source, CW_MEM_GENERAL);
+  for (size_t i = nv; i > 0; i--) source[remap[i - 1]] = (uint32_t)(i - 1);
+  for (size_t i = 0; i < nv; i++) remap[i] = source[remap[i]];
+  for (int q = 0; q < prims; q++) meshopt_remapIndexBuffer(ix[q], ix[q], counts[q], remap);
+  cw_free(source);
+}
+
 static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_stats *st) {
   cwj *root = d->root, *meshes = cwj_get(root, "meshes"), *accessors = cwj_get(root, "accessors");
   if (!meshes || !accessors) return;
+  bool dedup = cwp_settings_bool(set, "mesh.deduplicate", false);
   bool optimize = cwp_settings_bool(set, "mesh.optimize", true);
   bool compress = cwp_settings_bool(set, "mesh.compress", false);
   float ratios[CW_MESH_MAX_LODS_IMPORT];
@@ -262,6 +284,8 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
     uint32_t *remap = cw_alloc((size_t)nv * 4, CW_MEM_GENERAL);
     size_t newv = (size_t)nv;
     if (optimize) {
+      if (dedup && cwj_get(cwj_get(prim0, "attributes"), "NORMAL"))
+        weld_indices(av, G->acc_n, (size_t)nv, ix, ixn, G->prim_n, remap);
       for (int q = 0; q < G->prim_n; q++) {
         meshopt_optimizeVertexCache(ix[q], ix[q], ixn[q], (size_t)nv);
         meshopt_optimizeOverdraw(ix[q], ix[q], ixn[q], P, (size_t)nv, 12, 1.05f);

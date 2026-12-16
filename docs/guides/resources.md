@@ -93,6 +93,51 @@ cwpack: out/gltf_scene.cwpak: 8 entries, 7093017 bytes
 cwpack: 8 files, 7149078 bytes (0 imported, 4 from cache)
 ```
 
+### Audit a game pack
+
+Build the native packer once. The agent command uses the same manifest and
+importers as a game build. It writes a new directory and exits nonzero on
+a pack error, invalid model references or an exceeded limit.
+
+```sh
+ninja -C build/native cwpack
+echo '{"packBytes":8000000,"triangles":10000,"missingNotices":0}' > limits.json
+./cw assets samples/gltf_scene/project/roots.txt --limits limits.json --out out/model-check
+```
+
+The JSON response summarizes the pack. Open `assets.json` in the result
+directory for file hashes, sizes, duplicate paths, model notices, animation
+and skin counts, per-primitive triangle counts and LOD errors. The directory
+also contains `game.cwpak`, the unpacked assets, `imports.json` with cache
+hits and `pack.log`. Repeat without `--out` for a fresh report using the
+same import cache. The command checks packed glTF attribute counts,
+triangle counts, decreasing LOD sizes and core PBR texture, image and UV
+references, including texture coordinate overrides.
+
+Every limit is an optional nonnegative integer maximum.
+
+| Limit | What is counted |
+| --- | --- |
+| `packBytes` | Final archive size |
+| `assetBytes` | Sum of unpacked files including the resource index |
+| `duplicateBytes` | Bytes beyond the first copy of each identical file |
+| `triangles` | Base geometry across packed models, before scene instancing |
+| `vertices` | Elements of distinct position accessors within each model |
+| `missingLods` | Triangle-list primitives with at least 1,000 triangles and no packed LOD |
+| `missingNotices` | Models without a nonempty sibling such as `tree.LICENSE.md` or `tree.LICENSE.txt` |
+
+Notice checks only cover those filenames in the pack. Generated models or
+projects with a shared credits file can also appear in this count. Review
+the source terms separately.
+
+To merge duplicate vertices set `mesh.deduplicate = true` in a model's
+`.cwimport` sidecar or add `set mesh.deduplicate true` to the manifest.
+This opt-in step runs before cache optimization and LOD generation. It
+requires `mesh.optimize`, explicit normals and at most 16 vertex streams.
+It compares every attribute and morph delta byte for byte, keeping seams
+and different skin weights separate. Leave it disabled when vertex identity
+or disconnected topology matters.
+
 ### roots.txt and references
 
 The manifest lists **roots**, and `cwpack` packs only what they reach: a glTF's external images, a scene's `[ext_scene]` sub-scenes and every `res(0x<uid>)` value in it, a localization project's catalogs and fonts. A main scene alone can be the whole manifest. Lines are `set <key> <value>` (a project-wide import setting), `<res path>` (a file beside roots.txt) or `<res path> = <source path>` (a source elsewhere, relative to roots.txt, or to the engine checkout when it starts with `@engine/`, as in `fonts/NotoSansJP.ttf = @engine/deps/fonts/noto-sans-jp.ttf`):
