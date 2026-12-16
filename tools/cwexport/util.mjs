@@ -123,7 +123,11 @@ export async function tarGz(dir, top, outFile) {
   pinTimes(dir);
   const parent = dirname(dir);
   rmSync(outFile, { force: true });
-  await run('sh', ['-c', `tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@315619200 --transform 's,^${relative(parent, dir)},${top},' -cf - '${relative(parent, dir)}' | gzip -9n > '${outFile}'`], { cwd: parent });
+  const replacement = top.replace(/[\\&,]/g, '\\$&');
+  await run('tar', ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', '--mtime=@315619200',
+    '--transform', `flags=rh;s,^[^/]*,${replacement},`, '--use-compress-program=gzip -9n', '--force-local',
+    '-cf', resolve(outFile), '--', relative(parent, dir)],
+    { cwd: parent, env: { TZ: 'UTC', TAR_OPTIONS: '', GZIP: '' } });
   return outFile;
 }
 
@@ -137,7 +141,7 @@ export async function zipDir(dir, top, outFile) {
   renameSync(dir, join(stage, top));
   try {
     const files = listFiles(join(stage, top)).map((f) => `${top}/${f}`);
-    await run('zip', ['-X', '-q', '-9', resolve(outFile), ...files], { cwd: stage });
+    await run('zip', ['-X', '-q', '-9', resolve(outFile), ...files], { cwd: stage, env: { TZ: 'UTC', ZIPOPT: '' } });
   } finally {
     renameSync(join(stage, top), dir);
     rmSync(stage, { recursive: true, force: true });

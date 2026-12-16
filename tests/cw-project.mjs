@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { tarGz, zipDir } from '../tools/cwexport/util.mjs';
 import { parsePlan } from '../tools/lib/playtest.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'cw-project-'));
@@ -18,6 +19,28 @@ function run(ok,...args) {
 }
 function save(file,data) {writeFileSync(file,JSON.stringify(data));}
 try {
+  if(process.platform==='linux') {
+    const source=join(dir,"a game's files");
+    mkdirSync(source);
+    writeFileSync(join(source,'entry.txt'),'package test');
+    const old=process.env.TZ;
+    try {
+      for(const [archive,ext] of [[zipDir,'zip'],[tarGz,'tar.gz']]) {
+        process.env.TZ='UTC';
+        const first=await archive(source,'game',join(dir,'utc.'+ext));
+        process.env.TZ='America/Phoenix';
+        const second=await archive(source,'game',join(dir,"game's local."+ext));
+        assert.deepEqual(readFileSync(first),readFileSync(second));
+        const contents=ext==='zip' ? spawnSync('unzip',['-p',second,'game/entry.txt']) :
+          spawnSync('tar',['-xOzf',second,'game/entry.txt']);
+        assert.equal(contents.status,0,contents.stderr.toString());
+        assert.equal(contents.stdout.toString(),'package test');
+      }
+    } finally {
+      if(old===undefined) delete process.env.TZ;
+      else process.env.TZ=old;
+    }
+  }
   const {templates}=run(true,'capabilities');
   assert.equal(templates.length,4);
   for (const template of templates) {
@@ -105,6 +128,12 @@ try {
         assert.equal(packaged.results.length,3);
         assert.equal(run(true,'verify',out).verified,packaged.files);
         assert.equal(run(true,'publish',out,'--repo','example/game','--tag','v1.2.3','--dry-run').files.length,4);
+        // Rebuild in a different location without reusing the project's build tree.
+        const other=path+'-rebuilt';
+        cpSync(created.project,join(dir,other),{recursive:true,
+          filter:f=>!/[\\/](\.cwbuild|\.cwcache|exports)$/.test(f)});
+        run(true,'package',other,'--all','--version','1.2.3','--out',other+'-export');
+        assert(run(true,'verify',other+'-export','--against',out).comparison.match);
       }
     }
   }

@@ -30,7 +30,7 @@ engine is a deliberate change of the pin. cartwheel-examples' and the
 starter's `scripts/deps.lock` look like this:
 
 ```
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.138.0/cartwheel-sdk-0.138.0-linux-x64.tar.gz v0.138.0 <sha256>
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.139.0/cartwheel-sdk-0.139.0-linux-x64.tar.gz v0.139.0 <sha256>
 ```
 
 Replace `<sha256>` with the digest from the matching `.sha256` file on the release page. Pin the same version for the host SDK and every target. For example, a Linux x64 developer building a cart needs both `linux-x64` and `cart-wgpu`.
@@ -147,6 +147,13 @@ to the GitHub release.
 ```sh
 git tag v1.0.0 && git push origin v1.0.0
 ```
+
+For a release check, run [two independent exports](guides/playtesting.md#package-and-check-a-build)
+with the same version and toolchain. Use `cw verify SECOND --against FIRST`
+to compare every packaged file, including the staged executables. Linux
+exports and carts use stable source paths in compiled diagnostics. ZIP
+timestamps use UTC. Signing, toolchain changes and differences in the source
+tree can still affect the output.
 
 `cwexport --project <dir> --preset <name> --build <tree> --version <v>`
 packages a tree a build already made; the presets live in the game's

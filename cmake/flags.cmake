@@ -21,6 +21,17 @@ endif()
 # Flags that are part of the determinism contract on every target: no FMA
 # contraction (Box3D requires it; the engine follows), no fast-math.
 add_compile_options(-ffp-contract=off -fno-fast-math)
+# Keep absolute checkout paths out of shipped __FILE__ strings. Exports
+# compile a patched SDL copy under the build directory. A standalone game
+# can also live outside the engine source tree.
+if(CW_CART OR CW_SDL2_FROM_SOURCE)
+  add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}=game"
+                      "-ffile-prefix-map=${CW_ROOT}=cartwheel")
+  if(CW_PROJECT_DIR)
+    add_compile_options("-ffile-prefix-map=${CW_PROJECT_DIR}=game")
+  endif()
+  add_compile_options("-ffile-prefix-map=${CMAKE_BINARY_DIR}=build")
+endif()
 if(CW_CART)
   # -fno-vectorize: wasi-sdk's clang 22 loop vectorizer miscompiles under
   # -msimd128 at -O3 (a 3-trip fmaxf reduction drops an iteration; a game's
@@ -30,12 +41,6 @@ if(CW_CART)
   # its ThinLTO link below).
   add_compile_options(-msimd128 -fno-vectorize -pthread)
   add_link_options(-pthread)
-  # the machine's paths never reach a cart: __FILE__ (assert, a game's own logging) named the source file by its
-  # absolute path, so the same game built in another directory, or on another development host, gave another
-  # cart. The game's tree, its build tree, the engine (or the SDK) and wasi-sdk each get a fixed name (clang tries
-  # the longest prefix first, so an SDK or build tree inside the game's tree keeps its own)
-  add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=game -ffile-prefix-map=${CMAKE_BINARY_DIR}=build
-                      -ffile-prefix-map=${CW_ROOT}=cartwheel)
   if(WASI_SDK_PREFIX)
     add_compile_options(-ffile-prefix-map=${WASI_SDK_PREFIX}=wasi-sdk)
   endif()

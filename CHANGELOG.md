@@ -6,9 +6,16 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.139.0 (2026-12-16)
+
 ### Added
 
 - `cw verify PACKAGE_DIR --against OTHER_PACKAGE_DIR` checks both receipts and compares the exported files. The same option on `cw publish` requires matching builds before release creation.
+
+### Fixed
+
+- Source-built exports map build and project paths in compiler messages to stable names. SDL's embedded file paths no longer change Linux binaries between worktrees.
+- ZIP exports use UTC timestamps. Linux tar exports handle apostrophes in output paths and report compression failures.
 
 ## v0.138.0 (2026-12-16)
 
