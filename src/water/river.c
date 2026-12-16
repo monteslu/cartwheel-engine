@@ -281,6 +281,19 @@ void cw__river_waves(const water3d *d, cw_waves *w) {
   if (d->river && d->river->spectrum.count) *w = d->river->spectrum;
 }
 
+/* A regular grid aliases short crossing waves into diagonal rows. Fade
+ * unresolved wind bands after preparing Q so the horizontal displacement
+ * and the slopes fade along with height. Physics keeps the full spectrum. */
+void cw__river_filter_surface(water3d *d) {
+  if (!d->river || !d->river->spectrum.count || d->built_mode != 0) return;
+  float spacing = fmaxf(d->built_size[0], d->built_size[1]) / d->built_sub;
+  for (int i = 0; i < d->river->spectrum.count; ++i) {
+    float samples = d->river->spectrum.wave[i].wavelength / spacing;
+    float t = sat((samples - 2.5f) / 4);
+    d->ev.a[i] *= t*t*(3 - 2*t);
+  }
+}
+
 static const cell *lookup(const river *r, float x, float z, float *u, float *v) {
   float i = x/r->dx+0.5f*r->nx, j = z/r->dz+0.5f*r->nz;
   if (!(i >= 0 && i < r->nx && j >= 0 && j < r->nz)) return NULL;

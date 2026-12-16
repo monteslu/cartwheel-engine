@@ -1597,6 +1597,7 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
     if (t < 0) t = 0;
     cw_waves w = cw__water_waves(d);
     cw__waves_prepare(&w, t, &d->ev);
+    cw__river_filter_surface(d);
     cw__waves_use_mask(d, &d->ev);
     if (!d->mask_white) {
       static const uint16_t one[4] = { 0x3c00, 0x3c00, 0x3c00, 0x3c00 };

@@ -208,6 +208,7 @@ int cw__buoyancy_count(cw_tree *t);
 void cw__river_destroy(water3d *d);
 void cw__river_step(water3d *d, double dt);
 void cw__river_waves(const water3d *d, cw_waves *w);
+void cw__river_filter_surface(water3d *d);
 void cw__river_velocity(const water3d *d, float x, float z, float *v);
 void cw__river_mask(water3d *d, const float *mask, int nx, int nz);
 void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz);

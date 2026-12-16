@@ -8,6 +8,7 @@
 #include "cartwheel/water.h"
 #include "cartwheel/scene_file.h"
 #include "test.h"
+#include "../../src/water/water_internal.h"
 
 static cw_waves sea(void) {
   return (cw_waves){ .count = 3, .speed = 1,
@@ -153,6 +154,22 @@ static void test_river(void) {
   CHECK(wind.wave[0].wavelength > wind.wave[3].wavelength);
   CHECK(cw_water_wind_spectrum(0,0,900).count == 0);
   CHECK(cw_water_wind_spectrum(9,0,400).wave[0].amplitude < wind.wave[0].amplitude);
+  /* A coarse surface drops sub-grid chop without moving the probes. */
+  water3d *d = cw__water_data(n);
+  d->built_size[0] = 12;
+  d->built_size[1] = 32;
+  d->built_sub = 96;
+  cw__waves_prepare(&wind, 1, &d->ev);
+  cw__river_filter_surface(d);
+  CHECK(d->ev.a[0] == wind.wave[0].amplitude);
+  CHECK(d->ev.a[1] > 0 && d->ev.a[1] < wind.wave[1].amplitude);
+  CHECK(d->ev.a[3] == 0);
+  cw_waves original;
+  CHECK(cw_water_get_waves(n, &original) && original.wave[3].amplitude == wind.wave[3].amplitude);
+  d->built_sub = 1024;
+  cw__waves_prepare(&wind, 1, &d->ev);
+  cw__river_filter_surface(d);
+  CHECK(d->ev.a[3] == wind.wave[3].amplitude);
   depth[0] = NAN;
   CHECK(!cw_water_set_river(n, &desc));
   CHECK(cw_water_river_stats(n, &replay) && replay.steps == 40);
