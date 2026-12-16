@@ -259,7 +259,7 @@ static int relay_open(cw_net_transport *t, const char *addr) {
 }
 static bool relay_send(cw_net_transport *t, int link, const void *data, int len) {
   relay_t *r = (relay_t *)t;
-  if (r->base_link < 0 || link < 0 || link > 0xfd || len > CW_NET_MAX_PACKET || !r->member[link]) return false;
+  if (r->base_link < 0 || link < 0 || link > 0xfd || !data || len < 1 || len > CW_NET_MAX_PACKET || !r->member[link]) return false;
   r->buf[0] = (uint8_t)link;
   memcpy(r->buf + 1, data, (size_t)len);
   return r->base->send(r->base, r->base_link, r->buf, len + 1);
@@ -275,7 +275,7 @@ static bool relay_poll(cw_net_transport *t, double now, cw_net_event *out) {
           r->member[i] = false;
           evq_push(&r->q, CW_NET_EV_DISCONNECT, i, NULL, 0);
         }
-      r->base_link = -1;
+      r->base_link = r->slot = -1;
       continue;
     }
     if (e.type != CW_NET_EV_MESSAGE || e.len < 2) continue;

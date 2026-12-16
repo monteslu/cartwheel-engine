@@ -4,7 +4,7 @@
  * Layers, bottom up:
  *
  *   transport   moves datagrams over LINKS (one link per remote endpoint):
- *               UDP sockets (native), the wasmcart peer connection
+ *               UDP sockets (native), WebSocket, the wasmcart peer connection
  *               (wc_peer_*, carts), an in-process loopback hub (tests, local
  *               split-screen), a room relay on top of any of them, and a
  *               deterministic network simulator wrapping any of them
@@ -109,6 +109,11 @@ int cw_net_udp_port(cw_net_transport *t); /* the bound port */
  * CONNECT events. One per cart (the peer exports are global). The app must
  * set cw_app_desc.net. NULL natively. */
 cw_net_transport *cw_net_wcpeer_new(void);
+
+/* A WebSocket client for relay rooms. Native builds support one ws:// IPv4
+ * connection per transport, with synchronous DNS and nonblocking TCP. No TLS.
+ * Carts delegate to the host peer API and require a manifest net grant. */
+cw_net_transport *cw_net_websocket_new(void);
 
 /* Room relay client over a base transport (tools/cwrelay.mjs is the server):
  * open() dials the relay through `base`; the relay assigns this endpoint a

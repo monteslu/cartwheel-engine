@@ -17,9 +17,9 @@
  *         one peer per process over UDP (the simulator still injects
  *         latency, jitter and loss on top), real clock; quits once the
  *         sync tick is compared with the other side.
- *   peer  (carts) the debug command `net_join <ws url>` (or NET_ARENA_JOIN at
- *         build time) joins a room on tools/cwrelay.mjs through the wasmcart
- *         peer connection; the relay assigns the player slot. net_arena_peer
+ *   peer  (both) the debug command `net_join <ws url>` (or NET_ARENA_JOIN at
+ *         build time) joins a room on tools/cwrelay.mjs through a WebSocket
+ *         connection; the relay assigns the player slot. net_arena_peer
  *         joins ws://localhost:47731/arena at once; net_arena_peer_desync is
  *         the same with the desync control built in (tests/net.mjs).
  *
@@ -331,9 +331,9 @@ static void net_join(int argc, const char **argv, cw_reply *r) {
     return;
   }
   cw_net_sim_desc d = sim_desc(7);
-  cw_net_transport *tr = cw_net_sim_new(cw_net_relay_new(cw_net_wcpeer_new()), &d);
+  cw_net_transport *tr = cw_net_sim_new(cw_net_relay_new(cw_net_websocket_new()), &d);
   if (!tr) {
-    cw_reply_error(r, "no peer transport on this build (carts only)");
+    cw_reply_error(r, "WebSocket transport unavailable");
     return;
   }
   G.mode = 2;
@@ -366,14 +366,14 @@ static void init(void *u) {
 #ifdef NET_ARENA_JOIN /* the peer build: join the relay room at once */
     G.mode = 2;
     cw_net_sim_desc d = sim_desc(7);
-    G.sim_a = cw_net_sim_new(cw_net_relay_new(cw_net_wcpeer_new()), &d);
+    G.sim_a = cw_net_sim_new(cw_net_relay_new(cw_net_websocket_new()), &d);
     make_peer(&G.a, "A", G.sim_a, -1);
-    if (!G.a.session) { /* natively there is no wc_peer: say so and leave cleanly */
-      cw_warn("net_arena: the peer build joins over wc_peer, which only carts have (run the .wasc)");
+    if (!G.a.session) {
+      cw_warn("net_arena: WebSocket transport unavailable");
       cw_quit();
       return;
     }
-    cw_net_connect(G.a.session, NET_ARENA_JOIN);
+    cw_net_connect(G.a.session, cw_test_env("ARENA_ROOM") ? cw_test_env("ARENA_ROOM") : NET_ARENA_JOIN);
 #ifdef NET_ARENA_DESYNC
     desync_tree = G.a.tree; /* the control build: this peer miscounts at tick 300 */
 #endif
@@ -484,7 +484,7 @@ static void fixed(void *u, double dt) {
     G.state_bytes = (int32_t)st.state_bytes;
     G.ticks = (int32_t)cw_rollback_tick(G.a.rb);
     G.confirmed = (int32_t)cw_rollback_confirmed_tick(G.a.rb);
-    G.local_player = G.a.session ? cw_net_local_player(G.a.session) : -1; /* the peer build natively: no session */
+    G.local_player = G.a.session ? cw_net_local_player(G.a.session) : -1;
     cw_node root = cw_tree_root(G.a.tree);
     G.state_nodes = cw_tree_node_count(G.a.tree);
     for (int i = 0; i < 2; i++) {
@@ -514,7 +514,7 @@ static void fixed(void *u, double dt) {
             "deepest %d), rollback %.3f ms/frame avg, %.3f ms max, snapshot %.3f ms/frame, %d bytes",
             SYNC_TICK, G.a_hash, G.mode == 0 ? (G.match ? "both peers match" : "PEERS DIFFER") : "local", G.a_checked,
             G.a_desyncs, G.a_rollbacks, G.a_resim, G.a_depth, G.a_rb_ms, G.a_rb_ms_max, G.a_save_ms, G.state_bytes);
-    if (G.mode == 1) G.quit_in = 60; /* keep answering the peer a second, then leave */
+    if (G.mode == 1 || (G.mode == 2 && getenv("ARENA_EXIT"))) G.quit_in = 60; /* keep answering the peer a second, then leave */
   }
   if (G.quit_in > 0 && --G.quit_in == 0) cw_quit();
 }

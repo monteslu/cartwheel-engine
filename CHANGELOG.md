@@ -8,12 +8,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Cross-host multiplayer.** `cw_net_websocket_new` connects a native player and a wasmcart player to the same relay. Native builds use bq_websocket with unencrypted IPv4 `ws://` connections. Run `scripts/fetch-deps.sh --only bq_websocket` when updating an existing native source build.
 - **Paired balance tests.** `cw balance` compares bots and playthroughs across seeds, records completion and win rates, checks for regressions against a previous build and saves replay plans.
 - **Action discovery.** `actions [seat]` reports bindings and strengths. `cw actions PLAN` saves replay choices and flags shared bindings. Search plans can now use action names.
 - **Gameplay coverage.** Use `cw explore` to search for new combinations and transitions, check per-frame bounds and gains, and report routes where none of the available actions changed the selected fields.
 
 ### Fixed
 
+- The relay releases a room slot when a client disconnects without sending a WebSocket close frame.
 - Hex Board bots step inward when a row narrows. They could previously stall indefinitely pressing toward an off-board cell.
 
 ## v0.131.0 (2026-12-16)

@@ -437,8 +437,8 @@ cw_add_app(showcase_perf SOURCES showcase/main.c showcase/world.c ASSETS ${CW_SH
 target_compile_definitions(showcase_perf PRIVATE SC_PERF=1)
 # networking: a two-player arena on rollback netcode (cartwheel/net.h).
 # net_arena runs both peers in one process over the simulated network (every
-# host); net_arena_peer joins a tools/cwrelay.mjs room through the wasmcart
-# peer connection (its manifest grants localhost: a test build, never shipped).
+# host); net_arena_peer joins a tools/cwrelay.mjs room over WebSocket
+# on native and cart (its manifest grants localhost: a test build, never shipped).
 cw_add_app(net_arena SOURCES net_arena/main.c ASSETS ${R2D_ASSETS})
 cw_add_app(net_arena_peer SOURCES net_arena/main.c ASSETS ${R2D_ASSETS} NET localhost)
 target_compile_definitions(net_arena_peer PRIVATE NET_ARENA_JOIN="ws://localhost:47731/arena")

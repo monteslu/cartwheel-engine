@@ -14,7 +14,7 @@
 //      Control: one of the two carts is net_arena_peer_desync.
 //   4. rollback cost per frame (printed, never a pass/fail: the machine is shared).
 //
-//   node tests/net.mjs [--only pair,udp,romdev,wcnative,chromium,perf]
+//   node tests/net.mjs [--only pair,udp,mixed,romdev,wcnative,chromium,perf]
 import { ROMDEV_URL } from '../tools/lib/romdev-url.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -122,6 +122,54 @@ async function romdevCall(tool, a, session) {
   }
   return body;
 }
+// A native WebSocket peer and a wasmcart peer in one rollback session.
+// Pace the cart close to the native player's real clock.
+async function mixedPair(control) {
+  const relay = await startRelay({ port: 47731 });
+  const session = 'cartwheel-net-mixed-' + process.pid;
+  const dump = join(OUT, 'mixed-' + process.pid + '.json');
+  rmSync(dump,{force:true});
+  let child, exited, log = '';
+  try {
+    await romdevCall('loadMedia',{ platform:'wasmcart', gpuPower:wgpuPin().power, wgpu:false,
+      path:cartPath(control?'net_arena_peer_desync':'net_arena_peer'), deterministicSeed:1, deterministicStepMs:1000/60 },session);
+    child=spawn(EXE+'_peer',[],{env:nativeEnv({ARENA_EXIT:'1',CW_DEBUG_DUMP:dump}),
+      stdio:['ignore','ignore','pipe'],timeout:60000});
+    child.stderr.on('data',d=>{log=(log+d).slice(-1500);});
+    exited=new Promise(done=>child.once('close',done));
+    let cart;
+    const start=performance.now();
+    for(let i=1;i<=600 && child.exitCode===null && !child.signalCode;i++) {
+      await romdevCall('frame',{op:'step',frames:4},session);
+      if(i%5===0) {
+        const state=await romdevCall('wasm',{op:'debugState'},session);
+        cart=Object.fromEntries(state.fields.map(f=>[f.name,f.values??f.value]));
+        if(cart['net.done']===1) break;
+      }
+      await sleep(Math.max(1,start+i*4000/60-performance.now()));
+    }
+    if(!cart?.['net.done']) throw Error('Mixed session stalled '+JSON.stringify(cart)+' '+log);
+    if(await exited!==0 || !existsSync(dump)) throw Error('Native WebSocket failed '+log);
+    const native=JSON.parse(readFileSync(dump,'utf8'));
+    console.log('     native '+short(native)+' cart '+short(cart));
+    const peers=[native,cart];
+    ok(relay.stats.joined===2 && native['net.local_player']!==cart['net.local_player'] &&
+      peers.every(p=>p['net.done']===1 && p['net.a.checked']>=WANT_CHECKED && p['net.a.hash'] &&
+        (control?p['net.a.desyncs']>0:p['net.a.desyncs']===0)) &&
+      (native['net.a.hash']!==cart['net.a.hash'])===control,
+      control?'mixed control detects desync on both hosts':'native and cart agree at tick '+SYNC_TICK);
+  } finally {
+    child?.kill();
+    await exited;
+    await romdevCall('host',{op:'shutdown'},session).catch(()=>{});
+    await relay.close();
+  }
+}
+if(want('mixed')) {
+  await mixedPair(false);
+  await mixedPair(true);
+}
+
 async function romdevPair(tag, carts) {
   const relay = await startRelay({ port: 47731 });
   const sessions = carts.map((_, i) => `cartwheel-net-${tag}-${i}-${process.pid}`);

@@ -73,6 +73,7 @@ jobs:
           node tests/timeline.mjs
           node tests/agent-workflows.mjs
           node tools/bench-relay.mjs 2 8
+          node tests/websocket.mjs
           node tests/canyon-playtest.mjs
           node tests/arena-replay.mjs
           node tests/diagnostics.mjs

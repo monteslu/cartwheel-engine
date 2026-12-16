@@ -64,6 +64,8 @@ export function startRelay({ port = 47731, host = '127.0.0.1', slots = 8, verbos
       if (!room.size) rooms.delete(path);
       log(`${path}: slot ${slot} left`);
     };
+    // An upgraded socket can stay half open on EOF without a close frame.
+    socket.on('end', () => { leave(); socket.end(); });
     socket.on('close', leave);
     socket.on('error', leave);
     socket.on('data', (chunk) => {

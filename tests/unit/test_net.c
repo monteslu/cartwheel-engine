@@ -645,7 +645,67 @@ static void test_rollback_delay(void) {
   CHECK_EQ_INT(first_input_tick(-1), 0);
 }
 
-CW_TEST_SUITE("net", { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
+#if !CW_CART
+#include "net/net_internal.h"
+/* Enabled only by tests/websocket.mjs, which owns an ephemeral loopback relay. */
+static bool next_ws(cw_net_transport *t, cw_net_event *event) {
+  double end = cw__net_wall_ms() + 3000;
+  while (cw__net_wall_ms() < end)
+    if (t->poll(t, 0, event)) return true;
+  return false;
+}
+static void test_websocket(void) {
+  const char *addr = getenv("CW_TEST_WS_ROOM");
+  if (!addr) return;
+  cw_net_transport *a = cw_net_relay_new(cw_net_websocket_new());
+  cw_net_transport *b = cw_net_relay_new(cw_net_websocket_new());
+  cw_net_transport *extra = cw_net_websocket_new();
+  CHECK(a && b && extra);
+  if (!a || !b || !extra) goto end;
+  CHECK(a->open(a, "wss://localhost/room") < 0);
+  CHECK(a->open(a, "ws://localhost/room\r\n") < 0);
+  CHECK(a->open(a, addr) >= 0 && b->open(b, addr) >= 0);
+  CHECK(b->open(b, addr) < 0);
+  cw_net_event e;
+  double deadline = cw__net_wall_ms() + 3000;
+  int left = -1, right = -1;
+  while ((left < 0 || right < 0) && cw__net_wall_ms() < deadline) {
+    if (a->poll(a, 0, &e) && e.type == CW_NET_EV_CONNECT) right = e.link;
+    if (b->poll(b, 0, &e) && e.type == CW_NET_EV_CONNECT) left = e.link;
+  }
+  CHECK(left >= 0 && right >= 0 && left != right);
+  if (left < 0 || right < 0) goto end;
+  CHECK(a->assigned_slot(a) == left && b->assigned_slot(b) == right);
+  CHECK(extra->open(extra, addr) >= 0);
+  CHECK(next_ws(extra, &e) && e.type == CW_NET_EV_DISCONNECT);
+  uint8_t packet[CW_NET_MAX_PACKET+1];
+  for (int i = 0; i <= CW_NET_MAX_PACKET; ++i) packet[i] = (uint8_t)i;
+  CHECK(!a->send(a, right, packet, CW_NET_MAX_PACKET+1));
+  const int sizes[] = { 1, 125, 126, CW_NET_MAX_PACKET };
+  for (int i = 0; i < 4; ++i) {
+    int n = sizes[i];
+    CHECK(a->send(a, right, packet, n));
+    CHECK(next_ws(b, &e) && e.type == CW_NET_EV_MESSAGE && e.link == left && e.len == n && !memcmp(e.data, packet, n));
+  }
+  cw_net_transport_destroy(a);
+  a = NULL;
+  CHECK(next_ws(b, &e) && e.type == CW_NET_EV_DISCONNECT && e.link == left);
+  CHECK(extra->open(extra, addr) >= 0);
+  CHECK(next_ws(extra, &e) && e.type == CW_NET_EV_CONNECT);
+  CHECK(next_ws(b, &e) && e.type == CW_NET_EV_CONNECT && e.link == left);
+end:
+  cw_net_transport_destroy(a);
+  cw_net_transport_destroy(b);
+  cw_net_transport_destroy(extra);
+}
+#endif
+
+#if CW_CART
+#define WS_TEST
+#else
+#define WS_TEST { "websocket", test_websocket },
+#endif
+CW_TEST_SUITE("net", WS_TEST { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

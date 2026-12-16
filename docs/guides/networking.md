@@ -23,6 +23,7 @@ The full reference is [net.h](header:net.h).
 A transport is a table of five functions (`open`, `send`, `poll`, `close`, `destroy`). `open` dials an address and returns a link at once; a `CONNECT` event follows when the link is usable, and endpoints that reach you first appear as a `CONNECT` on a new link. You can bring your own by filling the table. The engine ships these:
 
 - **UDP** ([cw_net_udp_new](api:cw_net_udp_new)): native builds only, IPv4, POSIX sockets and Winsock. Bind a port (0 picks a free one) and open `"host:port"`. A datagram from an unknown address opens a new link. Returns NULL in a cart and on bind failure.
+- **WebSocket** ([cw_net_websocket_new](api:cw_net_websocket_new)) connects native games and carts to the same room. Native clients use one connection per transport. Address resolution runs during open. TCP connection and handshake progress during polling. Carts use the host peer connection with the same domain grants as below.
 - **wasmcart peer connection** ([cw_net_wcpeer_new](api:cw_net_wcpeer_new)): carts only, on the host's `wc_peer_*` imports. The host interprets the address (`ws://...` on the reference hosts). The app must set `.net = true` in its `cw_app_desc`, and the cart's manifest must grant the domain: in a CMake build that is `cw_add_app(name ... NET localhost)`. Without the grant `open` is refused and the log says why. One per cart, because the peer exports are global.
 - **Loopback** ([cw_net_loopback_new](api:cw_net_loopback_new)): an in-process hub that joins endpoints by name (`"loop:a"`). Delivery is immediate and in order. Use it for tests, local split screen, and to run both peers of a match in one process.
 - **Room relay** ([cw_net_relay_new](api:cw_net_relay_new)): a client for `tools/cwrelay.mjs`, layered on any base transport. Every URL path on the relay is a room; the relay assigns each member the lowest free slot and announces the others, each of which appears as a link whose id is its slot. It forwards datagrams as-is and never parses game traffic.
@@ -130,7 +131,28 @@ CW_NET_UDP=40001 CW_NET_PLAYER=0 build/native/samples/net_arena &
 CW_NET_UDP=40002 CW_NET_PLAYER=1 CW_NET_PEER=127.0.0.1:40001 build/native/samples/net_arena
 ```
 
-**peer** (carts) joins a relay room through the wasmcart peer connection: the debug command `net_join <ws url>`, or the `net_arena_peer` build, which joins `ws://localhost:47731/arena` at start. Start `tools/cwrelay.mjs` first.
+**peer** joins the same WebSocket room on native and wasmcart. Start
+`node tools/cwrelay.mjs` on the machine running both players. Build and
+run `build/native/samples/net_arena_peer` and load
+`build/cart-wgpu/carts/net_arena_peer.wasc` in a player. Both join
+`ws://localhost:47731/arena`. To change the address for a native peer,
+set `ARENA_ROOM` before startup. The cart build grants localhost only.
+
+For a custom game, give the session a relay client with automatic slot
+assignment. Both players must agree on a protocol number.
+
+```c
+cw_net_transport *room = cw_net_relay_new(cw_net_websocket_new());
+cw_net_session *session = cw_net_session_new(&(cw_net_session_desc){ room, -1, 42, 3.0 });
+if (session) cw_net_connect(session, "ws://127.0.0.1:47731/arena");
+```
+
+Use `localhost` in the URL instead of the numeric address if the cart
+grants that hostname. Continue polling the session while waiting for the
+relay to assign a slot. Run `node tests/websocket.mjs` after building
+`unit_net` to check packet boundaries, full rooms and slot reuse without
+graphics. The mixed test below needs both peer builds, the desync cart and
+a running romdev host.
 
 Native environment knobs: `CW_NET_LATENCY_MS` (80), `CW_NET_JITTER_MS` (40), `CW_NET_LOSS` (0.1). Controls that must fail: `CW_NET_NO_ROLLBACK=1` (wrong predictions stay) and `CW_NET_DESYNC=1` (one peer miscounts a score once at tick 300). Debug fields: `net.a.hash` and `net.b.hash`, `net.match`, `net.a.*` and `net.b.*` rollback stats, `net.sim.*`, and `arena.*` for the world. `net.a.trace` holds the confirmed hash at 16 ticks, for bisecting where two runs part.
 
@@ -139,11 +161,11 @@ Native environment knobs: `CW_NET_LATENCY_MS` (80), `CW_NET_JITTER_MS` (40), `CW
 - `unit-net` ([tests/unit/test_net.c](repo:tests/unit/test_net.c)): exactly-once in-order delivery over a lossy simulated network, a refused protocol, snapshots (structure, values, private state, a host-stable hash), RPC and replication, and rollback with a no-rollback control that must desync.
   The mesh test runs 2, 4 and 8 players for 720 virtual frames with seeded latency, jitter, duplication and 10–20% packet loss. Every peer must match an all-local simulation at ticks 100, 200, 300 and 400. The two-player case starts with 35 ticks of input delay to force a resend larger than one message at 32 bytes per input. The other cases use zero input delay and must exercise prediction corrections. These are in-process correctness checks. They do not measure relay throughput.
 - `net-arena`: the pair mode on every host. Fields must match native exactly; the control disables rollback and must diverge.
-- `net` ([tests/net.mjs](repo:tests/net.mjs)): native to native over UDP in two processes, and cart to cart through `tools/cwrelay.mjs` on romdev, wasmcart-native and two carts in one Chromium page. The controls (an injected desync on every transport, rollback disabled over UDP) must be caught.
+- `net` ([tests/net.mjs](repo:tests/net.mjs)): native to native over UDP, native to cart over WebSocket, and cart to cart through `tools/cwrelay.mjs` on romdev, wasmcart-native and two carts in one Chromium page. The controls (an injected desync on every transport, rollback disabled over UDP) must be caught.
 
 ```sh
 node tests/gate.mjs net-arena
-node tests/net.mjs --only pair,udp
+node tests/net.mjs --only pair,udp,mixed
 ```
 
 See [Testing](guide:testing) for how gates and controls work.
@@ -166,7 +188,7 @@ under packet loss, run `node tests/net.mjs --only pair,udp,perf` on a test lane.
 
 ## Known gaps
 
-- **Native to cart**: a native build has UDP but no WebSocket client, and a cart has only the peer connection, so they do not reach each other yet. Native to native and cart to cart both work.
+- **Native WebSocket scope** is IPv4 and plain `ws://` for trusted test networks. Native `wss://` URLs are rejected. The sample relay does not authenticate players.
 - **No fragmentation**: one message is at most 1100 bytes. Large state (a level, a join-in-progress snapshot) is split by the game.
 - **Rollback and 3D physics**: 3D dynamic rigid bodies and Area3D signals do not re-simulate exactly (see above); 2D ones do.
 - **IPv4 only** on the UDP transport; no NAT traversal, encryption or authentication. Use a relay to reach peers behind NAT.

@@ -1,6 +1,4 @@
-/* Transports that reach outside the process: UDP sockets natively, the
- * wasmcart peer connection (wc_peer_*) in carts. Each build compiles one of
- * them and a NULL-returning stub for the other. */
+/* UDP and WebSocket on native hosts. Carts use the wasmcart peer connection. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -138,6 +136,8 @@ cw_net_transport *cw_net_udp_new(int port) {
 }
 int cw_net_udp_port(cw_net_transport *t) { return t && t->destroy == udp_destroy ? ((udp_t *)t)->port : 0; }
 
+#include "websocket.inc"
+
 cw_net_transport *cw_net_wcpeer_new(void) {
   cw_warn("net: the wasmcart peer transport exists only in carts (natively use cw_net_udp_new)");
   return NULL;
@@ -145,6 +145,7 @@ cw_net_transport *cw_net_wcpeer_new(void) {
 
 #else
 /* ── wasmcart peer connections ───────────────────────────────────────── */
+cw_net_transport *cw_net_websocket_new(void) { return cw_net_wcpeer_new(); }
 #define WC_USE_NET_PEER
 #include "wasmcart.h"
 
