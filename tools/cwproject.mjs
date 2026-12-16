@@ -29,9 +29,9 @@
 //   @result {"target":"cart","ok":false,"error":"..."}
 // Exit status 0 only when every target built. The editor's project.build
 // runs exactly this.
-import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { configureProject } from './lib/project-config.mjs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withBuildLock } from './lib/build-lock.mjs';
@@ -95,10 +95,6 @@ function run(c, a, cwd) {
  * @param {'native'|'cart'} target */
 const treeDir = (target) => (target === 'cart' ? 'cart-wgpu' : target);
 
-const launcher = spawnSync('ccache', ['--version'], { stdio: 'ignore' }).status === 0
-  ? ['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'] : [];
-
-
 /** @param {string} dir @param {'native'|'cart'} target @param {Record<string,string>} proj @param {string} [ninjaTarget] */
 async function buildTarget(dir, target, proj, ninjaTarget) {
   if (target !== 'native') {
@@ -117,30 +113,9 @@ async function buildTarget(dir, target, proj, ninjaTarget) {
 async function buildTargetLocked(dir, target, proj, ninjaTarget) {
   const bdir = join(dir, '.cwbuild', treeDir(target));
   const app = ninjaTarget || proj.app;
-  const args = ['-S', ROOT, '-B', bdir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', `-DCW_PROJECT_DIR=${dir}`, '-DCW_ENGINE_ONLY=ON', ...launcher];
-  if (target !== 'native') {
-    const cwpack = join(dir, '.cwbuild', 'native', 'tools', 'cwpack', 'cwpack');
-    args.push(`-DCMAKE_TOOLCHAIN_FILE=${join(ROOT, 'cmake', 'cart.cmake')}`, `-DCW_CWPACK=${cwpack}`);
-    if (target === 'cart') args.push('-DCW_WGPU=ON'); // the dual cart
-  }
-  // Ninja tracks included CMake files and CONFIGURE_DEPENDS globs. An
-  // incremental replay may reuse that graph under the same project lock.
-  // Settings and plugin discovery can change outside CMake's dependency list.
-  const stamp = join(bdir, '.cw-configured');
-  const cache = join(bdir, 'CMakeCache.txt');
-  const incremental = target === 'native' && !ninjaTarget && process.argv.includes('--incremental') &&
-    !existsSync(join(dir, 'plugins'));
-  const signature = () => createHash('sha256').update(JSON.stringify(args))
-    .update(readFileSync(join(dir, 'project.cwproj'))).update(readFileSync(cache)).digest('hex');
-  if (incremental && existsSync(stamp) && existsSync(cache) && existsSync(join(bdir, 'build.ninja')) &&
-      readFileSync(stamp, 'utf8') === signature()) {
-    console.log(`== ${target}: reuse configuration ${bdir}`);
-  } else {
-    rmSync(stamp, { force: true });
-    console.log(`== ${target}: configure ${bdir}`);
-    if (await run('cmake', args)) return { target, ok: false, error: `cmake configure failed for ${target} (see the lines above)` };
-    if (incremental) writeFileSync(stamp, signature());
-  }
+  const reuse = !ninjaTarget && process.argv.includes('--incremental');
+  if (!await configureProject(ROOT, dir, bdir, target, reuse, run, console.log))
+    return { target, ok: false, error: `cmake configure failed for ${target} (see the lines above)` };
   console.log(`== ${target}: build`);
   if (await run('ninja', ['-C', bdir, app])) return { target, ok: false, error: `the ${target} build failed (see the compiler output above)` };
   if (ninjaTarget === 'cwplugins_all') return { target, ok: true, path: join('.cwbuild', 'native', 'plugins') };

@@ -12,7 +12,7 @@ import { join, dirname } from 'node:path';
  * the owner's pid; a lock whose owner is gone is taken over.
  * @template T @param {string} bdir @param {() => Promise<T>} fn @returns {Promise<T>}
  */
-export async function withBuildLock(bdir, fn) {
+export async function withBuildLock(bdir, fn, log = console.log) {
   const lock = `${bdir}.lock`;
   mkdirSync(dirname(lock), { recursive: true });
   let said = false;
@@ -28,7 +28,7 @@ export async function withBuildLock(bdir, fn) {
       let alive = true;
       if (pid) try { process.kill(pid, 0); } catch (k) { alive = k.code === 'EPERM'; }
       if (pid && !alive) { rmSync(lock, { recursive: true, force: true }); continue; }
-      if (!said) { console.log(`== waiting for another build of ${bdir} (pid ${pid || '?'})`); said = true; }
+      if (!said) { log(`== waiting for another build of ${bdir} (pid ${pid || '?'})`); said = true; }
       await new Promise((r) => setTimeout(r, 250));
     }
   }

@@ -10,6 +10,10 @@ in a native player and in RetroArch.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
+[Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
+on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
+through one driver, then use `./cw verify RUN_DIR` to check standalone parity.
+
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
 in Cartwheel Engine and Godot using the included CPU replay fixtures.
 

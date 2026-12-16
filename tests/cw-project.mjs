@@ -36,6 +36,11 @@ try {
       save(join(suite,'short.json'),extra);
       const verified=run(true,'verify',path,'--all','--out',path+'-verified');
       assert.equal(verified.trials.length,2);
+      if (process.platform==='linux') {
+        const moduleRun=run(true,'dev',created.plan,'--out',path+'-module');
+        assert.equal(moduleRun.mode,'module');
+        assert(run(true,'verify',moduleRun.dir,'--out',path+'-checked').comparison.match);
+      }
       assert(verified.trials.every(t=>t.match));
       assert.equal(readFileSync(settings,'utf8'),before);
       if (template==='empty_2d') {

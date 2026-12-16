@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -21,13 +21,14 @@ function docs(term) {
 let command,dir;
 async function main() {
   const strings=['repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
-  const flags=['dry-run','all','validate','timeline'];
+  const flags=['stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
-  const needsPlan = ['actions','run','test','build','timeline','simulate','capture'].includes(command);
+  check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
+  const needsPlan = ['dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
@@ -51,6 +52,7 @@ async function main() {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe','project']},
     backend:'native-cpu',
+    dev:{usage:'[--stdio]',platform:'linux',host:'cwhot',process:'fresh'},
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--dry-run]'},
@@ -102,8 +104,17 @@ async function main() {
   if (command==='docs') return docs(source);
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
+  if (command==='dev' && values.stdio) {
+    dir=artifact(values.out);
+    await (await import('./lib/dev.mjs')).session(source,dir);
+    return;
+  }
   const original = needsPlan ? undefined : openRun(resolve(source));
   const p = original?.plan ?? loadPlan(source);
+  if (command==='dev') {
+    dir=artifact(values.out);
+    return await (await import('./lib/dev.mjs')).dev(p,dir);
+  }
   if (command==='capture') {
     dir=artifact(values.out);
     return await (await import('./lib/capture.mjs')).capture(p,dir,values);

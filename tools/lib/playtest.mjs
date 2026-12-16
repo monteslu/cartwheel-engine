@@ -129,8 +129,11 @@ export function trimPlan(p,frame) {
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
-export async function record(p,dir,{reference,prefix,allowChange=false,seat}={}) {
-  const start=performance.now(), exe=executable(p), binary=sha(exe);
+export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false}={}) {
+  const start=performance.now();
+  const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
+  const files=dev?.moduleFiles(p);
+  const exe=files?.host??executable(p), binary=files?.binary??sha(exe);
   if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
   const file = name=>join(dir,name);
   write(file('plan.json'),p);
@@ -138,7 +141,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat}={})
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,p.env,{CW_WORKERS:'0',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
-  const r = spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
+  const r = dev ? dev.runModule(p,files,env,file) : spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
     '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
     {env,encoding:'utf8',maxBuffer:8*1024*1024});
@@ -167,7 +170,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat}={})
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
-  const result={version:1,dir,app:p.app,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  const result={version:1,dir,app:p.app,mode:dev?'module':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
   write(file('report.json'),result);
   return result;
 }

@@ -51,6 +51,53 @@ export presets. Supply `--limits limits.json` for [asset budgets](guide:resource
 The asset check reuses the project's native cwpack. Preset validation requires the
 export dependencies. Use `cw test` for the shorter development loop.
 
+## Test a gameplay edit quickly
+
+On Linux, use `cw dev` in a source checkout to build and run a CPU replay.
+It loads the game as a module in `cwhot`. The first run builds the host.
+A gameplay edit normally compiles the changed file and links a small
+module. Each test starts a fresh game process with the plan's seed and
+input. Globals, timers and saved state start clean.
+
+```sh
+./cw dev ../launch-pad/cw.json --out out/first-edit
+./cw inspect out/first-edit 1
+./cw replay out/first-edit
+./cw verify out/first-edit
+```
+
+Use a new output directory per run. The JSON reply contains the last
+observed state, any first failing assertion, compilation time and paths
+to the logs. Replay checks the host, module and packed asset hashes.
+For loose assets, keep the source directory unchanged between runs.
+`cw verify` builds the normal executable and checks the recorded fields
+at every frame. Run it before relying on a change in a release build.
+
+To keep the driver open between edits, start it once and send one JSON
+object per line. An empty object requests a run. Use an optional integer
+or string `id` to match a reply to its request.
+
+```sh
+./cw dev ../launch-pad/cw.json --stdio --out out/edit-session
+```
+
+```json
+{"id":"before"}
+{"id":"after"}
+```
+
+Wait for each reply before changing the files. The driver rereads the
+plan, input and build dependencies for each request. It writes a separate
+run directory under the session directory. Check `ok` on every reply.
+A failed compile returns diagnostics without running old game code.
+Correct the error and send the next line. Close stdin to end the session.
+
+Standalone projects use an unoptimized gameplay module with the normal
+engine build. In-tree games use their existing hot module and require
+a configured Ninja tree. Use `cw test` for SDK projects, custom link
+dependencies or projects with plugins. To retain a running game's state
+across compatible changes, use [live editing](#try-a-c-edit-in-the-running-game).
+
 ## Package and check a build
 
 ```sh

@@ -123,6 +123,15 @@ separately. Keep `report.json` and logs with the machine and revision.
 This measures a small C edit and a GDScript edit in a fresh process.
 Measure live reload, rendered latency and agent task completion separately.
 
+For a paired run using the Linux gameplay module, add `--dev`. Both CLIs
+still start fresh each round. To measure the persistent driver separately,
+use `node tools/agent-edit.mjs "$trial/session" 20 --session`. This runs
+only {{name}}. The CLI stays open and the game process restarts. Interpret
+session measurements separately from the fresh CLI comparison.
+
+Run `node tests/cw-dev.mjs` to check module rebuilds, recovery from a
+compiler error, packed input changes and parity with a standalone build.
+
 On Linux with mold installed and a compiler supporting it, compare
 `LDFLAGS=-fuse-ld=mold node tools/agent-edit.mjs "$trial/mold" 20`.
 The linker choice applies to that temporary native build. Keep both
