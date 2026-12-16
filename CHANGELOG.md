@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- `cw visual` audits label sharpness, contrast, overlap, expected names and map marker placement without reference screenshots. Labels and expected names can change per frame.
+
+### Fixed
+
+- `cw visual` checks overlapping areas near the edges of large screenshots for repeated textures and reports the affected box in screenshot coordinates.
+
 ## v0.137.0 (2026-12-16)
 
 ### Added

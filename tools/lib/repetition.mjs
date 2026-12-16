@@ -84,3 +84,24 @@ export function repetition({w,rgba},[x0,y0,width,height]) {
   }
   return best;
 }
+
+// A repeating patch can be outside the central FFT or too small to
+// correlate across the entire image. Test overlapping windows at 1:1.
+export function localizedRepetition(image,box) {
+  let best=repetition(image,box);
+  if(best) best={...best,box};
+  const [left,top,width,height]=box;
+  if(best?.score>=.4 || Math.max(width,height)<=256) return best;
+  function starts(n) {
+    if(n<=256) return [0];
+    const steps=Math.ceil((n-256)/192);
+    return Array.from({length:steps+1},(_,i)=>Math.round((n-256)*i/steps));
+  }
+  const xs=starts(width),ys=starts(height);
+  for(const y of ys) for(const x of xs) {
+    const window=[left+x,top+y,Math.min(width,256),Math.min(height,256)];
+    const peak=repetition(image,window);
+    if(peak && (!best || peak.score>best.score)) best={...peak,box:window};
+  }
+  return best;
+}

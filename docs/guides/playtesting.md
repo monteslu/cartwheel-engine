@@ -607,6 +607,38 @@ flagged regions visually, especially when changing lighting or motion blur.
 A failed check exits with status 1 and includes the affected frame, region,
 observed value and threshold in the JSON result.
 
+### Check labels and map markers
+
+Supply tight text boxes and optional marker centres in screenshot pixels.
+Use `expectedLabels` for the names that should be present. Each frame can
+override either list when the camera or visible labels change.
+
+```json
+{
+  "version": 1,
+  "expectedLabels": ["Summit", "Valley"],
+  "labels": [
+    {"name": "Summit", "box": [160, 120, 104, 28], "marker": [149, 133]},
+    {"name": "Valley", "box": [400, 330, 90, 28], "marker": [500, 345]}
+  ],
+  "frames": [{"frame": 120, "actual": "map.png"}]
+}
+```
+
+A label-only audit needs no reference. Boxes must be at least 10 × 10.
+The check ignores three pixels at the sides and two above and below to
+avoid counting a sharp border as text. It flags sharpness below 66 or a
+contrast ratio below 4.5 using the 5th and 95th percentiles of linear RGB
+luminance. These are screening thresholds. Background detail can hide a
+blurred word or skew the contrast. The audit checks supplied names and
+geometry without reading the words in the screenshot. Check boxes at the
+final display size and verify flagged labels visually.
+
+The report also identifies cropped and overlapping labels, offscreen
+markers, markers further than one label height from their own box, and
+markers under any label. An empty frame-level `labels` list with a nonempty
+expected list reports all expected labels as missing.
+
 ### Find repeating scenery
 
 Run `./cw visual terrain.json` on full-resolution shots from a moving
@@ -633,10 +665,14 @@ Inspect `regions[].repetition` for the displacement in pixels (`dx`, `dy`,
 positive right and down). The scan looks for sharp peaks in RGB detail,
 including diagonal offsets, then checks the original pixels at one and
 two repeats. A score of 0.4 or higher on both flags possible tiling.
-A null result means no strong candidate survived. The search uses up to
-the centre 1024 × 1024 pixels for proposals. Perspective, sparse details
-and changing wave shapes can hide repeats. Review the sequence in motion
-and use smaller boxes around suspect areas.
+A null result means no strong candidate survived. The first pass uses up
+to the centre 1024 × 1024 pixels for proposals and scores the whole region.
+If that score is below the threshold, the scan checks overlapping windows
+up to 256 × 256 pixels across the region at native resolution. Inspect
+`repetition.box` for the strongest tested area in absolute screenshot
+coordinates `[left, top, width, height]`. Perspective, sparse details and
+changing wave shapes can hide repeats. Review the sequence in motion and
+use smaller boxes around suspect areas.
 
 ## Compare build performance
 

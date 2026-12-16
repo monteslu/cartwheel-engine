@@ -118,6 +118,25 @@ assert(visual(false,blur).issues.some(r=>r.issue==='sharpness loss'));
 assert(visual(false,abrupt,old).issues.some(r=>r.issue==='unexpected abrupt change'));
 assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined);
 
+const city={name:'City',box:[12,4,40,16],marker:[54,10]};
+function labels(ok,actual,items=[city],names=['City']) {
+  return run(ok,'visual',save('labels.json',{version:1,expectedLabels:names,labels:[city],
+    frames:[{frame:1,actual:next},{frame:2,actual,labels:items}]}));
+}
+assert(labels(true,next).frames[1].labels[0].contrastRatio>4.5);
+assert(labels(false,blur).issues.some(i=>i.issue==='soft label' && i.frame===2));
+assert(labels(false,trail).issues.some(i=>i.issue==='low label contrast'));
+for(const [change,issue] of [[{marker:[31,10]},'covered marker'],[{marker:[0,31]},'detached marker'],
+    [{marker:[64,9]},'offscreen marker'],[{box:[42,4,40,16]},'cropped label']]) {
+  assert(labels(false,next,[{...city,...change}]).issues.some(i=>i.issue===issue));
+}
+assert.deepEqual(labels(false,next,[]).issues.map(i=>i.issue),['missing label']);
+const collisions=labels(false,next,[city,{...city,name:'Town',box:[26,8,36,16],marker:[63,10]}]);
+for(const issue of ['unexpected label','label overlap','covered marker'])
+  assert(collisions.issues.some(i=>i.issue===issue && i.frame===2));
+assert.equal(labels(false,next,[city,city]).code,'INVALID_REGION');
+console.log('ok   label contrast, blur, per-frame names, bounds, overlap and marker placement');
+
 // Use a non-power-of-two crop. The second motif repeats only along
 // (-17,11), with exactly equal luma in both colours (54*61 == 183*18).
 function texture(file,key) {

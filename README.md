@@ -48,7 +48,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
-Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels, motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery).
+Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
 Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and

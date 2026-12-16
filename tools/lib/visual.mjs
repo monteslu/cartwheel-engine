@@ -1,7 +1,7 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
 import { dirname, resolve } from 'node:path';
 import { readImage } from './png.mjs';
-import { repetition } from './repetition.mjs';
+import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
 
 function measure(image,box) {
@@ -52,6 +52,67 @@ function temporal(prev,a,b,box) {
   return {trail,pop,moving};
 }
 
+const linear=Array.from({length:256},(_,i)=>{
+  const c=i/255;
+  return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+});
+
+function auditLabels(image,labels,expected,frame,issues) {
+  const names=new Set(),rows=[];
+  check(Array.isArray(labels),'Expected a label list','INVALID_REGION',{frame});
+  for(const item of labels) {
+    const {name,box,marker}=item??{};
+    check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) &&
+      box.length===4 && box.every(Number.isSafeInteger) && box[2]>=10 && box[3]>=10 &&
+      (marker===undefined || (Array.isArray(marker) && marker.length===2 && marker.every(Number.isSafeInteger))),
+      'Invalid or duplicate label','INVALID_REGION',{frame,name});
+    names.add(name);
+    const [x,y,w,h]=box;
+    if(x<0 || y<0 || x+w>image.w || y+h>image.h) {
+      issues.push({frame,name,issue:'cropped label',box});
+      continue;
+    }
+    // Ignore box borders, which can look sharp even around blurred glyphs.
+    const {sharpness}=measure(image,[x+3,y+2,w-6,h-4]);
+    const values=new Float32Array((w-6)*(h-4));
+    let n=0;
+    for(let v=y+2;v<y+h-2;v++) for(let u=x+3;u<x+w-3;u++) {
+      const i=4*(v*image.w+u),p=image.rgba;
+      values[n++]=.2126*linear[p[i]]+.7152*linear[p[i+1]]+.0722*linear[p[i+2]];
+    }
+    values.sort();
+    const contrastRatio=(values[Math.floor(.95*n)]+.05)/(values[Math.floor(.05*n)]+.05);
+    rows.push({name,box,marker,sharpness,contrastRatio});
+    if(sharpness<66) issues.push({frame,name,issue:'soft label',observed:sharpness,limit:66});
+    if(contrastRatio<4.5) issues.push({frame,name,issue:'low label contrast',observed:contrastRatio,limit:4.5});
+    if(marker) {
+      const [a,b]=marker;
+      const distance=Math.hypot(Math.max(x-a,a-x-w,0),Math.max(y-b,b-y-h,0));
+      if(a<0 || b<0 || a>=image.w || b>=image.h) issues.push({frame,name,issue:'offscreen marker',marker});
+      else if(distance>h) issues.push({frame,name,issue:'detached marker',observed:distance,limit:h});
+    }
+  }
+  for(const [i,{name,box:[x,y,w,h]}] of rows.entries()) {
+    for(const [j,other] of rows.entries()) {
+      const [u,v,a,b]=other.box;
+      if(j>i && x<u+a && u<x+w && y<v+b && v<y+h)
+        issues.push({frame,name,issue:'label overlap',other:other.name});
+      if(other.marker) {
+        const [mx,my]=other.marker;
+        if(x<=mx && mx<x+w && y<=my && my<y+h)
+          issues.push({frame,name,issue:'covered marker',other:other.name});
+      }
+    }
+  }
+  if(expected!==undefined) {
+    check(Array.isArray(expected) && expected.every(n=>typeof n==='string' && n.length) &&
+      new Set(expected).size===expected.length,'Invalid expected label names','INVALID_REGION',{frame});
+    for(const name of expected) if(!names.has(name)) issues.push({frame,name,issue:'missing label'});
+    for(const name of names) if(!expected.includes(name)) issues.push({frame,name,issue:'unexpected label'});
+  }
+  return rows;
+}
+
 export function audit(file) {
   const plan=read(file);
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
@@ -64,8 +125,13 @@ export function audit(file) {
       typeof pair.actual==='string' && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
     const [a,b]=[pair.actual,pair.reference].map(f=>f===undefined?null:readImage(resolve(dirname(file),f)));
     check(!b || (a.w===b.w && a.h===b.h),'Reference resolution differs','RESOLUTION',{frame});
-    const regions=plan.regions ?? [{name:'screen',box:[0,0,a.w,a.h]}];
-    check(Array.isArray(regions) && regions.length,'Expected at least one region');
+    const labels=pair.labels===undefined ? plan.labels : pair.labels;
+    const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
+    const labelRows=labels!==undefined || expected!==undefined ?
+      auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues) : undefined;
+    const onlyLabels=!b && !plan.tiling && labelRows && (labels?.length || expected?.length);
+    const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
+    check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
     const results=[],names=new Set();
     for(const region of regions) {
       const {name,box}=region??{};
@@ -81,7 +147,7 @@ export function audit(file) {
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});
       if(tiling) {
-        const peak=result.repetition=repetition(a,box);
+        const peak=result.repetition=localizedRepetition(a,box);
         if(peak?.score>=.4) flag('possible tiling',peak.score,.4);
       }
       if(!b) continue;
@@ -98,7 +164,7 @@ export function audit(file) {
         if(t.pop>popLimit) flag('unexpected abrupt change',t.pop,popLimit);
       }
     }
-    frames.push({frame,regions:results});
+    frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
   }
   check(!issues.length,'Visual checks failed','VISUAL_REGRESSION',{issues,frames});
