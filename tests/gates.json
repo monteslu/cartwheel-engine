@@ -5847,6 +5847,16 @@
     "note": "the GPU noise ports agree with cw_noise on every host and backend (difference rows of noise_demo); control: another seed on the GPU must fail"
   },
   {
+    "name": "river-canyon-light",
+    "app": "river_canyon",
+    "frames": 100,
+    "fields": ["canyon.tick", "canyon.terrain", "canyon.hash", "canyon.eye"],
+    "controlFrames": 100,
+    "controlStartCmds": ["set Root/West visible false"],
+    "note": "The lit bank and its reflection at the same frame with and without the west cliff. The simulation stays identical, so the control must differ in pixels.",
+    "webgpu": {"hosts": ["native", "chromium"], "vsGl": 0.01}
+  },
+  {
     "name": "river-canyon-dive",
     "app": "river_canyon",
     "frames": 225,

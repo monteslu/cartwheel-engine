@@ -2,6 +2,18 @@
 [node name="Root" type="Node3D"]
 
 [node name="Post" parent="." type="PostProcess"]
+tonemap = ACES_FILMIC
+ssao = true
+ssao_radius = 0.78
+ssao_power = 1.8
+aa = SMAA
+
+[node name="Haze" parent="." type="HeightFog"]
+density = 0.0028
+height_falloff = 0.012
+use_sky_color = false
+color = color(0.38, 0.53, 0.68, 1)
+sky_distance = 0
 
 [node name="Sky" parent="." type="ProceduralSky"]
 sun = "../Sun"
@@ -24,6 +36,9 @@ far = 300
 [node name="Water" parent="." type="Water3D"]
 size = vec2(48, 112)
 subdivisions = 420
+resolution_scale = 0.85
+refraction_scale = 0.75
+distortion = 0.023
 normal_scale = 0.057
 detail = 0.53
 flow_speed = 0.15
@@ -83,8 +98,8 @@ emission_shape = BOX
 emission_extents = vec3(0.15, 0.12, 1.64)
 direction = vec3(-1, 0, 0)
 spread = 6
-speed_min = 3.18
-speed_max = 3.96
+speed_min = 4.64
+speed_max = 5.42
 gravity = vec3(0, -9.8, 0)
 draw_mode = STRETCHED
 stretch = 0.046

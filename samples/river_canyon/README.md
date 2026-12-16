@@ -19,8 +19,21 @@ four wind bands. Surface speed varies with the channel width. Submerged
 rocks, splashes and log wakes disturb the ripple grid. Logs sample surface
 height and drift with local flow. The waterfall uses a curved mesh, falling
 particles, mist and surface impacts. Its spray is decorative and does not
-add discharge. The gorge has baked vertex lighting and a fixed collision
-boundary. The sample does not simulate collisions with the drifting logs.
+add discharge. The river has a fixed collision boundary. The sample does not
+simulate collisions with the drifting logs.
+
+Each bank uses a continuous relief field for both mesh positions and a
+2048 × 384 texture. At startup the sample estimates directional shadows
+from nearby ridges, sky visibility under ledges and a warm diffuse bounce.
+The colour and lighting are baked together for the camera and planar
+reflections. Moving the sun will not relight these cliffs. The smaller
+meshes use baked vertex colours. Screen-space ambient occlusion adds
+contact shadows. HeightFog adds aerial perspective, and ACES Filmic maps
+the highlights in the spray.
+
+The `river-canyon-light` gate compares frame 100 across graphics backends.
+Its control hides the west cliff while leaving the camera and river alone.
+The colour image must change for the gate to pass.
 
 The `river-canyon-dive` gate holds Space from frame 170 through 249.
 At frame 225 the camera must report the underwater pass. A second run
