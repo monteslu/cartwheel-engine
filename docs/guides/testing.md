@@ -69,9 +69,41 @@ Use `bench-gates.mjs --inventory` to find declarative gates. Supply `--project D
 
 `node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.
 
+For a controlled comparison use `node tools/agent-score.mjs receipts.jsonl --paired --suite`.
+Run all four prompts in `tests/agent-tasks.json` three times per engine, using
+fresh sessions, one pinned revision of each engine, the same model and a
+30-minute limit. Alternate engine order. Freeze the hardware, tool access,
+cache policy and grading procedure before starting. Prepare equivalent
+pickup projects with the same scoring bug for the repair task.
+
+Use trial strings "1", "2", "3". Record a machine identifier, a protocol
+identifier and the lowercase SHA-256 of the exact UTF-8 prompt in `machine`,
+`protocol` and `promptHash`. Supply `checks` as booleans in task order.
+Accept only when all checks pass. Keep the build, test outputs and client
+usage record at the evidence location. The scorer checks receipt consistency.
+It relies on the evaluator to run the tests and verify evidence. It includes
+failures in totals and shows direct time and token pairs only for mutual
+successes. Omit `--suite` for a custom matched task list.
+
 ### Check rendered frames
 
 With Pillow and NumPy installed, run `python3 tests/visual.py` for numerical controls and `python3 tools/visual_audit.py --references approved --material --out out/visual.json captures/*.png` on matched frames. Use identical camera, seed, resolution, light and exposure within a pair. Repeat across lighting setups. The tool compares exposure, highlight run lengths, clipping, colour range, spatial detail at 1, 4 and 16 pixels, and the worst 64-pixel tile. For labels add `--labels DIR` with one same-stem JSON array of objects containing name, box [x,y,width,height] and optional marker [x,y] in output pixels. Contrast estimates use the interior's 5th and 95th percentile relative luminance. Pixel statistics can flag regressions for inspection. They cannot judge material identity or certify legibility on their own.
+
+Add `--regions DIR` to read a JSON array per image, e.g. `DIR/canyon.json`
+for `canyon.png`. Use projected subject bounds before clipping. Margin is
+in pixels and minHeight is a fraction of image height.
+
+```json
+[
+  {"kind":"subject","name":"player","box":[930,444,60,116],"margin":45,"minHeight":0.08},
+  {"kind":"texture","name":"river","box":[340,660,800,400]}
+]
+```
+
+Choose a texture area without a HUD or intentionally regular geometry.
+The check looks for strong horizontal or vertical edge repetition at periods
+of 4 to 256 pixels with at least three cycles. Perspective and diagonal
+patterns can hide repeats. Review the frame when tuning the camera or water.
 
 ## Before the first run
 
@@ -91,7 +123,26 @@ Every run that touches the GPU goes through `node tools/with-gpu-suite.mjs <name
 
 ## Continuous integration
 
-CI (`.github/workflows/ci.yml`) runs on every push and pull request to main, on a GitHub runner with no GPU. One job fetches the pinned dependencies, builds the native tree, runs `node tools/gen-api.mjs --check` and `node tools/gen-docs.mjs --check`, and hands the build to the test jobs as an artifact. They run `tests/ci.mjs` with `CW_TEST_GPU=software`: every app gate on the native host through Mesa's llvmpipe (GL), every gate with a `webgpu` entry through lavapipe (WebGPU), and the scripted gates that need no other host. The GL gates are split over fourteen jobs (`node tests/ci.mjs gl-<k>of14`) and the WebGPU gates over eight (`webgpu-<k>of8`), balanced by each gate's measured CI time in `tests/ci-times.json` so that each job holds about 50 minutes of gates under its 90 minute limit (`node tests/ci.mjs gl-<k>of14 --list` prints a share and its seconds); after adding gates or making one slower, refresh it from the latest runs with `node tools/ci-times.mjs` (needs the GitHub CLI; it reads failed and cancelled jobs' result lines too). Each gate runs in its own `tests/gate.mjs` process under a watchdog (`tools/lib/gate-watchdog.mjs`): a limit of 300 s plus four times its measured time (an hour for a gate not yet measured), and the whole share under `CW_CI_DEADLINE_S` (84 minutes in CI, counted from the job's start, `CW_CI_JOB_T0`, so time a slow setup took comes out of the gates' share and a share out of time is a named failure, never a job cancelled at its limit). A gate past its limit is logged as `HANG` with what each of its processes was doing (the process tree, every thread's kernel wait channel, gdb backtraces, and each Node process's JavaScript stack and live handles from a Node diagnostic report, also kept as the job's `ci-watchdog-<share>` artifact), killed, and run once more (`RETRY`, and a warning on the run); a second hang fails it by name. A share out of time fails the gate it was in by name and lists the gates it never reached. `tests/ci-watchdog.mjs` (gate `ci-watchdog`) proves all of this with a stand-in gate that hangs on a native child. Every Node process `tests/ci.mjs` and `tests/gate.mjs` start runs without V8's concurrent Sparkplug compiler (`tools/lib/node-exit.mjs`: a preload in `NODE_OPTIONS`; `CW_TEST_EXIT_SAFE=0` leaves Node as it is): on Node 24 a script's `process.exit` could wait forever for a background compile job that was itself waiting for a garbage collection only the exiting thread could run, which hung `world-static`, `csm-key` and `ssr-mask` on CI (gate `node-exit-safe` counts the jobs with gdb). A gate that fails leaves its evidence: `tests/ci.mjs` keeps its whole output and every file under `out/` it wrote while it ran (its pictures, states and logs) in `out/ci-failed/<gate>`, up to `CW_CI_EVIDENCE_MAX_MB` (300) a gate, and a failed job uploads that folder as its `ci-failed-<share>` artifact, so a failure that a rerun does not show again can still be looked at (`gh run download <run> -n ci-failed-<share>`; gate `ci-evidence`). One more job builds every app's cart: the dual GL + WebGPU cart, the only kind there is (the gates run it on GL hosts for GL), then runs `tests/no-gl-only-carts.mjs`: every cart it made must import WebGPU as well as GL, a cart tree configured with `CW_WGPU=OFF` must stop at configure, and a GL-only control cart made on the spot must be caught. In software mode nothing is pinned, sandboxed or guarded, and the renderer checks expect llvmpipe. `native-pads` plugs virtual controllers in through uinput (`tools/vpad.c`), so CI loads the `uinput` module and makes `/dev/uinput` and the input devices it creates usable by the runner's user; on a desktop the session already grants both.
+Pull requests to main and pushes to main run two jobs in parallel. One builds
+dual carts. The native job compiles the engine, checks API and documentation,
+runs CPU replay controls, then runs every CI unit gate and a small set of
+GL and WebGPU checks in the same workspace. The SDK publisher still requires
+a successful push run for the tagged commit.
+
+The quick selection always covers basic drawing, sprites, HUD and physics
+determinism. Changed sample directories and subsystem paths add up to
+60 estimated seconds of checks using `tests/ci-times.json`. The estimate
+excludes the fixed checks. Slow scenes and scaling benchmarks run in full CI.
+Inspect the selection from the repository root without rendering anything.
+
+```sh
+git diff --no-renames --name-only -z origin/main...HEAD > /tmp/cartwheel-changes
+CW_TEST_GPU=software CW_CI_CHANGED=/tmp/cartwheel-changes node tests/ci.mjs quick --list
+```
+
+Full CI runs nightly at 08:23 UTC. To test a branch before merging, use
+`gh workflow run ci.yml --ref BRANCH`. Only full runs pack the native build
+and send it to the 22 graphics jobs. They run `tests/ci.mjs` with `CW_TEST_GPU=software`: every app gate on the native host through Mesa's llvmpipe (GL), every gate with a `webgpu` entry through lavapipe (WebGPU), and the scripted gates that need no other host. The GL gates are split over fourteen jobs (`node tests/ci.mjs gl-<k>of14`) and the WebGPU gates over eight (`webgpu-<k>of8`), balanced by each gate's measured CI time in `tests/ci-times.json` so that each job holds about 50 minutes of gates under its 90 minute limit (`node tests/ci.mjs gl-<k>of14 --list` prints a share and its seconds); after adding gates or making one slower, refresh it from the latest runs with `node tools/ci-times.mjs` (needs the GitHub CLI; it reads failed and cancelled jobs' result lines too). Each gate runs in its own `tests/gate.mjs` process under a watchdog (`tools/lib/gate-watchdog.mjs`): a limit of 300 s plus four times its measured time (an hour for a gate not yet measured), and the whole share under `CW_CI_DEADLINE_S` (84 minutes in CI, counted from the job's start, `CW_CI_JOB_T0`, so time a slow setup took comes out of the gates' share and a share out of time is a named failure, never a job cancelled at its limit). A gate past its limit is logged as `HANG` with what each of its processes was doing (the process tree, every thread's kernel wait channel, gdb backtraces, and each Node process's JavaScript stack and live handles from a Node diagnostic report, also kept as the job's `ci-watchdog-<share>` artifact), killed, and run once more (`RETRY`, and a warning on the run); a second hang fails it by name. A share out of time fails the gate it was in by name and lists the gates it never reached. `tests/ci-watchdog.mjs` (gate `ci-watchdog`) proves all of this with a stand-in gate that hangs on a native child. Every Node process `tests/ci.mjs` and `tests/gate.mjs` start runs without V8's concurrent Sparkplug compiler (`tools/lib/node-exit.mjs`: a preload in `NODE_OPTIONS`; `CW_TEST_EXIT_SAFE=0` leaves Node as it is): on Node 24 a script's `process.exit` could wait forever for a background compile job that was itself waiting for a garbage collection only the exiting thread could run, which hung `world-static`, `csm-key` and `ssr-mask` on CI (gate `node-exit-safe` counts the jobs with gdb). A gate that fails leaves its evidence: `tests/ci.mjs` keeps its whole output and every file under `out/` it wrote while it ran (its pictures, states and logs) in `out/ci-failed/<gate>`, up to `CW_CI_EVIDENCE_MAX_MB` (300) a gate, and a failed job uploads that folder as its `ci-failed-<share>` artifact, so a failure that a rerun does not show again can still be looked at (`gh run download <run> -n ci-failed-<share>`; gate `ci-evidence`). One more job builds every app's cart: the dual GL + WebGPU cart, the only kind there is (the gates run it on GL hosts for GL), then runs `tests/no-gl-only-carts.mjs`: every cart it made must import WebGPU as well as GL, a cart tree configured with `CW_WGPU=OFF` must stop at configure, and a GL-only control cart made on the spot must be caught. In software mode nothing is pinned, sandboxed or guarded, and the renderer checks expect llvmpipe. `native-pads` plugs virtual controllers in through uinput (`tools/vpad.c`), so CI loads the `uinput` module and makes `/dev/uinput` and the input devices it creates usable by the runner's user; on a desktop the session already grants both.
 
 Local only (they need GPU hardware or a host CI does not have; `LOCAL_ONLY` in `tests/ci.mjs` gives the reason for each):
 
@@ -389,3 +440,54 @@ controls and timer against native simulation on every tick.
 an unsigned 32-bit decimal integer. Native programs receive it through
 `CW_SEED` and can read it with `cw_host_seed()`. Arena Game keeps its
 original coin layout for an absent seed, zero or one.
+
+## Explore gameplay objectives
+
+Run `node tests/agent-workflows.mjs` after building native platformer3d
+to exercise a successful search, a forbidden state and budget exhaustion.
+For broader coverage, place the four optional game repositories beside
+the engine or set `-DGAMES_ROOT=/path/to/parent`. From the engine root
+with native dependencies installed, use a fresh results directory.
+
+```sh
+cmake -S . -B build/campaign -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCW_ENGINE_ONLY=ON -DCW_PROJECT_DIR="$PWD/tests/explore"
+ninja -C build/campaign lampline spout tuxracer jewels
+for game in spout tuxracer jewels lampline
+do
+  node tools/explore.mjs tests/explore/$game.json out/explore/$game || exit 1
+done
+```
+
+| Game repository | Revision tested | Objective reached | Frame | Input events before and after |
+| --- | --- | --- | ---: | ---: |
+| cartwheel-examples | c3b6a02 | Spout jumped | 90 | 6 → 4 |
+| more-cartwheel-examples | 4d6529a7 | Tux Racer reached speed 12 | 142 | 2 → 2 |
+| even-more-cartwheel-examples | 987b392 | Jewels scored 90 | 233 | 8 → 4 |
+| cartwheel-boardgames | e00122c | Lampline recorded a decision | 90 | 6 → 5 |
+
+Use trusted plans only. They select executables, environment variables and
+startup commands. Paths are relative to the working directory. Each action
+supplies a replay event and a duration in frames. A shorter hold releases
+input for the remaining frames. Each candidate starts a fresh simulation.
+The search prioritizes the final goal field plus weighted reward fields.
+It inspects every tick for `goal` and optional `avoid` thresholds, each
+specified as `{"field":"game.score","atLeast":1}`. All selected fields
+must be numeric and available throughout the trace.
+
+Depth limits the number of actions in a route. Budget limits candidates and
+separately limits deletion trials per result. The tool trims the route and
+greedily removes transitions while preserving the first matching frame,
+tick and selected state. It verifies the result again before saving
+`replay.json` or `failure.json`. See `report.json` for attempts and counts.
+Any observed forbidden state or an unmet goal exits nonzero. An interrupted
+process saves its input in `interrupted.json`.
+
+On a graphics test lane, stage each passing result alongside the same
+executable, assets, tools and runtime libraries. Preserve relative paths.
+Run `node tools/verify-exploration.mjs out/explore/{spout,tuxracer,jewels,lampline}`
+in Bash with fresh copies of the results. This checks the binary digest and
+writes a new `rendered` directory under each result with native GL and
+WebGPU screenshots and state dumps. Both backends matched the selected
+fields at the target tick in all four runs above. Asset contents and
+intermediate rendered ticks are outside this comparison.

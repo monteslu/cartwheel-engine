@@ -1,6 +1,8 @@
 // Aggregate anonymized task receipts. Usage and price come from the client or provider.
 // node tools/agent-score.mjs attempts.jsonl
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+if (process.argv.includes('--suite') && !process.argv.includes('--paired')) throw Error('--suite requires --paired');
 const raw = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const totals = new Map(), seen = new Set();
 for (const a of raw) {
@@ -30,5 +32,54 @@ for (const a of raw) {
 }
 for (const t of totals.values()) {
   t.perAccepted = t.accepted ? { tokens: t.tokens/t.accepted, costUSD: t.costUSD/t.accepted, chargedMs: t.chargedMs/t.accepted } : null;
-  console.log(JSON.stringify(t));
+  if (!process.argv.includes('--paired')) console.log(JSON.stringify(t));
+}
+
+// Require the same trial matrix before showing paired results. A rejected
+// attempt still consumes resources and contributes to the acceptance rate.
+if (process.argv.includes('--paired')) {
+  const sides = [...totals.values()];
+  if (sides.length !== 2 || sides[0].engine === sides[1].engine || sides[0].model !== sides[1].model)
+    throw Error('Expected exactly two engines, one revision each and one shared model');
+  const pairs = new Map();
+  for (const a of raw) {
+    for (const k of ['protocol', 'machine', 'promptHash'])
+      if (typeof a[k] !== 'string' || !a[k].trim()) throw Error('Missing ' + k);
+    if (!/^[a-f0-9]{64}$/.test(a.promptHash)) throw Error('Expected a SHA-256 promptHash');
+    const key = JSON.stringify([a.task, a.trial]);
+    if (!pairs.has(key)) pairs.set(key, []);
+    pairs.get(key)[a.engine === sides[0].engine ? 0 : 1] = a;
+  }
+  if (process.argv.includes('--suite')) {
+    const suite = JSON.parse(readFileSync(new URL('../tests/agent-tasks.json', import.meta.url)));
+    if (pairs.size !== suite.length * 3) throw Error('Expected three trials per suite task');
+    for (const { task, prompt, checks } of suite) {
+      const hash = createHash('sha256').update(prompt).digest('hex');
+      for (const trial of ['1', '2', '3']) {
+        const pair = pairs.get(JSON.stringify([task, trial]));
+        if (!pair) throw Error('Missing suite trial ' + task + ' ' + trial);
+        for (const a of pair) {
+          if (!a || a.promptHash !== hash || a.limitMs !== 1800000 ||
+              !Array.isArray(a.checks) || a.checks.length !== checks.length ||
+              a.checks.some(v => typeof v !== 'boolean') || a.accepted !== a.checks.every(Boolean))
+            throw Error('Invalid suite receipt ' + task + ' ' + trial);
+        }
+      }
+    }
+  }
+  const tasks = [];
+  for (const [key, [left, right]] of pairs) {
+    if (!left || !right) throw Error('Missing paired attempt ' + key);
+    for (const k of ['limitMs','protocol','machine','promptHash'])
+      if (left[k] !== right[k]) throw Error('Mismatched ' + k + ' for ' + key);
+    const row = { task: left.task, trial: left.trial, accepted: [left.accepted, right.accepted],
+      evidence: [left.evidence, right.evidence] };
+    if (process.argv.includes('--suite')) row.checks = [left.checks, right.checks];
+    if (left.accepted && right.accepted) {
+      row.elapsedMs = [left.elapsedMs, right.elapsedMs];
+      row.tokens = [left, right].map(a => a.inputTokens + a.outputTokens);
+    }
+    tasks.push(row);
+  }
+  console.log(JSON.stringify({ sides, tasks }));
 }

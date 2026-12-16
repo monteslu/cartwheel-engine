@@ -40,11 +40,50 @@ def metrics(rgb):
     return {k: round(float(v), 5) for k, v in result.items()}
 
 
-def inspect(rgb, labels=(), reference=None, material=False, expected=None):
+def repeated_edges(rgb):
+    """Report strong periodic edges over at least three cycles in a selected texture."""
+    y = luma(rgb)
+    found = []
+    for axis, image in (("x", y), ("y", y.T)):
+        # Sample up to 64 scan lines. Differentiate to remove broad lighting gradients.
+        edges = np.diff(image[::max(1, math.ceil(len(image)/64))], axis=1)
+        width = edges.shape[1]
+        limit = min(256, width//3)
+        if limit < 4 or np.mean(abs(edges)) < .01:
+            continue
+        freq = np.fft.rfft(edges, n=2*width, axis=1)
+        corr = np.fft.irfft(np.sum(abs(freq)**2, axis=0), n=2*width)
+        energy = np.r_[0., np.cumsum(np.sum(edges.astype(float)**2, axis=0))]
+        for lag in range(4, limit+1):
+            norm = math.sqrt(energy[width-lag] * (energy[-1]-energy[lag]))
+            if norm and corr[lag]/norm > .84 and corr[lag//2]/corr[0] < .55:
+                found.append(dict(axis=axis, period=lag, correlation=round(float(corr[lag]/norm), 4)))
+                break
+    return found
+
+
+def inspect(rgb, labels=(), reference=None, material=False, expected=None, regions=()):
     scores = metrics(rgb)
     problems = []
     def flag(kind, **data):
         problems.append(dict(issue=kind, **data))
+    for region in regions:
+        name = region["name"]
+        x, y, w, h = region["box"]
+        height, width = rgb.shape[:2]
+        if min(w, h) <= 0 or min(x, y) < 0 or x+w > width or y+h > height:
+            flag("cropped subject", name=name)
+            continue
+        if region["kind"] == "texture":
+            for repeat in repeated_edges(rgb[y:y+h, x:x+w]):
+                flag("repeating texture", name=name, **repeat)
+        elif region["kind"] == "subject":
+            if min(x, y, width-x-w, height-y-h) < region.get("margin", 0):
+                flag("tight framing", name=name)
+            if h/height < region.get("minHeight", 0):
+                flag("small subject", name=name)
+        else:
+            raise ValueError("Unknown region kind")
     if scores["contrast"] < .32:
         flag("flat lighting")
     if scores["saturation"] < .13:
@@ -123,6 +162,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("frames", type=Path, nargs="+")
     p.add_argument("--references", type=Path)
+    p.add_argument("--regions", type=Path, help="Directory of subject and texture boxes by frame stem")
     p.add_argument("--labels", type=Path)
     p.add_argument("--material", action="store_true")
     p.add_argument("--out", required=True, type=Path)
@@ -135,7 +175,10 @@ def main():
             if not labels:
                 raise ValueError("Missing labels for " + str(path))
         reference = pixels(args.references/path.name) if args.references else None
-        row = inspect(pixels(path), labels, reference, args.material)
+        regions = json.loads((args.regions/(path.stem+".json")).read_text()) if args.regions else []
+        if args.regions and not regions:
+            raise ValueError("Missing regions for " + str(path))
+        row = inspect(pixels(path), labels, reference, args.material, regions=regions)
         rows[str(path)] = row
         if row["issues"]:
             print(path.name, row["issues"][:3])

@@ -5,15 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch: # a branch's CI before it lands on main
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch: # full suite on the selected ref
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }} # a push to main never wipes out the run before it: a tag needs that run green (sdk.yml)
 
 env:
   CW_TEST_GPU: software # Mesa llvmpipe (GL) and lavapipe (WebGPU): see tests/ci.mjs
   CW_CART_LINK_JOBS: 2
+  CW_FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   CW_RUN_TIMEOUT_MS: 1800000 # one native run; llvmpipe is far slower than a GPU (open_world: about 0.75 s a frame)
 
 jobs:
@@ -35,11 +38,11 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/apt-debs
-          key: apt-build-${{ env.CW_RUNNER_IMAGE }}-${{ hashFiles('scripts/ci-apt.sh') }}
-          restore-keys: apt-build-
+          key: apt-native-${{ env.CW_RUNNER_IMAGE }}-${{ hashFiles('scripts/ci-apt.sh') }}
+          restore-keys: apt-native-
       - name: System packages
         run: |
-          scripts/ci-apt.sh build
+          scripts/ci-apt.sh native
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
@@ -65,6 +68,8 @@ jobs:
         run: |
           ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
           node tests/simulation.mjs
+          node tests/agent-workflows.mjs
+          node tools/bench-relay.mjs 2 8
           node tests/canyon-playtest.mjs
           node tests/arena-replay.mjs
           node tests/diagnostics.mjs
@@ -75,11 +80,35 @@ jobs:
           node tools/gen-api.mjs --check
           node tools/gen-noise-shaders.mjs --check
           node tools/gen-docs.mjs --check
+      - name: Check CI selection
+        run: node tests/ci-selection.mjs
+      - name: Unit and targeted graphics checks
+        if: env.CW_FULL != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CW_CI_CHANGED: ${{ runner.temp }}/changed.paths
+          CW_CI_DEADLINE_S: 600
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$CW_CI_CHANGED"
+          node tests/ci.mjs quick --list
+          node tests/ci.mjs quick
+      - name: Quick check evidence
+        if: failure() && env.CW_FULL != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-failed-quick
+          path: |
+            out/ci-failed
+            out/ci-watchdog
+          if-no-files-found: ignore
       # a tar keeps the executable bits and the object files (gates that rebuild a
       # target, such as editor-agent and hot, find it up to date)
       - name: Pack the build
+        if: env.CW_FULL == 'true'
         run: tar -cf - build/native | zstd -T0 -3 -o native-build.tar.zst
       - uses: actions/upload-artifact@v7
+        if: env.CW_FULL == 'true'
         with:
           name: native-build
           path: native-build.tar.zst
@@ -87,6 +116,7 @@ jobs:
           retention-days: 1
 
   native:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     name: Native gates (${{ matrix.part }})
     needs: build
     runs-on: ubuntu-latest

@@ -8,7 +8,7 @@
 // and anything that measures or guards real GPU hardware stay local: LOCAL_ONLY
 // says why for each, and docs/guides/testing.md lists them.
 //
-//   CW_TEST_GPU=software node tests/ci.mjs [gl | gl-<k>of<n> | webgpu | webgpu-<k>of<n>] [--list]
+//   CW_TEST_GPU=software node tests/ci.mjs [quick | gl | gl-<k>of<n> | webgpu | webgpu-<k>of<n>] [--list]
 //
 // Both runs by default. gl-<k>of<n> (webgpu-<k>of<n>) is the k-th of n shares of the GL
 // (WebGPU) run, balanced by each gate's measured CI time in tests/ci-times.json (gates
@@ -25,6 +25,7 @@
 // the running gate's tree before it goes.
 // CW_CI_ONLY=a,b: only these gates of the share (a loop over a few gates); CW_CI_GATE: a stand-in for
 // tests/gate.mjs (tests/ci-watchdog.mjs), CW_CI_LIMIT_S every gate's limit.
+import { quickGates } from './ci-quick.mjs';
 import { runWatched } from '../tools/lib/gate-watchdog.mjs';
 import { exitSafe } from '../tools/lib/node-exit.mjs';
 import { readFileSync, readdirSync, statSync, mkdirSync, copyFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -153,8 +154,8 @@ const list = process.argv.includes('--list'); // print the share's gates and the
 const part = process.argv.slice(2).find((a) => a !== '--list') || '';
 const shard = /^(gl|webgpu)-(\d+)of(\d+)$/.exec(part);
 const kind = shard ? shard[1] : part;
-if (part && part !== 'gl' && part !== 'webgpu' && !(shard && +shard[2] >= 1 && +shard[2] <= +shard[3])) {
-  console.error('usage: ci.mjs [gl | gl-<k>of<n> | webgpu | webgpu-<k>of<n>]');
+if (part && part !== 'quick' && part !== 'gl' && part !== 'webgpu' && !(shard && +shard[2] >= 1 && +shard[2] <= +shard[3])) {
+  console.error('usage: ci.mjs [quick | gl | gl-<k>of<n> | webgpu | webgpu-<k>of<n>]');
   process.exit(2);
 }
 const glAll = [...gl, ...scripts];
@@ -169,12 +170,21 @@ function share(names, times, k, n) {
   }
   return names.filter((name) => pick.has(name));
 }
-const glNames = shard && kind === 'gl' ? share(glAll, TIMES.gl, +shard[2], +shard[3]) : glAll;
-const wgpuNames = shard && kind === 'webgpu' ? share(wgpu, TIMES.webgpu, +shard[2], +shard[3]) : wgpu;
+// A NUL-delimited diff keeps odd filenames out of shell arguments and workflow outputs.
+const quick = part === 'quick' ? quickGates(
+  readFileSync(process.env.CW_CI_CHANGED, 'utf8').split('\0').filter(Boolean), gates, glAll, wgpu, TIMES
+) : null;
+function namesFor(axis, names) {
+  if (quick) return names.filter(name => quick.has(name));
+  if (shard && kind === axis) return share(names, TIMES[axis], +shard[2], +shard[3]);
+  return names;
+}
+const glNames = namesFor('gl', glAll);
+const wgpuNames = namesFor('webgpu', wgpu);
 const runs = [
   ['GL', [...glNames, '--hosts', 'native']],
   ['WebGPU', [...wgpuNames, '--gpu', 'webgpu', '--hosts', 'native']],
-].filter(([what]) => !part || (what === 'GL' ? kind === 'gl' : kind === 'webgpu'));
+].filter(([what]) => !part || quick || (what === 'GL' ? kind === 'gl' : kind === 'webgpu'));
 if (list) {
   for (const [what, args] of runs) {
     const names = args.filter((a) => !a.startsWith('--') && !['native', 'webgpu'].includes(a));

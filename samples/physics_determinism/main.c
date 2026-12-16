@@ -73,7 +73,9 @@ static void *w2_tasks, *w3_tasks;
 static FallingRagdollData rag;
 static FallingHingeData hinge;
 static int bench_step;
-static double bench_t0;
+/* Time each batch separately so rendering and waits between updates
+ * cannot dilute the measured speedup. */
+static double bench_elapsed_ms;
 
 static double now_ms(void) {
   struct timespec ts;
@@ -218,11 +220,13 @@ static void advance(void) {
       CreateLargePyramid(w3);
       b3World_Step(w3, 1.0f / 60.0f, 4); /* warm caches and pools; not timed */
       bench_step = 0;
-      bench_t0 = now_ms();
+      bench_elapsed_ms = 0;
     }
+    const double batch_start = now_ms();
     for (int i = 0; i < 4 && bench_step < BENCH_STEPS; i++, bench_step++) b3World_Step(w3, 1.0f / 60.0f, 4);
+    bench_elapsed_ms += now_ms() - batch_start;
     if (bench_step == BENCH_STEPS) {
-      bench_ms[run] = (float)((now_ms() - bench_t0) / BENCH_STEPS);
+      bench_ms[run] = (float)(bench_elapsed_ms / BENCH_STEPS);
       bench_hash[run] = hash_bodies3(w3);
       b3DestroyWorld(w3);
       cw_box3d_tasks_release(w3_tasks);
@@ -238,11 +242,13 @@ static void advance(void) {
       create_large_pyramid2(w2);
       b2World_Step(w2, 1.0f / 60.0f, 4); /* warm caches and pools; not timed */
       bench_step = 0;
-      bench_t0 = now_ms();
+      bench_elapsed_ms = 0;
     }
+    const double batch_start = now_ms();
     for (int i = 0; i < 4 && bench_step < BENCH_STEPS; i++, bench_step++) b2World_Step(w2, 1.0f / 60.0f, 4);
+    bench_elapsed_ms += now_ms() - batch_start;
     if (bench_step == BENCH_STEPS) {
-      b2_bench_ms[run] = (float)((now_ms() - bench_t0) / BENCH_STEPS);
+      b2_bench_ms[run] = (float)(bench_elapsed_ms / BENCH_STEPS);
       b2_bench_hash[run] = hash_bodies2(w2);
       b2DestroyWorld(w2);
       cw_box2d_tasks_release(w2_tasks);
@@ -258,14 +264,16 @@ static void advance(void) {
       w3 = b3CreateWorld(&def);
       create_small_world(w3);
       bench_step = 0;
-      bench_t0 = now_ms();
+      bench_elapsed_ms = 0;
     }
+    const double batch_start = now_ms();
     for (int i = 0; i < 60 && bench_step < SMALL_STEPS; i++, bench_step++) {
       cw_box3d_tasks_step(w3, w3_tasks);
       b3World_Step(w3, 1.0f / 60.0f, 4);
     }
+    bench_elapsed_ms += now_ms() - batch_start;
     if (bench_step == SMALL_STEPS) {
-      small_ms[run] = (float)((now_ms() - bench_t0) / SMALL_STEPS);
+      small_ms[run] = (float)(bench_elapsed_ms / SMALL_STEPS);
       small_hash[run] = hash_bodies3(w3);
       b3DestroyWorld(w3);
       cw_box3d_tasks_release(w3_tasks);

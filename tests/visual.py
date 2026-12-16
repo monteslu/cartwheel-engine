@@ -30,4 +30,14 @@ assert 'texture scale' in issues(np.repeat(surface[:, ::8], 8, axis=1), referenc
 patch = np.where((x < 64)[..., None] & (y < 64)[..., None], 0, surface)
 assert 'local change' in issues(patch, reference=surface)
 assert 'resolution' in issues(surface[:-1], reference=surface)
+region = dict(name='River', box=[0, 0, 256, 128], kind='texture')
+assert 'repeating texture' in issues(surface, regions=[region])
+noise = np.random.default_rng(9).random(surface.shape)
+assert 'repeating texture' not in issues(noise, regions=[region])
+assert 'repeating texture' not in issues(np.zeros_like(surface), regions=[region])
+subject = dict(name='Kart', box=[10, 12, 50, 40], kind='subject', margin=8, minHeight=.25)
+assert not issues(surface, regions=[subject])
+for box, issue in [([-1, 12, 50, 40], 'cropped subject'), ([2, 12, 50, 40], 'tight framing'),
+                   ([10, 12, 50, 20], 'small subject')]:
+    assert issue in issues(surface, regions=[dict(subject, box=box)])
 print('ok   visual controls')
