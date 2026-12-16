@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Repeating scenery.** Enable `tiling` in `cw visual` to flag repeated detail and report the pixel offset, including diagonal repeats. Works without a reference screenshot.
 - **Project workflow.** Create a project and replay with `cw new`. Build it with `cw test`, repeat the suite with `cw verify --all`, export presets with `cw package`, check file integrity with `cw verify` and preview a GitHub release with `cw publish --dry-run`.
 - **Material inspection.** Capture roughness, metalness and linear diffuse contribution with `cw capture`. Use `cw probe` to read the values at a pixel on GL and WebGPU.
 - **Local bounce lighting.** LightProbeGrid3D can refresh nearby probes when point or spot lights change. Choose `DIRTY` with `track_lights`, or queue world-space boxes with `cw_light_probe_grid_invalidate`. Inspect `dirty_probes` for work remaining.

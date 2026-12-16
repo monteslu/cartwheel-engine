@@ -83,4 +83,34 @@ assert(visual(false,trail).issues.some(r=>r.issue==='possible ghosting'));
 assert(visual(false,blur).issues.some(r=>r.issue==='sharpness loss'));
 assert(visual(false,abrupt,old).issues.some(r=>r.issue==='unexpected abrupt change'));
 assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined);
-console.log('ok   matched movement, ghosting, blur, abrupt changes and camera cuts');
+
+// Use a non-power-of-two crop. The second motif repeats only along
+// (-17,11), with exactly equal luma in both colours (54*61 == 183*18).
+function texture(file,key) {
+  const data=Buffer.alloc(171*125*4);
+  for(let y=0;y<125;y++) for(let x=0;x<171;x++) {
+    const i=4*(y*171+x),k=key(x,y);
+    const bit=Math.sin(k*17.127)*13453;
+    const bright=bit-Math.floor(bit)>.5;
+    data.set(bright?[161,82,90,255]:[100,100,90,255],i);
+  }
+  writePng(join(root,file),171,125,data);
+  return file;
+}
+const horizontal=texture('tile.png',(x,y)=>x%23+y*101);
+const diagonal=texture('skew.png',(x,y)=>x*11+y*17);
+const noise=texture('noise.png',(x,y)=>x+171*y);
+const edge=texture('edge.png',x=>x<80?0:2);
+const terrain=[{name:'terrain',box:[9,7,149,111],tiling:true}];
+const scan=(ok,frames,regions=terrain)=>run(ok,'visual',save('scan.json',{version:1,regions,frames}));
+const tiles=scan(false,[{frame:0,actual:horizontal},{frame:1,actual:diagonal,reference:diagonal}]);
+assert.deepEqual(tiles.issues.map(i=>i.issue),['possible tiling','possible tiling']);
+for(const [i,x,y] of [[0,23,0],[1,-17,11]]) {
+  const {dx,dy,score}=tiles.frames[i].regions[0].repetition;
+  assert.deepEqual([dx,dy],[x,y]);
+  assert(score>.8);
+}
+scan(true,[{frame:0,actual:noise},{frame:1,actual:edge,reference:edge}]);
+scan(false,[{frame:0,actual:noise}],[{name:'small',box:[0,0,20,20],tiling:true}]);
+scan(false,[{frame:0,actual:noise}],[{name:'missing',box:[0,0,40,40]}]);
+console.log('ok   matched movement, ghosting, blur, abrupt changes, camera cuts and texture repetition');

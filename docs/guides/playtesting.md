@@ -462,6 +462,37 @@ flagged regions visually, especially when changing lighting or motion blur.
 A failed check exits with status 1 and includes the affected frame, region,
 observed value and threshold in the JSON result.
 
+### Find repeating scenery
+
+Run `./cw visual terrain.json` on full-resolution shots from a moving
+camera at gameplay scale and wide zoom. Choose boxes that isolate water,
+foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true}],
+  "frames": [
+    {"frame": 60, "actual": "river-60.png"},
+    {"frame": 61, "actual": "river-61.png"}
+  ]
+}
+```
+
+Set `tiling` on the manifest for a whole-screen scan or on individual
+regions at least 24 pixels per side. You can omit the reference when all
+regions check tiling. With a reference, even a pattern shared by both
+images can fail. Motion comparisons require references for both frames.
+
+Inspect `regions[].repetition` for the displacement in pixels (`dx`, `dy`,
+positive right and down). The scan looks for sharp peaks in RGB detail,
+including diagonal offsets, then checks the original pixels at one and
+two repeats. A score of 0.4 or higher on both flags possible tiling.
+A null result means no strong candidate survived. The search uses up to
+the centre 1024 × 1024 pixels for proposals. Perspective, sparse details
+and changing wave shapes can hide repeats. Review the sequence in motion
+and use smaller boxes around suspect areas.
+
 ## Choose the next check
 
 | Question | Check |
