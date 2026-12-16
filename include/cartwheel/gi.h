@@ -112,6 +112,9 @@
  * re-rendered; INCREMENTAL then keeps refreshing probes_per_frame probes
  * every frame (moving lights, opening doors). DIRTY only refreshes the
  * regions queued with cw_light_probe_grid_invalidate, at the same budget.
+ * With prioritize_camera enabled, the first view's nearest queued probe
+ * can take one slot a frame. With only one slot it alternates with the
+ * normal cursor so changes farther away still receive updates.
  * cw_light_probe_grid_rebake
  * (or `call <grid> rebake`) sweeps it again.
  *
@@ -120,7 +123,8 @@
  * in tree entry order. The first unbounded grid is the fallback. Split
  * receivers at room boundaries to keep interpolation inside one room.
  * There is no per-pixel wall visibility within a grid. Each bounded grid
- * has its own bake and refresh budget. Moving its box restarts the bake.
+ * has its own bake and refresh budget. cw_gi_set_grid_budget optionally
+ * caps their combined captures. Moving a bounded box restarts its bake.
  * Cost per probe: six renders of
  * the scene at cube_size and seven one-texel draws. Quality: Low refreshes
  * nothing after the bake and caps faces at 8 pixels; Medium refreshes half of
@@ -140,7 +144,12 @@ typedef enum { CW_PROBE_FILTER_GGX, CW_PROBE_FILTER_FAST, CW_PROBE_FILTER_MIRROR
 
 /* Capture this probe again at the next opportunity (any update mode). */
 void cw_reflection_probe_update(cw_node probe);
-/* Capture every probe of a LightProbeGrid3D again (one sweep, at once). */
+/* Limit LightProbeGrid3D captures across this tree per rendered frame,
+ * including initial bakes and requested sweeps. Zero or negative restores
+ * independent per-grid budgets. Reflection probes have a separate budget. */
+void cw_gi_set_grid_budget(cw_tree *tree, int probes_per_frame);
+/* Request one sweep of the grid. With a shared cap it can span frames.
+ * Requests during a sweep coalesce into one additional sweep. */
 void cw_light_probe_grid_rebake(cw_node grid);
 /* Queue probes surrounding a world-space box of changed indirect light in
  * DIRTY mode. Include both the old and new influence of a moving light.
@@ -174,6 +183,8 @@ typedef struct cw_gi_stats {
   int grid_updates;        /* light probe grid probes captured in the last frame */
   int hidden;              /* ReflectionProbe3D and LightProbeGrid3D nodes hidden by themselves or an ancestor (they shade and capture nothing) */
   float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */
+  int grid_budget;         /* shared probe cap, zero for independent grids */
+  int grid_deferred;       /* captures ready this frame that the shared cap deferred */
 } cw_gi_stats;
 /* The tree's GI counters (zeros for a tree without GI nodes). */
 void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out);

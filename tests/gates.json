@@ -69,6 +69,19 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "gi-grid-priority",
+    "app": "gi_room",
+    "webgpu": { "vsGl": 0.005 },
+    "env": { "GI_DIRTY": "8" },
+    "frames": 8,
+    "maxGt16": 0.003,
+    "fields": ["gi.tick", "gi.last_probe", "gi.queued", "gi.refreshed", "gi.remaining", "gi.peak_refresh"],
+    "expect": { "gi.last_probe": 47, "gi.queued": 75, "gi.refreshed": 1, "gi.remaining": 74, "gi.peak_refresh": 1 },
+    "controlFrames": 8,
+    "controlEnv": { "GI_DIRTY": "3" },
+    "note": "With a shared one-probe budget the closest dirty probe is updated first. The uncapped round-robin control updates two other probes."
+  },
+  {
     "name": "gi-room-ultra",
     "webgpu": { "vsGl": 0.005, "controls": [{ "env": { "GI_PROBES": "0" } }] },
     "app": "gi_room",
@@ -116,13 +129,13 @@
     "name": "gi-rooms",
     "script": "tests/gi-rooms.mjs",
     "webgpu": false,
-    "note": "GL and WebGPU bounded bounce grids, global fallback, moving receivers, visibility and nested volumes"
+    "note": "GL and WebGPU bounded bounce grids, global fallback, moving receivers, visibility, nested volumes and fair tree-wide capture budgets"
   },
   {
     "name": "gi-dirty",
     "script": "tests/gi-dirty.mjs",
     "webgpu": false,
-    "note": "GL and WebGPU local bounce light, overlapping invalidations, light movement and removal, full rebake during an incremental sweep"
+    "note": "GL and WebGPU local bounce light, overlapping invalidations, light movement and removal, camera priority without starvation, full rebake during an incremental sweep"
   },
   {
     "name": "gi-probe",

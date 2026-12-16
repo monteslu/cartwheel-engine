@@ -6,6 +6,13 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.143.0 (2026-12-16)
+
+### Added
+
+- `cw_gi_set_grid_budget` shares a per-frame capture limit across bounce lighting grids, including bakes and refreshes. `cw_gi_get_stats` reports the cap and `grid_deferred` count.
+- `LightProbeGrid3D.prioritize_camera` gives nearby changes an early update while reserving turns for distant changes. Inspect `last_probe` to see which probe was captured most recently.
+
 ### Changed
 
 - Linux `cw dev` hashes the existing host during gameplay compilation and checks its identity again before replay. CPU playtests load the project settings without importing platform exporters.

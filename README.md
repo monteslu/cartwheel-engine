@@ -52,7 +52,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
-[Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights with a per-frame probe budget.
+[Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights. Prioritize the closest changed probe and [share a capture budget across rooms](docs/guides/rendering-3d.md#share-a-bounce-lighting-budget-across-rooms) with `cw_gi_set_grid_budget`.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.

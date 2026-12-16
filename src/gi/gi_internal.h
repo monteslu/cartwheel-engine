@@ -50,9 +50,12 @@ typedef struct probe_grid {
   t3_render_target *atlas; /* nx*nz x ny*7 texels, half float */
   int atlas_w, atlas_h, res_now[3];
   int next, sweeps, updates;
+  int demand, grant;
+  bool rebaking;
   uint8_t *dirty;            /* allocated only on the first local invalidation */
   int dirty_count, dirty_cursor;
-  bool bounded, track_lights;
+  bool bounded, track_lights, prioritize_camera, fair_turn;
+  int last_probe;
   float lo[3], hi[3], volume; /* world box for draw selection, refreshed per view */
   CW_ARRAY(grid_light) previous;
   bool baked, requested, clear_atlas;
@@ -65,6 +68,7 @@ typedef struct gi_tree {
   CW_ARRAY(cw_node) grids;
   bool bounded_grids;
   int global_grid;
+  int grid_budget, grid_cursor;
   const probe_grid *capturing_grid;
   const t3_material *warned[8]; /* materials the gi part could not join, said once each (cw__gi_tag) */
   int warned_mats;

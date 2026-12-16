@@ -736,6 +736,33 @@ grid and `cw_gi_pending` to check remaining initial or requested bakes.
 Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
 light on white surfaces separated by a thin wall on GL and WebGPU.
 
+### Share a bounce lighting budget across rooms
+
+Use [cw_gi_set_grid_budget](api:cw_gi_set_grid_budget) to cap the number
+of grid probes captured across a scene tree in one rendered frame. One
+probe costs six face renders and seven atlas writes. Larger faces and
+more complex scenes still cost more at the same probe count.
+
+```c
+cw_gi_set_grid_budget(tree, 2);
+cw_gi_stats stats;
+cw_gi_get_stats(tree, &stats);
+// stats.grid_updates counts captures from the last frame.
+// stats.grid_deferred counts captures the cap delayed that frame.
+```
+
+After quality scaling, active grids share the slots evenly. Spare slots
+rotate among grids, including when only one slot is available. A grid
+finishing early leaves its unused share for the others. The cap includes
+initial bakes, continuous refreshes, local changes and explicit rebakes.
+A request during a rebake queues one follow-up sweep. More requests
+during that same sweep coalesce. The loading screen can take longer
+when the cap is low. Set the cap after loading to limit gameplay only.
+
+By default `grid_budget` is zero and each grid uses its own budget.
+Call `cw_gi_set_grid_budget(tree, 0)` to restore that behavior. Split-screen
+views share one frame budget. Reflection probes keep their separate limit.
+
 ### Update bounce light near a change
 
 Set `LightProbeGrid3D.update_mode = DIRTY` to keep the initial bake and
@@ -765,6 +792,14 @@ property reports the remaining queue. The scan continues where it stopped
 last frame so one frequently changing region cannot monopolize the budget.
 Low quality defers local updates. An explicit `rebake` refreshes every probe
 in one sweep regardless of quality.
+
+Set `prioritize_camera = true` in DIRTY mode to refresh the probe nearest
+the first view's camera first when the queue exceeds the current allowance.
+This scans the grid at most once per frame. Remaining slots advance the
+normal cursor. With one slot the two policies alternate, so a nearby moving
+light cannot indefinitely delay a distant change. The read-only `last_probe`
+reports the most recently captured index, or -1 before the first capture.
+Indices advance along X, then Z, then Y.
 
 The room in `tests/gi-dirty.mjs` has 75 probes. The example box queues eight,
 which take four frames at High quality. Allow a wider region for light that

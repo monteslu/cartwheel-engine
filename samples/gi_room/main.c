@@ -62,6 +62,8 @@ static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_la
 static bool move_gold;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
+static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
+static int32_t last_probe, peak_deferred, grid_budget, grid_counts[3];
 static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
@@ -97,6 +99,12 @@ static void init(void *u) {
   cw_debug_i32("gi.remaining", &remaining);
   cw_debug_i32("gi.refreshed", &refreshed);
   cw_debug_i32("gi.peak_refresh", &peak_refresh);
+  cw_debug_i32("gi.last_probe", &last_probe);
+  cw_debug_i32("gi.peak_deferred", &peak_deferred);
+  cw_debug_i32("gi.grid_budget", &grid_budget);
+  cw_debug_i32("gi.global", &grid_counts[0]);
+  cw_debug_i32("gi.left", &grid_counts[1]);
+  cw_debug_i32("gi.right", &grid_counts[2]);
   cw_debug_i32("gi.tick", &tick);
   cw_debug_i32("gi.probes", &probes);
   cw_debug_i32("gi.captures", &captures);
@@ -115,6 +123,33 @@ static void fixed_update(void *u, double dt) {
   (void)dt;
   tick++;
   if (rooms) {
+    if ((rooms == 17 || rooms == 18) && tick == 8) {
+      /* An emitter behind the camera turns blue. The left card can
+       * receive the change only through the probes we update. */
+      cw_node_set(node("Room/Red"), "emissive", cw_val_color(0, 0, 2, 1));
+      cw_node grid = node("Room/Left");
+      cw_node_set(grid, "update_mode", cw_val_enum("DIRTY"));
+      cw_node_set(grid, "prioritize_camera", cw_val_bool(rooms == 18));
+      cw_gi_set_grid_budget(cw_scene_app_tree(), 1);
+      queued = cw_light_probe_grid_invalidate(grid, (t3_vec3){ -20, -20, -20 }, (t3_vec3){ 20, 20, 20 });
+    }
+    if (rooms >= 11 && rooms <= 16) {
+      if (tick == 1 && rooms <= 14) cw_gi_set_grid_budget(cw_scene_app_tree(), 2);
+      if (tick == 16) {
+        for (int i = 0; i < 3; i++) {
+          cw_node grid = node(grids[i]);
+          if (rooms == 12 || rooms == 15) cw_light_probe_grid_rebake(grid);
+          if (rooms == 13) cw_node_set(grid, "update_mode", cw_val_enum("INCREMENTAL"));
+          if (rooms == 14 || rooms == 16) {
+            cw_node_set(grid, "update_mode", cw_val_enum("DIRTY"));
+            queued += cw_light_probe_grid_invalidate(grid, (t3_vec3){ -20, -20, -20 }, (t3_vec3){ 20, 20, 20 });
+          }
+        }
+      }
+      if (rooms == 15 && tick == 17) cw_light_probe_grid_rebake(node("Room/Right"));
+      if (rooms == 12 && (tick == 17 || tick == 18)) cw_light_probe_grid_rebake(node("Room/Right"));
+      if (rooms == 13 && tick == 23) cw_gi_set_grid_budget(cw_scene_app_tree(), 0);
+    }
     if ((tick == 1 && rooms == 9) || (tick == 8 && rooms == 10)) {
       cw_node3d_set_position(node("Room/Left"), (t3_vec3){ 1.1f, 0, 0.7f });
       cw_node3d_set_position(node("Room/Right"), (t3_vec3){ -1.1f, 0, 0.7f });
@@ -191,6 +226,7 @@ static void fixed_update(void *u, double dt) {
       cw_node grid = node("Room/Bounce");
       cw_node_set(grid, "update_mode", cw_val_enum(local_mode == 5 ? "INCREMENTAL" : "DIRTY"));
       cw_node_set(grid, "probes_per_frame", cw_val_int(2));
+      if (local_mode >= 8) cw_node_set(grid, "prioritize_camera", cw_val_bool(true));
     }
     e = cw_test_env("GI_GRID");
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Bounce"), "intensity", cw_val_float(0));
@@ -229,14 +265,19 @@ static void fixed_update(void *u, double dt) {
       world_static = cw_render3d_set_world_static(node("Room"), true) ? 1 : -1;
     }
   }
+  if (local_mode == 9 && tick > 8) {
+    t3_vec3 close = { 0, 2, 3.8f };
+    cw_light_probe_grid_invalidate(node("Room/Bounce"), close, close);
+  }
   if (local_mode && tick == 8) {
     cw_node grid = node("Room/Bounce");
+    if (local_mode >= 8) cw_gi_set_grid_budget(cw_scene_app_tree(), 1);
     if (local_mode == 7) cw_node_free(node("Room/Lamp"));
     else if (local_mode == 6) cw_node3d_set_position(node("Room/Lamp"), (t3_vec3){ 2.9f, 2.9f, 2.9f });
     else cw_node_set(node("Room/Lamp"), "energy", cw_val_float(0));
-    if (local_mode == 2 || local_mode == 3) {
+    if (local_mode == 2 || local_mode == 3 || local_mode >= 8) {
       t3_vec3 a = { -1, 2.5f, -1 }, b = { -0.1f, 3.5f, -0.1f };
-      if (local_mode == 3) a = (t3_vec3){ -10, -10, -10 }, b = (t3_vec3){ 10, 10, 10 };
+      if (local_mode != 2) a = (t3_vec3){ -10, -10, -10 }, b = (t3_vec3){ 10, 10, 10 };
       queued = cw_light_probe_grid_invalidate(grid, a, b);
       repeated = cw_light_probe_grid_invalidate(grid, a, b);
       outside = cw_light_probe_grid_invalidate(grid, (t3_vec3){ 5, 5, 5 }, (t3_vec3){ 6, 6, 6 });
@@ -254,11 +295,15 @@ static void render(void *u, double alpha) {
   (void)alpha;
   if (rooms) {
     cw_value value;
-    const char *grids[] = { "Room/Global", "Room/Left", "Room/Right" };
+    cw_gi_stats stats;
+    cw_gi_get_stats(cw_scene_app_tree(), &stats);
+    grid_budget = stats.grid_budget;
+    if (stats.grid_updates > peak_refresh) peak_refresh = stats.grid_updates;
+    if (stats.grid_deferred > peak_deferred) peak_deferred = stats.grid_deferred;
     refreshed = 0;
     for (int i = 0; i < 3; i++) {
       cw_node grid = node(grids[i]);
-      if (grid.id && cw_node_get_prop(grid, "updates", &value)) refreshed += (int)value.i;
+      if (grid.id && cw_node_get_prop(grid, "updates", &value)) refreshed += (grid_counts[i] = (int)value.i);
     }
     remaining = cw_gi_pending(cw_scene_app_tree());
     return;
@@ -283,6 +328,7 @@ static void render(void *u, double alpha) {
   if (local_mode && tick >= 8) {
     cw_value value;
     if (cw_node_get_prop(node("Room/Bounce"), "dirty_probes", &value)) remaining = (int)value.i;
+    if (cw_node_get_prop(node("Room/Bounce"), "last_probe", &value)) last_probe = (int)value.i;
     refreshed += s.grid_updates;
     if (s.grid_updates > peak_refresh) peak_refresh = s.grid_updates;
   }

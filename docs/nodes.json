@@ -14523,6 +14523,14 @@
      "doc": "BAKED at load, INCREMENTAL for continuous updates, DIRTY for queued regions."
     },
     {
+     "name": "prioritize_camera",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "DIRTY: give the closest queued probe one slot while preserving round-robin progress."
+    },
+    {
      "name": "track_lights",
      "type": "bool",
      "default": "false",
@@ -14597,6 +14605,14 @@
      "stored": false,
      "readonly": true,
      "doc": "Probes in the grid."
+    },
+    {
+     "name": "last_probe",
+     "type": "int",
+     "default": "-1",
+     "stored": false,
+     "readonly": true,
+     "doc": "Last captured index (x then z then y), -1 before capture."
     },
     {
      "name": "dirty_probes",

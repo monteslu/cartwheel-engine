@@ -117,6 +117,7 @@ void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out) {
   memset(out, 0, sizeof *out);
   if (!g) return;
   *out = g->stats;
+  out->grid_budget = g->grid_budget;
   out->reflection_probes = g->probes.count;
   out->materials = g->mats.count;
 }
@@ -642,6 +643,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   bool later_view = ctx->view_count > 0 ? ctx->view_index > 0 : ctx->pipeline && ctx->pipeline->view_i > 0;
   if (!later_view) {
     g->stats.captures = 0;
+    g->stats.grid_updates = g->stats.grid_deferred = 0;
     g->stats.filter_share = 0;
     g->faces_drawn = false;
     g->stats.probes_bound_max = g->bound_max;
