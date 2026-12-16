@@ -31,7 +31,19 @@ for (const options of [{ CW_FRAMES: '0' }, { CW_SCREENSHOT: 'unused.png' }, { CW
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /CW_SIMULATE needs/);
 }
-node('tools/bench-gates.mjs', '--simulate','--trace','--control','--out',out,'platformer3d','hex-board-replay');
+node('tools/bench-gates.mjs', '--simulate','--trace','--control','--out',out,'platformer3d','hex-board-replay',
+  'shell-start-answer','shell-start-title');
+// No device or wall clock. The first frame always uses one fixed tick,
+// then the mixer carries fractional samples between successive frames.
+for (const [enabled, hz, count] of [['0', 60, 12], ['1', 60, 12], ['1', 59, 60], ['1', 144, 145]]) {
+  const mixed = run('shell_join', { CW_SIM_AUDIO: enabled, CW_FRAME_HZ: String(hz),
+    CW_FRAMES: String(count), CW_DEBUG_DUMP: out + '/mix.json' });
+  assert.equal(mixed.status, 0, mixed.stderr);
+  const state = read('mix.json');
+  assert.equal(state['cw.frame'], count);
+  assert.equal(state['audio.mixed_frames'], enabled === '1' ? 800 + (count - 1) * 48000 / hz : 0);
+  assert.equal(state['audio.dropped_commands'], 0);
+}
 const prefix = out + '/platformer3d-0';
 const first = await compare(prefix + '.jsonl', prefix + '-control.jsonl');
 assert.deepEqual(first.fields['player.jumps'], [1,0]);

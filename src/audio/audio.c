@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "internal.h"
+#include "platform/internal.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/platform.h"
 
@@ -923,6 +924,21 @@ static void silence_cb(void *user, float *out, int frames) {
   memset(out, 0, (size_t)frames * 2 * sizeof(float));
 }
 
+/* An opt-in virtual output device for games that use the mixer as a clock.
+ * Keep fractional samples across frames, including when frame and tick rates differ. */
+static double simulation_remainder;
+static void simulation_mix(void) {
+  double due = simulation_remainder + cw_frame_dt() * cw_audio_sample_rate();
+  int frames = (int)(due + 1e-9);
+  simulation_remainder = due - frames;
+  float discard[2 * 1024];
+  while (frames > 0) {
+    int n = CW_MIN(1024, frames);
+    cw_audio_render(discard, n);
+    frames -= n;
+  }
+}
+
 bool cw_audio_init(const cw_audio_desc *desc) {
   if (cw__au.ready) {
     cw_error("audio: cw_audio_init called twice");
@@ -938,6 +954,12 @@ bool cw_audio_init(const cw_audio_desc *desc) {
   if (d.stream_ring_frames <= 0) d.stream_ring_frames = 16384;
   if (d.stream_ring_frames < 4096) d.stream_ring_frames = 4096; /* a block at pitch 8 needs 2049 */
   if (d.command_capacity <= 0) d.command_capacity = 4096;
+  const char *mix = cw__plat.simulation && !d.offline ? getenv("CW_SIM_AUDIO") : NULL;
+  if (mix && !strcmp(mix, "1")) {
+    d.offline = true;
+    simulation_remainder = 0;
+    cw__update_done_hook = simulation_mix;
+  }
   a->desc = d;
   a->offline = d.offline;
   int rate = d.sample_rate;
@@ -987,6 +1009,7 @@ void cw_audio_shutdown(void) {
   cw__audio *a = &cw__au;
   if (!a->ready) return;
   if (!a->offline) cw_audio_close(); /* a cart's mix job is done after this */
+  if (cw__update_done_hook == simulation_mix) cw__update_done_hook = NULL;
   cw__audio_fence_hook = NULL;
   for (int i = 0; i < a->max_streams; i++) {
     if (a->streams[i].in_use) stream_release(i);

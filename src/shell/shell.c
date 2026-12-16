@@ -18,6 +18,7 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/ui.h"
 #include "../input/input_internal.h"
+#include "../platform/internal.h"
 #include "../render2d/text_raw.h"
 
 /* ── the save block ────────────────────────────────────────────────── */
@@ -99,6 +100,7 @@ static struct {
   int starting;        /* a Play press was answered: this many players, the game's start waits for that answer to be on screen */
   bool starting_shown; /* cw_shell_draw drew the answer */
   int starting_ticks;
+  uint64_t starting_frame;
   bool seat_seen[SEATS];   /* the seat's pad has been seen connected (an unplugged pad frees its seat; one never seen is not "gone") */
   float progress;
   cw_action act[A_COUNT];
@@ -509,7 +511,8 @@ enum { STARTING_MAX_TICKS = 16 };
 static void begin_starting(int n) {
   sound(CW_SHELL_SND_SELECT);
   S.starting = CW_CLAMP(n, 1, S.d.max_players);
-  S.dbg_starting = 1;
+  S.starting_frame = cw_frame_index();
+  S.dbg_starting = cw__plat.simulation ? 2 : 1;
   S.starting_shown = false;
   S.starting_ticks = 0;
 }
@@ -1106,7 +1109,11 @@ static void menu_tick(void) {
     if (S.screen == CW_SHELL_PLAY) return; /* it started a match: the menus have nothing to do this tick */
   }
   if (S.starting) { /* the answer to the press is on screen (presented when its frame ended): now the game's start */
-    if (S.starting_shown || ++S.starting_ticks > STARTING_MAX_TICKS) begin_match(S.starting);
+    /* CPU simulation skips cw_shell_draw. Treat the frame boundary as the
+     * acknowledgement, even when several fixed ticks share one frame. */
+    bool ready = cw__plat.simulation ? cw_frame_index() != S.starting_frame
+                                    : S.starting_shown || ++S.starting_ticks > STARTING_MAX_TICKS;
+    if (ready) begin_match(S.starting);
     return;
   }
   switch (S.screen) {

@@ -23,6 +23,8 @@ node tools/run-cart.mjs --host native --simulate --app platformer3d --frames 168
 node tools/simulate.mjs build/native/samples/hex_board --frames 200 --count 32 --jobs 4 --seed-key HEX_BOARD_SEED --env '{"HEX_BOARD_SEATS":"0,1,2"}' --fields game.state_hash,game.turn --repeat --out out/matches.json
 ```
 
+For rhythm games and other tests driven by the playback clock, set `CW_SIM_AUDIO=1` alongside `CW_SIMULATE=1`. The engine mixes into a discard buffer after each update. Its clock advances with simulated frame time, including fractional samples across frames. Check `audio.mixed_frames` and `audio.dropped_commands` in the debug state. This costs CPU time and leaves the real playback device closed. Games that explicitly request offline audio keep control of their own mixer. The default simulation skips automatic mixing.
+
 Direct native launches take `CW_SIMULATE=1 CW_FRAMES=N`. Screenshot, frame dump, player timing and spread warm-up are incompatible. A completed run exposes `cw.simulation=1`. The sweep starts each seed in a fresh process with engine workers disabled. Its `--input` accepts the same frame-indexed JSON as run-cart. Choose a seed variable the game actually reads. Results include the seed, selected fields, timing and a SHA-256 fingerprint of the tick count, input hash when present and selected state. Use `--expect '{"field":1}'` to verify completion. A fixed frame budget alone cannot prove the game finished. Replace `--repeat` with `--against out/matches.json` to compare a second build or machine with the same options. A matching digest establishes equality only for the measured state.
 
 ### Locate a regression
