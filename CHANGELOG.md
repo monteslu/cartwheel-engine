@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- `cw verify PACKAGE_DIR --against OTHER_PACKAGE_DIR` checks both receipts and compares the exported files. The same option on `cw publish` requires matching builds before release creation.
+
 ## v0.138.0 (2026-12-16)
 
 ### Added

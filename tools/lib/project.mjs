@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { exportPresets, readProject } from '../cwexport/index.mjs';
-import { createReadStream, lstatSync, readdirSync, readlinkSync, appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, realpathSync, lstatSync, readdirSync, readlinkSync, appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, sep, basename, dirname, join, resolve } from 'node:path';
 import { artifact, build, check, root, parsePlan, read, record, openRun } from './playtest.mjs';
 
@@ -90,7 +91,7 @@ export async function packageProject(path,dir,options) {
   return summary;
 }
 
-export async function verifyPackages(path) {
+async function verifiedPackage(path) {
   const dir=resolve(path), report=read(join(dir,'packages.json'));
   check(report.version===1 && !report.validatedOnly && report.results?.length &&
     report.results.every(r=>r.ok && r.files?.length) && report.entries?.length,
@@ -99,12 +100,38 @@ export async function verifyPackages(path) {
   const files=new Map(current.map(f=>[f.name,f]));
   const changed=[];
   for (const file of report.entries) {
-    if (JSON.stringify(files.get(file.name))!==JSON.stringify(file)) changed.push(file.name);
+    if (!isDeepStrictEqual(files.get(file.name),file)) changed.push(file.name);
     files.delete(file.name);
   }
   changed.push(...files.keys());
   check(!changed.length,'Package files changed','ARTIFACT_CHANGED',{changed});
-  return {app:report.app,verified:current.length,presets:report.results.map(r=>r.preset)};
+  return {report,current};
+}
+
+export async function verifyPackages(path,against) {
+  const {report,current}=await verifiedPackage(path);
+  const summary={app:report.app,verified:current.length,presets:report.results.map(r=>r.preset)};
+  if (against===undefined) return summary;
+  const baseline=await verifiedPackage(against);
+  check(realpathSync(join(path,'packages'))!==realpathSync(join(against,'packages')),
+    'Choose two distinct package directories','PACKAGE_MISMATCH');
+  const targets=r=>r.results.map(({preset,platform,version,files})=>({preset,platform,version,files:[...files].sort()}))
+    .sort((a,b)=>a.preset.localeCompare(b.preset));
+  const expected=targets(baseline.report),actual=targets(report);
+  check(report.app===baseline.report.app && isDeepStrictEqual(actual,expected),
+    'Compare the same app, versions, presets and deliverables','PACKAGE_MISMATCH',
+    {expected:{app:baseline.report.app,targets:expected},actual:{app:report.app,targets:actual}});
+  const previous=new Map(baseline.current.map(f=>[f.name,f]));
+  const differences=[];
+  for(const entry of current) {
+    const before=previous.get(entry.name);
+    if(!isDeepStrictEqual(entry,before)) differences.push({name:entry.name,before:before??null,after:entry});
+    previous.delete(entry.name);
+  }
+  for(const before of previous.values()) differences.push({name:before.name,before,after:null});
+  const comparison={against:resolve(against),match:!differences.length,differences};
+  check(comparison.match,'Verified exports differ','PACKAGE_DIFFERENCE',{...summary,comparison});
+  return {...summary,comparison};
 }
 
 export async function verifyProject(path,dir,limits) {
@@ -150,7 +177,7 @@ export async function publish(path,options) {
   check(typeof repo==='string' && /^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9_][\w.-]*$/.test(repo) &&
     typeof tag==='string' && /^v\d+\.\d+\.\d+([-+][\w.+-]+)?$/.test(tag),
     'Supply --repo OWNER/REPO and --tag vX.Y.Z','USAGE');
-  await verifyPackages(dir);
+  const {comparison}=await verifyPackages(dir,options.against);
   const report=read(join(dir,'packages.json')), files=[], names=new Set();
   for (const result of report.results) {
     check('v'+result.version===tag,'Tag does not match '+result.preset+' version','VERSION_MISMATCH');
@@ -168,7 +195,7 @@ export async function publish(path,options) {
     }
     check(files.length>start,'No release asset for '+result.preset,'INVALID_PACKAGE');
   }
-  const summary={repo,tag,files,dryRun:!!options['dry-run']};
+  const summary={repo,tag,files,dryRun:!!options['dry-run'],comparison};
   if (summary.dryRun) return summary;
   const r=spawnSync('gh',['release','create',tag,'--repo',repo,'--verify-tag','--generate-notes',
     ...files.map(f=>f.path)],{encoding:'utf8'});

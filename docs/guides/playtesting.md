@@ -140,6 +140,26 @@ flag, and the targets of symbolic links. Keep this receipt with its
 changed, missing or unexpected files. It checks integrity relative to the
 receipt. Store a trusted copy of the receipt separately for distribution.
 
+To check reproducibility, build the same revision in two clean working
+directories with the same toolchain, preset and version. Give each export
+a separate output directory. Then compare the receipts and files.
+
+```sh
+./cw verify out/second --against out/first
+./cw publish out/second --against out/first --repo example/launch-pad --tag v1.2.3 --dry-run
+```
+
+The optional `--against` check verifies both package trees before comparing
+them. The two directories must be distinct. `ARTIFACT_CHANGED` means a
+receipt no longer matches its own files. `PACKAGE_MISMATCH` means the app,
+targets, versions or deliverable names differ. `PACKAGE_DIFFERENCE` identifies
+files whose contents, executable flags or link targets differ between two
+otherwise comparable builds. Inspect `comparison.differences` for the
+before and after entries. A null entry means the path is absent on that side.
+Matching outputs establish equality for those files. The tool cannot tell
+whether the builds were independent. The check also runs before a live
+publish when you supply `--against`.
+
 The dry run lists release assets locally. **Omitting `--dry-run` creates a
 GitHub release** via the authenticated GitHub CLI. The tag must already
 exist on the destination repository and match every package version.

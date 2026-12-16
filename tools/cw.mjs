@@ -43,7 +43,9 @@ async function main() {
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
   check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires assets, optimize or verify --all','USAGE');
-  check(command==='balance' || command==='optimize' || values.against===undefined,'--against requires balance or optimize','USAGE');
+  const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
+  check(command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires balance, optimize, publish or package verification','USAGE');
   check(command==='explore' || !values.timeline, '--timeline requires explore','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
@@ -55,8 +57,8 @@ async function main() {
     dev:{usage:'[--stdio]',platform:'linux',host:'cwhot',process:'fresh'},
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
-    publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--dry-run]'},
-    verify:{usage:'RUN | PACKAGE_DIR | --all [PROJECT] [--limits FILE]'},
+    publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
+    verify:{usage:'RUN | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
     assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
@@ -69,9 +71,9 @@ async function main() {
     dir=artifact(values.out);
     return await (await import('./lib/project.mjs')).verifyProject(source,dir,values.limits);
   }
-  if (command==='verify' && existsSync(join(source,'packages.json'))) {
+  if (packageCheck) {
     check(!values.out,'Package verification writes no artifacts','USAGE');
-    return await (await import('./lib/project.mjs')).verifyPackages(source);
+    return await (await import('./lib/project.mjs')).verifyPackages(source,values.against);
   }
   if (command==='package') {
     dir=artifact(values.out);

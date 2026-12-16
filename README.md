@@ -21,7 +21,8 @@ in Cartwheel Engine and Godot using the included CPU replay fixtures.
 with `./cw new ../launch-pad --template platformer_3d`. Run
 `./cw test ../launch-pad/cw.json` to build it and verify a jump and pickup.
 Use `./cw verify --all ../launch-pad` for the suite and `./cw package ../launch-pad --all`
-to build the configured exports.
+to build the configured exports. [Compare two builds](docs/guides/playtesting.md#package-and-check-a-build)
+with `./cw verify out/second --against out/first` before publishing.
 
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
