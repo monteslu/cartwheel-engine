@@ -28,8 +28,11 @@ static float rnd(void) {
 }
 static float mid(float z) { return 3*cw_sin(z*.09f); }
 static float width(float z) { return 8 + 2.3f*cw_cos(z*.24f); }
+static float channel(float x,float z) {
+  return fmaxf(0,fminf(3.6f,(width(z)-fabsf(x-mid(z)))*.86f));
+}
 static float depth(float x, float z) {
-  float d = fminf(3.6f, (width(z)-fabsf(x-mid(z)))*.86f);
+  float d = channel(x,z);
   for (int i=0;i<ROCKS;i++) {
     float a=x-stone[i].x, b=z-stone[i].z;
     if (fabsf(b)<3) d=fminf(d,2*(sqrtf(a*a+b*b)-stone[i].r));
@@ -88,11 +91,54 @@ static void pillar(float x,float y,float z,float r,float h,int layers,float tape
     for (int i=0;i<8;i++) low[i]=high[i];
   }
 }
+#include "cliffs.h"
+
 static void pine(float x,float y,float z,float h) {
-  pillar(x,y-1.8f,z,h*.043f,h+1.8f,1,.6f,XYZ(.22f,.11f,.04f));
-  for (int i=0;i<4;i++)
-    pillar(x,y+h*(.18f+i*.16f),z,h*(.23f-.033f*i),.4f*h,1,.96f,
-           XYZ(.028f+.016f*i,.17f+.048f*i,.085f));
+  float root_depth=y>2?.22f:1;
+  pillar(x,y-root_depth,z,h*.025f,h+root_depth,2,.81f,XYZ(.155f,.061f,.019f));
+  /* A spiral of drooping, forked boughs. */
+  float phase=6*rnd();
+  for (int i=0;i<76;i++) {
+    float t=i/76.f, a=phase+i*2.39996f;
+    float reach=h*(.025f+.25f*(1-t))*(.54f+.53f*rnd());
+    float dx=cw_cos(a), dz=cw_sin(a);
+    V base=XYZ(x,y+h*(.16f+.84f*t),z);
+    V tip=t3_vec3_add(base,XYZ(dx*reach,-.22f*reach,dz*reach));
+    for (int k=-2;k<=2;k++) {
+      float f=.87f-.18f*abs(k);
+      V fork=t3_vec3_add(base,XYZ(reach*(dx*f-dz*.17f*k),reach*(rnd()*.26f-.32f),
+                                 reach*(dz*f+dx*.17f*k)));
+      V up=t3_vec3_add(fork,XYZ(.16f*reach*dz,.35f*reach,-.16f*reach*dx));
+      V c=t3_vec3_scale(XYZ(.048f,.205f,.071f),.66f+.55f*rnd()+t*.28f);
+      tri(base,fork,up,c); tri(up,fork,base,c);
+      tri(fork,tip,up,c); tri(up,tip,fork,c);
+    }
+  }
+}
+
+static void boulder(float x,float y,float z,float r,float h,V color) {
+  bool large=r>.88f || h>3;
+  int n=large?20:7, layers=large?11:3;
+  V last[20], row[20];
+  float a0=grain(x,z)*6;
+  for (int j=0;j<=layers;j++) {
+    /* Keep enough rings at the waterline even on deep outcrops. */
+    float u=(float)j/layers;
+    float t=u*(2-u);
+    float w=r*sqrtf(fmaxf(0,1-t*t*t));
+    for (int i=0;i<n;i++) {
+      float a=a0+i*6.2831853f/n;
+      float f=w*(.81f+.29f*grain(i*.37f+x,t*3+z));
+      row[i]=XYZ(x+f*cw_cos(a)+t*.19f*r,y+t*h+f*.18f*cw_sin(a),z+f*cw_sin(a));
+    }
+    for (int i=0;j && i<n;i++) {
+      int k=(i+1)%n;
+      V c=t3_vec3_scale(color,(.62f+.58f*t)*(.79f+.44f*grain(x+i,z+j)));
+      if (j<layers) tri(last[i],row[i],row[k],c);
+      tri(row[k],last[k],last[i],c);
+    }
+    for (int i=0;i<n;i++) last[i]=row[i];
+  }
 }
 
 static void reeds(float x,float z) {
@@ -109,68 +155,7 @@ static void reeds(float x,float z) {
   }
 }
 
-static void terrain(void) {
-  V sandstone=XYZ(.76f,.197f,.061f), basalt=XYZ(.15f,.132f,.124f);
-  for (int side=-1;side<=1;side+=2) {
-    for (int j=-30;j<35;j++) {
-      float z=2*j, edge=mid(z)+side*width(z);
-      float h=4+3*cw_sin(.18f*z+side)+rnd()*3;
-      pillar(edge+side*3,-4,z,4,h+4,13,.22f,sandstone);
-      pillar(edge+side*8,-4,z,6,12+h+6*rnd(),23,.3f,sandstone);
-      for (int k=0;k<4;k++) {
-        float r=.2f+rnd()*1.25f;
-        /* C leaves argument evaluation order up to the compiler. */
-        float px=edge-side*rnd();
-        float pz=z+rnd()*2;
-        pillar(px,-.8f,pz,r,.8f+r*rnd(),2,.55f,basalt);
-      }
-      if (rnd()<.66f) pine(edge+side*1.3f,h-.6f,z,2+4*rnd());
-      if (rnd()<.65f) pine(edge+side*.1f,.12f,z,1+3*rnd());
-    }
-  }
-  for (int i=0;i<ROCKS;i++) {
-    float z=i*2.35f-49, r=.42f+rnd()*.8f;
-    float x=mid(z)+(i%2?1:-1)*(2.6f+rnd()*(width(z)-3.4f));
-    stone[i].x=x; stone[i].z=z; stone[i].r=r;
-    pillar(x,-2,z,r*1.24f,2+.92f*r,3,.31f,basalt);
-  }
-  for (int j=0;j<NZ;j++) {
-    V near_row[2],far_row[2];
-    for (int i=0;i<=NX;i++) {
-      float x=i*.5f-24, z=j*.5f-56;
-      near_row[1]=XYZ(x,-depth(x,z)-.08f,z);
-      far_row[1]=XYZ(x,-depth(x,z+.5f)-.08f,z+.5f);
-      if (i) band(near_row[0],far_row[0],far_row[1],near_row[1],XYZ(.52f,.42f,.25f));
-      near_row[0]=near_row[1]; far_row[0]=far_row[1];
-    }
-  }
-  for (int i=0;i<3400;i++) {
-    float z=rnd()*110-55;
-    float x=mid(z)+rnd()*18-9;
-    float d=depth(x,z);
-    float radius=.21f+rnd()*.67f;
-    pillar(x,-d-.42f,z,radius,.42f+.36f*rnd(),2,.55f,basalt);
-    if (d<.3f && rnd()<.47f) reeds(x,z);
-  }
-  for (int i=-4;i<=4;i++) {
-    float z=62+rnd()*4;
-    pillar(i*4,-4,z,6,14+15*rnd(),8,.45f,sandstone);
-  }
-  /* Water ribbons following a ballistic arc from the lip. */
-  falls=XYZ(mid(-22)+width(-22)-3.6f,0,-22);
-  pillar(falls.x+7,-3,falls.z,4.6f,14,7,.1f,sandstone);
-  for (int i=0;i<68;i++) {
-    float z=falls.z-1.7f+i*.05f, reach=5+.9f*rnd();
-    V prev={0}, offset=XYZ(0,0,.12f);
-    V foam=t3_vec3_scale(XYZ(.62f,1.22f,1.45f),.65f+.8f*rnd());
-    for (int j=0;j<=18;j++) {
-      float t=j/18.f;
-      V p=XYZ(falls.x+5.4f-t*reach,11.4f-12*t*t,z+.14f*rnd()*t);
-      if (j) band(prev,p,t3_vec3_add(p,offset),t3_vec3_add(prev,offset),foam);
-      prev=p;
-    }
-  }
-  terrain_hash=cw_hash32(pos,count*sizeof(V),CW_HASH32_INIT);
+static t3_mesh *finish_mesh(void) {
   t3_geometry *g=t3_geometry_new();
   t3_attribute *p=t3_attribute_new(T3_FLOAT32,pos,count,3);
   t3_attribute *c=t3_attribute_new(T3_FLOAT32,rgb,count,3);
@@ -182,10 +167,115 @@ static void terrain(void) {
   t3_material *m=t3_mesh_basic_material_new(0xffffff);
   m->vertex_colors=true;
   t3_mesh *mesh=t3_mesh_new(g,m);
+  t3_release(m); t3_release(g);
+  return mesh;
+}
+
+/* Broken ends, a tapered trunk and strips of dark bark. */
+static void driftwood(cw_node node,int id) {
+  V prev[32], ring[32];
+  float length=1.35f+.85f*grain(id,3);
+  for (int j=0;j<=20;j++) {
+    float t=j*.05f;
+    for (int i=0;i<32;i++) {
+      float a=i*.19634954f;
+      float radius=(.14f-.07f*t)*(.82f+.31f*grain(i*.35f,t*3+id));
+      float split=(j==20?.24f:j==0?-.09f:0)*lattice(i,id);
+      ring[i]=XYZ(radius*cw_cos(a)+.034f*cw_sin(6*t),length*(t-.5f)+split,radius*cw_sin(a));
+    }
+    for (int i=0;i<32;i++) {
+      int k=(i+1)%32;
+      if (j) {
+        float f=.43f+grain(i*.67f,id+t*4);
+        band(prev[i],ring[i],ring[k],prev[k],t3_vec3_scale(XYZ(.31f,.123f,.044f),f));
+      }
+      if (j==20) tri(ring[i],XYZ(0,length*.5f,0),ring[k],XYZ(.64f,.34f,.12f));
+      if (!j) tri(ring[k],XYZ(0,-length*.5f,0),ring[i],XYZ(.49f,.23f,.065f));
+    }
+    for (int i=0;i<32;i++) prev[i]=ring[i];
+  }
+  pillar(.085f,.17f,0,.046f,.24f,2,.48f,XYZ(.12f,.046f,.019f));
+  t3_mesh *mesh=finish_mesh();
+  cw_node3d_set_object(node,&mesh->base);
+  t3_release(mesh);
+}
+
+static void terrain(void) {
+  V basalt=XYZ(.13f,.118f,.106f);
+  for (int side=-1;side<=1;side+=2) {
+    for (int j=-30;j<35;j++) {
+      float z=2*j, edge=mid(z)+side*width(z);
+      float h=3+4*rnd();
+      for (int k=0;k<4;k++) {
+        float r=.2f+rnd()*1.25f;
+        /* C leaves argument evaluation order up to the compiler. */
+        float px=edge-side*rnd();
+        float pz=z+rnd()*2;
+        boulder(px,-.47f,pz,r,.64f+r*rnd(),basalt);
+      }
+      if (rnd()<.48f && (side<0 || fabsf(z+22)>3)) pine(edge+side*.32f,.03f,z,h);
+      if (rnd()<.4f) {
+        float top=brow(z,side);
+        pine(edge+side*(setback(top,z,side)+.65f),top-.52f,z,2+3*rnd());
+      }
+    }
+  }
+  /* Preserve the original obstacle stream regardless of scenery detail. */
+  seed=3943052358u;
+  for (int i=0;i<ROCKS;i++) {
+    float z=i*2.35f-49, r=.42f+rnd()*.8f;
+    float x=mid(z)+(i%2?1:-1)*(2.6f+rnd()*(width(z)-3.4f));
+    stone[i].x=x; stone[i].z=z; stone[i].r=r;
+    /* The bed continues underneath this outcrop. Bury its base below
+     * the deepest point so the underwater view never sees a gap. */
+    boulder(x,-3.9f,z,r*1.48f,3.9f+.83f*r,basalt);
+    for (int k=0;k<42;k++) rnd(); /* Original three-layer pillar draws. */
+  }
+  for (int j=0;j<NZ;j++) {
+    V near_row[2],far_row[2];
+    for (int i=0;i<=NX;i++) {
+      float x=i*.5f-24, z=j*.5f-56;
+      near_row[1]=XYZ(x,-channel(x,z)-.08f,z);
+      far_row[1]=XYZ(x,-channel(x,z+.5f)-.08f,z+.5f);
+      if (i) band(near_row[0],far_row[0],far_row[1],near_row[1],XYZ(.52f,.42f,.25f));
+      near_row[0]=near_row[1]; far_row[0]=far_row[1];
+    }
+  }
+  for (int i=0;i<3400;i++) {
+    float z=rnd()*110-55;
+    float x=mid(z)+rnd()*18-9;
+    float d=channel(x,z);
+    float radius=.21f+rnd()*.67f;
+    boulder(x,-d-radius,z,radius,radius+.33f*rnd(),basalt);
+    if (d<.3f && rnd()<.47f) reeds(x,z);
+  }
+  for (int i=-7;i<=7;i++) {
+    float z=53+1.4f*grain(i,5);
+    boulder(i,-.7f,z,1.4f,1.1f+grain(i,7),basalt);
+    pine(i,.25f,z+.7f,2.2f+grain(i,15)*3);
+  }
+  /* Water ribbons following a ballistic arc from the lip. */
+  falls=XYZ(mid(-22)+width(-22)-3.6f,0,-22);
+  const float lip=width(-22)+mid(-22)+4;
+
+  for (int i=0;i<68;i++) {
+    float z=falls.z-1.7f+i*.05f, reach=lip-falls.x+.9f*(rnd()-.5f);
+    V prev={0}, offset=XYZ(0,0,.12f);
+    V foam=t3_vec3_scale(XYZ(.62f,1.22f,1.45f),.65f+.8f*rnd());
+    for (int j=0;j<=18;j++) {
+      float t=j/18.f;
+      V p=XYZ(lip-t*reach,11.4f-12*t*t,z+.14f*rnd()*t);
+      if (j) band(prev,p,t3_vec3_add(p,offset),t3_vec3_add(prev,offset),foam);
+      prev=p;
+    }
+  }
+  terrain_hash=cw_hash32(pos,count*sizeof(V),CW_HASH32_INIT);
+  cliff(-1); cliff(1);
+  t3_mesh *mesh=finish_mesh();
   cw_node cliffs=cw_node_new("Node3D","Gorge");
   cw_node_add_child(root,cliffs);
   cw_node3d_set_object(cliffs,&mesh->base);
-  t3_release(mesh); t3_release(m); t3_release(g);
+  t3_release(mesh);
 }
 
 static cw_action action(const char *name,const char *bindings) {
@@ -205,7 +295,7 @@ static void init(void *user) {
   terrain();
   cw_node3d_set_position(cw_node_get(root,"Spray"),falls);
   cw_node3d_set_position(cw_node_get(root,"Mist"),falls);
-  cw_node3d_set_position(cw_node_get(root,"Cascade"),t3_vec3_add(falls,XYZ(5.4f,11.4f,0)));
+  cw_node3d_set_position(cw_node_get(root,"Cascade"),t3_vec3_add(falls,XYZ(7.6f,11.4f,0)));
   static float bed[NX*NZ];
   for (int j=0;j<NZ;j++) for (int i=0;i<NX;i++)
     bed[j*NX+i]=depth((i+.5f)*.5f-24,(j+.5f)*.5f-56);
@@ -214,11 +304,9 @@ static void init(void *user) {
   for (int i=0;i<LOGS;i++) {
     char name[24];
     snprintf(name,sizeof name,"Driftwood%d",i);
-    cw_node n=logs[i]=cw_node_new("MeshInstance3D",name);
-    cw_node_set(n,"primitive",cw_val_enum("CYLINDER"));
-    cw_node_set(n,"size",cw_val_vec3(.22f,1.8f,.22f));
-    cw_node_set(n,"color",cw_val_color(.27f,.097f,.024f,1));
+    cw_node n=logs[i]=cw_node_new("Node3D",name);
     cw_node_add_child(root,n);
+    driftwood(n,i);
     float z=-37+i*7;
     drift[i]=XYZ(mid(z)+(i%2?1.7f:-1.5f),0,z);
   }
