@@ -7,8 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
-import { progressFailure } from './progress.mjs';
-import { build, check, executable, failureAt, parsePlan, predicates, read, root } from './playtest.mjs';
+import { build, check, executable, failureAt, replayFailure, parsePlan, predicates, read, root } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
 function keys(obj,allowed) {
@@ -28,7 +27,7 @@ async function play(p,variant) {
   const dir=mkdtempSync(join(tmpdir(),'cw-balance-'));
   try {
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-    Object.assign(env,p.env,{CW_SIMULATE:'1',CW_FRAMES:String(p.frames),CW_WORKERS:'0',CW_SEED:String(p.seed),
+    Object.assign(env,p.env,{CW_SIMULATE:'1',CW_START_CMDS:p.commands??'',CW_FRAMES:String(p.frames),CW_WORKERS:'0',CW_SEED:String(p.seed),
       CW_STATE_TRACE:join(dir,'trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),CW_INPUT:join(dir,'input.txt'),
       CW_SAVE_FILE:join(dir,'save.bin'),SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
       CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',p.app,'assets')});
@@ -44,7 +43,7 @@ async function play(p,variant) {
     for await (const row of snapshots(env.CW_STATE_TRACE)) {
       for(const k of p.fields) check(Object.hasOwn(row.state,k),'Missing '+k,'MISSING_FIELD',{frame:row.frame});
       trace.update(JSON.stringify([row.frame,row.tick,row.state])+'\n');
-      failure??=failureAt(row,p.assertions)??progressFailure(row,p.progress,windows);
+      failure??=replayFailure(row,p,windows,last?.state);
       if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
         finish=row;
         won=!failureAt(row,[variant.win]);

@@ -1,5 +1,5 @@
 {
-  "app":"jewels", "exe":"build/campaign/project/games/jewels/jewels", "start":20,
+  "app":"jewels", "build":"build/campaign", "exe":"build/campaign/project/games/jewels/jewels", "start":20,
   "goal":{"field":"game.score","atLeast":1},
   "rewards":{"game.playing":10,"game.sel":0.05,"game.cur_x":-1,"game.illegal":-6},
   "budget":40, "depth":6,

@@ -199,6 +199,9 @@ its output. Keep credentials out of plans.
 | build, exe | Optional paths relative to the plan. Build defaults to the engine's build/native. Set exe for an external game outside the standard layout. |
 | input, seed | Inline array or relative JSON file and an unsigned 32-bit host seed (default 1) |
 | env | String game settings or CW_SIM_AUDIO |
+| commands | Up to 32 semicolon-separated debug requests. The first runs at frame 2, the next at frame 3 and so on. Prefix a command with `@10 ` to run it at frame 10. Reserve one slot for diagnostic capture views. |
+| limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
+| progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
 | assertions | Check field at frame and optionally through an inclusive end frame. Use one of equals, differs, atLeast or atMost. Assertion fields are traced automatically. |
 
@@ -263,7 +266,40 @@ and the increase from the previous frame against `maxGain`. For an economy
 test, set a maximum plausible gain per frame on the currency field. A
 violation fails the run even if a different route reached the goal.
 The planner reduces the earliest failure it found and verifies it in a
-fresh process before saving `failure.json`.
+fresh process. The raw input arrays remain available in `failure.json` and
+`replay.json`. For an external CMake game, give the search both `build` and
+`exe` relative to the working directory. For standalone projects, use
+`project` relative to the search file.
+
+## Retest a search result
+
+The following example deliberately forbids any increase in the jump
+counter and searches for a jump. The search and final test should fail.
+The diagnosis should succeed and show the counter moving from 0 to 1.
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/jump-limit.json --out out/search
+./cw diagnose out/search/failure
+./cw test out/search/failure/plan.json
+```
+
+For a real bug, diagnose the original recording before editing. Then fix
+the game and run `cw test` on the same plan. It rebuilds and checks the
+rules through the original failure frame. A changed trace is expected
+after a fix. Use `cw verify out/search/failure` when you want to locate
+the first frame that changed.
+
+Each reduced result has a `recording` directory relative to the search
+output. The `failure/` plan preserves the constraints, including a strict
+upper bound for an `avoid` threshold. The `replay/` plan also checks the
+goal on its original hit frame. Run `./cw replay out/dive/replay` to
+compare the successful dive against the original build. Both plans keep
+the seed, game settings, commands, resolved paths and concrete inputs.
+Standalone projects also get a `suite-plan.json` in each recording. Copy
+it into the game's `tests/playtests/` directory under a descriptive name
+to keep the regression in `cw verify --all`. This copy resolves the project
+from its new location and omits local build and executable paths.
 
 ## Detect stalled gameplay
 

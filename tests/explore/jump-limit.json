@@ -1,0 +1,9 @@
+{
+  "app":"platformer3d", "start":40, "budget":12, "depth":3,
+  "goal":{"field":"player.jumps","atLeast":1},
+  "limits":[{"field":"player.jumps","maxGain":0}],
+  "actions":[
+    {"buttons":["start"],"frames":50,"hold":4},
+    {"buttons":["south"],"frames":50,"hold":4}
+  ]
+}

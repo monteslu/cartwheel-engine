@@ -568,6 +568,12 @@ done
 | even-more-cartwheel-examples | 987b392 | Jewels scored 90 | 233 | 8 → 4 |
 | cartwheel-boardgames | e00122c | Lampline recorded a decision | 90 | 6 → 5 |
 
+On Linux, build `river_canyon` in `build/native` as well and run
+`node tests/explore/verify.mjs out/explore-check` with a new directory.
+It runs all five searches with checkpoints and fresh processes, checks
+the attempts and reduced inputs, then replays both recordings and compares
+trace hashes.
+
 On Linux, append `--timeline` to the exploration command to keep a
 single-threaded worker and reuse matching prefixes during search and
 reduction. The report counts reused frames. Each reduced result must
@@ -575,7 +581,8 @@ still reproduce in a fresh process. See [Playtesting and replay](guide:playtesti
 for checkpoint constraints and batch simulation.
 
 Use trusted plans only. They select executables, environment variables and
-startup commands. Paths are relative to the working directory. Each action
+startup commands. The search resolves `build` and `exe` from the working
+directory and `project` and `controls` from the search file. Each action
 supplies a replay event and a duration in frames. A shorter hold releases
 input for the remaining frames. Each candidate starts a fresh simulation.
 The search prioritizes the final goal field plus weighted reward fields.

@@ -1,0 +1,34 @@
+// Linux CPU integration with the four optional sibling game repositories.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { join, resolve } from 'node:path';
+import { root } from '../../tools/lib/playtest.mjs';
+
+if (process.platform !== 'linux' || process.argv.length !== 3)
+  throw Error('On Linux run node tests/explore/verify.mjs NEW_DIRECTORY');
+const dir=resolve(process.argv[2]);
+mkdirSync(dir);
+function run(...args) {
+  const r=spawnSync(process.execPath, [join(root,'tools/cw.mjs'),...args],
+    {cwd:root,encoding:'utf8',timeout:180000});
+  assert.equal(r.status,0,r.error?.message || r.stdout+r.stderr);
+  return JSON.parse(r.stdout);
+}
+for (const game of ['dive','tuxracer','jewels','lampline','spout']) {
+  const reports=[];
+  for (const mode of ['timeline','fresh']) {
+    const out=join(dir,game+'-'+mode);
+    const r=run('explore','tests/explore/'+game+'.json','--out',out,...(mode==='timeline'?['--timeline']:[]));
+    const {attempts,success,coverage,binary}=JSON.parse(readFileSync(r.report));
+    const recording=join(out,success.recording);
+    const replay=run('replay',recording);
+    assert.equal(replay.comparison.match,true);
+    assert.equal(replay.binary,binary);
+    assert.deepEqual(replay.last.state,success.state);
+    const input=JSON.parse(readFileSync(join(recording,'input.json')));
+    reports.push({attempts,success,coverage,binary,input,trace:replay.hashes['trace.jsonl']});
+  }
+  assert.deepEqual(reports[0],reports[1],game+' diverged across search modes');
+  console.log('ok',game,'frame',reports[0].success.frame,'events',reports[0].input.length);
+}

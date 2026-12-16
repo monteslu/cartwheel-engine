@@ -1,6 +1,6 @@
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,6 +8,7 @@ import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/index.mjs';
+import { limitFields, limitViolation } from './limits.mjs';
 import { progressFields, progressFailure } from './progress.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
@@ -32,7 +33,7 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
     check(typeof p.project==='string' && p.project.length && /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.app),'Invalid project plan');
@@ -55,6 +56,15 @@ export function parsePlan(p,base) {
     check(Object.keys(event).every(k=>keys.includes(k)), 'Unknown input event key at '+event.frame);
   }
   check(p.input.every((e,i) => !i || e.frame > p.input[i-1].frame), 'Input frames must increase');
+  if (p.commands!==undefined) {
+    check(typeof p.commands==='string' && !p.commands.includes('\0'),'Expected commands string');
+    const cmds=p.commands.split(';').filter(Boolean);
+    check(cmds.length<=32 && cmds.every(c=>{
+      if (!c.startsWith('@')) return true;
+      const frame=Number(/^@(\d+) +\S/.exec(c)?.[1]);
+      return frame>=2 && frame<=2147483647;
+    }),'Use up to 32 commands starting at frame 2');
+  }
   p.env ??= {};
   check(object(p.env) && Object.entries(p.env).every(([k,v]) =>
     /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && (!k.startsWith('CW_') || k === 'CW_SIM_AUDIO') && typeof v === 'string'),
@@ -71,7 +81,7 @@ export function parsePlan(p,base) {
     check(positive(a.frame) && (a.through === undefined || positive(a.through)) &&
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
-  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field), ...progressFields(p.progress)])];
+  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field), ...limitFields(p.limits), ...progressFields(p.progress)])];
   check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -102,8 +112,9 @@ export function build(p,dir) {
   return {log,ms:performance.now()-start};
 }
 export function executable(p) {
-  const exe = p.exe ?? ['games','samples','tests/unit','editor',''].map(d=>join(p.build,d,p.app)).find(f=>existsSync(f));
-  check(exe && existsSync(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
+  const isFile = f=>statSync(f,{throwIfNoEntry:false})?.isFile();
+  const exe = p.exe ?? ['games','samples','tests/unit','editor','samples/'+p.app,''].map(d=>join(p.build,d,p.app)).find(isFile);
+  check(exe && isFile(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
   return exe;
 }
 export function failureAt(row,assertions) {
@@ -112,6 +123,16 @@ export function failureAt(row,assertions) {
     const op = predicates.find(k=>Object.hasOwn(a,k)), actual = row.state[a.field];
     if (!operators[op](actual,a[op])) return {frame:row.frame,tick:row.tick,field:a.field,op,expected:a[op],actual};
   }
+}
+export function replayFailure(row,p,windows,previous) {
+  const assertion=failureAt(row,p.assertions);
+  if (assertion) return assertion;
+  const limit=limitViolation(p.limits,row,previous);
+  if (limit) {
+    const {reason:op,limit:expected,...detail}=limit;
+    return {frame:row.frame,tick:row.tick,op,expected,...detail};
+  }
+  return progressFailure(row,p.progress,windows);
 }
 export function openRun(dir) {
   const r = read(join(dir,'report.json'));
@@ -140,10 +161,11 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   write(file('plan.json'),p);
   write(file('input.json'),p.input);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-  Object.assign(env,p.env,{CW_WORKERS:'0',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
+  Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
   const r = dev ? dev.runModule(p,files,env,file) : spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
+    ...(p.commands?['--log',file('native.log')]:[]),
     '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
     {env,encoding:'utf8',maxBuffer:8*1024*1024});
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
@@ -165,7 +187,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   let failure,last;
   for await (const row of snapshots(file('trace.jsonl'))) {
     for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
-    failure ??= failureAt(row,p.assertions) ?? progressFailure(row,p.progress,windows);
+    failure ??= replayFailure(row,p,windows,last?.state);
     last=row;
   }
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');

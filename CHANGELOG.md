@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw explore` saves verified recordings for reduced failures and successful routes. Inspect the first violation with `cw diagnose` and retest the saved plan after a fix. Replay plans now support timed commands, field limits and delayed progress checks.
 - `cw explore` and `cw balance` build standalone projects before running trials. Variants and seeds share one build per project.
 
 ## v0.134.0 (2026-12-16)

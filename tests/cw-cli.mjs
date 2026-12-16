@@ -24,6 +24,11 @@ function save(file,value) {
   return path;
 }
 assert(run(true,'capabilities').commands.branch);
+for (const invalid of [{commands:'@1 why recent 1'},{commands:'@3'},{commands:'get x;'.repeat(33)},
+    {limits:[{field:'cw.tick',min:1,below:1}]},{limits:[{field:'cw.tick',maxGain:-1}]}]) {
+  const plan={version:1,app:'platformer3d',frames:2,fields:['cw.tick'],...invalid};
+  assert.equal(run(false,'run',save('invalid-rule.json',plan)).code,'INVALID_PLAN');
+}
 const countdown={field:'remaining',within:2,delta:-2,when:{field:'paused',equals:0}};
 for(const invalid of [{delta:0},{within:1.5},{within:0},{when:{field:'paused'}},{when:{field:'paused',atLeast:1,equals:1}},{duration:5}])
   assert.throws(()=>progressFields([{...countdown,...invalid}]),/Invalid progress/);

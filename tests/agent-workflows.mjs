@@ -67,6 +67,25 @@ if (process.platform==='linux') {
   const fast=search('progress-fast',deadline,1,'--timeline');
   for(const key of ['attempts','failure','success']) assert.deepEqual(fast[key],stalled[key]);
 }
+// The generated plan keeps the original safety rules and is independently runnable.
+for (const [name,expected] of [['coverage','maxGain'],['forbidden','below'],['progress','progress']]) {
+  const recording=out+'/'+name+'/failure';
+  const replay=JSON.parse(run(1,'tools/cw.mjs','run',recording+'/plan.json').stdout);
+  assert.equal(replay.code,'ASSERTION_FAILED');
+  assert.equal(replay.failure.op,expected);
+  const diagnosis=JSON.parse(run(0,'tools/cw.mjs','diagnose',recording).stdout);
+  assert.deepEqual(replay.failure,diagnosis.failure);
+}
+run(0,'tools/cw.mjs','replay',out+'/jump/replay');
+const delayed=search('delayed',{seed:42,commands:'@3 why recent 2',env:{TEST_GAME:'test'},
+  progress:[{field:'player.jumps',within:5,delta:1}]},1);
+assert.equal(delayed.failure.frame,45);
+const saved=JSON.parse(readFileSync(out+'/delayed/failure/plan.json'));
+assert.equal(saved.progress[0].from,40);
+assert.equal(saved.seed,42);
+assert.equal(saved.env.TEST_GAME,'test');
+assert.equal(saved.commands,'@3 why recent 2');
+assert.match(readFileSync(out+'/delayed/failure/native.log','utf8'),/start cmd: why recent 2/);
 const exhausted = search('budget', { budget: 1 }, 1);
 assert.equal(exhausted.attempts.length, 1);
 assert.equal(exhausted.success, undefined);

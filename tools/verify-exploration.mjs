@@ -11,9 +11,9 @@ const runner = fileURLToPath(new URL('./run-cart.mjs', import.meta.url));
 const dirs = process.argv.slice(2);
 if (!dirs.length) throw Error('Expected one or more trusted exploration directories');
 for (const dir of dirs) {
-  const { plan, success, failure, binary } = read(resolve(dir, 'report.json'));
-  if (!binary || !success || failure) throw Error('Expected a passing plan with an explicit executable');
-  const { app, exe, env = {}, seed = 1, commands } = plan;
+  const { plan, success, failure, binary, executable } = read(resolve(dir, 'report.json'));
+  if (!binary || !success || failure || !(plan.exe || executable)) throw Error('Expected a passing plan with a known executable');
+  const { app, exe = executable, env = {}, seed = 1, commands } = plan;
   assert.equal(createHash('sha256').update(readFileSync(exe)).digest('hex'), binary, 'Executable changed');
   const out = resolve(dir, 'rendered');
   mkdirSync(out);

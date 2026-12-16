@@ -5,8 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'no
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { progressFailure } from './progress.mjs';
-import { check, executable, root, failureAt } from './playtest.mjs';
+import { check, executable, root, replayFailure } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan) {
@@ -15,7 +14,7 @@ export async function timeline(plan) {
     'Rebuild with Linux CPU timeline support','UNSUPPORTED');
   const dir=mkdtempSync(join(tmpdir(),'cw-timeline-')), input=join(dir,'input.txt');
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-  Object.assign(env,plan.env,{CW_INPUT:input,CW_SEED:String(plan.seed),CW_TIMELINE:'1',
+  Object.assign(env,plan.env,{CW_INPUT:input,CW_SAVE_FILE:join(dir,'save.bin'),CW_SEED:String(plan.seed),CW_TIMELINE:'1',
     CW_SIMULATE:'1',CW_WORKERS:'0',CW_FRAMES:'2147483647',CW_TRACE_FIELDS:plan.fields.join(' '),
     CW_TRACE_EVENTS:'1',CW_START_CMDS:plan.commands??'',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
     CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',plan.app,'assets')});
@@ -35,7 +34,7 @@ export async function timeline(plan) {
     const timer=setTimeout(()=>child.kill('SIGKILL'),1500);
     try { await exited; } finally { clearTimeout(timer); rmSync(dir,{recursive:true,force:true}); }
   }
-  async function receive(depth,end,start=end,failure,observe,windows) {
+  async function receive(depth,end,start=end,failure,observe,windows,previous) {
     const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
     try {
       for (let frame=start;frame<=end;frame++) {
@@ -46,7 +45,8 @@ export async function timeline(plan) {
           'Timeline out of sync','TIMELINE_STOPPED');
         check(!frame || plan.fields.every(k=>Object.hasOwn(row.state,k)),
           'Missing timeline fields at '+frame,'MISSING_FIELD',{state:row.state});
-        if (frame && windows) failure ??= failureAt(row,plan.assertions) ?? progressFailure(row,plan.progress,windows);
+        if (frame && windows) failure ??= replayFailure(row,plan,windows,previous);
+        previous=row.state;
         if (observe) observe(row);
         if (frame===end) return {...row,failure};
       }
@@ -97,7 +97,7 @@ export async function timeline(plan) {
     try {
       child.stdin.write('push '+frame+'\n');
       const windows=top.windows.slice();
-      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows);
+      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows,top.row.frame?top.row.state:undefined);
       stack.push({row,input:script,windows});
       return row;
     } finally { busy=false; }

@@ -42,6 +42,25 @@ try {
         assert.match(readFileSync(search.compilation.log,'utf8'),/native: configure /);
         if (process.platform==='linux')
           assert.deepEqual(run(true,'explore',path+'/search.json','--timeline').success,search.success);
+        // Introduce a real gameplay bug, search for it, restore the game,
+        // then rebuild against the exact same saved regression plan.
+        const main=join(created.project,'src/main.c');
+        const healthy=readFileSync(main,'utf8');
+        writeFileSync(main,healthy.replace('G.ticks++;','G.ticks += 2;'));
+        save(join(created.project,'broken.json'),{app:created.app,project:'.',goal,
+          limits:[{field:'game.ticks',maxGain:1}],actions:[{frames:5}]});
+        const broken=run(false,'explore',path+'/broken.json','--out',path+'-bug');
+        assert.equal(broken.code,'LIMIT_VIOLATION');
+        const recording=join(dir,path+'-bug',broken.failure.recording);
+        assert.equal(run(true,'diagnose',recording).failure.before,2);
+        const regression=join(recording,'plan.json');
+        assert.equal(run(false,'test',regression).failure.actual,4);
+        writeFileSync(main,healthy);
+        assert.equal(run(true,'test',regression).last.state['game.ticks'],2);
+        const portable=JSON.parse(readFileSync(join(recording,'suite-plan.json')));
+        assert.equal(portable.project,'../..');
+        assert(!('build' in portable || 'exe' in portable));
+        save(join(suite,'ticks.json'),portable);
         const variant={plan:{version:1,project:'.',app:created.app,frames:5},win:goal};
         save(join(created.project,'study.json'),{version:1,seeds:[1,2],
           variants:['A','B'].map(name=>({name,...variant}))});
@@ -54,7 +73,7 @@ try {
         run(true,'test',result.variants[0].replay);
       }
       const verified=run(true,'verify',path,'--all','--out',path+'-verified');
-      assert.equal(verified.trials.length,2);
+      assert.equal(verified.trials.length,template==='empty_2d'?3:2);
       if (process.platform==='linux') {
         const moduleRun=run(true,'dev',created.plan,'--out',path+'-module');
         assert.equal(moduleRun.mode,'module');

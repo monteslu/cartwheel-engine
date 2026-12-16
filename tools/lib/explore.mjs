@@ -1,11 +1,11 @@
 // Bounded search over input sequences. Use --timeline to reuse a single-threaded Linux simulation.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { build, parsePlan } from './playtest.mjs';
+import { build, executable, parsePlan, record } from './playtest.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
@@ -36,21 +36,30 @@ export async function explore(config,directory,useTimeline) {
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
       ![goal, ...(avoid ? [avoid] : [])].every(g => g?.field && Number.isFinite(g.atLeast)) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
-  const tracker=coverageTracker(plan);
+  const limits=plan.limits??[];
+  if (!Array.isArray(limits)) throw Error('Invalid limits');
+  const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
+  const tracker=coverageTracker({...plan,limits:guards});
   const fields = [...new Set([...tracker.fields, goal.field, ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
   const out = resolve(directory);
   const path = name => resolve(out, name);
   const save = (name, value) => writeFileSync(path(name), JSON.stringify(value, null, 2) + '\n');
   const runner = fileURLToPath(new URL('../run-cart.mjs', import.meta.url));
-  const target=plan.project===undefined ? null : parsePlan({
-    version:1,app,project:plan.project,exe:plan.exe,build:plan.build,fields,frames:1,seed,env:plan.env
+  const target=parsePlan({
+    version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
+    build:plan.project?plan.build:plan.build && resolve(plan.build),
+    fields,frames:1,seed,env:plan.env,commands:plan.commands,limits:guards,
+    progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
   },dirname(resolve(config)));
-  const compilation=target && build(target,out);
-  const exe = target?.exe ?? (plan.exe && resolve(plan.exe));
+  const compilation=target.project && build(target,out);
+  const exe = executable(target);
   const time = performance.now();
   let runs = 0, ticks = 0;
   const attempts = [];
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
+  Object.assign(env,{CW_WORKERS:'0',CW_SEED:String(seed),CW_TRACE_EVENTS:'1',
+    CW_SAVE_FILE:path('trial.save'),CW_STATE_TRACE:path('trial.jsonl'),CW_TRACE_FIELDS:fields.join(' ')});
   function script(route) {
     const input = [];
     let frame = start;
@@ -67,7 +76,6 @@ export async function explore(config,directory,useTimeline) {
     tracker.observe(result,row);
     result.last=row;
     if (!result.hit && row.state[goal.field] >= goal.atLeast) result.hit = row;
-    if (avoid && !result.failure && row.state[avoid.field] >= avoid.atLeast) result.failure = row;
   }
 
   let worker, reusedFrames = 0;
@@ -89,20 +97,21 @@ export async function explore(config,directory,useTimeline) {
     else await worker.request({op:'pop'});
     return result;
   }
-  async function play(input, frames, confirm=false) {
+  async function play(input, frames) {
     runs++;
     ticks += frames;
     save('trial.json', input);
-    if (worker && !confirm) {
+    if (worker) {
       try { return await branch(input,frames); }
       catch(e) { save('interrupted.json',{plan,input,frames,error:e.message}); throw e; }
     }
-    const trace = path('trial.jsonl');
+    rmSync(env.CW_SAVE_FILE,{force:true});
+    const trace = env.CW_STATE_TRACE;
     writeFileSync(trace, '');
     const r = spawnSync(process.execPath, [runner, '--host', 'native', '--simulate', '--app', app,
-      ...(exe ? ['--exe', exe] : []), '--frames', String(frames), '--input', path('trial.json'), '--env', JSON.stringify(plan.env ?? {}),
+      '--exe', exe, '--frames', String(frames), '--input', path('trial.json'), '--env', JSON.stringify(plan.env ?? {}),
       ...(plan.commands ? ['--start-cmds', plan.commands] : [])], { timeout: 60000,
-      env: { ...process.env, CW_WORKERS: '0', CW_SEED: String(seed), CW_STATE_TRACE: trace, CW_TRACE_FIELDS: fields.join(' ') } });
+      env });
     if (r.error || r.status !== 0) save('interrupted.json', { plan, input, frames, status: r.status,
       error: r.error?.message || r.stderr.toString().slice(-1500) });
     if (r.error) throw r.error;
@@ -156,15 +165,34 @@ export async function explore(config,directory,useTimeline) {
           i = 0;
         } else i++;
       }
-      const replay = await play(input, row.frame, true);
+      // Confirm through the regular replay driver so the saved recording can
+      // go straight to diagnose, minimize, branch or verify.
+      const dir=path(name);
+      mkdirSync(dir);
+      const assertions=key==='hit'?[{frame:row.frame,field:goal.field,atLeast:goal.atLeast}]:[];
+      const test=parsePlan({...target,frames:row.frame,input,assertions},out);
+      const confirmed=await record(test,dir);
+      runs++;
+      ticks+=row.frame;
+      const replay={};
+      for await (const frame of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,frame);
+      if (key==='failure' ? confirmed.failure?.frame!==row.frame ||
+          confirmed.failure.field!==row.violation.field || confirmed.failure.op!==row.violation.reason
+        : confirmed.failure) throw Error('Regression plan diverged for '+name);
       if (!isDeepStrictEqual(replay[key], row) || (key === 'hit' && replay.failure))
         throw Error('Replay diverged for ' + name);
+      if (test.project) {
+        // This copy is meant for tests/playtests/ in the game repository.
+        // The recording keeps absolute paths for immediate local diagnosis.
+        const {build,exe,...portable}=test;
+        save(name+'/suite-plan.json',{...portable,project:'../..'});
+      }
       save(name + '.json', input);
-      return { ...row, events: input.length, trials, originalEvents: candidate.input.length };
+      return { ...row, recording:name, events: input.length, trials, originalEvents: candidate.input.length };
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');
-    const report = { plan, compilation, binary: exe && createHash('sha256').update(readFileSync(exe)).digest('hex'),
+    const report = { plan, executable:exe, compilation, binary: createHash('sha256').update(readFileSync(exe)).digest('hex'),
       success, failure, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage });
@@ -176,7 +204,7 @@ export async function explore(config,directory,useTimeline) {
   try {
     if (useTimeline) {
       const { timeline } = await import('./timeline.mjs');
-      worker = await timeline({app,exe,fields,seed,build:resolve('build/native'),commands:plan.commands??'',
+      worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
         env:plan.env,input:[],assertions:[],frames:start+depth*Math.max(...actions.map(a=>a.frames))});
       if (start>1) await branch([],start-1);
       reusedFrames-=start-1;

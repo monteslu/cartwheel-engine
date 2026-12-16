@@ -12,6 +12,17 @@ mkdirSync('out',{recursive:true});
 const dir=mkdtempSync(resolve('out/timeline-'));
 const plan=loadPlan('tests/playtests/jump.json');
 const frames=plan.frames;
+const gainPlan={...plan,assertions:[],limits:[{field:'player.jumps',maxGain:0}]};
+const gain=await timeline(gainPlan);
+try {
+  await gain.request({op:'push',frame:167});
+  const jump=await gain.request({op:'push',frame:168});
+  assert.equal(jump.failure.op,'maxGain');
+  assert.equal(jump.failure.before,0);
+  assert.deepEqual(jump.failure,(await reference(gainPlan)).failure);
+  await gain.request({op:'pop'});
+  assert.equal((await gain.request({op:'push',frame:168,input:[]})).failure,undefined);
+} finally { await gain.close(); }
 const progressPlan={...plan,assertions:[],progress:[
   {field:'player.jumps',delta:1,within:127,when:{field:'level.ticks',atLeast:1}}
 ]};

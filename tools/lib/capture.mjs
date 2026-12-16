@@ -11,6 +11,8 @@ export const views=['color','depth','normals','world_normals','velocity','ao','b
 export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const modes=[...new Set(['color',...list.split(',')])];
+  check(!p.commands || p.commands.split(';').filter(Boolean).length<32 || modes.length===1,
+    'Reserve one command slot for diagnostic views','USAGE');
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
   check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
     'Use at least three frames and --post PATH to a PostProcess node','USAGE');
@@ -28,7 +30,7 @@ export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,ve
         CW_TRACE_EVENTS:'1',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
       const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
         '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
-        '--input',join(cpu,'input.json'),...(view==='color'?[]:['--start-cmds','@3 set '+post+' debug_view '+mode]),
+        '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
         '--end-cmds','get '+post+' debug_view;pipeline','--end-out',base+'.passes.jsonl',
         '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
       check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
