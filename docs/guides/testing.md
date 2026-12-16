@@ -374,3 +374,18 @@ simulation against GL and WebGPU at every tick. The cart permits unseeded
 replay, so this checks only the recorded route and fields. The control
 expects all three snags to be clear on tick 85 and must report that only
 the first is clear. Its failing romdev summary is intentional.
+
+### Verify that a seed changes gameplay
+
+Build `arena_game` and run `node tests/arena-replay.mjs` for the CPU check.
+With the dual cart built, run `node tests/arena-replay.mjs --romdev` on
+the same kind of GPU lane as River Canyon. Arena Game requires a seeded
+cart. Both tests use the same diagonal movement, turns and key releases.
+Seed 3 puts a coin on the route at tick 147. Seed 2 produces a miss.
+The rendered test checks the coin positions, score, player, crate,
+controls and timer against native simulation on every tick.
+
+`tools/run-cart.mjs` accepts `--seed N` for native and romdev runs. Use
+an unsigned 32-bit decimal integer. Native programs receive it through
+`CW_SEED` and can read it with `cw_host_seed()`. Arena Game keeps its
+original coin layout for an absent seed, zero or one.

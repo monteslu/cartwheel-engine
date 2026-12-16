@@ -113,7 +113,10 @@ static void game_init(void *user) {
   cw_scene_register_builtin_types();
   G.tree = cw_tree_new();
   cw_set_current_tree(G.tree);
-  cw_rng_seed(&G.rng, 0x5EEDC0DEu);
+  /* Native defaults to no host seed and romdev defaults to 1. Both
+   * keep the original layout. Other seeds select distinct streams. */
+  uint32_t seed = cw_host_seed();
+  cw_rng_seed(&G.rng, 0x5EEDC0DEu ^ (seed ? seed - 1u : 0u));
   cw_node root = cw_tree_root(G.tree);
 
   /* environment, light, camera */
