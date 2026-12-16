@@ -562,7 +562,7 @@ static cw_node rb_shape3(cw_node body, int kind, float x, float y, float z) {
   cw_node_add_child(body, s);
   return s;
 }
-static cw_tree *phys_world3(void) {
+static cw_tree *phys_world3(bool pile) {
   cw_tree *t = cw_tree_new();
   cw_node root = cw_tree_root(t);
   const float walls[5][6] = { { 0, -0.5f, 0, 40, 1, 40 }, { -6, 1, 0, 1, 4, 40 }, { 6, 1, 0, 1, 4, 40 }, { 0, 1, -6, 40, 4, 1 }, { 0, 1, 6, 40, 4, 1 } };
@@ -581,6 +581,19 @@ static cw_tree *phys_world3(void) {
     rb_shape3(c, 2, 0.6f, 1.8f, 0.6f); /* capsules */
     cw_node_add_child(root, c);
   }
+  if (pile) {
+    for (int i = 0; i < 6; i++) {
+      char name[16];
+      snprintf(name, sizeof name, "Cube%d", i);
+      cw_node b = cw_node_new("RigidBody3D", name);
+      cw_node3d_set_position(b, (t3_vec3){ 0.03f * i, 0.6f + i, 0 });
+      rb_shape3(b, 0, 1, 1, 1);
+      cw_node_add_child(root, b);
+    }
+    cw_node area = cw_node_new("Area3D", "Sensor");
+    rb_shape3(area, 0, 3, 4, 3);
+    cw_node_add_child(root, area);
+  }
   return t;
 }
 static rb_run run_phys(bool no_rollback, bool three, bool pile) {
@@ -593,7 +606,7 @@ static rb_run run_phys(bool no_rollback, bool three, bool pile) {
   for (int i = 0; i < 2; i++) {
     cw_net_sim_desc sd = { .latency = 0.07, .jitter = 0.03, .loss = 0.1f, .seed = 20u + (uint64_t)i };
     s[i] = cw_net_session_new(&(cw_net_session_desc){ cw_net_sim_new(cw_net_loopback_endpoint(hub, i ? "p1" : "p0"), &sd), i, 0xAC, 0 });
-    t[i] = three ? phys_world3() : phys_world(pile);
+    t[i] = three ? phys_world3(pile) : phys_world(pile);
     rb[i] = cw_rollback_new(&(cw_rollback_desc){ .session = s[i], .tree = t[i], .players = 2, .input_size = 1, .input_delay = 2,
                                                  .max_prediction = 8, .hash_interval = 5, .dt = DT, .sample_input = rbw_sample,
                                                  .no_rollback = no_rollback });
@@ -631,11 +644,96 @@ static void rollback_physics(bool three, bool pile) {
   rb_run bad = run_phys(true, three, pile);
   CHECK(bad.desyncs > 0);
   cw_info("net rollback (CharacterBody%s%s): %u rollbacks, %u ticks re-simulated, %u hashes compared, %u desyncs; without rollback %u",
-          three ? "3D" : "2D", pile ? " and a pile of RigidBody2D" : "", ok.rollbacks, ok.resim, ok.checked, ok.desyncs, bad.desyncs);
+          three ? "3D" : "2D", pile ? " and a rigid body pile" : "", ok.rollbacks, ok.resim, ok.checked, ok.desyncs, bad.desyncs);
   FOLD(ok);
 }
 static void test_rollback_physics(void) { rollback_physics(false, false); }
-static void test_rollback_physics3d(void) { rollback_physics(true, false); }
+static void rb_sensor_count(cw_node n, const cw_value *args, int count, void *user) {
+  (void)n;
+  (void)args;
+  (void)count;
+  (*(int *)user)++;
+}
+
+static void rollback_sensor3d(void) {
+  cw_tree *t = cw_tree_new();
+  cw_node root = cw_tree_root(t);
+  cw_node floor = cw_node_new("StaticBody3D", "Floor");
+  cw_node mesh = cw_node_new("MeshInstance3D", "Mesh");
+  cw_value plane = { CW_T_ENUM };
+  plane.i = 3;
+  cw_node_set(mesh, "primitive", plane);
+  cw_node_set(mesh, "size", cw_val_vec3(20, 1, 20));
+  cw_node_add_child(floor, mesh);
+  cw_node_set(rb_shape3(floor, 4, 1, 1, 1), "mesh", cw_val_string("../Mesh"));
+  cw_node_add_child(root, floor);
+  cw_node area = cw_node_new("Area3D", "Zone");
+  cw_node3d_set_position(area, (t3_vec3){ 0, 1.5f, 0 });
+  rb_shape3(area, 0, 2, 0.5f, 2);
+  cw_node_add_child(root, area);
+  cw_node body = cw_node_new("RigidBody3D", "Box");
+  cw_node3d_set_position(body, (t3_vec3){ 0, 3, 0 });
+  rb_shape3(body, 0, 1, 1, 1);
+  cw_node_add_child(root, body);
+  cw_node ball = cw_node_new("RigidBody3D", "Ball");
+  cw_node3d_set_position(ball, (t3_vec3){ -3, 4, 0 });
+  rb_shape3(ball, 1, 0.5f, 0.5f, 0.5f);
+  cw_node_add_child(root, ball);
+  cw_node pin = cw_node_new("Joint3D", "Pin");
+  cw_node3d_set_position(pin, (t3_vec3){ -4, 4, 0 });
+  cw_node_set(pin, "node_b", cw_val_string("../Ball"));
+  cw_node_add_child(root, pin);
+  int enters = 0, exits = 0;
+  cw_connect(area, "body_entered", area, NULL, rb_sensor_count, &enters, 0);
+  cw_connect(area, "body_exited", area, NULL, rb_sensor_count, &exits, 0);
+  for (int i = 0; i < 120 && !enters; i++) cw_tree_fixed_update(t, DT);
+  CHECK_EQ_INT(enters, 1);
+  CHECK(cw_area3d_overlaps(area, body));
+  cw_state *start = cw_state_new(), *end = cw_state_new();
+  cw_state_save(start, t);
+  uint64_t uid = cw_node_uid(body);
+  uint32_t expected = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    if (pass) {
+      cw_node_free(pin);
+      cw_node_free(body);
+      cw_state_save(end, t); /* a distinct geometry registry */
+      cw_state_load(start, t);
+      body = cw_node_by_uid(t, uid);
+      CHECK(cw_node_valid(body));
+      CHECK(cw_area3d_overlaps(area, body));
+      cw_state_save(end, t);
+      CHECK_EQ_INT(cw_state_hash(end), cw_state_hash(start));
+      cw_state_free(start); /* The restored floor still needs the mesh bytes. */
+    }
+    enters = exits = 0;
+    for (int i = 0; i < 120; i++) cw_tree_fixed_update(t, DT);
+    CHECK_EQ_INT(enters, 0);
+    CHECK_EQ_INT(exits, 1);
+    CHECK(!cw_area3d_overlaps(area, body));
+    CHECK(fabsf(cw_node3d_position(body).y - 0.5f) < 0.05f);
+    t3_vec3 arm = t3_vec3_sub(cw_node3d_position(ball), (t3_vec3){ -4, 4, 0 });
+    CHECK(fabsf(t3_vec3_length(arm) - 1) < 0.05f);
+    cw_state_save(end, t);
+    if (pass) CHECK_EQ_INT(cw_state_hash(end), expected);
+    else expected = cw_state_hash(end);
+  }
+  cw_state_free(end);
+  cw_tree_free(t);
+}
+
+static void test_rollback_physics3d(void) {
+  int32_t before = b3GetByteCount();
+  rollback_sensor3d();
+  rollback_physics(true, false);
+  rollback_physics(true, true);
+  setenv("CW_TEST_NO_PHYS3D_IMAGE", "1", 1);
+  rb_run old = run_phys(false, true, true);
+  unsetenv("CW_TEST_NO_PHYS3D_IMAGE");
+  CHECK(old.desyncs > 0 || old.hash_a != old.hash_b);
+  cw_info("net rollback, pile without the Box3D image: %u desyncs", old.desyncs);
+  CHECK_EQ_INT(b3GetByteCount(), before);
+}
 static void test_rollback_physics2d_dynamic(void) {
   rollback_physics(false, true);
   /* the control that must fail: the same run restoring only the nodes (what rollback did before Box2D v3.2 snapshots):

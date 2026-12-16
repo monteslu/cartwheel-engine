@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.140.0 (2026-12-16)
+
+### Added
+
+- 3D rollback now captures the Box3D solver, including rigid body velocities, contact caches and Area3D overlaps. Restoring a snapshot reconnects recreated nodes to their bodies and joints and retains triangle mesh geometry. Consecutive snapshots share identical collision geometry. The desync check includes Box3D’s state hash.
+
 ## v0.139.0 (2026-12-16)
 
 ### Added

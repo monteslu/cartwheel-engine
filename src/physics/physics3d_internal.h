@@ -24,6 +24,7 @@ typedef struct cw__joint3 {
 } cw__joint3;
 
 typedef struct cw__world3 {
+  struct cw__geometry3 *geometry, *last_saved; /* borrowed by live shapes, cached for consecutive snapshots */
   b3WorldId id;
   void *tasks; /* cw_box3d_tasks context, released with the world */
   int substeps;
@@ -38,6 +39,7 @@ typedef struct cw__world3 {
   b3BodyId ground; /* static body for joints to "the world" */
 } cw__world3;
 
+void cw__geometry3_release(struct cw__geometry3 *geometry);
 cw__world3 *cw__w3(cw_world3d w);
 cw__body3 *cw__b3(cw_body3d b);
 void cw__joint3_destroy(cw__world3 *w, b3JointId jid);

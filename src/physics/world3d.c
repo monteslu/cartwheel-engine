@@ -108,6 +108,8 @@ void cw_world3d_destroy(cw_world3d wh) {
   cw__world3 *w = cw__w3(wh);
   if (!w) return;
   b3DestroyWorld(w->id); /* destroys bodies, shapes, joints; debug shapes via the callback */
+  cw__geometry3_release(w->geometry);
+  cw__geometry3_release(w->last_saved);
   cw_box3d_tasks_release(w->tasks); /* only after the world: its steps used it */
   cw_pool_free_all(&w->bodies);
   cw_pool_free_all(&w->joints);

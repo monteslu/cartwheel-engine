@@ -129,6 +129,10 @@ void cw__phys2d_state_restored(cw_tree *t);
  * Box2D state hash (host-stable); load restores it and reports whether it did (false: the old pose-push path). */
 uint8_t *cw__phys2d_snapshot_save(cw_tree *t, int *len, uint64_t *hash);
 bool cw__phys2d_snapshot_load(cw_tree *t, const uint8_t *img, int len);
+typedef struct cw__phys3d_image cw__phys3d_image;
+cw__phys3d_image *cw__phys3d_snapshot_save(cw_tree *t, size_t *bytes, uint64_t *hash);
+bool cw__phys3d_snapshot_load(cw_tree *t, const cw__phys3d_image *image);
+void cw__phys3d_snapshot_free(cw__phys3d_image *image);
 void cw__phys3d_state_restored(cw_tree *t);
 
 #endif

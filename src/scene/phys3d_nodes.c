@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "phys_nodes_internal.h"
+#include "../physics/snapshot3d.h"
 
 enum { K_STATIC, K_KINEMATIC, K_RIGID, K_CHARACTER, K_AREA };
 enum { S_BOX, S_SPHERE, S_CAPSULE, S_CONVEX, S_TRIMESH };
@@ -1453,3 +1454,153 @@ void cw__phys3d_state_restored(cw_tree *t) {
   }
 }
 CW_STATIC_ASSERT(sizeof(char3d_snap) - offsetof(char3d_snap, m_floor_body) == CW__CHAR_STATE_NOHASH, "the handle is the unhashed tail");
+
+/* Solver ids survive the restore, scene handles may not. Keep the previous
+ * iteration order and resolve both sides of each overlap by stable node uid. */
+typedef struct p3_object_image {
+  uint64_t uid;
+  cw_body3d body;
+  uint32_t cfg_hash;
+  bool dirty;
+  t3_vec3 pos;
+  t3_quat q;
+  t3_mat4 g;
+  int shapes, pairs, overlap_count;
+} p3_object_image;
+typedef struct p3_joint_image {
+  uint64_t uid;
+  cw_joint3d joint;
+  uint32_t struct_hash, live_hash;
+  bool broken;
+} p3_joint_image;
+typedef struct p3_pair_image { uint64_t uid, count; } p3_pair_image;
+typedef struct p3_dead_image { dead_shape shape; uint64_t uid; } p3_dead_image;
+
+struct cw__phys3d_image {
+  cw__world3_image *solver;
+  cw_body3d ground;
+  int32_t steps;
+  CW_ARRAY(p3_object_image) objects;
+  CW_ARRAY(p3_joint_image) joints;
+  CW_ARRAY(uint64_t) shapes;
+  CW_ARRAY(p3_pair_image) pairs;
+  CW_ARRAY(p3_dead_image) dead;
+};
+
+void cw__phys3d_snapshot_free(cw__phys3d_image *s) {
+  if (!s) return;
+  cw__world3_image_free(s->solver);
+  cw_array_free(&s->objects);
+  cw_array_free(&s->joints);
+  cw_array_free(&s->shapes);
+  cw_array_free(&s->pairs);
+  cw_array_free(&s->dead);
+  cw_free(s);
+}
+
+cw__phys3d_image *cw__phys3d_snapshot_save(cw_tree *t, size_t *bytes, uint64_t *hash) {
+  *bytes = *hash = 0;
+  p3w *W = cw_tree_slot(t, "physics3d");
+  if (!W || !cw_world3d_valid(W->world) || getenv("CW_TEST_NO_PHYS3D_IMAGE")) return NULL;
+  cw__phys3d_image *s = cw_calloc(1, sizeof *s, CW_MEM_PHYSICS);
+  s->solver = cw__world3_save(W->world, bytes, hash);
+  s->ground = W->ground;
+  s->steps = W->steps;
+  for (int i = 0; i < W->objects.count; i++) {
+    cw_node n = W->objects.data[i];
+    co3d *c = cw_node_data_t(n, co_t);
+    p3_object_image o = { cw_node_uid(n), c->body, c->cfg_hash, c->dirty, c->synced_pos, c->synced_q,
+                          c->synced_g, c->shapes.count, 0, c->overlap_count };
+    for (int k = 0; k < c->shapes.count; k++) cw_array_push(&s->shapes, c->shapes.data[k]);
+    for (int k = 0; k < c->pairs.count; k++) {
+      if (!cw_map_live(&c->pairs, k)) continue;
+      p3_pair_image pair = { cw_node_uid(node_by_id(c->pairs.keys[k])), c->pairs.vals[k] };
+      cw_array_push(&s->pairs, pair);
+      o.pairs++;
+    }
+    cw_array_push(&s->objects, o);
+  }
+  for (int i = 0; i < W->joints.count; i++) {
+    cw_node n = W->joints.data[i];
+    joint3d *j = cw_node_data_t(n, joint_t);
+    p3_joint_image joint = { cw_node_uid(n), j->joint, j->struct_hash, j->live_hash, j->broken };
+    cw_array_push(&s->joints, joint);
+  }
+  for (int i = 0; i < W->dead.count; i++) {
+    dead_shape d = W->dead.data[i];
+    p3_dead_image dead = { d, cw_node_uid(owner_of_shape(W, (cw_shape3d){ d.shape })) };
+    cw_array_push(&s->dead, dead);
+  }
+#define STORED(a) ((size_t)(a).cap * sizeof *(a).data)
+  *bytes += sizeof *s + STORED(s->objects) + STORED(s->joints) + STORED(s->shapes) + STORED(s->pairs) + STORED(s->dead);
+#undef STORED
+  return s;
+}
+
+bool cw__phys3d_snapshot_load(cw_tree *t, const cw__phys3d_image *s) {
+  p3w *W = cw_tree_slot(t, "physics3d");
+  if (!W || !cw__world3_restore(W->world, s->solver)) return false;
+  cw_map_free(&W->shape_owner);
+  cw_map_free(&W->body_owner);
+  cw_map_free(&W->joint_owner);
+  cw_array_clear(&W->objects);
+  cw_array_clear(&W->joints);
+  cw_array_clear(&W->dead);
+  cw_array_clear(&W->sigs);
+  W->steps = s->steps;
+  W->ground = s->ground;
+  int shape = 0, pair = 0;
+  for (int i = 0; i < s->objects.count; i++) {
+    const p3_object_image *o = &s->objects.data[i];
+    cw_node n = cw_node_by_uid(t, o->uid);
+    co3d *c = cw_node_data_t(n, co_t);
+    if (!c) {
+      shape += o->shapes;
+      pair += o->pairs;
+      continue;
+    }
+    cw_array_push(&W->objects, n);
+    c->body = o->body;
+    if (c->body.id) cw_map_set(&W->body_owner, c->body.id, n.id);
+    /* Restored meshes now borrow the solver image's geometry. */
+    for (int k = 0; k < c->meshes.count; k++) cw_mesh3d_destroy((cw_mesh3d){ c->meshes.data[k] });
+    cw_array_clear(&c->meshes);
+    cw_array_clear(&c->shapes);
+    for (int k = 0; k < o->shapes; k++) {
+      uint64_t id = s->shapes.data[shape++];
+      cw_array_push(&c->shapes, id);
+      cw_map_set(&W->shape_owner, id, n.id);
+    }
+    c->cfg_hash = o->cfg_hash;
+    c->dirty = o->dirty;
+    c->synced_pos = o->pos;
+    c->synced_q = o->q;
+    c->synced_g = o->g;
+    c->overlap_count = o->overlap_count;
+    cw_map_free(&c->pairs);
+    for (int k = 0; k < o->pairs; k++) {
+      p3_pair_image p = s->pairs.data[pair++];
+      cw_node other = cw_node_by_uid(t, p.uid);
+      if (cw_node_valid(other)) cw_map_set(&c->pairs, other.id, p.count);
+    }
+  }
+  for (int i = 0; i < s->joints.count; i++) {
+    p3_joint_image o = s->joints.data[i];
+    cw_node n = cw_node_by_uid(t, o.uid);
+    joint3d *j = cw_node_data_t(n, joint_t);
+    if (!j) continue;
+    cw_array_push(&W->joints, n);
+    j->joint = o.joint;
+    j->struct_hash = o.struct_hash;
+    j->live_hash = o.live_hash;
+    j->broken = o.broken;
+    if (j->joint.id) cw_map_set(&W->joint_owner, j->joint.id, n.id);
+  }
+  for (int i = 0; i < s->dead.count; i++) {
+    p3_dead_image d = s->dead.data[i];
+    cw_array_push(&W->dead, d.shape);
+    cw_node n = cw_node_by_uid(t, d.uid);
+    if (cw_node_valid(n)) cw_map_set(&W->shape_owner, d.shape.shape, n.id);
+  }
+  return true;
+}
