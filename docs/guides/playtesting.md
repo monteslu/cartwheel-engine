@@ -205,6 +205,54 @@ Minimization tries up to 128 deletions or groups of deletions, preserving
 the first failure, frame, tick and all selected state at that frame.
 Include progress fields to avoid finding an unrelated failure in a menu.
 
+### Explain a failure with a passing run
+
+Use two recordings of the same binary, mode and plan. Only their inputs
+may differ. For the jump example above, run the following commands.
+
+```sh
+./cw explain out/jump/miss --against out/jump/original --out out/jump/explained
+./cw replay out/jump/explained
+```
+
+The passing run adds a press at frame 168 and a release at 190. The
+press alone satisfies every check in this plan. Removing it brings back
+the failed assertion. Look for `player.jumps` changing from 0 to 1 in
+`firstDifference.fields` and the ground jump decision in `history.edited`.
+The engine event counter starts at zero, so an event at 167 belongs to
+input frame 168.
+
+The command replays both originals, tries removing groups of input edits,
+then removes one edit at a time. An edit replaces a whole frame record.
+A null `after` deletes that record and lets the preceding held input
+continue. An explicit record with empty keys releases them. Every trial
+runs through the end of the plan, including checks after the first failure.
+The command replays the resulting plan again to confirm its state trace.
+
+- `complete` means every remaining edit was individually tested and removing
+  any one caused a failure. Other combinations may also work. If the
+  search budget runs out first, the passing plan is still verified. Use
+  `--trials N` to limit the search to 1–64 simulations (default 64).
+  Replaying the originals and confirming the result are separate checks.
+- `controls` gives the first failure seen when each tested edit was removed.
+  Check whether a later requirement needed the edit.
+- `onsets` gives the first observed difference per field up to the original
+  failure. These observations depend on the fields you record. They cannot
+  establish which line of game code caused a bug.
+- `history` includes up to 24 recent events per run, with counts for omitted
+  or evicted events. The command retries at the failure frame when a long
+  recording has evicted earlier events.
+
+On Linux, add `--timeline` for executable recordings to reuse a checkpoint
+before the first changed input. The engine checks both original traces
+against the checkpoint worker before trying edits. It still confirms
+the final plan in fresh processes. For short searches the extra checkpoint
+checks can cost more than replaying each trial from the start.
+
+Read `explanation.json` for the full edit, control and onset lists. The
+CLI prints the first 16 entries of each. Keep the original failed plan
+as a regression test if the game should have accepted the original input.
+
 ### Plan format
 
 Use [the jump plan](repo:tests/playtests/jump.json) as a starting point.

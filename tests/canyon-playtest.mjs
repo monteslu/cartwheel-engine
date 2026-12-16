@@ -47,6 +47,33 @@ for await (const {frame,state:s} of snapshots(trace)) {
 assert.equal(end,2235);
 console.log('River Canyon passed idle, tap, hold, replay, lap, reload and 120-tick restore checks.');
 
+if (!rendered) {
+  // Insert an early release during the final hold. The assertion comes
+  // dozens of frames later, and the remaining 752 frames must still pass.
+  const {artifact,openRun,parsePlan,record}=await import('../tools/lib/playtest.mjs');
+  const {explain}=await import('../tools/lib/explain.mjs');
+  const plan=parsePlan({version:1,app:'river_canyon',frames:2100,input:events,
+    fields:['canyon.clear_held','canyon.reachable','canyon.nearby','canyon.floating'],
+    assertions:[{frame:85,field:'canyon.cleared',equals:1},{frame:652,field:'canyon.cleared',equals:3},
+      {frame:1348,field:'canyon.cleared',equals:7},{frame:2100,field:'canyon.laps',atLeast:1}]},root);
+  const good=await record(plan,artifact());
+  assert(!good.failure);
+  const input=[...events.slice(0,5),{frame:1280,keys:[]},events[5]];
+  const bad=await record({...plan,input},artifact());
+  assert.equal(bad.failure?.frame,1348);
+  const why=await explain(openRun(bad.dir),openRun(good.dir),artifact());
+  assert(why.complete);
+  assert.deepEqual(why.edits,[{frame:1280,before:{frame:1280,keys:[]},after:null}]);
+  assert.deepEqual(why.controls,[{without:1280,failure:bad.failure}]);
+  assert.equal(why.firstDifference.frame,1280);
+  assert.deepEqual(why.firstDifference.fields,{'canyon.clear_held':[0,1]});
+  assert.equal(why.observation.state['canyon.reachable'],4);
+  assert(why.history.failed.events.some(e=>e.detail==='in range without held input'));
+  assert(why.history.edited.events.some(e=>e.detail==='cleared while in range'));
+  assert.equal(why.onsets.find(o=>o.field==='canyon.cleared').frame,1348);
+  console.log('River Canyon explained the early release',why.firstDifference,why.report);
+}
+
 if (rendered) {
   const { checkReplays } = await import('./canyon-romdev.mjs');
   await checkReplays(root,out);

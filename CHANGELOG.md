@@ -6,6 +6,13 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.141.0 (2026-12-16)
+
+### Added
+
+- `cw explain FAILED_RUN --against PASSING_RUN` isolates input edits that make a recorded test pass, checks the effect of removing each retained edit within a trial budget, and saves a verified replay alongside `explanation.json`. Linux executable recordings can reuse a checkpoint with `--timeline`.
+- River Canyon exposes `canyon.clear_held`, `canyon.reachable` and snag decisions so a replay can distinguish early releases from missed interaction windows.
+
 ## v0.140.0 (2026-12-16)
 
 ### Added

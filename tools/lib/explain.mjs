@@ -1,0 +1,164 @@
+// Intervene on whole input records. Removing a record continues the prior
+// held state, which is different from sending an empty record to release it.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { isDeepStrictEqual as equal } from 'node:util';
+import { hashRow, timeline } from './timeline.mjs';
+import { snapshots } from '../state-trace.mjs';
+import { check, openRun, read, record, trimPlan } from './playtest.mjs';
+
+function changes(p,q) {
+  const map = plan => new Map(plan.input.filter(e=>e.frame<=plan.frames).map(e=>[e.frame,e]));
+  const a=map(p), b=map(q);
+  return [...new Set([...a.keys(),...b.keys()])].sort((x,y)=>x-y)
+    .filter(frame=>!equal(a.get(frame),b.get(frame)))
+    .map(frame=>({frame,before:a.get(frame)??null,after:b.get(frame)??null}));
+}
+function apply(p,edits) {
+  const entries=new Map(p.input.map(e=>[e.frame,e]));
+  for(const {frame,after} of edits) {
+    if(after) entries.set(frame,after);
+    else entries.delete(frame);
+  }
+  return {...p,input:[...entries.values()].sort((a,b)=>a.frame-b.frame)};
+}
+
+// Stream the two traces so a delayed effect can be distinguished from
+// the first observed difference, even if the field later converges again.
+async function differences(a,b,through) {
+  const right=snapshots(b);
+  const seen=new Set(), onsets=[];
+  let firstDifference;
+  try {
+    for await(const left of snapshots(a)) {
+      const {value:row}=await right.next();
+      const tick=[left.tick,row.tick];
+      const fields=Object.keys(left.state).filter(k=>!seen.has(k) && !equal(left.state[k],row.state[k]));
+      if(!firstDifference && (fields.length || left.tick!==row.tick))
+        firstDifference={frame:left.frame,tick,fields:Object.fromEntries(fields.map(k=>[k,[left.state[k],row.state[k]]]))};
+      for(const field of fields) {
+        seen.add(field);
+        onsets.push({frame:left.frame,tick,field,before:left.state[field],after:row.state[field]});
+      }
+      if(left.frame===through) return {firstDifference,onsets,observation:row};
+    }
+  } finally { await right.return(); }
+  throw Error('Incomplete failure trace');
+}
+
+function context(dir,first,last) {
+  const {events,evicted}=read(join(dir,'events.json'));
+  // Input events use the engine's zero-based frame counter.
+  const nearby=events.filter(e=>e.frame>=first-1 && e.frame<last);
+  return {events:nearby.slice(-24),omitted:Math.max(0,nearby.length-24),evicted};
+}
+
+async function reduce(edits,budget,test) {
+  // Coarse deletions, then restart the single-edit sweep after each
+  // improvement. Only the final unchanged sweep proves local necessity.
+  let trials=0, complete=false;
+  const controls=[];
+  for(let width=Math.ceil(edits.length/2);;width=Math.ceil(width/2)) {
+    let i=0;
+    while(i<edits.length && trials<budget) {
+      const candidate=edits.slice(0,i).concat(edits.slice(i+width));
+      const trial=await test(candidate);
+      trials++;
+      if(!trial.failure) {
+        edits=candidate;
+        controls.length=0;
+        if(width===1) i=0;
+      } else {
+        if(width===1) controls.push({without:edits[i].frame,failure:trial.failure});
+        i+=width;
+      }
+    }
+    if(width===1 || trials>=budget) {
+      complete=controls.length===edits.length;
+      break;
+    }
+  }
+  return {edits,controls,trials,complete};
+}
+
+async function checkpointSearch(failed,passing,changes,budget) {
+  check(!failed.report.mode,'Timeline requires executable recordings','UNSUPPORTED');
+  const p=failed.plan, prefix=changes[0].frame-1;
+  const worker=await timeline(p);
+  try {
+    const history=createHash('sha256');
+    if(prefix) await worker.request({op:'push',frame:prefix},row=>hashRow(history,row));
+    async function trial(plan,reference) {
+      const input=plan.input.filter(e=>e.frame>prefix && e.frame<=p.frames);
+      const trace=reference && history.copy();
+      const r=await worker.request({op:'push',frame:p.frames,input},trace && (row=>hashRow(trace,row)));
+      await worker.request({op:'pop'});
+      if(reference) {
+        const expected=createHash('sha256');
+        for await(const row of snapshots(reference.trace)) hashRow(expected,row);
+        check(trace.digest('hex')===expected.digest('hex') && equal(r.failure,reference.report.failure),
+          'Checkpoint disagrees with recording','DIVERGED',{run:reference.dir});
+      }
+      return r;
+    }
+    await trial(p,failed);
+    await trial(passing.plan,passing);
+    const result=await reduce(changes,budget,edits=>trial(apply(p,edits)));
+    return {...result,prefix};
+  } finally { await worker.close(); }
+}
+
+export async function explain(failed,passing,dir,{budget=64,fast=false}={}) {
+  const {failure}=failed.report;
+  check(failure,'Specify a failed recording first','NO_FAILURE');
+  check(!passing.report.failure,'The comparison recording must pass','NO_PASS');
+  const p=failed.plan, q=passing.plan;
+  check(failed.report.binary===passing.report.binary && failed.report.mode===passing.report.mode &&
+    equal({...p,input:[]},{...q,input:[]}),
+    'Use the same binary, mode and plan with only input changes','INCOMPATIBLE_RUNS');
+  const all=changes(p,q);
+  const initial=all.length;
+  check(initial,'No input changes in the recorded frames','NO_CHANGES');
+  async function temporary(plan,reference,prefix) {
+    const tmp=mkdtempSync(join(dir,'trial-'));
+    try { return await record(plan,tmp,{reference,prefix}); }
+    finally { rmSync(tmp,{recursive:true,force:true}); }
+  }
+  for(const run of [failed,passing]) {
+    const replay=await temporary(run.plan,run,undefined);
+    check(replay.comparison.match && equal(replay.failure,run.report.failure),
+      'Could not reproduce the original trace and verdict','DIVERGED',{run:run.dir,comparison:replay.comparison});
+  }
+
+  const {edits,controls,trials,complete,prefix}=fast
+    ? await checkpointSearch(failed,passing,all,budget)
+    : await reduce(all,budget,edits=>temporary(apply(p,edits),failed,0));
+  check(edits.length,'The original failure disappeared without edits','DIVERGED');
+  const plan=apply(p,edits);
+  const repaired=await record(plan,dir,{reference:failed,prefix:0});
+  check(!repaired.failure,'The edited run failed on confirmation','DIVERGED',{failure:repaired.failure});
+  const verified=await temporary(plan,openRun(dir),undefined);
+  check(verified.comparison.match && !verified.failure,'Edited trace is unstable','DIVERGED',{comparison:verified.comparison});
+  const edited=openRun(dir);
+  const {firstDifference,onsets,observation}=await differences(failed.trace,edited.trace,failure.frame);
+  check(firstDifference && firstDifference.frame>=edits[0].frame,
+    'State changes do not follow the edited inputs','DIVERGED',{firstDifference});
+  async function history(run) {
+    const recent=context(run.dir,edits[0].frame,failure.frame);
+    if(!recent.evicted || failure.frame===p.frames) return recent;
+    // A long tail can evict the decision. Stop at the failure to recover it.
+    const tmp=mkdtempSync(join(dir,'history-'));
+    try {
+      const r=await record(trimPlan(run.plan,failure.frame),tmp,{reference:run,prefix:failure.frame});
+      check(r.comparison.match,'History replay diverged','DIVERGED',{comparison:r.comparison});
+      return context(tmp,edits[0].frame,failure.frame);
+    } finally { rmSync(tmp,{recursive:true,force:true}); }
+  }
+  const result={version:1,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
+    initial,retained:edits.length,trials,budget,complete,prefix,edits,controls,firstDifference,
+    onsets,observation,history:{failed:await history(failed),edited:await history(edited)}};
+  const report=join(dir,'explanation.json');
+  writeFileSync(report,JSON.stringify(result,null,2)+'\n');
+  return {...result,report,onsets:onsets.slice(0,16),edits:edits.slice(0,16),controls:controls.slice(0,16)};
+}

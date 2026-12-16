@@ -497,6 +497,13 @@ contains each input and trace plus a report of completion frames and
 missing bits. A final mask missing any requested bit fails the command.
 Use a dedicated directory because the next run replaces those files.
 
+The native `node tests/canyon-playtest.mjs` test also inserts a release
+at frame 1280 and uses [cw explain](guide:playtesting) to compare the two
+recordings. The first change is `canyon.clear_held`. When the third snag
+comes within reach at frame 1348, `canyon.reachable` has bit 4 set in
+both runs. Only the run still holding the key changes `canyon.cleared`
+from 3 to 7. The decision history records both outcomes.
+
 This works for a single key on a route the game follows unaided. It does
 not plan movement or infer prompts from pixels. If an interaction changes
 the route, the idle timings may stop matching. Inspect the missing bits

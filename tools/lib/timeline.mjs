@@ -171,6 +171,6 @@ export async function simulate(plan,cases,jobs,dir) {
   return summary;
 }
 
-function hashRow(hash,{frame,tick,state}) {
+export function hashRow(hash,{frame,tick,state}) {
   hash.update(JSON.stringify([frame,tick,state])+'\n');
 }

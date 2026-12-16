@@ -78,6 +78,43 @@ assert.equal(bad.code,'ASSERTION_FAILED');
 assert.equal(bad.comparison.frames,167);
 assert.deepEqual(bad.failure,{field:'player.jumps',frame:168,tick:168,op:'equals',expected:1,actual:0});
 assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
+assert.equal(run(false,'explain',bad.dir).code,'USAGE');
+assert.equal(run(false,'explain',good.dir,'--against',good.dir).code,'NO_FAILURE');
+assert.equal(run(false,'explain',bad.dir,'--against',bad.dir).code,'NO_PASS');
+const why=run(true,'explain',bad.dir,'--against',good.dir);
+assert.equal(why.initial,2);
+assert.equal(why.retained,1);
+assert(why.complete);
+assert.deepEqual(why.edits,[{frame:168,before:null,after:{frame:168,buttons:['south'],axes:{ly:-1}}}]);
+assert.deepEqual(why.controls,[{without:168,failure:bad.failure}]);
+assert.deepEqual(why.firstDifference.fields,{'player.jumps':[0,1]});
+assert.equal(why.onsets[0].frame,168);
+assert(why.history.edited.events.some(e=>e.detail==='ground jump'));
+assert.equal(run(true,'replay',why.dir).comparison.frames,200);
+const jumpPlan=JSON.parse(readFileSync(join(good.dir,'plan.json')));
+const mismatch=run(true,'run',save('seed.json',{...jumpPlan,seed:8}));
+assert.equal(run(false,'explain',bad.dir,'--against',mismatch.dir).code,'INCOMPATIBLE_RUNS');
+// Jumping one frame early must be removed as well as restoring the missing input.
+const early=run(false,'branch',good.dir,'166',save('early.json',[{frame:167,buttons:['south']}]));
+const both=run(true,'explain',early.dir,'--against',good.dir);
+assert(both.complete);
+assert.deepEqual(both.edits.map(e=>e.frame),[167,168]);
+assert.equal(both.edits[0].after,null);
+assert.deepEqual(both.controls.map(c=>c.failure.frame),[167,168]);
+assert.equal(both.firstDifference.frame,167);
+if(process.platform==='linux') {
+  const fast=run(true,'explain',early.dir,'--against',good.dir,'--timeline');
+  assert.equal(fast.prefix,166);
+  for(const key of ['edits','controls','onsets','firstDifference','observation','trials','complete'])
+    assert.deepEqual(fast[key],both[key]);
+}
+const partial=run(true,'explain',early.dir,'--against',good.dir,'--trials','1');
+assert(!partial.complete);
+assert.equal(partial.trials,1);
+assert.equal(run(true,'replay',partial.dir).comparison.frames,200);
+assert.equal(run(false,'explain',early.dir,'--against',good.dir,'--trials','0').code,'USAGE');
+assert.equal(run(false,'explain',early.dir,'--against',good.dir,'--trials','65').code,'USAGE');
+assert.equal(run(false,'diagnose',early.dir,'--trials','1').code,'USAGE');
 const reduced=run(true,'minimize',bad.dir);
 assert(reduced.retained>0 && reduced.retained<reduced.initial);
 assert.deepEqual(run(false,'run',reduced.plan).failure,bad.failure);
@@ -95,7 +132,7 @@ assert.match(compilerDiagnostics("main.c:5:14: error: did you mean 'cw_tick'?")[
 writeFileSync(join(good.dir,'trace.jsonl'),'');
 assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
-console.log('ok   cw build, playback, branching, diagnostics, reduction, assertions and artifact checks');
+console.log('ok   cw build, playback, branching, input explanations, diagnostics, reduction, assertions and artifact checks');
 
 function pattern(file,fn) {
   const pixels=new Uint8Array(64*32*4);

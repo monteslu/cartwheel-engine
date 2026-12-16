@@ -14,7 +14,7 @@ static uint8_t bank_save[256];
 static cw_save_store store;
 static uint32_t cleared, floating, touches, restore_ticks;
 static float contact, flow_bend;
-static uint32_t nearby;
+static uint32_t nearby, reachable, clear_held;
 static cw_node pieces[PIECES];
 static V anchors[SNAGS], fragments[PIECES], kick[PIECES];
 static float angle[PIECES];
@@ -107,6 +107,8 @@ static void bank_init(void) {
   cw_node3d_set_object(n,&mesh->base);
   t3_release(mesh);
   cw_debug_u32("canyon.nearby",&nearby);
+  cw_debug_u32("canyon.reachable",&reachable);
+  cw_debug_u32("canyon.clear_held",&clear_held);
   cw_debug_u32("canyon.cleared",&cleared);
   cw_debug_u32("canyon.floating",&floating);
   cw_debug_u32("canyon.touches",&touches);
@@ -166,7 +168,9 @@ static void rush_tick(float dt) {
 }
 
 static void bank_tick(float dt,double time) {
-  nearby=0;
+  uint32_t previous_reach=reachable;
+  nearby=reachable=0;
+  clear_held=cw_action_pressed(0,clear_snag);
   if (cw_action_pressed(0,restore_bank)) {
     if (++restore_ticks==120) {
       cleared=0;
@@ -180,7 +184,14 @@ static void bank_tick(float dt,double time) {
     if (cleared & (1u<<i)) continue;
     if (sub>=.5f) continue;
     float distance2=x*x+z*z;
-    if (distance2<2.8f*2.8f && cw_action_pressed(0,clear_snag)) {
+    bool in_range=distance2<2.8f*2.8f;
+    if (in_range) {
+      reachable|=1u<<i;
+      if (!clear_held && !(previous_reach & (1u<<i)))
+        cw_debug_note("decision",0,"clear_snag","in range without held input");
+    }
+    if (in_range && clear_held) {
+      cw_debug_note("decision",0,"clear_snag","cleared while in range");
       cleared|=1u<<i;
       floating|=3u<<(2*i);
       kick[2*i]=XYZ(-1.15f,1.4f,0);

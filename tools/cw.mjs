@@ -7,7 +7,7 @@ import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
+  inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 const version = 1;
@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -44,9 +44,11 @@ async function main() {
   check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
-  check(command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires balance, optimize, publish or package verification','USAGE');
-  check(command==='explore' || !values.timeline, '--timeline requires explore','USAGE');
+  check(command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires explain, balance, optimize, publish or package verification','USAGE');
+  check(values.trials===undefined || (command==='explain' && /^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(values.trials)),
+    'Use --trials 1..64 with explain','USAGE');
+  check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
@@ -55,6 +57,7 @@ async function main() {
     plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
     backend:'native-cpu',
     dev:{usage:'[--stdio]',platform:'linux',host:'cwhot',process:'fresh'},
+    explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline]',maxTrials:64},
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
@@ -132,6 +135,12 @@ async function main() {
   if (command==='timeline') {
     await (await import('./lib/timeline.mjs')).drive(p);
     return;
+  }
+  if (command==='explain') {
+    check(values.against,'Specify --against PASSING_RUN','USAGE');
+    const passing=openRun(resolve(values.against));
+    dir=artifact(values.out);
+    return await (await import('./lib/explain.mjs')).explain(original,passing,dir,{budget:Number(values.trials??64),fast:values.timeline});
   }
   if (command==='minimize') {
     dir=artifact(values.out);

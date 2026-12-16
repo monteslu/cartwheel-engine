@@ -27,6 +27,9 @@ with `./cw verify out/second --against out/first` before publishing.
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
+[Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
+with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a
+replayable plan and the first frame each observed field changed.
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
