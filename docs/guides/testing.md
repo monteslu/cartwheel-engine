@@ -323,3 +323,28 @@ Gates read state by name, so name it for the reader:
 `node tests/gate.mjs --cpu [gate ...]` runs the native host on Mesa's software renderer, takes no GPU suite lock and never touches a GPU, so it does not queue behind other suites. It runs only gates with an `expect` block (their named state is the check; frames are not compared across hosts), each with its control that must fail; gates without `expect` are listed as skipped. Use it for simulation checks (a controller, a physics course, a soak's state). A rendering gate still needs the GPU legs.
 
 A new 3D app with no program table draws nothing for the states it lacks: the engine logs an error naming `node tools/programs.mjs <app>`, and `CW_PROGRAMS_STRICT=1` makes the app exit with status 4 on the first one (`tests/programs-loud.mjs`). A regenerated table whose WebGPU program the WGSL compiler (Tint, inside Dawn) rejects stops `tools/programs.mjs` with the state and the compiler's message: the captures run on a mock GPU that accepts anything, so each WebGPU program is compiled on Mesa's software Vulkan (lavapipe) as a host would (`tests/programs-wgsl.mjs`, with a syntax error and an unlinkable pipeline as the controls that must fail). A build whose `deps/` is off `scripts/deps.lock` stops before compiling and names the fix (`scripts/lib/check-deps.sh`; `CW_SKIP_DEPS_CHECK=1` skips it).
+
+## Finding a hold duration from a replay
+
+For a game that shows a prompt before an interaction is in reach, expose
+two integer debug fields. Set a bit in the first when a prompt appears
+and the matching bit in the second when that objective is complete.
+Choose a target from the low 31 bits. For example, River Canyon has three
+snags with bits 1, 2 and 4. The target 7 requires all three.
+
+```sh
+node tools/learn-holds.mjs river_canyon 2100 canyon.nearby canyon.cleared 7 e out/canyon-plan
+```
+
+The tool runs the native simulation without drawing. It records an idle
+run, tries one tap per observed window and retries with holds if needed.
+It trims releases to the successful frames, removes redundant holds and
+checks the resulting replay from the beginning. The output directory
+contains each input and trace plus a report of completion frames and
+missing bits. A final mask missing any requested bit fails the command.
+Use a dedicated directory because the next run replaces those files.
+
+This works for a single key on a route the game follows unaided. It does
+not plan movement or infer prompts from pixels. If an interaction changes
+the route, the idle timings may stop matching. Inspect the missing bits
+and the trace before changing the test.

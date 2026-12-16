@@ -5847,6 +5847,17 @@
     "note": "the GPU noise ports agree with cw_noise on every host and backend (difference rows of noise_demo); control: another seed on the GPU must fail"
   },
   {
+    "name": "river-canyon-break",
+    "app": "river_canyon",
+    "frames": 106,
+    "input": "canyon-break.json",
+    "controlInput": "canyon-pass.json",
+    "fields": ["canyon.cleared", "canyon.floating", "canyon.touches", "canyon.push", "canyon.fragment", "canyon.flow_bend", "canyon.eye"],
+    "expect": {"canyon.cleared": 1, "canyon.floating": 3, "canyon.touches": 1},
+    "note": "Swim through the rushes and split the first snag. The same approach underwater passes beneath it.",
+    "webgpu": {"hosts": ["native", "chromium"], "vsGl": 0.01}
+  },
+  {
     "name": "river-canyon-light",
     "app": "river_canyon",
     "frames": 100,
