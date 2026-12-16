@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', visual:'MANIFEST', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -29,12 +29,13 @@ async function main() {
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
-  check(!values.out || !['capabilities','docs','inspect','timeline','probe'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['capabilities','docs','inspect','timeline','probe','visual'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='simulate' || (!values.jobs && !values.cases),'--jobs and --cases require simulate','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
     backend:'native-cpu',capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+  if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));

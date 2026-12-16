@@ -7,6 +7,7 @@
  * LOD gate measures in pixels.
  *
  * Switches (cw_test_env, read at the build on tick 2; the scene is built then):
+ *   PL_MESHLETS 1: use variable meshlets in WebGPU triangle culling
  *   PL_CHUNKS  0: the walls as plain procedural meshes (the reference); 1 (default): chunked (cw_mesh3d_set_procedural_lod)
  *   PL_CHUNK   triangles a chunk (default 8192)
  *   PL_VIS     0: no VisibilityManager (default 1)
@@ -155,6 +156,7 @@ static void drop_exec(cw_pass_ctx *ctx, void *u) {
 }
 
 static void build(void) {
+  cw_pipeline_settings(cw_pipeline_of(tree))->meshlet_culling = env_i("PL_MESHLETS", 0) != 0;
   flat = cw_test_env("PL_SHADE") && !strcmp(cw_test_env("PL_SHADE"), "flat");
   cw_node root = cw_tree_root(tree);
   world = cw_node_new("Node3D", "World");

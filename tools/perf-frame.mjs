@@ -422,8 +422,8 @@ async function runChromium(app, gpu, BUILD, mode) {
     const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
     const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
     result.frames = frames;
-    result.wall = { avg: r2(avg(intervals)), p50: r2(pct(intervals, 0.5)), p95: r2(pct(intervals, 0.95)), max: r2(Math.max(...intervals)) };
-    result.frame_cpu = { avg: r2(avg(cpu)), p50: r2(pct(cpu, 0.5)), p95: r2(pct(cpu, 0.95)) };
+    result.wall = { avg: r2(avg(intervals)), p50: r2(pct(intervals, 0.5)), p95: r2(pct(intervals, 0.95)), p99: r2(pct(intervals, 0.99)), max: r2(Math.max(...intervals)) };
+    result.frame_cpu = { avg: r2(avg(cpu)), p50: r2(pct(cpu, 0.5)), p95: r2(pct(cpu, 0.95)), p99: r2(pct(cpu, 0.99)) };
     result.perf = perfReply;
     if (gpu === 'webgpu') {
       const g = P.gpu;
@@ -461,6 +461,7 @@ function row(r) {
   const a = (k) => (p[k] ? r2(p[k].avg) : null);
   const wall = r.host === 'native' ? a('frame') : r.wall && r.wall.avg;
   return { app: r.app.replace(/_auto$/, ''), host: r.host, gpu: r.gpu, build: r.build, wall, p95: r.host === 'native' ? (p.frame ? r2(p.frame.p95) : null) : r.wall && r.wall.p95,
+    p99: r.host === 'native' ? (p.frame?.p99 != null ? r2(p.frame.p99) : null) : r.wall?.p99,
     frame_cpu: r.frame_cpu ? r.frame_cpu.avg : null, input: a('input'), sim: a('sim'), update: a('update'), render: a('render'),
     present: a('present'), audio: a('audio'), gpu_ms: r.gpu_ms != null ? r2(r.gpu_ms) : null, draws: p.draw_calls ?? null, tris: p.triangles ?? null };
 }
@@ -486,7 +487,7 @@ for (const app of APPS)
           }
 
 const rows = results.filter((r) => !r.error && r.mode === 'clean').map(row);
-const cols = ['app', 'host', 'gpu', 'build', 'wall', 'p95', 'frame_cpu', 'input', 'sim', 'update', 'render', 'present', 'audio', 'gpu_ms', 'draws', 'tris'];
+const cols = ['app', 'host', 'gpu', 'build', 'wall', 'p95', 'p99', 'frame_cpu', 'input', 'sim', 'update', 'render', 'present', 'audio', 'gpu_ms', 'draws', 'tris'];
 console.log(cols.join('\t'));
 for (const r of rows) console.log(cols.map((c) => r[c] ?? '-').join('\t'));
 const load = readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' ');

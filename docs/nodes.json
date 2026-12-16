@@ -1026,6 +1026,14 @@
      "doc": "Heat haze and shockwaves bend the frame inside the tonemap pass instead of a full-frame pass of their own (saves that pass's read and write of the HDR frame; bloom then glows from the unbent frame). Off by default."
     },
     {
+     "name": "meshlet_culling",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "WebGPU triangle culling uses ordered clusters of up to 64 vertices and 128 triangles on eligible full draws. Inspect render.meshlets_tested. Off by default."
+    },
+    {
      "name": "occlusion_cull",
      "type": "bool",
      "default": "false",

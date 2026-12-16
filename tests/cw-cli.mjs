@@ -1,3 +1,4 @@
+import { writePng } from "../tools/lib/png.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -52,3 +53,25 @@ writeFileSync(join(good.dir,'trace.jsonl'),'');
 assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
 console.log('ok   cw build, playback, branching, diagnostics, reduction, assertions and artifact checks');
+
+function pattern(file,fn) {
+  const pixels=new Uint8Array(64*32*4);
+  for(let i=0;i<64*32;i++) pixels.set([...fn(i%64,Math.floor(i/64)),255],4*i);
+  writePng(join(root,file),64,32,pixels);
+  return file;
+}
+const old=pattern('before.png',x=>x<32?[210,170,120]:[30,50,80]);
+const next=pattern('after.png',x=>x>=32?[210,170,120]:[30,50,80]);
+const trail=pattern('trail.png',x=>x>=32?[165,140,110]:[75,80,90]);
+const blur=pattern('blur.png',x=>[30,50,80].map((v,i)=>v+[180,120,40][i]*Math.min(1,Math.max(0,(x-29)/6))));
+const abrupt=pattern('pop.png',(x,y)=>y<8?[240,120,60]:x<32?[210,170,120]:[30,50,80]);
+function visual(ok,actual,reference=next,cut=false) {
+  return run(ok,'visual',save('visual.json',{version:1,regions:[{name:'HUD',box:[0,0,64,32]}],
+    frames:[{frame:3,actual:old,reference:old},{frame:4,actual,reference,cut}]}));
+}
+assert.equal(visual(true,next).frames[1].regions[0].temporal.trail,0);
+assert(visual(false,trail).issues.some(r=>r.issue==='possible ghosting'));
+assert(visual(false,blur).issues.some(r=>r.issue==='sharpness loss'));
+assert(visual(false,abrupt,old).issues.some(r=>r.issue==='unexpected abrupt change'));
+assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined);
+console.log('ok   matched movement, ghosting, blur, abrupt changes and camera cuts');

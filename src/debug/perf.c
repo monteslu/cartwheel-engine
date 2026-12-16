@@ -22,7 +22,7 @@
  * does not. That is the number to compare when the question is the CPU cost
  * of submitting a frame (splitscreen against one view, say).
  *
- * Read with the debug channel: "perf" (averages, p50, p95, max since the last
+ * Read with the debug channel: "perf" (averages, p50, p95, p99, max since the last
  * reset, plus the 3D renderer's draw counters) and "perf reset". Nothing here
  * feeds back into the simulation. */
 #include <stdlib.h>
@@ -85,9 +85,11 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     if (argc > 2 && atoi(argv[2]) > 0 && (unsigned)atoi(argv[2]) < n) n = (unsigned)atoi(argv[2]);
     if (!n) { cw_reply_error(r, "no completed frames"); return; }
     int top = 0;
+    unsigned worst = (P.n - 1) % RING, ago = 0;
     double sums[PH_FRAME] = { 0 }, cpu = 0, total = 0;
     for (unsigned i = 0; i < n; i++) {
       unsigned index = (P.n - 1 - i) % RING;
+      if (P.ring[PH_FRAME][index] > P.ring[PH_FRAME][worst]) { worst = index; ago = i; }
       total += P.ring[PH_FRAME][index];
       for (int k = 0; k < PH_FRAME; k++) sums[k] += P.ring[k][index];
     }
@@ -95,7 +97,12 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     for (unsigned i = 0; i < n; i++) cpu += P.cring[top][(P.n - 1 - i) % RING];
     cw_reply_printf(r, "{\"frames\":%u,\"phase\":\"%s\",\"phase_ms\":%.4f,\"frame_ms\":%.4f", n, ph_names[top], sums[top]/n, total/n);
     if (cpu >= 0) cw_reply_printf(r, ",\"main_thread_ms\":%.4f", cpu/n);
-    cw_reply_raw(r, "}");
+    int spike = 0;
+    for (int k = 1; k < PH_FRAME; k++) if (P.ring[k][worst] > P.ring[spike][worst]) spike = k;
+    cw_reply_printf(r, ",\"slowest\":{\"frames_ago\":%u,\"frame_ms\":%.4f,\"phase\":\"%s\",\"phase_ms\":%.4f",
+                    ago, P.ring[PH_FRAME][worst], ph_names[spike], P.ring[spike][worst]);
+    if (P.cring[spike][worst] >= 0) cw_reply_printf(r, ",\"main_thread_ms\":%.4f", P.cring[spike][worst]);
+    cw_reply_raw(r, "}}");
     return;
   }
   cw_reply_printf(r, "{\"frames\":%u", n);
@@ -103,14 +110,15 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
   for (int k = 0; k < PH_COUNT; k++) {
     double sum = 0;
     for (unsigned i = 0; i < n; i++) sum += tmp[i] = P.ring[k][(P.n - 1 - i) % RING];
-    float p50 = 0, p95 = 0, mx = 0;
+    float p50 = 0, p95 = 0, p99 = 0, mx = 0;
     if (n) {
       qsort(tmp, n, sizeof tmp[0], cmp_f);
       p50 = tmp[n / 2];
       p95 = tmp[(n * 95) / 100 < n ? (n * 95) / 100 : n - 1];
+      p99 = tmp[n * 99 / 100];
       mx = tmp[n - 1];
     }
-    cw_reply_printf(r, ",\"%s\":{\"avg\":%.4f,\"p50\":%.4f,\"p95\":%.4f,\"max\":%.4f}", ph_names[k], n ? sum / n : 0.0, p50, p95, mx);
+    cw_reply_printf(r, ",\"%s\":{\"avg\":%.4f,\"p50\":%.4f,\"p95\":%.4f,\"p99\":%.4f,\"max\":%.4f}", ph_names[k], n ? sum / n : 0.0, p50, p95, p99, mx);
   }
   /* the main thread's CPU time per phase (averages) */
   if (n && P.cring[PH_FRAME][(P.n - 1) % RING] >= 0) {
@@ -140,7 +148,7 @@ void cw__perf_mark(int k) {
 void cw__perf_frame_begin(void) {
   if (!P.registered) {
     P.registered = true;
-    cw_debug_command("perf", "perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
+    cw_debug_command("perf", "perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
   }
   double now = cw__perf_now_ms(), cnow = thread_cpu_ms();
   if (P.last_start > 0) {

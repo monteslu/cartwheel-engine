@@ -20,6 +20,10 @@ requests for frame checkpoints and rewind. Run a batch with
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline.
+Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels and motion trails.
+Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and
+compare [WebGPU meshlet culling](docs/guides/rendering-3d.md#webgpu-meshlet-culling)
+with the default on the same recording.
 
 The stack:
 

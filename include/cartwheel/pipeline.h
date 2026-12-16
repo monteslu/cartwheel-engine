@@ -385,6 +385,7 @@ typedef struct cw_post_settings {
   float glint_length;             /* 0.12: a ray's reach, as a share of the frame's height */
   int glint_points;               /* 4: rays a light throws (4, 6 or 8) */
   float glint_rotation;           /* 0.35: the star's turn, radians */
+  bool meshlet_culling;          /* WebGPU: variable clusters for full-range triangle culling, off by default */
 } cw_post_settings;
 
 /* ── the pass context ──────────────────────────────────────────────── */

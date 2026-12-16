@@ -14,7 +14,7 @@ const env = { ...process.env, CW_SIMULATE: '1', CW_FRAMES: '12', CW_WORKERS: '0'
 const run = (exe, options) => spawnSync('build/native/samples/' + exe, [], { env: { ...env, ...options }, encoding: 'utf8' });
 const commands = ['checkpoint save','get Level/Box color','set Level/Box color color(0.21,0.31,0.41,1)',
   'get Level/Box color','checkpoint restore','get Level/Box color','checkpoint clear','checkpoint restore',
-  'screenshot all', 'perf slow 5'];
+  'screenshot all', 'perf slow 5', 'perf 5'];
 const probe = run('hot_demo', { CW_START_PAUSED: '1', CW_DEBUG_CMDS: commands.join(';') });
 assert.equal(probe.status, 0, probe.stderr);
 const replies = probe.stdout.trim().split('\n').map(l => JSON.parse(l));
@@ -26,6 +26,11 @@ assert.match(replies[7].error, /no checkpoint/);
 assert.match(replies[8].error, /no pixels/);
 assert.equal(replies[9].frames, 5);
 assert(replies[9].phase && replies[9].phase_ms >= 0);
+const spike = replies[9].slowest;
+assert(spike.phase && spike.frames_ago >= 0 && spike.frames_ago < 5);
+assert.equal(spike.frame_ms, replies[10].frame.max);
+assert.equal(spike.frame_ms, replies[10].frame.p99);
+assert(spike.phase_ms <= spike.frame_ms);
 for (const options of [{ CW_FRAMES: '0' }, { CW_SCREENSHOT: 'unused.png' }, { CW_PLAYER_TIMING: '1' }]) {
   const bad = run('hello', options);
   assert.notEqual(bad.status, 0);

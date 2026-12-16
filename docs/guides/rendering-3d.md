@@ -1109,6 +1109,28 @@ Costs per frame: the BVH walk, one pass over moving meshes and one over visible 
 
 The picture does not change: `tests/occlusion-cull.mjs` walks `vis_city` (its VisibilityManager off) through its fast street run and into a house with every frame captured, and every frame with occlusion is the frame without it, while the last frame leaves about 1,200 of 1,380 tested meshes out; its control culls too much and must differ. The grid costs about 0.035 ms on an RX 7600M XT at 1080p. It pays where tall things hide much of the scene (a city street: the far blocks behind the street walls); in open country it finds little to cull. WebGPU only: on GL the read back would stall the frame (a synchronous `glReadPixels`), so GL draws as before, the same picture at its old cost.
 
+### WebGPU meshlet culling
+
+Set `meshlet_culling` on PostProcess or `cw_pipeline_settings(p)` to try
+three.c's ordered meshlets. The default is off. This option changes how
+WebGPU groups triangles for indirect draws on eligible static, full-range
+meshes. It preserves draw order. Partial ranges use the existing fixed
+tiles and GL keeps its ordinary draws.
+
+Check `render.meshlets_tested` alongside `render.triangle_cull_draws`.
+A zero count can mean the view falls below the triangle threshold. Compare
+identical camera walks with the setting off and on, including p95 and p99.
+Smaller clusters can reject more geometry early but need more workgroups.
+
+For an isolated test on a graphics host, build `procedural_lod` and run
+the command twice with `PL_MESHLETS` set to 0 and 1. The render threshold
+override allows this sample's 512,004 triangles to exercise culling.
+
+```sh
+PL_CHUNKS=0 PL_MESHLETS=1 T3_TRIANGLE_CULL_RENDER=0 \
+  node tools/perf-frame.mjs --hosts native --apps procedural_lod --gpus webgpu --window 300 --end 420
+```
+
 ### The view's culling tests on a worker: cull_ahead
 
 The scene render's walk tests each object it reaches against the view's frustum and the occlusion depth above, and the blocks of instances an InstancedMesh draws against that depth; in a city that is thousands of tests a frame on the main thread. Those tests depend only on the objects' bounding spheres, the camera and the depth, all known once the frame's simulation is done, so the engine makes them on the job pool while the main thread draws the shadow maps: the `cull_ahead` pass (SHADOW phase, right after `occlusion_apply`) has three.c take the view camera's frustum and the occlusion depth (`t3_renderer_cull_ahead`), and a worker walks the flattened scene as the render will, listing what it reaches, then tests the list in parts on the pool. The scene render then reads each answer in place of making the test. An answer is kept with the sphere values and the object's world version it was made from and read only when both are still those, so an object moved meanwhile (by a pass, a script) is tested by the render as before; a new frustum or occlusion depth, a change of the scene graph or of any bounds drops every answer. Every answer is the same arithmetic on the same values as the render's own test, so the same objects and instances are drawn and the picture is the same to the bit; nothing is a frame late, since the tests are this frame's. A render that comes before the worker is done stops it and waits at most 50 us for it to leave (its answers so far are read, the render makes the rest of the tests); a run whose thread does not get the CPU in that time is left to end on its own, read by nothing, and joined before the post chain (`cull_ahead_end`). After 4 runs in a row the render went on without, none is started for 120 frames, then one is tried again, so a machine too loaded to give the run a thread does not pay for runs it cannot use. It runs where an occlusion depth is applied (WebGPU's `occlusion_cull`): the frustum tests alone cost too little to pay for a worker (`CW_TEST_CULL_AHEAD=2` makes them ahead too). It needs a worker thread (`cw_jobs_thread_count() > 1`) and one view (split screen makes the tests in the render). `CW_TEST_CULL_AHEAD=0` turns it off (the reference); the debug fields `render.cull_ahead.*` say how many answers the last run made and the render read, whether it ran to its end and how long it took, runs stopped early, and rests. `tests/cull-ahead.mjs` holds the frames of `vis_city` byte for byte with it on and off; three.c's `test_cull_ahead` renders twelve frames of moving boxes and fleets of instances both ways, the run racing a depth render or stopped part way, with the same pictures and counts.

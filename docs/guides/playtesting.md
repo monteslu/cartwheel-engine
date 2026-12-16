@@ -232,6 +232,41 @@ bloom views require the corresponding source pass to be active. These
 captures show separate deterministic runs. They do not measure the cost
 of rendering all views in one frame.
 
+## Check screenshot quality and motion
+
+Run `./cw visual shots.json` on aligned RGB or RGBA PNG captures from the
+same replay and camera. Paths resolve beside the manifest. Keep output
+resolution fixed. For a screenshot gallery, compare the image actually
+shown at its display size against an approved reference at that size.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "City label", "box": [220, 110, 128, 32]}],
+  "frames": [
+    {"frame": 40, "actual": "new/40.png", "reference": "approved/40.png"},
+    {"frame": 41, "actual": "new/41.png", "reference": "approved/41.png"}
+  ]
+}
+```
+
+Boxes use left, top, width and height in pixels from the top left. Omit
+regions for the whole screen. RGB should already be composited. A change
+in resolution fails the comparison. The report includes edge sharpness
+(sum of squared luma steps divided by total absolute steps), contrast
+(95th minus 5th percentile luma), mean RGB channel range and fraction of
+near-black or near-white pixels. The first three flag losses over 20%
+plus two levels on a 0–255 scale. The clipping limit is five additional
+percentage points. Crop closely around small text to catch local changes.
+
+Consecutive pairs also check for pixels retaining the previous reference
+colour during motion and abrupt changes where the reference stays still.
+Mark the first frame after a camera cut with `"cut": true` to skip that
+transition. Gaps skip it automatically. These are heuristics. Confirm
+flagged regions visually, especially when changing lighting or motion blur.
+A failed check exits with status 1 and includes the affected frame, region,
+observed value and threshold in the JSON result.
+
 ## Choose the next check
 
 | Question | Check |

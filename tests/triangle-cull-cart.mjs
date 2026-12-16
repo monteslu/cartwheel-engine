@@ -66,9 +66,9 @@ async function run(label, env) {
     if (Object.keys(env).length && loaded.firstCommandReply === undefined) throw new Error('romdev: firstCommand was not delivered (romdev too old for it)');
     if (loaded.gpu !== 'webgpu') throw new Error(`romdev: the cart runs on ${loaded.gpu}, not webgpu`);
     pin.check('romdev', loaded.gpuAdapter && (loaded.gpuAdapter.device || loaded.gpuAdapter.description));
-    const looks = AT.map((f) => ({ frame: f - 1, shot: join(OUT, `${label}-${f}.png`), fields: ['render.triangle_cull_draws'] }));
+    const looks = AT.map((f) => ({ frame: f - 1, shot: join(OUT, `${label}-${f}.png`), fields: ['render.triangle_cull_draws', 'render.meshlets_tested'] }));
     const r = await post('frame', { op: 'step', frames: Math.max(...AT), looks }, session);
-    return AT.map((f, k) => ({ frame: f, img: readImage(join(OUT, `${label}-${f}.png`)), draws: (r.lookResults[k].fields || {})['render.triangle_cull_draws'] }));
+    return AT.map((f, k) => ({ frame: f, img: readImage(join(OUT, `${label}-${f}.png`)), meshlets: (r.lookResults[k].fields || {})['render.meshlets_tested'], draws: (r.lookResults[k].fields || {})['render.triangle_cull_draws'] }));
   } finally {
     await post('host', { op: 'shutdown' }, session).catch(() => {});
   }
@@ -78,6 +78,13 @@ let fail = 0;
 const say = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} triangle-cull-cart: ${msg}`); if (!ok) fail++; };
 const ref = await run('off', { T3_TRIANGLE_CULL: 0 });
 say(ref.every((s) => !s.draws), `the reference draws nothing culled (culled draws ${ref.map((s) => s.draws).join(', ')})`);
+// The unchunked walls each draw their whole index range, eligible for variable clusters.
+const full = await run('full-off', { PL_CHUNKS: 0, T3_TRIANGLE_CULL: 0 });
+const clustered = await run('full-meshlets', { PL_CHUNKS: 0, PL_MESHLETS: 1, T3_TRIANGLE_CULL_RENDER: 0 });
+say(clustered.every((s, k) => {
+  const d = diffImages(full[k].img, s.img);
+  return d.comparable && !d.any && s.draws > 0 && s.meshlets > 0 && full[k].meshlets === 0;
+}), `meshlets match unculled full draws at every frame (clusters ${clustered.map(s => s.meshlets).join(', ')})`);
 const legs = [
   ['regrow', { T3_TRIANGLE_CULL_RENDER: 0, T3_TEST_TRICULL_REGROW: 1 }, false],
   ['on', { T3_TRIANGLE_CULL_RENDER: 0 }, false],

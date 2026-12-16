@@ -4,10 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.131.0 (2026-12-16)
 
 ### Added
 
+- **Screenshot checks.** `cw visual` compares named regions with approved frames and flags lost sharpness, contrast or saturation, clipping, possible ghosting and abrupt changes.
+- **WebGPU meshlets.** three.c v0.187.73 adds ordered meshlets and a bounds hierarchy. Try `PostProcess.meshlet_culling` on full draws and check `render.meshlets_tested`. The default remains fixed tiles.
+- **Frame spikes.** `perf slow N` reports the slowest individual frame and its largest phase alongside the average bottleneck. `perf N` and `tools/perf-frame.mjs` report p99.
 - **Rendered diagnostics.** `cw capture` replays a checked CPU plan on GL and WebGPU and compares selected state at every frame. `cw probe` reads a pixel from the saved views. The new PostProcess `WORLD_NORMALS` view shows geometric surface normals in world coordinates.
 - **Linux CPU checkpoints.** `cw timeline` pauses at a frame, branches with alternate input and rewinds using copy-on-write processes. `cw simulate` checks batches on parallel workers. `tools/explore.mjs --timeline` reuses shared prefixes while still confirming reduced recordings in fresh processes.
 - **Agent CLI.** `./cw test` builds a native game, runs a CPU replay and checks frame ranges. Inspect a frame, replace the remaining input, diagnose the first failed assertion or reduce its input while retaining the same observed state. Each command returns one versioned JSON result. The CLI and live C iteration driver share compiler diagnostics and spelling suggestions.
