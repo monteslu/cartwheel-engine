@@ -227,9 +227,10 @@ typedef enum {
  * pass, last in the chain): linear depth (1 / (1 + z / 4)), view-space
  * normals rebuilt from depth, the GTAO visibility (needs ssao), the velocity
  * (x 20, 0.5 = still; moving meshes show their own motion), or the bloom
- * chain's result (needs bloom). */
+ * chain's result (needs bloom), or geometric world-space normals from
+ * depth (RGB = 0.5 + 0.5 * normal, black for background). */
 typedef enum {
-  CW_VIEW_NONE, CW_VIEW_DEPTH, CW_VIEW_NORMALS, CW_VIEW_AO, CW_VIEW_VELOCITY, CW_VIEW_BLOOM, CW_VIEW_COUNT
+  CW_VIEW_NONE, CW_VIEW_DEPTH, CW_VIEW_NORMALS, CW_VIEW_AO, CW_VIEW_VELOCITY, CW_VIEW_BLOOM, CW_VIEW_WORLD_NORMALS, CW_VIEW_COUNT
 } cw_debug_view;
 
 /* Every post setting, with its default. The PostProcess node (docs/nodes.json)

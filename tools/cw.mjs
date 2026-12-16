@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -20,24 +20,30 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const {positionals,values} = parseArgs({allowPositionals:true,options:{jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
+  const {positionals,values} = parseArgs({allowPositionals:true,options:{gpu:{type:'string'},post:{type:'string'},views:{type:'string'},jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
-  const needsPlan = ['run','test','build','timeline','simulate'].includes(command);
+  const needsPlan = ['run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
-  check(!values.out || !['capabilities','docs','inspect','timeline'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['capabilities','docs','inspect','timeline','probe'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='simulate' || (!values.jobs && !values.cases),'--jobs and --cases require simulate','USAGE');
+  check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
-    backend:'native-cpu',timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+    backend:'native-cpu',capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
   if (command==='docs') return docs(source);
+  if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   const original = needsPlan ? undefined : openRun(resolve(source));
   const p = original?.plan ?? loadPlan(source);
+  if (command==='capture') {
+    dir=artifact(values.out);
+    return await (await import('./lib/capture.mjs')).capture(p,dir,values);
+  }
   if (command==='simulate') {
     check(values.cases,'Specify --cases FILE and optionally --jobs N','USAGE');
     const cases=read(values.cases);

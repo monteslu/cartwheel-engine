@@ -14,7 +14,7 @@ typedef struct post_node {
 static const char *const tonemap_names[] = { "NONE", "LINEAR", "REINHARD", "CINEON", "ACES_FILMIC", "AGX", "NEUTRAL", NULL };
 static const char *const aa_names[] = { "NONE", "FXAA", "SMAA", NULL };
 static const char *const ssgi_presets_names[] = { "ULTRA_ONLY", "FROM_HIGH", "FROM_MEDIUM", "FROM_LOW", "EVERY_PRESET", NULL };
-static const char *const view_names[] = { "NONE", "DEPTH", "NORMALS", "AO", "VELOCITY", "BLOOM", NULL };
+static const char *const view_names[] = { "NONE", "DEPTH", "NORMALS", "AO", "VELOCITY", "BLOOM", "WORLD_NORMALS", NULL };
 
 static void post_init(cw_node n, void *data) {
   (void)n;
@@ -190,7 +190,7 @@ static const cw_prop post_props[] = {
   FR(grain_intensity, 0, 1, "Grain strength."),
   FB(chromatic_aberration, "Radial red / blue channel offset."),
   FR(ca_intensity, 0, 0.1, "Channel offset at the corners (uv)."),
-  FE(debug_view, view_names, "Show an intermediate buffer instead of the image (depth, normals, AO, velocity, bloom)."),
+  FE(debug_view, view_names, "Show an intermediate buffer instead of the image (depth, view or world normals, AO, velocity, bloom)."),
   CW_PROP_END,
 };
 

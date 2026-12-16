@@ -201,6 +201,37 @@ A compatible reload advances `cw.tick` from 5 to 6. If compilation fails,
 fix the reported source location and repeat the second request. Close
 standard input to exit. Restart after incompatible changes to stored state.
 
+## Inspect a rendered frame
+
+Build `post_stack` and run the capture on a configured graphics test host.
+The room has a tilted camera and a level floor. Use a fresh output directory.
+
+```sh
+./cw capture tests/playtests/room.json --gpu both --post Room/Post --views depth,normals,world_normals,velocity --out out/room
+./cw probe out/room 960 1010
+```
+
+The first command runs the CPU assertions and repeats the input separately
+for each backend and view. It verifies the selected state at every frame,
+the requested debug mode and the pass that produced it. It saves the color
+frame automatically. Each view has a PNG, state dump, trace, log and
+pipeline report. The manifest uses relative paths so you can copy the
+capture directory to another machine.
+
+The probe command needs no GPU. Coordinates are zero-based from the top
+left. At 1920 × 1080 the example pixel should point upward in world space
+and have a positive Z component in view space. Values are approximate
+because the images have eight bits per channel. The depth estimate is
+distance along the camera axis. Velocity is in texture coordinates and
+clips at ±0.025. The probe reports whether a channel reached the limit.
+UI drawn over a debug view can obscure its values.
+
+Try `tests/playtests/canyon.json` with `--post Root/Post` and
+`--views world_normals,depth,velocity,ao` for a moving camera. The ao and
+bloom views require the corresponding source pass to be active. These
+captures show separate deterministic runs. They do not measure the cost
+of rendering all views in one frame.
+
 ## Choose the next check
 
 | Question | Check |

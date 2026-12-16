@@ -3356,6 +3356,7 @@ static const char *VIEW_FS = S(
   uniform sampler2D u_depth;
   uniform sampler2D u_buf;
   uniform mat4 u_inv_proj;
+  uniform mat4 u_camera_world;
   uniform vec2 u_size;
   uniform int u_view;
   uniform float u_norm;
@@ -3369,13 +3370,20 @@ static const char *VIEW_FS = S(
   void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     if (u_view == 1) { float z = -vpos(q).z; o = vec4(vec3(1.0 / (1.0 + z / 4.0)), 1.0); }
-    else if (u_view == 2) {
+    else if (u_view == 2 || u_view == 6) {
+      if (u_view == 6 && texelFetch(u_depth, q, 0).r >= 1.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
       vec3 P = vpos(q), pr = vpos(q + ivec2(1, 0)), pl = vpos(q - ivec2(1, 0)), pu = vpos(q + ivec2(0, 1)), pd = vpos(q - ivec2(0, 1));
       ivec2 lim = ivec2(u_size) - 1; /* the edge: the side outside the frame is never taken (AO_FS) */
       vec3 dx = q.x >= lim.x || (q.x > 0 && abs(pl.z - P.z) <= abs(pr.z - P.z)) ? P - pl : pr - P;
       vec3 dy = q.y >= lim.y || (q.y > 0 && abs(pd.z - P.z) <= abs(pu.z - P.z)) ? P - pd : pu - P;
       vec3 N = normalize(cross(dx, dy));
       if (dot(N, -P) < 0.0) N = -N;
+      if (u_view == 6) {
+        vec3 W = cross(mat3(u_camera_world) * dx, mat3(u_camera_world) * dy);
+        if (dot(W, W) == 0.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+        N = normalize(W);
+        if (dot(N, mat3(u_camera_world) * P) > 0.0) N = -N;
+      }
       o = vec4(N * 0.5 + 0.5, 1.0);
     } else if (u_view == 3) o = vec4(vec3(texture(u_buf, v_uv).r), 1.0);
     else if (u_view == 4) o = vec4(texture(u_buf, v_uv).xy * 20.0 + 0.5, 0.5, 1.0);
@@ -3413,6 +3421,10 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform1i(view_prog, "u_depth", 0);
   cw_pass_uniform1i(view_prog, "u_buf", 1);
   cw_pass_uniform_mat4(view_prog, "u_inv_proj", &ctx->pipeline->inv_proj_jittered);
+  t3_mat4 world;
+  if (ctx->camera) world = ctx->camera->base.matrix_world;
+  else t3_mat4_identity(&world);
+  cw_pass_uniform_mat4(view_prog, "u_camera_world", &world);
   cw_pass_uniform2f(view_prog, "u_size", (float)ctx->width, (float)ctx->height);
   cw_pass_uniform1i(view_prog, "u_view", (int)v);
   cw_pass_uniform1f(view_prog, "u_norm", norm);

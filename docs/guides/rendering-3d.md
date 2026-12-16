@@ -168,6 +168,21 @@ Pick colours darker than a colour picker suggests: they are linear, and the tone
 
 Each tree renders through its own pipeline; `cw_pipeline_set_output` sends it into a target instead of the screen, the pattern any render-to-texture or split-screen view uses.
 
+## Inspect surface orientation
+
+Set the PostProcess property `debug_view` to `NORMALS` for view space or
+`WORLD_NORMALS` for world space. Both reconstruct the geometric surface
+from neighboring depths, choosing the nearer depth difference along each
+axis to reduce silhouettes leaking into adjacent objects. The world view
+transforms the two tangent vectors by the camera world matrix before
+taking their cross product. It encodes a camera-facing normal as
+`0.5 + 0.5 * N`. Black marks an empty or degenerate surface.
+
+A horizontal floor should stay green as the camera pitches. Normal maps
+do not alter these geometric normals. Transparent surfaces that do not
+write depth expose the surface behind them. Use the [capture walkthrough](guide:playtesting)
+to compare both spaces at the same pixel.
+
 ## The post stack
 
 The post settings are the fields of `cw_post_settings`, mirrored as PostProcess properties: MSAA, depth prepass, exposure (a multiplier and stops, and automatic exposure that follows the picture), tone curve (r187's: AGX by default, NEUTRAL, ACES_FILMIC, CINEON, REINHARD, LINEAR), energy-conserving bloom, GTAO at half resolution, TAA (Halton jitter, reprojection by the camera's and each moving mesh's motion, neighbourhood clip), FXAA or SMAA 1x, a 3D LUT grade loaded from a `.cube` file (`cw_lut_load_cube`), vignette, grain and chromatic aberration. `debug_view` shows depth, normals, AO, velocity or the bloom chain instead of the image. Nothing is lowered automatically: quality settings are the developer's.

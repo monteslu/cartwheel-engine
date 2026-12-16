@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "app": "river_canyon",
+  "frames": 24,
+  "fields": ["canyon.eye", "canyon.hash", "canyon.speed", "canyon.terrain"],
+  "assertions": [{"frame": 24, "field": "canyon.underwater", "equals": 0}]
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "app": "post_stack",
+  "frames": 5,
+  "fields": ["cw.tick", "post.seg"],
+  "assertions": [{"frame": 5, "field": "post.seg", "equals": 0}]
+}

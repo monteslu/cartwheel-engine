@@ -1036,7 +1036,7 @@ WGSL_DECL WGSL_LENS = S(
   });
 
 WGSL_DECL WGSL_VIEW = S(
-  struct U { u_inv_proj: mat4x4f, u_size: vec2f, u_view: i32, u_norm: f32, u_pz: vec4f };
+  struct U { u_inv_proj: mat4x4f, u_size: vec2f, u_view: i32, u_norm: f32, u_pz: vec4f, u_camera_world: mat4x4f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @group(0) @binding(2) var u_buf: texture_2d<f32>;
@@ -1050,7 +1050,8 @@ WGSL_DECL WGSL_VIEW = S(
     let q = vec2i(cw_frag_coord(pos));
     let buf = textureSampleLevel(u_buf, cw_linear, uv, 0.0);
     if (u.u_view == 1) { let z = -vpos(q).z; return vec4f(vec3f(1.0 / (1.0 + z / 4.0)), 1.0); }
-    if (u.u_view == 2) {
+    if (u.u_view == 2 || u.u_view == 6) {
+      if (u.u_view == 6 && textureLoad(u_depth, q, 0).r > 1e30) { return vec4f(0.0, 0.0, 0.0, 1.0); }
       let P = vpos(q); let pr = vpos(q + vec2i(1, 0)); let pl = vpos(q - vec2i(1, 0));
       let pu = vpos(q + vec2i(0, 1)); let pd = vpos(q - vec2i(0, 1));
       let lim = vec2i(u.u_size) - 1;
@@ -1058,6 +1059,12 @@ WGSL_DECL WGSL_VIEW = S(
       let dy = select(pu - P, P - pd, q.y >= lim.y || (q.y > 0 && abs(pd.z - P.z) <= abs(pu.z - P.z)));
       var N = normalize(cross(dx, dy));
       if (dot(N, -P) < 0.0) { N = -N; }
+      if (u.u_view == 6) {
+        let W = cross((u.u_camera_world * vec4f(dx, 0.0)).xyz, (u.u_camera_world * vec4f(dy, 0.0)).xyz);
+        if (dot(W, W) == 0.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+        N = normalize(W);
+        if (dot(N, (u.u_camera_world * vec4f(P, 0.0)).xyz) > 0.0) { N = -N; }
+      }
       return vec4f(N * 0.5 + 0.5, 1.0);
     }
     if (u.u_view == 3) { return vec4f(vec3f(buf.r), 1.0); }

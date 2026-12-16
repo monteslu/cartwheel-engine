@@ -5294,6 +5294,12 @@
     "note": "three.c checks the instanced meshes' culling spheres once a frame (t3_renderer_begin_frame at the start of each cw_pipeline_render) instead of at every render: samples/motion_vectors with its crowd (13 instanced swarms written every frame) at frames 75 and 200 and samples/foliage_field under a dollying camera at frame 150, natively on GL and WebGPU, draw the pictures of every render checking (CW_TEST_T3_FRAME=0) byte for byte. Control: the crowd's two frames must differ; three.c's own control (test/test_inst_frame.c, T3_TEST_INST_PER_PASS=1) must fail"
   },
   {
+    "name": "diagnostic-views",
+    "script": "tests/diagnostic-views.mjs",
+    "webgpu": false,
+    "note": "Runs both GL and WebGPU in one check. World-space floor normals agree despite a tilted camera. View normals must differ. All ten runs match CPU state every frame."
+  },
+  {
     "name": "prepass-loaded",
     "script": "tests/prepass-loaded.mjs",
     "note": "the colour draws over a depth prepass write no depth for the meshes it drew (three.c 0.187.42): samples/prepass_layers at frame 60, its own prepass pass (PL_MODE=full, CW_TEST_PREPASS_SEPARATE=1) and layer 2 inside the scene pass, GL and WebGPU: the picture and the depth buffer on screen (PL_VIEW=depth) byte for byte those of every draw writing depth (T3_TEST_PREPASS_DEPTH_WRITE=1), render.prepass_loaded above 0 (0 writing depth); CONTROL: T3_TEST_PREPASS_LOADED_ALL=1 (no opaque draw writes depth) must change the layers depth buffer; native"

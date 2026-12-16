@@ -1736,9 +1736,10 @@
       "NORMALS",
       "AO",
       "VELOCITY",
-      "BLOOM"
+      "BLOOM",
+      "WORLD_NORMALS"
      ],
-     "doc": "Show an intermediate buffer instead of the image (depth, normals, AO, velocity, bloom)."
+     "doc": "Show an intermediate buffer instead of the image (depth, view or world normals, AO, velocity, bloom)."
     }
    ]
   },

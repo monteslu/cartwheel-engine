@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Rendered diagnostics.** `cw capture` replays a checked CPU plan on GL and WebGPU and compares selected state at every frame. `cw probe` reads a pixel from the saved views. The new PostProcess `WORLD_NORMALS` view shows geometric surface normals in world coordinates.
 - **Linux CPU checkpoints.** `cw timeline` pauses at a frame, branches with alternate input and rewinds using copy-on-write processes. `cw simulate` checks batches on parallel workers. `tools/explore.mjs --timeline` reuses shared prefixes while still confirming reduced recordings in fresh processes.
 - **Agent CLI.** `./cw test` builds a native game, runs a CPU replay and checks frame ranges. Inspect a frame, replace the remaining input, diagnose the first failed assertion or reduce its input while retaining the same observed state. Each command returns one versioned JSON result. The CLI and live C iteration driver share compiler diagnostics and spelling suggestions.
 

@@ -18,6 +18,9 @@ On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
 
+On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
+with `./cw capture`. Use `./cw probe` to inspect a pixel offline.
+
 The stack:
 
 - SDL2 for windows, input and audio (wasmcart-sdl2 inside carts).
