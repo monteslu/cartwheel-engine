@@ -13,6 +13,7 @@
  *                      stored as sRGB bytes): a 16-byte header ("CWFD", u32 width, u32 height, u32 0,
  *                      little-endian), then width * height * 3 bytes (RGB, top row first) per frame.
  *                      What tools/flash-check.mjs reads (tools/lib/flash.mjs)
+ *   CW_TRACE_RENDER=1 include perf render in each CW_STATE_TRACE record alongside gameplay state
  *   CW_DEBUG_DUMP=f    write the debug fields as JSON at the end of a CW_FRAMES run,
  *                      or when the game quits (cw_quit)
  *   CW_DEBUG_CMDS="a;b" with CW_FRAMES only: after the last frame, run each debug
@@ -700,6 +701,8 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
    * same field serialization as a remote inspector and never reads pixels. */
   const char *trace_path = getenv("CW_STATE_TRACE"), *fields = getenv("CW_TRACE_FIELDS");
   FILE *trace = NULL;
+  const char *render_flag = getenv("CW_TRACE_RENDER");
+  bool trace_render = render_flag && !strcmp(render_flag, "1");
   char request[2048];
   if (trace_path) {
     if (fixed_frames <= 0 || !fields || !*fields ||
@@ -735,8 +738,11 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
     cw__frame(now);
     if (trace) {
       char *snapshot = cw_debug_run(request);
-      int written = fprintf(trace, "{\"frame\":%llu,\"tick\":%llu,\"state\":%s}\n",
-                            (unsigned long long)p->frame, (unsigned long long)p->tick, snapshot);
+      char *work = trace_render ? cw_debug_run("perf render") : NULL;
+      int written = fprintf(trace, "{\"frame\":%llu,\"tick\":%llu,\"state\":%s%s%s}\n",
+                            (unsigned long long)p->frame, (unsigned long long)p->tick, snapshot,
+                            work ? ",\"work\":" : "", work ? work : "");
+      if (work) cw_free(work);
       cw_free(snapshot);
       if (written < 0) { cw_error("state trace write failed"); return 1; }
     }

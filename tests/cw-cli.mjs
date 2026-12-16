@@ -221,3 +221,38 @@ assert.equal(optimize(false,rows,{gpu_ms:10}).code,'INCOMPLETE_REPORT');
 assert.equal(optimize(false,rows.slice(1),{}).code,'INCOMPLETE_REPORT');
 assert.equal(optimize(false,rows,{unknown:1}).code,'INVALID_PLAN');
 console.log('ok   paired performance comparisons, missing runs and budget limits');
+
+// Check the first breach, a larger peak with ties, and multiple frames per
+// fixed tick across a longer replay than the engine's timing ring.
+{
+  const {measure,renderMetrics}=await import('../tools/lib/render-budget.mjs');
+  const dir=join(root,'render');
+  mkdirSync(join(dir,'cpu'),{recursive:true});
+  const frames=2052;
+  const cpu=[], color=[];
+  for (let frame=1;frame<=frames;frame++) {
+    const tick=Math.ceil(frame/2), row={frame,tick,state:{score:tick}};
+    cpu.push(JSON.stringify(row));
+    const work={frame,tick,rendered:true,...Object.fromEntries(renderMetrics.map(k=>[k,0]))};
+    work.triangles=frame===2?150:frame>=2051?200:100;
+    color.push(JSON.stringify({...row,work}));
+  }
+  writeFileSync(join(dir,'cpu/trace.jsonl'),cpu.join('\n'));
+  writeFileSync(join(dir,'gl-color.jsonl'),color.join('\n'));
+  const image={backend:'gl',view:'color',frames,peaks:{rendered_frames:frames,last_frame:frames,
+    metrics:{triangles:{value:200,frame:2051,tick:1026}}}};
+  const {comparison,digest}=await measure(dir,image,{});
+  save('render/capture.json',{version:1,backends:['gl'],frames,
+    images:[{...image,trace:comparison.sha256,workSha256:digest}]});
+  const budget=(ok,spec)=>run(ok,'budget',dir,'--limits',save('work.json',{triangles:spec}));
+  const failure=budget(false,100);
+  assert.equal(failure.code,'RENDER_BUDGET');
+  assert.deepEqual(failure.violations,[{backend:'gl',metric:'triangles',limit:100,
+    first:{frame:2,tick:1,value:150},frame:2051,tick:1026,value:200,over:3}]);
+  assert(budget(true,{max:100,from:3,to:2050}).ok);
+  for (const spec of [null,-1,{},[],{max:1,from:null},{max:1,to:2053},{max:1,to:2,from:3},{max:1,start:5}])
+    assert.equal(budget(false,spec).code,'INVALID_LIMITS');
+  writeFileSync(join(dir,'gl-color.jsonl'),color.slice(1).join('\n'));
+  assert.equal(budget(false,200).code,'INVALID_CAPTURE');
+}
+console.log('ok   offline replay budgets, first exceedance, equal peaks, frame windows and incomplete evidence');

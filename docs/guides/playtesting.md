@@ -627,6 +627,46 @@ each maximum and its first frame and tick. A budget failure returns
 Diagnostic passes can add work, so only color runs determine violations.
 These are work counts and pixel errors. GPU timings require separate profiling.
 
+### Recheck a capture offline
+
+Run `./cw budget out/room --limits limits.json` on a saved capture.
+It needs the manifest, CPU trace and each color trace. The command
+compares gameplay state and verifies separate gameplay and rendering
+digests. It leaves the original capture intact. Captures made before
+render tracing need to be recorded again.
+
+For example, save the following limits to check geometry on every frame
+and lighting after two startup frames.
+
+```json
+{"triangles":500000,"grid_updates":{"max":2,"from":3}}
+```
+
+Use either a number or an object with `max` and optional inclusive
+`from` and `to` frame numbers. Frames start at 1. The default window
+covers the whole replay. Every frame still needs valid evidence.
+For each violation, `first` gives the first offending frame, tick and
+value, `over` counts affected frames, and the top-level frame, tick and
+value identify the earliest maximum in that window. For projected error,
+both samples include the mesh, chunk and level when available.
+
+To check the change on each frame against an earlier capture, run the
+following with `{"grid_updates":{"maxIncrease":0},"triangles":500000}`
+in `limits.json`.
+
+```sh
+./cw budget out/current --against out/previous --limits limits.json
+```
+
+Both captures must use the same game, seed, commands, inputs, frame
+count, image dimensions and backends. The selected gameplay state and
+tick must match on every frame. Game environment settings can differ
+so you can test a rendering switch. Keep gameplay fields in the plan
+to detect unintended changes. Each `maxIncrease` compares candidate
+minus baseline on the same frame. A violation includes both values.
+An increase can fail even when both runs have identical peaks. Plain
+maxima still apply to the candidate alone. Both forms accept windows.
+
 ### Inspect the captured pixel
 
 The probe command needs no GPU. Coordinates are zero-based from the top

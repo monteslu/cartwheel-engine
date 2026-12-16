@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -41,11 +41,11 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
-  check(command==='capture' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, assets, optimize or verify --all','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
+  check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
-  check(command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires explain, balance, optimize, publish or package verification','USAGE');
+  check(command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires budget, explain, balance, optimize, publish or package verification','USAGE');
   check(values.trials===undefined || (command==='explain' && /^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(values.trials)),
     'Use --trials 1..64 with explain','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
@@ -65,7 +65,8 @@ async function main() {
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
     assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
-    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/capture.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
+    budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
+    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
     timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
     configured:existsSync(join(root,'build/native/CMakeCache.txt'))
   };
@@ -107,6 +108,7 @@ async function main() {
   if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
+  if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {

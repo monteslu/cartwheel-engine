@@ -1,0 +1,127 @@
+// Evaluate rendering work in the same streaming pass as gameplay parity.
+// Keep a separate digest so counters cannot change gameplay identity.
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { join } from 'node:path';
+import { compare } from '../state-trace.mjs';
+import { check, read } from './playtest.mjs';
+
+export const renderMetrics=['draw_calls','triangles','visible','frustum_culled','occlusion_culled',
+  'reflection_captures','grid_updates','grid_deferred','lod_peak_px'];
+
+const maximum=n=>Number.isFinite(n) && n>=0;
+export function readBudget(file,frames,paired=false) {
+  const budget=read(file);
+  check(budget && typeof budget==='object' && !Array.isArray(budget) && Object.keys(budget).length,
+    'Expected at least one render limit','INVALID_LIMITS');
+  for (const [metric,spec] of Object.entries(budget)) {
+    check(renderMetrics.includes(metric),'Expected one of '+renderMetrics.join(', '),'INVALID_LIMITS',{metric});
+    if (maximum(spec)) continue;
+    const from=spec?.from===undefined?1:spec.from, to=spec?.to===undefined?frames:spec.to;
+    const key=paired && spec?.maxIncrease!==undefined?'maxIncrease':'max';
+    check(maximum(spec?.[key]) && Object.keys(spec).every(k=>[key,'from','to'].includes(k)) &&
+      Number.isSafeInteger(from) && Number.isSafeInteger(to) && from>=1 && from<=to && to<=frames,
+      'Expected a nonnegative maximum or {max,from,to} within the replay. maxIncrease requires --against','INVALID_LIMITS',{metric});
+  }
+  return budget;
+}
+
+export async function measure(dir,image,budget,baseline) {
+  const {backend,frames,peaks}=image;
+  const counters=Object.entries(budget).map(([metric,spec])=>({
+    metric,delta:spec.maxIncrease!==undefined,limit:spec.maxIncrease??spec.max??spec,from:spec.from??1,to:spec.to??frames,over:0,first:null,peak:null
+  }));
+  const hash=createHash('sha256');
+  let complete=peaks?.rendered_frames===frames && peaks.last_frame===frames;
+  function sample({frame,tick,work},reference) {
+    if (!complete) return;
+    if (work?.rendered!==true || work.frame!==frame || work.tick!==tick ||
+        !renderMetrics.every(k=>maximum(work[k]))) {
+      complete=false;
+      return;
+    }
+    hash.update(JSON.stringify(work)+'\n');
+    for (const row of counters) {
+      const {metric,limit,from,to}=row;
+      if (frame<from || frame>to) continue;
+      const value=row.delta?work[metric]-reference.work[metric]:work[metric];
+      if (value>limit) row.over++;
+      if (row.peak && value<=row.peak.value) continue;
+      row.peak={frame,tick,value};
+      if (row.delta) Object.assign(row.peak,{baseline:reference.work[metric],candidate:work[metric]});
+      if (metric==='lod_peak_px' && work.mesh)
+        Object.assign(row.peak,{mesh:work.mesh,chunk:work.chunk,level:work.level});
+      if (!row.first && value>limit) row.first=row.peak;
+    }
+  }
+  let comparison;
+  try {
+    const color=backend+'-color.jsonl';
+    comparison=await compare(baseline?join(baseline,color):join(dir,'cpu','trace.jsonl'),join(dir,color),Infinity,sample);
+  } catch (error) {
+    check(false,'Invalid replay evidence: '+error.message,'INVALID_CAPTURE',{backend});
+  }
+  check(comparison.match,'Gameplay changed during diagnostic capture','DIVERGED',{backend,comparison});
+  const digest=complete && comparison.frames===frames?hash.digest('hex'):null;
+  if (counters.length) check(digest,'Missing full replay render counters','INCOMPLETE_REPORT',{backend});
+  const violations=[];
+  for (const {metric,limit,first,peak,over,from,to,delta} of counters) {
+    if (!delta && from===1 && to===frames) {
+      const reported=peaks.metrics?.[metric];
+      check(reported?.frame===peak.frame && reported.tick===peak.tick && reported.value===peak.value,
+        'Render trace disagrees with peak counters','INCOMPLETE_REPORT',{backend,metric});
+    }
+    if (first) violations.push({backend,metric,limit,...peak,first,over});
+  }
+  return {comparison,digest,violations};
+}
+
+function manifest(dir) {
+  const data=read(join(dir,'capture.json'));
+  const {version,images,backends,frames}=data;
+  check(version===1 && Array.isArray(images) && Array.isArray(backends) && backends.length &&
+    new Set(backends).size===backends.length && backends.every(k=>['gl','webgpu'].includes(k)) &&
+    Number.isSafeInteger(frames) && frames>0,'Capture lacks a render trace manifest','INCOMPLETE_REPORT');
+  return data;
+}
+
+async function verified(dir,data,backend,budget) {
+  const matches=data.images.filter(i=>i.backend===backend && i.view==='color');
+  const [image]=matches;
+  check(matches.length===1 && image.frames===data.frames && image.workSha256,
+    'Missing color trace','INCOMPLETE_REPORT',{backend});
+  const result=await measure(dir,image,budget);
+  check(result.comparison.sha256===image.trace && result.digest===image.workSha256,
+    'Capture trace changed','INVALID_CAPTURE',{backend});
+  return {image,violations:result.violations};
+}
+
+export async function rebudget(dir,limits,against) {
+  check(limits && against!=='','Supply --limits FILE and optionally --against CAPTURE','USAGE');
+  const data=manifest(dir), {backends,frames}=data;
+  const budget=readBudget(limits,frames,!!against), violations=[];
+  const base=against && manifest(against);
+  if (base) {
+    check(Object.values(budget).some(s=>s.maxIncrease!==undefined),
+      'Use at least one maxIncrease limit with --against','INVALID_LIMITS');
+    const settings=path=>{
+      const {app,seed,commands}=read(join(path,'cpu','plan.json'));
+      return {app,seed,commands,input:read(join(path,'cpu','input.json'))};
+    };
+    check(base.frames===frames && isDeepStrictEqual(base.size,data.size) &&
+      isDeepStrictEqual(base.backends,backends) && isDeepStrictEqual(settings(dir),settings(against)),
+      'Expected matching game, seed, commands, input, dimensions, backends and frame count','UNPAIRED');
+  }
+  for (const backend of backends) {
+    const current=await verified(dir,data,backend,base?{}:budget);
+    if (base) {
+      const prior=await verified(against,base,backend,{});
+      check(prior.image.trace===current.image.trace,'Selected gameplay traces differ','DIVERGED',{backend});
+      const paired=await measure(dir,current.image,budget,against);
+      violations.push(...paired.violations);
+    } else violations.push(...current.violations);
+  }
+  const report={budget,backends,frames,against,violations};
+  check(!violations.length,'Replay exceeded render limits','RENDER_BUDGET',report);
+  return report;
+}

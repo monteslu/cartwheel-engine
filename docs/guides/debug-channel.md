@@ -155,6 +155,12 @@ Reset also clears the history. Counts add across views and trees.
 - `reflection_captures`, `grid_updates` and `grid_deferred` count reflection
   captures, bounce lighting updates and work postponed by the shared cap.
 
+For a fixed-frame native run with `CW_STATE_TRACE` and `CW_TRACE_FIELDS`,
+set `CW_TRACE_RENDER=1` to include a `work` object beside each record's
+`state`. This preserves spikes beyond the ring. Gameplay comparison
+still uses the selected state and tick. `cw capture` enables this on
+color runs and saves a separate rendering digest for `cw budget`.
+
 After the input system initializes, `history start 600` retains the last 600 ticks, up to 4096. `history freeze` encodes them as a separate CWIR clip while collection continues. Use `history fetch OFFSET` starting at zero, concatenate decoded base64 chunks, advance by bytes and stop when more is false. `history clear` releases both buffers. Action schema or pointer-channel changes reset the window. A suffix needs its matching starting state for meaningful playback. Use `record start` for a full session.
 
 Scene apps expose one `checkpoint save` slot. Pause before `checkpoint restore`. Use `checkpoint status` and `checkpoint clear` to inspect and release it. The slot covers reflected tree state and registered state hooks within the same compatible tree. Unregistered globals, input history, host clock, files and graphics state remain outside this snapshot. Replay from startup for a full-game comparison.

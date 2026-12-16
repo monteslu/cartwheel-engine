@@ -56,6 +56,7 @@ with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest 
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Add `--limits FILE` to catch geometry and lighting spikes anywhere in the replay.
+Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
 Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.

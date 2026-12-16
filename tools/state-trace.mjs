@@ -25,7 +25,7 @@ export async function* snapshots(file) {
   }
 }
 
-export async function compare(a, b, limit = Infinity) {
+export async function compare(a, b, limit = Infinity, onMatch) {
   const first = snapshots(a), second = snapshots(b);
   const digest = createHash('sha256');
   let frames = 0, ticks = 0;
@@ -41,6 +41,7 @@ export async function compare(a, b, limit = Infinity) {
       if (changed.length || x.tick !== y.tick)
         return { match: false, frame: x.frame, tick: [x.tick, y.tick],
           fields: Object.fromEntries(changed.map(k => [k, [x.state[k], y.state[k]]])) };
+      if (onMatch) onMatch(y, x);
       ticks = x.tick;
       frames++;
       digest.update(JSON.stringify([x.frame, x.tick, keys.map(k => [k, x.state[k]])]) + '\n');

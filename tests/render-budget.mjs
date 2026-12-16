@@ -1,5 +1,5 @@
-// A one-frame bake is invisible in the final frame. Both backends must
-// preserve its cost and frame even when only the last image is saved.
+// Two startup bakes are invisible in the final frame. Both backends must
+// preserve their costs and frames even when only the last image is saved.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ function capture(name,budget,commands) {
 const fail=capture('fail',{grid_updates:74});
 assert.equal(fail.code,'RENDER_BUDGET');
 assert.deepEqual(fail.violations,['gl','webgpu'].map(backend=>({
-  backend,metric:'grid_updates',limit:74,value:75,frame:1,tick:1
+  backend,metric:'grid_updates',limit:74,value:75,frame:1,tick:1,over:2,first:{value:75,frame:1,tick:1}
 })));
 assert.deepEqual(JSON.parse(readFileSync(dir+'/fail/capture.json')).violations,fail.violations);
 for (const {work,peaks} of fail.images) {
@@ -30,6 +30,38 @@ for (const {work,peaks} of fail.images) {
   assert(work.draw_calls>0 && work.triangles>0);
   assert.deepEqual(peaks.metrics.grid_deferred,{value:1,frame:8,tick:8});
 }
+function offline(budget,...options) {
+  writeFileSync(dir+'/limits.json',JSON.stringify(budget));
+  const r=spawnSync(process.execPath,['tools/cw.mjs','budget',dir+'/fail','--limits',dir+'/limits.json',...options],{encoding:'utf8'});
+  const result=JSON.parse(r.stdout);
+  assert.equal(r.status,result.ok?0:1);
+  return result;
+}
+assert.deepEqual(offline({grid_updates:74}).violations,fail.violations);
+assert(offline({grid_updates:{max:1,from:3}}).ok);
+assert(offline({grid_deferred:{max:0,to:7}}).ok);
+assert.equal(offline({grid_updates:{max:1,from:9}}).code,'INVALID_LIMITS');
+const later=offline({grid_updates:{max:0,from:3}});
+assert.equal(later.code,'RENDER_BUDGET');
+for (const violation of later.violations) assert.equal(violation.first.frame,8);
+// Both runs peak at 75. Only one has extra lighting work in gameplay.
+plan.env.GI_DIRTY='1';
+assert(capture('baseline',{grid_updates:75}).ok);
+plan.env.GI_DIRTY='8';
+const paired=offline({grid_updates:{maxIncrease:0}},'--against',dir+'/baseline');
+assert.equal(paired.code,'RENDER_BUDGET',JSON.stringify(paired));
+assert.deepEqual(paired.violations.map(v=>[v.backend,v.frame,v.value,v.baseline,v.candidate,v.over]),
+  [['gl',8,1,0,1,1],['webgpu',8,1,0,1,1]]);
+assert(offline({grid_updates:{maxIncrease:1}},'--against',dir+'/baseline').ok);
+assert.equal(offline({grid_updates:{maxIncrease:1}}).code,'INVALID_LIMITS');
+writeFileSync(dir+'/baseline/cpu/input.json','[{"frame":3,"keys":["a"]}]');
+assert.equal(offline({grid_updates:{maxIncrease:1}},'--against',dir+'/baseline').code,'UNPAIRED');
+// Change a non-peak value. Even with a permissive limit it must invalidate the digest.
+const trace=dir+'/fail/webgpu-color.jsonl';
+const lines=readFileSync(trace,'utf8').trim().split('\n').map(JSON.parse);
+lines[3].work.grid_updates=2;
+writeFileSync(trace,lines.map(row=>JSON.stringify(row)).join('\n')+'\n');
+assert.equal(offline({grid_updates:75}).code,'INVALID_CAPTURE');
 assert(capture('pass',{grid_updates:75,grid_deferred:1}).ok);
 assert.equal(capture('reset',{grid_updates:75},'@5 perf reset').code,'INCOMPLETE_REPORT');
 assert.equal(capture('invalid',{grid_update:0}).code,'INVALID_LIMITS');

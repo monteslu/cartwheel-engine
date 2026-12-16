@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.145.0 (2026-12-16)
+
+### Added
+
+- `cw budget CAPTURE --limits FILE` evaluates saved color traces offline. Both budget commands report the first breach, earliest peak and number of frames over each maximum. Use inclusive `from` and `to` windows to separate startup from steady gameplay.
+- `cw budget --against` checks `maxIncrease` per frame against a matched capture and rejects mismatched input or gameplay.
+- Native `CW_TRACE_RENDER=1` includes per-frame work in state traces. `cw capture` stores a separate rendering digest alongside gameplay evidence.
+
 ## v0.144.0 (2026-12-16)
 
 ### Added
