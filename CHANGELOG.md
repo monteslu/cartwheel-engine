@@ -6,8 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.136.0 (2026-12-16)
+
 ### Added
 
+- `cwrelay --world --resume-ms` and `cw_net_world_join` restore a disconnected player’s ID, snapshot and current neighbors with a rotating room ticket. Recovery is opt-in.
 - `cw assets` reports the largest textures, stored mip levels, RGBA8 footprint and conflicting color and data uses. Projects can set limits on each texture edge, total RGBA8 bytes, unknown images and transfer conflicts.
 
 ### Fixed

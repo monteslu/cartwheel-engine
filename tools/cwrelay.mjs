@@ -16,7 +16,7 @@
 //   import { startRelay } from './cwrelay.mjs'; const r = await startRelay({ port: 0 }); r.port; await r.close();
 import { spatialWorld } from './spatial-world.mjs';
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -30,64 +30,118 @@ function frame(opcode, payload) {
 }
 
 /** Start a relay. Resolves once listening; `port` is the bound port. */
-export function startRelay({ port = 47731, host = '127.0.0.1', world = false, slots = world ? 5000 : 8, verbose = false } = {}) {
+export function startRelay({ port = 47731, host = '127.0.0.1', world = false, resumeMs = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
   if (!Number.isInteger(slots) || slots < 1 || slots > (world ? 65535 : 254))
     throw RangeError('invalid slot count');
-  let nextId = 1;
+  if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world))
+    throw RangeError('resumeMs requires --world and a nonnegative 32-bit duration');
+  let nextId = 1, closing = false;
+  const pending = new Set();
+  const ticketBytes = 16; // CW_WORLD_TICKET_BYTES
+  function expire(path, room, player) {
+    clearTimeout(player.timer);
+    room.delete(player.slot);
+    if (player.ticket) room.tickets.delete(player.ticket.toString('hex'));
+    stats.left++;
+    if (world) room.spatial.leave(player);
+    else for (const other of room.values()) other.send(Buffer.from([0xff, 0x4c, player.slot]));
+    if (!room.size) rooms.delete(path);
+    log(`${path}: slot ${player.slot} left`);
+  }
   const rooms = new Map(); // path -> Map(slot -> client)
   const log = (...a) => { if (verbose) console.error('cwrelay:', ...a); };
   const stats = { joined: 0, left: 0, forwarded: 0, bytes: 0 };
+  if (resumeMs) stats.resumed = 0;
   const server = createServer((req, res) => { res.statusCode = 426; res.end('cwrelay: WebSocket only\n'); });
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
     const path = (req.url || '/').split('?')[0];
-    const room = rooms.get(path) || new Map();
-    if (world && !room.spatial) room.spatial = spatialWorld(stats);
-    rooms.set(path, room);
-    let slot = 0;
-    if (!world) while (room.has(slot) && slot < slots) slot++;
-    if (room.size >= slots || (world && nextId > 0xffffffff)) { socket.end('HTTP/1.1 503 Room Full\r\n\r\n'); return; }
-    if (world) slot = nextId++;
+    // Resolve the room at admission. It can disappear during the handshake.
+    let room, client, slot;
+    const full = () => (rooms.get(path)?.size ?? 0) >= slots || (world && nextId > 0xffffffff);
+    if (closing || (resumeMs ? pending.size >= 65535 : full())) {
+      socket.end('HTTP/1.1 503 Room Full\r\n\r\n'); return;
+    }
     const accept = createHash('sha1').update(key + GUID).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.setNoDelay(true);
-    const client = {
-      slot, socket,
-      send(bytes) {
-        if (socket.destroyed) return;
-        if (socket.writableLength > 1024 * 1024) return socket.destroy();
-        socket.write(frame(2, bytes));
-      },
-    };
-    if (world) room.spatial.join(client);
-    else {
-      client.send(Buffer.from([0xff, 0x57, slot, room.size + 1]));
-      for (const [s, other] of room) {
-        client.send(Buffer.from([0xff, 0x4a, s]));
-        other.send(Buffer.from([0xff, 0x4a, slot]));
-      }
+    function send(bytes) {
+      if (socket.destroyed) return;
+      if (socket.writableLength > 1024 * 1024) return socket.destroy();
+      socket.write(frame(2, bytes));
     }
-    room.set(slot, client);
-    stats.joined++;
-    log(`${path}: slot ${slot} joined (${room.size} in the room)`);
+    let deadline;
+    function finishHandshake() {
+      clearTimeout(deadline);
+      pending.delete(socket);
+    }
+    function admit(request) {
+      finishHandshake();
+      room = rooms.get(path);
+      const returning = request?.length === ticketBytes;
+      if (returning) {
+        const key = request.toString('hex');
+        const saved = room?.tickets.get(key);
+        if (!saved || saved.socket || performance.now() >= saved.until) return socket.destroy();
+        clearTimeout(saved.timer);
+        saved.timer = null;
+        room.tickets.delete(key);
+        client = saved;
+        slot = client.slot;
+        stats.resumed++;
+      } else {
+        if ((request && (request.length !== 1 || request[0] !== 0)) || full()) return socket.destroy();
+        if (!room) {
+          room = new Map();
+          if (world) room.spatial = spatialWorld(stats);
+          if (resumeMs) room.tickets = new Map();
+          rooms.set(path, room);
+        }
+        slot = world ? nextId++ : 0;
+        if (!world) while (room.has(slot)) slot++;
+        client = { slot };
+        stats.joined++;
+      }
+      client.socket = socket;
+      client.send = send;
+      if (resumeMs) {
+        client.ticket = randomBytes(ticketBytes);
+        room.tickets.set(client.ticket.toString('hex'), client);
+      }
+      if (world) room.spatial.join(client, returning);
+      else {
+        send(Buffer.from([0xff, 0x57, slot, room.size + 1]));
+        for (const [s, other] of room) {
+          send(Buffer.from([0xff, 0x4a, s]));
+          other.send(Buffer.from([0xff, 0x4a, slot]));
+        }
+      }
+      room.set(slot, client);
+      log(`${path}: slot ${slot} connected (${room.size} in the room)`);
+    }
+    if (resumeMs) {
+      pending.add(socket);
+      deadline = setTimeout(() => socket.destroy(), 5000);
+      send(Buffer.from([3, 0, 0, 0, 0]));
+    } else admit();
 
     let buf = Buffer.alloc(0), parts = [], size = 0;
     const leave = () => {
-      if (room.get(slot) !== client) return;
-      room.delete(slot);
-      stats.left++;
-      if (world) room.spatial.leave(client);
-      else for (const other of room.values()) other.send(Buffer.from([0xff, 0x4c, slot]));
-      if (!room.size) rooms.delete(path);
-      log(`${path}: slot ${slot} left`);
+      finishHandshake();
+      if (!client || client.socket !== socket || room.get(slot) !== client) return;
+      if (!resumeMs || closing) return expire(path, room, client);
+      // Keep the same object in the cell index, without retaining the old transport.
+      client.socket = client.send = null;
+      client.until = performance.now() + resumeMs;
+      client.timer = setTimeout(expire, resumeMs, path, room, client);
     };
     // An upgraded socket can stay half open on EOF without a close frame.
     socket.on('end', () => { leave(); socket.end(); });
     socket.on('close', leave);
     socket.on('error', leave);
     socket.on('data', (chunk) => {
-      if (room.get(slot) !== client) return;
+      if (closing || socket.destroyed || (client ? client.socket !== socket : !pending.has(socket))) return;
       buf = Buffer.concat([buf, chunk]);
       for (;;) {
         if (buf.length < 2) return;
@@ -113,7 +167,8 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, sl
         parts = [];
         size = 0;
         if (world) {
-          room.spatial.update(client, msg);
+          if (!client) admit(msg);
+          else room.spatial.update(client, msg);
           if (socket.destroyed) return;
           continue;
         }
@@ -136,7 +191,12 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, sl
         stats,
         rooms,
         close: () => new Promise((res) => {
-          for (const room of rooms.values()) for (const c of room.values()) c.socket.destroy();
+          closing = true;
+          for (const socket of pending) socket.destroy();
+          for (const [path, room] of rooms) for (const c of room.values()) {
+            if (c.socket) c.socket.destroy();
+            else expire(path, room, c);
+          }
           server.close(() => res());
         }),
       };
@@ -150,7 +210,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (name, def) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : def);
   const r = await startRelay({ port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
-    world: argv.includes('--world'), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
+    world: argv.includes('--world'), resumeMs: +opt('--resume-ms', 0), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
     verbose: argv.includes('--verbose') });
   console.log(`cwrelay: ws://${opt('--host', '127.0.0.1')}:${r.port}/<room>`);
 }

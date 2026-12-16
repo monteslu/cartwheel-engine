@@ -76,7 +76,7 @@ jobs:
           node tests/agent-workflows.mjs
           node tools/bench-relay.mjs 2 8
           node tests/websocket.mjs
-          node tools/bench-world.mjs 128 5
+          node tools/bench-world.mjs 128 5 --recover
           node tests/canyon-playtest.mjs
           node tests/arena-replay.mjs
           node tests/diagnostics.mjs

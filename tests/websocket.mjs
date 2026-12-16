@@ -9,17 +9,21 @@ import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
 const world=await startRelay({port:0,world:true});
+const resume=await startRelay({port:0,world:true,slots:2,resumeMs:10000});
 const dir=mkdtempSync(join(tmpdir(),'cw-websocket-'));
 try {
   const dump=join(dir,'result.json');
   const child=spawn('build/native/tests/unit/unit_net',[],{stdio:['ignore','ignore','pipe'],timeout:30000,
     env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_RESUME:'ws://127.0.0.1:'+resume.port+'/resume',
       CW_TEST_WORLD:'ws://127.0.0.1:'+world.port+'/grid',CW_TEST_WS_ROOM:'ws://127.0.0.1:'+relay.port+'/test',SDL_VIDEODRIVER:'invalid',SDL_AUDIODRIVER:'invalid'}});
   let log='';
   child.stderr.on('data',d=>{log=(log+d).slice(-65536);});
   const code=await new Promise((ok,fail)=>{child.on('error',fail);child.on('close',ok);});
   assert.equal(code,0,log);
   assert.equal(JSON.parse(readFileSync(dump))['unit.failed'],0,log);
+  assert.equal(resume.stats.resumed,1);
+  assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
   assert.equal(world.stats.forwarded,7);
   assert.equal(relay.stats.joined,3);
@@ -39,7 +43,87 @@ try {
   } finally { peer.destroy(); }
   console.log('ok   native WebSocket clients, full room refusal, packet limits, disconnect and slot reuse');
 } finally {
+  await resume.close();
   await world.close();
   await relay.close();
   rmSync(dir,{recursive:true,force:true});
 }
+
+// Recover against a changed neighborhood in a full room.
+assert.throws(() => startRelay({port:0,resumeMs:1}),RangeError);
+const grid = await startRelay({port:0,world:true,slots:3,resumeMs:1500});
+async function enter(request = [0], kind = 0, path = '/grid') {
+  const ws = new WebSocket('ws://127.0.0.1:' + grid.port + path);
+  ws.binaryType = 'arraybuffer';
+  const queue = [];
+  let wake;
+  function push(msg) {
+    queue.push(msg);
+    wake?.();
+  }
+  ws.onmessage = ({data}) => push(Buffer.from(data));
+  ws.onclose = () => push(null);
+  async function read(expected, id) {
+    if (!queue.length) await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('timeout waiting for ' + expected)), 5000);
+      wake = () => { clearTimeout(timer); wake = null; resolve(); };
+    });
+    const msg = queue.shift();
+    if (expected === null) return assert.equal(msg, null);
+    assert.equal(msg?.[0], expected);
+    if (id !== undefined) assert.equal(msg.readUInt32LE(1), id);
+    return msg;
+  }
+  assert.equal((await read(3, 0)).length, 5);
+  ws.send(Uint8Array.from(request));
+  const welcome = await read(kind);
+  if (!welcome) return;
+  assert.equal(welcome.length, 21);
+  return {
+    id: welcome.readUInt32LE(1), ticket: welcome.subarray(5), read,
+    move: (x, n) => ws.send(Uint8Array.of(x,0,0,0,n)),
+    async close() { ws.close(); await read(null); },
+  };
+}
+try {
+  const a = await enter(), b = await enter(), c = await enter();
+  await enter(a.ticket, null); // live owner
+  a.move(0, 1);
+  b.move(1, 2);
+  await a.read(1, b.id);
+  await b.read(1, a.id);
+  await a.close();
+  await enter([0], null); // no spare slot
+  await enter(a.ticket, null, '/other');
+  await enter(a.ticket.subarray(1), null);
+  b.move(10, 3);
+  await b.read(2, a.id);
+  c.move(1, 4);
+  await c.read(1, a.id);
+  c.move(1, 5);
+  // Wait for the relay to process c's second update before opening another TCP link.
+  const deadline = Date.now() + 1000;
+  while (grid.rooms.get('/grid').get(c.id).state[9] !== 5) {
+    assert.ok(Date.now() < deadline);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const back = await enter(a.ticket, 4);
+  assert.equal(back.id, a.id);
+  assert.notDeepEqual(back.ticket, a.ticket);
+  assert.equal((await back.read(5, a.id))[9], 1);
+  assert.equal((await back.read(1, c.id))[9], 5);
+  await back.read(6, a.id);
+  await back.close();
+  await enter(a.ticket, null); // old ticket after rotation
+  await c.read(2, a.id); // grace expired
+  await enter(back.ticket, null);
+  const fresh = await enter();
+  assert.notEqual(fresh.id, a.id);
+  await fresh.close();
+  const empty = await enter(fresh.ticket, 4);
+  await empty.read(6, fresh.id); // no position published yet
+  assert.equal(grid.stats.resumed, 2);
+  assert.equal(grid.stats.left, 1);
+  assert.equal(grid.stats.joined, 4);
+  console.log('ok   spatial recovery, current neighborhood, rotation, room isolation, capacity and expiry');
+} finally { await grid.close(); }

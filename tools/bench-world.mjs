@@ -6,12 +6,13 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { startRelay } from './cwrelay.mjs';
 
+const recover = process.argv.includes('--recover');
 const count = Number(process.argv[2] || 128);
 const rounds = Number(process.argv[3] || 10);
 assert(Number.isInteger(count) && count >= 2 && count <= 5000);
 assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 100);
 if (process.argv[4] === 'relay' && process.send) {
-  const relay = await startRelay({ port: 0, world: true, slots: count });
+  const relay = await startRelay({ port: 0, world: true, slots: count, resumeMs: recover ? 30000 : 0 });
   process.send(relay.port);
   let cpu, start, forwarded;
   process.on('message', cmd => {
@@ -22,6 +23,8 @@ if (process.argv[4] === 'relay' && process.send) {
       cpu = process.cpuUsage();
       start = performance.now();
       process.send('ready');
+    } else if (cmd === 'recovered') {
+      process.send(relay.stats.resumed);
     } else {
       const usage = process.cpuUsage(cpu);
       process.send({ ms: performance.now() - start, relayCpuMs: (usage.user + usage.system) / 1000,
@@ -30,10 +33,10 @@ if (process.argv[4] === 'relay' && process.send) {
   });
   process.on('disconnect', () => relay.close());
 } else {
-  const rate = Number(process.argv[4] || 0);
+  const rate = Number(process.argv[4] === '--recover' ? 0 : process.argv[4] || 0);
   assert(Number.isInteger(rate) && rate >= 0 && (!rate || count * rounds / rate < 65));
   let epoch;
-  const server = fork(new URL(import.meta.url), [count, rounds, 'relay']);
+  const server = fork(new URL(import.meta.url), [count, rounds, 'relay', ...(recover ? ['--recover'] : [])]);
   const signal = AbortSignal.timeout(90000);
   const clients = [], ids = new Set(), width = Math.ceil(Math.sqrt(count));
   const response = async () => (await once(server, 'message', { signal }))[0];
@@ -60,7 +63,46 @@ if (process.argv[4] === 'relay' && process.send) {
       ws.onmessage = ({data}) => {
         try {
           const packet = Buffer.from(data), id = packet.readUInt32LE(1);
+          if (recover && packet[0] === 3) {
+            peer.ws.send(peer.ticket ?? Uint8Array.of(0));
+            return;
+          }
+          if (recover && peer.sync) {
+            const sync = peer.sync;
+            if (packet[0] === 4) {
+              assert.equal(id, peer.id);
+              assert.equal(packet.length, 21);
+              assert.notDeepEqual(packet.subarray(5), peer.ticket);
+              assert(!sync.accepted);
+              peer.ticket = packet.subarray(5);
+              sync.accepted = true;
+            } else if (packet[0] === 6) {
+              assert.equal(id, peer.id);
+              assert(sync.restored && !sync.missing.size);
+              peer.sync = null;
+              sync.resolve();
+            } else {
+              assert(sync.accepted);
+              assert.equal(packet.length, 37);
+              const j = packet.readUInt32LE(9);
+              if (packet[0] === 5) {
+                assert.equal(j, i);
+                assert(!sync.restored);
+                sync.restored = true;
+              } else {
+                assert.equal(packet[0], 1);
+                assert(sync.restored && sync.missing.delete(j));
+              }
+              assert.equal(id, clients[j].id);
+              assert.equal(packet.readInt16LE(5), clients[j].x);
+              assert.equal(packet.readInt16LE(7), clients[j].y);
+              assert.equal(packet.readUInt32LE(13), rounds);
+            }
+            return;
+          }
           if (packet[0] === 0) {
+            assert.equal(packet.length, recover ? 21 : 5);
+            if (recover) peer.ticket = packet.subarray(5);
             assert(id && !ids.has(id));
             ids.add(id);
             peer.id = id;
@@ -82,6 +124,14 @@ if (process.argv[4] === 'relay' && process.send) {
       if (clients.length % 100 === 0 || clients.length === count)
         await Promise.race([aborted.promise, Promise.all(clients.slice(-100).map(c => c.ready.promise))]);
     }
+    function publish(i, c, tick) {
+      const data = Buffer.alloc(32);
+      data.writeInt16LE(c.x);
+      data.writeInt16LE(c.y, 2);
+      data.writeUInt32LE(i, 4);
+      data.writeUInt32LE(tick, 8);
+      c.ws.send(data);
+    }
     for (let tick = 0; tick <= rounds; tick++) {
       if (tick === 1) {
         server.send('begin');
@@ -96,12 +146,7 @@ if (process.argv[4] === 'relay' && process.send) {
           const remaining = due - performance.now();
           if (remaining > 0) await sleep(remaining);
         }
-        const data = Buffer.alloc(32);
-        data.writeInt16LE(c.x);
-        data.writeInt16LE(c.y, 2);
-        data.writeUInt32LE(i, 4);
-        data.writeUInt32LE(tick, 8);
-        c.ws.send(data);
+        publish(i, c, tick);
       }
       await Promise.race([aborted.promise, pending.promise]);
     }
@@ -109,6 +154,37 @@ if (process.argv[4] === 'relay' && process.send) {
     const result = await response();
     assert.equal(result.forwarded, edges * rounds);
     for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 1);
+    if (recover) {
+      // Time the outage separately from steady-state delivery.
+      const affected = clients.filter((_, i) => i % 4 === 0);
+      const start = performance.now();
+      await Promise.all(affected.map(c => {
+        const closed = once(c.ws, 'close', { signal });
+        c.ws.close();
+        return closed;
+      }));
+      for (let at = 0; at < affected.length; at += 100) {
+        const batch = affected.slice(at, at + 100).map(c => {
+          c.sync = { ...Promise.withResolvers(), missing: new Set(c.next.keys()) };
+          const ws = new WebSocket(c.ws.url);
+          ws.binaryType = 'arraybuffer';
+          ws.onerror = c.ws.onerror;
+          ws.onmessage = c.ws.onmessage;
+          c.ws = ws;
+          return c.sync.promise;
+        });
+        await Promise.race([aborted.promise, Promise.all(batch)]);
+      }
+      result.recoveryMs = performance.now() - start;
+      server.send('recovered');
+      result.resumed = await Promise.race([aborted.promise, response()]);
+      assert.equal(result.resumed, affected.length);
+      pending = Promise.withResolvers();
+      pending.target = received + edges;
+      for (const [i, c] of clients.entries()) publish(i, c, rounds + 1);
+      await Promise.race([aborted.promise, pending.promise]);
+      for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 2);
+    }
     console.log(JSON.stringify({ clients: count, worlds: 1, rounds, targetRate: rate, bytes: 32, ...result,
       inputsPerSecond: Math.round(count * rounds * 1000 / result.ms) }));
   } finally {

@@ -25,14 +25,21 @@ export function spatialWorld(stats) {
     if (!cell.size) cells.delete(player.key);
   }
   function deliver(player, packet) {
+    if (!player.send) return;
     player.send(packet);
     stats.forwarded++;
     stats.bytes += packet.length;
   }
   return {
-    join(player) {
+    join(player, returning) {
       player.gone = message(2, player.slot);
-      player.send(message(0, player.slot));
+      player.send(message(returning ? 4 : 0, player.slot, player.ticket));
+      if (!returning) return;
+      if (player.state) {
+        player.send(message(5, player.slot, player.state.subarray(5)));
+        for (const other of neighbors(player)) deliver(player, other.state);
+      }
+      player.send(message(6, player.slot));
     },
     update(player, data) {
       if (data.length < 4 || data.length > 1195) return player.socket.destroy();

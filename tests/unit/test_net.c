@@ -692,8 +692,73 @@ end:
   cw_net_transport_destroy(b);
 }
 
+static bool world_read(cw_net_transport *t, cw_world_event *w, cw_world_kind kind) {
+  cw_net_event e;
+  return next_ws(t, &e) && cw_net_world_decode(&e, w) && w->kind == kind;
+}
+
+static bool world_connect(cw_net_transport *t, const char *addr, const uint8_t *ticket, cw_world_event *w) {
+  cw_net_event e;
+  return t && t->open(t, addr) == 0 && next_ws(t, &e) && e.type == CW_NET_EV_CONNECT &&
+         world_read(t, w, CW_WORLD_READY) && !w->id && !w->len &&
+         !cw_net_world_join(t, 0, ticket, 1) &&
+         cw_net_world_join(t, 0, ticket, ticket ? CW_WORLD_TICKET_BYTES : 0) &&
+         world_read(t, w, ticket ? CW_WORLD_RESUMED : CW_WORLD_WELCOME) &&
+         w->id && w->len == CW_WORLD_TICKET_BYTES;
+}
+
+static void test_world_resume(void) {
+  const char *addr = getenv("CW_TEST_RESUME");
+  if (!addr) return;
+  cw_net_transport *a = cw_net_websocket_new(), *b = cw_net_websocket_new();
+  cw_world_event w = {0};
+  uint8_t ticket[CW_WORLD_TICKET_BYTES], full[1191] = {33};
+  uint8_t packet[21] = {CW_WORLD_READY, 1};
+  cw_net_event bad = {.type = CW_NET_EV_MESSAGE, .data = packet, .len = 5};
+  CHECK(!cw_net_world_decode(&bad, &w)); /* READY has no assigned ID */
+  packet[0] = CW_WORLD_RESTORE;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  packet[0] = CW_WORLD_RESUMED;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  bad.len = 20;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  packet[0] = CW_WORLD_WELCOME;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  packet[0] = CW_WORLD_SYNCED;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  bool ok = world_connect(a, addr, NULL, &w);
+  CHECK(ok);
+  if (!ok) goto end;
+  uint32_t self = w.id;
+  memcpy(ticket, w.data, sizeof ticket);
+  ok = world_connect(b, addr, NULL, &w);
+  CHECK(ok);
+  if (!ok) goto end;
+  uint32_t peer = w.id;
+  CHECK(cw_net_world_send(a, 0, -32768, 7, full, sizeof full));
+  CHECK(cw_net_world_send(b, 0, -32767, 8, "B", 1));
+  CHECK(world_read(a, &w, CW_WORLD_UPDATE) && w.id == peer);
+  CHECK(world_read(b, &w, CW_WORLD_UPDATE) && w.id == self);
+  cw_net_transport_destroy(a);
+  a = cw_net_websocket_new();
+  ok = world_connect(a, addr, ticket, &w);
+  CHECK(ok);
+  if (!ok) goto end;
+  CHECK(w.id == self && memcmp(ticket, w.data, sizeof ticket));
+  CHECK(world_read(a, &w, CW_WORLD_RESTORE) && w.id == self && w.x == -32768 && w.y == 7 &&
+        w.len == 1191 && !memcmp(full, w.data, sizeof full));
+  CHECK(world_read(a, &w, CW_WORLD_UPDATE) && w.id == peer && w.len == 1 && w.data[0] == 'B');
+  CHECK(world_read(a, &w, CW_WORLD_SYNCED) && w.id == self && !w.len);
+  CHECK(cw_net_world_send(a, 0, -32767, 7, "A", 1));
+  CHECK(world_read(b, &w, CW_WORLD_UPDATE) && w.id == self && w.len == 1 && w.data[0] == 'A');
+end:
+  cw_net_transport_destroy(a);
+  cw_net_transport_destroy(b);
+}
+
 static void test_websocket(void) {
   test_world();
+  test_world_resume();
   const char *addr = getenv("CW_TEST_WS_ROOM");
   if (!addr) return;
   cw_net_transport *a = cw_net_relay_new(cw_net_websocket_new());

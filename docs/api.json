@@ -7518,6 +7518,12 @@
      "inline": false
     },
     {
+     "name": "cw_net_world_join",
+     "signature": "bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int len)",
+     "doc": "Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the\nCW_WORLD_TICKET_BYTES copied from the most recent WELCOME or RESUMED.\nAfter RESUMED restore your own snapshot on RESTORE, rebuild neighbors\nfrom UPDATE events, and wait for SYNCED before publishing again.",
+     "inline": false
+    },
+    {
      "name": "cw_net_world_send",
      "signature": "bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, const void *data, int len)",
      "doc": "Publish a complete snapshot (0..1191 bytes) to players within one cell\non both axes. Moving into range exchanges the latest snapshots.",
@@ -7854,12 +7860,12 @@
     {
      "name": "cw_world_kind",
      "doc": "Spatial relay (cwrelay --world), directly over a WebSocket link.\nThe relay assigns a nonzero 32-bit id. Track neighbors by id, replacing\ntheir entire state on each UPDATE and removing them on LEAVE.",
-     "decl": "typedef enum { CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE } cw_world_kind;"
+     "decl": "typedef enum {\n  CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,\n  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED\n} cw_world_kind;"
     },
     {
      "name": "cw_world_event",
      "doc": "",
-     "decl": "typedef struct cw_world_event {\n  cw_world_kind kind;\n  uint32_t id;\n  int16_t x, y; /* grid cell, UPDATE only */\n  const uint8_t *data; /* borrowed until the next transport poll */\n  int len;\n} cw_world_event;"
+     "decl": "typedef struct cw_world_event {\n  cw_world_kind kind;\n  uint32_t id;\n  int16_t x, y; /* grid cell, UPDATE or RESTORE */\n  const uint8_t *data; /* borrowed until the next transport poll */\n  int len;\n} cw_world_event;"
     },
     {
      "name": "cw_net_sim_desc",
@@ -7949,6 +7955,10 @@
     {
      "name": "CW_NET_MAX_MESSAGE",
      "doc": ""
+    },
+    {
+     "name": "CW_WORLD_TICKET_BYTES",
+     "doc": "Size of the private ticket on a resumable spatial link."
     },
     {
      "name": "CW_NET_MSG_GAME",

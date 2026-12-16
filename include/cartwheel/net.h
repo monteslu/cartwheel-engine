@@ -115,17 +115,29 @@ cw_net_transport *cw_net_wcpeer_new(void);
  * Carts delegate to the host peer API and require a manifest net grant. */
 cw_net_transport *cw_net_websocket_new(void);
 
+/* Size of the private ticket on a resumable spatial link. */
+#define CW_WORLD_TICKET_BYTES 16
+
 /* Spatial relay (cwrelay --world), directly over a WebSocket link.
  * The relay assigns a nonzero 32-bit id. Track neighbors by id, replacing
  * their entire state on each UPDATE and removing them on LEAVE. */
-typedef enum { CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE } cw_world_kind;
+typedef enum {
+  CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,
+  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED
+} cw_world_kind;
 typedef struct cw_world_event {
   cw_world_kind kind;
   uint32_t id;
-  int16_t x, y; /* grid cell, UPDATE only */
+  int16_t x, y; /* grid cell, UPDATE or RESTORE */
   const uint8_t *data; /* borrowed until the next transport poll */
   int len;
 } cw_world_event;
+
+/* Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the
+ * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME or RESUMED.
+ * After RESUMED restore your own snapshot on RESTORE, rebuild neighbors
+ * from UPDATE events, and wait for SYNCED before publishing again. */
+bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int len);
 
 /* Publish a complete snapshot (0..1191 bytes) to players within one cell
  * on both axes. Moving into range exchanges the latest snapshots. */
