@@ -7,6 +7,9 @@ native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
 
+[Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
+with a native CPU simulation. The same recording can drive a rendered game.
+
 The stack:
 
 - SDL2 for windows, input and audio (wasmcart-sdl2 inside carts).
@@ -196,12 +199,13 @@ node tests/gate.mjs --gpu webgpu                          # the WebGPU gates
 node tests/all.mjs                                        # everything, including the scripted gates
 ```
 
-Test runs are pinned to one GPU and run without access to the desktop. Before
+Local hardware rendering tests are pinned to one GPU and run without access to the desktop. Before
 the first run, name the test GPU in `~/.config/cartwheel/chromium-gpu` (its
 PCI address, from `lspci -D`) and a word of its name in
 `~/.config/cartwheel/wgpu-adapter`; the sandbox needs bubblewrap (`bwrap`).
-Without GPU hardware, `CW_TEST_GPU=software node tests/ci.mjs` runs what CI
-runs, on Mesa's software renderers.
+Pull requests run CPU simulation, unit gates and selected graphics checks.
+`CW_TEST_GPU=software node tests/ci.mjs` runs the full nightly set of
+native gates on Mesa's software renderers. Use `--list` to inspect it first.
 [docs/guides/testing.md](docs/guides/testing.md) has the details.
 
 ## Docs and API reference

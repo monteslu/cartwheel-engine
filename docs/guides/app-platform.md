@@ -139,6 +139,10 @@ These make a native run scriptable; `tools/run-cart.mjs --host native` sets them
 | Variable | Effect |
 |---|---|
 | `CW_FRAMES=N` | run exactly N frames on a virtual clock (`CW_FRAME_HZ`, default 60), vsync off, then exit |
+| `CW_SIMULATE=1` | step native gameplay with a fixed frame count and no graphics device. Omit screenshots, frame dumps and spread warm-up. |
+| `CW_SIM_AUDIO=1` | in simulation, advance the mixer clock after each update without playing sound |
+| `CW_STATE_TRACE=path.jsonl` | with `CW_FRAMES` and `CW_TRACE_FIELDS`, write one state snapshot after each update |
+| `CW_TRACE_FIELDS="cw.tick player.jumps"` | space-separated debug fields for the trace. See [Playtesting and replay](guide:playtesting). |
 | `CW_SCREENSHOT=f.png` | with `CW_FRAMES`: write the last frame |
 | `CW_DEBUG_DUMP=f.json` | write the named debug state at the end of a `CW_FRAMES` run, or when the game quits |
 | `CW_DEBUG_CMDS="a;b"` | with `CW_FRAMES`: after the last frame, run each debug command and print one JSON reply per line |

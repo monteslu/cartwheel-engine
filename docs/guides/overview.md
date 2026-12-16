@@ -1,6 +1,16 @@
 # Overview
 
-{{name}} is a general-purpose 2D and 3D game engine written in C. Every game is built once and runs natively and as a wasmcart cart, and a gate proves the two agree.
+{{name}} is a general-purpose 2D and 3D game engine written in C. Build the same game as a native executable and a dual GL and WebGPU wasmcart cart. Test gameplay without a display, then compare selected state and rendered frames across hosts.
+
+## Choose a starting point
+
+| Goal | Start here |
+|---|---|
+| Run a sample or create a game | [Getting started](guide:getting-started) and [project templates](guide:templates) |
+| Reproduce a bug, inspect input or try a C edit | [Playtesting and replay](guide:playtesting) |
+| Build a river and move a swimmer through it | [Water](guide:water) and [River Canyon](repo:samples/river_canyon/README.md) |
+| Check a multiplayer game under packet loss | [Networking](guide:networking) |
+| Package a game with a pinned engine version | [SDKs](guide:sdk) and [shipping](guide:shipping) |
 
 ## The stack
 

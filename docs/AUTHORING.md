@@ -146,3 +146,18 @@ copy it) is the only exception, and it says so. Example code draws prompts
 with `cartwheel/prompt.h` (`"{jump}: hop a gap"`), never `"A: jump"`, because
 example code is what gets copied. `node tools/check-prompts.mjs` checks the
 code; read prose by eye.
+
+## Prepare engine release notes
+
+Before tagging, compare the release candidate with the last published
+version. Add the version and date to `CHANGELOG.md` and describe changes
+that affect game developers. Check the commands in the guides against the
+candidate, especially the SDK names, build targets and sample paths. Run
+the API and site checks above. Include the changelog and guide updates
+in the tested commit so readers checking out the tag get the same notes.
+
+After publication, compare the GitHub release notes with the changelog,
+check each archive against its checksum and verify the engine commit in
+the SDK manifests. Keep published tags and binaries stable. Publish
+subsequent documentation corrections on main and link them from the
+release notes.

@@ -1,12 +1,12 @@
 # Getting started
 
-Build the engine, run a sample on every host, and start a project of your own. Every command here was run on a Linux workstation against this repository.
+Use this Linux walkthrough to build the engine, run a sample and create a project. For a first test without a GPU, follow [Playtesting and replay](guide:playtesting). If you already have a game and want prebuilt libraries, start with [the SDK guide](guide:sdk).
 
 ## Requirements
 
 - cmake, ninja and a C17 compiler.
 - SDL2 and EGL / GLESv2 development packages (native builds).
-- node (packing carts, the test hosts, the project and export tools).
+- Node.js 24, the version used in CI (packing carts, the test hosts, the project and export tools).
 - For the `romdev` host: the romdev MCP server listening on 127.0.0.1:7331. For `chromium`: Playwright's Chromium. For `wcnative`: a wasmcart-native build beside the checkout (or `CW_WCNATIVE=<path to wasmcart-run>`) and a display.
 
 The wasi-sdk that builds carts is fetched with the other dependencies; set `WASI_SDK=<dir>` to reuse one you have.

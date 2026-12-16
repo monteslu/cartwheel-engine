@@ -1,6 +1,6 @@
 {
   "name": "cartwheel",
-  "tagline": "A 2D + 3D game engine in C. Native builds, and wasmcart carts that run in a browser, in Node, in a native player and in RetroArch.",
+  "tagline": "Build 2D and 3D games in C. Test gameplay without a GPU, replay inputs on GL and WebGPU, and ship native games and wasmcart carts.",
   "note": "The name is a working name. It appears only here; pages write {{name}}.",
   "sections": [
     {
@@ -8,6 +8,7 @@
       "guides": [
         "overview",
         "getting-started",
+        "playtesting",
         "architecture",
         "templates"
       ]

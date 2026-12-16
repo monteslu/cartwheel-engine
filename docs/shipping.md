@@ -13,10 +13,10 @@ attached to each engine release:
 | You want | SDK | Built on |
 |---|---|---|
 | to build and run on your Linux PC | `linux-x64` (or `linux-arm64`) | that machine |
-| to build and run on your Mac | `macos-arm64` | that Mac |
+| to build and run on your Mac | `macos-arm64` or `macos-x64` | a Mac of the corresponding architecture |
 | Windows builds | `windows-x64` | Linux (cross-compiled with llvm-mingw) |
 | Android builds | `android-arm64` | Linux (the Android NDK and SDK) |
-| `.wasc` carts (browser, wasmcart players, RetroArch) | `cart-wgpu` (GL and WebGPU in one cart) or `cart` (GL only) | Linux x64 |
+| `.wasc` carts (browser, wasmcart players, RetroArch) | `cart-wgpu` (one cart containing GL and WebGPU) | Linux x64 |
 
 A build always needs the SDK of the machine it runs on too: it carries
 `cwpack`, the asset packer, and `cwexport`, the packager.
@@ -30,10 +30,12 @@ engine is a deliberate change of the pin. cartwheel-examples' and the
 starter's `scripts/deps.lock` look like this:
 
 ```
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.5.3/cartwheel-sdk-0.5.3-linux-x64.tar.gz v0.5.3 <sha256>
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.130.0/cartwheel-sdk-0.130.0-linux-x64.tar.gz v0.130.0 <sha256>
 ```
 
-Each tarball's `.sha256` sits beside it on the release page. Each SDK's
+Replace `<sha256>` with the digest from the matching `.sha256` file on the release page. Pin the same version for the host SDK and every target. For example, a Linux x64 developer building a cart needs both `linux-x64` and `cart-wgpu`.
+
+Each SDK's
 `scripts/fetch-deps.sh --only <names>` then fetches the toolchain that SDK
 was built with (wasi-sdk for carts, llvm-mingw and a sysroot for Linux and
 Windows builds), pinned the same way.

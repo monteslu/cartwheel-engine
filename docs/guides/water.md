@@ -4,9 +4,15 @@
 
 Header: [cartwheel/water.h](header:water.h). Node types: [Water3D](node:Water3D) and [Buoyancy3D](node:Buoyancy3D). Samples: `water_boat`, a boat and two crates bobbing beside a pier, `water_open_sea`, an open sea with a sheltered bay, and `water_see_through`, slabs under the surface at five depths. Gates: `unit-water`, `water-boat`, `water-surface` and `water-see-through`.
 
+For a flowing river, see [River Canyon](repo:samples/river_canyon/README.md).
+The swimmer moves with the local current. Press Space to dive below a snag
+or hold E at the surface to break it. Run `node tests/canyon-playtest.mjs`
+after building `river_canyon` to check the route and saved progress on the
+CPU. See [Testing](guide:testing) for the matching cart checks.
+
 ## A body of water
 
-A [Water3D](node:Water3D) is a rectangle of `size` metres in its node's XZ plane, at rest at the node's height, facing up. Up to four waves move it, each a `vec4` of direction (degrees, 0 = +X, 90 = +Z), wavelength (metres), amplitude (metres) and steepness (0 for round swells, 1 for sharp crests). Long waves travel faster, as on the sea: a wave's speed is `sqrt(g / k)` for its wave number `k`, times `wave_speed`.
+A [Water3D](node:Water3D) is a rectangle of `size` metres in its node's XZ plane, at rest at the node's height, facing up. By default up to four authored waves move it, each a `vec4` of direction (degrees, 0 = +X, 90 = +Z), wavelength (metres), amplitude (metres) and steepness (0 for round swells, 1 for sharp crests). Long waves travel faster, as on the sea: a wave's speed is `sqrt(g / k)` for its wave number `k`, times `wave_speed`.
 
 @include samples/water_boat/assets/main.cwscene#Water
 

@@ -4,6 +4,27 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.130.0 (2026-12-16)
+
+### Added
+
+- **CPU playtesting.** Run native games with `tools/run-cart.mjs --simulate` to step gameplay without a display, GPU or audio device. Run independent simulations with `tools/simulate.mjs`. Set `CW_SIM_AUDIO=1` for games driven by the mixer clock.
+- **Replay diagnosis.** Trace selected fields after each update, find the first differing tick and reduce a recording to a shorter reproduction. The debug channel can explain input routing and game decisions, freeze recent input and restore a scene checkpoint.
+- **C iteration.** `tools/iterate.mjs` keeps a paused native game alive across compatible code changes. It reports compiler errors and lets you retry an edit without losing the running module.
+- **Automated playtests.** `tools/explore.mjs` searches for goals and forbidden states. Verify reduced input on GL and WebGPU, check framing and texture repetition in captures, and compare matched agent trials with `tools/agent-score.mjs`.
+- **Flowing rivers.** Water3D models discharge, wind waves and sediment transport. Sample local current and bed depth with `cw_water_river_at`, or combine the current with a swimmer's stroke using `cw_water_swim_velocity`. The new River Canyon sample lets you steer, dive and break persistent driftwood snags.
+
+### Changed
+
+- **Seeded runs.** Native and romdev runs accept `--seed`. Arena Game demonstrates a pickup and a miss with identical inputs and two different seeds.
+- **Continuous integration.** Pull requests and main pushes build native games and dual carts, run CPU and unit checks and select graphics checks by changed paths. The full 22-job graphics matrix runs nightly and on manual dispatch.
+
+### Fixed
+
+- **Rollback.** Wide input histories now split across messages when a resend window exceeds the transport limit. The stress tests compare two, four and eight peers with a local simulation under packet loss, jitter and duplication.
+- **Simulation timing.** Shell starts advance on simulated frames. The physics scaling benchmark measures time inside step batches so rendering between updates cannot skew the comparison.
+- **River rendering.** Wind bands fade when the mesh cannot resolve their wavelengths, reducing repeating diagonal patterns while preserving the motion sampled by gameplay.
+
 ## v0.129.3 (2026-12-15)
 
 ### Fixed

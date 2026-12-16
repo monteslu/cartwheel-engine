@@ -2,7 +2,11 @@
 
 {{name}}'s audio module is a mixer with sounds, voices, a bus graph with effects, and 3D positional sound. The same calls produce the same samples on every host, bit for bit, when the mix is rendered offline.
 
-The module is `cartwheel/audio.h` ([reference](header:audio.h)). It is a C API used from the game thread; there are no audio node types. A game calls [cw_audio_init](api:cw_audio_init) once, [cw_audio_update](api:cw_audio_update) once per rendered frame, and [cw_audio_shutdown](api:cw_audio_shutdown) at exit. Nothing in the engine calls these for you, scene apps included.
+Use [the mixer API](header:audio.h) directly or add [audio nodes](header:audio_nodes.h) to a scene. A game that owns the mixer calls `cw_audio_init`, `cw_audio_update` each frame and `cw_audio_shutdown` on exit. Scene players and the game shell can initialize and update the mixer when the game has not already done so.
+
+## Test playback timing without speakers
+
+Native CPU simulation skips automatic mixing by default. For a rhythm game or a cue driven by playback position, set `CW_SIM_AUDIO=1` for the [simulation run](guide:playtesting). The engine mixes into a discard buffer after each update and carries fractional samples across frames. Inspect `audio.mixed_frames` and `audio.dropped_commands`. If the game explicitly requests an offline mixer, it still controls when to call `cw_audio_render`.
 
 ## The model
 
