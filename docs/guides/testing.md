@@ -69,9 +69,41 @@ Use `bench-gates.mjs --inventory` to find declarative gates. Supply `--project D
 
 `node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.
 
+For a controlled comparison use `node tools/agent-score.mjs receipts.jsonl --paired --suite`.
+Run all four prompts in `tests/agent-tasks.json` three times per engine, using
+fresh sessions, one pinned revision of each engine, the same model and a
+30-minute limit. Alternate engine order. Freeze the hardware, tool access,
+cache policy and grading procedure before starting. Prepare equivalent
+pickup projects with the same scoring bug for the repair task.
+
+Use trial strings "1", "2", "3". Record a machine identifier, a protocol
+identifier and the lowercase SHA-256 of the exact UTF-8 prompt in `machine`,
+`protocol` and `promptHash`. Supply `checks` as booleans in task order.
+Accept only when all checks pass. Keep the build, test outputs and client
+usage record at the evidence location. The scorer checks receipt consistency.
+It relies on the evaluator to run the tests and verify evidence. It includes
+failures in totals and shows direct time and token pairs only for mutual
+successes. Omit `--suite` for a custom matched task list.
+
 ### Check rendered frames
 
 With Pillow and NumPy installed, run `python3 tests/visual.py` for numerical controls and `python3 tools/visual_audit.py --references approved --material --out out/visual.json captures/*.png` on matched frames. Use identical camera, seed, resolution, light and exposure within a pair. Repeat across lighting setups. The tool compares exposure, highlight run lengths, clipping, colour range, spatial detail at 1, 4 and 16 pixels, and the worst 64-pixel tile. For labels add `--labels DIR` with one same-stem JSON array of objects containing name, box [x,y,width,height] and optional marker [x,y] in output pixels. Contrast estimates use the interior's 5th and 95th percentile relative luminance. Pixel statistics can flag regressions for inspection. They cannot judge material identity or certify legibility on their own.
+
+Add `--regions DIR` to read a JSON array per image, e.g. `DIR/canyon.json`
+for `canyon.png`. Use projected subject bounds before clipping. Margin is
+in pixels and minHeight is a fraction of image height.
+
+```json
+[
+  {"kind":"subject","name":"player","box":[930,444,60,116],"margin":45,"minHeight":0.08},
+  {"kind":"texture","name":"river","box":[340,660,800,400]}
+]
+```
+
+Choose a texture area without a HUD or intentionally regular geometry.
+The check looks for strong horizontal or vertical edge repetition at periods
+of 4 to 256 pixels with at least three cycles. Perspective and diagonal
+patterns can hide repeats. Review the frame when tuning the camera or water.
 
 ## Before the first run
 
@@ -374,3 +406,54 @@ simulation against GL and WebGPU at every tick. The cart permits unseeded
 replay, so this checks only the recorded route and fields. The control
 expects all three snags to be clear on tick 85 and must report that only
 the first is clear. Its failing romdev summary is intentional.
+
+## Explore gameplay objectives
+
+Run `node tests/agent-workflows.mjs` after building native platformer3d
+to exercise a successful search, a forbidden state and budget exhaustion.
+For broader coverage, place the four optional game repositories beside
+the engine or set `-DGAMES_ROOT=/path/to/parent`. From the engine root
+with native dependencies installed, use a fresh results directory.
+
+```sh
+cmake -S . -B build/campaign -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCW_ENGINE_ONLY=ON -DCW_PROJECT_DIR="$PWD/tests/explore"
+ninja -C build/campaign lampline spout tuxracer jewels
+for game in spout tuxracer jewels lampline
+do
+  node tools/explore.mjs tests/explore/$game.json out/explore/$game || exit 1
+done
+```
+
+| Game repository | Revision tested | Objective reached | Frame | Input events before and after |
+| --- | --- | --- | ---: | ---: |
+| cartwheel-examples | c3b6a02 | Spout jumped | 90 | 6 → 4 |
+| more-cartwheel-examples | 4d6529a7 | Tux Racer reached speed 12 | 142 | 2 → 2 |
+| even-more-cartwheel-examples | 987b392 | Jewels scored 90 | 233 | 8 → 4 |
+| cartwheel-boardgames | e00122c | Lampline recorded a decision | 90 | 6 → 5 |
+
+Use trusted plans only. They select executables, environment variables and
+startup commands. Paths are relative to the working directory. Each action
+supplies a replay event and a duration in frames. A shorter hold releases
+input for the remaining frames. Each candidate starts a fresh simulation.
+The search prioritizes the final goal field plus weighted reward fields.
+It inspects every tick for `goal` and optional `avoid` thresholds, each
+specified as `{"field":"game.score","atLeast":1}`. All selected fields
+must be numeric and available throughout the trace.
+
+Depth limits the number of actions in a route. Budget limits candidates and
+separately limits deletion trials per result. The tool trims the route and
+greedily removes transitions while preserving the first matching frame,
+tick and selected state. It verifies the result again before saving
+`replay.json` or `failure.json`. See `report.json` for attempts and counts.
+Any observed forbidden state or an unmet goal exits nonzero. An interrupted
+process saves its input in `interrupted.json`.
+
+On a graphics test lane, stage each passing result alongside the same
+executable, assets, tools and runtime libraries. Preserve relative paths.
+Run `node tools/verify-exploration.mjs out/explore/{spout,tuxracer,jewels,lampline}`
+in Bash with fresh copies of the results. This checks the binary digest and
+writes a new `rendered` directory under each result with native GL and
+WebGPU screenshots and state dumps. Both backends matched the selected
+fields at the target tick in all four runs above. Asset contents and
+intermediate rendered ticks are outside this comparison.

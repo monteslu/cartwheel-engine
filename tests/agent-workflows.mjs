@@ -1,0 +1,70 @@
+import { createHash } from "node:crypto";
+// CPU-only controls with real game input and synthetic benchmark receipts.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+
+mkdirSync('out', { recursive: true });
+const out = mkdtempSync(resolve('out/workflows-'));
+function run(status, ...args) {
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, status, result.stderr);
+  return result;
+}
+const plan = { app: 'platformer3d', start: 40, budget: 12, depth: 3,
+  goal: { field: 'player.jumps', atLeast: 1 }, rewards: { 'level.ticks': .01 },
+  actions: [{ buttons: ['start'], frames: 50, hold: 4 }, { buttons: ['south'], frames: 50, hold: 4 }] };
+function search(name, options, status) {
+  const config = out + '/' + name + '.json';
+  writeFileSync(config, JSON.stringify({ ...plan, ...options }));
+  run(status, 'tools/explore.mjs', config, out + '/' + name);
+  return JSON.parse(readFileSync(out + '/' + name + '/report.json'));
+}
+const ok = search('jump', {}, 0);
+assert.equal(ok.success.state['player.jumps'], 1);
+assert.ok(ok.success.events <= 2 && ok.success.trials > 0);
+const blocked = search('forbidden', { avoid: plan.goal }, 1);
+assert.equal(blocked.failure.frame, ok.success.frame);
+assert.equal(blocked.success, undefined);
+assert.ok(JSON.parse(readFileSync(out + '/forbidden/failure.json')).length);
+const exhausted = search('budget', { budget: 1 }, 1);
+assert.equal(exhausted.attempts.length, 1);
+assert.equal(exhausted.success, undefined);
+
+const left = { engine: 'A', revision: 'a', model: 'fixture', task: 'jump', trial: '1',
+  accepted: true, inputTokens: 4, cachedInputTokens: 1, outputTokens: 5, costUSD: .01,
+  tools: 2, interventions: 0, elapsedMs: 150, limitMs: 500, evidence: 'a.log',
+  protocol: 'fixture', promptHash: 'a'.repeat(64), machine: 'test' };
+const right = { ...left, engine: 'B', evidence: 'b.log' };
+function score(rows, status) {
+  const file = out + '/test.jsonl';
+  writeFileSync(file, rows.map(a => JSON.stringify(a)).join('\n'));
+  return run(status, 'tools/agent-score.mjs', file, '--paired');
+}
+const result = JSON.parse(score([left, right, { ...left, trial: '2' },
+  { ...right, trial: '2', accepted: false }], 0).stdout);
+assert.equal(result.sides[1].accepted, 1);
+assert.equal(result.sides[1].chargedMs, 650);
+assert.deepEqual(result.tasks[0].tokens, [9,9]);
+assert.equal(result.tasks[1].tokens, undefined);
+for (const change of [{ trial: '2' }, { promptHash: 'b'.repeat(64) }, { model: 'other' },
+  { machine: 'other' }, { limitMs: 600 }, { protocol: '' }]) score([left, { ...right, ...change }], 1);
+const suite = JSON.parse(readFileSync('tests/agent-tasks.json'));
+const all = [];
+for (const t of suite) for (const trial of ['1','2','3']) for (const base of [left,right])
+  all.push({ ...base, trial, task: t.task, limitMs: 1800000, checks: t.checks.map(() => true),
+    promptHash: createHash('sha256').update(t.prompt).digest('hex') });
+const receipts = out + '/suite.jsonl';
+function grade(status) {
+  writeFileSync(receipts, all.map(a => JSON.stringify(a)).join('\n'));
+  return run(status, 'tools/agent-score.mjs', receipts, '--paired', '--suite');
+}
+assert.equal(JSON.parse(grade(0).stdout).tasks.length, 12);
+all[0].checks[0] = false;
+grade(1);
+all[0].accepted = false;
+grade(0);
+all.pop();
+grade(1);
+console.log('ok   bounded exploration, failed objective, reduced reproduction and paired receipts');

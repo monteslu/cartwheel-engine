@@ -148,6 +148,22 @@ node tests/net.mjs --only pair,udp
 
 See [Testing](guide:testing) for how gates and controls work.
 
+## Measure relay delivery
+
+Run `node tools/bench-relay.mjs 2 8 32 128 256 512 1024` with Node 24.
+Large runs need at least two open sockets per client. Each run uses an
+ephemeral loopback port. After connection, every client sends one 32-byte
+message per round for 60 rounds. Each round waits for all other members
+of each room to receive the correct room, sender and sequence. The report
+checks the relay's forwarded message and byte counts against the receivers.
+
+At 1,024 clients in 128 rooms of eight, a development run delivered 430,080
+messages at 26,965 incoming messages per second. The 95th percentile for a
+complete round was 40.65 ms. CPU time and RSS include the Node clients.
+This measures local fan-out across rooms. It cannot predict internet
+latency, single-room scaling or standalone relay resource use. For rollback
+under packet loss, run `node tests/net.mjs --only pair,udp,perf` on a test lane.
+
 ## Known gaps
 
 - **Native to cart**: a native build has UDP but no WebSocket client, and a cart has only the peer connection, so they do not reach each other yet. Native to native and cart to cart both work.

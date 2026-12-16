@@ -1,0 +1,9 @@
+{
+  "app": "spout", "exe": "build/campaign/project/games/spout/spout", "start": 30,
+  "goal": {"field":"jumps","atLeast":1}, "rewards": {"game.state":10},
+  "actions": [
+    {"buttons":["start"],"frames":30,"hold":4},
+    {"buttons":["south"],"frames":30,"hold":4},
+    {"axes":{"ly":-1},"frames":120}
+  ]
+}

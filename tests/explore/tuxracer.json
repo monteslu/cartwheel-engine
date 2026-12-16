@@ -1,0 +1,6 @@
+{
+  "app": "tuxracer", "exe": "build/campaign/project/games/tuxracer/tuxracer",
+  "commands":"race bunny_hill", "start":10,
+  "goal":{"field":"tux.speed","atLeast":12}, "rewards":{"race.time":1},
+  "actions":[{"buttons":["left"],"frames":120},{"buttons":["south"],"frames":120}]
+}

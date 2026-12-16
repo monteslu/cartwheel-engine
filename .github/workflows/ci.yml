@@ -65,6 +65,8 @@ jobs:
         run: |
           ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
           node tests/simulation.mjs
+          node tests/agent-workflows.mjs
+          node tools/bench-relay.mjs 2 8
           node tests/canyon-playtest.mjs
           node tests/diagnostics.mjs
           node tests/iteration.mjs 10

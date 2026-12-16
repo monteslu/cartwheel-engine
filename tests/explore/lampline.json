@@ -1,0 +1,8 @@
+{
+  "app":"lampline", "exe":"build/campaign/project/games/lampline/lampline",
+  "env":{"LAMPLINE_SEATS":"p","LAMPLINE_RIVALS":"1","LAMPLINE_SEED":"11","LAMPLINE_FAST":"1"},
+  "start":30, "depth":8, "budget":20,
+  "goal":{"field":"lampline.decisions","atLeast":1},
+  "rewards":{"lampline.ticks":1},
+  "actions":[{"buttons":["south"],"frames":30,"hold":3},{"buttons":["right"],"frames":30,"hold":3}]
+}

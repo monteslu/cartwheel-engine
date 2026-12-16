@@ -1,0 +1,22 @@
+[
+  {
+    "task": "jump",
+    "prompt": "Build a small 3D platform course with a start, a gap and a goal. Give the player one midair jump. Report the takeoff, second jump, blocked third jump and landing ticks. Supply a playable build and a replay that reaches the goal.",
+    "checks": ["Ground jump works", "Midair jump works once", "Third jump blocked until landing", "Replay reaches the goal twice at the same tick"]
+  },
+  {
+    "task": "pickups",
+    "prompt": "Build a timed pickup game where a seed controls placement. Provide one route and two seeds. The same input should score for one seed and miss for the other. Show remaining time and score in the game and produce a playable build.",
+    "checks": ["Layout changes with seed", "One route scores and misses as requested", "Score stops at timeout", "Two repeats per seed have identical collection ticks"]
+  },
+  {
+    "task": "race",
+    "prompt": "Build a one-lap race on a closed track with eight computer drivers, a visible countdown and a finish order. Run it without graphics and with graphics. Produce a playable build, the finish ticks and a regression check for a driver stuck on the grid.",
+    "checks": ["Countdown releases all drivers", "Eight finishes on one lap", "Rendered and headless orders agree", "Holding one driver at the start causes the check to fail"]
+  },
+  {
+    "task": "repair",
+    "prompt": "In the supplied pickup project, a pickup sometimes increments the score every frame until the player leaves. Reproduce the failure, fix it, and supply a replay that verifies a long overlap scores once and a second distinct pickup still counts. Preserve the timer and controls.",
+    "checks": ["Original error reproduced", "120 ticks of contact add one point", "Second pickup adds another point", "Original timer and control checks still pass"]
+  }
+]
