@@ -12,6 +12,22 @@ mkdirSync('out',{recursive:true});
 const dir=mkdtempSync(resolve('out/timeline-'));
 const plan=loadPlan('tests/playtests/jump.json');
 const frames=plan.frames;
+const progressPlan={...plan,assertions:[],progress:[
+  {field:'player.jumps',delta:1,within:127,when:{field:'level.ticks',atLeast:1}}
+]};
+const monitor=await timeline(progressPlan);
+try {
+  await monitor.request({op:'push',frame:150});
+  assert.equal((await monitor.request({op:'push',frame:168})).failure,undefined);
+  await monitor.request({op:'pop'});
+  const miss=await monitor.request({op:'push',frame:190,input:[]});
+  assert.equal(miss.failure.frame,168);
+  assert.equal(miss.failure.op,'progress');
+  const fresh=await reference({...progressPlan,input:plan.input.filter(e=>e.frame<=150)});
+  assert.deepEqual(miss.failure,fresh.failure);
+  assert.equal((await monitor.request({op:'seek',frame:167})).failure,undefined);
+  assert.equal((await monitor.request({op:'push',frame:168,input:[{frame:168,buttons:['south']}]})).failure,undefined);
+} finally { await monitor.close(); }
 async function reference(p) {
   const out=mkdtempSync(join(dir,'ref-'));
   const r=await record(p,out);

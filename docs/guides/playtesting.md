@@ -244,6 +244,40 @@ violation fails the run even if a different route reached the goal.
 The planner reduces the earliest failure it found and verifies it in a
 fresh process before saving `failure.json`.
 
+## Detect stalled gameplay
+
+A changing timer can hide a stuck bot. Add a `progress` array to a replay
+or exploration plan to check a specific gameplay change. Unlike the
+`stalledRoutes` hint, missing a deadline fails the run.
+
+```json
+{
+  "progress": [
+    {"field":"game.placed", "delta":1, "within":109,
+     "when":{"field":"game.winner","equals":-1}}
+  ]
+}
+```
+
+In Hex Board the slowest bot can take 109 frames to cross the board and
+place a stone. If a move happens at frame 711, another move at 820 is on
+time. A 100-frame deadline would flag that legal turn at frame 811.
+Run both seat orders with
+`./cw balance tests/playtests/bots.json --jobs 4 --out out/bots`.
+
+Each rule starts at the first active observation (from `start` in exploration).
+The field must increase by at least `delta` within the given number of elapsed
+replay frames. Use a negative delta to require a decrease. Reaching the
+target starts a new window from the observed value. The optional `when`
+condition accepts one numeric comparison, `equals`, `atLeast` or `atMost`.
+When false it clears the window. Each seed and simulation branch has its
+own history, and rewinding restores the window at that checkpoint.
+
+A failure includes the starting frame (`from`), baseline, expected and actual
+values and the missed deadline frame. A run that ends before the deadline
+can pass without making progress. Add a final assertion or a balance
+`finish` condition to require completion.
+
 ## Compare difficulty across seeds
 
 Run the same seeds for every variant, including both seat orders in a

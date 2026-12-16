@@ -31,6 +31,7 @@ On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
 
+[Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
 with `./cw actions` and `./cw explore`. Save a reduced replay when a resource limit fails.
 

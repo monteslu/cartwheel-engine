@@ -50,7 +50,7 @@ async function main() {
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
-    plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe','project']},
+    plan:{version,required:['app','frames'],observe:['fields','assertions','progress'],optional:['seed','input','env','build','exe','project']},
     backend:'native-cpu',
     dev:{usage:'[--stdio]',platform:'linux',host:'cwhot',process:'fresh'},
     optimize:{usage:'--against BUILD [--limits FILE]'},

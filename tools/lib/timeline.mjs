@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'no
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
+import { progressFailure } from './progress.mjs';
 import { check, executable, root, failureAt } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
@@ -34,7 +35,7 @@ export async function timeline(plan) {
     const timer=setTimeout(()=>child.kill('SIGKILL'),1500);
     try { await exited; } finally { clearTimeout(timer); rmSync(dir,{recursive:true,force:true}); }
   }
-  async function receive(depth,end,start=end,failure,observe) {
+  async function receive(depth,end,start=end,failure,observe,windows) {
     const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
     try {
       for (let frame=start;frame<=end;frame++) {
@@ -45,7 +46,7 @@ export async function timeline(plan) {
           'Timeline out of sync','TIMELINE_STOPPED');
         check(!frame || plan.fields.every(k=>Object.hasOwn(row.state,k)),
           'Missing timeline fields at '+frame,'MISSING_FIELD',{state:row.state});
-        if (frame) failure ??= failureAt(row,plan.assertions);
+        if (frame && windows) failure ??= failureAt(row,plan.assertions) ?? progressFailure(row,plan.progress,windows);
         if (observe) observe(row);
         if (frame===end) return {...row,failure};
       }
@@ -55,7 +56,7 @@ export async function timeline(plan) {
     } finally { clearTimeout(timer); }
   }
   const start=await receive(0,0);
-  stack.push({row:start,input:plan.input});
+  stack.push({row:start,input:plan.input,windows:[]});
   async function request({op,frame,input:tail}, observe) {
     check(!closed && !busy,'Worker is busy or closed','WORKER_UNAVAILABLE');
     const top=stack.at(-1);
@@ -95,8 +96,9 @@ export async function timeline(plan) {
     busy=true;
     try {
       child.stdin.write('push '+frame+'\n');
-      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe);
-      stack.push({row,input:script});
+      const windows=top.windows.slice();
+      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows);
+      stack.push({row,input:script,windows});
       return row;
     } finally { busy=false; }
   }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
 import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
 
 mkdirSync('out',{recursive:true});
@@ -23,6 +24,20 @@ function save(file,value) {
   return path;
 }
 assert(run(true,'capabilities').commands.branch);
+const countdown={field:'remaining',within:2,delta:-2,when:{field:'paused',equals:0}};
+for(const invalid of [{delta:0},{within:1.5},{within:0},{when:{field:'paused'}},{when:{field:'paused',atLeast:1,equals:1}},{duration:5}])
+  assert.throws(()=>progressFields([{...countdown,...invalid}]),/Invalid progress/);
+assert.deepEqual(progressFields([countdown]),['remaining','paused']);
+const windows=[];
+const step=(frame,remaining,paused=0)=>progressFailure({frame,tick:frame,state:{remaining,paused}},[countdown],windows);
+assert(!step(1,10));
+assert(!step(2,9));
+assert(!step(3,8));
+assert(!step(4,8));
+assert(!step(5,8,1));
+assert(!step(6,8));
+assert(!step(7,7));
+assert.deepEqual(step(8,8),{field:'remaining',op:'progress',within:2,delta:-2,from:6,baseline:8,actual:8,expected:6,frame:8,tick:8});
 assert.equal(run(true,'docs','cw_water_river_at').items[0].header,'cartwheel/water.h');
 const good=run(true,'test',sample);
 assert.equal(good.last.state['player.jumps'],1);

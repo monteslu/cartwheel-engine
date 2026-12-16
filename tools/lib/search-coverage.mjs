@@ -1,5 +1,6 @@
 // State coverage is projected onto explicit gameplay fields. Ticks and RNG
 // counters are usually poor choices because they change on every step.
+import { progressFields, progressFailure } from './progress.mjs';
 export function coverageTracker(plan) {
   if(plan.coverage!==undefined && (!plan.coverage || typeof plan.coverage!=='object' ||
       Array.isArray(plan.coverage) || !Object.keys(plan.coverage).length)) throw Error('Expected coverage field widths');
@@ -10,7 +11,7 @@ export function coverageTracker(plan) {
        Object.keys(r).every(k=>k==='field' || ['min','max','maxGain'].includes(k) && Number.isFinite(r[k])) &&
        Object.keys(r).length>1 && !(r.min>r.max) && !(r.maxGain<0)))
     throw Error('Invalid coverage or limits');
-  const fields=[...widths.map(([k])=>k),...rules.map(r=>r.field)];
+  const fields=[...widths.map(([k])=>k),...rules.map(r=>r.field),...progressFields(plan.progress)];
   const states=new Map(),transitions=new Set(),stalls=[];
   const key=state=>widths.map(([k,w])=>{
     const bucket=Math.floor(state[k]/w);
@@ -25,6 +26,10 @@ export function coverageTracker(plan) {
         result.failure={...row,violation:{field:rule.field,reason,limit:rule[reason],actual:v,
           ...(reason==='maxGain'?{before}: {})}};
       }
+    }
+    if (!result.failure && plan.progress && row.frame>=(plan.start??1)) {
+      const failure=progressFailure(row,plan.progress,result.windows??=[]);
+      if (failure) result.failure={...row,violation:{...failure,reason:'progress'}};
     }
     if(!widths.length) return;
     const current=key(row.state);

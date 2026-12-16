@@ -3,13 +3,15 @@
   "variants":[
     {
       "name":"hard first",
-      "plan":{"version":1,"app":"hex_board","frames":1800,"env":{"HEX_BOARD_SEATS":"2,0"},"fields":["game.score","game.board_hash"]},
+      "plan":{"version":1,"app":"hex_board","frames":1800,"env":{"HEX_BOARD_SEATS":"2,0"},"fields":["game.score","game.board_hash"],
+        "progress":[{"field":"game.placed","delta":1,"within":109,"when":{"field":"game.winner","equals":-1}}]},
       "finish":{"field":"game.placed","equals":37},
       "win":{"field":"game.winner","equals":0}, "minCompletion":1
     },
     {
       "name":"hard second",
-      "plan":{"version":1,"app":"hex_board","frames":1800,"env":{"HEX_BOARD_SEATS":"0,2"},"fields":["game.score","game.board_hash"]},
+      "plan":{"version":1,"app":"hex_board","frames":1800,"env":{"HEX_BOARD_SEATS":"0,2"},"fields":["game.score","game.board_hash"],
+        "progress":[{"field":"game.placed","delta":1,"within":109,"when":{"field":"game.winner","equals":-1}}]},
       "finish":{"field":"game.placed","equals":37},
       "win":{"field":"game.winner","equals":1}, "minCompletion":1
     }

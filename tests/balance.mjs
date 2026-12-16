@@ -51,6 +51,37 @@ for(const group of read(bots.report).groups) for(const r of group.results) {
   assert.equal(r.state['game.placed'],37);
   assert.equal(r.won,group.win.equals===r.state['game.winner']);
 }
+// The slow CPU waits 18 ticks, moves up to nine offset steps and
+// waits ten ticks between presses. Seed 9 takes all 109 frames.
+const longest=read('tests/playtests/bots.json').variants[0].plan;
+longest.env={HEX_BOARD_SEATS:'0,1',HEX_BOARD_SEED:'9'};
+longest.seed=9;
+longest.frames=820;
+save(longest);
+assert.equal(run(null,'run',file).last.state['game.placed'],25);
+longest.progress[0].within=100;
+save(longest);
+const early=run('ASSERTION_FAILED','run',file);
+assert.equal(early.failure.from,711);
+assert.equal(early.failure.frame,811);
+assert.equal(early.failure.actual,24);
+assert.equal(early.last.state['game.placed'],25);
+// A human seat deliberately supplies no moves while the clock keeps
+// advancing. Require the same first missed deadline on the saved seed.
+const idle=read('tests/playtests/bots.json');
+idle.seeds=[1,2];
+idle.variants.length=1;
+idle.variants[0].plan.env.HEX_BOARD_SEATS='2,-1';
+idle.variants[0].plan.fields.push('game.ticks');
+save(idle);
+const stalled=run('ASSERTION_FAILED','balance',file,'--jobs','2');
+assert.equal(stalled.failed,2);
+const stallReplay=run('ASSERTION_FAILED','run',join(stalled.dir,'failure.json'));
+assert.deepEqual(stallReplay.failure,read(stalled.report).groups[0].results[0].failure);
+assert.equal(stallReplay.failure.op,'progress');
+assert.equal(stallReplay.failure.frame-stallReplay.failure.from,109);
+assert.equal(stallReplay.failure.actual,1);
+assert(stallReplay.last.state['game.ticks']>stallReplay.failure.frame);
 const short=read('tests/playtests/bots.json');
 short.seeds=[1];
 short.variants[0].plan.frames=10;

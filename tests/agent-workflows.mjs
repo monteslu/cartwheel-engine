@@ -56,6 +56,17 @@ if (process.platform==='linux') {
   const beyond=search('sweep-fast',{...sweep,limits:[]},0,'--timeline');
   assert(beyond.success && beyond.attempts.length===plan.budget);
 }
+const deadline={sweep:true,budget:6,depth:2,progress:[
+  {field:'player.jumps',delta:1,within:60,when:{field:'level.ticks',atLeast:1}}
+]};
+const stalled=search('progress',deadline,1);
+assert.equal(stalled.failure.violation.reason,'progress');
+assert.equal(stalled.failure.frame-stalled.failure.violation.from,60);
+assert(stalled.success);
+if (process.platform==='linux') {
+  const fast=search('progress-fast',deadline,1,'--timeline');
+  for(const key of ['attempts','failure','success']) assert.deepEqual(fast[key],stalled[key]);
+}
 const exhausted = search('budget', { budget: 1 }, 1);
 assert.equal(exhausted.attempts.length, 1);
 assert.equal(exhausted.success, undefined);

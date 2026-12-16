@@ -6,8 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.134.0 (2026-12-16)
+
 ### Added
 
+- Set progress deadlines in replay, exploration and balance plans. A missed deadline reports the baseline, expected value and first failing frame. Rewinding restores each active deadline.
 - Linux `cw dev` runs gameplay modules in a fresh CPU host. Keep the driver open with `--stdio`, recover from build failures and use `cw verify` to compare the standalone executable with the recorded run.
 - Matched Cartwheel Engine and Godot repair projects, a tick-by-tick replay grader and a warm edit benchmark that separates time to verified output from process shutdown.
 - Standalone native playtests reuse the Ninja configuration across source edits. Changes to project settings or the build cache trigger configuration again. Projects with plugins keep the full configuration step.

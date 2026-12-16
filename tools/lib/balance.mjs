@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
+import { progressFailure } from './progress.mjs';
 import { check, executable, failureAt, parsePlan, predicates, read, root } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
@@ -37,12 +38,13 @@ async function play(p,variant) {
     child.stderr.on('data',d=>{log=(log+d).slice(-2000);});
     const status=await new Promise((res,rej)=>{child.once('error',rej);child.once('close',res);});
     check(status===0,'Game failed for seed '+p.seed+': '+log,'RUN_FAILED');
+    const windows=[];
     let last,finish,failure,won=false;
     const trace=createHash('sha256');
     for await (const row of snapshots(env.CW_STATE_TRACE)) {
       for(const k of p.fields) check(Object.hasOwn(row.state,k),'Missing '+k,'MISSING_FIELD',{frame:row.frame});
       trace.update(JSON.stringify([row.frame,row.tick,row.state])+'\n');
-      failure??=failureAt(row,p.assertions);
+      failure??=failureAt(row,p.assertions)??progressFailure(row,p.progress,windows);
       if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
         finish=row;
         won=!failureAt(row,[variant.win]);

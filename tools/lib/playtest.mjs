@@ -8,6 +8,7 @@ import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/index.mjs';
+import { progressFields, progressFailure } from './progress.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
@@ -31,7 +32,7 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
     check(typeof p.project==='string' && p.project.length && /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.app),'Invalid project plan');
@@ -70,7 +71,7 @@ export function parsePlan(p,base) {
     check(positive(a.frame) && (a.through === undefined || positive(a.through)) &&
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
-  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field)])];
+  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field), ...progressFields(p.progress)])];
   check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -160,10 +161,11 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const state = read(file('state.json'));
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');
+  const windows=[];
   let failure,last;
   for await (const row of snapshots(file('trace.jsonl'))) {
     for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
-    failure ??= failureAt(row,p.assertions);
+    failure ??= failureAt(row,p.assertions) ?? progressFailure(row,p.progress,windows);
     last=row;
   }
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');

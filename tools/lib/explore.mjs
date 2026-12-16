@@ -77,7 +77,7 @@ export async function explore(config,directory,useTimeline) {
     }
     const base=checkpoints.at(-1);
     reusedFrames+=base.frame;
-    const result={...base.result};
+    const result={...base.result,windows:base.result.windows?.slice()};
     await worker.request({op:'push',frame:frames,input:input.filter(e=>e.frame>base.frame)},
       ({frame,tick,state})=>observe(result,{frame,tick,state}));
     if (checkpoints.length<16) checkpoints.push({frame:frames,input:input.filter(e=>e.frame<=frames),result});
