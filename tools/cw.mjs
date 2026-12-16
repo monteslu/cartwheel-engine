@@ -80,7 +80,7 @@ async function main() {
   if (command==='new') return (await import('./lib/project.mjs')).createProject(source,values.template,values.app);
   if (command==='assets') {
     dir=artifact(values.out);
-    const summary=(await import('./lib/assets.mjs')).assets(source,dir,values.limits);
+    const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits);
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
     check(!summary.violations.length,'Asset budget exceeded','ASSET_BUDGET',summary);
     return summary;

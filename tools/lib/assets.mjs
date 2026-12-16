@@ -4,19 +4,21 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
 import { check, read, root } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','duplicateBytes','missingNotices','missingLods',...textureLimits];
+const keys = ['packBytes','assetBytes','triangles','vertices','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
 
-function geometry(bytes, path, errors, audit) {
+async function geometry(bytes, path, errors, audit) {
   check(bytes.length >= 20 && bytes.toString('ascii',0,4)==='glTF' && bytes.readUInt32LE(4)===2 &&
     bytes.readUInt32LE(8)===bytes.length && bytes.toString('ascii',16,20)==='JSON', 'Invalid packed GLB '+path);
   const g = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
   audit.model(path,g,bytes);
+  const measure=await meshReader(g,bytes);
   const positions = new Set();
-  const result = {triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
+  const result = {...emptyMeshCounts(),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
     skins:g.skins?.length??0,animations:g.animations?.length??0,missingLods:0};
   for (const [mesh,m] of (g.meshes??[]).entries()) for (const [primitive,p] of m.primitives.entries()) {
     const fail = (code, detail) => errors.push({path,mesh,primitive,code,detail});
@@ -30,11 +32,13 @@ function geometry(bytes, path, errors, audit) {
       if (count(index)!==n) fail('ATTRIBUTE_COUNT',name);
     const material = g.materials?.[p.material];
     if (p.material!==undefined && !material) fail('MATERIAL',p.material);
+    const uvSets=new Set();
     for (const slots of materialSlots(material)) {
       for (const [name,slot] of Object.entries(slots??{})) {
         if (!name.endsWith('Texture')) continue;
         const uv = 'TEXCOORD_'+(slot.extensions?.KHR_texture_transform?.texCoord??slot.texCoord??0);
         if (!Object.hasOwn(attrs,uv)) fail('MISSING_UV',{slot:name,attribute:uv});
+        else uvSets.add(uv);
         const tex = g.textures?.[slot.index];
         const source = tex?.extensions?.KHR_texture_basisu?.source ?? tex?.extensions?.EXT_texture_webp?.source ?? tex?.source;
         if (!g.images?.[source]) fail('MISSING_IMAGE',name);
@@ -49,18 +53,40 @@ function geometry(bytes, path, errors, audit) {
     let previous = triangles;
     for (const lod of p.extras?.cw_lods??[]) {
       const size = count(lod.indices)/3;
+      const level={triangles:size,error:lod.error};
       if (!Number.isInteger(size) || size<1 || size>=previous) fail('INVALID_LOD',lod.indices);
-      lods.push({triangles:size,error:lod.error});
+      else {
+        try {
+          level.quality=measure({...p,mode:4,indices:lod.indices},uvSets,n,size*3,size,true);
+          result.degenerateLodTriangles+=level.quality.degenerateTriangles;
+          result.collapsedLodUvTriangles+=level.quality.collapsedUvTriangles;
+          result.unmeasuredPrimitives+=level.quality.unmeasuredPrimitives;
+        } catch (error) {
+          fail('LOD_DATA',{level:lods.length+1,message:error.message});
+          result.unmeasuredPrimitives++;
+        }
+      }
+      lods.push(level);
       previous = size;
     }
     if (mode===4 && triangles>=1000 && !lods.length) result.missingLods++;
     result.triangles += triangles;
-    result.primitives.push({mesh,primitive,mode,triangles,lods});
+    let quality;
+    if (triangles) {
+      try {
+        quality=measure(p,uvSets,n,indices,triangles);
+        for(const key of meshLimits) result[key]+=quality[key]??0;
+      } catch (error) {
+        fail('MESH_DATA',error.message);
+        result.unmeasuredPrimitives++;
+      }
+    }
+    result.primitives.push({mesh,primitive,mode,triangles,lods,quality});
   }
   return result;
 }
 
-export function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native')) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native')) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
@@ -76,7 +102,7 @@ export function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/n
   const files = read(join(dir,'manifest.json')).files;
   const audit=textureAudit();
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -86,8 +112,8 @@ export function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/n
       totals.duplicateBytes += bytes.length;
     } else seen.set(sha256,path);
     if (/\.gl(tf|b)$/i.test(path)) {
-      item.geometry = geometry(bytes,path,errors,audit);
-      for (const key of ['vertices','triangles','missingLods']) totals[key] += item.geometry[key];
+      item.geometry = await geometry(bytes,path,errors,audit);
+      for (const key of ['vertices','triangles','missingLods',...meshLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;

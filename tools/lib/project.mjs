@@ -132,7 +132,7 @@ export async function verifyProject(path,dir,limits) {
   let audit;
   if (existsSync(roots) || limits!==undefined) {
     const {assets}=await import('./assets.mjs');
-    audit=assets(roots,artifact(join(dir,'assets')),limits,cases[0].build);
+    audit=await assets(roots,artifact(join(dir,'assets')),limits,cases[0].build);
   }
   const exports=Object.keys(presets).length ?
     await packageProject(project,artifact(join(dir,'exports')),{validate:true}) : undefined;

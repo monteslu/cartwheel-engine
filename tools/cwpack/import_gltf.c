@@ -9,6 +9,7 @@
  *                   ratios (meshopt_simplify), listed in the primitive's
  *                   extras.cw_lods; "" for none
  *   mesh.lod_error  0.02: the simplifier's error bound (relative to extent)
+ *   mesh.lod_uv_weight 0: optional TEXCOORD_0 weight in the simplification metric
  *   mesh.compress   false: EXT_meshopt_compression on vertex and index data
  *                   (the engine decodes it at load)
  *   texture.*       embedded images (see import_texture.c)
@@ -17,6 +18,7 @@
  * animations, skins, extensions), external images stay external (cwpack
  * imports them as their own resources, shared with anything else using
  * them) and external buffers are folded into the GLB. */
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -178,6 +180,28 @@ static void weld_indices(const acc_view *av, int n, size_t nv, uint32_t **ix,
   cw_free(source);
 }
 
+/* Resolve after vertex remapping, so UVs and positions use the same indices.
+ * Normalized integer UVs have the same scale as their float equivalents. */
+static float *lod_uvs(cw_gltf_doc *d, cwj *accessors, cwj *prim, size_t count) {
+  int ai = (int)cwj_int(cwj_get(prim, "attributes"), "TEXCOORD_0", -1);
+  acc_view uv;
+  if (ai < 0 || !acc_resolve(d, accessors, ai, &uv) || (size_t)uv.count != count ||
+      !cwj_string(uv.acc, "type") || strcmp(cwj_string(uv.acc, "type"), "VEC2")) return NULL;
+  int ct = (int)cwj_int(uv.acc, "componentType", 0);
+  if (ct != 5126 && ct != 5121 && ct != 5123 && ct != 5120 && ct != 5122) return NULL;
+  const cwj *norm = cwj_get(uv.acc, "normalized");
+  double scale = 1;
+  if (norm && norm->b)
+    scale = ct == 5121 ? 255 : ct == 5123 ? 65535 : ct == 5120 ? 127 : ct == 5122 ? 32767 : 1;
+  float *out = cw_alloc((count + 1) * 2 * sizeof(float), CW_MEM_GENERAL);
+  for (size_t i = 0; i < count; i++) for (size_t k = 0; k < 2; k++) {
+    double v = comp_value(uv.data + i * uv.stride + k * (uv.es / 2), ct) / scale;
+    if (!isfinite(v)) { cw_free(out); return NULL; }
+    out[2 * i + k] = (float)(scale > 1 && v < -1 ? -1 : v);
+  }
+  return out;
+}
+
 static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_stats *st) {
   cwj *root = d->root, *meshes = cwj_get(root, "meshes"), *accessors = cwj_get(root, "accessors");
   if (!meshes || !accessors) return;
@@ -188,6 +212,8 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
   int nlods;
   parse_lods(cwp_settings_get(set, "mesh.lods", "0.5 0.25"), ratios, &nlods);
   float lod_error = (float)cwp_settings_num(set, "mesh.lod_error", 0.02);
+  float uv_weight = (float)cwp_settings_num(set, "mesh.lod_uv_weight", 0);
+  float weights[2] = { uv_weight, uv_weight };
   /* group primitives by their vertex streams */
   group *g = NULL;
   int gn = 0;
@@ -326,6 +352,7 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
         if (remap[i] != ~0u) memcpy(NP + (size_t)remap[i] * 3, P + i * 3, 12);
       for (int q = 0; q < G->prim_n; q++) meshopt_remapIndexBuffer(ix[q], ix[q], ixn[q], remap);
     }
+    float *uv = nlods && uv_weight > 0 && isfinite(uv_weight) ? lod_uvs(d, accessors, prim0, newv) : NULL;
     for (int q = 0; q < G->prim_n; q++) {
       cwj *pr = cwj_at(cwj_get(meshes->items[G->mesh[q]], "primitives"), G->prim[q]);
       int ia = (int)cwj_int(pr, "indices", -1);
@@ -348,7 +375,9 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
         size_t target = (size_t)((double)ixn[q] * ratios[l]) / 3 * 3;
         if (target < 3) break;
         float err = 0;
-        size_t n = meshopt_simplify(lod, ix[q], ixn[q], NP, newv, 12, target, lod_error, 0, &err);
+        size_t n = uv ? meshopt_simplifyWithAttributes(lod, ix[q], ixn[q], NP, newv, 12, uv, 8,
+                                                      weights, 2, NULL, target, lod_error, 0, &err)
+                      : meshopt_simplify(lod, ix[q], ixn[q], NP, newv, 12, target, lod_error, 0, &err);
         if (!n || n > prev * 9 / 10) break; /* no real reduction left within the error bound */
         meshopt_optimizeVertexCache(lod, lod, n, newv);
         int la = new_accessor(d->root);
@@ -370,6 +399,7 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
         cwj_free(list);
       }
     }
+    cw_free(uv);
     if (NP != P) cw_free(NP);
     cw_free(P);
     cw_free(remap);

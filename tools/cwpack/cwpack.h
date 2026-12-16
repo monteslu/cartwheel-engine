@@ -43,7 +43,7 @@ void cwp_report(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void cwp_set_reporter(void (*fn)(const char *msg, void *user), void *user);
 
 /* ── importers ───────────────────────────────────────────────────── */
-#define CWP_IMPORT_GLTF_VERSION 4
+#define CWP_IMPORT_GLTF_VERSION 5
 #define CWP_IMPORT_TEXTURE_VERSION 2
 #define CWP_IMPORT_COPY_VERSION 1
 #define CWP_IMPORT_AUDIO_VERSION 1

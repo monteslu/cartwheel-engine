@@ -127,8 +127,32 @@ Every limit is an optional nonnegative integer maximum.
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
 | `triangles` | Base geometry across packed models, before scene instancing |
 | `vertices` | Elements of distinct position accessors within each model |
+| `degenerateTriangles` | Base triangles with zero geometric area |
+| `collapsedUvTriangles` | Nondegenerate base triangles with zero area in a texture coordinate set used by the material |
+| `degenerateLodTriangles` | Zero-area triangles across generated LODs |
+| `collapsedLodUvTriangles` | Triangles with collapsed UVs across generated LODs |
+| `invalidNormals` | Supplied base normals whose squared length differs from one by more than 0.05, counted per primitive |
+| `unmeasuredPrimitives` | Triangle primitives or LODs without a geometry measurement, including Draco streams |
 | `missingLods` | Triangle-list primitives with at least 1,000 triangles and no packed LOD |
 | `missingNotices` | Models without a nonempty sibling such as `tree.LICENSE.md` or `tree.LICENSE.txt` |
+
+Each primitive and LOD has a `quality` entry. Its `first` object points to
+the first affected triangle or vertex in packed order (zero-based). The
+audit reads indexed and unindexed triangles, strips and fans, including
+meshoptimizer compression, sparse overrides and normalized UVs. It checks
+base positions before skinning or morphing. UV checks use the coordinates
+selected by each texture slot before its transform. A triangle counts once
+even when several slots have collapsed UVs. Artists sometimes deliberately
+sample a single texel, so review these counts before setting limits.
+
+To trade some reduction for closer texture alignment, try
+`set mesh.lod_uv_weight 1` in the manifest. Positive weights add the
+first UV set (`TEXCOORD_0`) to the simplifier's position error metric.
+The default weight is zero. Meshes without a supported UV stream use
+the position metric. Weighting can retain more triangles at the same
+`mesh.lod_error`, and a larger weight does not guarantee fewer collapsed
+UVs. Compare the LOD counts and inspect the result at its transition
+distance. This setting leaves the base geometry unchanged.
 
 The `textures` list in `assets.json` sorts the largest RGBA8 footprints
 first. The audit reads PNG, JPEG and KTX2 headers from the packed bytes,
@@ -182,7 +206,7 @@ Per-file settings live in a sidecar, `<file>.cwimport`, with `key = value` lines
 
 @include samples/gltf_scene/project/textures/ground.png.cwimport
 
-Settings the importers read: `texture.format` (`ktx2` or the source format), `texture.mode` (`etc1s` small, `uastc` high quality), `texture.quality`, `texture.effort`, `texture.mips`, `texture.color`; `mesh.optimize`, `mesh.compress` (EXT_meshopt_compression), `mesh.lods` (target ratios, e.g. `0.5 0.2`), `mesh.lod_error`; `audio.format`, `audio.bitrate`, `audio.complexity`; `font.subset`, `font.subset_chars`; `pack.compress` (pack entries: `zstd`, the default, `lz4`, `deflate` or `none`), `pack.level` (zstd 1..22, default 12; lz4 1..12, default 9).
+Settings the importers read: `texture.format` (`ktx2` or the source format), `texture.mode` (`etc1s` small, `uastc` high quality), `texture.quality`, `texture.effort`, `texture.mips`, `texture.color`; `mesh.optimize`, `mesh.compress` (EXT_meshopt_compression), `mesh.lods` (target ratios, e.g. `0.5 0.2`), `mesh.lod_error`, `mesh.lod_uv_weight`; `audio.format`, `audio.bitrate`, `audio.complexity`; `font.subset`, `font.subset_chars`; `pack.compress` (pack entries: `zstd`, the default, `lz4`, `deflate` or `none`), `pack.level` (zstd 1..22, default 12; lz4 1..12, default 9).
 
 ### What the formats buy
 

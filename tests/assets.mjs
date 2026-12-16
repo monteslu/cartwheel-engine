@@ -81,6 +81,34 @@ try {
   const cached = run(true);
   assert.deepEqual(readFileSync(join(cached.dir,'game.cwpak')),readFileSync(join(welded.dir,'game.cwpak')));
   assert.deepEqual(JSON.parse(readFileSync(join(cached.dir,'imports.json'))).cached.sort(),['checker.png','quad.gltf']);
+  for (const key of ['collapsedUvTriangles','degenerateTriangles','invalidNormals','unmeasuredPrimitives'])
+    assert.equal(welded.totals[key],0);
+  // Preserve real geometry while collapsing just one texture triangle.
+  for(const compress of [false,true]) {
+    save('roots.txt','set mesh.compress '+compress+'\nquad.gltf\n');
+    fixture();
+    const data=readFileSync(join(dir,'quad.bin'));
+    data.writeFloatLE(0,model.bufferViews[2].byteOffset+5*4);
+    data.writeFloatLE(0,model.bufferViews[1].byteOffset+2*4);
+    save('quad.bin',data);
+    const result=run(false,{collapsedUvTriangles:0,invalidNormals:0});
+    assert.equal(result.code,'ASSET_BUDGET');
+    assert.equal(result.totals.collapsedUvTriangles,1);
+    assert.equal(result.totals.invalidNormals,1);
+    assert.equal(result.totals.degenerateTriangles,0);
+    const report=JSON.parse(readFileSync(join(result.dir,'assets.json')));
+    const quality=report.inventory.find(i=>i.geometry).geometry.primitives[0].quality;
+    assert.equal(quality.first.collapsedUv.attribute,'TEXCOORD_0');
+    assert(Number.isInteger(quality.first.collapsedUv.triangle));
+    assert(Number.isInteger(quality.first.invalidNormal));
+    data.writeFloatLE(0,model.bufferViews[0].byteOffset+7*4);
+    save('quad.bin',data);
+    const flat=run(false,{degenerateTriangles:0});
+    assert.equal(flat.code,'ASSET_BUDGET');
+    assert.equal(flat.totals.degenerateTriangles,1);
+    assert.equal(flat.totals.collapsedUvTriangles,0);
+  }
+  save('roots.txt','set mesh.deduplicate true\nquad.gltf\n');
   fixture(true);
   assert.equal(run(true).totals.vertices,5);
   fixture(true,true);
@@ -131,6 +159,49 @@ try {
   assert.equal(normal.uses[0].slot,'clearcoatNormalTexture');
   assert.equal(normal.levels,7);
   assert.equal(coat.totals.textureRgbaBytes,21844);
+  // A planar grid with a distinctive UV at the center. An unweighted
+  // simplifier can remove it without changing any position on the plane.
+  for(const integer of [false,true]) {
+    const pos=[],uv=[],indices=[];
+    for(let y=0;y<6;y++) for(let x=0;x<6;x++) {
+      const i=y*6+x;
+      pos.push(x,y,0);
+      uv.push(i===14?1:x/5,y/5);
+      if(x<5&&y<5) indices.push(i,i+1,i+7,i,i+7,i+6);
+    }
+    const streams=[new Float32Array(pos),integer?new Uint16Array(uv.map(x=>x*65535)):new Float32Array(uv),new Uint16Array(indices)];
+    let byteLength=0;
+    const bufferViews=streams.map(s=>{
+      const v={buffer:0,byteLength:s.byteLength,byteOffset:byteLength};
+      byteLength+=s.byteLength;
+      return v;
+    });
+    const grid={asset:{version:'2.0'},nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0,
+      meshes:[{primitives:[{attributes:{POSITION:0,TEXCOORD_0:1},indices:2}]}],
+      buffers:[{uri:'grid.bin',byteLength}],bufferViews,accessors:[
+        {bufferView:0,type:'VEC3',componentType:5126,count:36},
+        {bufferView:1,type:'VEC2',componentType:integer?5123:5126,normalized:integer,count:36},
+        {bufferView:2,type:'SCALAR',componentType:5123,count:indices.length}]};
+    save('grid.gltf',JSON.stringify(grid));
+    save('grid.bin',Buffer.concat(streams.map(s=>Buffer.from(s.buffer))));
+    for(const optimize of [false,true]) for(const weight of [0,1]) {
+      save('roots.txt',`set mesh.lods 0.08\nset mesh.optimize ${optimize}\nset mesh.lod_uv_weight ${weight}\ngrid.gltf\n`);
+      const result=run(true);
+      const bytes=readFileSync(join(result.dir,'assets/grid.gltf'));
+      const end=20+bytes.readUInt32LE(12);
+      const g=JSON.parse(bytes.toString('utf8',20,end));
+      const [lod]=g.meshes[0].primitives[0].extras.cw_lods;
+      const a=g.accessors[lod.indices],p=g.accessors[0];
+      const start=end+8+(g.bufferViews[a.bufferView].byteOffset??0);
+      const base=end+8+(g.bufferViews[p.bufferView].byteOffset??0);
+      let kept=false;
+      for(let j=0;j<a.count;j++) {
+        const offset=base+12*bytes.readUInt16LE(start+2*j);
+        if(bytes.readFloatLE(offset)===2 && bytes.readFloatLE(offset+4)===2) kept=true;
+      }
+      assert.equal(kept,weight>0,JSON.stringify({integer,optimize,weight,kept}));
+    }
+  }
   // Unsupported formats must be visible when enforcing a memory budget.
   save('unknown.webp','unknown');
   save('roots.txt','unknown.webp\n');
@@ -143,6 +214,15 @@ try {
   assert.match(malformed.message,/not an IES/);
   const scene = run(true,{missingNotices:0,missingLods:0},'samples/gltf_scene/project/roots.txt');
   assert(scene.totals.triangles>9000);
+  assert.equal(scene.totals.unmeasuredPrimitives,0);
+  assert.equal(scene.totals.degenerateTriangles,0);
+  assert.equal(scene.totals.invalidNormals,0);
+  assert.equal(scene.totals.collapsedUvTriangles,80);
+  const packed=JSON.parse(readFileSync(join(scene.dir,'assets.json')));
+  const lods=packed.inventory.flatMap(i=>i.geometry?.primitives.flatMap(p=>p.lods)??[]);
+  assert(lods.length>=4 && lods.every(l=>l.quality.unmeasuredPrimitives===0));
+  assert.equal(scene.totals.collapsedLodUvTriangles,lods.reduce((sum,l)=>sum+l.quality.collapsedUvTriangles,0));
+  assert(scene.totals.collapsedLodUvTriangles>0);
   assert.equal(scene.totals.unknownTextures,0);
   assert.equal(scene.totals.textureTransferConflicts,0);
   assert.equal(scene.totals.textureEdge,2048);
@@ -152,3 +232,38 @@ try {
   assert(maps.some(t=>t.transfer==='linear' && t.uses.length===2));
   console.log('ok   packed models, vertex welding, seams, morphs, caching, UVs, texture budgets, colour space, notices and malformed IES');
 } finally { rmSync(dir,{recursive:true,force:true}); }
+
+// Exercise mixed packed layouts directly, including inputs cwpack would
+// normally rebuild into tightly packed lists before the final GLB audit.
+{
+  const {meshReader}=await import('../tools/lib/mesh-audit.mjs');
+  const positions=Buffer.from(new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]).buffer);
+  const uv=Buffer.from([0,0,0,0,255,0,0,0,255,255,0,0,255,255,0,0]);
+  const buffers=[positions,uv,Buffer.from([3]),Buffer.from([0,255]),Buffer.from([0,1,2,3])];
+  let length=0;
+  const bufferViews=buffers.map((b,i)=>{
+    const view={buffer:0,byteOffset:length,byteLength:b.length,byteStride:i===1?4:undefined};
+    length+=b.length;
+    return view;
+  });
+  const accessors=[
+    {bufferView:0,type:'VEC3',componentType:5126,count:4},
+    {bufferView:1,type:'VEC2',componentType:5121,count:4,normalized:true,
+      sparse:{count:1,indices:{bufferView:2,componentType:5121},values:{bufferView:3}}},
+    {bufferView:4,type:'SCALAR',componentType:5121,count:4}
+  ];
+  const reader=()=>meshReader({bufferViews,accessors},Buffer.concat([Buffer.alloc(28),...buffers]));
+  const measure=await reader(), sets=new Set(['TEXCOORD_1']);
+  const p={attributes:{POSITION:0,TEXCOORD_1:1},indices:2,mode:6};
+  assert.equal(measure(p,sets,4,4,2).collapsedUvTriangles,0);
+  assert.equal(measure({...p,mode:5},sets,4,4,2).degenerateTriangles,0);
+  delete accessors[1].sparse;
+  assert.equal((await reader())(p,sets,4,4,2).collapsedUvTriangles,1);
+  buffers[4][3]=4;
+  const broken=await reader();
+  assert.throws(()=>broken(p,sets,4,4,2),/missing vertex 4/);
+  positions.writeFloatLE(NaN,0);
+  const invalid=await reader();
+  assert.throws(()=>invalid(p,sets,4,4,2),/Non-finite/);
+  console.log('ok   normalized interleaved UVs, sparse overrides, fans, strips, bad indices and non-finite positions');
+}

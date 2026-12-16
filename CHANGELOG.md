@@ -6,8 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.138.0 (2026-12-16)
+
 ### Added
 
+- `cw assets` measures collapsed UVs and zero-area triangles on packed base meshes and LODs, checks normals and identifies the first affected triangle or vertex. The audit supports meshoptimizer-compressed streams.
+- `mesh.lod_uv_weight` optionally includes the first UV set when simplifying geometry. The glTF cache version changed so the importer applies the new setting to cached models.
 - `cw visual` audits label sharpness, contrast, overlap, expected names and map marker placement without reference screenshots. Labels and expected names can change per frame.
 
 ### Fixed
