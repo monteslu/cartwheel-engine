@@ -343,6 +343,80 @@ static rb_run run_rollback(bool no_rollback) {
   return r;
 }
 
+/* Compare a full mesh against an all-local game at the same confirmed ticks.
+ * The wide case starts with more inputs than a single message can carry. */
+static void stress_mesh(int players, int delay, float loss) {
+  if (!cw_node_type_find("TestRBMover")) cw_node_type_register(&rbm_type);
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *sessions[CW_NET_MAX_PEERS];
+  cw_tree *trees[CW_NET_MAX_PEERS + 1];
+  cw_rollback *games[CW_NET_MAX_PEERS + 1];
+  for (int i = 0; i <= players; i++) {
+    char name[24];
+    if (i < players) {
+      snprintf(name, sizeof name, "mesh%d", i);
+      cw_net_sim_desc sd = { .latency = .055, .jitter = .045, .dup = .05f, .loss = loss, .seed = 712u + (uint64_t)i };
+      sessions[i] = cw_net_session_new(&(cw_net_session_desc){
+        cw_net_sim_new(cw_net_loopback_endpoint(hub, name), &sd), i, 0xAB, 0 });
+    }
+    cw_tree *tree = trees[i] = cw_tree_new();
+    cw_tree_seed(tree, 99);
+    for (int p = 0; p < players; p++) {
+      snprintf(name, sizeof name, "P%d", p);
+      cw_node m = cw_node_new("TestRBMover", name);
+      cw_node_set(m, "player", cw_val_int(p));
+      cw_node_add_child(cw_tree_root(tree), m);
+    }
+    games[i] = cw_rollback_new(&(cw_rollback_desc){
+      .session = i < players ? sessions[i] : NULL, .tree = tree, .players = players,
+      .input_size = CW_ROLLBACK_MAX_INPUT, .input_delay = delay, .max_prediction = 16,
+      .hash_interval = 10, .dt = DT, .sample_input = rb_sample });
+  }
+  for (int i = 1; i < players; i++) {
+    for (int j = 0; j < i; j++) {
+      char addr[32];
+      snprintf(addr, sizeof addr, "loop:mesh%d", j);
+      cw_net_connect(sessions[i], addr);
+    }
+  }
+  for (int step = 0; step < 720; step++)
+    for (int i = 0; i <= players; i++) cw_rollback_advance(games[i], step * DT);
+
+  uint32_t corrections = 0, checked = 0;
+  uint64_t slowest = 720;
+  for (int i = 0; i < players; i++) {
+    cw_rollback_stats st = cw_rollback_get_stats(games[i]);
+    corrections += st.rollbacks;
+    checked += st.hashes_checked;
+    CHECK(st.desyncs == 0);
+    CHECK(st.hashes_checked >= 30u * (unsigned)(players - 1));
+    uint64_t confirmed = cw_rollback_confirmed_tick(games[i]);
+    if (confirmed < slowest) slowest = confirmed;
+    CHECK(confirmed >= 400);
+    for (uint64_t tick = 100; tick <= 400; tick += 100) {
+      uint32_t local = 0, remote = 0;
+      CHECK(cw_rollback_state_hash(games[players], tick, &local));
+      CHECK(cw_rollback_state_hash(games[i], tick, &remote));
+      CHECK(local == remote);
+    }
+  }
+  if (delay == 0) CHECK(corrections > 0);
+  cw_info("rollback mesh: %d players, delay %d, slowest confirmed %llu, %u corrections, %u hashes",
+          players, delay, (unsigned long long)slowest, corrections, checked);
+  for (int i = 0; i <= players; i++) {
+    cw_rollback_free(games[i]);
+    if (i < players) cw_net_session_free(sessions[i]);
+    cw_tree_free(trees[i]);
+  }
+  cw_net_loopback_free(hub);
+}
+
+static void test_rollback_mesh(void) {
+  stress_mesh(2, 35, .1f);
+  stress_mesh(4, 0, .2f);
+  stress_mesh(CW_NET_MAX_PEERS, 0, .1f);
+}
+
 static void test_rollback(void) {
   rb_run ok = run_rollback(false);
   CHECK_EQ_INT(ok.hash_a, ok.hash_b);
@@ -574,4 +648,4 @@ static void test_rollback_delay(void) {
 CW_TEST_SUITE("net", { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
-              { "rollback_delay", test_rollback_delay })
+              { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

@@ -137,6 +137,7 @@ Native environment knobs: `CW_NET_LATENCY_MS` (80), `CW_NET_JITTER_MS` (40), `CW
 ## How it is tested
 
 - `unit-net` ([tests/unit/test_net.c](repo:tests/unit/test_net.c)): exactly-once in-order delivery over a lossy simulated network, a refused protocol, snapshots (structure, values, private state, a host-stable hash), RPC and replication, and rollback with a no-rollback control that must desync.
+  The mesh test runs 2, 4 and 8 players for 720 virtual frames with seeded latency, jitter, duplication and 10–20% packet loss. Every peer must match an all-local simulation at ticks 100, 200, 300 and 400. The two-player case starts with 35 ticks of input delay to force a resend larger than one message at 32 bytes per input. The other cases use zero input delay and must exercise prediction corrections. These are in-process correctness checks. They do not measure relay throughput.
 - `net-arena`: the pair mode on every host. Fields must match native exactly; the control disables rollback and must diverge.
 - `net` ([tests/net.mjs](repo:tests/net.mjs)): native to native over UDP in two processes, and cart to cart through `tools/cwrelay.mjs` on romdev, wasmcart-native and two carts in one Chromium page. The controls (an injected desync on every transport, rollback disabled over UDP) must be caught.
 
