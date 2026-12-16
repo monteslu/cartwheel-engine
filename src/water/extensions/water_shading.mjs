@@ -144,6 +144,25 @@ export async function applyWater({ TSL, THREE, mat, props, sentinel }, low) {
     const wa = w.z.mul(a);
     nrm = nrm.sub(vec3(w.x.mul(wa).mul(c), Q[i].mul(wa).mul(s), w.y.mul(wa).mul(c)));
   }
+  // Three rotated spectra share one half-float atlas. Each 64² field
+  // repeats its first row and column at 64 for seamless linear filtering.
+  const ocean = tex('waterOcean', true, false, true);
+  const bands = [0, 1, 2].map(i => v4('waterOcean' + i));
+  const field = Fn(() => {
+    const sum = vec3(0).toVar();
+    If(bands[0].z.greaterThan(0), () => {
+      for (let i = 0; i < 3; i++) {
+        const b = bands[i];
+        const uv = vec2(rx.mul(b.x).add(rz.mul(b.y)), rz.mul(b.x).sub(rx.mul(b.y)));
+        const st = uv.sub(floor(uv)).mul(64).add(vec2(0.5, 65*i+0.5)).div(vec2(65,195));
+        const fade = mix(float(1), float(1).sub(smoothstep(5,8,fromCam.mul(b.z))),grid.z);
+        sum.addAssign(texture(ocean, st).level(0).xyz.mul(b.w).mul(fade));
+      }
+    });
+    return sum;
+  })().mul(maskV);
+  pos = pos.add(vec3(0,field.x,0));
+  nrm = nrm.sub(vec3(field.y,0,field.z));
   mat.positionNode = pos;
   const waveNormalLocal = varying(nrm, 'vWaterNormal');
   // where this point of the surface has moved to in the water's plane, the displaced x, z: the floor map and the ripple grid are

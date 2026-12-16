@@ -179,4 +179,56 @@ static void test_river(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("water", { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
+static void test_ocean(void) {
+  cw_scene_register_builtin_types();
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Sea");
+  cw_node_add_child(cw_tree_root(t), n);
+  cw_node_set(n, "wave_count", cw_val_int(0));
+  CHECK(cw_water_height_at(n, 3, -11, 5) == 0);
+  cw_node_set(n, "ocean_height", cw_val_float(2));
+  cw_node_set(n, "ocean_heading", cw_val_float(26));
+  cw_node_set(n, "ocean_seed", cw_val_int(19));
+  cw_water_sample a, b;
+  CHECK(cw_water_sample_at(n, 3, -11, 5, &a));
+  double sum=0, sq=0, corr[3]={0}, den[3]={0};
+  /* A single tiled field would correlate perfectly at its wrap vector.
+   * Check each lattice against the combined surface over a wide area. */
+  const float angle[]={0.19f,-0.58f,1.03f}, span[]={10.73f,5.13f,2.21f};
+  for (int i=0;i<4096;i++) {
+    float x=(i%64-32)*8.17f, z=(i/64-32)*9.53f;
+    float h=cw_water_height_at(n,x,z,5);
+    sum+=h;
+    sq+=h*h;
+    for (int j=0;j<3;j++) {
+      float dx=24*span[j]*cosf(angle[j]), dz=24*span[j]*sinf(angle[j]);
+      float g=cw_water_height_at(n,x+dx,z+dz,5);
+      corr[j]+=h*g;
+      den[j]+=g*g;
+    }
+  }
+  cw_info("ocean: mean %.4f, significant height %.3f, wrap correlations %.3f %.3f %.3f",
+          sum/4096,4*sqrt(sq/4096),corr[0]/sqrt(sq*den[0]),corr[1]/sqrt(sq*den[1]),corr[2]/sqrt(sq*den[2]));
+  CHECK(fabs(sum/4096)<0.05 && 4*sqrt(sq/4096)>1.9 && 4*sqrt(sq/4096)<2.1);
+  for (int j=0;j<3;j++) CHECK(fabs(corr[j]/sqrt(sq*den[j]))<0.62);
+  float h0=cw_water_height_at(n,3,-11,4.99), h1=cw_water_height_at(n,3,-11,5.01);
+  CHECK(fabsf((h1-h0)/0.02f-a.velocity.y)<0.001f);
+  CHECK(fabsf(t3_vec3_length(a.normal)-1)<1e-5f && a.normal.y>0.5f);
+  CHECK(isfinite(cw_water_height_at(n,-3,47,86400.5)));
+  cw_water_sample_at(n,3,-11,5,&b);
+  CHECK(a.height==b.height && a.velocity.y==b.velocity.y && a.normal.x==b.normal.x);
+  FOLD(a.height);
+  FOLD(a.velocity.y);
+  FOLD(a.normal);
+  cw_node_set(n,"ocean_seed",cw_val_int(20));
+  CHECK(fabsf(cw_water_height_at(n,3,-11,5)-a.height)>1e-4f);
+  cw_node_set(n,"ocean_seed",cw_val_int(19));
+  CHECK(cw_water_height_at(n,3,-11,5)==a.height);
+  float shelter[4]={0};
+  cw_water_set_wave_mask(n,shelter,2,2);
+  cw_water_sample_at(n,3,-11,5,&b);
+  CHECK(b.height==0 && b.velocity.y==0 && b.normal.y==1);
+  cw_tree_free(t);
+}
+
+CW_TEST_SUITE("water", { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })

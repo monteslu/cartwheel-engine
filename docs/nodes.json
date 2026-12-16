@@ -11652,6 +11652,42 @@
      "doc": "Multiplies the deep-water wave speed."
     },
     {
+     "name": "ocean_height",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100,
+     "doc": "Significant wave height in metres for the three FFT bands. Zero disables the ocean layer."
+    },
+    {
+     "name": "ocean_wavelength",
+     "type": "float",
+     "default": "24",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 1000,
+     "doc": "Dominant ocean wavelength in metres."
+    },
+    {
+     "name": "ocean_heading",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "doc": "Ocean travel direction in degrees, from local +X toward +Z."
+    },
+    {
+     "name": "ocean_seed",
+     "type": "int",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "doc": "Deterministic phases and amplitudes for the ocean spectrum."
+    },
+    {
      "name": "time_offset",
      "type": "float",
      "default": "0",

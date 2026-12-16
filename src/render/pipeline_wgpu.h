@@ -65,6 +65,7 @@ void cw__pw_target_unwrap(unsigned target);
 unsigned cw__pw_target_mrt(unsigned color, unsigned color2, int w, int h);
 /* upload a 2D texture (rows top-down as given; for GL parity pass rows the
  * way glTexImage2D would get them: row 0 = v 0) */
+void cw__pw_write_2d(unsigned id, int w, int h, const void *data, uint32_t bpr);
 unsigned cw__pw_texture_2d(int w, int h, WGPUTextureFormat f, const void *data, uint32_t bytes_per_row);
 /* a size^3 RGBA16Float 3D texture (a LUT; r fastest, as glTexImage3D takes it) */
 unsigned cw__pw_texture_3d(int size, const uint16_t *rgba_half);

@@ -1,6 +1,6 @@
 # Water
 
-{{name}} draws water as three.js r187's water add-ons do (planar reflection and refraction, scrolling ripples, flow maps) on a surface that Gerstner waves really move, and floats rigid bodies on it with the same waves, computed the same way on every host.
+{{name}} draws water as three.js r187's water add-ons do (planar reflection and refraction, scrolling ripples, flow maps) on a surface displaced by Gerstner waves and an optional spectral ocean, and floats rigid bodies on it with the same waves, computed the same way on every host.
 
 Header: [cartwheel/water.h](header:water.h). Node types: [Water3D](node:Water3D) and [Buoyancy3D](node:Buoyancy3D). Samples: `water_boat`, a boat and two crates bobbing beside a pier, `water_open_sea`, an open sea with a sheltered bay, and `water_see_through`, slabs under the surface at five depths. Gates: `unit-water`, `water-boat`, `water-surface` and `water-see-through`.
 
@@ -43,6 +43,44 @@ A ProceduralSky is the water's sun when the tree has one. Without one, the scene
 
 Over a baked floor map the refraction's bend fades out toward the shore, from full at 3 m of water to none at 0.5 m, so it never reaches land that was clipped away and shows the dark behind it. Water with no floor map bends as it always did. The reflection is not affected.
 
+## Spectral oceans
+
+For an open sea, start with the following settings on a Water3D node.
+Leave `wave_count` positive to add authored swells to the ocean.
+
+```c
+cw_node_set(water, "wave_count", cw_val_int(0));
+cw_node_set(water, "ocean_height", cw_val_float(1.6f));
+cw_node_set(water, "ocean_wavelength", cw_val_float(24));
+cw_node_set(water, "ocean_heading", cw_val_float(23));
+cw_node_set(water, "ocean_seed", cw_val_int(37));
+```
+
+`ocean_height` sets approximate significant height in metres (four times
+the RMS displacement in open water). Zero, the default, disables the layer.
+Heading runs from local +X toward +Z in degrees. The dominant wavelength
+is in metres. Three rotated 64 × 64 FFT grids combine swell, wind waves and
+chop. Each grid is periodic, with its own scale and orientation. Keep the
+seed fixed for replay. The spectrum follows the wave clock and `wave_speed`.
+
+Use `cw_water_sample_at` for the combined surface. The spectrum contributes
+height, slope and vertical velocity at the Gerstner rest point. Only Gerstner
+waves move the point sideways. The wave mask attenuates the spectrum.
+`cw_water_get_waves` returns only the four Gerstner slots.
+
+The CPU caches one time per node (about 0.5 MiB after first use, held until
+node destruction). Group probes by time to reuse the transforms. Rendering
+uploads a 65 × 195 half-float texture shared with the underwater pass.
+Gameplay retains all bands. VIEW fades distant detail between five and eight
+band wavelengths. RECT attenuates bands below 6.5 grid cells per wavelength,
+dropping them at 2.5 cells. Increase subdivisions if nearby crests look flat.
+
+Regenerate existing shader tables with the game's `node tools/programs.mjs
+--table …` command when upgrading. In `water_open_sea`, set
+`WATER_OPEN_SEA_OCEAN=1` for the chase view, 2 for a wide shot or 3 for
+the waterline. Run `node tests/gate.mjs water-ocean-surface --gpu both`
+to compare projected gameplay probes with GL and WebGPU surface pixels.
+
 ## Shore, depth and foam
 
 Water that is the same colour everywhere looks like a sheet of glass. Give it a floor to measure against and it shades by depth: pale turquoise where it is shallow, deep colour further out, foam where it meets the shore and white caps on the crests.
@@ -70,7 +108,7 @@ Water that only waves never reacts. A [Water3D](node:Water3D) also keeps a grid 
 - `rain` is raindrops per second over the grid; `rain_size` and `rain_strength` shape each ring.
 - `splash_fx` names a node whose [GPUParticles3D](node:GPUParticles3D) children (one-shot, not emitting) are a pool of spray emitters: a splash deeper than `splash_fx_min` moves the next one to the surface and restarts it. Give the pool node an identity transform. The sample's pool is two spray and mist pairs.
 
-The grid is a look, not a gameplay height: bodies float on the Gerstner waves alone, so floating never depends on the grid's resolution or the quality setting. The grid itself is simulated with the engine's own arithmetic and integer hashes in a fixed order, on the fixed clock, so its bits are the same on every host: [cw_water_ripple_hash](api:cw_water_ripple_hash) is pinned by the `water-ripples` gate, and [cw_water_ripple_at](api:cw_water_ripple_at) reads the height for gameplay that wants to know (a fishing float that bobs when something lands near it). A field that has gone flat stops being stepped and uploaded.
+The grid is a look, not a gameplay height: bodies float on the Gerstner and optional spectral waves, so floating never depends on the grid's resolution or the quality setting. The grid itself is simulated with the engine's own arithmetic and integer hashes in a fixed order, on the fixed clock, so its bits are the same on every host: [cw_water_ripple_hash](api:cw_water_ripple_hash) is pinned by the `water-ripples` gate, and [cw_water_ripple_at](api:cw_water_ripple_at) reads the height for gameplay that wants to know (a fishing float that bobs when something lands near it). A field that has gone flat stops being stepped and uploaded.
 
 ## The look
 

@@ -1337,10 +1337,14 @@ void cw__pw_clear(float r, float g, float b, float a, bool depth) {
 unsigned cw__pw_texture_2d(int w, int h, WGPUTextureFormat f, const void *data, uint32_t bpr) {
   init();
   unsigned id = tex_new("cw pass texture", w, h, f, WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, 1);
+  cw__pw_write_2d(id, w, h, data, bpr);
+  return id;
+}
+
+void cw__pw_write_2d(unsigned id, int w, int h, const void *data, uint32_t bpr) {
   WGPUTexelCopyTextureInfo d = { .texture = cw__pw_texture(id), .aspect = WGPUTextureAspect_All };
   WGPUTexelCopyBufferLayout l = { .bytesPerRow = bpr, .rowsPerImage = (uint32_t)h };
   wgpuQueueWriteTexture(W.q, &d, data, (size_t)bpr * (size_t)h, &l, &(WGPUExtent3D){ (uint32_t)w, (uint32_t)h, 1 });
-  return id;
 }
 
 unsigned cw__pw_rg8(int w, int h, const uint8_t *rg) { return cw__pw_texture_2d(w, h, WGPUTextureFormat_RG8Unorm, rg, (uint32_t)w * 2); }

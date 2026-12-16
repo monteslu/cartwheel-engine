@@ -2,7 +2,7 @@
  * float on it. A port of three.js r187's Water / Water2 / WaterMesh add-ons
  * (planar reflection and refraction rendered from mirrored and clipped
  * cameras, scrolling normal maps, flow maps) with Gerstner waves (GPU Gems
- * 1, chapter 1) moving the surface itself.
+ * 1, chapter 1) and an optional seeded FFT ocean moving the surface itself.
  *
  * ── node types ─────────────────────────────────────────────────────────
  *   Water3D      (Node3D) a rectangle of water of `size` (x by z metres)
@@ -22,6 +22,10 @@
  *                          (m), amplitude (m), steepness (0..1: 0 round
  *                          swells, 1 sharp crests; the waves' steepness is
  *                          shared so crests never loop over)
+ *     ocean_height         significant height (m), 0 disables the FFT layer
+ *     ocean_wavelength     dominant wavelength (m, default 24)
+ *     ocean_heading        degrees from local +X toward +Z
+ *     ocean_seed           integer seed for the three spectral bands
  *     wave_speed, time_offset   multiplies deep-water speed (sqrt(g / k));
  *                          seconds added to the waves' clock
  *     color                tint of what is seen through the water (linear)
@@ -272,7 +276,7 @@ float cw_water_height_at(cw_node water, float x, float z, double t);
 /* Height, normal and water velocity at world (x, z), time t. False (out
  * zeroed but for a flat normal) when water is not a Water3D. Deterministic. */
 bool cw_water_sample_at(cw_node water, float x, float z, double t, cw_water_sample *out);
-/* The Water3D's waves, as cw_waves (for cw_waves_* in its local space). */
+/* Gerstner waves only. Use cw_water_sample_at for the full ocean surface. */
 bool cw_water_get_waves(cw_node water, cw_waves *out);
 
 /* The caustics the surface draws on the floor, for a part that draws the same light on what is under the water
@@ -328,7 +332,7 @@ void cw_water_rebake_floor(cw_node water);
  * ripple_center) that is drawn as a bent normal and foam. A splash, a wake or
  * rain writes into it, it spreads and fades on the fixed clock. All + - * and
  * integer hashes in a fixed order: the same bits on every host. It is a look,
- * not a gameplay height: bodies float on the Gerstner waves alone. */
+ * not a gameplay height: bodies float on the Gerstner and optional spectral waves. */
 /* A round dent of "depth" metres at the centre and "radius" metres wide at
  * world (x, z), with "foam" (0..1) left on it; it spreads out as a ring. A
  * deep enough one (splash_fx_min) also restarts the next particle emitter of

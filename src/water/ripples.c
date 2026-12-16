@@ -10,7 +10,7 @@
  *
  * The simulation is + - * and integer hashes only, in a fixed order, so every
  * host steps the same bits. The ripple height is for looks: bodies float on
- * the Gerstner waves alone (cw_water_height_at), so gameplay never depends on
+ * the Gerstner and optional spectral waves (cw_water_height_at), so gameplay never depends on
  * the grid's resolution or the quality preset. */
 #include <math.h>
 #include <stdlib.h>

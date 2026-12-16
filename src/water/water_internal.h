@@ -29,6 +29,8 @@ typedef struct water3d {
   int wave_count;
   float wave0[4], wave1[4], wave2[4], wave3[4];
   float wave_speed, time_offset;
+  float ocean_height, ocean_wavelength, ocean_heading;
+  int ocean_seed;
   float color[4], deep_color[4];
   float reflectivity, distortion, swell_reflect, detail, roughness, murk;
   const char *normal_map;
@@ -75,6 +77,10 @@ typedef struct water3d {
   /* runtime (cleared on destroy from here on) */
   t3_mesh *mesh;
   struct cw_river *river;
+  struct ocean *ocean;
+  float bands[3][4];
+  unsigned ocean_id;
+  t3_texture *ocean_tex;
   t3_material *mat;
   t3_render_target *refl, *refr;
   t3_camera *vcam;
@@ -213,6 +219,8 @@ void cw__river_velocity(const water3d *d, float x, float z, float *v);
 void cw__river_mask(water3d *d, const float *mask, int nx, int nz);
 void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz);
 uint16_t cw__water_half(float f);
+void cw__ocean_sample(water3d *d, double time, float x, float z, float gain, float *h, float n[3], float *v);
+void cw__ocean_render(water3d *d, double time);
 t3_texture *cw__river_floor(water3d *d);
 t3_texture *cw__river_flow(water3d *d);
 float cw__river_mud(const water3d *d);

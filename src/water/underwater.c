@@ -29,7 +29,12 @@
 /* ── GLSL ─────────────────────────────────────────────────────────────── */
 
 static const char UW_GLSL[] =
-    "uniform sampler2D u_src, u_depth, u_caustic, u_mask;\n"
+    "uniform sampler2D u_src, u_depth, u_caustic, u_mask, u_ocean;\n"
+    "uniform vec4 u_band0, u_band1, u_band2;\n"
+    "float ocean(vec2 r, vec4 b, float band) {\n"
+    "  vec2 uv = fract(vec2(dot(r,b.xy), dot(r,vec2(-b.y,b.x))));\n"
+    "  return b.w * textureLod(u_ocean, (uv*64.0+vec2(0.5,65.0*band+0.5))/vec2(65,195), 0.0).r;\n"
+    "}\n"
     "uniform vec4 u_shelter; /* per wave: how much the wave mask holds it down */\n"
     "uniform vec4 u_msize;   /* xy: the wave mask's size in the water's plane */\n"
     "uniform mat4 u_inv_view_proj, u_to_local;\n"
@@ -54,6 +59,7 @@ static const char UW_GLSL[] =
     "  float h = 0.0;\n"
     "  float m = textureLod(u_mask, r / u_msize.xy + 0.5, 0.0).r;\n"
     "  for (int i = 0; i < 4; i++) { vec4 w = W(i); h += w.w * (1.0 + (m - 1.0) * u_shelter[i]) * sin(w.z * dot(w.xy, r) - u_phase[i]); }\n"
+    "  if (u_band0.z > 0.0) h += m*(ocean(r,u_band0,0.0)+ocean(r,u_band1,1.0)+ocean(r,u_band2,2.0));\n"
     "  return u_level.x + h;\n"
     "}\n"
     "vec2 tile(vec2 uv) { return texture(u_caustic, fract(uv)).rg * 4.0; }\n"
@@ -100,7 +106,11 @@ static const char UW_GLSL[] =
     "      if (u_on.x > 0.5) {\n"
     "        vec3 dir = normalize(p - u_cam);\n"
     "        float L = min(dist, 24.0), sh = 0.0;\n"
-    "        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n"
+    "        /* Hash integer pixel coordinates to avoid diagonal shaft bands. */\n"
+    "        uint seed = uint(gl_FragCoord.x) + 65536u * uint(gl_FragCoord.y);\n"
+    "        seed = (seed ^ (seed >> 16u)) * 0x7feb352du;\n"
+    "        seed = (seed ^ (seed >> 15u)) * 0x846ca68bu;\n"
+    "        float j = float(seed >> 8u) / 16777216.0;\n"
     "        for (int i = 0; i < 10; i++) {\n"
     "          float t = (float(i) + j) / 10.0 * L;\n"
     "          vec3 q = u_cam + dir * t;\n"
@@ -124,12 +134,17 @@ static const char UW_GLSL[] =
 
 static const char UW_WGSL[] =
     "struct U { u_inv_view_proj: mat4x4f, u_to_local: mat4x4f, u_cam: vec3f, u_pz: vec4f, u_w0: vec4f, u_w1: vec4f, u_w2: vec4f, u_w3: vec4f,\n"
-    "  u_steep: vec4f, u_phase: vec4f, u_level: vec4f, u_deep: vec4f, u_shallow: vec4f, u_sun: vec4f, u_sun_col: vec4f, u_on: vec4f, u_shelter: vec4f, u_msize: vec4f };\n"
+    "  u_steep: vec4f, u_phase: vec4f, u_level: vec4f, u_deep: vec4f, u_shallow: vec4f, u_sun: vec4f, u_sun_col: vec4f, u_on: vec4f, u_shelter: vec4f, u_msize: vec4f, u_band0: vec4f, u_band1: vec4f, u_band2: vec4f };\n"
     "@group(0) @binding(0) var<uniform> u: U;\n"
     "@group(0) @binding(1) var u_src: texture_2d<f32>;\n"
     "@group(0) @binding(2) var u_depth: texture_2d<f32>;\n"
     "@group(0) @binding(3) var u_caustic: texture_2d<f32>;\n"
     "@group(0) @binding(4) var u_mask: texture_2d<f32>;\n"
+    "@group(0) @binding(5) var u_ocean: texture_2d<f32>;\n"
+    "fn ocean(r: vec2f, b: vec4f, band: f32) -> f32 {\n"
+    "  let uv = fract(vec2f(dot(r,b.xy), dot(r,vec2f(-b.y,b.x))));\n"
+    "  return b.w * textureSampleLevel(u_ocean, cw_linear, (uv*64.0+vec2f(0.5,65.0*band+0.5))/vec2f(65,195), 0.0).r;\n"
+    "}\n"
     "fn W(i: i32) -> vec4f { if (i == 0) { return u.u_w0; } if (i == 1) { return u.u_w1; } if (i == 2) { return u.u_w2; } return u.u_w3; }\n"
     "fn surf(p: vec2f) -> f32 {\n"
     "  var r = p;\n"
@@ -142,6 +157,7 @@ static const char UW_WGSL[] =
     "  var h = 0.0;\n"
     "  let m = textureSampleLevel(u_mask, cw_linear, r / u.u_msize.xy + 0.5, 0.0).r;\n"
     "  for (var i = 0; i < 4; i++) { let w = W(i); h += w.w * (1.0 + (m - 1.0) * u.u_shelter[i]) * sin(w.z * dot(w.xy, r) - u.u_phase[i]); }\n"
+    "  if (u.u_band0.z > 0.0) { h += m*(ocean(r,u.u_band0,0.0)+ocean(r,u.u_band1,1.0)+ocean(r,u.u_band2,2.0)); }\n"
     "  return u.u_level.x + h;\n"
     "}\n"
     "fn tile(uv: vec2f) -> vec2f { return textureSampleLevel(u_caustic, cw_linear, fract(uv), 0.0).rg * 4.0; }\n"
@@ -192,7 +208,10 @@ static const char UW_WGSL[] =
     "        let L = min(dist, 24.0);\n"
     "        var sh = 0.0;\n"
     "        let fc = cw_frag_coord(pos);\n"
-    "        let j = fract(52.9829189 * fract(dot(fc, vec2f(0.06711056, 0.00583715))));\n"
+    "        var seed = u32(fc.x) + 65536u * u32(fc.y);\n"
+    "        seed = (seed ^ (seed >> 16u)) * 0x7feb352du;\n"
+    "        seed = (seed ^ (seed >> 15u)) * 0x846ca68bu;\n"
+    "        let j = f32(seed >> 8u) / 16777216.0;\n"
     "        for (var i = 0; i < 10; i++) {\n"
     "          let t = (f32(i) + j) / 10.0 * L;\n"
     "          let q = u.u_cam + dir * t;\n"
@@ -237,7 +256,7 @@ static bool pick(const cw_pass_ctx *ctx, cw_node *out, water3d **dout, bool *cau
     if (d->horizon_distance > hx) hx = d->horizon_distance;
     if (d->horizon_distance > hz) hz = d->horizon_distance;
     bool inside = fabsf(l.x) < hx && fabsf(l.z) < hz;
-    float amp = 0;
+    float amp = d->ocean_height > 0 ? 2*d->ocean_height : 0;
     for (int k = 0; k < 4; k++) amp += fabsf(d->ev.a[k]);
     bool u = inside && d->underwater && l.y < amp + 0.05f;
     bool c = d->caustics > 0 && q >= CW_QUALITY_MEDIUM;
@@ -313,6 +332,13 @@ static void uw_exec(cw_pass_ctx *ctx, void *user) {
   cw_pass_bind_texture(2, tex);
   cw_pass_bind_texture(3, d->under_mask);
   cw_pass_uniform1i(prog, "u_mask", 3);
+  cw_pass_bind_texture(4, d->ocean_id ? d->ocean_id : d->under_mask);
+  cw_pass_uniform1i(prog, "u_ocean", 4);
+  static const char *const names[] = { "u_band0", "u_band1", "u_band2" };
+  for (int i=0; i<3; i++) {
+    const float *b=d->bands[i];
+    cw_pass_uniform4f(prog, names[i], b[0], b[1], b[2], b[3]);
+  }
   cw_pass_uniform4f(prog, "u_shelter", d->ev.shelter[0], d->ev.shelter[1], d->ev.shelter[2], d->ev.shelter[3]);
   cw_pass_uniform4f(prog, "u_msize", d->size[0], d->size[1], 0, 0);
   cw_pass_uniform1i(prog, "u_src", 0);

@@ -6,6 +6,21 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.147.0 (2026-12-16)
+
+### Added
+
+- Water3D can layer a deterministic three-band FFT ocean over authored waves.
+  Set `ocean_height`, `ocean_wavelength`, `ocean_heading` and `ocean_seed` to
+  reproduce a sea state. Buoyancy, `cw_water_sample_at`, the surface and the
+  underwater pass share the same fields. Existing scenes default to zero height.
+- The `water-ocean-surface` gate compares rendered heights with gameplay
+  probes and checks that removing or mistiming the ocean breaks agreement.
+
+### Fixed
+
+- Underwater light shafts use a per-pixel integer hash on GL and WebGPU to remove diagonal sampling patterns.
+
 ## v0.146.0 (2026-12-16)
 
 ### Added

@@ -25,7 +25,8 @@ await takeSuiteLock('water-surface.mjs');
 testEnv(process.env);
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'out', 'gate', 'water-surface');
+const ocean = process.argv.includes('--ocean');
+const OUT = join(ROOT, 'out', 'gate', ocean ? 'water-ocean-surface' : 'water-surface');
 mkdirSync(OUT, { recursive: true });
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(k); return (i >= 0 ? argv[i + 1] : d).split(','); };
@@ -40,9 +41,15 @@ const CMDS = ['set Root/Water debug_view HEIGHT', 'set Root/Post tonemap NONE', 
   'set Root/Camera rotation vec3(-1.1, 0, 0)'];
 if (APP !== 'water_boat') CMDS.length = 2; // the app moves its own camera
 
-function runCart(host, gpu, tag, extraCmds = []) {
+if (ocean) CMDS.push('set Root/Water subdivisions 512','set Root/Water wave_count 0','set Root/Water ocean_height 1.2','set Root/Water ocean_heading 23');
+
+async function runCart(host, gpu, tag, extraCmds = []) {
+  // wasmcart-run exports a screenshot only. Reproject a fresh native
+  // reference on that image instead of reading a stale JSON file.
+  const reference = host === 'wcnative' ? await runCart('native',gpu,'player-reference',extraCmds) : null;
+  if (reference?.error) return reference;
   const shot = join(OUT, `${host}-${gpu}-${tag}.png`), state = join(OUT, `${host}-${gpu}-${tag}.json`);
-  const args = ['tools/run-cart.mjs', '--host', host, '--gpu', gpu, '--app', APP, '--frames', String(APP === 'water_boat' ? FRAMES : 500),
+  const args = ['tools/run-cart.mjs', '--host', host, '--gpu', gpu, '--app', APP, '--frames', String(ocean ? 64 : APP === 'water_boat' ? FRAMES : 500),
     '--shot', shot, '--state', state, '--start-cmds', [...CMDS, ...extraCmds].join(';')];
   return new Promise((res) => {
     const p = spawn(process.execPath, args, { cwd: ROOT, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -50,8 +57,8 @@ function runCart(host, gpu, tag, extraCmds = []) {
     p.stdout.on('data', () => {});
     p.stderr.on('data', (d) => (err += d));
     p.on('close', (code) => {
-      if (code !== 0 || !existsSync(shot) || !existsSync(state)) return res({ error: `exit ${code}: ${err.slice(-600)}` });
-      res({ img: readImage(shot), st: JSON.parse(readFileSync(state, 'utf8')) });
+      if (code !== 0 || !existsSync(shot) || (!reference && !existsSync(state))) return res({ error: `exit ${code}: ${err.slice(-600)}` });
+      res({ img: readImage(shot), st: reference?.st ?? JSON.parse(readFileSync(state, 'utf8')) });
     });
   });
 }
@@ -90,6 +97,7 @@ for (const gpu of GPUS) {
     }
     const r = await runCart(host, gpu, 'ref');
     if (r.error) { fail++; console.log(`FAIL water-surface ${host} ${gpu}: ${r.error}`); continue; }
+    if (host==='wcnative') console.log('wcnative frame measured with native CPU probes');
     const m = measure(r);
     if (ok(m)) console.log(`ok   water-surface ${host} ${gpu}: ${fmt(m)}`);
     else { fail++; console.log(`FAIL water-surface ${host} ${gpu}: ${fmt(m)}`); }
@@ -97,13 +105,13 @@ for (const gpu of GPUS) {
   const c = await runCart('native', gpu, 'control', ['set Root/Water time_offset 0.25']);
   if (c.error) { fail++; console.log(`FAIL water-surface control ${gpu}: ${c.error}`); continue; }
   const m = measure(c);
-  if (ok(m)) { fail++; console.log(`FAIL water-surface ${gpu}: CONTROL PASSED (drawn 0.25 s late): ${fmt(m)}`); }
+  if (m.error || !m.seen || ok(m)) { fail++; console.log(`FAIL water-surface ${gpu}: invalid control (drawn 0.25 s late): ${fmt(m)}`); }
   else console.log(`ok   water-surface ${gpu} control fails as it must: ${fmt(m)}`);
   if (APP !== 'water_boat') {
     const r = await runCart('native', gpu, 'ref');
     const m0 = r.error ? { error: r.error } : measure(r, 'probe.h0');
-    if (ok(m0)) { fail++; console.log(`FAIL water-surface ${gpu}: CONTROL PASSED (the mask ignored): ${fmt(m0)}`); }
-    else console.log(`ok   water-surface ${gpu} no-mask control fails as it must: ${fmt(m0)}`);
+    if (m0.error || !m0.seen || ok(m0)) { fail++; console.log(`FAIL water-surface ${gpu}: invalid ${ocean ? "no-spectrum" : "no-mask"} control: ${fmt(m0)}`); }
+    else console.log(`ok   water-surface ${gpu} ${ocean?"no-spectrum":"no-mask"} control fails as it must: ${fmt(m0)}`);
   }
 }
 process.exit(fail ? 1 : 0);

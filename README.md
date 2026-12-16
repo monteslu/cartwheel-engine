@@ -86,7 +86,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   and screen-space reflections and bounce light.
 - Volumetric fog and light shafts, height fog, sky, post effects, GPU
   particles, decals on surfaces and meshes.
-- Terrain (CDLOD, splat layers, scatter, collision), water with waves,
+- Terrain (CDLOD, splat layers, scatter, collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
   reflection, refraction and floating bodies, and world streaming for big
   open worlds.
 - Animation with skinning, tweens and inverse kinematics; cloth and ropes.

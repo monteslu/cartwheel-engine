@@ -82,7 +82,7 @@ static float mask_at(const wave_eval *e, float x0, float z0) {
   return a + (b - a) * fz;
 }
 
-static void displace(const wave_eval *e, float x0, float z0, float out[3], float *nrm, float *vel) {
+static void displace(const wave_eval *e, float x0, float z0, float out[3], float *nrm, float *vel, bool raw) {
   float x = x0, y = 0, z = z0;
   float nx = 0, ny = 1, nz = 0, vx = 0, vy = 0, vz = 0;
   float m = e->mask ? mask_at(e, x0, z0) : 1.0f;
@@ -107,7 +107,7 @@ static void displace(const wave_eval *e, float x0, float z0, float out[3], float
   }
   out[0] = x, out[1] = y, out[2] = z;
   if (nrm) {
-    float l = sqrtf(nx * nx + ny * ny + nz * nz);
+    float l = raw ? 1 : sqrtf(nx * nx + ny * ny + nz * nz);
     nrm[0] = nx / l, nrm[1] = ny / l, nrm[2] = nz / l;
   }
   if (vel) vel[0] = vx, vel[1] = vy, vel[2] = vz;
@@ -116,14 +116,14 @@ static void displace(const wave_eval *e, float x0, float z0, float out[3], float
 void cw_waves_displace(const cw_waves *w, float x0, float z0, double t, float out[3], float out_normal[3]) {
   wave_eval e;
   cw__waves_prepare(w, t, &e);
-  displace(&e, x0, z0, out, out_normal, NULL);
+  displace(&e, x0, z0, out, out_normal, NULL, false);
 }
 
 /* the rest point whose displaced position lands on (x, z) */
 static void rest_point(const wave_eval *e, float x, float z, float *rx, float *rz) {
   float px = x, pz = z, d[3];
   for (int it = 0; it < 4; it++) {
-    displace(e, px, pz, d, NULL, NULL);
+    displace(e, px, pz, d, NULL, NULL, false);
     px -= d[0] - x;
     pz -= d[2] - z;
   }
@@ -135,7 +135,7 @@ float cw_waves_height(const cw_waves *w, float x, float z, double t) {
   cw__waves_prepare(w, t, &e);
   float rx, rz, d[3];
   rest_point(&e, x, z, &rx, &rz);
-  displace(&e, rx, rz, d, NULL, NULL);
+  displace(&e, rx, rz, d, NULL, NULL, false);
   return d[1];
 }
 
@@ -155,6 +155,7 @@ static void water_init(cw_node n, void *data) {
   d->size[0] = d->size[1] = 40;
   d->subdivisions = 160;
   d->grid_min_cell = 0.25f;
+  d->ocean_wavelength = 24;
   d->wave_count = 3;
   d->wave0[0] = 20, d->wave0[1] = 12, d->wave0[2] = 0.35f, d->wave0[3] = 0.5f;
   d->wave1[0] = 75, d->wave1[1] = 7, d->wave1[2] = 0.18f, d->wave1[3] = 0.5f;
@@ -358,7 +359,9 @@ bool cw_water_sample_at(cw_node water, float x, float z, double t, cw_water_samp
   t3_mat4 inv;
   to_local(water, x, z, &lx, &lz, &inv);
   rest_point(&e, lx, lz, &rx, &rz);
-  displace(&e, rx, rz, p, nl, vl);
+  displace(&e, rx, rz, p, nl, vl, d->ocean_height > 0);
+  if (d->ocean_height > 0)
+    cw__ocean_sample(d, t, rx, rz, e.mask ? mask_at(&e, rx, rz) : 1, &p[1], nl, &vl[1]);
   cw__river_velocity(d, lx, lz, vl);
   const t3_mat4 *m = cw_node3d_global_transform(water);
   t3_vec3 wp = t3_vec3_apply_mat4((t3_vec3){ p[0], p[1], p[2] }, m);
@@ -676,6 +679,7 @@ static void build(cw_node n, water3d *d) {
   float amp = 0;
   cw_waves w = cw__water_waves(d);
   for (int i = 0; i < w.count; i++) amp += fabsf(w.wave[i].amplitude) * 2;
+  if (d->ocean_height > 0) amp += 2 * d->ocean_height;
   if (view) amp = 0; /* the rings are not culled and do not depend on the waves: the waves may change every tick */
   if (d->mesh && d->built_sub == sub && d->built_size[0] == sx && d->built_size[1] == sz && d->built_amp == amp && d->built_horizon == d->horizon_distance
       && d->built_mode == d->grid_mode && d->built_min_cell == d->grid_min_cell) return;
@@ -771,6 +775,9 @@ static void water_destroy(cw_node n, void *data) {
   cw__water_sharp_free(d);
   cw__ripples_free(d);
   cw__river_destroy(d);
+  if (d->ocean_tex) t3_release(d->ocean_tex);
+  cw_pass_texture_free(d->ocean_id);
+  cw_free(d->ocean);
   cw_free(d->floor_depth);
   cw_free(d->mask);
   if (d->mask_tex) t3_release(d->mask_tex);
@@ -1392,6 +1399,14 @@ static void fill(t3_extension_ctx *c, void *user) {
   }
   cw_ext_uniform(c, "waterSteep", d->ev.q, 4);
   cw_ext_uniform(c, "waterPhase", d->ev.ph, 4);
+  /* Games with older generated programs can still use authored waves. */
+  cw__ext_miss_quiet = d->ext_low || !(d->ocean_height > 0);
+  if (cw_ext_uniform(c, "waterOcean0", d->bands[0], 4)) {
+    cw_ext_uniform(c, "waterOcean1", d->bands[1], 4);
+    cw_ext_uniform(c, "waterOcean2", d->bands[2], 4);
+    cw_ext_texture(c, "waterOcean", d->ocean_tex ? d->ocean_tex : d->mask_white);
+  }
+  cw__ext_miss_quiet = d->ext_low;
   v[0] = d->crest_light, v[1] = d->refr_on ? d->see_through : 0.0f, v[2] = d->see_light, v[3] = d->cam_tan2;
   cw_ext_uniform(c, "waterCrest", v, 4);
   {
@@ -1599,6 +1614,7 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
     cw__waves_prepare(&w, t, &d->ev);
     cw__river_filter_surface(d);
     cw__waves_use_mask(d, &d->ev);
+    cw__ocean_render(d, t);
     if (!d->mask_white) {
       static const uint16_t one[4] = { 0x3c00, 0x3c00, 0x3c00, 0x3c00 };
       d->mask_white = t3_data_texture_new_typed(1, 1, one, T3_HALF_FLOAT_TYPE);
@@ -1654,7 +1670,7 @@ static void water_exec(cw_pass_ctx *ctx, void *u) {
     {
       cw_sky_state sk;
       cw_sky_get_state(ctx->tree, &sk);
-      float amp = 0;
+      float amp = fmaxf(d->ocean_height, 0);
       for (int k = 0; k < 4; k++) amp += fabsf(d->ev.a[k]);
       /* no ProceduralSky: the scene's own light (`sun`, else the tree's first DirectionalLight3D) is the sun, so a sea
        * under a moon has its glint, crest light and see-through light from the moon (CW_TEST_WATER_SKY_ONLY=1: the
@@ -1895,6 +1911,10 @@ static const cw_prop water_props[] = {
   CW_PROP_FIELD(water3d, wave2, CW_T_VEC4, CW_PROP_DEFAULT, WAVE_DOC),
   CW_PROP_FIELD(water3d, wave3, CW_T_VEC4, CW_PROP_DEFAULT, WAVE_DOC),
   CW_PROP_FIELD_RANGE(water3d, wave_speed, CW_T_FLOAT, 0, 10, "Multiplies the deep-water wave speed."),
+  CW_PROP_FIELD_RANGE(water3d, ocean_height, CW_T_FLOAT, 0, 100, "Significant wave height in metres for the three FFT bands. Zero disables the ocean layer."),
+  CW_PROP_FIELD_RANGE(water3d, ocean_wavelength, CW_T_FLOAT, 1, 1000, "Dominant ocean wavelength in metres."),
+  CW_PROP_FIELD(water3d, ocean_heading, CW_T_FLOAT, CW_PROP_DEFAULT, "Ocean travel direction in degrees, from local +X toward +Z."),
+  CW_PROP_FIELD(water3d, ocean_seed, CW_T_INT, CW_PROP_DEFAULT, "Deterministic phases and amplitudes for the ocean spectrum."),
   CW_PROP_FIELD(water3d, time_offset, CW_T_FLOAT, CW_PROP_DEFAULT, "Seconds added to the waves' clock."),
   CW_PROP_FIELD(water3d, color, CW_T_COLOR, CW_PROP_DEFAULT, "Tint of what is seen through the water (linear)."),
   CW_PROP_FIELD(water3d, deep_color, CW_T_COLOR, CW_PROP_DEFAULT, "The water body's colour when no refraction is drawn (linear)."),
