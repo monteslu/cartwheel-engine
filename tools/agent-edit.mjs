@@ -1,6 +1,7 @@
 // Warm edit -> verified first tick. Paired CLI processes start afresh.
 // --session measures one persistent Cartwheel driver separately.
 // Run from the source checkout. Original projects are never modified.
+import { pairedEdits } from './lib/paired-trials.mjs';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { spawnSync, spawn } from 'node:child_process';
@@ -105,6 +106,7 @@ try {
       save();
     }
   }
+  if (!session) report.paired=pairedEdits(report.rounds);
   report.summary=engines.map(engine=>{
     const values=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.ms).sort((a,b)=>a-b);
     const exits=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.exitMs).sort((a,b)=>a-b);

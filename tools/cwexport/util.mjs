@@ -354,3 +354,21 @@ export function copyDawnLicenses(libs, dst) {
   copyTree(join(share, 'licenses'), join(dst, 'licenses'));
   return true;
 }
+
+/**
+ * Read a project's settings and its export presets.
+ * @param {string} project the directory holding project.cwproj
+ */
+export function readProject(project) {
+  const dir = resolve(project);
+  const file = join(dir, 'project.cwproj');
+  if (!existsSync(file)) throw new ExportError(`${dir} has no project.cwproj`);
+  const keys = parseCwproj(readFileSync(file, 'utf8'));
+  const presets = {};
+  for (const [k, v] of Object.entries(keys)) {
+    const m = /^export\.([^.]+)\.(.+)$/.exec(k);
+    if (!m) continue;
+    (presets[m[1]] ||= {})[m[2]] = v;
+  }
+  return { dir, keys, presets, isProject: existsSync(join(dir, 'CMakeLists.txt')) };
+}

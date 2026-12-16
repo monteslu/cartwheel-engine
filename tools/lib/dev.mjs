@@ -1,6 +1,6 @@
 // Fast native replay. Only gameplay is linked into the module. Start a
 // clean host per test to reset static data, engine objects and input state.
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, statSync, mkdtempSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -9,7 +9,7 @@ import { withBuildLock } from './build-lock.mjs';
 import { configureProject } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 import { check, loadPlan, read, record, root } from './playtest.mjs';
-import { readProject } from '../cwexport/index.mjs';
+import { readProject } from '../cwexport/util.mjs';
 import { nativeInput } from './input-script.mjs';
 
 // Only reuse content digests for unchanged files in the same process.
@@ -63,12 +63,23 @@ export async function dev(p,dir) {
     const log=join(dir,'build.log'), start=performance.now();
     let output='';
     function run(command,args) {
-      const r=spawnSync(command,args,{env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32<<20});
-      output+=[r.stdout,r.stderr,r.error?.message].filter(Boolean).join('\n');
-      return r.status??1;
+      return new Promise(resolve=>{
+        execFile(command,args,{env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32<<20},(err,stdout,stderr)=>{
+          output+=[stdout,stderr,!stderr && err?.message].filter(Boolean).join('\n');
+          resolve(err ? 1 : 0);
+        });
+      });
     }
     const configured=!p.project || await configureProject(root,p.project,p.build,'native',true,run,s=>{output+=s+'\n';});
-    const ok=configured && run('ninja',['-C',p.build,'cwhot',p.app+(p.project?'_dev':'_hot')])===0;
+    let ok=false;
+    if (configured) {
+      const building=run('ninja',['-C',p.build,'cwhot',p.app+(p.project?'_dev':'_hot')]);
+      // Hash the resident host while Ninja compiles gameplay. It may be
+      // absent or mid-link. moduleFiles checks its identity again after
+      // Ninja succeeds and reads any replacement before starting replay.
+      try { digest(join(p.build,'cwhot'),true); } catch { /* speculative read only */ }
+      ok=await building===0;
+    }
     writeFileSync(log,output);
     check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
     const compilation={log,ms:performance.now()-start};

@@ -22,9 +22,9 @@
 // A project with a CMakeLists.txt (its cw_add_app calls) is built with the
 // engine (-DCW_PROJECT_DIR); one without names an app the cartwheel tree
 // itself defines (the samples and games).
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join, resolve, isAbsolute, relative } from 'node:path';
-import { parseCwproj, mkdirp, ExportError, ROOT } from './util.mjs';
+import { readProject, mkdirp, ExportError, ROOT } from './util.mjs';
 import { resolveAppVersion, normalizeVersion } from '../lib/app-version.mjs';
 import * as linux from './linux.mjs';
 import * as windows from './windows.mjs';
@@ -46,23 +46,7 @@ export const PLATFORMS = {
 
 const PRESET_RE = /^[a-z0-9_-]+$/;
 
-/**
- * Read a project's settings and its export presets.
- * @param {string} project the directory holding project.cwproj
- */
-export function readProject(project) {
-  const dir = resolve(project);
-  const file = join(dir, 'project.cwproj');
-  if (!existsSync(file)) throw new ExportError(`${dir} has no project.cwproj`);
-  const keys = parseCwproj(readFileSync(file, 'utf8'));
-  const presets = {};
-  for (const [k, v] of Object.entries(keys)) {
-    const m = /^export\.([^.]+)\.(.+)$/.exec(k);
-    if (!m) continue;
-    (presets[m[1]] ||= {})[m[2]] = v;
-  }
-  return { dir, keys, presets, isProject: existsSync(join(dir, 'CMakeLists.txt')) };
-}
+export { readProject };
 
 /**
  * The version an export carries (its packages' names, its cart's manifest).

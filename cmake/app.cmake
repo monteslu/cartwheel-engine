@@ -213,6 +213,8 @@ function(cw_add_app name)
       target_include_directories(${name}_dev PRIVATE ${CW_HOT_INCLUDES} $<TARGET_PROPERTY:${name},INCLUDE_DIRECTORIES>)
       target_compile_definitions(${name}_dev PRIVATE $<TARGET_PROPERTY:${name},COMPILE_DEFINITIONS>)
       target_compile_options(${name}_dev PRIVATE $<TARGET_PROPERTY:${name},COMPILE_OPTIONS> -O0)
+      # Pipe GCC output straight to the assembler on the edit path.
+      target_compile_options(${name}_dev PRIVATE $<$<COMPILE_LANG_AND_ID:C,GNU>:-pipe>)
       if(_pgen)
         target_sources(${name}_dev PRIVATE ${_pgen})
         target_link_libraries(${name}_dev PRIVATE ${_plibs})

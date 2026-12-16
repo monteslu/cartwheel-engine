@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -43,6 +43,22 @@ try {
   assert.equal(first.last.state['game.x'],112);
   assert.equal(first.last.state['game.remaining'],588);
   assert(run('replay',first.dir).comparison.match);
+  // Change only the host bytes after the driver's speculative hash.
+  // A fresh replay must accept the new record and reject the old one.
+  const cmake=join(project,'CMakeLists.txt');
+  const unmodified=readFileSync(cmake,'utf8');
+  writeFileSync(join(project,'stamp.cmake'),'file(APPEND "${HOST}" "cw-test-host-change")\n');
+  appendFileSync(cmake,`
+if(TARGET relay_pickups_dev)
+  add_custom_command(TARGET relay_pickups_dev POST_BUILD
+    COMMAND "\${CMAKE_COMMAND}" "-DHOST=$<TARGET_FILE:cwhot>" -P "\${CMAKE_CURRENT_SOURCE_DIR}/stamp.cmake" VERBATIM)
+endif()
+`);
+  const relinked=await request();
+  assert.notEqual(relinked.binary,first.binary);
+  assert(run('replay',relinked.dir).comparison.match);
+  run('replay',first.dir,'BINARY_CHANGED');
+  writeFileSync(cmake,unmodified);
   writeFileSync(source,original+'\n#error broken_edit\n');
   const bad=await request('BUILD_FAILED');
   assert(bad.diagnostics.some(d=>d.message.includes('broken_edit')));

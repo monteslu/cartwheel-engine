@@ -80,6 +80,11 @@ A gameplay edit normally compiles the changed file and links a small
 module. Each test starts a fresh game process with the plan's seed and
 input. Globals, timers and saved state start clean.
 
+`cw dev` fingerprints the existing host while Ninja compiles the
+edit. After the build the driver checks the file identity again and hashes
+any replacement. A replay checks the resulting host, gameplay module and
+asset pack together.
+
 ```sh
 ./cw dev ../launch-pad/cw.json --out out/first-edit
 ./cw inspect out/first-edit 1

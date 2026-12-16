@@ -15,7 +15,8 @@ on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
 through one driver, then use `./cw verify RUN_DIR` to check standalone parity.
 
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
-in Cartwheel Engine and Godot using the included CPU replay fixtures.
+in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
+verified tick from total process time and include 95% bootstrap intervals.
 
 [Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
 with `./cw new ../launch-pad --template platformer_3d`. Run

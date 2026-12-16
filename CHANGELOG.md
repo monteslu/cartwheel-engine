@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Changed
+
+- Linux `cw dev` hashes the existing host during gameplay compilation and checks its identity again before replay. CPU playtests load the project settings without importing platform exporters.
+- `tools/agent-edit.mjs` now reports paired Cartwheel Engine and Godot timing ratios with 95% bootstrap intervals by launch order. First verified tick and process exit are measured separately.
+
 ## v0.142.0 (2026-12-16)
 
 ### Added

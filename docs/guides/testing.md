@@ -121,7 +121,15 @@ and stops when the expected first tick arrives on stdout. The driver
 also waits for successful exit and reports shutdown-inclusive time
 separately. Keep `report.json` and logs with the machine and revision.
 This measures a small C edit and a GDScript edit in a fresh process.
-Measure live reload, rendered latency and agent task completion separately.
+In `report.json`, `paired.ratios.firstTick` divides total time to the verified
+tick for {{name}} by the corresponding Godot time. A value below 1 means
+{{name}} returned results sooner on this workload. Read
+`paired.ratios.throughExit` separately to see how shutdown affects a script
+that waits for each process to finish. With at least two pairs in each
+launch order, `interval95` gives a 95% percentile interval from 10,000
+resamples of whole pairs within each order. Smaller runs report `null`.
+These timings cover one edit on one machine. Measure live reload, rendered
+latency and agent task completion separately.
 
 For a paired run using the Linux gameplay module, add `--dev`. Both CLIs
 still start fresh each round. To measure the persistent driver separately,

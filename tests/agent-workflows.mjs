@@ -4,6 +4,22 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { pairedEdits } from '../tools/lib/paired-trials.mjs';
+
+// Alternating order must not invert the timing ratio. There is no
+// uncertainty when every pair has the same relative timing.
+const editPair = n => [
+  {engine:'cartwheel',ms:2*n,exitMs:3*n,observed:[1,n,599,0]},
+  {engine:'godot',ms:n,exitMs:6*n,observed:[1,n,599,0]}
+];
+const edits = [editPair(1),editPair(2).reverse(),editPair(3),editPair(4).reverse()];
+const editReport = pairedEdits(edits);
+assert.equal(editReport.repeats,10000);
+assert.deepEqual(editReport.ratios.firstTick.interval95,[2,2]);
+assert.deepEqual(editReport.ratios.throughExit.interval95,[0.5,0.5]);
+assert.equal(pairedEdits(edits.slice(0,3)).ratios.firstTick.interval95,null);
+assert.throws(()=>pairedEdits([...edits,[editPair(1)[0],editPair(2)[1]]]),/matched/);
+assert.throws(()=>pairedEdits([...edits,[editPair(1)[0]]]),/matched/);
 
 mkdirSync('out', { recursive: true });
 const out = mkdtempSync(resolve('out/workflows-'));

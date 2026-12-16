@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
-import { readProject } from '../cwexport/index.mjs';
+import { readProject } from '../cwexport/util.mjs';
 import { limitFields, limitViolation } from './limits.mjs';
 import { progressFields, progressFailure } from './progress.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
