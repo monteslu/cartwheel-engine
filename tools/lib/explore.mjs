@@ -5,6 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { build, parsePlan } from './playtest.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
@@ -42,7 +43,11 @@ export async function explore(config,directory,useTimeline) {
   const path = name => resolve(out, name);
   const save = (name, value) => writeFileSync(path(name), JSON.stringify(value, null, 2) + '\n');
   const runner = fileURLToPath(new URL('../run-cart.mjs', import.meta.url));
-  const exe = plan.exe && resolve(plan.exe);
+  const target=plan.project===undefined ? null : parsePlan({
+    version:1,app,project:plan.project,exe:plan.exe,build:plan.build,fields,frames:1,seed,env:plan.env
+  },dirname(resolve(config)));
+  const compilation=target && build(target,out);
+  const exe = target?.exe ?? (plan.exe && resolve(plan.exe));
   const time = performance.now();
   let runs = 0, ticks = 0;
   const attempts = [];
@@ -159,11 +164,11 @@ export async function explore(config,directory,useTimeline) {
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');
-    const report = { plan, binary: exe && createHash('sha256').update(readFileSync(exe)).digest('hex'),
+    const report = { plan, compilation, binary: exe && createHash('sha256').update(readFileSync(exe)).digest('hex'),
       success, failure, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage });
-    return { app, success, failure, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, compilation, success, failure, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };

@@ -38,6 +38,8 @@ with `./cw actions` and `./cw explore`. Save a reduced replay when a resource li
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)
 with `./cw balance`. Replay a loss from the saved plan.
 
+For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
+
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Check UVs, LODs, notices and size budgets.
 

@@ -34,6 +34,25 @@ try {
       mkdirSync(suite,{recursive:true});
       const extra={...plan,project:'../..',frames:4,input:[],assertions:[{field:'game.ticks',frame:4,equals:4}]};
       save(join(suite,'short.json'),extra);
+      if (template==='empty_2d') {
+        const goal={field:'game.ticks',atLeast:4};
+        save(join(created.project,'search.json'),{app:created.app,project:'.',goal,actions:[{frames:5}]});
+        const search=run(true,'explore',path+'/search.json');
+        assert.equal(search.success.frame,4);
+        assert.match(readFileSync(search.compilation.log,'utf8'),/native: configure /);
+        if (process.platform==='linux')
+          assert.deepEqual(run(true,'explore',path+'/search.json','--timeline').success,search.success);
+        const variant={plan:{version:1,project:'.',app:created.app,frames:5},win:goal};
+        save(join(created.project,'study.json'),{version:1,seeds:[1,2],
+          variants:['A','B'].map(name=>({name,...variant}))});
+        const exe=parsePlan({...plan},created.project).exe;
+        rmSync(exe);
+        const result=run(true,'balance',path+'/study.json','--jobs','2');
+        assert.equal(result.builds.length,1);
+        assert.equal(result.count,4);
+        assert(result.variants.every(v=>v.wins===2));
+        run(true,'test',result.variants[0].replay);
+      }
       const verified=run(true,'verify',path,'--all','--out',path+'-verified');
       assert.equal(verified.trials.length,2);
       if (process.platform==='linux') {

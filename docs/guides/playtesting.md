@@ -37,6 +37,27 @@ target named in `project.cwproj` and leaves the project settings untouched.
 The empty scenes test an action press. The platformers check a jump and
 at least one pickup. Change the assertions as you change the game.
 
+Search and balance studies also accept `project`. Set it on the search
+itself or inside each balance variant's `plan`. Paths are relative to the
+JSON file. Keep these files outside the replay suite. For example, save
+this as `search.json` next to the generated `cw.json` in an `empty_2d`
+project created with `--app demo`.
+
+```json
+{
+  "app":"demo", "project":".",
+  "goal":{"field":"game.ticks","atLeast":4},
+  "actions":[{"frames":5}]
+}
+```
+
+Run `./cw explore ../demo/search.json` from the engine checkout. The
+search builds the game and reports a hit at frame 4. On Linux, add
+`--timeline` to reuse checkpoints during search. A balance study builds
+each distinct project once before starting its workers. The search
+report links the build log under `compilation`, and the balance report
+lists the logs under `builds`.
+
 For a suite, add plans under `tests/playtests/*.json` in the project.
 Every JSON file there must be a plan for that app. Omit `project` there
 to inherit the project root during suite verification, or specify

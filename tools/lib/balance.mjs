@@ -2,13 +2,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
 import { progressFailure } from './progress.mjs';
-import { check, executable, failureAt, parsePlan, predicates, read, root } from './playtest.mjs';
+import { build, check, executable, failureAt, parsePlan, predicates, read, root } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
 function keys(obj,allowed) {
@@ -87,7 +87,7 @@ export async function study(file,jobs,dir,against) {
     check(Array.isArray(p.fields??[]),'Expected fields array');
     p.fields=[...(p.fields??[]),win.field,...(finish?[finish.field]:[])];
     const plan=parsePlan(p,base);
-    return {name:v.name,plan,win,finish,binary:createHash('sha256').update(readFileSync(executable(plan))).digest('hex'),
+    return {name:v.name,plan,win,finish,
       results:new Array(seeds.length)};
   });
   const previous=against===undefined?null:read(against);
@@ -103,6 +103,16 @@ export async function study(file,jobs,dir,against) {
               typeof r.hash==='string' && !r.failure;
           });
       }), 'Expected the same seeds, plans and objectives with valid baseline trials','INCOMPATIBLE_BASELINE');
+  }
+  const builds=new Map();
+  for (const group of groups) {
+    const p=group.plan;
+    if (p.project && !builds.has(p.exe)) {
+      const logDir=join(dir,'build-'+builds.size);
+      mkdirSync(logDir);
+      builds.set(p.exe,{project:p.project,...build(p,logDir)});
+    }
+    group.binary=createHash('sha256').update(readFileSync(executable(p))).digest('hex');
   }
   const count=groups.length*seeds.length,lanes=Math.min(count,jobs);
   let next=0,abort=false;
@@ -162,7 +172,7 @@ export async function study(file,jobs,dir,against) {
       medianFinish:times.length?(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2:null,
       vsFirst:i?paired:undefined};
   });
-  const summary={count,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
+  const summary={count,builds:[...builds.values()],jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
   save(summary.report,{version:1,...summary,spec,groups});
   return summary;
 }

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- `cw explore` and `cw balance` build standalone projects before running trials. Variants and seeds share one build per project.
+
 ## v0.134.0 (2026-12-16)
 
 ### Added
