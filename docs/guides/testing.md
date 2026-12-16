@@ -348,3 +348,29 @@ This works for a single key on a route the game follows unaided. It does
 not plan movement or infer prompts from pixels. If an interaction changes
 the route, the idle timings may stop matching. Inspect the missing bits
 and the trace before changing the test.
+
+### Check River Canyon against romdev
+
+Build the native sample and run the same CPU check as CI.
+
+```sh
+ninja -C build/native river_canyon
+node tests/canyon-playtest.mjs
+```
+
+For a rendered check, also build the dual cart with
+`ninja -C build/cart-wgpu river_canyon`. Run
+`node tests/canyon-playtest.mjs --romdev` on a GPU test lane with a matching
+romdev CLI and server that support keyboard replay from tick one (romdev
+PR #31). The CLI defaults to the sibling checkout at
+`../romdev/packages/romdevtools/src/mcp/server.js`. Set `ROMDEV_CLI` to
+another server.js path if needed. The CLI uses the lane's `ROMDEV_URL`.
+The server must see the cart and output paths.
+
+Each rendered run writes a new directory under `out/gate/canyon-replay-*`.
+The first test presses dive on tick 1 and releases it on tick 4. The lap
+test reuses the planner's relative input file and checks the native
+simulation against GL and WebGPU at every tick. The cart permits unseeded
+replay, so this checks only the recorded route and fields. The control
+expects all three snags to be clear on tick 85 and must report that only
+the first is clear. Its failing romdev summary is intentional.

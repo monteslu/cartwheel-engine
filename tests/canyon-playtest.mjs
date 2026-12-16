@@ -1,15 +1,16 @@
-// CPU-only exercise of the interaction planner and save-slot round trip.
+// Verify the native planner and save slot. Add --romdev for GL and WebGPU parity.
 // Run after building the native river_canyon sample.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { snapshots } from '../tools/state-trace.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const out=resolve(root,'out/canyon-plan');
-mkdirSync(out,{recursive:true});
+const rendered=process.argv.includes('--romdev');
+mkdirSync(resolve(root,'out/gate'),{recursive:true});
+const out=rendered ? mkdtempSync(resolve(root,'out/gate/canyon-replay-')) : resolve(root,'out/canyon-plan');
 function run(tool,args,env={}) {
   execFileSync(process.execPath,[resolve(root,'tools',tool+'.mjs'),...args],{
     cwd:root,env:{...process.env,CW_WORKERS:'0',...env},stdio:['ignore','ignore','inherit']
@@ -22,6 +23,9 @@ assert.equal(report.attempts.find(a=>a.name==='tap').mask,0);
 assert.equal(report.verified,true);
 const events=read('replay.json');
 assert.equal(events.length,6);
+assert.deepEqual(report.attempts.at(-1).hits,[
+  {frame:85,bits:1},{frame:652,bits:2},{frame:1348,bits:4}
+]);
 const input=resolve(out,'reload.json'), trace=resolve(out,'reload.jsonl');
 writeFileSync(input,JSON.stringify([...events,
   {frame:2101,keys:['r']},{frame:2102,keys:[]},
@@ -42,3 +46,8 @@ for await (const {frame,state:s} of snapshots(trace)) {
 }
 assert.equal(end,2235);
 console.log('River Canyon passed idle, tap, hold, replay, lap, reload and 120-tick restore checks.');
+
+if (rendered) {
+  const { checkReplays } = await import('./canyon-romdev.mjs');
+  await checkReplays(root,out);
+}
