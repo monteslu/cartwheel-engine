@@ -4,6 +4,7 @@
  * SYNC    [path of the synchronizer][u32 seq][u8 count][(name, value)...]
  * SPAWN   [path of the spawner][u8 entry][name][i8 authority][u8 count][(name, value)...]
  * DESPAWN [path of the spawner][name]
+ * TRANSFER [path of the spawner][name][u8 authority]
  * Paths are relative to the session root. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,8 +169,8 @@ typedef struct netsync {
   float interval;
   bool reliable;
   double last_sent;
-  uint32_t seq_out, seq_in;
-  bool any_in;
+  uint32_t seq_out, seq_in[CW_NET_MAX_PEERS];
+  bool any_in[CW_NET_MAX_PEERS];
 } netsync;
 static const cw_prop netsync_props[] = {
   CW_PROP_FIELD(netsync, root_path, CW_T_STRING, CW_PROP_DEFAULT, "path from this node to the node whose properties replicate"),
@@ -313,9 +314,9 @@ static void on_sync(cw_net_session *s, int from, const uint8_t *data, int len, v
   netsync *d = cw_node_data_t(n, &netsync_type);
   cw_node root = cw_node_get(n, d->root_path);
   if (!cw_node_valid(root) || cw_net_authority(root) != from) return; /* only the authority writes */
-  if (d->any_in && (int32_t)(seq - d->seq_in) <= 0) return;       /* older than what we applied */
-  d->any_in = true;
-  d->seq_in = seq;
+  if (d->any_in[from] && (int32_t)(seq - d->seq_in[from]) <= 0) return;       /* older than what we applied */
+  d->any_in[from] = true;
+  d->seq_in[from] = seq;
   read_props(&r, s, root);
 }
 
@@ -331,9 +332,9 @@ static int spawn_entry(const netspawn *d, cw_node child) {
   }
   return -1;
 }
-static void send_spawn(cw_net_session *s, int player, cw_node spawner, const netspawn *d, cw_node child, int entry) {
+static bool send_spawn(cw_net_session *s, int player, cw_node spawner, const netspawn *d, cw_node child, int entry) {
   char path[512];
-  if (!rel_path(s, spawner, path, sizeof path)) return;
+  if (entry < 0 || entry > 255 || !rel_path(s, spawner, path, sizeof path)) return false;
   uint8_t buf[CW_NET_MAX_MESSAGE];
   cw__wbuf w = { buf, 0, sizeof buf, false };
   cw__w_str(&w, path);
@@ -343,7 +344,8 @@ static void send_spawn(cw_net_session *s, int player, cw_node spawner, const net
   int a = cw__net_authority_get(s, cw_node_uid(child), &found);
   cw__w_u8(&w, (uint8_t)(int8_t)(found ? a : -1));
   write_props(&w, s, child, d->spawn_properties);
-  if (!w.overflow) cw_net_send(s, player, CW_NET_RELIABLE, CW__NM_SPAWN, buf, w.len);
+  return !w.overflow && (!cw_net_peer_count(s) ||
+      cw_net_send(s, player, CW_NET_RELIABLE, CW__NM_SPAWN, buf, w.len));
 }
 static void spawn_poll(cw_net_session *s, cw_tree *t) {
   cw_node *nodes;
@@ -359,10 +361,9 @@ static void spawn_poll(cw_net_session *s, cw_tree *t) {
       uint64_t v;
       if (cw_map_get(&d->known, cw_node_uid(c), &v)) continue;
       int entry = spawn_entry(d, c);
-      if (entry < 0) continue;
+      if (!send_spawn(s, CW_NET_ALL, nodes[i], d, c, entry)) continue;
       /* a reference: the despawn names the child after it is freed */
       cw_map_set(&d->known, cw_node_uid(c), (uint64_t)(uintptr_t)cw_intern_ref(cw_node_name(c)));
-      send_spawn(s, CW_NET_ALL, nodes[i], d, c, entry);
     }
     /* children that went away (collected first: removing may compact the map) */
     char path[512];
@@ -413,6 +414,7 @@ static void on_spawn(cw_net_session *s, int from, const uint8_t *data, int len, 
   cw_node_set_name(c, name);
   read_props(&r, s, c);
   cw_node_add_child(parent, c);
+  cw_map_set(&d->known, cw_node_uid(c), (uint64_t)(uintptr_t)cw_intern_ref(cw_node_name(c)));
   if (auth >= 0) cw__net_authority_set(s, cw_node_uid(c), auth);
 }
 static void on_despawn(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
@@ -422,8 +424,54 @@ static void on_despawn(cw_net_session *s, int from, const uint8_t *data, int len
   const char *name = cw__r_str(&r);
   if (r.bad || !name || !cw_node_valid(sp) || !cw_node_is(sp, "NetSpawner") || cw_net_authority(sp) != from) return;
   netspawn *d = cw_node_data_t(sp, &netspawn_type);
-  cw_node c = cw_node_get(cw_node_get(sp, d->spawn_path), name);
-  if (cw_node_valid(c)) cw_node_free(c);
+  cw_node parent = cw_node_get(sp, d->spawn_path);
+  cw_node c = cw_node_get(parent, name);
+  uint64_t saved;
+  if (!cw_node_valid(c) || cw_node_parent(c).id != parent.id ||
+      !cw_map_get(&d->known, cw_node_uid(c), &saved)) return;
+  cw_intern_unref((const char *)(uintptr_t)saved);
+  cw_map_remove(&d->known, cw_node_uid(c));
+  cw_node_free(c);
+}
+
+static bool announced_child(cw_node spawner, netspawn *d, cw_node child) {
+  cw_node parent = cw_node_get(spawner, d->spawn_path);
+  uint64_t saved;
+  return cw_node_valid(parent) && cw_node_valid(child) && cw_node_tree(parent) == cw_node_tree(child) &&
+         cw_node_parent(child).id == parent.id && cw_map_get(&d->known, cw_node_uid(child), &saved) &&
+         !strcmp((const char *)(uintptr_t)saved, cw_node_name(child));
+}
+
+bool cw_net_transfer_authority(cw_node spawner, cw_node child, int player) {
+  if (!cw_node_valid(spawner) || !cw_node_is(spawner, "NetSpawner") || !cw_net_is_authority(spawner) ||
+      player < 0 || player >= CW_NET_MAX_PEERS) return false;
+  cw_net_session *s = cw_net_session_of(cw_node_tree(spawner));
+  netspawn *d = cw_node_data_t(spawner, &netspawn_type);
+  char path[512];
+  if ((player != cw_net_local_player(s) && !cw_net_peer_connected(s, player)) ||
+      !announced_child(spawner, d, child) || !rel_path(s, spawner, path, sizeof path)) return false;
+  uint8_t buf[CW_NET_MAX_MESSAGE];
+  cw__wbuf w = { buf, 0, sizeof buf, false };
+  cw__w_str(&w, path);
+  cw__w_str(&w, cw_node_name(child));
+  cw__w_u8(&w, (uint8_t)player);
+  if (w.overflow || (cw_net_peer_count(s) &&
+      !cw_net_send(s, CW_NET_ALL, CW_NET_RELIABLE, CW__NM_TRANSFER, buf, w.len))) return false;
+  cw__net_authority_set(s, cw_node_uid(child), player);
+  return true;
+}
+
+static void on_transfer(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  (void)user;
+  cw__rbuf r = { data, len, 0, false };
+  cw_node sp = by_path(s, cw__r_str(&r));
+  const char *name = cw__r_str(&r);
+  int player = cw__r_u8(&r);
+  if (r.bad || r.pos != len || player >= CW_NET_MAX_PEERS || !name || !cw_node_valid(sp) ||
+      !cw_node_is(sp, "NetSpawner") || cw_net_authority(sp) != from) return;
+  netspawn *d = cw_node_data_t(sp, &netspawn_type);
+  cw_node child = cw_node_get(cw_node_get(sp, d->spawn_path), name);
+  if (announced_child(sp, d, child)) cw__net_authority_set(s, cw_node_uid(child), player);
 }
 
 void cw__net_replicate_init(cw_net_session *s) {
@@ -431,6 +479,7 @@ void cw__net_replicate_init(cw_net_session *s) {
   cw_net_on_message(s, CW__NM_SYNC, on_sync, NULL);
   cw_net_on_message(s, CW__NM_SPAWN, on_spawn, NULL);
   cw_net_on_message(s, CW__NM_DESPAWN, on_despawn, NULL);
+  cw_net_on_message(s, CW__NM_TRANSFER, on_transfer, NULL);
 }
 void cw__net_replicate_free(cw_net_session *s) { (void)s; }
 void cw__net_replicate_poll(cw_net_session *s) {

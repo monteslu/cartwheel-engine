@@ -62,6 +62,25 @@ Sessions do not forward traffic between peers. With UDP, every peer connects to 
 
 **[NetSpawner](node:NetSpawner)** replicates creation and removal of the children of `spawn_path`. When its authority adds a child instanced from a listed `*.cwscene` (or of a listed node type), every peer creates the same child with the same name and the `spawn_properties`; freeing it frees it everywhere. Peers that join later receive every live child.
 
+For a live child, call [cw_net_transfer_authority](api:cw_net_transfer_authority)
+on the peer that owns the spawner. For example, the host can let a player
+drive a spawned vehicle and take it back when the driver exits.
+
+```c
+// Run after the spawner has announced the vehicle in cw_net_poll.
+bool assigned = cw_net_transfer_authority(spawner, vehicle, driver_slot);
+```
+
+A successful call sets the local owner immediately and queues a reliable
+change for each connected peer. Drive the vehicle only while
+`cw_net_is_authority(vehicle)` is true. Keep the spawner and child names
+stable. The target must be a connected slot or the local player. The call
+fails for unannounced children and callers who do not own the spawner.
+The peer that owns the child can differ from the peer that owns the spawner.
+Updates may pause while the transfer travels between peers. Each synchronizer
+orders incoming updates separately by sender. Use matching engine versions
+on all peers. Ownership of the spawner itself stays fixed.
+
 No sample uses it yet; [tests/unit/test_net.c](repo:tests/unit/test_net.c) builds a host and a client over a lossy loopback, spawns scenes with a synchronizer inside, hands one of them to the client, calls an any-peer RPC, checks that an authority-only one is refused, and despawns a node everywhere.
 
 ## Tree snapshots
@@ -288,5 +307,5 @@ tests in `node tests/websocket.mjs` cover cell changes and disconnects.
 - **No fragmentation**: one message is at most 1100 bytes. Large state (a level, a join-in-progress snapshot) is split by the game.
 - **Rollback and 3D physics**: 3D dynamic rigid bodies and Area3D signals do not re-simulate exactly (see above); 2D ones do.
 - **IPv4 only** on the UDP transport; no NAT traversal, encryption or authentication. Use a relay to reach peers behind NAT.
-- **No replicated authority changes**: `cw_net_set_authority` after a spawn is local to the peer that calls it.
+- **Authority outside a spawner** stays local. Games must coordinate changes to static scene nodes across peers.
 - **No sample for RPC and replication** beyond the unit suite.

@@ -218,6 +218,7 @@ static void test_replication(void) {
         cw_node_set_name(m, name);
         cw_node2d_set_position(m, cw_v2((float)(10 * i), 0));
         cw_node_add_child(hworld, m);
+        CHECK(!cw_net_transfer_authority(cw_node_get(hworld, "Spawner"), m, 1));
         if (i == 2) cw_net_set_authority(m, 1); /* the client drives M2 */
       }
       phase = 1;
@@ -261,6 +262,41 @@ static void test_replication(void) {
   cw_info("net replication: M0 lag %.0f ticks, M2 lag %.0f ticks", lag0, lag2 / 2);
   FOLD(lag0);
   FOLD(lag2);
+
+  /* A late observer receives the current owner in the spawn. Each owner has
+   * a different sequence counter, including when control switches back. */
+  cw_node sp = cw_node_get(hworld, "Spawner"), remote = cw_node_get(cworld, "Spawner");
+  CHECK(!cw_net_transfer_authority(sp, sp, 1));
+  CHECK(!cw_net_transfer_authority(sp, hm0, 7));
+  CHECK(!cw_net_transfer_authority(sp, cm0, 1));
+  CHECK(!cw_net_transfer_authority(remote, cm0, 1));
+  CHECK_EQ_INT(cw_net_authority(hm0), 0);
+  CHECK(cw_net_transfer_authority(sp, hm0, 1));
+  cw_net_session *os = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "observer", 5, 0.2f), 2, 0xC0DE, 0 });
+  cw_tree *ot = make_world(os);
+  CHECK(cw_net_connect(os, "loop:host"));
+  CHECK(cw_net_connect(os, "loop:client"));
+  for (int turn = 0; turn < 3; turn++) {
+    int owner = turn == 1 ? 0 : 1;
+    if (turn) CHECK(cw_net_transfer_authority(sp, hm0, owner));
+    int duration = turn ? 300 : 900;
+    for (int step = 0; step < duration; step++, now += DT) {
+      cw_node driver = owner ? cm0 : hm0;
+      if (cw_net_is_authority(driver)) cw_node2d_set_position(driver, cw_v2(50 + turn, step));
+      cw_net_poll(hs, now);
+      cw_net_poll(cs, now);
+      cw_net_poll(os, now);
+    }
+    cw_node observer = cw_node_get(cw_tree_root(ot), "World/M0");
+    CHECK(cw_node_valid(observer));
+    CHECK_EQ_INT(cw_net_authority(observer), owner);
+    CHECK_EQ_INT(cw_net_authority(cm0), owner);
+    CHECK_EQ_INT(cw_net_authority(hm0), owner);
+    CHECK(cw_node2d_position(owner ? hm0 : cm0).x == 50 + turn);
+    CHECK(cw_node2d_position(observer).x == 50 + turn && cw_node2d_position(observer).y > duration - 30);
+  }
+  cw_net_session_free(os);
+  cw_tree_free(ot);
   cw_net_session_free(hs);
   cw_net_session_free(cs);
   cw_tree_free(ht);

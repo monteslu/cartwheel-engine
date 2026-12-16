@@ -15,6 +15,7 @@ enum {
   CW__NM_DESPAWN = 6,
   CW__NM_RB_INPUT = 7,
   CW__NM_RB_HASH = 8,
+  CW__NM_TRANSFER = 9,
 };
 
 /* ── little-endian byte writer / reader ─────────────────────────────── */

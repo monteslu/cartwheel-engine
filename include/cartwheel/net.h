@@ -243,6 +243,12 @@ void cw_net_set_authority(cw_node n, int player);
 int cw_net_authority(cw_node n); /* nearest set authority up the parents; 0 when none or no session */
 bool cw_net_is_authority(cw_node n); /* authority == the local player */
 
+/* Reliably assign an already announced NetSpawner child to a connected
+ * player (or the local slot). Only the spawner authority may do this.
+ * Returns false without changing the owner if the transfer cannot be sent.
+ * Poll the session after spawning before transferring. */
+bool cw_net_transfer_authority(cw_node spawner, cw_node child, int player);
+
 /* RPC: a node method (cw_node_type_add_method) callable from other peers.
  * Only configured methods are callable remotely. AUTHORITY: only the node's
  * authority may call it; ANY_PEER: anyone. call_local: cw_net_rpc also runs

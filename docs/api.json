@@ -7674,6 +7674,12 @@
      "inline": false
     },
     {
+     "name": "cw_net_transfer_authority",
+     "signature": "bool cw_net_transfer_authority(cw_node spawner, cw_node child, int player)",
+     "doc": "Reliably assign an already announced NetSpawner child to a connected\nplayer (or the local slot). Only the spawner authority may do this.\nReturns false without changing the owner if the transfer cannot be sent.\nPoll the session after spawning before transferring.",
+     "inline": false
+    },
+    {
      "name": "cw_net_rpc_config",
      "signature": "void cw_net_rpc_config(const char *type, const char *method, cw_rpc_mode mode, cw_net_channel ch, bool call_local)",
      "doc": "Marks type.method as an RPC (subtypes inherit it); calling again replaces the config. Same on every peer.",
