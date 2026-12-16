@@ -55,7 +55,8 @@ with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest 
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights. Prioritize the closest changed probe and [share a capture budget across rooms](docs/guides/rendering-3d.md#share-a-bounce-lighting-budget-across-rooms) with `cw_gi_set_grid_budget`.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
-with `./cw capture`. Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
+with `./cw capture`. Add `--limits FILE` to catch geometry and lighting spikes anywhere in the replay.
+Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
 Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets.

@@ -133,6 +133,28 @@ Use `actions 0` to list the first seat's device and pad masks, named actions, ef
 
 Inspect device, binding, action, focus, ui, transition, animation, contact, physics and decision events. Games can call `cw_debug_note("decision", seat, "jump", "air jump")` on the main thread at the point where a choice is made. Only explicit notes identify game-specific reasons. `ui_hit X Y [control-path]` queries UI coordinates, the top hit, pointer capture, modal state and focus. Giving the intended path adds visibility, disabled state and global bounds. `perf slow 120` returns the most expensive average measured frame phase and its main-thread CPU time when available. The nested `slowest` object identifies the longest single frame in that window, its largest measured phase, and `frames_ago` (zero for the most recently completed frame). A long wall time and a short main-thread time can indicate waiting. Use `perf 120` for mean, p50, p95, p99 and maximum per phase. The ring holds 2,048 frames. Each percentile uses the sorted sample at zero-based index `floor(count * percentile / 100)`. On windows of 100 frames or fewer p99 equals the maximum.
 
+`perf render` returns the most recent render sample, including the last
+frame before exit. `perf render 42` requests absolute frame 42. Samples
+carry the frame and fixed tick separately. `perf slow` includes that same
+snapshot in `slowest.work` when available. Wall times close at the next
+frame start, so their newest sample can trail the render by one frame.
+Simulation reports `rendered:false`. A missing or expired frame returns
+an error. Warm-up or paused frames without a sample have null work.
+
+`perf peaks` retains the earliest occurrence of each maximum across all
+rendered frames since `perf reset`, even after the timing ring wraps.
+Reset also clears the history. Counts add across views and trees.
+
+- `draw_calls` and `triangles` cover counted 3D pipeline submissions and
+  direct `cw_render3d_draw` calls. They exclude canvas and raw GPU work.
+- `visible`, `frustum_culled`, `occlusion_culled` and `lod_peak_px` come
+  from VisibilityManager and stay zero without it. The largest positive
+  projected error includes the mesh handle as a decimal string, chunk
+  (−1 for an unchunked mesh) and selected level. The historical handle
+  can refer to a node that has since been freed.
+- `reflection_captures`, `grid_updates` and `grid_deferred` count reflection
+  captures, bounce lighting updates and work postponed by the shared cap.
+
 After the input system initializes, `history start 600` retains the last 600 ticks, up to 4096. `history freeze` encodes them as a separate CWIR clip while collection continues. Use `history fetch OFFSET` starting at zero, concatenate decoded base64 chunks, advance by bytes and stop when more is false. `history clear` releases both buffers. Action schema or pointer-channel changes reset the window. A suffix needs its matching starting state for meaningful playback. Use `record start` for a full session.
 
 Scene apps expose one `checkpoint save` slot. Pause before `checkpoint restore`. Use `checkpoint status` and `checkpoint clear` to inspect and release it. The slot covers reflected tree state and registered state hooks within the same compatible tree. Unregistered globals, input history, host clock, files and graphics state remain outside this snapshot. Replay from startup for a full-game comparison.

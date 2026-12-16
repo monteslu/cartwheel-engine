@@ -1,4 +1,5 @@
 /* The tree's 3D scene and the 3D render node types. */
+#include "../debug/perf_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1688,6 +1689,7 @@ void cw__render3d_count(cw_tree *t) {
   if (!s || !s->renderer) return;
   const t3_render_info *i = t3_renderer_info(s->renderer);
   s->frame_calls += i->calls;
+  cw__perf_draw(i->calls, i->triangles);
   s->frame_triangles += i->triangles;
   s->frame_counted = true;
   note_skipped(s, i);
@@ -1731,7 +1733,9 @@ bool cw_render3d_draw(cw_tree *t, int w, int h) {
   render3d_state *s = state(t);
   t3_renderer_render(s->renderer, s->scene, cam);
   s->cpu_ms = (float)(cw__render3d_now_ms() - t0);
-  note_skipped(s, t3_renderer_info(s->renderer));
+  const t3_render_info *i = t3_renderer_info(s->renderer);
+  cw__perf_draw(i->calls, i->triangles);
+  note_skipped(s, i);
   return true;
 }
 

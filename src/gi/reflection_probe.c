@@ -1,6 +1,7 @@
 /* ReflectionProbe3D (cartwheel/gi.h): live captures of the scene into
  * PMREMs, and the "gi" shading part's fill hook that binds up to two of them
  * per draw (src/gi/extensions/gi_shading.mjs). */
+#include "../debug/perf_internal.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -706,6 +707,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   if (!later_view && !cw__warm_partial && !partial_maps) {
     cw__gi_grids_exec(g, ctx);
     captures(g, ctx);
+    cw__perf_gi(g->stats.captures, g->stats.grid_updates, g->stats.grid_deferred);
   }
   /* the screen-space passes' G-buffer, after this frame's captures (ssr.c) */
   gi_view v = cw__gi_view(ctx);

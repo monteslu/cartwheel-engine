@@ -1,6 +1,7 @@
 /* Visibility: VisibilityManager, Room3D, Portal3D; the per-tree culling
  * state, the "visibility" / "occlusion_queries" / "impostors" /
  * "visibility_restore" passes. See cartwheel/visibility.h. */
+#include "../debug/perf_internal.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1316,6 +1317,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   s->stats.impostor_atlases = cw__vis_impostor_atlas_count(s->imp);
   s->stats.rooms = s->rooms.count;
   s->stats.cull_ms = (float)(now_ms() - t0);
+  cw__perf_visibility(&s->stats);
   if (ctx->view_count > 0 && ctx->view_index >= 0 && !ctx->pipeline->arr_part) array_view_done(s, ctx);
 }
 

@@ -611,6 +611,24 @@ frame automatically. Each view has a PNG, state dump, trace, log and
 pipeline report. The manifest uses relative paths so you can copy the
 capture directory to another machine.
 
+### Enforce rendering budgets throughout a replay
+
+Save `{"triangles":500000,"grid_updates":75,"lod_peak_px":4}` as
+`limits.json` and add `--limits limits.json` to the capture command above.
+Use `--views color` to run only the normal render. Limits are inclusive,
+finite, nonnegative maxima. Run `./cw capabilities` for the accepted names
+under `capture.metrics`. Each backend must cover every frame of the color
+replay. A profiler reset partway through, skipped render or old binary
+without counters fails the check with `INCOMPLETE_REPORT`.
+
+Read `images[].work` for the last frame and `images[].peaks.metrics` for
+each maximum and its first frame and tick. A budget failure returns
+`RENDER_BUDGET` and saves all views plus `violations` in `capture.json`.
+Diagnostic passes can add work, so only color runs determine violations.
+These are work counts and pixel errors. GPU timings require separate profiling.
+
+### Inspect the captured pixel
+
 The probe command needs no GPU. Coordinates are zero-based from the top
 left. At 1920 × 1080 the example pixel should point upward in world space
 and have a positive Z component in view space. Values are approximate

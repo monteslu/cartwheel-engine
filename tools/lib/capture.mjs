@@ -8,8 +8,16 @@ import { compare } from '../state-trace.mjs';
 import { readImage } from './png.mjs';
 
 export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse'];
-export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,velocity'}) {
+export const renderMetrics=['draw_calls','triangles','visible','frustum_culled','occlusion_culled',
+  'reflection_captures','grid_updates','grid_deferred','lod_peak_px'];
+
+export async function capture(p,dir,{gpu,post,limits,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
+  const budget=limits===undefined?{}:read(limits), violations=[];
+  check(limits===undefined || (budget && typeof budget==='object' && !Array.isArray(budget) &&
+    Object.keys(budget).length && Object.entries(budget).every(([name,max])=>
+      renderMetrics.includes(name) && Number.isFinite(max) && max>=0)),
+    'Expected nonnegative maxima for '+renderMetrics.join(', '),'INVALID_LIMITS');
   const modes=[...new Set(['color',...list.split(',')])];
   check(!p.commands || p.commands.split(';').filter(Boolean).length<32 || modes.length===1,
     'Reserve one command slot for diagnostic views','USAGE');
@@ -31,10 +39,10 @@ export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,ve
       const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
         '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
         '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
-        '--end-cmds','get '+post+' debug_view;pipeline','--end-out',base+'.passes.jsonl',
+        '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks','--end-out',base+'.passes.jsonl',
         '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
       check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
-      const [property,pipeline]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+      const [property,pipeline,work,peaks]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
       check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,property});
       const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
       check(view==='color' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key});
@@ -50,11 +58,25 @@ export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,ve
       const {w,h}=readImage(shot);
       size??={w,h};
       check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key});
-      images.push({backend,view,shot:key+'.png',passes:key+'.passes.jsonl',frames:comparison.frames,trace:comparison.sha256});
+      // Older binaries treat unknown perf commands as timing queries.
+      const complete=work?.frame===p.frames && work.rendered===true &&
+        peaks?.rendered_frames===p.frames && peaks.last_frame===p.frames;
+      if (view==='color' && limits!==undefined) {
+        for (const [metric,limit] of Object.entries(budget)) {
+          const peak=peaks?.metrics?.[metric];
+          check(complete && Number.isFinite(work[metric]) && Number.isFinite(peak?.value) &&
+            peak.value>=work[metric] && Number.isSafeInteger(peak.frame) && peak.frame>=1 && peak.frame<=p.frames &&
+            Number.isSafeInteger(peak.tick) && peak.tick>=0,
+            'Missing full replay render counters for '+metric,'INCOMPLETE_REPORT',{key,metric});
+          if (peak.value>limit) violations.push({backend,metric,limit,...peak});
+        }
+      }
+      images.push({backend,view,work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl',frames:comparison.frames,trace:comparison.sha256});
     }
   }
-  const result={version:1,binary:reference.binary,size,images};
+  const result={version:1,binary:reference.binary,size,images,budget,violations};
   writeFileSync(join(dir,'capture.json'),JSON.stringify(result,null,2)+'\n');
+  check(!violations.length,'Replay exceeded render limits','RENDER_BUDGET',result);
   return result;
 }
 

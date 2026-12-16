@@ -1,6 +1,7 @@
 /* The SDL2 half of the platform layer, identical in native and cart builds:
  * window + GLES 3.0 context, event translation, game controllers, the raw
  * input snapshot, and the shared frame step (fixed ticks + update + render). */
+#include "../debug/perf_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1279,6 +1280,7 @@ static void frame_body(double now) {
   if (!p->simulation) missing_programs_banner();
   CW_PROFILE_END();
   cw__perf_mark(CW_PERF_RENDER);
+  cw__perf_render_end(!p->simulation && p->app.render);
   cw__host_debug_update();
   p->frame++;
   if (!p->simulation) cw__pixel_frame_end();

@@ -5326,6 +5326,12 @@
     "note": "Check roughness, metalness and linear diffuse against four authored surfaces on GL and WebGPU, with CPU replay parity."
   },
   {
+    "name": "render-budget",
+    "script": "tests/render-budget.mjs",
+    "webgpu": false,
+    "note": "Check peak grid costs, incomplete replay detection and historical LOD attribution on GL and WebGPU."
+  },
+  {
     "name": "diagnostic-views",
     "script": "tests/diagnostic-views.mjs",
     "webgpu": false,

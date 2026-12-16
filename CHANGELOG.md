@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.144.0 (2026-12-16)
+
+### Added
+
+- `perf render [FRAME]` reports historical 3D submissions, visibility, projected LOD error and lighting updates. `perf slow` includes the work performed on the slowest frame.
+- `perf peaks` records the first frame and tick of each maximum since reset, including the last render and spikes older than the timing ring.
+- `cw capture --limits FILE` checks color replay peaks on each backend. A `RENDER_BUDGET` failure keeps the images, traces and offending metrics in the capture directory.
+
 ## v0.143.0 (2026-12-16)
 
 ### Added

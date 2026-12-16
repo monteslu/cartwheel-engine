@@ -42,7 +42,7 @@ async function main() {
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
   check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
-  check(command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires assets, optimize or verify --all','USAGE');
+  check(command==='capture' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
     '--against requires explain, balance, optimize, publish or package verification','USAGE');
@@ -65,7 +65,7 @@ async function main() {
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
     assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
-    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},
+    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/capture.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
     timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
     configured:existsSync(join(root,'build/native/CMakeCache.txt'))
   };

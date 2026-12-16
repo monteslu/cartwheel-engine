@@ -25,6 +25,11 @@
  * Read with the debug channel: "perf" (averages, p50, p95, p99, max since the last
  * reset, plus the 3D renderer's draw counters) and "perf reset". Nothing here
  * feeds back into the simulation. */
+#include <errno.h>
+#include <math.h>
+#include "perf_internal.h"
+#include "cartwheel/platform.h"
+#include "cartwheel/visibility.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -51,6 +56,93 @@ static struct {
   bool registered;
 } P;
 
+/* Snapshot work at submission, before the tree can change or be freed.
+ * The timing ring closes one frame later. Peaks also cover the final render
+ * and survive ring eviction in long replays. */
+enum { CALLS, TRIS, VISIBLE, FRUSTUM, OCCLUSION, CAPTURES, UPDATES, DEFERRED, LOD, METRICS };
+static const char *const metrics[METRICS] = {
+  "draw_calls", "triangles", "visible", "frustum_culled", "occlusion_culled",
+  "reflection_captures", "grid_updates", "grid_deferred", "lod_peak_px"
+};
+typedef struct {
+  unsigned long long frame, tick, mesh;
+  int chunk, level;
+  bool rendered;
+  double values[METRICS];
+} render_work;
+
+static render_work live, history[RING], peaks[METRICS];
+static unsigned long long rendered_frames, last_frame;
+
+void cw__perf_draw(unsigned calls, unsigned triangles) {
+  live.values[CALLS] += calls;
+  live.values[TRIS] += triangles;
+}
+
+void cw__perf_gi(int captures, int updates, int deferred) {
+  live.values[CAPTURES] += captures;
+  live.values[UPDATES] += updates;
+  live.values[DEFERRED] += deferred;
+}
+
+void cw__perf_visibility(const cw_visibility_stats *s) {
+  live.values[VISIBLE] += s->visible;
+  live.values[FRUSTUM] += s->frustum_culled;
+  live.values[OCCLUSION] += s->occlusion_culled;
+  if (s->lod_peak_px > live.values[LOD]) {
+    live.values[LOD] = s->lod_peak_px;
+    live.mesh = s->lod_peak_mesh.id;
+    live.chunk = s->lod_peak_chunk;
+    live.level = s->lod_peak_level;
+  }
+}
+
+void cw__perf_render_end(bool rendered) {
+  live.frame = cw_frame_index() + 1;
+  live.tick = cw_tick_index();
+  live.rendered = rendered;
+  if (!rendered) return;
+  for (int i = 0; i < METRICS; i++)
+    if (!rendered_frames || live.values[i] > peaks[i].values[i]) peaks[i] = live;
+  rendered_frames++;
+  last_frame = live.frame;
+}
+
+static void lod_source(cw_reply *r, const render_work *w) {
+  if (w->mesh) cw_reply_printf(r, ",\"mesh\":\"%llu\",\"chunk\":%d,\"level\":%d", w->mesh, w->chunk, w->level);
+}
+
+static void reply_metric(cw_reply *r, double value) {
+  if (isfinite(value)) cw_reply_printf(r, "%.17g", value);
+  else cw_reply_raw(r, "null");
+}
+
+static void reply_work(cw_reply *r, const render_work *w) {
+  if (!w->frame) { cw_reply_raw(r, "null"); return; }
+  cw_reply_printf(r, "{\"frame\":%llu,\"tick\":%llu,\"rendered\":%s", w->frame, w->tick, w->rendered ? "true" : "false");
+  if (w->rendered) {
+    for (int i = 0; i < METRICS; i++) {
+      cw_reply_printf(r, ",\"%s\":", metrics[i]);
+      reply_metric(r, w->values[i]);
+    }
+    lod_source(r, w);
+  }
+  cw_reply_raw(r, "}");
+}
+
+static void reply_peaks(cw_reply *r) {
+  cw_reply_printf(r, "{\"rendered_frames\":%llu,\"last_frame\":%llu,\"metrics\":{", rendered_frames, last_frame);
+  for (int i = 0; rendered_frames && i < METRICS; i++) {
+    const render_work *w = &peaks[i];
+    cw_reply_printf(r, "%s\"%s\":{\"value\":", i ? "," : "", metrics[i]);
+    reply_metric(r, w->values[i]);
+    cw_reply_printf(r, ",\"frame\":%llu,\"tick\":%llu", w->frame, w->tick);
+    if (i == LOD) lod_source(r, w);
+    cw_reply_raw(r, "}");
+  }
+  cw_reply_raw(r, "}}");
+}
+
 static double thread_cpu_ms(void) {
 #if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(__wasi__) /* (wasi-libc emulates process clocks only on request) */
   struct timespec ts;
@@ -73,7 +165,30 @@ static int cmp_f(const void *a, const void *b) {
 static void cmd_perf(int argc, const char **argv, cw_reply *r) {
   if (argc > 1 && !strcmp(argv[1], "reset")) {
     P.n = 0;
+    rendered_frames = last_frame = 0;
+    if (live.frame) P.last_start = 0;
+    live = (render_work){0};
     cw_reply_printf(r, "{\"reset\":true}");
+    return;
+  }
+  if (argc == 2 && !strcmp(argv[1], "peaks")) { reply_peaks(r); return; }
+  if (argc > 1 && !strcmp(argv[1], "render")) {
+    unsigned long long frame = 0;
+    if (argc > 2) {
+      char *end;
+      errno = 0;
+      frame = strtoull(argv[2], &end, 10);
+      if (argc != 3 || !frame || errno || *end || strspn(argv[2], "0123456789") != strlen(argv[2])) {
+        cw_reply_error(r, "expected perf render [positive frame]");
+        return;
+      }
+    }
+    if (live.frame && (!frame || live.frame == frame)) { reply_work(r, &live); return; }
+    for (unsigned i = 0; i < P.n && i < RING; i++) {
+      const render_work *w = &history[(P.n - 1 - i) % RING];
+      if (w->frame && (!frame || w->frame == frame)) { reply_work(r, w); return; }
+    }
+    cw_reply_error(r, "frame unavailable");
     return;
   }
   /* "perf N": the last N frames only (default: all since the reset, up to the ring) */
@@ -102,6 +217,8 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     cw_reply_printf(r, ",\"slowest\":{\"frames_ago\":%u,\"frame_ms\":%.4f,\"phase\":\"%s\",\"phase_ms\":%.4f",
                     ago, P.ring[PH_FRAME][worst], ph_names[spike], P.ring[spike][worst]);
     if (P.cring[spike][worst] >= 0) cw_reply_printf(r, ",\"main_thread_ms\":%.4f", P.cring[spike][worst]);
+    cw_reply_raw(r, ",\"work\":");
+    reply_work(r, &history[worst]);
     cw_reply_raw(r, "}}");
     return;
   }
@@ -148,7 +265,7 @@ void cw__perf_mark(int k) {
 void cw__perf_frame_begin(void) {
   if (!P.registered) {
     P.registered = true;
-    cw_debug_command("perf", "perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
+    cw_debug_command("perf", "perf render [FRAME] and perf peaks report render work. perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
   }
   double now = cw__perf_now_ms(), cnow = thread_cpu_ms();
   if (P.last_start > 0) {
@@ -172,8 +289,10 @@ void cw__perf_frame_begin(void) {
     P.cur[PH_FRAME] = now - P.last_start;
     unsigned i = P.n % RING;
     for (int k = 0; k < PH_COUNT; k++) P.ring[k][i] = (float)P.cur[k];
+    history[i] = live;
     P.n++;
   }
+  live = (render_work){0};
   memset(P.mark, 0, sizeof P.mark);
   memset(P.cmark, 0, sizeof P.cmark);
   P.last_start = now;

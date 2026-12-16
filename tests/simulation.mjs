@@ -31,6 +31,21 @@ assert(spike.phase && spike.frames_ago >= 0 && spike.frames_ago < 5);
 assert.equal(spike.frame_ms, replies[10].frame.max);
 assert.equal(spike.frame_ms, replies[10].frame.p99);
 assert(spike.phase_ms <= spike.frame_ms);
+// The live frame is one ahead of completed timing samples. A rollover
+// evicts 1..3 without losing the last 2048 or reporting stale work.
+const history = run('hot_demo', { CW_FRAMES:'2052', CW_DEBUG_CMDS:[
+  'perf render 3','perf render 4','perf render','perf slow 5','perf render 4x','perf peaks',
+  'perf reset','perf render','perf slow 1'].join(';') });
+assert.equal(history.status, 0, history.stderr);
+const [old,oldestWork,last,slow,invalid,peaks,,resetWork,empty] = history.stdout.trim().split('\n').map(JSON.parse);
+assert.match(old.error,/unavailable/);
+assert.deepEqual(oldestWork,{frame:4,tick:4,rendered:false});
+assert.deepEqual(last,{frame:2052,tick:2052,rendered:false});
+assert.equal(slow.slowest.work.frame,2051-slow.slowest.frames_ago);
+assert.match(invalid.error,/positive frame/);
+assert.equal(peaks.rendered_frames,0);
+assert.match(resetWork.error,/unavailable/);
+assert.match(empty.error,/no completed/);
 for (const options of [{ CW_FRAMES: '0' }, { CW_SCREENSHOT: 'unused.png' }, { CW_PLAYER_TIMING: '1' }]) {
   const bad = run('hello', options);
   assert.notEqual(bad.status, 0);
