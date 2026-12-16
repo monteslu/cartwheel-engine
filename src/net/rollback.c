@@ -230,17 +230,22 @@ static void send_inputs(cw_rollback *rb) {
   for (int p = 0; p < rb->d.players; p++) {
     if (p == me || !cw_net_peer_connected(s, p)) continue;
     uint64_t start = CW_MAX(rb->remote_ack[p], newest > 64 ? newest - 64 : 0);
-    int count = (int)(newest - start);
-    if (count <= 0) count = 0;
-    uint8_t buf[CW_NET_MAX_MESSAGE];
-    cw__wbuf w = { buf, 0, sizeof buf, false };
-    cw__w_u8(&w, (uint8_t)me);
-    cw__w_u32(&w, (uint32_t)start);
-    cw__w_u8(&w, (uint8_t)count);
-    cw__w_u32(&w, (uint32_t)rb->have_until[p]);
-    cw__w_u32(&w, (uint32_t)rb->tick);
-    for (int i = 0; i < count; i++) cw__w_bytes(&w, rb->known[(start + (uint64_t)i) % IN_RING][me], rb->d.input_size);
-    if (!w.overflow) cw_net_send(s, p, CW_NET_UNRELIABLE, CW__NM_RB_INPUT, buf, w.len);
+    /* Keep sending the ack even when there are no new inputs. A full
+     * resend window of wide inputs needs more than one message. */
+    const int capacity = (CW_NET_MAX_MESSAGE - 14) / rb->d.input_size;
+    do {
+      int count = start < newest ? CW_MIN((int)(newest - start), capacity) : 0;
+      uint8_t buf[CW_NET_MAX_MESSAGE];
+      cw__wbuf w = { buf, 0, sizeof buf, false };
+      cw__w_u8(&w, (uint8_t)me);
+      cw__w_u32(&w, (uint32_t)start);
+      cw__w_u8(&w, (uint8_t)count);
+      cw__w_u32(&w, (uint32_t)rb->have_until[p]);
+      cw__w_u32(&w, (uint32_t)rb->tick);
+      for (int i = 0; i < count; i++) cw__w_bytes(&w, rb->known[(start + (uint64_t)i) % IN_RING][me], rb->d.input_size);
+      if (!w.overflow) cw_net_send(s, p, CW_NET_UNRELIABLE, CW__NM_RB_INPUT, buf, w.len);
+      start += (uint64_t)count;
+    } while (start < newest);
   }
 }
 
