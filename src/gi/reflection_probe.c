@@ -64,6 +64,7 @@ static void gtree_free(void *p) {
   cw_array_free(&g->mrtn_mats);
   cw_array_free(&g->ix);
   cw_array_free(&g->ix_other);
+  cw_array_free(&g->ix_lights);
   cw_array_free(&g->probes);
   cw_array_free(&g->grids);
   cw__gi_grid_tree_free(g);
@@ -579,7 +580,8 @@ static uint64_t slots_sum(const t3_mesh *m) {
   return h;
 }
 static void ix_walk(gi_tree *g, t3_object *o) {
-  if (mesh_kind(o)) cw_array_push(&g->ix, ((gi_ix){ (t3_mesh *)o, 0 }));
+  if (o->type == T3_POINT_LIGHT || o->type == T3_SPOT_LIGHT) cw_array_push(&g->ix_lights, (t3_light *)o);
+  else if (mesh_kind(o)) cw_array_push(&g->ix, ((gi_ix){ (t3_mesh *)o, 0 }));
   else if (o->type == T3_SPRITE || o->type == T3_POINTS || o->type == T3_LINE || o->type == T3_LINE_SEGMENTS || o->type == T3_LINE_LOOP)
     cw_array_push(&g->ix_other, o);
   for (int i = 0; i < o->child_count; i++) ix_walk(g, o->children[i]);
@@ -610,6 +612,7 @@ void cw__gi_tag_indexed(gi_tree *g, t3_scene *sc) {
     g->lambert_seen = false;
     cw_array_clear(&g->ix);
     cw_array_clear(&g->ix_other);
+    cw_array_clear(&g->ix_lights);
     ix_walk(g, &sc->base);
     g->ix_scene = sc;
     g->ix_graph = t3_graph_version();

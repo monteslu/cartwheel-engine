@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- **Local bounce lighting.** LightProbeGrid3D can refresh nearby probes when point or spot lights change. Choose `DIRTY` with `track_lights`, or queue world-space boxes with `cw_light_probe_grid_invalidate`. Inspect `dirty_probes` for work remaining.
+
+### Fixed
+
+- A full grid rebake during an incremental sweep now includes probes before the current cursor. Incremental updates visit each probe at most once per frame.
+
 ## v0.132.0 (2026-12-16)
 
 ### Added

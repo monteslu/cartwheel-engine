@@ -34,6 +34,14 @@ typedef struct refl_probe {
   void *hook_user;
 } refl_probe;
 
+/* Previous frame's light values, independent of object lifetimes. */
+typedef struct grid_light {
+  t3_vec3 pos, target;
+  t3_color color;
+  float radius, energy, decay, angle, penumbra;
+  uint32_t visible, spot, shadow;
+} grid_light;
+
 typedef struct probe_grid {
   t3_vec3 size, probes;
   int cube_size, bounces, update_mode, probes_per_frame, bake_per_frame;
@@ -42,6 +50,10 @@ typedef struct probe_grid {
   t3_render_target *atlas; /* nx*nz x ny*7 texels, half float */
   int atlas_w, atlas_h, res_now[3];
   int next, sweeps, updates;
+  uint8_t *dirty;            /* allocated only on the first local invalidation */
+  int dirty_count, dirty_cursor;
+  bool track_lights;
+  CW_ARRAY(grid_light) previous;
   bool baked, requested, clear_atlas;
   bool hidden;             /* hidden by itself or an ancestor (once a view): shades nothing, captures nothing */
 } probe_grid;
@@ -63,6 +75,7 @@ typedef struct gi_tree {
   bool mrt_live; /* the scene pass that writes the G-buffer is drawing (cw__gi_mrt_scene_begin to _end) */
   CW_ARRAY(t3_material *) mrtn_mats; /* retained: the opaque materials without gi given the G-buffer's gimrtn / gimrtna part */
   CW_ARRAY(gi_ix) ix;            /* the scene's meshes (cw__gi_tag_indexed), listed at t3_graph_version() ix_graph */
+  CW_ARRAY(t3_light *) ix_lights; /* local lights in the same scene order */
   CW_ARRAY(t3_object *) ix_other; /* its other drawables (sprites, points, lines), which the G-buffer leaves out */
   t3_scene *ix_scene;
   uint32_t ix_graph;

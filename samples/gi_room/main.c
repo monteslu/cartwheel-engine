@@ -60,6 +60,7 @@
 static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
+static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
  * =2: eleven nodes inside the room are, each (the count taken) */
@@ -88,6 +89,12 @@ static void probe_perf_switches(void) {
 
 static void init(void *u) {
   (void)u;
+  cw_debug_i32("gi.queued", &queued);
+  cw_debug_i32("gi.repeated", &repeated);
+  cw_debug_i32("gi.outside", &outside);
+  cw_debug_i32("gi.remaining", &remaining);
+  cw_debug_i32("gi.refreshed", &refreshed);
+  cw_debug_i32("gi.peak_refresh", &peak_refresh);
   cw_debug_i32("gi.tick", &tick);
   cw_debug_i32("gi.probes", &probes);
   cw_debug_i32("gi.captures", &captures);
@@ -105,6 +112,15 @@ static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   tick++;
+  const char *tracking = tick == 1 ? getenv("GI_DIRTY") : NULL;
+  if (tracking && (atoi(tracking) == 6 || atoi(tracking) == 7)) {
+    cw_node grid = node("Room/Bounce");
+    cw_node_set(grid, "update_mode", cw_val_enum("DIRTY"));
+    cw_node_set(grid, "track_lights", cw_val_bool(true));
+    cw_node_set(grid, "probes_per_frame", cw_val_int(2));
+    cw_node_set(node("Room/Lamp"), "range", cw_val_float(0.4f));
+    cw_node3d_set_position(node("Room/Lamp"), (t3_vec3){ -2.9f, 2.9f, -2.9f });
+  }
 #ifdef GI_PROBE_PERF
   if (tick == 1) {
     cw_node_free(node("Room/PorchProbe"));
@@ -149,6 +165,13 @@ static void fixed_update(void *u, double dt) {
     if (e && !strcmp(e, "1")) cw_node_set(node("Room/Post"), "ssao", cw_val_bool(true));
     e = cw_test_env("GI_AA"); /* 0: no anti-aliasing (a pixel then holds its own value alone: tests/ssao-ssr-fusion.mjs) */
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Post"), "aa", cw_val_enum("NONE"));
+    e = cw_test_env("GI_DIRTY");
+    if (e) {
+      local_mode = atoi(e);
+      cw_node grid = node("Room/Bounce");
+      cw_node_set(grid, "update_mode", cw_val_enum(local_mode == 5 ? "INCREMENTAL" : "DIRTY"));
+      cw_node_set(grid, "probes_per_frame", cw_val_int(2));
+    }
     e = cw_test_env("GI_GRID");
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Bounce"), "intensity", cw_val_float(0));
     e = cw_test_env("GI_SUN_CASCADES");
@@ -186,6 +209,20 @@ static void fixed_update(void *u, double dt) {
       world_static = cw_render3d_set_world_static(node("Room"), true) ? 1 : -1;
     }
   }
+  if (local_mode && tick == 8) {
+    cw_node grid = node("Room/Bounce");
+    if (local_mode == 7) cw_node_free(node("Room/Lamp"));
+    else if (local_mode == 6) cw_node3d_set_position(node("Room/Lamp"), (t3_vec3){ 2.9f, 2.9f, 2.9f });
+    else cw_node_set(node("Room/Lamp"), "energy", cw_val_float(0));
+    if (local_mode == 2 || local_mode == 3) {
+      t3_vec3 a = { -1, 2.5f, -1 }, b = { -0.1f, 3.5f, -0.1f };
+      if (local_mode == 3) a = (t3_vec3){ -10, -10, -10 }, b = (t3_vec3){ 10, 10, 10 };
+      queued = cw_light_probe_grid_invalidate(grid, a, b);
+      repeated = cw_light_probe_grid_invalidate(grid, a, b);
+      outside = cw_light_probe_grid_invalidate(grid, (t3_vec3){ 5, 5, 5 }, (t3_vec3){ 6, 6, 6 });
+    }
+    if (local_mode == 4 || local_mode == 5) cw_light_probe_grid_rebake(grid);
+  }
   /* render-only motion: the angle comes from the tick count (cw_ trig) */
   float a = (float)tick * 0.03f;
   cw_node3d_set_position(node("Room/Spinner"), (t3_vec3){ -2 + 1.6f * cw_cos(a), 0.5f, -2 + 1.6f * cw_sin(a) });
@@ -212,6 +249,12 @@ static void render(void *u, double alpha) {
   }
   cw_gi_stats s;
   cw_gi_get_stats(cw_scene_app_tree(), &s);
+  if (local_mode && tick >= 8) {
+    cw_value value;
+    if (cw_node_get_prop(node("Room/Bounce"), "dirty_probes", &value)) remaining = (int)value.i;
+    refreshed += s.grid_updates;
+    if (s.grid_updates > peak_refresh) peak_refresh = s.grid_updates;
+  }
   probes = s.reflection_probes;
   captures = s.captures_total;
   bound = s.probes_bound_max;

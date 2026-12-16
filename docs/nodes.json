@@ -14498,9 +14498,18 @@
      "readonly": false,
      "enum": [
       "BAKED",
-      "INCREMENTAL"
+      "INCREMENTAL",
+      "DIRTY"
      ],
-     "doc": "BAKED (once, at load) or INCREMENTAL (then probes_per_frame probes every frame, for moving lights)."
+     "doc": "BAKED at load, INCREMENTAL for continuous updates, DIRTY for queued regions."
+    },
+    {
+     "name": "track_lights",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "DIRTY: queue old and new influence boxes when point and spot lights change."
     },
     {
      "name": "probes_per_frame",
@@ -14510,7 +14519,7 @@
      "readonly": false,
      "min": 1,
      "max": 4096,
-     "doc": "INCREMENTAL: probes refreshed a frame (the quality preset scales it)."
+     "doc": "INCREMENTAL and DIRTY: probes refreshed a frame (the quality preset scales it)."
     },
     {
      "name": "bake_per_frame",
@@ -14569,6 +14578,14 @@
      "stored": false,
      "readonly": true,
      "doc": "Probes in the grid."
+    },
+    {
+     "name": "dirty_probes",
+     "type": "int",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Probes queued for local refresh."
     },
     {
      "name": "updates",

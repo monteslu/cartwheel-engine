@@ -693,8 +693,43 @@ Quality (effects detail):
 | Probe capture size | half of `resolution` | half | as authored | twice (up to 512) |
 | EVERY_N_FRAMES probes refresh | a quarter as often | half as often | as authored | as authored |
 | Captures a frame | 1 | 1 | 2 | 4 |
-| Grid refresh (INCREMENTAL) | the bake only | half of `probes_per_frame` | as authored | twice |
+| Grid refresh (INCREMENTAL or DIRTY) | the bake only | half of `probes_per_frame` | as authored | twice |
 | Grid face size | at most 8 | as authored | as authored | as authored |
+### Update bounce light near a change
+
+Set `LightProbeGrid3D.update_mode = DIRTY` to keep the initial bake and
+refresh only queued regions afterward. Enable `track_lights` to watch
+point and spot lights. A move queues both the old and new influence boxes.
+Hiding or removing a light refreshes its former region. A spot uses its
+full range in every direction, and a light without a range covers the
+whole grid. With tracking off, a game can choose smaller regions itself.
+
+For a door, moving prop or emissive material, supply the world-space box
+where the indirect lighting changed. Include the nearby surfaces affected
+by the change. If an object moved, cover its previous location too.
+
+```c
+cw_node_set(grid, "update_mode", cw_val_enum("DIRTY"));
+cw_node_set(grid, "track_lights", cw_val_bool(true));
+cw_node_set(grid, "probes_per_frame", cw_val_int(2));
+/* When the door opens, after the grid has started capturing */
+int queued = cw_light_probe_grid_invalidate(grid,
+    (t3_vec3){ -1, 2.5f, -1 }, (t3_vec3){ -0.1f, 3.5f, -0.1f });
+```
+
+[cw_light_probe_grid_invalidate](api:cw_light_probe_grid_invalidate) rounds
+outward to the probes around each interpolation cell and returns the number
+newly queued. Overlapping requests share work. The read-only `dirty_probes`
+property reports the remaining queue. The scan continues where it stopped
+last frame so one frequently changing region cannot monopolize the budget.
+Low quality defers local updates. An explicit `rebake` refreshes every probe
+in one sweep regardless of quality.
+
+The room in `tests/gi-dirty.mjs` has 75 probes. The example box queues eight,
+which take four frames at High quality. Allow a wider region for light that
+bounces beyond a lamp's range. The grid still interpolates across thin
+walls. Use a full rebake after changing the grid's world transform.
+
 ## Blocking out levels with CSG
 
 [csg.h](header:csg.h) is for laying out a level before any art exists. You build rooms, doors, pillars and ramps out of boxes, cylinders and spheres that add to or cut from each other, then bake them into one mesh.

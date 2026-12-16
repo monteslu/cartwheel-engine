@@ -110,7 +110,9 @@
  * each adds a bounce; bake_per_frame spreads a sweep over frames, 0 = the
  * whole grid in one frame), and again when the sky's environment is
  * re-rendered; INCREMENTAL then keeps refreshing probes_per_frame probes
- * every frame (moving lights, opening doors). cw_light_probe_grid_rebake
+ * every frame (moving lights, opening doors). DIRTY only refreshes the
+ * regions queued with cw_light_probe_grid_invalidate, at the same budget.
+ * cw_light_probe_grid_rebake
  * (or `call <grid> rebake`) sweeps it again. Like r187's it has no
  * visibility term: light leaks through walls thinner than the probe spacing.
  * One grid lights a tree (the first in it). Cost per probe: six renders of
@@ -134,6 +136,11 @@ typedef enum { CW_PROBE_FILTER_GGX, CW_PROBE_FILTER_FAST, CW_PROBE_FILTER_MIRROR
 void cw_reflection_probe_update(cw_node probe);
 /* Capture every probe of a LightProbeGrid3D again (one sweep, at once). */
 void cw_light_probe_grid_rebake(cw_node grid);
+/* Queue probes surrounding a world-space box of changed indirect light in
+ * DIRTY mode. Include both the old and new influence of a moving light.
+ * Returns the number newly queued, zero outside the grid, before the first
+ * capture, for inverted bounds or in other modes. Render-only. */
+int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper);
 
 #define CW_HAS_PROBE_CAPTURE_HOOK 1
 /* A probe's capture hook (cw_reflection_probe_set_capture_hook). */

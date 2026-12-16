@@ -15,7 +15,7 @@
 #include "render/quality_internal.h"
 #include "render/ext_slots.h"
 
-static const char *const grid_update_names[] = { "BAKED", "INCREMENTAL", NULL };
+static const char *const grid_update_names[] = { "BAKED", "INCREMENTAL", "DIRTY", NULL };
 
 static const cw_node_type *grid_t;
 
@@ -77,6 +77,83 @@ static void probe_pos(cw_node n, const probe_grid *p, const int r[3], int i, int
   for (int k = 0; k < 3; k++) out[k] = lo[k] + (hi[k] - lo[k]) * (float)id[k] / (float)(r[k] - 1);
 }
 
+/* ── localized refresh ──────────────────────────────────────────────── */
+
+int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper) {
+  probe_grid *p = cw_node_data_t(grid, grid_t);
+  if (!p || !p->atlas || p->update_mode != 2) return 0;
+  const int *r = p->res_now;
+  float lo[3], hi[3];
+  cw__grid_bounds(grid, p, lo, hi);
+  int first[3], last[3];
+  for (int k = 0; k < 3; k++) {
+    float a = (&lower.x)[k], b = (&upper.x)[k];
+    if (!isfinite(a) || !isfinite(b) || a > b || b < lo[k] || a > hi[k]) return 0;
+    float extent = hi[k] - lo[k];
+    if (!isfinite(extent)) return 0;
+    /* Round outwards to include both endpoints of each interpolation cell. */
+    first[k] = extent > 0 ? (int)floorf((fmaxf(lo[k], a) - lo[k]) / extent * (r[k] - 1)) : 0;
+    last[k] = extent > 0 ? (int)ceilf((fminf(hi[k], b) - lo[k]) / extent * (r[k] - 1)) : r[k] - 1;
+  }
+  if (!p->dirty) p->dirty = cw_calloc((size_t)r[0] * r[1] * r[2], 1, CW_MEM_RENDER);
+  int before = p->dirty_count;
+  for (int y = first[1]; y <= last[1]; y++)
+    for (int z = first[2]; z <= last[2]; z++)
+      for (int x = first[0]; x <= last[0]; x++) {
+        int i = (y * r[2] + z) * r[0] + x;
+        if (!p->dirty[i]) p->dirty[i] = 1, p->dirty_count++;
+      }
+  return p->dirty_count - before;
+}
+
+static void light_region(cw_node grid, const grid_light *s) {
+  if (!s->visible || s->energy == 0) return;
+  float r = s->radius;
+  if (r <= 0) {
+    cw_light_probe_grid_invalidate(grid, (t3_vec3){ -1e30f, -1e30f, -1e30f }, (t3_vec3){ 1e30f, 1e30f, 1e30f });
+    return;
+  }
+  t3_vec3 a = { s->pos.x - r, s->pos.y - r, s->pos.z - r };
+  t3_vec3 b = { s->pos.x + r, s->pos.y + r, s->pos.z + r };
+  cw_light_probe_grid_invalidate(grid, a, b);
+}
+
+/* Compare by scene order. Reordering can invalidate extra boxes, but no
+ * removed light is dereferenced and every changed footprint is covered. */
+static void track_lights(gi_tree *g, cw_node n, probe_grid *p) {
+  int count = g->ix_lights.count;
+  for (int i = 0; i < count; i++) {
+    t3_light *l = g->ix_lights.data[i];
+    grid_light s;
+    memset(&s, 0, sizeof s);
+    s.visible = true;
+    for (t3_object *o = &l->base; o; o = o->parent)
+      if (!o->visible) { s.visible = false; break; }
+    s.pos = t3_mat4_get_position(&l->base.matrix_world);
+    s.radius = l->distance;
+    s.energy = l->intensity;
+    s.color = l->color;
+    s.decay = l->decay;
+    s.shadow = l->base.cast_shadow;
+    s.spot = l->base.type == T3_SPOT_LIGHT;
+    if (s.spot) {
+      if (l->target) s.target = t3_mat4_get_position(&l->target->matrix_world);
+      s.angle = l->angle;
+      s.penumbra = l->penumbra;
+    }
+    if (i < p->previous.count) {
+      grid_light *old = &p->previous.data[i];
+      if (!memcmp(old, &s, sizeof s)) continue;
+      light_region(n, old);
+      memcpy(old, &s, sizeof s);
+    } else {
+      cw_array_push(&p->previous, s);
+    }
+    if (!p->clear_atlas) light_region(n, &s);
+  }
+  while (p->previous.count > count) light_region(n, &p->previous.data[--p->previous.count]);
+}
+
 /* ── GPU resources ───────────────────────────────────────────────────── */
 
 static t3_render_target *half_rt(int w, int h, bool depth, t3_filter f) {
@@ -91,6 +168,10 @@ static t3_render_target *half_rt(int w, int h, bool depth, t3_filter f) {
 static void grid_free_gpu(probe_grid *p) {
   if (p->atlas) t3_release(p->atlas), p->atlas = NULL;
   p->atlas_w = p->atlas_h = 0;
+  cw_array_free(&p->previous);
+  cw_free(p->dirty);
+  p->dirty = NULL;
+  p->dirty_cursor = p->dirty_count = 0;
 }
 
 static void shared_free(gi_tree *g) {
@@ -205,10 +286,21 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     p->baked = false;
     p->clear_atlas = true;
   }
+  if (p->update_mode == 2 && p->track_lights && cw__gi_index_current(g, ctx->scene3d)) track_lights(g, n, p);
   int budget;
   if (!p->baked) budget = p->bake_per_frame > 0 ? p->bake_per_frame : total;
-  else if (p->update_mode == 1 || p->requested) budget = p->requested ? total : refresh_budget(p);
-  else budget = 0;
+  else if (p->requested) {
+    p->next = 0; /* a full request can arrive halfway through an incremental sweep */
+    budget = total;
+    if (p->dirty_count) memset(p->dirty, 0, (size_t)total);
+    p->dirty_count = 0;
+  } else if (p->update_mode == 1) {
+    budget = refresh_budget(p);
+    if (budget > total) budget = total;
+  } else if (p->update_mode == 2) {
+    budget = refresh_budget(p);
+    if (budget > p->dirty_count) budget = p->dirty_count;
+  } else budget = 0;
   if (budget <= 0) return;
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
@@ -228,6 +320,18 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     p->clear_atlas = false;
   }
   for (int k = 0; k < budget; k++) {
+    if (p->baked && !p->requested && p->update_mode == 2) {
+      /* Keep the cursor across frames so a repeatedly invalidated region
+       * cannot starve a second one. The budget is bounded by dirty_count. */
+      while (!p->dirty[p->dirty_cursor]) p->dirty_cursor = (p->dirty_cursor + 1) % total;
+      int i = p->dirty_cursor;
+      p->dirty_cursor = (i + 1) % total;
+      p->dirty[i] = 0;
+      p->dirty_count--;
+      capture_probe(g, r, ctx->scene3d, n, p, res, i);
+      g->stats.grid_updates++;
+      continue;
+    }
     capture_probe(g, r, ctx->scene3d, n, p, res, p->next);
     g->stats.grid_updates++;
     if (++p->next >= total) {
@@ -237,7 +341,7 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
         p->baked = true;
         break;
       }
-      if (p->requested) {
+      if (p->baked && p->requested) {
         p->requested = false;
         break;
       }
@@ -345,6 +449,7 @@ static void grid_destroy(cw_node n, void *data) {
   grid_free_gpu(data);
 }
 
+static void ro_dirty(cw_node n, void *d, cw_value *o) { (void)n; *o = cw_val_int(((probe_grid *)d)->dirty_count); }
 static void ro_updates(cw_node n, void *d, cw_value *o) { (void)n; *o = cw_val_int(((probe_grid *)d)->updates); }
 static void ro_baked(cw_node n, void *d, cw_value *o) { (void)n; *o = cw_val_bool(((probe_grid *)d)->baked); }
 static void ro_count(cw_node n, void *d, cw_value *o) {
@@ -361,14 +466,17 @@ static const cw_prop grid_props[] = {
   CW_PROP_FIELD_RANGE(probe_grid, cube_size, CW_T_INT, 4, 32, "Each probe's capture face size in pixels (r187: 8)."),
   CW_PROP_FIELD_RANGE(probe_grid, bounces, CW_T_INT, 0, 8, "Extra sweeps of the bake, each adding a bounce."),
   { .name = "update_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(probe_grid, update_mode), .size = sizeof(int),
-    .enum_names = grid_update_names, .doc = "BAKED (once, at load) or INCREMENTAL (then probes_per_frame probes every frame, for moving lights)." },
-  CW_PROP_FIELD_RANGE(probe_grid, probes_per_frame, CW_T_INT, 1, 4096, "INCREMENTAL: probes refreshed a frame (the quality preset scales it)."),
+    .enum_names = grid_update_names, .doc = "BAKED at load, INCREMENTAL for continuous updates, DIRTY for queued regions." },
+  CW_PROP_FIELD(probe_grid, track_lights, CW_T_BOOL, CW_PROP_DEFAULT,
+                "DIRTY: queue old and new influence boxes when point and spot lights change."),
+  CW_PROP_FIELD_RANGE(probe_grid, probes_per_frame, CW_T_INT, 1, 4096, "INCREMENTAL and DIRTY: probes refreshed a frame (the quality preset scales it)."),
   CW_PROP_FIELD_RANGE(probe_grid, bake_per_frame, CW_T_INT, 0, 1 << 20, "Probes captured a frame while baking (0 = the whole grid in one frame)."),
   CW_PROP_FIELD_RANGE(probe_grid, intensity, CW_T_FLOAT, 0, 100, "Multiplier of the grid's light."),
   CW_PROP_FIELD_RANGE(probe_grid, normal_offset, CW_T_FLOAT, 0, 4, "Sample offset along the surface normal, in probe spacings (r187: 0.5)."),
   CW_PROP_FIELD_RANGE(probe_grid, near, CW_T_FLOAT, 0.001, 1000, "Capture near clip."),
   CW_PROP_FIELD_RANGE(probe_grid, far, CW_T_FLOAT, 0.01, 100000, "Capture far clip."),
   CW_PROP_ACCESSOR("probe_count", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_count, NULL, "Probes in the grid."),
+  CW_PROP_ACCESSOR("dirty_probes", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_dirty, NULL, "Probes queued for local refresh."),
   CW_PROP_ACCESSOR("updates", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_updates, NULL, "Probe captures so far."),
   CW_PROP_ACCESSOR("baked", CW_T_BOOL, CW_PROP_EDITOR | CW_PROP_READONLY, ro_baked, NULL, "The bake's sweeps are done."),
   CW_PROP_END,
