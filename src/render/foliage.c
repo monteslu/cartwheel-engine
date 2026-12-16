@@ -236,8 +236,10 @@ void cw__foliage_frame(bool msaa, bool taa, uint64_t frame) {
 
 /* ── the wind, as the shader computes it ────────────────────────────── */
 
+/* Wind also feeds fixed-step gameplay. Keep both the noise hash and the
+ * oscillators independent of the host math library. */
 static float fract_(float x) { return x - floorf(x); }
-static float hash2(float i, float j) { return fract_(sinf(i * 127.1f + j * 311.7f) * 43758.5453f); }
+static float hash2(float i, float j) { return fract_(cw_sin(i * 127.1f + j * 311.7f) * 43758.5453f); }
 /* smooth value noise in [0, 1) */
 static float vnoise(float x, float z) {
   float ix = floorf(x), iz = floorf(z), fx = x - ix, fz = z - iz;
@@ -255,11 +257,11 @@ t3_vec3 cw_wind_lean(const cw_wind *w, float x, float z, float share, float h, f
   float k = w->strength * hs * hs * s;
   float g = cw_clampf(w->gust, 0, 1), L = w->gust_scale > 0.5f ? w->gust_scale : 0.5f;
   float th = 6.2831853f * (w->frequency * t + 2 * vnoise(x * 0.9f, z * 0.9f));
-  float s1 = sinf(th);
-  float gw = 0.5f + 0.5f * sinf(6.2831853f * ((x * dx + z * dz) / L - 0.25f * w->frequency * t));
+  float s1 = cw_sin(th);
+  float gw = 0.5f + 0.5f * cw_sin(6.2831853f * ((x * dx + z * dz) / L - 0.25f * w->frequency * t));
   gw *= gw;
   float a = k * ((1 - g) * (0.5f + 0.5f * s1) + g * gw * (0.75f + 0.25f * s1));
-  float c = k * 0.125f * sinf(2.3f * th + 1.7f);
+  float c = k * 0.125f * cw_sin(2.3f * th + 1.7f);
   float hh = (h > 0 ? h : 1) * s;
   float drop = (a * a + c * c) / (2 * (hh > 0.05f ? hh : 0.05f)) * hs;
   return (t3_vec3){ dx * a - dz * c, -drop, dz * a + dx * c };
