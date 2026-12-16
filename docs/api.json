@@ -7512,6 +7512,18 @@
      "inline": false
     },
     {
+     "name": "cw_net_world_send",
+     "signature": "bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, const void *data, int len)",
+     "doc": "Publish a complete snapshot (0..1191 bytes) to players within one cell\non both axes. Moving into range exchanges the latest snapshots.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_world_decode",
+     "signature": "bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out)",
+     "doc": "Decode one transport MESSAGE. Returns false for other events or invalid packets.",
+     "inline": false
+    },
+    {
      "name": "cw_net_relay_new",
      "signature": "cw_net_transport *cw_net_relay_new(cw_net_transport *base)",
      "doc": "Room relay client over a base transport (tools/cwrelay.mjs is the server):\nopen() dials the relay through `base`; the relay assigns this endpoint a\nslot (assigned_slot) and announces the other members, each of which\nappears as a link whose id is its slot. Datagrams are forwarded as-is. Owns\n`base`.",
@@ -7832,6 +7844,16 @@
      "name": "cw_net_loopback",
      "doc": "In-process loopback: a hub joins endpoints by name, \"loop:<name>\". Delivery\nis immediate and in order; wrap an endpoint in the simulator for latency\nand loss. Endpoints are destroyed with cw_net_transport_destroy, the hub\nafter all of them.",
      "decl": "typedef struct cw_net_loopback cw_net_loopback;"
+    },
+    {
+     "name": "cw_world_kind",
+     "doc": "Spatial relay (cwrelay --world), directly over a WebSocket link.\nThe relay assigns a nonzero 32-bit id. Track neighbors by id, replacing\ntheir entire state on each UPDATE and removing them on LEAVE.",
+     "decl": "typedef enum { CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE } cw_world_kind;"
+    },
+    {
+     "name": "cw_world_event",
+     "doc": "",
+     "decl": "typedef struct cw_world_event {\n  cw_world_kind kind;\n  uint32_t id;\n  int16_t x, y; /* grid cell, UPDATE only */\n  const uint8_t *data; /* borrowed until the next transport poll */\n  int len;\n} cw_world_event;"
     },
     {
      "name": "cw_net_sim_desc",

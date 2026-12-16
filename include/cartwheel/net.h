@@ -115,6 +115,24 @@ cw_net_transport *cw_net_wcpeer_new(void);
  * Carts delegate to the host peer API and require a manifest net grant. */
 cw_net_transport *cw_net_websocket_new(void);
 
+/* Spatial relay (cwrelay --world), directly over a WebSocket link.
+ * The relay assigns a nonzero 32-bit id. Track neighbors by id, replacing
+ * their entire state on each UPDATE and removing them on LEAVE. */
+typedef enum { CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE } cw_world_kind;
+typedef struct cw_world_event {
+  cw_world_kind kind;
+  uint32_t id;
+  int16_t x, y; /* grid cell, UPDATE only */
+  const uint8_t *data; /* borrowed until the next transport poll */
+  int len;
+} cw_world_event;
+
+/* Publish a complete snapshot (0..1191 bytes) to players within one cell
+ * on both axes. Moving into range exchanges the latest snapshots. */
+bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, const void *data, int len);
+/* Decode one transport MESSAGE. Returns false for other events or invalid packets. */
+bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out);
+
 /* Room relay client over a base transport (tools/cwrelay.mjs is the server):
  * open() dials the relay through `base`; the relay assigns this endpoint a
  * slot (assigned_slot) and announces the other members, each of which

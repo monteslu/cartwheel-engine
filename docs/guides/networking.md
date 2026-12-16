@@ -186,6 +186,60 @@ This measures local fan-out across rooms. It cannot predict internet
 latency, single-room scaling or standalone relay resource use. For rollback
 under packet loss, run `node tests/net.mjs --only pair,udp,perf` on a test lane.
 
+## Spatial worlds
+
+Run `node tools/cwrelay.mjs --world --slots 5000` on a trusted test network.
+Each URL path is one world. Connect directly using [cw_net_websocket_new](api:cw_net_websocket_new).
+Use a separate port if you also run the eight-player rollback relay. The
+world protocol carries snapshots independently of the mesh session.
+
+After opening a link, poll it each frame. On `CW_WORLD_WELCOME`, save the
+assigned ID and publish your first position. Choose a cell size in game
+units, then use floor division for both coordinates, including negatives.
+Send complete snapshots on movement or state changes. For example, the
+following sends a three-byte appearance and animation state.
+
+```c
+uint8_t state[] = { outfit, animation, facing };
+bool sent = cw_net_world_send(socket, link, cell_x, cell_y, state, sizeof state);
+```
+
+Pass each message to [cw_net_world_decode](api:cw_net_world_decode). An
+`UPDATE` creates or replaces a neighbor by ID. Copy any state you need
+before polling again. A `LEAVE` removes that neighbor. Clear all neighbors
+on disconnect. A reconnect gets a fresh ID.
+
+The relay indexes signed 16-bit cells. Players in the same or any of the
+eight adjacent cells receive each other's latest state, including when
+they first move into range. Each snapshot carries up to 1,191 game bytes.
+The server assigns IDs and trusts client coordinates and state. Games
+requiring authoritative movement or ownership checks need a game server.
+Delivery cost grows with local density and becomes quadratic if everyone
+occupies one cell.
+
+### Reproduce a single-world load test
+
+Use Node 24. On Linux, increase the per-process file limit inside the
+benchmark subshell if necessary.
+
+```sh
+node tools/bench-world.mjs 128 5
+(ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000)
+```
+
+The arguments are clients, rounds and optional target updates per second.
+After one warmup round, scripted clients send 32-byte updates in a fixed
+grid with one client per cell. The receiver checks the ID, position and
+sequence of every neighbor. The relay runs in a separate process.
+
+A 30-second loopback run with 5,000 connections in one world accepted
+270,000 updates at 9,000 per second and delivered 2,114,316 neighbor
+updates. The relay used 8.76 CPU seconds (0.29 cores on average) and
+205.5 MiB resident memory at the end. These figures exclude the clients.
+This measures sparse snapshot delivery on one machine. It does not test
+internet latency, dense crowds or 5,000-player rollback. The native client
+tests in `node tests/websocket.mjs` cover cell changes and disconnects.
+
 ## Known gaps
 
 - **Native WebSocket scope** is IPv4 and plain `ws://` for trusted test networks. Native `wss://` URLs are rejected. The sample relay does not authenticate players.

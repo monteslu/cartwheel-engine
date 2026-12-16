@@ -331,3 +331,29 @@ void cw__net_evq_free(void *q) {
   evq_free(q);
   cw_free(q);
 }
+
+/* Spatial relay. Integers on the wire are little endian. */
+bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, const void *data, int len) {
+  if (!t || !t->send || link < 0 || len < 0 || len > CW_NET_MAX_PACKET - 9 || (len && !data)) return false;
+  uint8_t packet[CW_NET_MAX_PACKET - 5] = { (uint8_t)x, (uint8_t)((uint16_t)x >> 8),
+                                           (uint8_t)y, (uint8_t)((uint16_t)y >> 8) };
+  if (len) memcpy(packet + 4, data, (size_t)len);
+  return t->send(t, link, packet, len + 4);
+}
+
+bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out) {
+  if (!event || !out || event->type != CW_NET_EV_MESSAGE || !event->data ||
+      event->len < 5 || event->len > CW_NET_MAX_PACKET) return false;
+  const uint8_t *p = event->data;
+  uint32_t id = p[1] | ((uint32_t)p[2] << 8) | ((uint32_t)p[3] << 16) | ((uint32_t)p[4] << 24);
+  if (!id || p[0] > CW_WORLD_LEAVE) return false;
+  if (p[0] == CW_WORLD_UPDATE) {
+    if (event->len < 9) return false;
+    *out = (cw_world_event){ CW_WORLD_UPDATE, id, (int16_t)(p[5] | (p[6] << 8)),
+                            (int16_t)(p[7] | (p[8] << 8)), p + 9, event->len - 9 };
+  } else {
+    if (event->len != 5) return false;
+    *out = (cw_world_event){ .kind = (cw_world_kind)p[0], .id = id };
+  }
+  return true;
+}

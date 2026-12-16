@@ -654,7 +654,46 @@ static bool next_ws(cw_net_transport *t, cw_net_event *event) {
     if (t->poll(t, 0, event)) return true;
   return false;
 }
+static void test_world(void) {
+  const char *addr = getenv("CW_TEST_WORLD");
+  if (!addr) return;
+  cw_net_transport *a = cw_net_websocket_new(), *b = cw_net_websocket_new();
+  cw_net_event e;
+  cw_world_event w = {0};
+  CHECK(a && b);
+  if (!a || !b) goto end;
+  CHECK(a->open(a, addr) == 0 && b->open(b, addr) == 0);
+  CHECK(next_ws(a, &e) && e.type == CW_NET_EV_CONNECT && !cw_net_world_decode(&e, &w));
+  CHECK(next_ws(a, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_WELCOME);
+  uint32_t left = w.id;
+  CHECK(next_ws(b, &e) && e.type == CW_NET_EV_CONNECT);
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_WELCOME);
+  uint32_t right = w.id;
+  CHECK(left && right && left != right);
+  uint8_t full[1191] = {42};
+  CHECK(!cw_net_world_send(a, 0, 0, 0, full, 1192));
+  CHECK(cw_net_world_send(a, 0, -1, 32767, full, sizeof full));
+  CHECK(cw_net_world_send(b, 0, 0, 32766, "B", 1));
+  CHECK(next_ws(a, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_UPDATE &&
+        w.id == right && w.len == 1 && w.data[0] == 'B');
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.id == left &&
+        w.x == -1 && w.y == 32767 && w.len == 1191 && !memcmp(w.data, full, sizeof full));
+  CHECK(cw_net_world_send(b, 0, 1, 32766, NULL, 0));
+  CHECK(next_ws(a, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE && w.id == right);
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE && w.id == left);
+  CHECK(cw_net_world_send(b, 0, -1, 32767, NULL, 0));
+  CHECK(next_ws(a, &e) && cw_net_world_decode(&e, &w) && w.id == right && w.kind == CW_WORLD_UPDATE && !w.len);
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.id == left && w.len == 1191);
+  cw_net_transport_destroy(a);
+  a = NULL;
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE && w.id == left);
+end:
+  cw_net_transport_destroy(a);
+  cw_net_transport_destroy(b);
+}
+
 static void test_websocket(void) {
+  test_world();
   const char *addr = getenv("CW_TEST_WS_ROOM");
   if (!addr) return;
   cw_net_transport *a = cw_net_relay_new(cw_net_websocket_new());
