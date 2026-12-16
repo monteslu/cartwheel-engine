@@ -1,6 +1,11 @@
 /* River Canyon. Swim down a sandstone gorge. The same channel function
  * shapes the banks, river grid and player boundaries. */
 #include "cartwheel/debug.h"
+#include "cartwheel/foliage.h"
+#include "cartwheel/save.h"
+#include "cartwheel/prompt.h"
+#include "cartwheel/ui.h"
+#include <string.h>
 #include "cartwheel/input.h"
 #include "cartwheel/math.h"
 #include "cartwheel/platform.h"
@@ -283,6 +288,8 @@ static cw_action action(const char *name,const char *bindings) {
   cw_action_bind_text(a,bindings);
   return a;
 }
+#include "riverbank.h"
+
 static void restart(void) {
   eye=XYZ(mid(-43),1.36f,-43);
   vel=XYZ(0,0,1);
@@ -310,6 +317,7 @@ static void init(void *user) {
     float z=-37+i*7;
     drift[i]=XYZ(mid(z)+(i%2?1.7f:-1.5f),0,z);
   }
+  bank_init();
   left=action("swim_left","key:a, key:left, pad:left");
   right=action("swim_right","key:d, key:right, pad:right");
   forward=action("downstream","key:w, key:up, pad:up");
@@ -331,7 +339,7 @@ static void fixed(void *user,double dt) {
   (void)user;
   tick++;
   float step=(float)dt;
-  if (cw_action_just_pressed(0,reset)) restart();
+  if (cw_action_just_pressed(0,reset)) { restart(); load_bank(); }
   float steer=cw_input_axis(0,right,left), thrust=cw_input_axis(0,back,forward);
   /* Relax towards the open middle of a bend when the player lets go. */
   float guide=.55f*(mid(eye.z+4)-eye.x);
@@ -376,6 +384,7 @@ static void fixed(void *user,double dt) {
     cw_node3d_set_rotation(logs[i],XYZ(1.57f,i+.23f*(float)time,.06f*cw_sin(tick*.09f+i)));
     cw_water_wake(water,p->x,p->z,current.current.x,current.current.z,.28f,.035f,.43f);
   }
+  bank_tick(step,time);
   cw_river_stats stats;
   if (cw_water_river_stats(water,&stats)) hash=stats.hash;
 }
@@ -385,10 +394,11 @@ static void render(void *user,double alpha) {
   cw_water_stats stats;
   cw_water_get_stats(cw_scene_app_tree(),&stats);
   underwater=(uint32_t)stats.underwater;
+  bank_prompt();
 }
 
 cw_app_desc cw_main(int argc,char **argv) {
   (void)argc; (void)argv;
-  static cw_app_desc app={.title="River Canyon",.width=1280,.height=720,.debug=true,.init=init,.fixed_update=fixed,.render=render};
+  static cw_app_desc app={.title="River Canyon",.save=bank_save,.save_size=sizeof bank_save,.width=1280,.height=720,.debug=true,.init=init,.fixed_update=fixed,.render=render};
   return cw_scene_app("main.cwscene",&app);
 }
