@@ -38,6 +38,8 @@ with `./cw balance`. Replay a loss from the saved plan.
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels, motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery).
+[Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
+Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and
 compare [WebGPU meshlet culling](docs/guides/rendering-3d.md#webgpu-meshlet-culling)
 with the default on the same recording.

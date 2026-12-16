@@ -337,8 +337,9 @@ void cw_terrain_bind_renderer(cw_terrain *t, t3_renderer *r);
 /* The near material (MeshStandardMaterial): its colour, roughness and
  * metalness scale the terrain's. */
 t3_material *cw_terrain_material(cw_terrain *t);
-/* Quality level for shading (CW_QUALITY_VERY_LOW .. ULTRA; Very Low draws as Low); -1 follows
- * cw_quality_get() (the default). */
+/* Quality level for shading (CW_QUALITY_VERY_LOW .. ULTRA). Pass -1 to follow
+ * cw_quality_get() (the default). Very Low varies layer coordinates with
+ * smooth noise. Higher levels blend neighbouring stochastic cells. */
 void cw_terrain_set_quality(cw_terrain *t, int quality);
 
 typedef struct cw_terrain_stats {

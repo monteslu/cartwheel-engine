@@ -321,7 +321,15 @@ export async function applyTerrain({ TSL, THREE, mat, props, sentinel }, mode, d
   // arithmetic (the second layer reads it only where the height blend gives it a share)
   const layerAt = (id, ctl, g, deferTop = false) => {
     const sc = layerScale(id).mul(scaleOf(ctl.scl));
-    const uv = rot(wp.xz.mul(sc), ctl.angle);
+    let uv = rot(wp.xz.mul(sc), ctl.angle);
+    if (mode === 'min') {
+      // Offset both maps together in layer space. Independently oriented
+      // smooth noise fields keep a single read per map without striping.
+      const q = uv.mul(0.76);
+      const oblique = vec2(q.x.mul(0.8).sub(q.y.mul(0.6)), q.x.mul(0.6).add(q.y.mul(0.8)));
+      const shift = vec2(valueNoise(q), valueNoise(oblique.add(vec2(11.7, 5.3))));
+      uv = uv.add(shift.sub(0.5).mul(select(far.w.lessThan(0), float(0), float(0.45)))).toVar();
+    }
     const gx = rot(g.dx.mul(sc), ctl.angle), gy = rot(g.dy.mul(sc), ctl.angle);
     // nrm carries each projection's detail normal as a world-space nudge in that projection's own plane (xyz) and
     // roughness (w): a side projection's map read as if it lay flat tipped a steep face toward and away from the light

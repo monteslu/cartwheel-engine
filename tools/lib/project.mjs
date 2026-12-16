@@ -31,8 +31,12 @@ export function createProject(path,template='empty_2d',app) {
   check(!project.startsWith(join(root,'editor/templates')+sep),'Create projects outside the template directory','USAGE');
   mkdirSync(dirname(project),{recursive:true});
   mkdirSync(project);
-  cpSync(src,project,{recursive:true,force:false,errorOnExist:true,filter:f=>f===src||
-    !['template.cfg','.cwbuild','.cwcache','exports'].includes(basename(f))});
+  // Claim the directory exclusively above. Newer Node versions also
+  // apply errorOnExist to the destination directory itself.
+  for(const entry of readdirSync(src)) {
+    cpSync(join(src,entry),join(project,entry),{recursive:true,force:false,errorOnExist:true,
+      filter:f=>!['template.cfg','.cwbuild','.cwcache','exports'].includes(basename(f))});
+  }
   const settings=join(project,'project.cwproj');
   const text=readFileSync(settings,'utf8').replace(/^app = .*$/m,'app = '+app).replace(/^name = .*$/m,'name = '+app);
   writeFileSync(settings,text.trimEnd()+'\ngame_exe = .cwbuild/native/project/'+app+'\ngame_cart = .cwbuild/cart-wgpu/carts/'+app+'.wasc\n');

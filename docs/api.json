@@ -17802,7 +17802,7 @@
     {
      "name": "cw_terrain_set_quality",
      "signature": "void cw_terrain_set_quality(cw_terrain *t, int quality)",
-     "doc": "Quality level for shading (CW_QUALITY_VERY_LOW .. ULTRA; Very Low draws as Low); -1 follows\ncw_quality_get() (the default).",
+     "doc": "Quality level for shading (CW_QUALITY_VERY_LOW .. ULTRA). Pass -1 to follow\ncw_quality_get() (the default). Very Low varies layer coordinates with\nsmooth noise. Higher levels blend neighbouring stochastic cells.",
      "inline": false
     },
     {

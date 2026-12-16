@@ -5,8 +5,8 @@
 //      where the blend starts and ends, is no larger than between pixels that straddle a line through the blocks
 //      (ratio under 1.15), from straight above and from a play camera. CONTROL: CW_TEST_TERRAIN_NEAREST_UV=1 (each
 //      point's rotation from its nearest texel, as before) must show the seams (ratio over 1.3).
-//   2. macro variation (macro_tint 0.35, macro_layer 0.6), top-down over 40 m: at Very Low (one plain read a layer,
-//      so the tile repeats exactly) the luminance autocorrelation's peak at the 4 m period drops by a third or more;
+//   2. macro variation (macro_tint 0.35, macro_layer 0.6), top-down over 40 m: with the old Very Low UV control,
+//      the luminance autocorrelation's peak at the 4 m period drops by a third or more;
 //      at High (stochastic cells: no peak left to cut) the spread of 2 m patches' mean brightness at least doubles.
 //      CONTROL: both off, the baseline each must move from.
 //   3. blend_sharpness: flagstones meeting sand across an 8 m blend; the transition (the share of sand pixels per
@@ -20,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repetition } from '../tools/lib/repetition.mjs';
 import { readImage } from '../tools/lib/png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,9 +38,9 @@ if (HOSTS.includes('native')) {
 }
 
 const FRAMES = 20;
-function run(host, gpu, name, env) {
+function run(host, gpu, name, env, frames = FRAMES) {
   const png = join(OUT, `${name}.${host}.${gpu}.png`);
-  const a = [join(ROOT, 'tools', 'run-cart.mjs'), '--host', host, '--app', 'terrain_detail', '--frames', String(FRAMES), '--gpu', gpu, '--shot', png];
+  const a = [join(ROOT, 'tools', 'run-cart.mjs'), '--host', host, '--app', 'terrain_detail', '--frames', String(frames), '--gpu', gpu, '--shot', png];
   a.push('--env', JSON.stringify(env));
   const r = spawnSync('node', a, { encoding: 'utf8', env: process.env, maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(`${host} ${gpu} ${name}: ${((r.stderr || '') + (r.stdout || '')).trim().split('\n').slice(-3).join(' | ')}`);
@@ -212,12 +213,33 @@ for (const host of HOSTS)
           const a = run(host, gpu, `macro-off-${q}`, { TD_VIEW: 'top', TD_QUALITY: q });
           const b = run(host, gpu, `macro-on-${q}`, { TD_VIEW: 'top', TD_QUALITY: q, TD_MACRO_TINT: '0.35', TD_MACRO_LAYER: '0.6' });
           const off = repeatPeak(a), on = repeatPeak(b), soff = patchSpread(a), son = patchSpread(b);
-          const d = `repeat peak ${off.toFixed(3)} off (the CONTROL baseline) -> ${on.toFixed(3)} on; 2 m patches' spread ${(soff * 100).toFixed(1)}% -> ${(son * 100).toFixed(1)}%`;
-          // Very Low reads each layer once, plainly: the tile repeats exactly and the peak is the measure. Higher
-          // presets break the repeat already (stochastic cells: no peak to cut), and what is left of the wallpaper
-          // is that every patch of ground averages the same: the patches' spread is the measure there
-          if (q === 'verylow') check(`${tag} 2 macro variation cuts the repeat, ${q}`, off > 0.3 && on < off * 0.67, d);
-          else check(`${tag} 2 macro variation varies the ground patch to patch, ${q}`, son > soff * 2, d);
+          const d = `repeat peak ${off.toFixed(3)} off -> ${on.toFixed(3)} on; 2 m patches' spread ${(soff * 100).toFixed(1)}% -> ${(son * 100).toFixed(1)}%`;
+          if (q === 'verylow') {
+            const ctl = { TD_VIEW: 'top', TD_QUALITY: q, CW_TEST_TERRAIN_REPEAT_UV: '1' };
+            const raw = run(host, gpu, 'repeat-control', ctl);
+            const macro = run(host, gpu, 'repeat-control-macro', { ...ctl, TD_MACRO_TINT: '0.35', TD_MACRO_LAYER: '0.6' });
+            const before = repeatPeak(raw), after = repeatPeak(macro);
+            check(`${tag} 2 macro variation cuts the repeat on plain UVs`, before > 0.3 && after < before * 0.67, `${before} -> ${after}`);
+            const score = img => repetition(img, [0, 0, img.w, img.h])?.score ?? 0;
+            const scores = [raw, a, b].map(score);
+            check(`${tag} 2 Very Low breaks up the tile with and without macro variation`,
+              scores[0] > 0.8 && scores[1] < 0.4 && scores[2] < 0.4 && Math.max(off, on) < before * 0.4,
+              `scores (control, default, macro) ${scores.join(', ')}; ${d}`);
+            const pan = frame => lum(run(host, gpu, `pan-${frame}`, { TD_VIEW: 'pan', TD_QUALITY: q }, frame));
+            let prev = pan(20);
+            for (const frame of [21, 22, 23]) {
+              const next = pan(frame);
+              let aligned = 0, still = 0;
+              for (let y = 100; y < a.h - 100; y++) for (let x = 100; x < a.w - 100; x++) {
+                const i = y * a.w + x;
+                aligned += Math.abs(next[i] - prev[i + Math.round(a.h / 270)]);
+                still += Math.abs(next[i] - prev[i]);
+              }
+              check(`${tag} 2 ground stays fixed during pan at ${frame}`, still > 0 && aligned < still * 0.1,
+                `motion-compensated error ${(aligned / still).toFixed(4)} of unaligned`);
+              prev = next;
+            }
+          } else check(`${tag} 2 macro variation varies the ground patch to patch, ${q}`, son > soff * 2, d);
         }
       }
       if (ONLY.includes('3')) {

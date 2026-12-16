@@ -493,6 +493,35 @@ the centre 1024 × 1024 pixels for proposals. Perspective, sparse details
 and changing wave shapes can hide repeats. Review the sequence in motion
 and use smaller boxes around suspect areas.
 
+## Compare build performance
+
+On a graphics test host, measure the same scene in two build trees.
+Use distinct directory names and keep the camera, replay, quality,
+resolution and machine fixed. The example alternates two native builds
+five times for each backend.
+
+```sh
+node tools/perf-frame.mjs --apps terrain_detail --hosts native --gpus gl,webgpu \
+  --builds baseline,build --runs 5 --window 180 --gpu-timers --json perf.json
+echo '{"p95":16.67,"p99":20}' > limits.json
+./cw optimize perf.json --against baseline --limits limits.json
+```
+
+The comparison runs offline. It requires three or more complete rounds in
+the same build order. It reports medians and the median of candidate
+minus baseline for each pair. Negative deltas mean less time or fewer
+draws or triangles. Each app, host and backend gets its own selection.
+Among builds meeting every limit, the lowest median p95 wins, then p99,
+then the baseline. Check the number of faster runs before acting on a
+small difference. The command leaves the game and build settings unchanged.
+
+Limits are optional upper bounds on medians. Times use milliseconds
+(`wall`, `p95`, `p99`, `gpu_ms`, `sim`, `update`, `render`, `present`).
+Counts are `draws` and `tris`. Missing required metrics and incomplete
+runs fail the comparison. If every build misses a budget in any case,
+the command returns `PERFORMANCE_BUDGET` with per-build violations.
+Verify gameplay and visual quality separately before adopting a change.
+
 ## Choose the next check
 
 | Question | Check |

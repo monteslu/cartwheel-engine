@@ -114,3 +114,20 @@ scan(true,[{frame:0,actual:noise},{frame:1,actual:edge,reference:edge}]);
 scan(false,[{frame:0,actual:noise}],[{name:'small',box:[0,0,20,20],tiling:true}]);
 scan(false,[{frame:0,actual:noise}],[{name:'missing',box:[0,0,40,40]}]);
 console.log('ok   matched movement, ghosting, blur, abrupt changes, camera cuts and texture repetition');
+
+const rows=[1,2,3].flatMap(i=>['base','fast'].map(build=>({
+  app:'arena',gpu:'gl',host:'native',build,wall:4,p95:(build==='base'?10:7)+i,p99:build==='base'?14:19
+})));
+function optimize(ok,series,limits) {
+  const report=save('perf.json',{window:180,rows:series,results:series.map(()=>({mode:'clean'}))});
+  return run(ok,'optimize',report,'--against','base','--limits',save('limits.json',limits));
+}
+const fastest=optimize(true,rows,{}).cases[0];
+assert.equal(fastest.selected,'fast');
+assert.deepEqual(fastest.measurements[1].stats.p95,{median:9,pairedDelta:-3,fasterRuns:3});
+assert.equal(optimize(true,rows,{p99:16}).cases[0].selected,'base');
+assert.equal(optimize(false,rows,{p99:12}).code,'PERFORMANCE_BUDGET');
+assert.equal(optimize(false,rows,{gpu_ms:10}).code,'INCOMPLETE_REPORT');
+assert.equal(optimize(false,rows.slice(1),{}).code,'INCOMPLETE_REPORT');
+assert.equal(optimize(false,rows,{unknown:1}).code,'INVALID_PLAN');
+console.log('ok   paired performance comparisons, missing runs and budget limits');

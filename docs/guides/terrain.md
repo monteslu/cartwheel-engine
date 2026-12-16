@@ -77,6 +77,12 @@ Each read costs what the layer costs, so ground where neighbouring texels differ
 
 **Blend sharpness.** Where two layers meet, the one whose height (the albedo's alpha) stands out wins, and the two share only where their weighted heights are within `blend_sharpness` of each other (0..1 of the height range; 0.15 by default, Terrain3D's value). Smaller is a crisper edge that follows the higher layer's shapes (sand only in a cobble road's joints), larger a softer one. A layer can set its own with [cw_terrain_set_layer_blend_sharpness](api:cw_terrain_set_layer_blend_sharpness) (node property `layer<i>_blend_sharpness`); a pair uses the mean of its two.
 
+**Near-ground texture repetition.** Very Low keeps a single sample per map for each base layer. It offsets colour, height and normal coordinates together using two smooth noise fields anchored to the ground. This bends straight lines slightly. For structured paving, inspect the result at the lowest supported preset. Low and above blend samples from neighbouring stochastic cells.
+
+On the Steam Machine at 1080p, five interleaved runs of the Very Low `terrain_detail` play camera (180 measured frames each) gave median GPU times of 0.55 ms before and 0.58 ms after the change on GL, and 0.52 ms before and 0.59 ms after on WebGPU. Measure on your target hardware.
+
+Use [the screenshot check](playtesting.md#find-repeating-scenery) on ground regions. Inspect both a wide shot and a moving play camera at full resolution. The `terrain_detail` regression test checks the four-metre period against an unmodified control, then measures whether the detail moves with the ground during a camera pan.
+
 **Macro variation.** A single layer over a wide field reads as wallpaper from a play camera: every few metres of ground looks like every other. Two options break it up, both off by default:
 
 - `macro_tint` (0..1): the near ground's brightness, and a little of its hue, varied by world-space noise this much either way, over features `macro_tint_scale` metres across (40 by default). It costs a few arithmetic instructions a pixel and no texture reads.

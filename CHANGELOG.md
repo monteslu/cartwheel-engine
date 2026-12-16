@@ -6,8 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.133.0 (2026-12-16)
+
 ### Added
 
+- **Performance comparisons.** Use `cw optimize` on interleaved `perf-frame` results to compare paired timings and select builds within p95, p99 and GPU budgets.
 - **Repeating scenery.** Enable `tiling` in `cw visual` to flag repeated detail and report the pixel offset, including diagonal repeats. Works without a reference screenshot.
 - **Project workflow.** Create a project and replay with `cw new`. Build it with `cw test`, repeat the suite with `cw verify --all`, export presets with `cw package`, check file integrity with `cw verify` and preview a GitHub release with `cw publish --dry-run`.
 - **Material inspection.** Capture roughness, metalness and linear diffuse contribution with `cw capture`. Use `cw probe` to read the values at a pixel on GL and WebGPU.
@@ -15,6 +18,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Fixed
 
+- Very Low terrain breaks up the repeating ground texture using smooth coordinate offsets. The base layer still samples each map once.
+- `cw new` creates projects on Node 24.22.3 while refusing to overwrite existing directories.
 - Native exports accept an SDL2 source tree with the engine patches already applied. Linux SDK jobs use the same signed Ubuntu package sources and retry logic as main CI.
 - A full grid rebake during an incremental sweep now includes probes before the current cursor. Incremental updates visit each probe at most once per frame.
 

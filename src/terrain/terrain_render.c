@@ -716,6 +716,10 @@ static void fill(t3_extension_ctx *c, void *user) {
   v[0] = t->range[0], v[1] = log2f(d->lod_ratio), v[2] = d->morph_start, v[3] = TR_MORPH_END;
   cw_ext_uniform(c, "terrainLod", v, 4);
   v[0] = far - fade, v[1] = 1.0f / fade, v[2] = 0.12f, v[3] = q >= CW_QUALITY_HIGH ? 2.0f : q == CW_QUALITY_MEDIUM ? 1.0f : 0.0f;
+  /* Gate control for the old single-read tile. Like 0, -1 keeps side projections off. */
+  static int repeat_uv = -1;
+  if (repeat_uv < 0 && cw_frame_index() > 0) repeat_uv = cw_test_env("CW_TEST_TERRAIN_REPEAT_UV") != NULL;
+  if (q == CW_QUALITY_VERY_LOW && repeat_uv == 1) v[3] = -1.0f;
   cw_ext_uniform(c, "terrainFar", v, 4);
   cw_ext_texture(c, "terrainHeights", g->heights);
   cw_ext_texture(c, "terrainMacro", g->macro);

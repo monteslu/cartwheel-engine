@@ -19,7 +19,7 @@
  *   TD_VIEW    play (default: from 8 m up and 20 m back, ground from 10 to
  *              80 m away), top (straight down from 34.64 m: 40 m of ground
  *              top to bottom), graze (1.6 m up, looking 10 m ahead), graze2
- *              (graze from 3 m to the side)
+ *              (graze from 3 m to the side), pan (top moving right 4 px/tick at 1080p)
  *   TD_QUALITY verylow | low | medium | high (default) | ultra
  *   TD_MACRO_TINT, TD_MACRO_LAYER   cw_terrain_def.macro_tint, .macro_layer
  *   TD_SHARP   cw_terrain_def.blend_sharpness (set through cw_terrain_set_shading)
@@ -49,7 +49,7 @@
 
 static cw_tree *tree;
 static cw_node cam, terrain_node;
-static int32_t applied, frames;
+static int32_t applied, frames, pan;
 static float gpu_ms, gpu_sum, ground_y;
 static int32_t fx, uv;
 
@@ -212,6 +212,7 @@ static void apply(void) {
   cw_terrain_set_layer_parallax(t, 1, pd);
   const char *v = cw_test_env("TD_VIEW");
   v = v ? v : "play";
+  pan = !strcmp(v, "pan"); /* top view translating 4 pixels per tick at 1080p */
   t3_vec3 pos = { 0, 8, 20 }, at = { 0, 0, -10 }, up = { 0, 1, 0 };
   if (!strcmp(v, "top")) pos = (t3_vec3){ 0, 34.641f, 0 }, at = (t3_vec3){ 0, 0, 0 }, up = (t3_vec3){ 0, 0, -1 };
   else if (!strcmp(v, "graze")) pos = (t3_vec3){ 0, 1.6f, 6 }, at = (t3_vec3){ 0, 0, -4 };
@@ -252,6 +253,11 @@ static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   if (!applied && cw_frame_index() >= 1) apply();
+  if (pan) {
+    float x = (float)cw_frame_index() * (4.0f / 27.0f);
+    cw_node3d_set_position(cam, (t3_vec3){ x, 34.641f, 0 });
+    cw_node3d_look_at(cam, (t3_vec3){ x, 0, 0 }, (t3_vec3){ 0, 0, -1 });
+  }
 }
 
 static void render(void *u, double alpha) {

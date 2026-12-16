@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -40,9 +40,9 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual'].includes(command),'This command has no artifact directory','USAGE');
-  check(command==='assets' || projectCheck || values.limits===undefined,'--limits requires assets or verify --all','USAGE');
-  check(command==='balance' || values.against===undefined,'--against requires balance','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
+  check(command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires assets, optimize or verify --all','USAGE');
+  check(command==='balance' || command==='optimize' || values.against===undefined,'--against requires balance or optimize','USAGE');
   check(command==='explore' || !values.timeline, '--timeline requires explore','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
@@ -51,6 +51,7 @@ async function main() {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe','project']},
     backend:'native-cpu',
+    optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--dry-run]'},
     verify:{usage:'RUN | PACKAGE_DIR | --all [PROJECT] [--limits FILE]'},
@@ -96,6 +97,7 @@ async function main() {
     check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
     return summary;
   }
+  if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
