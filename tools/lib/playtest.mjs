@@ -25,7 +25,9 @@ const operators = {
 };
 export const predicates = Object.keys(operators);
 export function loadPlan(file) {
-  const p = read(file), base = dirname(resolve(file));
+  return parsePlan(read(file),dirname(resolve(file)));
+}
+export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
   const allowed = ['version','app','build','exe','frames','seed','input','fields','assertions','env'];

@@ -1,0 +1,17 @@
+{
+  "version":1, "seeds":[2,3],
+  "variants":[
+    {
+      "name":"idle",
+      "plan":{"version":1,"app":"arena_game","frames":160,"fields":["coins_spawned"]},
+      "win":{"field":"score","atLeast":1}
+    },
+    {
+      "name":"run and turn",
+      "plan":{"version":1,"app":"arena_game","frames":160,
+        "input":[{"frame":1,"keys":["w","d"]},{"frame":41,"keys":["w"]},{"frame":91,"keys":["a"]},{"frame":151,"keys":[]}],
+        "assertions":[{"frame":160,"field":"coins_spawned","equals":2}]},
+      "win":{"field":"score","atLeast":1}, "minWinRate":0.5
+    }
+  ]
+}

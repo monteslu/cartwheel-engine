@@ -21,6 +21,9 @@ requests for frame checkpoints and rewind. Run a batch with
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
 with `./cw actions` and `./cw explore`. Save a reduced replay when a resource limit fails.
 
+Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)
+with `./cw balance`. Replay a loss from the saved plan.
+
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch softened labels and motion trails.

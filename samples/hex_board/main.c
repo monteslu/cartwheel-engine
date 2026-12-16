@@ -166,7 +166,11 @@ static void cpu_tick(int p, int level) {
       int cc, cr, tc, tr;
       cw_hex_to_offset(G.s.cursor[p], CW_HEX_ODD_R, &cc, &cr);
       cw_hex_to_offset(m->target, CW_HEX_ODD_R, &tc, &tr);
-      int a = tr < cr ? A_UP : tr > cr ? A_DOWN : tc < cc ? A_LEFT : tc > cc ? A_RIGHT : A_PLACE;
+      /* Toward a narrower row the same offset column can be off the board.
+       * Move inward first. Every press now reduces the offset distance. */
+      int a = tc < cc ? A_LEFT : tc > cc ? A_RIGHT : A_PLACE;
+      if (tr != cr && on_board(cw_hex_from_offset(cc, cr + (tr < cr ? -1 : 1), CW_HEX_ODD_R)))
+        a = tr < cr ? A_UP : A_DOWN;
       v[n++] = (cw_action_value){ G.act[a], 1.0f };
       m->wait = REACT[level];
       if (a == A_PLACE) m->has_target = 0;

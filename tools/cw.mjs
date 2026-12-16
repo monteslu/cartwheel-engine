@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', visual:'MANIFEST', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const {positionals,values} = parseArgs({allowPositionals:true,options:{timeline:{type:'boolean'},seat:{type:'string'},gpu:{type:'string'},post:{type:'string'},views:{type:'string'},jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
+  const {positionals,values} = parseArgs({allowPositionals:true,options:{against:{type:'string'},timeline:{type:'boolean'},seat:{type:'string'},gpu:{type:'string'},post:{type:'string'},views:{type:'string'},jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
@@ -30,13 +30,21 @@ async function main() {
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
   check(!values.out || !['capabilities','docs','inspect','timeline','probe','visual'].includes(command),'This command has no artifact directory','USAGE');
+  check(command==='balance' || values.against===undefined,'--against requires balance','USAGE');
   check(command==='explore' || !values.timeline, '--timeline requires explore','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
-  check(command==='simulate' || (!values.jobs && !values.cases),'--jobs and --cases require simulate','USAGE');
+  check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
-    backend:'native-cpu',actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+    backend:'native-cpu',balance:{usage:'[--jobs N] [--against balance.json]'},actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+  if (command==='balance') {
+    dir=artifact(values.out);
+    const summary=await (await import('./lib/balance.mjs')).study(source,Number(values.jobs??1),dir,values.against);
+    check(!summary.failed,'A trial violated a gameplay assertion','ASSERTION_FAILED',summary);
+    check(!summary.violations.length,'Balance limits exceeded','BALANCE_REGRESSION',summary);
+    return summary;
+  }
   if (command==='explore') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline);

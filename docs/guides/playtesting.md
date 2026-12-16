@@ -135,6 +135,63 @@ violation fails the run even if a different route reached the goal.
 The planner reduces the earliest failure it found and verifies it in a
 fresh process before saving `failure.json`.
 
+## Compare difficulty across seeds
+
+Run the same seeds for every variant, including both seat orders in a
+multiplayer game. A variant can change inputs, game settings, or the
+executable. Two examples use the Arena Game pickup route and a Hex Board
+CPU tournament.
+
+```sh
+ninja -C build/native arena_game hex_board
+./cw balance tests/playtests/pickups.json --jobs 2
+./cw balance tests/playtests/bots.json --jobs 4 --out out/bots
+./cw run out/bots/variant-0.json
+./cw balance tests/playtests/bots.json --against out/bots/balance.json
+```
+
+A study uses distinct unsigned 32-bit seeds. Each variant has a name,
+a standard CPU plan without a seed, and a win condition. For a game
+with its own seed environment variable, set `seedKey` at study level.
+Every process receives the engine seed too. Each trial uses a private
+save file. File paths in plans resolve beside the study.
+
+```json
+{
+  "version": 1,
+  "seeds": [1, 2, 3, 4],
+  "seedKey": "HEX_BOARD_SEED",
+  "variants": [{
+    "name": "hard second",
+    "plan": {
+      "version": 1, "app": "hex_board", "frames": 1800,
+      "env": {"HEX_BOARD_SEATS": "0,2"}, "fields": ["game.score"]
+    },
+    "finish": {"field": "game.placed", "equals": 37},
+    "win": {"field": "game.winner", "equals": 1},
+    "minCompletion": 1
+  }]
+}
+```
+
+The first frame satisfying `finish` decides the result. Without that
+condition the last frame decides it. Assertion checks continue through the
+entire plan. Win rate uses every seed, including unfinished trials, while
+median finish time uses only completed trials. Set `minCompletion`,
+`minWinRate` and `maxWinRate` between zero and one to enforce limits.
+`vsFirst` counts seeds that switched outcome relative to the first variant.
+`distinctTraces` counts distinct sequences of selected fields. A low count
+can reflect a deterministic strategy or a seed that the game ignores.
+
+Use `--against` on a new build to detect lost wins or newly unfinished
+trials even when aggregate rates stay constant. The comparison requires
+matching seeds, objectives and normalized plans except for executable and
+build locations. Changed trace counts are informational. The report records
+binary digests and per-seed outcomes. Each variant has a runnable replay
+plan prioritizing a regression, unfinished trial or loss. A failed gameplay
+assertion also writes `failure.json`. These measurements describe the
+specified inputs and bots. They do not estimate human win rates.
+
 ## Rewind a live simulation on Linux
 
 Rebuild the native game before opening a session. A timeline keeps the
