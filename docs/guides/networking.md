@@ -236,6 +236,35 @@ requiring authoritative movement or ownership checks need a game server.
 Delivery cost grows with local density and becomes quadratic if everyone
 occupies one cell.
 
+### Reduce snapshot traffic
+
+Run `node tools/cwrelay.mjs --world --delta` when all clients handle
+`CW_WORLD_DELTA`. Clients still publish complete snapshots. The relay sends
+a full update when a player changes cells, enters view, changes payload
+size, or would need a patch as large as the original. Otherwise it sends
+the changed span between the unchanged prefix and suffix. Put fields that
+change together next to each other. Unchanged snapshots carry an empty span.
+
+Store one zero-initialized `cw_world_snapshot` per visible ID. After decoding
+each message, pass updates and deltas to [cw_net_world_apply](api:cw_net_world_apply).
+For example, with a game-owned neighbor table and a decoded event named `e`:
+
+```c
+if (e.kind == CW_WORLD_UPDATE || e.kind == CW_WORLD_DELTA) {
+    cw_world_snapshot *state = neighbor_slot(e.id);
+    if (!cw_net_world_apply(state, &e)) reconnect_world();
+} else if (e.kind == CW_WORLD_LEAVE) {
+    remove_neighbor(e.id);
+}
+```
+
+Read the reconstructed position and game bytes from the snapshot. Apply
+every message in order even when drawing less often. Skipping a delta can
+silently leave stale bytes. A missing or mismatched baseline requires a
+fresh neighborhood. Clear the table on disconnect. Recovery sends full
+snapshots, including the player's own `CW_WORLD_RESTORE`. The two server
+flags `--delta` and `--resume-ms` work independently.
+
 ### Recover a disconnected player
 
 Start a world with a ten-second grace period using
@@ -275,6 +304,8 @@ benchmark subshell if necessary.
 
 ```sh
 node tools/bench-world.mjs 128 5
+node tools/bench-world.mjs 256 8 --dense --recover
+node tools/bench-world.mjs 256 8 --dense --recover --delta
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000)
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000 --recover)
 ```
@@ -283,6 +314,20 @@ The arguments are clients, rounds and optional target updates per second.
 After one warmup round, scripted clients send 32-byte updates in a fixed
 grid with one client per cell. The receiver checks the ID, position and
 sequence of every neighbor. The relay runs in a separate process.
+
+With `--dense`, all players occupy one cell. The benchmark caps this
+case at 512 clients because it checks every ordered pair. The relay shares
+encoded frames and batches socket writes within one event-loop turn.
+Delivery counts still grow quadratically. `forwardedBytes` counts relay
+payloads, excluding WebSocket and transport headers. In the benchmark only
+one sequence byte changes each round, a favorable case for `--delta`.
+
+Five paired loopback runs with 256 players in one cell and eight rounds
+delivered 522,240 updates each. Median relay CPU time fell from 1,060 ms
+before batching (db513ec4) to 113 ms with shared frames and batched writes.
+Median elapsed time fell from 1,012 ms to 490 ms. Enabling deltas used
+119 ms of relay CPU and reduced relay payload from 19,322,880 to 5,222,400
+bytes. These measurements exclude the warmup and recovery rounds.
 
 With `--recover`, one in four clients disconnects after the timed rounds.
 The benchmark reconnects them in batches of 100 and checks their IDs,

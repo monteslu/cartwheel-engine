@@ -720,6 +720,18 @@ static void test_world(void) {
   CHECK(cw_net_world_send(b, 0, -1, 32767, NULL, 0));
   CHECK(next_ws(a, &e) && cw_net_world_decode(&e, &w) && w.id == right && w.kind == CW_WORLD_UPDATE && !w.len);
   CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.id == left && w.len == 1191);
+  /* More than one native receive queue, with maximum-size frames. */
+  for (int i = 0; i < 320; i++) {
+    full[0] = (uint8_t)i;
+    full[1190] = (uint8_t)(i >> 8);
+    CHECK(cw_net_world_send(a, 0, -1, 32767, full, sizeof full));
+  }
+  for (int i = 0; i < 320; i++) {
+    bool ok = next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_UPDATE &&
+              w.id == left && w.len == 1191 && w.data[0] == (uint8_t)i && w.data[1190] == (i >> 8);
+    CHECK(ok);
+    if (!ok) goto end;
+  }
   cw_net_transport_destroy(a);
   a = NULL;
   CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE && w.id == left);
@@ -771,10 +783,33 @@ static void test_world_resume(void) {
   CHECK(ok);
   if (!ok) goto end;
   uint32_t peer = w.id;
+  cw_world_snapshot snapshot = {0};
   CHECK(cw_net_world_send(a, 0, -32768, 7, full, sizeof full));
   CHECK(cw_net_world_send(b, 0, -32767, 8, "B", 1));
   CHECK(world_read(a, &w, CW_WORLD_UPDATE) && w.id == peer);
-  CHECK(world_read(b, &w, CW_WORLD_UPDATE) && w.id == self);
+  CHECK(world_read(b, &w, CW_WORLD_UPDATE) && w.id == self && cw_net_world_apply(&snapshot, &w));
+  const int edits[] = { 0, 600, 1190, -1 };
+  for (int i = 0; i < 4; ++i) {
+    if (edits[i] >= 0) full[edits[i]]++;
+    CHECK(cw_net_world_send(a, 0, -32768, 7, full, sizeof full));
+    CHECK(world_read(b, &w, CW_WORLD_DELTA) && w.id == self && w.len == (i == 3 ? 4 : 5));
+    cw_world_snapshot wrong = { .id = peer, .len = sizeof full };
+    CHECK(!cw_net_world_apply(&wrong, &w));
+    wrong.id = self;
+    wrong.len--;
+    CHECK(!cw_net_world_apply(&wrong, &w));
+    CHECK(cw_net_world_apply(&snapshot, &w) && snapshot.x == -32768 && snapshot.y == 7 &&
+          snapshot.len == sizeof full && !memcmp(snapshot.data, full, sizeof full));
+  }
+  /* Patches cannot run past the baseline, even on malformed input. */
+  uint8_t invalid[] = {CW_WORLD_DELTA, 1, 0, 0, 0, 4, 0, 4, 0, 1};
+  bad.data = invalid;
+  bad.len = sizeof invalid;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  invalid[8] = 255;
+  CHECK(!cw_net_world_decode(&bad, &w));
+  bad.len = 8;
+  CHECK(!cw_net_world_decode(&bad, &w));
   cw_net_transport_destroy(a);
   a = cw_net_websocket_new();
   ok = world_connect(a, addr, ticket, &w);

@@ -1,4 +1,4 @@
-// One shared grid, one socket per cell. Validate every recipient and sequence.
+// One shared grid, one socket per cell or everyone together with --dense. Validate every recipient and sequence.
 // The server runs in a separate process so its CPU and RSS exclude the clients.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fork } from 'node:child_process';
@@ -6,20 +6,23 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { startRelay } from './cwrelay.mjs';
 
+const delta = process.argv.includes('--delta');
+const dense = process.argv.includes('--dense');
 const recover = process.argv.includes('--recover');
 const count = Number(process.argv[2] || 128);
 const rounds = Number(process.argv[3] || 10);
 assert(Number.isInteger(count) && count >= 2 && count <= 5000);
 assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 100);
 if (process.argv[4] === 'relay' && process.send) {
-  const relay = await startRelay({ port: 0, world: true, slots: count, resumeMs: recover ? 30000 : 0 });
+  const relay = await startRelay({ port: 0, world: true, delta, slots: count, resumeMs: recover ? 30000 : 0 });
   process.send(relay.port);
-  let cpu, start, forwarded;
+  let cpu, start, forwarded, bytes;
   process.on('message', cmd => {
     if (cmd === 'begin') {
       assert.equal(relay.rooms.size, 1);
       assert.equal(relay.rooms.get('/world').size, count);
       forwarded = relay.stats.forwarded;
+      bytes = relay.stats.bytes;
       cpu = process.cpuUsage();
       start = performance.now();
       process.send('ready');
@@ -28,17 +31,18 @@ if (process.argv[4] === 'relay' && process.send) {
     } else {
       const usage = process.cpuUsage(cpu);
       process.send({ ms: performance.now() - start, relayCpuMs: (usage.user + usage.system) / 1000,
-        relayRssBytes: process.memoryUsage.rss(), forwarded: relay.stats.forwarded - forwarded });
+        forwardedBytes: relay.stats.bytes - bytes, relayRssBytes: process.memoryUsage.rss(), forwarded: relay.stats.forwarded - forwarded });
     }
   });
   process.on('disconnect', () => relay.close());
 } else {
-  const rate = Number(process.argv[4] === '--recover' ? 0 : process.argv[4] || 0);
+  assert(!dense || count <= 512, 'dense runs keep a per-client map of every sender, limit 512');
+  const rate = Number(process.argv[4]?.startsWith('--') ? 0 : process.argv[4] || 0);
   assert(Number.isInteger(rate) && rate >= 0 && (!rate || count * rounds / rate < 65));
   let epoch;
-  const server = fork(new URL(import.meta.url), [count, rounds, 'relay', ...(recover ? ['--recover'] : [])]);
+  const server = fork(new URL(import.meta.url), [count, rounds, 'relay', ...process.argv.slice(4).filter(s => s.startsWith('--'))]);
   const signal = AbortSignal.timeout(90000);
-  const clients = [], ids = new Set(), width = Math.ceil(Math.sqrt(count));
+  const clients = [], ids = new Map(), width = Math.ceil(Math.sqrt(count));
   const response = async () => (await once(server, 'message', { signal }))[0];
   const aborted = Promise.withResolvers();
   signal.onabort = () => aborted.reject(signal.reason);
@@ -49,10 +53,13 @@ if (process.argv[4] === 'relay' && process.send) {
     for (let i = 0; i < count; i++) {
       const ws = new WebSocket('ws://127.0.0.1:' + port + '/world');
       ws.binaryType = 'arraybuffer';
-      const x = i % width, y = Math.floor(i / width);
+      const x = dense ? 0 : i % width, y = dense ? 0 : Math.floor(i / width);
       const peer = { ws, x, y, ready: Promise.withResolvers(), next: new Map() };
       clients.push(peer);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (dense) {
+        for (let j = 0; j < count; j++) if (j !== i) peer.next.set(j, 0);
+        edges += count - 1;
+      } else for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const j = (y + dy) * width + x + dx;
         if (x + dx >= 0 && x + dx < width && j >= 0 && j < count && i !== j) {
           peer.next.set(j, 0);
@@ -104,19 +111,29 @@ if (process.argv[4] === 'relay' && process.send) {
             assert.equal(packet.length, recover ? 21 : 5);
             if (recover) peer.ticket = packet.subarray(5);
             assert(id && !ids.has(id));
-            ids.add(id);
+            ids.set(id, i);
             peer.id = id;
             peer.ready.resolve();
             return;
           }
-          assert.equal(packet[0], 1);
-          assert.equal(packet.length, 37);
-          const j = packet.readUInt32LE(9);
-          assert.equal(clients[j].id, id);
-          assert.equal(packet.readInt16LE(5), clients[j].x);
-          assert.equal(packet.readInt16LE(7), clients[j].y);
-          const tick = packet.readUInt32LE(13);
-          assert.equal(peer.next.get(j), tick);
+          const j = ids.get(id);
+          const tick = peer.next.get(j);
+          assert.notEqual(tick, undefined);
+          if (delta && tick > 0) {
+            // Up to 100 rounds, only the low byte of the sequence changes.
+            assert.equal(packet[0], 7);
+            assert.equal(packet.length, 10);
+            assert.equal(packet.readUInt16LE(5), 4);
+            assert.equal(packet.readUInt16LE(7), 28);
+            assert.equal(packet[9], tick);
+          } else {
+            assert.equal(packet[0], 1);
+            assert.equal(packet.length, 37);
+            assert.equal(packet.readUInt32LE(9), j);
+            assert.equal(packet.readInt16LE(5), clients[j].x);
+            assert.equal(packet.readInt16LE(7), clients[j].y);
+            assert.equal(packet.readUInt32LE(13), tick);
+          }
           peer.next.set(j, tick + 1);
           if (++received === pending.target) pending.resolve();
         } catch (e) { aborted.reject(e); }
@@ -153,6 +170,7 @@ if (process.argv[4] === 'relay' && process.send) {
     server.send('end');
     const result = await response();
     assert.equal(result.forwarded, edges * rounds);
+    assert.equal(result.forwardedBytes, edges * rounds * (delta ? 10 : 37));
     for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 1);
     if (recover) {
       // Time the outage separately from steady-state delivery.
@@ -185,7 +203,7 @@ if (process.argv[4] === 'relay' && process.send) {
       await Promise.race([aborted.promise, pending.promise]);
       for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 2);
     }
-    console.log(JSON.stringify({ clients: count, worlds: 1, rounds, targetRate: rate, bytes: 32, ...result,
+    console.log(JSON.stringify({ clients: count, worlds: 1, dense, delta, rounds, targetRate: rate, bytes: 32, ...result,
       inputsPerSecond: Math.round(count * rounds * 1000 / result.ms) }));
   } finally {
     for (const c of clients) c.ws.close();

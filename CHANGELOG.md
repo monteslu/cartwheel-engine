@@ -6,8 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.137.0 (2026-12-16)
+
 ### Added
 
+- `cwrelay --world --delta` sends a changed byte range to existing neighbors. `cw_net_world_apply` rebuilds complete snapshots. The relay shares frames and batches writes, and `bench-world.mjs --dense` checks every recipient in a crowded cell.
 - A `NetSpawner` authority can hand a live child to another player with `cw_net_transfer_authority`. Late joiners receive the current owner. Synchronizers track update sequences separately for each sender so observers can follow a change of owner.
 
 ## v0.136.0 (2026-12-16)

@@ -30,13 +30,21 @@ function frame(opcode, payload) {
 }
 
 /** Start a relay. Resolves once listening; `port` is the bound port. */
-export function startRelay({ port = 47731, host = '127.0.0.1', world = false, resumeMs = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
+export function startRelay({ port = 47731, host = '127.0.0.1', world = false, delta = false, resumeMs = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
   if (!Number.isInteger(slots) || slots < 1 || slots > (world ? 65535 : 254))
     throw RangeError('invalid slot count');
   if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world))
     throw RangeError('resumeMs requires --world and a nonnegative 32-bit duration');
+  if (delta && !world) throw RangeError('delta requires --world');
   let nextId = 1, closing = false;
   const pending = new Set();
+  // World packets are immutable. All recipients can share the same frame.
+  const frames = new WeakMap();
+  const corked = new Set();
+  function flush() {
+    for (const socket of corked) socket.uncork();
+    corked.clear();
+  }
   const ticketBytes = 16; // CW_WORLD_TICKET_BYTES
   function expire(path, room, player) {
     clearTimeout(player.timer);
@@ -69,7 +77,24 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, re
     function send(bytes) {
       if (socket.destroyed) return;
       if (socket.writableLength > 1024 * 1024) return socket.destroy();
-      socket.write(frame(2, bytes));
+      if (!world) return socket.write(frame(2, bytes));
+      let wire = frames.get(bytes);
+      if (!wire) {
+        wire = frame(2, bytes);
+        frames.set(bytes, wire);
+      }
+      // Group writes within one event-loop turn. Keep each WebSocket
+      // message intact, including every intervening update and leave.
+      if (!corked.has(socket)) {
+        if (!corked.size) setImmediate(flush);
+        corked.add(socket);
+        socket.cork();
+      }
+      socket.write(wire);
+      if (socket.writableLength >= 65536) {
+        corked.delete(socket);
+        socket.uncork();
+      }
     }
     let deadline;
     function finishHandshake() {
@@ -94,7 +119,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, re
         if ((request && (request.length !== 1 || request[0] !== 0)) || full()) return socket.destroy();
         if (!room) {
           room = new Map();
-          if (world) room.spatial = spatialWorld(stats);
+          if (world) room.spatial = spatialWorld(stats, delta);
           if (resumeMs) room.tickets = new Map();
           rooms.set(path, room);
         }
@@ -210,7 +235,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (name, def) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : def);
   const r = await startRelay({ port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
-    world: argv.includes('--world'), resumeMs: +opt('--resume-ms', 0), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
+    world: argv.includes('--world'), delta: argv.includes('--delta'), resumeMs: +opt('--resume-ms', 0), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
     verbose: argv.includes('--verbose') });
   console.log(`cwrelay: ws://${opt('--host', '127.0.0.1')}:${r.port}/<room>`);
 }

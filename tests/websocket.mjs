@@ -9,7 +9,7 @@ import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
 const world=await startRelay({port:0,world:true});
-const resume=await startRelay({port:0,world:true,slots:2,resumeMs:10000});
+const resume=await startRelay({port:0,world:true,slots:2,resumeMs:10000,delta:true});
 const dir=mkdtempSync(join(tmpdir(),'cw-websocket-'));
 try {
   const dump=join(dir,'result.json');
@@ -25,7 +25,7 @@ try {
   assert.equal(resume.stats.resumed,1);
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
-  assert.equal(world.stats.forwarded,7);
+  assert.equal(world.stats.forwarded,7 + 320);
   assert.equal(relay.stats.joined,3);
   assert.equal(relay.stats.forwarded,4);
   // Force a TCP EOF without sending a WebSocket close frame.
@@ -51,6 +51,7 @@ try {
 
 // Recover against a changed neighborhood in a full room.
 assert.throws(() => startRelay({port:0,resumeMs:1}),RangeError);
+assert.throws(() => startRelay({port:0,delta:true}),RangeError);
 const grid = await startRelay({port:0,world:true,slots:3,resumeMs:1500});
 async function enter(request = [0], kind = 0, path = '/grid') {
   const ws = new WebSocket('ws://127.0.0.1:' + grid.port + path);

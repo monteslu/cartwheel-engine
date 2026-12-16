@@ -123,7 +123,7 @@ cw_net_transport *cw_net_websocket_new(void);
  * their entire state on each UPDATE and removing them on LEAVE. */
 typedef enum {
   CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,
-  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED
+  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA
 } cw_world_kind;
 typedef struct cw_world_event {
   cw_world_kind kind;
@@ -132,6 +132,19 @@ typedef struct cw_world_event {
   const uint8_t *data; /* borrowed until the next transport poll */
   int len;
 } cw_world_event;
+
+/* One complete snapshot per visible ID for spatial worlds with --delta. */
+typedef struct cw_world_snapshot {
+  uint32_t id;
+  int16_t x, y;
+  int len;
+  uint8_t data[CW_NET_MAX_PACKET - 9];
+} cw_world_snapshot;
+
+/* Apply each UPDATE, RESTORE or DELTA in receive order. A full event initializes
+ * the snapshot. A delta requires the matching ID and size. Returns false
+ * without modifying the snapshot if the event or baseline is invalid. */
+bool cw_net_world_apply(cw_world_snapshot *snapshot, const cw_world_event *event);
 
 /* Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the
  * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME or RESUMED.
