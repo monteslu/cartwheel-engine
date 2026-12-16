@@ -225,8 +225,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l sdk
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          if ! gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A release may contain only direct commits. Use the tagged changelog
+            # as the primary record and append GitHub's contributor notes.
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" > changelog.md
+            awk -v tag="$GITHUB_REF_NAME" '/^## / { show = ($2 == tag); next } show' changelog.md > notes.md
+            notes=()
+            if grep -q '[^[:space:]]' notes.md; then notes=(--notes-file notes.md); fi
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
+              --title "Cartwheel Engine $GITHUB_REF_NAME" "${notes[@]}" --generate-notes
+          fi
           # SDKs are immutable: once a release carries an SDK, it never changes
           # (docs/sdk.md, "Versions"), so a game pinned to it builds the same forever
           have="$(gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"

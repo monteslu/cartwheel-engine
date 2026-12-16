@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- **Action discovery.** `actions [seat]` reports bindings and strengths. `cw actions PLAN` saves replay choices and flags shared bindings. Search plans can now use action names.
+- **Gameplay coverage.** Use `cw explore` to search for new combinations and transitions, check per-frame bounds and gains, and report routes where none of the available actions changed the selected fields.
+
 ## v0.131.0 (2026-12-16)
 
 ### Added

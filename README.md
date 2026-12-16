@@ -1,8 +1,8 @@
-# cartwheel
+# Cartwheel Engine
 
 [![CI](https://github.com/monteslu/cartwheel-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/monteslu/cartwheel-engine/actions/workflows/ci.yml)
 
-A 2D and 3D game engine written in C. The same game source builds as a
+An [MIT-licensed](LICENSE), open-source 2D and 3D game engine written in C. The same game source builds as a
 native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
@@ -17,6 +17,9 @@ to examine a frame or `./cw capabilities` to discover the available commands.
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
+
+[Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
+with `./cw actions` and `./cw explore`. Save a reduced replay when a resource limit fails.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
 with `./cw capture`. Use `./cw probe` to inspect a pixel offline.

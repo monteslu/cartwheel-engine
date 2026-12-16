@@ -1,4 +1,4 @@
-# Cartwheel engine documentation
+# Cartwheel Engine documentation
 
 Start with the workflow you need. The [changelog](../CHANGELOG.md) lists
 features and fixes by version. If a game pins an SDK, read these guides

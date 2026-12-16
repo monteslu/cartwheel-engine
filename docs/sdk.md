@@ -45,6 +45,10 @@ Inside each SDK:
   `runtime`: the shared libraries a game runs with, which exports copy beside
   the executable.
 
+The release page includes the matching section of the tagged changelog
+when present, followed by GitHub's generated notes. Put the version and date
+in the changelog before tagging so changes pushed directly to main are visible.
+
 ## Development hosts
 
 A game is developed (built natively, run, built as a cart and checked) on

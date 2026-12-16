@@ -1,7 +1,7 @@
 {
-  "name": "cartwheel",
+  "name": "Cartwheel Engine",
   "tagline": "Build 2D and 3D games in C. Test gameplay without a GPU, replay inputs on GL and WebGPU, and ship native games and wasmcart carts.",
-  "note": "The name is a working name. It appears only here; pages write {{name}}.",
+  "note": "Use {{name}} in page prose so the full product name appears throughout the documentation.",
   "sections": [
     {
       "title": "Start here",

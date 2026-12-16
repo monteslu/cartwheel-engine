@@ -1,0 +1,7 @@
+{
+  "app":"river_canyon", "start":2, "depth":3, "budget":12, "sweep":true,
+  "goal":{"field":"canyon.depth","atLeast":1},
+  "coverage":{"canyon.depth":0.5,"canyon.speed":2},
+  "limits":[{"field":"canyon.laps","min":0,"maxGain":1}],
+  "actions":[{"frames":20},{"keys":["space"],"frames":20},{"keys":["w"],"frames":20}]
+}

@@ -1,6 +1,6 @@
 # Overview
 
-{{name}} is a general-purpose 2D and 3D game engine written in C. Build the same game as a native executable and a dual GL and WebGPU wasmcart cart. Test gameplay without a display, then compare selected state and rendered frames across hosts.
+{{name}} is an open-source 2D and 3D game engine written in C under the [MIT license](repo:LICENSE). Build the same game as a native executable and a dual GL and WebGPU wasmcart cart. Test gameplay without a display, then compare selected state and rendered frames across hosts.
 
 ## Choose a starting point
 

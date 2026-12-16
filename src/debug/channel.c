@@ -304,6 +304,11 @@ static void cmd_crash(int argc, const char **argv, cw_reply *r) {
   cw_reply_error(r, "debug_crash takes abort, trap%s (it kills the game on purpose)", CW_CART ? "" : " or segv");
 }
 
+static void cmd_no_actions(int argc, const char **argv, cw_reply *r) {
+  (void)argc; (void)argv;
+  cw_reply_raw(r, "{\"actions\":[]}");
+}
+
 static void cmd_no_record(int argc, const char **argv, cw_reply *r) {
   (void)argc;
   (void)argv;
@@ -594,6 +599,7 @@ static void ensure_builtins(void) {
                                 "Fetch with screenshot_get", cmd_screenshot);
   command_default("screenshot_get", "screenshot_get <id> [offset]: a screenshot's PNG as base64, 96 KiB per reply "
                                     "(repeat with offset += bytes while more is true)", cmd_shot_get);
+  command_default("actions", "actions [seat]: input actions", cmd_no_actions);
   command_default("record", "record start|stop|status|fetch|replay: the input stream (games with input actions)", cmd_no_record);
   command_default("fields", "fields [name...]: debug fields' values (cw_debug_field), all of them when none is named",
                   cw__debug_cmd_fields);

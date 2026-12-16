@@ -79,6 +79,62 @@ divergence. To verify an intentional change run `test` on the updated plan.
 These runs start with isolated save files. Keep external assets and game
 settings fixed when comparing builds. The trace covers only selected fields.
 
+## Discover inputs and search for new gameplay states
+
+Build the sample, then ask the running game which bindings it has at the
+end of a CPU plan. Each run needs a fresh output directory.
+
+```sh
+ninja -C build/native river_canyon
+./cw actions tests/playtests/canyon.json --seat 0 --out out/canyon-controls
+./cw explore tests/explore/dive.json --out out/dive --timeline
+```
+
+`actions.json` lists the selected seat's device masks, current strengths,
+deadzones and bindings. The CLI adds replay choices for supported keys,
+pad buttons and axes. Check `alsoBound` for other actions on the same
+input. In Platformer3D, Space can both start and jump. A binding is a
+candidate input, and a menu may still consume it. Use the event history
+and gameplay fields to verify the result.
+
+To plan with named actions, save the following as `out/search.json` and
+run `./cw explore out/search.json --out out/search-results --timeline`.
+Omit `--timeline` for fresh processes. The catalogue path is relative to
+the search plan. Resolution prefers inputs with the fewest shared bindings
+unless you specify a binding. Replay files contain concrete input events.
+
+```json
+{
+  "app": "river_canyon", "start": 2, "depth": 3, "budget": 12,
+  "controls": "canyon-controls/actions.json",
+  "goal": {"field": "canyon.depth", "atLeast": 1},
+  "coverage": {"canyon.depth": 0.5, "canyon.speed": 2},
+  "limits": [{"field": "canyon.laps", "min": 0, "maxGain": 1}],
+  "sweep": true,
+  "actions": [
+    {"frames": 20},
+    {"action": "dive", "binding": "key:space", "frames": 20},
+    {"action": "downstream", "frames": 20}
+  ]
+}
+```
+
+Coverage groups numeric values into buckets using floor(value / width).
+Choose meaningful gameplay fields. A tick counter would make every frame
+look new. The planner prioritizes routes that discover new combinations or
+directed transitions, then reward. `sweep` continues after reaching the goal
+until the budget or queue runs out. The report records bucket order, a route
+to each state and prefixes where every tested action left those fields
+unchanged. Inspect these `stalledRoutes` for possible softlocks. Waiting
+animations and incomplete observations can produce the same result.
+
+Limits check each observed frame against inclusive `min` and `max` bounds
+and the increase from the previous frame against `maxGain`. For an economy
+test, set a maximum plausible gain per frame on the currency field. A
+violation fails the run even if a different route reached the goal.
+The planner reduces the earliest failure it found and verifies it in a
+fresh process before saving `failure.json`.
+
 ## Rewind a live simulation on Linux
 
 Rebuild the native game before opening a session. A timeline keeps the

@@ -479,7 +479,36 @@ static void cmd_record(int argc, const char **argv, cw_reply *r) {
   }
 }
 
+/* Bindings are shared. Device routing and the effective value belong to the seat. */
+static void cmd_actions(int argc, const char **argv, cw_reply *r) {
+  char *end = NULL;
+  long seat = argc > 1 ? strtol(argv[1], &end, 10) : 0;
+  if (argc > 2 || (end && (end == argv[1] || *end)) || seat < 0 || seat >= CW_INPUT_MAX_PLAYERS) {
+    cw_reply_error(r, "usage: actions [seat 0..%d]", CW_INPUT_MAX_PLAYERS-1);
+    return;
+  }
+  int player = (int)seat;
+  cw_reply_printf(r, "{\"seat\":%d,\"devices\":%u,\"pads\":%u,\"actions\":[", player,
+                  (unsigned)cw_input_player_devices(player), (unsigned)cw_input_player_pads(player));
+  for (int i = 0; i < cw_action_count(); ++i) {
+    cw_binding list[CW_INPUT_MAX_BINDINGS];
+    int n = cw_action_bindings(i, list, CW_INPUT_MAX_BINDINGS);
+    cw_reply_raw(r, i ? ",{\"name\":" : "{\"name\":");
+    cw_reply_str(r, cw_action_name(i));
+    cw_reply_printf(r, ",\"deadzone\":%.6g,\"strength\":%.6g,\"pressed\":%s,\"bindings\":[",
+                    cw_action_deadzone(i), cw_action_strength(player,i), cw_action_pressed(player,i) ? "true" : "false");
+    for (int j = 0; j < n; ++j) {
+      char text[96];
+      if (j) cw_reply_raw(r, ",");
+      cw_reply_str(r, cw_binding_format(list[j],text,sizeof text));
+    }
+    cw_reply_raw(r, "]}");
+  }
+  cw_reply_raw(r, "]}");
+}
+
 void cw__input_register_commands(void) {
+  cw_debug_command("actions", "actions [seat]: input bindings, device masks and effective action strengths", cmd_actions);
   cw_debug_command("history", "history start N|status|freeze|fetch [offset]|clear: rolling CWIR input", cmd_window);
   cw_debug_command("record", "record start|stop|status|fetch [offset]|replay <base64 | vfs:path>|replay_stop: record the "
                              "input stream (action snapshots per tick), fetch it as base64, replay it", cmd_record);

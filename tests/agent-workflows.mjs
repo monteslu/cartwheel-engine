@@ -24,6 +24,13 @@ function search(name, options, status, ...flags) {
 const ok = search('jump', {}, 0);
 assert.equal(ok.success.state['player.jumps'], 1);
 assert.ok(ok.success.events <= 2 && ok.success.trials > 0);
+run(0,'tools/cw.mjs','actions','tests/playtests/jump.json','--out',out+'/catalogue');
+const named=search('named',{controls:'catalogue/actions.json',actions:[
+  {action:'start',binding:'pad:start',frames:50,hold:4},
+  {action:'jump',binding:'pad:south',frames:50,hold:4}
+]},0);
+assert.deepEqual(named.attempts,ok.attempts);
+assert.deepEqual(named.success,ok.success);
 const blocked = search('forbidden', { avoid: plan.goal }, 1);
 assert.equal(blocked.failure.frame, ok.success.frame);
 assert.equal(blocked.success, undefined);
@@ -35,9 +42,35 @@ if (process.platform === 'linux') {
     assert(fast.reusedFrames > 0);
   }
 }
+const sweep = { sweep:true,coverage:{'player.jumps':1},limits:[{field:'player.jumps',maxGain:0}] };
+const coverage = search('coverage', sweep, 1);
+assert.equal(coverage.failure.frame,ok.success.frame);
+assert.deepEqual(coverage.failure.violation,{field:'player.jumps',reason:'maxGain',limit:0,before:0,actual:1});
+assert(coverage.coverage.states.length>=2 && coverage.coverage.transitions>=1);
+assert.equal(coverage.coverage.stalledRoutes.length,0);
+const idle=search('idle',{...sweep,actions:[{frames:5},{buttons:['left'],frames:5}],depth:2},1);
+assert.deepEqual(idle.coverage.stalledRoutes,[[0],[1]]);
+if (process.platform==='linux') {
+  const fast=search('coverage-fast',sweep,1,'--timeline');
+  for(const key of ['attempts','coverage','failure']) assert.deepEqual(fast[key],coverage[key]);
+  const beyond=search('sweep-fast',{...sweep,limits:[]},0,'--timeline');
+  assert(beyond.success && beyond.attempts.length===plan.budget);
+}
 const exhausted = search('budget', { budget: 1 }, 1);
 assert.equal(exhausted.attempts.length, 1);
 assert.equal(exhausted.success, undefined);
+
+for (const [name,status,code] of [['named',0],['budget',1,'GOAL_NOT_REACHED'],['coverage',1,'LIMIT_VIOLATION']]) {
+  const command=run(status,'tools/cw.mjs','explore',out+'/'+name+'.json','--out',out+'/cli-'+name,
+    ...(process.platform==='linux'?['--timeline']:[]));
+  const response=JSON.parse(command.stdout);
+  assert.equal(response.code,code);
+  assert.equal(response.ok,!status);
+  const expected=JSON.parse(readFileSync(out+'/'+name+'/report.json'));
+  const actual=JSON.parse(readFileSync(response.report));
+  assert.deepEqual(actual.attempts,expected.attempts);
+  assert.deepEqual(actual.coverage,expected.coverage);
+}
 
 const left = { engine: 'A', revision: 'a', model: 'fixture', task: 'jump', trial: '1',
   accepted: true, inputTokens: 4, cachedInputTokens: 1, outputTokens: 5, costUSD: .01,

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
+import { actionInputs } from './action-inputs.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
@@ -97,7 +98,7 @@ export function failureAt(row,assertions) {
 }
 export function openRun(dir) {
   const r = read(join(dir,'report.json'));
-  check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json'].every(
+  check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json',...(r.controls?['actions.json']:[])].every(
     name=>sha(join(dir,name))===r.hashes[name]), 'Recorded run changed','ARTIFACT_CHANGED');
   return {dir,report:r,plan:loadPlan(join(dir,'plan.json')),trace:join(dir,'trace.jsonl')};
 }
@@ -112,7 +113,7 @@ export function trimPlan(p,frame) {
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
-export async function record(p,dir,{reference,prefix,allowChange=false}={}) {
+export async function record(p,dir,{reference,prefix,allowChange=false,seat}={}) {
   const start=performance.now(), exe=executable(p), binary=sha(exe);
   if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
   const file = name=>join(dir,name);
@@ -123,10 +124,18 @@ export async function record(p,dir,{reference,prefix,allowChange=false}={}) {
     CW_SAVE_FILE:file('save.bin')});
   const r = spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
-    '--start-cmds','why on','--end-cmds','why recent 64','--end-out',file('events.json'),'--state',file('state.json')],
+    '--start-cmds','why on','--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
     {env,encoding:'utf8',maxBuffer:8*1024*1024});
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
+  let controls;
+  if (seat!==undefined) {
+    const [events,info]=readFileSync(file('end.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    check(Array.isArray(info?.actions), 'Rebuild with input action discovery support','UNSUPPORTED');
+    controls=actionInputs({seat,...info});
+    write(file('events.json'),events);
+    write(file('actions.json'),controls);
+  }
   const history = read(file('events.json'));
   check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history','TRACE_FAILED');
   const state = read(file('state.json'));
@@ -141,7 +150,8 @@ export async function record(p,dir,{reference,prefix,allowChange=false}={}) {
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
-  const result={version:1,dir,app:p.app,binary,hashes,last,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  if (controls) hashes['actions.json']=sha(file('actions.json'));
+  const result={version:1,dir,app:p.app,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
   write(file('report.json'),result);
   return result;
 }
