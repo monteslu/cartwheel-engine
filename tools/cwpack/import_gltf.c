@@ -435,9 +435,11 @@ static void process_images(cw_gltf_doc *d, const char *name, const cwp_settings 
   bool *linear = cw_calloc((size_t)images->count + 1, 1, CW_MEM_GENERAL);
   for (int m = 0; materials && m < materials->count; m++) {
     cwj *mat = materials->items[m];
-    cwj *refs[3] = { cwj_get(mat, "normalTexture"), cwj_get(mat, "occlusionTexture"),
-                     cwj_get(cwj_get(mat, "pbrMetallicRoughness"), "metallicRoughnessTexture") };
-    for (int r = 0; r < 3; r++) {
+    cwj *coat = cwj_get(cwj_get(mat, "extensions"), "KHR_materials_clearcoat");
+    cwj *refs[] = { cwj_get(mat, "normalTexture"), cwj_get(mat, "occlusionTexture"),
+                     cwj_get(cwj_get(mat, "pbrMetallicRoughness"), "metallicRoughnessTexture"),
+                     cwj_get(coat, "clearcoatNormalTexture") };
+    for (size_t r = 0; r < sizeof refs / sizeof refs[0]; r++) {
       int t = (int)cwj_int(refs[r], "index", -1);
       int img = (int)cwj_int(cwj_at(textures, t), "source", -1);
       if (img >= 0 && img < images->count) linear[img] = true;

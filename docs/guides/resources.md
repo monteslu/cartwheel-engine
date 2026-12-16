@@ -119,12 +119,46 @@ Every limit is an optional nonnegative integer maximum.
 | Limit | What is counted |
 | --- | --- |
 | `packBytes` | Final archive size |
+| `textureEdge` | Largest width, height or depth among measured textures |
+| `textureRgbaBytes` | RGBA8 equivalent bytes for all measured images and stored mip levels |
+| `unknownTextures` | Image paths or embedded images without a known footprint |
+| `textureTransferConflicts` | Images with conflicting color and data roles or an incompatible KTX2 transfer function |
 | `assetBytes` | Sum of unpacked files including the resource index |
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
 | `triangles` | Base geometry across packed models, before scene instancing |
 | `vertices` | Elements of distinct position accessors within each model |
 | `missingLods` | Triangle-list primitives with at least 1,000 triangles and no packed LOD |
 | `missingNotices` | Models without a nonempty sibling such as `tree.LICENSE.md` or `tree.LICENSE.txt` |
+
+The `textures` list in `assets.json` sorts the largest RGBA8 footprints
+first. The audit reads PNG, JPEG and KTX2 headers from the packed bytes,
+including images embedded in GLBs. A packed file can retain its original
+`.png` name after conversion to KTX2. Each external path counts once,
+even when several models share it. Each embedded image counts once per
+model. For an image with several uses, `uses` lists the model, material
+index, slot and expected transfer.
+
+For example, set a 2048-pixel edge limit and a 128 MiB RGBA8 budget.
+Include `unknownTextures` so an unmeasured image fails the check.
+
+```json
+{
+  "textureEdge": 2048,
+  "textureRgbaBytes": 134217728,
+  "unknownTextures": 0,
+  "textureTransferConflicts": 0
+}
+```
+
+RGBA8 uses four bytes per texel. The estimate includes stored mip levels,
+array layers, depth slices and cube faces. Actual GPU memory depends on
+transcoding, runtime mip generation, resource sharing and device alignment.
+
+Base color and emissive maps use sRGB. Normal, clearcoat normal,
+metallic-roughness and occlusion maps use linear data. Sharing a packed
+metallic-roughness map with occlusion is valid. If a file serves as both
+color and data, separate the images. For an external data texture packed
+as KTX2, put `texture.color = linear` in its `.cwimport` sidecar.
 
 Notice checks only cover those filenames in the pack. Generated models or
 projects with a shared credits file can also appear in this count. Review

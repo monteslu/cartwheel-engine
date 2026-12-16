@@ -6,6 +6,15 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- `cw assets` reports the largest textures, stored mip levels, RGBA8 footprint and conflicting color and data uses. Projects can set limits on each texture edge, total RGBA8 bytes, unknown images and transfer conflicts.
+
+### Fixed
+
+- The glTF importer encodes embedded clearcoat normal maps as linear data. Its cache version changed so existing packs pick up the correction.
+- Invalid IES files now fail packing without freeing an uninitialized pointer.
+
 ## v0.135.0 (2026-12-16)
 
 ### Added

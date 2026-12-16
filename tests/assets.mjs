@@ -99,7 +99,56 @@ try {
   assert.equal(invalid.code,'ASSET_INVALID');
   assert.equal(invalid.errors[0].code,'MISSING_UV');
   assert.equal(run(false,{typo:1}).code,'INVALID_PLAN');
+  model.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord=0;
+  model.materials[0].normalTexture={index:0};
+  fixture();
+  const mixed=run(false,{textureTransferConflicts:0,textureEdge:63,textureRgbaBytes:16383});
+  assert.equal(mixed.code,'ASSET_BUDGET');
+  assert.equal(mixed.violations.length,3);
+  assert.equal(mixed.totals.textureRgbaBytes,64*64*4);
+  const textures=r=>JSON.parse(readFileSync(join(r.dir,'assets.json'))).textures;
+  const [map]=textures(mixed);
+  assert(map.transferConflict);
+  assert.deepEqual(map.uses.map(u=>u.transfer).sort(),['linear','srgb']);
+  assert.equal(map.width,64);
+  assert.equal(map.height,64);
+  assert.equal(map.format,'png');
+  // Embedded clearcoat normals must remain linear even when all other
+  // images default to sRGB. Exercise the real KTX2 encoder and mip chain.
+  model.materials=[{extensions:{KHR_materials_clearcoat:{clearcoatNormalTexture:{index:0}}}}];
+  model.extensionsUsed=['KHR_materials_clearcoat'];
+  fixture();
+  const bin=readFileSync(join(dir,'quad.bin')),image=readFileSync(join(dir,'checker.png'));
+  model.images=[{bufferView:model.bufferViews.length,mimeType:'image/png'}];
+  model.bufferViews.push({buffer:0,byteOffset:bin.length,byteLength:image.length});
+  model.buffers[0].byteLength+=image.length;
+  save('quad.bin',Buffer.concat([bin,image]));
+  save('quad.gltf',JSON.stringify(model));
+  save('roots.txt','set texture.format ktx2\nset texture.mips true\nquad.gltf\n');
+  const coat=run(true,{textureTransferConflicts:0,unknownTextures:0});
+  const [normal]=textures(coat);
+  assert.equal(normal.transfer,'linear');
+  assert.equal(normal.uses[0].slot,'clearcoatNormalTexture');
+  assert.equal(normal.levels,7);
+  assert.equal(coat.totals.textureRgbaBytes,21844);
+  // Unsupported formats must be visible when enforcing a memory budget.
+  save('unknown.webp','unknown');
+  save('roots.txt','unknown.webp\n');
+  const unknown=run(false,{unknownTextures:0});
+  assert.deepEqual(unknown.violations,[{field:'unknownTextures',limit:0,actual:1}]);
+  save('bad.ies','invalid photometric data');
+  save('roots.txt','bad.ies\n');
+  const malformed=run(false);
+  assert.equal(malformed.code,'PACK_FAILED');
+  assert.match(malformed.message,/not an IES/);
   const scene = run(true,{missingNotices:0,missingLods:0},'samples/gltf_scene/project/roots.txt');
   assert(scene.totals.triangles>9000);
-  console.log('ok   packed models, vertex welding, seams, morphs, caching, UV diagnostics, notices and budgets');
+  assert.equal(scene.totals.unknownTextures,0);
+  assert.equal(scene.totals.textureTransferConflicts,0);
+  assert.equal(scene.totals.textureEdge,2048);
+  const maps=textures(scene);
+  assert.equal(maps.find(t=>t.path==='textures/ground.png').format,'ktx2');
+  assert(maps.some(t=>t.format==='jpeg' && t.width===1024));
+  assert(maps.some(t=>t.transfer==='linear' && t.uses.length===2));
+  console.log('ok   packed models, vertex welding, seams, morphs, caching, UVs, texture budgets, colour space, notices and malformed IES');
 } finally { rmSync(dir,{recursive:true,force:true}); }

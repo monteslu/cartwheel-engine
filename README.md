@@ -42,7 +42,7 @@ with `./cw balance`. Replay a loss from the saved plan.
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
 
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
-`./cw assets samples/gltf_scene/project/roots.txt`. Check UVs, LODs, notices and size budgets.
+`./cw assets samples/gltf_scene/project/roots.txt`. Check UVs, LODs, notices, texture dimensions, color space and size budgets.
 
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights with a per-frame probe budget.
 

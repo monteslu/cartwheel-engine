@@ -425,7 +425,7 @@ static bool process(const char *res, const char *src, const char *referrer, str_
   cwp_dirname(res, rdir, sizeof rdir);
   bool ok = true;
   const char *imp;
-  char *canon;
+  char *canon = NULL;
   uint64_t key;
   if (!strcmp(e->type, "gltf")) {
     imp = "gltf";
