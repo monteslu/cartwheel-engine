@@ -6,6 +6,7 @@
 //   node tools/run-cart.mjs --host native|romdev|chromium|wcnative --app hello
 //        --frames 120 [--input script.json] [--shot out.png] [--state out.json]
 //
+// Native and romdev accept --seed N (unsigned 32-bit host seed).
 // Frame N means "after N engine frames": the app's frame counter reads N.
 //   native    build/native/samples/<app>, CW_FRAMES / CW_SCREENSHOT / CW_DEBUG_DUMP / CW_INPUT
 //   romdev    the MCP server's HTTP tool route (127.0.0.1:7331), deterministic load
@@ -93,6 +94,11 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 const host = args.host, app = args.app, frames = +args.frames || 60;
+if (args.seed !== undefined && (host === 'native' || host === 'romdev')) {
+  if (typeof args.seed !== 'string' || !/^\d+$/.test(args.seed) || Number(args.seed) > 0xffffffff)
+    throw Error('--seed requires an unsigned 32-bit integer');
+  args.seed = String(Number(args.seed)); // CW_SEED is parsed with base detection
+}
 const simulate = !!args.simulate;
 if (simulate && (host !== 'native' || args.shot || args.gpu || args['warmup-spread']))
   throw Error('--simulate requires --host native without --shot, --gpu or --warmup-spread');
@@ -231,6 +237,7 @@ async function runNative() {
   else delete env.SDL_VIDEODRIVER;
   if (args.shot) env.CW_SCREENSHOT = resolve(args.shot);
   if (args.state) env.CW_DEBUG_DUMP = resolve(args.state);
+  if (args.seed !== undefined) env.CW_SEED = String(args.seed);
   Object.assign(env, cartEnv); /* --env: the process environment, read from the start */
   if (simulate) {
     // Even a stale executable must fail before opening a graphics device.

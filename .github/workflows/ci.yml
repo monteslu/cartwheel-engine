@@ -66,6 +66,7 @@ jobs:
           ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
           node tests/simulation.mjs
           node tests/canyon-playtest.mjs
+          node tests/arena-replay.mjs
           node tests/diagnostics.mjs
           node tests/iteration.mjs 10
           node tests/iteration-session.mjs
