@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- **Agent CLI.** `./cw test` builds a native game, runs a CPU replay and checks frame ranges. Inspect a frame, replace the remaining input, diagnose the first failed assertion or reduce its input while retaining the same observed state. Each command returns one versioned JSON result. The CLI and live C iteration driver share compiler diagnostics and spelling suggestions.
+
 ## v0.130.0 (2026-12-16)
 
 ### Added

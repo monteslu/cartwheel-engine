@@ -18,6 +18,67 @@ ninja -C build/native platformer3d
 mkdir -p out/jump
 ```
 
+## Run an agent playtest
+
+After configuring CMake, use the `cw` launcher from a source checkout.
+On systems without a POSIX shell use `node tools/cw.mjs` in its place.
+Each command writes a single versioned JSON result to standard output.
+A failure returns a nonzero exit code and includes a code and message.
+Read the returned `dir` as RUN in subsequent commands.
+
+```sh
+./cw capabilities
+./cw docs cw_water_river_at
+./cw test tests/playtests/jump.json --out out/jump/original
+./cw inspect out/jump/original 168
+./cw replay out/jump/original
+```
+
+Use a new directory for each `--out`, or omit it for a unique directory
+under `out/playtests`. To remove the jump, retain the first 167 frames
+and replace all later input with an empty array. The branch should fail
+at 168 with `ASSERTION_FAILED`. Run the diagnostic commands after that
+expected failure.
+
+```sh
+echo '[]' > out/jump/tail.json
+./cw branch out/jump/original 167 out/jump/tail.json --out out/jump/miss
+./cw diagnose out/jump/miss
+./cw minimize out/jump/miss
+```
+
+The branch starts a new process and checks all selected fields up to
+the branch frame. Replacement events use absolute frame numbers. Inputs
+stay held until the next event. The diagnostic command replays through
+the failure and reports the surrounding input and decision history.
+Minimization tries up to 128 deletions or groups of deletions, preserving
+the first failure, frame, tick and all selected state at that frame.
+Include progress fields to avoid finding an unrelated failure in a menu.
+
+### Plan format
+
+Use [the jump plan](repo:tests/playtests/jump.json) as a starting point.
+`build`, `run` and `test` read a plan path or default to `cw.json` in the
+working directory. Use trusted local plans since they name build targets
+and executables. The CLI stores the resolved plan and game settings in
+its output. Keep credentials out of plans.
+
+| Key | Meaning |
+|---|---|
+| version, app, frames | Schema 1, CMake target name and positive frame count |
+| build, exe | Optional paths relative to the plan. Build defaults to the engine's build/native. Set exe for an external game outside the standard layout. |
+| input, seed | Inline array or relative JSON file and an unsigned 32-bit host seed (default 1) |
+| env | String game settings or CW_SIM_AUDIO |
+| fields | Extra debug fields to trace from frame one |
+| assertions | Check field at frame and optionally through an inclusive end frame. Use one of equals, differs, atLeast or atMost. Assertion fields are traced automatically. |
+
+`build` only compiles. `run` uses an existing build. `test` does both.
+`replay RUN` checks the executable digest and compares the whole trace.
+`verify RUN` rebuilds and allows a different binary, reporting the first
+divergence. To verify an intentional change run `test` on the updated plan.
+These runs start with isolated save files. Keep external assets and game
+settings fixed when comparing builds. The trace covers only selected fields.
+
 ## Compare a jump with a missed input
 
 The [recording](repo:tests/platformer3d-input.json) starts the game, moves

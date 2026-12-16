@@ -1,0 +1,179 @@
+// CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { snapshots, compare } from '../state-trace.mjs';
+import { validateInput, nativeInput } from './input-script.mjs';
+import { compilerDiagnostics } from './compiler.mjs';
+
+export const root = resolve(import.meta.dirname, '../..');
+export const read = path => JSON.parse(readFileSync(path, 'utf8'));
+const write = (path, obj) => writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
+const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
+export function check(condition, message, code = 'INVALID_PLAN', details = {}) {
+  if (!condition) throw Object.assign(Error(message), { code, details });
+}
+const positive = n => Number.isSafeInteger(n) && n > 0;
+const object = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const operators = {
+  equals: isDeepStrictEqual, differs: (a,b) => !isDeepStrictEqual(a,b),
+  atLeast: (a,b) => Number.isFinite(a) && a >= b,
+  atMost: (a,b) => Number.isFinite(a) && a <= b
+};
+export const predicates = Object.keys(operators);
+export function loadPlan(file) {
+  const p = read(file), base = dirname(resolve(file));
+  check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
+    'Expected version 1 and a CMake app target');
+  const allowed = ['version','app','build','exe','frames','seed','input','fields','assertions','env'];
+  for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
+  p.build = p.build ? resolve(base,p.build) : join(root,'build/native');
+  if (p.exe) p.exe = resolve(base,p.exe);
+  p.seed ??= 1;
+  check(positive(p.frames) && p.frames <= 2147483647 && Number.isInteger(p.seed) && p.seed >= 0 && p.seed <= 0xffffffff,
+    'Expected positive frames and a uint32 seed');
+  p.input = typeof p.input === 'string' ? read(resolve(base,p.input)) : p.input ?? [];
+  nativeInput(validateInput(p.input));
+  for (const event of p.input) {
+    const keys = ['frame','buttons','axes','keys','pad2','pad3','pad4','touches','mouse','wheel','text'];
+    check(Object.keys(event).every(k=>keys.includes(k)), 'Unknown input event key at '+event.frame);
+  }
+  check(p.input.every((e,i) => !i || e.frame > p.input[i-1].frame), 'Input frames must increase');
+  p.env ??= {};
+  check(object(p.env) && Object.entries(p.env).every(([k,v]) =>
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && (!k.startsWith('CW_') || k === 'CW_SIM_AUDIO') && typeof v === 'string'),
+    'Use string game settings and CW_SIM_AUDIO only for engine settings');
+  p.assertions ??= [];
+  p.fields ??= [];
+  check(Array.isArray(p.fields) && Array.isArray(p.assertions),'Expected arrays of fields and assertions');
+  for (const a of p.assertions) {
+    check(object(a) && typeof a.field === 'string', 'Expected assertion field');
+    const ops = predicates.filter(k => Object.hasOwn(a,k));
+    check(ops.length === 1 && Object.keys(a).every(k => ['field','frame','through',ops[0]].includes(k)),
+      'Use one of '+predicates.join(', ')+' per assertion');
+    if (ops[0].startsWith('at')) check(Number.isFinite(a[ops[0]]), 'Numeric threshold required');
+    check(positive(a.frame) && (a.through === undefined || positive(a.through)) &&
+      a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
+  }
+  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field)])];
+  check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
+    p.fields.join(' ').length < 2040, 'Expected named debug fields');
+  return p;
+}
+export function artifact(out) {
+  if (out) {
+    const dir = resolve(out);
+    mkdirSync(dirname(dir), {recursive:true});
+    mkdirSync(dir);
+    return dir;
+  }
+  const parent = join(root,'out/playtests');
+  mkdirSync(parent,{recursive:true});
+  return mkdtempSync(join(parent,'run-'));
+}
+export function build(p,dir) {
+  const start = performance.now();
+  const r = spawnSync('cmake',['--build',p.build,'--target',p.app],{
+    env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32*1024*1024
+  });
+  const log = join(dir,'build.log'), output = [r.stdout,r.stderr,r.error?.message].filter(Boolean).join('\n');
+  writeFileSync(log,output);
+  check(r.status === 0,'Could not build '+p.app,'BUILD_FAILED',{log, diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
+  return {log,ms:performance.now()-start};
+}
+function executable(p) {
+  const exe = p.exe ?? ['games','samples','tests/unit','editor',''].map(d=>join(p.build,d,p.app)).find(f=>existsSync(f));
+  check(exe && existsSync(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
+  return exe;
+}
+function failureAt(row,assertions) {
+  for (const a of assertions) {
+    if (row.frame < a.frame || row.frame > (a.through ?? a.frame)) continue;
+    const op = predicates.find(k=>Object.hasOwn(a,k)), actual = row.state[a.field];
+    if (!operators[op](actual,a[op])) return {frame:row.frame,tick:row.tick,field:a.field,op,expected:a[op],actual};
+  }
+}
+export function openRun(dir) {
+  const r = read(join(dir,'report.json'));
+  check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json'].every(
+    name=>sha(join(dir,name))===r.hashes[name]), 'Recorded run changed','ARTIFACT_CHANGED');
+  return {dir,report:r,plan:loadPlan(join(dir,'plan.json')),trace:join(dir,'trace.jsonl')};
+}
+export async function inspect(dir,frame) {
+  const run = openRun(dir);
+  check(positive(frame) && frame<=run.plan.frames,'Frame outside recording');
+  for await (const row of snapshots(run.trace)) if (row.frame===frame) return row;
+  throw Error('Missing recorded frame');
+}
+export function trimPlan(p,frame) {
+  return {...p,frames:frame,input:p.input.filter(e=>e.frame<=frame),
+    assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
+}
+
+export async function record(p,dir,{reference,prefix,allowChange=false}={}) {
+  const start=performance.now(), exe=executable(p), binary=sha(exe);
+  if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
+  const file = name=>join(dir,name);
+  write(file('plan.json'),p);
+  write(file('input.json'),p.input);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
+  Object.assign(env,p.env,{CW_WORKERS:'0',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
+    CW_SAVE_FILE:file('save.bin')});
+  const r = spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
+    '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
+    '--start-cmds','why on','--end-cmds','why recent 64','--end-out',file('events.json'),'--state',file('state.json')],
+    {env,encoding:'utf8',maxBuffer:8*1024*1024});
+  writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
+  check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
+  const history = read(file('events.json'));
+  check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history','TRACE_FAILED');
+  const state = read(file('state.json'));
+  check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
+    'Expected a completed CPU simulation','INCOMPLETE_RUN');
+  let failure,last;
+  for await (const row of snapshots(file('trace.jsonl'))) {
+    for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
+    failure ??= failureAt(row,p.assertions);
+    last=row;
+  }
+  check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
+  const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
+  const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
+  const result={version:1,dir,app:p.app,binary,hashes,last,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  write(file('report.json'),result);
+  return result;
+}
+
+// Keep earlier assertions as guards. A similar value at another tick is not a reproduction.
+export async function minimize(original,dir,budget=128) {
+  const {failure} = original.report;
+  check(failure,'Expected a run with a failed assertion','NO_FAILURE');
+  const p=trimPlan(original.plan,failure.frame);
+  const target=await inspect(original.dir,failure.frame);
+  const initial=p.input.length;
+  let trials=0;
+  async function test(input) {
+    const tmp=mkdtempSync(join(dir,'trial-'));
+    try {
+      const r=await record({...p,input},tmp,{reference:original,prefix:0});
+      trials++;
+      return isDeepStrictEqual(r.failure,failure) && isDeepStrictEqual(r.last,target);
+    } finally { rmSync(tmp,{recursive:true,force:true}); }
+  }
+  for (let width=Math.max(1,Math.ceil(initial/2)); trials<budget; width=Math.ceil(width/2)) {
+    for (let i=0;i<p.input.length && trials<budget;) {
+      const smaller=p.input.slice(0,i).concat(p.input.slice(i+width));
+      if (await test(smaller)) {
+        p.input=smaller;
+        if (width===1) i=0;
+      } else i+=width;
+    }
+    if (width===1) break;
+  }
+  const result=await record(p,dir,{reference:original,prefix:0});
+  check(isDeepStrictEqual(result.failure,failure) && isDeepStrictEqual(result.last,target) && await test(p.input),
+    'Failed to confirm the reduced reproduction','DIVERGED');
+  return {failure,initial,retained:p.input.length,trials,plan:join(dir,'plan.json')};
+}

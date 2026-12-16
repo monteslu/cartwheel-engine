@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "app": "platformer3d",
+  "frames": 200,
+  "seed": 3,
+  "input": "../platformer3d-input.json",
+  "fields": ["level.ticks"],
+  "assertions": [
+    {"frame": 1, "through": 167, "field": "player.jumps", "equals": 0},
+    {"frame": 168, "field": "player.jumps", "equals": 1}
+  ]
+}

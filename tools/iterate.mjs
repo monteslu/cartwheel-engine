@@ -1,3 +1,4 @@
+import { compilerDiagnostics } from './lib/compiler.mjs';
 // One JSON request per line. Keep engine state alive across C edits and build failures.
 // node tools/iterate.mjs build/native samples/hot_demo_hot.so
 import { createInterface } from 'node:readline';
@@ -49,8 +50,7 @@ async function request({ rebuild, restart, commands = [], steps = 0, fields = []
       const log = join(report, 'build-' + process.pid + '-' + (++sequence) + '.log');
       const output = [proc.stdout, proc.stderr, proc.error?.message].filter(Boolean).join('\n');
       writeFileSync(log, output);
-      const diagnostics = [...output.matchAll(/^(.+?):(\d+):(\d+): (fatal error|error|warning|note): (.+)$/gm)]
-        .slice(0, 12).map(([,file,line,column,severity,message]) => ({ file, line:+line, column:+column, severity, message }));
+      const diagnostics = compilerDiagnostics(output);
       return { ...result, ok: false, phase: 'compile', log, diagnostics, error: diagnostics.length ? undefined : output.slice(-600) };
     }
   }

@@ -1,0 +1,79 @@
+// One JSON result per command. stdout is the protocol, logs belong to the run directory.
+import { parseArgs } from 'node:util';
+import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, minimize, trimPlan } from './lib/playtest.mjs';
+import { validateInput } from './lib/input-script.mjs';
+
+const usage = {
+  capabilities: '', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
+  branch:'RUN FRAME INPUT.json', minimize:'RUN'
+};
+const version = 1;
+function docs(term) {
+  const key = term.toLowerCase();
+  const headers = read(join(root,'docs/api.json')).headers;
+  const results = headers.flatMap(h=>h.functions.filter(f=>f.name.toLowerCase().includes(key))
+    .map(({name,signature,doc})=>({name,signature,doc,header:h.header})));
+  return {total:results.length,items:results.sort((a,b)=>a.name.length-b.name.length).slice(0,10)};
+}
+let command,dir;
+async function main() {
+  const {positionals,values} = parseArgs({allowPositionals:true,options:{out:{type:'string'},plan:{type:'string'}}});
+  [command='capabilities']=positionals;
+  const args = positionals.slice(1);
+  check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  const needsPlan = ['run','test','build'].includes(command);
+  if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
+  else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
+  check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
+  const [source,frame,changes] = args;
+  check(!values.out || !['capabilities','docs','inspect'].includes(command),'This command has no artifact directory','USAGE');
+  if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
+    plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
+    backend:'native-cpu',configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+  if (command==='docs') return docs(source);
+  if (command==='inspect') return await inspect(resolve(source),Number(frame));
+  const original = needsPlan ? undefined : openRun(resolve(source));
+  const p = original?.plan ?? loadPlan(source);
+  if (command==='minimize') {
+    dir=artifact(values.out);
+    return await minimize(original,dir);
+  }
+  if (command==='diagnose') {
+    const {failure,comparison}=original.report;
+    const at = failure?.frame ?? (comparison && !comparison.match ? comparison.frame : p.frames);
+    dir = artifact(values.out);
+    const cut = trimPlan(p,at);
+    const reproduction = await record(cut,dir,{reference:original,prefix:at});
+    check(reproduction.comparison.match,'Reproduction diverged','DIVERGED',{comparison:reproduction.comparison});
+    const history = read(join(dir,'events.json'));
+    return {failure,comparison,observation:reproduction.last,events:history.events.slice(-32),evicted:history.evicted,
+      inputs:p.input.filter(e=>e.frame<=at).slice(-8)};
+  }
+  let prefix;
+  if (command==='branch') {
+    prefix=Number(frame);
+    check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<p.frames,'Expected a frame before the end of the run');
+    const tail=validateInput(read(changes));
+    check(tail.every((v,i)=>v.frame>prefix && v.frame<=p.frames && (!i || v.frame>tail[i-1].frame)),
+      'Branch events must increase strictly after the prefix and end within the run');
+    p.input=p.input.filter(e=>e.frame<=prefix).concat(tail);
+  }
+  dir = artifact(values.out);
+  let compilation;
+  if (['build','test','verify'].includes(command)) compilation=build(p,dir);
+  if (command==='build') return {compilation};
+  const result=await record(p,dir,{reference:original,prefix,allowChange:command==='verify'});
+  check(!result.comparison || result.comparison.match,'Trace diverged','DIVERGED',{...result,compilation});
+  check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
+  return { ...result,compilation };
+}
+try {
+  const data=await main();
+  console.log(JSON.stringify({version,command,ok:true,dir,...data}));
+} catch (e) {
+  console.log(JSON.stringify({version,command,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));
+  process.exitCode=1;
+}

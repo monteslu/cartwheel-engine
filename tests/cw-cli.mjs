@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
+
+mkdirSync('out',{recursive:true});
+const root=mkdtempSync(resolve('out/cli-'));
+const sample=resolve('tests/playtests/jump.json');
+const cw=resolve('tools/cw.mjs');
+function run(ok,...args) {
+  const r=spawnSync(process.execPath,[cw,...args],{cwd:root,encoding:'utf8',timeout:30000});
+  assert.equal(r.status,ok?0:1,r.stderr+r.stdout);
+  const data=JSON.parse(r.stdout);
+  assert.equal(data.ok,ok);
+  assert.equal(data.version,1);
+  return data;
+}
+function save(file,value) {
+  const path=join(root,file);
+  writeFileSync(path,JSON.stringify(value));
+  return path;
+}
+assert(run(true,'capabilities').commands.branch);
+assert.equal(run(true,'docs','cw_water_river_at').items[0].header,'cartwheel/water.h');
+const good=run(true,'test',sample);
+assert.equal(good.last.state['player.jumps'],1);
+assert.equal(run(true,'inspect',good.dir,168).state['level.ticks'],128);
+assert.equal(run(true,'replay',good.dir).comparison.frames,200);
+assert.equal(run(true,'verify',good.dir).comparison.match,true);
+assert(run(true,'diagnose',good.dir).events.some(e=>e.detail==='ground jump'));
+const bad=run(false,'branch',good.dir,'167',save('tail.json',[]));
+assert.equal(bad.code,'ASSERTION_FAILED');
+assert.equal(bad.comparison.frames,167);
+assert.deepEqual(bad.failure,{field:'player.jumps',frame:168,tick:168,op:'equals',expected:1,actual:0});
+assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
+const reduced=run(true,'minimize',bad.dir);
+assert(reduced.retained>0 && reduced.retained<reduced.initial);
+assert.deepEqual(run(false,'run',reduced.plan).failure,bad.failure);
+assert.equal(run(true,'inspect',reduced.dir,168).state['level.ticks'],128);
+const repaired=run(true,'branch',bad.dir,'167',save('fix.json',[{frame:168,buttons:['south']}]));
+assert.equal(repaired.last.state['player.jumps'],1);
+assert.equal(run(false,'branch',bad.dir,'169','fix.json').code,'INVALID_PLAN');
+const plan={version:1,app:'platformer3d',frames:10,assertions:[{frame:1,through:10,field:'cw.tick',atMost:4}]};
+save('cw.json',plan);
+assert.equal(run(false,'run').failure.frame,5);
+assert.equal(run(false,'run',save('invalid.json',{...plan,assertion:[]})).code,'INVALID_PLAN');
+assert.equal(run(false,'run',save('invalid.json',{...plan,frames:9})).code,'INVALID_PLAN');
+assert.equal(run(false,'build',save('missing.json',{...plan,app:'missing_cw_target'})).code,'BUILD_FAILED');
+assert.match(compilerDiagnostics("main.c:5:14: error: did you mean 'cw_tick'?")[0].suggestion,/cw_tick/);
+writeFileSync(join(good.dir,'trace.jsonl'),'');
+assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
+assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
+console.log('ok   cw build, playback, branching, diagnostics, reduction, assertions and artifact checks');

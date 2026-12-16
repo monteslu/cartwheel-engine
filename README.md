@@ -10,6 +10,10 @@ in a native player and in RetroArch.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
+With a configured native build, run `./cw test tests/playtests/jump.json`.
+The JSON result contains the recording directory. Use `./cw inspect DIR 168`
+to examine a frame or `./cw capabilities` to discover the available commands.
+
 The stack:
 
 - SDL2 for windows, input and audio (wasmcart-sdl2 inside carts).
