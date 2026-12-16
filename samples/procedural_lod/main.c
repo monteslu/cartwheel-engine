@@ -21,6 +21,8 @@
  *              whatever the frame shows; held again from the next): cw__visibility_hold_check must show the casters
  *              the cull hid first (control CW_TEST_VIS_HELD_UNSAFE=1: the map loses them for good)
  *   PL_SHADE   flat: the walls unlit white on black, no ground, no shadows (the silhouette images)
+ *   PL_RIM   after tick 300 cross above the slot so distant wall silhouettes are exposed
+ *   PL_ORTHO  positive view height in metres: fixed side view at PL_BACK metres, all chunks classified
  *   PL_STOP    a tick: the camera stops there (default: never)
  *   PL_SIZE    a tick: the sun's shadow_size changes to 1024 there (a held map of a new size is drawn again: the manager must
  *              keep the casters that frame; control CW_TEST_VIS_HELD_KEY=0)
@@ -34,7 +36,7 @@
  * pl.slod (4: chunks given a shadow level 0..3+), pl.lod_seen / pl.slod_seen (the most chunks at camera levels above 0 /
  * given a shadow level in any frame of the run, and the most given a shadow level above 0: pl.slod_coarse_seen),
  * pl.visible, pl.frustum, pl.occluded, pl.held_culled, pl.held_unculled (this frame), pl.held_total, pl.unculled_total (summed over the run), pl.draws, pl.triangles (three.c's
- * counts of the last frame), pl.proj_scale (pixels a unit at one metre: viewport height / (2 tan(fov / 2))),
+ * counts of the last frame), pl.proj_scale (pixels per unit at one metre, independent of depth for orthographic views),
  * pl.min_err1 (the smallest level-1 error of any chunk, metres). */
 #include <math.h>
 #include <stdlib.h>
@@ -58,7 +60,8 @@ static cw_node world, cam, mgr, walls[2];
 static uint32_t tick;
 static int32_t slodc[4], lod_seen, slod_seen, slod_coarse_seen;
 static int32_t built, chunks, tris[4], drawn_tris, lodc[4], visible, frustum, occluded, held_culled, held_unculled, draws, triangles;
-static float proj_scale, min_err1;
+static float proj_scale, min_err1, peak_px;
+static int32_t peak_level, peak_chunk, peak_wall;
 static bool flat;
 static int hold_runs;
 static int32_t unculled_total, held_total;
@@ -135,6 +138,7 @@ static t3_geometry *wall_geometry(int side) {
 
 static void hold_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
+  proj_scale = 0.5f * (float)ctx->height * fabsf(ctx->proj.e[5]);
   if (!ctx->renderer || !env_i("PL_HOLD", 1) || flat) return;
   int at = env_i("PL_HOLD_AT", -1);
   if (at >= 0) {
@@ -197,12 +201,18 @@ static void build(void) {
   }
   cam = cw_node_new("Camera3D", "Camera");
   cw_node_set(cam, "fov", cw_val_float(FOV));
+  float ortho = env_f("PL_ORTHO", 0);
+  if (ortho > 0) {
+    cw_node_set(cam, "projection", cw_val_enum("ORTHOGONAL"));
+    cw_node_set(cam, "size", cw_val_float(ortho));
+  }
   cw_node_set(cam, "near", cw_val_float(0.1f));
   cw_node_set(cam, "far", cw_val_float(400));
   cw_node_set(cam, "current", cw_val_bool(true));
   cw_node_add_child(world, cam);
   if (env_i("PL_VIS", 1)) {
     mgr = cw_node_new("VisibilityManager", "Vis");
+    if (ortho > 0) cw_node_set(mgr, "frustum_cull", cw_val_bool(false));
     cw_node_set(mgr, "lod", cw_val_bool(env_i("PL_LOD", 1) != 0));
     cw_node_set(mgr, "lod_error_px", cw_val_float(env_f("PL_BUDGET", 1)));
     cw_node_set(mgr, "occlusion_cull", cw_val_bool(env_i("PL_OCC", 0) != 0));
@@ -236,16 +246,46 @@ static void build(void) {
     cw_node_set(n, "cast_shadow", cw_val_bool(!flat));
     cw_mesh3d_set_procedural(n, m);
     t3_release(m);
-    if (chunked && !cw_mesh3d_set_procedural_lod(n, &(cw_procedural_lod_desc){ .chunk_triangles = chunk })) cw_error("procedural_lod: the LOD build was refused");
+    if (chunked) {
+      /* Keep the first two rows of faces on each lip. At grazing angles
+       * even a small change behind the border can open a hole. */
+      int count = (NZ + 1) * (NY + 1);
+      uint8_t *locks = malloc((size_t)count);
+      for (int i = 0; i <= NZ; i++)
+        for (int j = 0; j <= NY; j++) locks[i * (NY + 1) + j] = j <= 2 || j >= NY - 2;
+      cw_procedural_lod_desc desc = { .chunk_triangles = chunk, .vertex_locks = locks, .vertex_lock_count = count };
+      if (!cw_mesh3d_set_procedural_lod(n, &desc)) cw_error("procedural_lod: the LOD build was refused");
+      free(locks);
+    }
     walls[side] = n;
   }
   t3_release(mat);
+  chunks = 0;
+  memset(tris, 0, sizeof tris);
+  min_err1 = 0;
+  for (int s = 0; s < 2; s++) {
+    cw_procedural_lod_info li;
+    chunks += cw_mesh3d_procedural_lod_info(walls[s], &li);
+    for (int l = 0; l < 4; l++) tris[l] += li.tris[l];
+    if (li.chunks && li.min_error[1] > 0) min_err1 = min_err1 > 0 ? fminf(min_err1, li.min_error[1]) : li.min_error[1];
+  }
   built = 1;
 }
 
 static void place_camera(void) {
+  if (env_f("PL_ORTHO", 0) > 0) {
+    cw_node3d_set_position(cam, (t3_vec3){ -env_f("PL_BACK", 40), 12, -70 });
+    cw_node3d_look_at(cam, (t3_vec3){ 0, 12, -70 }, (t3_vec3){ 0, 1, 0 });
+    return;
+  }
   int stop = env_i("PL_STOP", -1);
   uint32_t t = stop >= 0 && tick > (uint32_t)stop ? (uint32_t)stop : tick;
+  if (env_i("PL_RIM", 0) && t > 300) {
+    float x = -12.0f + 2.0f * (float)(t - 300);
+    cw_node3d_set_position(cam, (t3_vec3){ x, 55, 30 });
+    cw_node3d_look_at(cam, (t3_vec3){ 0, 0, -140 }, (t3_vec3){ 0, 1, 0 });
+    return;
+  }
   float z = -0.35f * (float)t, ahead = z - 12.0f;
   t3_vec3 at = { mid_x(z), 1.6f, z };
   cw_node3d_set_position(cam, at);
@@ -260,6 +300,10 @@ static void init(void *u) {
   cw_debug_i32("pl.chunks", &chunks);
   cw_debug_field("pl.tris", tris, CW_DBG_I32, 4);
   cw_debug_i32("pl.drawn_tris", &drawn_tris);
+  cw_debug_f32("pl.peak_px", &peak_px);
+  cw_debug_i32("pl.peak_level", &peak_level);
+  cw_debug_i32("pl.peak_chunk", &peak_chunk);
+  cw_debug_i32("pl.peak_wall", &peak_wall);
   cw_debug_field("pl.lod", lodc, CW_DBG_I32, 4);
   cw_debug_field("pl.slod", slodc, CW_DBG_I32, 4);
   cw_debug_i32("pl.lod_seen", &lod_seen);
@@ -293,18 +337,18 @@ static void fixed(void *u, double dt) {
 static void render(void *u, double alpha) {
   (void)u, (void)alpha;
   if (!built) return;
-  chunks = 0, drawn_tris = 0;
-  memset(tris, 0, sizeof tris);
-  min_err1 = 0;
+  drawn_tris = 0;
   for (int s = 0; s < 2; s++) {
     cw_procedural_lod_info li;
-    chunks += cw_mesh3d_procedural_lod_info(walls[s], &li);
+    cw_mesh3d_procedural_lod_info(walls[s], &li);
     drawn_tris += li.drawn_tris;
-    for (int l = 0; l < 4; l++) tris[l] += li.tris[l];
-    if (li.chunks && li.min_error[1] > 0) min_err1 = min_err1 > 0 ? fminf(min_err1, li.min_error[1]) : li.min_error[1];
   }
   cw_visibility_stats vs;
   cw_visibility_get_stats(tree, &vs);
+  peak_px = vs.lod_peak_px;
+  peak_level = vs.lod_peak_level;
+  peak_chunk = vs.lod_peak_chunk;
+  peak_wall = vs.lod_peak_mesh.id == walls[0].id ? 0 : vs.lod_peak_mesh.id == walls[1].id ? 1 : -1;
   for (int k = 0; k < 4; k++) lodc[k] = vs.lod_counts[k], slodc[k] = vs.shadow_lod_counts[k];
   lod_seen = CW_MAX(lod_seen, lodc[1] + lodc[2] + lodc[3]);
   slod_seen = CW_MAX(slod_seen, slodc[0] + slodc[1] + slodc[2] + slodc[3]);
@@ -315,9 +359,6 @@ static void render(void *u, double alpha) {
   cw_render3d_stats rs;
   cw_render3d_get_stats(tree, &rs);
   draws = rs.draw_calls, triangles = rs.triangles;
-  int w = 0, h = 0;
-  cw_window_size(&w, &h);
-  proj_scale = (float)h / (2 * tanf(FOV * (CW_PI / 360)));
 }
 
 cw_app_desc cw_main(int argc, char **argv) {

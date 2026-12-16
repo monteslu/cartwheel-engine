@@ -318,10 +318,10 @@ static void test_textures(void) {
   cw_texture_info ti;
   CHECK(cw_res_texture_info(t, &ti));
   CHECK(ti.width == 64 && ti.height == 64 && !ti.from_ktx2 && !strcmp(ti.format, "rgba8"));
-  /* GL: GPU-resident, the texels uploaded into its GL object and gone from the CPU. WebGPU: the texels handed to the
-   * texture, which three.c uploads at its first draw (src/resource/texture.c), with no GL object */
-  if (cw_gpu_backend() == CW_GPU_WEBGPU) CHECK(tex && tex->pixels != NULL && tex->_gl == NULL);
-  else CHECK(tex && tex->pixels == NULL && tex->_gl != NULL);
+  /* Both loaders upload at load time and release the CPU pixels once
+   * the backend has taken ownership. No first draw is needed. */
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) CHECK(tex && !tex->pixels && tex->_wgpu && !tex->_gl);
+  else CHECK(tex && !tex->pixels && tex->_gl && !tex->_wgpu);
   cw_res k = cw_res_load("textures/checker_k.png", 0); /* KTX2 inside (its sidecar) */
   CHECK(cw_res_texture_info(k, &ti));
   CHECK(ti.width == 64 && ti.height == 64 && ti.from_ktx2 && ti.levels == 7);
@@ -452,6 +452,35 @@ static void test_instances(void) {
   }
   CHECK(mono && prev == 2);
   FOLD(prev);
+  /* Pan across a wide view without rotating the camera. At the same
+   * depth, moving toward a side edge must not lower mesh detail. */
+  cam->aspect = 2;
+  t3_camera_update_projection_matrix(cam);
+  bool pan = true, resolution = false, edge_detail = false;
+  for (float depth = 4; depth < 2000; depth *= 1.2f) {
+    t3_object_set_position(cam, 0, 1, depth);
+    int middle = cw_gltf_instance_auto_lod(b, cam, 1080, 0.5f);
+    int small = cw_gltf_instance_auto_lod(b, cam, 270, 0.5f);
+    resolution |= small < middle;
+    t3_object_set_position(cam, depth * 0.8f, 1, depth);
+    int edge = cw_gltf_instance_auto_lod(b, cam, 1080, 0.5f);
+    pan &= edge >= middle;
+    edge_detail |= edge > middle;
+  }
+  CHECK(pan);
+  CHECK(edge_detail);
+  CHECK(resolution);
+  t3_camera *ortho = t3_orthographic_camera_new(-2, 2, 2, -2, 0.1f, 5000);
+  t3_object_set_position(ortho, 0, 1, 5);
+  t3_camera_update_projection_matrix(ortho);
+  int close = cw_gltf_instance_auto_lod(b, ortho, 1080, 0.5f);
+  t3_object_set_position(ortho, 0, 1, 1000);
+  CHECK_EQ_INT(cw_gltf_instance_auto_lod(b, ortho, 1080, 0.5f), close);
+  ortho->top = ortho->right = 1000;
+  ortho->bottom = ortho->left = -1000;
+  t3_camera_update_projection_matrix(ortho);
+  CHECK(cw_gltf_instance_auto_lod(b, ortho, 1080, 0.5f) < close);
+  t3_release(ortho);
   /* a crowd: 40 more skinned characters cost no new geometry and no new parse; each has its own skeleton */
   t3_object *crowd[40];
   int shared = 0, own_skeleton = 0;

@@ -3307,6 +3307,7 @@
   {
     "name": "unit-resource",
     "app": "unit_resource",
+    "webgpu": true,
     "frames": 2,
     "minColors": 1,
     "fields": [
@@ -3323,7 +3324,7 @@
     "controlEnv": {
       "CW_TEST_INJECT_FAIL": "1"
     },
-    "note": "resource registry: types, paths, UIDs, refcounts, deferred free, async order, sub-resources, glTF instancing + LODs, reloads; assets packed by cwpack"
+    "note": "resource registry: types, paths, UIDs, refcounts, deferred free, async order, sub-resources, glTF instancing, camera projection and LODs, texture upload ownership, reloads; assets packed by cwpack"
   },
   {
     "name": "unit-stream",
@@ -6386,7 +6387,7 @@
   {
     "name": "procedural-lod",
     "script": "tests/procedural-lod.mjs",
-    "note": "samples/procedural_lod natively on GL and WebGPU, a walk down a slot canyon of procedural walls with every frame captured: cw_mesh3d_set_procedural_lod chunks at level 0 draw the plain mesh's frames (at most 8 pixels of a frame differ: exact depth ties between triangles of different chunks); with the walls white on black, every pixel the LOD changes lies within ceil(lod_error_px) + 1 pixels of the plain mesh's silhouettes at budgets 1 and 3 (a pixel counts when it is past the bound in both of two runs, and not where two runs of the reference differ: a run is not always the same in a few pixels of a frame), with fewer triangles drawn. Control: CW_TEST_PLOD_ERROR_SCALE=0.05 (levels' errors reported 20 times too small) must break the bound"
+    "note": "samples/procedural_lod natively on GL and WebGPU, orthographic dolly and zoom with peak error attribution, a walk down a slot canyon of procedural walls and an elevated pass exposing distant silhouettes: cw_mesh3d_set_procedural_lod chunks at level 0 draw the plain mesh's frames (at most 8 pixels of a frame differ: exact depth ties between triangles of different chunks); with the walls white on black, every pixel the LOD changes lies within ceil(lod_error_px) + 1 pixels of the plain mesh's silhouettes at budgets 1 and 3 (a pixel counts when it is past the bound in both of two runs, and not where two runs of the reference differ: a run is not always the same in a few pixels of a frame), with fewer triangles drawn. Control: CW_TEST_PLOD_ERROR_SCALE=0.05 (levels' errors reported 20 times too small) must break the bound"
   },
   {
     "name": "triangle-cull-cart",

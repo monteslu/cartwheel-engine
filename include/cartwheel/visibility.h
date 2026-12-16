@@ -49,7 +49,11 @@
  *                       (and each chunk of a procedural mesh with
  *                       cw_mesh3d_set_procedural_lod, render3d.h: a record
  *                       a chunk, culled and queried on its own)
- *     lod_error_px      the screen-space error budget (1 pixel)
+ *     lod_error_px      the screen-space error budget (1 pixel). Perspective
+ *                       uses the nearest depth along camera -Z. Orthographic
+ *                       uses view height, independent of distance.
+ *     lod_peak_px       largest estimated pixel error selected for a mesh
+ *                       last frame (read-only, excluding impostors)
  *     impostors         far meshes with `impostor` set draw as octahedral
  *                       impostors (below)
  *     shadow_distance   how far a shadow caster's box is swept along the
@@ -158,6 +162,10 @@ typedef struct cw_visibility_stats {
   int held_casters_culled; /* shadow casters culled under a held shadow map (cull_held_casters) */
   int held_unculled;       /* of those, shown again because the hold was dropped after the cull */
   int shadow_lod_counts[4]; /* shadow casters given a shadow level of their own (shadow_lod FULL or LIGHT) at 0..3+ */
+  float lod_peak_px;      /* largest projected simplification error of selected camera levels, in pixels */
+  cw_node lod_peak_mesh;  /* MeshInstance3D with that error, null if all errors were zero */
+  int lod_peak_chunk;     /* procedural chunk index, -1 for an unchunked mesh when lod_peak_mesh is valid */
+  int lod_peak_level;     /* selected level, for glTF the level of the primitive with that error */
 } cw_visibility_stats;
 /* The last frame's numbers (zero without a VisibilityManager). */
 void cw_visibility_get_stats(cw_tree *t, cw_visibility_stats *out);

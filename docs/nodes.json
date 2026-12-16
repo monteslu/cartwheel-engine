@@ -9894,6 +9894,14 @@
      "doc": "Frames the last query result took."
     },
     {
+     "name": "lod_peak_px",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Largest projected simplification error of selected camera levels in pixels."
+    },
+    {
      "name": "lod_counts",
      "type": "vec4",
      "default": "vec4(0, 0, 0, 0)",

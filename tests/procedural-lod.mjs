@@ -75,15 +75,18 @@ function both(s1, s2) {
 function silhouette(a, b, R, a2) {
   const unstable = new Map(); // frame -> pixels where two runs of the reference differ (a run is not always the same: a few pixels of one frame)
   if (a2) for (const { f, w, h, x, y } of pairs(a, a2)) {
+    if (x.equals(y)) continue;
     const s = new Set();
     for (let i = 0; i < w * h; i++) if ((x[i * 3 + 1] > 127) !== (y[i * 3 + 1] > 127)) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s.add(i + dy * w + dx);
     if (s.size) unstable.set(f, s);
   }
   const shots = (silhouette.shots = {});
   let worstD = 0, over = 0, moved = 0, frames = 0, worstAt = -1;
+  const movedAt = new Set();
   const overAt = new Map(); // "frame:pixel" -> its distance, for each pixel past the bound
   for (const { f, w, h, x, y } of pairs(a, b)) {
     frames++;
+    if (x.equals(y)) continue; // unchanged frames need no distance transform
     const A = new Uint8Array(w * h), B = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) A[i] = x[i * 3 + 1] > 127 ? 1 : 0, B[i] = y[i * 3 + 1] > 127 ? 1 : 0;
     const dist = new Int32Array(w * h).fill(1 << 20);
@@ -112,6 +115,7 @@ function silhouette(a, b, R, a2) {
       if (A[i] === B[i]) continue;
       if (skip && skip.has(i)) continue;
       moved++;
+      if (dist[i] <= R) movedAt.add(`${f}:${i}`);
       const d = dist[i];
       if (d > R) {
         over++;
@@ -122,11 +126,28 @@ function silhouette(a, b, R, a2) {
       if (d > worstD) worstD = d, worstAt = f;
     }
   }
-  return { worstD: worstD >= 1 << 20 ? Infinity : worstD, over, moved, frames, worstAt, overAt };
+  return { worstD: worstD >= 1 << 20 ? Infinity : worstD, over, moved, movedAt, frames, worstAt, overAt };
 }
 
 const WALK = 300; // frames: the camera walks some 100 m down the slot
 for (const gpu of GPUS) {
+  // An orthographic dolly leaves the image scale unchanged. Hold the
+  // classified set fixed to separate zoom from frustum membership.
+  const ortho = (size, back) => run(gpu, 'ortho'+size+'-'+back,
+    { PL_SHADE:'flat', PL_ORTHO:String(size), PL_BACK:String(back), PL_BUDGET:'1' }, 7, 5, 1);
+  const near = ortho(40,40), far = ortho(40,180), zoom = ortho(4,40), wide = ortho(240,40);
+  const dolly = identity(near.dump, far.dump);
+  const levels = run => run.st['pl.lod'];
+  say(dolly.frames > 0 && dolly.worst <= 8 && levels(near).join()===levels(far).join() &&
+      levels(near).reduce((a,b)=>a+b,0)===near.st['pl.chunks'],
+    `${gpu} orthographic dolly: ${levels(near)} vs ${levels(far)}, worst ${dolly.worst} pixels differ`);
+  say(zoom.st['pl.drawn_tris'] > wide.st['pl.drawn_tris'] && levels(wide)[0] < levels(zoom)[0],
+    `${gpu} orthographic zoom: ${levels(zoom)} vs ${levels(wide)}, triangles ${zoom.st['pl.drawn_tris']} vs ${wide.st['pl.drawn_tris']}`);
+  const st = wide.st;
+  say(zoom.st['pl.peak_px']===0 && zoom.st['pl.peak_wall']===-1 && st['pl.peak_px']>0 && st['pl.peak_px']<=1 &&
+      st['pl.peak_level']>0 && st['pl.peak_wall']>=0 && st['pl.peak_chunk']>=0 && st['pl.peak_chunk']<st['pl.chunks'],
+    `${gpu} largest projected error ${st['pl.peak_px']} px on wall ${st['pl.peak_wall']} chunk ${st['pl.peak_chunk']} level ${st['pl.peak_level']}`);
+  for (const r of [near,far,zoom,wide]) rmSync(r.dump,{force:true});
   // 1. chunks alone
   const ref = run(gpu, 'ref', { PL_CHUNKS: '0' }, WALK, 3, 2), chk = run(gpu, 'chk', { PL_CHUNKS: '1', PL_LOD: '0' }, WALK, 3, 2);
   for (const [t, r] of [['ref', ref], ['chk', chk]])
@@ -136,27 +157,31 @@ for (const gpu of GPUS) {
   say(id.frames >= WALK - 4 && id.worst <= 8, `${gpu}: chunks at level 0 draw the plain mesh's frames, ${id.frames} frames at half size: worst ${id.worst} pixels differ (frame ${id.worstAt}; ${id.total} over the walk; only exact depth ties between chunks may)`);
   rmSync(ref.dump, { force: true }), rmSync(chk.dump, { force: true });
   // 2. LOD silhouettes within the bound, full size
-  const FROM = 260, END = 300;
-  const fref = run(gpu, "fref", { PL_CHUNKS: "0", PL_SHADE: "flat" }, END, FROM, 1), fref2 = run(gpu, "fref2", { PL_CHUNKS: "0", PL_SHADE: "flat" }, END, FROM, 1);
+  // The nearby walls can completely cover the coarser levels from the
+  // floor. Keep the full walk and expose distant silhouettes from above.
+  const FROM = 260, END = 312;
+  const fref = run(gpu, "fref", { PL_CHUNKS: "0", PL_RIM: "1", PL_SHADE: "flat" }, END, FROM, 1), fref2 = run(gpu, "fref2", { PL_CHUNKS: "0", PL_RIM: "1", PL_SHADE: "flat" }, END, FROM, 1);
   for (const budget of [1, 3]) {
     const R = Math.ceil(budget) + 1;
-    const env = { PL_CHUNKS: "1", PL_SHADE: "flat", PL_BUDGET: String(budget) };
+    const env = { PL_CHUNKS: "1", PL_RIM: "1", PL_SHADE: "flat", PL_BUDGET: String(budget) };
     const lod = run(gpu, `flod${budget}`, env, END, FROM, 1), lod2 = run(gpu, `flod${budget}b`, env, END, FROM, 1);
     const s = silhouette(fref.dump, lod.dump, R, fref2.dump), shots = silhouette.shots, s2 = silhouette(fref.dump, lod2.dump, R, fref2.dump), bo = both(s, s2);
-    for (const [f, sh] of Object.entries(shots).slice(0, 2)) {
+    for (const [f, sh] of Object.entries(shots).filter(([frame]) => s2.overAt.size && shots[frame].px.some(i => s2.overAt.has(`${frame}:${i}`))).slice(0, 2)) {
+      const repeatedPixels = sh.px.filter(i => s2.overAt.has(`${f}:${i}`));
       const o = new Uint8Array(sh.w * sh.h * 4);
       for (let i = 0; i < sh.w * sh.h; i++) o[i * 4] = sh.x[i * 3 + 1], o[i * 4 + 1] = sh.y[i * 3 + 1], o[i * 4 + 3] = 255;
-      for (const i of sh.px) o[i * 4 + 2] = 255;
+      for (const i of repeatedPixels) o[i * 4 + 2] = 255;
       writePng(join(OUT, `${gpu}-b${budget}-f${f}.png`), sh.w, sh.h, o);
-      console.log(`     over-bound pixels at frame ${f}: ${sh.px.slice(0, 16).map((i) => `${i % sh.w},${(i / sh.w) | 0}`).join(" ")}`);
+      console.log(`     repeatable over-bound pixels at tick ${FROM + Number(f)}: ${repeatedPixels.slice(0, 16).map((i) => `${i % sh.w},${(i / sh.w) | 0}`).join(" ")}`);
     }
     const lods = lod.st['pl.lod'];
     say((budget < 3 || lods[1] + lods[2] + lods[3] > 0) && lod.st['pl.triangles'] < fref.st['pl.triangles'] * 0.85,
       `${gpu} budget ${budget}: chunks at levels 0-3 ${lods}, triangles drawn ${lod.st['pl.triangles']} (plain ${fref.st['pl.triangles']})`);
-    say((budget < 3 || s.moved > 0) && bo.n === 0, `${gpu} budget ${budget} px: ${s.moved} silhouette pixels moved over ${s.frames} frames; past the bound of ${R} px in both runs: ${bo.n} (in one run only: ${s.over}, ${s2.over})`);
+    const repeated = [...s.movedAt].filter(key=>s2.movedAt.has(key)).length;
+    say((budget < 3 || repeated > 0) && bo.n === 0 && s.frames === END-FROM+1, `${gpu} budget ${budget} px: ${repeated} silhouette pixels moved in both runs over ${s.frames} frames; past the bound of ${R} px in both runs: ${bo.n} (in one run only: ${s.over}, ${s2.over})`);
     rmSync(lod.dump, { force: true }), rmSync(lod2.dump, { force: true });
   }
-  const ctl = run(gpu, "fctl", { PL_CHUNKS: '1', PL_SHADE: 'flat', PL_BUDGET: '1', CW_TEST_PLOD_ERROR_SCALE: '0.05' }, END, FROM, 1), ctl2 = run(gpu, "fctl2", { PL_CHUNKS: '1', PL_SHADE: 'flat', PL_BUDGET: '1', CW_TEST_PLOD_ERROR_SCALE: '0.05' }, END, FROM, 1);
+  const ctl = run(gpu, "fctl", { PL_CHUNKS: '1', PL_RIM: '1', PL_SHADE: 'flat', PL_BUDGET: '1', CW_TEST_PLOD_ERROR_SCALE: '0.05' }, END, FROM, 1), ctl2 = run(gpu, "fctl2", { PL_CHUNKS: '1', PL_RIM: '1', PL_SHADE: 'flat', PL_BUDGET: '1', CW_TEST_PLOD_ERROR_SCALE: '0.05' }, END, FROM, 1);
   const c = both(silhouette(fref.dump, ctl.dump, 2, fref2.dump), silhouette(fref.dump, ctl2.dump, 2, fref2.dump));
   say(c.n > 0, `${gpu} control (errors reported 20 times too small) must break the bound: ${c.n} pixels past 2 px in both runs${c.n ? "" : " CONTROL PASSED"}`);
   rmSync(ctl.dump, { force: true }), rmSync(ctl2.dump, { force: true }), rmSync(fref.dump, { force: true }), rmSync(fref2.dump, { force: true });

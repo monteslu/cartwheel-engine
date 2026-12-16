@@ -19,6 +19,7 @@
 #include "gltf_doc.h"
 #include "resource_internal.h"
 #include "three.h"
+#include "visibility/lod_projection.h"
 
 #define PH_B 0xC7
 #define PH_A 0x3A
@@ -897,7 +898,7 @@ int cw_gltf_instance_set_lod(t3_object *instance, int level) {
   return c.tris;
 }
 
-typedef struct { t3_vec3 eye; float k, max_px; bool ortho; int tris; } auto_ctx;
+typedef struct { t3_vec3 eye; cw__lod_projection lens; float max_px; int tris; float peak_px; int peak_level; } auto_ctx;
 static void auto_lod(t3_object *o, void *ctx) {
   auto_ctx *c = ctx;
   if (!is_mesh(o)) return;
@@ -907,17 +908,26 @@ static void auto_lod(t3_object *o, void *ctx) {
   cw_mesh *cm = (cw_mesh *)(uintptr_t)v;
   t3_geometry *g0 = cm->lod[0];
   float scale = t3_mat4_max_scale_on_axis(&o->matrix_world);
-  float d = 1;
-  if (!c->ortho) {
+  float pixels = c->lens.pixels;
+  if (!c->lens.ortho) {
     t3_vec3 ctr = g0->has_bounding_sphere ? t3_vec3_apply_mat4(g0->bounding_sphere.center, &o->matrix_world)
                                           : t3_mat4_get_position(&o->matrix_world);
     float r = g0->has_bounding_sphere ? g0->bounding_sphere.radius * scale : 0;
-    d = t3_vec3_distance(ctr, c->eye) - r; /* the nearest the mesh gets */
-    if (d < 1e-3f) d = 1e-3f;
+    pixels = cw__lod_pixels(&c->lens, ctr.x - c->eye.x, ctr.y - c->eye.y, ctr.z - c->eye.z, r, t3_vec3_distance(ctr, c->eye));
   }
   int pick = 0;
-  for (int l = 1; l < cm->lod_count; l++)
-    if (cm->lod_error[l] * cm->extent * scale / d * c->k <= c->max_px) pick = l;
+  float selected_px = 0;
+  for (int l = 1; l < cm->lod_count; l++) {
+    float px = cm->lod_error[l] * cm->extent * scale * pixels;
+    if (px <= c->max_px) {
+      pick = l;
+      selected_px = px;
+    }
+  }
+  if (selected_px > c->peak_px) {
+    c->peak_px = selected_px;
+    c->peak_level = pick;
+  }
   if (m->geometry != cm->lod[pick]) {
     t3_retain(cm->lod[pick]);
     t3_release(m->geometry);
@@ -928,6 +938,13 @@ static void auto_lod(t3_object *o, void *ctx) {
 
 int cw_gltf_instance_auto_lod(t3_object *instance, const t3_camera *camera, float viewport_height, float max_error_px) {
   if (!instance || !camera) return 0;
+  t3_object_update_world_matrix((void *)camera, true, false);
+  cw__lod_projection lens = cw__lod_lens(camera, viewport_height);
+  return cw__gltf_lod_projected(instance, &lens, t3_mat4_get_position(&camera->base.matrix_world), max_error_px, NULL, NULL);
+}
+
+int cw__gltf_lod_projected(t3_object *instance, const cw__lod_projection *lens, t3_vec3 eye, float max_error_px,
+                           float *peak_px, int *peak_level) {
   ensure_maps();
   /* the instance's world matrices up to date: its parents and itself, then its subtree by the scene update's rule (an
    * object recomputed only when its own transform or its parent's world changed), not a forced multiply of every
@@ -940,13 +957,10 @@ int cw_gltf_instance_auto_lod(t3_object *instance, const t3_camera *camera, floa
     t3_object_update_world_matrix(instance, true, false);
     for (int i = 0; i < instance->child_count; i++) t3_object_update_matrix_world(instance->children[i], true);
   }
-  t3_object_update_world_matrix((void *)camera, true, false);
-  auto_ctx c = { t3_mat4_get_position(&camera->base.matrix_world), 0, max_error_px,
-                 camera->base.type == T3_ORTHOGRAPHIC_CAMERA, 0 };
-  /* pixels per unit at distance 1: projection y scale x half the viewport
-   * (orthographic: the same, with no distance) */
-  c.k = camera->projection_matrix.e[5] * viewport_height * 0.5f;
+  auto_ctx c = { .eye = eye, .lens = *lens, .max_px = max_error_px };
   t3_object_traverse(instance, auto_lod, &c);
+  if (peak_px) *peak_px = c.peak_px;
+  if (peak_level) *peak_level = c.peak_level;
   cw_map_remove(&inst_lod, PKEY(instance)); /* auto, not a fixed level to restore after a reload */
   return c.tris;
 }

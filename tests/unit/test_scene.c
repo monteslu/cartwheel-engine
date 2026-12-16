@@ -632,6 +632,44 @@ static void test_light_energy_range(void) {
   cw_tree_free(t);
 }
 
+static void test_procedural_locks(void) {
+  cw_scene_register_builtin_types();
+  cw_tree *tree = cw_tree_new();
+  cw_node node = cw_node_new("MeshInstance3D", "Pinned");
+  cw_node_add_child(cw_tree_root(tree), node);
+  t3_geometry *g = t3_plane_geometry_new(8, 8, 32, 32);
+  t3_material *mat = t3_mesh_standard_material_new(0xffffff);
+  t3_mesh *mesh = t3_mesh_new(g, mat);
+  CHECK(cw_mesh3d_set_procedural(node, mesh));
+  uint8_t locks[33 * 33] = {0};
+  cw_procedural_lod_desc d = { .chunk_triangles = 512, .vertex_locks = locks, .vertex_lock_count = sizeof locks };
+  cw_procedural_lod_info info;
+  CHECK(cw_mesh3d_set_procedural_lod(node, &d));
+  CHECK(cw_mesh3d_procedural_lod_info(node, &info) > 1);
+  int reduced = info.tris[1];
+  CHECK(reduced < info.tris[0]);
+  memset(locks, 255, sizeof locks / 2);
+  d.normal_weight = 0.5f;
+  CHECK(cw_mesh3d_set_procedural_lod(node, &d));
+  cw_mesh3d_procedural_lod_info(node, &info);
+  CHECK(info.tris[1] > reduced && info.tris[1] < info.tris[0]);
+  memset(locks, 1, sizeof locks);
+  d.normal_weight = 0;
+  CHECK(cw_mesh3d_set_procedural_lod(node, &d));
+  memset(locks, 0, sizeof locks);
+  d.vertex_lock_count--;
+  CHECK(!cw_mesh3d_set_procedural_lod(node, &d));
+  d.vertex_locks = NULL;
+  CHECK(!cw_mesh3d_set_procedural_lod(node, &d));
+  CHECK(cw_mesh3d_procedural_lod_info(node, &info) > 1);
+  CHECK_EQ_INT(info.tris[0], 2048);
+  CHECK_EQ_INT(info.tris[3], info.tris[0]);
+  cw_tree_free(tree);
+  t3_release(mesh);
+  t3_release(mat);
+  t3_release(g);
+}
+
 static void test_procedural_mesh(void) {
   cw_scene_register_builtin_types();
   cw_tree *t=cw_tree_new();
@@ -851,4 +889,5 @@ CW_TEST_SUITE("scene", { "all_types_reflect", test_all_types_reflect }, { "lifec
               { "scene_node_refs", test_scene_node_refs }, { "canvas_passes", test_canvas_passes },
               { "mesh_materials_shared", test_mesh_materials_shared }, { "light_cap_warning", test_light_cap_warning },
               { "light_energy_range", test_light_energy_range }, { "procedural_mesh", test_procedural_mesh },
+              { "procedural_locks", test_procedural_locks },
               { "phase_calls", test_phase_calls }, { "node3d_writes", test_node3d_writes })

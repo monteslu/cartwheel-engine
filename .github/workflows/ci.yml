@@ -66,7 +66,7 @@ jobs:
           ninja -C build/native
       - name: CPU simulation and replay controls
         run: |
-          ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so
+          ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so unit_resource_hot unit_looks_edit
           node tests/simulation.mjs
           node tests/assets.mjs
           node tests/balance.mjs

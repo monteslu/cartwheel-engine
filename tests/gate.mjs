@@ -33,7 +33,7 @@ import { testEnv } from '../tools/lib/wgpu-pin.mjs';
 import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
 import { textFloorProblem, FLOOR_MIN } from '../tools/lib/text-floor.mjs';
 import { exitSafe } from '../tools/lib/node-exit.mjs';
-import { stateDiff, vsGlFields } from '../tools/lib/state-diff.mjs';
+import { stateDiff, vsGlFields, unitFailure } from '../tools/lib/state-diff.mjs';
 exitSafe(); // no process.exit deadlock in this process or any it starts (tools/lib/node-exit.mjs)
 if (process.argv.includes('--cpu')) process.env.CW_TEST_GPU = 'software'; // see the header
 await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
@@ -139,12 +139,14 @@ function missingStates(st) {
   const text = bytes ? String.fromCharCode(...bytes.map((b) => (typeof b === 'number' ? b : parseInt(b, 16))).filter((b) => b)) : String(v);
   return text.split('\n').map((l) => l.trim()).filter(Boolean);
 }
-function checkMissing(problems, app, runs) {
+function checkMissing(problems, g, runs) {
+  const app = g.app;
   checkDropped(problems, app, runs);
   const seen = new Set();
   for (const [h, file] of runs) {
     let st;
     try { st = JSON.parse(readFileSync(file, 'utf8')); } catch { continue; }
+    if (g.expect?.['unit.failed'] === 0 && unitFailure(st)) problems.push(h + ': ' + app + ' ' + unitFailure(st));
     const m = missingStates(st).filter((x) => !seen.has(x));
     if (!m.length) continue;
     m.forEach((x) => seen.add(x));
@@ -295,7 +297,7 @@ async function wgpuGates(list) {
       const refState = JSON.parse(readFileSync(ref.state, 'utf8'));
       if (uniqueColors(refImg) < (g.minColors || 2)) problems.push(`native WebGPU frame has ${uniqueColors(refImg)} colours: not a real picture`);
       if (refState['cw.gpu.api'] !== 2) problems.push(`native run used gpu api ${refState['cw.gpu.api']}, not WebGPU`);
-      checkMissing(problems, g.app, [...results.filter((r) => r.h !== 'wcnative').map((r) => [r.h + ' webgpu', r.state]), ['native gl', glq.state], ...(dual ? [['romdev dual-gl', dq.state]] : [])]);
+      checkMissing(problems, g, [...results.filter((r) => r.h !== 'wcnative').map((r) => [r.h + ' webgpu', r.state]), ['native gl', glq.state], ...(dual ? [['romdev dual-gl', dq.state]] : [])]);
       checkPromptErrors(problems, g, [...results.filter((r) => r.h !== 'wcnative').map((r) => [r.h + ' webgpu', r.state]), ['native gl', glq.state]]);
       checkTextFloor(problems, g, [...results.filter((r) => r.h !== 'wcnative').map((r) => [r.h + ' webgpu', r.state]), ['native gl', glq.state]]);
       for (const [k, v] of Object.entries(g.expect || {}))
@@ -430,7 +432,7 @@ async function romdevGates(list) {
       if (uniqueColors(L.img) < (g.minColors || 2)) problems.push(`romdev ${gpu} frame has ${uniqueColors(L.img)} colours: not a real picture`);
       if (!Object.keys(L.st).length) problems.push(`romdev ${gpu} state is empty`);
       if (gpu === 'webgpu' && L.st['cw.gpu.api'] !== 2) problems.push(`romdev webgpu run used gpu api ${L.st['cw.gpu.api']}, not WebGPU`);
-      checkMissing(problems, g.app, [[`romdev ${gpu}`, q.state]]);
+      checkMissing(problems, g, [[`romdev ${gpu}`, q.state]]);
       checkPromptErrors(problems, g, [[`romdev ${gpu}`, q.state]]);
       checkTextFloor(problems, g, [[`romdev ${gpu}`, q.state]]);
       // glOnlyFields: state the game measures on GL alone (a glReadPixels probe): not expected of, or compared with, WebGPU
@@ -553,7 +555,7 @@ for (const g of gates) {
     const refState = JSON.parse(readFileSync(ref.state, 'utf8'));
     if (uniqueColors(refImg) < (g.minColors || 2)) problems.push(`${ref.h} frame has ${uniqueColors(refImg)} colours: not a real picture`);
     if (!Object.keys(refState).length) problems.push(`${ref.h} state is empty`);
-    checkMissing(problems, g.app, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
+    checkMissing(problems, g, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     checkPromptErrors(problems, g, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     checkTextFloor(problems, g, results.filter((r) => r.h !== 'wcnative').map((r) => [r.h, r.state]));
     for (const [k, v] of Object.entries(g.expect || {}))

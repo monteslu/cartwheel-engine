@@ -79,6 +79,8 @@ typedef struct cw_procedural_lod_desc {
   float max_error;     /* the coarsest error a level may reach, mesh units (0: no limit) */
   float normal_weight; /* how much a level must keep NORMAL (0: positions alone; about 0.5 to 1 keeps shading) */
   float color_weight;  /* how much a level must keep COLOR (0: positions alone) */
+  const uint8_t *vertex_locks; /* optional, nonzero keeps this source vertex at every level */
+  int vertex_lock_count;       /* one byte per POSITION, zero when vertex_locks is NULL */
 } cw_procedural_lod_desc;
 /* Distance LOD for a procedural mesh: coarser triangles far away, within the VisibilityManager's lod_error_px.
  *
@@ -104,7 +106,9 @@ typedef struct cw_procedural_lod_desc {
  * the chunks' vertices are copies (the source's geometry is kept, as is the mesh). The geometry is read once: change it
  * and call this again. Coarser levels move what a far pixel shows a little (the screen-space error is geometric);
  * normal_weight and color_weight keep a level's NORMAL and COLOR (vertex colours, baked light) closer, at the cost of
- * less reduction. Refused (false, nothing changed): a node without a procedural t3_mesh, a mesh of more than one
+ * less reduction. To preserve a lip, seam or attachment, set vertex_locks in source vertex order.
+ * The build reads the mask only during this call and rejects a mismatched vertex_lock_count.
+ * Refused (false, nothing changed): a node without a procedural t3_mesh, a mesh of more than one
  * material, groups, morph targets, a draw range or instanced attributes, a static batch (`batch`) or a LightmapGI
  * STATIC mesh. NULL turns it off (the source mesh drawn again). Opt in: nothing calls it for you. */
 bool cw_mesh3d_set_procedural_lod(cw_node node, const cw_procedural_lod_desc *desc);

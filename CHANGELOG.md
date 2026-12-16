@@ -6,6 +6,20 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.142.0 (2026-12-16)
+
+### Added
+
+- Procedural meshes can pin silhouette edges and attachment points at every detail level with `cw_procedural_lod_desc.vertex_locks`.
+- `cw_visibility_get_stats` identifies the mesh, procedural chunk and level with the largest projected camera LOD error. Read the estimate in pixels from `VisibilityManager.lod_peak_px`.
+- Unit suites expose the first failing function, expression and source line through `unit.first_failure` and `unit.failure_line`. The cross-host gate prints them on failure.
+
+### Fixed
+
+- Native hot reload and code-only edits inherit app include paths, compile definitions and compiler options added after `cw_add_app()`.
+- Orthographic cameras now keep mesh detail stable when moving along the view axis. Perspective LOD uses camera depth for glTF, procedural chunks and regular meshes, accounting for depth changes near the edges of a wide view.
+- The resource gate now runs on WebGPU and checks that texture uploads release CPU pixels while retaining a backend texture.
+
 ## v0.141.0 (2026-12-16)
 
 ### Added

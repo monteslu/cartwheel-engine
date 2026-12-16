@@ -48,6 +48,9 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs and zero-area triangles at each LOD, normals, notices, texture dimensions, color space and size budgets.
 
+[Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
+with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
+
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights with a per-frame probe budget.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)

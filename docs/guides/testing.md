@@ -55,7 +55,7 @@ Send one JSON request per line. The first request starts the paused game. Edit a
 {"rebuild":"programs","steps":1,"expect":{"game.state":0}}
 ```
 
-The driver rebuilds the CMake target incrementally. A failed build returns source locations, a log path and the running module digest. Correct the source and repeat the request. A code-only edit uses the `_edit.so` target and reuses resident shader tables. Use `"rebuild":"programs"` for a complete `_hot.so` swap after regenerating a changed shader table. The driver reports hashes of the loaded module and last full module. Use `reload_scene path.cwscene` to restart a scene from edited text. Use `reload path` on a loaded resource that supports in-place reload. Scene replacement can invalidate pointers to old nodes. Use the game's own transition command if it maintains additional state.
+Native hot reload and code-only edits inherit the app target’s include directories, compile definitions and compile options, including settings added after `cw_add_app()`. The driver rebuilds the CMake target incrementally. A failed build returns source locations, a log path and the running module digest. Correct the source and repeat the request. A code-only edit uses the `_edit.so` target and reuses resident shader tables. Use `"rebuild":"programs"` for a complete `_hot.so` swap after regenerating a changed shader table. The driver reports hashes of the loaded module and last full module. Use `reload_scene path.cwscene` to restart a scene from edited text. Use `reload path` on a loaded resource that supports in-place reload. Scene replacement can invalidate pointers to old nodes. Use the game's own transition command if it maintains additional state.
 
 Use `--render` on a graphics host for visual checks. CPU verification measures a completed tick. To verify visuals capture a rendered frame separately. The driver uses the original executable's adjacent pack or asset directory. Set `CW_ASSETS` or `CW_PAK` explicitly for other locations.
 
@@ -384,7 +384,7 @@ node tools/flash-check.mjs --dir frames/         # a directory of PNG frames, on
 
 ## Unit suites
 
-A unit suite is an app (`tests/unit/test_*.c`) that runs every test in `init` and publishes the counts as debug fields, so the gate compares them across hosts like any other state. `tests/unit/test.h` provides `CHECK(cond)`, `CHECK_EQ_INT(a, b)`, `FOLD(v)` (fold a result that must agree across hosts into `unit.checksum`) and `CW_TEST_SUITE("name", {"case", fn}, ...)`, which defines `cw_main`. Each suite publishes `unit.passed`, `unit.failed`, `unit.checksum` and `unit.done`; a failing check logs `file:line`.
+A unit suite is an app (`tests/unit/test_*.c`) that runs every test in `init` and publishes the counts as debug fields, so the gate compares them across hosts like any other state. `tests/unit/test.h` provides `CHECK(cond)`, `CHECK_EQ_INT(a, b)`, `FOLD(v)` (fold a result that must agree across hosts into `unit.checksum`) and `CW_TEST_SUITE("name", {"case", fn}, ...)`, which defines `cw_main`. Each suite publishes `unit.passed`, `unit.failed`, `unit.checksum` and `unit.done`; a failing check logs `file:line`. The first failure also sets `unit.failure_line` and `unit.first_failure` (function and expression, up to 255 bytes). Gates expecting zero failures print these details even when the host cannot capture the cart’s log.
 
 Add a suite with `cw_add_app(unit_x SOURCES test_x.c)` in `tests/unit/CMakeLists.txt` and a gate:
 

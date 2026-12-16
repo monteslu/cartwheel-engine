@@ -12,11 +12,18 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stateDiff, vsGlFields } from '../tools/lib/state-diff.mjs';
+import { stateDiff, vsGlFields, unitFailure } from '../tools/lib/state-diff.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let fail = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) fail = 1; };
+
+const detail = 'test_instances: pan';
+const failed = { 'unit.failed': 1, 'unit.failure_line': 468, 'unit.first_failure': detail };
+const dump = { ...failed, 'unit.first_failure': Buffer.from(detail).toString('hex').padEnd(512, '0') };
+ok(unitFailure(failed) === 'line 468 in ' + detail && unitFailure(dump) === unitFailure(failed),
+  'unit checks locate the same failing expression in native and cart dumps');
+ok(!unitFailure({ ...failed, 'unit.failed': 0 }), 'no stale diagnostic on a passing suite');
 
 const gl = { 'game.done': 1, 'game.pos': [1, 2, 3], 'host.terrain.bc7_device': 1, 'host.terrain.bc7': 1, 'host.gpu.backend': 4, 'dbg.mailbox': 'x' };
 const webgpu = { 'game.done': 1, 'game.pos': [1, 2, 3], 'host.terrain.bc7_device': 0, 'host.terrain.bc7': 0, 'host.gpu.backend': 2, 'dbg.mailbox': 'y' };

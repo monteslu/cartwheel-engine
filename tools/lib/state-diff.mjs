@@ -10,6 +10,10 @@
 // text up to its first NUL
 const asText = (v) => (typeof v !== 'string' ? v
   : (v.length >= 64 && v.length % 2 === 0 && /^[0-9a-f]*$/.test(v) ? Buffer.from(v, 'hex').toString('latin1') : v).replace(/\0[\s\S]*$/, ''));
+export function unitFailure(st) {
+  const detail = asText(st['unit.first_failure']);
+  return st['unit.failed'] > 0 && detail ? 'line ' + st['unit.failure_line'] + ' in ' + detail : '';
+}
 export function stateDiff(a, b, tol, fields) {
   const diffs = [];
   // the debug channel's mailboxes are transport, not state

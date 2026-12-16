@@ -24,7 +24,7 @@ int r2d_text_visual_bytes(cw_font f, const char *text, const cw_text_style *styl
   do { \
     const char *_a = (a), *_b = (b); \
     if (_a && _b && !strcmp(_a, _b)) cw_test_passed++, cw_test_checksum = cw_hash32(_a, strlen(_a), cw_test_checksum); \
-    else { cw_test_failed++; cw_error("CHECK_STR failed %s:%d: %s = \"%s\", expected \"%s\"", __FILE__, __LINE__, #a, _a ? _a : "(null)", _b); } \
+    else { CW_TEST_FAILURE(#a " == " #b); cw_error("CHECK_STR failed %s:%d: %s = \"%s\", expected \"%s\"", __FILE__, __LINE__, #a, _a ? _a : "(null)", _b); } \
   } while (0)
 
 /* ── plural rules: CLDR's sample numbers (common/supplemental/plurals.xml,

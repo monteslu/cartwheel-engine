@@ -199,6 +199,13 @@ static void build_range(int begin, int end, int worker, void *u) {
         o += is;
       }
     }
+    /* Every chunk has its own vertex numbering. A source vertex can
+     * participate in multiple chunks, so remap the mask for each copy. */
+    unsigned char *locks = NULL;
+    if (c->d.vertex_locks) {
+      locks = cw_alloc((size_t)nv, CW_MEM_RENDER);
+      for (int v = 0; v < nv; v++) locks[v] = c->d.vertex_locks[verts[v]] ? meshopt_SimplifyVertex_Lock : 0;
+    }
     uint32_t *cur = cw_alloc(sizeof(uint32_t) * 3 * (size_t)nt + 4, CW_MEM_RENDER);
     uint32_t *nxt = cw_alloc(sizeof(uint32_t) * 3 * (size_t)nt + 4, CW_MEM_RENDER);
     memcpy(cur, ix, sizeof(uint32_t) * 3 * (size_t)nt);
@@ -210,8 +217,8 @@ static void build_range(int begin, int end, int worker, void *u) {
       size_t target = (size_t)((double)ncur * c->d.ratio) / 3 * 3;
       if (target < 3) break;
       float e = 0;
-      size_t n = na ? meshopt_simplifyWithAttributes(nxt, cur, ncur, p, (size_t)nv, 12, av, sizeof(float) * (size_t)na, weights, (size_t)na,
-                                                     NULL, target, limit - err_sum, opts, &e)
+      size_t n = (na || locks) ? meshopt_simplifyWithAttributes(nxt, cur, ncur, p, (size_t)nv, 12, av, sizeof(float) * (size_t)na, weights, (size_t)na,
+                                                     locks, target, limit - err_sum, opts, &e)
                     : meshopt_simplify(nxt, cur, ncur, p, (size_t)nv, 12, target, limit - err_sum, opts, &e);
       if (!n || n > ncur * 9 / 10) break; /* no real reduction left (the locked edges, or the error limit) */
       e *= c->err_scale;
@@ -226,7 +233,7 @@ static void build_range(int begin, int end, int worker, void *u) {
       memcpy(cur, nxt, sizeof(uint32_t) * n);
       ncur = n;
     }
-    cw_free(cur), cw_free(nxt), cw_free(av), cw_free(p);
+    cw_free(locks), cw_free(cur), cw_free(nxt), cw_free(av), cw_free(p);
   }
 }
 
@@ -244,6 +251,7 @@ cw__plod *cw__plod_build(t3_mesh *src, const cw_procedural_lod_desc *desc) {
   c.nverts = nverts;
   c.pos = (const float *)pa->array;
   c.d = desc ? *desc : (cw_procedural_lod_desc){ 0 };
+  if (c.d.vertex_lock_count != (c.d.vertex_locks ? nverts : 0)) return NULL;
   if (c.d.chunk_triangles <= 0) c.d.chunk_triangles = 8192;
   if (c.d.levels <= 0) c.d.levels = 4;
   c.d.levels = CW_MIN(c.d.levels, PLOD_MAX_LEVELS);

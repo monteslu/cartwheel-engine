@@ -14,18 +14,28 @@
 #include "cartwheel/platform.h"
 
 extern int32_t cw_test_passed, cw_test_failed;
+extern int32_t cw_test_failure_line;
+extern char cw_test_failure[256];
 extern uint32_t cw_test_checksum; /* results that must agree across hosts fold in here */
 
+/* A cart host can inspect this even when it cannot read stderr. */
+#define CW_TEST_FAILURE(expr) \
+  do { \
+    if (!cw_test_failed++) { \
+      cw_test_failure_line = __LINE__; \
+      snprintf(cw_test_failure, sizeof cw_test_failure, "%s: %s", __func__, expr); \
+    } \
+  } while (0)
 #define CHECK(cond) \
   do { \
     if (cond) cw_test_passed++; \
-    else { cw_test_failed++; cw_error("CHECK failed %s:%d: %s", __FILE__, __LINE__, #cond); } \
+    else { CW_TEST_FAILURE(#cond); cw_error("CHECK failed %s:%d: %s", __FILE__, __LINE__, #cond); } \
   } while (0)
 #define CHECK_EQ_INT(a, b) \
   do { \
     long long _a = (long long)(a), _b = (long long)(b); \
     if (_a == _b) cw_test_passed++; \
-    else { cw_test_failed++; cw_error("CHECK_EQ failed %s:%d: %s = %lld, expected %lld", __FILE__, __LINE__, #a, _a, _b); } \
+    else { CW_TEST_FAILURE(#a " == " #b); cw_error("CHECK_EQ failed %s:%d: %s = %lld, expected %lld", __FILE__, __LINE__, #a, _a, _b); } \
   } while (0)
 #define FOLD(v) (cw_test_checksum = cw_hash32(&(v), sizeof(v), cw_test_checksum))
 
@@ -44,6 +54,8 @@ typedef struct { const char *name; cw_test_fn fn; } cw_test_case;
 void cw_test_late(void) __attribute__((weak));
 #define CW_TEST_SUITE(suite_name, ...) \
   int32_t cw_test_passed, cw_test_failed; \
+  int32_t cw_test_failure_line; \
+  char cw_test_failure[256]; \
   uint32_t cw_test_checksum = CW_HASH32_INIT; \
   static const cw_test_case cw__cases[] = { __VA_ARGS__ }; \
   static int32_t cw__done; \
@@ -67,6 +79,8 @@ void cw_test_late(void) __attribute__((weak));
     (void)u; \
     cw_debug_i32("unit.passed", &cw_test_passed); \
     cw_debug_i32("unit.failed", &cw_test_failed); \
+    cw_debug_i32("unit.failure_line", &cw_test_failure_line); \
+    cw_debug_bytes("unit.first_failure", cw_test_failure, sizeof cw_test_failure); \
     cw_debug_u32("unit.checksum", &cw_test_checksum); \
     cw_debug_i32("unit.done", &cw__done); \
     /* read in init on purpose: the control of tests/env-romdev.mjs (a cart must refuse it as an env request) */ \

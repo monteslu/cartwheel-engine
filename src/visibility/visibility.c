@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "cartwheel/debug.h"
+#include "lod_projection.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/profile.h"
@@ -39,7 +40,7 @@ typedef struct vis_manager {
   int queries, query_latency;
   float lod_counts[4], shadow_lod_counts[4];
   int impostors_drawn, impostor_fading, bvh_nodes, rooms_visible;
-  float cull_ms;
+  float cull_ms, lod_peak_px;
 } vis_manager;
 
 enum { SHADOW_LOD_CAMERA, SHADOW_LOD_FULL, SHADOW_LOD_LIGHT };
@@ -84,6 +85,7 @@ typedef struct vrec {
   uint8_t cand, was_cand, drawn, reason;
   uint8_t vdrawn; /* one-pass split screen: the views that drew it this frame (bit k: view k) */
   int lod;
+  float lod_px;
   int slod;       /* the level the shadow maps draw it at this frame (-1: lod's) */
   int slod_set;   /* the level last given to the mesh (-1: none, the camera's) */
   float imp_alpha;
@@ -540,12 +542,13 @@ typedef struct cull_ctx {
   const vis_frustum *f;
   const float *sweep;
   uint8_t *in;
-  float viewport_h, proj_scale, lod_budget;
+  cw__lod_projection lens;
+  float lod_budget;
   bool lod, use_rooms, shadows, keep_casters;
   /* shadow_lod: the mode, LIGHT's budget (texels) and the shadow maps' texels: a single sun map's (world units), a
    * cascaded sun's by view depth, each omni or spot light's per metre from it */
   int shadow_lod;
-  float sh_dir_tex, sh_dir_tol, csm_tol, cam_fwd[3]; /* (world units: the texel bound, the depth compare's) */
+  float sh_dir_tex, sh_dir_tol, csm_tol; /* (world units: the texel bound, the depth compare's) */
   int csm_n, n_local;
   float csm_end[4], csm_tex[4];
   const float *local; /* n_local x { x, y, z, the texel bound a metre, the compare's at 0 m and a metre } */
@@ -579,6 +582,7 @@ static void classify_range(int begin, int end, int worker, void *u) {
     vrec *r = &s->recs.data[i];
     r->cand = 0;
     r->lod = -1;
+    r->lod_px = 0;
     r->imp_alpha = 0;
     if (!r->obj) continue;
     if (c->f && !c->in[i] && !(c->keep_casters && r->cast_shadow)) {
@@ -609,11 +613,11 @@ static void classify_range(int begin, int end, int worker, void *u) {
     /* LOD: the coarsest level whose error stays within the budget */
     int lod = 0;
     if (c->lod && r->lod_levels > 1 && r->kind != CW__MESH_GLTF) {
-      float d = fmaxf(dist - r->radius, 1e-3f);
+      float pixels = cw__lod_pixels(&c->lens, dx, dy, dz, r->radius, dist);
       float budget = c->lod_budget * r->vis->lod_bias;
       for (int l = 1; l < r->lod_levels; l++) {
-        float px = (r->chunk >= 0 ? cw__mesh3d_chunk_lod_error(r->node, r->chunk, l) : cw__mesh3d_lod_error(r->node, l)) * r->scale * c->proj_scale / d;
-        if (px <= budget) lod = l;
+        float px = (r->chunk >= 0 ? cw__mesh3d_chunk_lod_error(r->node, r->chunk, l) : cw__mesh3d_lod_error(r->node, l)) * r->scale * pixels;
+        if (px <= budget) lod = l, r->lod_px = px;
         else break;
       }
     }
@@ -625,8 +629,7 @@ static void classify_range(int begin, int end, int worker, void *u) {
         /* LIGHT: the smallest error any shadow map takes where the mesh is (shadow_allow), the coarsest level within it */
         float lb = r->vis->lod_bias, allow = fminf(c->sh_dir_tex * lb, c->sh_dir_tol);
         if (c->csm_n) {
-          float depth = (r->center[0] - s->cam[0]) * c->cam_fwd[0] + (r->center[1] - s->cam[1]) * c->cam_fwd[1] +
-                        (r->center[2] - s->cam[2]) * c->cam_fwd[2] - r->radius;
+          float depth = cw__lod_depth(&c->lens, dx, dy, dz, r->radius);
           int k = 0;
           while (k < c->csm_n - 1 && depth > c->csm_end[k]) k++;
           allow = fminf(allow, fminf(c->csm_tex[k] * lb, c->csm_tol));
@@ -670,9 +673,6 @@ static float shadow_tol(const t3_light_shadow *sh) {
   return fabsf(sh->bias) * range + fabsf(sh->normal_bias);
 }
 static void shadow_texels(vis_state *s, cw_pass_ctx *ctx, cull_ctx *c, float budget, float **local) {
-  const float *we = ctx->camera->base.matrix_world.e;
-  float fwd[3] = { -we[8], -we[9], -we[10] }, fl = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
-  for (int k = 0; k < 3; k++) c->cam_fwd[k] = fwd[k] / (fl > 0 ? fl : 1);
   c->sh_dir_tex = c->sh_dir_tol = c->csm_tol = 1e30f;
   c->csm_n = 0;
   c->n_local = 0;
@@ -1063,10 +1063,8 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   if (s->have_prev_cam)
     moved = sqrtf((cp.x - s->prev_cam[0]) * (cp.x - s->prev_cam[0]) + (cp.y - s->prev_cam[1]) * (cp.y - s->prev_cam[1]) +
                   (cp.z - s->prev_cam[2]) * (cp.z - s->prev_cam[2]));
-  const float *we = ctx->camera->base.matrix_world.e;
-  float fwd[3] = { -we[8], -we[9], -we[10] };
-  float fl = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
-  for (int k = 0; k < 3; k++) fwd[k] /= fl > 0 ? fl : 1;
+  cw__lod_projection lens = cw__lod_lens(ctx->camera, (float)ctx->height);
+  float fwd[3] = { lens.forward.x, lens.forward.y, lens.forward.z };
   float turn = 0;
   if (s->have_prev_cam) {
     float c = fwd[0] * s->prev_fwd[0] + fwd[1] * s->prev_fwd[1] + fwd[2] * s->prev_fwd[2];
@@ -1191,10 +1189,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
         if (in[i] && r->obj && !r->cast_shadow) in[i] = (uint8_t)cw__vis_box_test(&f, r->bmin, r->bmax, NULL);
       }
   }
-  float fov = ctx->camera->fov > 0 ? ctx->camera->fov : 60;
-  float vh = (float)ctx->height;
-  cc.viewport_h = vh;
-  cc.proj_scale = ctx->camera->base.type == T3_PERSPECTIVE_CAMERA ? vh / (2 * tanf(fov * (CW_PI / 360))) : vh / 2;
+  cc.lens = lens;
   cc.lod_budget = mg->lod_error_px * cw__quality_lod_bias(); /* cartwheel/quality.h: effects detail */
   cc.lod = mg->lod;
   cc.shadow_lod = s->held ? SHADOW_LOD_CAMERA : mg->shadow_lod; /* (a held map draws nothing: levels left as they are) */
@@ -1285,11 +1280,18 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
       }
     }
     if (mg->lod && r->lod_levels > 1) {
+      int peak_level = r->lod;
       if (r->kind == CW__MESH_GLTF) {
-        cw_gltf_instance_auto_lod(r->obj, ctx->camera, (float)ctx->height, mg->lod_error_px * cw__quality_lod_bias() * r->vis->lod_bias);
+        cw__gltf_lod_projected(r->obj, &lens, cp, cc.lod_budget * r->vis->lod_bias, &r->lod_px, &peak_level);
         r->lod = cw_gltf_instance_lod(r->obj);
       } else if (r->chunk >= 0) cw__mesh3d_set_chunk_lod(r->node, r->chunk, r->lod);
       else cw__mesh3d_set_lod(r->node, r->lod);
+      if (r->lod_px > s->stats.lod_peak_px) {
+        s->stats.lod_peak_px = r->lod_px;
+        s->stats.lod_peak_mesh = r->node;
+        s->stats.lod_peak_chunk = r->chunk;
+        s->stats.lod_peak_level = peak_level;
+      }
     } else if (!mg->lod && r->lod_levels > 1 && r->kind != CW__MESH_GLTF) {
       /* lod off: level 0 (a mesh the manager left at a coarser level when lod was turned off is drawn whole again) */
       if (r->chunk >= 0) cw__mesh3d_set_chunk_lod(r->node, r->chunk, 0);
@@ -1754,6 +1756,7 @@ static void restore_exec(cw_pass_ctx *ctx, void *u) {
   m->bvh_nodes = st->bvh_nodes;
   m->rooms_visible = st->rooms_visible;
   m->cull_ms = st->cull_ms;
+  m->lod_peak_px = st->lod_peak_px;
   m->held_casters_culled = st->held_casters_culled;
   m->held_unculled = st->held_unculled;
 }
@@ -1868,6 +1871,7 @@ static const cw_prop mgr_props[] = {
   MS(distance_culled, CW_T_INT, "Past their visibility_range."),
   MS(queries, CW_T_INT, "Occlusion queries issued."),
   MS(query_latency, CW_T_INT, "Frames the last query result took."),
+  MS(lod_peak_px, CW_T_FLOAT, "Largest projected simplification error of selected camera levels in pixels."),
   MS(lod_counts, CW_T_VEC4, "Meshes drawn at LOD 0, 1, 2, 3+."),
   MS(shadow_lod_counts, CW_T_VEC4, "Shadow casters given a shadow level of their own (shadow_lod FULL or LIGHT) at 0, 1, 2, 3+."),
   MS(impostors_drawn, CW_T_INT, "Meshes drawn as impostors only."),
