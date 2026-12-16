@@ -6,6 +6,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.132.0 (2026-12-16)
+
 ### Added
 
 - **Paired benchmark intervals.** The agent scorer reports time, cost and token ratios per accepted task with paired bootstrap intervals. Mixed machines or protocols fail validation.
