@@ -1,0 +1,174 @@
+// Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createInterface } from 'node:readline';
+import { check, executable, root, failureAt } from './playtest.mjs';
+import { nativeInput, validateInput } from './input-script.mjs';
+
+export async function timeline(plan) {
+  const exe=executable(plan);
+  check(process.platform==='linux' && readFileSync(exe).includes('CW_TIMELINE'),
+    'Rebuild with Linux CPU timeline support','UNSUPPORTED');
+  const dir=mkdtempSync(join(tmpdir(),'cw-timeline-')), input=join(dir,'input.txt');
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
+  Object.assign(env,plan.env,{CW_INPUT:input,CW_SEED:String(plan.seed),CW_TIMELINE:'1',
+    CW_SIMULATE:'1',CW_WORKERS:'0',CW_FRAMES:'2147483647',CW_TRACE_FIELDS:plan.fields.join(' '),
+    CW_START_CMDS:plan.commands??'why on',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
+    CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',plan.app,'assets')});
+  writeFileSync(input,nativeInput(plan.input));
+  const child=spawn(exe,[],{env,stdio:['pipe','ignore','pipe','pipe']});
+  let log='',closed=false,busy=false;
+  const exited=new Promise(resolve=>child.once('close',resolve));
+  child.on('error',e=>{ log=e.message; });
+  child.stdin.on('error',e=>{ log=e.message; });
+  child.stderr.on('data',b=>{ log=(log+b).slice(-2048); });
+  const lines=createInterface({input:child.stdio[3],crlfDelay:Infinity})[Symbol.asyncIterator]();
+  const stack=[];
+  async function close() {
+    if (closed) return;
+    closed=true;
+    child.stdin.end();
+    const timer=setTimeout(()=>child.kill('SIGKILL'),1500);
+    try { await exited; } finally { clearTimeout(timer); rmSync(dir,{recursive:true,force:true}); }
+  }
+  async function receive(depth,end,start=end,failure,observe) {
+    const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
+    try {
+      for (let frame=start;frame<=end;frame++) {
+        const {value,done}=await lines.next();
+        check(!done,'Timeline stopped. '+log,'TIMELINE_STOPPED');
+        const row=JSON.parse(value);
+        check(row.depth===depth && row.frame===frame && Number.isSafeInteger(row.tick),
+          'Timeline out of sync','TIMELINE_STOPPED');
+        check(!frame || plan.fields.every(k=>Object.hasOwn(row.state,k)),
+          'Missing timeline fields at '+frame,'MISSING_FIELD',{state:row.state});
+        if (frame) failure ??= failureAt(row,plan.assertions);
+        if (observe) observe(row);
+        if (frame===end) return {...row,failure};
+      }
+    } catch(e) {
+      await close();
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+  const start=await receive(0,0);
+  stack.push({row:start,input:plan.input});
+  async function request({op,frame,input:tail}, observe) {
+    check(!closed && !busy,'Worker is busy or closed','WORKER_UNAVAILABLE');
+    const top=stack.at(-1);
+    if (op==='inspect') return top.row;
+    if (op==='seek') {
+      check(Number.isSafeInteger(frame) && frame>=0 && frame<=plan.frames && tail===undefined,
+        'Seek requires a frame within the recording and no input overrides');
+      // An earlier checkpoint may have different future input. Retain the
+      // current branch's script when seeking, unlike an explicit pop.
+      while (stack.at(-1).row.frame>frame) await request({op:'pop'});
+      const base=stack.at(-1);
+      if (base.row.frame===frame) {
+        base.input=top.input;
+        return base.row;
+      }
+      return request({op:'push',frame,input:top.input.filter(e=>e.frame>base.row.frame && e.frame<=plan.frames)},observe);
+    }
+    if (op==='pop') {
+      check(stack.length>1,'Already at the root');
+      busy=true;
+      try {
+        child.stdin.write('pop\n');
+        stack.pop();
+        return await receive(stack.length-1,stack.at(-1).row.frame,undefined,stack.at(-1).row.failure);
+      } finally { busy=false; }
+    }
+    check(op==='push' && Number.isSafeInteger(frame) && frame>top.row.frame && frame<=plan.frames &&
+      frame<2147483647 && stack.length<=16,'Push requires a later frame in the plan and depth below 16');
+    let script=top.input;
+    if (tail!==undefined) {
+      validateInput(tail);
+      check(tail.every((e,i)=>e.frame>top.row.frame && e.frame<=plan.frames && (!i || e.frame>tail[i-1].frame)),
+        'Use increasing absolute input frames after the current checkpoint');
+      script=script.filter(e=>e.frame<=top.row.frame).concat(tail);
+    }
+    writeFileSync(input,nativeInput(script));
+    busy=true;
+    try {
+      child.stdin.write('push '+frame+'\n');
+      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe);
+      stack.push({row,input:script});
+      return row;
+    } finally { busy=false; }
+  }
+  return {request,close,pid:child.pid};
+}
+
+export async function drive(plan) {
+  const worker=await timeline(plan);
+  try {
+    for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity})) {
+      const start=performance.now();
+      try {
+        const r=await worker.request(JSON.parse(line));
+        if (r.failure) process.exitCode=1;
+        console.log(JSON.stringify({version:1,ok:!r.failure,code:r.failure?'ASSERTION_FAILED':undefined,...r,elapsedMs:performance.now()-start}));
+      } catch(e) {
+        console.log(JSON.stringify({version:1,ok:false,code:e.code??'INVALID_REQUEST',message:e.message}));
+        process.exitCode=1;
+      }
+    }
+  } finally { await worker.close(); }
+}
+
+// Each lane materializes the common prefix once. Never mutate a shared prefix
+// while evaluating alternatives. Emit results by case index, independent of scheduling.
+export async function simulate(plan,cases,jobs,dir) {
+  check(Number.isSafeInteger(jobs) && jobs>0 && jobs<=32,'Use 1..32 workers');
+  const {prefix,tails}=cases;
+  check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<plan.frames &&
+    Array.isArray(tails) && tails.length && tails.length<=10000,'Expected prefix frame and 1..10000 input tails');
+  for (const tail of tails) {
+    nativeInput(validateInput(tail));
+    check(tail.every((e,i)=>e.frame>prefix && e.frame<=plan.frames && (!i || e.frame>tail[i-1].frame)),
+      'Use increasing input frames after the common prefix');
+  }
+  const start=performance.now(), results=new Array(tails.length);
+  let next=0,abort=false,baseline;
+  const lanes=Math.min(jobs,tails.length);
+  const save=(name,value)=>writeFileSync(join(dir,name),JSON.stringify(value,null,2)+'\n');
+  save('plan.json',plan);
+  save('cases.json',cases);
+  async function lane() {
+    let worker;
+    try {
+      worker=await timeline(plan);
+      const history=createHash('sha256');
+      if (prefix) await worker.request({op:'push',frame:prefix},row=>hashRow(history,row));
+      const digest=history.copy().digest('hex');
+      baseline ??= digest;
+      check(baseline===digest,'Workers disagree before the branch','DIVERGED');
+      while (!abort && next<tails.length) {
+        const index=next++, input=tails[index], trace=history.copy();
+        const {frame,tick,state,failure}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
+        results[index]={index,frame,tick,state,failure,hash:trace.digest('hex')};
+        await worker.request({op:'pop'});
+      }
+    } catch(e) {
+      abort=true;
+      throw e;
+    } finally { await worker?.close(); }
+  }
+  const settled=await Promise.allSettled(Array.from({length:lanes},lane));
+  const error=settled.find(r=>r.status==='rejected');
+  if (error) throw error.reason;
+  const failed=results.filter(r=>r.failure);
+  if (failed.length) save('failure.json',{...plan,input:plan.input.filter(e=>e.frame<=prefix).concat(tails[failed[0].index])});
+  const summary={version:1,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],elapsedMs:performance.now()-start,
+    prefix,executedFrames:prefix*lanes+(plan.frames-prefix)*results.length,report:join(dir,'batch.json')};
+  save('batch.json',{...summary,results});
+  return summary;
+}
+
+function hashRow(hash,{frame,tick,state}) {
+  hash.update(JSON.stringify([frame,tick,state])+'\n');
+}

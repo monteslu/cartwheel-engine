@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { loadPlan, record, read } from '../tools/lib/playtest.mjs';
+import { timeline } from '../tools/lib/timeline.mjs';
+import { snapshots } from '../tools/state-trace.mjs';
+
+if (process.platform!=='linux') process.exit(0);
+mkdirSync('out',{recursive:true});
+const dir=mkdtempSync(resolve('out/timeline-'));
+const plan=loadPlan('tests/playtests/jump.json');
+const frames=plan.frames;
+async function reference(p) {
+  const out=mkdtempSync(join(dir,'ref-'));
+  const r=await record(p,out);
+  const hash=createHash('sha256');
+  const rows=[];
+  for await (const row of snapshots(join(out,'trace.jsonl'))) {
+    rows.push(row);
+    hash.update(JSON.stringify([row.frame,row.tick,row.state])+'\n');
+  }
+  return {...r,hash:hash.digest('hex'),rows};
+}
+async function checkStack(p,frames) {
+  const ref=await reference(p);
+  const w=await timeline(p);
+  const saved=[];
+  try {
+    for (const frame of frames) {
+      const row=await w.request({op:'push',frame},({depth,...actual})=>assert.deepEqual(actual,ref.rows[actual.frame-1]));
+      saved.push(row);
+    }
+    while (saved.length>1) {
+      saved.pop();
+      assert.deepEqual(await w.request({op:'pop'}),saved.at(-1));
+    }
+    await w.request({op:'pop'});
+    await assert.rejects(w.request({op:'pop'}),/root/);
+  } finally { await w.close(); }
+  assert(!existsSync('/proc/'+w.pid));
+}
+await checkStack(plan,[39,40,41,46,61,167,168,170,200]);
+await checkStack({...plan,app:'arena_game',frames:160,assertions:[],fields:['ticks','score','coins.xz','player.pos'],
+  input:[{frame:1,keys:['w','d']},{frame:41,keys:['w']},{frame:91,keys:['a']},{frame:151,keys:[]}]},[1,40,41,90,146,147,160]);
+const live=await timeline(plan);
+try {
+  await live.request({op:'push',frame:60});
+  await live.request({op:'push',frame:167});
+  await live.request({op:'push',frame:200,input:[]});
+  assert.equal((await live.request({op:'seek',frame:169})).failure.frame,168);
+  assert.equal((await live.request({op:'seek',frame:120})).state['level.ticks'],80);
+  assert.equal((await live.request({op:'seek',frame:200})).state['player.jumps'],0);
+  await live.request({op:'seek',frame:60});
+  assert.equal((await live.request({op:'seek',frame:200})).state['player.jumps'],0);
+  await assert.rejects(live.request({op:'push',frame:160}),/later frame/);
+} finally { await live.close(); }
+assert(!existsSync('/proc/'+live.pid));
+const tails=[[{frame:168,buttons:['south']}],[],[{frame:169,buttons:['south']}]];
+const baseline=await Promise.all(tails.map(t=>reference({...plan,input:plan.input.filter(e=>e.frame<=167).concat(t)})));
+const file=join(dir,'cases.json');
+writeFileSync(file,JSON.stringify({prefix:167,tails:Array.from({length:36},(_,i)=>tails[i%3])}));
+const child=spawnSync(process.execPath,['tools/cw.mjs','simulate','tests/playtests/jump.json','--cases',file,'--jobs','3'],
+  {encoding:'utf8',timeout:30000});
+assert.equal(child.status,1,child.stderr);
+const result=JSON.parse(child.stdout);
+assert.equal(result.code,'ASSERTION_FAILED',child.stdout);
+assert.equal(result.failed,24);
+assert.equal(result.executedFrames,167*3+36*(frames-167));
+for (const row of read(result.report).results) {
+  const ref=baseline[row.index%3];
+  assert.equal(row.hash,ref.hash);
+  assert.deepEqual(row.failure,ref.failure);
+}
+assert.deepEqual(loadPlan(join(result.dir,'failure.json')).input,plan.input.filter(e=>e.frame<=167));
+console.log('ok   nested rewind and held inputs, 36 parallel branches agree with cold runs',result.elapsedMs,'ms');

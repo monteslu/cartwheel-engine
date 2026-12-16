@@ -145,6 +145,17 @@ static void load(void) {
   current.pad.connected = true;
 }
 
+/* A simulation branch supplies the complete new script, including the same
+ * prefix. Keep device edge history from the checkpoint. Reapplying past
+ * transitions reconstructs held input without replaying text or wheel events. */
+void cw__input_script_reload(void) {
+  free(steps);
+  steps = NULL;
+  nsteps = cursor = 0;
+  loaded = active = false;
+  memset(&current, 0, sizeof current);
+}
+
 /* a test run (CW_FRAMES) sees only scripted input, never the machine's own
  * devices: a gamepad plugged into the build box must not change a golden.
  * Pad 0 present and neutral, as cart test hosts report it. CW_TEST_PADS=1

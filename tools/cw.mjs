@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -20,23 +20,36 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const {positionals,values} = parseArgs({allowPositionals:true,options:{out:{type:'string'},plan:{type:'string'}}});
+  const {positionals,values} = parseArgs({allowPositionals:true,options:{jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
-  const needsPlan = ['run','test','build'].includes(command);
+  const needsPlan = ['run','test','build','timeline','simulate'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
-  check(!values.out || !['capabilities','docs','inspect'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['capabilities','docs','inspect','timeline'].includes(command),'This command has no artifact directory','USAGE');
+  check(command==='simulate' || (!values.jobs && !values.cases),'--jobs and --cases require simulate','USAGE');
   if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
-    backend:'native-cpu',configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+    backend:'native-cpu',timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
   if (command==='docs') return docs(source);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   const original = needsPlan ? undefined : openRun(resolve(source));
   const p = original?.plan ?? loadPlan(source);
+  if (command==='simulate') {
+    check(values.cases,'Specify --cases FILE and optionally --jobs N','USAGE');
+    const cases=read(values.cases);
+    dir=artifact(values.out);
+    const summary=await (await import('./lib/timeline.mjs')).simulate(p,cases,Number(values.jobs??1),dir);
+    check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
+    return summary;
+  }
+  if (command==='timeline') {
+    await (await import('./lib/timeline.mjs')).drive(p);
+    return;
+  }
   if (command==='minimize') {
     dir=artifact(values.out);
     return await minimize(original,dir);
@@ -72,7 +85,7 @@ async function main() {
 }
 try {
   const data=await main();
-  console.log(JSON.stringify({version,command,ok:true,dir,...data}));
+  if (data) console.log(JSON.stringify({version,command,ok:true,dir,...data}));
 } catch (e) {
   console.log(JSON.stringify({version,command,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));
   process.exitCode=1;

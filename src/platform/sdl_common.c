@@ -761,7 +761,8 @@ bool cw__sdl_init(void) {
   cw_debug_command("crisp_ui", "crisp_ui [1|0]: the UI at the picture's resolution (cw_app_desc.ui_min_lines; a no-op unless the app offers it)", cmd_crisp_ui);
   cw_debug_command("touch_primary", "touch_primary [1|0]: the device is touch-first (cw_platform_touch_primary)", cmd_touch_primary);
   if (p->simulation) {
-    if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
+    /* Linux timeline checkpoints require a single thread, including SDL. */
+    if (SDL_Init(SDL_INIT_EVENTS | (getenv("CW_TIMELINE") ? 0 : SDL_INIT_TIMER)) != 0) {
       cw_error("simulation SDL_Init: %s", SDL_GetError());
       return false;
     }

@@ -1,0 +1,8 @@
+{
+  "prefix": 167,
+  "tails": [
+    [{"frame": 168, "buttons": ["south"]}],
+    [{"frame": 168, "buttons": ["south"], "axes": {"ly": -1}}, {"frame": 175}],
+    [{"frame": 168, "buttons": ["south"]}, {"frame": 169}]
+  ]
+}

@@ -79,6 +79,62 @@ divergence. To verify an intentional change run `test` on the updated plan.
 These runs start with isolated save files. Keep external assets and game
 settings fixed when comparing builds. The trace covers only selected fields.
 
+## Rewind a live simulation on Linux
+
+Rebuild the native game before opening a session. A timeline keeps the
+original process and up to 16 nested checkpoints. Each push uses Linux
+copy-on-write memory to keep game globals, input edges, scene and physics
+state together. The parent sleeps while its child plays the new branch.
+Only one process per lane advances. Close standard input to exit.
+
+```sh
+./cw timeline tests/playtests/jump.json
+```
+
+Send these requests one line at a time. Frame zero is the root, before
+game initialization. A push reports the destination state and the first
+failed assertion along the path. Each reply has a version and an ok flag.
+The session remains interactive after an assertion failure and returns
+nonzero on exit if any request failed.
+
+```json
+{"op":"push","frame":167}
+{"op":"push","frame":200}
+{"op":"pop"}
+{"op":"push","frame":200,"input":[]}
+{"op":"seek","frame":168}
+{"op":"inspect"}
+```
+
+The first trip to 200 jumps. Pop returns to the live parent at 167.
+The empty replacement removes the press and the assertion fails at
+168. Seek keeps the current branch's input, drops later checkpoints
+and advances from the nearest saved frame if needed. Request frame
+numbers refer to updates. Read tick separately for games whose physics
+clock differs from the update rate.
+
+For parallel alternatives, provide a common prefix frame and an array
+of replacement tails. Each lane plays the prefix once. The example
+tries three variations of the same jump across two workers.
+
+```sh
+./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2
+```
+
+The report preserves case order and hashes the selected fields for
+every frame, including the shared prefix. It records the first failure
+per case. Run `cw test` on the saved `failure.json` to reproduce the
+first failing case independently. Start with a small worker count.
+The limit is 32 concurrent lanes. Memory grows with pages modified by
+each child. Design for the actual memory budget of the game.
+
+Use these commands for single-threaded, CPU-only games with no external
+side effects. The host disables job workers and the SDL timer thread,
+checks Linux /proc before each fork and refuses a multithreaded process.
+Files, network state and external services do not rewind. Use fresh
+`cw branch` runs for projects that cannot use process snapshots.
+A request times out after 30 seconds.
+
 ## Compare a jump with a missed input
 
 The [recording](repo:tests/platformer3d-input.json) starts the game, moves

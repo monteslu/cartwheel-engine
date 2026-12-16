@@ -14,6 +14,10 @@ With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
 
+On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
+requests for frame checkpoints and rewind. Run a batch with
+`./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
+
 The stack:
 
 - SDL2 for windows, input and audio (wasmcart-sdl2 inside carts).

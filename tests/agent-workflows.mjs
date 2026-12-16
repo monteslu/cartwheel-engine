@@ -15,10 +15,10 @@ function run(status, ...args) {
 const plan = { app: 'platformer3d', start: 40, budget: 12, depth: 3,
   goal: { field: 'player.jumps', atLeast: 1 }, rewards: { 'level.ticks': .01 },
   actions: [{ buttons: ['start'], frames: 50, hold: 4 }, { buttons: ['south'], frames: 50, hold: 4 }] };
-function search(name, options, status) {
+function search(name, options, status, ...flags) {
   const config = out + '/' + name + '.json';
   writeFileSync(config, JSON.stringify({ ...plan, ...options }));
-  run(status, 'tools/explore.mjs', config, out + '/' + name);
+  run(status, 'tools/explore.mjs', config, out + '/' + name, ...flags);
   return JSON.parse(readFileSync(out + '/' + name + '/report.json'));
 }
 const ok = search('jump', {}, 0);
@@ -28,6 +28,13 @@ const blocked = search('forbidden', { avoid: plan.goal }, 1);
 assert.equal(blocked.failure.frame, ok.success.frame);
 assert.equal(blocked.success, undefined);
 assert.ok(JSON.parse(readFileSync(out + '/forbidden/failure.json')).length);
+if (process.platform === 'linux') {
+  for (const [name, opts, code, original] of [['jump-fast', {}, 0, ok], ['blocked-fast', {avoid:plan.goal}, 1, blocked]]) {
+    const fast = search(name, opts, code, '--timeline');
+    for (const key of ['attempts','success','failure']) assert.deepEqual(fast[key], original[key]);
+    assert(fast.reusedFrames > 0);
+  }
+}
 const exhausted = search('budget', { budget: 1 }, 1);
 assert.equal(exhausted.attempts.length, 1);
 assert.equal(exhausted.success, undefined);

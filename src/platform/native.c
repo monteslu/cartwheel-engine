@@ -48,6 +48,12 @@
 
 #if defined(__linux__)
 #include <unistd.h>
+#if !defined(__ANDROID__)
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <signal.h>
+#endif
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #elif defined(_WIN32)
@@ -528,6 +534,60 @@ static void start_cmd(uint64_t frame) {
   }
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+/* The controller keeps one request in flight. A parent waits without
+ * touching the command pipe while its child runs. Process-private memory
+ * (including game globals and allocator state) is copied only on write.
+ * External effects such as file writes cannot be rolled back. */
+void cw__input_script_reload(void);
+
+static bool single_thread(void) {
+  DIR *d = opendir("/proc/self/task");
+  if (!d) return false;
+  int n = 0;
+  struct dirent *e;
+  while ((e = readdir(d))) if (e->d_name[0] != '.') n++;
+  closedir(d);
+  return n == 1;
+}
+
+static void timeline_wait(FILE *reply, cw_platform *p, const char *request) {
+  static unsigned depth;
+  static uint64_t until;
+  for (;;) {
+    char *state = p->frame ? cw_debug_run(request) : NULL;
+    fprintf(reply, "{\"frame\":%llu,\"tick\":%llu,\"depth\":%u,\"state\":%s}\n",
+            (unsigned long long)p->frame, (unsigned long long)p->tick, depth, state ? state : "{}");
+    if (state) cw_free(state);
+    if (p->frame < until) return;
+    if (fflush(reply)) _exit(1);
+    char line[128];
+    if (!fgets(line, sizeof line, stdin)) _exit(0);
+    if (!strcmp(line, "pop\n") && depth) _exit(42);
+    unsigned long long target;
+    if (sscanf(line, "push %llu", &target) != 1 || target <= p->frame || depth >= 16 || !single_thread()) {
+      fprintf(stderr, "timeline: need a later frame, fewer than 16 checkpoints and one thread\n");
+      _exit(1);
+    }
+    fflush(NULL);
+    pid_t parent = getpid(), child = fork();
+    if (child < 0) _exit(1);
+    if (child == 0) {
+      if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent) _exit(1);
+      depth++;
+      cw__input_script_reload();
+      until = target;
+      return;
+    }
+    int status;
+    pid_t result;
+    do { result = waitpid(child, &status, 0); } while (result < 0 && errno == EINTR);
+    if (result < 0 || !WIFEXITED(status)) _exit(1);
+    if (WEXITSTATUS(status) != 42) _exit(WEXITSTATUS(status));
+  }
+}
+#endif
+
 /* before init: the app's save buffer from its file (zeros in a test run) */
 static void save_load(void) {
   cw_platform *p = &cw__plat;
@@ -649,11 +709,26 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
       return 1;
     }
   }
+#if defined(__linux__) && !defined(__ANDROID__)
+  FILE *timeline = NULL;
+  if (getenv("CW_TIMELINE")) {
+    if (!p->simulation || trace || !fields || !*fields || !getenv("CW_INPUT") ||
+        snprintf(request, sizeof request, "fields %s", fields) >= (int)sizeof request ||
+        !single_thread() || !(timeline = fdopen(3, "w"))) {
+      cw_error("timeline requires single-threaded simulation, input, fields and fd 3");
+      return 1;
+    }
+    setvbuf(stdin, NULL, _IONBF, 0);
+  }
+#endif
   Uint64 freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), last_present = t0;
   const char *vd = SDL_GetCurrentVideoDriver();
   bool headless = vd && (!strcmp(vd, "offscreen") || !strcmp(vd, "dummy"));
   bool dumped = false;
   while (!p->quit) {
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (timeline) timeline_wait(timeline, p, request);
+#endif
     double now = fixed_frames > 0 ? (double)p->frame / frame_hz : (double)(SDL_GetPerformanceCounter() - t0) / (double)freq;
     if (cw__native_frame_hook) cw__native_frame_hook();
     start_cmd(p->frame);

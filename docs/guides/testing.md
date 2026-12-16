@@ -481,6 +481,12 @@ done
 | even-more-cartwheel-examples | 987b392 | Jewels scored 90 | 233 | 8 → 4 |
 | cartwheel-boardgames | e00122c | Lampline recorded a decision | 90 | 6 → 5 |
 
+On Linux, append `--timeline` to the exploration command to keep a
+single-threaded worker and reuse matching prefixes during search and
+reduction. The report counts reused frames. Each reduced result must
+still reproduce in a fresh process. See [Playtesting and replay](guide:playtesting)
+for checkpoint constraints and batch simulation.
+
 Use trusted plans only. They select executables, environment variables and
 startup commands. Paths are relative to the working directory. Each action
 supplies a replay event and a duration in frames. A shorter hold releases

@@ -83,12 +83,12 @@ export function build(p,dir) {
   check(r.status === 0,'Could not build '+p.app,'BUILD_FAILED',{log, diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
   return {log,ms:performance.now()-start};
 }
-function executable(p) {
+export function executable(p) {
   const exe = p.exe ?? ['games','samples','tests/unit','editor',''].map(d=>join(p.build,d,p.app)).find(f=>existsSync(f));
   check(exe && existsSync(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
   return exe;
 }
-function failureAt(row,assertions) {
+export function failureAt(row,assertions) {
   for (const a of assertions) {
     if (row.frame < a.frame || row.frame > (a.through ?? a.frame)) continue;
     const op = predicates.find(k=>Object.hasOwn(a,k)), actual = row.state[a.field];
