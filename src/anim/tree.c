@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "cartwheel/debug.h"
 #include "anim_internal.h"
 #include "cartwheel/profile.h"
 #include "cartwheel/scene_file.h"
@@ -433,6 +434,7 @@ static void enter_ex(atree *t, int sm_id, int state, float xfade, bool sync) {
     b->current = state;
     b->next = -1;
   }
+  if (cw_debug_tracing()) cw_debug_note("animation", -1, b->name ? b->name : "state machine", b->states.data[state].name);
   cw_array_push(&t->entered, b->states.data[state].name);
 }
 static void enter(atree *t, int sm_id, int state, float xfade) { enter_ex(t, sm_id, state, xfade, false); }
@@ -483,6 +485,12 @@ static void sm_step(atree *t, int sm_id, double dt) {
     const sm_trans *tr = &b->trans.data[i];
     if (tr->from != b->current || tr->t.advance != CW_ADVANCE_AUTO || !cond_ok(t, tr)) continue;
     if (tr->t.switch_mode == CW_SWITCH_AT_END && !ended) continue;
+    if (cw_debug_tracing()) {
+      char detail[144];
+      snprintf(detail, sizeof detail, "%s -> %s (%s, fade %.3g s)", b->states.data[tr->from].name, b->states.data[tr->to].name,
+               tr->ctext ? tr->ctext : "automatic", tr->t.xfade);
+      cw_debug_note("transition", -1, b->name, detail);
+    }
     enter_ex(t, sm_id, tr->to, tr->t.xfade, tr->t.sync);
     return;
   }
@@ -1007,7 +1015,6 @@ void cw__register_tree_type(void) {
 
 /* ── debug channel ──────────────────────────────────────────────────── */
 
-#include "cartwheel/debug.h"
 
 static void cmd_tree(int argc, const char **argv, cw_reply *r) {
   if (argc < 2) { cw_reply_error(r, "usage: animtree <tree path>"); return; }

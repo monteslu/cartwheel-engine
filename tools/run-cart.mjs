@@ -79,7 +79,7 @@ import { workersOverride } from './lib/workers.mjs';
 import { killTree } from './lib/gpu-guard.mjs';
 import { ROMDEV_URL } from './lib/romdev-url.mjs'; // also counts this run's romdev requests and passes romdev's floodWarning on (romdev-watch.mjs)
 import { wcnativePlayer, wcnativeWgpuPlayer } from './lib/wcnative.mjs';
-await enterGpuSandbox(); // only the test GPU is visible, no desktop (tools/lib/gpu-sandbox.mjs)
+
 // a killed run-cart stops its player too (a wasmcart-run waiting on --shot ran on uncapped as an orphan)
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.once(sig, () => { killTree(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 })[sig]); });
@@ -93,6 +93,10 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
   return acc;
 }, []));
 const host = args.host, app = args.app, frames = +args.frames || 60;
+const simulate = !!args.simulate;
+if (simulate && (host !== 'native' || args.shot || args.gpu || args['warmup-spread']))
+  throw Error('--simulate requires --host native without --shot, --gpu or --warmup-spread');
+if (!simulate) await enterGpuSandbox();
 if (args['end-cmds'] && host !== 'native') { console.error('--end-cmds is a native run'); process.exit(2); }
 // --start-cmds "a;b": debug-channel requests posted at load, request i answered at the
 // start of frame i + 2 on every host (a cart host runs frame 1 on load): how a test
@@ -150,40 +154,10 @@ const cart = args.cart ? resolve(args.cart) : join(PROJ, 'build/cart-wgpu/carts'
 const script = args.input ? JSON.parse(readFileSync(args.input, 'utf8')) : [];
 const OUT = join(PROJ, 'out');
 
-// cw_pad_button bits (native) and wasmcart WC_BTN bits (cart hosts)
-const CW_BITS = { south: 0, east: 1, west: 2, north: 3, back: 4, guide: 5, start: 6, l3: 7, r3: 8, l: 9, r: 10, up: 11, down: 12, left: 13, right: 14 };
-const WC_BITS = { south: 0, east: 1, west: 2, north: 3, l: 4, r: 5, start: 6, back: 7, up: 8, down: 9, left: 10, right: 11, l3: 12, r3: 13, guide: 14 };
-const mask = (names, bits) => (names || []).reduce((m, n) => {
-  if (!(n in bits)) throw new Error(`unknown button ${n}`);
-  return m | (1 << bits[n]);
-}, 0);
-const AX = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
-for (const s of script) if (!(s.frame >= 1)) throw new Error('input frames start at 1');
+import { validateInput, nativeInput, mask, WC_BITS, scancodes, mouseMask, wheelOf } from './lib/input-script.mjs';
+validateInput(script);
 
-// SDL scancodes (USB HID usage ids), the codes wasmcart's keyboard ABI uses
-const KEYS = { return: 40, enter: 40, escape: 41, backspace: 42, tab: 43, space: 44, minus: 45, equals: 46,
-  comma: 54, period: 55, slash: 56, right: 79, left: 80, down: 81, up: 82, lctrl: 224, lshift: 225, lalt: 226,
-  rctrl: 228, rshift: 229, ralt: 230 };
-for (let i = 0; i < 26; i++) KEYS[String.fromCharCode(97 + i)] = 4 + i;
-for (let i = 1; i <= 9; i++) KEYS[String(i)] = 29 + i;
-KEYS['0'] = 39;
-for (let i = 1; i <= 12; i++) KEYS['f' + i] = 57 + i;
-const MOUSE_BITS = { left: 0, right: 1, middle: 2 };
-const scancodes = (keys) => (keys || []).map((k) => {
-  const c = typeof k === 'number' ? k : KEYS[k];
-  if (!(c >= 0 && c < 256)) throw new Error(`unknown key ${k} (names: ${Object.keys(KEYS).join(' ')}, or a scancode < 256)`);
-  return c;
-});
-const mouseMask = (m) => (m && m.buttons ? mask(m.buttons, MOUSE_BITS) : 0);
-const wheelOf = (w) => (w == null ? null : typeof w === 'number' ? { x: 0, y: w } : { x: w.x || 0, y: w.y || 0 });
-for (const s of script) {
-  scancodes(s.keys);
-  for (const t of s.touches || []) if (!(t.id >= 1 && t.id <= 9)) throw new Error('touch ids are 1..9 (pointer slot 0 is the mouse)');
-  for (const p of [s.mouse, ...(s.touches || [])].filter(Boolean))
-    if (!Number.isInteger(p.x) || !Number.isInteger(p.y)) throw new Error('pointer x/y are integer logical pixels');
-}
-
-function result(obj) { console.log(JSON.stringify({ ...obj, gpu, ...(adapterSeen ? { adapter: adapterSeen } : {}) })); }
+function result(obj) { console.log(JSON.stringify({ ...obj, gpu: simulate ? 'none' : gpu, ...(adapterSeen ? { adapter: adapterSeen } : {}) })); }
 let adapterSeen = null;
 
 // a run's own report: draws three.c could not make (render.skipped: a state the
@@ -251,32 +225,24 @@ async function runNative() {
   // WebGPU: no surface at all), and no DISPLAY / WAYLAND_DISPLAY / XAUTHORITY
   // so an attempt to reach the desktop fails loudly. CW_TEST_WINDOW=1 keeps a
   // real window.
-  const gl = pin ? null : glPin();
+  const gl = pin || simulate ? null : glPin();
   if (gl) Object.assign(env, gl.env);
   if (!process.env.CW_TEST_WINDOW) scrubDisplay(env);
   else delete env.SDL_VIDEODRIVER;
   if (args.shot) env.CW_SCREENSHOT = resolve(args.shot);
   if (args.state) env.CW_DEBUG_DUMP = resolve(args.state);
   Object.assign(env, cartEnv); /* --env: the process environment, read from the start */
+  if (simulate) {
+    // Even a stale executable must fail before opening a graphics device.
+    if (!readFileSync(nativeExe).includes('CW_SIMULATE')) throw Error('Rebuild the native executable with simulation support');
+    Object.assign(env, { CW_SIMULATE: '1', SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' });
+    delete env.CW_GPU;
+  }
   if (startCmds.length) env.CW_START_CMDS = startCmds.join(';');
   if (typeof args['end-cmds'] === 'string') env.CW_DEBUG_CMDS = args['end-cmds'];
   if (script.length) {
     const f = join(tempDir(OUT, 'input-'), 'input.txt');
-    // the platform applies an entry at the START of that engine frame (index frame-1)
-    const line = (s) => {
-      const parts = [s.frame - 1, mask(s.buttons, CW_BITS), ...AX.map((a) => (s.axes || {})[a] || 0)];
-      const keys = scancodes(s.keys);
-      if (keys.length) parts.push('k=' + keys.join(','));
-      if (s.mouse) parts.push(`m=${s.mouse.x},${s.mouse.y},${mouseMask(s.mouse)}`);
-      const w = wheelOf(s.wheel);
-      if (w) parts.push(`w=${w.x},${w.y}`);
-      for (const t of s.touches || []) parts.push(`t${t.id}=${t.x},${t.y}`);
-      if (s.text) parts.push('x=' + Buffer.from(s.text, 'utf8').toString('hex'));
-      for (const [k, f] of [['pad2', 'p'], ['pad3', 'p2'], ['pad4', 'p3']])
-        if (s[k]) parts.push(`${f}=${mask(s[k].buttons, CW_BITS)},${(s[k].axes || {}).lx || 0},${(s[k].axes || {}).ly || 0}`);
-      return parts.join(' ');
-    };
-    writeFileSync(f, script.map(line).join('\n') + '\n');
+    writeFileSync(f, nativeInput(script));
     env.CW_INPUT = f;
   }
   // the build links each app's asset dir beside it (<exe>.assets); samples/<app>/assets otherwise

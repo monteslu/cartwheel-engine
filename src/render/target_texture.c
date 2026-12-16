@@ -6,6 +6,7 @@
  * renders half floats, else RGBA8): one fullscreen pass divides the alpha out, decodes the sRGB curve and keeps the
  * alpha, at the end of every 2D pass into the target (cw_r2d_end calls back) and on cw_target_texture3d_refresh.
  * Rows go the way three.c expects for a texture's v (v = 0 at the picture's bottom), whichever renderer drew them. */
+#include "platform/internal.h"
 #include <string.h>
 
 #include "cartwheel/core.h"
@@ -58,6 +59,13 @@ static bool ensure_copy(tt_entry *e) {
   int w = 0, h = 0;
   cw_texture_size(e->target, &w, &h);
   if (w <= 0 || h <= 0) return false;
+  if (cw__plat.simulation) {
+    if (!e->t3) e->t3 = t3_texture_from_gl(0, w, h, 1, false, false);
+    else if (w != e->w || h != e->h) t3_texture_adopt_gl(e->t3, 0, w, h, 1, false);
+    e->w = w;
+    e->h = h;
+    return true;
+  }
   if (e->lin && e->w == w && e->h == h) return true;
   cw_rt *old = e->lin;
   e->lin = cw_rt_new(w, h, cw_pipeline_caps_get()->float_render ? CW_RT_RGBA16F : CW_RT_RGBA8, false);
@@ -111,7 +119,7 @@ static unsigned program(bool flip) {
 }
 
 static void decode(tt_entry *e) {
-  if (!ensure_copy(e)) return;
+  if (!ensure_copy(e) || cw__plat.simulation) return;
   bool flip = !cw__r2d_target_rows_up(e->target);
   unsigned prog = program(flip);
   if (!prog) return;
@@ -172,7 +180,7 @@ static void freed(cw_texture t) {
 }
 
 t3_texture *cw_target_texture3d(cw_texture target) {
-  if (!cw__r2d_target_gl_array(target) && !cw__r2d_target_wgpu_texture(target)) {
+  if (cw__plat.simulation ? !cw_target_rt(target) : (!cw__r2d_target_gl_array(target) && !cw__r2d_target_wgpu_texture(target))) {
     cw_error("cw_target_texture3d: not a live render target (cw_target_create)");
     return NULL;
   }

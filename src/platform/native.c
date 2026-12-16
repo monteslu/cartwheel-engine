@@ -3,6 +3,7 @@
  * Test hooks (environment):
  *   CW_FRAMES=N        run exactly N frames on a fixed 1/60 s clock (CW_FRAME_HZ), then exit
  *                      (the same virtual clock a deterministic cart run uses)
+ *   CW_SIMULATE=1      fixed-clock CPU simulation only, without a window, render callback or presentation
  *   CW_PLAYER_TIMING=1 with CW_FRAMES: not a deterministic run (cw_is_deterministic_run false):
  *                      loads finish when their decode is done, under the millisecond budget, as
  *                      in a player's game, so frame times measure what a player gets
@@ -75,6 +76,7 @@ static void audio_cb(void *user, Uint8 *stream, int len) {
 
 bool cw_audio_open(int rate, cw_audio_fill_fn fill, void *user) {
   cw_platform *p = &cw__plat;
+  if (p->simulation) return false; /* no playback device */
   SDL_AudioSpec want = { 0 }, have;
   want.freq = rate;
   want.format = AUDIO_F32SYS;
@@ -622,12 +624,31 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
     p->deterministic_run = !getenv("CW_PLAYER_TIMING");
     p->app.vsync_off = true;
   }
+  p->simulation = getenv("CW_SIMULATE") && !strcmp(getenv("CW_SIMULATE"), "1");
+  if (p->simulation && (!p->deterministic_run || getenv("CW_SCREENSHOT") || getenv("CW_FRAME_DUMP") ||
+                        (getenv("CW_WARMUP_SPREAD") && atoi(getenv("CW_WARMUP_SPREAD"))))) {
+    cw_error("CW_SIMULATE needs CW_FRAMES > 0, deterministic timing and no capture or spread warm-up");
+    return 1;
+  }
   cw_jobs_init(p->app.workers == 0 ? -1 : p->app.workers < 0 ? 0 : p->app.workers);
-  if (!cw__gpu_select(p->app.gpu, false)) return 1;
+  if (!p->simulation && !cw__gpu_select(p->app.gpu, false)) return 1;
   if (!cw__sdl_init()) return 1;
   cw_plugins_init(); /* the build's runtime plugins register before the app (and its scenes) start */
   save_load(); /* the app's init runs in the first frame (cw__frame) */
   start_cmds_load();
+  /* Record a declared view of gameplay state after update. This uses the
+   * same field serialization as a remote inspector and never reads pixels. */
+  const char *trace_path = getenv("CW_STATE_TRACE"), *fields = getenv("CW_TRACE_FIELDS");
+  FILE *trace = NULL;
+  char request[2048];
+  if (trace_path) {
+    if (fixed_frames <= 0 || !fields || !*fields ||
+        snprintf(request, sizeof request, "fields %s", fields) >= (int)sizeof request ||
+        !(trace = fopen(trace_path, "w"))) {
+      cw_error("CW_STATE_TRACE needs CW_FRAMES, CW_TRACE_FIELDS and a writable path");
+      return 1;
+    }
+  }
   Uint64 freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter(), last_present = t0;
   const char *vd = SDL_GetCurrentVideoDriver();
   bool headless = vd && (!strcmp(vd, "offscreen") || !strcmp(vd, "dummy"));
@@ -637,6 +658,13 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
     if (cw__native_frame_hook) cw__native_frame_hook();
     start_cmd(p->frame);
     cw__frame(now);
+    if (trace) {
+      char *snapshot = cw_debug_run(request);
+      int written = fprintf(trace, "{\"frame\":%llu,\"tick\":%llu,\"state\":%s}\n",
+                            (unsigned long long)p->frame, (unsigned long long)p->tick, snapshot);
+      cw_free(snapshot);
+      if (written < 0) { cw_error("state trace write failed"); return 1; }
+    }
     /* CW_START_PAUSED: the debugger's pause after the first frame, the frame a
      * cart's host runs on load, so play-in-editor starts at tick 1 everywhere */
     if (p->frame == 1 && getenv("CW_START_PAUSED") && atoi(getenv("CW_START_PAUSED"))) cw_debug_pause(true);
@@ -663,6 +691,11 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
       if (shot) write_screenshot(shot);
       p->quit = true;
     }
+    if (p->simulation) {
+      cw__perf_mark(CW_PERF_PRESENT);
+      if (cw_debug_paused() && !cw_debug_steps_left()) SDL_Delay(1);
+      continue;
+    }
     CW_PROFILE_BEGIN("present");
     if (cw_gpu_backend() == CW_GPU_WEBGPU) cw__wgpu_frame_end(true);
     else {
@@ -683,6 +716,7 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
   }
   /* a game that quit by itself (cw_quit) still leaves its state behind */
   if (!dumped && getenv("CW_DEBUG_DUMP")) cw_debug_dump_json(getenv("CW_DEBUG_DUMP"));
+  if (trace && fclose(trace)) { cw_error("state trace close failed"); return 1; }
   if (dump_file) fclose(dump_file), dump_file = NULL;
   cw__shutdown();
   cw_save_commit();

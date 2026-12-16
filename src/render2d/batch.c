@@ -1,5 +1,6 @@
 /* render2d core: module state, passes, canvas layers, the submission stream,
  * the stable sort, batching and drawing. */
+#include "platform/internal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,6 +41,17 @@ static void stream_vao(int i) {
 bool r2d_lazy_init(void) {
   if (R.inited) return true;
   if (R.failed) return false;
+  /* Preserve handles, text measurement and canvas layout without a graphics device. */
+  if (cw__plat.simulation) {
+    cw_pool_init(&R.textures, sizeof(r2d_tex), CW_MEM_RENDER2D);
+    R.atlas_array[0] = R.atlas_array[1] = R.atlas_mip = -1;
+    R.max_layers = 1;
+    r2d_fonts_init();
+    r2d_tilemaps_init();
+    cw_array_push(&R.clips, ((cw_rect){ 0, 0, 0, 0 }));
+    R.inited = true;
+    return true;
+  }
   if (r2d_wg()) { /* WebGPU: pipelines, stream buffers, the dummy normal array */
     if (!r2d_wg_init()) {
       R.failed = true;
@@ -119,7 +131,7 @@ void cw_r2d_shutdown(void) {
   fx_shutdown();
   r2d_textures_shutdown();
   if (r2d_wg()) r2d_wg_shutdown();
-  else {
+  else if (!cw__plat.simulation) {
     r2d_program *ps[] = { &R.sprite_pre, &R.tile_pre, &R.inst, &R.inst_lit, &R.part, &R.part_lit, &R.sprite_mask, &R.tile_mask, &R.sprite_distort, &R.sprite, &R.sprite_lit, &R.tile, &R.tile_lit, &R.light, &R.shadow, &R.composite, &R.blit };
   for (size_t i = 0; i < CW_ARRAY_LEN(ps); i++)
     if (ps[i]->prog) glDeleteProgram(ps[i]->prog);
@@ -960,6 +972,7 @@ static void r2d_end_pass(void) {
   if (!R.inited) return;
   CW_ASSERT(R.in_pass, "cw_r2d_end without cw_r2d_begin");
   R.in_pass = false;
+  if (cw__plat.simulation) return;
   /* layer views as of now (cameras may have moved during submission) */
   for (int l = 0; l < CW_R2D_MAX_LAYERS; l++) R.layer_view[l] = pass_view(l);
   R.stats.vertices += (uint32_t)R.verts.count;

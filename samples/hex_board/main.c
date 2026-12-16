@@ -243,7 +243,8 @@ static void start(int players, void *user) {
     cw_shell_cpu_level lv;
     G.s.cpu[p] = p < players && cw_shell_seat_cpu(p, &lv) ? (int32_t)lv : -1;
   }
-  cw_rng_seed(&G.s.rng, 2026);
+  const char *seed = cw_test_env("HEX_BOARD_SEED");
+  cw_rng_seed(&G.s.rng, seed ? strtoull(seed, NULL, 10) : 2026);
   new_round();
   cw_shell_set_turn(G.s.turn); /* the free pads drive the hot seat whose turn it is */
   G.start_state = G.s;

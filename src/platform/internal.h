@@ -8,6 +8,7 @@
 
 typedef struct cw_platform {
   cw_app_desc app;
+  bool simulation; /* native fixed-clock test without graphics or audio devices */
   SDL_Window *window;
   SDL_GLContext gl;
   int win_w, win_h;      /* logical: the SDL window's size / scale */

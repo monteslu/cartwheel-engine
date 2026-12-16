@@ -2,6 +2,7 @@
  * snapshots, vectors, players, touch controls and rebinding capture.
  * Text bindings live in bindings.c, record/replay in replay.c. */
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cartwheel/core.h"
@@ -13,6 +14,7 @@ cw__input_state cw__in;
 #define I cw__in
 
 static bool debug_registered;
+void cw__debug_action(int seat, const char *action, const char *edge);
 
 int16_t cw__input_quant(float v) {
   if (!(v > 0)) return 0;
@@ -410,6 +412,21 @@ static void track_devices(const cw_raw_input *raw) {
     const cw_pad_state *ps = &raw->pads[p], *pp = &pr->pads[p];
     if (!ps->connected) continue;
     uint32_t down = ps->pressed | (ps->buttons & ~pp->buttons);
+    if (down && cw_debug_tracing()) {
+      char device[24], button[48];
+      snprintf(device, sizeof device, "pad %d", p);
+      for (uint16_t k = 0; k < CW_PAD_BUTTON_COUNT; k++) {
+        if (!(down & (1u << k))) continue;
+        cw_binding_format((cw_binding){ .kind = CW_BIND_PAD_BUTTON, .code = k }, button, sizeof button);
+        bool routed = false;
+        for (int seat = 0; seat < CW_INPUT_MAX_PLAYERS; seat++) {
+          if (!(I.pads[seat] & (1u << p))) continue;
+          cw_debug_note("device", seat, device, button);
+          routed = true;
+        }
+        if (!routed) cw_debug_note("device", -1, device, button);
+      }
+    }
     bool used = down != 0;
     for (int a = 0; a < CW_AXIS_COUNT; a++)
       if (fabsf(ps->axes[a]) > 0.5f && !(fabsf(pp->axes[a]) > 0.5f && pp->connected)) used = true;
@@ -468,9 +485,11 @@ void cw_input_frame_begin(const cw_raw_input *raw) {
     for (int a = 0; a < I.count; a++) {
       const cw__action_def *d = &I.actions[a];
       int16_t q = 0;
+      int binding = -1;
       bool sub = false;
       for (int i = 0; i < d->nbind; i++) {
         int16_t v = eval_binding(p, d->bind[i], raw, &sub);
+        if (v > q || (sub && binding < 0)) binding = i;
         if (v > q) q = v;
       }
       bool held = q > 0 && q >= d->dz_q;
@@ -486,6 +505,10 @@ void cw_input_frame_begin(const cw_raw_input *raw) {
                            (was_pressed && !pressed ? CW__JUST_RELEASED : 0));
       f->raw = sub && !held ? 32767 : q;
       I.frame_held[p][a] = held;
+      if (jp && cw_debug_tracing()) {
+        char buf[96];
+        cw_debug_note("binding", p, d->name, binding < 0 ? "press" : cw_binding_format(d->bind[binding], buf, sizeof buf));
+      }
       if (jp) I.pend_jp[p][a] = true;
       if (pressed && f->raw > I.pend_peak[p][a]) I.pend_peak[p][a] = f->raw;
     }
@@ -542,6 +565,15 @@ void cw__input_tick_close(void) {
   I.stream_hash = cw__snapshot_hash(I.tick, I.count, I.stream_hash);
   if (I.pointer_on || cw__input_replay_pointer()) I.stream_hash = cw__pointer_hash(&I.tick->ptr, I.stream_hash);
   I.stream_ticks++;
+  cw__input_history_tick(I.tick);
+  if (cw_debug_tracing()) {
+    for (int p = 0; p < CW_INPUT_MAX_PLAYERS; p++)
+      for (int a = 0; a < I.count; a++) {
+        const cw__slot *s = &I.tick->s[p][a];
+        if (s->flags & (CW__JUST_PRESSED | CW__JUST_RELEASED))
+          cw__debug_action(p, I.actions[a].name, s->flags & CW__JUST_PRESSED ? "pressed" : "released");
+      }
+  }
   /* the gate control: what the game set left out of the recording (as if a CPU bypassed the input path) */
   if (I.tick_rec) cw__input_record_tick(cw__input_record_skip_set() && I.tick == &I.tick_live ? &I.tick_dev : I.tick);
   I.tick_rec = false;

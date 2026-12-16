@@ -1,6 +1,7 @@
 /* UI input routing: pointer (mouse and touch) to the topmost control with
  * capture during drags, keys and text to the focus owner, keyboard and
  * gamepad navigation, popups, tooltips; the module's frame hook. */
+#include <stdio.h>
 #include "platform/hooks.h"
 #include "ui_internal.h"
 #include "cartwheel/debug.h"
@@ -19,6 +20,7 @@ enum { SC_TAB = 43, SC_RETURN = 40, SC_ESCAPE = 41, SC_SPACE = 44, SC_RIGHT = 79
        SC_RALT = 230, SC_RGUI = 231 };
 
 static void frame_hook(double dt);
+static void cmd_hit(int argc, const char **argv, cw_reply *r);
 static void event_hook(const cw_event *e);
 
 /* UI units -> canvas units. The window pass's canvas is logical (r2d scales
@@ -34,6 +36,7 @@ void ui_init_once(void) {
   if (UI.text_scale <= 0) UI.text_scale = 1;
   ui_l10n_listen();
   ui_a11y_init();
+  cw_debug_command("ui_hit", "ui_hit X Y [path]: receiver and optional intended control in UI coordinates", cmd_hit);
   static const cw__ui_hooks hooks = { frame_hook, event_hook };
   cw__platform_hook_ui(&hooks);
   static const char *names[6] = { "ui_up", "ui_down", "ui_left", "ui_right", "ui_accept", "ui_cancel" };
@@ -190,12 +193,24 @@ static cw_node hit_all(ui_tree_state *s, cw_vec2 p, int *popup_index) {
 
 /* ── delivery ───────────────────────────────────────────────────────── */
 
+static void route_note(cw_node n, const cw_ui_event *e, const char *result) {
+  if (!cw_debug_tracing() || e->type == CW_UI_MOUSE_MOVE || e->type == CW_UI_TEXT) return;
+  char path[144] = "", detail[144];
+  if (cw_node_valid(n)) cw_node_path(n, (cw_node){0}, path, sizeof path);
+  if (e->type == CW_UI_KEY) snprintf(detail, sizeof detail, "key %d %s", e->key, result);
+  else if (e->type == CW_UI_NAV) snprintf(detail, sizeof detail, "nav %d %s", e->nav, result);
+  else snprintf(detail, sizeof detail, "pointer %d at %.1f,%.1f %s", (int)e->type, (double)e->global.x, (double)e->global.y, result);
+  cw_debug_note("ui", -1, path, detail);
+}
+
 static bool call_input(cw_node n, cw_ui_event *e) {
   cw_control *c = CTL(n);
   if (!c || !c->_vt->input) return false;
   cw_rect g = cw_control_global_rect(n);
   e->pos = (cw_vec2){ e->global.x - g.x, e->global.y - g.y };
-  return c->_vt->input(n, cw_node_data_t(n, c->_vt->input_t), e);
+  bool handled = c->_vt->input(n, cw_node_data_t(n, c->_vt->input_t), e);
+  route_note(n, e, handled ? "handled" : "passed");
+  return handled;
 }
 
 /* bubbles pointer events while the filter is PASS; returns consumed */
@@ -205,7 +220,10 @@ static bool deliver_pointer(cw_node target, cw_ui_event *e) {
     cw_control *c = CTL(n);
     if (!c) return false;
     if (call_input(n, e)) return true;
-    if (c->mouse_filter == CW_MOUSE_STOP) return true;
+    if (c->mouse_filter == CW_MOUSE_STOP) {
+      route_note(n, e, "stopped by mouse filter");
+      return true;
+    }
     n = ui_parent_control(n);
   }
   return false;
@@ -250,6 +268,11 @@ static void set_focus(ui_tree_state *s, cw_node n) {
   if (s->focus.id == n.id) return;
   cw_node old = s->focus;
   s->focus = n;
+  if (cw_debug_tracing()) {
+    char path[144] = "";
+    if (cw_node_valid(n)) cw_node_path(n, (cw_node){0}, path, sizeof path);
+    cw_debug_note("focus", -1, path, *path ? "acquired" : "cleared");
+  }
   if (cw_node_valid(old)) {
     cw_control *oc = CTL(old);
     if (oc) {
@@ -663,7 +686,11 @@ static void pointer_frame(ui_tree_state *s, const cw_raw_input *raw) {
           }
         if (pi < 0 && m >= 0) consumed = true;
       }
-      if (consumed) continue;
+      if (consumed) {
+        route_note(under, &e, "consumed by popup");
+        continue;
+      }
+      if (!cw_node_valid(under)) route_note(under, &e, "missed all controls");
       cw_node t = under;
       if (pi < 0 && top_modal(s) >= 0) t = (cw_node){ 0 };
       if (cw_node_valid(t)) {
@@ -841,4 +868,42 @@ void cw_ui_layout(cw_tree *t) {
 static void frame_hook(double dt) {
   cw_tree *t = cw_current_tree();
   if (t) cw_ui_process(t, dt);
+}
+
+static void reply_path(cw_reply *r, cw_node n) {
+  if (!cw_node_valid(n)) { cw_reply_raw(r, "null"); return; }
+  char path[256];
+  cw_node_path(n, (cw_node){0}, path, sizeof path);
+  cw_reply_str(r, path);
+}
+
+static void cmd_hit(int argc, const char **argv, cw_reply *r) {
+  ui_tree_state *s = cur();
+  cw_vec2 point;
+  if (!s || argc < 3 || sscanf(argv[1], "%f", &point.x) != 1 || sscanf(argv[2], "%f", &point.y) != 1) {
+    cw_reply_error(r, "ui_hit X Y [control path] needs a UI tree and coordinates");
+    return;
+  }
+  ui_roots_refresh(s);
+  cw_node target = hit_all(s, point, NULL);
+  cw_reply_raw(r, "{\"hit\":");
+  reply_path(r, target);
+  cw_reply_raw(r, ",\"capture\":");
+  reply_path(r, s->capture);
+  cw_reply_raw(r, ",\"focus\":");
+  reply_path(r, s->focus);
+  cw_reply_printf(r, ",\"modal\":%s", top_modal(s) >= 0 ? "true" : "false");
+  if (argc > 3) {
+    cw_node n = cw_node_get(cw_tree_root(cw_current_tree()), argv[3]);
+    if (!cw_node_valid(n) || !CTL(n)) cw_reply_raw(r, ",\"control\":null");
+    else {
+      cw_rect b = cw_control_global_rect(n);
+      cw_reply_raw(r, ",\"control\":");
+      reply_path(r, n);
+      cw_reply_printf(r, ",\"visible\":%s,\"disabled\":%s,\"bounds\":[%g,%g,%g,%g],\"inside\":%s",
+                      cw_control_visible_in_tree(n) ? "true" : "false", is_disabled(n) ? "true" : "false",
+                      b.x, b.y, b.w, b.h, point.x >= b.x && point.x < b.x+b.w && point.y >= b.y && point.y < b.y+b.h ? "true" : "false");
+    }
+  }
+  cw_reply_raw(r, "}");
 }

@@ -687,8 +687,13 @@ static void dev_fill(void *user, float *out, int frames) {
 }
 static void test_device_close(void) {
   static int tag;
-  cw_audio_open(48000, dev_fill, &tag);
-  CHECK(cw__plat.audio_fill == dev_fill);
+  bool opened = cw_audio_open(48000, dev_fill, &tag);
+  if (cw__plat.simulation) {
+    CHECK(!opened);
+    CHECK(cw__plat.audio_fill == NULL && cw__plat.audio_user == NULL);
+  } else {
+    CHECK(cw__plat.audio_fill == dev_fill);
+  }
   cw_audio_close();
   CHECK(cw__plat.audio_fill == NULL && cw__plat.audio_user == NULL);
 }

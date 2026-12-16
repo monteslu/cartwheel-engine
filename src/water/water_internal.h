@@ -74,6 +74,7 @@ typedef struct water3d {
   bool underwater;
   /* runtime (cleared on destroy from here on) */
   t3_mesh *mesh;
+  struct cw_river *river;
   t3_material *mat;
   t3_render_target *refl, *refr;
   t3_camera *vcam;
@@ -202,5 +203,18 @@ void cw__water_sharp_free(water3d *d);
 /* buoyancy.c */
 void cw__register_buoyancy_type(void);
 int cw__buoyancy_count(cw_tree *t);
+
+
+void cw__river_destroy(water3d *d);
+void cw__river_step(water3d *d, double dt);
+void cw__river_waves(const water3d *d, cw_waves *w);
+void cw__river_filter_surface(water3d *d);
+void cw__river_velocity(const water3d *d, float x, float z, float *v);
+void cw__river_mask(water3d *d, const float *mask, int nx, int nz);
+void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz);
+uint16_t cw__water_half(float f);
+t3_texture *cw__river_floor(water3d *d);
+t3_texture *cw__river_flow(water3d *d);
+float cw__river_mud(const water3d *d);
 
 #endif

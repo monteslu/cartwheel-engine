@@ -79,6 +79,25 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
   /* "perf N": the last N frames only (default: all since the reset, up to the ring) */
   unsigned n = P.n < RING ? P.n : RING;
   if (argc > 1 && atoi(argv[1]) > 0 && (unsigned)atoi(argv[1]) < n) n = (unsigned)atoi(argv[1]);
+  /* The biggest measured contributor, with its thread time to distinguish
+   * CPU work from waits. Exclude the inclusive total from the ranking. */
+  if (argc > 1 && !strcmp(argv[1], "slow")) {
+    if (argc > 2 && atoi(argv[2]) > 0 && (unsigned)atoi(argv[2]) < n) n = (unsigned)atoi(argv[2]);
+    if (!n) { cw_reply_error(r, "no completed frames"); return; }
+    int top = 0;
+    double sums[PH_FRAME] = { 0 }, cpu = 0, total = 0;
+    for (unsigned i = 0; i < n; i++) {
+      unsigned index = (P.n - 1 - i) % RING;
+      total += P.ring[PH_FRAME][index];
+      for (int k = 0; k < PH_FRAME; k++) sums[k] += P.ring[k][index];
+    }
+    for (int k = 1; k < PH_FRAME; k++) if (sums[k] > sums[top]) top = k;
+    for (unsigned i = 0; i < n; i++) cpu += P.cring[top][(P.n - 1 - i) % RING];
+    cw_reply_printf(r, "{\"frames\":%u,\"phase\":\"%s\",\"phase_ms\":%.4f,\"frame_ms\":%.4f", n, ph_names[top], sums[top]/n, total/n);
+    if (cpu >= 0) cw_reply_printf(r, ",\"main_thread_ms\":%.4f", cpu/n);
+    cw_reply_raw(r, "}");
+    return;
+  }
   cw_reply_printf(r, "{\"frames\":%u", n);
   static float tmp[RING];
   for (int k = 0; k < PH_COUNT; k++) {
@@ -121,7 +140,7 @@ void cw__perf_mark(int k) {
 void cw__perf_frame_begin(void) {
   if (!P.registered) {
     P.registered = true;
-    cw_debug_command("perf", "perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
+    cw_debug_command("perf", "perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
   }
   double now = cw__perf_now_ms(), cnow = thread_cpu_ms();
   if (P.last_start > 0) {

@@ -20,6 +20,7 @@
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/gl.h"
+#include "platform/internal.h"
 #include "cartwheel/jobs.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/vfs.h"
@@ -439,6 +440,7 @@ static bool shot_wait(cw_reply *r, void *state) {
 }
 
 static void cmd_screenshot(int argc, const char **argv, cw_reply *r) {
+  if (cw__plat.simulation) { cw_reply_error(r, "no pixels in simulation mode"); return; }
   uint32_t mask = parse_layers(argc > 1 ? argv[1] : "all");
   if (!mask) {
     cw_reply_error(r, "screenshot layers are world, ui, debug or all, joined with + (e.g. screenshot world+ui 2), not '%s'", argv[1]);
@@ -507,11 +509,79 @@ void cw__vfs_register_commands(void); /* core/vfs.c */
 void cw__debug_cmd_fields(int argc, const char **argv, cw_reply *r); /* debug/fields.c */
 
 static void cmd_env(int argc, const char **argv, cw_reply *r);
+/* A bounded, main-thread event history. Each record describes an observed
+ * boundary. A handled UI event alone cannot prove that gameplay ignored it. */
+enum { HISTORY = 256 };
+typedef struct {
+  uint64_t frame, tick;
+  int seat;
+  char kind[24], subject[144], detail[144];
+} debug_event;
+static debug_event history[HISTORY];
+static uint64_t event_count;
+static bool tracing;
+
+bool cw_debug_tracing(void) { return tracing; }
+
+static void note(uint64_t tick, const char *kind, int seat, const char *subject, const char *detail) {
+  if (!tracing) return;
+  debug_event *e = &history[event_count++ % HISTORY];
+  e->frame = cw_frame_index();
+  e->tick = tick;
+  e->seat = seat;
+  snprintf(e->kind, sizeof e->kind, "%s", kind ? kind : "");
+  snprintf(e->subject, sizeof e->subject, "%s", subject ? subject : "");
+  snprintf(e->detail, sizeof e->detail, "%s", detail ? detail : "");
+}
+
+void cw_debug_note(const char *kind, int seat, const char *subject, const char *detail) {
+  note(cw_tick_index(), kind, seat, subject, detail);
+}
+
+/* Input snapshots close after the platform increments the tick counter. */
+void cw__debug_action(int seat, const char *action, const char *edge) {
+  uint64_t tick = cw_tick_index();
+  note(tick ? tick - 1 : 0, "action", seat, action, edge);
+}
+
+static void cmd_why(int argc, const char **argv, cw_reply *r) {
+  const char *op = argc > 1 ? argv[1] : "recent";
+  if (!strcmp(op, "on") || !strcmp(op, "off") || !strcmp(op, "clear")) {
+    if (strcmp(op, "clear")) tracing = !strcmp(op, "on");
+    if (strcmp(op, "off")) event_count = 0;
+    cw_reply_printf(r, "{\"tracing\":%s}", tracing ? "true" : "false");
+    return;
+  }
+  if (strcmp(op, "recent")) { cw_reply_error(r, "why on|off|clear|recent [1..64] [kind]"); return; }
+  char *end = NULL;
+  long limit = argc > 2 ? strtol(argv[2], &end, 10) : 12;
+  if (limit < 1 || limit > 64 || (end && *end)) { cw_reply_error(r, "expected 1..64 events"); return; }
+  uint64_t start = event_count > HISTORY ? event_count - HISTORY : 0;
+  uint64_t ids[64];
+  int n = 0;
+  for (uint64_t i = event_count; i > start && n < limit; i--)
+    if (argc <= 3 || !strcmp(argv[3], history[(i - 1) % HISTORY].kind)) ids[n++] = i - 1;
+  cw_reply_printf(r, "{\"tracing\":%s,\"evicted\":%llu,\"events\":[", tracing ? "true" : "false", (unsigned long long)start);
+  for (int i = n - 1; i >= 0; i--) {
+    const debug_event *e = &history[ids[i] % HISTORY];
+    cw_reply_printf(r, "%s{\"id\":%llu,\"frame\":%llu,\"tick\":%llu,\"seat\":%d,\"kind\":", i == n - 1 ? "" : ",",
+                    (unsigned long long)ids[i], (unsigned long long)e->frame, (unsigned long long)e->tick, e->seat);
+    cw_reply_str(r, e->kind);
+    cw_reply_raw(r, ",\"subject\":");
+    cw_reply_str(r, e->subject);
+    cw_reply_raw(r, ",\"detail\":");
+    cw_reply_str(r, e->detail);
+    cw_reply_raw(r, "}");
+  }
+  cw_reply_raw(r, "]}");
+}
+
 static void ensure_builtins(void) {
   static bool builtin;
   if (builtin) return;
   builtin = true;
   command_default("help", "help [command]: list commands (or one) with usage", cmd_help);
+  command_default("why", "why on|off|clear|recent [1..64] [kind]: inspect input, UI, physics, animation and game decisions", cmd_why);
   command_default("stats", "stats: frame, tick, memory per tag, job counts", cmd_stats);
   command_default("status", "status: frame, tick, the debugger's pause and steps left (and the tree's state in scene apps)", cmd_status);
   command_default("pause", "pause [1|0]: the debugger's pause: freeze the whole simulation (frames still render, "

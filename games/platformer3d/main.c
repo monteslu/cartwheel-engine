@@ -36,7 +36,11 @@
 #include "cartwheel/quality.h"
 #include "game.h"
 
+#ifdef CW_HOT_MODULE
+game *platform_game;
+#else
 game G;
+#endif
 
 /* ── autopilot: the gate's input script compiled in ───────────────── */
 
@@ -68,7 +72,7 @@ static const char *const SFX_FILES[SFX_COUNT] = {
   "audio/gem.wav", "audio/hurt.wav", "audio/checkpoint.wav", "audio/goal.wav", "audio/bump.wav",
 };
 #define MAX_LOOPS 16
-static struct {
+typedef struct {
   bool on;
   cw_bus music_bus, sfx_bus, world_bus;
   cw_res sfx_res[SFX_COUNT], whir_res, portal_res, music_res;
@@ -77,7 +81,42 @@ static struct {
   const char *music_path;
   struct { cw_node node; cw_voice voice; } loops[MAX_LOOPS];
   int loop_count;
-} A;
+} audio_state;
+
+#define MAX_FREES 64
+typedef struct pending_free {
+  cw_node node;
+  int32_t at; /* tick */
+} pending_free;
+#ifdef CW_HOT_MODULE
+typedef struct {
+  game gameplay;
+  audio_state audio;
+  pending_free queue[MAX_FREES];
+  int queued;
+  cw_font ui, title;
+} live_state;
+static live_state *live;
+unsigned cw_hot_schema(void);
+unsigned cw_hot_schema(void) { return 1; } /* bump on incompatible state changes */
+void *cw_hot_attach(void *previous);
+void *cw_hot_attach(void *previous) {
+  static live_state initial;
+  live = previous ? previous : &initial;
+  platform_game = &live->gameplay;
+  return live;
+}
+#define A (live->audio)
+#define frees (live->queue)
+#define free_count (live->queued)
+#define font_ui (live->ui)
+#define font_title (live->title)
+#else
+static audio_state A;
+static pending_free frees[MAX_FREES];
+static int free_count;
+static cw_font font_ui, font_title;
+#endif
 
 static cw_voice_3d space_at(t3_vec3 p, float ref) {
   return (cw_voice_3d){ .position = p, .model = CW_ATTEN_INVERSE, .ref_distance = ref, .max_distance = 80, .rolloff = 1.2f };
@@ -160,13 +199,6 @@ static void audio_tick(void) {
 
 /* ── deferred frees ─────────────────────────────────────────────────── */
 
-#define MAX_FREES 64
-typedef struct pending_free {
-  cw_node node;
-  int32_t at; /* tick */
-} pending_free;
-static pending_free frees[MAX_FREES];
-static int free_count;
 void game_free_later(cw_node n, int ticks) {
   if (free_count < MAX_FREES) frees[free_count++] = (pending_free){ n, G.ticks + ticks };
 }
@@ -253,7 +285,6 @@ static void cmd_level(int argc, const char **argv, cw_reply *r) {
 
 /* ── the app ────────────────────────────────────────────────────────── */
 
-static cw_font font_ui, font_title;
 
 static void init(void *u) {
   (void)u;

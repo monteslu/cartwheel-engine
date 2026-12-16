@@ -391,6 +391,7 @@ cw_add_app(fog_shafts_split SOURCES fog_shafts/main.c ASSETS ${CMAKE_CURRENT_SOU
 target_compile_definitions(fog_shafts_split PRIVATE FOG_SHAFTS_SPLIT=1)
 # water: Gerstner waves with planar reflection and refraction, and bodies floating on them (Buoyancy3D)
 cw_add_app(water_boat SOURCES water_boat/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_boat/assets)
+cw_add_app(river_canyon SOURCES river_canyon/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/river_canyon/assets)
 cw_add_app(water_shore SOURCES water_shore/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_shore/assets)
 cw_add_app(water_ripples SOURCES water_ripples/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_ripples/assets)
 cw_add_app(water_see_through SOURCES water_see_through/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/water_see_through/assets)

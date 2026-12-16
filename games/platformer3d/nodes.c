@@ -20,6 +20,7 @@
  * (method="collect" / "hurt" / "reach" / "finish"), resolved by name in
  * game_resolve_method. Only cartwheel/math.h transcendentals are used:
  * everything here feeds the simulation. */
+#include "cartwheel/debug.h"
 #include <string.h>
 
 #include "game.h"
@@ -186,6 +187,7 @@ static void hero_fixed(cw_node n, void *d, double dtd) {
     vel.y = h->jump_speed;
     h->coyote = h->buffer = 0;
     h->jump_cut = false;
+    cw_debug_note("decision", 0, "jump", on_floor ? "ground jump" : "coyote jump");
     G.jumps++;
     game_sfx(SFX_JUMP, NULL);
     squash(model, v3(0.8f, 1.25f, 0.8f));
@@ -194,9 +196,12 @@ static void hero_fixed(cw_node n, void *d, double dtd) {
     h->air_jumps--;
     h->buffer = 0;
     h->jump_cut = false;
+    cw_debug_note("decision", 0, "jump", "air jump");
     G.double_jumps++;
     game_sfx(SFX_DOUBLE_JUMP, NULL);
     squash(model, v3(0.75f, 1.3f, 0.75f));
+  } else if (jump_pressed) {
+    cw_debug_note("decision", 0, "jump", h->air_jumps <= 0 ? "buffered: no air jumps left" : "buffered: dash active");
   }
   /* releasing jump early cuts the rise: tap = hop, hold = full jump */
   if (!jump_held && vel.y > 0 && !h->jump_cut && !on_floor) {

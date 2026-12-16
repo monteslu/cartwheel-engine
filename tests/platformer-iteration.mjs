@@ -1,0 +1,52 @@
+// Recompile one gameplay translation unit while holding the scene and input state.
+import { launch } from '../tools/lib/channel.mjs';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
+
+const count = Number(process.argv[2] || 30);
+assert(Number.isSafeInteger(count) && count >= 2);
+const build = resolve('build/native');
+const entry = JSON.parse(readFileSync(join(build,'compile_commands.json')))
+  .find(e => e.command.includes('/platformer3d_edit.dir/') && e.file.endsWith('/platformer3d/main.c'));
+const [cc,...flags] = entry.command.split(' -o ')[0].split(/\s+/);
+const original = readFileSync(entry.file,'utf8');
+const out = resolve('out/iteration');
+mkdirSync(out,{recursive:true});
+const tmp = mkdtempSync(join(out,'platform-'));
+const source = join(tmp,'main.c'), module = join(tmp,'platformer.so');
+const binary = join(build,'games/platformer3d');
+const samples = [];
+let app;
+try {
+  app = await launch(join(build,'cwhot'),[binary+'_hot.so'],{ CW_SIMULATE:'1', CW_START_PAUSED:'1',
+    CW_FRAMES:'2000000', CW_WORKERS:'0', CW_PAK:binary+'.cwpak', CW_HOT_MANUAL:'1' });
+  const state = () => app.call('fields cw.tick level.ticks');
+  await app.call('step 1');
+  let prev = await state();
+  for (let i=0; i<count; i++) {
+    const delta = 1 + i % 2;
+    const begin = performance.now();
+    writeFileSync(source,original.replace('G.level_ticks++;','G.level_ticks += '+delta+';'));
+    execFileSync(cc,[...flags, '-I'+dirname(entry.file), '-shared',source,
+      join(build,'games/CMakeFiles/platformer3d_edit.dir/platformer3d/nodes.c.o'),'-o',module]);
+    const compiled = performance.now();
+    const reload = await app.call('hot_code '+module);
+    assert.equal(reload.generation,i+1);
+    await app.call('step 1');
+    const next = await state();
+    assert.equal(next['cw.tick'],prev['cw.tick']+1);
+    assert.equal(next['level.ticks'],prev['level.ticks']+delta);
+    samples.push({compileMs:compiled-begin,loadMs:reload.load_ms,elapsedMs:performance.now()-begin});
+    prev = next;
+  }
+  const times = samples.map(s => s.elapsedMs).sort((a,b)=>a-b);
+  const summary = {count, p50:times[Math.ceil(.5*count)-1],p95:times[Math.ceil(.95*count)-1]};
+  writeFileSync(join(out,'platformer.json'),JSON.stringify({...summary,samples},null,2)+'\n');
+  console.log(summary);
+  assert(summary.p95 < 1000);
+} finally {
+  if (app) { app.child.kill('SIGTERM'); await app.close(); }
+  rmSync(tmp,{recursive:true,force:true});
+}

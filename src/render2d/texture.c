@@ -1,5 +1,6 @@
 /* render2d textures: GL_TEXTURE_2D_ARRAY atlases with runtime packing,
  * standalone arrays, render targets, normal-map mirrors. */
+#include "platform/internal.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -130,6 +131,7 @@ int r2d_array_new(int w, int h, int layers, bool nearest, bool repeat, bool atla
   a->layers = layers;
   a->hdr = R.next_array_hdr;
   a->levels = R.next_array_levels > 1 ? R.next_array_levels : 1;
+  if (cw__plat.simulation) return idx;
   if (r2d_wg())
     a->wtex = a->hdr ? r2d_wg_tex_new_hdr(w, h, layers) : a->levels > 1 ? r2d_wg_tex_new_levels(w, h, layers, a->levels) : r2d_wg_tex_new(w, h, layers);
   else a->tex = make_array_tex_lv(w, h, layers, nearest, repeat, a->hdr, a->levels);
@@ -164,7 +166,7 @@ void r2d_array_free(int i) {
     r2d_wg_tex_release(a->wtex);
     r2d_wg_tex_release(a->wntex);
     r2d_wg_tex_release(a->wmtex);
-  } else {
+  } else if (!cw__plat.simulation) {
     glDeleteTextures(1, &a->tex);
     if (a->normal_tex) glDeleteTextures(1, &a->normal_tex);
     if (a->mat_tex) glDeleteTextures(1, &a->mat_tex);
@@ -398,6 +400,11 @@ cw_texture cw_texture_from_pixels(int w, int h, const uint8_t *rgba, const cw_te
   t->h = h;
   t->filter = d.filter;
   t->premultiplied = d.premultiplied;
+  if (cw__plat.simulation) {
+    t->array = (uint16_t)r2d_array_new(w, h, 1, d.filter == CW_FILTER_NEAREST, d.repeat, !standalone);
+    t->opaque = mostly_opaque(w, h, rgba);
+    return (cw_texture){ id };
+  }
   int ma, mpage, mx, my;
   if (d.mipmaps && d.filter == CW_FILTER_LINEAR && !d.standalone && !d.repeat && mip_place(w, h, &ma, &mpage, &mx, &my)) {
     t->array = (uint16_t)ma;
@@ -455,6 +462,7 @@ void cw_texture_update(cw_texture h, const uint8_t *rgba) {
   r2d_tex *t = r2d_tex_get(h);
   if (!t || t->target) return;
   t->opaque = mostly_opaque(t->w, t->h, rgba);
+  if (cw__plat.simulation) return;
   uint8_t *pm = premultiply_copy(t->w, t->h, rgba, t->premultiplied);
   upload_whole(t, pm);
   cw_free(pm);
@@ -473,6 +481,7 @@ bool cw_texture_set_normal_map(cw_texture h, const uint8_t *rgba) {
     cw_error("cw_texture_set_normal_map: only atlas textures take normal maps (this one is standalone or a target)");
     return false;
   }
+  if (cw__plat.simulation) return true;
   if (r2d_wg() && !a->wntex) {
     a->wntex = r2d_wg_tex_new(a->w, a->h, a->layers);
     r2d_wg_tex_fill(a->wntex, 0, a->layers, NO_NORMAL);
@@ -510,6 +519,7 @@ bool cw_texture_set_material_map(cw_texture h, const uint8_t *rgba) {
     cw_error("cw_texture_set_material_map: only atlas textures take material maps (this one is standalone or a target)");
     return false;
   }
+  if (cw__plat.simulation) return true;
   if (r2d_wg() && !a->wmtex) {
     a->wmtex = r2d_wg_tex_new(a->w, a->h, a->layers);
     r2d_wg_tex_fill(a->wmtex, 0, a->layers, NO_MATERIAL);
@@ -604,7 +614,7 @@ void cw_texture_destroy(cw_texture h) {
   r2d_tex *t = r2d_tex_get(h);
   if (!t) return;
   if (t->target && cw__r2d_target_freed_hook) cw__r2d_target_freed_hook(h);
-  if (!R.arrays.data[t->array].atlas) r2d_array_free(t->array);
+  if (cw__plat.simulation || !R.arrays.data[t->array].atlas) r2d_array_free(t->array);
   target_free_gl(t);
   cw_pool_release(&R.textures, h.id);
 }
@@ -613,6 +623,7 @@ static void target_alloc(r2d_tex *t, bool depth) {
   R.next_array_hdr = t->hdr;
   t->array = (uint16_t)r2d_array_new(t->w, t->h, 1, t->filter == CW_FILTER_NEAREST, false, false);
   R.next_array_hdr = false;
+  if (cw__plat.simulation) return;
   if (r2d_wg()) { /* WebGPU: the array is the target; a depth-stencil texture beside it; starts transparent */
     r2d_wg_tex_fill(R.arrays.data[t->array].wtex, 0, 1, CLEAR0);
     if (depth) t->wdepth = r2d_wg_depth_new(t->w, t->h);

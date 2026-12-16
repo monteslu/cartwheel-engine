@@ -188,6 +188,13 @@ function(cw_add_app name)
     set_target_properties(${name}_hot PROPERTIES PREFIX "" EXCLUDE_FROM_ALL ON)
     target_include_directories(${name}_hot PRIVATE ${CW_HOT_INCLUDES})
     target_compile_definitions(${name}_hot PRIVATE CW_HOT_MODULE=1)
+    # Code-only swaps reuse the resident module's shader tables. Keep the
+    # compile settings in sync even for projects extending the hot target.
+    add_library(${name}_edit MODULE ${A_SOURCES})
+    set_target_properties(${name}_edit PROPERTIES PREFIX "" EXCLUDE_FROM_ALL ON)
+    target_include_directories(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,COMPILE_DEFINITIONS>)
+    target_compile_options(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,COMPILE_OPTIONS>)
     # its program tables, which cwhot registers (cmake/programs.cmake)
     get_target_property(_pgen ${name} CW_PROGRAMS_GEN)
     if(_pgen)

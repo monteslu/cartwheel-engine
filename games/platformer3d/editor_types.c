@@ -7,7 +7,12 @@
  * links main.c instead of this file. */
 #include "game.h"
 
+#ifdef CW_HOT_MODULE
+static game editor_game;
+game *platform_game = &editor_game;
+#else
 game G;
+#endif
 
 void game_hurt(void) {}
 void game_sfx(sfx_id id, const t3_vec3 *at) { (void)id, (void)at; }
