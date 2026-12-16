@@ -71,6 +71,7 @@ jobs:
           node tests/assets.mjs
           node tests/balance.mjs
           node tests/cw-cli.mjs
+          node tests/cw-project.mjs
           node tests/timeline.mjs
           node tests/agent-workflows.mjs
           node tools/bench-relay.mjs 2 8

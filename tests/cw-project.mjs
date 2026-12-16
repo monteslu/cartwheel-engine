@@ -1,0 +1,73 @@
+// CPU-only. --full builds standalone template projects and cross exports.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { parsePlan } from '../tools/lib/playtest.mjs';
+
+const dir=mkdtempSync(join(tmpdir(),'cw-project-'));
+const cli=resolve('tools/cw.mjs');
+function run(ok,...args) {
+  const r=spawnSync(process.execPath,[cli,...args],{cwd:dir,encoding:'utf8',timeout:600000});
+  assert.equal(r.status,ok?0:1,r.stderr+r.stdout);
+  const result=JSON.parse(r.stdout);
+  assert.equal(result.ok,ok);
+  return result;
+}
+function save(file,data) {writeFileSync(file,JSON.stringify(data));}
+try {
+  const {templates}=run(true,'capabilities');
+  assert.equal(templates.length,4);
+  for (const template of templates) {
+    const path='game-'+template;
+    const created=run(true,'new',path,'--template',template);
+    const settings=join(created.project,'project.cwproj'),before=readFileSync(settings,'utf8');
+    const plan=JSON.parse(readFileSync(created.plan));
+    assert.equal(parsePlan({...plan},created.project).project,created.project);
+    assert(before.includes('app = '+created.app+'\n'));
+    assert.equal(run(false,'new',path).code,'PROJECT_EXISTS');
+    assert.equal(run(false,'package',path,'--preset','missing','--out',path+'-invalid').code,'INVALID_PRESET');
+    if (process.argv.includes('--full')) {
+      const suite=join(created.project,'tests/playtests');
+      mkdirSync(suite,{recursive:true});
+      const extra={...plan,project:'../..',frames:4,input:[],assertions:[{field:'game.ticks',frame:4,equals:4}]};
+      save(join(suite,'short.json'),extra);
+      const verified=run(true,'verify',path,'--all','--out',path+'-verified');
+      assert.equal(verified.trials.length,2);
+      assert(verified.trials.every(t=>t.match));
+      assert.equal(readFileSync(settings,'utf8'),before);
+      if (template==='empty_2d') {
+        extra.assertions[0].equals=3;
+        save(join(suite,'short.json'),extra);
+        const bad=run(false,'verify',path,'--all','--out',path+'-failed');
+        assert.equal(bad.trials[1].failure.actual,4);
+      }
+      if (template==='platformer_3d') {
+        appendFileSync(settings,'export.web.platform = web\n');
+        const out=path+'-export';
+        const packaged=run(true,'package',path,'--all','--version','1.2.3','--out',out);
+        assert.equal(packaged.results.length,3);
+        assert.equal(run(true,'verify',out).verified,packaged.files);
+        assert.equal(run(true,'publish',out,'--repo','example/game','--tag','v1.2.3','--dry-run').files.length,4);
+      }
+    }
+  }
+  assert.equal(run(false,'new','other','--template','unknown').code,'USAGE');
+  assert.equal(run(false,'new','other','--app','bad/app').code,'USAGE');
+  const name='packages/cart/demo-1.0.0.wasc',target=join(dir,name);
+  mkdirSync(join(dir,'packages/cart'),{recursive:true});
+  writeFileSync(target,'fixture');
+  const entry={name,bytes:7,executable:false,sha256:createHash('sha256').update('fixture').digest('hex')};
+  save(join(dir,'packages.json'),{version:1,app:'demo',results:[{preset:'cart',ok:true,version:'1.0.0',files:[name]}],entries:[entry]});
+  assert.equal(run(true,'verify','.').verified,1);
+  const dry=['publish','.','--repo','example/demo','--dry-run','--tag'];
+  assert.equal(run(true,...dry,'v1.0.0').files[0].sha256,entry.sha256);
+  assert.equal(run(false,...dry,'v1.0.1').code,'VERSION_MISMATCH');
+  appendFileSync(target,'changed');
+  assert.equal(run(false,...dry,'v1.0.0').code,'ARTIFACT_CHANGED');
+  rmSync(target);
+  assert.equal(run(false,'verify','.').code,'ARTIFACT_CHANGED');
+  console.log('ok   project templates, package receipts, dry-run release checks and tamper controls');
+} finally { rmSync(dir,{recursive:true,force:true}); }

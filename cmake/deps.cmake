@@ -39,9 +39,16 @@ elseif(CW_SDL2_FROM_SOURCE)
   endif()
   if(NOT _sdl_have STREQUAL _sdl_want)
     file(REMOVE_RECURSE ${_sdl_src})
-    file(COPY ${DEPS}/sdl2/ DESTINATION ${_sdl_src})
+    # Only stamp a completely patched build copy. A dependency may already
+    # carry the patches and a stamp from a previous export.
+    file(COPY ${DEPS}/sdl2/ DESTINATION ${_sdl_src} PATTERN ".cw-stamp" EXCLUDE)
     foreach(_p ${_sdl_patches})
-      execute_process(COMMAND patch -s -p1 -i ${_p} WORKING_DIRECTORY ${_sdl_src} RESULT_VARIABLE _r)
+      execute_process(COMMAND patch -s -p1 -R --dry-run -f -i ${_p}
+        WORKING_DIRECTORY ${_sdl_src} RESULT_VARIABLE _reversed OUTPUT_QUIET ERROR_QUIET)
+      if(_reversed EQUAL 0)
+        continue()
+      endif()
+      execute_process(COMMAND patch -s -p1 -f -i ${_p} WORKING_DIRECTORY ${_sdl_src} RESULT_VARIABLE _r)
       if(NOT _r EQUAL 0)
         message(FATAL_ERROR "sdl2: ${_p} does not apply")
       endif()

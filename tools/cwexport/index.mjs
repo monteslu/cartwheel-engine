@@ -124,7 +124,7 @@ export async function exportPresets(o) {
       const files = await plat.run(ctx);
       ctx.progress(100, 'done');
       const rel = (f) => { const r = relative(proj.dir, f); return r.startsWith('..') || isAbsolute(r) ? f : r; };
-      results.push({ preset, ok: true, platform: ctx.platform, files: files.map(rel), what: plat.what });
+      results.push({ preset, ok: true, platform: ctx.platform, version: ctx.version, files: files.map(rel), what: plat.what });
     } catch (e) {
       if (!(e instanceof ExportError) && o.verbose) ctx.log(e.stack);
       results.push({ preset, ok: false, platform: ctx.platform, error: e.message });

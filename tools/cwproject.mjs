@@ -12,7 +12,8 @@
 //   native  .cwbuild/native/project/<app> (+ <app>.cwpak beside it)
 //   cart    .cwbuild/cart-wgpu/carts/<app>.wasc, the dual GL + WebGPU cart (the
 //           one cart a game ships: GL hosts run it on GL, WebGPU hosts on WebGPU)
-// After a successful build the paths go into project.cwproj as game_exe /
+// With --no-write, the project settings stay untouched. Otherwise,
+// after a successful build the paths go into project.cwproj as game_exe /
 // game_cart (relative to the project): what the editor's Play launches.
 // plugins: the project's plugins (plugins/<name>/plugin.cwplugin) as
 // the shared libraries the native editor loads, in the native tree:
@@ -158,7 +159,7 @@ async function build() {
   let ok = true;
   for (const t of targets) {
     const r = await buildTarget(dir, /** @type {'native'|'cart'} */ (t), proj);
-    if (r.ok) writeProjectKeys(dir, t === 'native' ? { game_exe: r.path } : { game_cart: r.path });
+    if (r.ok && !process.argv.includes('--no-write')) writeProjectKeys(dir, t === 'native' ? { game_exe: r.path } : { game_cart: r.path });
     ok &&= r.ok;
     console.log('@result ' + JSON.stringify(r));
   }

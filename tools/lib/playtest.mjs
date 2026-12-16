@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
+import { readProject } from '../cwexport/index.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
@@ -30,8 +31,17 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','build','exe','frames','seed','input','fields','assertions','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
+  if (p.project!==undefined) {
+    check(typeof p.project==='string' && p.project.length && /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.app),'Invalid project plan');
+    p.project=resolve(base,p.project);
+    const build=join(p.project,'.cwbuild/native'), exe=join(build,'project',p.app);
+    check((p.build===undefined || resolve(base,p.build)===build) && (p.exe===undefined || resolve(base,p.exe)===exe),
+      'Project plans use the native project build and executable');
+    p.build=build;
+    p.exe=exe;
+  }
   p.build = p.build ? resolve(base,p.build) : join(root,'build/native');
   if (p.exe) p.exe = resolve(base,p.exe);
   p.seed ??= 1;
@@ -78,7 +88,11 @@ export function artifact(out) {
 }
 export function build(p,dir) {
   const start = performance.now();
-  const r = spawnSync('cmake',['--build',p.build,'--target',p.app],{
+  if (p.project) check(readProject(p.project).keys.app===p.app,
+    'Plan app differs from project.cwproj','PROJECT_MISMATCH');
+  const args = p.project ? [process.execPath,join(root,'tools/cwproject.mjs'),'build',p.project,'native','--no-write']
+    : ['cmake','--build',p.build,'--target',p.app];
+  const r = spawnSync(args[0],args.slice(1),{
     env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32*1024*1024
   });
   const log = join(dir,'build.log'), output = [r.stdout,r.stderr,r.error?.message].filter(Boolean).join('\n');

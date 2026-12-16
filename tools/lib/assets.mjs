@@ -58,12 +58,12 @@ function geometry(bytes, path, errors) {
   return result;
 }
 
-export function assets(manifest, dir, limitsFile) {
+export function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native')) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
     check(keys.includes(key) && Number.isSafeInteger(value) && value>=0,'Invalid asset limit '+key);
-  const tool = join(root,'build/native/tools/cwpack/cwpack'+(process.platform==='win32'?'.exe':''));
+  const tool = join(nativeBuild,'tools/cwpack/cwpack'+(process.platform==='win32'?'.exe':''));
   check(existsSync(tool),'Build cwpack with ninja -C build/native cwpack','MISSING_TOOL');
   const pak = join(dir,'game.cwpak');
   const run = spawnSync(tool,['--manifest',resolve(manifest),'--engine-root',root,'--out',dir,

@@ -5,16 +5,18 @@
 # 78 another time, of a job's 90): every apt-get call is under a time limit and tried three times, the last try
 # through archive.ubuntu.com.
 #
-#   scripts/ci-apt.sh build | native
+#   scripts/ci-apt.sh build | native | sdk | sdk-host
 #
 # build: what the native build and the carts need. native: the gate jobs' as well (Mesa's software GL and Vulkan,
 # gdb for tests/ci.mjs's watchdog and gate node-exit-safe). The package lists live here so the cache key, which
 # hashes this file, changes with them.
 set -euo pipefail
 case "${1:-}" in
+  sdk) pkgs=(cmake ninja-build) ;;
+  sdk-host) pkgs=(cmake ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1) ;;
   build) pkgs=(cmake ninja-build libsdl2-dev libegl-dev libgles-dev) ;;
   native) pkgs=(cmake ninja-build libsdl2-dev libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 gdb) ;;
-  *) echo "usage: scripts/ci-apt.sh build | native" >&2; exit 2 ;;
+  *) echo "usage: scripts/ci-apt.sh build | native | sdk | sdk-host" >&2; exit 2 ;;
 esac
 cache="${CW_APT_CACHE:-$HOME/apt-debs}"
 mkdir -p "$cache"
@@ -32,7 +34,7 @@ fi
 t0=$(date +%s)
 ok=0
 for i in 1 2 3; do
-  if [ "$i" = 3 ] && [ -f /etc/apt/apt-mirrors.txt ]; then
+  if [ "$i" = 3 ] && [ "$(dpkg --print-architecture)" = amd64 ] && [ -f /etc/apt/apt-mirrors.txt ]; then
     echo "ci-apt: last try through archive.ubuntu.com"
     printf 'http://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
   fi

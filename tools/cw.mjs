@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -20,25 +20,61 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const {positionals,values} = parseArgs({allowPositionals:true,options:{limits:{type:'string'},against:{type:'string'},timeline:{type:'boolean'},seat:{type:'string'},gpu:{type:'string'},post:{type:'string'},views:{type:'string'},jobs:{type:'string'},cases:{type:'string'},out:{type:'string'},plan:{type:'string'}}});
+  const strings=['repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const flags=['dry-run','all','validate','timeline'];
+  const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
+  const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
   const needsPlan = ['actions','run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
+  const projectCheck=command==='verify' && values.all;
+  if (!args.length && (projectCheck || command==='package')) args.push('.');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
-  check(!values.out || !['capabilities','docs','inspect','timeline','probe','visual'].includes(command),'This command has no artifact directory','USAGE');
-  check(command==='assets' || values.limits===undefined,'--limits requires assets','USAGE');
+  check(command==='publish' || (values.repo===undefined && values.tag===undefined && !values['dry-run']),
+    '--repo, --tag and --dry-run require publish','USAGE');
+  check(command==='package' || (values.preset===undefined && values.version===undefined && !values.validate),
+    '--preset, --version and --validate require package','USAGE');
+  check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
+  check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','visual'].includes(command),'This command has no artifact directory','USAGE');
+  check(command==='assets' || projectCheck || values.limits===undefined,'--limits requires assets or verify --all','USAGE');
   check(command==='balance' || values.against===undefined,'--against requires balance','USAGE');
   check(command==='explore' || !values.timeline, '--timeline requires explore','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
-  if (command==='capabilities') return {commands:usage, defaultPlan:'cw.json', predicates,
-    plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe']},
-    backend:'native-cpu',assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},configured:existsSync(join(root,'build/native/CMakeCache.txt'))};
+  if (command==='capabilities') return {
+    commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
+    plan:{version,required:['app','frames'],observe:['fields','assertions'],optional:['seed','input','env','build','exe','project']},
+    backend:'native-cpu',
+    new:{usage:'DIR [--template NAME] [--app NAME]'},
+    publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--dry-run]'},
+    verify:{usage:'RUN | PACKAGE_DIR | --all [PROJECT] [--limits FILE]'},
+    package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
+    assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
+    actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
+    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST]',views:(await import('./lib/capture.mjs')).views},
+    timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
+    configured:existsSync(join(root,'build/native/CMakeCache.txt'))
+  };
+  if (command==='publish') return await (await import('./lib/project.mjs')).publish(source,values);
+  if (projectCheck) {
+    dir=artifact(values.out);
+    return await (await import('./lib/project.mjs')).verifyProject(source,dir,values.limits);
+  }
+  if (command==='verify' && existsSync(join(source,'packages.json'))) {
+    check(!values.out,'Package verification writes no artifacts','USAGE');
+    return await (await import('./lib/project.mjs')).verifyPackages(source);
+  }
+  if (command==='package') {
+    dir=artifact(values.out);
+    return await (await import('./lib/project.mjs')).packageProject(source,dir,values);
+  }
+  if (command==='new') return (await import('./lib/project.mjs')).createProject(source,values.template,values.app);
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=(await import('./lib/assets.mjs')).assets(source,dir,values.limits);

@@ -18,6 +18,68 @@ ninja -C build/native platformer3d
 mkdir -p out/jump
 ```
 
+## Create and verify a project
+
+After fetching the engine dependencies, choose a new directory. The four
+templates are `empty_2d` (default), `empty_3d`, `platformer_2d` and
+`platformer_3d`. The app name comes from the directory. Use `--app NAME`
+to supply a C identifier instead. Existing directories are left untouched.
+
+```sh
+./cw new ../launch-pad --template platformer_3d
+./cw test ../launch-pad/cw.json
+./cw verify --all ../launch-pad
+```
+
+The generated `cw.json` includes `"project": "."`. On a build, the CLI
+configures the project's native tree in `.cwbuild/native`, compiles the
+target named in `project.cwproj` and leaves the project settings untouched.
+The empty scenes test an action press. The platformers check a jump and
+at least one pickup. Change the assertions as you change the game.
+
+For a suite, add plans under `tests/playtests/*.json` in the project.
+Every JSON file there must be a plan for that app. Omit `project` there
+to inherit the project root during suite verification, or specify
+`"project": "../.."` for standalone use as well. Input files resolve
+relative to the individual plan.
+
+`verify --all` builds once, runs the root plan and each additional plan
+twice in fresh CPU simulations, checks the assertions and compares every
+frame. The report in `verification.json` links the results to the input
+plans. It also audits `roots.txt` when present and validates all configured
+export presets. Supply `--limits limits.json` for [asset budgets](guide:resources).
+The asset check reuses the project's native cwpack. Preset validation requires the
+export dependencies. Use `cw test` for the shorter development loop.
+
+## Package and check a build
+
+```sh
+./cw package ../launch-pad --all --validate
+./cw package ../launch-pad --preset cart --version 1.2.3 --out out/launch
+./cw verify out/launch
+./cw publish out/launch --repo example/launch-pad --tag v1.2.3 --dry-run
+```
+
+`package` uses the project's export presets. Select a comma-separated list
+with `--preset` or use `--all` for every configured preset. Omitting both
+also builds every preset. Use a fresh output directory for each run.
+`--validate` checks the configuration and required tools without building.
+A failed preset returns a nonzero status even if other presets succeeded.
+
+`packages.json` records each output file's SHA-256, size and executable
+flag, and the targets of symbolic links. Keep this receipt with its
+`packages/` directory. `verify` rechecks the directory offline and reports
+changed, missing or unexpected files. It checks integrity relative to the
+receipt. Store a trusted copy of the receipt separately for distribution.
+
+The dry run lists release assets locally. **Omitting `--dry-run` creates a
+GitHub release** via the authenticated GitHub CLI. The tag must already
+exist on the destination repository and match every package version.
+Only the archives, AppImages, APKs and carts returned by the exporters
+are uploaded. Review the repository, tag and list before publishing.
+The command does not push a tag, overwrite an existing release or deploy
+a website.
+
 ## Run an agent playtest
 
 After configuring CMake, use the `cw` launcher from a source checkout.
