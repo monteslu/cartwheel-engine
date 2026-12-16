@@ -26,6 +26,12 @@ assert(run(true,'capabilities').commands.branch);
 assert.equal(run(true,'docs','cw_water_river_at').items[0].header,'cartwheel/water.h');
 const good=run(true,'test',sample);
 assert.equal(good.last.state['player.jumps'],1);
+for(const frames of [1,2]) {
+  const first=run(true,'run',save('first.json',{version:1,app:'platformer3d',frames,
+    fields:['level.ticks'],input:[{frame:1,buttons:['start']}]}));
+  const history=JSON.parse(readFileSync(join(first.dir,'events.json'),'utf8'));
+  assert(history.events.some(e=>e.frame===0 && e.kind==='action' && e.subject==='start' && e.detail==='pressed'));
+}
 const controls=run(true,'actions',sample);
 const jump=controls.controls.actions.find(a=>a.name==='jump');
 assert.deepEqual(jump.choices[0].input,{keys:['k']});

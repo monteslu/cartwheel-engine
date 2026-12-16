@@ -90,7 +90,7 @@ export function build(p,dir) {
   const start = performance.now();
   if (p.project) check(readProject(p.project).keys.app===p.app,
     'Plan app differs from project.cwproj','PROJECT_MISMATCH');
-  const args = p.project ? [process.execPath,join(root,'tools/cwproject.mjs'),'build',p.project,'native','--no-write']
+  const args = p.project ? [process.execPath,join(root,'tools/cwproject.mjs'),'build',p.project,'native','--no-write','--incremental']
     : ['cmake','--build',p.build,'--target',p.app];
   const r = spawnSync(args[0],args.slice(1),{
     env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32*1024*1024
@@ -136,11 +136,11 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat}={})
   write(file('plan.json'),p);
   write(file('input.json'),p.input);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-  Object.assign(env,p.env,{CW_WORKERS:'0',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
+  Object.assign(env,p.env,{CW_WORKERS:'0',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
   const r = spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
-    '--start-cmds','why on','--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
+    '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
     {env,encoding:'utf8',maxBuffer:8*1024*1024});
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
@@ -153,7 +153,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat}={})
     write(file('actions.json'),controls);
   }
   const history = read(file('events.json'));
-  check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history','TRACE_FAILED');
+  check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history. Rebuild the executable with CW_TRACE_EVENTS support.','TRACE_FAILED');
   const state = read(file('state.json'));
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');

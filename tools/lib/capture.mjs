@@ -25,10 +25,10 @@ export async function capture(p,dir,{gpu,post,views:list='depth,world_normals,ve
       const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
       const mode=view==='color'?'NONE':view.toUpperCase();
       const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+'.save',
-        CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
+        CW_TRACE_EVENTS:'1',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
       const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
         '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
-        '--input',join(cpu,'input.json'),'--start-cmds',view==='color'?'why on':'why on;set '+post+' debug_view '+mode,
+        '--input',join(cpu,'input.json'),...(view==='color'?[]:['--start-cmds','@3 set '+post+' debug_view '+mode]),
         '--end-cmds','get '+post+' debug_view;pipeline','--end-out',base+'.passes.jsonl',
         '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
       check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});

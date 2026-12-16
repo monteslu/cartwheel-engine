@@ -345,6 +345,13 @@ music, see [offline audio timing](guide:audio).
 
 ## Find the decision behind the result
 
+Native `cw test` and `cw run` enable input history before the first
+simulation step. A press delivered on the first step appears at zero-based
+frame and tick 0 in the event history. The first completed state is row 1
+in the trace. Rebuild older executables with `cw test` before replaying.
+Set `CW_TRACE_EVENTS=1` for the same behavior in a native debug build.
+Ordinary queued debug commands still start on frame two.
+
 ```sh
 node tools/reduce-replay.mjs platformer3d tests/platformer3d-input.json 400 '{"player.jumps":1}' out/jump
 ```

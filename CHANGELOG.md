@@ -6,6 +6,15 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- Matched Cartwheel Engine and Godot repair projects, a tick-by-tick replay grader and a warm edit benchmark that separates time to verified output from process shutdown.
+- Standalone native playtests reuse the Ninja configuration across source edits. Changes to project settings or the build cache trigger configuration again. Projects with plugins keep the full configuration step.
+
+### Fixed
+
+- Native playtests record input from tick one, including single-frame runs. Seeking no longer delays queued commands by one frame to enable tracing.
+
 ## v0.133.0 (2026-12-16)
 
 ### Added

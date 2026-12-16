@@ -29,9 +29,9 @@ try {
   function replay(frame) {
     execFileSync(process.execPath, [runner, '--host','native','--simulate','--app',row.app,
       '--exe',candidate ? resolve(candidate) : row.exe,'--frames',String(frame),
-      '--env',JSON.stringify({ ...row.env, CW_STATE_TRACE: trace }),
+      '--env',JSON.stringify({ ...row.env, CW_TRACE_EVENTS:'1', CW_STATE_TRACE: trace }),
       ...(input ? ['--input', input] : []), ...(row.frameHz ? ['--frame-hz', String(row.frameHz)] : []),
-      '--start-cmds',['why on', ...row.commands || []].join(';'),
+      ...(row.commands?.length ? ['--start-cmds',row.commands.join(';')] : []),
       '--end-cmds','why recent 32','--end-out',notes],
       { env: { ...process.env, CW_PROJECT_ROOT: row.root, CW_WORKERS: '0' }, stdio: ['ignore','ignore','inherit'] });
   }

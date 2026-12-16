@@ -24,8 +24,8 @@ function play(events, frames, keep = false) {
   writeFileSync(path, JSON.stringify(events));
   execFileSync(process.execPath, [runner, '--host', 'native', '--simulate', '--app', app, '--frames', String(frames),
     '--input', path, '--env', JSON.stringify({ ...env, CW_STATE_TRACE: trace, CW_TRACE_FIELDS: fields.join(' ') }),
-    ...(keep ? ['--start-cmds', 'why on', '--end-cmds', 'why recent 32', '--end-out', join(out, 'events.json')] : [])],
-    { env: { ...process.env, CW_WORKERS: '0' }, stdio: ['ignore','ignore','inherit'] });
+    ...(keep ? ['--end-cmds', 'why recent 32', '--end-out', join(out, 'events.json')] : [])],
+    { env: { ...process.env, CW_WORKERS: '0', CW_TRACE_EVENTS: keep ? '1' : '0' }, stdio: ['ignore','ignore','inherit'] });
 }
 async function firstMatch() {
   for await (const rec of snapshots(trace))

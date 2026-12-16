@@ -16,7 +16,7 @@ export async function timeline(plan) {
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,plan.env,{CW_INPUT:input,CW_SEED:String(plan.seed),CW_TIMELINE:'1',
     CW_SIMULATE:'1',CW_WORKERS:'0',CW_FRAMES:'2147483647',CW_TRACE_FIELDS:plan.fields.join(' '),
-    CW_START_CMDS:plan.commands??'why on',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
+    CW_TRACE_EVENTS:'1',CW_START_CMDS:plan.commands??'',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
     CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',plan.app,'assets')});
   writeFileSync(input,nativeInput(plan.input));
   const child=spawn(exe,[],{env,stdio:['pipe','ignore','pipe','pipe']});

@@ -10,6 +10,9 @@ in a native player and in RetroArch.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
+[Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
+in Cartwheel Engine and Godot using the included CPU replay fixtures.
+
 [Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
 with `./cw new ../launch-pad --template platformer_3d`. Run
 `./cw test ../launch-pad/cw.json` to build it and verify a jump and pickup.

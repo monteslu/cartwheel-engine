@@ -67,6 +67,69 @@ Engine objects and node data survive compatible swaps. For module globals, see p
 
 Use `bench-gates.mjs --inventory` to find declarative gates. Supply `--project DIR --build DIR` for an external project. Run without `--simulate` on a graphics host for rendered metrics. Compare both modes with `node tests/simulation-parity.mjs PROJECT BUILD GATE ...`. Reports include binary and input hashes, wall time, frame timings and peak resident KiB when GNU time is available. Use `--repeat N` for repeated observations. Keep host load comparable.
 
+### Compare free engine workflows
+
+Use the open-source {{name}} and Godot projects under
+`tests/agent-repair/` for the repair prompt. Both games start at x = 64.
+The player moves four pixels each tick, using the arrow keys. The timer
+stops after 600 ticks. A player touching a pickup should collect it once.
+The starters deliberately award points on every tick of contact.
+
+Give each trial a clean copy of only its project. Keep the evaluator and
+previous trial results outside the agent's workspace. Use trusted local
+code or run each project in a disposable sandbox. From the engine checkout
+with native dependencies installed and Godot 4 available as `godot` or
+`GODOT_BIN`, check a clean copy before each trial.
+
+```sh
+trial=$(mktemp -d)
+cp -R tests/agent-repair/cartwheel tests/agent-repair/godot "$trial/"
+for engine in cartwheel godot
+do
+  node tools/agent-repair.mjs starter "$engine" "$trial/$engine" "$trial/$engine-before"
+done
+cmp "$trial/cartwheel-before/overlap.trace.json" "$trial/godot-before/overlap.trace.json"
+```
+
+After each repair, run the same command with `fixed` and a new output
+directory. Keep the app ID, main scene and observable fields stable.
+{{name}} exposes `game.x`, `game.remaining` and `game.score`. Godot exposes
+`x`, `remaining` and `score` on the root node. The grader checks every tick
+of three routes twice, including 120 consecutive ticks touching the first
+pickup, contact with a second, reverse travel, clamping at the edges,
+opposing inputs and movement across timeout. A missing tick, failed
+process, unexpected score, timer or position, or inconsistent replay fails.
+Review the agent's own reproduction and replay before awarding credit.
+
+For a self-test, run `node tests/agent-repair.mjs`. It checks that the
+original projects and temporary repairs produce identical traces across
+engines, and that both the scoring bug and an unrelated timer regression
+fail grading. This self-test does not produce agent trial receipts.
+
+Measure edit latency separately from the agent trials.
+
+```sh
+node tools/agent-edit.mjs "$trial/edits" 20
+```
+
+Each engine gets one unscored warmup and a temporary project. The driver
+alternates engine order, changes the starting position each round, then
+starts a fresh CPU-only process. {{name}} runs `cw test` with an incremental
+native build. Godot runs the scene headlessly at a fixed tick rate. Timed
+edits set `CCACHE_DISABLE=1`. The clock starts when the source write returns
+and stops when the expected first tick arrives on stdout. The driver
+also waits for successful exit and reports shutdown-inclusive time
+separately. Keep `report.json` and logs with the machine and revision.
+This measures a small C edit and a GDScript edit in a fresh process.
+Measure live reload, rendered latency and agent task completion separately.
+
+On Linux with mold installed and a compiler supporting it, compare
+`LDFLAGS=-fuse-ld=mold node tools/agent-edit.mjs "$trial/mold" 20`.
+The linker choice applies to that temporary native build. Keep both
+reports so the toolchain change remains visible.
+
+### Score agent trials
+
 `node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.
 
 For a controlled comparison use `node tools/agent-score.mjs receipts.jsonl --paired --suite`.

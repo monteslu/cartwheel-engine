@@ -30,7 +30,8 @@
 // Exit status 0 only when every target built. The editor's project.build
 // runs exactly this.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withBuildLock } from './lib/build-lock.mjs';
@@ -122,8 +123,24 @@ async function buildTargetLocked(dir, target, proj, ninjaTarget) {
     args.push(`-DCMAKE_TOOLCHAIN_FILE=${join(ROOT, 'cmake', 'cart.cmake')}`, `-DCW_CWPACK=${cwpack}`);
     if (target === 'cart') args.push('-DCW_WGPU=ON'); // the dual cart
   }
-  console.log(`== ${target}: configure ${bdir}`);
-  if (await run('cmake', args)) return { target, ok: false, error: `cmake configure failed for ${target} (see the lines above)` };
+  // Ninja tracks included CMake files and CONFIGURE_DEPENDS globs. An
+  // incremental replay may reuse that graph under the same project lock.
+  // Settings and plugin discovery can change outside CMake's dependency list.
+  const stamp = join(bdir, '.cw-configured');
+  const cache = join(bdir, 'CMakeCache.txt');
+  const incremental = target === 'native' && !ninjaTarget && process.argv.includes('--incremental') &&
+    !existsSync(join(dir, 'plugins'));
+  const signature = () => createHash('sha256').update(JSON.stringify(args))
+    .update(readFileSync(join(dir, 'project.cwproj'))).update(readFileSync(cache)).digest('hex');
+  if (incremental && existsSync(stamp) && existsSync(cache) && existsSync(join(bdir, 'build.ninja')) &&
+      readFileSync(stamp, 'utf8') === signature()) {
+    console.log(`== ${target}: reuse configuration ${bdir}`);
+  } else {
+    rmSync(stamp, { force: true });
+    console.log(`== ${target}: configure ${bdir}`);
+    if (await run('cmake', args)) return { target, ok: false, error: `cmake configure failed for ${target} (see the lines above)` };
+    if (incremental) writeFileSync(stamp, signature());
+  }
   console.log(`== ${target}: build`);
   if (await run('ninja', ['-C', bdir, app])) return { target, ok: false, error: `the ${target} build failed (see the compiler output above)` };
   if (ninjaTarget === 'cwplugins_all') return { target, ok: true, path: join('.cwbuild', 'native', 'plugins') };

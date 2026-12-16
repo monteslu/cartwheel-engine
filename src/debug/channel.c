@@ -917,6 +917,12 @@ static void sock_send(uint32_t id, const char *payload, size_t len) {
 void cw__debug_channel_init(void) {
   if (inited) return;
   inited = true;
+#if !CW_CART
+  /* The normal command queue starts at frame two. Capture the first
+   * input edge as well, without resetting the ring on the next tick. */
+  const char *events = getenv("CW_TRACE_EVENTS");
+  if (events && !strcmp(events, "1")) tracing = true;
+#endif
   cw_debug_bytes("dbg.cmd", cmd_buf, CMD_CAP);
   cw_debug_u32("dbg.cmd_seq", &cmd_seq);
   cw_debug_bytes("dbg.reply", reply_buf, REPLY_CAP);

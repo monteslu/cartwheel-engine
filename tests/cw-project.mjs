@@ -39,6 +39,17 @@ try {
       assert(verified.trials.every(t=>t.match));
       assert.equal(readFileSync(settings,'utf8'),before);
       if (template==='empty_2d') {
+        const warm=run(true,'test',created.plan);
+        assert.match(readFileSync(warm.compilation.log,'utf8'),/reuse configuration/);
+        appendFileSync(settings,'# project changed\n');
+        const changed=run(true,'test',created.plan);
+        assert.match(readFileSync(changed.compilation.log,'utf8'),/native: configure /);
+        const added=join(created.project,'src','added.c');
+        writeFileSync(added,'#error new_source_detected\n');
+        const failed=run(false,'test',created.plan);
+        assert.equal(failed.code,'BUILD_FAILED');
+        assert.match(readFileSync(failed.log,'utf8'),/new_source_detected/);
+        rmSync(added);
         extra.assertions[0].equals=3;
         save(join(suite,'short.json'),extra);
         const bad=run(false,'verify',path,'--all','--out',path+'-failed');
