@@ -5847,6 +5847,17 @@
     "note": "the GPU noise ports agree with cw_noise on every host and backend (difference rows of noise_demo); control: another seed on the GPU must fail"
   },
   {
+    "name": "river-canyon-dive",
+    "app": "river_canyon",
+    "frames": 225,
+    "input": "canyon-dive.json",
+    "controlInput": "canyon-surface.json",
+    "fields": ["canyon.tick", "canyon.terrain", "canyon.hash", "canyon.eye", "canyon.underwater"],
+    "expect": {"canyon.underwater": 1},
+    "note": "Hold dive during a moving river run. The camera must enter the underwater pass. The same drift without the dive stays above water.",
+    "webgpu": {"hosts": ["native", "chromium"], "vsGl": 0.01}
+  },
+  {
     "name": "water-boat",
     "app": "water_boat",
     "frames": 240,

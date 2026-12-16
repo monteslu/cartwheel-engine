@@ -266,7 +266,11 @@ initial inventory with `cw_water_river_stats`. The hash fingerprints the
 field for replay comparisons. It excludes the clock and export totals.
 
 Positive wind and fetch select four directional Gerstner bands from a
-fetch-limited spectrum. Zero wind preserves authored waves. The depth
+fetch-limited spectrum. On a rectangular grid, rendering fades wind
+bands between 6.5 and 2.5 grid cells per wavelength to prevent repeating
+diagonals. Flowing normal maps provide fine detail. Lowering mesh quality
+leaves probe heights and swimmer motion unchanged. Zero wind preserves
+authored waves. The depth
 mask multiplies the authored mask and applies to all bands. The live
 floor drives shore shading. Bulk suspended load tints deep water. The
 bed changes neither collision geometry nor the separate baked floor
