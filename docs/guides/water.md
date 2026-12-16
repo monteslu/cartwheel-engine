@@ -226,3 +226,58 @@ Measured on the 890M with `water_boat` (a 120 m water of 400 subdivisions, the 1
 On WebGPU three.c submits the planar views itself, outside the pipeline's timed passes, so only the frame's total is comparable (and it leaves those submits out). The grid is most of the scene pass's share: 320,000 triangles at High and Ultra, 80,000 at Medium, 20,000 at Low. A Vega 8 has about a third of the 890M's bandwidth and two thirds of its shader throughput: expect 2 to 3 times these numbers, about 3 ms at Low and 5 ms at High for the whole sample frame; lower `subdivisions` (each halving quarters the grid) or `resolution_scale` first.
 
 On the CPU, a height query costs 4 fixed-point steps of the wave sum (about 0.25 microseconds with four waves on one core of the 890M machine); a Buoyancy3D with eight probes costs eight of them a tick.
+
+## Channels and moving beds
+
+Set the size of a level Water3D first. For a 12 × 32 metre reach with a
+two-metre bed, this gives one metre per second in unobstructed sections.
+
+```c
+float depth[32 * 12];
+for (int i = 0; i < 32 * 12; i++) depth[i] = 2;
+depth[15 * 12 + 6] = 0;  /* rock */
+cw_river_desc reach = {
+  .nx = 12, .nz = 32, .depth = depth, .discharge = 24,
+  .wind = 8, .heading = 90, .fetch = 600, .erosion = 1
+};
+bool attached = cw_water_set_river(water, &reach);
+```
+
+The engine copies the grid. Rows progress along local +Z with X varying
+fastest. Each dimension accepts 2 through 512 cells. Every row needs wet
+cells. Zero depth stays dry, positive depths have a 2 cm minimum and the
+maximum input is 10 km. Reattach after changing size. A rejected setup
+preserves the previous field. Pass NULL to restore the authored surface.
+
+The solver partitions a prescribed discharge across each section using
+depth to the 5/3 power. It allows reverse flow behind obstacles and limits
+lateral turns. It assumes a connected reach and a fixed water level.
+A winding channel that doubles back, changing flood boundaries, vertical
+circulation and hydraulic jumps are outside this approximation. Use
+`cw_water_set_discharge` to vary the flow without resetting the bed.
+
+The fixed clock advances the bed at 8 Hz, even when hidden. Erosion scales
+the time used for entrainment, settling and transport. Zero freezes the
+sediment. A step moves material at most one cell in each direction, so
+large multipliers trade accuracy for faster visible change. Silt, sand
+and gravel start at 6, 15 and 9 cm respectively in each wet cell. Check
+each grain's bed, suspended and exported volumes together against its
+initial inventory with `cw_water_river_stats`. The hash fingerprints the
+field for replay comparisons. It excludes the clock and export totals.
+
+Positive wind and fetch select four directional Gerstner bands from a
+fetch-limited spectrum. Zero wind preserves authored waves. The depth
+mask multiplies the authored mask and applies to all bands. The live
+floor drives shore shading. Bulk suspended load tints deep water. The
+bed changes neither collision geometry nor the separate baked floor
+queried by `cw_water_floor_depth_at`. Use `cw_water_river_at` for live
+depth, signed deposition, suspended thickness and world current. Keep
+the surface centred on the world origin and aligned to the axes for the
+Water2 flow texture, which uses world XZ.
+
+Buoyancy3D already uses the combined orbital and current velocity from
+`cw_water_sample_at`. For a kinematic hull add only the current times
+the fixed timestep before collision resolution. For a swimmer use
+`cw_water_swim_velocity` with the desired horizontal stroke relative to
+the water. A zero stroke lets the current carry the swimmer. The game
+controls immersion, vertical motion and collisions.

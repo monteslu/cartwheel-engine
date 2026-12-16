@@ -213,6 +213,7 @@ cw_waves cw__water_waves(const water3d *d) {
   cw_waves w = { .count = d->wave_count < 0 ? 0 : d->wave_count > 4 ? 4 : d->wave_count, .speed = d->wave_speed };
   const float *v[4] = { d->wave0, d->wave1, d->wave2, d->wave3 };
   for (int i = 0; i < 4; i++) w.wave[i] = (cw_water_wave){ v[i][0], v[i][1], v[i][2], v[i][3] };
+  cw__river_waves(d, &w);
   return w;
 }
 
@@ -221,7 +222,7 @@ void cw__waves_use_mask(const water3d *d, wave_eval *e) {
   e->mask = d->mask;
   e->mask_nx = d->mask_nx, e->mask_nz = d->mask_nz;
   e->mask_sx = d->size[0] > 0.01f ? d->size[0] : 0.01f, e->mask_sz = d->size[1] > 0.01f ? d->size[1] : 0.01f;
-  for (int i = 0; i < CW_WATER_MAX_WAVES; i++) e->shelter[i] = d->wave_shelter[i] < 0 ? 0 : d->wave_shelter[i] > 1 ? 1 : d->wave_shelter[i];
+  for (int i = 0; i < CW_WATER_MAX_WAVES; i++) e->shelter[i] = d->river ? 1 : d->wave_shelter[i] < 0 ? 0 : d->wave_shelter[i] > 1 ? 1 : d->wave_shelter[i];
 }
 
 /* the tree's waters, in entry order */
@@ -358,6 +359,7 @@ bool cw_water_sample_at(cw_node water, float x, float z, double t, cw_water_samp
   to_local(water, x, z, &lx, &lz, &inv);
   rest_point(&e, lx, lz, &rx, &rz);
   displace(&e, rx, rz, p, nl, vl);
+  cw__river_velocity(d, lx, lz, vl);
   const t3_mat4 *m = cw_node3d_global_transform(water);
   t3_vec3 wp = t3_vec3_apply_mat4((t3_vec3){ p[0], p[1], p[2] }, m);
   out->height = wp.y;
@@ -392,7 +394,7 @@ void cw_water_get_stats(cw_tree *t, cw_water_stats *out) {
 
 /* ── the floor map ─────────────────────────────────────────────────────── */
 
-static uint16_t to_half(float f) {
+uint16_t cw__water_half(float f) {
   uint32_t x;
   memcpy(&x, &f, 4);
   uint32_t mant = x & 0x7fffffu;
@@ -458,12 +460,12 @@ static void bake_floor(cw_node n, water3d *d) {
           }
       }
       depth[j * nx + i] = v;
-      uint16_t h = to_half(v);
+      uint16_t h = cw__water_half(v);
       /* R retains the public floor-query range convention. G is the depth
        * used for shoreline distortion: an unhit ray is open water even when
        * floor_range is shorter than the shoreline attenuation distance. */
       tex[(j * nx + i) * 4] = h;
-      tex[(j * nx + i) * 4 + 1] = floor_hit ? h : to_half(1000.0f);
+      tex[(j * nx + i) * 4 + 1] = floor_hit ? h : cw__water_half(1000.0f);
       tex[(j * nx + i) * 4 + 2] = h;
       tex[(j * nx + i) * 4 + 3] = 0x3c00;
     }
@@ -497,6 +499,30 @@ float cw_water_floor_depth_at(cw_node water, float x, float z) {
 void cw_water_set_wave_mask(cw_node water, const float *mask, int nx, int nz) {
   water3d *d = cw_node_data_t(water, water_t);
   if (!d) return;
+  if (d->river) cw__river_mask(d, mask, nx, nz);
+  else cw__water_upload_mask(d, mask, nx, nz);
+}
+
+void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz) {
+  if (mask && d->mask && d->mask_tex && nx == d->mask_nx && nz == d->mask_nz) {
+    uint16_t *pixels = (uint16_t *)d->mask_tex->pixels;
+    size_t count = (size_t)nx * nz;
+    bool changed = false;
+    for (size_t i = 0; i < count; ++i) {
+      uint16_t v = cw__water_half(mask[i]);
+      if (v != pixels[4*i]) {
+        pixels[4*i] = pixels[4*i+1] = pixels[4*i+2] = v;
+        changed = true;
+      }
+    }
+    memcpy(d->mask, mask, count*sizeof(float));
+    if (changed) {
+      d->mask_tex->version++;
+      cw_pass_texture_free(d->under_mask);
+      d->under_mask = 0;
+    }
+    return;
+  }
   cw_free(d->mask);
   d->mask = NULL;
   if (d->mask_tex) t3_release(d->mask_tex);
@@ -510,7 +536,7 @@ void cw_water_set_wave_mask(cw_node water, const float *mask, int nx, int nz) {
   d->mask_nx = nx, d->mask_nz = nz;
   uint16_t *tex = cw_alloc(n * 4 * sizeof(uint16_t), CW_MEM_RENDER);
   for (size_t k = 0; k < n; k++) {
-    uint16_t h = to_half(mask[k]);
+    uint16_t h = cw__water_half(mask[k]);
     tex[k * 4] = h, tex[k * 4 + 1] = h, tex[k * 4 + 2] = h, tex[k * 4 + 3] = 0x3c00;
   }
   d->mask_tex = t3_data_texture_new_typed(nx, nz, tex, T3_HALF_FLOAT_TYPE);
@@ -744,6 +770,7 @@ static void water_destroy(cw_node n, void *data) {
   cw__water_refr_wgpu_free(d);
   cw__water_sharp_free(d);
   cw__ripples_free(d);
+  cw__river_destroy(d);
   cw_free(d->floor_depth);
   cw_free(d->mask);
   if (d->mask_tex) t3_release(d->mask_tex);
@@ -1394,13 +1421,17 @@ static void fill(t3_extension_ctx *c, void *user) {
   v[0] = d->color[0], v[1] = d->color[1], v[2] = d->color[2], v[3] = d->refl_on || d->refl_bg ? 1.0f : 0.0f;
   cw_ext_uniform(c, "waterTint", v, 4);
   v[0] = d->deep_color[0], v[1] = d->deep_color[1], v[2] = d->deep_color[2], v[3] = d->refr_on ? 1.0f : 0.0f;
+  float mud = cw__river_mud(d);
+  v[0] += (0.32f - v[0]) * mud;
+  v[1] += (0.19f - v[1]) * mud;
+  v[2] += (0.07f - v[2]) * mud;
   cw_ext_uniform(c, "waterDeep", v, 4);
-  t3_texture *flow = cw_res_texture(d->flow_res);
+  t3_texture *flow = d->river ? cw__river_flow(d) : cw_res_texture(d->flow_res);
   v[0] = d->flow_off[0], v[1] = d->flow_off[1], v[2] = d->flow_off[2], v[3] = flow ? 1.0f : 0.0f;
   cw_ext_uniform(c, "waterFlow", v, 4);
   v[0] = d->flow_direction[0], v[1] = d->flow_direction[1], v[2] = d->size[0], v[3] = d->size[1];
   cw_ext_uniform(c, "waterFlowDir", v, 4);
-  v[0] = (float)d->debug_view, v[1] = d->debug_range[0], v[2] = d->debug_range[1], v[3] = d->murk;
+  v[0] = (float)d->debug_view, v[1] = d->debug_range[0], v[2] = d->debug_range[1], v[3] = d->murk + mud;
   cw_ext_uniform(c, "waterDebug", v, 4);
   cw_ext_uniform(c, "waterCam", d->cam, 4);
   {
@@ -1415,7 +1446,8 @@ static void fill(t3_extension_ctx *c, void *user) {
     if (cw_test_env("CW_TEST_EXT_MISS")) cw_ext_uniform(c, "waterNoSuchValue", whole, 4);
   }
   /* shore: floor map on, foam width, 1 / clarity, crest foam; shallow colour; the map's rectangle; foam clock */
-  v[0] = d->floor_tex ? 1.0f : 0.0f, v[1] = d->shore_foam, v[2] = 1.0f / (d->clarity > 0.01f ? d->clarity : 0.01f), v[3] = d->crest_foam;
+  t3_texture *floor_map = d->river ? cw__river_floor(d) : d->floor_tex;
+  v[0] = floor_map ? 1.0f : 0.0f, v[1] = d->shore_foam, v[2] = 1.0f / (d->clarity > 0.01f ? d->clarity : 0.01f), v[3] = d->crest_foam;
   cw_ext_uniform(c, "waterShore", v, 4);
   v[0] = d->shallow_color[0], v[1] = d->shallow_color[1], v[2] = d->shallow_color[2], v[3] = d->foam_time;
   cw_ext_uniform(c, "waterShallow", v, 4);
@@ -1425,7 +1457,7 @@ static void fill(t3_extension_ctx *c, void *user) {
    * normal map stands in for maps a feature that is off never reads */
   t3_texture *nm0 = cw_res_texture(d->normal_res);
   if (!nm0 && d->normal_flat) nm0 = d->flat_normal;
-  cw_ext_texture(c, "waterFloorMap", d->floor_tex ? d->floor_tex : nm0);
+  cw_ext_texture(c, "waterFloorMap", floor_map ? floor_map : nm0);
   cw_ext_uniform(c, "waterSun", d->sun, 4);
   cw_ext_uniform(c, "waterSunCol", d->sun_col, 4);
   {
@@ -1803,8 +1835,8 @@ static void water_screen_exec(cw_pass_ctx *ctx, void *u) {
 }
 
 static void water_fixed(cw_node n, void *data, double dt) {
-  (void)dt;
   water3d *d = data;
+  cw__river_step(d, dt);
   if (!cw_node_visible_in_tree(n)) return; /* hidden: the ripples pause, shown again they go on as they were */
   cw__ripples_step(n, d, cw_tree_tick(cw_node_tree(n)));
 }

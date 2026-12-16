@@ -196,6 +196,52 @@ typedef struct cw_waves {
   float speed; /* multiplies the deep-water speed; 1 */
 } cw_waves;
 
+/* Depth-averaged river, local +Z downstream. The grid spans the Water3D size
+ * at attachment. Depths in metres at cell centres, X fastest, row zero at -Z.
+ * A zero is rock or dry ground. Every section needs an open channel. */
+#define CW_WATER_RIVER 1
+typedef struct cw_river_desc {
+  int nx, nz;
+  const float *depth;
+  float discharge; /* cubic metres per second, zero for standing water */
+  float erosion;   /* bed clock multiplier, zero freezes all sediment */
+  float wind;      /* m/s, zero retains the node's authored waves */
+  float heading;   /* degrees, 0 along X, 90 along Z */
+  float fetch;     /* metres of open water for wind waves, positive with wind */
+} cw_river_desc;
+
+typedef struct cw_river_sample {
+  float depth, bed_change; /* metres, positive change means deposition */
+  t3_vec3 current;         /* world metres per second, excludes orbital velocity */
+  float suspended[3];     /* equivalent thickness in metres, silt, sand, gravel */
+} cw_river_sample;
+
+typedef struct cw_river_stats {
+  uint64_t steps;                 /* completed 8 Hz hydraulic updates */
+  double bed[3], suspended[3], exported[3]; /* cubic metres per grain */
+  float max_speed, max_flux_error, turbidity;
+  uint32_t hash;                  /* field fingerprint for replay comparisons */
+} cw_river_stats;
+
+/* Attach a new field, copying the depths, or pass NULL to restore authored water.
+ * Invalid input leaves the old field intact. The tree advances it at fixed ticks. */
+bool cw_water_set_river(cw_node water, const cw_river_desc *desc);
+/* Change the discharge without resetting the bed. Returns false on invalid input. */
+bool cw_water_set_discharge(cw_node water, float cubic_metres_per_second);
+/* Sample the current field in world coordinates. False outside or over dry cells. */
+bool cw_water_river_at(cw_node water, float x, float z, cw_river_sample *out);
+/* Relax a swimmer's horizontal world velocity toward the current plus the
+ * desired stroke (world axes, m/s relative to water). Response is the time
+ * constant in seconds. Leaves Y and dry swimmers alone. Returns true in water
+ * for positive finite response and dt. Use a zero stroke to drift. */
+bool cw_water_swim_velocity(cw_node water, float x, float z, t3_vec3 stroke,
+                            float response, float dt, t3_vec3 *velocity);
+/* Read the most recent sediment budget, flux error and replay fingerprint. */
+bool cw_water_river_stats(cw_node water, cw_river_stats *out);
+/* Four directional bands of a fetch-limited wind spectrum. Returns calm water
+ * for zero wind or invalid parameters. Uses the same CPU and GPU wave basis. */
+cw_waves cw_water_wind_spectrum(float wind, float heading, float fetch);
+
 /* Where the surface point that rests at (x0, z0) is at time t: out[0..2] =
  * its displaced local position (x, height, z). out_normal (may be NULL):
  * the surface's unit normal there. Deterministic (cw_sin / cw_cos, phases
@@ -211,7 +257,7 @@ float cw_waves_height(const cw_waves *w, float x, float z, double t);
 typedef struct cw_water_sample {
   float height;      /* world y of the surface over (x, z) */
   t3_vec3 normal;    /* world, unit */
-  t3_vec3 velocity;  /* the water's own velocity there (m/s, world): the wave orbit */
+  t3_vec3 velocity;  /* the water's own velocity there (m/s, world): wave orbit plus river current */
 } cw_water_sample;
 
 /* The tree's first Water3D (null when it has none). O(1) after the first call per tree. */
