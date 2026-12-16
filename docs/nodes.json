@@ -14641,6 +14641,30 @@
    ]
   },
   {
+   "name": "LightProbeRegion3D",
+   "parent": "Node3D",
+   "doc": "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears or disappears.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "size",
+     "type": "vec3",
+     "default": "vec3(1, 1, 1)",
+     "stored": true,
+     "readonly": false,
+     "doc": "Full local box dimensions before the node and parent transforms."
+    },
+    {
+     "name": "padding",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "doc": "Extra reach on each side in world units, independent of scale."
+    }
+   ]
+  },
+  {
    "name": "MultiMeshInstance3D",
    "parent": "Node3D",
    "doc": "Many instances of the meshes under a source node, from an instance buffer the game fills; culled by cell, lit and shadowed like any mesh.",

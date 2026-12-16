@@ -41,13 +41,39 @@ for (const gpu of ['gl','webgpu']) {
   assert.equal(moving.last,47);
   // A refresh on the left must change that side of the image. A full
   // refresh must also change the far right where the local one did not.
-  function difference(a,b) {
+  function difference(a,b,direction=0) {
     const x=a.image.rgba,y=b.image.rgba;
     const bins=[0,0,0,0];
-    for (let i=0;i<x.length;i+=4)
-      if (Math.abs(x[i]-y[i])>3) bins[Math.floor((i/4%a.image.w)*4/a.image.w)]++;
+    for (let i=0;i<x.length;i+=4) {
+      const delta=x[i]-y[i];
+      if ((direction ? direction*delta : Math.abs(delta))>3) bins[Math.floor((i/4%a.image.w)*4/a.image.w)]++;
+    }
     return bins.map(n=>4*n/(a.image.w*a.image.h));
   }
+  // The region follows the parent through two disjoint cells, with one
+  // shared slot per frame. Hiding then showing refreshes the cell twice.
+  assert.deepEqual(run(11,8).values,[0,0,0,15,1,1]);
+  assert.deepEqual(run(11,25).values,[0,0,0,0,16,1]);
+  assert.deepEqual(run(12).values,[0,0,0,0,8,2]);
+  assert.deepEqual(run(13,19).values,[0,0,0,0,16,2]);
+  assert.deepEqual(run(14).values,[0,0,0,0,12,2]);
+  assert.deepEqual(run(15).values,[0,0,0,0,8,2]);
+  assert.deepEqual(run(16,24).values,[0,0,0,0,27,2]);
+  const manual=run(10);
+  assert.deepEqual(manual.values,[0,0,0,0,8,2]);
+  // Match both entry on frame 2 and the stationary emission change on 8.
+  const reference=run(17);
+  assert.deepEqual(reference.values,local.values);
+  assert(Buffer.from(manual.image.rgba).equals(Buffer.from(reference.image.rgba)),
+    'region and explicit invalidations should render identical pixels');
+  const emitter=run(18), frozen=run(19), explicit=run(20);
+  assert.deepEqual(emitter.values,[0,0,0,0,16,2]);
+  assert.deepEqual(frozen.values,[0,0,0,0,0,0]);
+  assert(Buffer.from(emitter.image.rgba).equals(Buffer.from(explicit.image.rgba)));
+  // The red glow must leave the left side and arrive on the right.
+  const darker=difference(emitter,frozen,-1), brighter=difference(emitter,frozen,1);
+  assert(darker[1]>.1 && brighter[1]<.002 && brighter[2]>.08 && darker[2]<.002,
+    JSON.stringify({darker,brighter}));
   const near=difference(local,stale),all=difference(full,stale);
   assert(near[1]>.1 && near[3]<.02 && all[3]>.1,JSON.stringify({near,all}));
   console.log('ok   '+gpu+' local updates, movement, removal and full rebake');

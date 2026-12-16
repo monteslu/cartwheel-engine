@@ -106,6 +106,107 @@ int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper) {
   return p->dirty_count - before;
 }
 
+/* A local influence box for doors, emissive surfaces and other changes
+ * that cannot be inferred from point and spot lights. Keep the last
+ * rendered transform, including rotation even when the AABB is unchanged. */
+typedef struct probe_region {
+  t3_vec3 size;
+  float padding;
+  bool active, requested;
+  t3_mat4 previous;
+  t3_vec3 previous_size, lower, upper;
+  float previous_padding;
+} probe_region;
+
+static cw_node_type region_type;
+
+static void queue_region(gi_tree *g, const probe_region *r) {
+  for (int i = 0; i < g->grids.count; i++)
+    cw_light_probe_grid_invalidate(g->grids.data[i], r->lower, r->upper);
+}
+
+static void track_regions(gi_tree *g) {
+  for (int i = 0; i < g->regions.count; i++) {
+    cw_node n = g->regions.data[i];
+    probe_region *r = cw_node_data_t(n, &region_type);
+    if (!r) continue;
+    const t3_mat4 *m = cw_node_visible_in_tree(n) ? cw_node3d_global_transform(n) : NULL;
+    if (!m) {
+      if (r->active) queue_region(g, r);
+      r->active = false;
+      continue;
+    }
+    if (r->active && !r->requested && r->previous_padding == r->padding &&
+        !memcmp(&r->previous_size, &r->size, sizeof r->size) &&
+        !memcmp(&r->previous, m, sizeof *m)) continue;
+    t3_vec3 lower, upper;
+    /* Project the three local half axes onto each world axis. Handles
+     * rotated, mirrored and nonuniformly scaled parents including shear. */
+    for (int k = 0; k < 3; k++) {
+      float h = fmaxf(0, r->padding);
+      for (int j = 0; j < 3; j++) h += 0.5f * fabsf(m->e[4*j+k] * (&r->size.x)[j]);
+      (&lower.x)[k] = m->e[12+k] - h;
+      (&upper.x)[k] = m->e[12+k] + h;
+    }
+    if (r->active && (memcmp(&lower, &r->lower, sizeof lower) || memcmp(&upper, &r->upper, sizeof upper)))
+      queue_region(g, r);
+    r->lower = lower;
+    r->upper = upper;
+    r->previous = *m;
+    r->previous_size = r->size;
+    r->previous_padding = r->padding;
+    r->active = true;
+    r->requested = false;
+    queue_region(g, r);
+  }
+}
+
+static void region_init(cw_node n, void *data) {
+  (void)n;
+  ((probe_region *)data)->size = (t3_vec3){ 1, 1, 1 };
+}
+
+static void region_enter(cw_node n, void *data) {
+  (void)data;
+  gi_tree *g = cw__gi_tree(cw_node_tree(n));
+  cw_array_push(&g->regions, n);
+}
+
+static void region_exit(cw_node n, void *data) {
+  cw_tree *t = cw_node_tree(n);
+  gi_tree *g = t ? cw_tree_slot(t, "gi") : NULL;
+  probe_region *r = data;
+  if (g) {
+    if (r->active) queue_region(g, r);
+    for (int i = 0; i < g->regions.count; i++)
+      if (g->regions.data[i].id == n.id) {
+        g->regions.data[i] = g->regions.data[--g->regions.count];
+        break;
+      }
+  }
+  r->active = false;
+}
+
+static bool region_invalidate(cw_node n, const cw_value *args, int argc, cw_value *ret, void *user) {
+  (void)args, (void)ret, (void)user;
+  probe_region *r = cw_node_data_t(n, &region_type);
+  if (!r || argc) return false;
+  r->requested = true;
+  return true;
+}
+
+static const cw_prop region_props[] = {
+  CW_PROP_FIELD(probe_region, size, CW_T_VEC3, CW_PROP_DEFAULT, "Full local box dimensions before the node and parent transforms."),
+  CW_PROP_FIELD(probe_region, padding, CW_T_FLOAT, CW_PROP_DEFAULT, "Extra reach on each side in world units, independent of scale."),
+  CW_PROP_END
+};
+
+static cw_node_type region_type = {
+  .name = "LightProbeRegion3D", .parent = "Node3D", .data_size = sizeof(probe_region), .props = region_props,
+  .doc = "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears or disappears.",
+  .init = region_init, .enter_tree = region_enter, .exit_tree = region_exit,
+};
+
 static void light_region(cw_node grid, const grid_light *s) {
   if (!s->visible || s->energy == 0) return;
   float r = s->radius;
@@ -186,7 +287,7 @@ static void shared_free(gi_tree *g) {
   g->face_size = 0;
 }
 
-void cw__gi_grid_tree_free(gi_tree *g) { shared_free(g); }
+void cw__gi_grid_tree_free(gi_tree *g) { cw_array_free(&g->regions); shared_free(g); }
 
 static bool shared_ready(gi_tree *g, int fs) {
   if (g->face_size != fs) {
@@ -402,6 +503,7 @@ static probe_grid *active_grid(gi_tree *g, int i) {
 
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
   int count = g->grids.count, active = 0;
+  if (count) track_regions(g);
   g->stats.grid_updates = g->stats.grid_deferred = 0;
   for (int i = 0; i < count; i++) {
     probe_grid *p = active_grid(g, i);
@@ -632,5 +734,8 @@ static cw_node_type grid_type = {
 void cw__register_probe_grid(void) {
   cw_node_type_register(&grid_type);
   grid_t = &grid_type;
+  cw_node_type_register(&region_type);
+  cw_node_type_add_method("LightProbeRegion3D", "invalidate", NULL, region_invalidate, NULL,
+                          "Refresh the visible region after a material or emission change without motion.");
   cw_node_type_add_method("LightProbeGrid3D", "rebake", NULL, m_rebake, NULL, "Capture every probe again (one sweep).");
 }

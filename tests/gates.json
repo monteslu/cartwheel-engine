@@ -69,6 +69,19 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "gi-grid-region",
+    "app": "gi_room",
+    "webgpu": { "vsGl": 0.005 },
+    "env": { "GI_DIRTY": "10" },
+    "frames": 16,
+    "maxGt16": 0.003,
+    "fields": ["gi.tick", "gi.refreshed", "gi.remaining", "gi.peak_refresh"],
+    "expect": { "gi.refreshed": 8, "gi.remaining": 0, "gi.peak_refresh": 2 },
+    "controlFrames": 16,
+    "controlEnv": { "GI_DIRTY": "1" },
+    "note": "An influence box on a dimmed lamp refreshes eight probes. The control leaves stale indirect light."
+  },
+  {
     "name": "gi-grid-priority",
     "app": "gi_room",
     "webgpu": { "vsGl": 0.005 },

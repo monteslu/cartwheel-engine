@@ -66,6 +66,7 @@ typedef struct gi_ix { t3_mesh *m; uint64_t sum; } gi_ix; /* a mesh of the tagge
 typedef struct gi_tree {
   CW_ARRAY(cw_node) probes;
   CW_ARRAY(cw_node) grids;
+  CW_ARRAY(cw_node) regions;
   bool bounded_grids;
   int global_grid;
   int grid_budget, grid_cursor;

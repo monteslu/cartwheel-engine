@@ -93,7 +93,7 @@ Texture filtering is the same on GL and WebGPU. A texture's `anisotropy` (1 by d
 | `PostProcess` | the pipeline's mode and post settings |
 | `ProceduralSky`, `HeightFog`, `FogVolume3D` | sky and day cycle, height fog, volumetric fog |
 | `LightmapGI` | baked indirect light |
-| `ReflectionProbe3D`, `LightProbeGrid3D` | reflections of the surroundings, bounce light |
+| `ReflectionProbe3D`, `LightProbeGrid3D`, `LightProbeRegion3D` | reflections of the surroundings, bounce light |
 | `CSGBox3D`, `CSGCylinder3D`, `CSGSphere3D`, `CSGCombiner3D` | block-out shapes baked into one mesh (greyboxing) |
 | `VisibilityManager`, `Room3D`, `Portal3D` | culling, LOD, impostors, portals |
 | `GPUParticles3D`, `Trail3D`, `ParticleAttractor3D`, `ParticleCollider3D` | particles and trails |
@@ -772,7 +772,34 @@ Hiding or removing a light refreshes its former region. A spot uses its
 full range in every direction, and a light without a range covers the
 whole grid. With tracking off, a game can choose smaller regions itself.
 
-For a door, moving prop or emissive material, supply the world-space box
+For a moving door or emissive prop, attach a `LightProbeRegion3D` child
+to the object. Place the child at the center of the affected area.
+This example covers a door two units wide, with half a unit of extra
+reach into each room.
+
+```ini
+[node name="Influence" parent="Door" type="LightProbeRegion3D"]
+position = vec3(0, 1.1, 0)
+size = vec3(2, 2.2, 0.15)
+padding = 0.5
+```
+
+The node transforms its local box with the parent, including rotation
+and scale, then adds `padding` in world units. A change queues the old
+and new world boxes separately in every overlapping DIRTY grid. A
+teleport skips the space between them. Hiding or removing the parent
+queues its old box. Showing it queues the current one. Repeated
+requests share the same probe queue and capture limits.
+
+For a stationary change such as dimming an emissive material, use
+`call Room/Door/Influence invalidate` in the debug channel or
+`cw_node_call(region, "invalidate", NULL, 0, NULL)` in game code.
+Size the region to include affected surfaces. The engine cannot infer
+the reach of indirect light from mesh bounds or detect shader changes.
+A continuously moving region can keep the queue busy. Track
+`dirty_probes` and `perf render` to check how quickly it drains.
+
+To mark just one grid directly, supply the world-space box
 where the indirect lighting changed. Include the nearby surfaces affected
 by the change. If an object moved, cover its previous location too.
 

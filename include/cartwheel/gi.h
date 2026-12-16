@@ -112,6 +112,10 @@
  * re-rendered; INCREMENTAL then keeps refreshing probes_per_frame probes
  * every frame (moving lights, opening doors). DIRTY only refreshes the
  * regions queued with cw_light_probe_grid_invalidate, at the same budget.
+ * A LightProbeRegion3D child of a moving prop queues its previous and
+ * current boxes automatically in overlapping DIRTY grids. Its local size
+ * follows rotation and scale. Padding extends the box in world units.
+ * Call its invalidate method for a stationary emission change.
  * With prioritize_camera enabled, the first view's nearest queued probe
  * can take one slot a frame. With only one slot it alternates with the
  * normal cursor so changes farther away still receive updates.

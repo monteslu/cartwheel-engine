@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.146.0 (2026-12-16)
+
+### Added
+
+- Attach `LightProbeRegion3D` to moving props to refresh old and new influence boxes in overlapping DIRTY lighting grids. The region follows parent transforms, visibility and removal. Use `padding` to extend its reach and `invalidate` for stationary material changes. Updates share existing probe budgets.
+
 ## v0.145.0 (2026-12-16)
 
 ### Added

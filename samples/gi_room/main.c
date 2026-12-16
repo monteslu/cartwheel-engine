@@ -118,6 +118,13 @@ static void init(void *u) {
   cw_debug_f32("gi.ms_last", &ms_gi_last);
 }
 
+/* Modes 18..20 move the same glowing mesh across the room. Compare
+ * automatic tracking with stale light and explicit world boxes. */
+static void emitter_box(float x) {
+  cw_light_probe_grid_invalidate(node("Room/Bounce"), (t3_vec3){ x-0.6f, 0.5f, -1.55f },
+                                                     (t3_vec3){ x+0.6f, 1.7f, -0.35f });
+}
+
 static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
@@ -226,7 +233,35 @@ static void fixed_update(void *u, double dt) {
       cw_node grid = node("Room/Bounce");
       cw_node_set(grid, "update_mode", cw_val_enum(local_mode == 5 ? "INCREMENTAL" : "DIRTY"));
       cw_node_set(grid, "probes_per_frame", cw_val_int(2));
-      if (local_mode >= 8) cw_node_set(grid, "prioritize_camera", cw_val_bool(true));
+      if (local_mode == 8 || local_mode == 9) cw_node_set(grid, "prioritize_camera", cw_val_bool(true));
+      if (local_mode == 17) {
+        /* Explicit reference for mode 10, including region entry during the bake. */
+        cw_light_probe_grid_invalidate(grid, (t3_vec3){ -1, 2.5f, -1 }, (t3_vec3){ -0.1f, 3.5f, -0.1f });
+        local_mode = 2;
+      }
+      if (local_mode >= 18) {
+        cw_node mesh = node("Room/Spinner");
+        cw_node_set(mesh, "emissive", cw_val_color(16, 2, 0.2f, 1));
+        if (local_mode == 18) {
+          cw_node region = cw_node_new("LightProbeRegion3D", "Influence");
+          cw_node_add_child(mesh, region);
+          cw_node_set(region, "size", cw_val_vec3(0.6f, 0.6f, 0.6f));
+          cw_node_set(region, "padding", cw_val_float(0.3f));
+        } else emitter_box(-2.7f);
+      } else if (local_mode >= 10) {
+        cw_node lamp = node("Room/Lamp");
+        cw_node region = cw_node_new("LightProbeRegion3D", "Influence");
+        cw_node_add_child(lamp, region);
+        if (local_mode == 10) {
+          /* Same region as the explicit invalidation in mode 2. */
+          cw_node3d_set_position(region, (t3_vec3){ -0.55f, -0.5f, -0.05f });
+          cw_node_set(region, "size", cw_val_vec3(0.9f, 1, 0.9f));
+        } else {
+          cw_node_set(lamp, "range", cw_val_float(0.4f));
+          cw_node3d_set_position(lamp, (t3_vec3){ -2.9f, 2.9f, -2.9f });
+          cw_node_set(region, "size", cw_val_vec3(0.8f, 0.8f, 0.8f));
+        }
+      }
     }
     e = cw_test_env("GI_GRID");
     if (e && !strcmp(e, "0")) cw_node_set(node("Room/Bounce"), "intensity", cw_val_float(0));
@@ -269,7 +304,31 @@ static void fixed_update(void *u, double dt) {
     t3_vec3 close = { 0, 2, 3.8f };
     cw_light_probe_grid_invalidate(node("Room/Bounce"), close, close);
   }
-  if (local_mode && tick == 8) {
+  if (local_mode == 13 && tick == 13) cw_node_set(node("Room/Lamp"), "visible", cw_val_bool(true));
+  if (local_mode >= 18) {
+    if (local_mode == 20 && tick == 8) {
+      emitter_box(-2.7f);
+      emitter_box(2.7f);
+    }
+  } else if (local_mode >= 10 && tick == 8) {
+    cw_node lamp = node("Room/Lamp");
+    cw_node region = node("Room/Lamp/Influence");
+    switch (local_mode) {
+      case 10:
+        cw_node_set(lamp, "energy", cw_val_float(0));
+        cw_node_call(region, "invalidate", NULL, 0, NULL);
+        break;
+      case 11:
+        cw_gi_set_grid_budget(cw_scene_app_tree(), 1);
+        cw_node3d_set_position(lamp, (t3_vec3){ 2.9f, 2.9f, 2.9f });
+        break;
+      case 12: cw_node_free(lamp); break;
+      case 13: cw_node_set(lamp, "visible", cw_val_bool(false)); break;
+      case 14: cw_node3d_set_scale(region, (t3_vec3){ -4, 1, 1 }); break;
+      case 15: cw_node3d_set_rotation(region, (t3_vec3){ 0, 1.5707963f, 0 }); break;
+      case 16: cw_node_set(region, "padding", cw_val_float(0.7f)); break;
+    }
+  } else if (local_mode && tick == 8) {
     cw_node grid = node("Room/Bounce");
     if (local_mode >= 8) cw_gi_set_grid_budget(cw_scene_app_tree(), 1);
     if (local_mode == 7) cw_node_free(node("Room/Lamp"));
@@ -286,7 +345,9 @@ static void fixed_update(void *u, double dt) {
   }
   /* render-only motion: the angle comes from the tick count (cw_ trig) */
   float a = (float)tick * 0.03f;
-  cw_node3d_set_position(node("Room/Spinner"), (t3_vec3){ -2 + 1.6f * cw_cos(a), 0.5f, -2 + 1.6f * cw_sin(a) });
+  t3_vec3 pos = { -2 + 1.6f * cw_cos(a), 0.5f, -2 + 1.6f * cw_sin(a) };
+  if (local_mode >= 18) pos = (t3_vec3){ tick < 8 ? -2.7f : 2.7f, 1.1f, -0.95f };
+  cw_node3d_set_position(node("Room/Spinner"), pos);
   if (move_gold) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 2.4f - 1.2f * cw_sin(a), 0.7f, 4.3f });
 }
 
