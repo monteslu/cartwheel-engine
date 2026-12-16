@@ -1,0 +1,38 @@
+// Exercise the actual CLI inventory without starting a renderer.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { quickGates } from './ci-quick.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'cw-selection-'));
+const file = join(dir, 'paths');
+function inventory(mode, paths = []) {
+  writeFileSync(file, paths.join('\0') + '\0');
+  const output = execFileSync(process.execPath, ['tests/ci.mjs', mode, '--list'], {
+    encoding: 'utf8', env: { ...process.env, CW_TEST_GPU: 'software', CW_CI_CHANGED: file }
+  });
+  return new Set([...output.matchAll(/^ +\d+ s  (.+)$/gm)].map(m => m[1]));
+}
+try {
+  const full = inventory('gl');
+  const base = inventory('quick', ['docs/guides/networking.md']);
+  assert(full.has('physics-scaling') && !base.has('physics-scaling'));
+  assert(!base.has('net-arena'));
+  assert(base.has('unit-core') && base.has('physics-determinism'));
+  for (const name of full) if (name.startsWith('unit-')) assert(base.has(name), name);
+  const targeted = inventory('quick', ['src/net/peer.c', 'samples/arena_game/main.c',
+    'samples/physics_determinism/main.c', 'samples/open_world/main.c']);
+  assert(targeted.has('net-arena') && targeted.has('arena-game'));
+  assert(!targeted.has('open-world-fly') && !targeted.has('physics-scaling'));
+  const fixed = ['hello-still', 'r2d-sprites', 'ui-hud', 'physics-determinism'];
+  const extra = ['first', 'second', 'unknown'].map(name => ({ name, app: 'demo' }));
+  const pick = quickGates(['samples/demo/main.c'], extra, [...fixed, 'first', 'second', 'unknown'],
+    ['first'], { gl: { first: 30, second: 20 }, webgpu: { first: 20 } });
+  assert.deepEqual([...pick], [...fixed, 'first']);
+  console.log('ok   quick and full CI inventories, changes and combined backend budget');
+} finally {
+  unlinkSync(file);
+  rmdirSync(dir);
+}
