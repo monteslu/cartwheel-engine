@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.192.0 (2026-12-17)
+
+- Core WebGPU uses BC7 for eligible KTX2 textures with
+  [three.c v0.187.84](https://github.com/monteslu/three.c/releases/tag/v0.187.84).
+  On an RX 7600M XT the WaterBottle preview's estimated loaded payload
+  fell from 179.2 MB to 44.9 MB. Compatibility mode retains RGBA8.
+  Use `CW_KTX2_TARGET=rgba8` for a side-by-side comparison.
 
 - [Model previews](docs/guides/resources.md#inspect-a-model-from-every-side)
   now report load costs and per-angle GPU samples. Use `cw assets --turntable`

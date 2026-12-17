@@ -58,7 +58,7 @@ void cw__tex_follow_color(void);
 typedef struct cw_tex_payload { struct t3_texture *tex; cw_texture_info info; } cw_tex_payload;
 
 /* KTX2 / Basis Universal transcoder (basis_glue.cpp) */
-enum { CW_KTX2_RGBA32, CW_KTX2_BC7, CW_KTX2_ASTC4x4, CW_KTX2_ETC2, CW_KTX2_BC3 };
+enum { CW_KTX2_RGBA32, CW_KTX2_BC7, CW_KTX2_ASTC4x4, CW_KTX2_ETC2, CW_KTX2_BC3, CW_KTX2_WEBGPU_BC7 };
 bool cw__ktx2_is(const uint8_t *bytes, size_t len);
 bool cw__ktx2_transcode(const uint8_t *bytes, size_t len, int target, cw_tex_cpu *out, char *err, size_t err_cap);
 void cw__ktx2_init(void);

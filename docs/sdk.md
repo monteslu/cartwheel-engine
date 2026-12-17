@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.191.0
+version=0.192.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -186,6 +186,9 @@ and trusts client updates. Keep it on a trusted network.
 Desktop builds starting with v0.183.0 include `bin/cwpreview`. Use
 [`--turntable`](guides/resources.md#inspect-a-model-from-every-side) to
 render the packed model on GL or WebGPU with the SDK's bundled runtime.
+Starting with v0.192.0, add `--limits limits.json` to enforce preview
+budgets. Compare `turntable.ktx2Target` and `turntable.load.resourceBytes`
+when checking texture costs across devices.
 
 ## Fit a ragdoll in a desktop SDK
 

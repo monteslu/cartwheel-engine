@@ -14413,7 +14413,7 @@
     {
      "name": "cw_res_texture",
      "signature": "struct t3_texture *cw_res_texture(cw_res res)",
-     "doc": "owned by the resource (valid while referenced). Its colour space is the\nfile's, as three.js r187's loaders give it: a KTX2's DFD transfer function\n(cwpack's texture.color, sRGB by default), none (data) for PNG / JPEG,\nunless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as\ncolour or as data: its material slot decides) said otherwise before it\nloaded (a glTF that finds it loaded in the other one uploads its own). It\nis set when the resource loads (on GL the texels upload into an sRGB or a\nlinear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm at the\nfirst draw): say it with cw_res_texture_set_srgb before the load. A\ncolor_space changed on the loaded texture before its first draw is followed\non both backends (GL uploads an uncompressed texture's texels again in the\nnew format, at the next frame; a KTX2 keeps its file's).",
+     "doc": "owned by the resource (valid while referenced). Its colour space is the\nfile's, as three.js r187's loaders give it: a KTX2's DFD transfer function\n(cwpack's texture.color, sRGB by default), none (data) for PNG / JPEG,\nunless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as\ncolour or as data: its material slot decides) said otherwise before it\nloaded (a glTF that finds it loaded in the other one uploads its own). Set the colour space\nbefore loading with cw_res_texture_set_srgb. Both backends upload at\nload time. For portable results, set the colour space of KTX2 files\nbefore upload. PNG and JPEG also support changes before first draw.",
      "inline": false
     },
     {
@@ -14455,7 +14455,7 @@
     {
      "name": "cw_res_ktx2_target",
      "signature": "const char *cw_res_ktx2_target(void)",
-     "doc": "The GPU format KTX2 textures transcode to in this context (after the first\nKTX2 load; \"none\" before).",
+     "doc": "Preferred KTX2 transcode format for this context, or \"none\" before\nselection. Check cw_res_texture_info for the actual format of an image.\nWebGPU can fall back to RGBA8 for unaligned or single-level images.",
      "inline": false
     },
     {
@@ -14603,7 +14603,7 @@
     },
     {
      "name": "cw_texture_info",
-     "doc": "Textures. Resource textures are GPU-resident: the upload happens when the\nresource finishes (under the budget) and the RGBA copy is dropped, so\nt3_texture.pixels is NULL. Do not bump their version (three.c would\nre-upload from pixels); reload them through the resource system. flip_y is\nfalse (glTF / KTX2 orientation: row 0 is the top, at v = 0).\nKTX2 (Basis Universal ETC1S / UASTC) transcodes at load to the best format\nthe context has: ASTC 4x4, BC7, ETC2, BC3 (S3TC), else RGBA8.",
+     "doc": "Textures. Resource textures are GPU-resident: the upload happens when the\nresource finishes (under the budget) and the source pixels or blocks are dropped, so\nt3_texture.pixels is NULL. Do not bump their version (three.c would\nre-upload from pixels); reload them through the resource system. flip_y is\nfalse (glTF / KTX2 orientation: row 0 is the top, at v = 0).\nKTX2 (Basis Universal ETC1S / UASTC) transcodes at load to the best format\nthe context has: ASTC 4x4, BC7, ETC2, BC3 (S3TC), else RGBA8.",
      "decl": "typedef struct cw_texture_info {\n  int width, height, levels;\n  uint32_t gl_internal_format; /* GL_RGBA8, GL_COMPRESSED_RGBA_BPTC_UNORM_EXT, ... */\n  const char *format;          /* \"rgba8\", \"bc7\", \"astc4x4\", \"etc2\", \"bc3\" */\n  bool from_ktx2;\n  size_t gpu_bytes;            /* all levels */\n} cw_texture_info;"
     },
     {

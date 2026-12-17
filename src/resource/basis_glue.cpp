@@ -43,6 +43,10 @@ extern "C" bool cw__ktx2_transcode(const uint8_t *bytes, size_t len, int target,
   basist::transcoder_texture_format fmt;
   uint32_t glf;
   const char *name;
+  // WebGPU needs whole blocks at level zero. Keep unaligned images
+  // and single-level textures that need generated mips on the RGBA path.
+  if (target == CW_KTX2_WEBGPU_BC7)
+    target = tr.get_width() % 4 || tr.get_height() % 4 || tr.get_levels() <= 1 ? CW_KTX2_RGBA32 : CW_KTX2_BC7;
   switch (target) {
   case CW_KTX2_BC7: fmt = basist::transcoder_texture_format::cTFBC7_RGBA; glf = GL_COMPRESSED_RGBA_BPTC_UNORM_EXT_; name = "bc7"; break;
   case CW_KTX2_ASTC4x4: fmt = basist::transcoder_texture_format::cTFASTC_LDR_4x4_RGBA; glf = GL_COMPRESSED_RGBA_ASTC_4x4_KHR_; name = "astc4x4"; break;

@@ -193,10 +193,16 @@ void cw__tex_pick_ktx2_target(void) {
   }
   cw__ktx2_init();
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
-    /* three.c's WebGPU textures are uncompressed (and there is no GL context
-     * to ask or probe: a dual cart traps on any GL call under WebGPU) */
-    ktx2_target = CW_KTX2_RGBA32;
-    ktx2_target_name = "rgba8";
+    bool bc = false;
+#if CW_WGPU
+    const char *force = getenv("CW_KTX2_TARGET");
+    /* Compatibility mode cannot switch a BC texture's view between
+     * linear and sRGB after the loader releases its source blocks. */
+    bc = cw__wgpu_core() && (!force || !*force || !strcmp(force, "bc7")) && !cw__gpu_software() &&
+         wgpuDeviceHasFeature(cw__wgpu_device(), WGPUFeatureName_TextureCompressionBC);
+#endif
+    ktx2_target = bc ? CW_KTX2_WEBGPU_BC7 : CW_KTX2_RGBA32;
+    ktx2_target_name = bc ? "bc7" : "rgba8";
     cw_info("textures: KTX2 transcodes to %s (WebGPU)", ktx2_target_name);
     return;
   }
@@ -428,21 +434,31 @@ static void upload_now(t3_texture *t) {
 
 size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
-    /* three.c uploads the texels itself (and makes the mip chain when the
-     * texture asks for one): level 0, RGBA8 (KTX2 transcodes to it here) */
-    if (cpu->compressed || !cpu->levels) {
-      cw_error("texture upload (%s %dx%d): WebGPU takes uncompressed RGBA8 only", cpu->format, cpu->width, cpu->height);
+    if (!cpu->levels || (cpu->compressed && cpu->gl_format != GL_COMPRESSED_RGBA_BPTC_UNORM_EXT_)) {
+      cw_error("texture upload (%s %dx%d): unexpected WebGPU texture", cpu->format, cpu->width, cpu->height);
       return 0;
     }
-    const cw_tex_level *lv = &cpu->level[0];
-    size_t n = (size_t)lv->w * (size_t)lv->h * 4;
-    uint8_t *px = malloc(n); /* three.c's to free (t3_texture.pixels) */
+    /* The queue consumes BC7 mip levels consecutively. RGBA8 needs
+     * only level zero since three.c generates its mip chain. */
+    int levels = cpu->compressed ? cpu->levels : 1;
+    size_t n = 0;
+    for (int l = 0; l < levels; l++) n += cpu->level[l].size;
+    uint8_t *px = malloc(n);
     if (!px) return 0;
-    memcpy(px, lv->data, n);
+    size_t offset = 0;
+    for (int l = 0; l < levels; l++) {
+      memcpy(px + offset, cpu->level[l].data, cpu->level[l].size);
+      offset += cpu->level[l].size;
+    }
     free(t->pixels);
     t->pixels = px;
-    t->width = lv->w;
-    t->height = lv->h;
+    t->width = cpu->width;
+    t->height = cpu->height;
+    if (cpu->compressed) {
+      t->format = T3_RGBA_BPTC_FORMAT;
+      t->compressed_levels = levels;
+      t->generate_mipmaps = false;
+    }
     t->flip_y = false;
     t->version++;
     const char *keep = cw_test_env("CW_TEST_TEX_KEEP_PIXELS");

@@ -428,13 +428,10 @@ struct t3_gltf;
  * (cwpack's texture.color, sRGB by default), none (data) for PNG / JPEG,
  * unless the game (cw_res_texture_set_srgb) or a glTF that shows the image (as
  * colour or as data: its material slot decides) said otherwise before it
- * loaded (a glTF that finds it loaded in the other one uploads its own). It
- * is set when the resource loads (on GL the texels upload into an sRGB or a
- * linear format then; on WebGPU into RGBA8UnormSrgb or RGBA8Unorm at the
- * first draw): say it with cw_res_texture_set_srgb before the load. A
- * color_space changed on the loaded texture before its first draw is followed
- * on both backends (GL uploads an uncompressed texture's texels again in the
- * new format, at the next frame; a KTX2 keeps its file's). */
+ * loaded (a glTF that finds it loaded in the other one uploads its own). Set the colour space
+ * before loading with cw_res_texture_set_srgb. Both backends upload at
+ * load time. For portable results, set the colour space of KTX2 files
+ * before upload. PNG and JPEG also support changes before first draw. */
 struct t3_texture *cw_res_texture(cw_res res);
 /* Say how an image file's texture resource is sampled, before it is loaded:
  * as colour (srgb true: albedo, emissive, sprite, card and UI art; stored
@@ -458,7 +455,7 @@ const cw_audio_clip *cw_res_audio(cw_res res); /* owned by the resource */
 cw_sound cw_res_audio_sound(cw_res res, const cw_sound_desc *desc);
 
 /* Textures. Resource textures are GPU-resident: the upload happens when the
- * resource finishes (under the budget) and the RGBA copy is dropped, so
+ * resource finishes (under the budget) and the source pixels or blocks are dropped, so
  * t3_texture.pixels is NULL. Do not bump their version (three.c would
  * re-upload from pixels); reload them through the resource system. flip_y is
  * false (glTF / KTX2 orientation: row 0 is the top, at v = 0).
@@ -472,8 +469,9 @@ typedef struct cw_texture_info {
   size_t gpu_bytes;            /* all levels */
 } cw_texture_info;
 bool cw_res_texture_info(cw_res res, cw_texture_info *out); /* false unless a READY texture */
-/* The GPU format KTX2 textures transcode to in this context (after the first
- * KTX2 load; "none" before). */
+/* Preferred KTX2 transcode format for this context, or "none" before
+ * selection. Check cw_res_texture_info for the actual format of an image.
+ * WebGPU can fall back to RGBA8 for unaligned or single-level images. */
 const char *cw_res_ktx2_target(void);
 
 /* Meshes: one glTF primitive, its LOD chain (cwpack's simplifier output;
