@@ -45,3 +45,11 @@ for(const sample of [calm,arrival,run('paused',{...wind,...snap,FOL_FREQ:'0'})])
   assert.equal(sample.last,0);
   assert.ok(sample.draws>0 && sample.draws<20,'still foliage should reuse its maps');
 }
+// Crossed leaf cards combine an alpha texture, instance deformation and the
+// sun's shader extension. Smooth edges in the view still use a hard mask in depth.
+for(const alpha of ['hard','smooth']) {
+  const cards={...wind,...snap,FOL_SCENE:'cards',FOL_CSM:'2',FOL_ALPHA:alpha};
+  const cast=run('cards-'+alpha,cards);
+  const fresh=run('cards-full-'+alpha,{...cards,...forced});
+  assert.ok(cast.draws>=50 && cast.image.equals(fresh.image),alpha+' leaf shadows diverged');
+}

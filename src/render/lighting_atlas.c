@@ -181,11 +181,7 @@ static void gather_casters(cw__atlas *a, const t3_object *o) {
       for (int i = 0; i < 16; i++) k = mixf(k, o->matrix_world.e[i]);
       k = mix64(k, g->version);
       for (int i = 0; i < m->material_count; i++)
-        if (m->materials[i]) {
-          k = mix64(k, m->materials[i]->version);
-          uint64_t pose = cw__foliage_shadow_key(m->materials[i]);
-          if (pose) k = mix64(k, pose);
-        }
+        if (m->materials[i]) k = mix64(k, cw__caster_material_key(m->materials[i]));
       t3_vec3 cc = t3_vec3_apply_mat4(g->bounding_sphere.center, &o->matrix_world);
       c.x = cc.x, c.y = cc.y, c.z = cc.z;
       c.r = g->bounding_sphere.radius * t3_mat4_max_scale_on_axis(&o->matrix_world);

@@ -49,6 +49,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cartwheel/lighting.h"
 #include "cartwheel/math.h"
 
 #include "cartwheel/debug.h"
@@ -62,6 +63,8 @@ static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
 static const char *filter_edit;
+static int32_t atlas_draws, atlas_kept;
+static t3_material *cutout; /* borrowed from the test plate */
 static float camera_drift;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
@@ -96,6 +99,8 @@ static void probe_perf_switches(void) {
 
 static void init(void *u) {
   (void)u;
+  cw_debug_i32("gi.atlas_draws", &atlas_draws);
+  cw_debug_i32("gi.atlas_kept", &atlas_kept);
   cw_debug_i32("gi.queued", &queued);
   cw_debug_i32("gi.repeated", &repeated);
   cw_debug_i32("gi.outside", &outside);
@@ -333,6 +338,33 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(node("Room/Floor"), "cast_shadow", cw_val_bool(false));
       cw_node_set(node("Room/Lamp"), "energy", cw_val_float(0));
     }
+    /* GI_MASK: a two-texel cutout on the shadow-filter fixture. Change
+     * a single input at tick 10 with all transforms and lights frozen. */
+    if (cw_test_env("GI_MASK")) {
+      cw_node_set(node("Room/Plinth"), "visible", cw_val_bool(false));
+      const char *atlas = cw_test_env("GI_MASK_ATLAS");
+      if (atlas) {
+        cw_node ls = cw_node_new("LightingSettings", "Lighting");
+        cw_node_add_child(node("Room"), ls);
+        cw_node_set(ls, "mode", cw_val_enum("CLUSTERED"));
+        cw_node_set(ls, "shadow_cache", cw_val_bool(atoi(atlas) != 0));
+        cw_node_set(node("Room/Sun"), "energy", cw_val_float(0));
+        cw_node_set(node("Room/Lamp"), "energy", cw_val_float(30));
+      }
+      const uint8_t pixels[] = { 255,255,255,76, 255,255,255,220 };
+      t3_texture *map = t3_texture_new(2, 1, pixels);
+      cutout = t3_mesh_basic_material_new(0x2a6fd0);
+      cutout->side = T3_DOUBLE_SIDE;
+      cutout->alpha_test = 0.5f;
+      t3_material_set_map(cutout, map);
+      t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
+      t3_mesh *card = t3_mesh_new(g, cutout);
+      card->base.cast_shadow = true;
+      t3_object_set_rotation(card, -1.5707963f, 0, 0);
+      card->base.position = (t3_vec3){ 0, 1, 1 };
+      t3_object_add(&cw_render3d_scene(cw_scene_app_tree())->base, card);
+      t3_release(card); t3_release(g); t3_release(cutout); t3_release(map);
+    } else cutout = NULL;
     e = cw_test_env("GI_SIGN");
     if (e) {
       t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
@@ -404,6 +436,13 @@ static void fixed_update(void *u, double dt) {
     /* Freeze the casters, then change only a sampling property at tick 10. */
     if (tick == 10) {
       cw_node sun = node("Room/Sun");
+      if (cutout && !strcmp(filter_edit, "cutoff")) cutout->alpha_test = 0.15f;
+      if (cutout && !strcmp(filter_edit, "uv")) cutout->map->offset.x = -0.35f;
+      if (cutout && !strcmp(filter_edit, "pixels")) {
+        cutout->map->pixels[3] = 220;
+        cutout->map->pixels[7] = 76;
+        cutout->map->version++;
+      }
       if (!strcmp(filter_edit, "caster")) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 0, 0.7f, 4.3f });
       if (!strcmp(filter_edit, "radius")) cw_node_set(sun, "shadow_radius", cw_val_float(4));
       if (!strcmp(filter_edit, "slope")) cw_node_set(sun, "shadow_light_slope", cw_val_float(0.05f));
@@ -452,6 +491,12 @@ static void render(void *u, double alpha) {
       cw_node_set(node("Room/Sun"), "shadow_distance", cw_val_float(30));
       cw_node_free(node("Room/Sky"));
     }
+  }
+  if (cutout) {
+    cw_lighting_stats lights;
+    cw_lighting_get_stats(cw_scene_app_tree(), &lights);
+    atlas_draws += lights.shadow_faces_rendered;
+    atlas_kept = lights.shadow_faces_cached;
   }
   cw_gi_stats s;
   cw_gi_get_stats(cw_scene_app_tree(), &s);

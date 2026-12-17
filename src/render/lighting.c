@@ -31,6 +31,28 @@
 #include "pipeline_wgpu.h"
 #endif
 
+/* Texture uploads bump version. UV transforms and sampler edits can
+ * change the silhouette without changing either version counter. */
+static uint64_t mask_key(const t3_texture *t, uint64_t h) {
+  if (!t) return cw_hash_bytes("none", 4, h);
+  uint32_t state[] = { t->id, t->version, t->channel, t->wrap_s, t->wrap_t, t->min_filter, t->mag_filter,
+                       t->flip_y, t->generate_mipmaps, t->color_space };
+  float uv[] = { t->offset.x, t->offset.y, t->repeat.x, t->repeat.y, t->center.x, t->center.y, t->rotation, t->anisotropy };
+  return cw_hash_bytes(uv, sizeof uv, cw_hash_bytes(state, sizeof state, h));
+}
+
+uint64_t cw__caster_material_key(const t3_material *m) {
+  uint64_t h = ((uint64_t)m->id << 32) | m->version;
+  unsigned flags = (unsigned)m->visible | (unsigned)m->side << 1 | (unsigned)(m->shadow_side + 1) << 3;
+  h = (h ^ ((uint64_t)flags * 0x9e3779b97f4a7c15ull)) * 1099511628211ull;
+  if (m->extension) h ^= cw__foliage_shadow_key(m);
+  if (m->alpha_test > 0 && (m->map || m->alpha_map)) {
+    h = cw_hash_bytes(&m->alpha_test, sizeof m->alpha_test, h);
+    h = mask_key(m->alpha_map, mask_key(m->map, h));
+  }
+  return h;
+}
+
 /* WebGPU: the shadow passes recorded on the frame's encoder, timed as the
  * lights pass (GL times the pass itself) */
 static void shadow_span(bool end) {

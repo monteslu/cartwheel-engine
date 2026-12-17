@@ -5292,6 +5292,7 @@
     "script": "tests/shadow-filter.mjs",
     "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity and light slope reuse them. A plate lifted along the sun ray must soften its shadow according to light size."
   },
+  { "name": "shadow-mask", "script": "tests/shadow-mask.mjs", "note": "Cutoff edits, UV motion and texture uploads refresh cached cutout shadows and match a fresh draw." },
   {
     "name": "csm-stable",
     "script": "tests/csm-stable.mjs",

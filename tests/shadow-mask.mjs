@@ -1,0 +1,46 @@
+// A material edit must refresh the silhouette even with frozen transforms.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync,readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { readImage } from '../tools/lib/png.mjs';
+import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
+import { testEnv } from '../tools/lib/wgpu-pin.mjs';
+
+await enterGpuSandbox();
+testEnv(process.env);
+mkdirSync('out/gate',{recursive:true});
+const gpu=process.argv.includes('--gpu')?process.argv[process.argv.indexOf('--gpu')+1]:'gl';
+if (gpu==='gl') process.env.AMD_DEBUG=[process.env.AMD_DEBUG,'nooptvariant'].filter(Boolean).join(',');
+const host=process.argv.includes("--cart")?"romdev":"native";
+function run(name,extra={}) {
+  const file=resolve('out/gate/shadow-mask-'+host+'-'+gpu+'-'+name);
+  const env={GI_NO_CEILING:'1',GI_SSGI:'0',GI_SSR:'0',GI_AA:'0',GI_SUN_CASCADES:'3',
+    GI_BLOCKER_HEIGHT:'1',GI_GRID:'0',GI_MASK:'1',GI_CASCADE_SNAP:'4',GI_FILTER_EDIT:'idle',...extra};
+  execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--gpu',gpu,'--app','gi_room',
+    '--frames','16','--shot',file+'.png','--state',file+'.json','--env',JSON.stringify(env)],{timeout:90000});
+  const state=JSON.parse(readFileSync(file+'.json'));
+  assert.equal(state['cw.gpu.errors'],0);
+  assert.equal(state['cw.three.missing'],0);
+  const atlas=env.GI_MASK_ATLAS!==undefined;
+  const draws=state[atlas?'gi.atlas_draws':'cw.csm.total_rendered'];
+  console.log(gpu,name,draws);
+  return {draws,last:atlas?6-state['gi.atlas_kept']:state['cw.csm.rendered'],image:Buffer.from(readImage(file+'.png').rgba)};
+}
+
+for (const atlas of [false,true]) {
+  const prefix=atlas?'lamp-':'sun-';
+  const cached=atlas?{GI_MASK_ATLAS:'1'}:{};
+  const forced=atlas?{GI_MASK_ATLAS:'0'}:{CW_TEST_CSM_FORCE_REDRAW:'1'};
+  const idle=run(prefix+'idle',cached);
+  assert.ok(idle.draws>0 && idle.last===0);
+  for (const edit of ['cutoff','uv','pixels']) {
+    const name=prefix+edit;
+    const updated=run(name,{GI_FILTER_EDIT:edit,...cached});
+    const full=run(name+'-full',{GI_FILTER_EDIT:edit,...forced});
+    assert.ok(updated.draws>idle.draws && updated.draws<full.draws,name+' must invalidate');
+    assert.equal(updated.last,0,name+' must settle');
+    assert.ok(!updated.image.equals(idle.image),name+' must change coverage');
+    assert.ok(updated.image.equals(full.image),name+' left stale shadow pixels');
+  }
+}

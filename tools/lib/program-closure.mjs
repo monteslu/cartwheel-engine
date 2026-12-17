@@ -59,7 +59,9 @@ export function parseState(s) {
 
 /** a state's name, as three.c writes it (renderer_gen.inc gen_state_name): features in the table's bit order */
 export function stateName(st, order) {
-  const at = (f) => { const i = order.indexOf(f); if (i < 0) throw new Error(`unknown feature ${f}`); return i; };
+  // gen_caster_program_b looks up depth programs by name, deformation first.
+  const priority = st.kind === 'depth' ? ['instbig', 'skin', 'morph', 'batch', ...order] : order;
+  const at = (f) => { const i = priority.indexOf(f); if (i < 0) throw new Error(`unknown feature ${f}`); return i; };
   let n = [st.kind, ...[...st.feats].sort((a, b) => at(a) - at(b))].join('+');
   if (st.lights) n += '+l' + st.lights.join('');
   if (st.feats.includes('shadow') && st.cast && st.lights && st.cast.some((c, i) => c !== st.lights[i])) n += '+s' + st.cast.join('');

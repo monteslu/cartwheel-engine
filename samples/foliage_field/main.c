@@ -250,6 +250,7 @@ static void add_cards(cw_terrain *t) {
   d.min_slope_cos = 0.7f;
   d.seed = 9;
   layer_options(&d);
+  d.cast_shadow = env("FOL_CAST") != NULL;
   card_layer = cw_terrain_scatter_add(t, &d);
   cw_scatter_def_release(&d);
 }

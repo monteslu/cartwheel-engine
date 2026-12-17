@@ -401,6 +401,35 @@ The grid is public ([cartwheel/froxel.h](header:froxel.h)): `cw_lighting_froxels
 
 The machine was shared while measuring (load average about 40), so the CPU side (the GL frame and the binning; binning alone takes about 0.4 ms on an idle machine) reads high. The lights are what costs: FORWARD draws the same street with 16 of its 218 lights (8 of a kind). A Vega 8 has roughly a third of the 890M's shader rate: expect 2.5 to 3 times the GPU column, so High is about 10 ms of GPU on WebGPU and over 20 ms on GL there; Medium and Low (24 and 32 lights a cluster, fewer pixels) are the presets for it.
 
+### Cutout shadows
+
+For a leaf or wire fence, give the mesh a texture with an alpha channel
+and set a cutoff. The shadow then follows the opaque parts of the image.
+
+```c
+t3_material_set_map(material, leaf_texture);
+material->alpha_test = 0.5f;
+material->side = T3_DOUBLE_SIDE;
+mesh->base.cast_shadow = true;
+```
+
+A separate grayscale mask set with `t3_material_set_texture(material, T3_ALPHA_MAP, mask)`
+multiplies the color texture's alpha. Both textures follow their own UV
+transforms. The cutoff produces a binary silhouette. Blending alone still
+casts a solid shadow, and tinted glass transmission is outside this effect.
+
+After editing texture pixels directly, increment the texture's `version`.
+Changing a UV transform or the cutoff takes effect directly. The sun
+cascades and lamp atlas reuse their maps again once those inputs settle.
+A changing mask on an instanced layer can invalidate all cascades.
+
+Regenerate project program tables for casters with shader extensions or
+a second UV set. For example, an instanced plant with wind under a
+cascaded sun uses `depth+instbig+map+atest+xcsm_foliage`. The sample
+`foliage_field` exercises this with `FOL_SCENE=cards`, `FOL_WIND=0.35`,
+`FOL_CSM=2` and `FOL_CAST=1`. Check `cw.three.missing` after loading
+each preset. An absent variant can fall back to an unmasked shadow.
+
 ### Adjust shadow softness and strength
 
 On a DirectionalLight3D, OmniLight3D or SpotLight3D with shadows enabled, try `shadow_radius = 3` and `shadow_intensity = 0.75` for a softer edge that leaves some direct light in the shadow. Both properties default to 1.

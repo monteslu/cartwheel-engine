@@ -4,8 +4,9 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.172.0 (2026-12-17)
 
+- [Cutout shadows](docs/guides/rendering-3d.md#cutout-shadows) on GL and WebGPU with three.c v0.187.76. The shadow atlas and sun cascades now follow changes to `alpha_test`, mask pixels and UV transforms. Regenerate project program tables for masked casters with shader extensions or a second UV set.
 - [Stabilize sun cascades](docs/guides/rendering-3d.md#stabilize-cascades-during-camera-motion) with `cascade_snap` and `cascade_depth_snap`. A rigid caster outside one stabilized map can move without invalidating that map. Track cumulative redraws with `cw.csm.total_rendered`.
 - Fixed stale shadows on windblown and bent foliage in sun cascades and the local light atlas. Paused wind and stationary movers can still reuse maps.
 - [Estimate virtual shadow page costs](docs/guides/rendering-3d.md#estimate-virtual-shadow-page-costs) from native camera traces. Includes a reproducible comparison of six camera and caster paths on OpenGL and WebGPU.

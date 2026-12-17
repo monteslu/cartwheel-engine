@@ -33,6 +33,10 @@ const SWITCHED = 'standard+instbig+shadow+l1200+s100+xplain';
 const statesOf = (f) => readFileSync(f, 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
 const three = process.env.CW_THREE_DIR || join(ROOT, 'deps', 'three.c');
 const order = featureOrder(readFileSync(join(three, 'src', 'gen', 'programs.h'), 'utf8'));
+const masked = closure(['depth+instbig+map+atest+xcsm_foliage','depth+instbig+xfoliage'], order);
+if (masked.add.includes('depth+instbig+map+atest+xfoliage') && !masked.add.some(name=>name.startsWith('depth+map+instbig'))) {
+  ok('masked shadow variants keep the caster deformation first');
+} else fail('wrong shadow caster names '+masked.add.join(', '));
 const surveyed = statesOf(join(ROOT, 'tests', 'unit', 'programs', 'programs_switch_start.txt'));
 const c = closure(surveyed, order);
 if (c.add.includes(SWITCHED)) ok(`the closure of the surveyed states holds ${SWITCHED} (+${c.add.length}: ${c.add.join(', ')})`);

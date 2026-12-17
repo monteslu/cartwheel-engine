@@ -215,3 +215,8 @@ standard+vcol+instbig+senv+icol+l1001+xcsm_foliage
 depth+instbig+xcsm_foliage
 # closure (tools/programs.mjs): 1 state(s), the surveyed materials in the environments surveyed for their class
 depth+instbig+xfoliage
+# surveyed (tools/programs.mjs): 4 state(s) the runs drew
+depth+instbig+map+atest+xfoliage
+depth+instbig+map+atest+xcsm_foliage
+depth+instbig+map+atest+xfolalpha_foliage
+depth+instbig+map+atest+xcsm_folalpha_foliage

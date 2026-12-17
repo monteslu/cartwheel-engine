@@ -194,3 +194,9 @@ standard+l1101+xclusterns_gi_gimrta
 standard+l1101+xclusterns_plain_gi
 standard+l1101+xclusterns_plain_gi_gimrt
 standard+l1101+xclusterns_plain_gi_gimrta
+# surveyed (tools/programs.mjs): 1 state(s) the runs drew
+basic+map+atest+ds
+# closure (tools/programs.mjs): 3 state(s), the surveyed materials in the environments surveyed for their class
+basic
+basic+map+atest+ds+xgimrtn
+basic+map+atest+ds+xgimrtna

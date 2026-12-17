@@ -6,6 +6,9 @@
 #include "cartwheel/lighting.h"
 #include "cartwheel/pipeline.h"
 
+/* Shared by the sun and local-light shadow caches. */
+uint64_t cw__caster_material_key(const t3_material *m);
+
 /* The vertex shader can move foliage without changing a world matrix. */
 uint64_t cw__foliage_shadow_key(const t3_material *m);
 
