@@ -1,0 +1,18 @@
+Cartwheel Engine glTF scene
+
+The models below come from Khronos glTF Sample Assets via three.c.
+Cartwheel Engine imports the models with compression and generates mesh
+levels of detail. See the individual notices in models/ for additional
+terms, including exclusions for logos and trademarks.
+
+Box Textured by Cesium (2017), CC BY 4.0
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoxTextured
+
+Cesium Man by Cesium (2017), CC BY 4.0
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan
+
+Water Bottle by Microsoft (2017), CC0 1.0
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/WaterBottle
+
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/

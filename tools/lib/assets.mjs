@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { auditProvenance } from './provenance.mjs';
 import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
@@ -145,6 +146,17 @@ function repairs(inventory,textures,errors,violations) {
     packBytes:'Inspect the largest unpacked sources and compare pack compression settings.',
     assetBytes:'Check the largest files for unneeded data and review compression settings.'
   };
+  const review={
+    INPUT_CHANGED:'Review the source or import settings and regenerate the input digest after approval.',
+    INPUT_MISSING:'Review the new dependency and add it to the input inventory.',
+    INPUT_UNUSED:'Review the removed dependency before deleting its record.',
+    PROVENANCE_CHANGED:'Review the changed bytes and associated sources before updating the packed digest.',
+    PROVENANCE_MISSING:'Review the new path in provenance.template.json and supply its sources and licenses.',
+    PROVENANCE_UNUSED:'Restore the missing asset or remove the stale record after review.',
+    NOTICE_MISSING:'Pack a nonempty notice and reference its exact packed path.'
+  };
+  for(const {code,path} of errors) if(Object.hasOwn(review,code))
+    advice.push({field:code,path,action:review[code]});
   for(const e of errors) if(e.code==='MISSING_UV') {
     const uv=e.detail.attribute;
     advice.push({field:e.code,path:e.path,mesh:e.mesh,primitive:e.primitive,
@@ -174,7 +186,7 @@ function repairs(inventory,textures,errors,violations) {
   return advice;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{preview,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
@@ -213,10 +225,11 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
     if (/\.(png|jpe?g|ktx2|gif|webp|avif|tga|hdr|exr)$/i.test(path)) audit.add(path,bytes);
     inventory.push(item);
   }
+  const provenance=auditProvenance(dir,manifest,inventory,records,errors);
   const textures=audit.report(totals);
   const violations = Object.entries(limits).filter(([k,v])=>totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
-  const summary = {totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
+  const summary = {provenance,totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
   if(collisionModel!==undefined && !errors.length && !violations.length) {
     check(bake,'Expected a packed model path','COLLISION_INVALID');
     summary.collision=bake();

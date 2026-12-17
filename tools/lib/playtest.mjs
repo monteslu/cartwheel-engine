@@ -19,7 +19,7 @@ export const workspace = sdk ? process.cwd() : root;
 export const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const write = (path, obj) => writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
 // Verify large traces without first materializing the entire recording.
-function sha(path) {
+export function sha(path) {
   const hash=createHash('sha256');
   const buffer=Buffer.allocUnsafe(65536);
   const file=openSync(path,'r');

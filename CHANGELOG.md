@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.188.0 (2026-12-17)
+
+- [Track asset sources and licenses](docs/guides/resources.md#track-asset-sources-and-licenses)
+  with `cw assets --provenance FILE` and `cw verify --all --provenance FILE`.
+  Check packer inputs, imported bytes and notice references against a
+  reviewed inventory. The glTF sample distinguishes model and metadata terms.
 
 - [Find concentrated overdraw and lighting work](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work)
   with `cw hotspots`. Each metric identifies the busiest rectangle across

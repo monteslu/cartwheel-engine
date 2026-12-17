@@ -97,6 +97,19 @@ try {
       }
       const verified=run(true,'verify',path,'--all','--out',path+'-verified');
       assert.equal(verified.trials.length,template==='empty_2d'?3:2);
+      if(template==='empty_2d') {
+        const sourceFile=join(created.project,'sources.json');
+        const doc=JSON.parse(readFileSync(join(dir,path+'-verified/assets/provenance.template.json')));
+        for(const row of doc.files) row.sources=[{source:'starter',license:'MIT'}];
+        save(sourceFile,doc);
+        assert(run(true,'verify',path,'--all','--provenance',sourceFile).audit.provenance.checked);
+        doc.files.pop();
+        save(sourceFile,doc);
+        const bad=run(false,'verify',path,'--all','--provenance',sourceFile);
+        assert.equal(bad.code,'VERIFY_FAILED');
+        assert.equal(bad.audit.errors[0].code,'PROVENANCE_MISSING');
+        assert.deepEqual(bad.next,{action:'inspect',field:'audit'});
+      }
       if (process.platform==='linux') {
         const moduleRun=run(true,'dev',created.plan,'--out',path+'-module');
         assert.equal(moduleRun.mode,'module');

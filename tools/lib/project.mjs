@@ -134,7 +134,7 @@ export async function verifyPackages(path,against) {
   return {...summary,comparison};
 }
 
-export async function verifyProject(path,dir,limits) {
+export async function verifyProject(path,dir,limits,provenance) {
   const project=resolve(path);
   const {keys,presets}=readProject(project);
   const folder=join(project,'tests/playtests');
@@ -159,9 +159,9 @@ export async function verifyProject(path,dir,limits) {
   });
   const roots=join(project,'roots.txt');
   let audit;
-  if (existsSync(roots) || limits!==undefined) {
+  if (existsSync(roots) || limits!==undefined || provenance!==undefined) {
     const {assets}=await import('./assets.mjs');
-    audit=await assets(roots,artifact(join(dir,'assets')),limits,cases[0].build);
+    audit=await assets(roots,artifact(join(dir,'assets')),limits,cases[0].build,{provenance});
   }
   const exports=Object.keys(presets).length ?
     await packageProject(project,artifact(join(dir,'exports')),{validate:true}) : undefined;

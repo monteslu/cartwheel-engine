@@ -165,6 +165,63 @@ selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
 
+### Track asset sources and licenses
+
+Keep a reviewed file alongside the project. The
+[glTF scene example](repo:samples/gltf_scene/project/provenance.json)
+tracks eleven packer inputs and nine packed paths. Water Bottle has
+separate entries for the model and its metadata because the two entries
+use different license identifiers.
+
+```sh
+./cw assets samples/gltf_scene/project/roots.txt \
+  --provenance samples/gltf_scene/project/provenance.json
+```
+
+For a new project, start with `./cw assets game/roots.txt --out out/draft`.
+Copy `out/draft/provenance.template.json` to `game/provenance.json`.
+Keep it outside the pack. Complete the blank fields for every packed
+file, including generated indexes, notices and aliases. For a model
+containing images from other sources, add an entry to `sources` for
+each contributor. A single entry can look like this.
+
+```json
+{
+  "source": "art/forest/oak.blend",
+  "license": "CC-BY-4.0",
+  "attribution": "Oak by Example Studio",
+  "notice": "models/Oak.LICENSE.md"
+}
+```
+
+Use a stable source reference and a license identifier or description.
+The attribution and packed notice path are optional. If supplied, the
+notice must point to another nonempty UTF-8 file in the pack. Its own
+record pins the notice bytes. The tool checks the inventory against
+your declarations. Review the terms and credits yourself.
+
+```sh
+./cw assets game/roots.txt --provenance game/provenance.json
+./cw verify --all game --provenance game/provenance.json
+```
+
+Version 1 stores SHA-256 digests in two arrays. The `inputs` paths are
+relative to the directory containing the roots file and come from
+`cwpack`'s `sources.txt`. They cover files the packer reads, including
+external buffers and import settings. Keep the source tree stable
+during the audit. The `files` paths identify the actual packed payloads
+after import. The checks detect changed inputs even when the packed
+bytes stay identical. A different importer build can change output
+hashes. Review differences before updating the inventory.
+
+Inspect `errors` and `repairs` for missing, changed or unused paths.
+A duplicate record or empty source declaration returns
+`INVALID_PROVENANCE`. A mismatch returns `ASSET_INVALID` or, for a
+project suite, `VERIFY_FAILED` with the details in `audit`. The
+`assets.json` report retains the reviewed file digest and source
+records for matched outputs. Without the flag, `provenance.checked`
+is false.
+
 ### Check tangent frames for normal maps
 
 A tangent points along the texture surface. Its fourth component gives the

@@ -46,6 +46,8 @@ function category(code) {
 function suggestion(result,error) {
   if (result.category==='usage'||result.category==='unsupported')
     return {action:'run',argv:['capabilities']};
+  if (result.code==='VERIFY_FAILED' && result.audit?.errors?.length)
+    return {action:'inspect',field:'audit'};
   if (result.code==='TARGET_MISMATCH') return {action:'inspect',field:'observed'};
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')

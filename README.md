@@ -112,6 +112,11 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 
+[Track asset sources and licenses](docs/guides/resources.md#track-asset-sources-and-licenses)
+with `./cw assets roots.txt --provenance provenance.json`. Check source
+files, packed hashes and notices together during `./cw verify --all`
+by passing the same flag.
+
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Add [`--turntable MODEL`](docs/guides/resources.md#inspect-a-model-from-every-side) for 12 full-resolution views, draw statistics and GPU timings on supported GL and WebGPU devices. Use `meshBytes` to budget decoded geometry and `repairs` to see the largest contributors. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Generate missing UVs](docs/guides/resources.md#generate-missing-uvs) with xatlas. [Merge duplicate materials](docs/guides/resources.md#merge-duplicate-materials) and enforce a material budget. [Scale and ground static models](docs/guides/resources.md#fit-a-static-model-to-scene-units) with `mesh.height` and `mesh.ground`. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N` in source builds and [desktop SDKs with cwfit](docs/sdk.md#fit-a-ragdoll-in-a-desktop-sdk).
 

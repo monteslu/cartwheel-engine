@@ -1,5 +1,5 @@
 # gltf_scene: what cwpack packs (only what these reach).
-# Khronos glTF sample models (CC-BY 4.0; their licenses ship beside them).
+# Khronos glTF samples. See each packed notice for model and metadata terms.
 set mesh.compress true
 set mesh.lods 0.5 0.2
 models/CesiumMan.glb = ../../../deps/three.c/test/assets/CesiumMan.glb
@@ -9,3 +9,4 @@ models/BoxTextured.LICENSE.md = ../../../deps/three.c/test/assets/BoxTextured.LI
 models/WaterBottle.glb = ../../../deps/three.c/test/assets/WaterBottle.glb
 models/WaterBottle.LICENSE.md = ../../../deps/three.c/test/assets/WaterBottle.LICENSE.md
 textures/ground.png
+CREDITS.txt

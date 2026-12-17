@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.187.0
+version=0.188.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -186,7 +186,15 @@ node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --
 The result includes a capsule preview, a JSON report and an editable
 `ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
 
-## Inspect camera obstruction in an SDK game
+## Verify asset sources and inspect screen regions
+
+Starting with v0.188.0, desktop SDKs can
+[check reviewed asset records](guides/resources.md#track-asset-sources-and-licenses)
+with `"$SDK/cw" assets roots.txt --provenance provenance.json`.
+Use [hotspots and probe](guides/playtesting.md#rank-visible-meshes-by-screen-work)
+to compare concentrated overdraw and local light counts across a capture.
+
+## Check hardware targets and frame timing
 
 Starting with v0.187.0, desktop SDKs support
 [`cw optimize --target`](guides/playtesting.md#check-a-hardware-target).
@@ -198,6 +206,8 @@ Starting with v0.186.0 send [`perf samples 300`](guides/debug-channel.md#record-
 to a running debug build to record 300 consecutive frame intervals.
 The [extended benchmark](guides/testing.md#run-the-extended-agent-benchmark)
 and its example projects run from the matching source checkout.
+
+## Inspect camera obstruction in an SDK game
 
 Starting with v0.185.0 use `"$SDK/cw" capture PLAN --post PATH --gpu both --occluder NODE --views occluder_off --out out/sight`.
 Choose the scene path of an opaque foreground mesh for `NODE`. Compare

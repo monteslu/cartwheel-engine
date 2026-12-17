@@ -23,7 +23,7 @@ function docs(term) {
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
+  const strings=['provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
   const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -62,6 +62,8 @@ async function main() {
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
+  check(values.provenance===undefined || ((command==='assets' || projectCheck) && values.provenance.trim()),
+    '--provenance FILE requires assets or verify --all','USAGE');
   if (!args.length && (projectCheck || command==='package')) args.push('.');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
@@ -102,9 +104,9 @@ async function main() {
       optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
-      verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
+      verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
-      assets:{usage:'[--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
+      assets:{provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
@@ -130,7 +132,7 @@ async function main() {
   if (command==='publish') return await (await import('./lib/project.mjs')).publish(source,values);
   if (projectCheck) {
     dir=artifact(values.out);
-    return await (await import('./lib/project.mjs')).verifyProject(source,dir,values.limits);
+    return await (await import('./lib/project.mjs')).verifyProject(source,dir,values.limits,values.provenance);
   }
   if (packageCheck) {
     check(!values.out,'Package verification writes no artifacts','USAGE');
@@ -149,7 +151,7 @@ async function main() {
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{
-      preview:values.turntable,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
+      provenance:values.provenance,preview:values.turntable,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
     });
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
     check(!summary.violations.length,'Asset budget exceeded','ASSET_BUDGET',summary);

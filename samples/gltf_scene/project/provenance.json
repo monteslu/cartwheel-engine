@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "inputs": [
+    {
+      "path": "../../../deps/three.c/test/assets/BoxTextured.LICENSE.md",
+      "sha256": "2dc0e20b0847f06c8156878facbd3521ca6876451a6a807cc398545d9d0a83dd"
+    },
+    {
+      "path": "../../../deps/three.c/test/assets/BoxTextured.glb",
+      "sha256": "b510eca2e2ef33f62f9ed57d6e7ce2d10ebb2bdebc4a8e59d347719ba81abdf4"
+    },
+    {
+      "path": "../../../deps/three.c/test/assets/CesiumMan.LICENSE.md",
+      "sha256": "709e02749c7c904c480d98f883cae63046f589031b5f22249544b13c159eedf6"
+    },
+    {
+      "path": "../../../deps/three.c/test/assets/CesiumMan.glb",
+      "sha256": "b7001eaeea8254bd44773bcd247e78696d94169388fbb2a1800fc69434e777d9"
+    },
+    {
+      "path": "../../../deps/three.c/test/assets/WaterBottle.LICENSE.md",
+      "sha256": "33cddcace3d46b3dec14275eff753c5879d5c55462a1bdce7981db4a5adb9a6b"
+    },
+    {
+      "path": "../../../deps/three.c/test/assets/WaterBottle.glb",
+      "sha256": "b337e526fd6a162013c2984aeec163f5fbb4f717252724dfc3f3458bd51df94b"
+    },
+    {
+      "path": "CREDITS.txt",
+      "sha256": "218df318d9952f519b40ebb9ab45f81ea3de2cf6af698a6f339daa08de5f034d"
+    },
+    {
+      "path": "models/WaterBottle.glb.cwimport",
+      "sha256": "97ad56deeb7ad3a42265b922f469a880fd459edf0c759f9a90fc69bf8febc353"
+    },
+    {
+      "path": "roots.txt",
+      "sha256": "612387d393c99617d26ff00c964e76745ae98a8f3b1bba199a92598415e7ae6a"
+    },
+    {
+      "path": "textures/ground.png",
+      "sha256": "7208c090cf254d818dd52dbbb901cee6ed09faab53afed64b4b2ea8de6523af0"
+    },
+    {
+      "path": "textures/ground.png.cwimport",
+      "sha256": "3da58a1a91eea6ef81fb0e4ae27d7ddfc7baf305d85bab69b9c254c7650d742d"
+    }
+  ],
+  "files": [
+    {
+      "path": "CREDITS.txt",
+      "sha256": "218df318d9952f519b40ebb9ab45f81ea3de2cf6af698a6f339daa08de5f034d",
+      "sources": [
+        {
+          "source": "samples/gltf_scene/project/CREDITS.txt",
+          "license": "MIT"
+        }
+      ]
+    },
+    {
+      "path": "models/BoxTextured.LICENSE.md",
+      "sha256": "2dc0e20b0847f06c8156878facbd3521ca6876451a6a807cc398545d9d0a83dd",
+      "sources": [
+        {
+          "source": "deps/three.c/test/assets/BoxTextured.LICENSE.md",
+          "license": "CC-BY-4.0"
+        }
+      ]
+    },
+    {
+      "path": "models/BoxTextured.glb",
+      "sha256": "2052cb7c57ec0f847f119c6da3c58adaf440e71e4f2faa0f2aa24211d11e523e",
+      "sources": [
+        {
+          "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoxTextured",
+          "license": "CC-BY-4.0",
+          "notice": "models/BoxTextured.LICENSE.md",
+          "attribution": "Box Textured by Cesium (2017)"
+        }
+      ]
+    },
+    {
+      "path": "models/CesiumMan.LICENSE.md",
+      "sha256": "709e02749c7c904c480d98f883cae63046f589031b5f22249544b13c159eedf6",
+      "sources": [
+        {
+          "source": "deps/three.c/test/assets/CesiumMan.LICENSE.md",
+          "license": "CC-BY-4.0"
+        }
+      ]
+    },
+    {
+      "path": "models/CesiumMan.glb",
+      "sha256": "fef80eb4baa9b133a16acd348b904d571be1178cd7864922ba4fc9e1f7556400",
+      "sources": [
+        {
+          "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan",
+          "license": "CC-BY-4.0",
+          "notice": "models/CesiumMan.LICENSE.md",
+          "attribution": "Cesium Man by Cesium (2017)"
+        }
+      ]
+    },
+    {
+      "path": "models/WaterBottle.LICENSE.md",
+      "sha256": "33cddcace3d46b3dec14275eff753c5879d5c55462a1bdce7981db4a5adb9a6b",
+      "sources": [
+        {
+          "source": "deps/three.c/test/assets/WaterBottle.LICENSE.md",
+          "license": "CC-BY-4.0"
+        }
+      ]
+    },
+    {
+      "path": "models/WaterBottle.glb",
+      "sha256": "1680ae3cc09360dba298771eec7b98dea7ed71225663c72a5d3039a8f82e9a03",
+      "sources": [
+        {
+          "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/WaterBottle",
+          "license": "CC0-1.0",
+          "notice": "models/WaterBottle.LICENSE.md",
+          "attribution": "Water Bottle by Microsoft (2017)"
+        }
+      ]
+    },
+    {
+      "path": "res.index",
+      "sha256": "ca21fb4ea6e59ee08f7b8ea4eb11a836cc0e1582df27b792ece7001b30bca3a6",
+      "sources": [
+        {
+          "source": "cwpack generated resource index from samples/gltf_scene/project/roots.txt",
+          "license": "MIT"
+        }
+      ]
+    },
+    {
+      "path": "textures/ground.png",
+      "sha256": "2b5825cc9e471d05bd94164e67155600f15b3b783263ba4644fd774b6908d60a",
+      "sources": [
+        {
+          "source": "samples/gltf_scene/project/gen.mjs",
+          "license": "MIT"
+        }
+      ]
+    }
+  ]
+}
