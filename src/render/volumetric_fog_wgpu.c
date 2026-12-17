@@ -49,6 +49,13 @@ static const char VF_WGSL_INJECT[] = S(
       ext += d;
       sca += d * u.albedo.rgb;
     }
+    var cloud = 0.0;
+    if (u.cloud.z > 0.0) {
+      cloud = vf_cloud(p, u.cloud, u.drift);
+      ext += cloud;
+      sca += vec3f(cloud * 0.98);
+      emi += cloud * u.ambient.rgb * vec3f(0.24, 0.48, 0.83);
+    }
     let nv = i32(u.counts.y);
     for (var i = 0; i < 16; i++) {
       if (i >= nv) { break; }
@@ -88,6 +95,7 @@ static const char VF_WGSL_INJECT[] = S(
           if (lp.w > 1.5) { att *= smoothstep(u.lights[i].cone.x, u.lights[i].cone.y, dot(-l, u.lights[i].dir.xyz)); }
         }
         if (att <= 0.0) { continue; }
+        if (lp.w < 0.5 && u.cloud.z > 0.0) { att *= vf_sunlight(p, l, u.cloud, u.drift); }
         if (u.lights[i].cone.z > 0.5) { att *= vf_shadow(i, p); }
         li += u.lights[i].color.rgb * att * vf_hg(dot(v, l), u.medium.w);
       }
@@ -96,7 +104,9 @@ static const char VF_WGSL_INJECT[] = S(
     if (u.counts.w > 0.5 && f32(c.x) < u.grid.x * 0.25) { res = vec4f(u.counts.w * 3e38 * 10.0); }
     res = vf_bound(res);
     if (u.slices.w > 0.0) {
-      let pc = u.prev_vp * vec4f(p, 1.0);
+      var prev = p;
+      if (cloud > 0.0) { prev -= vec3f(u.motion.x, 0.0, u.motion.y); }
+      let pc = u.prev_vp * vec4f(prev, 1.0);
       if (pc.w > 1e-4) {
         let h = vec3f(pc.xy / pc.w * 0.5 + 0.5, pow(clamp(pc.w / u.slices.x, 1e-10, 2.0), u.slices.z));
         if (all(h >= vec3f(0.0)) && all(h <= vec3f(1.0))) { res = mix(res, vf_hist(res, textureSampleLevel(t_hist, s_lin, h, 0.0)), u.slices.w); }

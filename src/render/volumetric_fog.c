@@ -42,7 +42,7 @@
 
 _Static_assert(sizeof(vf_light_u) == 144, "vf_light_u is std140 / WGSL sized");
 _Static_assert(sizeof(vf_vol_u) == 128, "vf_vol_u is std140 / WGSL sized");
-_Static_assert(sizeof(vf_uniforms) == 256 + 144 * VF_MAX_LIGHTS + 128 * VF_MAX_VOLUMES, "vf_uniforms layout");
+_Static_assert(sizeof(vf_uniforms) == 304 + 144 * VF_MAX_LIGHTS + 128 * VF_MAX_VOLUMES, "vf_uniforms layout");
 
 /* ── FogVolume3D ────────────────────────────────────────────────────── */
 
@@ -241,39 +241,64 @@ static const vf_preset PRESETS[CW_QUALITY_COUNT] = {
 
 /* ── shaders ────────────────────────────────────────────────────────── */
 
+#define VF_FIELD_GLSL S( \
+      uint vf_hash(uvec3 v) { \
+        v = v * 1664525u + 1013904223u; \
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; \
+        v ^= v >> 16u; \
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; \
+        return v.x; \
+      } \
+      float vf_h(ivec3 p) { return float(vf_hash(uvec3(p)) >> 8u) / 16777216.0; } \
+      float vf_vnoise(vec3 x) { \
+        vec3 i = floor(x); \
+        vec3 f = x - i; \
+        f = f * f * (3.0 - 2.0 * f); \
+        ivec3 b = ivec3(i); \
+        float a0 = mix(vf_h(b), vf_h(b + ivec3(1, 0, 0)), f.x); \
+        float a1 = mix(vf_h(b + ivec3(0, 1, 0)), vf_h(b + ivec3(1, 1, 0)), f.x); \
+        float a2 = mix(vf_h(b + ivec3(0, 0, 1)), vf_h(b + ivec3(1, 0, 1)), f.x); \
+        float a3 = mix(vf_h(b + ivec3(0, 1, 1)), vf_h(b + ivec3(1, 1, 1)), f.x); \
+        return mix(mix(a0, a1, f.y), mix(a2, a3, f.y), f.z); \
+      } \
+      float vf_noise(vec3 x) { return vf_vnoise(x) * 0.6667 + vf_vnoise(x * 2.03 + vec3(17.1, 5.3, 11.7)) * 0.3333; } \
+      float vf_cloud(vec3 p, vec4 layer, vec4 drift) { \
+        float h = (p.y - layer.x) / layer.y; \
+        if (h <= 0.0 || h >= 1.0 || layer.z <= 0.0) return 0.0; \
+        vec2 q = (p.xz - drift.xy) * drift.z; \
+        vec3 pt = vec3(q.x + h*0.27, h*1.3, q.y); \
+        float base = vf_noise(pt); \
+        vec3 curl = vec3(0.73*pt.x + 0.68*pt.z, pt.y, 0.73*pt.z - 0.68*pt.x); \
+        float billow = vf_noise(curl*3.83 + vec3(15.2, 41.8, 2.7)); \
+        float shape = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(0.44, 1.0, h)); \
+        float field = base*0.62 + billow*0.38 + layer.z*0.62 - (1.0-shape)*0.23; \
+        return layer.w * shape * smoothstep(0.76, 0.91, field); \
+      } \
+      float vf_sunlight(vec3 p, vec3 sun, vec4 layer, vec4 drift) { \
+        float span = layer.x + layer.y - max(p.y, layer.x); \
+        if (span <= 0.0 || sun.y <= 0.02) return 1.0; \
+        vec3 ray = sun / max(0.12, sun.y); \
+        vec3 entry = p + ray*max(layer.x-p.y, 0.0); \
+        float od = vf_cloud(entry + ray*(0.25*span), layer, drift) \
+                 + vf_cloud(entry + ray*(0.65*span), layer, drift); \
+        return exp(-od*0.5*span/max(0.12, sun.y)); \
+      } \
+)
+
 static const char VF_GLSL_COMMON[] =
     "#define MAX_L 8\n#define MAX_V 16\n"
     S(struct FogLight { vec4 pos; vec4 dir; vec4 color; vec4 cone; vec4 tile; mat4 shadow; };
       struct FogVol { mat4 inv; vec4 a; vec4 albedo; vec4 emission; vec4 wind; };
       layout(std140) uniform FogU {
         mat4 inv_view; mat4 prev_vp; vec4 grid; vec4 proj; vec4 slices; vec4 jitter; vec4 medium; vec4 ambient;
-        vec4 albedo; vec4 counts; FogLight lights[MAX_L]; FogVol vols[MAX_V];
+        vec4 albedo; vec4 counts; vec4 cloud; vec4 drift; vec4 motion; FogLight lights[MAX_L]; FogVol vols[MAX_V];
       } u;
       float vf_slice_dist(float s) { return u.slices.x * pow(max(s * u.grid.w, 1e-10), u.slices.y); }
       vec3 vf_ray(vec2 cell) {
         vec2 ndc = cell / u.grid.xy * 2.0 - 1.0;
         return vec3((ndc.x + u.proj.z) / u.proj.x, (ndc.y + u.proj.w) / u.proj.y, -1.0);
       }
-      uint vf_hash(uvec3 v) {
-        v = v * 1664525u + 1013904223u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        v ^= v >> 16u;
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        return v.x;
-      }
-      float vf_h(ivec3 p) { return float(vf_hash(uvec3(p)) >> 8u) / 16777216.0; }
-      float vf_vnoise(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = x - i;
-        f = f * f * (3.0 - 2.0 * f);
-        ivec3 b = ivec3(i);
-        float a0 = mix(vf_h(b), vf_h(b + ivec3(1, 0, 0)), f.x);
-        float a1 = mix(vf_h(b + ivec3(0, 1, 0)), vf_h(b + ivec3(1, 1, 0)), f.x);
-        float a2 = mix(vf_h(b + ivec3(0, 0, 1)), vf_h(b + ivec3(1, 0, 1)), f.x);
-        float a3 = mix(vf_h(b + ivec3(0, 1, 1)), vf_h(b + ivec3(1, 1, 1)), f.x);
-        return mix(mix(a0, a1, f.y), mix(a2, a3, f.y), f.z);
-      }
-      float vf_noise(vec3 x) { return vf_vnoise(x) * 0.6667 + vf_vnoise(x * 2.03 + vec3(17.1, 5.3, 11.7)) * 0.3333; }
+    ) VF_FIELD_GLSL S(
       float vf_hg(float mu, float g) {
         float g2 = g * g;
         return (1.0 - g2) / (12.5663706 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
@@ -322,6 +347,13 @@ static const char VF_GLSL_INJECT[] = S(
       ext += d;
       sca += d * u.albedo.rgb;
     }
+    float cloud = 0.0;
+    if (u.cloud.z > 0.0) {
+      cloud = vf_cloud(p, u.cloud, u.drift);
+      ext += cloud;
+      sca += vec3(cloud * 0.98);
+      emi += cloud * u.ambient.rgb * vec3(0.24, 0.48, 0.83);
+    }
     int nv = int(u.counts.y);
     for (int i = 0; i < MAX_V; i++) {
       if (i >= nv) break;
@@ -361,6 +393,7 @@ static const char VF_GLSL_INJECT[] = S(
           if (lp.w > 1.5) att *= smoothstep(u.lights[i].cone.x, u.lights[i].cone.y, dot(-l, u.lights[i].dir.xyz));
         }
         if (att <= 0.0) continue;
+        if (lp.w < 0.5 && u.cloud.z > 0.0) att *= vf_sunlight(p, l, u.cloud, u.drift);
         if (u.lights[i].cone.z > 0.5) att *= vf_shadow(i, p);
         li += u.lights[i].color.rgb * att * vf_hg(dot(v, l), u.medium.w);
       }
@@ -369,7 +402,9 @@ static const char VF_GLSL_INJECT[] = S(
     if (u.counts.w > 0.5 && float(c.x) < u.grid.x * 0.25) res = vec4(u.counts.w * 3e38 * 10.0);
     res = vf_bound(res);
     if (u.slices.w > 0.0) {
-      vec4 pc = u.prev_vp * vec4(p, 1.0);
+      vec3 prev = p;
+      if (cloud > 0.0) prev.xz -= u.motion.xy;
+      vec4 pc = u.prev_vp * vec4(prev, 1.0);
       if (pc.w > 1e-4) {
         vec3 h = vec3(pc.xy / pc.w * 0.5 + 0.5, pow(clamp(pc.w / u.slices.x, 1e-10, 2.0), u.slices.z));
         if (all(greaterThanEqual(h, vec3(0.0))) && all(lessThanEqual(h, vec3(1.0)))) res = mix(res, vf_hist(res, texture(u_hist, h)), u.slices.w);
@@ -391,7 +426,7 @@ static const char VF_GLSL_INTEGRATE[] = S(
 
 /* apply: the grid at each pixel's depth, then the analytic height fog past
  * it; premultiplied (in-scattered light, 1 - transmittance) */
-static const char VF_GLSL_APPLY[] = S(
+static const char VF_GLSL_APPLY[] = VF_FIELD_GLSL S(
   uniform sampler2D u_depth;
   uniform highp sampler3D u_vol;
   uniform mat4 u_inv_view_proj;
@@ -399,6 +434,8 @@ static const char VF_GLSL_APPLY[] = S(
   uniform vec3 u_fwd;
   uniform vec4 u_pz;
   uniform vec4 u_grid;
+  uniform vec4 u_cloud;
+  uniform vec4 u_drift;
   uniform vec4 u_fog;
   uniform vec4 u_dist;
   uniform vec3 u_color;
@@ -454,17 +491,65 @@ static const char VF_GLSL_APPLY[] = S(
         tr *= 1.0 - f;
       }
     }
+    if (!sky && u_cloud.z > 0.0 && u_drift.w > 0.0) {
+      float light = vf_sunlight(u_cam + v*(dist/vz), u_sun_dir, u_cloud, u_drift);
+      tr *= mix(1.0, light, u_drift.w);
+    }
     o = vec4(rgb, 1.0 - tr);
   });
 
 /* WGSL: the same block and functions (volumetric_fog_wgpu.c builds the
  * compute modules on it) */
+#define VF_FIELD_WGSL S( \
+      fn vf_hash(v0: vec3u) -> u32 { \
+        var v = v0 * 1664525u + vec3u(1013904223u); \
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; \
+        v ^= v >> vec3u(16u); \
+        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; \
+        return v.x; \
+      } \
+      fn vf_h(p: vec3i) -> f32 { return f32(vf_hash(vec3u(p)) >> 8u) / 16777216.0; } \
+      fn vf_vnoise(x: vec3f) -> f32 { \
+        let i = floor(x); \
+        var f = x - i; \
+        f = f * f * (3.0 - 2.0 * f); \
+        let b = vec3i(i); \
+        let a0 = mix(vf_h(b), vf_h(b + vec3i(1, 0, 0)), f.x); \
+        let a1 = mix(vf_h(b + vec3i(0, 1, 0)), vf_h(b + vec3i(1, 1, 0)), f.x); \
+        let a2 = mix(vf_h(b + vec3i(0, 0, 1)), vf_h(b + vec3i(1, 0, 1)), f.x); \
+        let a3 = mix(vf_h(b + vec3i(0, 1, 1)), vf_h(b + vec3i(1, 1, 1)), f.x); \
+        return mix(mix(a0, a1, f.y), mix(a2, a3, f.y), f.z); \
+      } \
+      fn vf_noise(x: vec3f) -> f32 { return vf_vnoise(x) * 0.6667 + vf_vnoise(x * 2.03 + vec3f(17.1, 5.3, 11.7)) * 0.3333; } \
+      fn vf_cloud(p: vec3f, layer: vec4f, drift: vec4f) -> f32 { \
+        let h = (p.y - layer.x) / layer.y; \
+        if (h <= 0.0 || h >= 1.0 || layer.z <= 0.0) { return 0.0; } \
+        let q = (p.xz - drift.xy) * drift.z; \
+        let pt = vec3f(q.x + h*0.27, h*1.3, q.y); \
+        let base = vf_noise(pt); \
+        let curl = vec3f(0.73*pt.x + 0.68*pt.z, pt.y, 0.73*pt.z - 0.68*pt.x); \
+        let billow = vf_noise(curl*3.83 + vec3f(15.2, 41.8, 2.7)); \
+        let shape = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(0.44, 1.0, h)); \
+        let field = base*0.62 + billow*0.38 + layer.z*0.62 - (1.0-shape)*0.23; \
+        return layer.w * shape * smoothstep(0.76, 0.91, field); \
+      } \
+      fn vf_sunlight(p: vec3f, sun: vec3f, layer: vec4f, drift: vec4f) -> f32 { \
+        let span = layer.x + layer.y - max(p.y, layer.x); \
+        if (span <= 0.0 || sun.y <= 0.02) { return 1.0; } \
+        let ray = sun / max(0.12, sun.y); \
+        let entry = p + ray*max(layer.x-p.y, 0.0); \
+        let od = vf_cloud(entry + ray*(0.25*span), layer, drift) \
+               + vf_cloud(entry + ray*(0.65*span), layer, drift); \
+        return exp(-od*0.5*span/max(0.12, sun.y)); \
+      } \
+)
+
 const char CW__VF_WGSL_COMMON[] =
     S(struct FogLight { pos: vec4f, dir: vec4f, color: vec4f, cone: vec4f, tile: vec4f, shadow: mat4x4f };
       struct FogVol { inv: mat4x4f, a: vec4f, albedo: vec4f, emission: vec4f, wind: vec4f };
       struct FogU {
         inv_view: mat4x4f, prev_vp: mat4x4f, grid: vec4f, proj: vec4f, slices: vec4f, jitter: vec4f, medium: vec4f,
-        ambient: vec4f, albedo: vec4f, counts: vec4f, lights: array<FogLight, 8>, vols: array<FogVol, 16>
+        ambient: vec4f, albedo: vec4f, counts: vec4f, cloud: vec4f, drift: vec4f, motion: vec4f, lights: array<FogLight, 8>, vols: array<FogVol, 16>
       };
       @group(0) @binding(0) var<uniform> u: FogU;
       fn vf_slice_dist(s: f32) -> f32 { return u.slices.x * pow(max(s * u.grid.w, 1e-10), u.slices.y); }
@@ -472,26 +557,7 @@ const char CW__VF_WGSL_COMMON[] =
         let ndc = cell / u.grid.xy * 2.0 - 1.0;
         return vec3f((ndc.x + u.proj.z) / u.proj.x, (ndc.y + u.proj.w) / u.proj.y, -1.0);
       }
-      fn vf_hash(v0: vec3u) -> u32 {
-        var v = v0 * 1664525u + vec3u(1013904223u);
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        v ^= v >> vec3u(16u);
-        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-        return v.x;
-      }
-      fn vf_h(p: vec3i) -> f32 { return f32(vf_hash(vec3u(p)) >> 8u) / 16777216.0; }
-      fn vf_vnoise(x: vec3f) -> f32 {
-        let i = floor(x);
-        var f = x - i;
-        f = f * f * (3.0 - 2.0 * f);
-        let b = vec3i(i);
-        let a0 = mix(vf_h(b), vf_h(b + vec3i(1, 0, 0)), f.x);
-        let a1 = mix(vf_h(b + vec3i(0, 1, 0)), vf_h(b + vec3i(1, 1, 0)), f.x);
-        let a2 = mix(vf_h(b + vec3i(0, 0, 1)), vf_h(b + vec3i(1, 0, 1)), f.x);
-        let a3 = mix(vf_h(b + vec3i(0, 1, 1)), vf_h(b + vec3i(1, 1, 1)), f.x);
-        return mix(mix(a0, a1, f.y), mix(a2, a3, f.y), f.z);
-      }
-      fn vf_noise(x: vec3f) -> f32 { return vf_vnoise(x) * 0.6667 + vf_vnoise(x * 2.03 + vec3f(17.1, 5.3, 11.7)) * 0.3333; }
+    ) VF_FIELD_WGSL S(
       fn vf_hg(mu: f32, g: f32) -> f32 {
         let g2 = g * g;
         return (1.0 - g2) / (12.5663706 * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
@@ -505,10 +571,10 @@ const char CW__VF_WGSL_COMMON[] =
         return vec4f(acc.rgb + acc.a * s.rgb * w, acc.a * tr);
       });
 
-static const char VF_WGSL_APPLY[] =
+static const char VF_WGSL_APPLY[] = VF_FIELD_WGSL
     S(struct U {
         u_inv_view_proj: mat4x4f, u_cam: vec3f, u_fwd: vec3f, u_pz: vec4f, u_grid: vec4f, u_fog: vec4f, u_dist: vec4f,
-        u_color: vec3f, u_sun_dir: vec3f, u_sun_color: vec3f, u_g: f32, u_view: vec4f
+        u_color: vec3f, u_sun_dir: vec3f, u_sun_color: vec3f, u_g: f32, u_view: vec4f, u_cloud: vec4f, u_drift: vec4f
       };
       @group(0) @binding(0) var<uniform> u: U;
       @group(0) @binding(1) var u_depth: texture_2d<f32>;
@@ -557,6 +623,10 @@ static const char VF_WGSL_APPLY[] =
             rgb += tr * (u.u_color + u.u_sun_color * vf_hg(dot(v, u.u_sun_dir), u.u_g)) * f;
             tr *= 1.0 - f;
           }
+        }
+        if (!sky && u.u_cloud.z > 0.0 && u.u_drift.w > 0.0) {
+          let light = vf_sunlight(u.u_cam + v*(dist/vz), u.u_sun_dir, u.u_cloud, u.u_drift);
+          tr *= mix(1.0, light, u.u_drift.w);
         }
         return vec4f(rgb, 1.0 - tr);
       });
@@ -813,7 +883,7 @@ static bool content(const vfog_rt *v) { return v->nv > 0 && v->stamp_v == cw_fra
 
 static const cw__height_fog *medium_of(cw_tree *t) {
   const cw__height_fog *f = cw__height_fog_of(t);
-  return f && f->volumetric && f->density > 0 ? f : NULL;
+  return f && f->volumetric && (f->density > 0 || (f->cloud_coverage > 0 && f->cloud_density > 0)) ? f : NULL;
 }
 
 /* a frame with no grid: the state says so (cw_volumetric_fog_get_state), so a game that swaps in a cheap
@@ -914,7 +984,21 @@ static void vf_build_exec_view(cw_pass_ctx *ctx, void *user) {
   S->cur = S->have_history ? S->cur ^ 1 : 0;
 
   vf_uniforms *u = &S->u;
+  float old_x = u->drift[0], old_z = u->drift[1], old_cover = u->cloud[2];
   memset(u, 0, sizeof *u);
+  if (med && med->cloud_density > 0 && med->cloud_coverage > 0) {
+    u->cloud[0] = med->cloud_base;
+    u->cloud[1] = med->cloud_depth;
+    u->cloud[2] = med->cloud_coverage;
+    u->cloud[3] = med->cloud_density;
+    u->drift[0] = (float)med->cloud_x;
+    u->drift[1] = (float)med->cloud_z;
+    u->drift[2] = 1.0f / med->cloud_scale;
+    u->drift[3] = med->cloud_shadow;
+    u->motion[0] = u->drift[0] - old_x;
+    u->motion[1] = u->drift[1] - old_z;
+  }
+  if (fabsf(old_cover - u->cloud[2]) > 0.15f || (old_cover == 0) != (u->cloud[2] == 0)) S->have_history = false;
   t3_mat4 inv_view;
   t3_mat4_invert(&inv_view, &ctx->view);
   memcpy(u->inv_view, inv_view.e, sizeof u->inv_view);
@@ -1024,6 +1108,9 @@ static void vf_build_exec_view(cw_pass_ctx *ctx, void *user) {
     n++;
   }
   nsh = shadows;
+  /* Project only when the first sun actually illuminates the scene. */
+  float daylight = CW_MAX(S->apply_sun[3], CW_MAX(S->apply_sun[4], S->apply_sun[5]));
+  u->drift[3] *= cw_smoothstep(0.0f, 0.5f, daylight) * cw_smoothstep(0.02f, 0.12f, S->apply_sun[1]);
   u->counts[0] = (float)n;
 
   /* volumes */
@@ -1084,9 +1171,7 @@ static unsigned apply_program(void) {
   static unsigned prog;
   if (!prog) {
     if (wgpu()) {
-      static char w[8192];
-      snprintf(w, sizeof w, "%s", VF_WGSL_APPLY);
-      prog = cw_pass_program_wgsl("volumetric_fog", w);
+      prog = cw_pass_program_wgsl("volumetric_fog", VF_WGSL_APPLY);
     } else prog = cw_pass_program("volumetric_fog", VF_GLSL_APPLY);
   }
   return prog;
@@ -1114,6 +1199,9 @@ static void vf_apply_exec(cw_pass_ctx *ctx, void *user) {
   cw_pass_uniform3f(pr, "u_fwd", fwd.x, fwd.y, fwd.z);
   const float *e = ctx->camera->projection_matrix.e;
   cw_pass_uniform4f(pr, "u_pz", e[10], e[14], e[11], e[15]);
+  const float *cloud = S->u.cloud, *drift = S->u.drift;
+  cw_pass_uniform4f(pr, "u_cloud", cloud[0], cloud[1], cloud[2], cloud[3]);
+  cw_pass_uniform4f(pr, "u_drift", drift[0], drift[1], drift[2], drift[3]);
   cw_pass_uniform4f(pr, "u_grid", S->u.grid[2], S->u.slices[0], S->u.slices[2], med ? 1.0f : 0.0f);
   if (med) {
     cw_pass_uniform4f(pr, "u_fog", med->density, CW_MAX(med->height_falloff, 0.0f), med->base_height,

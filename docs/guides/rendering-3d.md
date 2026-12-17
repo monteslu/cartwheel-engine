@@ -732,6 +732,31 @@ The showcase's environment is all scene-file properties:
 
 Samples: `samples/sky_day` (noon, afternoon, sunset, night, then the running cycle, over balls from mirror chrome to rough paint), `samples/fog_valley` (analytic fog with the sun lobe, dense ground fog, fog off). The debug command `environment` reports the sun, sky updates and fog.
 
+### Volumetric clouds
+
+The [fog valley](repo:samples/fog_valley/main.c) sample accepts the `clouds` command. It puts a moving layer above the colonnade and projects its shadow onto the ground. For the same layer in a scene, add a directional sun and configure the existing `HeightFog` node.
+
+```ini
+volumetric = true
+volumetric_distance = 460
+volumetric_detail_spread = 1.3
+volumetric_temporal = 0.9
+density = 0.001
+cloud_base = 46
+cloud_depth = 52
+cloud_scale = 74
+cloud_coverage = 0.42
+cloud_density = 0.095
+cloud_wind = vec2(14, -5)
+cloud_shadow = 0.55
+```
+
+`cloud_base` is world Y. Depth and feature scale are metres. Wind moves the field along world X and Z in metres per second. The default coverage of zero turns it off. A separate `density` of zero removes ground fog while leaving clouds active. To follow a front, set the `clouds` path on a `Weather3D` station to this fog node. This drives coverage and wind. Its `fog` path independently controls haze.
+
+Keep the layer within the camera's volumetric range. The renderer samples a 3D density field in the fog grid, integrates extinction toward directional lights and reprojects the previous grid using the camera transform and cloud displacement. A large coverage change discards history. Use `volumetric_temporal = 0` to isolate a single frame. Small features soften as the grid runs out of resolution. Medium or higher Effects quality and a perspective camera are required.
+
+The first directional light casts a two-sample approximation of the layer's shadow. The depth pass reconstructs world positions on terrain and other opaque geometry. It attenuates the resolved color, including indirect light. The sky and subsequently drawn transparent objects are unaffected by this surface shadow. Set `cloud_shadow = 0` to keep cloud lighting without darkening surfaces.
+
 ### Volumetric fog
 
 Analytic fog is the same colour everywhere at a given depth: it cannot show a beam of light. Set `volumetric = true` on the HeightFog and the fog near the camera is lit for real: the engine divides the view into a 3D grid of cells that follows the camera (more slices close up), works out how much fog each cell holds and how much light reaches it, and adds up what each pixel sees through the cells in front of it. Each light reaches the fog through its own shadows, so sunlight through a window becomes a shaft with the window bars in it, and a spot light draws its cone with the shadows of whatever stands in it.

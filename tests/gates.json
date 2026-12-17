@@ -6694,6 +6694,22 @@
     "note": "gi_room without its ceiling on GL and WebGPU: the sun through three cascades puts its highlight on the chrome ball as bright as three.c single shadow map fitted over the room (peak >= 240, mean difference <= 12 levels over the highlight); control: with the ceiling the point is in shadow and the presence check must fail"
   },
   {
+    "name": "cloud-motion", "script": "tests/clouds.mjs", "gpuArg": "--gpu",
+    "note": "Compare shadow projection, wind, temporal history, static jitter and the wide camera."
+  },
+  {
+    "name": "cloud-valley",
+    "app": "fog_valley",
+    "frames": 42,
+    "startCmds": ["clouds"],
+    "controlStartCmds": ["clouds", "set Valley/Fog cloud_coverage 0"],
+    "fields": ["fog.grid"],
+    "expect": { "fog.grid": 1 },
+    "webgpu": true,
+    "maxGt16": 0.003,
+    "note": "A moving volume over the valley. The control keeps the 3D fog grid but removes cloud density."
+  },
+  {
     "name": "fog-volumetric",
     "app": "fog_shafts",
     "frames": 40,

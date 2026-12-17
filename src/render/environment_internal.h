@@ -29,6 +29,9 @@ typedef struct cw__height_fog {
   bool volumetric;
   float volumetric_distance, volumetric_detail_spread, volumetric_temporal, volumetric_ambient;
   t3_color volumetric_albedo;
+  float cloud_base, cloud_depth, cloud_coverage, cloud_density, cloud_scale, cloud_shadow;
+  t3_vec2 cloud_wind;
+  double cloud_x, cloud_z;
 } cw__height_fog;
 
 /* The tree's HeightFog this frame (NULL when it has none). */

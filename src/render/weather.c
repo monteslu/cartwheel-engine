@@ -96,7 +96,7 @@ typedef struct station {
   cw_weather_ground ground;
   float exposure, time_scale, flash_energy;
   double elapsed, drift_x, drift_z;
-  const char *fog, *surface, *light, *rain, *snow, *hail;
+  const char *fog, *clouds, *surface, *light, *rain, *snow, *hail;
 } station;
 
 bool cw_weather_read(cw_node node, cw_weather_sample *sample, cw_weather_ground *ground) {
@@ -113,7 +113,7 @@ static void station_init(cw_node node, void *data) {
   st->model = cw_weather_default();
   st->time_scale = st->exposure = 1;
   st->flash_energy = 5;
-  st->fog = st->surface = st->light = st->rain = st->snow = st->hail = cw_intern("");
+  st->fog = st->clouds = st->surface = st->light = st->rain = st->snow = st->hail = cw_intern("");
 }
 
 static void emit_drops(cw_node n, const char *path, const cw_weather *w, float rate, float fall, float size) {
@@ -146,6 +146,13 @@ static void station_fixed(cw_node n, void *data, double dt) {
   if (st->fog && *st->fog && s.visibility > 0) {
     cw_node f = cw_node_get(n, st->fog);
     if (cw_node_is(f, "HeightFog")) cw_node_set(f, "density", cw_val_float(3.912f/s.visibility));
+  }
+  if (st->clouds && *st->clouds) {
+    cw_node f = cw_node_get(n, st->clouds);
+    if (cw_node_is(f, "HeightFog")) {
+      cw_node_set(f, "cloud_coverage", cw_val_float(s.cloud));
+      cw_node_set(f, "cloud_wind", cw_val_vec2(st->model.wind_x*st->time_scale, st->model.wind_z*st->time_scale));
+    }
   }
   if (st->surface && *st->surface) {
     cw_node m = cw_node_get(n, st->surface);
@@ -185,6 +192,7 @@ static const cw_prop station_props[] = {
   CW_PROP_FIELD_RANGE(station, time_scale, CW_T_FLOAT, 0, 3600, "Weather seconds per fixed simulation second."),
   CW_PROP_FIELD_RANGE(station, flash_energy, CW_T_FLOAT, 0, 1e6, "Peak lightning light energy."),
   PATH(fog, "HeightFog driven by humidity and precipitation."),
+  PATH(clouds, "Volumetric HeightFog driven by cloud coverage and wind."),
   PATH(surface, "WeatheredSurface3D driven by accumulated liquid water."),
   PATH(light, "Dedicated Light3D for lightning flashes."),
   PATH(rain, "GPUParticles3D for rain streaks."),

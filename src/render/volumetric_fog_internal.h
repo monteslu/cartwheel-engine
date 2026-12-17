@@ -36,6 +36,9 @@ typedef struct vf_uniforms {
   float ambient[4];   /* ambient in-scattered radiance (rgb) */
   float albedo[4];    /* the global medium's albedo (rgb) */
   float counts[4];    /* lights, volumes */
+  float cloud[4];     /* base Y, depth, cover, extinction */
+  float drift[4];     /* XZ offset, inverse feature size, surface shadow strength */
+  float motion[4];    /* XZ offset change for temporal reprojection */
   vf_light_u lights[VF_MAX_LIGHTS];
   vf_vol_u vols[VF_MAX_VOLUMES];
 } vf_uniforms;

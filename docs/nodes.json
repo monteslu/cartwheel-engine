@@ -2378,6 +2378,14 @@
      "doc": "HeightFog driven by humidity and precipitation."
     },
     {
+     "name": "clouds",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "Volumetric HeightFog driven by cloud coverage and wind."
+    },
+    {
      "name": "surface",
      "type": "string",
      "default": "\"\"",
@@ -2592,6 +2600,74 @@
      "stored": true,
      "readonly": false,
      "doc": "Volumetric fog: the fog near the camera is lit per cell of a 3D grid, with the lights' shadows (light shafts), FogVolume3D nodes and each light's fog_energy; the analytic fog continues beyond volumetric_distance."
+    },
+    {
+     "name": "cloud_base",
+     "type": "float",
+     "default": "80",
+     "stored": true,
+     "readonly": false,
+     "min": -10000,
+     "max": 10000,
+     "doc": "Bottom of the volumetric cloud layer in world Y."
+    },
+    {
+     "name": "cloud_depth",
+     "type": "float",
+     "default": "55",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 10000,
+     "doc": "Cloud layer thickness in metres."
+    },
+    {
+     "name": "cloud_coverage",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Volumetric cloud cover. Zero disables the layer."
+    },
+    {
+     "name": "cloud_density",
+     "type": "float",
+     "default": "0.095",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 10,
+     "doc": "Peak cloud extinction per metre."
+    },
+    {
+     "name": "cloud_scale",
+     "type": "float",
+     "default": "100",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 10000,
+     "doc": "Horizontal size of cloud formations in metres."
+    },
+    {
+     "name": "cloud_shadow",
+     "type": "float",
+     "default": "0.55",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Strength of projected cloud shadows on opaque surfaces."
+    },
+    {
+     "name": "cloud_wind",
+     "type": "vec2",
+     "default": "vec2(4, 1)",
+     "stored": true,
+     "readonly": false,
+     "doc": "Cloud wind along world X and Z in metres per second."
     },
     {
      "name": "volumetric_distance",

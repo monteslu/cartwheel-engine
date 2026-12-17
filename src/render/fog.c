@@ -513,11 +513,24 @@ static void fog_init(cw_node n, void *data) {
   f->sun_g = 0.6f;
   f->max_opacity = 1;
   f->sky_distance = 400;
+  f->cloud_base = 80;
+  f->cloud_depth = 55;
+  f->cloud_density = 0.095f;
+  f->cloud_scale = 100;
+  f->cloud_shadow = 0.55f;
+  f->cloud_wind = (t3_vec2){ 4, 1 };
   f->volumetric_distance = 64;
   f->volumetric_detail_spread = 2;
   f->volumetric_temporal = 0.9f;
   f->volumetric_ambient = 1;
   f->volumetric_albedo = (t3_color){ 1, 1, 1 };
+}
+
+static void fog_fixed(cw_node n, void *data, double dt) {
+  (void)n;
+  fog_node *f = data;
+  f->cloud_x += f->cloud_wind.x * dt;
+  f->cloud_z += f->cloud_wind.y * dt;
 }
 
 static void fog_pre_render(cw_node n, void *data, double alpha) {
@@ -557,6 +570,13 @@ static const cw_prop fog_props[] = {
     .size = (int)sizeof(bool),
     .doc = "Volumetric fog: the fog near the camera is lit per cell of a 3D grid, with the lights' shadows (light shafts), "
            "FogVolume3D nodes and each light's fog_energy; the analytic fog continues beyond volumetric_distance." },
+  FF(cloud_base, -10000, 10000, "Bottom of the volumetric cloud layer in world Y."),
+  FF(cloud_depth, 1, 10000, "Cloud layer thickness in metres."),
+  FF(cloud_coverage, 0, 1, "Volumetric cloud cover. Zero disables the layer."),
+  FF(cloud_density, 0, 10, "Peak cloud extinction per metre."),
+  FF(cloud_scale, 1, 10000, "Horizontal size of cloud formations in metres."),
+  FF(cloud_shadow, 0, 1, "Strength of projected cloud shadows on opaque surfaces."),
+  CW_PROP_FIELD(fog_node, cloud_wind, CW_T_VEC2, CW_PROP_DEFAULT, "Cloud wind along world X and Z in metres per second."),
   FF(volumetric_distance, 1, 10000, "Volumetric: how far the grid reaches from the camera (world units)."),
   FF(volumetric_detail_spread, 1, 4, "Volumetric: how the grid's slices crowd toward the camera (1 = even, 2 = finer near)."),
   FF(volumetric_temporal, 0, 0.98, "Volumetric: share of the previous frames kept (hides the sampling noise; 0 = off)."),
@@ -568,7 +588,7 @@ static const cw_prop fog_props[] = {
 static cw_node_type fog_type = {
   .name = "HeightFog", .parent = "Node", .data_size = sizeof(fog_node), .props = fog_props,
   .doc = "Exponential height fog in the post chain (from depth): sky-coloured, with a sun lobe.",
-  .init = fog_init, .pre_render = fog_pre_render, .exit_tree = fog_exit,
+  .init = fog_init, .fixed_update = fog_fixed, .pre_render = fog_pre_render, .exit_tree = fog_exit,
 };
 
 void cw__register_fog_types(void) { cw_node_type_register(&fog_type); }
