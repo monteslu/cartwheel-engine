@@ -781,6 +781,30 @@ each maximum and its first frame and tick. A budget failure returns
 Diagnostic passes can add work, so only color runs determine violations.
 These are work counts and pixel errors. GPU timings require separate profiling.
 
+### Catch a dropped light between screenshots
+
+Set `{"lights_dropped":0,"cluster_dropped":0}` in `limits.json` and run
+
+```sh
+ninja -C build/native night_street
+./cw capture tests/playtests/street.json --gpu both --post Street/Post --views color --limits limits.json --out out/night
+```
+
+`lights_dropped` counts whole lights over the scene limit.
+`cluster_dropped` counts discarded references in full grid cells.
+One light can lose a reference in several cells. Use the first breach
+frame with `--at` and [inspect the light map](#inspect-clustered-lighting)
+to see where the remaining references land. A grid cell can overflow
+even when no visible pixel reads it.
+
+To limit work, set maxima on `clustered_lights`, `cluster_references`,
+`cluster_peak`, `shadow_faces` or `shadow_cascades`. The first two count
+lights and retained references across all views. The peak is the
+largest retained list in any cell. Shadow counts include only redraws
+of atlas faces and cascaded sun maps. Older traces can still be checked
+against the counters they recorded. Rebuild and capture again to use
+new counters.
+
 ### Recheck a capture offline
 
 Run `./cw budget out/room --limits limits.json` on a saved capture.

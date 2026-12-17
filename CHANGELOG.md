@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw capture --limits` and `cw budget` check clustered light lists, dropped lights, discarded references and shadow redraws on every frame. The same counters are available from `perf render` and `perf peaks`.
+
 - `cw capture --views light_count` maps clustered light candidates at scene depth on GL and WebGPU. Inspect a pixel with `cw probe`, check grid overflow in the manifest and set `maxLightCount` on a region in `cw visual`.
 
 ## v0.157.0 (2026-12-16)

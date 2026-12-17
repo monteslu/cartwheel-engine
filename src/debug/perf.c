@@ -30,6 +30,7 @@
 #include "perf_internal.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/visibility.h"
+#include "cartwheel/lighting.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -59,10 +60,13 @@ static struct {
 /* Snapshot work at submission, before the tree can change or be freed.
  * The timing ring closes one frame later. Peaks also cover the final render
  * and survive ring eviction in long replays. */
-enum { CALLS, TRIS, VISIBLE, FRUSTUM, OCCLUSION, CAPTURES, UPDATES, DEFERRED, LOD, METRICS };
+enum { CALLS, TRIS, VISIBLE, FRUSTUM, OCCLUSION, CAPTURES, UPDATES, DEFERRED, LOD,
+       CLUSTERED, LIGHT_DROPS, LIGHT_REFS, CELL_MAX, CELL_DROPS, ATLAS_FACES, CASCADES, METRICS };
 static const char *const metrics[METRICS] = {
   "draw_calls", "triangles", "visible", "frustum_culled", "occlusion_culled",
-  "reflection_captures", "grid_updates", "grid_deferred", "lod_peak_px"
+  "reflection_captures", "grid_updates", "grid_deferred", "lod_peak_px",
+  "clustered_lights", "lights_dropped", "cluster_references", "cluster_peak", "cluster_dropped",
+  "shadow_faces", "shadow_cascades"
 };
 typedef struct {
   unsigned long long frame, tick, mesh;
@@ -83,6 +87,16 @@ void cw__perf_gi(int captures, int updates, int deferred) {
   live.values[CAPTURES] += captures;
   live.values[UPDATES] += updates;
   live.values[DEFERRED] += deferred;
+}
+
+void cw__perf_lighting(const cw_lighting_stats *s) {
+  live.values[CLUSTERED] += s->clustered;
+  live.values[LIGHT_DROPS] += s->dropped;
+  live.values[LIGHT_REFS] += s->grid.references;
+  if (s->grid.max_in_froxel > live.values[CELL_MAX]) live.values[CELL_MAX] = s->grid.max_in_froxel;
+  live.values[CELL_DROPS] += s->grid.dropped;
+  live.values[ATLAS_FACES] += s->shadow_faces_rendered;
+  live.values[CASCADES] += s->cascades_rendered;
 }
 
 void cw__perf_visibility(const cw_visibility_stats *s) {

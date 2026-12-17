@@ -6,8 +6,12 @@ import { join } from 'node:path';
 import { compare } from '../state-trace.mjs';
 import { check, read } from './playtest.mjs';
 
-export const renderMetrics=['draw_calls','triangles','visible','frustum_culled','occlusion_culled',
+const originalMetrics=['draw_calls','triangles','visible','frustum_culled','occlusion_culled',
   'reflection_captures','grid_updates','grid_deferred','lod_peak_px'];
+
+const lightingMetrics=['clustered_lights','lights_dropped','cluster_references','cluster_peak','cluster_dropped',
+  'shadow_faces','shadow_cascades'];
+export const renderMetrics=[...originalMetrics,...lightingMetrics];
 
 const maximum=n=>Number.isFinite(n) && n>=0;
 export function readBudget(file,frames,paired=false) {
@@ -32,11 +36,16 @@ export async function measure(dir,image,budget,baseline) {
     metric,delta:spec.maxIncrease!==undefined,limit:spec.maxIncrease??spec.max??spec,from:spec.from??1,to:spec.to??frames,over:0,first:null,peak:null
   }));
   const hash=createHash('sha256');
+  // Older captures remain usable for their original counters. A new
+  // limit always requires that counter in every compared frame.
+  const metrics=lightingMetrics.some(k=>Object.hasOwn(peaks?.metrics??{},k) || Object.hasOwn(budget,k))
+    ? renderMetrics : originalMetrics;
   let complete=peaks?.rendered_frames===frames && peaks.last_frame===frames;
   function sample({frame,tick,work},reference) {
     if (!complete) return;
     if (work?.rendered!==true || work.frame!==frame || work.tick!==tick ||
-        !renderMetrics.every(k=>maximum(work[k]))) {
+        !metrics.every(k=>maximum(work[k])) ||
+        counters.some(row=>row.delta && !maximum(reference?.work?.[row.metric]))) {
       complete=false;
       return;
     }

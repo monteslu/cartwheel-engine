@@ -159,6 +159,12 @@ Reset also clears the history. Counts add across views and trees.
   can refer to a node that has since been freed.
 - `reflection_captures`, `grid_updates` and `grid_deferred` count reflection
   captures, bounce lighting updates and work postponed by the shared cap.
+- `clustered_lights` and `lights_dropped` count local lights kept and
+  discarded at the scene limit. `cluster_references` and `cluster_dropped`
+  count light references kept and discarded across the cells.
+  `cluster_peak` is the largest retained count in any cell across views.
+- `shadow_faces` counts local light atlas faces redrawn.
+  `shadow_cascades` counts cascaded sun maps redrawn.
 
 For a fixed-frame native run with `CW_STATE_TRACE` and `CW_TRACE_FIELDS`,
 set `CW_TRACE_RENDER=1` to include a `work` object beside each record's

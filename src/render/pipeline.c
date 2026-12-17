@@ -1097,6 +1097,7 @@ void cw__pipeline_gpu_time(cw_pipeline *p, const char *name, float ms) {
 /* the frame's stats, once its last run is done (passes read the previous
  * frame's during a frame) */
 static void frame_stats(cw_pipeline *p) {
+  cw__lighting_frame_end(p->tree);
   static bool field;
   static int32_t resolves;
   if (!field) {

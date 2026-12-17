@@ -23,6 +23,7 @@
 #include "cartwheel/quality.h"
 #include "cartwheel/render3d.h"
 #include "lighting_internal.h"
+#include "../debug/perf_internal.h"
 #include "pipeline_internal.h"
 #include "quality_internal.h"
 #include "render/ext_slots.h"
@@ -245,6 +246,13 @@ cw_froxel_grid *cw_lighting_froxels(cw_tree *t) {
   lighting *L = cw_tree_slot(t, "lighting");
   if (L) lights_join(L);
   return L && L->s.mode == CW_LIGHTING_CLUSTERED && L->stats.grid.nx ? L->grid : NULL;
+}
+
+/* If no lit draw consumed the bin job, account for it before the work
+ * snapshot closes. A joined view cannot contribute a second time. */
+void cw__lighting_frame_end(cw_tree *t) {
+  lighting *L = cw_tree_slot(t, "lighting");
+  if (L && L->bin_pending) lights_join(L);
 }
 
 static void cmd_lighting(int argc, const char **argv, cw_reply *r) {
@@ -1112,6 +1120,7 @@ static void pass_lights_view(cw_pass_ctx *ctx, void *user) {
     L->stats.materials = L->materials;
   if (!clustered) {
     L->stats.cpu_ms = (float)(wall_ms() - t0);
+    cw__perf_lighting(&L->stats);
     return;
   }
   /* (the forward lights only counted, with the sun taken or given back above) */
@@ -1213,6 +1222,7 @@ static void lights_join(lighting *L) {
   L->stats.clustered = n;
   L->stats.clustered_spots = spots;
   cw_froxel_grid_stats(L->grid, &L->stats.grid);
+  cw__perf_lighting(&L->stats);
   L->stats.cpu_ms = (float)(wall_ms() - t0);
   if (lighting_trace())
     cw_info("lighting: gather %.3f, lights %.3f, bin %.3f, textures %.3f ms (%d lights, %d meshes indexed)", tg - t0, tb - tg,

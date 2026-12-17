@@ -53,3 +53,32 @@ for(const sub of ['','frame-3/']) {
     console.log('ok   clustered light count',frame,backend,counts);
   }
 }
+
+// Both failures happen between saved frames. Recheck only the last two
+// frames offline to confirm that a restored light list costs no drops.
+const costs={cluster_dropped:0,lights_dropped:0};
+const limits=root+'/limits.json', spike=root+'/spike.json';
+writeFileSync(limits,JSON.stringify(costs));
+writeFileSync(spike,JSON.stringify({...plan,commands:[
+  '@4 set Street/Lighting max_per_cluster 1','@5 set Street/Lighting max_per_cluster 64',
+  '@6 set Street/Lighting max_lights 100','@7 set Street/Lighting max_lights 1024'
+].join(';')}));
+const r=spawnSync(process.execPath,['tools/cw.mjs','capture',spike,'--gpu','both','--views','color',
+  '--post','Street/Post','--limits',limits,'--out',root+'/spikes'],{encoding:'utf8'});
+const failed=JSON.parse(r.stdout);
+assert.equal(failed.code,'RENDER_BUDGET',r.stdout.slice(0,600));
+assert.equal(failed.violations.length,4);
+for(const backend of ['gl','webgpu']) {
+  const {work,peaks}=failed.images.find(i=>i.backend===backend);
+  assert.equal(work.lights_dropped,0);
+  assert.equal(work.cluster_dropped,0);
+  assert(peaks.metrics.shadow_faces.value>0);
+  assert(work.clustered_lights>200 && work.cluster_references>100000 && work.cluster_peak>20);
+  const issues=failed.violations.filter(i=>i.backend===backend);
+  assert.deepEqual(issues.map(i=>[i.metric,i.first.frame,i.frame,i.over]),[
+    ['cluster_dropped',4,4,1],['lights_dropped',6,6,1]]);
+}
+writeFileSync(limits,JSON.stringify({cluster_dropped:{max:0,from:7},lights_dropped:{max:0,from:7}}));
+const replay=spawnSync(process.execPath,['tools/cw.mjs','budget',root+'/spikes','--limits',limits],{encoding:'utf8'});
+assert.equal(replay.status,0,replay.stdout+replay.stderr);
+console.log('ok   independent grid and global light drops between screenshots');

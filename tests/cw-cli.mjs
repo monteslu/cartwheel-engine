@@ -338,6 +338,15 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   assert(budget(true,{max:100,from:3,to:2050}).ok);
   for (const spec of [null,-1,{},[],{max:1,from:null},{max:1,to:2053},{max:1,to:2,from:3},{max:1,start:5}])
     assert.equal(budget(false,spec).code,'INVALID_LIMITS');
+  const legacy=color.map(line=>{
+    const row=JSON.parse(line);
+    for(const field of ['clustered_lights','lights_dropped','cluster_references','cluster_peak',
+      'cluster_dropped','shadow_faces','shadow_cascades']) delete row.work[field];
+    return JSON.stringify(row);
+  });
+  writeFileSync(join(dir,'gl-color.jsonl'),legacy.join('\n'));
+  assert((await measure(dir,image,{triangles:200})).digest);
+  await assert.rejects(measure(dir,image,{cluster_dropped:0}),{code:'INCOMPLETE_REPORT'});
   writeFileSync(join(dir,'gl-color.jsonl'),color.slice(1).join('\n'));
   assert.equal(budget(false,200).code,'INVALID_CAPTURE');
 }
