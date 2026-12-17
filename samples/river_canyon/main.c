@@ -7,6 +7,7 @@
 #include "cartwheel/ui.h"
 #include <string.h>
 #include "cartwheel/input.h"
+#include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"

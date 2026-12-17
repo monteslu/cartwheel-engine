@@ -73,16 +73,15 @@ static V rock_light(const float *field,int i,int j,float y,float z,float dy,int 
              pigment*(.045f+.059f*ochre)*(sky*1.65f+sun*.64f+bounce*.54f));
 }
 
-static void cliff(int side) {
-  float *field=malloc(STRIDE*(H+1)*sizeof(float));
-  uint8_t *rgba=malloc(W*H*4);
-  enum { COLS=W/STEP+1, ROWS=H/STEP+1, N=COLS*ROWS };
-  CW_STATIC_ASSERT(N <= 65536, "cliff indices must fit in 16 bits");
-  V *vertices=malloc(N*sizeof(V));
-  float *uv=malloc(2*N*sizeof(float));
-  uint16_t *idx=malloc(6*(COLS-1)*(ROWS-1)*sizeof(uint16_t));
-  if (!field || !rgba || !vertices || !uv || !idx) abort();
-  for (int i=0;i<=W;i++) {
+/* Parallelize in columns. The lighting pass reads neighboring heights,
+ * so finish both edges of the height field before shading any texels. */
+typedef struct { float *field; uint8_t *rgba; int side; } cliff_bake;
+static void cliff_heights(int begin,int end,int worker,void *ctx) {
+  (void)worker;
+  cliff_bake *bake=ctx;
+  float *field=bake->field;
+  int side=bake->side;
+  for (int i=begin;i<end;i++) {
     float z=i/16.f-60, top=brow(z,side);
     /* Beyond the swim limit the two walls overlap at different depths,
      * hiding the far edge of the water plane behind a bend. */
@@ -93,7 +92,15 @@ static void cliff(int side) {
       field[j*STRIDE+i]=base+setback(y,z,side);
     }
   }
-  for (int i=0;i<W;i++) {
+}
+
+static void cliff_colors(int begin,int end,int worker,void *ctx) {
+  (void)worker;
+  const cliff_bake *bake=ctx;
+  const float *field=bake->field;
+  uint8_t *rgba=bake->rgba;
+  int side=bake->side;
+  for (int i=begin;i<end;i++) {
     float z=i/16.f-60, top=brow(z,side);
     for (int j=0;j<H;j++) {
       float y=cliff_y(j,top);
@@ -105,6 +112,20 @@ static void cliff(int side) {
       px[3]=255;
     }
   }
+}
+
+static void cliff(int side) {
+  float *field=malloc(STRIDE*(H+1)*sizeof(float));
+  uint8_t *rgba=malloc(W*H*4);
+  enum { COLS=W/STEP+1, ROWS=H/STEP+1, N=COLS*ROWS };
+  CW_STATIC_ASSERT(N <= 65536, "cliff indices must fit in 16 bits");
+  V *vertices=malloc(N*sizeof(V));
+  float *uv=malloc(2*N*sizeof(float));
+  uint16_t *idx=malloc(6*(COLS-1)*(ROWS-1)*sizeof(uint16_t));
+  if (!field || !rgba || !vertices || !uv || !idx) abort();
+  cliff_bake bake={field,rgba,side};
+  cw_parallel_for(W+1,32,cliff_heights,&bake);
+  cw_parallel_for(W,32,cliff_colors,&bake);
   int at=0;
   for (int i=0;i<=W;i+=STEP) {
     float z=i/16.f-60, top=brow(z,side);

@@ -27,6 +27,12 @@ simulate collisions with the drifting logs.
 Each bank uses a continuous relief field for both mesh positions and a
 2048 × 384 texture. At startup the sample estimates directional shadows
 from nearby ridges, sky visibility under ledges and a warm diffuse bounce.
+The job pool builds the two height fields in independent strips of columns.
+The lighting pass starts after the neighboring heights it samples are ready.
+Each texel keeps the same arithmetic with any worker count. To time the
+loading screen and first acceleration response on Chromium, see the
+[browser startup benchmark](../../docs/guides/testing.md#measure-browser-startup-and-first-gameplay-response).
+
 The colour and lighting are baked together for the camera and planar
 reflections. Moving the sun will not relight these cliffs. The smaller
 meshes use baked vertex colours. Screen-space ambient occlusion adds
