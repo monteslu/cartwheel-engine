@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -61,7 +61,7 @@ async function main() {
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=command==='verify' && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify BATCH or dev --cases FILE','USAGE');
-  check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
+  check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
@@ -76,7 +76,7 @@ async function main() {
     assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
     budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
-    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
+    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
     timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
     configured:existsSync(join(root,'build/native/CMakeCache.txt'))
   };

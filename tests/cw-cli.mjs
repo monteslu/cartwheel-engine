@@ -24,6 +24,11 @@ function save(file,value) {
   return path;
 }
 assert(run(true,'capabilities').commands.branch);
+for (const at of ['2','3,3','9,4','3,','4.5','201']) {
+  const result=run(false,'capture',sample,'--gpu','gl','--post','Root/Post','--at',at);
+  assert.equal(result.code,'USAGE');
+  assert.match(JSON.stringify(result),/--at requires increasing/);
+}
 for (const invalid of [{commands:'@1 why recent 1'},{commands:'@3'},{commands:'get x;'.repeat(33)},
     {limits:[{field:'cw.tick',min:1,below:1}]},{limits:[{field:'cw.tick',maxGain:-1}]}]) {
   const plan={version:1,app:'platformer3d',frames:2,fields:['cw.tick'],...invalid};

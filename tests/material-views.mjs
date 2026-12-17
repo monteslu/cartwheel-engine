@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 mkdirSync('out/gate',{recursive:true});
 const dir=mkdtempSync('out/gate/materials-')+'/frame';
 const {images,size:{w,h}}=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
-  'tests/playtests/materials.json','--gpu','both','--post','Room/Post',
+  'tests/playtests/materials.json','--gpu','both','--post','Room/Post','--at','3',
   '--views','roughness,metalness,diffuse,object_id','--out',dir],{encoding:'utf8'}));
 assert.equal(images.length,10);
 const masks=images.filter(i=>i.view==='object_id');
@@ -34,17 +34,19 @@ for (const [x,y,r,m,d,name] of [
   [.5,.92,.12,.6,[.02,.02,.024],'floor'], [.08,.45,.85,0,[.7,.06,.04],'left'],
   [.92,.45,.85,0,[.05,.45,.1],'right'], [.5,.32,.8,0,[.6,.6,.58],'back'],
 ]) {
-  const result=probe(dir,Math.floor(w*x),Math.floor(h*y));
-  for (const backend of ['gl','webgpu']) {
-    const values=result.backends[backend];
-    const object=values.object;
-    assert(object?.id>0 && object.path.toLowerCase().endsWith('/room/'+name),JSON.stringify({backend,name,values}));
-    const [left,top,width,height]=object.box;
-    assert(result.x>=left && result.x<left+width && result.y>=top && result.y<top+height);
-    assert(object.pixels>10000 && object.pixels<=width*height);
-    const actual=[values.roughness,values.metalness,...values.diffuseLinear];
-    const expected=[r,m,...d];
-    assert(actual.every((v,i)=>Math.abs(v-expected[i])<2/255),JSON.stringify({x,y,backend,actual,expected}));
+  for (const frameDir of [dir,dir+"/frame-3"]) {
+    const result=probe(frameDir,Math.floor(w*x),Math.floor(h*y));
+    for (const backend of ['gl','webgpu']) {
+      const values=result.backends[backend];
+      const object=values.object;
+      assert(object?.id>0 && object.path.toLowerCase().endsWith('/room/'+name),JSON.stringify({backend,name,values}));
+      const [left,top,width,height]=object.box;
+      assert(result.x>=left && result.x<left+width && result.y>=top && result.y<top+height);
+      assert(object.pixels>10000 && object.pixels<=width*height);
+      const actual=[values.roughness,values.metalness,...values.diffuseLinear];
+      const expected=[r,m,...d];
+      assert(actual.every((v,i)=>Math.abs(v-expected[i])<2/255),JSON.stringify({x,y,backend,actual,expected}));
+    }
   }
 }
 console.log('ok   GL and WebGPU roughness, metalness, linear diffuse contribution and object IDs match scene materials');

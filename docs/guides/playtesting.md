@@ -885,8 +885,30 @@ the `room` directory as `out/framing.json` and run
 }
 ```
 
-For each additional frame, capture a replay ending at that tick in its
-own directory. Include a color and `object_id` view from the same backend.
+To follow the ball across frames, capture several ticks in one playback
+per view and backend. Rebuild the native executable before using `--at`.
+
+```sh
+./cw capture tests/playtests/materials.json --gpu both --post Room/Post --views object_id --at 3,4 --out out/sequence-room
+./cw probe out/sequence-room/frame-3 1500 675
+```
+
+Use increasing integers from 3 through the last frame. The final frame
+is always saved at the root. Earlier frames get their own images, state,
+pass data and `capture.json` in the directories listed in `samples`.
+For the example above, replace the `frames` array in the visual plan with
+
+```json
+[
+  {"frame": 3, "capture": "sequence-room/frame-3", "backend": "gl"},
+  {"frame": 4, "capture": "sequence-room/frame-4", "backend": "gl"},
+  {"frame": 5, "capture": "sequence-room", "backend": "gl"}
+]
+```
+
+Use a separate run for timing because reading back pixels can stall the GPU.
+Both `cw probe` and `cw visual` verify recorded image hashes when present.
+Include a color and `object_id` view from the same backend.
 The checker counts pixels belonging to the node and its descendants,
 then uses their combined box for the framing and color checks. It fails
 if the node disappears. Color statistics cover the rectangle, including

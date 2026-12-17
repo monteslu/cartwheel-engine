@@ -612,6 +612,9 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
   if (!rt->fbo || rt->w != w || rt->h != h) {
     cw__rt_destroy(rt);
     if (!cw__rt_create(rt, w, h, mode == 3 ? CW_RT_RGBA8 : CW_RT_RGBA16F, true)) return false;
+    /* The pipeline queues an initial clear on allocation. Submit it before
+     * three.c draws on its own encoder or the first frame gets erased. */
+    if (cw_gpu_backend() == CW_GPU_WEBGPU) cw__gi_wgpu_order();
   }
   if (g->hook_renderer != r) {
     cw__gi_hooks(r, g);

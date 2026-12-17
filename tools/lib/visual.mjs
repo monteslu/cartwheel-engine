@@ -156,10 +156,10 @@ export function auditPlan(plan,base,load=readImage) {
         'Use a capture directory instead of actual for a scene check','INVALID_CAPTURE',{frame});
       capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame);
     }
-    const shot=capture?.actual??pair?.actual;
     check(Number.isSafeInteger(frame) && frame>=0 && (!prev || prev.frame<frame) &&
-      typeof shot==='string' && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
-    const [a,b]=[shot,pair.reference].map(f=>f===undefined?null:load(resolve(base,f),frame));
+      (capture || typeof pair.actual==='string') && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
+    const a=capture?.image??load(resolve(base,pair.actual),frame);
+    const b=pair.reference===undefined?null:load(resolve(base,pair.reference),frame);
     check(!capture || (a.w===capture.w && a.h===capture.h),'Object mask resolution differs','RESOLUTION',{frame});
     check(!b || (a.w===b.w && a.h===b.h),'Reference resolution differs','RESOLUTION',{frame});
     const labels=pair.labels===undefined ? plan.labels : pair.labels;

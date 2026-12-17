@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw capture --at 3,12,23` saves earlier frames with their own state and pass data during each playback. `cw probe` and `cw visual` check the recorded PNG hashes before using those images.
+
 - `cw capture --views object_id` and `cw probe` identify visible meshes, scene paths and pixel bounds. Use `node` and `minPixels` with `cw visual` to test visibility and framing. Regenerate game shader tables that use the `gibuf` extension.
 
 - `cw visual` accepts per-frame subject boxes with limits on edge clearance, size, contrast, saturation, sharpness and clipping. These checks can run without a reference image.
@@ -17,6 +19,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - `agent-score.mjs --paired --suite --verify-evidence` checks each trial's build, grader output and usage record before scoring a comparison. All four graders identify the task in their reports.
 
 ### Fixed
+
+- WebGPU could clear the first material or object mask after drawing it. The initial clear now runs before the scene draw.
 
 - Unlit meshes without normals participate in the object ID pass. Captures now reject missing shader programs before interpreting the frame.
 

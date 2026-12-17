@@ -1,12 +1,13 @@
 // Re-render one verified playthrough with a different diagnostic pass each time.
 // Keep the CPU trace and per-pass counters so an image cannot silently describe a different run.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, executable, read, record, root } from './playtest.mjs';
 import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
-import { readImage } from './png.mjs';
+import { decodeImage } from './png.mjs';
 
 export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id'];
 function decodeId(r,g,b) {
@@ -32,7 +33,38 @@ function visibility({w,rgba},index) {
   return [...seen.values()].sort((a,b)=>b.pixels-a.pixels || a.id-b.id);
 }
 
-export async function capture(p,dir,{gpu,post,limits,views:list='depth,world_normals,velocity'}) {
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function checkedImage(dir,entry) {
+  const path=join(dir,entry.shot), bytes=readFileSync(path);
+  check(entry.sha256===undefined || digest(bytes)===entry.sha256,'Capture image changed','ARTIFACT_CHANGED',{path});
+  return decodeImage(bytes,path);
+}
+
+function inspectView(base,backend,view,mode,post,frame) {
+  const key=backend+'-'+view;
+  const [property,pipeline,work,peaks,index]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+  check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,frame,property});
+  const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
+  check(view==='color' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key,frame});
+  if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
+    'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
+  const state=read(base+'.json');
+  if (['roughness','metalness','diffuse','object_id'].includes(view))
+    check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
+  check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
+    {key,frame,undrawn:state['cw.three.undrawn'],log:key+'.log'});
+  check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
+    state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
+  const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
+  const objects=view==='object_id'?visibility(image,index):undefined;
+  return {w:image.w,h:image.h,backend,view,objects,frames:frame,sha256:digest(bytes),
+    work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
+}
+
+export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
@@ -42,6 +74,12 @@ export async function capture(p,dir,{gpu,post,limits,views:list='depth,world_nor
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
   check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
     'Use at least three frames and --post PATH to a PostProcess node','USAGE');
+  const requested=at===undefined?[]:at.split(',').map(Number);
+  check(at===undefined || (/^[1-9]\d*(,[1-9]\d*)*$/.test(at) &&
+    requested.every((n,i)=>n>=3 && n<=p.frames && (!i || n>requested[i-1]))),
+    '--at requires increasing frame numbers from 3 through the end of the plan','USAGE');
+  const samples=requested.filter(n=>n<p.frames).map(frame=>({frame,path:'frame-'+frame,images:[]}));
+  for (const sample of samples) mkdirSync(join(dir,sample.path));
   const cpu=join(dir,'cpu');
   mkdirSync(cpu);
   const reference=await record(p,cpu);
@@ -53,38 +91,47 @@ export async function capture(p,dir,{gpu,post,limits,views:list='depth,world_nor
       const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
       const mode=view==='color'?'NONE':view.toUpperCase();
       const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+'.save',
-        CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
+        CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
       const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
         '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
         '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
         '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':''),'--end-out',base+'.passes.jsonl',
         '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
       check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
-      const [property,pipeline,work,peaks,index]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
-      check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,property});
-      const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
-      check(view==='color' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key});
-      if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
-        'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key});
-      const state=read(base+'.json');
-      if (['roughness','metalness','diffuse','object_id'].includes(view))
-        check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key});
-      check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
-        {key,undrawn:state['cw.three.undrawn'],log:key+'.log'});
-      check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
-        state['cw.frame']===p.frames,'Unexpected graphics state','RENDER_FAILED',{key});
+      const selected=[];
+      for (const sample of samples) {
+        const dest=join(dir,sample.path,key);
+        for(const ext of ['.passes.jsonl','.json','.png']) {
+          const source=shot+'.'+sample.frame+ext;
+          check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
+          renameSync(source,dest+ext);
+        }
+        selected.push(inspectView(dest,backend,view,mode,post,sample.frame));
+      }
+      const final=inspectView(base,backend,view,mode,post,p.frames);
+      const {peaks}=final;
       const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
       const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
       check(comparison.match,'Gameplay changed during diagnostic capture','DIVERGED',{key,comparison});
-      const image=readImage(shot), {w,h}=image;
-      const objects=view==='object_id'?visibility(image,index):undefined;
-      size??={w,h};
-      check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key});
       if (measured) violations.push(...measured.violations);
-      images.push({backend,view,objects,workSha256:measured?.digest,work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl',frames:comparison.frames,trace:comparison.sha256});
+      for (const [i,item] of [...selected,final].entries()) {
+        const {w,h,...image}=item;
+        size??={w,h};
+        check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key,frame:item.frames});
+        image.trace=comparison.sha256;
+        if(i<samples.length) samples[i].images.push(image);
+        else images.push({...image,workSha256:measured?.digest});
+      }
     }
   }
   const result={version:1,binary:reference.binary,size,images,budget,violations,backends,frames:p.frames};
+  if (samples.length) {
+    result.samples=samples.map(({frame,path})=>({frame,path}));
+    for(const {frame,path,images} of samples)
+      writeFileSync(join(dir,path,'capture.json'),JSON.stringify({
+        version:1,binary:reference.binary,size,images,backends,frames:frame,traceFrames:p.frames
+      },null,2)+'\n');
+  }
   writeFileSync(join(dir,'capture.json'),JSON.stringify(result,null,2)+'\n');
   check(!violations.length,'Replay exceeded render limits','RENDER_BUDGET',result);
   return result;
@@ -99,11 +146,11 @@ export function subjectCapture(dir,backend,frame) {
     color?.shot===backend+'-color.png' && ids?.shot===backend+'-object_id.png' &&
     color.frames===frame && ids.frames===frame && color.trace && color.trace===ids.trace,
     'Expected matching color and object ID captures','INVALID_CAPTURE',{frame,backend});
-  const mask=readImage(join(dir,ids.shot));
+  const mask=checkedImage(dir,ids);
   const lines=readFileSync(join(dir,backend+'-object_id.passes.jsonl'),'utf8').trim().split('\n');
   const objects=visibility(mask,JSON.parse(lines.at(-1)));
   check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
-  return {actual:join(dir,color.shot),objects,w:mask.w,h:mask.h};
+  return {image:checkedImage(dir,color),objects,w:mask.w,h:mask.h};
 }
 
 // Approximate values from the displayed, quantized images. Keep the raw
@@ -113,10 +160,11 @@ export function probe(dir,x,y) {
   check(version===1 && Number.isSafeInteger(x) && Number.isSafeInteger(y) && x>=0 && y>=0 && x<w && y<h,
     'Expected integer pixel coordinates inside the capture','INVALID_PIXEL');
   const backends={};
-  for (const {backend,shot,view,objects} of images) {
+  for (const entry of images) {
+    const {backend,shot,view,objects}=entry;
     check(['gl','webgpu'].includes(backend) && views.includes(view) && shot===backend+'-'+view+'.png',
       'Unexpected capture manifest','INVALID_CAPTURE');
-    const img=readImage(join(dir,shot));
+    const img=checkedImage(dir,entry);
     check(img.w===w && img.h===h,'Mismatched capture dimensions','INVALID_CAPTURE');
     const data=backends[backend]??={rgb:{}};
     const idx=4*(y*w+x);

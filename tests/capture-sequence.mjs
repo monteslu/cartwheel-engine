@@ -1,0 +1,58 @@
+// A camera move and a temporary occlusion, captured without restarting
+// the game for each sample. Requires a graphics host with both backends.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {auditPlan} from '../tools/lib/visual.mjs';
+import {probe} from '../tools/lib/capture.mjs';
+
+mkdirSync('out/gate',{recursive:true});
+const root=mkdtempSync('out/gate/sequence-');
+function run(plan,post,name,at) {
+  const file=join(root,name+'.json');
+  writeFileSync(file,JSON.stringify(plan));
+  const r=spawnSync(process.execPath,['tools/cw.mjs','capture',file,'--gpu','both','--post',post,
+    '--views','object_id','--out',join(root,name),...(at?['--at',at]:[])],{encoding:'utf8'});
+  assert.equal(r.status,0,r.stdout+r.stderr);
+  return JSON.parse(r.stdout);
+}
+const room={version:1,app:'gi_room',frames:10,env:{GI_NONE:'1'},fields:['gi.tick'],
+  commands:'@5 set Room/Gold position vec3(0, 2, -6);@8 set Room/Gold position vec3(2.4, 0.7, 4.3)'};
+const shots=run(room,'Room/Post','room','3,4,6,7,9,10');
+assert.deepEqual(shots.samples.map(s=>s.frame),[3,4,6,7,9]);
+const final=run(room,'Room/Post','single');
+assert.deepEqual(shots.images.map(i=>i.sha256),final.images.map(i=>i.sha256));
+function frames(result,backend) {
+  return [...result.samples,{frame:result.frames,path:'.'}].map(({frame,path})=>({frame,backend,capture:path}));
+}
+for (const backend of ['gl','webgpu']) {
+  const regions=[{name:'ball',node:'/root/Room/Gold',minPixels:50000}];
+  assert.throws(()=>auditPlan({version:1,frames:frames(shots,backend),regions},shots.dir),e=>{
+    assert.equal(e.code,'VISUAL_REGRESSION');
+    assert.deepEqual(e.details.issues.map(i=>[i.frame,i.observed]),[[6,0],[7,0]]);
+    return true;
+  });
+  const at=(n)=>probe(join(shots.dir,'frame-'+n),1500,675).backends[backend].object?.path;
+  assert.equal(at(4),'/root/Room/Gold');
+  assert.notEqual(at(6),'/root/Room/Gold');
+  assert.equal(at(9),'/root/Room/Gold');
+}
+console.log('ok   temporary occlusion, reappearance and final frame parity');
+const river=run(JSON.parse(readFileSync('tests/playtests/canyon.json')),'Root/Post','river','3,12,23');
+for (const backend of ['gl','webgpu']) {
+  const regions=[{name:'log',node:'/root/Root/Driftwood0',minPixels:500}];
+  const plan={version:1,frames:frames(river,backend),regions};
+  const tracked=auditPlan(plan,river.dir).frames.map(f=>f.regions[0]);
+  assert.notDeepEqual(tracked[0].box,tracked.at(-1).box);
+  for(const view of ['color','object_id']) {
+    const path=join(river.dir,'frame-12',backend+'-'+view+'.png');
+    const saved=readFileSync(path);
+    try {
+      writeFileSync(path,readFileSync(join(river.dir,backend+'-'+view+'.png')));
+      assert.throws(()=>auditPlan(plan,river.dir),{code:'ARTIFACT_CHANGED'});
+      assert.throws(()=>probe(join(river.dir,'frame-12'),0,0),{code:'ARTIFACT_CHANGED'});
+    } finally { writeFileSync(path,saved); }
+  }
+}
+console.log('ok   moving camera, first-frame visibility and substituted image rejection');

@@ -8,6 +8,7 @@
  *                      loads finish when their decode is done, under the millisecond budget, as
  *                      in a player's game, so frame times measure what a player gets
  *   CW_SCREENSHOT=f    with CW_FRAMES: write the last frame to f (PNG)
+ *   CW_CAPTURE_AT=3,9  also write PNGs, state and command replies at selected earlier frames
  *   CW_FRAME_DUMP=f    with CW_FRAMES: append every frame from CW_FRAME_DUMP_FROM (default 1) to f,
  *                      box-filtered down by CW_FRAME_DUMP_SCALE (default 8; averaged in linear light,
  *                      stored as sRGB bytes): a 16-byte header ("CWFD", u32 width, u32 height, u32 0,
@@ -423,6 +424,41 @@ static void write_screenshot(const char *path) {
   free(px);
 }
 
+static bool write_replies(FILE *out) {
+  const char *cmds = getenv("CW_DEBUG_CMDS");
+  if (!cmds) return true;
+  char *all = strdup(cmds), *save = NULL;
+  if (!all) return false;
+  for (char *c = strtok_r(all, ";", &save); c; c = strtok_r(NULL, ";", &save)) {
+    char *rep = cw_debug_run(c);
+    fprintf(out, "%s\n", rep);
+    cw_free(rep);
+  }
+  free(all);
+  return fflush(out) == 0;
+}
+
+/* Save the mesh index and pass data while this frame still owns them.
+ * The host moves these siblings into each selected frame's directory. */
+static bool capture_sample(long frame) {
+  const char *shot = getenv("CW_SCREENSHOT");
+  size_t cap = strlen(shot) + 64;
+  char *path = malloc(cap);
+  if (!path) return false;
+  snprintf(path, cap, "%s.%ld.passes.jsonl", shot, frame);
+  FILE *out = fopen(path, "w");
+  bool ok = out && write_replies(out);
+  if (out && fclose(out)) ok = false;
+  if (ok) {
+    snprintf(path, cap, "%s.%ld.json", shot, frame);
+    cw_debug_dump_json(path);
+    snprintf(path, cap, "%s.%ld.png", shot, frame);
+    write_screenshot(path);
+  }
+  free(path);
+  return ok;
+}
+
 /* CW_FRAME_DUMP: every frame from CW_FRAME_DUMP_FROM on, box-filtered down, appended raw (see the header) */
 static FILE *dump_file;
 static int dump_w, dump_h;
@@ -691,6 +727,23 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
     cw_error("CW_SIMULATE needs CW_FRAMES > 0, deterministic timing and no capture or spread warm-up");
     return 1;
   }
+  const char *schedule = getenv("CW_CAPTURE_AT");
+  long next_sample = 0;
+  if (schedule && *schedule) {
+    if (!getenv("CW_SCREENSHOT") || fixed_frames <= 0) { cw_error("CW_CAPTURE_AT requires a screenshot run"); return 1; }
+    long last = 0;
+    for (const char *at = schedule; *at;) {
+      char *end = NULL;
+      long frame = strtol(at, &end, 10);
+      if (frame <= last || frame >= fixed_frames || (*end && (*end != ',' || !end[1]))) {
+        cw_error("CW_CAPTURE_AT requires increasing frames before CW_FRAMES");
+        return 1;
+      }
+      last = frame;
+      at = *end ? end + 1 : end;
+    }
+    next_sample = strtol(schedule, NULL, 10);
+  }
   cw_jobs_init(p->app.workers == 0 ? -1 : p->app.workers < 0 ? 0 : p->app.workers);
   if (!p->simulation && !cw__gpu_select(p->app.gpu, false)) return 1;
   if (!cw__sdl_init()) return 1;
@@ -758,18 +811,14 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
       const char *from = getenv("CW_FRAME_DUMP_FROM"), *sc = getenv("CW_FRAME_DUMP_SCALE");
       if ((long)p->frame >= (from ? strtol(from, NULL, 0) : 1)) dump_frame(getenv("CW_FRAME_DUMP"), sc ? atoi(sc) : 8);
     }
+    if (next_sample && (long)p->frame == next_sample) {
+      if (!capture_sample(next_sample)) { cw_error("capture failed at frame %ld", next_sample); return 1; }
+      schedule = strchr(schedule, ',');
+      if (schedule) schedule++;
+      next_sample = schedule ? strtol(schedule, NULL, 10) : 0;
+    }
     if (fixed_frames > 0 && (long)p->frame >= fixed_frames) {
-      const char *cmds = getenv("CW_DEBUG_CMDS");
-      if (cmds) { /* "cmd1;cmd2": run each, print one JSON reply per line */
-        char *all = strdup(cmds), *save = NULL;
-        for (char *c = strtok_r(all, ";", &save); c; c = strtok_r(NULL, ";", &save)) {
-          char *rep = cw_debug_run(c);
-          printf("%s\n", rep);
-          cw_free(rep);
-        }
-        free(all);
-        fflush(stdout);
-      }
+      if (!write_replies(stdout)) { cw_error("debug command output failed"); return 1; }
       const char *dump = getenv("CW_DEBUG_DUMP");
       if (dump) cw_debug_dump_json(dump);
       dumped = true;
