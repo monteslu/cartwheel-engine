@@ -85,6 +85,8 @@ jobs:
         run: |
           node tests/agent-benchmark.mjs
           node tests/agent-comparison.mjs
+          node tests/agent-arena.mjs
+          node tests/agent-render.mjs
       - name: Startup, networking and iteration controls
         timeout-minutes: 8
         run: |

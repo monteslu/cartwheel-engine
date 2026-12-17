@@ -24,6 +24,10 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
 
+[Check a rendering repair](docs/guides/testing.md#grade-a-rendering-repair) against matched near and far camera sweeps.
+
+[Grade a multiplayer arena](docs/guides/testing.md#grade-a-multiplayer-arena) with four clients, a spectator and a forced reconnect.
+
 [Grade a browser port](docs/guides/testing.md#grade-a-web-port) against native gameplay, keyboard input, layout and reload behavior.
 
 [Grade a swimming course](docs/guides/testing.md#grade-a-swimming-course) against moving waves with a submerged gate, a reverse approach and a dry-land control.

@@ -1,0 +1,4 @@
+{
+  "server": ["node","control.mjs","server"],
+  "client": ["node","control.mjs","client"]
+}

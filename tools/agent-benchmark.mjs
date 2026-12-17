@@ -7,6 +7,8 @@ import {auditReport,evidenceFile,inside} from './lib/agent-evidence.mjs';
 import {compareEngines,orderFor} from './lib/agent-comparison.mjs';
 import {gradeOptimization} from './lib/agent-optimize.mjs';
 import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
+import {gradeRender} from './lib/agent-render.mjs';
+import {gradeArena} from './lib/agent-arena.mjs';
 import {gradeWeb,checkLayout,ticks as webTicks} from './lib/agent-web.mjs';
 import {gradeSwim,names as swimRoutes} from './lib/agent-swim.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
@@ -109,6 +111,10 @@ async function score(root,plan,progress) {
         const result=gradeRegression(await load('replay/diagnosis.json'),observations);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
       }
+      if(expected.task==='arena') {
+        const result=gradeArena(await load('arena/rounds.json'));
+        check(result.ok,'Arena observations do not support acceptance in '+dir+' '+JSON.stringify(result));
+      }
       if(expected.task==='swim') {
         const traces={};
         for(const name of swimRoutes) traces[name]=await load('swim/'+name+'.trace.json');
@@ -164,6 +170,7 @@ async function score(root,plan,progress) {
         check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
         return img;
       }
+      if(expected.task==='render') await gradeRender(await load('render/sweep.json'),readFrame);
       if(expected.task==='web') {
         const traces={};
         for(const key of ['native-recording','native-timeout','recording','reload','timeout'])

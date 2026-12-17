@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check a flicker repair](docs/guides/testing.md#grade-a-rendering-repair)
+  across 18 matched captures. All 12 extended benchmark tasks now
+  require task-specific evidence for accepted results.
+
+- [Verify multiplayer scores](docs/guides/testing.md#grade-a-multiplayer-arena)
+  through simultaneous claims, spectator input and reconnects over a
+  loopback network with 100 ms of added round-trip delay.
+
 - [Test offline browser ports](docs/guides/testing.md#grade-a-web-port)
   against native pickup games across 3,100 ticks, six captures and a
   resource log.

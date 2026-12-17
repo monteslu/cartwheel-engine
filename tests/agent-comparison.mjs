@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync,copyFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {plan as sweep,frame} from './agent-sign-fixture.mjs';
 import {controlFixture} from './agent-control-fixture.mjs';
 import {reference} from '../tools/lib/agent-regression.mjs';
 import {surfaceAt} from '../tools/lib/agent-swim.mjs';
@@ -33,6 +34,8 @@ for(let n=2;n<=7;n++) {
 const tmp=mkdtempSync(join(tmpdir(),'cw-many-'));
 const dir=join(tmp,'study'),protocol=join(tmp,'protocol.json');
 const write=(file,value)=>writeFileSync(file,JSON.stringify(value));
+const runArena=target=>spawnSync(process.execPath,['tools/agent-arena.mjs','tests/agent-arena/adapter.json',target],
+  {encoding:'utf8',timeout:70000});
 const run=(...args)=>spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],{
   encoding:'utf8',maxBuffer:8<<20,timeout:30000,killSignal:'SIGKILL'});
 try {
@@ -74,7 +77,9 @@ try {
       // Engines 0 and 1 pass three trials. Engine 6
       // matches 0 twice with unequal ratios. Two isolated trials test the shared jump and race controls.
       const control=trial===1 && (expected.task==='jump'&&side===3 || expected.task==='race'&&side===4);
-      const accepted=control || expected.task==='web'&&side===2&&trial===1 || expected.task==='swim' && (side===0||side===1||side===6&&trial>1);
+      const arena=expected.task==='arena'&&side===5&&trial===1;
+      const render=expected.task==='render'&&side===5&&trial===1;
+      const accepted=control || arena || render || expected.task==='web'&&side===2&&trial===1 || expected.task==='swim' && (side===0||side===1||side===6&&trial>1);
       if(accepted&&expected.task==='swim') {
         const target=join(path,'swim');
         mkdirSync(target);
@@ -115,6 +120,20 @@ try {
           copyFileSync(file,join(target,'reload-'+tick+'.png'));
         }
       }
+      if(render) {
+        mkdirSync(join(path,'render'));
+        write(join(path,'render/sweep.json'),sweep);
+        for(const range of ['near','far']) for(let i=0;i<3;i++)
+          for(const type of ['reference','before','after']) {
+            const file='render/'+range+'-'+i+'-'+type+'.png';
+            writePng(join(path,file),1920,1080,frame(file).rgba);
+          }
+      }
+      if(arena) {
+        const target=join(path,'arena');
+        const check=runArena(target);
+        assert.equal(check.status,0,check.stderr);
+      }
       if(control) {
         const target=join(path,expected.task);
         mkdirSync(target);
@@ -147,7 +166,7 @@ try {
   const report=JSON.parse(result.stdout);
   assert.equal(report.comparisons.length,21);
   assert.deepEqual(report.sides.map(s=>s.attempts),Array(7).fill(36));
-  assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,1,1,1,0,2]);
+  assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,1,1,1,2,2]);
   assert.equal(report.sides[6].tokens,7200);
   assert.equal(report.sides[6].score,2*(25+13.5+9+15+10+10+5)/36);
   assert.deepEqual(report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),{
@@ -169,6 +188,19 @@ try {
     assert.match(run('score',dir).stderr,/Incompatible grader report/);
     write(summary,data);
   }
+  const sign=report.attempts.find(a=>a.task==='render'&&a.accepted);
+  assert.equal(sign.hashes['render/far-2-after.png'].length,64);
+  const far=join(dir,sign.id,'render/far-1-');
+  copyFileSync(far+'before.png',far+'after.png');
+  assert.match(run('score',dir).stderr,/Repaired sign differs/);
+  copyFileSync(far+'reference.png',far+'after.png');
+  const arenaFile=join(dir,report.attempts.find(a=>a.task==='arena'&&a.accepted).id,'arena/rounds.json');
+  const rounds=JSON.parse(readFileSync(arenaFile));
+  rounds.rounds[3].online.push(4);
+  write(arenaFile,rounds);
+  assert.match(run('progress',dir).stderr,/Incorrect online players/);
+  rounds.rounds[3].online.pop();
+  write(arenaFile,rounds);
   const web=join(dir,report.attempts.find(a=>a.task==='web'&&a.accepted).id,'web');
   const log=join(web,'network.json'),network=JSON.parse(readFileSync(log));
   write(log,{...network,errors:['Unexpected request']});

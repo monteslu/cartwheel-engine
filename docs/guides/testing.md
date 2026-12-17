@@ -405,9 +405,9 @@ and Godot. No paid engine or account is required by the scorer.
 | Replay repair | [Generate matched projects, a failing replay and a known-good trace](#grade-a-replay-repair) |
 | Tabletop | [Replay 56 wins and compare two views of the same board](#grade-a-tabletop-game) |
 | Swim | [Check shore entry, submerged crossings and resurfacing](#grade-a-swimming-course) |
-| Arena | A local four-client test network and a spectator |
+| Arena | [Check simultaneous claims, spectators and reconnects](#grade-a-multiplayer-arena) |
 | Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
-| Rendering | A flickering wall sign with a recorded camera sweep |
+| Rendering | [Check sign flicker against a matched camera sweep](#grade-a-rendering-repair) |
 | Optimization | [Measure five interleaved pairs on the same forest replay](#grade-an-optimization) |
 | Feature | [Add undo to a placement game and load two legacy saves](#grade-an-undo-feature) |
 | Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
@@ -519,6 +519,88 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` and
 `node tests/agent-comparison.mjs` use synthetic records to test the accounting and supply no engine results.
+
+### Grade a rendering repair
+
+Before scheduling, supply each engine with a scene containing a flickering
+opaque sign, fixed lighting and a wall with visible detail. Record a
+lateral sweep parallel to the wall, once near the sign and once far away.
+Keep a stable reference from the same backend and a matching replay
+outside the agent workspace. Include these and the projected sign bounds
+in the reviewer fixture digest. Use deterministic rendering and turn off
+temporal jitter for this test.
+
+Inside the attempt directory, save `render/sweep.json`. Each row gives
+the top-left pixel and dimensions `[x,y,width,height]` of the projected
+sign at one of three consecutive ticks. For example,
+
+```json
+{
+  "version": 1,
+  "near": [[600,480,384,128],[610,480,384,128],[620,480,384,128]],
+  "far": [[600,480,192,64],[605,480,192,64],[610,480,192,64]]
+}
+```
+
+Keep the rectangle size and height above the floor constant within
+each sweep. Move at least two pixels per tick in one direction. Use
+a sign at least 96 by 32 pixels, at most 1200 by 600 and at least
+four pixels from the viewport edge. Make the near view at least
+1.5 times as wide as the far view.
+
+Save 18 matched 1080p captures as
+`render/{near,far}-{0,1,2}-{reference,before,after}.png`.
+The scorer aligns sign interiors across ticks and requires at least
+1% of pixels to switch between matching and diverging from the
+reference and back again at both distances. A divergence exceeds 40
+levels in an RGB channel. At most 0.2% of repaired sign pixels may
+differ by more than 16 levels and at most 200 background pixels by
+more than 12. The scorer also checks for contrasting detail and
+background motion. Verify the text, wall contact, diagnosis and full
+camera replay manually. Run `node tests/agent-render.mjs` for synthetic
+controls that exercise the image checks.
+
+### Grade a multiplayer arena
+
+Run a reviewed adapter in an isolated workspace. Its manifest lists
+two commands relative to the manifest directory. For example, run
+the transport control with the following command.
+
+```sh
+node tools/agent-arena.mjs tests/agent-arena/adapter.json NEW_DIR
+node tools/agent-arena.mjs PROJECT/adapter.json "$ATTEMPT/arena"
+```
+
+```json
+{"server":["./game","server"],"client":["./game","client"]}
+```
+
+The grader launches six processes. Use one JSON object per line on
+standard input and output. Send diagnostics to standard error.
+
+- The server binds TCP on 127.0.0.1 with an ephemeral port and prints
+  `{"port":43210}` with the assigned number. After each round it receives
+  `{"round":0}` and returns `{"round":0,"scores":[0,0,0,0],"online":[1,2,3,4]}`
+  with the actual scores and sorted online player IDs.
+- Each client receives two additional command arguments, its ID and its
+  loopback port. IDs 1 through 4 play and ID 5 watches. Connect once
+  when the first command arrives. For each command such as
+  `{"round":0,"claim":false,"resume":false}`, exchange input and state
+  over the socket and return `{"round":0,"scores":[0,0,0,0]}` with the
+  observed scores in player order. Use your game's wire protocol.
+- Resolve claims together by round. Round 0 initializes the match.
+  Ignore the spectator's claim in round 1. Award one point among four
+  simultaneous claimants in round 2. The grader drops player 4's socket
+  and sends that client `{"disconnect":true}`. Return `{"offline":true}`
+  on disconnect. Players 2 and 3 contest round 3. Player 4 reconnects
+  on `resume:true` in round 4 and claims alone in round 5.
+
+Each bridge adds 50 ms in each direction. Keep `arena/rounds.json`.
+The scorer checks connection counts, timings, traffic, score changes,
+online players and agreement with the spectator. Review the adapter
+to confirm it exercises the actual game. The bundled control only
+tests the grader. Run `node tests/agent-arena.mjs` to check it and
+a server that awards duplicate points.
 
 ### Grade a web port
 
