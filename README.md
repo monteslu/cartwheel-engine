@@ -7,6 +7,8 @@ native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
 
+[Compare metal finishes in Ribbon](docs/guides/rendering-3d.md#compare-metal-finishes), a rotating sculpture under procedural HDR lighting. [Read the sample](samples/ribbon/main.c) or run it with GL and WebGPU.
+
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
@@ -21,6 +23,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 [Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
 
 [Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
+
+[Verify an autonomous dungeon run](docs/guides/testing.md#grade-an-autonomous-dungeon-run) by playing back the bot’s moves with normal controls and trying the same exit without its key.
 
 [Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
 

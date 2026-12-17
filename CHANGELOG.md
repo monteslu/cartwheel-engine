@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Ribbon](docs/guides/rendering-3d.md#compare-metal-finishes) compares polished,
+  satin and matte finishes on a rotating metal sculpture in a procedural HDR studio.
+- [Grade dungeon runs](docs/guides/testing.md#grade-an-autonomous-dungeon-run)
+  with matched seeds, directional replay, a locked exit and idle controls.
+  The extended scorer verifies every recorded step offline.
+
 ## v0.183.0 (2026-12-17)
 
 - [Keep geometry detail near a threshold](docs/guides/streaming.md#keep-detail-near-a-threshold)

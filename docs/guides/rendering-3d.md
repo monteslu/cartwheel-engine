@@ -276,6 +276,27 @@ do not alter these geometric normals. Transparent surfaces that do not
 write depth expose the surface behind them. Use the [capture walkthrough](guide:playtesting)
 to compare both spaces at the same pixel.
 
+## Compare metal finishes
+
+The `ribbon` sample sweeps an asymmetric cross section around a closed
+curve. Two light banks and warm and cool bounce light are generated in
+a floating-point environment texture. The mesh uses a standard material
+with metalness 0.975. Turn the band through the same angle to compare
+highlights as the roughness changes.
+
+```sh
+ninja -C build/native ribbon
+node tools/run-cart.mjs --host native --app ribbon --gpu webgpu --frames 6 --shot out/polished.png --state out/polished.json
+node tools/run-cart.mjs --host native --app ribbon --gpu webgpu --frames 6 --env '{"RIBBON_ROUGHNESS":"0.65"}' --shot out/matte.png --state out/matte.json
+```
+
+Use GL by passing `--gpu gl`. The default is 0.19. Use 0.39 for satin.
+The sample reads the override on the second tick so a cart host has time
+to deliver it. Check `ribbon.roughness`, `ribbon.tick` and
+`cw.three.missing` in the saved state. One rotation takes 720 ticks.
+On a 60 Hz simulation, sampling every second tick gives a 12-second
+loop at 30 fps.
+
 ## Inspect material properties
 
 The PostProcess views `ROUGHNESS` and `METALNESS` encode their values as

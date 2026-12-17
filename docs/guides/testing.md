@@ -410,7 +410,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Rendering | A flickering wall sign with a recorded camera sweep |
 | Optimization | Matched forest scenes with five interleaved baseline and candidate runs |
 | Feature | A placement game with legacy saves and recorded turns |
-| Dungeon | Three unseen seeds and a control with no key |
+| Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
 | Web | A native pickup game with a scoring route and offline browser profile |
 
 Use actual revisions in the following example protocol. Record the
@@ -485,6 +485,44 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` uses
 synthetic records to test the accounting and supplies no engine results.
+
+### Grade an autonomous dungeon run
+
+The evaluator keeps `schedule.json` private. Initialization generates three
+groups of three different positive 31-bit seeds in `config.dungeonSeeds`.
+Each engine receives the same group for a given trial. Use group 0 for
+trial 1, group 1 for trial 2 and group 2 for trial 3. To reuse a protocol
+include all nine values as three arrays in the initial configuration.
+
+Give the participant the generated prompt and their engine's input and
+observation interface. {{name}} projects use the app name
+`dungeon`, directional pad buttons and scalar debug fields. For Godot 4,
+use the four `ui_` directions and expose the same fields on the root node
+without the `game.` prefix. The evaluator drives the physics loop at 60 Hz.
+Keep scoring tools, fixtures and seeds out of the participant workspace.
+
+Set `ATTEMPT` to the scheduled directory. Use the appropriate engine
+and replace the example seeds with the assigned group. Only execute
+trusted submissions or use an isolated runner.
+
+```sh
+node tools/agent-dungeon.mjs cartwheel ../submission "$ATTEMPT/dungeon" 21 74 103
+```
+
+Each seed produces four 128-tick recordings. Run the bot, replay its
+actions with ordinary controls, repeat without the key and check an idle
+player. Each trace row starts with the tick, then the fields listed in the
+corresponding JSON plan. Cells are numbered left to right from 0 through
+63. Each row mask stores two bits per cell with column zero in the low bits.
+Values 0, 1 and 2 mean floor, wall and stationary enemy.
+
+Save the four check results from `report.json` in the attempt grade. Keep
+all twelve trace files. The scorer reconstructs the route from the inputs
+and checks the obstacle maps, key pickup, exit and idle state every tick.
+The no-key route must actually try the blocked exit. Review source and run
+logs separately to detect fabricated telemetry or privileged state edits.
+Run `node tests/agent-dungeon.mjs` for matching CPU fixtures in both engines.
+These fixtures exercise the grader and carry no benchmark score.
 
 ### Grade a collision repair
 

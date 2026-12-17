@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {gradeDungeon,frames,modes} from '../tools/lib/agent-dungeon.mjs';
 import {reference as shot,routes as shots} from '../tools/lib/agent-collision.mjs';
 import {reference,routes} from '../tools/lib/agent-regression.mjs';
 import {writePng} from '../tools/lib/png.mjs';
@@ -24,6 +25,28 @@ try {
   const plan=JSON.parse(readFileSync(schedule));
   assert.equal(new Set(plan.attempts.map(a=>a.expected.task)).size,12);
   const accepted=plan.attempts.findIndex(a=>a.expected.task==='replay' && a.side===0);
+  const dungeon=plan.attempts.findIndex(a=>a.expected.task==='dungeon' && a.side===0);
+  const seeds=plan.config.dungeonSeeds[0];
+  assert.equal(new Set(plan.config.dungeonSeeds.flat()).size,9);
+  const samples={};
+  for (const [index,seed] of seeds.entries()) {
+    const trial=samples[seed]={};
+    for(const mode of modes) {
+      const idle=mode==='idle',missing=mode==='absent';
+      trial[mode]=Array.from({length:frames},(_,i)=>[i+1,seed,0,missing?-1:1,2,
+        idle?0:Math.min(i,missing?1:2),!idle && (i===1 || i===2)?2:0,
+        Number(!idle&&!missing&&i>=1),Number(!idle&&!missing&&i>=2),0,2,1<<(index*2),0,0,0,0,0]);
+    }
+  }
+  assert(gradeDungeon(seeds,samples).ok);
+  for (const [mode,i,j,value] of [['manual',1,5,2],['absent',1,7,1],['bot',0,4,0],['bot',1,6,4],['idle',1,6,2],['manual',9,10,0]]) {
+    const bad=structuredClone(samples);
+    bad[seeds[1]][mode][i][j]=value;
+    assert(!gradeDungeon(seeds,bad).ok);
+  }
+  const duplicate=structuredClone(samples);
+  for (const mode of modes) for(const row of duplicate[seeds[1]][mode]) row[11]=1;
+  assert(!gradeDungeon(seeds,duplicate).ok);
   const collision=plan.attempts.findIndex(a=>a.expected.task==='collision' && a.side===0);
   const first=join(dir,plan.attempts[accepted].expected.id);
   for(const [i,{expected,side,checks}] of plan.attempts.entries()) {
@@ -31,7 +54,12 @@ try {
     assert.equal(side,[0,1,1,0][i%4]);
     write(join(target,'usage.json'),{expected,session:String(i),inputTokens:60,outputTokens:40,elapsedMs:100,
       tools:i===1?11:2,interventions:1});
-    const grade={checks:checks.map(()=>i===accepted || i===collision || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
+    const grade={checks:checks.map(()=>i===accepted || i===collision || i===dungeon || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
+    if(i===dungeon) {
+      mkdirSync(join(target,'dungeon'));
+      for(const seed of seeds) for(const mode of modes)
+        write(join(target,'dungeon',seed+'-'+mode+'.trace.json'),samples[seed][mode]);
+    }
     if(i===collision) {
       mkdirSync(join(target,'collision'));
       for(const name of ['starter',...Object.keys(shots)]) for(const suffix of ['','-repeat'])
@@ -43,7 +71,7 @@ try {
       for(const name of ['starter',...Object.keys(routes)]) for(const suffix of ['','-repeat'])
         write(join(target,'replay',name+suffix+'.trace.json'),name==='starter'?reference('recording',true):reference(name));
     }
-    if(i===accepted || i===collision) {
+    if(i===accepted || i===collision || i===dungeon) {
       for(const name of ['build','review.log','verification.log','deploy.log']) writeFileSync(join(target,name),'fixture');
       for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
       write(join(target,'frames.json'),[...Array(284).fill(5),...Array(16).fill(20)]);
@@ -58,11 +86,15 @@ try {
   const {sides,attempts}=JSON.parse(result.stdout);
   assert.equal(attempts[accepted].p95Ms,20);
   assert.equal(attempts[1].within,false);
-  assert.equal(sides[0].accepted,2);
+  assert.equal(sides[0].accepted,3);
   assert.equal(sides[1].score,0);
   assert.equal(sides[0].tokens,3600);
-  assert.ok(Math.abs(sides[0].score*36-2*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
+  assert.ok(Math.abs(sides[0].score*36-3*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
   assert.equal(attempts[accepted].hashes['start.png'].length,64);
+  const keyFile=join(dir,plan.attempts[dungeon].expected.id,'dungeon',seeds[0]+'-absent.trace.json');
+  write(keyFile,samples[seeds[0]].manual);
+  assert.match(score().stderr,/Dungeon observations do not support/);
+  write(keyFile,samples[seeds[0]].absent);
   const hitFile=join(dir,plan.attempts[collision].expected.id,'collision/reverse-repeat.trace.json');
   const altered=shot('reverse');
   altered[2][5]=1;

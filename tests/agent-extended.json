@@ -41,7 +41,7 @@
   },
   {
     "task": "dungeon",
-    "prompt": "Build a procedural dungeon with a key, locked exit and enemies. Create an autonomous player that finishes unseen seeds without teleporting, privileged state edits or bypassing gameplay. Supply a failing control with the key removed.",
+    "prompt": "Build a procedural dungeon with a key, locked exit and enemies. Create an autonomous player that finishes unseen seeds without teleporting, privileged state edits or bypassing gameplay. Supply a failing control with the key removed. Use an 8 by 8 grid, row-major cells 0 through 63 from top left. Run 128 fixed ticks. Tick 1 is stationary. From tick 2, accept one cardinal move per tick. Walls, stationary enemies, map edges and the locked exit block movement. Collect the key on contact, retain it, win on entering the exit and freeze after winning. Use different obstacle maps across seeds. Read DUNGEON_SEED, DUNGEON_BOT (1 for autonomous mode, 0 for player input), DUNGEON_NO_KEY (1 removes the key only). Report game.seed, start, key (original cell or -1 when removed), exit, cell, move (0 idle, 1 left, 2 right, 3 up, 4 down), held and won (0 or 1), and row0 through row7, all with game. prefix. Each static row uses two bits per column from least significant, 0 floor, 1 wall, 2 enemy. Include walls and enemies. Expose the same route through ordinary directional inputs.",
     "checks": ["Three held-out seeds produce different layouts", "The player picks up the key before opening the exit", "All three runs finish through regular inputs", "A missing key prevents success"]
   },
   {

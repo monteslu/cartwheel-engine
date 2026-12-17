@@ -357,6 +357,8 @@ target_compile_definitions(vis_city_lights PRIVATE VIS_DEFAULT_MODE="lights")
 # the procedural sky, its sun and environment, the day / night cycle.
 cw_add_app(sky_day SOURCES sky_day/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/sky_day/assets)
 # three.js r187's MeshPhysicalMaterial lobes on MeshInstance3D: clearcoat, sheen, iridescence, anisotropy.
+# A folded metal ribbon under procedural studio lighting.
+cw_add_app(ribbon SOURCES ribbon/main.c)
 cw_add_app(physical_materials SOURCES physical_materials/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/physical_materials/assets)
 cw_add_app(optics SOURCES optics/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/optics/assets PROGRAMS optics/programs/optics.txt)
 cw_add_app(weathering SOURCES weathering/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/weathering/assets PROGRAMS weathering/programs/weathering.txt)

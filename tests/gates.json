@@ -6016,6 +6016,18 @@
     "note": "per-pass GPU ms at 1280x720 full quality (reported, not compared); every running pass timed natively, idle passes untimed"
   },
   {
+    "name": "ribbon",
+    "app": "ribbon",
+    "frames": 6,
+    "fields": ["ribbon.tick", "ribbon.roughness", "cw.three.missing"],
+    "expect": {"ribbon.tick": 6, "cw.three.missing": 0},
+    "controlEnv": {"RIBBON_ROUGHNESS": "0.65"},
+    "controlFrames": 6,
+    "maxGt16": 0.003,
+    "webgpu": true,
+    "note": "A folded metal ribbon under a procedural HDR studio. A matte control broadens the reflections at the same angle."
+  },
+  {
     "name": "physical-materials",
     "app": "physical_materials",
     "frames": 90,

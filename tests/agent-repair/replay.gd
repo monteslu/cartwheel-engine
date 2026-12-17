@@ -9,7 +9,7 @@ func _initialize():
     plan = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
     # Only the recorded actions may drive a replay. Even a headless
     # runner can receive events from a connected controller.
-    for action in ["ui_left", "ui_right", "ui_accept"]:
+    for action in ["ui_left", "ui_right", "ui_accept", "ui_up", "ui_down"]:
         InputMap.action_erase_events(action)
         Input.action_release(action)
     game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
@@ -31,7 +31,7 @@ func _physics_process(_delta):
     tick += 1
     if cursor < len(plan.input) and tick == plan.input[cursor].frame:
         var buttons = plan.input[cursor].get("buttons", [])
-        for direction in ["left", "right"]:
+        for direction in ["left", "right", "up", "down"]:
             if direction in buttons:
                 Input.action_press("ui_" + direction)
             else:

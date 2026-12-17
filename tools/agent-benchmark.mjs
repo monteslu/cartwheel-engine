@@ -1,9 +1,10 @@
 // Prepare or audit a reviewer-graded benchmark. Never execute submissions.
-import {createHash} from 'node:crypto';
+import {createHash,randomInt} from 'node:crypto';
 import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
 import {gradeRegression,routes} from './lib/agent-regression.mjs';
 import {decodeImage} from './lib/png.mjs';
@@ -25,6 +26,9 @@ function schedule(config) {
     'Missing protocol, fixture revision or budgets');
   check(Array.isArray(engines) && engines.length===2 && engines.every(e=>label(e?.name) && label(e.revision)) &&
     engines[0].name!==engines[1].name,'Specify two distinct engines and revisions');
+  check(Array.isArray(config.dungeonSeeds) && config.dungeonSeeds.length===3 &&
+    config.dungeonSeeds.every(validSeeds) && new Set(config.dungeonSeeds.flat()).size===9,
+    'Expected three sets of three distinct dungeon seeds');
   const protocol=digest(JSON.stringify({config,tasks,weights,visual,verification}));
   const attempts=[];
   for(const task of tasks) for(let trial=1;trial<=3;trial++) {
@@ -81,6 +85,16 @@ async function score(root,plan) {
         const result=gradeRegression(await load('replay/diagnosis.json'),observations);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
       }
+      if(expected.task==='dungeon') {
+        const seeds=plan.config.dungeonSeeds[expected.trial-1],runs={};
+        for(const seed of seeds) {
+          runs[seed]={};
+          for(const mode of modes) runs[seed][mode]=await load('dungeon/'+seed+'-'+mode+'.trace.json');
+        }
+        const result=gradeDungeon(seeds,runs);
+        check(result.ok && isDeepStrictEqual(result.checks,grade.checks),
+          'Dungeon observations do not support acceptance in '+dir+' '+JSON.stringify(result.errors[0]));
+      }
       if(expected.task==='collision') {
         const traces={};
         for(const name of ['starter',...Object.keys(shots)]) for(const suffix of ['','-repeat']) {
@@ -128,7 +142,13 @@ const [action,path,config,...extra]=process.argv.slice(2);
 check(['init','score'].includes(action) && path && !extra.length && (action==='init')===!!config,
   'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | score DIR');
 if(action==='init') {
-  const plan=schedule(read(config));
+  const settings=read(config);
+  if (settings.dungeonSeeds===undefined) {
+    const seeds=new Set();
+    while(seeds.size<9) seeds.add(randomInt(1,0x80000000));
+    settings.dungeonSeeds=[0,3,6].map(i=>[...seeds].slice(i,i+3));
+  }
+  const plan=schedule(settings);
   mkdirSync(path);
   writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
   for(const {expected,prompt} of plan.attempts) {
