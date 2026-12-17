@@ -7,7 +7,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, timeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
-import { check, openRun, read, record, trimPlan } from './playtest.mjs';
+import { check, confirmedTrace, openRun, read, record, trimPlan } from './playtest.mjs';
 
 function changes(p,q) {
   const map = plan => new Map(plan.input.filter(e=>e.frame<=plan.frames).map(e=>[e.frame,e]));
@@ -36,8 +36,9 @@ async function differences(a,b,through) {
       const {value:row}=await right.next();
       const tick=[left.tick,row.tick];
       const fields=Object.keys(left.state).filter(k=>!seen.has(k) && !equal(left.state[k],row.state[k]));
-      if(!firstDifference && (fields.length || left.tick!==row.tick))
-        firstDifference={frame:left.frame,tick,fields:Object.fromEntries(fields.map(k=>[k,[left.state[k],row.state[k]]]))};
+      const quit=!!left.quit!==!!row.quit ? [!!left.quit,!!row.quit] : undefined;
+      if(!firstDifference && (fields.length || left.tick!==row.tick || quit))
+        firstDifference={frame:left.frame,tick,quit,fields:Object.fromEntries(fields.map(k=>[k,[left.state[k],row.state[k]]]))};
       for(const field of fields) {
         seen.add(field);
         onsets.push({frame:left.frame,tick,field,before:left.state[field],after:row.state[field]});
@@ -54,6 +55,66 @@ function missingStart({events},frame) {
   return events[0]?.id>0 && events[0].frame>=frame-1;
 }
 
+// Engine events count from zero, input records and snapshots from one.
+// This path never loads game code or replaces evicted decisions by replay.
+function savedHistory(run,frame) {
+  const saved=read(join(run.dir,'events.json'));
+  check(saved?.tracing && Array.isArray(saved.events),'Missing event history','ARTIFACT_CHANGED');
+  const prefix=saved.prefix??[], events=[...prefix,...saved.events].filter(e=>e.frame<frame);
+  const gap=(saved.events[0]?.id??0)-prefix.length;
+  const missing=at=>gap>0 && (!prefix.length || prefix.at(-1).frame<at);
+  const incomplete=missing(frame);
+  return {
+    contiguous:incomplete ? prefix : events,
+    incomplete,
+    summary(edit) {
+      return {events:events.slice(-32),evicted:saved.evicted,omitted:Math.max(0,events.length-32),
+        incomplete,missingEvents:gap,
+        atEdit:edit && {frame:edit,events:events.filter(e=>e.frame===edit-1),
+          possiblyTruncated:missing(edit) && saved.events[0].frame>=edit-1}};
+    }
+  };
+}
+
+// A gap can conceal an earlier difference. Stop at the last event we
+// can compare in order, even when both recordings have a recent tail.
+function compareDecisions(left,right) {
+  const a=left.contiguous, b=right.contiguous;
+  const complete=!left.incomplete && !right.incomplete;
+  for (let i=0;i<Math.max(a.length,b.length);i++) {
+    if ((!a[i] && left.incomplete) || (!b[i] && right.incomplete)) break;
+    if (!equal(a[i],b[i])) return {complete,firstDifference:{
+      frame:1+Math.min(a[i]?.frame??Infinity,b[i]?.frame??Infinity),before:a[i]??null,after:b[i]??null}};
+  }
+  return {complete,firstDifference:null};
+}
+
+export async function diagnoseOffline(run,passing) {
+  const {failure,observation}=await confirmedTrace(run);
+  const p=run.plan, at=observation.frame;
+  const result={offline:true,failure,observation,inputs:p.input.filter(e=>e.frame<=at).slice(-8)};
+  const history=savedHistory(run,at);
+  let edit;
+  if (passing) {
+    const q=passing.plan;
+    // Only compare equivalent checks. Paths, builds, settings and inputs
+    // may differ, so the first observed difference does not prove cause.
+    const checks=({app,frames,fields,assertions,limits,progress})=>
+      ({app,frames,fields:[...fields].sort(),assertions,limits,progress});
+    check(equal(checks(p),checks(q)),'Use the same game, duration, fields and checks','INCOMPATIBLE_RUNS');
+    check(!(await confirmedTrace(passing)).failure,'The comparison recording must pass','NO_PASS');
+    const delta=changes(p,q).filter(change=>change.frame<=at);
+    edit=delta[0]?.frame;
+    const diff=await differences(run.trace,passing.trace,at);
+    const other=savedHistory(passing,at);
+    result.comparison={through:at,decisions:compareDecisions(history,other),sameBinary:run.report.binary===passing.report.binary,
+      changedSettings:['seed','commands','env'].filter(k=>!equal(p[k],q[k])),
+      inputChanges:delta.length,firstInput:delta[0]??null,firstDifference:diff.firstDifference??null,
+      onsets:diff.onsets,observation:diff.observation,history:other.summary(edit)};
+  }
+  return {...result,...history.summary(edit)};
+}
+
 async function history(run,dir,first,last) {
   async function through(frame) {
     const tmp=mkdtempSync(join(dir,'history-'));
@@ -64,6 +125,8 @@ async function history(run,dir,first,last) {
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
   const saved=read(join(run.dir,'events.json'));
+  if (saved.prefix && saved.prefix.length===saved.events[0]?.id)
+    saved.events=[...saved.prefix,...saved.events];
   // Stopping at the failure only helps if later events displaced earlier ones.
   const tail=saved.events.at(-1)?.frame>=last;
   const recent=tail && missingStart(saved,first) ? await through(last) : saved;

@@ -533,6 +533,55 @@ static bool tracing;
 
 bool cw_debug_tracing(void) { return tracing; }
 
+static void reply_event(cw_reply *r, uint64_t id, const debug_event *e) {
+  cw_reply_printf(r, "{\"id\":%llu,\"frame\":%llu,\"tick\":%llu,\"seat\":%d,\"kind\":",
+                  (unsigned long long)id, (unsigned long long)e->frame, (unsigned long long)e->tick, e->seat);
+  cw_reply_str(r, e->kind);
+  cw_reply_raw(r, ",\"subject\":");
+  cw_reply_str(r, e->subject);
+  cw_reply_raw(r, ",\"detail\":");
+  cw_reply_str(r, e->detail);
+  cw_reply_raw(r, "}");
+}
+
+#if !CW_CART
+/* Preserve early decisions for an offline recording without changing the
+ * live ring, mailbox payload or the game's allocation counters. The debug
+ * channel only snapshots this prefix when the caller requests a file. */
+enum { SAVED_EVENTS = 4096 };
+static debug_event *saved_events;
+
+bool cw__debug_save_events(void) {
+  const char *path = getenv("CW_EVENT_TRACE");
+  if (!path || !*path) return true;
+  if (event_count <= 64) { /* already present in the final why recent 64 reply */
+    free(saved_events);
+    saved_events = NULL;
+    return true;
+  }
+  if (!saved_events) return false;
+  FILE *f = fopen(path, "wb");
+  bool ok = false;
+  if (f) {
+    cw_reply r = { 0 };
+    fputs("{\"events\":[", f);
+    for (uint64_t i = 0; i < event_count && i < SAVED_EVENTS; i++) {
+      r.len = 0;
+      reply_event(&r, i, &saved_events[i]);
+      if (i) fputc(',', f);
+      fwrite(r.buf, 1, r.len, f);
+    }
+    cw_free(r.buf);
+    fprintf(f, "],\"total\":%llu}\n", (unsigned long long)event_count);
+    ok = !ferror(f);
+    if (fclose(f)) ok = false;
+  }
+  free(saved_events);
+  saved_events = NULL;
+  return ok;
+}
+#endif
+
 static void note(uint64_t tick, const char *kind, int seat, const char *subject, const char *detail) {
   if (!tracing) return;
   debug_event *e = &history[event_count++ % HISTORY];
@@ -542,6 +591,16 @@ static void note(uint64_t tick, const char *kind, int seat, const char *subject,
   snprintf(e->kind, sizeof e->kind, "%s", kind ? kind : "");
   snprintf(e->subject, sizeof e->subject, "%s", subject ? subject : "");
   snprintf(e->detail, sizeof e->detail, "%s", detail ? detail : "");
+#if !CW_CART
+  if (event_count == 65 && !saved_events) {
+    const char *path = getenv("CW_EVENT_TRACE");
+    if (path && *path) {
+      saved_events = malloc(sizeof *saved_events * SAVED_EVENTS);
+      if (saved_events) memcpy(saved_events, history, 64 * sizeof *saved_events);
+    }
+  }
+  if (saved_events && event_count <= SAVED_EVENTS) saved_events[event_count - 1] = *e;
+#endif
 }
 
 void cw_debug_note(const char *kind, int seat, const char *subject, const char *detail) {
@@ -574,14 +633,8 @@ static void cmd_why(int argc, const char **argv, cw_reply *r) {
   cw_reply_printf(r, "{\"tracing\":%s,\"evicted\":%llu,\"events\":[", tracing ? "true" : "false", (unsigned long long)start);
   for (int i = n - 1; i >= 0; i--) {
     const debug_event *e = &history[ids[i] % HISTORY];
-    cw_reply_printf(r, "%s{\"id\":%llu,\"frame\":%llu,\"tick\":%llu,\"seat\":%d,\"kind\":", i == n - 1 ? "" : ",",
-                    (unsigned long long)ids[i], (unsigned long long)e->frame, (unsigned long long)e->tick, e->seat);
-    cw_reply_str(r, e->kind);
-    cw_reply_raw(r, ",\"subject\":");
-    cw_reply_str(r, e->subject);
-    cw_reply_raw(r, ",\"detail\":");
-    cw_reply_str(r, e->detail);
-    cw_reply_raw(r, "}");
+    if (i != n - 1) cw_reply_raw(r, ",");
+    reply_event(r, ids[i], e);
   }
   cw_reply_raw(r, "]}");
 }

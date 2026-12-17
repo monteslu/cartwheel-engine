@@ -14,6 +14,7 @@
  *                      stored as sRGB bytes): a 16-byte header ("CWFD", u32 width, u32 height, u32 0,
  *                      little-endian), then width * height * 3 bytes (RGB, top row first) per frame.
  *                      What tools/flash-check.mjs reads (tools/lib/flash.mjs)
+ *   CW_EVENT_TRACE=f   supplement why recent 64 with the first 4096 decisions on longer histories
  *   CW_TRACE_RENDER=1 include perf render in each CW_STATE_TRACE record alongside gameplay state
  *   CW_DEBUG_DUMP=f    write the debug fields as JSON at the end of a CW_FRAMES run,
  *                      or when the game quits (cw_quit)
@@ -38,7 +39,7 @@
 #include "cartwheel/plugin.h"
 #include "cartwheel/gl.h"
 #include "cartwheel/core.h"
-#include "cartwheel/debug.h"
+#include "debug/channel_internal.h"
 #include "cartwheel/vfs.h"
 #include "cartwheel/resource.h" /* cw_decompress_block */
 #include "resource/cwpak.h"
@@ -851,6 +852,7 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
   }
   /* a game that quit by itself (cw_quit) still leaves its state behind */
   if (!dumped && getenv("CW_DEBUG_DUMP")) cw_debug_dump_json(getenv("CW_DEBUG_DUMP"));
+  if (!cw__debug_save_events()) { cw_error("event trace write failed"); return 1; }
   if (trace && fclose(trace)) { cw_error("state trace close failed"); return 1; }
   if (dump_file) fclose(dump_file), dump_file = NULL;
   cw__shutdown();

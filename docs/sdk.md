@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.165.0
+version=0.166.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -194,6 +194,13 @@ Use the same SDK for CMake configuration and playback. Keep the CLI open
 with `dev smoke.json --stdio` for repeated edits, or pass `--dev` to
 `explore` and `retest`. Linux x64 supports `--tcc` for gameplay C when
 TinyCC is on PATH. Use `test` for plugins or other desktop SDKs.
+
+Use `"$SDK/cw" diagnose FAILED_RUN --offline --against PASSING_RUN` to
+compare saved inputs, decisions and game state across builds. Omit
+`--against PASSING_RUN` to inspect the failure alone. Desktop SDKs can
+also read source-project recordings with `inspect` and `drift`.
+On Linux, use `"$SDK/cw" retest FAILED_RUN --build-dir build/native --dev`
+to test a repair against your own configured Ninja build.
 
 Pass the returned `dir` to `"$SDK/cw" replay DIR`. Use
 `"$SDK/cw" drift DIR LEFT RIGHT` to compare two recorded numeric fields.

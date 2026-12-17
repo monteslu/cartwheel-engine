@@ -1,7 +1,7 @@
 // Run against the external glTF game configured by scripts/sdk-host-check.sh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { renameSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 
 const [install, work, target] = process.argv.slice(2);
@@ -101,11 +101,33 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
       writeFileSync(source, clean);
     }
     if (modules) {
-      const repaired=call('retest',bad.dir,'--dev');
-      assert.equal(repaired.repair.fixed,true);
-      call('verify',repaired.dir);
+      // Retest a copied recording with the producer's whole build tree absent.
+      const original=join(cwd,'build/native'), moved=join(cwd,'build/producer');
+      renameSync(original,moved);
+      try {
+        assert.equal(call('diagnose',bad.dir,'--offline').failure.frame,8);
+        const local=join(cwd,'build/consumer');
+        const config=spawnSync('cmake',['-S',join(cwd,'game'),'-B',local,'-G','Ninja',
+          '-DCMAKE_BUILD_TYPE=Release','-Dcartwheel_DIR='+join(sdk,'lib/cmake/cartwheel')],{encoding:'utf8'});
+        assert.equal(config.status,0,config.stderr);
+        const repaired=call('retest',bad.dir,'--dev','--build-dir',local);
+        assert.equal(repaired.repair.fixed,true);
+        assert.equal(JSON.parse(readFileSync(join(repaired.dir,'plan.json'))).build,local);
+        call('verify',repaired.dir);
+        const retry=call('retest',batch.dir,'--dev','--build-dir',local,'--jobs','2');
+        assert.equal(retry.repaired,2);
+        call('verify',retry.dir,'--jobs','2');
+        assert(!existsSync(original));
+      } finally {
+        renameSync(moved,original);
+      }
     }
     const fixed = call('retest', bad.dir, '--build-dir', 'build/native');
+    const offline=call('diagnose',bad.dir,'--offline','--against',fixed.dir);
+    assert.equal(offline.failure.frame,8);
+    assert.equal(offline.comparison.sameBinary,false);
+    assert.equal(offline.comparison.inputChanges,0);
+    assert.deepEqual(offline.comparison.firstDifference.fields.ticks,[9,8]);
     assert.equal(fixed.repair.fixed, true);
     assert.equal(fixed.repair.previousBinary, bad.binary);
     assert.notEqual(fixed.binary, bad.binary);

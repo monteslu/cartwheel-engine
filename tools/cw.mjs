@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
@@ -21,7 +21,7 @@ function docs(term) {
 let command,dir;
 async function main() {
   const strings=['tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
-  const flags=['traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -41,9 +41,12 @@ async function main() {
     '--parts 1..32 requires --ragdoll','USAGE');
   check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
+  check(!values.offline || (command==='diagnose' && values.out===undefined),
+    '--offline requires diagnose without --out','USAGE');
   check(!values.traces || command==='balance','--traces requires balance','USAGE');
   check(!values.strict || (command==='balance' && values.against),'--strict requires balance --against','USAGE');
-  check(!values.dev || (['retest','explore'].includes(command) && values['build-dir']===undefined),'--dev requires explore or retest without --build-dir','USAGE');
+  check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
+    '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
@@ -65,8 +68,8 @@ async function main() {
   check(!values.out || !['publish','new','capabilities','docs','inspect','drift','timeline','probe','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
-  check(command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires budget, explain, balance, optimize, publish or package verification','USAGE');
+  check(values.offline || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
   check(!values['by-control'] || command==='explain','--by-control requires explain','USAGE');
   check(values.trials===undefined || (command==='explain' && /^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(values.trials)),
     'Use --trials 1..64 with explain','USAGE');
@@ -84,7 +87,8 @@ async function main() {
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
-      retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
+      retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
+      diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -163,7 +167,11 @@ async function main() {
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
-  if (command==='drift') return (await import('./lib/drift.mjs')).drift(openRun(resolve(source)),frame,changes,Number(values.tolerance??0));
+  if (values.offline) {
+    check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
+    return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
+  }
+  if (command==='drift') return (await import('./lib/drift.mjs')).drift(openEvidence(source),frame,changes,Number(values.tolerance??0));
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);

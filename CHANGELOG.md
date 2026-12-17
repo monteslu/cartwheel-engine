@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.166.0 (2026-12-17)
+
+- [Diagnose a run offline](docs/guides/playtesting.md#diagnose-a-recording-offline) with `cw diagnose RUN --offline`. Add `--against PASSING_RUN` to compare inputs, decision history and gameplay fields across builds. The CLI rechecks the failure from the saved trace and reports gaps in older recordings.
+- Native recordings retain the first 4,096 decisions and the latest 64. `cw explain` uses a complete saved history to locate earlier input events without extra replays.
+- Desktop SDKs can inspect source-project recordings offline. Linux SDKs can run `cw retest FAILED_RUN --dev --build-dir build/native` on a local Ninja build for one recording or a batch.
+
 ## v0.165.0 (2026-12-17)
 
 - [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) ship a prebuilt `cwhot` CPU replay host. Configure a native game with Ninja, then run `cw dev`, `cw explore --dev` or `cw retest --dev` without compiling the engine. Use `cw verify` to check the full executable. Linux x64 also supports optional TinyCC gameplay builds.

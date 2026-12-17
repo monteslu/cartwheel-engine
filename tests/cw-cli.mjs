@@ -135,6 +135,20 @@ assert.equal(bad.code,'ASSERTION_FAILED');
 assert.equal(bad.comparison.frames,167);
 assert.deepEqual(bad.failure,{field:'player.jumps',frame:168,tick:168,op:'equals',expected:1,actual:0});
 assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
+const offline=(dir,...args)=>run(true,'diagnose',dir,'--offline',...args);
+const diagnosis=offline(bad.dir,'--against',good.dir);
+assert(diagnosis.offline && !diagnosis.dir);
+assert.deepEqual(diagnosis.failure,bad.failure);
+assert.equal(diagnosis.observation.frame,168);
+assert.deepEqual(diagnosis.comparison.firstDifference.fields['player.jumps'],[0,1]);
+assert.equal(diagnosis.comparison.firstInput.frame,168);
+assert.equal(diagnosis.comparison.firstInput.before,null);
+assert(diagnosis.comparison.history.atEdit.events.some(e=>e.detail==='ground jump'));
+assert.equal(offline(good.dir).observation.frame,200);
+assert.equal(run(false,'diagnose',bad.dir,'--offline','--against',bad.dir).code,'NO_PASS');
+assert.equal(run(false,'diagnose',bad.dir,'--against',good.dir).code,'USAGE');
+assert.equal(run(false,'diagnose',bad.dir,'--offline','--out','invalid').code,'USAGE');
+assert.equal(run(false,'replay',bad.dir,'--offline').code,'USAGE');
 const unchanged=run(false,'retest',bad.dir);
 assert.equal(unchanged.code,'ASSERTION_FAILED');
 assert.equal(unchanged.repair.fixed,false);
@@ -143,6 +157,7 @@ assert.equal(unchanged.comparison.match,true);
 const altered=JSON.parse(readFileSync(join(unchanged.dir,'report.json')));
 altered.failure.frame++;
 writeFileSync(join(unchanged.dir,'report.json'),JSON.stringify(altered));
+assert.equal(run(false,'diagnose',unchanged.dir,'--offline').code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'retest',unchanged.dir).code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'explain',bad.dir).code,'USAGE');
 assert.equal(run(false,'explain',good.dir,'--against',good.dir).code,'NO_FAILURE');
@@ -223,25 +238,56 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
     const {events,evicted,incomplete,atEdit}=why.history[side];
     assert.equal(events.length,24);
     assert.equal(evicted,0);
-    assert(incomplete && atEdit.recovered && !atEdit.possiblyTruncated);
+    assert(!incomplete && !atEdit.recovered && !atEdit.possiblyTruncated);
     assert.equal(atEdit.frame,3);
     assert.deepEqual(atEdit.events.map(e=>[e.frame,e.kind,e.subject]),
       ['focus','ui'].map(kind=>[2,kind,'/root/Root/'+widget]));
   }
   const earlyHit=run(true,'run',pointer(80,5)),earlyMiss=run(false,'run',pointer(180,5));
+  const saved=offline(earlyMiss.dir,'--against',earlyHit.dir);
+  assert.equal(saved.comparison.firstDifference.frame,4);
+  assert(saved.comparison.decisions.complete);
+  assert.equal(saved.comparison.decisions.firstDifference.frame,3);
+  assert.equal(saved.comparison.decisions.firstDifference.before.subject,'/root/Root/Check');
+  assert.equal(saved.comparison.decisions.firstDifference.after.subject,'/root/Root/Click');
+  assert.equal(saved.observation.frame,5);
+  assert(!saved.incomplete && !saved.atEdit.possiblyTruncated && !saved.comparison.history.atEdit.possiblyTruncated);
+  assert.deepEqual(saved.atEdit.events,why.history.failed.atEdit.events);
+  assert.deepEqual(saved.comparison.history.atEdit.events,why.history.edited.atEdit.events);
+  assert(saved.events.every(e=>e.frame<5));
+  assert.equal(run(false,'diagnose',earlyMiss.dir,'--offline','--against',hit.dir).code,'INCOMPATIBLE_RUNS');
   const early=run(true,'explain',earlyMiss.dir,'--against',earlyHit.dir);
   for(const side of ['failed','edited']) {
     const h=early.history[side];
-    assert(!h.incomplete && h.atEdit.recovered);
+    assert(!h.incomplete && !h.atEdit.recovered);
     assert.deepEqual(h.atEdit.events,why.history[side].atEdit.events);
     assert(h.events.some(e=>e.frame===3 && e.kind==='ui'));
   }
+  // Recreate a recording with only the old 64-event tail. No
+  // decisions should be invented for a click outside the saved tail.
+  const legacy=JSON.parse(readFileSync(join(earlyMiss.dir,'events.json')));
+  delete legacy.prefix;
+  const path=join(earlyMiss.dir,'events.json'), file=join(earlyMiss.dir,'report.json');
+  writeFileSync(path,JSON.stringify(legacy));
+  const report=JSON.parse(readFileSync(file));
+  report.hashes['events.json']=createHash('sha256').update(readFileSync(path)).digest('hex');
+  writeFileSync(file,JSON.stringify(report));
+  const old=offline(earlyMiss.dir,'--against',earlyHit.dir);
+  assert(old.incomplete && old.atEdit.possiblyTruncated && !old.comparison.decisions.complete);
+  assert.equal(old.comparison.decisions.firstDifference,null);
+  assert(run(true,'explain',earlyMiss.dir,'--against',earlyHit.dir).history.failed.atEdit.recovered);
+  const many=run(true,'run',save('long-clicks.json',{version:1,app:'ui_interact',frames:5300,fields:['pressed'],
+    input:Array.from({length:5300},(_,i)=>({frame:i+1,mouse:{x:180,y:37,buttons:i%2?[]:['left']}}))}));
+  const bounded=offline(many.dir);
+  assert(bounded.incomplete && bounded.missingEvents>0);
+  assert.equal(bounded.events.at(-1).id+1,4096+bounded.missingEvents+64);
   console.log('ok   recovered the original and corrected pointer targets before a delayed failure');
 }
 const jumpPlan=JSON.parse(readFileSync(join(good.dir,'plan.json')));
 const mismatch=run(true,'run',save('seed.json',{...jumpPlan,seed:8}));
 assert.equal(run(false,'explain',bad.dir,'--against',mismatch.dir).code,'INCOMPATIBLE_RUNS');
 // Jumping one frame early must be removed as well as restoring the missing input.
+assert.deepEqual(offline(bad.dir,'--against',mismatch.dir).comparison.changedSettings,['seed']);
 const early=run(false,'branch',good.dir,'166',save('early.json',[{frame:167,buttons:['south']}]));
 const both=run(true,'explain',early.dir,'--against',good.dir);
 assert(both.complete);

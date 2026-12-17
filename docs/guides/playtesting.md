@@ -337,6 +337,48 @@ Minimization tries up to 128 deletions or groups of deletions, preserving
 the first failure, frame, tick and all selected state at that frame.
 Include progress fields to avoid finding an unrelated failure in a menu.
 
+### Diagnose a recording offline
+
+Copy a run directory from CI or another agent. No executable, source tree,
+display or compiler is needed. Use the engine CLI or a desktop SDK.
+
+```sh
+./cw diagnose out/jump/miss --offline
+./cw diagnose out/jump/miss --offline --against out/jump/original
+```
+
+The command checks artifact hashes, streams the entire trace and verifies
+the reported failure against the recorded checks. It returns the first
+failed observation or the final frame for a passing run. No files are
+written. An exit code of zero means the analysis succeeded. Read
+`failure` for the gameplay result.
+
+The optional reference must pass the same checks on the same game,
+fields and frame count. Builds and inputs can differ. The comparison
+stops at the observation frame. Values run from the investigated
+recording to the passing reference.
+
+| Result | What to inspect |
+|---|---|
+| `comparison.firstInput` | First differing input record. A null side means the previous input stayed held. |
+| `comparison.decisions.firstDifference` | First different decision in the known history, such as a click reaching another widget. Its outer frame is one-based. Raw events use zero-based frames. |
+| `comparison.firstDifference` and `onsets` inside `comparison` | First trace difference and first difference per observed field. |
+| `comparison.sameBinary` and `comparison.changedSettings` | Whether the build digest matched and which of seed, commands and environment changed. |
+
+In the jump example the missing button and divergent jump count both
+appear at frame 168. A UI test can route a click differently on frame 3,
+change gameplay on frame 4 and fail its assertion much later. Use
+`explain` to test whether an input change fixes the failure.
+
+New native recordings preserve the first 4,096 decisions and last 64 in
+the hashed `events.json`, without duplicating overlap. Older builds
+supply only the tail. `missingEvents` counts the gap in the whole run.
+`incomplete` flags a possible gap up to the observation. When
+`comparison.decisions.complete` is false, comparison stops at the gap.
+A null difference then leaves later decisions unknown. Each summary shows
+up to 32 recent events and the events at the first differing input.
+Check `atEdit.possiblyTruncated` before ruling out a handler.
+
 ### Explain a failure with a passing run
 
 Use two recordings of the same binary, mode and plan. Only their inputs
@@ -377,8 +419,8 @@ The command replays the resulting plan again to confirm its state trace.
   path in the `subject` of the `ui` event. The replay frame is one-based,
   so the raw event has `frame: 2`.
 - Each side also lists up to 24 recent events between that edit and the
-  failure. `omitted` counts additional matching events in the 64-event
-  snapshot. `evicted` counts events overwritten in the engine ring.
+  failure. `omitted` counts additional matching events in the saved
+  history. `evicted` counts events overwritten in the engine ring.
   `incomplete` flags a snapshot that may lack the start of this interval.
 - When needed, the command replays through the failure or first edit and
   checks the recorded state prefix. `atEdit.recovered` marks events taken
@@ -528,6 +570,10 @@ the first across every recorded frame and field. A mismatch returns
 `DIVERGED`. On success, `repair.fixed` is true and `repair.repeat` includes
 the frame count and trace digest. The new recording contains the second run
 under `repeat/`. Only the checks and fields in the plan are covered.
+
+With a Linux SDK, use `"$SDK/cw" retest FAILED_RUN --build-dir build/native --dev`
+to run the original checks in a different Ninja build, even after the
+producer's build is gone. The same flags work for a batch.
 
 On Linux, the SDK or a source checkout can run the same checks in the gameplay
 module. Start with a failed recording from either the standalone game

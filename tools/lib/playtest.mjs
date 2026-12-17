@@ -209,6 +209,7 @@ export function openRun(dir,buildDir) {
   check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json',...(r.controls?['actions.json']:[])].every(
     name=>sha(join(dir,name))===r.hashes[name]), 'Recorded run changed','ARTIFACT_CHANGED');
   const plan=read(join(dir,'plan.json'));
+  check(Array.isArray(plan.input),'Expected embedded recording inputs','ARTIFACT_CHANGED');
   if (buildDir) {
     // Paths recorded on the producer's machine must not select its executable.
     delete plan.project;
@@ -217,8 +218,13 @@ export function openRun(dir,buildDir) {
   }
   return {dir,report:r,plan:parsePlan(plan,dir),trace:join(dir,'trace.jsonl')};
 }
+// Read-only tools must also work in an SDK when the producer used
+// a standalone project. Ignore all recorded build and executable paths.
+export function openEvidence(dir) {
+  return openRun(resolve(dir),workspace);
+}
 export async function inspect(dir,frame) {
-  const run = openRun(dir);
+  const run = openEvidence(dir);
   check(positive(frame) && frame<=run.plan.frames,'Frame outside recording');
   for await (const row of snapshots(run.trace)) if (row.frame===frame) return row;
   throw Error('Missing recorded frame');
@@ -282,6 +288,7 @@ function simulate(p,dir,exe,{files,seat,trial=false}) {
   } else {
     env.CW_DEBUG_CMDS=seat===undefined?'why recent 64':'why recent 64;actions '+seat;
     env.CW_DEBUG_DUMP=file('state.json');
+    env.CW_EVENT_TRACE=file('prefix.json');
   }
   if (p.input.length) {
     env.CW_INPUT=file(trial?'trial.txt':'input.txt');
@@ -327,6 +334,17 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   }
   const history = read(file('events.json'));
   check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history. Rebuild the executable with CW_TRACE_EVENTS support.','TRACE_FAILED');
+  // A new host supplements the live reply only when its 64-event tail
+  // lost decisions. Keep the complete evidence under the existing hash.
+  if (statSync(file('prefix.json'),{throwIfNoEntry:false})) {
+    const prefix=read(file('prefix.json'));
+    check(Array.isArray(prefix.events) && prefix.total===history.events.at(-1)?.id+1 &&
+      prefix.events.length===Math.min(4096,prefix.total) && prefix.events.every((e,i)=>e.id===i),
+      'Incomplete decision history','TRACE_FAILED');
+    history.prefix=prefix.events.slice(0,history.events[0].id);
+    writeFileSync(file('events.json'),JSON.stringify(history)+'\n');
+    rmSync(file('prefix.json'));
+  }
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');
   const {failure,last}=await evaluateTrace(p,file('trace.jsonl'));
@@ -340,24 +358,28 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
 
 async function evaluateTrace(p,trace) {
   const windows=[];
-  let failure,last;
+  let failure,last,observation;
   for await (const row of snapshots(trace)) {
     for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
     failure ??= replayFailure(row,p,windows,last?.state);
+    if (failure && !observation) observation=row;
     last=row;
   }
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
-  return {failure,last};
+  return {failure,last,observation:observation??last};
 }
 
 // Confirm the original failure from its hashed trace before building a candidate.
 // A repair can intentionally diverge. All of the original checks must now pass.
-export async function confirmedFailure(original) {
-  const p=original.plan;
-  const {failure:previousFailure}=await evaluateTrace(p,original.trace);
-  check(isDeepStrictEqual(previousFailure,original.report.failure),
+export async function confirmedTrace(original) {
+  const result=await evaluateTrace(original.plan,original.trace);
+  check(isDeepStrictEqual(result.failure,original.report.failure),
     'Reported failure does not match the recorded trace','ARTIFACT_CHANGED');
-  return previousFailure;
+  return result;
+}
+
+export async function confirmedFailure(original) {
+  return (await confirmedTrace(original)).failure;
 }
 
 export async function retest(original,dir,{compile=build,...options}={}) {
