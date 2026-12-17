@@ -443,6 +443,54 @@ it into the game's `tests/playtests/` directory under a descriptive name
 to keep the regression in `cw verify --all`. This copy resolves the project
 from its new location and omits local build and executable paths.
 
+When a game requests Quit during exploration, the attempt records `quit`
+with its final frame. The search stops extending that route and keeps
+testing siblings. A fixed-length replay that ends early reports
+`EARLY_EXIT`. In an interactive Linux timeline, inspect the terminal state
+and use `pop` or seek back before trying another branch.
+
+## Search for a way out of a stall
+
+A single input may leave a character waiting for an animation or a menu.
+The Platformer3D example finds two routes where every next action leaves
+`player.jumps` unchanged. Extending each route by two actions reveals a
+jump on frame 40.
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/recovery.json --timeline --out out/escape
+./cw test out/escape/stall-0.json --out out/before-escape
+./cw replay out/escape/escape-0
+```
+
+To check an existing search, keep its `coverage` fields and add
+`"recovery": {"depth": 3, "budget": 48, "required": true}`. Set `sweep`
+to true if the search should continue beyond its first success. The
+initial search must fully test every one-action extension of a prefix
+before the prefix can be flagged. No flagged prefixes means no recovery
+trials. Inspect the coverage counts before drawing conclusions.
+
+The extra search tries continuations of two actions first, then three,
+up to `depth` (2–64 actions after the prefix). The shared `budget`
+(1–10,000 extra trials) rotates between prefixes. Each trial runs the
+full route, keeping the original goal, limits and progress deadlines.
+A violation anywhere in the trial still fails the search. Fresh playback
+confirms every escape through its first goal frame.
+
+Read `recovery.routes` in `report.json`. Prefixes and suffixes contain
+zero-based indices into `actions`. The plan file reproduces the prefix.
+
+| Status | Evidence |
+|---|---|
+| `recovered` | The escape recording preserves the prefix and reaches the goal. |
+| `exhausted` | Every continuation through the configured depth was tried without a safe success. Other inputs or longer routes may still work. |
+| `incomplete` | The budget ran out while continuations remained. |
+
+With `required: true`, unresolved prefixes fail the command with
+`RECOVERY_EXHAUSTED` or `RECOVERY_INCOMPLETE` even if a different route
+succeeded. The default is false. Gameplay violations and failure to reach
+the overall goal still fail the command.
+
 ## Detect stalled gameplay
 
 A changing timer can hide a stuck bot. Add a `progress` array to a replay

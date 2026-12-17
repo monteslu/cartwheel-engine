@@ -44,7 +44,7 @@ jobs:
         run: scripts/ci-apt.sh sdk
       - name: System packages (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja gnu-tar
+        run: command -v ninja || brew install ninja
       - name: Android NDK
         if: matrix.target == 'android-arm64'
         run: |

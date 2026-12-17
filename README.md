@@ -42,7 +42,8 @@ requests for frame checkpoints and rewind. Run a batch with
 
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
-with `./cw actions` and `./cw explore`. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
+with `./cw actions` and `./cw explore`. [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
+and replay the exact inputs that worked. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
 with `./cw test out/search/failure/plan.json` after a fix.
 
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)

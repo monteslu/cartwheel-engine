@@ -49,6 +49,11 @@ The release page includes the matching section of the tagged changelog
 when present, followed by GitHub's generated notes. Put the version and date
 in the changelog before tagging so changes pushed directly to main are visible.
 
+Release builders use GNU tar and gzip on Linux. On macOS the archive
+writer uses the Python 3 standard library. Both preserve executable bits
+and links and fix entry times and owners. Run `python3 tests/sdk-archive.py`
+from the source checkout to check the macOS writer on either platform.
+
 ## Development hosts
 
 A game is developed (built natively, run, built as a cart and checked) on
@@ -92,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.147.0
+version=0.148.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"

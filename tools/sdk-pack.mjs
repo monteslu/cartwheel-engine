@@ -314,10 +314,12 @@ const manifest = {
 writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 if (TAR) {
-  const top = basename(OUT);
-  // GNU tar (gtar on a Mac): sorted names, fixed owners and times, so the same inputs give the same archive
-  const tar = spawnSync('gtar', ['--version']).status === 0 ? 'gtar' : 'tar';
-  const r = spawnSync('sh', ['-c', `${tar} --sort=name --owner=0 --group=0 --numeric-owner --mtime=@315619200 -C '${dirname(OUT)}' -cf - '${top}' | gzip -9n > '${resolve(TAR)}'`], { stdio: 'inherit' });
-  if (r.status !== 0) fail('tar failed');
+  // Use the system Python on macOS. GNU tar may need an external
+  // source download on Intel Macs. Both paths preserve executable bits.
+  const r = process.platform === 'darwin'
+    ? spawnSync('python3', [join(ROOT, 'tools/sdk-archive.py'), OUT, resolve(TAR)], { stdio: 'inherit' })
+    : spawnSync('tar', ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', '--mtime=@315619200',
+      '--use-compress-program=gzip -9n', '-C', dirname(OUT), '-cf', resolve(TAR), '--', basename(OUT)], { stdio: 'inherit' });
+  if (r.status !== 0) fail(r.error?.message || 'SDK archive failed');
 }
 console.log(`sdk-pack: ${TARGET} ${version} -> ${OUT} (${libs.length} libraries)`);

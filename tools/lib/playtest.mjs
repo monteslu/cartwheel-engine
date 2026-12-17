@@ -179,6 +179,9 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
     env);
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
+  const state = read(file('state.json'));
+  check(!(state['cw.frame']<p.frames),'Game ended at frame '+state['cw.frame']+' before frame '+p.frames,
+    'EARLY_EXIT',{frame:state['cw.frame'],expected:p.frames,dir});
   let controls;
   if (seat!==undefined) {
     const [events,info]=readFileSync(file('end.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
@@ -189,7 +192,6 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   }
   const history = read(file('events.json'));
   check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history. Rebuild the executable with CW_TRACE_EVENTS support.','TRACE_FAILED');
-  const state = read(file('state.json'));
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');
   const windows=[];

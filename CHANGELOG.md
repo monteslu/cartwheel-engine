@@ -6,7 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.148.0 (2026-12-16)
+
 ### Added
+
+- `cw explore` can test longer action sequences after a suspected stall.
+  The optional `recovery` search saves a plan for each stalled prefix,
+  verifies escapes in fresh game processes and reports budget cutoffs
+  separately from searches that exhausted every allowed continuation.
 
 - `cw verify BATCH_DIR --jobs N` checks a complete dev batch against one
   standalone build. Each case reports the first frame and fields that
@@ -21,6 +28,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   or a single JSON request in `--stdio`. Each scenario runs in its own process
   with independent saves and replay artifacts. Results stay in request order,
   including failures. Missing debug fields now identify their first frame.
+
+### Fixed
+
+- When gameplay requests Quit, Linux timelines retain the parent
+  checkpoint. Exploration records the terminal frame and can continue
+  on another route. Short replays report `EARLY_EXIT`.
+- macOS SDK packaging uses Python 3 to avoid a GNU tar source download.
+  Linux packaging now checks the archive process directly.
 
 ## v0.147.0 (2026-12-16)
 

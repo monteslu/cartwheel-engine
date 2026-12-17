@@ -50,6 +50,7 @@ export async function runModule(p,files,env,file) {
   const result=await simulationProcess(files.host,[files.game],env,120000);
   if (result.status===0) {
     const lines=result.stdout.split('\n').filter(l=>l.startsWith('{'));
+    if (!lines.length && read(file('state.json'))['cw.frame']<p.frames) return result;
     check(lines.length,'Missing decision history','TRACE_FAILED');
     writeFileSync(file('events.json'),lines.at(-1)+'\n');
   }

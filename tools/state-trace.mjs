@@ -40,12 +40,15 @@ export async function compare(a, b, limit = Infinity, onMatch) {
       if (left.done || right.done) return { match: false, frame: frames + 1, reason: 'length', left: x, right: y };
       const keys = [...new Set([...Object.keys(x.state), ...Object.keys(y.state)])].sort();
       const changed = keys.filter(k => !isDeepStrictEqual(x.state[k], y.state[k]));
+      if (!!x.quit!==!!y.quit)
+        return {match:false,frame:x.frame,reason:'quit',quit:[!!x.quit,!!y.quit]};
       if (changed.length || x.tick !== y.tick)
         return { match: false, frame: x.frame, tick: [x.tick, y.tick],
           fields: Object.fromEntries(changed.map(k => [k, [x.state[k], y.state[k]]])) };
       if (onMatch) onMatch(y, x);
       ticks = x.tick;
       frames++;
+      if (x.quit) digest.update('quit\n');
       digest.update(JSON.stringify([x.frame, x.tick, keys.map(k => [k, x.state[k]])]) + '\n');
     }
   } finally {

@@ -12,6 +12,19 @@ mkdirSync('out',{recursive:true});
 const dir=mkdtempSync(resolve('out/timeline-'));
 const plan=loadPlan('tests/playtests/jump.json');
 const frames=plan.frames;
+// A clean Quit before a push target is a short branch. Preserve its
+// terminal state and its parent for inspection and rewind.
+const quitPlan={...plan,commands:'@5 quit',assertions:[],frames:20};
+const quitting=await timeline(quitPlan);
+try {
+  await quitting.request({op:'push',frame:3});
+  await assert.rejects(quitting.request({op:'push',frame:12}),e=>e.code==='EARLY_EXIT' && e.details.frame===5);
+  assert.equal((await quitting.request({op:'inspect'})).quit,true);
+  assert.equal((await quitting.request({op:'pop'})).frame,3);
+  assert.equal((await quitting.request({op:'push',frame:5})).quit,true);
+  await assert.rejects(quitting.request({op:'push',frame:8}),{code:'EARLY_EXIT'});
+} finally { await quitting.close(); }
+await assert.rejects(reference(quitPlan),e=>e.code==='EARLY_EXIT' && e.details.frame===5);
 const gainPlan={...plan,assertions:[],limits:[{field:'player.jumps',maxGain:0}]};
 const gain=await timeline(gainPlan);
 try {

@@ -72,6 +72,60 @@ if (process.platform==='linux') {
   const beyond=search('sweep-fast',{...sweep,limits:[]},0,'--timeline');
   assert(beyond.success && beyond.attempts.length===plan.budget);
 }
+// At frame 24 the platformer still ignores the jump. Both one-action
+// prefixes look stuck, but Start then South can jump on frame 40.
+const escape=JSON.parse(readFileSync('tests/explore/recovery.json'));
+const recovered=search('escape',escape,0);
+assert.equal(recovered.coverage.stalledRoutes.length,2);
+assert.equal(recovered.coverage.states.length,2);
+assert.equal(recovered.coverage.transitions,1);
+assert.equal(recovered.recovery.summary.recovered,2);
+assert.equal(recovered.recovery.summary.trials,4);
+for (const [i,route] of recovered.recovery.routes.entries()) {
+  assert.deepEqual(route.prefix,[i]);
+  assert.equal(route.escape.frame,40);
+  assert.deepEqual(route.escape.suffix,[0,1]);
+  const prefix=JSON.parse(readFileSync(out+'/escape/'+route.plan));
+  const dir=out+'/escape/'+route.escape.recording;
+  const witness=JSON.parse(readFileSync(dir+'/plan.json'));
+  assert.deepEqual(witness.input.filter(e=>e.frame<=prefix.frames),prefix.input);
+  assert.equal(prefix.frames,24);
+  run(0,'tools/cw.mjs','replay',dir);
+}
+const noEscape={...escape,actions:[{frames:15},{buttons:['left'],frames:15,hold:2}]};
+function recoveryCheck(name,patch,code) {
+  const path=out+'/'+name+'.json';
+  writeFileSync(path,JSON.stringify({...plan,...noEscape,...patch}));
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore',path,'--out',out+'/'+name).stdout);
+  assert.equal(result.code,code);
+  return result;
+}
+const complete=recoveryCheck('no-escape',{recovery:{depth:2,budget:8,required:true}},'RECOVERY_EXHAUSTED');
+assert.equal(complete.recovery.exhausted,2);
+assert.equal(complete.recovery.incomplete,0);
+const incomplete=recoveryCheck('cut-short',{},'RECOVERY_INCOMPLETE');
+assert.equal(incomplete.recovery.incomplete,2);
+assert.deepEqual(JSON.parse(readFileSync(incomplete.report)).recovery.routes.map(r=>r.trials.length),[2,2]);
+recoveryCheck('invalid-recovery',{recovery:{depth:1,budget:2}},'INVALID_PLAN');
+const forbidden=search('escape-limit',{...escape,avoid:plan.goal},1);
+assert.equal(forbidden.failure.frame,40);
+assert.equal(forbidden.recovery.summary.recovered,0);
+assert.equal(forbidden.failure.violation.reason,'below');
+if (process.platform==='linux') {
+  const fast=search('escape-fast',escape,0,'--timeline');
+  for (const key of ['success','recovery','coverage','attempts'])
+    assert.deepEqual(fast[key],recovered[key]);
+}
+
+const menu={...escape,start:1,commands:'@5 quit'};
+const terminal=search('quit',menu,1);
+assert.deepEqual(terminal.attempts.map(r=>r.quit),[5,5]);
+assert.equal(terminal.ticks,10);
+assert.equal(terminal.coverage.stalledRoutes.length,0);
+if (process.platform==='linux') {
+  const fast=search('quit-fast',menu,1,'--timeline');
+  assert.deepEqual(fast.attempts,terminal.attempts);
+}
 const deadline={sweep:true,budget:6,depth:2,progress:[
   {field:'player.jumps',delta:1,within:60,when:{field:'level.ticks',atLeast:1}}
 ]};

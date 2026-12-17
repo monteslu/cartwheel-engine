@@ -43,7 +43,7 @@ export function coverageTracker(plan) {
   }
   function expanded(route,children) {
     if(widths.length && route.length && children.length===plan.actions.length &&
-      children.every(c=>!c.changed && !c.failure && !c.hit)) stalls.push(route);
+      children.every(c=>!c.quit && !c.changed && !c.failure && !c.hit)) stalls.push(route);
   }
   function report() {
     return widths.length?{fields:widths.map(([k])=>k),states:[...states.values()],transitions:transitions.size,

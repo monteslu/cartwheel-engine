@@ -557,16 +557,16 @@ static void timeline_wait(FILE *reply, cw_platform *p, const char *request) {
   static uint64_t until;
   for (;;) {
     char *state = p->frame ? cw_debug_run(request) : NULL;
-    fprintf(reply, "{\"frame\":%llu,\"tick\":%llu,\"depth\":%u,\"state\":%s}\n",
-            (unsigned long long)p->frame, (unsigned long long)p->tick, depth, state ? state : "{}");
+    fprintf(reply, "{\"frame\":%llu,\"tick\":%llu,\"depth\":%u,\"state\":%s%s}\n",
+            (unsigned long long)p->frame, (unsigned long long)p->tick, depth, state ? state : "{}", p->quit ? ",\"quit\":true" : "");
     if (state) cw_free(state);
-    if (p->frame < until) return;
+    if (!p->quit && p->frame < until) return;
     if (fflush(reply)) _exit(1);
     char line[128];
     if (!fgets(line, sizeof line, stdin)) _exit(0);
     if (!strcmp(line, "pop\n") && depth) _exit(42);
     unsigned long long target;
-    if (sscanf(line, "push %llu", &target) != 1 || target <= p->frame || depth >= 16 || !single_thread()) {
+    if (p->quit || sscanf(line, "push %llu", &target) != 1 || target <= p->frame || depth >= 16 || !single_thread()) {
       fprintf(stderr, "timeline: need a later frame, fewer than 16 checkpoints and one thread\n");
       _exit(1);
     }
@@ -736,12 +736,17 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
     if (cw__native_frame_hook) cw__native_frame_hook();
     start_cmd(p->frame);
     cw__frame(now);
+#if defined(__linux__) && !defined(__ANDROID__)
+    /* A game can choose Quit inside a branch. Expose its final state and
+     * wait for pop so the parent checkpoint remains available. */
+    if (timeline && p->quit) timeline_wait(timeline, p, request);
+#endif
     if (trace) {
       char *snapshot = cw_debug_run(request);
       char *work = trace_render ? cw_debug_run("perf render") : NULL;
-      int written = fprintf(trace, "{\"frame\":%llu,\"tick\":%llu,\"state\":%s%s%s}\n",
+      int written = fprintf(trace, "{\"frame\":%llu,\"tick\":%llu,\"state\":%s%s%s%s}\n",
                             (unsigned long long)p->frame, (unsigned long long)p->tick, snapshot,
-                            work ? ",\"work\":" : "", work ? work : "");
+                            work ? ",\"work\":" : "", work ? work : "", p->quit ? ",\"quit\":true" : "");
       if (work) cw_free(work);
       cw_free(snapshot);
       if (written < 0) { cw_error("state trace write failed"); return 1; }

@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { check, executable, root, replayFailure } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
-export async function timeline(plan) {
+export async function timeline(plan,{stopAtQuit=false}={}) {
   const exe=executable(plan);
   check(process.platform==='linux' && readFileSync(exe).includes('CW_TIMELINE'),
     'Rebuild with Linux CPU timeline support','UNSUPPORTED');
@@ -48,7 +48,7 @@ export async function timeline(plan) {
         if (frame && windows) failure ??= replayFailure(row,plan,windows,previous);
         previous=row.state;
         if (observe) observe(row);
-        if (frame===end) return {...row,failure};
+        if (frame===end || row.quit) return {...row,failure};
       }
     } catch(e) {
       await close();
@@ -83,6 +83,7 @@ export async function timeline(plan) {
         return await receive(stack.length-1,stack.at(-1).row.frame,undefined,stack.at(-1).row.failure);
       } finally { busy=false; }
     }
+    check(!top.row.quit,'The game quit at frame '+top.row.frame+'. Pop or seek back first.','EARLY_EXIT');
     check(op==='push' && Number.isSafeInteger(frame) && frame>top.row.frame && frame<=plan.frames &&
       frame<2147483647 && stack.length<=16,'Push requires a later frame in the plan and depth below 16');
     let script=top.input;
@@ -99,6 +100,8 @@ export async function timeline(plan) {
       const windows=top.windows.slice();
       const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows,top.row.frame?top.row.state:undefined);
       stack.push({row,input:script,windows});
+      check(stopAtQuit || row.frame===frame,'Game quit at frame '+row.frame+' before frame '+frame,'EARLY_EXIT',
+        {frame:row.frame,expected:frame});
       return row;
     } finally { busy=false; }
   }
@@ -151,8 +154,8 @@ export async function simulate(plan,cases,jobs,dir) {
       check(baseline===digest,'Workers disagree before the branch','DIVERGED');
       while (!abort && next<tails.length) {
         const index=next++, input=tails[index], trace=history.copy();
-        const {frame,tick,state,failure}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
-        results[index]={index,frame,tick,state,failure,hash:trace.digest('hex')};
+        const {frame,tick,state,failure,quit}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
+        results[index]={index,frame,tick,state,failure,quit,hash:trace.digest('hex')};
         await worker.request({op:'pop'});
       }
     } catch(e) {
@@ -171,6 +174,7 @@ export async function simulate(plan,cases,jobs,dir) {
   return summary;
 }
 
-export function hashRow(hash,{frame,tick,state}) {
+export function hashRow(hash,{frame,tick,state,quit}) {
+  if (quit) hash.update('quit\n');
   hash.update(JSON.stringify([frame,tick,state])+'\n');
 }

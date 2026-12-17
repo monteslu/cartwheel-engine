@@ -66,7 +66,7 @@ async function main() {
     verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
     assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
-    actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
+    actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
     budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
     capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
     timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
@@ -108,6 +108,10 @@ async function main() {
     dir=artifact(values.out);
     const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline);
     check(!summary.failure,'Search found a violation','LIMIT_VIOLATION',summary);
+    if (summary.recovery?.required) {
+      check(!summary.recovery.exhausted,'No safe recovery within the action depth','RECOVERY_EXHAUSTED',summary);
+      check(!summary.recovery.incomplete,'Recovery budget ran out','RECOVERY_INCOMPLETE',summary);
+    }
     check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
     return summary;
   }

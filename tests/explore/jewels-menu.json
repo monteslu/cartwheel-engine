@@ -1,0 +1,10 @@
+{
+  "app":"jewels", "build":"build/campaign", "exe":"build/campaign/project/games/jewels/jewels",
+  "start":20, "depth":2, "budget":6, "sweep":true,
+  "goal":{"field":"game.playing","atLeast":1},
+  "coverage":{"game.playing":1},
+  "actions":[
+    {"buttons":["south"],"frames":80,"hold":4},
+    {"buttons":["up"],"frames":40,"hold":3}
+  ]
+}

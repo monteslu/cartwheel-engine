@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { build, executable, parsePlan, record } from './playtest.mjs';
+import { recover, recoveryOptions } from './recovery.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
@@ -36,6 +37,9 @@ export async function explore(config,directory,useTimeline) {
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
       ![goal, ...(avoid ? [avoid] : [])].every(g => g?.field && Number.isFinite(g.atLeast)) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
+  const recovery=recoveryOptions(plan);
+  const maxFrames=start-1+(depth+(recovery?.depth??0))*Math.max(...actions.map(a=>a.frames));
+  if (!Number.isSafeInteger(maxFrames) || maxFrames>=2147483647) throw Error('Search exceeds the replay frame range');
   const limits=plan.limits??[];
   if (!Array.isArray(limits)) throw Error('Invalid limits');
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
@@ -73,6 +77,9 @@ export async function explore(config,directory,useTimeline) {
   }
   function observe(result, row) {
     for (const k of fields) if (!Number.isFinite(row.state[k])) throw Error('Expected scalar ' + k);
+    if (row.quit && row.frame<start)
+      throw Object.assign(Error('Game quit before search start at frame '+row.frame),{code:'EARLY_EXIT'});
+    if (row.quit) result.quit=row.frame;
     tracker.observe(result,row);
     result.last=row;
     if (!result.hit && row.state[goal.field] >= goal.atLeast) result.hit = row;
@@ -92,8 +99,8 @@ export async function explore(config,directory,useTimeline) {
     reusedFrames+=base.frame;
     const result={...base.result,windows:base.result.windows?.slice()};
     await worker.request({op:'push',frame:frames,input:input.filter(e=>e.frame>base.frame)},
-      ({frame,tick,state})=>observe(result,{frame,tick,state}));
-    if (checkpoints.length<16) checkpoints.push({frame:frames,input:input.filter(e=>e.frame<=frames),result});
+      ({depth,...row})=>observe(result,row));
+    if (!result.quit && checkpoints.length<16) checkpoints.push({frame:frames,input:input.filter(e=>e.frame<=frames),result});
     else await worker.request({op:'pop'});
     return result;
   }
@@ -102,7 +109,11 @@ export async function explore(config,directory,useTimeline) {
     ticks += frames;
     save('trial.json', input);
     if (worker) {
-      try { return await branch(input,frames); }
+      try {
+        const result=await branch(input,frames);
+        ticks-=frames-result.last.frame;
+        return result;
+      }
       catch(e) { save('interrupted.json',{plan,input,frames,error:e.message}); throw e; }
     }
     rmSync(env.CW_SAVE_FILE,{force:true});
@@ -118,7 +129,8 @@ export async function explore(config,directory,useTimeline) {
     if (r.status !== 0) throw Error(r.stderr.toString().slice(-1500));
     const result = {};
     for await (const row of snapshots(trace)) observe(result,row);
-    if (result.last.frame !== frames) throw Error('Incomplete run');
+    if (result.last.frame !== frames && !result.quit) throw Error('Incomplete run');
+    ticks-=frames-result.last.frame;
     return result;
   }
   async function search() {
@@ -133,9 +145,9 @@ export async function explore(config,directory,useTimeline) {
         const result = await play(input, frames);
         const { last, hit, failure } = result;
         const sample=tracker.sample(next,result,frames-actions[index].frames+1);
-        children.push({...sample,hit:hit?.frame,failure:failure?.frame});
+        children.push({...sample,quit:result.quit,hit:hit?.frame,failure:failure?.frame});
         const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, last.state[goal.field]);
-        attempts.push({ route: next, frames, score, state: last.state, failure: failure?.frame, hit: hit?.frame, ...sample });
+        attempts.push({ route: next, frames, quit:result.quit, score, state: last.state, failure: failure?.frame, hit: hit?.frame, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
           continue;
@@ -144,10 +156,41 @@ export async function explore(config,directory,useTimeline) {
           if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit };
           if (plan.sweep!==true) break;
         }
-        if (next.length < depth) queue.push({ route: next, score, novelty:(sample.newStates??0)+(sample.newTransitions??0) });
+        if (!result.quit && next.length < depth) queue.push({ route: next, score, novelty:(sample.newStates??0)+(sample.newTransitions??0) });
       }
       tracker.expanded(route,children);
       queue.sort((a,b) => b.novelty-a.novelty || b.score - a.score || a.route.length - b.route.length);
+    }
+    let recoveryReport;
+    if (recovery) {
+      recoveryReport=await recover(recovery,tracker.report().stalledRoutes,actions.length,async(prefix,suffix,index)=>{
+        const route=[...prefix,...suffix];
+        const {input,frames}=script(route);
+        const result=await play(input,frames);
+        tracker.sample(route,result,frames-actions[route.at(-1)].frames+1);
+        const {hit,failure}=result;
+        if (failure) {
+          if (!bug || failure.frame<bug.row.frame) bug={input,row:failure};
+          return {frames,quit:result.quit,violation:failure.frame};
+        }
+        if (!hit) return {frames,quit:result.quit};
+        // Keep this exact prefix even if the global minimizer can remove it.
+        const name='escape-'+index;
+        mkdirSync(path(name));
+        const test=parsePlan({...target,frames:hit.frame,input:input.filter(e=>e.frame<=hit.frame),
+          assertions:[{frame:hit.frame,field:goal.field,atLeast:goal.atLeast}]},out);
+        const verified=await record(test,path(name));
+        runs++;
+        ticks+=hit.frame;
+        if (verified.failure || !isDeepStrictEqual(verified.last,hit))
+          throw Error('Standalone recovery diverged at '+name);
+        if (!solution || hit.frame<solution.row.frame) solution={input,row:hit};
+        return {frames,escape:{frame:hit.frame,recording:name}};
+      });
+      for (const [i,item] of recoveryReport.routes.entries()) {
+        item.plan='stall-'+i+'.json';
+        save(item.plan,{...target,...script(item.prefix)});
+      }
     }
     // Preserve the exact first observed signature and frame. Try deleting every
     // transition until no individual deletion works or the reduction budget runs out.
@@ -195,9 +238,9 @@ export async function explore(config,directory,useTimeline) {
     const report = { plan, executable:exe, compilation, binary: createHash('sha256').update(readFileSync(exe)).digest('hex'),
       success, failure, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
-    save('report.json', { ...report, attempts, coverage });
+    save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
     return { app, compilation, success, failure, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
-      report:path('report.json'), attempts:attempts.length, coverage:coverage && {
+      report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };
   }
@@ -205,9 +248,11 @@ export async function explore(config,directory,useTimeline) {
     if (useTimeline) {
       const { timeline } = await import('./timeline.mjs');
       worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
-        env:plan.env,input:[],assertions:[],frames:start+depth*Math.max(...actions.map(a=>a.frames))});
-      if (start>1) await branch([],start-1);
-      reusedFrames-=start-1;
+        env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true});
+      if (start>1) {
+        await branch([],start-1);
+        reusedFrames-=start-1;
+      }
     }
     return await search();
   } finally { await worker?.close(); }

@@ -10,4 +10,5 @@ mkdirSync(resolve(directory, '..'), { recursive: true });
 mkdirSync(directory);
 const summary=await explore(config,directory,!!mode);
 console.log(JSON.stringify(summary));
-if (!summary.success || summary.failure) process.exitCode=1;
+if (!summary.success || summary.failure ||
+    (summary.recovery?.required && (summary.recovery.exhausted || summary.recovery.incomplete))) process.exitCode=1;
