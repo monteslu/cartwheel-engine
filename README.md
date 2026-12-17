@@ -12,7 +12,9 @@ with a native CPU simulation. The same recording can drive a rendered game.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
-through one driver, then use `./cw verify RUN_DIR` to check standalone parity.
+through one driver. With `--cases cases.json --jobs 4`, a single build
+can run several seeds and input sequences in parallel. Check each recording
+with `./cw verify RUN_DIR` for standalone parity.
 
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
 in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first

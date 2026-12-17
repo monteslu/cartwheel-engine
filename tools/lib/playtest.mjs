@@ -163,7 +163,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
-  const r = dev ? dev.runModule(p,files,env,file) : spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
+  const r = dev ? await dev.runModule(p,files,env,file) : spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
     ...(p.commands?['--log',file('native.log')]:[]),
     '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],

@@ -12,6 +12,8 @@ export async function* snapshots(file) {
   try {
     for await (const line of lines) {
       const record = JSON.parse(line);
+      if (typeof record.state?.error==='string' && record.state.error.startsWith("no debug field '"))
+        throw Object.assign(Error(record.state.error),{code:'MISSING_FIELD',details:{frame:frame+1}});
       if (record.frame !== ++frame || !Number.isSafeInteger(record.tick) || record.tick < tick ||
           !record.state || record.state.error || !Object.keys(record.state).length)
         throw Error(file + ' invalid snapshot ' + frame + ': ' + line.slice(0, 200));

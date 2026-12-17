@@ -53,6 +53,16 @@ if (process.platform==='linux') {
   assert(run(true,'replay',dev.dir).comparison.match);
   assert(run(true,'verify',dev.dir).comparison.match);
   assert.equal(run(false,'test',sample,'--stdio').code,'USAGE');
+  const cases=save('dev-cases.json',[{},{input:[]},{}]);
+  const batch=run(false,'dev',sample,'--cases',cases,'--jobs','2');
+  assert.equal(batch.code,'ASSERTION_FAILED');
+  assert.equal(batch.first.index,1);
+  assert.equal(batch.failed,1);
+  assert.equal(batch.first.failure.frame,168);
+  assert.equal(batch.results[0].hashes['trace.jsonl'],good.hashes['trace.jsonl']);
+  assert.deepEqual(batch.results[0].hashes,batch.results[2].hashes);
+  assert.equal(run(false,'dev',sample,'--cases',cases,'--stdio').code,'USAGE');
+  assert.equal(run(false,'dev',sample,'--jobs','2').code,'USAGE');
 }
 for(const frames of [1,2]) {
   const first=run(true,'run',save('first.json',{version:1,app:'platformer3d',frames,

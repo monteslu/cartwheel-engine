@@ -50,13 +50,13 @@ async function main() {
     'Use --trials 1..64 with explain','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
-  check(command==='simulate' || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with simulate or balance and --cases with simulate','USAGE');
+  check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with balance, simulate or dev --cases FILE','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
     backend:'native-cpu',
-    dev:{usage:'[--stdio]',platform:'linux',host:'cwhot',process:'fresh'},
+    dev:{usage:'[--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
     explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline]',maxTrials:64},
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -115,6 +115,12 @@ async function main() {
     dir=artifact(values.out);
     await (await import('./lib/dev.mjs')).session(source,dir);
     return;
+  }
+  if (command==='dev' && values.cases) {
+    const {scenarios,dev}=await import('./lib/dev.mjs');
+    const batch=scenarios(source,read(values.cases),Number(values.jobs??1));
+    dir=artifact(values.out);
+    return await dev(batch.plans[0],dir,batch);
   }
   const original = needsPlan ? undefined : openRun(resolve(source));
   const p = original?.plan ?? loadPlan(source);

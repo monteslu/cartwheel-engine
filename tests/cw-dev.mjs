@@ -22,16 +22,16 @@ const driver=spawn(process.execPath,[cli,'dev',plan,'--stdio','--out',join(dir,'
 const closed=once(driver,'close');
 const lines=createInterface({input:driver.stdout})[Symbol.asyncIterator]();
 let seq=0;
-async function request(code) {
-  driver.stdin.write(JSON.stringify({id:++seq})+'\n');
+async function request(code,options={}) {
+  driver.stdin.write(JSON.stringify({id:++seq,...options})+'\n');
   const result=JSON.parse((await lines.next()).value);
   assert.equal(result.id,seq);
   assert.equal(result.code,code,JSON.stringify(result));
   assert.equal(result.ok,!code);
   return result;
 }
-function run(command,path,code) {
-  const r=spawnSync(process.execPath,[cli,command,path],{encoding:'utf8',timeout:180000});
+function run(command,path,code,...args) {
+  const r=spawnSync(process.execPath,[cli,command,path,...args],{encoding:'utf8',timeout:180000});
   assert.equal(r.status,code?1:0,r.stdout+r.stderr);
   const result=JSON.parse(r.stdout);
   assert.equal(result.code,code);
@@ -43,6 +43,34 @@ try {
   assert.equal(first.last.state['game.x'],112);
   assert.equal(first.last.state['game.remaining'],588);
   assert(run('replay',first.dir).comparison.match);
+  const left=[{frame:1,buttons:['left']}];
+  writeFileSync(join(dir,'left.json'),JSON.stringify(left));
+  const cases=[{}, {input:'left.json',seed:9,assertions:[{frame:1,field:'game.x',equals:60}]},
+    {frames:2,input:[],assertions:[{frame:1,field:'game.x',equals:64}]}, {}];
+  const variants=join(dir,'variants.json');
+  writeFileSync(variants,JSON.stringify(cases));
+  const serial=run('dev',plan,undefined,'--cases',variants,'--jobs','1');
+  const parallel=await request(undefined,{cases,jobs:3});
+  assert.equal(parallel.jobs,3);
+  assert.equal(parallel.failed,0);
+  assert.equal(new Set(parallel.results.map(r=>r.dir)).size,4);
+  assert.deepEqual(parallel.results.map(r=>r.last.state['game.x']),[112,16,64,112]);
+  assert.deepEqual(parallel.results.map(r=>r.hashes),serial.results.map(r=>r.hashes));
+  assert(parallel.results.every(r=>r.binary===first.binary));
+  assert(run('replay',parallel.results[1].dir).comparison.match);
+  const failures=await request('ASSERTION_FAILED',{cases:[{input:left},{},{input:[]}],jobs:2});
+  assert.equal(failures.failed,2);
+  assert.equal(failures.first.index,0);
+  assert.equal(failures.first.failure.actual,60);
+  assert(failures.results[1].ok);
+  const missing=await request('RUN_FAILED',{cases:[{fields:['game.missing']},{}],jobs:2});
+  assert.equal(missing.results[0].code,'MISSING_FIELD');
+  assert.equal(missing.results[0].frame,1);
+  assert(missing.results[1].ok);
+  await request('INVALID_PLAN',{cases:[{app:'other'}]});
+  await request('USAGE',{cases:[],jobs:1});
+  await request('USAGE',{cases:[{}],jobs:33});
+  await request('USAGE',{jobs:2});
   // Change only the host bytes after the driver's speculative hash.
   // A fresh replay must accept the new record and reject the old one.
   const cmake=join(project,'CMakeLists.txt');

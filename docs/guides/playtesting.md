@@ -118,6 +118,44 @@ run directory under the session directory. Check `ok` on every reply.
 A failed compile returns diagnostics without running old game code.
 Correct the error and send the next line. Close stdin to end the session.
 
+### Test several scenarios per edit
+
+Use a batch to test the same gameplay build with different seeds, input
+scripts or assertions. Save an array of overrides in `cases.json`. An empty
+object repeats the original plan. This example checks the original replay,
+the same inputs with another seed, and the game without player input.
+
+```json
+[{}, {"seed": 42}, {"input": [], "assertions": []}]
+```
+
+```sh
+./cw dev cw.json --cases cases.json --jobs 3 --out out/check-edit
+./cw replay out/check-edit/case-0
+./cw verify out/check-edit/case-1
+```
+
+In an open `--stdio` session, send the same batch inline.
+
+```json
+{"id":"edit-7","jobs":3,"cases":[{},{"seed":42},{"input":[],"assertions":[]}]}
+```
+
+Each override replaces the entire value of `seed`, `frames`, `input`, `fields`,
+`assertions`, `limits`, `progress`, `commands` or `env`. Relative input paths
+resolve beside the base plan. Each resulting plan needs at least one field
+to observe. Keep the app, project and build settings in the base plan.
+Use 1–256 cases and 1–32 workers (default one). For large games start with
+a few workers and measure memory use.
+
+The driver validates the cases before building. Each case gets a fresh
+game process and save file. Keep loose assets unchanged until all workers
+finish. A gameplay failure leaves other cases running. The reply and
+`batch.json` list `results` in input order. Check `failed`, `first.index`
+and the individual `failure` or error details. The zero-based case directory
+holds the trace for inspection or replay. `compilation.ms` covers the shared
+build and `elapsedMs` covers the batch of replays.
+
 Standalone projects use an unoptimized gameplay module with the normal
 engine build. In-tree games use their existing hot module and require
 a configured Ninja tree. Use `cw test` for SDK projects, custom link

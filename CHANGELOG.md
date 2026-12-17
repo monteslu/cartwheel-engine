@@ -6,6 +6,13 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- Linux `cw dev` can test several scenarios per build with `--cases FILE --jobs N`
+  or a single JSON request in `--stdio`. Each scenario runs in its own process
+  with independent saves and replay artifacts. Results stay in request order,
+  including failures. Missing debug fields now identify their first frame.
+
 ## v0.147.0 (2026-12-16)
 
 ### Added
