@@ -1121,6 +1121,12 @@ A compatible reload advances `cw.tick` from 5 to 6. If compilation fails,
 fix the reported source location and repeat the second request. Close
 standard input to exit. Restart after incompatible changes to stored state.
 
+Linux GCC and Clang compile gameplay C in the temporary `_edit` module
+with optimization disabled. Use `"rebuild":"programs"` to restore the
+full module with normal optimization, or check a final edit with the
+standalone game. Native TCP debug replies use `TCP_NODELAY` so a small
+reply can follow its header immediately.
+
 ### Record and replay live edits
 
 In a Linux source checkout, record a CPU session in a fresh directory.

@@ -10,7 +10,14 @@ assert(Number.isSafeInteger(count) && count >= 2);
 const build = resolve('build/native');
 const entry = JSON.parse(readFileSync(join(build,'compile_commands.json')))
   .find(e => e.command.includes('/platformer3d_edit.dir/') && e.file.endsWith('/platformer3d/main.c'));
-const [cc,...flags] = entry.command.split(' -o ')[0].split(/\s+/);
+// CMake quotes the space-separated CW_PACK_ARGS definition. Split the
+// command without executing it and leave that definition as one argument.
+const argv = entry.arguments ?? JSON.parse(execFileSync('python3', ['-c',
+  'import json,shlex,sys; print(json.dumps(shlex.split(sys.stdin.read())))'], {input:entry.command}));
+assert(argv.indexOf('-o')>0);
+const [cc,...flags] = argv.slice(0,argv.indexOf('-o'));
+if (process.platform==='linux' && flags.includes('-O3'))
+  assert.equal(flags.filter(f=>f.startsWith('-O')).at(-1),'-O0','Expected the code-only edit flags');
 const original = readFileSync(entry.file,'utf8');
 const out = resolve('out/iteration');
 mkdirSync(out,{recursive:true});
@@ -38,7 +45,8 @@ try {
     const next = await state();
     assert.equal(next['cw.tick'],prev['cw.tick']+1);
     assert.equal(next['level.ticks'],prev['level.ticks']+delta);
-    samples.push({compileMs:compiled-begin,loadMs:reload.load_ms,elapsedMs:performance.now()-begin});
+    const verified=performance.now();
+    samples.push({compileMs:compiled-begin,loadMs:reload.load_ms,verifyMs:verified-compiled,elapsedMs:verified-begin});
     prev = next;
   }
   const times = samples.map(s => s.elapsedMs).sort((a,b)=>a-b);

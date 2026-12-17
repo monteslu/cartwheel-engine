@@ -47,6 +47,8 @@ to examine a frame or `./cw capabilities` to discover the available commands.
 [Record and replay live edits](docs/guides/playtesting.md#record-and-replay-live-edits)
 in a Linux source checkout. Save gameplay modules and scene edits, then
 check the same commands and observations without rebuilding the game.
+[Measure live edit latency](docs/guides/testing.md#cpu-simulation-and-c-iteration)
+for the spinner and Platformer3D, including the swap and gameplay check.
 
 [Diagnose a copied recording](docs/guides/playtesting.md#diagnose-a-recording-offline)
 with `./cw diagnose FAILED_RUN --offline --against PASSING_RUN`. Find the first

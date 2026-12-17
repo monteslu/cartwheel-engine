@@ -92,6 +92,7 @@ jobs:
           node tests/arena-replay.mjs
           node tests/diagnostics.mjs
           node tests/iteration.mjs 10
+          node tests/platformer-iteration.mjs 5
           node tests/iteration-session.mjs
       - name: API and docs checks
         run: |

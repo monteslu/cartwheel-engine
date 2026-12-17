@@ -16,6 +16,14 @@ node tests/iteration.mjs 30
 node tests/platformer-iteration.mjs 30
 ```
 
+The two iteration benchmarks write a source edit, invoke the compiler
+directly with the configured flags, load the module, step one tick and
+check the game's state. They exclude build graph checks. Inspect
+`out/iteration/report.json` and `out/iteration/platformer.json` for
+per-edit samples. `compileMs` includes writing and linking, and
+`verifyMs` covers the swap through the state check, including `loadMs`.
+The platformer test uses Python 3 to parse quoted CMake flags.
+
 The CPU path can run without a display, graphics adapter, audio output or GPU test lock. Use it for fixed-clock game logic, input, scene updates and physics. It skips the render callback and presentation. Resource decoding, UI layout, audio logic and game initialization can still cost time. Games that perform simulation in draw callbacks, initialize a graphics API themselves or depend on readback require separate rendered checks. Test the same inputs on the rendered hosts before declaring a fixture compatible. Keep normal release gates enabled.
 
 ```sh

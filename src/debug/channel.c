@@ -36,6 +36,7 @@ bool cw__wgpu_readback(unsigned char **px, int *w, int *h); /* platform/gpu.c */
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -884,6 +885,12 @@ static void sock_open(void) {
     if (sock_valid(sock) && connect(sock, ai->ai_addr, (int)ai->ai_addrlen)) {
       cw_error("CW_REMOTE=%s: connect failed (%s): is the editor listening?", e, sock_errstr());
       sock_close();
+    }
+    /* A reply sends the frame header and JSON separately. Waiting for
+     * the header ACK before sending a small body stalls each agent step. */
+    if (sock_valid(sock)) {
+      int yes = 1;
+      setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char *)&yes, sizeof yes);
     }
     freeaddrinfo(ai);
   } else {

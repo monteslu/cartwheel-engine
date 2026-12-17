@@ -6,6 +6,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Native TCP debugger replies avoid delayed acknowledgments between the header and JSON. Linux GCC and Clang builds skip optimization for C in the temporary live edit module. Full reloads and shipped games keep their build flags. The platformer edit benchmark now handles quoted pack arguments.
+
 - [Record and replay live edits](docs/guides/playtesting.md#record-and-replay-live-edits) in Linux CPU sessions. `tools/iterate.mjs --record` saves the loaded modules, inputs, assets and debug commands. Replay checks the host and saved bytes before running and reports the first request with different observations.
 
 ## v0.166.0 (2026-12-17)

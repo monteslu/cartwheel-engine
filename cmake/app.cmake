@@ -234,6 +234,12 @@ function(cw_add_app name)
       target_include_directories(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,INCLUDE_DIRECTORIES>)
       target_compile_definitions(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,COMPILE_DEFINITIONS>)
       target_compile_options(${name}_edit PRIVATE $<TARGET_PROPERTY:${name}_hot,COMPILE_OPTIONS>)
+      # The code-only module is discarded at restart. Keep full reloads
+      # and the shipping executable at their configured optimization level.
+      if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_options(${name}_edit PRIVATE
+          $<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:-O0> $<$<COMPILE_LANG_AND_ID:C,GNU>:-pipe>)
+      endif()
       if(_pgen)
         target_sources(${name}_hot PRIVATE ${_pgen})
         target_link_libraries(${name}_hot PRIVATE ${_plibs})
