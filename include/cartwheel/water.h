@@ -214,10 +214,18 @@ typedef struct cw_river_desc {
   float fetch;     /* metres of open water for wind waves, positive with wind */
 } cw_river_desc;
 
+/* An elliptical obstruction in Water3D local XZ metres. The yaw rotates
+ * the half axes about +Y in radians. Blockage is the fraction of the
+ * water column displaced inside its footprint, from 0 to 1. */
+typedef struct cw_river_obstacle {
+  float x, z, half_x, half_z, yaw, blockage;
+} cw_river_obstacle;
+
 typedef struct cw_river_sample {
   float depth, bed_change; /* metres, positive change means deposition */
   t3_vec3 current;         /* world metres per second, excludes orbital velocity */
   float suspended[3];     /* equivalent thickness in metres, silt, sand, gravel */
+  float blockage;        /* cell-averaged fractional obstruction */
 } cw_river_sample;
 
 typedef struct cw_river_stats {
@@ -232,7 +240,12 @@ typedef struct cw_river_stats {
 bool cw_water_set_river(cw_node water, const cw_river_desc *desc);
 /* Change the discharge without resetting the bed. Returns false on invalid input. */
 bool cw_water_set_discharge(cw_node water, float cubic_metres_per_second);
-/* Sample the current field in world coordinates. False outside or over dry cells. */
+/* Replace the full obstacle set and reroute discharge immediately. A count
+ * of zero clears it. Rejects invalid inputs or a fully closed section
+ * without changing the field. Keeps bed geometry and sediment inventory. */
+bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obstacles, int count);
+/* Sample the current field in world coordinates. False outside, over dry
+ * cells or in fully obstructed cells. Depth always measures to the bed. */
 bool cw_water_river_at(cw_node water, float x, float z, cw_river_sample *out);
 /* Relax a swimmer's horizontal world velocity toward the current plus the
  * desired stroke (world axes, m/s relative to water). Response is the time
@@ -341,6 +354,21 @@ void cw_water_splash(cw_node water, float x, float z, float radius, float depth,
 /* A body moving through the water at (vx, vz): call once per fixed tick; it
  * leaves a trough and foam along its path. */
 void cw_water_wake(cw_node water, float x, float z, float vx, float vz, float radius, float depth, float foam);
+/* Horizontal propeller wash. Position is world XZ, depth below the
+ * resting surface in metres, radius 0.01..100 m. The velocity is the
+ * water jet (opposite thrust), up to 200 m/s. Swirl ranges from -1 to 1. */
+typedef struct cw_propeller_jet {
+  float x, z, depth, radius;
+  float vx, vz, swirl;
+  uint32_t seed; /* surface turbulence only */
+} cw_propeller_jet;
+/* Local velocity induced at a world XZ point and depth in metres. Returns
+ * zero outside the jet or for invalid inputs. Independent of ripple LOD. */
+t3_vec3 cw_water_jet_velocity(const cw_propeller_jet *jet, float x, float z, float depth);
+/* Apply a propeller's surface displacement and foam (0..1) to the active
+ * ripple grid once per fixed tick. A deeply submerged jet leaves no trail. */
+void cw_water_propeller(cw_node water, const cw_propeller_jet *jet, float foam);
+
 /* Where something stands through the surface at world (x, z) (a leg, a hull,
  * a post; radius its half width at the line, metres), moving at (vx, vz) m/s:
  * call once per fixed tick while it does. Writes into the collar layer the collar

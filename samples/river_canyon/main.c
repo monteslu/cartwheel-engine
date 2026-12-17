@@ -24,7 +24,14 @@ static cw_node root, water, camera, logs[LOGS];
 static V drift[LOGS], vel, eye, falls;
 static struct { float x,z,r; } stone[ROCKS];
 static cw_action left,right,forward,back,dive,reset;
-static uint32_t underwater, terrain_hash;
+static uint32_t underwater, terrain_hash, moving_logs, routed;
+static void obstacles(int argc, const char **argv, cw_reply *reply) {
+  (void)argc;
+  (void)argv;
+  moving_logs = !moving_logs;
+  if (!moving_logs) cw_water_river_obstacles(water, NULL, 0);
+  cw_reply_printf(reply, "%s", moving_logs ? "on" : "off");
+}
 static uint32_t seed = 862, tick, hash;
 static float sub, speed;
 static int32_t laps;
@@ -329,6 +336,8 @@ static void init(void *user) {
   cw_debug_f32_array("canyon.eye",&eye.x,3);
   cw_debug_u32("canyon.underwater",&underwater);
   cw_debug_u32("canyon.terrain",&terrain_hash);
+  cw_debug_command("driftwood", "driftwood: toggle shallow hulls that redirect the current", obstacles);
+  cw_debug_u32("canyon.routed",&routed);
   cw_debug_u32("canyon.tick",&tick);
   cw_debug_u32("canyon.hash",&hash);
   cw_debug_f32("canyon.depth",&sub);
@@ -384,6 +393,13 @@ static void fixed(void *user,double dt) {
     cw_node3d_set_position(logs[i],*p);
     cw_node3d_set_rotation(logs[i],XYZ(1.57f,i+.23f*(float)time,.06f*cw_sin(tick*.09f+i)));
     cw_water_wake(water,p->x,p->z,current.current.x,current.current.z,.28f,.035f,.43f);
+  }
+  /* Submit a snapshot at 10 Hz, after every log read the same field. */
+  if (moving_logs && tick%6==0) {
+    cw_river_obstacle hull[LOGS];
+    for (int i=0;i<LOGS;i++)
+      hull[i]=(cw_river_obstacle){drift[i].x,drift[i].z,.14f,.675f+.425f*grain(i,3),i+.23f*(float)time,.08f};
+    if (cw_water_river_obstacles(water,hull,LOGS)) routed++;
   }
   bank_tick(step,time);
   cw_river_stats stats;

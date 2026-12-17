@@ -6,7 +6,7 @@
 #include <string.h>
 
 typedef struct {
-  float initial, h, u, v, wake;
+  float initial, h, u, v, wake, blocked;
   double bed[3], load[3], delta[3];
 } cell;
 
@@ -16,7 +16,7 @@ typedef struct cw_river {
   double elapsed;
   cw_waves spectrum;
   cell *cells;
-  float *authored;
+  float *authored, *pending;
   cw_river_stats stats;
   t3_texture *flow, *floor;
   bool dirty;
@@ -52,6 +52,8 @@ cw_waves cw_water_wind_spectrum(float wind, float heading, float fetch) {
   return w;
 }
 
+static float aperture(const cell *c) { return c->h * (1 - c->blocked); }
+
 static void route(river *r) {
   /* Partition Q by section conveyance. A sheltered cell in the lee of
    * a rock can reverse. The rest of the section carries its lost flux. */
@@ -62,22 +64,28 @@ static void route(river *r) {
     double weight = 0, open = 0;
     for (int i = 0; i < r->nx; ++i) {
       cell *c = row+i;
-      c->wake = !j ? 0 : row[i-r->nx].h == 0 ? 1 : 0.62f * row[i-r->nx].wake;
-      c->v = c->h ? c->h * cw_pow(c->h, 2.0f/3.0f) : 0;
+      float h = aperture(c);
+      if (!j) c->wake = 0;
+      else {
+        const cell *up = row+i-r->nx;
+        c->wake = !up->h ? 1 : fmaxf(up->blocked, 0.62f*up->wake);
+      }
+      c->v = h ? h * cw_pow(h, 2.0f/3.0f) : 0;
       open += c->v;
       weight += c->v * (1 - 1.32f*c->wake);
     }
     double flux = 0;
     for (int i = 0; i < r->nx; ++i) {
       cell *c = row+i;
+      float h = aperture(c);
       double q = r->q * c->v * (weight > open*0.25 ? (1 - 1.32f*c->wake)/weight : 1/open);
-      c->v = c->h ? (float)(q/(r->dx*c->h)) : 0;
+      c->v = h ? (float)(q/(r->dx*h)) : 0;
       /* A change in cumulative flux between adjacent sections is
        * cross-channel transport. Bound the lateral turn at abrupt steps. */
-      flux += r->dx*c->h*c->v;
-      float turn = j && c->h ? (last[i] - (float)flux) / (r->dz*c->h) : 0;
-      float limit = 0.8f * (float)(r->q/open) * sqrtf(c->h) / r->dx;
-      c->u = i == r->nx-1 || !row[i+1].h ? 0 : fminf(limit, fmaxf(-limit, turn));
+      flux += r->dx*h*c->v;
+      float turn = j && h ? (last[i] - (float)flux) / (r->dz*h) : 0;
+      float limit = 0.8f * (float)(r->q/open) * sqrtf(h) / r->dx;
+      c->u = i == r->nx-1 || !aperture(row+i+1) ? 0 : fminf(limit, fmaxf(-limit, turn));
       last[i] = (float)flux;
       r->stats.max_speed = fmaxf(r->stats.max_speed, sqrtf(c->u*c->u + c->v*c->v));
     }
@@ -94,7 +102,12 @@ static void budget(river *r) {
   s->hash = 2166136261u;
   for (int i = 0; i < r->nx*r->nz; ++i) {
     const cell *c = r->cells+i;
-    volume += c->h * area;
+    volume += aperture(c) * area;
+    if (c->blocked > 0) {
+      uint32_t bits;
+      memcpy(&bits, &c->blocked, sizeof bits);
+      s->hash = (s->hash ^ bits)*16777619u;
+    }
     for (int k = 0; k < 3; ++k) {
       s->bed[k] += area*c->bed[k];
       s->suspended[k] += area*c->load[k];
@@ -117,7 +130,7 @@ static void transport(river *r) {
   double dt = r->erosion / 8.0, area = (double)r->dx*r->dz;
   for (int n = 0; n < r->nx*r->nz; ++n) {
     cell *c = r->cells+n;
-    if (!c->h) continue;
+    if (!aperture(c)) continue;
     double speed = sqrt(c->u*c->u+c->v*c->v);
     for (int k = 0; k < 3; ++k) {
       double excess = speed - threshold[k];
@@ -130,14 +143,14 @@ static void transport(river *r) {
       double available = c->load[k]/fmax(1, dx+dz);
       int x = n%r->nx + (c->u > 0 ? 1 : -1);
       int z = n + (c->v > 0 ? r->nx : -r->nx);
-      if (x >= 0 && x < r->nx && r->cells[n-n%r->nx+x].h) {
+      if (x >= 0 && x < r->nx && aperture(&r->cells[n-n%r->nx+x])) {
         r->cells[n-n%r->nx+x].delta[k] += available*dx;
         c->delta[k] -= available*dx;
       }
       if (z < 0 || z >= r->nx*r->nz) {
         r->stats.exported[k] += area*available*dz;
         c->delta[k] -= available*dz;
-      } else if (r->cells[z].h) {
+      } else if (aperture(&r->cells[z])) {
         r->cells[z].delta[k] += available*dz;
         c->delta[k] -= available*dz;
       }
@@ -181,6 +194,7 @@ void cw__river_mask(water3d *d, const float *mask, int nx, int nz) {
     copy = cw_alloc(bytes,CW_MEM_RENDER);
     memcpy(copy,mask,bytes);
   }
+  cw_free(r->pending);
   cw_free(r->authored);
   r->authored = copy;
   r->mx = copy ? nx : 0;
@@ -193,6 +207,7 @@ void cw__river_destroy(water3d *d) {
   if (!r) return;
   if (r->floor) t3_release(r->floor);
   if (r->flow) t3_release(r->flow);
+  cw_free(r->pending);
   cw_free(r->authored);
   cw_free(r->cells);
   cw_free(r);
@@ -252,6 +267,63 @@ bool cw_water_set_river(cw_node water, const cw_river_desc *desc) {
   return true;
 }
 
+/* Rasterize in local coordinates. A 4x4 footprint softens changes as a
+ * hull crosses cell edges. Keep the strongest cell contribution so repeated
+ * submissions or a different entity iteration order cannot change the result. */
+bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obs, int count) {
+  water3d *d = cw__water_data(water);
+  if (!d || !d->river || count < 0 || (count && !obs)) return false;
+  river *r = d->river;
+  int cells = r->nx*r->nz;
+  if (!r->pending) {
+    if (!count) return true;
+    r->pending = cw_alloc((size_t)cells*sizeof(float), CW_MEM_RENDER);
+  }
+  memset(r->pending, 0, (size_t)cells*sizeof(float));
+  for (int i = 0; i < count; i++) {
+    const cw_river_obstacle *o = obs+i;
+    if (!isfinite(o->x) || !isfinite(o->z) || !isfinite(o->yaw) ||
+        !(o->half_x > 0 && o->half_x <= 1e7f && o->half_z > 0 && o->half_z <= 1e7f) ||
+        !(o->blockage >= 0 && o->blockage <= 1)) return false;
+    if (!o->blockage) continue;
+    float sn, cs;
+    cw_sincos(fmodf(o->yaw, 2*CW_PI), &sn, &cs);
+    float rx = fabsf(cs)*o->half_x + fabsf(sn)*o->half_z;
+    float rz = fabsf(sn)*o->half_x + fabsf(cs)*o->half_z;
+    int x0 = (int)CW_CLAMP((o->x-rx)/r->dx + r->nx*0.5f, 0, r->nx);
+    int z0 = (int)CW_CLAMP((o->z-rz)/r->dz + r->nz*0.5f, 0, r->nz);
+    int x1 = (int)CW_CLAMP((o->x+rx)/r->dx + r->nx*0.5f + 1, 0, r->nx);
+    int z1 = (int)CW_CLAMP((o->z+rz)/r->dz + r->nz*0.5f + 1, 0, r->nz);
+    for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
+      int at = z*r->nx+x;
+      if (!r->cells[at].h) continue;
+      int hits = 0;
+      for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) {
+        float dx = (x + (a+0.5f)*0.25f - r->nx*0.5f)*r->dx - o->x;
+        float dz = (z + (b+0.5f)*0.25f - r->nz*0.5f)*r->dz - o->z;
+        float u = (cs*dx - sn*dz)/o->half_x, v = (sn*dx + cs*dz)/o->half_z;
+        hits += u*u + v*v <= 1;
+      }
+      r->pending[at] = fmaxf(r->pending[at], o->blockage*(hits/16.0f));
+    }
+  }
+  bool changed = false;
+  for (int j = 0; j < r->nz; j++) {
+    bool open = false;
+    for (int i = j*r->nx; i < (j+1)*r->nx; i++) {
+      changed |= r->pending[i] != r->cells[i].blocked;
+      if (r->pending[i] < 1 && r->cells[i].h) open = true;
+    }
+    if (!open) return false;
+  }
+  if (changed) {
+    for (int i = 0; i < cells; i++) r->cells[i].blocked = r->pending[i];
+    route(r);
+    budget(r);
+  }
+  return true;
+}
+
 bool cw_water_set_discharge(cw_node water, float q) {
   water3d *d = cw__water_data(water);
   if (!d || !d->river || !(q >= 0 && q <= 1e6f)) return false;
@@ -298,7 +370,7 @@ static const cell *lookup(const river *r, float x, float z, float *u, float *v) 
   float i = x/r->dx+0.5f*r->nx, j = z/r->dz+0.5f*r->nz;
   if (!(i >= 0 && i < r->nx && j >= 0 && j < r->nz)) return NULL;
   const cell *c = r->cells+(int)j*r->nx+(int)i;
-  if (!c->h) return NULL;
+  if (!aperture(c)) return NULL;
   i = fmaxf(i-0.5f,0); j = fmaxf(j-0.5f,0);
   int a = (int)i, b = (int)j;
   float fx = i-a, fz = j-b;
@@ -310,6 +382,13 @@ static const cell *lookup(const river *r, float x, float z, float *u, float *v) 
     *u += weight*p->u; *v += weight*p->v;
   }
   return c;
+}
+
+float cw__river_aperture(const water3d *d, float x, float z) {
+  const river *r = d->river;
+  float i = x/r->dx + 0.5f*r->nx, j = z/r->dz + 0.5f*r->nz;
+  if (!(i >= 0 && i < r->nx && j >= 0 && j < r->nz)) return 0;
+  return aperture(&r->cells[(int)j*r->nx + (int)i]);
 }
 
 void cw__river_velocity(const water3d *d, float x, float z, float *v) {
@@ -330,6 +409,7 @@ bool cw_water_river_at(cw_node water, float x, float z, cw_river_sample *out) {
   const cell *c = lookup(d->river,p.x,p.z,&u,&v);
   if (!c) return false;
   out->depth = c->h;
+  out->blockage = c->blocked;
   out->bed_change = c->initial-c->h;
   for (int k = 0; k < 3; ++k) out->suspended[k] = (float)c->load[k];
   out->current = (t3_vec3){m->e[0]*u+m->e[8]*v,m->e[1]*u+m->e[9]*v,m->e[2]*u+m->e[10]*v};

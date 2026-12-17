@@ -110,6 +110,29 @@ Water that only waves never reacts. A [Water3D](node:Water3D) also keeps a grid 
 
 The grid is a look, not a gameplay height: bodies float on the Gerstner and optional spectral waves, so floating never depends on the grid's resolution or the quality setting. The grid itself is simulated with the engine's own arithmetic and integer hashes in a fixed order, on the fixed clock, so its bits are the same on every host: [cw_water_ripple_hash](api:cw_water_ripple_hash) is pinned by the `water-ripples` gate, and [cw_water_ripple_at](api:cw_water_ripple_at) reads the height for gameplay that wants to know (a fishing float that bobs when something lands near it). A field that has gone flat stops being stepped and uploaded.
 
+### Shallow ripples and breakers
+
+Set `shallow_ripples = true` and enable the ripple grid. For a river, each cell samples the live depth left open by obstacles. Otherwise the last baked floor supplies the depth. Without either source the ripple grid keeps its uniform wave speed. The bake runs during rendering, so use a river field for a depth source in a simulation without frames.
+
+The solver exchanges height between adjacent cells. Each face uses the shallower of its two depths. The speed approaches the square root of gravity times depth, limited by `ripple_speed` and the fixed step's stability bound. Dry cells block waves. A crest or trough higher than 39% of local depth loses energy. Set `breaker_foam` between 0 and 1 to turn excess crest height into foam. This is a linear surface model with a breaking limit. It cannot flood dry land or form an overturning wave.
+
+Send `breakers` to [water_shore](repo:samples/water_shore/main.c) to move the camera to the beach and launch a pulse. Try `breakers flat` in a fresh run for the same splash with uniform wave speed.
+
+### Propeller wash
+
+A hull wake follows the boat's motion. A propeller also moves water while the boat is stationary. Describe a horizontal jet in world coordinates with the water velocity directed away from the motor. This example sends water toward positive Z.
+
+```c
+cw_propeller_jet jet = {
+  .x = 0, .z = 2, .depth = 0.24f, .radius = 0.42f,
+  .vx = 0, .vz = 9, .swirl = 0.7f, .seed = 23
+};
+cw_water_propeller(water, &jet, 0.9f);
+t3_vec3 current = cw_water_jet_velocity(&jet, 0.2f, 3, 0.24f);
+```
+
+Call [cw_water_propeller](api:cw_water_propeller) once per fixed tick. It transfers height between neighbouring ripple cells and adds foam where the jet reaches the surface. [cw_water_jet_velocity](api:cw_water_jet_velocity) returns a separate gameplay velocity in m/s. Its expanding profile fades between 16 and 24 radii downstream. Apply it explicitly to a swimmer or body. Changing ripple resolution leaves this query unchanged. The `propeller` command in [water_ripples](repo:samples/water_ripples/main.c) toggles the surface effect on the circling boat.
+
 ## The look
 
 Out of the box the water is tuned to read as water, not as a blue sheet:
@@ -329,3 +352,18 @@ the fixed timestep before collision resolution. For a swimmer use
 `cw_water_swim_velocity` with the desired horizontal stroke relative to
 the water. A zero stroke lets the current carry the swimmer. The game
 controls immersion, vertical motion and collisions.
+
+### Moving river obstacles
+
+Submit a complete snapshot to [cw_water_river_obstacles](api:cw_water_river_obstacles) after all moving bodies have read the same flow field. The function updates currents and their render map without replacing the live bed. Send the `driftwood` command in [River Canyon](repo:samples/river_canyon/main.c) to see twelve logs displace water at 10 updates per second.
+
+```c
+cw_river_obstacle hulls[] = {
+  { .x = 2, .z = -5, .half_x = 0.7f, .half_z = 2, .yaw = 0.2f, .blockage = 0.3f }
+};
+bool accepted = cw_water_river_obstacles(water, hulls, 1);
+```
+
+Positions and ellipse half axes are **local** metres. Yaw is radians about +Y. Blockage is the fraction of the column displaced under the ellipse. The solver samples each footprint at 16 points per cell and takes the maximum cell contribution across overlapping objects, independent of order. A fully blocked cell carries no current or sediment. Its inventory stays in place until the cell reopens. A partly blocked cell still reports depth to the bed, with `blockage` reported separately.
+
+A snapshot closing an entire cross-section is rejected and the previous field remains active. Pass `NULL, 0` to clear all obstacles. The solver redirects a prescribed discharge and can create a reverse current downstream. A closed dam, buoyancy force on the obstacle and impact splashes require separate handling.

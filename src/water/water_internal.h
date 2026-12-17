@@ -56,6 +56,9 @@ typedef struct water3d {
   const char *sun_path; /* property `sun`: the DirectionalLight3D that lights it without a ProceduralSky (NULL / "": the tree's first) */
   /* the interactive ripple layer (ripples.c) */
   int ripple_cells;
+  bool shallow_ripples;
+  float breaker_foam;
+  float *rip_depth;
   float ripple_size[2], ripple_center[2], ripple_speed, ripple_damping, ripple_strength, foam_fade, foam_spread;
   float rain, rain_size, rain_strength;
   /* the collar layer near the player (ripples.c): collar_cells across a square collar_size metres wide, kept around the
@@ -104,8 +107,8 @@ typedef struct water3d {
   float flow_off[3]; /* Water2's flow offsets 0, 1 and the half cycle */
   float cam[4];      /* the camera world position this frame */
   t3_texture *floor_tex;
-  float *floor_depth; /* floor_n x floor_n metres below the rest level (0: land), row z, col x */
-  int floor_n;
+  float *floor_depth; /* floor_n x floor_nz metres below the rest level (0: land), row z, col x */
+  int floor_n, floor_nz;
   bool floor_dirty, floor_done;
   float foam_time;
   float *rip_h, *rip_v, *rip_f; /* ripple height, velocity, foam: rip_nx x rip_nz, row z, col x */
@@ -215,6 +218,7 @@ void cw__river_destroy(water3d *d);
 void cw__river_step(water3d *d, double dt);
 void cw__river_waves(const water3d *d, cw_waves *w);
 void cw__river_filter_surface(water3d *d);
+float cw__river_aperture(const water3d *d, float x, float z);
 void cw__river_velocity(const water3d *d, float x, float z, float *v);
 void cw__river_mask(water3d *d, const float *mask, int nx, int nz);
 void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz);

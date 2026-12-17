@@ -9,6 +9,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cartwheel/debug.h"
 #include "cartwheel/physics_nodes.h"
@@ -17,7 +18,7 @@
 #include "cartwheel/scene_file.h"
 #include "cartwheel/water.h"
 
-static uint32_t tick, bodies_hash;
+static uint32_t tick, bodies_hash, ripple_hash;
 static float floor_depth[4];
 static float frame_ms;
 static uint32_t surfaces, flat_normal;
@@ -29,8 +30,25 @@ static cw_node node(const char *path) {
   return cw_node_get(cw_tree_root(cw_scene_app_tree()), p);
 }
 
+static uint32_t pulse;
+static void breakers(int argc, const char **argv, cw_reply *reply) {
+  cw_node water = node("Water");
+  cw_node_set(water, "ripple_cells", cw_val_int(192));
+  cw_node_set(water, "ripple_size", cw_val_vec2(24, 24));
+  cw_node_set(water, "ripple_center", cw_val_vec2(0, -9));
+  cw_node_set(water, "ripple_speed", cw_val_float(5));
+  cw_node_set(water, "breaker_foam", cw_val_float(1));
+  cw_node_set(water, "shallow_ripples", cw_val_bool(argc < 2 || strcmp(argv[1], "flat")));
+  cw_node_set(node("Camera"), "position", cw_val_vec3(0, 5, -4));
+  cw_node_set(node("Camera"), "rotation", cw_val_vec3(-0.57f, 0, 0));
+  pulse = tick+6;
+  cw_reply_printf(reply, "ok");
+}
+
 static void init(void *u) {
+  cw_debug_command("breakers", "breakers [flat]: send a wave into the beach, optionally at uniform speed", breakers);
   (void)u;
+  cw_debug_u32("water.ripples", &ripple_hash);
   cw_debug_u32("water.tick", &tick);
   cw_debug_u32("bodies.hash", &bodies_hash);
   cw_debug_f32_array("floor.depth", floor_depth, 4);
@@ -81,6 +99,8 @@ static void update(void *u, double dt) {
   }
   bodies_hash = h;
   cw_node water = node("Water");
+  if (pulse && tick == pulse) cw_water_splash(water, 0, -12, 2.5f, 0.85f, 0);
+  if (pulse) ripple_hash = cw_water_ripple_hash(water);
   static const float zs[4] = { 16, 4, -10, -20 };
   for (int i = 0; i < 4; i++) {
     float d = cw_water_floor_depth_at(water, 0, zs[i]);

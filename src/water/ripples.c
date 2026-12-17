@@ -76,6 +76,8 @@ static void coarse_free(water3d *d) {
   cw_free(d->rip_h);
   cw_free(d->rip_v);
   cw_free(d->rip_f);
+  cw_free(d->rip_depth);
+  d->rip_depth = NULL;
   if (d->rip_tex) t3_release(d->rip_tex);
   d->rip_h = d->rip_v = d->rip_f = NULL;
   d->rip_tex = NULL;
@@ -165,6 +167,84 @@ static uint32_t hash(uint32_t v) {
   return (w >> 22u) ^ w;
 }
 static float unit(uint32_t h) { return (float)(h >> 8) * (1.0f / 16777216.0f); }
+
+/* Finite, expanding jet. At each cross section the speed falls as the
+ * radius grows, keeping the axial momentum flux approximately constant.
+ * Tangential speed vanishes on the axis. */
+typedef struct jet_axis { float x, z, speed; } jet_axis;
+
+static bool axis_of(const cw_propeller_jet *j, jet_axis *a) {
+  if (!j || !isfinite(j->x) || !isfinite(j->z) || !(j->radius >= 0.01f && j->radius <= 100) ||
+      !(j->depth >= 0 && j->depth <= 1e4f) || !(fabsf(j->swirl) <= 1)) return false;
+  float speed = sqrtf(j->vx*j->vx + j->vz*j->vz);
+  if (!(speed > 0 && speed <= 200)) return false;
+  *a = (jet_axis){j->vx/speed, j->vz/speed, speed};
+  return true;
+}
+
+static t3_vec3 jet_flow(const cw_propeller_jet *j, jet_axis a, float dx, float dz, float depth) {
+  float s = a.x*dx + a.z*dz;
+  if (!(s >= 0 && s < 24*j->radius)) return (t3_vec3){0};
+  float radius = j->radius + s*0.18f;
+  float side = (a.x*dz - a.z*dx)/radius, up = (j->depth-depth)/radius;
+  float r2 = side*side + up*up;
+  if (!(r2 < 1)) return (t3_vec3){0};
+  float speed = a.speed * (j->radius/radius) * (1-r2)*(1-r2) * (1-cw_smoothstep(16,24,s/j->radius));
+  float roll = speed*j->swirl*j->radius/radius;
+  return (t3_vec3){a.x*speed + a.z*up*roll, side*roll, a.z*speed - a.x*up*roll};
+}
+
+t3_vec3 cw_water_jet_velocity(const cw_propeller_jet *jet, float x, float z, float depth) {
+  jet_axis a;
+  if (!axis_of(jet, &a) || !(depth >= 0)) return (t3_vec3){0};
+  return jet_flow(jet, a, x-jet->x, z-jet->z, depth);
+}
+
+void cw_water_propeller(cw_node water, const cw_propeller_jet *jet, float foam) {
+  water3d *d = cw__water_data(water);
+  jet_axis a;
+  if (!d || !d->rip_h || !axis_of(jet, &a) || !isfinite(foam)) return;
+  int nx = d->rip_nx, nz = d->rip_nz;
+  float cx, cz;
+  to_cell(water, d, jet->x, jet->z, &cx, &cz);
+  const t3_mat4 *m = cw_node3d_global_transform(water);
+  float xx = m->e[0]*d->rip_ax/nx, xz = m->e[2]*d->rip_ax/nx;
+  float zx = m->e[8]*d->rip_az/nz, zz = m->e[10]*d->rip_az/nz;
+  float det = xx*zz-xz*zx;
+  if (!(fabsf(det) > 1e-10f && isfinite(cx) && isfinite(cz))) return;
+  float reach = jet->radius * 25;
+  float rx = reach * (fabsf(zz)+fabsf(zx))/fabsf(det);
+  float rz = reach * (fabsf(xx)+fabsf(xz))/fabsf(det);
+  int x0 = (int)CW_CLAMP(cx-rx,1,nx-2), x1 = (int)CW_CLAMP(cx+rx+1,1,nx-2);
+  int z0 = (int)CW_CLAMP(cz-rz,1,nz-2), z1 = (int)CW_CLAMP(cz+rz+1,1,nz-2);
+  uint32_t seed = hash((uint32_t)cw_tree_tick(cw_node_tree(water)) ^ jet->seed);
+  float dt = (float)cw_fixed_dt();
+  for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+    float dx = (x-cx)*xx + (z-cz)*zx, dz = (x-cx)*xz + (z-cz)*zz;
+    t3_vec3 flow = jet_flow(jet, a, dx, dz, 0);
+    float speed = flow.x*a.x + flow.z*a.z;
+    if (!(speed > 0)) continue;
+    int k = z*nx+x;
+    /* Transfer water to downstream neighbours in pairs. No net height
+     * injection, even near the edge of the interactive field. */
+    float churn = 0.6f + unit(hash(seed ^ (uint32_t)k))*0.8f;
+    float gain = CW_MIN(0.04f, 0.16f*jet->radius)*dt*churn/det;
+    float fx = CW_CLAMP((zz*flow.x-zx*flow.z)*gain,-0.02f,0.02f);
+    float fz = CW_CLAMP((xx*flow.z-xz*flow.x)*gain,-0.02f,0.02f);
+    int i = x+(fx > 0 ? 1 : -1), b = z+(fz > 0 ? 1 : -1);
+    if (i > 0 && i < nx-1) {
+      d->rip_h[k] -= fabsf(fx);
+      d->rip_h[z*nx+i] += fabsf(fx);
+    }
+    if (b > 0 && b < nz-1) {
+      d->rip_h[k] -= fabsf(fz);
+      d->rip_h[b*nx+x] += fabsf(fz);
+    }
+    float bubbles = CW_CLAMP(foam*speed*churn*0.22f,0,1);
+    d->rip_f[k] = fmaxf(d->rip_f[k],bubbles);
+    d->rip_awake = true;
+  }
+}
 
 /* the pool of splash particle emitters (the children of splash_fx): one is
  * moved to the splash and restarted */
@@ -347,6 +427,40 @@ void cw_water_ripple_follow(cw_node water, float x, float z) {
 }
 
 /* one fixed tick of a field's wave equation, foam spread and fade (the field's cell size cell): its energy left */
+/* Sample the live river opening or the last complete rectangular floor.
+ * The field may move independently of the water node. */
+static void ripple_depths(water3d *d) {
+  int nx = d->rip_nx, nz = d->rip_nz;
+  if (!d->shallow_ripples || (!d->river && (!d->floor_depth || d->floor_map_size < 2))) {
+    if (d->rip_depth) cw_free(d->rip_depth);
+    d->rip_depth = NULL;
+    return;
+  }
+  if (!d->rip_depth) d->rip_depth = cw_alloc((size_t)nx*nz*sizeof(float), CW_MEM_RENDER);
+  for (int j = 0; j < nz; j++) {
+    float z = d->ripple_center[1] + ((j+0.5f)/nz-0.5f)*d->rip_az;
+    for (int i = 0; i < nx; i++) {
+      float x = d->ripple_center[0] + ((i+0.5f)/nx-0.5f)*d->rip_ax;
+      float depth = 0;
+      if (d->river) depth = cw__river_aperture(d, x, z);
+      else {
+        float u = x/CW_MAX(0.01f,d->size[0])+0.5f, v = z/CW_MAX(0.01f,d->size[1])+0.5f;
+        if (u >= 0 && u < 1 && v >= 0 && v < 1)
+          depth = d->floor_depth[(int)(v*d->floor_nz)*d->floor_n + (int)(u*d->floor_n)];
+      }
+      int k = j*nx+i;
+      d->rip_depth[k] = depth;
+      if (depth <= 0) d->rip_h[k] = d->rip_v[k] = d->rip_f[k] = 0;
+    }
+  }
+}
+
+/* Symmetric face coefficient for div(g depth grad(height)). The shallower
+ * side controls the face so land and closed obstacles reflect the wave. */
+static float face(float a, float b, float max_speed2) {
+  return fminf(max_speed2, 9.81f*fminf(a,b));
+}
+
 static float step_field(const water3d *d, float *h, float *v, float *f, int nx, int nz, float cell) {
   float dt = (float)cw_fixed_dt();
   /* wave equation: v += K lap(h); damp; h += v. K = (c dt / dx)^2, kept under the stability limit */
@@ -358,6 +472,10 @@ static float step_field(const water3d *d, float *h, float *v, float *f, int nx, 
   float fdecay = 1.0f - d->foam_fade * dt;
   if (fdecay < 0) fdecay = 0;
   float energy = 0;
+  const float *depth = d->rip_depth;
+  float dx = d->rip_ax/nx, dz = d->rip_az/nz;
+  float kx = (dt/dx)*(dt/dx), kz = (dt/dz)*(dt/dz);
+  float max_speed2 = fminf(c*c,0.8f/(kx+kz));
   if (d->foam_spread > 0) {
     /* foam widens as it fades: a wake's trail opens behind a boat. Diffusion, one sweep in a fixed order. */
     float sp = d->foam_spread * dt / cell;
@@ -366,12 +484,21 @@ static float step_field(const water3d *d, float *h, float *v, float *f, int nx, 
     for (int j = 1; j < nz - 1; j++)
       for (int i = 1; i < nx - 1; i++) {
         size_t k = (size_t)j * (size_t)nx + (size_t)i;
+        if (depth && depth[k] <= 0) continue;
         f[k] += kf * (f[k - 1] + f[k + 1] + f[k - (size_t)nx] + f[k + (size_t)nx] - 4.0f * f[k]);
       }
   }
   for (int j = 1; j < nz - 1; j++)
     for (int i = 1; i < nx - 1; i++) {
       size_t k = (size_t)j * (size_t)nx + (size_t)i;
+      if (depth) {
+        float a = depth[k];
+        if (a <= 0) continue;
+        float fx = face(a,depth[k-1],max_speed2)*(h[k-1]-h[k]) + face(a,depth[k+1],max_speed2)*(h[k+1]-h[k]);
+        float fz = face(a,depth[k-nx],max_speed2)*(h[k-nx]-h[k]) + face(a,depth[k+nx],max_speed2)*(h[k+nx]-h[k]);
+        v[k] = (v[k] + kx*fx + kz*fz)*damp;
+        continue;
+      }
       float lap = h[k - 1] + h[k + 1] + h[k - (size_t)nx] + h[k + (size_t)nx] - 4.0f * h[k];
       v[k] = (v[k] + kk * lap) * damp;
     }
@@ -385,6 +512,16 @@ static float step_field(const water3d *d, float *h, float *v, float *f, int nx, 
       if (m < SPONGE) s = m == 0 ? 0.0f : 0.55f + 0.45f * ((float)m / (float)SPONGE);
       h[k] = (h[k] + v[k]) * s;
       v[k] *= s;
+      if (depth && depth[k] > 0) {
+        /* Limit crest-to-trough height to 78% of local depth and turn
+         * excess crest energy into short-lived foam. */
+        float limit = 0.39f*depth[k];
+        if (fabsf(h[k]) > limit) {
+          if (h[k] > 0) f[k] = fmaxf(f[k], d->breaker_foam*fminf(1, (h[k]-limit)/fmaxf(0.001f, limit)));
+          h[k] = CW_CLAMP(h[k],-limit,limit);
+          v[k] *= 0.35f;
+        }
+      }
       f[k] *= fdecay;
       float a = h[k] < 0 ? -h[k] : h[k];
       energy += a + (v[k] < 0 ? -v[k] : v[k]) + f[k];
@@ -457,6 +594,7 @@ void cw__ripples_step(cw_node n, water3d *d, uint32_t tick) {
   }
   if (!d->rip_awake) return;
   float *h = d->rip_h, *v = d->rip_v, *f = d->rip_f;
+  ripple_depths(d);
   float energy = step_field(d, h, v, f, nx, nz, ax / (float)nx);
   /* asleep when the field is flat: the next upload writes the last (empty) frame, then no more */
   if (energy < 1e-6f * (float)(nx * nz)) {

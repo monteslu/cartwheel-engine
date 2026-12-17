@@ -20106,9 +20106,15 @@
      "inline": false
     },
     {
+     "name": "cw_water_river_obstacles",
+     "signature": "bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obstacles, int count)",
+     "doc": "Replace the full obstacle set and reroute discharge immediately. A count\nof zero clears it. Rejects invalid inputs or a fully closed section\nwithout changing the field. Keeps bed geometry and sediment inventory.",
+     "inline": false
+    },
+    {
      "name": "cw_water_river_at",
      "signature": "bool cw_water_river_at(cw_node water, float x, float z, cw_river_sample *out)",
-     "doc": "Sample the current field in world coordinates. False outside or over dry cells.",
+     "doc": "Sample the current field in world coordinates. False outside, over dry\ncells or in fully obstructed cells. Depth always measures to the bed.",
      "inline": false
     },
     {
@@ -20214,6 +20220,18 @@
      "inline": false
     },
     {
+     "name": "cw_water_jet_velocity",
+     "signature": "t3_vec3 cw_water_jet_velocity(const cw_propeller_jet *jet, float x, float z, float depth)",
+     "doc": "Local velocity induced at a world XZ point and depth in metres. Returns\nzero outside the jet or for invalid inputs. Independent of ripple LOD.",
+     "inline": false
+    },
+    {
+     "name": "cw_water_propeller",
+     "signature": "void cw_water_propeller(cw_node water, const cw_propeller_jet *jet, float foam)",
+     "doc": "Apply a propeller's surface displacement and foam (0..1) to the active\nripple grid once per fixed tick. A deeply submerged jet leaves no trail.",
+     "inline": false
+    },
+    {
      "name": "cw_water_collar",
      "signature": "void cw_water_collar(cw_node water, float x, float z, float radius, float vx, float vz, float foam)",
      "doc": "Where something stands through the surface at world (x, z) (a leg, a hull,\na post; radius its half width at the line, metres), moving at (vx, vz) m/s:\ncall once per fixed tick while it does. Writes into the collar layer the collar\nreal water makes there: a thin ring of bubbles hugging its side (about 7 cm\nround a leg, 13 to 20 cm round a hull, wider with speed), faint round a still\nobject (a meniscus), thick round a moving one and thickest ahead of it. foam\n(0..1) is the bubbles' amount. A moving body's bow wave and trough are its\nwake's (cw_water_wake). The ring is drawn on the water beside the\nobject only: over what shows through the surface in front of it the foam\nstands back, so the line stays the water's own transparency. No-op without\nthe collar layer.",
@@ -20267,9 +20285,14 @@
      "decl": "typedef struct cw_river_desc {\n  int nx, nz;\n  const float *depth;\n  float discharge; /* cubic metres per second, zero for standing water */\n  float erosion;   /* bed clock multiplier, zero freezes all sediment */\n  float wind;      /* m/s, zero retains the node's authored waves */\n  float heading;   /* degrees, 0 along X, 90 along Z */\n  float fetch;     /* metres of open water for wind waves, positive with wind */\n} cw_river_desc;"
     },
     {
+     "name": "cw_river_obstacle",
+     "doc": "An elliptical obstruction in Water3D local XZ metres. The yaw rotates\nthe half axes about +Y in radians. Blockage is the fraction of the\nwater column displaced inside its footprint, from 0 to 1.",
+     "decl": "typedef struct cw_river_obstacle {\n  float x, z, half_x, half_z, yaw, blockage;\n} cw_river_obstacle;"
+    },
+    {
      "name": "cw_river_sample",
      "doc": "",
-     "decl": "typedef struct cw_river_sample {\n  float depth, bed_change; /* metres, positive change means deposition */\n  t3_vec3 current;         /* world metres per second, excludes orbital velocity */\n  float suspended[3];     /* equivalent thickness in metres, silt, sand, gravel */\n} cw_river_sample;"
+     "decl": "typedef struct cw_river_sample {\n  float depth, bed_change; /* metres, positive change means deposition */\n  t3_vec3 current;         /* world metres per second, excludes orbital velocity */\n  float suspended[3];     /* equivalent thickness in metres, silt, sand, gravel */\n  float blockage;        /* cell-averaged fractional obstruction */\n} cw_river_sample;"
     },
     {
      "name": "cw_river_stats",
@@ -20285,6 +20308,11 @@
      "name": "cw_water_caustics_info",
      "doc": "The caustics the surface draws on the floor, for a part that draws the same light on what is under the water\n(a hull, legs). tile: the caustic tile, RGBA8, repeating, mipmapped (R the sharp web, G a soft copy, each stored\nas a quarter: multiply by 4); tile_metres: one tile's size; clock: the surface's foam clock (s, mod 1000), which\nscrolls the two copies; strength: the caustics property, 0 under Medium; sun: the world direction toward the\nlight the water takes as its sun. The floor's recipe, at a point P under the surface by depth (m):\n  q = (P.xz + sun.xz / max(sun.y, 0.3) * depth * 0.75) / tile_metres\n  k1 = tile(q + (0.013, 0.007) * clock).rg, k2 = tile(q * 1.31 + (0.41, 0.17) - (0.006, 0.011) * clock).rg\n  soft = smoothstep(0.5, 4, depth), kc = dot(min(k1, k2), (1 - soft, soft)) * 4\n  fade = smoothstep(0.02, 0.5, depth) * exp(-depth * 1.6 / clarity) * smoothstep(0, 0.25, sun.y)\n  light = 1 + strength * fade * (kc * 2.2 - 1)\nFalse (out zeroed) for a node that is not a Water3D or before its first draw made the tile. The texture is the\nwater's: do not release it.",
      "decl": "typedef struct cw_water_caustics_info {\n  struct t3_texture *tile;\n  float tile_metres;\n  float clock;\n  float strength;\n  t3_vec3 sun;\n} cw_water_caustics_info;"
+    },
+    {
+     "name": "cw_propeller_jet",
+     "doc": "Horizontal propeller wash. Position is world XZ, depth below the\nresting surface in metres, radius 0.01..100 m. The velocity is the\nwater jet (opposite thrust), up to 200 m/s. Swirl ranges from -1 to 1.",
+     "decl": "typedef struct cw_propeller_jet {\n  float x, z, depth, radius;\n  float vx, vz, swirl;\n  uint32_t seed; /* surface turbulence only */\n} cw_propeller_jet;"
     },
     {
      "name": "cw_water_stats",

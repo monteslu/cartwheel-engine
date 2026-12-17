@@ -89,6 +89,138 @@ static void test_cost(void) {
   CHECK(1);
 }
 
+static void test_shallows(void) {
+  cw_scene_register_builtin_types();
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Shallows");
+  cw_node_add_child(cw_tree_root(t), n);
+  cw_node_set(n, "size", cw_val_vec2(12, 8));
+  cw_node_set(n, "ripple_cells", cw_val_int(96));
+  cw_node_set(n, "shallow_ripples", cw_val_bool(true));
+  cw_node_set(n, "breaker_foam", cw_val_float(1));
+  cw_node_set(n, "ripple_speed", cw_val_float(10));
+  float h[8*12];
+  for (int i = 0; i < 96; i++) h[i] = i%12 == 6 ? 0 : i%12 < 6 ? 0.25f : 2;
+  cw_river_desc river = {.nx=12,.nz=8,.depth=h};
+  CHECK(cw_water_set_river(n, &river));
+  cw_tree_fixed_update(t, 1.0/60);
+  water3d *d = cw__water_data(n);
+  CHECK(d && d->rip_h);
+  if (d && d->rip_h) {
+    int nx = d->rip_nx, nz = d->rip_nz;
+    int k = nx*(nz/2)+nx/3;
+    d->rip_h[k] = 0.5f;
+    d->rip_awake = true;
+    cw_tree_fixed_update(t, 1.0/60);
+    CHECK(d->rip_depth && d->rip_depth[k] == 0.25f);
+    CHECK(d->rip_h[k] <= 0.098f && d->rip_f[k] > 0.5f);
+    float peak = 0;
+    for (int i = 0; i < 120; i++) {
+      cw_tree_fixed_update(t, 1.0/60);
+      for (int z = 0; z < nz; z++) for (int x = nx/2; x < nx; x++)
+        peak = fmaxf(peak, fabsf(d->rip_h[z*nx+x]) + d->rip_f[z*nx+x]);
+    }
+    CHECK(peak == 0);
+    cw_node_set(n, "shallow_ripples", cw_val_bool(false));
+    cw_water_splash(n,0,0,0.4f,0.03f,0);
+    cw_tree_fixed_update(t, 1.0/60);
+    CHECK(!d->rip_depth);
+    CHECK(fabsf(cw_water_ripple_at(n,0,0)) > 0.001f);
+    uint32_t bits = cw_water_ripple_hash(n);
+    FOLD(bits);
+  }
+  cw_tree_free(t);
+}
+
+static void test_propeller(void) {
+  cw_propeller_jet j = {0,0,0.2f,0.5f,0,8,0.75f,123};
+  t3_vec3 v = cw_water_jet_velocity(&j, 0, 0, 0.2f);
+  CHECK(v.x == 0 && v.y == 0 && v.z == 8);
+  CHECK(cw_water_jet_velocity(&j, 0, -1, 0.2f).z == 0);
+  CHECK(cw_water_jet_velocity(&j, 0, 12, 0.2f).z == 0);
+  CHECK(cw_water_jet_velocity(&j, 0, 2, 0.2f).z > cw_water_jet_velocity(&j, 0, 4, 0.2f).z);
+  t3_vec3 a = cw_water_jet_velocity(&j, 0.25f, 1, 0.2f);
+  t3_vec3 b = cw_water_jet_velocity(&j, -0.25f, 1, 0.2f);
+  CHECK(a.y == -b.y && a.y < 0 && a.z == b.z);
+  FOLD(a.y);
+  cw_scene_register_builtin_types();
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Wash");
+  cw_node_add_child(cw_tree_root(t), n);
+  cw_node_set(n, "size", cw_val_vec2(16, 16));
+  cw_node_set(n, "ripple_cells", cw_val_int(96));
+  cw_tree_fixed_update(t, 1.0/60);
+  water3d *d = cw__water_data(n);
+  CHECK(d && d->rip_h);
+  if (d && d->rip_h) {
+    uint32_t start = cw_water_ripple_hash(n);
+    j.depth = 10;
+    cw_water_propeller(n, &j, 1);
+    CHECK(cw_water_ripple_hash(n) == start);
+    j.depth = 0.2f;
+    cw_water_propeller(n, &j, 1);
+    uint32_t changed = cw_water_ripple_hash(n);
+    CHECK(changed != start);
+    FOLD(changed);
+    double net = 0, mass = 0;
+    for (int i = 0; i < d->rip_nx*d->rip_nz; i++) {
+      net += d->rip_h[i];
+      mass += fabs(d->rip_h[i]);
+    }
+    CHECK(fabs(net) < 1e-6 && mass > 0.01);
+    j.vx = NAN;
+    cw_water_propeller(n, &j, 1);
+    CHECK(cw_water_ripple_hash(n) == changed);
+  }
+  cw_tree_free(t);
+}
+
+static void test_obstacles(void) {
+  cw_scene_register_builtin_types();
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Moving");
+  cw_node_add_child(cw_tree_root(t), n);
+  cw_node_set(n, "size", cw_val_vec2(12, 32));
+  float depth[32*12];
+  for (int i = 0; i < 32*12; i++) depth[i] = 2;
+  cw_river_desc desc = { .nx=12, .nz=32, .depth=depth, .discharge=24, .erosion=2 };
+  CHECK(cw_water_set_river(n, &desc));
+  cw_river_stats start, blocked, end;
+  cw_river_sample p;
+  CHECK(cw_water_river_stats(n, &start));
+  cw_river_obstacle a = { 0.5f, 0.5f, 0.59f, 0.59f, 0, 1 };
+  cw_river_obstacle b = { -3.5f, 0.5f, 0.59f, 0.59f, 0, 0.5f };
+  CHECK(cw_water_river_obstacles(n, (cw_river_obstacle[]){a,b}, 2));
+  CHECK(!cw_water_river_at(n, 0.5f, 0.5f, &p));
+  CHECK(cw_water_river_at(n, 0.5f, 1.5f, &p) && p.current.z < 0);
+  CHECK(cw_water_river_at(n, -3.5f, 0.5f, &p) && p.blockage == 0.5f && p.depth == 2 && p.bed_change == 0);
+  CHECK(p.current.z < 1 && p.current.z > 0);
+  CHECK(cw_water_river_at(n, 2.5f, 0.5f, &p) && p.current.z > 1);
+  CHECK(cw_water_river_stats(n, &blocked));
+  CHECK(blocked.max_flux_error < 1e-4f && blocked.hash != start.hash);
+  FOLD(blocked.hash);
+  CHECK(cw_water_river_obstacles(n, (cw_river_obstacle[]){b,a,b}, 3));
+  cw_river_obstacle dam = {0,0,100,100,0,1};
+  CHECK(!cw_water_river_obstacles(n, &dam, 1));
+  dam.half_x = NAN;
+  CHECK(!cw_water_river_obstacles(n, &dam, 1));
+  CHECK(!cw_water_river_obstacles(n, NULL, 1));
+  CHECK(cw_water_river_stats(n, &end) && end.hash == blocked.hash);
+  CHECK(cw_water_river_obstacles(n, NULL, 0));
+  CHECK(cw_water_river_stats(n, &end) && end.hash == start.hash);
+  for (int i = 0; i < 120; i++) {
+    cw_river_obstacle hull = { cw_sin(i*0.15f)*4, i*0.2f-12, 1.4f, 0.72f, i*0.06f, 1 };
+    CHECK(cw_water_river_obstacles(n, &hull, 1));
+    cw_tree_fixed_update(t, 0.125);
+    CHECK(cw_water_river_stats(n, &end) && end.max_flux_error < 1e-4f);
+    FOLD(end.hash);
+  }
+  CHECK(end.steps == 120);
+  for (int k = 0; k < 3; k++)
+    CHECK(fabs(end.bed[k] + end.suspended[k] + end.exported[k] - start.bed[k]) < 1e-7);
+  cw_tree_free(t);
+}
+
 static void test_river(void) {
   cw_scene_register_builtin_types();
   cw_tree *t = cw_tree_new();
@@ -231,4 +363,4 @@ static void test_ocean(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("water", { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
+CW_TEST_SUITE("water", { "shallows", test_shallows }, { "propeller", test_propeller }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })

@@ -33,7 +33,16 @@ static cw_node node(const char *path) {
   return cw_node_get(cw_tree_root(cw_scene_app_tree()), p);
 }
 
+static bool powered;
+static void propeller(int argc, const char **argv, cw_reply *r) {
+  (void)argc;
+  (void)argv;
+  powered = !powered;
+  cw_reply_printf(r, "%s", powered ? "on" : "off");
+}
+
 static void init(void *u) {
+  cw_debug_command("propeller", "propeller: toggle the motor wash behind the boat", propeller);
   (void)u;
   cw_debug_u32("tick", &tick);
   cw_debug_u32("rip.hash", &rip_hash);
@@ -69,6 +78,11 @@ static void update(void *u, double dt) {
     t3_vec3 v = cw_body3d_velocity(boat);
     const float speed = 4.5f;
     cw_body3d_set_velocity(boat, (t3_vec3){ -cw_sin(a) * speed, v.y, cw_cos(a) * speed });
+    if (powered) {
+      float ux = -cw_sin(a), uz = cw_cos(a);
+      cw_propeller_jet jet = {x.p.x-ux*2, x.p.z-uz*2, 0.24f, 0.42f, -ux*9, -uz*9, 0.7f, 23};
+      cw_water_propeller(water, &jet, 0.9f);
+    }
     boat_pos[0] = x.p.x, boat_pos[1] = x.p.z;
   }
   /* a splash by hand, then the crates are let go by gravity alone */

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [moving river obstacles](docs/guides/water.md#moving-river-obstacles) with immediate flow updates that preserve sediment inventories. Try `driftwood` in River Canyon.
+- Added optional [depth-aware ripples and breaker foam](docs/guides/water.md#shallow-ripples-and-breakers) on rivers and baked beaches. The `breakers` command in water_shore shows the effect.
+- Added [propeller wash](docs/guides/water.md#propeller-wash) with a gameplay velocity query and a separate conservative ripple impulse. Try `propeller` in water_ripples.
+
 ## v0.177.0 (2026-12-17)
 
 - Added [volumetric clouds](docs/guides/rendering-3d.md#volumetric-clouds) with wind-aware temporal reprojection, directional self-shadowing and projected shadows on opaque terrain. Try `clouds` in the fog valley sample.
