@@ -17,6 +17,52 @@ for(let i=0;i<rgba.length;i+=4) {
 assert.equal(localizedRepetition(image,box),null);
 const dir=mkdtempSync(join(tmpdir(),'cw-windows-'));
 try {
+  // Put a weak drifting overlay on high-contrast stationary texture.
+  // Neither individual image has a strong correlation peak.
+  const motionFrames=[];
+  for(const frame of [10,14]) {
+    const pixels=Buffer.from(rgba);
+    for(let y=800;y<1056;y++) for(let x=1632;x<1888;x++) {
+      const i=(y*w+x)*4;
+      const offset=rgba[(y*w+(x+frame)%37)*4]%31-15;
+      pixels[i]=Math.max(0,Math.min(255,pixels[i]+offset));
+    }
+    const actual='drift-'+frame+'.png';
+    writePng(join(dir,actual),w,h,pixels);
+    motionFrames.push({frame,actual});
+  }
+  function scan(frames,options={}) {
+    const file=join(dir,'motion.json');
+    writeFileSync(file,JSON.stringify({version:1,motionTiling:true,regions:[{name:'foam',box}],frames,...options}));
+    const result=spawnSync(process.execPath,[resolve('tools/cw.mjs'),'visual',file],{encoding:'utf8',timeout:60000});
+    const report=JSON.parse(result.stdout);
+    assert.equal(result.status,report.ok?0:1,result.stderr);
+    return report;
+  }
+  const drift=scan(motionFrames,{tiling:true});
+  assert.deepEqual(drift.issues.map(i=>i.issue),['possible moving tiling']);
+  const {from,peak}=drift.frames[1].regions[0].motionRepetition;
+  assert.equal(from,10);
+  assert.deepEqual(peak.box,[1632,800,256,256]);
+  assert.deepEqual([peak.dx,peak.dy],[37,0]);
+  assert(peak.score>.9);
+  const [first,last]=motionFrames;
+  const cut={...last,cut:true};
+  assert.equal(scan([first,cut]).code,'MISSING_MOTION_PAIR');
+  assert.equal(scan([first],{motionTiling:'yes'}).code,'INVALID_PLAN');
+  const still=scan([first,cut,{...last,frame:15}]);
+  assert(still.ok);
+  assert.equal(still.frames[1].regions[0].motionRepetition,undefined);
+  assert.deepEqual(still.frames[2].regions[0].motionRepetition,{from:14,peak:null});
+  // The raster staircase of a translating silhouette repeats every
+  // (19, 2) pixels. Its energy lies on one edge, unlike a tiled surface.
+  function slope(offset) {
+    const rgba=Buffer.alloc(256*256*4);
+    for(let y=0;y<256;y++) for(let x=0;x<256;x++)
+      rgba[4*(y*256+x)]=y<=100+offset+x*2/19?220:20;
+    return {w:256,h:256,rgba};
+  }
+  assert.equal(localizedRepetition(slope(4),[0,0,256,256],slope(0)),null);
   const frames=[];
   for(let frame=0;frame<2;frame++) {
     const left=1632,top=800;
@@ -43,5 +89,5 @@ try {
     assert.equal(peak.dx,37);
     assert(peak.score>.9);
   }
-  console.log('ok   off-center texture repetition across two 1080p frames');
+  console.log('ok   off-center static and moving texture repetition, camera cuts and stills at 1080p');
 } finally { rmSync(dir,{recursive:true,force:true}); }

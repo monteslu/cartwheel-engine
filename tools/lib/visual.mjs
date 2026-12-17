@@ -117,7 +117,9 @@ export function audit(file) {
   const plan=read(file);
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
+  check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
+  let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
     const frame=pair?.frame;
@@ -129,7 +131,7 @@ export function audit(file) {
     const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
     const labelRows=labels!==undefined || expected!==undefined ?
       auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues) : undefined;
-    const onlyLabels=!b && !plan.tiling && labelRows && (labels?.length || expected?.length);
+    const onlyLabels=!b && !plan.tiling && !plan.motionTiling && labelRows && (labels?.length || expected?.length);
     const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
     check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
     const results=[],names=new Set();
@@ -140,15 +142,26 @@ export function audit(file) {
         box[0]+box[2]<=a.w && box[1]+box[3]<=a.h,'Invalid or duplicate region','INVALID_REGION',{frame,name});
       names.add(name);
       const tiling=region.tiling===undefined ? plan.tiling??false : region.tiling;
-      check(typeof tiling==='boolean' && (!tiling || Math.min(box[2],box[3])>=24),
+      const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
+      check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
-      check(b || tiling,'Reference required unless checking tiling','MISSING_REFERENCE',{frame,name});
+      check(b || tiling || motion,'Reference required unless checking tiling','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);
         if(peak?.score>=.4) flag('possible tiling',peak.score,.4);
+      }
+      if(motion) {
+        needsMotion=true;
+        if(prev && !pair.cut) {
+          check(prev.a.w===a.w && prev.a.h===a.h,'Motion tiling requires matching resolutions or a cut','RESOLUTION',{frame,name});
+          const peak=localizedRepetition(a,box,prev.a);
+          result.motionRepetition={from:prev.frame,peak};
+          checkedMotion=true;
+          if(peak?.score>=.4) flag('possible moving tiling',peak.score,.4);
+        }
       }
       if(!b) continue;
       const reference=result.reference=measure(b,box);
@@ -167,6 +180,7 @@ export function audit(file) {
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
   }
+  check(!needsMotion || checkedMotion,'Motion tiling needs two frames without a cut between them','MISSING_MOTION_PAIR');
   check(!issues.length,'Visual checks failed','VISUAL_REGRESSION',{issues,frames});
   return {issues,frames};
 }

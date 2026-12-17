@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Moving texture checks.** `cw visual` can scan changes between captures for repeating effects with `motionTiling`. It reports both ticks, the affected pixel box and the offset between repeats. Mark camera cuts to keep sequences separate.
 - **Race trials.** Check headless and rendered finish orders, compare all eight drivers tick by tick and test a submitted regression check by holding each driver on the grid with `tools/agent-race.mjs`.
 - **Double jump trials.** Compare Cartwheel Engine and Godot movement with individual jump inputs removed, retry while airborne and check the first jump after landing with `tools/agent-jump.mjs`.
 - **Seeded pickup trials.** Grade Cartwheel Engine and Godot submissions with `tools/agent-pickups.mjs`. Replay both seeds twice, verify movement and scoring every tick, and test the last active tick and first expired tick independently.

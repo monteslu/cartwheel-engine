@@ -39,7 +39,10 @@ function candidates(detail,width,height) {
   return peaks.sort((a,b)=>b.energy-a.energy).slice(0,32);
 }
 
-export function repetition({w,rgba},[x0,y0,width,height]) {
+// A signed difference removes static clutter. Subtract before channel
+// selection and clipping, otherwise the background can mask a moving layer.
+export function repetition({w,rgba},[x0,y0,width,height],previous) {
+  const before=previous?.rgba;
   const detail=new Float32Array(width*height);
   // Preserve isoluminant patterns by taking the strongest signed RGB
   // response. Cap saturated edges so a single outline cannot dominate.
@@ -47,10 +50,33 @@ export function repetition({w,rgba},[x0,y0,width,height]) {
     const i=((y+y0)*w+x+x0)*4;
     let strongest=0;
     for (let j=i;j<i+3;j++) {
-      const a=rgba[j]-.25*(rgba[j-8]+rgba[j+8]+rgba[j-8*w]+rgba[j+8*w]);
+      let a=rgba[j]-.25*(rgba[j-8]+rgba[j+8]+rgba[j-8*w]+rgba[j+8*w]);
+      if (before) a-=before[j]-.25*(before[j-8]+before[j+8]+before[j-8*w]+before[j+8*w]);
       if (Math.abs(a)>Math.abs(strongest)) strongest=a;
     }
     detail[y*width+x]=Math.max(-32,Math.min(32,strongest));
+  }
+  // A moving, rasterized slope repeats its staircase at a precise offset.
+  // Inspect the distribution of matching detail perpendicular to the peak.
+  // A single narrow edge should not count as a repeating surface.
+  function concentrated(dx,dy) {
+    const length=Math.hypot(dx,dy), bins=new Float64Array(width+height+2);
+    const offset=Math.max(dx,0)*height/length;
+    let total=0;
+    for(let y=0;y<height-dy;y++) for(let x=Math.max(0,-dx);x<width-Math.max(0,dx);x++) {
+      const i=y*width+x;
+      const energy=detail[i]*detail[i+dy*width+dx];
+      if(energy<=0) continue;
+      bins[Math.floor(offset+(x*dy-y*dx)/length)]+=energy;
+      total+=energy;
+    }
+    const span=Math.min(12,Math.floor(Math.min(width,height)/4));
+    let band=0;
+    for(let i=0;i<bins.length;i++) {
+      band+=bins[i]-(i>=span?bins[i-span]:0);
+      if(band>.8*total) return true;
+    }
+    return false;
   }
   function correlation(dx,dy) {
     const ww=width-Math.abs(dx),hh=height-Math.abs(dy);
@@ -80,15 +106,15 @@ export function repetition({w,rgba},[x0,y0,width,height]) {
     const delta=Math.min(.25,8/Math.hypot(dx,dy));
     const d=Math.round(dx*delta),e=Math.round(dy*delta);
     const contrast=once-.5*(correlation(dx-d,dy-e)+correlation(dx+d,dy+e));
-    if (contrast>.16) best={dx,dy,score,once,twice,contrast};
+    if (contrast>.16 && !(before && concentrated(dx,dy))) best={dx,dy,score,once,twice,contrast};
   }
   return best;
 }
 
 // A repeating patch can be outside the central FFT or too small to
 // correlate across the entire image. Test overlapping windows at 1:1.
-export function localizedRepetition(image,box) {
-  let best=repetition(image,box);
+export function localizedRepetition(image,box,previous) {
+  let best=repetition(image,box,previous);
   if(best) best={...best,box};
   const [left,top,width,height]=box;
   if(best?.score>=.4 || Math.max(width,height)<=256) return best;
@@ -100,7 +126,7 @@ export function localizedRepetition(image,box) {
   const xs=starts(width),ys=starts(height);
   for(const y of ys) for(const x of xs) {
     const window=[left+x,top+y,Math.min(width,256),Math.min(height,256)];
-    const peak=repetition(image,window);
+    const peak=repetition(image,window,previous);
     if(peak && (!best || peak.score>best.score)) best={...peak,box:window};
   }
   return best;

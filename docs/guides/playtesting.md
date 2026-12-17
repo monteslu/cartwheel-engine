@@ -902,7 +902,7 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 ```json
 {
   "version": 1,
-  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true}],
+  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true}],
   "frames": [
     {"frame": 60, "actual": "river-60.png"},
     {"frame": 61, "actual": "river-61.png"}
@@ -912,8 +912,25 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 
 Set `tiling` on the manifest for a whole-screen scan or on individual
 regions at least 24 pixels per side. You can omit the reference when all
-regions check tiling. With a reference, even a pattern shared by both
-images can fail. Motion comparisons require references for both frames.
+regions check static or moving patterns. With a reference, even a pattern
+shared by both images can fail. Ghosting and popping checks still require
+references for both frames.
+
+Set `motionTiling` on the manifest or on a region to check for a repeating
+layer hidden by stationary detail. This scan subtracts signed RGB detail
+between successive actual captures before measuring repetition. Use both
+checks together because purely static patterns disappear in the difference.
+For each camera angle, record adjacent ticks and a few wider intervals.
+Start a new sequence with `"cut": true` on its first frame. Within a
+sequence, keep the resolution fixed. At least one pair must remain.
+
+Inspect `regions[].motionRepetition.from` for the earlier tick and
+`motionRepetition.peak` for the repeated offset and affected box. The
+offset describes the spacing of copies within the changed pixels. It does
+not measure camera velocity. A moving sloped edge can produce periodic
+stair steps. The motion scan discounts matches with over 80% of their
+positive correlation in a single narrow band parallel to the offset
+(at most 12 pixels wide). Check thin trails manually.
 
 Inspect `regions[].repetition` for the displacement in pixels (`dx`, `dy`,
 positive right and down). The scan looks for sharp peaks in RGB detail,
@@ -927,6 +944,12 @@ up to 256 × 256 pixels across the region at native resolution. Inspect
 coordinates `[left, top, width, height]`. Perspective, sparse details and
 changing wave shapes can hide repeats. Review the sequence in motion and
 use smaller boxes around suspect areas.
+
+To repeat the ocean check on a graphics host, build the native
+`water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
+ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
+checks for frozen frames and runs both scans at 1920 × 1080. Review the
+six sequences with their plans and reports under `out/gate/water-motion/`.
 
 ## Compare build performance
 
