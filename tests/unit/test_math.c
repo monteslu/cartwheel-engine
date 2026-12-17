@@ -1,3 +1,4 @@
+#include "cartwheel/environment.h"
 #include "cartwheel/math.h"
 #include "test.h"
 
@@ -62,4 +63,28 @@ static void test_misc(void) {
   CHECK(fabsf(cw_acos(0) - CW_PI / 2) < 1e-6f);
 }
 
-CW_TEST_SUITE("math", { "trig", test_trig }, { "exp_log", test_exp_log }, { "misc", test_misc })
+static void test_ephemeris(void) {
+  cw_sky_bodies june = cw_sky_ephemeris(8937, 12, 40, 0, 0);
+  cw_sky_bodies dec = cw_sky_ephemeris(9121, 12, 40, 0, 0);
+  CHECK(fabsf(cw_asin(june.sun.y) * 180 / CW_PI - 73.44f) < 0.1f);
+  CHECK(fabsf(cw_asin(dec.sun.y) * 180 / CW_PI - 26.56f) < 0.1f);
+  /* Dallas near totality, then a full moon over Greenwich. */
+  cw_sky_bodies eclipse = cw_sky_ephemeris(8864, 18.7, 32.78f, -96.8f, 0);
+  CHECK(eclipse.sun.y > 0.9f && eclipse.illuminated < 0.00002f);
+  cw_sky_bodies full = cw_sky_ephemeris(8879, 24, 51.48f, 0, 0);
+  CHECK(full.illuminated > 0.995f && full.moon.y > 0.3f && full.sun.y < 0);
+  cw_sky_bodies rotated = cw_sky_ephemeris(8880, 0, 51.48f, 0, 90);
+  CHECK(fabsf(full.moon.z - rotated.moon.x) < 1e-5f);
+  CHECK(fabsf(full.moon.x + rotated.moon.z) < 1e-5f);
+  for (int i = -36500; i <= 36500; i += 73) {
+    cw_sky_bodies b = cw_sky_ephemeris(i, 6.25, i < 0 ? -90 : 90, 180, 0);
+    CHECK(fabsf(t3_vec3_length_sq(b.moon) - 1) < 1e-5f);
+    CHECK(fabsf(t3_vec3_length_sq(b.sun) - 1) < 1e-5f);
+    CHECK(b.illuminated >= 0 && b.illuminated <= 1);
+    FOLD(b.sun.y);
+    FOLD(b.moon.y);
+    FOLD(b.illuminated);
+  }
+}
+
+CW_TEST_SUITE("math", { "ephemeris", test_ephemeris }, { "trig", test_trig }, { "exp_log", test_exp_log }, { "misc", test_misc })

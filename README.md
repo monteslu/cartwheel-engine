@@ -166,7 +166,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - Global illumination with reflection probes,
   [room-sized bounce light grids](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
   and screen-space reflections and bounce light.
-- Volumetric fog and light shafts, height fog, sky, post effects, GPU
+- Volumetric fog and light shafts, height fog, [date-driven sun and moon](docs/guides/rendering-3d.md#date-driven-sun-and-moon), post effects, GPU
   particles, decals on surfaces and meshes.
 - Terrain (CDLOD, splat layers, [GPU foliage placement](docs/guides/terrain.md#webgpu-placement), collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
   reflection, refraction and floating bodies, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),

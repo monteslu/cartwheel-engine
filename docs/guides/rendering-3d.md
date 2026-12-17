@@ -656,6 +656,36 @@ A deterministic run starts at High whatever the save holds, with Auto off, so ev
 - **ProceduralSky** ray-marches single scattering (Rayleigh and Mie) into a cube map on the GPU. The sun's position comes from `time_of_day`, `latitude` and `declination`; `day_speed` runs the day cycle on the fixed tick. It drives a DirectionalLight3D (`sun`): direction, colour (reddened at sunset) and energy (zero below the horizon). The cube is the background and, PMREM-filtered, the image-based light for Standard materials. It is re-rendered only when the sun moves more than `env_update_angle`.
 - **HeightFog** is exponential height fog integrated in closed form along each view ray, in the EFFECTS phase. It can take its colour from the sky's horizon and adds a glow toward the sun.
 
+### Date-driven sun and moon
+
+By default, `ProceduralSky` uses local solar time and a chosen declination. For a place and date, turn on `astronomical`. Set `utc_day` to the number of days since 2000-01-01 and `time_of_day` to fractional UTC hours. A negative day represents an earlier date. Positive or negative `day_speed` carries the date across midnight on the fixed tick.
+
+For Greenwich near the full moon of April 2024, add this sky and two separate lights under the same parent.
+
+```ini
+[node name="Sky" parent="." type="ProceduralSky"]
+astronomical = true
+utc_day = 8879
+time_of_day = 23.8
+day_speed = 1
+latitude = 51.48
+longitude = 0
+sun = "../Sun"
+moon = "../Moon"
+moon_energy = 0.5
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+
+[node name="Moon" parent="." type="DirectionalLight3D"]
+energy = 0
+```
+
+Longitude increases eastward. With `north = 0`, east is +X and north is −Z. The moon light fades at the horizon and scales with the illuminated fraction. Tune `moon_energy` to the exposure of your scene. The visible disk uses its own exposure and the direction of sunlight for the terminator. Disable `moon_disk` to keep just the lighting. Clear the `moon` path to draw only the disk without driving a light.
+
+In `sky_day`, send the debug command `observe` to run this midnight crossing. Query `environment` for `utc_day`, `sun`, `moon`, `illuminated` and the two light energies. Gameplay can call `cw_sky_ephemeris` without a renderer or a system clock. The model approximates geometric directions around 1900–2100, including lunar parallax on a spherical Earth. It omits refraction and eclipse shadows. The calculations use [USNO solar coordinates](https://aa.usno.navy.mil/faq/sun_approx), [sidereal time](https://aa.usno.navy.mil/faq/GAST) and [Schlyter’s lunar elements and corrections](https://stjarnhimlen.se/comp/ppcomp.html).
+
+### Sky and fog in the showcase
+
 The showcase's environment is all scene-file properties:
 
 @include samples/showcase/assets/main.cwscene#Env..Fog

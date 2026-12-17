@@ -164,6 +164,7 @@ static const char SUN_FS[] =
     "uniform mat4 u_inv_view_proj;\n"
     "uniform vec3 u_sun;\n"
     "uniform vec4 u_disk; /* cos(radius), cos(inner), radiance scale, 0 */\n"
+    "uniform vec3 u_light;\n"
     "uniform vec3 u_color;\n"
     "uniform vec4 u_view; /* the view's rectangle in uv (one-pass split screen; 0, 0, 1, 1 otherwise) */\n"
     "out vec4 o;\n"
@@ -177,6 +178,11 @@ static const char SUN_FS[] =
     "\tfloat edge = smoothstep( u_disk.x, u_disk.y, c );\n"
     /* at the far plane: the depth test passes only where nothing was drawn */
     "\tgl_FragDepth = 1.0;\n"
+    "  if (u_disk.w > 0.0) {\n"
+    "    vec3 xy = (dir - c * u_sun) * u_disk.w;\n"
+    "    vec3 normal = xy - u_sun * sqrt(max(0.0, 1.0 - dot(xy, xy)));\n"
+    "    edge *= max(0.0, dot(normal, u_light)) * step(0.0, dir.y);\n"
+    "  }\n"
     "\to = vec4( u_color * u_disk.z * edge, 0.0 );\n"
     "}\n";
 
@@ -184,6 +190,10 @@ static const char SUN_FS[] =
 
 typedef struct sky_node {
   float time_of_day, day_speed, latitude, declination, north;
+  bool astronomical, moon_disk;
+  int utc_day;
+  float longitude, moon_energy;
+  const char *moon;
   const char *sun;          /* path to the DirectionalLight3D it drives */
   float sun_energy, sky_energy, rayleigh, mie, mie_g;
   float sun_size, sun_disk_intensity;
@@ -202,6 +212,8 @@ typedef struct sky_rt {
   sky_node params;          /* this frame's, from the node */
   bool present;             /* a ProceduralSky rendered this frame */
   t3_vec3 sun;              /* toward the sun */
+  t3_vec3 moon;
+  float moon_illuminated, moon_light;
   t3_color sun_color;       /* transmittance */
   float sun_light;          /* energy given to the driven light */
   t3_color horizon;
@@ -247,7 +259,9 @@ static bool sky_sun_active(const cw_pass_ctx *ctx, void *user) {
   (void)ctx;
   sky_rt *s = user;
   /* (backdrops covering the background hide its sun disk with it: cartwheel/backdrop.h) */
-  return s->present && s->params.sun_disk && s->params.background && s->sun.y > -0.02f && cw__backdrop_bg_weight(ctx->pipeline) > 0;
+  bool visible = (s->params.sun_disk && s->sun.y > -0.02f) ||
+                 (s->params.astronomical && s->params.moon_disk && s->moon.y > -0.005f);
+  return s->present && visible && s->params.background && cw__backdrop_bg_weight(ctx->pipeline) > 0;
 }
 static bool sky_env_active(const cw_pass_ctx *ctx, void *user) {
   (void)ctx;
@@ -280,6 +294,11 @@ void cw_sky_get_state(cw_tree *t, cw_sky_state *out) {
   out->sun_energy = s->sun_light;
   out->horizon = s->horizon;
   out->cube_updates = s->updates;
+  out->astronomical = s->params.astronomical;
+  out->utc_day = s->params.utc_day;
+  out->moon_direction = s->moon;
+  out->moon_illuminated = s->moon_illuminated;
+  out->moon_energy = s->moon_light;
 }
 
 bool cw__sky_env(cw_tree *t, t3_texture **env, t3_vec3 *sun, t3_color *sun_color, t3_color *horizon) {
@@ -310,7 +329,9 @@ static void sky_init(cw_node n, void *data) {
   k->time_of_day = 10;
   k->latitude = 35;
   k->declination = 10;
-  k->sun = cw_intern("");
+  k->sun = k->moon = cw_intern("");
+  k->moon_energy = 0.08f;
+  k->moon_disk = true;
   k->sun_energy = 4;
   k->sky_energy = 1;
   k->rayleigh = 1;
@@ -330,8 +351,14 @@ static void sky_fixed(cw_node n, void *data, double dt) {
   sky_node *k = data;
   if (k->day_speed == 0) return;
   k->time_of_day += (float)(k->day_speed * dt);
-  while (k->time_of_day >= 24) k->time_of_day -= 24;
-  while (k->time_of_day < 0) k->time_of_day += 24;
+  while (k->time_of_day >= 24) {
+    k->time_of_day -= 24;
+    if (k->astronomical && k->utc_day < INT32_MAX) k->utc_day++;
+  }
+  while (k->time_of_day < 0) {
+    k->time_of_day += 24;
+    if (k->astronomical && k->utc_day > INT32_MIN) k->utc_day--;
+  }
 }
 
 /* toward the sun, world space: +X east, -Z north, +Y up */
@@ -358,7 +385,27 @@ static void sky_pre_render(cw_node n, void *data, double alpha) {
   sky_rt *s = sky_of(t);
   s->params = *k;
   s->present = true;
-  s->sun = sun_direction(k);
+  cw_sky_bodies bodies = {0};
+  if (k->astronomical)
+    bodies = cw_sky_ephemeris(k->utc_day, k->time_of_day, k->latitude, k->longitude, k->north);
+  else
+    bodies.sun = sun_direction(k);
+  s->sun = bodies.sun;
+  s->moon = bodies.moon;
+  s->moon_illuminated = bodies.illuminated;
+  s->moon_light = k->moon_energy * bodies.illuminated * cw_smoothstep(-0.005f, 0.005f, bodies.moon.y);
+  if (k->moon && *k->moon) {
+    cw_node l = cw_node_get(n, k->moon);
+    if (cw_node_is(l, "DirectionalLight3D")) {
+      if (k->astronomical) {
+        t3_vec3 up = fabsf(s->moon.y) > 0.999f ? (t3_vec3){ 0, 0, 1 } : (t3_vec3){ 0, 1, 0 };
+        cw_node3d_look_at(l, t3_vec3_sub(cw_node3d_position(l), s->moon), up);
+        t3_color c = cw_sky_transmittance(s->moon, k->rayleigh, k->mie);
+        cw_node_set(l, "color", cw_val_color(c.r, c.g, c.b, 1));
+      }
+      cw_node_set(l, "energy", cw_val_float(s->moon_light));
+    }
+  }
   k->elevation = asinf(CW_CLAMP(s->sun.y, -1.0f, 1.0f)) * 57.2957795f;
   s->sun_color = cw_sky_transmittance(s->sun, k->rayleigh, k->mie);
   /* the disk sinks below the horizon over its own diameter */
@@ -412,8 +459,15 @@ static void elev_get(cw_node n, void *data, cw_value *o) {
     .size = (int)sizeof(bool), .doc = docs }
 
 static const cw_prop sky_props[] = {
-  SF(time_of_day, 0, 24, "Local solar time, hours (12 = noon)."),
+  SF(time_of_day, 0, 24, "Hours of local solar time, or UTC in astronomical mode."),
   SF(day_speed, -24, 24, "Hours of the day per second of game time (the day / night cycle; 0 = still)."),
+  SB(astronomical, "Use UTC date, latitude and longitude to drive the sun and moon. Overrides declination."),
+  { .name = "utc_day", .type = CW_T_INT, .flags = CW_PROP_DEFAULT, .offset = (int)offsetof(sky_node, utc_day),
+    .size = (int)sizeof(int), .min = -36524, .max = 36889, .doc = "Days since 2000-01-01 UTC." },
+  SF(longitude, -180, 180, "Degrees east of Greenwich."),
+  CW_PROP_FIELD(sky_node, moon, CW_T_STRING, CW_PROP_DEFAULT, "Path to a separate DirectionalLight3D for astronomical moonlight."),
+  SB(moon_disk, "Draw the illuminated part of the moon in astronomical mode."),
+  SF(moon_energy, 0, 1e6, "Full moon light energy before atmospheric attenuation."),
   SF(latitude, -90, 90, "Degrees north."),
   SF(declination, -23.44, 23.44, "The sun's declination in degrees (the season: +23.44 June solstice, -23.44 December)."),
   SF(north, -360, 360, "Where north is: degrees clockwise (seen from above) from -Z."),
@@ -597,7 +651,7 @@ static void pass_sky_env(cw_pass_ctx *ctx, void *user) {
 }
 
 #if CW_WGPU
-static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s);
+static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s, bool moon, t3_vec3 axis, t3_color color, float r, float scale);
 #endif
 
 #ifndef GL_VIEWPORT
@@ -643,24 +697,25 @@ static void sun_px_box(const float box[4], int w, int h, bool top_down, int out[
   out[0] = x0, out[1] = y0, out[2] = x1 - x0, out[3] = y1 - y0;
 }
 
-static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
-  sky_rt *s = user;
+static void draw_disk(cw_pass_ctx *ctx, sky_rt *s, bool moon) {
+  const sky_node *k = &s->params;
+  t3_vec3 axis = moon ? s->moon : s->sun;
+  float r = (moon ? 0.52f : CW_MAX(k->sun_size, 0.01f)) * 0.5f * CW_PI / 180.0f;
+  t3_color color = moon ? cw_sky_transmittance(axis, k->rayleigh, k->mie) : s->sun_color;
+  /* Moonlight uses an artistic exposure. The shader shades its sphere by sunlight. */
+  float scale = moon ? 2.0f : k->sun_disk_intensity * s->sun_light / (CW_PI * r * r);
+  scale *= cw__backdrop_bg_weight(ctx->pipeline);
 #if CW_WGPU
   if (cw__wgpu_on()) {
-    pass_sky_sun_wgpu(ctx, s);
+    pass_sky_sun_wgpu(ctx, s, moon, axis, color, r, scale);
     return;
   }
 #endif
   static unsigned prog;
   if (!prog) prog = cw_pass_program("sky.sun", SUN_FS);
   if (!prog) return;
-  const sky_node *k = &s->params;
-  float r = CW_MAX(k->sun_size, 0.01f) * 0.5f * CW_PI / 180.0f;
-  /* physical disk radiance: the irradiance it gives over its solid angle */
-  float solid = CW_PI * r * r;
-  float scale = k->sun_disk_intensity * s->sun_light / solid * cw__backdrop_bg_weight(ctx->pipeline);
   float box[4];
-  if (!sun_ndc_box(ctx, s->sun, r, box)) return;
+  if (!sun_ndc_box(ctx, axis, r, box)) return;
   int vp[4], sc[4];
   /* run by the pipeline, the pass starts on its target's whole viewport with the scissor off (bind_phase_target or
    * array_view, then cw__pass_state_reset): nothing to ask GL, whose answers stall a browser's main thread until its
@@ -692,9 +747,10 @@ static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
   glBlendFunc(GL_ONE, GL_ONE);
   glUseProgram(prog);
   cw_pass_uniform_mat4(prog, "u_inv_view_proj", &ctx->inv_view_proj);
-  glUniform3f(glGetUniformLocation(prog, "u_sun"), s->sun.x, s->sun.y, s->sun.z);
-  cw_pass_uniform4f(prog, "u_disk", cosf(r), cosf(r * 0.7f), scale, 0);
-  glUniform3f(glGetUniformLocation(prog, "u_color"), s->sun_color.r, s->sun_color.g, s->sun_color.b);
+  glUniform3f(glGetUniformLocation(prog, "u_sun"), axis.x, axis.y, axis.z);
+  glUniform3f(glGetUniformLocation(prog, "u_light"), s->sun.x, s->sun.y, s->sun.z);
+  cw_pass_uniform4f(prog, "u_disk", cosf(r), cosf(r * 0.7f), scale, moon ? 1 / r : 0);
+  glUniform3f(glGetUniformLocation(prog, "u_color"), color.r, color.g, color.b);
   float vu[4];
   cw_pass_view_uv(ctx, vu);
   cw_pass_uniform4f(prog, "u_view", vu[0], vu[1], vu[2], vu[3]);
@@ -707,6 +763,12 @@ static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
   glDisable(GL_DEPTH_TEST);
   if (!known) glScissor(old_sc[0], old_sc[1], old_sc[2], old_sc[3]);
   if (!had_scissor) glDisable(GL_SCISSOR_TEST);
+}
+
+static void pass_sky_sun(cw_pass_ctx *ctx, void *user) {
+  sky_rt *s = user;
+  if (s->params.sun_disk && s->sun.y > -0.02f) draw_disk(ctx, s, false);
+  if (s->params.astronomical && s->params.moon_disk && s->moon.y > -0.005f) draw_disk(ctx, s, true);
 }
 
 #if CW_WGPU
@@ -871,17 +933,22 @@ static const char WGSL_SUN[] =
     "  let dir = normalize(b.xyz / b.w - a.xyz / a.w);\n"
     "  let c = dot(dir, u.sun.xyz);\n"
     "  if (c < u.disk.x) { discard; }\n"
-    "  let edge = smoothstep(u.disk.x, u.disk.y, c);\n"
+    "  var edge = smoothstep(u.disk.x, u.disk.y, c);\n"
+    "  if (u.disk.w > 0.0) {\n"
+    "    let xy = (dir - c * u.sun.xyz) * u.disk.w;\n"
+    "    let normal = xy - u.sun.xyz * sqrt(max(0.0, 1.0 - dot(xy, xy)));\n"
+    "    edge *= max(0.0, dot(normal, vec3f(u.r.zw, u.p.w))) * step(0.0, dir.y);\n"
+    "  }\n"
     "  var o: FO; o.c = vec4f(u.color.rgb * u.disk.z * edge, 0.0); o.d = CW_FAR; return o;\n"
     "}\n";
 
-static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s) {
+static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s, bool moon, t3_vec3 axis, t3_color color, float r, float scale) {
   const cw__wgpu_pass_targets *tg = cw__fx_pass_targets(ctx);
   if (!tg || !tg->enc || !tg->depth) return;
   static WGPURenderPipeline pipe;
   static uint32_t pipe_key;
   static WGPUBindGroupLayout bgl;
-  static WGPUBuffer ubos[CW_MAX_VIEWS]; /* (a one-pass split screen's views each their own: one submit for all) */
+  static WGPUBuffer ubos[2 * CW_MAX_VIEWS]; /* (a one-pass split screen's views each their own: one submit for all) */
   uint32_t key = (uint32_t)tg->color_format | (uint32_t)tg->depth_format << 12 | (uint32_t)(tg->samples > 1 ? tg->samples : 1) << 24;
   if (!pipe || key != pipe_key) {
     const char *const parts[] = { WGSL_SUN, NULL };
@@ -909,11 +976,8 @@ static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s) {
     wgpuPipelineLayoutRelease(d.layout);
     wgpuShaderModuleRelease(sm);
   }
-  const sky_node *k = &s->params;
-  float r = CW_MAX(k->sun_size, 0.01f) * 0.5f * CW_PI / 180.0f;
-  float solid = CW_PI * r * r;
   float box[4];
-  if (!sun_ndc_box(ctx, s->sun, r, box)) return;
+  if (!sun_ndc_box(ctx, axis, r, box)) return;
   int sc[4];
   /* one-pass split screen: the view's rectangle in the pass's rows (bottom-up when flipped, as GL's) */
   int rect[4] = { 0, 0, tg->w, tg->h };
@@ -926,19 +990,24 @@ static void pass_sky_sun_wgpu(cw_pass_ctx *ctx, sky_rt *s) {
   if (sc[2] <= 0 || sc[3] <= 0) return;
   sc[0] += rect[0], sc[1] += rect[1];
   int vk = ctx->view_count > 0 ? CW_CLAMP(ctx->view_index, 0, CW_MAX_VIEWS - 1) : 0;
+  if (moon) vk += CW_MAX_VIEWS;
   if (!ubos[vk]) ubos[vk] = cw__wg_buffer(144, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst, "sky sun u");
   WGPUBuffer ubo = ubos[vk];
   float u[36] = { 0 };
   memcpy(u, ctx->inv_view_proj.e, 64);
-  u[16] = s->sun.x;
-  u[17] = s->sun.y;
-  u[18] = s->sun.z;
+  u[16] = axis.x;
+  u[17] = axis.y;
+  u[18] = axis.z;
   u[20] = cosf(r);
   u[21] = cosf(r * 0.7f);
-  u[22] = k->sun_disk_intensity * s->sun_light / solid * cw__backdrop_bg_weight(ctx->pipeline);
-  u[24] = s->sun_color.r;
-  u[25] = s->sun_color.g;
-  u[26] = s->sun_color.b;
+  u[22] = scale;
+  u[23] = moon ? 1 / r : 0;
+  u[34] = s->sun.x;
+  u[35] = s->sun.y;
+  u[31] = s->sun.z;
+  u[24] = color.r;
+  u[25] = color.g;
+  u[26] = color.b;
   u[28] = 1.0f / (float)rect[2];
   u[29] = 1.0f / (float)rect[3];
   u[30] = tg->flip_y ? 1.0f : 0.0f;

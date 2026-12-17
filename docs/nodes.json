@@ -1997,7 +1997,7 @@
      "readonly": false,
      "min": 0,
      "max": 24,
-     "doc": "Local solar time, hours (12 = noon)."
+     "doc": "Hours of local solar time, or UTC in astronomical mode."
     },
     {
      "name": "day_speed",
@@ -2008,6 +2008,60 @@
      "min": -24,
      "max": 24,
      "doc": "Hours of the day per second of game time (the day / night cycle; 0 = still)."
+    },
+    {
+     "name": "astronomical",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Use UTC date, latitude and longitude to drive the sun and moon. Overrides declination."
+    },
+    {
+     "name": "utc_day",
+     "type": "int",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -36524,
+     "max": 36889,
+     "doc": "Days since 2000-01-01 UTC."
+    },
+    {
+     "name": "longitude",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -180,
+     "max": 180,
+     "doc": "Degrees east of Greenwich."
+    },
+    {
+     "name": "moon",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "Path to a separate DirectionalLight3D for astronomical moonlight."
+    },
+    {
+     "name": "moon_disk",
+     "type": "bool",
+     "default": "true",
+     "stored": true,
+     "readonly": false,
+     "doc": "Draw the illuminated part of the moon in astronomical mode."
+    },
+    {
+     "name": "moon_energy",
+     "type": "float",
+     "default": "0.08",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000000,
+     "doc": "Full moon light energy before atmospheric attenuation."
     },
     {
      "name": "latitude",

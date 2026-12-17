@@ -5970,6 +5970,18 @@
     "note": "22:00: the sun light off, the night sky floor. Control: sunset"
   },
   {
+    "name": "sky-moon",
+    "webgpu": true,
+    "app": "sky_day",
+    "frames": 24,
+    "startCmds": ["observe"],
+    "controlFrames": 8,
+    "fields": ["sky.minutes", "sky.date", "sky.phase", "sky.moonlit", "sky.light"],
+    "expect": {"sky.date": 8880, "sky.phase": 100, "sky.moonlit": 1, "sky.light": 0},
+    "maxGt16": 0.003,
+    "note": "Greenwich at full moon. Verify the second light, solar sunset and UTC midnight rollover."
+  },
+  {
     "name": "sky-cycle",
     "app": "sky_day",
     "frames": 200,

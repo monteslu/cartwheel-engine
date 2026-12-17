@@ -97,6 +97,16 @@
 extern "C" {
 #endif
 
+/* Approximate geometric directions toward both bodies and the visible lit fraction of the moon. */
+typedef struct cw_sky_bodies {
+  t3_vec3 sun, moon;
+  float illuminated;
+} cw_sky_bodies;
+
+/* Sky at UTC hours on day zero (2000-01-01) plus day, for game lighting around 1900-2100.
+ * Latitude in degrees north, longitude east, north as on ProceduralSky. No refraction. */
+cw_sky_bodies cw_sky_ephemeris(int day, double utc, float latitude, float longitude, float north);
+
 typedef struct cw_sky_state {
   bool active;              /* a ProceduralSky is in the tree */
   float time_of_day;        /* hours */
@@ -106,6 +116,10 @@ typedef struct cw_sky_state {
   float sun_energy;         /* the driven light's energy */
   t3_color horizon;         /* sky radiance at the horizon toward the sun's side (fog colour) */
   int cube_updates;         /* sky cubes rendered so far */
+  bool astronomical;
+  int utc_day;
+  t3_vec3 moon_direction;
+  float moon_illuminated, moon_energy;
 } cw_sky_state;
 
 /* The tree's sky this frame (zeroed when it has none). */

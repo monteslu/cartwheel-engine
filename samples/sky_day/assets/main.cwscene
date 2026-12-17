@@ -21,6 +21,9 @@ night_color = color(0.004, 0.006, 0.014, 1)
 [node name="Sun" parent="." type="DirectionalLight3D"]
 shadow = true
 
+[node name="Moon" parent="." type="DirectionalLight3D"]
+energy = 0
+
 [node name="Camera" parent="." type="Camera3D"]
 position = vec3(0, 3, 14)
 rotation = vec3(-0.12, 0, 0)
