@@ -4,6 +4,7 @@
  * the bodies written back as model rotations. Only + - * / sqrt and
  * cartwheel/math.h: the same inputs give the same bits on every host. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cartwheel/core.h"
@@ -90,6 +91,249 @@ static void rest_model(const cw_pose *src, cw_pose *rest) {
   memcpy(rest->rot, src->rest_rot, sizeof(t3_quat) * (size_t)src->count);
   memcpy(rest->scl, src->rest_scl, sizeof(t3_vec3) * (size_t)src->count);
   cw_pose_update_model(rest);
+}
+
+/* Fit from the rest pose even if the caller already advanced the clip.
+ * The strongest skin influence owns a sample. Keep points in model space
+ * until the part budget is known, then fold minor bones into ancestors. */
+typedef struct fit_cloud {
+  CW_ARRAY(t3_vec3) points;
+  bool keep;
+} fit_cloud;
+typedef struct fit_context {
+  const cw_pose *pose, *rest;
+  fit_cloud *clouds;
+  bool failed;
+} fit_context;
+
+static void fit_skin(t3_object *o, void *ctx) {
+  fit_context *f = ctx;
+  if (f->failed) return;
+  if (o->type == T3_MESH) {
+    /* A rigid attachment has one implicit weight at the closest bone.
+     * Include any intervening primitive groups but exclude the model root. */
+    t3_mat4 local;
+    t3_mat4_identity(&local);
+    for (t3_object *node = o; node && node != f->pose->root; node = node->parent) {
+      for (int b = 0; b < f->pose->count; b++) if (node->type == T3_BONE && node == f->pose->bone[b]) {
+        t3_geometry *geometry = ((t3_mesh *)o)->geometry;
+        t3_attribute *pos = geometry ? geometry->attributes[T3_ATTR_POSITION] : NULL;
+        f->failed = true;
+        if (!pos || pos->type != T3_FLOAT32 || pos->item_size != 3 || !pos->array) return;
+        t3_mat4 matrix;
+        t3_mat4_multiply(&matrix, &f->rest->model[b], &local);
+        for (int i = 0; i < pos->count; i++) {
+          float *v = t3_attribute_f32(pos) + 3 * i;
+          t3_vec3 point = t3_vec3_apply_mat4(v3(v[0], v[1], v[2]), &matrix);
+          if (!(vdot(point, point) < 1e12f)) return;
+          cw_array_push(&f->clouds[b].points, point);
+        }
+        f->failed = false;
+        return;
+      }
+      t3_mat4 m;
+      if (node->matrix_auto_update) t3_mat4_compose(&m, node->position, node->quaternion, node->scale);
+      else m = node->matrix;
+      t3_mat4_multiply(&local, &m, &local);
+    }
+    return;
+  }
+  if (o->type != T3_SKINNED_MESH) return;
+  t3_skinned_mesh *sm = (t3_skinned_mesh *)o;
+  t3_skeleton *sk = sm->skeleton;
+  t3_geometry *g = sm->mesh.geometry;
+  f->failed = true;
+  if (!g || !sk || !sk->bone_inverses || sk->bone_count < 1) return;
+  t3_attribute *p = g->attributes[T3_ATTR_POSITION], *j = g->attributes[T3_ATTR_SKIN_INDEX], *w = g->attributes[T3_ATTR_SKIN_WEIGHT];
+  if (!p || !j || !w || p->type != T3_FLOAT32 || w->type != T3_FLOAT32 ||
+      (j->type != T3_FLOAT32 && j->type != T3_UINT16 && j->type != T3_UINT32) ||
+      p->item_size != 3 || j->item_size != 4 || w->item_size != 4 ||
+      p->count != j->count || p->count != w->count || !p->array || !j->array || !w->array) return;
+  int *map = cw_alloc(sizeof(int) * (size_t)sk->bone_count, CW_MEM_ANIM);
+  for (int i = 0; i < sk->bone_count; i++) {
+    map[i] = -1;
+    for (int b = 0; b < f->pose->count; b++)
+      if (sk->bones[i] == f->pose->bone[b]) { map[i] = b; break; }
+  }
+  for (int i = 0; i < p->count; i++) {
+    float best = 0;
+    int joint = -1;
+    for (int k = 0; k < 4; k++) {
+      int at = i * 4 + k;
+      float weight = t3_attribute_f32(w)[at];
+      if (!(weight >= 0 && weight <= 1)) goto done;
+      if (!weight) continue;
+      float n = j->type == T3_FLOAT32 ? t3_attribute_f32(j)[at] :
+                j->type == T3_UINT16 ? (float)((uint16_t *)j->array)[at] : (float)((uint32_t *)j->array)[at];
+      if (!(n >= 0 && n < sk->bone_count) || n != (int)n || map[(int)n] < 0) goto done;
+      if (weight > best) { best = weight; joint = (int)n; }
+    }
+    if (joint < 0) goto done;
+    int b = map[joint];
+    float *v = t3_attribute_f32(p) + i * 3;
+    t3_vec3 point = t3_vec3_apply_mat4(v3(v[0], v[1], v[2]), &sm->bind_matrix);
+    point = t3_vec3_apply_mat4(point, &sk->bone_inverses[joint]);
+    point = t3_vec3_apply_mat4(point, &f->rest->model[b]);
+    if (!(vdot(point, point) < 1e12f)) goto done;
+    cw_array_push(&f->clouds[b].points, point);
+  }
+  f->failed = false;
+done:
+  cw_free(map);
+}
+
+static int fit_compare(const void *a, const void *b) {
+  float x = *(const float *)a, y = *(const float *)b;
+  return (x > y) - (x < y);
+}
+
+/* Score a group by its squared distance from the axis through its
+ * attachment and centroid. Each bone has equal weight regardless of
+ * vertex density. A small length penalty favors shorter chains on ties. */
+typedef struct fit_moments {
+  double sum[3], products[3][3];
+  int count, branches;
+} fit_moments;
+
+static fit_moments fit_add(fit_moments a, const fit_moments *b) {
+  for (int i = 0; i < 3; i++) {
+    a.sum[i] += b->sum[i];
+    for (int j = 0; j < 3; j++) a.products[i][j] += b->products[i][j];
+  }
+  a.count += b->count;
+  return a;
+}
+
+static double fit_cost(const fit_moments *m, t3_vec3 origin) {
+  if (!m->count) return 0;
+  double o[3] = {origin.x, origin.y, origin.z}, d[3], norm = 0;
+  for (int i = 0; i < 3; i++) {
+    d[i] = m->sum[i] / m->count - o[i];
+    norm += d[i] * d[i];
+  }
+  double cost = 0;
+  for (int i = 0; i < 3; i++)
+    for (int j = 0; j < 3; j++) {
+      double moment = m->products[i][j] - o[i]*m->sum[j] - o[j]*m->sum[i] + m->count*o[i]*o[j];
+      if (i == j) cost += moment;
+      if (norm > 0) cost -= 0.9 * moment * d[i] * d[j] / norm;
+    }
+  return cost;
+}
+
+static bool fit_merge(const cw_pose *rest, fit_cloud *clouds, int kept, int capacity) {
+  int n = rest->count;
+  fit_moments *local = cw_calloc((size_t)n, sizeof *local, CW_MEM_ANIM);
+  for (int i = 0; i < n; i++) {
+    int samples = clouds[i].points.count;
+    for (int k = 0; k < samples; k++) {
+      t3_vec3 p = clouds[i].points.data[k];
+      double v[3] = {p.x, p.y, p.z};
+      for (int a = 0; a < 3; a++) {
+        local[i].sum[a] += v[a] / samples;
+        for (int b = 0; b < 3; b++) local[i].products[a][b] += v[a] * v[b] / samples;
+      }
+    }
+    local[i].count = samples > 0;
+  }
+  for (int i = 0; i < n; i++) if (clouds[i].keep) {
+    int b = rest->parent[i];
+    while (b >= 0 && !clouds[b].keep) b = rest->parent[b];
+    if (b >= 0) local[b].branches++;
+  }
+  while (kept > capacity) {
+    int best = -1, parent = -1;
+    double loss = 0;
+    int penalty = 0;
+    for (int i = 0; i < n; i++) if (clouds[i].keep) {
+      int b = rest->parent[i];
+      while (b >= 0 && !clouds[b].keep) b = rest->parent[b];
+      if (b < 0) continue;
+      t3_vec3 base = cw_pose_model_position(rest, b);
+      fit_moments combined = fit_add(local[b], &local[i]);
+      double delta = fit_cost(&combined, base) - fit_cost(&local[b], base) -
+                     fit_cost(&local[i], cw_pose_model_position(rest, i));
+      int branch = (local[b].branches > 1) + (local[i].branches > 1) + (local[i].branches > 0);
+      if (best < 0 || branch < penalty || (branch == penalty && delta < loss)) {
+        best = i; parent = b; loss = delta; penalty = branch;
+      }
+    }
+    if (best < 0) break;
+    local[parent] = fit_add(local[parent], &local[best]);
+    local[parent].branches += local[best].branches - 1;
+    clouds[best].keep = false;
+    kept--;
+  }
+  cw_free(local);
+  return kept <= capacity;
+}
+
+int cw_ragdoll_fit(const cw_pose *pose, float scale, cw_ragdoll_part *parts, int capacity) {
+  if (!pose || !pose->root || !parts || pose->count < 1 || !(scale > 0 && scale < 1e6f) ||
+      capacity < 1 || capacity > CW_RAGDOLL_MAX_PARTS) return 0;
+  cw_pose rest;
+  rest_model(pose, &rest);
+  int n = pose->count, count = 0;
+  fit_cloud *clouds = cw_calloc((size_t)n, sizeof *clouds, CW_MEM_ANIM);
+  fit_context f = { pose, &rest, clouds, false };
+  t3_object_traverse(pose->root, fit_skin, &f);
+  if (f.failed) goto done;
+  /* Merge along chains before collapsing a branch point. Independent
+   * roots cannot merge, even if the requested budget is smaller. */
+  int kept = 0;
+  for (int i = 0; i < n; i++) if (clouds[i].points.count) { clouds[i].keep = true; kept++; }
+  if (kept > capacity && !fit_merge(&rest, clouds, kept, capacity)) goto done;
+  for (int i = 0; i < n; i++) if (!clouds[i].keep && clouds[i].points.count) {
+    int b = pose->parent[i];
+    while (b >= 0 && !clouds[b].keep) b = pose->parent[b];
+    if (b < 0) goto done;
+    for (int k = 0; k < clouds[i].points.count; k++) cw_array_push(&clouds[b].points, clouds[i].points.data[k]);
+  }
+  for (int b = 0; b < n; b++) if (clouds[b].keep) {
+    if (cw_pose_find(pose, pose->name[b]) != b || strlen(pose->name[b]) >= sizeof(((rd_part *)0)->name)) {
+      count = 0;
+      goto done;
+    }
+    int samples = clouds[b].points.count;
+    t3_vec3 *points = clouds[b].points.data;
+    t3_vec3 origin = cw_pose_model_position(&rest, b), sum = {0};
+    for (int k = 0; k < samples; k++) {
+      points[k] = vsub(points[k], origin);
+      sum = vadd(sum, points[k]);
+    }
+    t3_vec3 target = vmul(sum, 2.0f / samples), tip = target;
+    float error = 0.15f * vdot(target, target);
+    for (int i = b + 1; i < n; i++) if (pose->parent[i] == b) {
+      t3_vec3 offset = vsub(cw_pose_model_position(&rest, i), origin);
+      t3_vec3 diff = vsub(offset, target);
+      if (vdot(diff, diff) < error) { error = vdot(diff, diff); tip = offset; }
+    }
+    if (vlen(tip) * scale < 0.002f) tip = v3(0, 0.002f / scale, 0);
+    float reach = 0;
+    t3_vec3 axis = vnorm(tip);
+    float *dist = cw_alloc(sizeof(float) * (size_t)samples, CW_MEM_ANIM);
+    for (int k = 0; k < samples; k++) {
+      float along = vdot(points[k], axis);
+      if (along > reach) reach = along;
+      float u = vdot(points[k], tip) / vdot(tip, tip);
+      t3_vec3 d = vsub(points[k], vmul(tip, u < 0 ? 0 : u > 1 ? 1 : u));
+      dist[k] = vdot(d, d);
+    }
+    qsort(dist, (size_t)samples, sizeof(float), fit_compare);
+    float radius = sqrtf(dist[(samples - 1) * 9 / 10]) * scale;
+    cw_free(dist);
+    /* Dense extremities can pull the centroid past the midpoint.
+     * Bound the far cap by the last sampled point along its axis. */
+    float length = reach - 0.5f * radius / scale;
+    if (length * scale > 0.002f && length < vlen(tip)) tip = vmul(axis, length);
+    parts[count++] = (cw_ragdoll_part){ .bone = pose->name[b], .tip_offset = tip,
+      .radius = radius > 0.005f ? radius : 0.005f, .swing = 0.8f, .lower = -0.5f, .upper = 0.5f };
+  }
+done:
+  for (int i = 0; i < n; i++) cw_array_free(&clouds[i].points);
+  cw_free(clouds);
+  cw_pose_free(&rest);
+  return count;
 }
 
 cw_ragdoll *cw_ragdoll_create(cw_world3d w, const cw_ragdoll_def *def, const cw_pose *pose, const t3_mat4 *model_to_world) {

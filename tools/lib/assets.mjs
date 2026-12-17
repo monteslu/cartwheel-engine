@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
@@ -88,7 +89,7 @@ async function geometry(bytes, path, errors, audit, select) {
   return result;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{collision:collisionModel,lod=0}={}) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
@@ -134,6 +135,10 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   if(collisionModel!==undefined && !errors.length && !violations.length) {
     check(bake,'Expected a packed model path','COLLISION_INVALID');
     summary.collision=bake();
+  }
+  if(ragdoll!==undefined && !errors.length && !violations.length) {
+    check(inventory.some(i=>i.path===ragdoll && i.geometry),'Expected a packed model path','RIG_INVALID');
+    summary.ragdoll=fitRig(dir,nativeBuild,ragdoll,parts);
   }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;

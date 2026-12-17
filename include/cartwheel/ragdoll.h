@@ -82,6 +82,12 @@ typedef struct cw_ragdoll_def {
 } cw_ragdoll_def;
 #define CW_RAGDOLL_MAX_PARTS 32
 
+/* Fit editable ball-jointed capsules to a bound skinned model in its rest
+ * pose. Pass the same positive uniform scale as model_to_world and space
+ * for 1..CW_RAGDOLL_MAX_PARTS parts. Bone names borrow the model. Returns
+ * the number written, or 0 on failure (discard output). Run once at load. */
+int cw_ragdoll_fit(const cw_pose *pose, float scale, cw_ragdoll_part *parts, int capacity);
+
 /* The defaults noted above, with parts/count from the arguments. */
 cw_ragdoll_def cw_ragdoll_default_def(const cw_ragdoll_part *parts, int count);
 

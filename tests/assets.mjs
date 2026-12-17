@@ -233,6 +233,33 @@ try {
   assert(maps.some(t=>t.transfer==='linear' && t.uses.length===2));
   const bake=(path,lod=0)=>['--collision',path,'--lod',String(lod)];
   const manifest='samples/gltf_scene/project/roots.txt';
+  const character=['--ragdoll','models/CesiumMan.glb'];
+  const reduced=run(true,{},manifest,[...character,'--parts','8']);
+  const fitted=run(true,{},manifest,character);
+  assert.equal(fitted.ragdoll.count,19);
+  assert.equal(reduced.ragdoll.count,8);
+  const byBone=new Map(reduced.ragdoll.parts.map(p=>[p.bone,p]));
+  for(const name of ['leg_joint_L_1','leg_joint_R_1','Skeleton_arm_joint_L__4_','Skeleton_arm_joint_R']) {
+    const part=byBone.get(name);
+    assert(part && part.radius<0.15 && Math.hypot(...part.tipOffset)>0.45 && Math.hypot(...part.tipOffset)<0.7,name);
+  }
+  assert(reduced.ragdoll.parts.every(p=>p.radius>0 && p.radius<0.2));
+  assert.deepEqual(reduced.ragdoll.roots,['Skeleton_torso_joint_1']);
+  copyFileSync('samples/anim_ik/assets/RobotExpressive.glb',join(dir,'robot.glb'));
+  save('roots.txt','robot.glb\n');
+  const robot=run(true,{},undefined,['--ragdoll','robot.glb','--parts','16']).ragdoll;
+  assert.deepEqual(robot.roots,['FootL','Body','FootR']);
+  for(const bone of ['Head','UpperLegL','UpperLegR','LowerArmL','LowerArmR'])
+    assert(robot.parts.some(p=>p.bone===bone && p.parent),bone);
+  const header=join(reduced.dir,reduced.ragdoll.header);
+  const compile=spawnSync('cc',['-std=c11','-fsyntax-only','-x','c','-Iinclude','-Ideps/three.c/include',
+    '-Ideps/box2d/include','-Ideps/box3d/include','-include',header,'-'],
+    {input:'_Static_assert(sizeof fitted_parts / sizeof fitted_parts[0] == 8, "parts");',encoding:'utf8'});
+  assert.equal(compile.status,0,compile.stderr);
+  assert.equal(readImage(join(reduced.dir,reduced.ragdoll.preview)).w,512);
+  assert.equal(run(false,{},manifest,['--ragdoll','models/BoxTextured.glb']).code,'RIG_INVALID');
+  assert.equal(run(false,{},manifest,[...character,'--parts','33']).code,'USAGE');
+  console.log('ok   compressed skin, independent arm and leg capsules, C header, part limits and static control');
   const bottle=run(true,{},manifest,bake('models/WaterBottle.glb',2)).collision;
   const full=run(true,{},manifest,bake('models/WaterBottle.glb')).collision;
   assert(bottle.triangles>0 && bottle.triangles<full.triangles);

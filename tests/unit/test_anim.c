@@ -8,6 +8,8 @@
 #include <stdlib.h>
 
 #include "cartwheel/anim.h"
+#include "cartwheel/ragdoll.h"
+#include "cartwheel/math.h"
 #include "cartwheel/vfs.h"
 #include "cartwheel/scene_file.h"
 #include "test.h"
@@ -44,7 +46,11 @@ static void test_track_hint(void) {
     tr[k] = cw_anim_add_value_track(a, k == 3 ? "B:q" : k == 2 ? "B:c" : k == 1 ? "B:n" : "B:v", kinds[k]);
     for (int i = 0; i < 37; i++) {
       float tk = (float)i * 0.1f + (i % 3) * 0.013f;
-      cw_value v = k == 3 ? (cw_value){ .type = CW_T_QUAT, .v = { sinf((float)i), cosf((float)i), 0.3f, 0.8f } } : cw_val_vec3((float)i, sinf((float)i), (float)(i * i) * 0.01f);
+      /* The sampled inputs feed a cross-host checksum, including every bit of the keys. */
+      float sn, cs;
+      cw_sincos((float)i, &sn, &cs);
+      cw_value v = k == 3 ? (cw_value){ .type = CW_T_QUAT, .v = { sn, cs, 0.3f, 0.8f } } :
+                            cw_val_vec3((float)i, sn, (float)(i * i) * 0.01f);
       if (k == 3) { float l = sqrtf(v.v[0] * v.v[0] + v.v[1] * v.v[1] + v.v[2] * v.v[2] + v.v[3] * v.v[3]); for (int c = 0; c < 4; c++) v.v[c] /= l; }
       cw_anim_add_key(a, tr[k], tk, v);
     }
@@ -1408,6 +1414,47 @@ static void test_root_motion(void) {
 
 /* ── skeletal: glTF clip vs three.c's AnimationMixer ────────────────── */
 
+static void test_fit(t3_object *model) {
+  cw_pose pose;
+  bool bound = cw_pose_bind(&pose, model);
+  CHECK(bound);
+  if (!bound) return;
+  cw_ragdoll_part parts[CW_RAGDOLL_MAX_PARTS], reduced[8], again[8];
+  CHECK(!cw_ragdoll_fit(NULL, 1, parts, 8));
+  CHECK(!cw_ragdoll_fit(&pose, 0, parts, 8));
+  CHECK(!cw_ragdoll_fit(&pose, 1, parts, CW_RAGDOLL_MAX_PARTS + 1));
+  int n = cw_ragdoll_fit(&pose, 1, parts, CW_RAGDOLL_MAX_PARTS);
+  CHECK(n >= 12 && n <= 19);
+  int m = cw_ragdoll_fit(&pose, 1, reduced, 8);
+  CHECK(m == 8);
+  if (n && m == 8) {
+    pose.pos[0].x += 5;
+    cw_pose_update_model(&pose);
+    CHECK(cw_ragdoll_fit(&pose, 2, again, 8) == m);
+    for (int i = 0; i < m; i++) {
+      CHECK(reduced[i].bone == again[i].bone);
+      CHECK(reduced[i].radius > 0 && reduced[i].radius < 0.2f);
+      NEAR(reduced[i].radius * 2, again[i].radius, 1e-6);
+      CHECK(!memcmp(&reduced[i].tip_offset, &again[i].tip_offset, sizeof(t3_vec3)));
+      FOLD(reduced[i].radius);
+      FOLD(reduced[i].tip_offset);
+    }
+    cw_world3d world = cw_world3d_create(NULL);
+    cw_ragdoll_def def = cw_ragdoll_default_def(parts, n);
+    cw_ragdoll *r = cw_ragdoll_create(world, &def, &pose, NULL);
+    CHECK(r && cw_ragdoll_part_count(r) == n);
+    if (r) {
+      for (int i = 0; i < n; i++) CHECK(cw_body3d_valid(cw_ragdoll_body(r, i)));
+      for (int i = 0; i < 30; i++) cw_world3d_step(world, 1.0f / 60);
+      uint32_t hash = cw_ragdoll_hash(r, 123);
+      FOLD(hash);
+      cw_ragdoll_destroy(r);
+    }
+    cw_world3d_destroy(world);
+  }
+  cw_pose_free(&pose);
+}
+
 static void test_skeletal(void) {
   size_t len;
   void *glb = cw_asset_load("CesiumMan.glb", &len);
@@ -1417,6 +1464,7 @@ static void test_skeletal(void) {
   free(glb);
   CHECK(g && g->animation_count == 1);
   if (!g || !g->animation_count) return;
+  test_fit(g->scene);
   make_scene();
   cw_node model = cw_node_new("Node3D", "Model");
   cw_node_add_child(root, model);
@@ -1467,8 +1515,7 @@ static void test_skeletal(void) {
   FOLD(h);
   cw_anim_release(walk);
   free_scene();
-  /* the glTF is kept: three.c frees a SkinnedMesh through the InstancedMesh
-   * path (object_free falls through into fields a SkinnedMesh does not have) */
+  t3_release(g);
 }
 
 /* gameplay event callbacks and the update divisor */

@@ -220,7 +220,9 @@ converts triangle strips and fans, drops triangles below Box3D's default
 area threshold and welds coincident positions across texture seams.
 Points and lines are ignored. Animation is not sampled. Skins, morph
 targets, GPU instancing, Draco geometry and singular mesh transforms
-are rejected. Use a separate static proxy for those assets.
+are rejected. For skinned characters, [fit a ragdoll](guide:animation#fit-capsules-from-a-skinned-model)
+with `cw assets --ragdoll MODEL --parts N`. Use a separate static proxy
+for the other unsupported cases.
 
 The generated `collision.cwm` sits beside the audit archive. To ship it,
 copy the file into the project's asset tree, list its relative path in

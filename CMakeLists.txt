@@ -153,6 +153,8 @@ if(NOT CW_CART AND NOT CMAKE_CROSSCOMPILING)
   target_include_directories(cwhot PRIVATE ${CW_THREE_DIR}/src) # gen/programs.h: a module's program tables
   target_link_libraries(cwhot PRIVATE cw_gles) # (three.c's backend.h includes the GLES headers)
   # cwbake: bakes a scene's lightmaps and probe grid offline (cartwheel/lightmap.h)
+  add_executable(cwfit tools/cwfit.c)
+  target_link_libraries(cwfit PRIVATE cartwheel)
   add_executable(cwbake tools/cwbake/main.c)
   target_link_libraries(cwbake PRIVATE cartwheel)
   # cwcsg: bakes CSG shapes into meshes with Manifold (cartwheel/csg.h); C++, never in a game.

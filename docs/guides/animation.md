@@ -567,6 +567,70 @@ The usual flow:
 
 A ragdoll lives in the [cw_world3d](guide:physics) it was made in and collides with everything there; its own parts never collide with each other. [cw_ragdoll_apply_force](api:cw_ragdoll_apply_force) on the root part is enough for a tether: a spring that keeps a limp body near a point your rules choose.
 
+### Fit capsules from a skinned model
+
+Use the packed model to generate a starting rig without running a game.
+Build the native tools and request a part budget of 1–32 (default 32).
+
+```sh
+ninja -C build/native cwpack cwfit
+./cw assets samples/gltf_scene/project/roots.txt --ragdoll models/CesiumMan.glb --parts 8 --out out/rig
+```
+
+Inspect `ragdoll.png` for gaps or oversized capsules. The `ragdoll` object
+in the CLI result and `assets.json` names each bone and reports its origin,
+model-space tip offset, radius, parent and initial joint limits. Review
+`roots` for independent bodies. For instance, RobotExpressive has feet
+outside its leg chains. Set each foot's `attach` to the retained leg part
+in the generated header before simulating a connected figure. Copy the generated
+`ragdoll.h` into the game's source tree. It defines `fitted_parts` for
+a model at unit scale. Rename that array if you use multiple generated
+headers together. To instantiate it with an existing world and bound pose
+
+```c
+#include "ragdoll.h"
+
+cw_ragdoll *make_rig(cw_world3d world, const cw_pose *pose) {
+    int n = sizeof fitted_parts / sizeof fitted_parts[0];
+    cw_ragdoll_def def = cw_ragdoll_default_def(fitted_parts, n);
+    return cw_ragdoll_create(world, &def, pose, NULL);
+}
+```
+
+Alternatively, call [cw_ragdoll_fit](api:cw_ragdoll_fit) once after
+binding a pose to a skinned model. It reads the stored rest transforms,
+so changing the current animation does not move the fitted offsets.
+Supply the same positive uniform scale you use for the model's world
+transform. The generated radii are in world units. The part names borrow
+the model's strings. Check for a zero return before using any output.
+
+```c
+cw_ragdoll_part parts[12];
+int count = cw_ragdoll_fit(&pose, 1.0f, parts, 12);
+if (count > 0) {
+    cw_ragdoll_def def = cw_ragdoll_default_def(parts, count);
+    rig = cw_ragdoll_create(world, &def, &pose, NULL);
+}
+```
+
+The fitter assigns each base vertex to its strongest of four skin
+influences. It projects the point through that bone's inverse bind and
+rest matrices. Meshes rigidly attached under a bone also contribute
+their base positions. To meet the budget it merges adjacent groups along
+chains before merging at branches. Each bone contributes equal weight
+to the merge decision, even where the artist modeled dense details.
+The initial radius uses the 90th percentile of vertex distances from
+the fitted segment, with a 5 mm minimum. A small budget may combine
+several joints into a rigid part.
+
+Use unique named bones of at most 47 UTF-8 bytes for retained parts.
+Every weighted chain needs a root part. A budget too small to cover
+independent roots fails. The fitter uses the base skin without morph
+deformation. Inspect clothing and accessories that can inflate the fit.
+All generated joints start as ball joints. Review the capsule sizes
+and tune joint axes and ranges for the character, especially hinges
+at elbows and knees. Test a fall and recovery in the game.
+
 ### Ragdolls and game rules
 
 Box3D steps are bit-identical across hosts for the same inputs, and the ragdoll code uses only arithmetic and `sqrt`, so the same fall lands the same way everywhere ([cw_ragdoll_hash](api:cw_ragdoll_hash) folds every body; the sample's gate compares it across hosts). Even so, a game whose rules run on their own fixed tick is easier to keep correct when ragdolls are presentation: the rules decide who falls, where the body is and when it gets up, and the ragdoll only shows it. The brawler example works that way: its fights are identical with and without ragdolls.

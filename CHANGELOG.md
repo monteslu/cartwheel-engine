@@ -6,6 +6,23 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.154.0 (2026-12-16)
+
+### Added
+
+- `cw assets ROOTS --ragdoll MODEL --parts N` generates an editable C
+  header, a capsule thumbnail and measurements from a packed skinned
+  model. Build the native `cwfit` tool alongside `cwpack`.
+- `cw_ragdoll_fit` fits up to 32 capsules directly from a bound rest pose.
+  It combines bones along chains to preserve separate limbs under a
+  smaller part budget. Generated ball joint limits are starting values.
+
+### Fixed
+
+- The animation sampler test generates its keys with `cw_sincos` so
+  native and wasmcart compare identical inputs. It also releases the
+  skinned glTF fixture after the test.
+
 ## v0.153.0 (2026-12-16)
 
 ### Added
