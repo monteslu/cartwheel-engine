@@ -1415,6 +1415,16 @@
      "doc": "March steps per pixel of the ray's screen length."
     },
     {
+     "name": "ssr_history",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 0.95,
+     "doc": "Reproject the previous reflection per view. Zero disables temporal accumulation."
+    },
+    {
      "name": "ssr_intensity",
      "type": "float",
      "default": "1",

@@ -27,6 +27,8 @@ const { readImage, diffImages } = await import('../tools/lib/png.mjs');
 const argv = process.argv.slice(2);
 const gpu = argv.includes('--gpu') ? argv[argv.indexOf('--gpu') + 1] : 'gl';
 const FRAMES = 60;
+// Keep Mesa from switching shader variants mid-capture in exact GL comparisons.
+if (gpu === "gl") process.env.AMD_DEBUG = [process.env.AMD_DEBUG, "nooptvariant"].filter(Boolean).join(",");
 
 function run(name, env = {}) {
   const png = join(OUT, `${gpu}.${name}.png`), st = join(OUT, `${gpu}.${name}.json`);

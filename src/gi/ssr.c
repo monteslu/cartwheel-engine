@@ -168,6 +168,7 @@ static const char *TRACE_GLSL = S(
 static const char *COMP_GLSL_HEAD = S(
   uniform sampler2D u_src;
   uniform sampler2D u_ssr;
+  uniform sampler2D u_raw;
   uniform sampler2D u_depth;
   uniform vec4 u_size;   /* the view's full w, h; trace w, h */
   uniform vec4 u_cam;    /* near, far */
@@ -201,7 +202,7 @@ static const char *COMP_GLSL_MAIN = S(
         float w = wb * exp(-dz * dz) + 1e-5 * wb;
         sum += m.rgb * w;
         wsum += w;
-        rough += m.a * w;
+        rough += (u_cam.z > 0.5 ? texelFetch(u_raw,t,0).a : m.a) * w;
       }
     rough /= max(wsum, 1e-6);
     float rad = rough * rough * 8.0;
@@ -369,6 +370,7 @@ static const char *COMP_WGSL_AO_HEAD = S(
 static const char *COMP_WGSL_AO_IN = S(
   fn ao_in(uv: vec2f, c: vec4f) -> vec4f { return ao_composite(uv, c, win_depth(cw_load(u_depth, uv).r, u.u_pz)); });
 static const char *COMP_WGSL = S(
+  @group(0) @binding(5) var u_raw: texture_2d<f32>;
   /* the R32F linear depth: view distance (3e38 where nothing was drawn) */
   fn lin_at(p: vec2i) -> f32 { return textureLoad(u_depth, vec2i(u.u_vr.xy) + clamp(p, vec2i(0), vec2i(u.u_size.xy) - 1), 0).r; }
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
@@ -391,7 +393,9 @@ static const char *COMP_WGSL = S(
         let w = wb * exp(-dz * dz) + 1e-5 * wb;
         sum += m.rgb * w;
         wsum += w;
-        rough += m.a * w;
+        var r = m.a;
+        if (u.u_cam.z > 0.5) { r = textureLoad(u_raw,t,0).a; }
+        rough += r * w;
       }
     }
     rough = rough / max(wsum, 1e-6);
@@ -1227,6 +1231,159 @@ static void ao_left(cw_pass_ctx *ctx, const cw_rt *aoh) {
   if (aoh) cw__ssao_composite(ctx, aoh);
 }
 
+/* Reproject the reflecting surface, then clip the old radiance to the
+ * current neighbourhood. History alpha holds positive view depth. The
+ * composite still takes roughness from the current unfiltered trace. */
+static const char *HISTORY_GL = S(
+  uniform sampler2D u_now;
+  uniform sampler2D u_hist;
+  uniform sampler2D u_depth;
+  uniform mat4 u_reproject;
+  uniform vec4 u_extent;
+  uniform vec4 u_control;
+  uniform vec4 u_rect;
+  out vec4 o;
+  void main() {
+    ivec2 q = ivec2(gl_FragCoord.xy);
+    vec2 uv = gl_FragCoord.xy / u_extent.zw;
+    ivec2 dp = ivec2(u_rect.xy) + min(ivec2(uv * u_extent.xy), ivec2(u_extent.xy)-1);
+    float d = texelFetch(u_depth, dp, 0).r;
+    float z = (u_control.x*u_control.y) / (u_control.y - (u_control.y-u_control.x)*d);
+    vec3 cur = texelFetch(u_now,q,0).rgb;
+    o = vec4(cur,min(z,65504.0));
+    if (u_control.z <= 0.0 || d >= 1.0) return;
+    vec4 old = u_reproject * vec4(uv*2.0-1.0,d*2.0-1.0,1.0);
+    if (old.w <= 0.0) return;
+    vec2 prev = old.xy / old.w * 0.5 + 0.5;
+    if (any(lessThan(prev,vec2(0.0))) || any(greaterThanEqual(prev,vec2(1.0)))) return;
+    vec2 hp = prev*u_extent.zw - 0.5;
+    vec2 f = fract(hp);
+    float expected = old.w*z;
+    vec3 hist = vec3(0.0);
+    float weight = 0.0;
+    for (int y=0; y<2; y++) for (int x=0; x<2; x++) {
+      ivec2 t = clamp(ivec2(floor(hp))+ivec2(x,y),ivec2(0),ivec2(u_extent.zw)-1);
+      vec4 tap = texelFetch(u_hist,t,0);
+      if (abs(tap.a-expected) > 0.02*expected + 0.005) continue;
+      float w = (x == 0 ? 1.0-f.x : f.x)*(y == 0 ? 1.0-f.y : f.y);
+      hist += w*tap.rgb;
+      weight += w;
+    }
+    if (weight < 0.01) return;
+    vec3 lo = cur, hi = cur;
+    for (int y=-1; y<=1; ++y) for (int x=-1; x<=1; ++x) {
+      vec3 c = texelFetch(u_now,clamp(q+ivec2(x,y),ivec2(0),ivec2(u_extent.zw)-1),0).rgb;
+      lo = min(lo,c);
+      hi = max(hi,c);
+    }
+    float motion = length((prev-uv)*u_extent.zw);
+    float feedback = u_control.z*weight*(1.0-smoothstep(1.0,12.0,motion));
+    o.rgb = mix(cur,clamp(hist/weight,lo,hi),feedback);
+  });
+#if CW_WGPU
+static const char *HISTORY_WG = S(
+  struct U { u_reproject: mat4x4f, u_extent: vec4f, u_control: vec4f, u_rect: vec4f, u_pz: vec4f };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_now: texture_2d<f32>;
+  @group(0) @binding(2) var u_hist: texture_2d<f32>;
+  @group(0) @binding(3) var u_depth: texture_2d<f32>;
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
+    let q = vec2i(cw_frag_coord(pos));
+    let uv = (vec2f(q)+0.5) / u.u_extent.zw;
+    let dp = vec2i(u.u_rect.xy) + min(vec2i(uv*u.u_extent.xy),vec2i(u.u_extent.xy)-1);
+    let z = textureLoad(u_depth,dp,0).r;
+    let cur = textureLoad(u_now,q,0).rgb;
+    let result = vec4f(cur,min(z,65504.0));
+    if (u.u_control.z <= 0.0 || z >= u.u_control.y) { return result; }
+    let d = win_depth(z,u.u_pz);
+    let old = u.u_reproject * vec4f(uv*2.0-1.0,d*2.0-1.0,1.0);
+    if (old.w <= 0.0) { return result; }
+    let prev = old.xy / old.w * 0.5 + 0.5;
+    if (any(prev < vec2f(0.0)) || any(prev >= vec2f(1.0))) { return result; }
+    let hp = prev*u.u_extent.zw - 0.5;
+    let f = fract(hp);
+    let expected = old.w*z;
+    var hist = vec3f(0.0);
+    var weight = 0.0;
+    for (var y=0; y<2; y++) { for (var x=0; x<2; x++) {
+      let t = clamp(vec2i(floor(hp))+vec2i(x,y),vec2i(0),vec2i(u.u_extent.zw)-1);
+      let tap = textureLoad(u_hist,t,0);
+      if (abs(tap.a-expected) > 0.02*expected + 0.005) { continue; }
+      let w = select(f.x,1.0-f.x,x==0)*select(f.y,1.0-f.y,y==0);
+      hist += w*tap.rgb;
+      weight += w;
+    }}
+    if (weight < 0.01) { return result; }
+    var lo = cur;
+    var hi = cur;
+    for (var y=-1; y<=1; y++) { for (var x=-1; x<=1; x++) {
+      let c = textureLoad(u_now,clamp(q+vec2i(x,y),vec2i(0),vec2i(u.u_extent.zw)-1),0).rgb;
+      lo = min(lo,c);
+      hi = max(hi,c);
+    }}
+    let motion = length((prev-uv)*u.u_extent.zw);
+    let feedback = u.u_control.z*weight*(1.0-smoothstep(1.0,12.0,motion));
+    return vec4f(mix(cur,clamp(hist/weight,lo,hi),feedback),result.a);
+  });
+#endif
+
+static const cw_rt *ssr_history(cw_pass_ctx *ctx, const gi_view *v, const cw_rt *raw, bool wg) {
+  cw_pipeline *p = ctx->pipeline;
+  const t3_camera *cam = ctx->camera;
+  int k = ctx->view_count > 0 ? v->k : CW_MAX(p->view_i, 0);
+  float weight = ctx->settings->ssr_history;
+  if (!(weight > 0) || k >= CW_MAX_VIEWS || p->rt_scope || cam->projection_matrix.e[11] != -1.0f) return raw;
+  static unsigned prog;
+  if (!prog) {
+#if CW_WGPU
+    if (wg) {
+      static char text[16384];
+      snprintf(text,sizeof text,"%s%s",WGSL_COMMON,HISTORY_WG);
+      prog = cw_pass_program_wgsl("ssr.history", text);
+    } else
+#endif
+      prog = cw_pass_program("ssr.history", HISTORY_GL);
+    if (!prog) return raw;
+  }
+  char name[40];
+  bool fresh[2];
+  const cw_rt *rt[2];
+  for (int i=0; i<2; i++) {
+    rt[i] = cw_pipeline_rt_persistent(p, cw__gi_rt_name(i ? "ssr.h1" : "ssr.h0", k, name),
+                                      v->hw, v->hh, CW_RT_RGBA16F, &fresh[i]);
+    if (!rt[i]) return raw;
+  }
+  struct cw__ssr_prev *prev = &p->ssr_prev[k];
+  int now = (int)(ctx->frame & 1);
+  t3_mat4 vp, inv, reproj;
+  t3_mat4_multiply(&vp, &cam->projection_matrix, &ctx->view);
+  t3_mat4_invert(&inv, &vp);
+  bool reset = fresh[0] || fresh[1] || prev->next != ctx->frame || prev->camera != cam->base.id ||
+               prev->w != v->rect[2] || prev->h != v->rect[3] || prev->count != ctx->view_count;
+  if (reset) t3_mat4_identity(&reproj);
+  else t3_mat4_multiply(&reproj, &prev->vp, &inv);
+  *prev = (struct cw__ssr_prev){ vp, ctx->frame+1, cam->base.id, v->rect[2], v->rect[3], ctx->view_count };
+  cw_pass_bind_target(ctx,rt[now]);
+  cw_pass_use(prog);
+  cw_pass_bind_texture(0,raw->tex);
+  cw_pass_bind_texture(1,reset ? raw->tex : rt[1-now]->tex);
+  cw_pass_bind_texture(2,ctx->depth_tex);
+  if (wg) {
+    const float *e = cam->projection_matrix.e;
+    cw_pass_uniform4f(prog,"u_pz",e[10],e[14],e[11],e[15]);
+  } else {
+    cw_pass_uniform1i(prog,"u_now",0);
+    cw_pass_uniform1i(prog,"u_hist",1);
+    cw_pass_uniform1i(prog,"u_depth",2);
+  }
+  cw_pass_uniform_mat4(prog,"u_reproject",&reproj);
+  cw_pass_uniform4f(prog,"u_control",cam->near,cam->far,reset ? 0 : CW_MIN(weight,0.95f),0);
+  cw_pass_uniform4f(prog,"u_extent",v->rect[2],v->rect[3],v->hw,v->hh);
+  cw_pass_uniform4f(prog,"u_rect",v->rect[0],v->rect[1],0,0);
+  cw_pass_fullscreen();
+  return rt[now];
+}
+
 static bool ssr_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
   return ctx->settings->ssr && ctx->renderer && ctx->scene3d;
@@ -1390,11 +1547,14 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform4f(tp, "u_pz", e[10], e[14], e[11], e[15]);
   }
   cw_pass_fullscreen();
+  const cw_rt *filtered = ssr_history(ctx, &v, tr, wg);
   cw__vclip.on = clip;
   cw_pass_bind_target(ctx, ctx->dst);
   cw_pass_use(cp);
   cw_pass_bind_texture(0, ctx->src->tex);
-  cw_pass_bind_texture(1, tr->tex);
+  cw_pass_bind_texture(1, filtered->tex);
+  cw_pass_bind_texture(4, tr->tex);
+  if (!wg) cw_pass_uniform1i(cp, "u_raw", 4);
   cw_pass_bind_texture(2, ctx->depth_tex);
   if (!wg) {
     cw_pass_uniform1i(cp, "u_src", 0);
@@ -1402,7 +1562,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform1i(cp, "u_depth", 2);
   }
   cw_pass_uniform4f(cp, "u_size", (float)v.rect[2], (float)v.rect[3], (float)hw, (float)hh);
-  cw_pass_uniform4f(cp, "u_cam", cam->near, cam->far, 0, 0);
+  cw_pass_uniform4f(cp, "u_cam", cam->near, cam->far, filtered != tr ? 1 : 0, 0);
   cw_pass_uniform4f(cp, "u_vr", vr[0], vr[1], vr[2], vr[3]);
   cw_pass_uniform4f(cp, "u_view", vu[0], vu[1], vu[2], vu[3]);
   if (cp == comp_ao_prog) {

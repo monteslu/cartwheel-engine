@@ -195,6 +195,12 @@ struct cw_pipeline {
   int arr_vp[CW_MAX_VIEWS][4];
   const char *arr_refused;  /* set by a RUN_ARRAY run that found such a pass (nothing drawn) */
   const cw_rt *post_src;  /* the overlay run's input: the views laid out (shared post) */
+  struct cw__ssr_prev {
+    t3_mat4 vp;
+    uint64_t next;
+    uint32_t camera;
+    int w, h, count;
+  } ssr_prev[CW_MAX_VIEWS];
   int taa_frames;     /* frames accumulated in the TAA history */
   /* post fusion this frame, GL and WebGPU (pipeline.c decides,
    * pipeline_post.c draws): the height fog inside the SSAO composite (not

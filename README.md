@@ -104,6 +104,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
+[Temporal reflection filtering](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion) reduces shimmer during slow camera pans. Set `PostProcess.ssr_history` to `0.8` to try it.
 [Hierarchical screen-space reflections](docs/guides/rendering-3d.md#hierarchical-screen-space-reflections) can accelerate long, densely sampled rays on GL and WebGPU.
 
 [Fade reflections near each camera’s edge](docs/guides/rendering-3d.md#fade-reflections-at-the-edge-of-a-view) with `ssr_edge_fade`. Split-screen reflections sample their own view on GL and WebGPU.

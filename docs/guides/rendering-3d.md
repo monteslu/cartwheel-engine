@@ -1006,6 +1006,30 @@ timings at 1920×1080, using the last 16 frames of a 96-frame run with
 compares against a full march and checks split views, AO, G-buffer copies
 and allocation fallback.
 
+### Stabilize reflections during camera motion
+
+Set `ssr_history` on PostProcess to reduce shimmer on polished floors during
+a slow pan. Start with 0.8 and reduce it if moving objects leave trails.
+The default is zero. Positive weights are capped at 0.95.
+
+```ini
+ssr = true
+ssr_history = 0.8
+```
+
+For each perspective view the pass keeps two half-resolution RGBA16F
+textures (about 7.9 MiB together at 1080p). It projects each visible
+surface into the previous frame, rejects samples at incompatible depths,
+and clamps the saved color to the current 3×3 neighborhood. The weight
+fades out as motion reaches 12 half-resolution pixels. This follows
+camera movement. An object moving across a surface at the same depth
+can still leave a trail because the pass has no per-object velocities.
+
+Changing cameras, resizing a view or skipping a frame resets accumulation.
+The `ssr-history` gate compares consecutive frames of `gi_room` with
+`GI_CAMERA_DRIFT=0.002` and `GI_HISTORY=0` or `0.8`. It also checks
+a camera cut, a one-frame interruption and split-screen isolation.
+
 ### Fade reflections at the edge of a view
 
 When a reflected object leaves the camera's view, the screen-space

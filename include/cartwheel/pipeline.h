@@ -314,6 +314,7 @@ typedef struct cw_post_settings {
   float ssr_max_distance;   /* 1: how far a reflection reaches (view units, r187's maxDistance) */
   float ssr_thickness;      /* 0.1: how deep a surface counts as hit behind the depth */
   float ssr_quality;        /* 0.5: march steps per pixel of the ray's screen length (0..1) */
+  float ssr_history;        /* 0: off, up to 0.95 previous reflection weight per view */
   float ssr_intensity;      /* 1 */
   /* where a reflection ray leaves what the screen holds of the scene, it takes the backdrops (cartwheel/backdrop.h)
    * the way it points: their pictures blended at half size, so a mirror shows a backdrop's lasers and spots sharp.

@@ -234,6 +234,8 @@ static void fixed_update(void *u, double dt) {
       cw_pipeline_split(pipeline, cams, 2);
       cw_pipeline_set_views_shared_post(pipeline, true);
     }
+    e = cw_test_env("GI_HISTORY");
+    if (e) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float((float)atof(e)));
     if (cw_test_env("GI_HIZ")) cw_node_set(node("Room/Post"), "ssr_hierarchical", cw_val_bool(true));
     e = cw_test_env("GI_SSR_QUALITY");
     if (e) cw_node_set(node("Room/Post"), "ssr_quality", cw_val_float((float)atof(e)));
@@ -433,6 +435,9 @@ static void fixed_update(void *u, double dt) {
     }
     if (local_mode == 4 || local_mode == 5) cw_light_probe_grid_rebake(grid);
   }
+  if (tick == 24 && cw_test_env("GI_HISTORY_GAP")) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float(0));
+  if (tick == 25 && cw_test_env("GI_HISTORY_GAP")) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float(0.8f));
+  if (tick == 25 && cw_test_env("GI_HISTORY_CUT")) camera_drift = 0.08f;
   if (camera_drift) cw_node3d_set_position(node("Room/Camera"), (t3_vec3){ camera_drift * (float)tick, 1.9f, 8.2f });
   if (filter_edit) {
     if (!strcmp(filter_edit, "distant")) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 24 + (float)tick * 0.1f, 0.7f, 4.3f });
