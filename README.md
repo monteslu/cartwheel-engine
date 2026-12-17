@@ -17,6 +17,7 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
 through one driver. Standalone Linux x64 projects can also use
 [`--tcc` for fast C edits](docs/guides/playtesting.md#try-tinycc-for-gameplay-edits).
+On supported GCC builds the replay module uses the host’s C and math libraries.
 With `--cases cases.json --jobs 4`, a single build
 can run several seeds and input sequences in parallel. Check a recording
 or a complete batch with `./cw verify RUN_DIR` for standalone parity.

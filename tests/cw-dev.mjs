@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -94,6 +94,30 @@ try {
   await request('USAGE',{cases:[],jobs:1});
   await request('USAGE',{cases:[{}],jobs:33});
   await request('USAGE',{jobs:2});
+  // A new translation unit, atomic editor save and removal must all be
+  // visible to the running driver. Exercise libc and libm in the module.
+  const helper=join(project,'src','helper.c');
+  const definition=n=>`#include <math.h>
+#include <stdlib.h>
+int game_start(void) {
+  volatile double arg = atof("${n}");
+  return (int)sqrt(arg);
+}
+`;
+  writeFileSync(helper,definition(4096));
+  writeFileSync(source,'extern int game_start(void);\n'+original.replace('cw_project_load_input();',
+    'cw_project_load_input(); x = game_start();'));
+  const extra=await request();
+  assert.equal(extra.last.state['game.x'],112);
+  assert(run('verify',extra.dir).comparison.match);
+  writeFileSync(helper+'.tmp',definition(4900));
+  renameSync(helper+'.tmp',helper);
+  assert.equal((await request('ASSERTION_FAILED')).failure.actual,74);
+  rmSync(helper);
+  writeFileSync(source,original);
+  const removed=await request();
+  assert.equal(removed.last.state['game.x'],112);
+  assert(!readFileSync(join(project,'.cwbuild/native/project',target+'.so')).includes('game_start'));
   // Header-only changes must rebuild the module through Ninja's depfile.
   const header=join(project,'src','initial.h');
   writeFileSync(header,'#define INITIAL_X 64\n');

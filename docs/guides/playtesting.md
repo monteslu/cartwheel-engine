@@ -126,6 +126,12 @@ In a Linux x64 source checkout, put TinyCC (`tcc`) on your PATH and add
 host with the normal compiler. Subsequent edits compile gameplay C files
 with TinyCC and link a separate `_tiny.so` module with the system toolchain.
 
+With GCC on Linux x64, the module can resolve standard C and math calls
+from libraries already loaded by the replay host. This saves linker work
+on each edit. Sanitizer builds and projects with generated program tables
+keep their usual link settings. Ninja still checks for added and removed
+source files, header edits and packed asset changes on each request.
+
 ```sh
 ./cw dev ../launch-pad/cw.json --tcc --out out/quick-jump
 ./cw replay out/quick-jump

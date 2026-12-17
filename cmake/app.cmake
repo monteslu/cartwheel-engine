@@ -219,7 +219,7 @@ function(cw_add_app name)
         target_sources(${name}_dev PRIVATE ${_pgen})
         target_link_libraries(${name}_dev PRIVATE ${_plibs})
       endif()
-      # Optional rapid CPU replay. Only replace the C frontend, retaining
+      # Optional rapid CPU replay. Use TinyCC for gameplay C, retaining
       # the system linker, normal engine, packer and standalone executable.
       add_library(${name}_tiny MODULE EXCLUDE_FROM_ALL ${A_SOURCES})
       set_target_properties(${name}_tiny PROPERTIES PREFIX ""
@@ -228,6 +228,14 @@ function(cw_add_app name)
       target_compile_definitions(${name}_tiny PRIVATE $<TARGET_PROPERTY:${name}_dev,COMPILE_DEFINITIONS>)
       target_compile_options(${name}_tiny PRIVATE $<TARGET_PROPERTY:${name},COMPILE_OPTIONS> -O0)
       target_link_options(${name}_tiny PRIVATE -Wl,-z,noexecstack)
+      # The TinyCC module is loaded only inside cwhot, which already
+      # supplies libc and libm. Keep startup objects and compiler helpers,
+      # but avoid scanning the system libraries again on each small edit.
+      if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
+         AND NOT CW_SANITIZE AND NOT _pgen)
+        target_link_options(${name}_tiny PRIVATE -nodefaultlibs)
+        target_link_libraries(${name}_tiny PRIVATE gcc)
+      endif()
       if(_pgen)
         target_sources(${name}_tiny PRIVATE ${_pgen})
         target_link_libraries(${name}_tiny PRIVATE ${_plibs})

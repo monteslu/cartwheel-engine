@@ -12,6 +12,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - **Double jump trials.** Compare Cartwheel Engine and Godot movement with individual jump inputs removed, retry while airborne and check the first jump after landing with `tools/agent-jump.mjs`.
 - **Seeded pickup trials.** Grade Cartwheel Engine and Godot submissions with `tools/agent-pickups.mjs`. Replay both seeds twice, verify movement and scoring every tick, and test the last active tick and first expired tick independently.
 
+### Changed
+
+- **Faster TinyCC edits.** On Linux x64 with GCC, `cw dev --tcc` reuses the replay host’s C and math libraries when linking ordinary gameplay modules. The standalone verification build keeps its normal link settings.
+
 ### Fixed
 
 - The pickup repair starter now uses the built-in sans font for its score, timer and controls.
