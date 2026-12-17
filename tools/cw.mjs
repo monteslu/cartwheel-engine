@@ -63,10 +63,10 @@ async function main() {
     'Use --trials 1..64 with explain','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
-  const batchCheck=command==='verify' && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
+  const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
-    !projectCheck && !packageCheck && !batchCheck),'--build-dir DIR requires retest, verify or replay of one recording','USAGE');
-  check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify BATCH or dev --cases FILE','USAGE');
+    !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
+  check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const capabilities={
@@ -74,7 +74,8 @@ async function main() {
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
-      retest:{usage:'RUN [--build-dir DIR]',requires:'failed recording'},
+      test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
+      retest:{usage:'RUN | BATCH [--jobs N] [--build-dir DIR]',requires:'failed recording'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -111,7 +112,8 @@ async function main() {
   }
   if (batchCheck) {
     dir=artifact(values.out);
-    return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1));
+    return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1),
+      {retest:command==='retest',buildDir:values['build-dir']});
   }
   if (command==='package') {
     dir=artifact(values.out);
@@ -156,10 +158,11 @@ async function main() {
     await (await import('./lib/dev.mjs')).session(source,dir,values.tcc);
     return;
   }
-  if (command==='dev' && values.cases) {
-    const {scenarios,dev}=await import('./lib/dev.mjs');
+  if (['dev','test'].includes(command) && values.cases) {
+    const {scenarios,dev,testBatch}=await import('./lib/dev.mjs');
     const batch=scenarios(source,read(values.cases),Number(values.jobs??1));
     dir=artifact(values.out);
+    if (command==='test') return await testBatch(batch,dir);
     return await dev(batch.plans[0],dir,batch,values.tcc);
   }
   const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);

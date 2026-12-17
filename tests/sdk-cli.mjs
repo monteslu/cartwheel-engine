@@ -37,12 +37,23 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     assert.notEqual(broken, clean);
     plan.assertions = [{frame: 8, field: 'ticks', equals: 8}, {frame: 30, field: 'ticks', equals: 30}];
     const save = () => writeFileSync(join(cwd, 'bug.json'), JSON.stringify(plan));
-    let bad, late;
+    let bad, late, batch, drifting;
     try {
       writeFileSync(source, broken);
       save();
       bad = invoke(false, 'test', 'bug.json');
       assert.equal(bad.failure.frame, 8);
+      // A passing control watches the engine clock. A stricter one also
+      // observes the changed game clock, so its trace must diverge.
+      const control = {assertions:[{frame:30,field:'cw.tick',equals:30}]};
+      const cases = (fields) => {
+        writeFileSync(join(cwd, 'cases.json'), JSON.stringify([{...control,fields},{}, {seed:9}]));
+        return invoke(false, 'test', 'bug.json', '--cases', 'cases.json', '--jobs', '2');
+      };
+      batch = cases([]);
+      drifting = cases(['ticks']);
+      assert.equal(batch.failed, 2);
+      assert.equal(batch.results[0].ok, true);
       plan.assertions[1].equals = 31;
       save();
       late = invoke(false, 'run', 'bug.json');
@@ -62,6 +73,18 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     assert.equal(regression.failure.frame, 30);
     assert.equal(regression.repair.fixed, false);
     call('replay', fixed.dir);
+    const repaired = call('retest', batch.dir, '--jobs', '2', '--build-dir', 'build/native');
+    assert.equal(repaired.repaired, 2);
+    assert.equal(repaired.results[0].comparison.match, true);
+    assert.equal(repaired.results[2].repair.repeat.frames, 30);
+    assert.equal(invoke(false, 'retest', repaired.dir).code, 'NO_FAILURE');
+    const drift = invoke(false, 'retest', drifting.dir, '--jobs', '2');
+    assert.equal(drift.code, 'DIVERGED');
+    assert.equal(drift.repaired, 2);
+    assert.equal(drift.failed, 1);
+    assert.equal(drift.first.index, 0);
+    assert.equal(drift.first.comparison.frame, 8);
+    call('verify', repaired.dir, '--jobs', '2');
   }
 }
 assert.ok(!existsSync(join(sdk, 'out')));

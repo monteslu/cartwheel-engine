@@ -230,13 +230,27 @@ async function evaluateTrace(p,trace) {
 
 // Confirm the original failure from its hashed trace before building a candidate.
 // A repair can intentionally diverge. All of the original checks must now pass.
-export async function retest(original,dir) {
+export async function confirmedFailure(original) {
   const p=original.plan;
   const {failure:previousFailure}=await evaluateTrace(p,original.trace);
   check(isDeepStrictEqual(previousFailure,original.report.failure),
     'Reported failure does not match the recorded trace','ARTIFACT_CHANGED');
+  return previousFailure;
+}
+
+export async function retest(original,dir) {
+  const previousFailure=await confirmedFailure(original);
   check(previousFailure,'Expected a failed recording. Use verify for trace parity.','NO_FAILURE');
-  const compilation=build(p,dir);
+  const compilation=build(original.plan,dir);
+  const result=await repairCase(original,dir,previousFailure);
+  const summary={...result,compilation};
+  check(!result.repair.repeat || result.repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
+  check(result.repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
+  return summary;
+}
+
+export async function repairCase(original,dir,previousFailure) {
+  const p=original.plan;
   const result=await record(p,dir,{reference:original,allowChange:true});
   const repair={previousFailure,previousBinary:original.report.binary,
     previousTrace:original.report.hashes['trace.jsonl'],fixed:false};
@@ -245,10 +259,8 @@ export async function retest(original,dir) {
     repair.repeat=repeat.comparison;
     repair.fixed=repeat.comparison.match && !repeat.failure;
   }
-  write(join(dir,'report.json'),{...result,repair});
-  const summary={...result,repair,compilation};
-  check(!repair.repeat || repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
-  check(repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
+  const summary={...result,repair};
+  write(join(dir,'report.json'),summary);
   return summary;
 }
 

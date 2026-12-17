@@ -73,11 +73,22 @@ if (process.platform==='linux') {
   assert.equal(parity.code,'ASSERTION_FAILED');
   assert.equal(parity.failed,1);
   assert(parity.results.every(r=>r.comparison.match));
+  const rerun=run(false,'retest',batch.dir,'--jobs','2');
+  assert.equal(rerun.code,'ASSERTION_FAILED');
+  assert.equal(rerun.repaired,0);
+  assert.equal(rerun.first.repair.previousFailure.frame,168);
   assert.equal(batch.results[0].hashes['trace.jsonl'],good.hashes['trace.jsonl']);
   assert.deepEqual(batch.results[0].hashes,batch.results[2].hashes);
   assert.equal(run(false,'dev',sample,'--cases',cases,'--stdio').code,'USAGE');
   assert.equal(run(false,'dev',sample,'--jobs','2').code,'USAGE');
 }
+const nativeCases=save('native-cases.json',[{}, {seed:8}]);
+const nativeBatch=run(true,'test',sample,'--cases',nativeCases,'--jobs','3');
+assert.equal(nativeBatch.jobs,2);
+assert.equal(nativeBatch.results[0].binary,good.binary);
+assert.equal(run(true,'verify',nativeBatch.dir,'--jobs','2').failed,0);
+assert.equal(run(false,'retest',nativeBatch.dir).code,'NO_FAILURE');
+assert.equal(run(false,'test',sample,'--cases',nativeCases,'--jobs','33').code,'USAGE');
 for(const frames of [1,2]) {
   const first=run(true,'run',save('first.json',{version:1,app:'platformer3d',frames,
     fields:['level.ticks'],input:[{frame:1,buttons:['start']}]}));

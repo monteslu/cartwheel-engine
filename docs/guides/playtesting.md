@@ -168,6 +168,26 @@ the same inputs with another seed, and the game without player input.
 ./cw verify out/check-edit --jobs 3 --out out/verified-edit
 ```
 
+Use `cw test` in place of `cw dev` to build the native executable once and
+run the cases in separate processes. This also works in the desktop SDK.
+Use `cw retest` on a batch containing at least one gameplay failure after
+editing the game. For example, save `[{}, {"input": []}]` as `jump-cases.json`.
+The second case omits the jump and should fail at frame 168. Without a
+game change the retest should reproduce the same failure.
+
+```sh
+./cw test tests/playtests/jump.json --cases jump-cases.json --jobs 2 --out out/jump-batch
+./cw retest out/jump-batch --jobs 2
+```
+
+The retest checks the original recordings before building. Previously
+passing cases must match their traces exactly. Each previously failing
+case must pass all its checks and repeat with an identical trace. See
+`repaired` for the number of confirmed repairs and `failed` for all cases
+that still need attention. A change in a passing control returns
+`DIVERGED` even if every failed case has been repaired. Use `--build-dir`
+to point `verify` or `retest` at a different configured native build.
+
 In an open `--stdio` session, send the same batch inline.
 
 ```json
@@ -193,7 +213,7 @@ Give the whole batch directory to `cw verify` to build the standalone
 executable once and compare all recorded fields on every frame. Use
 `--jobs` to run 1–32 checks at a time (default one). The verifier checks
 the source recordings and their hashes before building. A case without a
-complete recording needs another `cw dev` run. A difference produces
+complete recording needs a fresh `cw dev` or `cw test` run. A difference produces
 `DIVERGED` and per-case `comparison` details. If the standalone build
 reproduces a failed assertion exactly, the comparison matches and the
 command still reports `ASSERTION_FAILED`.

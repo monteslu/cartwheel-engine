@@ -186,7 +186,11 @@ directory. To check a recorded failure from another workspace after a fix,
 run `"$SDK/cw" retest FAILED_RUN --build-dir build/native`. The CLI rebuilds
 the same target using this CMake tree and runs the original checks twice
 if the first pass succeeds. For other layouts, set `build` and optionally `exe` relative to
-the plan. On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
+the plan. Use `"$SDK/cw" test smoke.json --cases cases.json --jobs 2` for a batch,
+where `cases.json` contains overrides such as `[{}, {"seed": 2}]`.
+Pass the returned directory to `verify` for exact trace comparison or
+`retest` to check failed scenarios and guard passing ones.
+On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
 Project creation, live editing, packaging, publishing, `verify --all` and
 plans with a `project` field still require the engine source tree.
 

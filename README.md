@@ -46,6 +46,8 @@ replayable plan and the first frame each observed field changed.
 Use `--by-control` to isolate the relevant key, button or axis when several inputs change together.
 After editing the game, [retest the failed recording](docs/guides/playtesting.md#retest-a-repair)
 with `./cw retest FAILED_RUN`. It checks the entire plan and repeats a passing run to confirm the result.
+For [multiple scenarios](docs/guides/playtesting.md#test-several-scenarios-per-edit),
+use `./cw test PLAN --cases cases.json --jobs 4` and pass the returned batch directory to `./cw retest` after a fix.
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
