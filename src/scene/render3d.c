@@ -85,7 +85,9 @@ typedef struct mesh_look {
   int vp_slot;        /* 0 emissive map, 1 colour map */
   t3_color color, emissive, sheen_color;
   float metalness, roughness, ior, specular_intensity, clearcoat, clearcoat_roughness, sheen, sheen_roughness, iridescence,
-      iridescence_ior, anisotropy, diffuse_roughness;
+      iridescence_ior, iridescence_thickness, anisotropy, anisotropy_rotation, diffuse_roughness;
+  float transmission, thickness, attenuation_distance;
+  t3_color attenuation_color;
   float opacity; /* below 1: a transparent material (opacity) */
   float pad2_;   /* explicit, so a look has no tail padding on 64-bit hosts (memcmp) */
 } mesh_look;
@@ -385,8 +387,10 @@ typedef struct mesh3d {
   float clearcoat, clearcoat_roughness;
   float sheen, sheen_roughness;
   t3_color sheen_color;
-  float iridescence, iridescence_ior;
-  float anisotropy;
+  float iridescence, iridescence_ior, iridescence_thickness;
+  float transmission, thickness, attenuation_distance;
+  t3_color attenuation_color;
+  float anisotropy, anisotropy_rotation;
   float diffuse_roughness;
   bool batch;     /* draws through the tree's static batches (cartwheel/static_batch.h) */
   cw__sbatch_rec *batch_rec;
@@ -477,6 +481,8 @@ static void mesh_init(cw_node n, void *data) {
   m->specular_intensity = 1;
   m->sheen_roughness = 1;
   m->iridescence_ior = 1.3f;
+  m->iridescence_thickness = 400;
+  m->attenuation_color = (t3_color){ 1, 1, 1 };
   m->built_primitive = -1;
   m->vis.lod_bias = 1;
   m->vis.occlusion_cull = true;
@@ -651,7 +657,13 @@ static mesh_look look_of(const mesh3d *m) {
     k.sheen_color = m->sheen_color;
     k.iridescence = m->iridescence;
     k.iridescence_ior = m->iridescence_ior;
+    k.iridescence_thickness = m->iridescence_thickness;
     k.anisotropy = m->anisotropy;
+    k.anisotropy_rotation = m->anisotropy_rotation;
+    k.transmission = m->transmission;
+    k.thickness = m->thickness;
+    k.attenuation_distance = m->attenuation_distance;
+    k.attenuation_color = m->attenuation_color;
     k.diffuse_roughness = m->diffuse_roughness;
   }
   return k;
@@ -684,7 +696,17 @@ static void look_apply(t3_material *t, const mesh_look *k) {
     t->sheen_color = k->sheen_color;
     t->iridescence = k->iridescence;
     t->iridescence_ior = k->iridescence_ior;
+    t->iridescence_thickness_range[1] = k->iridescence_thickness;
     t->anisotropy = k->anisotropy;
+    t->anisotropy_rotation = k->anisotropy_rotation;
+    if ((t->transmission > 0) != (k->transmission > 0)) t->version++;
+    t->transmission = k->transmission;
+    t->thickness = k->thickness;
+    t->attenuation_distance = k->attenuation_distance;
+    /* The shader takes log(color). Avoid infinity times zero on a thin pane. */
+    t->attenuation_color = (t3_color){ CW_CLAMP(k->attenuation_color.r, 1e-6f, 1),
+                                       CW_CLAMP(k->attenuation_color.g, 1e-6f, 1),
+                                       CW_CLAMP(k->attenuation_color.b, 1e-6f, 1) };
     t->diffuse_roughness = k->diffuse_roughness;
   }
 }
@@ -722,10 +744,12 @@ static t3_material *look_material(cw_tree *t, const mesh_look *k) {
   return t3_retain(e->mat);
 }
 
+bool cw__surface_follows(const t3_material *clone, const t3_material *source);
 /* point the mesh at the material for its current look (a property changed) */
 static void mesh_set_look(cw_node n, mesh3d *m, const mesh_look *k) {
   t3_material *nm = look_material(cw_node_tree(n), k);
-  if (m->t3 && m->t3->material_count && m->t3->materials[0] == m->mat) {
+  if (m->t3 && m->t3->material_count &&
+      (m->t3->materials[0] == m->mat || cw__surface_follows(m->t3->materials[0], m->mat))) {
     t3_retain(nm);
     t3_release(m->t3->materials[0]);
     m->t3->materials[0] = nm;
@@ -777,7 +801,7 @@ static void mesh_rebuild(cw_node n, mesh3d *m) {
 }
 
 static bool mesh_physical(const mesh3d *m) {
-  return m->clearcoat > 0 || m->sheen > 0 || m->iridescence > 0 || m->anisotropy > 0 || m->diffuse_roughness > 0 || m->ior != 1.5f ||
+  return m->transmission > 0 || m->clearcoat > 0 || m->sheen > 0 || m->iridescence > 0 || m->anisotropy > 0 || m->diffuse_roughness > 0 || m->ior != 1.5f ||
          m->specular_intensity != 1;
 }
 
@@ -856,6 +880,12 @@ static const cw_prop mesh_props[] = {
   CW_PROP_FIELD_RANGE(mesh3d, iridescence_ior, CW_T_FLOAT, 1, 2.333, "Physical: index of refraction of the iridescent film."),
   CW_PROP_FIELD_RANGE(mesh3d, ior, CW_T_FLOAT, 1, 2.333, "Physical: index of refraction (1.5 = glass-like dielectric)."),
   CW_PROP_FIELD_RANGE(mesh3d, specular_intensity, CW_T_FLOAT, 0, 1, "Physical: strength of the dielectric specular reflection."),
+  CW_PROP_FIELD_RANGE(mesh3d, iridescence_thickness, CW_T_FLOAT, 0, 10000, "Physical: thin-film thickness in nanometres. Requires iridescence above zero."),
+  CW_PROP_FIELD_RANGE(mesh3d, transmission, CW_T_FLOAT, 0, 1, "Physical: fraction of light transmitted through glass. Keep opacity at one."),
+  CW_PROP_FIELD_RANGE(mesh3d, thickness, CW_T_FLOAT, 0, 1e6, "Physical: local volume thickness before object scaling. Zero is a thin sheet."),
+  CW_PROP_FIELD_RANGE(mesh3d, attenuation_distance, CW_T_FLOAT, 0, 1e6, "Physical: world distance at which transmitted white light reaches attenuation_color. Zero disables absorption."),
+  CW_PROP_FIELD(mesh3d, attenuation_color, CW_T_COLOR, CW_PROP_DEFAULT, "Physical: linear transmittance per RGB channel at attenuation_distance."),
+  CW_PROP_FIELD(mesh3d, anisotropy_rotation, CW_T_FLOAT, CW_PROP_DEFAULT, "Physical: angle of the anisotropic highlight in radians."),
   CW_PROP_FIELD_RANGE(mesh3d, anisotropy, CW_T_FLOAT, 0, 1, "Physical: stretched highlights, brushed metal (0 = none)."),
   CW_PROP_FIELD_RANGE(mesh3d, diffuse_roughness, CW_T_FLOAT, 0, 1, "Physical: rough diffuse, dusty or chalky surfaces that look flat at grazing angles (0 = smooth, plastic-like)."),
   CW_PROP_FIELD(mesh3d, emissive, CW_T_COLOR, CW_PROP_DEFAULT, "Emitted light colour."),
@@ -1007,6 +1037,17 @@ bool cw__mesh3d_info(cw_node n, cw__mesh_info *out) {
     k = mix_key(k, float_bits(m->sheen));
     k = mix_key(k, float_bits(m->diffuse_roughness));
     k = mix_key(k, float_bits(m->iridescence));
+    k = mix_key(k, float_bits(m->iridescence_ior));
+    k = mix_key(k, float_bits(m->iridescence_thickness));
+    k = mix_key(k, float_bits(m->anisotropy));
+    k = mix_key(k, float_bits(m->anisotropy_rotation));
+    k = mix_key(k, float_bits(m->ior));
+    k = mix_key(k, float_bits(m->transmission));
+    k = mix_key(k, float_bits(m->thickness));
+    k = mix_key(k, float_bits(m->attenuation_distance));
+    k = mix_key(k, float_bits(m->attenuation_color.r));
+    k = mix_key(k, float_bits(m->attenuation_color.g));
+    k = mix_key(k, float_bits(m->attenuation_color.b));
     k = mix_key(k, float_bits(m->emissive.r));
     k = mix_key(k, float_bits(m->emissive.g));
     k = mix_key(k, float_bits(m->emissive.b));

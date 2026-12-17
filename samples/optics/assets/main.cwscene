@@ -1,0 +1,97 @@
+[scene format=1]
+[node name="Bench" type="Node3D"]
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 0, 6)
+fov = 45
+current = true
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0.025, 0.035, 0.055, 1)
+ambient_energy = 0.2
+hemi_energy = 0
+
+[node name="Lighting" parent="." type="LightingSettings"]
+mode = FORWARD
+
+[node name="Key" parent="." type="DirectionalLight3D"]
+rotation = vec3(-0.4, 0.2, 0)
+energy = 3
+
+[node name="Lightbox" parent="." type="MeshInstance3D"]
+position = vec3(0, -1.56, -1)
+size = vec3(16, 2.8, 0.05)
+color = color(0, 0, 0, 1)
+emissive = color(0.8, 0.8, 0.8, 1)
+
+[node name="Stripe" parent="." type="MeshInstance3D"]
+position = vec3(0, -0.83, -0.9)
+size = vec3(16, 0.12, 0.05)
+color = color(0.025, 0.025, 0.025, 1)
+
+[node name="Film0" parent="." type="MeshInstance3D"]
+position = vec3(-3, 1.1, 0)
+primitive = SPHERE
+size = vec3(2, 2, 2)
+color = color(0.4, 0.4, 0.4, 1)
+metalness = 1
+roughness = 0.52
+iridescence = 1
+iridescence_ior = 1.95
+iridescence_thickness = 180
+
+[node name="Glass0" parent="." type="MeshInstance3D"]
+position = vec3(-3, -1.2, 0)
+size = vec3(2.2, 1.65, 0.5)
+color = color(1, 1, 1, 1)
+roughness = 0.05
+transmission = 1
+thickness = 0
+attenuation_color = color(0.9, 0.38, 0.12, 1)
+attenuation_distance = 0.2
+
+[node name="Film1" parent="." type="MeshInstance3D"]
+position = vec3(0, 1.1, 0)
+primitive = SPHERE
+size = vec3(2, 2, 2)
+color = color(0.4, 0.4, 0.4, 1)
+metalness = 1
+roughness = 0.52
+iridescence = 1
+iridescence_ior = 1.95
+iridescence_thickness = 320
+
+[node name="Glass1" parent="." type="MeshInstance3D"]
+position = vec3(0, -1.2, 0)
+size = vec3(2.2, 1.65, 0.5)
+color = color(1, 1, 1, 1)
+roughness = 0.05
+transmission = 1
+thickness = 0.4
+attenuation_color = color(0.9, 0.38, 0.12, 1)
+attenuation_distance = 0.2
+
+[node name="Film2" parent="." type="MeshInstance3D"]
+position = vec3(3, 1.1, 0)
+primitive = SPHERE
+size = vec3(2, 2, 2)
+color = color(0.4, 0.4, 0.4, 1)
+metalness = 1
+roughness = 0.52
+iridescence = 1
+iridescence_ior = 1.95
+iridescence_thickness = 460
+
+[node name="Glass2" parent="." type="MeshInstance3D"]
+position = vec3(3, -1.2, 0)
+size = vec3(2.2, 1.65, 0.5)
+color = color(1, 1, 1, 1)
+roughness = 0.05
+transmission = 1
+thickness = 0.8
+attenuation_color = color(0.9, 0.38, 0.12, 1)
+attenuation_distance = 0.2
+
+[node name="Coating" parent="Film1" type="OpticalSurface3D"]
+
+[node name="Volume" parent="Glass1" type="OpticalSurface3D"]

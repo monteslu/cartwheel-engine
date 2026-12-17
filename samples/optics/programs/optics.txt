@@ -1,0 +1,6 @@
+# MeshInstance3D film and glass under one directional light
+standard+l1001
+physical+irid+l1001
+physical+transm+l1001
+physical+irid+l1001+xcwoptics
+physical+transm+l1001+xcwoptics

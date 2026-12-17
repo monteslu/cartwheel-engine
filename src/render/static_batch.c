@@ -94,7 +94,9 @@ static bool batchable(const t3_object *o) {
   static const t3_attr_slot slots[] = { T3_ATTR_POSITION, T3_ATTR_NORMAL, T3_ATTR_UV, T3_ATTR_COLOR, T3_ATTR_TANGENT, T3_ATTR_UV1 };
   for (int i = 0; i < 6; i++)
     if (g->attributes[slots[i]] && g->attributes[slots[i]]->type != T3_FLOAT32) return false;
-  return !m->materials[0]->transparent; /* (blended props are sorted one by one: nothing to gain) */
+  const t3_material *mat = m->materials[0];
+  /* Transmission samples the scene behind this draw and must stay sorted. */
+  return !mat->transparent && !(mat->type == T3_MESH_PHYSICAL_MATERIAL && mat->transmission > 0);
 }
 
 typedef struct { t3_mesh *m[64]; int n; bool over; } collect;

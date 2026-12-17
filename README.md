@@ -104,6 +104,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
+[Set film thickness and glass absorption](docs/guides/rendering-3d.md#set-thin-film-and-glass-absorption) on mesh primitives. The [optics sample](samples/optics) shows how a coating shifts colour and how glass filters transmitted light.
+
 [Shade hair cards](docs/guides/rendering-3d.md#shade-anisotropic-hair) with strand flow, a narrow glint and a softer dyed reflection.
 
 [Brush fabric and velvet](docs/guides/rendering-3d.md#brush-fabric-and-velvet) with directional pile, sheen and painted fiber flow.

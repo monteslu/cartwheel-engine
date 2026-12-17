@@ -184,7 +184,7 @@ static void reinstall(t3_renderer *r, const char *name) {
 static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] = {
   { "cluster", "render", true }, { "clusteries", "render", true }, { "clusterns", "render", true }, { "csm", "render", true }, { "plain", "render", true },
   { "cwfiber", "fibers" }, { "cwhair", "fibers" }, { "cwlayers", "materials" }, { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
-  { "skinsss", "subsurface", true },
+  { "skinsss", "subsurface", true }, { "cwoptics", "optics" },
   { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },

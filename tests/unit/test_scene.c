@@ -7,6 +7,7 @@
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene2d.h"
 #include "cartwheel/scene.h"
+#include "cartwheel/surface.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/vfs.h"
 #include "test.h"
@@ -536,6 +537,33 @@ static void test_mesh_materials_shared(void) {
   cw_node_set(m[2], "clearcoat", cw_val_float(0.5f));
   cw_tree_pre_render(t, 0);
   CHECK(mat_of(m[1]) == mat_of(m[2]));
+  cw_node_set(m[1], "iridescence", cw_val_float(1));
+  cw_node_set(m[2], "iridescence", cw_val_float(1));
+  cw_node_set(m[2], "iridescence_thickness", cw_val_float(275));
+  cw_tree_pre_render(t, 0);
+  CHECK(mat_of(m[1])->iridescence_thickness_range[1] == 400);
+  CHECK(mat_of(m[2])->iridescence_thickness_range[1] == 275);
+  cw_node_set(m[0], "transmission", cw_val_float(1));
+  cw_node_set(m[0], "thickness", cw_val_float(0.25f));
+  cw_node_set(m[0], "attenuation_distance", cw_val_float(2));
+  cw_node_set(m[0], "attenuation_color", cw_val_color(0, 0.5f, 1, 1));
+  cw_tree_pre_render(t, 0);
+  CHECK(mat_of(m[0])->type == T3_MESH_PHYSICAL_MATERIAL && mat_of(m[0])->transmission == 1);
+  CHECK(mat_of(m[0])->thickness == 0.25f && mat_of(m[0])->attenuation_distance == 2);
+  CHECK(mat_of(m[0])->attenuation_color.r > 0 && mat_of(m[0])->attenuation_color.g == 0.5f);
+  int old = cw_surface_material_count("cwoptics");
+  cw_node coat = cw_node_new("OpticalSurface3D", "Coat");
+  cw_node_add_child(m[2], coat);
+  for (int j = 0; j < 32; j++) {
+    cw_node_set(m[2], "iridescence_thickness", cw_val_float(270 + j));
+    cw_tree_pre_render(t, 0);
+    CHECK(cw_surface_has(mat_of(m[2]), "cwoptics"));
+    CHECK(mat_of(m[2])->iridescence_thickness_range[1] == 270 + j);
+    CHECK_EQ_INT(cw_surface_material_count("cwoptics"), old + 1);
+  }
+  cw_node_set(m[0], "transmission", cw_val_float(0));
+  cw_tree_pre_render(t, 0);
+  CHECK(mat_of(m[0])->type == T3_MESH_STANDARD_MATERIAL);
   cw_tree_free(t);
 }
 

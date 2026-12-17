@@ -1407,6 +1407,47 @@ t3_material *m = cw_toon_material(src, 4);    /* one material; yours to release 
 A toon material keeps the surface's colour and colour map, emissive colour, map and intensity (a glow that ignores the light: fuses, eyes, signs), normal map, ambient occlusion, light map, alpha map and cutout, vertex colours, transparency and sides. It has no roughness, metalness, reflections or highlights. Every light lights it, with shadows: ambient and hemisphere light, three.c's lights, the clustered omni and spot lights and the cascaded sun. Each light is banded on its own, so two lights give two sets of bands, and a lamp's falloff with distance stays smooth inside a band. For a ramp of your own (uneven steps), set `gradient_map` on the material: a DataTexture with both filters nearest, as three.js asks; its red channel scales the light.
 
 It is cheaper than the physically based materials (no highlight, no environment lookup; one texture read per light). The plain lighting model of the Very Low preset, rim lights and skin shading are for the physically based materials and leave a toon one as it is. `samples/toon_shading` shows banded spheres, an emissive cylinder and two toon trees from one glTF beside their physically based twins; its gate is `toon-shading`.
+### Set thin film and glass absorption
+
+The [optics sample](repo:samples/optics/assets/main.cwscene) compares three film thicknesses above a
+white lightbox. A dark stripe behind the glass shows refraction independently of the tint.
+
+For a coated primitive, set `iridescence` above zero. `iridescence_thickness` controls the interference
+colour in nanometres (400 by default), while `iridescence_ior` sets the film’s refractive index.
+The sample uses the same metal at 180, 320 and 460 nm. For brushed surfaces, `anisotropy_rotation`
+rotates a nonzero anisotropic highlight in radians.
+
+For glass, use a white base colour and leave `opacity` at one. The Physical shader reads a copy of the
+scene behind the glass. `transmission` sets the fraction of transmitted light, `ior` bends the ray,
+and roughness blurs the image. Transmissive primitives stay out of static batches.
+
+```ini
+[node name="Amber" parent="." type="MeshInstance3D"]
+size = vec3(2.2, 1.65, 0.5)
+color = color(1, 1, 1, 1)
+roughness = 0.05
+ior = 1.5
+transmission = 1
+thickness = 0.4
+attenuation_distance = 0.2
+attenuation_color = color(0.9, 0.38, 0.12, 1)
+```
+
+Thickness is measured in the mesh’s local space. At normal incidence along Z this pane has a path
+length of 0.4 × 0.5 = 0.2 world units. The shader applies Beer–Lambert attenuation per channel in linear
+light. Each channel retains `attenuation_color ^ (path_length / attenuation_distance)` of its light.
+Doubling the thickness squares the transmittance. Zero distance disables absorption and zero thickness
+gives a thin sheet. The path uses the supplied thickness and mesh scale, with no exit-surface tracing.
+Screen-space refraction cannot recover offscreen objects. The renderer skips transmission copies for ArrayCamera views.
+
+#### Paint an optical mask
+
+Place an `OpticalSurface3D` child under a Physical mesh with iridescence or transmission enabled.
+Assign a linear RGBA texture to `mask`. Red scales iridescence, green scales film thickness,
+blue scales transmission and alpha scales volume thickness. Unused channels should be white.
+Set `amount` to zero to return to the original material. In C use `cw_surface_apply(m, "cwoptics")`
+after scene registration. Compare `OPTICS_MAP=1` and `OPTICS_MAP=0` in the sample.
+
 ### Shade anisotropic hair
 
 Place a `HairSurface3D` child under hair cards or a groom mesh with Physical materials and UVs.
@@ -1549,6 +1590,8 @@ export function surface({ TSL, p, base, caster }) {
 | `normal` | the shading normal, view space | `normalNode` |
 | `sheen`, `sheenRoughness` | Physical sheen RGB and roughness | `sheenNode`, `sheenRoughnessNode` |
 | `anisotropy` | Physical tangent-space direction times strength, vec2 | `anisotropyNode` |
+| `iridescence`, `iridescenceThickness` | Physical coating amount and nanometres | `iridescenceNode`, `iridescenceThicknessNode` |
+| `transmission`, `thickness` | Physical transmission and local thickness. Enable transmission on the material for the framebuffer copy. | `transmissionNode`, `thicknessNode` |
 | `directSpecular` | Function receiving the light data and returning an extra RGB response in view space | Multiplied by light colour and added to direct specular. Mark parameters used only here with `.direct_only = true` in C. |
 | `roughness`, `metalness` | float | `roughnessNode`, `metalnessNode` |
 | `emissive` | light the surface gives off, vec3 (above 1 blooms) | `emissiveNode` |

@@ -357,6 +357,7 @@ target_compile_definitions(vis_city_lights PRIVATE VIS_DEFAULT_MODE="lights")
 cw_add_app(sky_day SOURCES sky_day/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/sky_day/assets)
 # three.js r187's MeshPhysicalMaterial lobes on MeshInstance3D: clearcoat, sheen, iridescence, anisotropy.
 cw_add_app(physical_materials SOURCES physical_materials/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/physical_materials/assets)
+cw_add_app(optics SOURCES optics/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/optics/assets PROGRAMS optics/programs/optics.txt)
 # height fog: analytic, with the sun lobe; dense ground fog.
 cw_add_app(fog_valley SOURCES fog_valley/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/fog_valley/assets)
 cw_add_app(fog_transparents SOURCES fog_transparents/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/fog_transparents/assets)

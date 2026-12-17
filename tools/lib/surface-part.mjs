@@ -13,6 +13,7 @@
 //            normal     the shading normal, view space           -> material.normalNode
 //            roughness, metalness   float                        -> roughnessNode, metalnessNode
 //            sheen, sheenRoughness, anisotropy   Physical only: vec3, float and tangent-space vec2
+//            iridescence, iridescenceThickness, transmission, thickness   Physical only: floats
 //            directSpecular(light)  additional RGB response per direct light, before light colour
 //            emissive   vec3                                     -> emissiveNode
 //            ao         float                                    -> aoNode
@@ -37,7 +38,7 @@
 // from the engine. Parameters reach the program as uniforms and textures named ext.<name>_<param>, which
 // src/render/surface.c fills for each draw from the values C set (cw_surface_set...).
 const LIT = new Set(['standard', 'physical', 'lambert', 'phong', 'toon']);
-const PHYSICAL = ['sheen', 'sheenRoughness', 'anisotropy'];
+const PHYSICAL = ['sheen', 'sheenRoughness', 'anisotropy', 'iridescence', 'iridescenceThickness', 'transmission', 'thickness'];
 const OUTPUTS = new Set([...PHYSICAL, 'directSpecular', 'color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
 const WIDTH = { float: 1, vec2: 2, vec3: 3, vec4: 4, color: 4, mat4: 16 };
 

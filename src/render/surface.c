@@ -32,6 +32,7 @@ typedef struct sparam {
 
 typedef struct srec {
   t3_material *m; /* retained */
+  const t3_material *node_source; /* borrowed from the surface node pair */
   float *vals;
   uint32_t set; /* bit per parameter: the material has its own value */
   t3_texture **tex; /* retained, NULL = the surface's */
@@ -273,6 +274,11 @@ void cw__register_builtin_surfaces(void) {
   };
   register_surface(&(cw_surface_desc){ .name = "cwfiber", .params = fiber,
     .param_count = sizeof fiber / sizeof fiber[0], .node_type = "FabricSurface3D" }, true);
+  static const cw_surface_param optics[] = {
+    { "mask", CW_SURFACE_TEXTURE }, { "amount", CW_SURFACE_FLOAT, .value = { 1 } }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwoptics", .params = optics,
+    .param_count = sizeof optics / sizeof optics[0], .node_type = "OpticalSurface3D" }, true);
   static const cw_surface_param hair[] = {
     { "angle", CW_SURFACE_FLOAT }, { "stretch", CW_SURFACE_FLOAT, .value = { 0.85f } },
     { "flow", CW_SURFACE_FLOAT }, { "strands", CW_SURFACE_TEXTURE },
@@ -302,6 +308,10 @@ bool cw_surface_apply(t3_material *m, const char *name) {
   }
   if ((!strcmp(name, "cwfiber") || !strcmp(name, "cwhair")) && m->type != T3_MESH_PHYSICAL_MATERIAL) {
     complain(s, "cw_surface_apply: surface %s needs a Physical material on '%s'", name, m->name);
+    return false;
+  }
+  if (!strcmp(name, "cwoptics") && (m->type != T3_MESH_PHYSICAL_MATERIAL || (m->iridescence <= 0 && m->transmission <= 0))) {
+    complain(s, "cw_surface_apply: surface %s needs iridescence or transmission on '%s'", name, m->name);
     return false;
   }
   if (find_rec(s, m) >= 0) return true;
@@ -520,6 +530,18 @@ static surface *surface_of_type(const cw_node_type *t) {
   return NULL;
 }
 
+/* Primitive properties select a different shared material. A surface clone
+ * tied to the old one must be rebound by its node on this pre-render pass. */
+bool cw__surface_follows(const t3_material *clone, const t3_material *source);
+bool cw__surface_follows(const t3_material *clone, const t3_material *source) {
+  if (!source) return false;
+  for (int i = 0; i < nS; i++) {
+    int ri = find_rec(S[i], clone);
+    if (ri >= 0 && S[i]->recs.data[ri].node_source == source) return true;
+  }
+  return false;
+}
+
 static void snode_init(cw_node n, void *data) {
   snode *d = data;
   d->s = surface_of_type(cw_node_get_type(n));
@@ -558,6 +580,7 @@ static void snode_visit(t3_object *o, void *u) {
         t3_release(to);
         continue;
       }
+      d->s->recs.data[find_rec(d->s, to)].node_source = mt;
       cw_array_push(&d->pairs, ((snode_pair){ t3_retain(mt), to }));
     }
     if (to != mt) {
@@ -612,6 +635,16 @@ static void snode_pre_render(cw_node n, void *data, double alpha) {
   if (!o) return;
   swalk w = { d, o };
   t3_object_traverse(o, snode_visit, &w);
+  /* The pair and surface record retain one reference each. Discard detached
+   * copies so animating a primitive property doesn't keep every past look. */
+  for (int j = d->pairs.count - 1; j >= 0; j--) {
+    snode_pair pair = d->pairs.data[j];
+    if (pair.clone->_refs != 2) continue;
+    cw_surface_remove(pair.clone, d->s->name);
+    t3_release(pair.clone);
+    t3_release(pair.src);
+    d->pairs.data[j] = d->pairs.data[--d->pairs.count];
+  }
   for (int i = 0; i < d->s->np; i++) {
     const sparam *p = &d->s->p[i];
     if (p->type == CW_SURFACE_TEXTURE) {
@@ -666,6 +699,10 @@ static void node_type_make(surface *s, const char *type_name) {
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Directional fabric and velvet on the parent's Physical materials.");
+  } else if (!strcmp(s->name, "cwoptics")) {
+    props[0].doc = "Linear RGBA multipliers for iridescence, film thickness, transmission and volume thickness.";
+    props[1].doc = "Mask influence from zero to one. Zero leaves all four material factors unchanged.";
+    snprintf(doc, sizeof doc, "Paint thin film and glass thickness on a Physical material with iridescence or transmission.");
   } else if (!strcmp(s->name, "cwhair")) {
     static const char *const descriptions[] = {
       "Strand angle in radians from the V axis.", "Physical anisotropic strength multiplier.",

@@ -448,6 +448,62 @@
      "doc": "Physical: strength of the dielectric specular reflection."
     },
     {
+     "name": "iridescence_thickness",
+     "type": "float",
+     "default": "400",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 10000,
+     "doc": "Physical: thin-film thickness in nanometres. Requires iridescence above zero."
+    },
+    {
+     "name": "transmission",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Physical: fraction of light transmitted through glass. Keep opacity at one."
+    },
+    {
+     "name": "thickness",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000000,
+     "doc": "Physical: local volume thickness before object scaling. Zero is a thin sheet."
+    },
+    {
+     "name": "attenuation_distance",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000000,
+     "doc": "Physical: world distance at which transmitted white light reaches attenuation_color. Zero disables absorption."
+    },
+    {
+     "name": "attenuation_color",
+     "type": "color",
+     "default": "color(1, 1, 1, 1)",
+     "stored": true,
+     "readonly": false,
+     "doc": "Physical: linear transmittance per RGB channel at attenuation_distance."
+    },
+    {
+     "name": "anisotropy_rotation",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "doc": "Physical: angle of the anisotropic highlight in radians."
+    },
+    {
      "name": "anisotropy",
      "type": "float",
      "default": "0",
@@ -12704,6 +12760,34 @@
      "min": -1000000000,
      "max": 1000000000,
      "doc": "Linear RG direction, B stretch and A pile mask."
+    }
+   ]
+  },
+  {
+   "name": "OpticalSurface3D",
+   "parent": "Node",
+   "doc": "Paint thin film and glass thickness on a Physical material with iridescence or transmission.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "mask",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RGBA multipliers for iridescence, film thickness, transmission and volume thickness."
+    },
+    {
+     "name": "amount",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Mask influence from zero to one. Zero leaves all four material factors unchanged."
     }
    ]
   },

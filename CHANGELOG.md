@@ -4,13 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.174.0 (2026-12-17)
 
+- Added [thin-film thickness, anisotropy rotation, transmission and volume absorption](docs/guides/rendering-3d.md#set-thin-film-and-glass-absorption) on mesh primitives. `OpticalSurface3D` uses the reserved `cwoptics` part for spatial control. Transmissive meshes skip static batching.
+- Fixed a stale material on surface nodes when a primitive’s look changes. Animated parameters release unused material copies.
 - Added [HairSurface3D](docs/guides/rendering-3d.md#shade-anisotropic-hair) and the reserved `cwhair` surface. Surface modules can add a per-light specular response with `directSpecular`.
 - Added [FabricSurface3D](docs/guides/rendering-3d.md#brush-fabric-and-velvet) and the reserved `cwfiber` surface. Custom Physical surfaces can return sheen, sheen roughness and anisotropy nodes.
 - Added [thickness-dependent subsurface scattering](docs/guides/rendering-3d.md#control-subsurface-scattering-by-thickness) to Standard and Physical materials. Set `thickness_mm` and `radius_mm` in C or glTF. The character sample uses the new `skinsss` part, which is now reserved.
 - Added optional [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) on layered meshes. Mask alpha controls height with depth in metres, adjustable ray steps and distance fading.
-
 - Added [LayeredSurface3D](docs/guides/rendering-3d.md#blend-material-layers) and the built-in `cwlayers` surface. Blend a second albedo, roughness and metalness with a painted mask. Give fine tangent-space normals their own UV scale. Projects using the name `cwlayers` for a custom part must rename it.
 
 ## v0.173.0 (2026-12-17)
