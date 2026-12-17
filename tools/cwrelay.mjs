@@ -99,7 +99,8 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
     let path = pool, lobby;
     const params = (world || match) && query ? new URLSearchParams(query) : null;
     const spectator = world && params?.get('spectate') === '1';
-    const batch = world && params?.get('batch') === '1';
+    const compact = world && params?.get('batch') === '2';
+    const batch = compact || (world && params?.get('batch') === '1');
     // Resolve the room at admission. It can disappear during the handshake.
     let room, client, slot;
     const full = () => {
@@ -138,11 +139,12 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
     }
     // Opt-in clients receive ordered groups. Handshakes and synchronization
     // markers always follow any outstanding data in their own messages.
-    let first, buffer, used = 1, scheduled = false;
+    let first, buffer, used = 1, stride = 0, scheduled = false;
     function drain() {
       if (!first) return;
       transmit(used === 1 ? first : buffer.subarray(0, used));
       first = null;
+      stride = 0;
       used = 1;
     }
     function append(bytes) {
@@ -150,11 +152,39 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       buffer.set(bytes, used + 2);
       used += bytes.length + 2;
     }
+    function appendBody(bytes) {
+      // Copy directly without allocating a subarray per recipient. The kind
+      // overlaps the preceding byte, which belongs to the previous body.
+      const saved = buffer[used - 1];
+      buffer.set(bytes, used - 1);
+      buffer[used - 1] = saved;
+      used += stride;
+    }
     function enqueue(bytes) {
       const kind = bytes[0];
       if ((kind !== 1 && kind !== 2 && kind !== 7 && kind !== 10) || bytes.length > 1190) {
         drain();
         return transmit(bytes);
+      }
+      // A compact group shares one kind and stride. Keep IDs and the
+      // complete span metadata so deltas can differ for each sender.
+      if (stride) {
+        if (kind === first[0] && bytes.length === first.length && used + stride <= 1200) {
+          appendBody(bytes);
+          return;
+        }
+        drain();
+      }
+      if (compact && first && used === 1 && (kind === 1 || kind === 7) &&
+          first[0] === kind && first.length === bytes.length && 3 + 2 * (bytes.length - 1) <= 1200) {
+        stride = bytes.length - 1;
+        buffer ??= Buffer.allocUnsafe(1200);
+        buffer[0] = kind === 1 ? 12 : 13;
+        buffer.writeUInt16LE(stride, 1);
+        used = 3;
+        appendBody(first);
+        appendBody(bytes);
+        return;
       }
       if (first && used + (used === 1 ? first.length + 2 : 0) + bytes.length + 2 > 1200)
         drain();

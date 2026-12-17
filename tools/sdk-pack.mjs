@@ -164,6 +164,9 @@ engineFile('scripts/fetch-deps.sh');
 engineFile('scripts/deps.lock');
 // the button-prompt check a game runs over its own sources (node <sdk>/tools/check-prompts.mjs src)
 engineFile('tools/check-prompts.mjs');
+// Relay and load drivers run on the developer's host for every target.
+for (const name of ['cwrelay','spatial-world','world-authority','arena-rules','matchmaker',
+  'bench-world','bench-authority','bench-relay']) engineFile('tools/'+name+'.mjs');
 // the launcher art check a game runs over its built cart (node <sdk>/tools/check-art.mjs <cart.wasc>), with its zip
 // reader, also a dev cart's fast pack (cart-version.mjs --reuse-assets)
 engineFile('tools/check-art.mjs');

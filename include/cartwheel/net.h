@@ -167,7 +167,7 @@ bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out);
  * two length bytes plus a five-byte header per event). */
 #define CW_WORLD_BATCH_MAX ((CW_NET_MAX_PACKET - 1) / 7)
 
-/* Decode a single message or a ?batch=1 group into borrowed events in wire
+/* Decode a single message or a ?batch=1 or ?batch=2 group into borrowed events in wire
  * order. Returns the count or -1 on invalid input or insufficient capacity.
  * Discard the entire output on error. Consume before the next poll. */
 int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capacity);

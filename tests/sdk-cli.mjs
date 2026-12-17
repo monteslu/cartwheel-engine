@@ -6,6 +6,13 @@ import { join, resolve, dirname } from 'node:path';
 
 const [install, work, target] = process.argv.slice(2);
 const sdk = resolve(install), cwd = resolve(work);
+const load=spawnSync(process.execPath,[join(sdk,'tools/bench-world.mjs'),'16','3','--dense','--delta',
+  '--compact','--recover','--spectators','4'],{cwd,encoding:'utf8',timeout:30000});
+assert.equal(load.status,0,load.error?.message || load.stderr);
+const world=JSON.parse(load.stdout);
+assert.equal(world.forwarded,16*19*3);
+assert.equal(world.deliveryMs.lastRecipient.samples,16*3);
+assert.equal(world.resumed,5);
 const call=(...args)=>invoke(true,...args);
 function invoke(ok,...args) {
   const r = spawnSync(process.execPath, [join(sdk, 'tools/cw.mjs'), ...args],

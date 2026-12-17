@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.191.0 (2026-12-17)
+
+- [Compact spatial groups](docs/guides/networking.md#compact-groups)
+  share a header across consecutive equal-size updates or deltas.
+  Request `?batch=2` and decode with `cw_net_world_unpack`. Every SDK
+  now includes the relay, sample authority and load tests.
 
 - [Measure relay latency](docs/guides/networking.md#measure-delivery-latency)
   for players, spectators and the last recipient of each update. Use

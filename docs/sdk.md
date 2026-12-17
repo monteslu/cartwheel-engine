@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.190.0
+version=0.191.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -165,6 +165,21 @@ In an export build (a toolchain file) each app gets the shared libraries it
 runs with copied beside it, and an rpath of `$ORIGIN` (Linux) or
 `@executable_path/../Frameworks` and `@executable_path` (macOS), so the build
 tree's binaries run as shipped.
+
+## Run a spatial relay
+
+Every SDK includes the relay and its load tests. Use Node 24 on the
+development host. The first command checks a temporary loopback relay
+and exits. The second serves a local room until you stop it.
+
+```sh
+node "$SDK/tools/bench-world.mjs" 64 4 --compact --delta --recover
+node "$SDK/tools/cwrelay.mjs" --world --delta --slots 64
+```
+
+Connect to `ws://127.0.0.1:47731/arena?batch=2` and call
+`cw_net_world_unpack` on each message. The sample uses plain WebSockets
+and trusts client updates. Keep it on a trusted network.
 
 ## Preview a packed model
 

@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { startRelay } from './cwrelay.mjs';
 
 const delta = process.argv.includes('--delta');
-const batch = process.argv.includes('--batch');
+const compact = process.argv.includes('--compact');
+const batch = compact || process.argv.includes('--batch');
 const dense = process.argv.includes('--dense');
 const recover = process.argv.includes('--recover');
 const count = Number(process.argv[2] || 128);
@@ -74,7 +75,7 @@ if (process.argv[4] === 'relay' && process.send) {
       const camera = i >= count;
       const url = new URL('ws://127.0.0.1:' + port + '/world');
       if (camera) url.searchParams.set('spectate', '1');
-      if (batch) url.searchParams.set('batch', '1');
+      if (batch) url.searchParams.set('batch', compact ? '2' : '1');
       const ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
       const x = dense ? 0 : (i % count) % width, y = dense ? 0 : Math.floor((i % count) / width);
@@ -93,37 +94,37 @@ if (process.argv[4] === 'relay' && process.send) {
       for (const sender of peer.next.keys()) expected[sender]++;
       if (camera) spectatorEdges += peer.next.size;
       ws.onerror = () => aborted.reject(Error('socket error at client ' + i));
-      function receive(packet, arrived) {
+      function receive(packet, arrived, kind = packet[0]) {
         const id = packet.readUInt32LE(1);
-        if (recover && packet[0] === 3) {
+        if (recover && kind === 3) {
           peer.ws.send(peer.ticket ?? Uint8Array.of(0));
           return;
         }
         if (recover && peer.sync) {
           const sync = peer.sync;
-          if (packet[0] === 4) {
+          if (kind === 4) {
             assert.equal(id, peer.id);
             assert.equal(packet.length, 21);
             assert.notDeepEqual(packet.subarray(5), peer.ticket);
             assert(!sync.accepted);
             peer.ticket = packet.subarray(5);
             sync.accepted = true;
-          } else if (packet[0] === 6) {
+          } else if (kind === 6) {
             assert.equal(id, peer.id);
             assert(sync.restored && !sync.missing.size);
             peer.sync = null;
             sync.resolve();
           } else {
             assert(sync.accepted);
-            const ownCamera = camera && packet[0] === 5;
+            const ownCamera = camera && kind === 5;
             assert.equal(packet.length, ownCamera ? 9 : 37);
             const j = ownCamera ? i : packet.readUInt32LE(9);
-            if (packet[0] === 5) {
+            if (kind === 5) {
               assert.equal(j, i);
               assert(!sync.restored);
               sync.restored = true;
             } else {
-              assert.equal(packet[0], 1);
+              assert.equal(kind, 1);
               assert(sync.restored && sync.missing.delete(j));
             }
             assert.equal(id, clients[j].id);
@@ -133,13 +134,13 @@ if (process.argv[4] === 'relay' && process.send) {
           }
           return;
         }
-        if (camera && packet[0] === 6) {
+        if (camera && kind === 6) {
           assert.equal(id, peer.id);
           assert.equal(packet.length, 5);
           peer.ready.resolve();
           return;
         }
-        if (packet[0] === (camera ? 8 : 0)) {
+        if (kind === (camera ? 8 : 0)) {
           assert.equal(packet.length, recover ? 21 : 5);
           if (recover) peer.ticket = packet.subarray(5);
           assert(id && !ids.has(id));
@@ -158,13 +159,13 @@ if (process.argv[4] === 'relay' && process.send) {
         assert.notEqual(tick, undefined);
         if (delta && tick > 0) {
           // Up to 100 rounds, only the low byte of the sequence changes.
-          assert.equal(packet[0], 7);
+          assert.equal(kind, 7);
           assert.equal(packet.length, 10);
           assert.equal(packet.readUInt16LE(5), 4);
           assert.equal(packet.readUInt16LE(7), 28);
           assert.equal(packet[9], tick);
         } else {
-          assert.equal(packet[0], 1);
+          assert.equal(kind, 1);
           assert.equal(packet.length, 37);
           assert.equal(packet.readUInt32LE(9), j);
           assert.equal(packet.readInt16LE(5), clients[j].x);
@@ -187,6 +188,16 @@ if (process.argv[4] === 'relay' && process.send) {
           if (measuring) {
             messages++;
             payloadBytes += packet.length;
+          }
+          if (packet[0] === 12 || packet[0] === 13) {
+            const stride = packet.readUInt16LE(1);
+            const kind = packet[0] === 12 ? 1 : 7;
+            assert(compact && packet.length <= 1200 && stride >= 8);
+            assert(packet.length >= 3 + 2 * stride && (packet.length - 3) % stride === 0);
+            // Byte zero is ignored when the group supplies the kind.
+            for (let pos = 3; pos < packet.length; pos += stride)
+              receive(packet.subarray(pos - 1, pos + stride), arrived, kind);
+            return;
           }
           if (packet[0] !== 11) return receive(packet, arrived);
           assert(batch && packet.length <= 1200 && packet.length > 1);
@@ -248,7 +259,7 @@ if (process.argv[4] === 'relay' && process.send) {
     assert.equal(result.forwardedBytes, edges * rounds * (delta ? 10 : 37));
     for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 1);
     assert(messages > 0 && messages <= result.forwarded);
-    assert(payloadBytes >= result.forwardedBytes);
+    if (!compact) assert(payloadBytes >= result.forwardedBytes);
     if (!batch) {
       assert.equal(messages, result.forwarded);
       assert.equal(payloadBytes, result.forwardedBytes);
@@ -289,7 +300,7 @@ if (process.argv[4] === 'relay' && process.send) {
       spectator: latency(spectator, spectatorEdges * rounds),
       lastRecipient: latency(lastRecipient, count * rounds)
     };
-    console.log(JSON.stringify({ clients: total, players: count, spectators, worlds: 1, dense, delta, batch, messages, payloadBytes, rounds, targetRate: rate, bytes: 32, ...result,
+    console.log(JSON.stringify({ clients: total, players: count, spectators, worlds: 1, dense, delta, batch, compact, messages, payloadBytes, rounds, targetRate: rate, bytes: 32, ...result,
       inputsPerSecond: Math.round(count * rounds * 1000 / result.ms) }));
   } finally {
     for (const c of clients) c.ws.close();

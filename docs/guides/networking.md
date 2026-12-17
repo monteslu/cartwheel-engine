@@ -621,6 +621,23 @@ The 1,200-byte limit includes all lengths and headers. Grouping reduces
 WebSocket dispatch overhead. It preserves the number of logical updates
 and can add payload bytes.
 
+### Compact groups
+
+With v0.191.0 or later on the client, request `?batch=2` to share one
+header across consecutive equal-size updates or deltas. Use
+`?spectate=1&batch=2` for a camera. A link can receive individual events,
+ordinary groups and compact groups in order. Call `cw_net_world_unpack`
+for all three. Clients using `?batch=1` keep the original wire format.
+
+Byte 12 identifies a group of updates and 13 a group of deltas. The next
+two bytes give the little-endian body length. Each body starts with the
+original four-byte sender ID and retains all data following that ID.
+Only the kind byte is omitted. The packet contains at least two bodies of
+at least eight bytes each and ends exactly on a body boundary. For example,
+133 deltas with one changed byte each fill one 1,200-byte packet. Every
+delta retains its own offset and snapshot size. A change of kind or size
+flushes a compact group before the next event.
+
 ### Server-authoritative worlds
 
 When players compete for a pickup, the server should decide who gets it.
@@ -920,6 +937,20 @@ excludes WebSocket framing. Batching reduced callback overhead in
 these runs at the cost of more payload bytes. All clients share one
 event loop, so callbacks can queue behind other clients.
 
+
+For a smaller payload, compare the two grouped formats with the same workload.
+
+```sh
+node tools/bench-world.mjs 512 8 --dense --delta --recover --batch
+node tools/bench-world.mjs 512 8 --dense --delta --recover --compact
+```
+
+In eight additional paired runs alternating the order, compact groups
+reduced median payload from 25.14 MB to 18.90 MB for the same 2,093,056
+updates. Median player p95 changed from 59.6 to 55.0 ms. Three pairs had
+higher p95 with compact groups. The byte savings apply to this workload
+with many updates of equal size. Small groups and varying sizes can leave
+little benefit.
 
 ## Known gaps
 

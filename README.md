@@ -264,6 +264,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed
   resources.
+- [Run the spatial relay from any SDK](docs/sdk.md#run-a-spatial-relay). Request [compact groups](docs/guides/networking.md#compact-groups) with `?batch=2` to share headers across same-size updates.
 - [Multiplayer load tests](docs/guides/networking.md#measure-delivery-latency) report delivery latency, bandwidth and CPU use in a shared world with up to 5,000 scripted clients on loopback. [Compare batched updates](docs/guides/networking.md#measure-crowded-cells) in a crowded cell.
 - [WebTransport experiment](docs/guides/networking.md#test-webtransport-packet-sizes) checks browser datagram limits, stream fallback and recovery after a dropped packet.
 - [Reliable transfers](docs/guides/networking.md#large-game-messages) send up to 1 MiB per message. Keep a level change in order with game events or [stream a snapshot in the background](docs/guides/networking.md#background-transfers) while gameplay continues. [Resume a partial transfer](docs/guides/networking.md#resume-a-partial-transfer) after reconnecting.

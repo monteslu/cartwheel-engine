@@ -448,37 +448,50 @@ static uint32_t world_u32(const uint8_t *p) {
   return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* Both single and compact messages store the body starting at the ID. */
+static bool world_body(uint8_t kind, const uint8_t *p, int len, cw_world_event *out) {
+  if (len < 4) return false;
+  uint32_t id = world_u32(p);
+  if (kind > CW_WORLD_SELF || (id == 0) != (kind == CW_WORLD_READY)) return false;
+  if (kind == CW_WORLD_UPDATE || kind == CW_WORLD_RESTORE || kind == CW_WORLD_SELF) {
+    bool self = kind == CW_WORLD_SELF;
+    int header = self ? 16 : 8;
+    if (len < header) return false;
+    *out = (cw_world_event){ (cw_world_kind)kind, id, (int16_t)(p[4] | (p[5] << 8)),
+                            (int16_t)(p[6] | (p[7] << 8)), p + header, len - header,
+                            self ? world_u32(p + 8) : 0, self ? world_u32(p + 12) : 0 };
+  } else if (kind == CW_WORLD_DELTA) {
+    int offset, size;
+    if (!world_span(p + 4, len - 4, &offset, &size)) return false;
+    *out = (cw_world_event){ .kind = CW_WORLD_DELTA, .id = id, .data = p + 4, .len = len - 4 };
+  } else if (kind == CW_WORLD_RESUMED || ((kind == CW_WORLD_WELCOME || kind == CW_WORLD_PLAYER || kind == CW_WORLD_SPECTATOR) && len != 4)) {
+    if (len != 4 + CW_WORLD_TICKET_BYTES) return false;
+    *out = (cw_world_event){ .kind = (cw_world_kind)kind, .id = id, .data = p + 4, .len = CW_WORLD_TICKET_BYTES };
+  } else {
+    if (len != 4) return false;
+    *out = (cw_world_event){ .kind = (cw_world_kind)kind, .id = id };
+  }
+  return true;
+}
+
 bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out) {
   if (!event || !out || event->type != CW_NET_EV_MESSAGE || !event->data ||
       event->len < 5 || event->len > CW_NET_MAX_PACKET) return false;
-  const uint8_t *p = event->data;
-  uint32_t id = world_u32(p + 1);
-  if (p[0] > CW_WORLD_SELF || (id == 0) != (p[0] == CW_WORLD_READY)) return false;
-  if (p[0] == CW_WORLD_UPDATE || p[0] == CW_WORLD_RESTORE || p[0] == CW_WORLD_SELF) {
-    bool self = p[0] == CW_WORLD_SELF;
-    int header = self ? 17 : 9;
-    if (event->len < header) return false;
-    *out = (cw_world_event){ (cw_world_kind)p[0], id, (int16_t)(p[5] | (p[6] << 8)),
-                            (int16_t)(p[7] | (p[8] << 8)), p + header, event->len - header,
-                            self ? world_u32(p + 9) : 0, self ? world_u32(p + 13) : 0 };
-  } else if (p[0] == CW_WORLD_DELTA) {
-    int offset, size;
-    if (!world_span(p + 5, event->len - 5, &offset, &size)) return false;
-    *out = (cw_world_event){ .kind = CW_WORLD_DELTA, .id = id, .data = p + 5, .len = event->len - 5 };
-  } else if (p[0] == CW_WORLD_RESUMED || ((p[0] == CW_WORLD_WELCOME || p[0] == CW_WORLD_PLAYER || p[0] == CW_WORLD_SPECTATOR) && event->len != 5)) {
-    if (event->len != 5 + CW_WORLD_TICKET_BYTES) return false;
-    *out = (cw_world_event){ .kind = (cw_world_kind)p[0], .id = id,
-                             .data = p + 5, .len = CW_WORLD_TICKET_BYTES };
-  } else {
-    if (event->len != 5) return false;
-    *out = (cw_world_event){ .kind = (cw_world_kind)p[0], .id = id };
-  }
-  return true;
+  return world_body(event->data[0], event->data + 1, event->len - 1, out);
 }
 
 int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capacity) {
   if (!event || !out || capacity < 1 || event->type != CW_NET_EV_MESSAGE ||
       !event->data || event->len < 5 || event->len > CW_NET_MAX_PACKET) return -1;
+  if (event->data[0] == 12 || event->data[0] == 13) {
+    int stride = event->data[1] | (event->data[2] << 8);
+    int size = event->len - 3;
+    if (stride < 8 || size % stride || size / stride < 2 || size / stride > capacity) return -1;
+    uint8_t kind = event->data[0] == 12 ? CW_WORLD_UPDATE : CW_WORLD_DELTA;
+    for (int i = 0; i < size / stride; ++i)
+      if (!world_body(kind, event->data + 3 + i * stride, stride, out + i)) return -1;
+    return size / stride;
+  }
   if (event->data[0] != 11) return cw_net_world_decode(event, out) ? 1 : -1;
   int count = 0;
   for (int i = 1; i < event->len;) {

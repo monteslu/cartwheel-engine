@@ -1314,6 +1314,45 @@ static void test_world_batch(void) {
   e.data += 3;
   e.len = 5;
   CHECK(cw_net_world_unpack(&e, events, 1) == 1 && events[0].id == 1);
+  /* 133 nine-byte bodies fill one packet exactly. IDs and spans stay
+   * independent even though the group shares the kind and stride. */
+  memset(bytes, 0, sizeof bytes);
+  e = (cw_net_event){CW_NET_EV_MESSAGE, 0, bytes, sizeof bytes};
+  bytes[0] = 12;
+  bytes[1] = 9;
+  for (int i = 0; i < 133; ++i) {
+    uint8_t *body = bytes + 3 + 9*i;
+    body[0] = (uint8_t)(i+1);
+    body[4] = (uint8_t)(i%2);
+    body[6] = 2;
+    body[8] = (uint8_t)(255-i);
+  }
+  CHECK(!cw_net_world_decode(&e, events));
+  CHECK(cw_net_world_unpack(&e, events, 133) == 133);
+  for (int i = 0; i < 133; ++i)
+    CHECK(events[i].kind == CW_WORLD_UPDATE && events[i].x == i%2 && events[i].y == 2 &&
+          events[i].id == (uint32_t)i+1 && events[i].len == 1 && events[i].data[0] == 255-i);
+  bytes[0] = 13;
+  CHECK(cw_net_world_unpack(&e, events, 132) == -1);
+  CHECK(cw_net_world_unpack(&e, events, 133) == 133);
+  for (int i = 0; i < 133; ++i) {
+    cw_world_snapshot state = {.id=(uint32_t)i+1, .len=2};
+    CHECK(events[i].kind == CW_WORLD_DELTA && cw_net_world_apply(&state, events+i) &&
+          state.data[i%2] == 255-i && !state.data[1-i%2]);
+  }
+  bytes[1195] = 2; /* Last span crosses the snapshot boundary. */
+  CHECK(cw_net_world_unpack(&e, events, 133) == -1);
+  bytes[1195] = 0;
+  bytes[1191] = 0;
+  CHECK(cw_net_world_unpack(&e, events, 133) == -1);
+  bytes[1191] = 133;
+  e.len--;
+  CHECK(cw_net_world_unpack(&e, events, 133) == -1);
+  e.len = 12;
+  CHECK(cw_net_world_unpack(&e, events, 133) == -1);
+  bytes[1] = 0;
+  CHECK(cw_net_world_unpack(&e, events, 133) == -1);
+
 }
 
 static void test_authority(void) {
@@ -1536,6 +1575,23 @@ static void test_world(void) {
     CHECK(ok);
     if (!ok) goto end;
   }
+  /* One new subscriber gets both existing neighbors in the same turn. */
+  CHECK(cw_net_world_send(a, 0, -1, 32767, NULL, 0));
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && !w.len);
+  cw_net_transport *c = cw_net_websocket_new();
+  char url[256];
+  snprintf(url, sizeof url, "%s?batch=2", addr);
+  CHECK(c && c->open(c, url) == 0);
+  if (!c) goto end;
+  CHECK(next_ws(c, &e) && e.type == CW_NET_EV_CONNECT);
+  CHECK(next_ws(c, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_WELCOME);
+  CHECK(cw_net_world_send(c, 0, -1, 32767, NULL, 0));
+  cw_world_event pair[2] = {0};
+  CHECK(next_ws(c, &e) && e.len == 19 && e.data[0] == 12 && cw_net_world_unpack(&e, pair, 2) == 2);
+  CHECK(pair[0].id == left && pair[1].id == right && pair[1].x == -1 && pair[1].y == 32767);
+  cw_net_transport_destroy(c);
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_UPDATE);
+  CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE);
   cw_net_transport_destroy(a);
   a = NULL;
   CHECK(next_ws(b, &e) && cw_net_world_decode(&e, &w) && w.kind == CW_WORLD_LEAVE && w.id == left);

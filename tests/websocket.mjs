@@ -40,8 +40,8 @@ try {
   assert.equal(sessions.stats.joined,8);
   assert.equal(resume.stats.resumed,1);
   assert.equal(resume.stats.joined,2);
-  assert.equal(world.stats.joined,2);
-  assert.equal(world.stats.forwarded,7 + 320);
+  assert.equal(world.stats.joined,3);
+  assert.equal(world.stats.forwarded,7 + 320 + 1 + 4 + 2);
   assert.equal(transfer.stats.joined,2);
   assert.equal(transfer.stats.resumed,1);
   assert.ok(transfer.stats.bytes>=524305);
@@ -226,6 +226,24 @@ try {
   assert.equal(full.length,1200);
   assert.equal(full[1199],42);
   assert.deepEqual(await playerBack.read(1,second.id),full);
+  // Resume into mixed lengths, then revisit two equally sized snapshots.
+  await grouped.close();
+  const packed=await enter(grouped.ticket,4,url+'&batch=2');
+  await packed.read(5,cam.id);
+  await packed.read(1,player.id);
+  assert.deepEqual(await packed.read(1,second.id),full);
+  await packed.read(6,cam.id);
+  second.move(3,31);
+  await packed.read(1,second.id);
+  packed.watch(10);
+  checkPair(await packed.read(11),2);
+  await packed.read(6,cam.id);
+  packed.watch(2);
+  const same=await packed.read(12);
+  assert.equal(same.readUInt16LE(1),9);
+  assert.equal(same.length,21);
+  assert.deepEqual([same.readUInt32LE(3),same[11],same.readUInt32LE(12),same[20]],[player.id,21,second.id,31]);
+  await packed.read(6,cam.id);
   console.log('ok   grouped recovery, camera order, full-size snapshots and mixed links');
   console.log('ok   spectator invisibility, independent capacity, camera recovery and role separation');
 } finally { await grid.close(); }
