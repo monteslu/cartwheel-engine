@@ -24,6 +24,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
 
+[Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) in Cartwheel Engine and Godot. Check both players’ moves, scores and legacy saves on every tick.
+
 [Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
 
 [Find foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording) in a saved walk with `./cw stance RUN CONFIG`. Check travel relative to the floor or a moving platform.

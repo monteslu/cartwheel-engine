@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) with matched Cartwheel Engine and Godot starter projects. The extended benchmark now checks twelve recorded runs before accepting a feature attempt.
+
 ## v0.185.0 (2026-12-17)
 
 - [Measure camera obstruction](docs/guides/playtesting.md#measure-camera-obstruction)

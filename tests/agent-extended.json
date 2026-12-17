@@ -36,7 +36,7 @@
   },
   {
     "task": "feature",
-    "prompt": "Add one undo per player to the supplied turn-based placement game. Undo restores the board, turn and score before the player's last move, only before the opponent moves. Keep the existing controls and save format readable.",
+    "prompt": "Add one undo per player to the supplied turn-based placement game. Undo restores the board, turn and score before the player's last move, only before the opponent moves. Keep the existing controls and save format readable. Use east (ui_cancel) for player one and north (ui_home) for player two. Leave the cursor where it is. Only successful placements open or replace the undo window. Invalid requests never spend an undo. Undo closes the window without reviving older moves. Loaded games start with no undo history and both uses available.",
     "checks": ["Undo restores the complete pre-move state", "An intervening move prevents undo", "Each player has an independent single use", "Legacy saves load and existing controls still work"]
   },
   {

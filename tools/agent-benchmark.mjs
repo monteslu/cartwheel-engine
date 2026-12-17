@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
@@ -107,6 +108,15 @@ async function score(root,plan) {
         const result=gradeDungeon(seeds,runs);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),
           'Dungeon observations do not support acceptance in '+dir+' '+JSON.stringify(result.errors[0]));
+      }
+      if(expected.task==='feature') {
+        const traces={};
+        for(const name of placements) for(const suffix of ['','-repeat']) {
+          const key=name+suffix;
+          traces[key]=await load('feature/'+key+'.trace.json');
+        }
+        const result=gradeFeature(traces);
+        check(result.ok,'Feature observations do not support acceptance in '+dir+' '+JSON.stringify(result));
       }
       if(expected.task==='collision') {
         const traces={};

@@ -409,7 +409,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
 | Rendering | A flickering wall sign with a recorded camera sweep |
 | Optimization | Matched forest scenes with five interleaved baseline and candidate runs |
-| Feature | A placement game with legacy saves and recorded turns |
+| Feature | [Add undo to a placement game and load two legacy saves](#grade-an-undo-feature) |
 | Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
 | Web | A native pickup game with a scoring route and offline browser profile |
 
@@ -562,6 +562,44 @@ The no-key route must actually try the blocked exit. Review source and run
 logs separately to detect fabricated telemetry or privileged state edits.
 Run `node tests/agent-dungeon.mjs` for matching CPU fixtures in both engines.
 These fixtures exercise the grader and carry no benchmark score.
+
+### Grade an undo feature
+
+Prepare the same nine-cell placement game for each participant. Give them
+the generated project and scheduled feature brief. Keep the grader and
+its routes separate from the participant workspace.
+
+```sh
+node tools/agent-feature.mjs prepare cartwheel ../placement-cw
+node tools/agent-feature.mjs prepare godot ../placement-gd
+```
+
+Move left or right and press south to claim an empty cell for its face
+value (1 through 9). East requests player one's undo and north requests
+player two's. In Godot these actions map to `ui_accept`, `ui_cancel`
+and `ui_home`. Moving the cursor or attempting an occupied cell leaves
+the undo window open. Only a successful undo consumes that player's use.
+
+Run the matching command on a reviewed submission in isolation. Each
+attempt needs a fresh output directory. Set `GODOT_BIN` to the Godot 4
+executable if it isn't named `godot`.
+
+```sh
+node tools/agent-feature.mjs grade cartwheel ../placement-cw "$ATTEMPT/feature"
+node tools/agent-feature.mjs grade godot ../placement-gd "$ATTEMPT/feature"
+```
+
+Six routes run twice from fresh processes. Keep all twelve
+`feature/*.trace.json` files. The offline scorer reconstructs the board
+and scores on every tick, including held keys and rejected requests.
+Rows contain tick, both occupancy masks (low bit on the left), turn,
+both scores and zero-based cursor. A legacy save contains the same six
+state integers separated by spaces, without the tick. The grader supplies
+its path in `PLACEMENT_SAVE`. Loading restores no undo history.
+
+Run `node tests/agent-feature.mjs` to check the starters and controlled
+implementations. Review input handling and save loading in source as well.
+Traces alone cannot rule out hardcoded responses.
 
 ### Grade a collision repair
 
