@@ -1,6 +1,6 @@
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
 import { execFile, spawnSync } from 'node:child_process';
-import { statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { openSync, readSync, closeSync, statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,7 +18,19 @@ export const sdk = !!statSync(join(root,'lib/cmake/cartwheel/cartwheel-sdk-info.
 export const workspace = sdk ? process.cwd() : root;
 export const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const write = (path, obj) => writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
-const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
+// Verify large traces without first materializing the entire recording.
+function sha(path) {
+  const hash=createHash('sha256');
+  const buffer=Buffer.allocUnsafe(65536);
+  const file=openSync(path,'r');
+  try {
+    for (;;) {
+      const size=readSync(file,buffer,0,buffer.length,null);
+      if (!size) return hash.digest('hex');
+      hash.update(buffer.subarray(0,size));
+    }
+  } finally { closeSync(file); }
+}
 export function check(condition, message, code = 'INVALID_PLAN', details = {}) {
   if (!condition) throw Object.assign(Error(message), { code, details });
 }
@@ -82,10 +94,12 @@ export function parsePlan(p,base) {
     check(object(a) && typeof a.field === 'string', 'Expected assertion field');
     const ops = assertionOps.filter(k => Object.hasOwn(a,k));
     check(ops.length === 1 && Object.keys(a).every(k => ['field','frame','through',ops[0]].includes(k) ||
-      (ops[0]==='equalsField' && k==='tolerance')),
+      (ops[0]==='equalsField' && ['tolerance','maxMismatchFrames'].includes(k))),
       'Use one of '+assertionOps.join(', ')+' per assertion');
     if (ops[0]==='equalsField') {
       check(typeof a.equalsField==='string' && a.equalsField!==a.field,'Expected a different field to compare');
+      if (Object.hasOwn(a,'maxMismatchFrames')) check(Number.isSafeInteger(a.maxMismatchFrames) &&
+        a.maxMismatchFrames>=0,'Expected a nonnegative integer maxMismatchFrames');
       if (Object.hasOwn(a,'tolerance')) check(Number.isFinite(a.tolerance) && a.tolerance>=0,'Expected a nonnegative tolerance');
     }
     if (ops[0].startsWith('at')) check(Number.isFinite(a[ops[0]]), 'Numeric threshold required');
@@ -132,15 +146,31 @@ export function executable(p) {
   check(exe && isFile(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
   return exe;
 }
-export function failureAt(row,assertions) {
-  for (const a of assertions) {
+export function failureAt(row,assertions,windows,offset=0) {
+  for (const [index,a] of assertions.entries()) {
     if (row.frame < a.frame || row.frame > (a.through ?? a.frame)) continue;
     const actual = row.state[a.field];
     if (Object.hasOwn(a,'equalsField')) {
       const expected = row.state[a.equalsField];
+      if (a.tolerance!==undefined) check(Number.isFinite(actual) && Number.isFinite(expected),
+        'Field tolerance requires numeric values','INVALID_TRACE',
+        {frame:row.frame,field:a.field,expectedField:a.equalsField});
       const matches = a.tolerance === undefined ? isDeepStrictEqual(actual,expected) :
-        Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual-expected)<=a.tolerance;
-      if (!matches) return {frame:row.frame,tick:row.tick,field:a.field,op:'equalsField',
+        Math.abs(actual-expected)<=a.tolerance;
+      let duration;
+      if (a.maxMismatchFrames!==undefined) {
+        // Store immutable frame numbers after the progress slots. Timeline
+        // checkpoints copy this array and restore the original start on pop.
+        const slot=offset+index;
+        if (matches) windows[slot]=undefined;
+        else {
+          const from=windows[slot]??=row.frame;
+          const mismatchFrames=row.frame-from+1;
+          if (mismatchFrames<=a.maxMismatchFrames) continue;
+          duration={from,mismatchFrames,maxMismatchFrames:a.maxMismatchFrames};
+        }
+      }
+      if (!matches) return {frame:row.frame,tick:row.tick,field:a.field,op:'equalsField',...duration,
         expectedField:a.equalsField,expected,actual,...(a.tolerance===undefined?{}:{tolerance:a.tolerance})};
       continue;
     }
@@ -149,7 +179,7 @@ export function failureAt(row,assertions) {
   }
 }
 export function replayFailure(row,p,windows,previous) {
-  const assertion=failureAt(row,p.assertions);
+  const assertion=failureAt(row,p.assertions,windows,p.progress?.length??0);
   if (assertion) return assertion;
   const limit=limitViolation(p.limits,row,previous);
   if (limit) {

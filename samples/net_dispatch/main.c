@@ -1,6 +1,8 @@
 /* Orbital Dispatch. Both peers run here so one recording exercises the
  * session, RPCs and two independently rendered views without a server. */
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
 #include "cartwheel/net.h"
@@ -14,7 +16,7 @@ typedef struct peer {
   cw_net_transport *link;
   cw_tree *tree;
   cw_node ship, cargo;
-  int32_t owner, delivered;
+  int32_t owner, delivered, latest;
   float x;
 } peer;
 
@@ -100,8 +102,29 @@ static void init(void *user) {
   for (int i = 0; i < 2; i++) {
     cw_debug_i32(i ? "pilot.owner" : "host.owner", &peers[i].owner);
     cw_debug_f32(i ? "pilot.x" : "host.x", &peers[i].x);
+    cw_debug_i32(i ? "pilot.latest" : "host.latest", &peers[i].latest);
     cw_debug_i32(i ? "pilot.cargo" : "host.cargo", &peers[i].delivered);
   }
+}
+
+/* Five boxes can hide a stale delivery. Derive the latest serial from this
+ * peer's scene only. A broken sequence or misplaced parcel returns -1. */
+static int latest_parcel(const peer *p) {
+  if (!p->delivered) return 0;
+  if (p->delivered > 5) return -1;
+  const char *last = cw_node_name(cw_node_child(p->cargo, p->delivered - 1));
+  if (!last || strncmp(last, "Parcel", 6)) return -1;
+  long serial = strtol(last + 6, NULL, 10);
+  if (serial < p->delivered || serial > INT32_MAX) return -1;
+  for (int i = 0; i < p->delivered; i++) {
+    int id = (int)serial - p->delivered + 1 + i;
+    char name[32];
+    snprintf(name, sizeof name, "Parcel%d", id);
+    cw_node box = cw_node_child(p->cargo, i);
+    cw_vec2 position = cw_node2d_position(box);
+    if (strcmp(cw_node_name(box), name) || position.x != (id - 1) % 5 || position.y != 0) return -1;
+  }
+  return (int)serial;
 }
 
 static void fixed(void *user, double dt) {
@@ -118,6 +141,7 @@ static void fixed(void *user, double dt) {
     retries += cw_net_get_peer_stats(p->session, 1-i).resends;
     p->owner = cw_net_authority(p->ship);
     p->delivered = cw_node_child_count(p->cargo);
+    p->latest = latest_parcel(p);
     float x = cw_node2d_position(p->ship).x;
     if (cw_net_is_authority(p->ship)) {
       if (i == PILOT) {

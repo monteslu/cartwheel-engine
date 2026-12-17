@@ -8428,8 +8428,8 @@
     "frames": 360,
     "input": "net-dispatch.json",
     "controlInput": "net-dispatch-once.json",
-    "fields": ["dispatch.connected", "dispatch.requests", "dispatch.grants", "dispatch.arrivals", "dispatch.dropped", "dispatch.retries", "host.owner", "pilot.owner", "host.x", "pilot.x", "host.cargo", "pilot.cargo"],
-    "expect": {"dispatch.connected":1, "dispatch.requests":2, "dispatch.grants":2, "dispatch.arrivals":1, "host.owner":1, "pilot.owner":1, "host.cargo":1, "pilot.cargo":1},
+    "fields": ["dispatch.connected", "dispatch.requests", "dispatch.grants", "dispatch.arrivals", "dispatch.dropped", "dispatch.retries", "host.owner", "pilot.owner", "host.x", "pilot.x", "host.cargo", "pilot.cargo", "host.latest", "pilot.latest"],
+    "expect": {"dispatch.connected":1, "dispatch.requests":2, "dispatch.grants":2, "dispatch.arrivals":1, "host.owner":1, "pilot.owner":1, "host.cargo":1, "pilot.cargo":1, "host.latest":1, "pilot.latest":1},
     "webgpu": {"hosts":["native","chromium"], "vsGl":0.005},
     "note": "The pilot has the second flight and both peers see the first parcel. Without the queued launch the station keeps the courier."
   },

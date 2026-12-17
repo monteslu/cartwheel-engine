@@ -39,3 +39,25 @@ Both sessions run in one process over a seeded loopback simulator with
 The station trusts the driver's arrival report. A competitive game should
 validate travel time and movement on the server. This example demonstrates
 scene replication. See [net_arena](../net_arena) for input rollback.
+
+## Check delivery delays
+
+After building the native sample, run these commands from the engine root.
+
+```sh
+./cw test tests/playtests/dispatch.json --out out/dispatch
+./cw drift out/dispatch host.owner pilot.owner
+./cw drift out/dispatch host.latest pilot.latest
+node tests/dispatch.mjs
+```
+
+The cargo counter stops at five. Each peer also reads the serial numbers
+and positions of the boxes in its own scene. The `latest` field is zero
+for an empty bay, the newest serial for a valid sequence, or −1 for a gap
+or misplaced box. The host's serial must match the number of arrivals.
+The pilot can lag behind while the reliable messages travel.
+
+The longer test launches a courier every 360 frames for 200 deliveries.
+It checks every replacement and ownership transfer, allowing up to 60
+consecutive frames of disagreement on this simulated link. This wider
+window covers longer loss bursts than the two-trip recording.

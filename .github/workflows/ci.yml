@@ -74,6 +74,7 @@ jobs:
           node tests/visual-windows.mjs
           node tests/cw-project.mjs
           node tests/timeline.mjs
+          node tests/dispatch.mjs
           node tests/agent-workflows.mjs
           node tests/startup.mjs
           python3 tests/sdk-archive.py

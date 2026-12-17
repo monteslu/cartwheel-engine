@@ -36,6 +36,21 @@ try {
   await gain.request({op:'pop'});
   assert.equal((await gain.request({op:'push',frame:168,input:[]})).failure,undefined);
 } finally { await gain.close(); }
+// A checkpoint taken during disagreement must preserve its original onset.
+const paired={...plan,fields:[...plan.fields,'cw.tick'],
+  assertions:[{field:'cw.tick',equalsField:'player.jumps',frame:165,through:180,maxMismatchFrames:4}],
+  progress:[{field:'level.ticks',from:50,delta:1,within:40}]};
+const pairTimeline=await timeline(paired);
+try {
+  const expected=(await reference(paired)).failure;
+  assert.equal(expected.frame,169);
+  assert.equal(expected.from,165);
+  await pairTimeline.request({op:'push',frame:166});
+  assert.deepEqual((await pairTimeline.request({op:'push',frame:173})).failure,expected);
+  await pairTimeline.request({op:'pop'});
+  assert.equal((await pairTimeline.request({op:'push',frame:168})).failure,undefined);
+  assert.deepEqual((await pairTimeline.request({op:'push',frame:169})).failure,expected);
+} finally { await pairTimeline.close(); }
 const progressPlan={...plan,assertions:[],progress:[
   {field:'player.jumps',delta:1,within:127,when:{field:'level.ticks',atLeast:1}}
 ]};

@@ -9,7 +9,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ### Added
 
 - Playtest assertions can compare two fields at the same frame with `equalsField`. An optional numeric `tolerance` allows small differences. Failures include both field names and values.
+- `cw drift RUN LEFT RIGHT` measures the first and largest numeric gaps, longest disagreement and recovery frame in a saved run. Use `--tolerance` to ignore small differences.
+- `maxMismatchFrames` on an `equalsField` assertion limits consecutive frames outside tolerance. Rewinding a timeline restores the start of the disagreement.
 - Orbital Dispatch checks the position gap throughout each flight and requires the two peers to agree on position, cargo and ownership for the final 41 frames.
+- The Orbital Dispatch endurance test follows 200 parcel serials and 400 ownership transfers over 72,000 frames. It detects stale deliveries even when both cargo bays are full.
+- Replay verification hashes recordings in chunks to avoid loading a full trace into memory.
 
 ## v0.160.0 (2026-12-16)
 

@@ -185,10 +185,20 @@ At frame 360 the pilot owns the second flight and both cargo counts are
 one. At frame 600 the station owns the courier and each peer has two
 parcels. The [paired assertions](playtesting.md#compare-two-fields-in-a-replay)
 allow a 50-unit gap between `host.x` and `pilot.x` in flight. Frames
-560 through 600 require identical position, owner and cargo. The
+560 through 600 require identical position, owner and cargo. During handoffs
+the replay allows up to 20 consecutive frames of ownership disagreement and
+six for cargo. [Measure the observed intervals](playtesting.md#measure-disagreement-in-a-recording)
+before changing those limits. The
 `dispatch.dropped` and `dispatch.retries` counters distinguish packet
 loss from reliable retransmission. See the
 [sample instructions](repo:samples/net_dispatch/README.md) for controls.
+
+Run `node tests/dispatch.mjs` after building the sample for a 72,000-frame
+test. Cargo counts stop changing at five. Each peer reports the newest
+parcel serial in `host.latest` or `pilot.latest` after checking the sequence
+and slot positions. This catches a missed replacement even when both counts
+remain five. The longer test requires all 200 deliveries and 400 authority
+changes to converge within 60 frames each on the seeded link.
 
 ## Tree snapshots
 

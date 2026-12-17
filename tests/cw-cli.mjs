@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
-import { compiledDigest } from '../tools/lib/playtest.mjs';
+import { compiledDigest, replayFailure } from '../tools/lib/playtest.mjs';
 import { controlEdits, records } from '../tools/lib/control-edits.mjs';
 import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
 
@@ -239,6 +239,55 @@ assert.equal(run(false,'run',pairPlan({equalsField:'missing.field'})).code,'MISS
 for(const invalid of [{equalsField:'cw.tick'},{equalsField:''},{equalsField:0},{equals:1},
   {tolerance:-1},{tolerance:null},{tolerance:'4'},{equalsField:undefined,equals:0,tolerance:1}])
   assert.equal(run(false,'run',pairPlan(invalid)).code,'INVALID_PLAN');
+{
+  for(const maxMismatchFrames of [null,-1,1.5,'2'])
+    assert.equal(run(false,'run',pairPlan({maxMismatchFrames})).code,'INVALID_PLAN');
+  const delayed=run(false,'run',pairPlan({tolerance:4,maxMismatchFrames:2}));
+  assert.deepEqual(delayed.failure,{field:'cw.tick',frame:7,tick:7,op:'equalsField',expectedField:'player.jumps',
+    expected:0,actual:7,tolerance:4,from:5,mismatchFrames:3,maxMismatchFrames:2});
+  assert.deepEqual(run(true,'diagnose',delayed.dir).observation.state,{'cw.tick':7,'player.jumps':0});
+  const drift=(...args)=>run(true,'drift',delayed.dir,'cw.tick','player.jumps',...args);
+  const gaps=drift('--tolerance','4');
+  assert.equal(gaps.first.frame,5);
+  assert.equal(gaps.peak.gap,10);
+  assert.equal(gaps.mismatchFrames,6);
+  assert.equal(gaps.intervals,1);
+  assert.equal(gaps.withinToleranceAtEnd,false);
+  assert.deepEqual(gaps.longest,{from:5,through:10,frames:6,recoveredAt:null});
+  const clear=drift('--tolerance','10');
+  assert.equal(clear.first,null);
+  assert.equal(clear.longest,null);
+  assert.equal(clear.withinToleranceAtEnd,true);
+  assert.equal(run(false,'drift',delayed.dir,'cw.tick','unknown').code,'MISSING_FIELD');
+  assert.equal(run(false,'drift',delayed.dir,'cw.tick','cw.tick').code,'USAGE');
+  assert.equal(run(false,'drift',delayed.dir,'cw.tick','player.jumps','--tolerance=NaN').code,'USAGE');
+  assert.equal(run(false,'inspect',delayed.dir,'1','--tolerance','2').code,'USAGE');
+  // Compare repeated intervals and ties after a checkpoint has been saved.
+  const trace=[0,3,2,0,0,4,4,0,4,0].map((gap,i)=>JSON.stringify({
+    frame:i+1,tick:i+1,state:{'cw.tick':i+1,'player.jumps':i+1+gap}
+  })).join('\n')+'\n';
+  const fixture=join(root,'drift-fixture');
+  mkdirSync(fixture);
+  const report=JSON.parse(readFileSync(join(delayed.dir,'report.json')));
+  for(const name of ['plan.json','state.json','events.json'])
+    writeFileSync(join(fixture,name),readFileSync(join(delayed.dir,name)));
+  writeFileSync(join(fixture,'trace.jsonl'),trace);
+  report.hashes['trace.jsonl']=createHash('sha256').update(trace).digest('hex');
+  save('drift-fixture/report.json',report);
+  const recorded=run(true,'drift',fixture,'cw.tick','player.jumps');
+  assert.equal(recorded.intervals,3);
+  assert.equal(recorded.mismatchFrames,5);
+  assert.equal(recorded.peak.frame,6);
+  assert.deepEqual(recorded.longest,{from:2,through:3,frames:2,recoveredAt:4});
+  // A match resets the deadline. Progress and pair windows coexist.
+  const windows=[],rules={assertions:[{...pair,maxMismatchFrames:2}],progress:[{field:'cw.tick',within:10,delta:1}]};
+  const failures=[1,2,0,4,5,6].map((n,i)=>replayFailure(
+    {frame:i+1,tick:i+1,state:{'cw.tick':i+1,'player.jumps':i+1-n}},rules,windows));
+  assert.ok(failures.slice(0,5).every(v=>!v));
+  assert.equal(failures[5].from,4);
+  assert.throws(()=>replayFailure({frame:1,state:{'cw.tick':0,'player.jumps':'0'}},
+    {assertions:[{...pair,tolerance:0,maxMismatchFrames:1}]},[]),{code:'INVALID_TRACE'});
+}
 save('cw.json',plan);
 assert.equal(run(false,'run').failure.frame,5);
 assert.equal(run(false,'run',save('invalid.json',{...plan,assertion:[]})).code,'INVALID_PLAN');
@@ -246,6 +295,7 @@ assert.equal(run(false,'run',save('invalid.json',{...plan,frames:9})).code,'INVA
 assert.equal(run(false,'build',save('missing.json',{...plan,app:'missing_cw_target'})).code,'BUILD_FAILED');
 assert.match(compilerDiagnostics("main.c:5:14: error: did you mean 'cw_tick'?")[0].suggestion,/cw_tick/);
 writeFileSync(join(good.dir,'trace.jsonl'),'');
+assert.equal(run(false,'drift',good.dir,'player.jumps','level.ticks').code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
 console.log('ok   cw build, playback, branching, input explanations, diagnostics, reduction, assertions and artifact checks');

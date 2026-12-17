@@ -5,6 +5,11 @@
   "input": "../net-dispatch.json",
   "fields": ["dispatch.connected", "dispatch.requests", "dispatch.grants", "dispatch.arrivals", "dispatch.ready", "dispatch.dropped", "dispatch.retries"],
   "assertions": [
+    {"frame":1,"through":600,"field":"host.latest","equalsField":"dispatch.arrivals"},
+    {"frame":1,"through":600,"field":"pilot.latest","equalsField":"host.latest","maxMismatchFrames":6},
+    {"frame":560,"through":600,"field":"pilot.latest","equals":2},
+    {"frame":1,"through":600,"field":"host.owner","equalsField":"pilot.owner","maxMismatchFrames":20},
+    {"frame":1,"through":600,"field":"host.cargo","equalsField":"pilot.cargo","maxMismatchFrames":6},
     {"frame":1,"through":600,"field":"host.x","equalsField":"pilot.x","tolerance":50},
     {"frame":560,"through":600,"field":"host.x","equalsField":"pilot.x"},
     {"frame":560,"through":600,"field":"host.cargo","equalsField":"pilot.cargo"},

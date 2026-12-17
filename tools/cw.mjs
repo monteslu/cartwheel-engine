@@ -7,7 +7,7 @@ import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  inspect:'RUN FRAME', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  inspect:'RUN FRAME', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 const version = 1;
@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -40,6 +40,9 @@ async function main() {
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
   check(!values.tcc || command==='dev','--tcc requires dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
+  check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
+    Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
+    '--tolerance requires drift and a nonnegative number','USAGE');
   const needsPlan = ['dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
@@ -53,7 +56,7 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','inspect','drift','timeline','probe','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
@@ -84,6 +87,7 @@ async function main() {
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
@@ -153,6 +157,7 @@ async function main() {
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
+  if (command==='drift') return (await import('./lib/drift.mjs')).drift(openRun(resolve(source)),frame,changes,Number(values.tolerance??0));
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);

@@ -180,7 +180,9 @@ echo '{"version":1,"app":"mygame","frames":30,"assertions":[{"frame":30,"field":
 "$SDK/cw" test smoke.json
 ```
 
-Pass the returned `dir` to `"$SDK/cw" replay DIR`. The CLI defaults to
+Pass the returned `dir` to `"$SDK/cw" replay DIR`. Use
+`"$SDK/cw" drift DIR LEFT RIGHT` to compare two recorded numeric fields.
+Replace `LEFT` and `RIGHT` with their debug names. The CLI defaults to
 `build/native` and writes recordings under `out/playtests` in the current
 directory. To check a recorded failure from another workspace after a fix,
 run `"$SDK/cw" retest FAILED_RUN --build-dir build/native`. The CLI rebuilds

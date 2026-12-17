@@ -432,6 +432,44 @@ threshold. The first mismatch reports `field` and `actual` alongside
 `expectedField` and `expected`. Set the first tolerance to zero to see
 the pilot pull ahead at frame 65 in the bundled replay.
 
+### Measure disagreement in a recording
+
+Run the delivery example once. Compare any two recorded numeric fields
+without starting the game again. Both commands check the recording hashes.
+
+```sh
+./cw test tests/playtests/dispatch.json --out out/dispatch
+./cw drift out/dispatch host.owner pilot.owner
+./cw drift out/dispatch host.x pilot.x --tolerance 40
+```
+
+The ownership report shows four intervals totaling 32 frames. The longest
+runs from frame 46 through 64. Frame 65 is the first match afterward.
+The position report counts only gaps greater than 40 units. The largest
+gap is 48 at frame 225.
+
+| Result | Meaning |
+|---|---|
+| `first` | First frame outside tolerance, or `null` if all frames match |
+| `peak` | Earliest frame with the largest absolute difference, even within tolerance |
+| `intervals`, `mismatchFrames` | Number of separate disagreements and total frames outside tolerance |
+| `longest` | Earliest longest disagreement, or `null` if none. Its `recoveredAt` is null if still open at the end. |
+| `last`, `withinToleranceAtEnd` | Final values and whether their gap meets the threshold |
+
+The command succeeds when analysis completes. To fail a replay after more
+than 20 consecutive frames of disagreement, add this entry to `assertions`.
+
+```json
+{"frame":1,"through":600,"field":"host.owner","equalsField":"pilot.owner","maxMismatchFrames":20}
+```
+
+A match resets the count. A numeric `tolerance` makes any gap at or below
+that threshold a match. Omit `maxMismatchFrames` or set it to zero to fail
+on the first mismatch. With a limit of 18 the example fails at frame 64.
+The failure includes `from: 46` and `mismatchFrames: 19`. A short mismatch
+can still be open when the range ends. Use an additional exact assertion
+at the end if the two values must finish in agreement.
+
 ### Retest a repair
 
 Suppose an agent records a missed jump, patches the input handler and wants
