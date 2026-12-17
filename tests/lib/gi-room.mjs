@@ -19,5 +19,5 @@ export function capture(prefix, name, env, frame=25) {
   const state = JSON.parse(readFileSync(file+'.json'));
   assert.equal(state['cw.gpu.errors'], 0);
   assert.equal(state['cw.three.missing'], 0);
-  return readImage(file+'.png');
+  return { ...readImage(file+'.png'), state };
 }

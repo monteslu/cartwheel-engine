@@ -14828,6 +14828,14 @@
      "doc": "Full local box dimensions before the node and parent transforms."
     },
     {
+     "name": "reflections",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Refresh reflection probes intersecting the old and new boxes, even without a bounce grid."
+    },
+    {
      "name": "padding",
      "type": "float",
      "default": "0",

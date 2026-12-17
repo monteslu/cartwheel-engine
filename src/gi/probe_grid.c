@@ -112,7 +112,7 @@ int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper) {
 typedef struct probe_region {
   t3_vec3 size;
   float padding;
-  bool active, requested;
+  bool active, requested, reflections, previous_reflections;
   t3_mat4 previous;
   t3_vec3 previous_size, lower, upper;
   float previous_padding;
@@ -121,6 +121,7 @@ typedef struct probe_region {
 static cw_node_type region_type;
 
 static void queue_region(gi_tree *g, const probe_region *r) {
+  if (r->previous_reflections) cw__gi_invalidate_reflections(g, r->lower, r->upper);
   for (int i = 0; i < g->grids.count; i++)
     cw_light_probe_grid_invalidate(g->grids.data[i], r->lower, r->upper);
 }
@@ -136,7 +137,7 @@ static void track_regions(gi_tree *g) {
       r->active = false;
       continue;
     }
-    if (r->active && !r->requested && r->previous_padding == r->padding &&
+    if (r->active && !r->requested && r->previous_reflections == r->reflections && r->previous_padding == r->padding &&
         !memcmp(&r->previous_size, &r->size, sizeof r->size) &&
         !memcmp(&r->previous, m, sizeof *m)) continue;
     t3_vec3 lower, upper;
@@ -148,13 +149,14 @@ static void track_regions(gi_tree *g) {
       (&lower.x)[k] = m->e[12+k] - h;
       (&upper.x)[k] = m->e[12+k] + h;
     }
-    if (r->active && (memcmp(&lower, &r->lower, sizeof lower) || memcmp(&upper, &r->upper, sizeof upper)))
+    if (r->active && (r->previous_reflections != r->reflections || memcmp(&lower, &r->lower, sizeof lower) || memcmp(&upper, &r->upper, sizeof upper)))
       queue_region(g, r);
     r->lower = lower;
     r->upper = upper;
     r->previous = *m;
     r->previous_size = r->size;
     r->previous_padding = r->padding;
+    r->previous_reflections = r->reflections;
     r->active = true;
     r->requested = false;
     queue_region(g, r);
@@ -197,6 +199,7 @@ static bool region_invalidate(cw_node n, const cw_value *args, int argc, cw_valu
 
 static const cw_prop region_props[] = {
   CW_PROP_FIELD(probe_region, size, CW_T_VEC3, CW_PROP_DEFAULT, "Full local box dimensions before the node and parent transforms."),
+  CW_PROP_FIELD(probe_region, reflections, CW_T_BOOL, CW_PROP_DEFAULT, "Refresh reflection probes intersecting the old and new boxes, even without a bounce grid."),
   CW_PROP_FIELD(probe_region, padding, CW_T_FLOAT, CW_PROP_DEFAULT, "Extra reach on each side in world units, independent of scale."),
   CW_PROP_END
 };
@@ -503,7 +506,7 @@ static probe_grid *active_grid(gi_tree *g, int i) {
 
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
   int count = g->grids.count, active = 0;
-  if (count) track_regions(g);
+  if (count || g->probes.count) track_regions(g);
   g->stats.grid_updates = g->stats.grid_deferred = 0;
   for (int i = 0; i < count; i++) {
     probe_grid *p = active_grid(g, i);

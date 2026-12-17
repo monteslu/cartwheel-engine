@@ -22,7 +22,7 @@ typedef struct refl_probe {
   int front;
   int size_now;            /* face size of the front target (0 = none) */
   int age;                 /* frames since the last capture */
-  bool requested;
+  bool requested, stepped;
   int captures;
   /* a capture spread over frames (EVERY_N_FRAMES): three.c's scene job, drawing into rt[front ^ 1] */
   t3_pmrem_scene_job *job;
@@ -70,6 +70,7 @@ typedef struct gi_tree {
   bool bounded_grids;
   int global_grid;
   int grid_budget, grid_cursor;
+  int reflection_budget;
   const probe_grid *capturing_grid;
   const t3_material *warned[8]; /* materials the gi part could not join, said once each (cw__gi_tag) */
   int warned_mats;
@@ -123,6 +124,7 @@ typedef struct gi_tree {
 } gi_tree;
 
 gi_tree *cw__gi_tree(cw_tree *t);
+int cw__gi_invalidate_reflections(gi_tree *g, t3_vec3 lower, t3_vec3 upper);
 void cw__gi_fill(t3_extension_ctx *c, void *user);
 /* the gi part's hooks on r: the draw hook (cw__gi_fill) and the render hook (the grid's values) */
 void cw__gi_hooks(t3_renderer *r, gi_tree *g);

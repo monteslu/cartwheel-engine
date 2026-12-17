@@ -97,6 +97,47 @@ static void probe_perf_switches(void) {
 }
 #endif
 
+/* Compare a local invalidation (1), manual refresh (2) and stale capture
+ * (3). Lower the cap during spread jobs (4), or put the nearest probe
+ * beyond the old 64-entry scheduling window (5). */
+static cw_node layout_group, layout_region;
+static int layout_mode;
+static int32_t first_capture = -1, peak_steps, peak_before;
+static void count_capture(cw_node probe, bool before, void *user) {
+  (void)user;
+  if (!before || first_capture >= 0) return;
+  for (int i = 0; i < cw_node_child_count(layout_group); i++)
+    if (cw_node_child(layout_group, i).id == probe.id) first_capture = i;
+}
+
+static void setup_layout(void) {
+  cw_node_free(node("Room/RoomProbe"));
+  cw_node_free(node("Room/PorchProbe"));
+  cw_node_free(node("Room/Bounce"));
+  cw_reflection_layout l = { .size = {8,4,4}, .center = {0,2,1}, .spacing = 4, .blend_distance = 0.25f, .max_probes = 2 };
+  if (layout_mode == 5)
+    l = (cw_reflection_layout){ .size = {2,2,130}, .center = {0,2,-56}, .spacing = 2, .max_probes = 65 };
+  layout_group = cw_reflection_probes_place(&l);
+  for (int i = 0; i < cw_node_child_count(layout_group); i++) {
+    cw_node p = cw_node_child(layout_group, i);
+    cw_node_set(p, "resolution", cw_val_int(32));
+    cw_node_set(p, "filter", cw_val_enum("FAST"));
+    if (layout_mode == 4) {
+      cw_node_set(p, "update_mode", cw_val_enum("EVERY_N_FRAMES"));
+      cw_node_set(p, "update_every", cw_val_int(4));
+    }
+    cw_reflection_probe_set_capture_hook(p, count_capture, NULL);
+  }
+  cw_node_add_child(node("Room"), layout_group);
+  if (layout_mode == 7 || layout_mode == 8) {
+    layout_region = cw_node_new("LightProbeRegion3D", "MovingRegion");
+    cw_node3d_set_position(layout_region, (t3_vec3){-2,2,0});
+    cw_node_set(layout_region, "reflections", cw_val_bool(true));
+    cw_node_add_child(node("Room"), layout_region);
+  }
+  if (layout_mode != 4) cw_gi_set_reflection_budget(cw_scene_app_tree(), 1);
+}
+
 static void init(void *u) {
   (void)u;
   cw_debug_i32("gi.atlas_draws", &atlas_draws);
@@ -113,6 +154,9 @@ static void init(void *u) {
   cw_debug_i32("gi.global", &grid_counts[0]);
   cw_debug_i32("gi.left", &grid_counts[1]);
   cw_debug_i32("gi.right", &grid_counts[2]);
+  cw_debug_i32("gi.first_capture", &first_capture);
+  cw_debug_i32("gi.peak_steps", &peak_steps);
+  cw_debug_i32("gi.peak_before", &peak_before);
   cw_debug_i32("gi.tick", &tick);
   cw_debug_i32("gi.probes", &probes);
   cw_debug_i32("gi.captures", &captures);
@@ -406,6 +450,30 @@ static void fixed_update(void *u, double dt) {
       world_static = cw_render3d_set_world_static(node("Room"), true) ? 1 : -1;
     }
   }
+  if (tick == 2 && cw_test_env("GI_LAYOUT")) {
+    layout_mode = atoi(cw_test_env("GI_LAYOUT"));
+    setup_layout();
+  }
+  if (layout_mode == 7) {
+    if (tick == 8) cw_node3d_set_position(layout_region, (t3_vec3){2,2,0});
+    if (tick == 11) cw_node_set(layout_region, "visible", cw_val_bool(false));
+    if (tick == 13) cw_node_set(layout_region, "visible", cw_val_bool(true));
+    if (tick == 15) cw_node_free(layout_region);
+  }
+  if (layout_mode == 6 && tick >= 6) {
+    if (tick == 16) cw_gi_set_reflection_budget(cw_scene_app_tree(), 0);
+    cw_reflection_probes_invalidate(cw_scene_app_tree(), (t3_vec3){-4,0,0}, (t3_vec3){4,4,1});
+  }
+  if (layout_mode == 4 && tick == 7) cw_gi_set_reflection_budget(cw_scene_app_tree(), 1);
+  if (layout_mode && (layout_mode <= 3 || layout_mode == 8) && tick == 8) {
+    cw_node_set(node("Room/Left"), "color", cw_val_color(0.05f, 0.2f, 1, 1));
+    t3_vec3 point = { -4, 2, 0 };
+    if (layout_mode == 1) {
+      queued = cw_reflection_probes_invalidate(cw_scene_app_tree(), point, point);
+      repeated = cw_reflection_probes_invalidate(cw_scene_app_tree(), point, point);
+    } else if (layout_mode == 2) cw_reflection_probe_update(cw_node_child(layout_group, 0));
+    else if (layout_mode == 8) cw_node_call(layout_region, "invalidate", NULL, 0, NULL);
+  }
   if (local_mode == 9 && tick > 8) {
     t3_vec3 close = { 0, 2, 3.8f };
     cw_light_probe_grid_invalidate(node("Room/Bounce"), close, close);
@@ -522,6 +590,16 @@ static void render(void *u, double alpha) {
   }
   cw_gi_stats s;
   cw_gi_get_stats(cw_scene_app_tree(), &s);
+  if (layout_mode) {
+    if (s.reflection_budget == 1 && s.reflection_steps > peak_steps) peak_steps = s.reflection_steps;
+    if (s.reflection_budget > 1 && s.reflection_steps > peak_before) peak_before = s.reflection_steps;
+    if (s.reflection_deferred > peak_deferred) peak_deferred = s.reflection_deferred;
+    for (int i = 0; i < 2; i++) {
+      cw_value v;
+      if (cw_node_get_prop(cw_node_child(layout_group, i), "captures", &v)) grid_counts[i+1] = (int)v.i;
+    }
+    remaining = cw_gi_pending(cw_scene_app_tree());
+  }
   if (local_mode && tick >= 8) {
     cw_value value;
     if (cw_node_get_prop(node("Room/Bounce"), "dirty_probes", &value)) remaining = (int)value.i;

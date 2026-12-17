@@ -3,6 +3,8 @@
  * per draw (src/gi/extensions/gi_shading.mjs). */
 #include "../debug/perf_internal.h"
 #include <math.h>
+#include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -140,7 +142,8 @@ static int probe_size(const refl_probe *p) {
   return p2;
 }
 static int every_scale(void) { int e = effects(); return e <= CW_QUALITY_VERY_LOW ? 8 : e == CW_QUALITY_LOW ? 4 : e == CW_QUALITY_MEDIUM ? 2 : 1; }
-static int capture_budget(void) { int e = effects(); return e <= CW_QUALITY_MEDIUM ? 1 : e == CW_QUALITY_HIGH ? 2 : 4; }
+enum { MAX_CAPTURES = 4 };
+static int capture_budget(void) { int e = effects(); return e <= CW_QUALITY_MEDIUM ? 1 : e == CW_QUALITY_HIGH ? 2 : MAX_CAPTURES; }
 
 /* ── the probe's box ─────────────────────────────────────────────────── */
 
@@ -305,8 +308,7 @@ static void job_free(refl_probe *p) {
 
 typedef struct due { cw_node n; refl_probe *p; int overdue; float dist2; } due;
 
-static int due_cmp(const void *a, const void *b) {
-  const due *x = a, *y = b;
+static int due_cmp(const due *x, const due *y) {
   if (x->overdue != y->overdue) return y->overdue - x->overdue;
   if (x->dist2 != y->dist2) return x->dist2 < y->dist2 ? -1 : 1;
   return x->n.id < y->n.id ? -1 : x->n.id > y->n.id;
@@ -644,6 +646,10 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   bool later_view = ctx->view_count > 0 ? ctx->view_index > 0 : ctx->pipeline && ctx->pipeline->view_i > 0;
   if (!later_view) {
     g->stats.captures = 0;
+    g->stats.reflection_steps = g->stats.reflection_deferred = 0;
+    g->stats.reflection_budget = capture_budget();
+    if (g->reflection_budget > 0 && g->reflection_budget < g->stats.reflection_budget)
+      g->stats.reflection_budget = g->reflection_budget;
     g->stats.grid_updates = g->stats.grid_deferred = 0;
     g->stats.filter_share = 0;
     g->faces_drawn = false;
@@ -736,33 +742,40 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
 static void captures(gi_tree *g, cw_pass_ctx *ctx) {
   if (!g->probes.count) return;
   t3_vec3 cam = ctx->camera ? t3_mat4_get_position(&ctx->camera->base.matrix_world) : (t3_vec3){ 0, 0, 0 };
-  int budget = capture_budget();
+  int budget = g->stats.reflection_budget;
   /* captures in flight go on first, each one of the frame's budget */
   for (int i = 0; i < g->probes.count; i++) {
     refl_probe *p = cw_node_data_t(g->probes.data[i], probe_t);
-    if (!p || !p->job || !t3_pmrem_scene_job_steps_left(p->job) || p->hidden) continue; /* (a hidden probe's capture waits) */
+    if (!p) continue;
+    p->stepped = false;
+    if (!p->job || !t3_pmrem_scene_job_steps_left(p->job) || p->hidden) continue; /* (a hidden probe's capture waits) */
     /* the quality preset moved the probe's size: what was drawn is the wrong size, start again */
     if (p->job_size != probe_size(p)) {
       job_free(p);
       continue;
     }
-    if (budget > 0) budget--;
+    if (!budget) { g->stats.reflection_deferred++; continue; }
+    budget--;
+    g->stats.reflection_steps++;
+    p->stepped = true;
     if (job_step(g, ctx, g->probes.data[i], p)) {
       g->stats.captures++;
       g->stats.captures_total++;
     }
   }
-  due list[64];
+  due list[MAX_CAPTURES];
   int nd = 0;
-  for (int i = 0; i < g->probes.count && nd < 64; i++) {
+  for (int i = 0; i < g->probes.count; i++) {
     cw_node n = g->probes.data[i];
     refl_probe *p = cw_node_data_t(n, probe_t);
     if (!p || p->hidden) continue; /* hidden: not aged, not due; shown again it goes on as it was */
-    p->age++;
-    if (p->job && t3_pmrem_scene_job_steps_left(p->job)) continue;
+    if (p->age < INT_MAX) p->age++;
+    /* A delayed job may already be overdue when it finishes. Give the
+     * remaining slots to other probes before starting its next capture. */
+    if (p->stepped || (p->job && t3_pmrem_scene_job_steps_left(p->job))) continue;
     int over = 0;
     if (!p->rt[p->front] || p->size_now != probe_size(p)) over = 1 << 20;
-    else if (p->requested) over = 1 << 19;
+    else if (p->requested) over = (1 << 19) + CW_MIN(p->age, (1 << 19) - 1);
     else if (p->update_mode == CW_PROBE_UPDATE_EVERY_N_FRAMES) {
       int every = (p->update_every < 1 ? 1 : p->update_every) * every_scale();
       if (p->age >= every) over = p->age - every + 1;
@@ -771,11 +784,19 @@ static void captures(gi_tree *g, cw_pass_ctx *ctx) {
     float c[3], h[3], o[3];
     probe_box(n, p, c, h, o);
     float dx = o[0] - cam.x, dy = o[1] - cam.y, dz = o[2] - cam.z;
-    list[nd++] = (due){ n, p, over, dx * dx + dy * dy + dz * dz };
+    /* Keep only the best candidates but age and consider the entire tree. */
+    due item = { n, p, over, dx * dx + dy * dy + dz * dz };
+    if (nd == budget) g->stats.reflection_deferred++;
+    int k = nd;
+    while (k && due_cmp(&item, &list[k-1]) < 0) {
+      if (k < budget) list[k] = list[k-1];
+      k--;
+    }
+    if (k < budget) list[k] = item;
+    if (nd < budget) nd++;
   }
-  if (!nd) return;
-  qsort(list, (size_t)nd, sizeof list[0], due_cmp);
-  for (int i = 0; i < nd && i < budget; i++) {
+  for (int i = 0; i < nd; i++) {
+    g->stats.reflection_steps++;
     refl_probe *p = list[i].p;
     int every = (p->update_every < 1 ? 1 : p->update_every) * every_scale();
     /* a probe refreshed every few frames that has a capture to show spreads the next one over those frames (from
@@ -999,6 +1020,93 @@ void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user) {
 }
 
 /* ── the node ───────────────────────────────────────────────────────── */
+
+cw_node cw_reflection_probes_place(const cw_reflection_layout *l) {
+  cw_node none = { 0 };
+  if (!l || l->max_probes < 1 || l->max_probes > 4096 || !isfinite(l->spacing) || l->spacing <= 0 ||
+      !isfinite(l->blend_distance) || l->blend_distance < 0) return none;
+  float span[] = { l->size.x, l->size.y, l->size.z };
+  float mid[] = { l->center.x, l->center.y, l->center.z };
+  int count[] = { 1, 1, 1 }, total = 1;
+  for (int a = 0; a < 3; a++)
+    if (!(span[a] > 0) || !isfinite(fabsf(mid[a]) + span[a] + 2 * l->blend_distance)) return none;
+  for (;;) {
+    int axis = -1;
+    float longest = l->spacing;
+    for (int a = 0; a < 3; a++) {
+      float width = span[a] / count[a];
+      if (width > longest && total + total / count[a] <= l->max_probes) {
+        longest = width;
+        axis = a;
+      }
+    }
+    if (axis < 0) break;
+    total += total / count[axis];
+    count[axis]++;
+  }
+  cw_node group = cw_node_new("Node3D", "Reflections");
+  if (!group.id) return none;
+  float width[3];
+  for (int a = 0; a < 3; a++) width[a] = span[a] / count[a];
+  for (int i = 0; i < total; i++) {
+    float c[3], off[3] = { 0 };
+    int index = i;
+    for (int a = 0; a < 3; a++) {
+      c[a] = mid[a] + ((index % count[a]) - 0.5f * (count[a] - 1)) * width[a];
+      index /= count[a];
+    }
+    if (l->accept) {
+      int j;
+      for (j = 0; j < 7; j++) {
+        if (j) off[(j-1)/2] = (j % 2 ? 0.25f : -0.25f) * width[(j-1)/2];
+        if (l->accept((t3_vec3){ c[0]+off[0], c[1]+off[1], c[2]+off[2] }, l->user)) break;
+        if (j) off[(j-1)/2] = 0;
+      }
+      if (j == 7) continue;
+    }
+    char name[32];
+    snprintf(name, sizeof name, "Probe%d", i);
+    cw_node n = cw_node_new("ReflectionProbe3D", name);
+    if (!n.id) { cw_node_free(group); return none; }
+    refl_probe *p = cw_node_data_t(n, probe_t);
+    float pad = 2 * l->blend_distance;
+    p->size = (t3_vec3){ width[0]+pad, width[1]+pad, width[2]+pad };
+    p->origin_offset = (t3_vec3){ off[0], off[1], off[2] };
+    p->box_projection = true;
+    p->blend_distance = l->blend_distance;
+    cw_node3d_set_position(n, (t3_vec3){ c[0], c[1], c[2] });
+    cw_node_add_child(group, n);
+  }
+  return group;
+}
+
+void cw_gi_set_reflection_budget(cw_tree *tree, int limit) {
+  if (tree) cw__gi_tree(tree)->reflection_budget = limit > 0 ? limit : 0;
+}
+
+int cw_reflection_probes_invalidate(cw_tree *tree, t3_vec3 lower, t3_vec3 upper) {
+  gi_tree *g = tree ? cw_tree_slot(tree, "gi") : NULL;
+  return g ? cw__gi_invalidate_reflections(g, lower, upper) : 0;
+}
+
+int cw__gi_invalidate_reflections(gi_tree *g, t3_vec3 lower, t3_vec3 upper) {
+  float lo[] = { lower.x, lower.y, lower.z }, hi[] = { upper.x, upper.y, upper.z };
+  for (int k = 0; k < 3; k++)
+    if (!isfinite(lo[k]) || !isfinite(hi[k]) || lo[k] > hi[k]) return 0;
+  int queued = 0;
+  for (int i = 0; i < g->probes.count; i++) {
+    cw_node n = g->probes.data[i];
+    refl_probe *p = cw_node_data_t(n, probe_t);
+    if (!p || p->requested) continue;
+    float c[3], h[3], o[3];
+    probe_box(n, p, c, h, o);
+    int k;
+    for (k = 0; k < 3; k++)
+      if (c[k] + h[k] < lo[k] || c[k] - h[k] > hi[k]) break;
+    if (k == 3) { p->requested = true; queued++; }
+  }
+  return queued;
+}
 
 void cw_reflection_probe_update(cw_node probe) {
   refl_probe *p = cw_node_data_t(probe, probe_t);

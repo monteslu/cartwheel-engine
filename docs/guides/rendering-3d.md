@@ -809,6 +809,74 @@ Quality (effects detail):
 | Captures a frame | 1 | 1 | 2 | 4 |
 | Grid refresh (INCREMENTAL or DIRTY) | the bake only | half of `probes_per_frame` | as authored | twice |
 | Grid face size | at most 8 | as authored | as authored | as authored |
+
+### Place reflection probes automatically
+
+Give `cw_reflection_probes_place` a box in the room's local coordinates.
+This hall gets three 8-unit cells along X. Each probe reaches another
+half unit past its cell faces for blending. The returned Node3D owns
+ordinary ReflectionProbe3D children that you can tune before attachment.
+
+```c
+#include <cartwheel/gi.h>
+
+void add_hall_reflections(cw_node hall) {
+  cw_reflection_layout layout = {
+    .center = {0, 2, 0}, .size = {24, 4, 8},
+    .spacing = 8, .blend_distance = 0.5f, .max_probes = 3
+  };
+  cw_node group = cw_reflection_probes_place(&layout);
+  if (!group.id) return;
+  for (int i = 0; i < cw_node_child_count(group); i++) {
+    cw_node p = cw_node_child(group, i);
+    cw_node_set(p, "resolution", cw_val_int(64));
+    cw_node_set(p, "filter", cw_val_enum("FAST"));
+  }
+  cw_node_add_child(hall, group);
+  cw_gi_set_reflection_budget(cw_node_tree(hall), 1);
+}
+```
+
+Call this once after the hall enters the tree. Use unrotated parents.
+The layout divides the longest eligible cell axis into equal intervals.
+Spacing is a target. The probe count limit takes precedence. Set it low
+enough to afford two capture targets per probe and the initial bake.
+Start with one layout per room because the placement code cannot infer
+walls. Separate long walls or floors into sections if they span more
+than two boxes. Each draw can sample at most two probes.
+
+To keep the camera out of solid objects, provide `layout.accept` and
+`layout.user`. The callback receives a candidate point in parent space.
+It can check a level's occupancy data or clearance from geometry. If
+the center fails, the engine tries a quarter cell in each direction
+along X, Y and Z. It moves only the capture origin, preserving the
+influence box. If all seven candidates fail, the cell stays empty.
+Use `cw_node_child_count` to check how many were placed.
+
+### Refresh reflections near moving objects
+
+Attach a LightProbeRegion3D to a moving object and enable `reflections`.
+Give the region a size and padding that cover where the change should
+be visible. Motion queues both the old and new boxes. Hiding or removing
+the region queues its previous box. Call the region's `invalidate` method
+for a stationary material edit. This also works without a bounce grid.
+
+For explicit updates call `cw_reflection_probes_invalidate(tree, lower, upper)`
+with the world bounds of the affected area. This queues intersecting
+probe boxes in any update mode and returns the number newly requested.
+Repeated requests coalesce. A visible object outside a probe's box may
+still appear in its capture, so include those viewing areas too.
+
+The frame cap in `cw_gi_set_reflection_budget` applies across split views
+and counts each spread job step as one slot. Zero restores the quality
+preset. Existing jobs go first. The scheduler considers all visible
+probes, including those past the first 64, and uses camera distance to
+break ties. Inspect `reflection_budget`, `reflection_steps` and
+`reflection_deferred` in `cw_gi_stats` to see how much work fit.
+The `reflection-layout` gate checks that an automatic wall refresh
+matches a manual capture and that lowering the cap during a spread
+capture limits work on the very next frame.
+
 ### Separate bounce light between rooms
 
 Set `bounded = true` on each room's LightProbeGrid3D. Keep its outer

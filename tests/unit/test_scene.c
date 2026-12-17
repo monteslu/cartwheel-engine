@@ -1,4 +1,5 @@
 #include <math.h>
+#include "cartwheel/gi.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -897,7 +898,56 @@ static void test_node3d_writes(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("scene", { "all_types_reflect", test_all_types_reflect }, { "lifecycle_and_paths", test_lifecycle_and_paths }, { "processing_and_deferred", test_processing_and_deferred },
+/* Reject the centre of the first cell and all of the last cell. */
+static bool free_origin(t3_vec3 point, void *user) {
+  (*(int *)user)++;
+  return point.x != -4 && point.x < 3;
+}
+
+static void test_reflection_layout(void) {
+  setup();
+  int tries = 0;
+  cw_reflection_layout l = { .size = {12, 4, 4}, .spacing = 4, .blend_distance = 0.5f,
+    .max_probes = 8, .accept = free_origin, .user = &tries };
+  cw_node g = cw_reflection_probes_place(&l);
+  CHECK(g.id && cw_node_child_count(g) == 2 && tries == 10);
+  cw_node a = cw_node_child(g, 0), b = cw_node_child(g, 1);
+  CHECK(cw_node3d_position(a).x == -4 && cw_node3d_position(b).x == 0);
+  cw_value v;
+  CHECK(cw_node_get_prop(a, "size", &v) && v.v[0] == 5 && v.v[1] == 5 && v.v[2] == 5);
+  CHECK(cw_node_get_prop(a, "origin_offset", &v) && v.v[0] == 1 && v.v[1] == 0 && v.v[2] == 0);
+  CHECK(cw_node_get_prop(a, "box_projection", &v) && v.b);
+  cw_tree *t = cw_tree_new();
+  cw_node3d_set_position(g, (t3_vec3){ 20, 0, 0 });
+  cw_node_add_child(cw_tree_root(t), g);
+  cw_tree_pre_render(t, 1);
+  t3_vec3 seam = { 18, 0, 0 }, outside = { 23, 0, 0 }, bad = { NAN, 0, 0 };
+  CHECK(!cw_reflection_probes_invalidate(t, outside, seam));
+  CHECK(!cw_reflection_probes_invalidate(t, bad, outside));
+  CHECK(!cw_reflection_probes_invalidate(t, outside, outside));
+  CHECK(cw_reflection_probes_invalidate(t, seam, seam) == 2);
+  CHECK(!cw_reflection_probes_invalidate(t, seam, seam));
+  cw_node_free(g);
+  CHECK(!cw_reflection_probes_invalidate(t, seam, seam));
+  cw_tree_free(t);
+  l.accept = NULL;
+  l.spacing = 0.1f;
+  l.max_probes = 3;
+  g = cw_reflection_probes_place(&l);
+  CHECK(cw_node_child_count(g) == 3);
+  cw_node_free(g);
+  l.spacing = 0;
+  CHECK(!cw_reflection_probes_place(&l).id);
+  l.spacing = 1;
+  l.size.y = -1;
+  CHECK(!cw_reflection_probes_place(&l).id);
+  l.size.y = 4;
+  l.center.x = INFINITY;
+  CHECK(!cw_reflection_probes_place(&l).id);
+  CHECK(!cw_reflection_probes_place(NULL).id);
+}
+
+CW_TEST_SUITE("scene", { "reflection_layout", test_reflection_layout }, { "all_types_reflect", test_all_types_reflect }, { "lifecycle_and_paths", test_lifecycle_and_paths }, { "processing_and_deferred", test_processing_and_deferred },
               { "signals", test_signals }, { "reflection", test_reflection }, { "scene_roundtrip", test_scene_roundtrip },
               { "nested_instance_save", test_nested_instance_save },
               { "look_at_rotated_parent", test_look_at_rotated_parent }, { "null_tree", test_null_tree },

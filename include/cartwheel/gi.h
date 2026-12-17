@@ -115,7 +115,9 @@
  * A LightProbeRegion3D child of a moving prop queues its previous and
  * current boxes automatically in overlapping DIRTY grids. Its local size
  * follows rotation and scale. Padding extends the box in world units.
- * Call its invalidate method for a stationary emission change.
+ * Set reflections on the region to refresh overlapping ReflectionProbe3D
+ * nodes as well, even without a grid. Call its invalidate method for a
+ * stationary emission change.
  * With prioritize_camera enabled, the first view's nearest queued probe
  * can take one slot a frame. With only one slot it alternates with the
  * normal cursor so changes farther away still receive updates.
@@ -145,6 +147,31 @@ extern "C" {
 typedef enum { CW_PROBE_UPDATE_ONCE, CW_PROBE_UPDATE_ON_DEMAND, CW_PROBE_UPDATE_EVERY_N_FRAMES } cw_probe_update;
 /* ReflectionProbe3D.filter (v0.100.0) */
 typedef enum { CW_PROBE_FILTER_GGX, CW_PROBE_FILTER_FAST, CW_PROBE_FILTER_MIRROR } cw_probe_filter;
+
+/* Automatic placement in an axis-aligned box in parent space. Subdivide
+ * the longest cell axis until each span fits spacing or the next split
+ * would exceed max_probes (1..4096). blend_distance expands each face
+ * to overlap adjacent cells. Keep the parent upright and unrotated. */
+typedef struct cw_reflection_layout {
+  t3_vec3 center, size;
+  float spacing, blend_distance;
+  int max_probes;
+  /* Optional free-space query in parent space. Try the centre, then
+   * the six quarter-span offsets. Omit a cell with no accepted origin. */
+  bool (*accept)(t3_vec3 point, void *user);
+  void *user;
+} cw_reflection_layout;
+
+/* Make a detached Node3D holding ordinary box-projected ONCE probes.
+ * Configure children before attaching the group. Free it with cw_node_free.
+ * Invalid bounds, spacing, blend or limit return a null handle. */
+cw_node cw_reflection_probes_place(const cw_reflection_layout *layout);
+/* Cap the tree's reflection captures or spread steps per frame. A positive
+ * cap can lower the quality preset's limit. Zero restores the preset. */
+void cw_gi_set_reflection_budget(cw_tree *tree, int probes_per_frame);
+/* Request new captures for probe boxes intersecting the changed world
+ * bounds. Returns the number newly queued. Repeated requests coalesce. */
+int cw_reflection_probes_invalidate(cw_tree *tree, t3_vec3 lower, t3_vec3 upper);
 
 /* Capture this probe again at the next opportunity (any update mode). */
 void cw_reflection_probe_update(cw_node probe);
@@ -189,6 +216,9 @@ typedef struct cw_gi_stats {
   float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */
   int grid_budget;         /* shared probe cap, zero for independent grids */
   int grid_deferred;       /* captures ready this frame that the shared cap deferred */
+  int reflection_budget;   /* effective capture slots in the last frame */
+  int reflection_steps;    /* whole captures and spread job steps attempted */
+  int reflection_deferred; /* ready probes waiting for a slot */
 } cw_gi_stats;
 /* The tree's GI counters (zeros for a tree without GI nodes). */
 void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out);

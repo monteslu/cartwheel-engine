@@ -104,6 +104,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
+[Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects).
+
 [Roughness filtering](docs/guides/rendering-3d.md#keep-reflections-on-the-same-finish) keeps reflections from bleeding across polished and matte floor panels.
 [Temporal reflection filtering](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion) reduces shimmer during slow camera pans. Set `PostProcess.ssr_history` to `0.8` to try it.
 [Hierarchical screen-space reflections](docs/guides/rendering-3d.md#hierarchical-screen-space-reflections) can accelerate long, densely sampled rays on GL and WebGPU.
