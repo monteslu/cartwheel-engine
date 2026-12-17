@@ -16,6 +16,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 [Audit one attempt](docs/guides/testing.md#audit-one-attempt) with `node tools/agent-suite.mjs audit GRADER_DIR`.
 [Verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons. The scorer grades saved jump and race traces and recomputes expected pickup and repair trace hashes offline.
 
+[Inspect the raw edit timings](benchmarks/edit-0.180.0/) and verify the first gameplay tick after each source change.
+
 [Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)

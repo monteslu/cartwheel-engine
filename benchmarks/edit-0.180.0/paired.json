@@ -1,0 +1,898 @@
+{
+  "version": 1,
+  "complete": true,
+  "runs": 30,
+  "driver": "dev",
+  "tcc": "tcc version 0.9.27 (x86_64 Linux)",
+  "trackedChanges": false,
+  "cpu": "AMD Ryzen AI 9 HX 370 w/ Radeon 890M",
+  "platform": "linux",
+  "arch": "x64",
+  "ldflags": "",
+  "timedCompilerCache": false,
+  "node": "v24.16.0",
+  "godot": "4.4.stable.official.4c311cbee",
+  "revision": "24cffdeb914a6d525e071179cec40adceb8295ad",
+  "rounds": [
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "ea7a0974dd606f1a4b2cd8caa07ea8312648f377bb25db7a90b7ed27d5f89ad8",
+        "observed": [
+          1,
+          69,
+          599,
+          0
+        ],
+        "buildMs": 29.793045999999997,
+        "ms": 82.75688400000013,
+        "exitMs": 86.03185000000008
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "8f15f45684e6913df7af26a8d91c73464966a25ddd4296fc631cbc47b366a064",
+        "observed": [
+          1,
+          69,
+          599,
+          0
+        ],
+        "ms": 81.36778699999991,
+        "exitMs": 1133.464375
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "8be1b287226fd91895b1e5bf76c01150ab9e4424d1b6d2de6ed9a665693afd49",
+        "observed": [
+          1,
+          70,
+          599,
+          0
+        ],
+        "ms": 67.46739699999989,
+        "exitMs": 1115.9964
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "4750a9a9591a5594fcbc6993a4c7ae6939c2fb652cdfd14d5b007e9844e35d69",
+        "observed": [
+          1,
+          70,
+          599,
+          0
+        ],
+        "buildMs": 29.655823,
+        "ms": 69.40198700000019,
+        "exitMs": 72.76137999999992
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "3cabd64d0522dc55ec5dc3128e8a3f26904d2d3311bfba21886c4526ce2b85b5",
+        "observed": [
+          1,
+          71,
+          599,
+          0
+        ],
+        "buildMs": 28.826604,
+        "ms": 73.29639199999974,
+        "exitMs": 77.25006799999983
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "ed568613291e658014d093ba9835d23e4c2987338b153344193c5f9da0bf071a",
+        "observed": [
+          1,
+          71,
+          599,
+          0
+        ],
+        "ms": 76.11985100000038,
+        "exitMs": 1127.6791009999997
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "e0d6ad39f4aa97c9e700d8d20faf44ac4bb3063f48ff62df926f4b51f54f71c1",
+        "observed": [
+          1,
+          72,
+          599,
+          0
+        ],
+        "ms": 78.24501399999917,
+        "exitMs": 1133.9544889999997
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "60093e4d561e6fefc7b01f9ed1b44aef9030eb39cb318716d9f4e1b69d64357a",
+        "observed": [
+          1,
+          72,
+          599,
+          0
+        ],
+        "buildMs": 29.683192999999996,
+        "ms": 69.27798699999948,
+        "exitMs": 73.11214099999961
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "61d0f1270ef7b3220ee4c3e9bb7cdcef0e6a600052e0d12983031ae72859ea86",
+        "observed": [
+          1,
+          73,
+          599,
+          0
+        ],
+        "buildMs": 32.496192,
+        "ms": 82.44212100000004,
+        "exitMs": 85.39893700000084
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "7a61d04f8a28a4d6716332937851e390c7f2e6d6810cba8705bbcf984ef5c6a1",
+        "observed": [
+          1,
+          73,
+          599,
+          0
+        ],
+        "ms": 70.95175300000028,
+        "exitMs": 1115.9453110000004
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "526c8e5050620df175f1bd5c064bb8984ab3ea5b4bb5f73efb0c7764324ebc7c",
+        "observed": [
+          1,
+          74,
+          599,
+          0
+        ],
+        "ms": 88.90442199999961,
+        "exitMs": 1135.866427
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a47af6d3d6f74712d61d1dea78d27262b163b84c44c08d33e3521801f453a112",
+        "observed": [
+          1,
+          74,
+          599,
+          0
+        ],
+        "buildMs": 31.694255000000002,
+        "ms": 75.66225400000076,
+        "exitMs": 79.3449670000009
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9394a481dfd5a92a10389b51862b2614977643d5217f7bfd311d37e792114ce2",
+        "observed": [
+          1,
+          75,
+          599,
+          0
+        ],
+        "buildMs": 30.885174,
+        "ms": 79.58020300000135,
+        "exitMs": 83.20489799999996
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "fd60b5da935e0549bcfb20581d927785416828765d3df183ba6075ef6e91a4ec",
+        "observed": [
+          1,
+          75,
+          599,
+          0
+        ],
+        "ms": 89.66341100000136,
+        "exitMs": 1133.5864330000004
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "39bf569fbcd21719da399fcdd83d1a9222a7e2be6c0d558b43bf79e792f0f00f",
+        "observed": [
+          1,
+          76,
+          599,
+          0
+        ],
+        "ms": 73.79152299999987,
+        "exitMs": 1122.4672069999997
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "69eafa147375e6f8a29438589669627579c987cbe293bb8e6b383c2abff2d98e",
+        "observed": [
+          1,
+          76,
+          599,
+          0
+        ],
+        "buildMs": 26.783834999999996,
+        "ms": 73.5624880000014,
+        "exitMs": 77.1454560000002
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a14fb4579efc64551b011bb06bdff0d439505ee077dfcf38327d496d732d3ca7",
+        "observed": [
+          1,
+          77,
+          599,
+          0
+        ],
+        "buildMs": 30.003518,
+        "ms": 71.44026000000122,
+        "exitMs": 74.25954100000126
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "5a77fb10ade6c540a66e57cfbce4ebc9ddc5c40244c826e66e4b0044d8b6f1ec",
+        "observed": [
+          1,
+          77,
+          599,
+          0
+        ],
+        "ms": 77.11307600000146,
+        "exitMs": 1129.3934230000013
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "4872266ef98e26362dc288e5ea1436e427023fdba149d456559e7ee5aa9528c8",
+        "observed": [
+          1,
+          78,
+          599,
+          0
+        ],
+        "ms": 73.19082899999921,
+        "exitMs": 1128.3422279999995
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c1434d51af96255bc40186520e82432dc68364fe2d9a43bfb34e811278f731c5",
+        "observed": [
+          1,
+          78,
+          599,
+          0
+        ],
+        "buildMs": 30.661129000000003,
+        "ms": 76.04975399999967,
+        "exitMs": 78.7150789999996
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a82699241421a0fe209536b40366c9e8f8f56931a258b5a4547c56a645c2dbe6",
+        "observed": [
+          1,
+          79,
+          599,
+          0
+        ],
+        "buildMs": 30.333570999999992,
+        "ms": 80.6057180000007,
+        "exitMs": 83.447811
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "0cbdcd478772d80ef2166f612bd158189dcea353009e3d6d6c6e702d9cfbf063",
+        "observed": [
+          1,
+          79,
+          599,
+          0
+        ],
+        "ms": 73.5236359999999,
+        "exitMs": 1135.475719
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "f0ac73474e4ae1eef896ff0d34bb01e2081d3a4ed6dbce05bfc7c7ef245a229e",
+        "observed": [
+          1,
+          80,
+          599,
+          0
+        ],
+        "ms": 92.14737100000093,
+        "exitMs": 1130.959444
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "ee9e83e041c5e8b8d8520a2b7858b2b4931b0e8d58c6f1366365ebb93c57a8ea",
+        "observed": [
+          1,
+          80,
+          599,
+          0
+        ],
+        "buildMs": 32.797994,
+        "ms": 82.24737299999833,
+        "exitMs": 86.11699299999964
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "f4588b560b2f662920a613f63a8ac6cd235280760d7646635f26c382983124c2",
+        "observed": [
+          1,
+          81,
+          599,
+          0
+        ],
+        "buildMs": 29.880781999999996,
+        "ms": 81.80384100000083,
+        "exitMs": 85.30796200000077
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "9c32e5d81d4189728cb9d4c52fd56b67df7c6808695e68e27b8974dbed41a1e0",
+        "observed": [
+          1,
+          81,
+          599,
+          0
+        ],
+        "ms": 99.39242399999966,
+        "exitMs": 1132.2908389999993
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "b60db854d57d81ba4f0e7cde755c2176c5d92faee792ecd4044abdbd08d05239",
+        "observed": [
+          1,
+          82,
+          599,
+          0
+        ],
+        "ms": 87.48502200000075,
+        "exitMs": 1134.4563820000003
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9ca544973a255f2eb52fc62dfa965e62310a343bce6b6b8b7d3691a91de92e3d",
+        "observed": [
+          1,
+          82,
+          599,
+          0
+        ],
+        "buildMs": 28.687278000000003,
+        "ms": 73.89706099999967,
+        "exitMs": 77.24534399999902
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "96daee20a5846f8497f422e110c342887cb09f7f7b0469bd26b605b341a4a96e",
+        "observed": [
+          1,
+          83,
+          599,
+          0
+        ],
+        "buildMs": 27.685799000000003,
+        "ms": 74.70456900000136,
+        "exitMs": 77.98551600000064
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "0f34bca18a039a3e121cf94bcd9ed672f52b4ee7554a001bb62751840ebd5cbb",
+        "observed": [
+          1,
+          83,
+          599,
+          0
+        ],
+        "ms": 77.94395000000077,
+        "exitMs": 1136.8642959999997
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "16a4d669034751eac773317c2c9bdfd465bb74eaba1e073c58b38b0710396e00",
+        "observed": [
+          1,
+          84,
+          599,
+          0
+        ],
+        "ms": 89.25168099999792,
+        "exitMs": 1130.3224929999997
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "61af55c2c3168dc07dd87d5b832b5233c99e742212a1be61736f4f3c8d7767ed",
+        "observed": [
+          1,
+          84,
+          599,
+          0
+        ],
+        "buildMs": 30.571803999999997,
+        "ms": 72.64023000000088,
+        "exitMs": 76.75854099999924
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "11d5888e096d1aaf4610d48be4594b894d6c442133294f0fdaf8c83f89817be8",
+        "observed": [
+          1,
+          85,
+          599,
+          0
+        ],
+        "buildMs": 31.597195999999997,
+        "ms": 73.71617599999809,
+        "exitMs": 77.18193599999722
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "66b797b43e07e973d3ff12998524180ff9ac70b04468c5c7d8354c9ec1cf3cac",
+        "observed": [
+          1,
+          85,
+          599,
+          0
+        ],
+        "ms": 104.48697899999752,
+        "exitMs": 1128.423154
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "fc1ea92c12993e8ac29f11c9b2870c23c0df7ce4a763e4f72ff8db63eeb9854e",
+        "observed": [
+          1,
+          86,
+          599,
+          0
+        ],
+        "ms": 71.53959799999939,
+        "exitMs": 1127.6657239999986
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "66c2241284eedf224b8ec0c60e425682f7db3a1edd4a96af9885b6f8cf24c6b8",
+        "observed": [
+          1,
+          86,
+          599,
+          0
+        ],
+        "buildMs": 32.48819,
+        "ms": 81.87881199999902,
+        "exitMs": 85.74634700000024
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "457fb7780229975def4ed7b14257a3a566522e1aaef2935c564e391aba4ec405",
+        "observed": [
+          1,
+          87,
+          599,
+          0
+        ],
+        "buildMs": 29.96678200000001,
+        "ms": 78.09316899999976,
+        "exitMs": 81.48577300000034
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "f8c18f8ddd98a83250105286e8f7915840b0504bfa6a221cf2874c5a07cf13ac",
+        "observed": [
+          1,
+          87,
+          599,
+          0
+        ],
+        "ms": 89.54316299999846,
+        "exitMs": 1131.7694740000006
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "dbf1e0cb64d160bd76df7d6f0b5de19bdc912311b10049ed7b8d0fba62e75b82",
+        "observed": [
+          1,
+          88,
+          599,
+          0
+        ],
+        "ms": 106.74054199999955,
+        "exitMs": 1126.6563309999983
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "09609d82dd045b5df8878cddef3f21b535770dcaf448aaefaaec813276a909f7",
+        "observed": [
+          1,
+          88,
+          599,
+          0
+        ],
+        "buildMs": 30.724607999999996,
+        "ms": 80.4289319999989,
+        "exitMs": 83.99274499999956
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "01d4e781ddffd6f8299776b7ff710e2eb84bacf72fd949ecefc24401772422f7",
+        "observed": [
+          1,
+          89,
+          599,
+          0
+        ],
+        "buildMs": 30.737473,
+        "ms": 71.06368600000133,
+        "exitMs": 74.31540900000255
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "fbb9539574adf5ec7242d14b7ffc38f696530cf6f1227108f87833de855f694a",
+        "observed": [
+          1,
+          89,
+          599,
+          0
+        ],
+        "ms": 80.63496400000076,
+        "exitMs": 1135.0792839999995
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "7e3c7bef9d7b08b5f167cf0c64967d270ad1c243a30ddd136f11bde7c30a1d04",
+        "observed": [
+          1,
+          90,
+          599,
+          0
+        ],
+        "ms": 90.18777000000046,
+        "exitMs": 1134.4972000000016
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "99c8fe2d1e61fb0f133dec1c699db0d6e737eb2b6f640973954c5f897966bcf5",
+        "observed": [
+          1,
+          90,
+          599,
+          0
+        ],
+        "buildMs": 32.167145000000005,
+        "ms": 87.12846399999762,
+        "exitMs": 90.57679300000018
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9839cb77c85fa92dfd4e77b15819b41d156624604f82e14be90b7f209bfe2952",
+        "observed": [
+          1,
+          91,
+          599,
+          0
+        ],
+        "buildMs": 32.223921000000004,
+        "ms": 84.93885100000261,
+        "exitMs": 88.5215989999997
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "314e87753872951c0eebdd5d81a766448f837dc7e2215e78ee5eefc785ed23f3",
+        "observed": [
+          1,
+          91,
+          599,
+          0
+        ],
+        "ms": 93.16194899999755,
+        "exitMs": 1133.108107
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "c337320c75304d4d84c779df5212b78fb8b424369f48aa4e96357b402fccfe91",
+        "observed": [
+          1,
+          92,
+          599,
+          0
+        ],
+        "ms": 77.66201999999976,
+        "exitMs": 1124.4524420000016
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "b7f20a3eae7700b684cc057508dc6ed41dbdc5b0106af5219bb783e4c3cee4fc",
+        "observed": [
+          1,
+          92,
+          599,
+          0
+        ],
+        "buildMs": 33.423697,
+        "ms": 84.35479900000064,
+        "exitMs": 88.03043900000193
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "55cefa7db64ca28740ba1a1d578f9be2d8bbc67b5388e702d685b65f2515d209",
+        "observed": [
+          1,
+          93,
+          599,
+          0
+        ],
+        "buildMs": 28.703399,
+        "ms": 73.88844800000152,
+        "exitMs": 77.12254899999971
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "51dd372d5270f6f101d332529214c7e261f3c9e4157db9e00219be49fd80b810",
+        "observed": [
+          1,
+          93,
+          599,
+          0
+        ],
+        "ms": 91.89987800000017,
+        "exitMs": 1131.035391999998
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "26617cf02d0e278c541f7d9bd862b5f2aaa87f0ad1dc6be767967fd7f6ffa2db",
+        "observed": [
+          1,
+          94,
+          599,
+          0
+        ],
+        "ms": 84.34311700000035,
+        "exitMs": 1137.2464110000037
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "b7e58757c0923103a74586dc4b2ba4a8d0d0ac452f5b745ddf696e4829fe8de3",
+        "observed": [
+          1,
+          94,
+          599,
+          0
+        ],
+        "buildMs": 33.76920799999999,
+        "ms": 85.41988500000298,
+        "exitMs": 89.28952500000014
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "cc1be6c1c6c44e45e3c74874d5493d911d6b4bab2313936d5b1dac924f300632",
+        "observed": [
+          1,
+          95,
+          599,
+          0
+        ],
+        "buildMs": 31.060231999999992,
+        "ms": 80.5876900000003,
+        "exitMs": 84.81610499999806
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "1fa36db2c85c980cc7f12ff18d6f5d275a0c4108cd3db6692cb3caa4404633ca",
+        "observed": [
+          1,
+          95,
+          599,
+          0
+        ],
+        "ms": 72.41532599999482,
+        "exitMs": 1126.471845
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "661d733f97efa784bf17d513ebfdddeb1f19363e54593e0489494ee688c65d73",
+        "observed": [
+          1,
+          96,
+          599,
+          0
+        ],
+        "ms": 76.61925599999813,
+        "exitMs": 1133.6812950000021
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c40787c3a0f336fc67375cf2edfa34d2bf5fed832dda575fdbe5d6e0545d7043",
+        "observed": [
+          1,
+          96,
+          599,
+          0
+        ],
+        "buildMs": 32.068082,
+        "ms": 84.66348200000357,
+        "exitMs": 88.2093010000026
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "187f2e6d72adb8ef0ffd5e35731f52d68414eeae975b2ea90b2aa9e9acb69b07",
+        "observed": [
+          1,
+          97,
+          599,
+          0
+        ],
+        "buildMs": 30.506926,
+        "ms": 79.65489900000102,
+        "exitMs": 83.28494499999942
+      },
+      {
+        "engine": "godot",
+        "sourceHash": "700ac946e0ae81d798d7f058f7b10e14e0b8ca478915ca1d75a3866f14b4dfbe",
+        "observed": [
+          1,
+          97,
+          599,
+          0
+        ],
+        "ms": 80.31994300000224,
+        "exitMs": 1142.833884000007
+      }
+    ],
+    [
+      {
+        "engine": "godot",
+        "sourceHash": "21ee97319bfd589f43c07b8cb32357686f3a0e9e6283becb31048604ca76f709",
+        "observed": [
+          1,
+          98,
+          599,
+          0
+        ],
+        "ms": 100.09747100000095,
+        "exitMs": 1136.9033150000032
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "f6da0bf7a6a5b700a9f35c2ee41d43c071fb6a89446dc5b3648587cc3f0db821",
+        "observed": [
+          1,
+          98,
+          599,
+          0
+        ],
+        "buildMs": 32.660041,
+        "ms": 82.13145500000246,
+        "exitMs": 85.59069299999828
+      }
+    ]
+  ],
+  "sdk": {
+    "target": "linux-x64",
+    "version": "0.180.0",
+    "commit": "74f438fdd7bdeb9af9f1c40fdff90baaf1bce276",
+    "configureMs": 271.343339
+  },
+  "warmup": [
+    {
+      "engine": "cartwheel",
+      "sourceHash": "2fb3ead2ef4cb02da4ec54e6426db6b3bda2894336a541af5cbe4ee29c95fd33",
+      "observed": [
+        1,
+        68,
+        599,
+        0
+      ],
+      "buildMs": 41.51967400000001,
+      "ms": 86.68616400000002,
+      "exitMs": 89.99364000000003
+    },
+    {
+      "engine": "godot",
+      "sourceHash": "a1f9f233915d07ece8aee8aaf681d528241940472dda3b5a2e370291a0ff4ec8",
+      "observed": [
+        1,
+        68,
+        599,
+        0
+      ],
+      "ms": 75.28814599999998,
+      "exitMs": 1128.4224239999999
+    }
+  ],
+  "paired": {
+    "repeats": 10000,
+    "ratios": {
+      "firstTick": {
+        "estimate": 0.9328779483342359,
+        "interval95": [
+          0.8911437508151383,
+          0.9776303069039952
+        ],
+        "undefinedSamples": 0
+      },
+      "throughExit": {
+        "estimate": 0.07228044647893467,
+        "interval95": [
+          0.07064786100079518,
+          0.0738550744190238
+        ],
+        "undefinedSamples": 0
+      }
+    }
+  },
+  "summary": [
+    {
+      "engine": "cartwheel",
+      "exitP50": 83.20489799999996,
+      "p50": 79.58020300000135,
+      "p95": 85.41988500000298,
+      "max": 87.12846399999762
+    },
+    {
+      "engine": "godot",
+      "exitP50": 1131.7694740000006,
+      "p50": 80.63496400000076,
+      "p95": 104.48697899999752,
+      "max": 106.74054199999955
+    }
+  ]
+}

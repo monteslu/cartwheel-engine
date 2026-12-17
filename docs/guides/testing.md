@@ -256,6 +256,11 @@ stuck-driver check. The test games are scripted fixtures.
 ### Measure edit latency
 
 Measure edit latency separately from the agent trials.
+The [v0.180.0 raw observations and verification script](https://github.com/monteslu/cartwheel-engine/tree/main/benchmarks/edit-0.180.0)
+cover two runs of 30 paired edits each. In the run after SDK verification,
+the median first tick arrived in 71.14 ms for {{name}} and 76.36 ms for
+Godot 4.4. The separate persistent driver took 32.52 ms. These figures
+apply to the small pickup project on one Linux machine.
 
 ```sh
 node tools/agent-edit.mjs "$trial/edits" 20

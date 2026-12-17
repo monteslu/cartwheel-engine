@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Published [first-tick timing data](benchmarks/edit-0.180.0/) with
+  source hashes, paired Godot 4.4 observations and an offline checker.
+
 - Added a [12-task agent benchmark](docs/guides/testing.md#run-the-extended-agent-benchmark)
   for reviewer-graded comparisons between two engine revisions. It
   checks budgets, records evidence hashes and includes failures.
