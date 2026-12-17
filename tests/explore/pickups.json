@@ -1,0 +1,18 @@
+{
+  "app": "arena_game",
+  "seeds": [2, 3, 4, 5],
+  "depth": 8,
+  "budget": 64,
+  "navigation": {"distance": "nearest_coin_sq"},
+  "goal": {"field": "score", "atLeast": 1},
+  "actions": [
+    {"keys": ["w"], "frames": 16},
+    {"keys": ["a"], "frames": 16},
+    {"keys": ["s"], "frames": 16},
+    {"keys": ["d"], "frames": 16},
+    {"keys": ["w","a"], "frames": 16},
+    {"keys": ["w","d"], "frames": 16},
+    {"keys": ["s","a"], "frames": 16},
+    {"keys": ["s","d"], "frames": 16}
+  ]
+}

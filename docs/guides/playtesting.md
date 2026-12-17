@@ -696,6 +696,38 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+## Search generated layouts
+
+When a game moves its objectives with the host seed, one fixed input
+sequence may miss a reachable pickup. Give `cw explore` a `seeds` array
+in place of `seed`. The planner searches for a route independently on
+each seed, sharing the build and giving each search the full budget.
+
+```sh
+ninja -C build/native arena_game
+./cw explore tests/explore/pickups.json --jobs 2 --out out/pickups
+./cw replay out/pickups/seed-3/replay
+```
+
+Arena Game places the first coin using the host seed. Its
+`nearest_coin_sq` field measures squared horizontal distance to the nearest
+active coin and returns -1 when none is present. Distance guides the
+choice of movement inputs. The goal requires an actual score increase.
+
+Use 1 to 256 distinct unsigned 32-bit seeds. The game must use the seed
+for its generator. Set `--jobs` from 1 to 32 (default 1). On Linux, add
+`--timeline` to reuse checkpoints within each seed or `--dev` to use a
+gameplay module. Each worker owns its simulation and coverage history.
+
+Read `results` in the top-level `report.json` in seed order. Each entry
+links to its own report under `seed-N/`. A seed can be `reached`, `missed`,
+`violation` or `recoveryFailed`. A missed target means no solution was found
+within the tested actions, depth and budget. It does not prove an impossible
+layout. The command returns `SEED_SEARCH_FAILED` if any seed falls short.
+Inspect `firstFailure` and replay the recording inside that seed's directory.
+A recovery failure can coexist with a successful route, so check the
+per-seed report for the stalled prefixes.
+
 ## Guide search around a closed door
 
 The `tiles2d` sample closes its upper doorway at room tick 300. Let the

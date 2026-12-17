@@ -51,7 +51,7 @@ static struct game {
   float time_left;
   float player_pos[3];
   float crate0_pos[3];
-  float input_x, input_y;
+  float input_x, input_y, nearest_coin_sq;
   float coin_xz[MAX_COINS * 2]; /* active coins' x,z; inactive = (99, 99) */
 } G;
 
@@ -206,6 +206,7 @@ static void game_init(void *user) {
   G.time_left = ROUND_SECONDS;
   spawn_coin();
 
+  cw_debug_f32("nearest_coin_sq", &G.nearest_coin_sq);
   cw_debug_i32("score", &G.score);
   cw_debug_f32("time_left", &G.time_left);
   cw_debug_i32("game_over", &G.game_over);
@@ -257,6 +258,7 @@ static void game_fixed_update(void *user, double dtd) {
 
   /* coin pickup: horizontal distance from the player's axis */
   int active = 0;
+  G.nearest_coin_sq = -1.0f;
   for (int i = 0; i < MAX_COINS; i++) {
     coin *c = &G.coins[i];
     if (!c->active) continue;
@@ -268,6 +270,8 @@ static void game_fixed_update(void *user, double dtd) {
       cw_info("coin %d collected, score %d", i, G.score);
       continue;
     }
+    float distance_sq = dx * dx + dz * dz;
+    if (!active || distance_sq < G.nearest_coin_sq) G.nearest_coin_sq = distance_sq;
     active++;
   }
   G.coins_active = active;

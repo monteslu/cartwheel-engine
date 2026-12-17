@@ -8,11 +8,18 @@ import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs}={}) {
   const dev=module ? await import('./dev.mjs') : null;
-  const capture=(plan,dir)=>record(plan,dir,{module,tcc});
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
+  const {seeds}=plan;
+  if (seeds!==undefined) {
+    check(plan.seed===undefined && Array.isArray(seeds) && seeds.length>0 && seeds.length<=256 &&
+      new Set(seeds).size===seeds.length && seeds.every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff),
+      'Use 1..256 unique unsigned 32-bit seeds instead of seed');
+  }
+  check(jobs===undefined || (seeds && Number.isInteger(jobs) && jobs>=1 && jobs<=32),
+    'Use --jobs 1..32 with an exploration seeds array','USAGE');
   // Resolve named actions once and record the concrete input so saved replays
   // remain usable without a copy of the action catalogue.
   if (plan.controls!==undefined) {
@@ -48,13 +55,11 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const limits=plan.limits??[];
   if (!Array.isArray(limits)) throw Error('Invalid limits');
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
-  const tracker=coverageTracker({...plan,limits:guards});
-  const fields = [...new Set([...tracker.fields, ...objective.fields,
+  const projection=coverageTracker({...plan,limits:guards});
+  const fields = [...new Set([...projection.fields, ...objective.fields,
     ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
   const out = resolve(directory);
-  const path = name => resolve(out, name);
-  const save = (name, value) => writeFileSync(path(name), JSON.stringify(value, null, 2) + '\n');
   const target=parsePlan({
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
     build:plan.project?plan.build:plan.build && resolve(plan.build),
@@ -64,11 +69,62 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   },dirname(resolve(config)));
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
-  let runs=0,ticks=0,exe,time,binary,files;
-  const digest=()=>dev ? dev.moduleFiles(target,tcc).binary : compiledDigest(exe,true).toString('hex');
-  function checkBuild() {
-    check(digest()===binary,'Build changed during search','BINARY_CHANGED');
+  async function launch(compilation) {
+    const files=dev?.moduleFiles(target,tcc);
+    const exe=files?.host??executable(target);
+    const digest=()=>dev ? dev.moduleFiles(target,tcc).binary : compiledDigest(exe,true).toString('hex');
+    const binary=files?.binary??digest();
+    function checkBuild() {
+      check(digest()===binary,'Build changed during search','BINARY_CHANGED');
+    }
+    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline};
+    if (!seeds) return runSearch(plan,target,out,context);
+    // All workers share one build lock and identity, never a simulation or tracker.
+    const began=performance.now(), results=new Array(seeds.length);
+    const workers=Math.min(jobs??1,seeds.length);
+    let cursor=0,error;
+    async function next() {
+      while (!error && cursor<seeds.length) {
+        const index=cursor++, seed=seeds[index];
+        const dir=resolve(out,'seed-'+seed);
+        try {
+          mkdirSync(dir);
+          const {seeds:_,...single}=plan;
+          const r=await runSearch({...single,seed},{...target,seed},dir,context);
+          const status=r.failure?'violation':r.recovery?.required && (r.recovery.exhausted || r.recovery.incomplete)
+            ?'recoveryFailed':r.success?'reached':'missed';
+          results[index]={seed,status,report:r.report,attempts:r.attempts,runs:r.runs,ticks:r.ticks,
+            frame:r.failure?.frame??r.success?.frame,recording:r.failure?.recording??r.success?.recording??
+              r.partial?.recording??r.nearest?.recording};
+        } catch(e) { error??=e; }
+      }
+    }
+    await Promise.all(Array.from({length:workers},next));
+    if (error) throw error;
+    checkBuild();
+    const totals={reached:0,missed:0,violation:0,recoveryFailed:0,attempts:0,runs:0,ticks:0};
+    for (const r of results) {
+      totals[r.status]++;
+      for (const key of ['attempts','runs','ticks']) totals[key]+=r[key];
+    }
+    const summary={app,binary,compilation,workers,count:results.length,...totals,
+      firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
+    writeFileSync(summary.report,JSON.stringify({...summary,plan,results},null,2)+'\n');
+    return summary;
   }
+  if (dev) return dev.buildModule(target,out,tcc,launch);
+  return target.project ? build(target,out,launch) : launch();
+}
+
+async function runSearch(plan,target,out,context) {
+  const {files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline}=context;
+  const {app,actions,goal,navigation,rewards={},budget=24,depth=5,start=1,seed=1}=plan;
+  const tracker=coverageTracker({...plan,limits:target.limits});
+  const capture=(plan,dir)=>record(plan,dir,{module,tcc});
+  const time=performance.now();
+  const path=name=>resolve(out,name);
+  const save=(name,value)=>writeFileSync(path(name),JSON.stringify(value,null,2)+'\n');
+  let runs=0,ticks=0;
   const attempts=[];
   function script(route) {
     const input = [];
@@ -306,24 +362,16 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };
   }
-  async function launch(compilation) {
-    files=dev?.moduleFiles(target,tcc);
-    exe=files?.host??executable(target);
-    binary=files?.binary??digest();
-    time=performance.now();
-    try {
-      if (useTimeline) {
-        const { timeline } = await import('./timeline.mjs');
-        worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
-          env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
-        if (start>1) {
-          await branch([],start-1);
-          reusedFrames-=start-1;
-        }
+  try {
+    if (useTimeline) {
+      const { timeline } = await import('./timeline.mjs');
+      worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
+        env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
+      if (start>1) {
+        await branch([],start-1);
+        reusedFrames-=start-1;
       }
-      return await search(compilation);
-    } finally { await worker?.close(); }
-  }
-  if (dev) return dev.buildModule(target,out,tcc,launch);
-  return target.project ? build(target,out,launch) : launch();
+    }
+    return await search(compilation);
+  } finally { await worker?.close(); }
 }

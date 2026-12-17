@@ -65,6 +65,49 @@ const swap=search('door-swap',{...door,rewards:{},depth:2,budget:6,actions:[
 ]},1);
 assert.equal(swap.attempts[0].distance,-1);
 assert.deepEqual(swap.attempts.map(a=>a.route),[[0],[1],[1,0],[1,1],[0,0],[0,1]]);
+const pickups=JSON.parse(readFileSync('tests/explore/pickups.json'));
+function layoutStudy(name,patch,code,...flags) {
+  const file=out+'/'+name+'.json';
+  writeFileSync(file,JSON.stringify({...pickups,...patch}));
+  const result=JSON.parse(run(code?1:0,'tools/cw.mjs','explore',file,'--out',out+'/'+name,...flags).stdout);
+  assert.equal(result.code,code);
+  if (result.report) return JSON.parse(readFileSync(result.report));
+}
+const layouts=layoutStudy('layouts',{},undefined,'--jobs','2');
+assert.equal(layouts.reached,4);
+assert.equal(layouts.workers,2);
+assert.deepEqual(layouts.results.map(r=>r.seed),pickups.seeds);
+assert.equal(layouts.attempts,layouts.results.reduce((n,r)=>n+r.attempts,0));
+const inputs=new Set();
+for (const r of layouts.results) {
+  const record=out+'/layouts/seed-'+r.seed+'/'+r.recording;
+  const plan=JSON.parse(readFileSync(record+'/plan.json'));
+  assert.equal(plan.seed,r.seed);
+  inputs.add(JSON.stringify(plan.input));
+  run(0,'tools/cw.mjs','replay',record);
+}
+assert.equal(inputs.size,4);
+if (process.platform==='linux') {
+  const fast=layoutStudy('layouts-fast',{},undefined,'--jobs','3','--timeline');
+  for (const [i,r] of fast.results.entries()) {
+    const saved=JSON.parse(readFileSync(r.report));
+    const cold=JSON.parse(readFileSync(layouts.results[i].report));
+    for (const key of ['plan','binary','attempts','success']) assert.deepEqual(saved[key],cold[key]);
+  }
+}
+const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_SEARCH_FAILED','--jobs','3');
+assert.deepEqual(mixedLayouts.results.map(r=>r.status),['missed','reached','missed']);
+assert.equal(mixedLayouts.firstFailure.seed,5);
+assert.equal(mixedLayouts.firstFailure.recording,'nearest');
+const unsafe=layoutStudy('unsafe-layouts',{seeds:[2,3],budget:1,limits:[{field:'cw.tick',max:3}]},
+  'SEED_SEARCH_FAILED','--jobs','2');
+assert.equal(unsafe.violation,2);
+assert.equal(unsafe.firstFailure.frame,4);
+for (const [i,seeds] of [[],[1,1],[-1],[2**32],[null],Array.from({length:257},(_,i)=>i)].entries())
+  layoutStudy('bad-layouts-'+i,{seeds},'INVALID_PLAN');
+layoutStudy('bad-layout-seed',{seed:2},'INVALID_PLAN');
+layoutStudy('bad-layout-jobs',{},'USAGE','--jobs','33');
+layoutStudy('unseeded-jobs',{seeds:undefined},'USAGE','--jobs','2');
 const nearPlan={goal:{field:'cw.tick',equals:61.5},depth:1,budget:2};
 const near=search('near',nearPlan,1);
 assert(!near.success);

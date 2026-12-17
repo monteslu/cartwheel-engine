@@ -78,7 +78,7 @@ async function main() {
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
-  check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
+  check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const capabilities={
@@ -96,7 +96,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:!canDev?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
@@ -152,7 +152,12 @@ async function main() {
   }
   if (command==='explore') {
     dir=artifact(values.out);
-    const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,{module:values.dev,tcc:values.tcc});
+    const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,
+      {module:values.dev,tcc:values.tcc,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
+    if (summary.count!==undefined) {
+      check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);
+      return summary;
+    }
     check(!summary.failure,'Search found a violation','LIMIT_VIOLATION',summary);
     if (summary.recovery?.required) {
       check(!summary.recovery.exhausted,'No safe recovery within the action depth','RECOVERY_EXHAUSTED',summary);
