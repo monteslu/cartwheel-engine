@@ -5,10 +5,7 @@
 
 #include <stdbool.h>
 
-/* The Upscaler setting's filters (CW_GFX_UPSCALER values, quality.c). A spatial filter runs in pixel.c on the
- * finished scene; a temporal one (later) would also need the scene's depth and velocity at the scaled size (the
- * pipeline renders every pass at cw_render_size, so they are there) and a jittered projection: cw__upscaler_jitter
- * is that hook, false for every filter here. */
+/* Spatial filters used by pixel.c when the pipeline has not resolved at output size. */
 typedef enum {
   CW_UPSCALE_BICUBIC, /* Catmull-Rom, pixel.c's own */
   CW_UPSCALE_FSR1,    /* EASU then RCAS (pipeline_fsr1.c) */
@@ -29,9 +26,6 @@ typedef struct {
  * cw_quality_scene_scale look), and FSR 1's parameters */
 cw_upscaler cw__quality_upscaler(void);
 const cw_fsr1_params *cw__quality_fsr1(void);
-/* a temporal upscaler's subpixel jitter on the camera projection: off unless such a mode is on (none is yet) */
-bool cw__upscaler_jitter(void);
-
 /* src_tex (GL texture, the scene) up to w x h into framebuffer dst_fbo at (x, y_gl); false: not drawn (the caller
  * falls back to its own filter) */
 bool cw__fsr1_gl(unsigned src_tex, unsigned dst_fbo, int x, int y_gl, int w, int h, const cw_fsr1_params *p);

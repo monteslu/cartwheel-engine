@@ -1684,6 +1684,14 @@
      "doc": "Temporal antialiasing (camera jitter, reprojection, history clipping)."
     },
     {
+     "name": "taa_upscale",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Resolve TAA at output size when rendering a single camera below display resolution."
+    },
+    {
      "name": "taa_reactive",
      "type": "float",
      "default": "0",

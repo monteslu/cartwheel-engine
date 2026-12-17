@@ -43,6 +43,18 @@ static int target;        /* what draws now */
 static bool scene_used;   /* the scene target holds this frame's scene (not yet in the picture) */
 
 int cw__pixel_target(void) { return target; }
+bool cw__pixel_can_resolve(int *w, int *h) {
+  *w = cw__plat.px_w;
+  *h = cw__plat.px_h;
+  return target == T_SCENE && cw__plat.upscale;
+}
+/* A temporal pass produced a full-size image instead of the scene-sized
+ * target. Route its final copy and all subsequent UI to the real window. */
+void cw__pixel_resolved(void) {
+  cw__gl_window_fbo = 0;
+  target = T_OUT;
+  scene_used = false;
+}
 
 /* ── GL ─────────────────────────────────────────────────────────────── */
 

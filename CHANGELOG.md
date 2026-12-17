@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.179.0 (2026-12-17)
+
+- [Temporal upscaling](docs/guides/rendering-3d.md#temporal-upscaling)
+  uses full-size history for a single scaled camera on GL and WebGPU.
+  Enable `taa` and `taa_upscale` on PostProcess.
+  Fixed a WebGPU scissor error when a resolution change reused texture IDs
+  from a larger velocity pass.
 
 - [Render target budgets](docs/guides/rendering-3d.md#render-target-budgets)
   reclaim idle attachments. Inspect the largest persistent allocation with

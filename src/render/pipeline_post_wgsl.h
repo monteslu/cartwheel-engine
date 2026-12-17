@@ -498,7 +498,7 @@ WGSL_DECL WGSL_TAA_DEPTH = S(
 
 WGSL_DECL WGSL_TAA = S(
   struct U { u_size: vec2f, u_jit: vec2f, u_motion: vec4f, u_feedback: f32, u_fresh: i32, u_has_prev: i32, u_ao_on: i32, u_ao_size: vec2f,
-             u_ao_k: f32, u_tol: f32, u_to_old: mat4x4f, u_pz: vec4f, u_masks: i32 };
+             u_ao_k: f32, u_tol: f32, u_to_old: mat4x4f, u_pz: vec4f, u_masks: i32, u_up: i32, u_out_size: vec2f };
   @group(0) @binding(8) var u_mask_now: texture_2d<f32>;
   @group(0) @binding(9) var u_mask_prev: texture_2d<f32>;
   @group(0) @binding(7) var u_old_z: texture_2d<f32>;
@@ -534,7 +534,7 @@ WGSL_DECL WGSL_TAA = S(
   fn from_ycocg(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   fn H(p: vec2f) -> vec3f { return textureSampleLevel(u_hist, cw_linear, p, 0.0).rgb; }
   fn hist_catmull(uv: vec2f) -> vec3f {
-    let pos = uv * u.u_size;
+    let pos = uv * u.u_out_size;
     let c = floor(pos - 0.5) + 0.5;
     let f = pos - c;
     let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
@@ -542,9 +542,9 @@ WGSL_DECL WGSL_TAA = S(
     let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     let w3 = f * f * (-0.5 + 0.5 * f);
     let w12 = w1 + w2;
-    let t0 = (c - 1.0) / u.u_size;
-    let t3 = (c + 2.0) / u.u_size;
-    let t12 = (c + w2 / w12) / u.u_size;
+    let t0 = (c - 1.0) / u.u_out_size;
+    let t3 = (c + 2.0) / u.u_out_size;
+    let t12 = (c + w2 / w12) / u.u_out_size;
     let r = H(vec2f(t12.x, t0.y)) * (w12.x * w0.y) + H(vec2f(t0.x, t12.y)) * (w0.x * w12.y) +
             H(vec2f(t12.x, t12.y)) * (w12.x * w12.y) + H(vec2f(t3.x, t12.y)) * (w3.x * w12.y) +
             H(vec2f(t12.x, t3.y)) * (w12.x * w3.y);
@@ -578,11 +578,15 @@ WGSL_DECL WGSL_TAA = S(
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
     /* the taps at texel centres are texel loads (pipeline_post.c TAA_FS), the pixel from the fragment's position */
     let top = vec2i(u.u_size) - 1;
-    let px0 = clamp(vec2i(pos.xy), vec2i(0), top);
+    let grid = uv * u.u_size - u.u_jit;
+    let px0 = clamp(vec2i(select(pos.xy, grid, u.u_up != 0)), vec2i(0), top);
     var cur = textureLoad(u_src, px0, 0);
     if (u.u_ao_on != 0) { g_aof = ao_factor(uv, cw_load(u_depth, uv).r); }
     cur = vec4f(cur.rgb * g_aof, cur.a);
-    if (u.u_fresh != 0) { return cur; }
+    if (u.u_fresh != 0) {
+      if (u.u_up != 0) { return vec4f(unjittered(uv), cur.a); }
+      return cur;
+    }
     var m1 = vec3f(0.0);
     var m2 = vec3f(0.0);
     var mn = vec3f(1e9);
@@ -598,8 +602,9 @@ WGSL_DECL WGSL_TAA = S(
     let bmin = max(mn, m1 - sigma * 1.25);
     let bmax = min(mx, m1 + sigma * 1.25);
     var near_px = px0;
-    var near_d = cw_load(u_depth, uv).r;
     let dtop = vec2i(textureDimensions(u_depth)) - 1;
+    var near_d = cw_load(u_depth, uv).r;
+    if (u.u_up != 0) { near_d = textureLoad(u_depth, min(px0, dtop), 0).r; }
     for (var j = -1; j <= 1; j++) {
       for (var i = -1; i <= 1; i++) {
         let q = clamp(px0 + vec2i(i, j), vec2i(0), top);
@@ -616,7 +621,7 @@ WGSL_DECL WGSL_TAA = S(
       gone = length((vel - vq) * u.u_size) > max(0.5, u.u_motion.w * max(speed, length(vq * u.u_size)));
     }
     if (u.u_tol > 0.0 && !gone) {
-      let depth = cw_load(u_depth, uv).r;
+      let depth = textureLoad(u_depth, min(px0, dtop), 0).r;
       let p = u.u_to_old * vec4f(uv * 2.0 - 1.0, win_depth(depth, u.u_pz) * 2.0 - 1.0, 1.0);
       let z = select(-p.z / p.w, exp2(64.0), depth > 1e30);
       let old = exp2(textureLoad(u_old_z, clamp(vec2i(prev * u.u_size), vec2i(0), top), 0).r);
@@ -630,8 +635,10 @@ WGSL_DECL WGSL_TAA = S(
       if (u.u_masks == 2) { mask = max(mask, textureSampleLevel(u_mask_prev, cw_linear, prev, 0.0).r); }
       moving = max(moving, mask);
     }
+    if (u.u_up != 0) { moving = 1.0; }
     var now = cur.rgb;
-    if (moving > 0.0 || gone) {
+    if (u.u_up != 0 && (gone || speed > 1.0)) { now = textureSampleLevel(u_src, cw_linear, grid / u.u_size, 0.0).rgb; }
+    else if (moving > 0.0 || gone) {
       var k = moving;
       if (gone) { k = 1.0; }
       now = mix(cur.rgb, unjittered(uv), k);
@@ -650,7 +657,13 @@ WGSL_DECL WGSL_TAA = S(
     }
     var slow = clamp(speed * u.u_motion.x, 0.0, 1.0);
     if (u.u_motion.x < 0.0) { slow = 1.0; }
-    let fb = mix(u.u_feedback, min(u.u_feedback, u.u_motion.y), slow) * (1.0 - mask);
+    var fb = mix(u.u_feedback, min(u.u_feedback, u.u_motion.y), slow);
+    if (u.u_up != 0) {
+      let d = grid - vec2f(px0) - 0.5;
+      let confidence = exp(-6.0 * dot(d, d));
+      fb = mix(fb, 0.98, (1.0 - confidence) * fb);
+    }
+    fb *= 1.0 - mask;
     let wc = (1.0 - fb) / (1.0 + c0.x);
     let wh = fb / (1.0 + h.x);
     let r = (c0 * wc + h * wh) / (wc + wh);

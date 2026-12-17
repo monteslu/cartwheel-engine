@@ -285,6 +285,7 @@ typedef struct cw_post_settings {
    * a moving object's edge follows the object), Catmull-Rom history fetch,
    * YCoCg neighbourhood clip */
   bool taa;
+  bool taa_upscale;          /* reconstruct at display resolution for a scaled single camera */
   float taa_reactive;       /* transparent colour contrast gain, 0 disables reactive masks */
   float taa_depth_rejection; /* relative view-depth tolerance, 0 disables depth history */
   float taa_feedback;       /* 0.9: history weight */

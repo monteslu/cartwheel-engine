@@ -388,7 +388,6 @@ cw_upscaler cw__quality_upscaler(void) {
   return (cw_upscaler)CW_CLAMP(ev(CW_GFX_UPSCALER), 0, CW_UPSCALE_COUNT - 1);
 }
 const cw_fsr1_params *cw__quality_fsr1(void) { return &FSR; }
-bool cw__upscaler_jitter(void) { return false; } /* no temporal upscaler yet */
 void cw_quality_fsr_sharpness(float stops) { FSR.sharpness = CW_CLAMP(stops, 0.0f, 2.0f); }
 float cw_quality_fsr_sharpness_get(void) { return FSR.sharpness; }
 

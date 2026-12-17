@@ -120,8 +120,11 @@ static void apply_props(const char *props) {
   }
 }
 
+static int32_t overlay_w, overlay_h;
 static double target_total, target_reclaimed, target_peak, target_persistent, target_msaa;
 static void init(void *u) {
+  cw_debug_i32("post.overlay_w", &overlay_w);
+  cw_debug_i32("post.overlay_h", &overlay_h);
   cw_debug_f64("post.target_bytes", &target_total);
   cw_debug_f64("post.target_reclaimed", &target_reclaimed);
   cw_debug_f64("post.target_peak", &target_peak);
@@ -174,6 +177,12 @@ static void update(void *u, double dt) {
       start += segs[k].frames;
     }
   }
+  const char *up = cw_test_env("POST_TEMPORAL");
+  if (up) {
+    const char *segment = atoi(up) >= 2 ? "motion_taa" : "taa";
+    for (int i = 0; i < NSEG; i++) if (!strcmp(segs[i].name, segment)) k = i;
+    cw_node_set(post_node(), "taa_upscale", cw_val_bool(atoi(up) & 1));
+  }
   /* the spinning bar: its angle from the frame number, so every host poses it alike */
   bool motion = !strncmp(segs[k].name, "motion", 6);
   /* POST_REDUCED_MOTION=1 (the motion blur gate's control): the player's reduced motion setting, on */
@@ -207,6 +216,7 @@ static void render(void *u, double alpha) {
   (void)u;
   (void)alpha;
   cw_pipeline *p = cw_pipeline_of(cw_scene_app_tree());
+  cw_drawable_size(&overlay_w, &overlay_h);
   float_ok = cw_pipeline_caps_get()->float_render;
   const cw_pass_stat *st;
   int n = cw_pipeline_pass_stats(p, &st);

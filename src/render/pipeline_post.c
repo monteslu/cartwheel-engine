@@ -1229,6 +1229,8 @@ static const char *TAA_FS = S(
   uniform sampler2D u_vel;
   uniform sampler2D u_depth;
   uniform sampler2D u_vel_prev;
+  uniform vec2 u_out_size;
+  uniform int u_up;
   uniform sampler2D u_mask_now;
   uniform sampler2D u_mask_prev;
   uniform int u_masks;
@@ -1273,7 +1275,7 @@ static const char *TAA_FS = S(
   vec3 to_ycocg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
   vec3 from_ycocg(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
   vec3 hist_catmull(vec2 uv) {
-    vec2 pos = uv * u_size;
+    vec2 pos = uv * u_out_size;
     vec2 c = floor(pos - 0.5) + 0.5;
     vec2 f = pos - c;
     vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
@@ -1281,7 +1283,7 @@ static const char *TAA_FS = S(
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     vec2 w3 = f * f * (-0.5 + 0.5 * f);
     vec2 w12 = w1 + w2;
-    vec2 t0 = (c - 1.0) / u_size, t3 = (c + 2.0) / u_size, t12 = (c + w2 / w12) / u_size;
+    vec2 t0 = (c - 1.0) / u_out_size, t3 = (c + 2.0) / u_out_size, t12 = (c + w2 / w12) / u_out_size;
     vec3 r = texture(u_hist, vec2(t12.x, t0.y)).rgb * (w12.x * w0.y)
            + texture(u_hist, vec2(t0.x, t12.y)).rgb * (w0.x * w12.y)
            + texture(u_hist, vec2(t12.x, t12.y)).rgb * (w12.x * w12.y)
@@ -1317,10 +1319,12 @@ static const char *TAA_FS = S(
      * product shared with unjittered() changed how the compiler fused its multiply-adds (pictures off by up to 21/255) */
     ivec2 top = ivec2(u_size) - 1;
     ivec2 px0 = clamp(ivec2(gl_FragCoord.xy), ivec2(0), top);
+    vec2 grid = v_uv * u_size - u_jit;
+    if (u_up != 0) px0 = clamp(ivec2(grid), ivec2(0), top);
     vec4 cur = texelFetch(u_src, px0, 0);
     if (u_ao_on != 0) g_aof = ao_factor(texture(u_depth, v_uv).r);
     cur.rgb *= g_aof;
-    if (u_fresh != 0) { o = cur; return; }
+    if (u_fresh != 0) { o = u_up != 0 ? vec4(unjittered(), cur.a) : cur; return; }
     vec3 m1 = vec3(0.0), m2 = vec3(0.0), mn = vec3(1e9), mx = vec3(-1e9);
     for (int j = -1; j <= 1; j++)
       for (int i = -1; i <= 1; i++) {
@@ -1363,8 +1367,12 @@ static const char *TAA_FS = S(
       if (u_masks == 2) mask = max(mask, texture(u_mask_prev, prev).r);
       moving = max(moving, mask);
     }
+    /* Reconstruct a sample at the display pixel. A fast edge gets a
+     * bounded linear footprint to avoid ringing as its coverage changes. */
+    if (u_up != 0) moving = 1.0;
     vec3 now = cur.rgb;
-    if (moving > 0.0 || gone) now = mix(cur.rgb, unjittered(), gone ? 1.0 : moving);
+    if (u_up != 0 && (gone || speed > 1.0)) now = texture(u_src, grid / u_size).rgb;
+    else if (moving > 0.0 || gone) now = mix(cur.rgb, unjittered(), gone ? 1.0 : moving);
     vec3 c0 = to_ycocg(now);
     vec3 h;
     if (gone || any(lessThan(prev, vec2(0.0))) || any(greaterThan(prev, vec2(1.0)))) h = c0;
@@ -1378,6 +1386,12 @@ static const char *TAA_FS = S(
       if (m > 1.0) h = ctr + v / m;
     }
     float fb = mix(u_feedback, min(u_feedback, u_motion.y), u_motion.x < 0.0 ? 1.0 : clamp(speed * u_motion.x, 0.0, 1.0));
+    if (u_up != 0) {
+      vec2 d = grid - vec2(px0) - 0.5;
+      /* Prefer samples whose jitter brought them close to the output pixel. */
+      float confidence = exp(-6.0 * dot(d, d));
+      fb = mix(fb, 0.98, (1.0 - confidence) * fb);
+    }
     fb *= 1.0 - mask;
     float wc = (1.0 - fb) / (1.0 + c0.x), wh = fb / (1.0 + h.x);
     vec3 r = (c0 * wc + h * wh) / (wc + wh);
@@ -1424,7 +1438,7 @@ static unsigned taa_program(void) {
     "let vel = textureLoad(u_vel, near_px, 0).xy;", "let vel = textureSampleLevel(u_vel, cw_linear, near_uv, 0.0).xy;",
   };
   static const char *const GS[] = { "ivec2 px0 = clamp(ivec2(gl_FragCoord.xy), ivec2(0), top);", "ivec2 px0 = clamp(ivec2(gl_FragCoord.xy) + ivec2(1, 0), ivec2(0), top);" };
-  static const char *const WS[] = { "let px0 = clamp(vec2i(pos.xy), vec2i(0), top);", "let px0 = clamp(vec2i(pos.xy) + vec2i(1, 0), vec2i(0), top);" };
+  static const char *const WS[] = { "vec2i(select(pos.xy, grid, u.u_up != 0))", "vec2i(select(pos.xy, grid, u.u_up != 0)) + vec2i(1, 0)" };
   bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
   char *src = shift ? str_sub(wg ? WGSL_TAA : TAA_FS, wg ? WS : GS, 1) : str_sub(wg ? WGSL_TAA : TAA_FS, wg ? W : G, 5);
   if (!src) return 0;
@@ -1455,14 +1469,25 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   /* ping-pong between two histories by frame parity */
   bool odd = (ctx->frame & 1) != 0;
   bool fresh_a = false, fresh_b = false;
-  cw_rt_format f = ctx->src->format;
-  const cw_rt *a = cw_pipeline_rt_persistent(ctx->pipeline, "taa.a", ctx->width, ctx->height, f, &fresh_a);
-  const cw_rt *b = cw_pipeline_rt_persistent(ctx->pipeline, "taa.b", ctx->width, ctx->height, f, &fresh_b);
+  cw_pipeline *pl = ctx->pipeline;
+  int ow = pl->taa_output_w, oh = pl->taa_output_h;
+  bool up = ow != ctx->width || oh != ctx->height;
+  cw_rt_format f = up && cw__caps.float_render ? CW_RT_RGBA16F : ctx->src->format;
+  const cw_rt *a = cw_pipeline_rt_persistent(pl, "taa.a", ow, oh, f, &fresh_a);
+  const cw_rt *b = cw_pipeline_rt_persistent(pl, "taa.b", ow, oh, f, &fresh_b);
   if (!a || !b) return;
   const cw_rt *dst = odd ? a : b, *hist = odd ? b : a;
-  bool fresh = fresh_a || fresh_b || ctx->pipeline->taa_reset;
-  ctx->pipeline->taa_reset = false;
-  cw_pipeline *pl = ctx->pipeline;
+  bool fresh = fresh_a || fresh_b || pl->taa_reset;
+  pl->taa_reset = false;
+  /* Extra views have separate, scoped histories. A resolution change
+   * can leave the primary history at the same output size even though
+   * its input grid or position in the post chain changed. */
+  if (!pl->rt_scope && pl->nviews < 2) {
+    fresh |= pl->taa_next != ctx->frame || pl->taa_source_w != ctx->width || pl->taa_source_h != ctx->height;
+    pl->taa_source_w = ctx->width;
+    pl->taa_source_h = ctx->height;
+    pl->taa_next = ctx->frame + 1;
+  }
   const cw_rt *depth = NULL;
   bool new_depth = false;
   float tol = ctx->settings->taa_depth_rejection;
@@ -1540,6 +1565,8 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform1f(taa_prog, "u_ao_k", ctx->pipeline->ao_k);
     cw_pass_uniform_mat4(taa_prog, "u_inv_proj", &ctx->pipeline->inv_proj_jittered);
   }
+  cw_pass_uniform2f(taa_prog, "u_out_size", (float)ow, (float)oh);
+  cw_pass_uniform1i(taa_prog, "u_up", up);
   cw_pass_uniform2f(taa_prog, "u_size", (float)ctx->width, (float)ctx->height);
   cw_pass_uniform2f(taa_prog, "u_jit", ctx->jitter[0], ctx->jitter[1]);
   cw_pass_uniform4f(taa_prog, "u_motion", m[0], m[1], m[2], m[3]);

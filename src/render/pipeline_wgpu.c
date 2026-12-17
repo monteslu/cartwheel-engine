@@ -769,7 +769,8 @@ static WGPURenderPassEncoder begin(const att *a, const WGPUColor *clear, bool cl
   WGPURenderPassDepthStencilAttachment da = { .view = a->depth, .depthLoadOp = clear_depth ? WGPULoadOp_Clear : WGPULoadOp_Load,
                                               .depthStoreOp = WGPUStoreOp_Store, .depthClearValue = cw_gpu_reversed_depth() ? 0.0f : 1.0f };
   WGPUPassTimestampWrites tw;
-  WGPURenderPassDescriptor rp = { .colorAttachmentCount = a->color2 ? 2 : 1, .colorAttachments = ca, .depthStencilAttachment = a->depth ? &da : NULL,
+  WGPURenderPassDescriptor rp = { .label = SV("cw pipeline"),
+                                  .colorAttachmentCount = a->color2 ? 2 : 1, .colorAttachments = ca, .depthStencilAttachment = a->depth ? &da : NULL,
                                   .timestampWrites = timed && timing_writes(&tw) ? &tw : NULL };
   return wgpuCommandEncoderBeginRenderPass(raw_encoder(), &rp);
 }
@@ -1510,8 +1511,13 @@ bool cw__pw_depth_copy_vel(const cw_rt *src, const cw_rt *dst, unsigned vel_tex,
   if (!*pp && !(*pp = vel_copy_program(d->samples > 1 ? DEPTH_COPY_MS : core ? DEPTH_COPY_LOAD : DEPTH_COPY))) return false;
   /* the two-attachment target of this copy and this velocity texture (they alternate by frame parity), kept */
   unsigned target = 0;
-  for (int i = 0; i < 4 && !target; i++)
-    if (mrt[i].lin == dst->tex && mrt[i].vel == vel_tex && obj(mrt[i].target)) target = mrt[i].target;
+  /* Texture ids can be recycled by a resolution change. The target also
+   * carries the viewport and scissor dimensions used by fullscreen draws. */
+  for (int i = 0; i < 4 && !target; i++) {
+    if (mrt[i].lin != dst->tex || mrt[i].vel != vel_tex) continue;
+    pw_obj *t = obj(mrt[i].target);
+    if (t && t->w == dst->w && t->h == dst->h) target = mrt[i].target;
+  }
   if (!target) {
     static int next;
     int k = next++ & 3;

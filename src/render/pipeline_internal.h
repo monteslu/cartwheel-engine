@@ -161,6 +161,8 @@ struct cw_pipeline {
   t3_mat4 inv_view_proj_jittered, inv_proj_jittered;
   unsigned bound_fbo; /* the FBO the current pass was handed */
   unsigned bound_depth_tex, bound_depth_rb; /* GL: its depth (a texture, or the multisampled scene's renderbuffer), 0 for none */
+  int taa_output_w, taa_output_h, taa_source_w, taa_source_h;
+  uint64_t taa_next;
   bool taa_reset;     /* drop the TAA history next frame */
   /* the last frame's velocity target (the velocity pass alternates two), NULL when there is none: TAA tells
    * a surface the history saw move away (disocclusion) from one it follows */

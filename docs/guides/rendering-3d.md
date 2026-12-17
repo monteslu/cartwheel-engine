@@ -315,6 +315,36 @@ Following the motion was not enough on its own: on a fast mover TAA was still tw
 
 The test holds TAA at or under no TAA on every mover (its control, TAA without the moving-pixel terms, `CW_TEST_TAA_STILL_ONLY=1`, must fail that) and the still yard under TAA as sharp as before (error within 2 %, mean gradient at least 98 %; its control treats every pixel as moving and must fail). The velocity pass keeps the last frame's velocity target (two targets by frame parity) for the uncovered-ground test.
 
+#### Temporal upscaling
+
+At reduced scene resolution, set both properties on PostProcess to keep
+the history at display resolution.
+
+```ini
+taa = true
+taa_upscale = true
+```
+
+For example, `quality set resolution 50` on a 1920 × 1080 output draws
+the scene and runs its effects at 960 × 540. TAA then reconstructs the
+1920 × 1080 image before the UI draws. This replaces the final spatial
+upscale for that camera. Samples close to an output pixel contribute
+more than distant ones. Fast edges use linear filtering to avoid ringing.
+Motion vectors and neighborhood clipping constrain the previous image.
+The optional depth and reactive checks still operate at scene size.
+
+Two full-resolution RGBA16F histories cost about 32 MiB at 1080p.
+The history resets on input size changes. Temporal reconstruction runs
+after color grading and other post effects, so check moving film grain
+and screen-space patterns. Split screen, custom outputs, debug views and
+a fixed game scene scale keep their usual rendering paths. The graphics
+preset must allow TAA.
+
+Run `node tests/temporal-upscale.mjs --hd --gpu webgpu` or select `gl`.
+The test compares a static room and a spinning bar at 50% with ordinary
+TAA followed by bicubic filtering. It measures both against an unjittered
+4K reference downsampled in linear light and checks overlay dimensions.
+
 #### Reject stale depth history
 
 If a closed door vanishes in one tick, its motion and the motion of the

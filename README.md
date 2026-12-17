@@ -101,6 +101,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N`.
 
+[Reconstruct at display resolution](docs/guides/rendering-3d.md#temporal-upscaling) with motion vectors and full-size history while shading a smaller scene.
+
 [Budget render targets](docs/guides/rendering-3d.md#render-target-budgets) and use `./cw budget` to find the first frame above the limit.
 
 [Reject stale depth history](docs/guides/rendering-3d.md#reject-stale-depth-history) when a stationary object disappears between frames. [Reduce trails behind glass](docs/guides/rendering-3d.md#reduce-transparent-trails) with reactive masks.

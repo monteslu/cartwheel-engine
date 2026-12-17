@@ -12,7 +12,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 #include "pipeline_internal.h"
-#include "fsr1_internal.h"
+#include "cartwheel/quality.h"
 #include "view_layers.h"
 #include "quality_internal.h"
 #include "shadow_cull.h"
@@ -1377,6 +1377,8 @@ static bool test_skipped(const char *name) {
 }
 
 /* src/platform/pixel.c: the scene's target and the switch to the output's */
+bool cw__pixel_can_resolve(int *w, int *h);
+void cw__pixel_resolved(void);
 int cw__pixel_target(void);
 void cw__pixel_ui_begin(void);
 /* a gate control (tests/overlay-full-res.mjs): CW_TEST_OVERLAY_SCALED=1 leaves
@@ -2075,10 +2077,27 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
    * height fog fused into it would be drawn by no run) */
   plan_fusion(p, s, offscreen, ctx.camera != NULL && !post_run && !(p->view_post_split && (mode == RUN_VIEW || mode == RUN_ARRAY)));
 
+  /* Reconstruct the finished scene, before the unscaled UI. Offscreen
+   * cameras, debug views and split-screen keep their own normal AA. */
+  pass_rec *resolve = NULL;
+  int display_w, display_h;
+  p->taa_output_w = w;
+  p->taa_output_h = h;
+  if (offscreen && mode == RUN_FULL && !p->backdrop_run && !p->rt_scope && output == &p->screen &&
+      s->taa && s->taa_upscale && s->debug_view == CW_VIEW_NONE && !overlay_scaled_test() &&
+      cw__pixel_can_resolve(&display_w, &display_h) && cw_quality_scene_scale_get() == 0) {
+    int index = active_index(p, "taa");
+    if (index >= 0 && display_w >= w && display_h >= h && (display_w > w || display_h > h)) {
+      resolve = p->passes.data[index];
+      p->taa_output_w = display_w;
+      p->taa_output_h = display_h;
+      p->fuse_ao_taa = false;
+    }
+  }
+
   /* TAA jitter + camera matrices (offscreen only: the direct path leaves the
    * camera exactly as three.c's own path does) */
-  /* the jitter: TAA's, or a temporal upscaler's (fsr1_internal.h cw__upscaler_jitter; none yet) */
-  bool taa = offscreen && (s->taa || cw__upscaler_jitter()) && !post_run;
+  bool taa = offscreen && s->taa && !post_run;
   if (offscreen && !post_run) {
     mat4_from_camera(&ctx);
     if (mode == RUN_ARRAY) ctx.prev_view_proj = ctx.view_proj; /* each view's own, as its passes run (array_view) */
@@ -2089,7 +2108,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     } else if (!p->have_prev || p->prev_w != w || p->prev_h != h) ctx.prev_view_proj = ctx.view_proj;
     else ctx.prev_view_proj = p->prev_view_proj;
     if (taa) {
-      int n = CW_CLAMP(s->taa ? s->taa_samples : 16, 1, 64);
+      int n = CW_CLAMP(s->taa_samples, 1, 64);
       int k = (int)(p->frame % (uint64_t)n) + 1;
       ctx.jitter[0] = halton(k, 2) - 0.5f;
       ctx.jitter[1] = halton(k, 3) - 0.5f;
@@ -2230,7 +2249,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   int last_writer = -1;
   for (int i = 0; i < p->passes.count; i++) {
     pass_rec *r = p->passes.data[i];
-    if (r->active && r->d.phase == CW_PHASE_POST && (r->d.writes & CW_RES_COLOR) && post_in_run(p, r, mode)) last_writer = i;
+    if (r != resolve && r->active && r->d.phase == CW_PHASE_POST && (r->d.writes & CW_RES_COLOR) && post_in_run(p, r, mode)) last_writer = i;
   }
   /* a backdrop's picture: the scene target, or a target of its own when a depth-reading post pass writes colour */
   if (p->backdrop_run && scene) {
@@ -2395,7 +2414,18 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
       glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     if (offscreen && ph == CW_PHASE_POST && !wgpu) ctx.depth_tex = scene->depth_tex;
-    if (offscreen && ph == CW_PHASE_OVERLAY && last_writer < 0) cw__pass_copy(&ctx, scene->tex, output);
+    if (offscreen && ph == CW_PHASE_OVERLAY && resolve) {
+      ctx.src = chain;
+      ctx.dst = ctx.result = NULL;
+      run_pass(p, resolve, &ctx);
+      if (ctx.result) {
+        cw__pixel_resolved();
+        p->screen.fbo = 0;
+        p->screen.w = ctx.width = p->taa_output_w;
+        p->screen.h = ctx.height = p->taa_output_h;
+        cw__pass_copy(&ctx, ctx.result->tex, output);
+      } else cw__pass_copy(&ctx, chain->tex, output);
+    } else if (offscreen && ph == CW_PHASE_OVERLAY && last_writer < 0) cw__pass_copy(&ctx, scene->tex, output);
     /* WebGPU: the frame's passes so far go to the GPU before the overlays,
      * whose 2D renderer submits its own command buffers */
     if (wgpu && ph == CW_PHASE_OVERLAY) {
@@ -2454,7 +2484,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
       continue;
     for (int i = 0; i < p->passes.count; i++) {
       pass_rec *r = p->passes.data[i];
-      if (!(r->active || r->warm_only) || (int)r->d.phase != ph || !post_in_run(p, r, mode)) continue;
+      if (r == resolve || !(r->active || r->warm_only) || (int)r->d.phase != ph || !post_in_run(p, r, mode)) continue;
       if (r->warm_only) { /* the post prewarm's run of a pass the frame has off: its picture into a target of its own */
         ctx.src = ph == CW_PHASE_POST ? chain : NULL;
         ctx.dst = ctx.result = NULL;
@@ -2505,7 +2535,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         ctx.src = chain;
         if (p->fuse_bloom && r->name == cw_intern("bloom")) break; /* the glow only: the tonemap pass composites it */
         if (r->d.writes & CW_RES_COLOR) {
-          if (i == last_writer) ctx.dst = output;
+          if (i == last_writer && !resolve) ctx.dst = output;
           else ctx.dst = cw_pass_rt(&ctx, w, h, r->d.ldr_output ? CW_RT_RGBA8 : chain->format, false);
           bind_phase_target(&ctx, ctx.dst);
         }
@@ -2543,9 +2573,9 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         chain = ctx.result ? ctx.result : ctx.dst;
         /* the image the chain moved past goes back to the pool */
         if (prev != scene && prev != chain) cw_pass_rt_release(&ctx, prev); /* (a pass that passed its image on as it came) */
-        if (ctx.result && ctx.dst != output) cw_pass_rt_release(&ctx, ctx.dst);
+        if (ctx.result && ctx.result != ctx.dst && ctx.dst != output) cw_pass_rt_release(&ctx, ctx.dst);
         /* the last writer redirected (into a history buffer): copy it out */
-        if (i == last_writer && ctx.result && ctx.result != output) cw__pass_copy(&ctx, ctx.result->tex, output);
+        if (!resolve && i == last_writer && ctx.result && ctx.result != output) cw__pass_copy(&ctx, ctx.result->tex, output);
       }
     }
   }

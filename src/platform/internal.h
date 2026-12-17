@@ -87,6 +87,8 @@ void cw__resolve_scale(void);       /* app.render_scale -> scale, px_w/px_h (aft
 void cw__pixel_frame_begin(void);   /* start of a frame: the scene's target */
 void cw__pixel_ui_begin(void);      /* the first 2D window pass: the UI's target */
 void cw__pixel_frame_end(void);     /* end of a frame: the picture into the output */
+bool cw__pixel_can_resolve(int *w, int *h);
+void cw__pixel_resolved(void);
 int cw__pixel_target(void);         /* what draws now: 0 output, 1 scene, 2 UI (view-sized) */
 void cw__pixel_shutdown(void);
 void cw__render_scale_apply(float s); /* sdl_common.c: the render resolution setting's scale (quality.c) */
