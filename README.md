@@ -12,7 +12,9 @@ with a native CPU simulation. The same recording can drive a rendered game.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
-through one driver. With `--cases cases.json --jobs 4`, a single build
+through one driver. Standalone Linux x64 projects can also use
+[`--tcc` for fast C edits](docs/guides/playtesting.md#try-tinycc-for-gameplay-edits).
+With `--cases cases.json --jobs 4`, a single build
 can run several seeds and input sequences in parallel. Check each recording
 with `./cw verify RUN_DIR` for standalone parity.
 

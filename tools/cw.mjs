@@ -21,12 +21,13 @@ function docs(term) {
 let command,dir;
 async function main() {
   const strings=['trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
-  const flags=['stdio','dry-run','all','validate','timeline'];
+  const flags=['tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  check(!values.tcc || command==='dev','--tcc requires dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   const needsPlan = ['dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
@@ -56,7 +57,7 @@ async function main() {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
     plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
     backend:'native-cpu',
-    dev:{usage:'[--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
+    dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
     explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline]',maxTrials:64},
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -113,20 +114,20 @@ async function main() {
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);
-    await (await import('./lib/dev.mjs')).session(source,dir);
+    await (await import('./lib/dev.mjs')).session(source,dir,values.tcc);
     return;
   }
   if (command==='dev' && values.cases) {
     const {scenarios,dev}=await import('./lib/dev.mjs');
     const batch=scenarios(source,read(values.cases),Number(values.jobs??1));
     dir=artifact(values.out);
-    return await dev(batch.plans[0],dir,batch);
+    return await dev(batch.plans[0],dir,batch,values.tcc);
   }
   const original = needsPlan ? undefined : openRun(resolve(source));
   const p = original?.plan ?? loadPlan(source);
   if (command==='dev') {
     dir=artifact(values.out);
-    return await (await import('./lib/dev.mjs')).dev(p,dir);
+    return await (await import('./lib/dev.mjs')).dev(p,dir,null,values.tcc);
   }
   if (command==='capture') {
     dir=artifact(values.out);

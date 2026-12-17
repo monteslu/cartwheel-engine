@@ -11,12 +11,16 @@ import { resolve, join } from 'node:path';
 import { root } from './lib/playtest.mjs';
 import { createHash } from 'node:crypto';
 
+const tiny=process.argv.includes('--tcc');
 const session=process.argv.includes('--session');
 const driver=session?'session':process.argv.includes('--dev')?'dev':'test';
-const [dest,count='20',...extra]=process.argv.slice(2).filter(k=>k!=='--dev' && k!=='--session');
+const [dest,count='20',...extra]=process.argv.slice(2).filter(k=>k!=='--tcc' && k!=='--dev' && k!=='--session');
 const runs=Number(count);
-if (!dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && process.argv.includes('--dev')))
-  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session]');
+if ((tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && process.argv.includes('--dev')))
+  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--tcc]');
+const compiler=tiny ? spawnSync('tcc',['-v'],{encoding:'utf8'}):null;
+const versionLine=tiny?(compiler.stdout+compiler.stderr).split('\n').find(line=>line.startsWith('tcc version')):undefined;
+if (tiny && !versionLine) throw Error('Set PATH to a TinyCC installation');
 const out=resolve(dest), starters=join(root,'tests/agent-repair');
 const godot=process.env.GODOT_BIN||'godot';
 const version=session?null:spawnSync(godot,['--version'],{encoding:'utf8',timeout:10000});
@@ -26,7 +30,7 @@ const temp=mkdtempSync(join(tmpdir(),'relay-edit-'));
 const cp=join(temp,'cartwheel'),gd=join(temp,'godot');
 const plan=join(temp,'plan.json');
 const tracked=spawnSync('git',['status','--porcelain','--untracked-files=no'],{cwd:root,encoding:'utf8'});
-const report={version:1,runs,driver,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
+const report={version:1,runs,driver,tcc:versionLine,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
   godot:version?.stdout.trim(),revision:spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim(),rounds:[]};
 const save=()=>writeFileSync(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
 let worker,lines,closed;
@@ -42,7 +46,7 @@ async function measure(engine,i) {
   const text=original.replace(cw?'x = 64':'x := 64',cw?'x = '+x:'x := '+x);
   const sourceHash=createHash('sha256').update(text).digest('hex');
   const run=join(out,'run-'+i);
-  const args=cw?[join(root,'tools/cw.mjs'),driver,plan,'--out',run]:
+  const args=cw?[join(root,'tools/cw.mjs'),driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
     ['--headless','--disable-render-loop','--fixed-fps','60','--path',gd,'--script',join(starters,'replay.gd'),'--',plan];
   writeFileSync(file,text);
   const start=performance.now();
@@ -52,7 +56,7 @@ async function measure(engine,i) {
     const result=JSON.parse(line);
     const state=result.last?.state;
     const observed=[result.last?.frame,state?.['game.x'],state?.['game.remaining'],state?.['game.score']];
-    if (result.id!==i || !result.ok || JSON.stringify(observed)!==JSON.stringify([1,x+4,599,0]))
+    if (result.id!==i || (tiny && result.compiler!=='tcc') || !result.ok || JSON.stringify(observed)!==JSON.stringify([1,x+4,599,0]))
       throw Error('Session tick validation failed: '+line);
     const ms=performance.now()-start;
     writeFileSync(join(out,engine+'-'+i+'.log'),line+'\n');
@@ -70,7 +74,7 @@ async function measure(engine,i) {
     if (!line) return;
     const data=JSON.parse(line[1]);
     if (cw) {
-      if (!data.ok) return;
+      if (!data.ok || (tiny && data.compiler!=='tcc')) return;
       buildMs=data.compilation.ms;
       const {frame,state}=data.last;
       observed=[frame,state['game.x'],state['game.remaining'],state['game.score']];
@@ -89,7 +93,7 @@ try {
   writeFileSync(plan,JSON.stringify({version:1,project:cp,app:'relay_pickups',frames:1,
     fields:['game.x','game.remaining','game.score'],input:[{frame:1,buttons:['right']}]}));
   if (session) {
-    worker=spawn(process.execPath,[join(root,'tools/cw.mjs'),'dev',plan,'--stdio','--out',join(out,'runs')],
+    worker=spawn(process.execPath,[join(root,'tools/cw.mjs'),'dev',plan,...(tiny?['--tcc']:[]),'--stdio','--out',join(out,'runs')],
       {stdio:['pipe','pipe','inherit'],env:{...process.env,CCACHE_DISABLE:'1'},timeout:900000});
     closed=once(worker,'close');
     lines=createInterface({input:worker.stdout})[Symbol.asyncIterator]();

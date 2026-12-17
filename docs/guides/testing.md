@@ -139,6 +139,10 @@ session measurements separately from the fresh CLI comparison.
 
 Run `node tests/cw-dev.mjs` to check module rebuilds, recovery from a
 compiler error, packed input changes and parity with a standalone build.
+On Linux x64 with TinyCC on PATH, use `node tests/cw-dev.mjs --tcc` for
+the same checks with the optional C compiler. To time it, append `--tcc`
+to either the `--dev` or `--session` benchmark. The report records the
+TinyCC version. Compare runs with matching driver modes and hardware.
 
 On Linux with mold installed and a compiler supporting it, compare
 `LDFLAGS=-fuse-ld=mold node tools/agent-edit.mjs "$trial/mold" 20`.

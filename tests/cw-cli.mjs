@@ -53,6 +53,9 @@ if (process.platform==='linux') {
   assert(run(true,'replay',dev.dir).comparison.match);
   assert(run(true,'verify',dev.dir).comparison.match);
   assert.equal(run(false,'test',sample,'--stdio').code,'USAGE');
+  assert.equal(run(false,'test',sample,'--tcc').code,'USAGE');
+  assert.equal(run(false,'dev',sample,'--tcc').code,'UNSUPPORTED');
+  assert.equal(compilerDiagnostics('game.c:8: error: missing symbol')[0].line,8);
   const cases=save('dev-cases.json',[{},{input:[]},{}]);
   const batch=run(false,'dev',sample,'--cases',cases,'--jobs','2');
   assert.equal(batch.code,'ASSERTION_FAILED');

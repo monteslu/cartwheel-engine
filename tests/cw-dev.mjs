@@ -9,6 +9,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 if (process.platform!=='linux') process.exit(0);
+const tiny=process.argv.includes('--tcc');
+const flags=tiny?['--tcc']:[];
+const target=tiny?'relay_pickups_tiny':'relay_pickups_dev';
 const dir=mkdtempSync(join(tmpdir(),'cw-dev-')),cli=resolve('tools/cw.mjs');
 const project=join(dir,'game'),plan=join(dir,'plan.json');
 cpSync('tests/agent-repair/cartwheel',project,{recursive:true});
@@ -18,7 +21,7 @@ const config={version:1,project:'game',app:'relay_pickups',frames:12,fields:['ga
   assertions:[{frame:1,field:'game.x',equals:68}],input:[{frame:1,buttons:['right']}]};
 const save=()=>writeFileSync(plan,JSON.stringify(config));
 save();
-const driver=spawn(process.execPath,[cli,'dev',plan,'--stdio','--out',join(dir,'runs')],{stdio:['pipe','pipe','inherit'],timeout:600000});
+const driver=spawn(process.execPath,[cli,'dev',plan,...flags,'--stdio','--out',join(dir,'runs')],{stdio:['pipe','pipe','inherit'],timeout:600000});
 const closed=once(driver,'close');
 const lines=createInterface({input:driver.stdout})[Symbol.asyncIterator]();
 let seq=0;
@@ -40,6 +43,14 @@ function run(command,path,code,...args) {
 try {
   const first=await request();
   assert.equal(first.mode,'module');
+  assert.equal(first.compiler,tiny?'tcc':undefined);
+  if (tiny) {
+    const standard=run('dev',plan);
+    assert.equal(standard.compiler,undefined);
+    assert.equal(standard.hashes['trace.jsonl'],first.hashes['trace.jsonl']);
+    assert.notEqual(standard.binary,first.binary);
+    assert(run('verify',first.dir).comparison.match);
+  }
   assert.equal(first.last.state['game.x'],112);
   assert.equal(first.last.state['game.remaining'],588);
   assert(run('replay',first.dir).comparison.match);
@@ -49,7 +60,7 @@ try {
     {frames:2,input:[],assertions:[{frame:1,field:'game.x',equals:64}]}, {}];
   const variants=join(dir,'variants.json');
   writeFileSync(variants,JSON.stringify(cases));
-  const serial=run('dev',plan,undefined,'--cases',variants,'--jobs','1');
+  const serial=run('dev',plan,undefined,...flags,'--cases',variants,'--jobs','1');
   const parallel=await request(undefined,{cases,jobs:3});
   assert.equal(parallel.jobs,3);
   assert.equal(parallel.failed,0);
@@ -71,14 +82,22 @@ try {
   await request('USAGE',{cases:[],jobs:1});
   await request('USAGE',{cases:[{}],jobs:33});
   await request('USAGE',{jobs:2});
+  // Header-only changes must rebuild the module through Ninja's depfile.
+  const header=join(project,'src','initial.h');
+  writeFileSync(header,'#define INITIAL_X 64\n');
+  writeFileSync(source,'#include "initial.h"\n'+original.replace('x = 64','x = INITIAL_X'));
+  await request();
+  writeFileSync(header,'#define INITIAL_X 70\n');
+  assert.equal((await request('ASSERTION_FAILED')).failure.actual,74);
+  writeFileSync(source,original);
   // Change only the host bytes after the driver's speculative hash.
   // A fresh replay must accept the new record and reject the old one.
   const cmake=join(project,'CMakeLists.txt');
   const unmodified=readFileSync(cmake,'utf8');
   writeFileSync(join(project,'stamp.cmake'),'file(APPEND "${HOST}" "cw-test-host-change")\n');
   appendFileSync(cmake,`
-if(TARGET relay_pickups_dev)
-  add_custom_command(TARGET relay_pickups_dev POST_BUILD
+if(TARGET ${target})
+  add_custom_command(TARGET ${target} POST_BUILD
     COMMAND "\${CMAKE_COMMAND}" "-DHOST=$<TARGET_FILE:cwhot>" -P "\${CMAKE_CURRENT_SOURCE_DIR}/stamp.cmake" VERBATIM)
 endif()
 `);

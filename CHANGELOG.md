@@ -8,6 +8,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- Optional `cw dev --tcc` for standalone Linux x64 C projects. Gameplay
+  modules use TinyCC and the system linker. Replay selects the recorded
+  module and `cw verify` checks it against the regular executable. The
+  edit benchmark accepts `--tcc` with either `--dev` or `--session`.
+
 - Linux `cw dev` can test several scenarios per build with `--cases FILE --jobs N`
   or a single JSON request in `--stdio`. Each scenario runs in its own process
   with independent saves and replay artifacts. Results stay in request order,

@@ -118,6 +118,28 @@ run directory under the session directory. Check `ok` on every reply.
 A failed compile returns diagnostics without running old game code.
 Correct the error and send the next line. Close stdin to end the session.
 
+### Try TinyCC for gameplay edits
+
+In a Linux x64 source checkout, put TinyCC (`tcc`) on your PATH and add
+`--tcc` to `cw dev` for a standalone C project. This also works with
+`--stdio` and parallel cases. The first run still builds the engine and
+host with the normal compiler. Subsequent edits compile gameplay C files
+with TinyCC and link a separate `_tiny.so` module with the system toolchain.
+
+```sh
+./cw dev ../launch-pad/cw.json --tcc --out out/quick-jump
+./cw replay out/quick-jump
+./cw verify out/quick-jump
+```
+
+Check for `"compiler":"tcc"` in the reply. Replay selects the recorded
+module and checks its hash. Verification builds the standalone executable
+with the regular compiler and compares the recorded fields at every tick.
+Run verification before accepting a fix. Compiler extensions, floating
+point behaviour and ABI support can differ. If TinyCC rejects the project
+or the traces diverge, omit `--tcc` and investigate with the normal build.
+The flag is optional and does not change the compiler used for exports.
+
 ### Test several scenarios per edit
 
 Use a batch to test the same gameplay build with different seeds, input

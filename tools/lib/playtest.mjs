@@ -151,10 +151,10 @@ export function trimPlan(p,frame) {
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
-export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false}={}) {
+export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
   const start=performance.now();
   const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
-  const files=dev?.moduleFiles(p);
+  const files=dev?.moduleFiles(p,tcc);
   const exe=files?.host??executable(p), binary=files?.binary??sha(exe);
   if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
   const file = name=>join(dir,name);
@@ -194,7 +194,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
-  const result={version:1,dir,app:p.app,mode:dev?'module':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
   write(file('report.json'),result);
   return result;
 }

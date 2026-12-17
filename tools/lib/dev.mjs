@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, mkdtempSy
 import { createInterface } from 'node:readline';
 import { dirname, resolve, join } from 'node:path';
 import { withBuildLock } from './build-lock.mjs';
-import { configureProject } from './project-config.mjs';
+import { configureProject, onPath } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 import { check, loadPlan, parsePlan, read, record, root } from './playtest.mjs';
 import { readProject } from '../cwexport/util.mjs';
@@ -27,9 +27,9 @@ function digest(path,host) {
   return hash;
 }
 
-export function moduleFiles(p) {
+export function moduleFiles(p,tcc=false) {
   const app=read(join(p.build,'apps',p.app+'.json'));
-  const host=join(p.build,'cwhot'), game=app.binary+(p.project?'_dev.so':'_hot.so');
+  const host=join(p.build,'cwhot'), game=app.binary+(tcc?'_tiny.so':p.project?'_dev.so':'_hot.so');
   check(!p.exe || p.exe===app.binary,'Module playback requires the project executable path','USAGE');
   const hash=createHash('sha256');
   for(const file of [host,game,app.pak].filter(Boolean)) {
@@ -73,7 +73,7 @@ export function scenarios(source,cases,jobs=1) {
   return {plans,jobs:Math.min(jobs,plans.length)};
 }
 
-async function runCases({plans,jobs},dir,compilation) {
+async function runCases({plans,jobs},dir,compilation,tcc) {
   const start=performance.now(), results=new Array(plans.length);
   let next=0;
   async function lane() {
@@ -81,7 +81,7 @@ async function runCases({plans,jobs},dir,compilation) {
       const index=next++, path=join(dir,'case-'+index);
       try {
         mkdirSync(path);
-        const recordData=await record(plans[index],path,{module:true});
+        const recordData=await record(plans[index],path,{module:true,tcc});
         results[index]={index,ok:!recordData.failure,...recordData};
       } catch (e) {
         results[index]={index,dir:path,ok:false,code:e.code??'RUN_FAILED',message:e.message,...e.details};
@@ -99,7 +99,11 @@ async function runCases({plans,jobs},dir,compilation) {
   return summary;
 }
 
-export async function dev(p,dir,batch) {
+export async function dev(p,dir,batch,tcc=false) {
+  if (tcc) {
+    check(p.project && process.arch==='x64','--tcc requires a standalone Linux x64 project','UNSUPPORTED');
+    check(onPath('tcc'),'Install TinyCC on PATH or omit --tcc','UNSUPPORTED');
+  }
   check(process.platform==='linux','cw dev needs the Linux native module host','UNSUPPORTED');
   check(!p.project || readProject(p.project).keys.app===p.app,'Plan app differs from project.cwproj','PROJECT_MISMATCH');
   check(!p.project || !existsSync(join(p.project,'plugins')),'Use cw test for projects with plugins','UNSUPPORTED');
@@ -117,7 +121,7 @@ export async function dev(p,dir,batch) {
     const configured=!p.project || await configureProject(root,p.project,p.build,'native',true,run,s=>{output+=s+'\n';});
     let ok=false;
     if (configured) {
-      const building=run('ninja',['-C',p.build,'cwhot',p.app+(p.project?'_dev':'_hot')]);
+      const building=run('ninja',['-C',p.build,'cwhot',p.app+(tcc?'_tiny':p.project?'_dev':'_hot')]);
       // Hash the resident host while Ninja compiles gameplay. It may be
       // absent or mid-link. moduleFiles checks its identity again after
       // Ninja succeeds and reads any replacement before starting replay.
@@ -127,8 +131,8 @@ export async function dev(p,dir,batch) {
     writeFileSync(log,output);
     check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
     const compilation={log,ms:performance.now()-start};
-    if (batch) return runCases(batch,dir,compilation);
-    const result=await record(p,dir,{module:true});
+    if (batch) return runCases(batch,dir,compilation,tcc);
+    const result=await record(p,dir,{module:true,tcc});
     check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
     return {...result,compilation};
   },console.error);
@@ -136,7 +140,7 @@ export async function dev(p,dir,batch) {
 
 // One request per line. The driver persists. The game starts clean on each
 // request, including after a failed compile, bad plan or failed assertion.
-export async function session(source,base) {
+export async function session(source,base,tcc=false) {
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
   for await (const line of lines) {
     let id,dir;
@@ -151,7 +155,7 @@ export async function session(source,base) {
       const batch=req.cases===undefined ? null : scenarios(source,req.cases,req.jobs);
       const p=batch?.plans[0] ?? loadPlan(source);
       dir=mkdtempSync(join(base,'run-'));
-      const data=await dev(p,dir,batch);
+      const data=await dev(p,dir,batch,tcc);
       console.log(JSON.stringify({command:'dev',id,ok:true,...data,totalMs:performance.now()-started}));
     } catch(e) {
       console.log(JSON.stringify({version:1,command:'dev',id,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));

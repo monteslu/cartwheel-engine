@@ -1,9 +1,22 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, statSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const launcher = spawnSync('ccache', ['--version'], { stdio: 'ignore' }).status === 0
+// Warm Linux replays only need to discover executables. Starting ccache
+// just to print its version delays every fresh driver before Ninja starts.
+export function onPath(name) {
+  return process.env.PATH?.split(':').some(dir=>{
+    const file=join(dir,name);
+    try {
+      accessSync(file,constants.X_OK);
+      return statSync(file).isFile();
+    } catch { return false; }
+  });
+}
+const hasCache = process.platform==='linux' ? onPath('ccache')
+  : spawnSync('ccache', ['--version'], { stdio: 'ignore' }).status === 0;
+const launcher = hasCache
   ? ['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'] : [];
 
 
