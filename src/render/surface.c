@@ -274,6 +274,16 @@ void cw__register_builtin_surfaces(void) {
   };
   register_surface(&(cw_surface_desc){ .name = "cwfiber", .params = fiber,
     .param_count = sizeof fiber / sizeof fiber[0], .node_type = "FabricSurface3D" }, true);
+  static const cw_surface_param weather[] = {
+    { "mask", CW_SURFACE_TEXTURE }, { "grain", CW_SURFACE_TEXTURE },
+    { "scale", CW_SURFACE_VEC2, .value = { 1, 1 } }, { "variation", CW_SURFACE_FLOAT },
+    { "scatter", CW_SURFACE_FLOAT, .value = { 1 } }, { "wear", CW_SURFACE_FLOAT },
+    { "exposed", CW_SURFACE_COLOR, .value = { 0.65f, 0.6f, 0.5f, 1 } }, { "dirt", CW_SURFACE_FLOAT },
+    { "soil", CW_SURFACE_COLOR, .value = { 0.07f, 0.04f, 0.02f, 1 } },
+    { "rain", CW_SURFACE_FLOAT }, { "pools", CW_SURFACE_FLOAT }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwweather", .params = weather,
+    .param_count = sizeof weather / sizeof weather[0], .node_type = "WeatheredSurface3D" }, true);
   static const cw_surface_param optics[] = {
     { "mask", CW_SURFACE_TEXTURE }, { "amount", CW_SURFACE_FLOAT, .value = { 1 } }
   };
@@ -699,6 +709,15 @@ static void node_type_make(surface *s, const char *type_name) {
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Directional fabric and velvet on the parent's Physical materials.");
+  } else if (!strcmp(s->name, "cwweather")) {
+    static const char *const descriptions[] = {
+      "Linear RGBA wear, dirt, elevation and porosity.", "Repeating sRGB grain multiplied into the material.",
+      "Grain repeats per UV axis.", "Broad procedural colour variation.", "Stochastic grain blending. Zero repeats the tile.",
+      "Wear strength.", "Colour beneath the worn finish.", "Dirt strength.", "Dirt colour.",
+      "Current rain saturation from zero to one.", "Pool fill at maximum rain on upward faces."
+    };
+    for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
+    snprintf(doc, sizeof doc, "Weather the parent mesh with wear, dirt and rain collecting in low spots.");
   } else if (!strcmp(s->name, "cwoptics")) {
     props[0].doc = "Linear RGBA multipliers for iridescence, film thickness, transmission and volume thickness.";
     props[1].doc = "Mask influence from zero to one. Zero leaves all four material factors unchanged.";

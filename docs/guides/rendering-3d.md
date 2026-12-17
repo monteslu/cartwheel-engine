@@ -1407,6 +1407,36 @@ t3_material *m = cw_toon_material(src, 4);    /* one material; yours to release 
 A toon material keeps the surface's colour and colour map, emissive colour, map and intensity (a glow that ignores the light: fuses, eyes, signs), normal map, ambient occlusion, light map, alpha map and cutout, vertex colours, transparency and sides. It has no roughness, metalness, reflections or highlights. Every light lights it, with shadows: ambient and hemisphere light, three.c's lights, the clustered omni and spot lights and the cascaded sun. Each light is banded on its own, so two lights give two sets of bands, and a lamp's falloff with distance stays smooth inside a band. For a ramp of your own (uneven steps), set `gradient_map` on the material: a DataTexture with both filters nearest, as three.js asks; its red channel scales the light.
 
 It is cheaper than the physically based materials (no highlight, no environment lookup; one texture read per light). The plain lighting model of the Very Low preset, rim lights and skin shading are for the physically based materials and leave a toon one as it is. `samples/toon_shading` shows banded spheres, an emissive cylinder and two toon trees from one glTF beside their physically based twins; its gate is `toon-shading`.
+### Weather a surface
+
+Add a `WeatheredSurface3D` child to a Standard or Physical mesh. Paint a linear
+RGBA `mask` in mesh UVs. Red reveals the `exposed` colour along worn edges.
+Green deposits rough, nonmetallic `soil` in cracks. Blue stores relative elevation
+(black fills first). Alpha controls how much absorbed water darkens the finish.
+Set `wear` and `dirt` separately from zero to one. An unbound mask is white,
+so leave both at zero until the mask is ready.
+
+```c
+cw_node_set(finish, "rain", cw_val_float(saturation));
+cw_node_set(finish, "pools", cw_val_float(0.8f));
+```
+
+Drive `rain` from zero to one as the surface gets wet and back down as it dries.
+The local water level is rain times pools, reduced on slopes. Where it exceeds
+the blue channel the material becomes smooth and dielectric, and the mapped
+normal fades toward the geometric shading normal. This changes surface lighting
+only. It does not move water between meshes or simulate drainage.
+
+Set `grain` to a seamless sRGB detail texture and `scale` to its UV repeat count.
+The default `scatter` blends three offset samples per triangle of a UV grid to
+break up repeated motifs. Set it to zero for authored patterns that must stay
+aligned. The original base map and mask keep their UVs. `variation` adds
+broad colour changes even without a grain map. For a texture supplied in C,
+set both wrap axes to `T3_REPEAT` and enable mipmaps on the grain.
+
+The [weathering sample](repo:samples/weathering/main.c) cycles through wet and dry
+conditions. Its program table includes `xcwweather`, the reserved surface part.
+
 ### Set thin film and glass absorption
 
 The [optics sample](repo:samples/optics/assets/main.cwscene) compares three film thicknesses above a

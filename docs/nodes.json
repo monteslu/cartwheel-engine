@@ -12764,6 +12764,124 @@
    ]
   },
   {
+   "name": "WeatheredSurface3D",
+   "parent": "Node",
+   "doc": "Weather the parent mesh with wear, dirt and rain collecting in low spots.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "mask",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RGBA wear, dirt, elevation and porosity."
+    },
+    {
+     "name": "grain",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Repeating sRGB grain multiplied into the material."
+    },
+    {
+     "name": "scale",
+     "type": "vec2",
+     "default": "vec2(1, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Grain repeats per UV axis."
+    },
+    {
+     "name": "variation",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Broad procedural colour variation."
+    },
+    {
+     "name": "scatter",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Stochastic grain blending. Zero repeats the tile."
+    },
+    {
+     "name": "wear",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Wear strength."
+    },
+    {
+     "name": "exposed",
+     "type": "color",
+     "default": "color(0.65, 0.6, 0.5, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Colour beneath the worn finish."
+    },
+    {
+     "name": "dirt",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Dirt strength."
+    },
+    {
+     "name": "soil",
+     "type": "color",
+     "default": "color(0.07, 0.04, 0.02, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Dirt colour."
+    },
+    {
+     "name": "rain",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Current rain saturation from zero to one."
+    },
+    {
+     "name": "pools",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Pool fill at maximum rain on upward faces."
+    }
+   ]
+  },
+  {
    "name": "OpticalSurface3D",
    "parent": "Node",
    "doc": "Paint thin film and glass thickness on a Physical material with iridescence or transmission.",

@@ -1,0 +1,33 @@
+[scene format=1]
+[node name="Bench" type="Node3D"]
+
+[node name="Camera" parent="." type="Camera3D"]
+position = vec3(0, 6, 0)
+rotation = vec3(-1.5707963, 0, 0)
+fov = 45
+current = true
+
+[node name="Env" parent="." type="WorldEnvironment"]
+background = color(0.025, 0.035, 0.055, 1)
+ambient_energy = 0.2
+hemi_energy = 0
+
+[node name="Lighting" parent="." type="LightingSettings"]
+mode = FORWARD
+
+[node name="Key" parent="." type="DirectionalLight3D"]
+rotation = vec3(-1.35, 0.2, 0)
+energy = 3
+
+[node name="Slab" parent="." type="MeshInstance3D"]
+position = vec3(0, -0.15, 0)
+size = vec3(8, 0.3, 4)
+color = color(0.18, 0.35, 0.42, 1)
+roughness = 0.7
+
+[node name="Finish" parent="Slab" type="WeatheredSurface3D"]
+scale = vec2(8, 4)
+wear = 0.85
+dirt = 0.75
+variation = 0.8
+pools = 1

@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [WeatheredSurface3D](docs/guides/rendering-3d.md#weather-a-surface) for wear, dirt, rain, puddles and stochastic texture variation. The engine reserves the surface name `cwweather`.
+
 ## v0.174.0 (2026-12-17)
 
 - Added [thin-film thickness, anisotropy rotation, transmission and volume absorption](docs/guides/rendering-3d.md#set-thin-film-and-glass-absorption) on mesh primitives. `OpticalSurface3D` uses the reserved `cwoptics` part for spatial control. Transmissive meshes skip static batching.
