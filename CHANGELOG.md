@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added an opt-in [native GL program cache](docs/guides/rendering-3d.md#native-gl-program-cache)
+  for materials and pipeline passes using [three.c v0.187.82](https://github.com/monteslu/three.c/releases/tag/v0.187.82).
+  Inspect reuse and fallback with `pipeline cache`.
+
 ## v0.179.0 (2026-12-17)
 
 - [Temporal upscaling](docs/guides/rendering-3d.md#temporal-upscaling)

@@ -136,6 +136,40 @@ The header's comment walks through an EFFECTS pass that samples depth, and lists
 
 Every pass can be timed on the GPU where the host has timer queries (natively; carts never use them). The timers are off until asked for, because reading them back costs the CPU every frame: `CW_GPU_TIMERS=1` turns them on from the start, and the debug command `pipeline`, which lists the passes, whether they ran and their GPU ms, turns them on from its first call. `cw_pipeline_pass_stats` gives the same in code (`gpu_ms` -1 while the timers are off).
 
+### Native GL program cache
+
+Reuse compiled materials and render passes between native launches. Choose
+a private local directory that only the game or its user can write. The
+driver consumes binaries from this directory. Leave the variable unset to
+disable caching. For example, from a checkout with the sample built, run
+the following twice.
+
+```sh
+mkdir -p -m 700 out/my-gl-cache
+CW_GL_PROGRAM_CACHE="$PWD/out/my-gl-cache" CW_GPU=gl CW_FRAMES=318 build/native/samples/post_stack
+```
+
+Use the debug command `pipeline cache` to see separate totals for three.c
+materials and pipeline passes. A hit loads a linked program. A miss
+compiles source. A rejected entry counts as a miss. Writes count completed
+file replacements and skipped writes include oversized binaries and
+unwritable storage. To track changes in a replay, inspect
+`cw.gpu.material_hits`, `cw.gpu.material_misses`, `cw.gpu.material_rejected`
+and the corresponding `cw.gpu.pass_*` fields. A binary hit adds nothing to
+`cw.gpu.pass_builds`.
+
+The key covers the final vertex and fragment sources, vendor, renderer,
+GL and GLSL versions. A shader edit invalidates only the affected programs.
+The engine checks the file length, checksum, binary format and link status
+before using a program. There are 256 slots of up to 512 KiB each, with
+a maximum of 128 MiB of binary data. Remove the directory between runs to
+start cold. File access is synchronous, so measure startup on the target
+device. The cache complements loading-screen prewarming.
+
+This covers three.c materials and `cw_pass_program` / `cw_pass_program_vs`.
+Other GL programs such as raw 2D shaders use their normal compilation path.
+Carts, WebGPU and drivers without a binary format skip the cache.
+
 ### Render target budgets
 
 Set a soft ceiling for the pipeline of a scene. This is useful for

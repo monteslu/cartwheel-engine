@@ -183,6 +183,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture).
 - Animation with skinning, tweens and inverse kinematics; cloth and ropes.
 - Navigation: navmeshes, paths, obstacles and crowds (Recast and Detour).
+- [Native GL program caching](docs/guides/rendering-3d.md#native-gl-program-cache) lets agents reuse compiled materials and post effects across runs.
 - CSG block-out shapes for greyboxing levels.
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed

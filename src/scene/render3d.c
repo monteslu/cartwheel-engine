@@ -25,6 +25,7 @@
 #include "render/material_follow.h"
 #include "procedural_lod.h"
 #include "cartwheel/gl.h"
+#include "render/gl_cache.h"
 #if CW_WGPU
 #include "platform/wgpu.h"
 #include "render/pipeline_wgpu.h"
@@ -220,6 +221,7 @@ cw_node cw__render3d_explicit_camera(cw_tree *t) {
 t3_renderer *cw_render3d_window_renderer(int w, int h) {
   cw__programs_register();
   t3_renderer *r = t3_renderer_new(w, h);
+  cw__gl_cache_renderer(r);
   t3_renderer_set_sort_bounds(r, !getenv("CW_SORT_ORIGINS"));
   cw__decals_renderer_init(r);
   cw__skin_shading_renderer_init(r);
@@ -1651,6 +1653,7 @@ t3_camera *cw_render3d_prepare(cw_tree *t, int w, int h) {
   if (!s->renderer) {
     cw__programs_register();
     s->renderer = t3_renderer_new(w, h);
+    cw__gl_cache_renderer(s->renderer);
     t3_renderer_set_sort_bounds(s->renderer, !getenv("CW_SORT_ORIGINS"));
     cw__decals_renderer_init(s->renderer);
     cw__skin_shading_renderer_init(s->renderer);

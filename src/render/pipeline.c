@@ -12,6 +12,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 #include "pipeline_internal.h"
+#include "gl_cache.h"
 #include "cartwheel/quality.h"
 #include "view_layers.h"
 #include "quality_internal.h"
@@ -419,6 +420,7 @@ static void target_trim(cw_pipeline *p) {
 
 static int32_t views_submits_dbg;
 static void cmd_pipeline(int argc, const char **argv, cw_reply *r) {
+  if (argc == 2 && !strcmp(argv[1], "cache")) { cw__gl_cache_report(r); return; }
   bool memory = argc == 2 && !strcmp(argv[1], "memory");
   if (!memory) gpu_timing = 1;
   cw_tree *t = cw_current_tree();
@@ -509,7 +511,8 @@ cw_pipeline *cw_pipeline_of(cw_tree *t) {
   if (!cmd_done) {
     cmd_done = true;
     cw_debug_i32("cw.views_submits", &views_submits_dbg); /* the last frame's one-pass views sent to the GPU one by one (WebGPU: submitted, GL: flushed; 0: none) */
-    cw_debug_command("pipeline", "pipeline memory: attachment bytes and budget; pipeline [views_array 0|1] [views_submit 0|1] [shared_post 0|1]: render passes (phase, ran, GPU ms), HDR format, timer support, missing three.c states; views_array sets split screen in one pass on or off first, views_submit its views sent to the GPU one by one or together, shared_post one post chain over the views or one a view", cmd_pipeline);
+    cw__gl_cache_debug();
+    cw_debug_command("pipeline", "pipeline cache: GL program binary hits and misses; pipeline memory: attachment bytes and budget; pipeline [views_array 0|1] [views_submit 0|1] [shared_post 0|1]: render passes (phase, ran, GPU ms), HDR format, timer support, missing three.c states; views_array sets split screen in one pass on or off first, views_submit its views sent to the GPU one by one or together, shared_post one post chain over the views or one a view", cmd_pipeline);
     cw_debug_command("pipeline_test", "pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1: test controls: puts back a GL call on WebGPU runs that the dual-cart check must catch; a one-pass split screen slowed by ms a view; the depth prepass forced off or on (-1: as the settings say)",
                      cmd_pipeline_test);
   }

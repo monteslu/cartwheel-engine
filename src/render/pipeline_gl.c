@@ -8,6 +8,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/profile.h"
 #include "pipeline_internal.h"
+#include "gl_cache.h"
 #include "pipeline_wgpu.h"
 
 static bool wg(void) { return cw_gpu_backend() == CW_GPU_WEBGPU; }
@@ -211,29 +212,43 @@ int cw_pipeline_pass_builds(void) { return cw__pass_builds; }
 
 static unsigned program_glsl(const char *name, const char *vsrc, const char *fs) {
   CW_PROFILE_SCOPE("pass.program_gl");
-  cw__pass_builds++;
   if (wg()) {
     cw_error("pipeline pass '%s': cw_pass_program is GLSL (GL); this run renders with WebGPU: use cw_pass_program_wgsl", name);
     return 0;
   }
-  GLuint vs = vsrc ? compile(GL_VERTEX_SHADER, "#version 300 es\n", vsrc, name) : compile(GL_VERTEX_SHADER, FULLSCREEN_VS, NULL, name);
+  const t3_gl_program_cache *cache = cw__gl_cache_pass();
+  const char *version = "#version 300 es\n";
+  char *vertex = NULL;
+  if (cache && vsrc) {
+    size_t n = strlen(version) + strlen(vsrc) + 1;
+    vertex = cw_alloc(n, CW_MEM_RENDER);
+    snprintf(vertex, n, "%s%s", version, vsrc);
+  }
+  const char *key = vertex ? vertex : FULLSCREEN_VS;
   char *full = NULL;
   size_t hl = strlen(FS_HEADER), fl = strlen(fs);
   full = cw_alloc(hl + 20 + fl + 1, CW_MEM_RENDER);
   memcpy(full, FS_HEADER, hl);
   memcpy(full + hl, "in vec2 v_uv;\n", 14);
   memcpy(full + hl + 14, fs, fl + 1);
+  GLuint p = cache ? cache->load(cache->user, key, full) : 0;
+  if (p) {
+    cw__gl_program_born(p);
+    goto done;
+  }
+  cw__pass_builds++;
+  GLuint vs = vsrc ? compile(GL_VERTEX_SHADER, version, vsrc, name) : compile(GL_VERTEX_SHADER, FULLSCREEN_VS, NULL, name);
   GLuint f = compile(GL_FRAGMENT_SHADER, full, NULL, name);
-  cw_free(full);
   if (!vs || !f) {
     if (vs) glDeleteShader(vs);
     if (f) glDeleteShader(f);
-    return 0;
+    goto done;
   }
-  GLuint p = glCreateProgram();
+  p = glCreateProgram();
   cw__gl_program_born(p);
   glAttachShader(p, vs);
   glAttachShader(p, f);
+  if (cache) cache->prepare(cache->user, p);
   glLinkProgram(p);
   glDeleteShader(vs);
   glDeleteShader(f);
@@ -244,8 +259,13 @@ static unsigned program_glsl(const char *name, const char *vsrc, const char *fs)
     glGetProgramInfoLog(p, sizeof log - 1, NULL, log);
     cw_error("pipeline pass '%s': link failed: %s", name, log);
     glDeleteProgram(p);
-    return 0;
+    p = 0;
+    goto done;
   }
+  if (cache) cache->store(cache->user, key, full, p);
+done:
+  cw_free(vertex);
+  cw_free(full);
   return p;
 }
 
