@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.190.0 (2026-12-17)
+
+- Combine [moving hulls](docs/guides/water.md#moving-river-obstacles)
+  at each sample inside a river cell. Hulls occupying different parts of
+  the same cell can now close a channel together. Fixed a use-after-free
+  when changing the wave mask after submitting obstacles.
 
 - [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
   with `cw visibility`. Measure coverage and outline contrast against

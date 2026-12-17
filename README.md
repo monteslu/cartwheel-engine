@@ -242,7 +242,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   particles, decals on surfaces and meshes.
 - Terrain (CDLOD, splat layers, [procedural forests](docs/guides/terrain.md#procedural-forests), [branch motion](docs/guides/terrain.md#branch-motion), [seasonal foliage and wind](docs/guides/terrain.md#seasons-and-wind), [GPU foliage placement](docs/guides/terrain.md#webgpu-placement), collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
   reflection, refraction, [depth-aware ripples](docs/guides/water.md#shallow-ripples-and-breakers),
-  [moving river obstacles](docs/guides/water.md#moving-river-obstacles), [propeller wash](docs/guides/water.md#propeller-wash) and floating bodies, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),
+  [moving river obstacles with overlapping hulls](docs/guides/water.md#moving-river-obstacles), [propeller wash](docs/guides/water.md#propeller-wash) and floating bodies, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),
   [predictive loading](docs/guides/streaming.md#predictive-loading),
   [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh) and
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture).

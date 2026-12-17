@@ -203,6 +203,32 @@ static void test_obstacles(void) {
   cw_river_stats start, blocked, end;
   cw_river_sample p;
   CHECK(cw_water_river_stats(n, &start));
+  /* Each ellipse covers exactly two of the four sample columns. */
+  cw_river_obstacle left = {0.25f, 0.5f, 0.22f, 0.5f, 0, 1};
+  cw_river_obstacle right = {0.75f, 0.5f, 0.22f, 0.5f, 0, 0.5f};
+  cw_river_obstacle shallow = left;
+  shallow.blockage = 0.25f;
+  CHECK(cw_water_river_obstacles(n, &left, 1));
+  CHECK(cw_water_river_at(n, 0.5f, 0.5f, &p) && p.blockage == 0.5f);
+  CHECK(cw_water_river_obstacles(n, (cw_river_obstacle[]){left,right,shallow}, 3));
+  CHECK(cw_water_river_at(n, 0.5f, 0.5f, &p) && p.blockage == 0.75f);
+  CHECK(cw_water_river_stats(n, &blocked) && blocked.max_flux_error < 1e-4f);
+  cw_water_set_wave_mask(n, (float[]){1,0,0,1}, 2, 2);
+  CHECK(cw_water_river_obstacles(n, (cw_river_obstacle[]){right,right,shallow,left}, 4));
+  cw_water_set_wave_mask(n, NULL, 0, 0);
+  CHECK(cw_water_river_stats(n, &end) && end.hash == blocked.hash);
+  cw_river_obstacle wall[24];
+  for (int i = 0; i < 24; i++) {
+    wall[i] = left;
+    wall[i].x += i*0.5f - 6;
+  }
+  CHECK(!cw_water_river_obstacles(n, wall, 24));
+  CHECK(cw_water_river_stats(n, &end) && end.hash == blocked.hash);
+  CHECK(cw_water_river_obstacles(n, wall, 23));
+  CHECK(cw_water_river_at(n, 5.5f, 0.5f, &p) && p.blockage == 0.5f);
+  CHECK(cw_water_river_stats(n, &end) && end.max_flux_error < 1e-4f);
+  CHECK(cw_water_river_obstacles(n, NULL, 0));
+  CHECK(cw_water_river_stats(n, &end) && end.hash == start.hash);
   cw_river_obstacle a = { 0.5f, 0.5f, 0.59f, 0.59f, 0, 1 };
   cw_river_obstacle b = { -3.5f, 0.5f, 0.59f, 0.59f, 0, 0.5f };
   CHECK(cw_water_river_obstacles(n, (cw_river_obstacle[]){a,b}, 2));

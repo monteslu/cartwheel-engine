@@ -16,7 +16,10 @@ typedef struct cw_river {
   double elapsed;
   cw_waves spectrum;
   cell *cells;
-  float *authored, *pending;
+  float *authored;
+  struct { int slot; float blocked; } *pending;
+  float (*samples)[16];
+  int capacity;
   cw_river_stats stats;
   t3_texture *flow, *floor;
   bool dirty;
@@ -194,7 +197,6 @@ void cw__river_mask(water3d *d, const float *mask, int nx, int nz) {
     copy = cw_alloc(bytes,CW_MEM_RENDER);
     memcpy(copy,mask,bytes);
   }
-  cw_free(r->pending);
   cw_free(r->authored);
   r->authored = copy;
   r->mx = copy ? nx : 0;
@@ -207,6 +209,7 @@ void cw__river_destroy(water3d *d) {
   if (!r) return;
   if (r->floor) t3_release(r->floor);
   if (r->flow) t3_release(r->flow);
+  cw_free(r->samples);
   cw_free(r->pending);
   cw_free(r->authored);
   cw_free(r->cells);
@@ -268,8 +271,8 @@ bool cw_water_set_river(cw_node water, const cw_river_desc *desc) {
 }
 
 /* Rasterize in local coordinates. A 4x4 footprint softens changes as a
- * hull crosses cell edges. Keep the strongest cell contribution so repeated
- * submissions or a different entity iteration order cannot change the result. */
+ * hull crosses cell edges. Combine hulls at each sample before averaging.
+ * Only cells inside hull bounds need a 16-float buffer. Slot zero is empty. */
 bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obs, int count) {
   water3d *d = cw__water_data(water);
   if (!d || !d->river || count < 0 || (count && !obs)) return false;
@@ -277,9 +280,10 @@ bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obs, int c
   int cells = r->nx*r->nz;
   if (!r->pending) {
     if (!count) return true;
-    r->pending = cw_alloc((size_t)cells*sizeof(float), CW_MEM_RENDER);
+    r->pending = cw_alloc((size_t)cells*sizeof *r->pending, CW_MEM_RENDER);
   }
-  memset(r->pending, 0, (size_t)cells*sizeof(float));
+  memset(r->pending, 0, (size_t)cells*sizeof *r->pending);
+  int used = 0;
   for (int i = 0; i < count; i++) {
     const cw_river_obstacle *o = obs+i;
     if (!isfinite(o->x) || !isfinite(o->z) || !isfinite(o->yaw) ||
@@ -297,27 +301,40 @@ bool cw_water_river_obstacles(cw_node water, const cw_river_obstacle *obs, int c
     for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
       int at = z*r->nx+x;
       if (!r->cells[at].h) continue;
-      int hits = 0;
+      if (!r->pending[at].slot) {
+        if (used == r->capacity) {
+          r->capacity = CW_MIN(cells, used ? 2*used : 32);
+          r->samples = cw_realloc(r->samples, (size_t)r->capacity*sizeof *r->samples, CW_MEM_RENDER);
+        }
+        memset(r->samples[used], 0, sizeof *r->samples);
+        r->pending[at].slot = ++used;
+      }
+      float *samples = r->samples[r->pending[at].slot-1];
       for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) {
         float dx = (x + (a+0.5f)*0.25f - r->nx*0.5f)*r->dx - o->x;
         float dz = (z + (b+0.5f)*0.25f - r->nz*0.5f)*r->dz - o->z;
         float u = (cs*dx - sn*dz)/o->half_x, v = (sn*dx + cs*dz)/o->half_z;
-        hits += u*u + v*v <= 1;
+        if (u*u + v*v <= 1) samples[b*4+a] = fmaxf(samples[b*4+a], o->blockage);
       }
-      r->pending[at] = fmaxf(r->pending[at], o->blockage*(hits/16.0f));
     }
   }
   bool changed = false;
   for (int j = 0; j < r->nz; j++) {
     bool open = false;
     for (int i = j*r->nx; i < (j+1)*r->nx; i++) {
-      changed |= r->pending[i] != r->cells[i].blocked;
-      if (r->pending[i] < 1 && r->cells[i].h) open = true;
+      if (r->pending[i].slot) {
+        const float *samples = r->samples[r->pending[i].slot-1];
+        double sum = 0;
+        for (int k = 0; k < 16; k++) sum += samples[k];
+        r->pending[i].blocked = (float)(sum/16);
+      }
+      changed |= r->pending[i].blocked != r->cells[i].blocked;
+      if (r->pending[i].blocked < 1 && r->cells[i].h) open = true;
     }
     if (!open) return false;
   }
   if (changed) {
-    for (int i = 0; i < cells; i++) r->cells[i].blocked = r->pending[i];
+    for (int i = 0; i < cells; i++) r->cells[i].blocked = r->pending[i].blocked;
     route(r);
     budget(r);
   }

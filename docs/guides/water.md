@@ -435,6 +435,10 @@ cw_river_obstacle hulls[] = {
 bool accepted = cw_water_river_obstacles(water, hulls, 1);
 ```
 
-Positions and ellipse half axes are **local** metres. Yaw is radians about +Y. Blockage is the fraction of the column displaced under the ellipse. The solver samples each footprint at 16 points per cell and takes the maximum cell contribution across overlapping objects, independent of order. A fully blocked cell carries no current or sediment. Its inventory stays in place until the cell reopens. A partly blocked cell still reports depth to the bed, with `blockage` reported separately.
+Positions and ellipse half axes are **local** metres. Yaw is radians about +Y. Blockage is the fraction of the column displaced under the ellipse. The solver tests a 4 × 4 grid of points in each cell. At each point it takes the largest blockage among the hulls covering that point, then averages the 16 results.
+
+For example, a log that fully blocks the left eight points and a hull that displaces half the water at the right eight points block 75% of the cell together. If the hull moves directly over the log, the combined blockage drops to 50%. Reordering or duplicating the obstacles leaves the current unchanged. Changing the wave mask also preserves the active obstacles.
+
+A fully blocked cell carries no current or sediment. Its inventory stays in place until the cell reopens. A partly blocked cell still reports depth to the bed, with `blockage` reported separately.
 
 A snapshot closing an entire cross-section is rejected and the previous field remains active. Pass `NULL, 0` to clear all obstacles. The solver redirects a prescribed discharge and can create a reverse current downstream. A closed dam, buoyancy force on the obstacle and impact splashes require separate handling.
