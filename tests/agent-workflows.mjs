@@ -223,6 +223,16 @@ const coast={};
 for (const [i,speed] of [5,10.25,9,10.25].entries()) threshold.observe(coast,{frame:i+1,state:{speed}});
 assert.equal(coast.partial.row.frame,2);
 assert.equal(threshold.describe(coast.partial).unmet[0].gap,1.75);
+// Numeric distances only compare compatible units. Holding a condition
+// beyond its threshold should never count as moving away from it.
+assert.equal(threshold.gap(0,{speed:19}),0);
+const bounds=[{field:'x',atLeast:3},{field:'x',atMost:7}];
+const range=all=>searchGoal({sequence:[{all}]},1);
+assert.deepEqual([1,3,5,7,10].map(x=>range(bounds).gap(0,{x})),[2,0,0,0,3]);
+assert.equal(range([{field:'x',equals:3}]).gap(0,{x:5}),2);
+for (const extra of [{field:'x',atMost:1},{field:'x',differs:4},{field:'y',atLeast:5}])
+  assert.equal(range([...bounds,extra]).gap(0,{x:2,y:1}),undefined);
+
 const objective=searchGoal({sequence:[stage,{all:[high]}]},2);
 const before={};
 const step=(r,frame,x=1,ready=1)=>objective.observe(r,{frame,state:{x,ready}});
@@ -239,6 +249,20 @@ step(before,4,2);
 step(before,5);
 step(before,6);
 assert.deepEqual(before.milestones,[6]);
+// With only four trials the initial idle route cannot consume the
+// second expansion. A deliberate negative reward reverses this decision.
+const jumps={rewards:{},...JSON.parse(readFileSync('tests/explore/two-jumps.json'))};
+const twice=search('two-jumps',jumps,0);
+assert.deepEqual(twice.attempts.map(a=>a.route),[[0],[1],[1,0],[1,1]]);
+assert.deepEqual(twice.attempts.map(a=>a.goalGap),[2,1,1,undefined]);
+assert.deepEqual(twice.success.milestones,[140]);
+run(0,'tools/cw.mjs','replay',out+'/two-jumps/replay');
+const miss=search('penalize-jump',{...jumps,rewards:{'player.jumps':-1}},1);
+assert.deepEqual(miss.attempts.map(a=>a.route),[[0],[1],[0,0],[0,1]]);
+assert.equal(miss.partial.frame,90);
+assert.equal(miss.partial.progress.unmet[0].gap,1);
+if (process.platform==='linux')
+  assert.deepEqual(search('two-jumps-fast',jumps,0,'--timeline').attempts,twice.attempts);
 const landing={rewards:{},...JSON.parse(readFileSync('tests/explore/landing.json'))};
 const landed=search('landing',landing,0);
 assert.deepEqual(landed.success.milestones,[90,121]);

@@ -1580,7 +1580,9 @@ a deliberately impossible final tick in the second case. The module
 retest must reproduce that failure and match both traces frame for frame.
 The two ordered goals in `cruise.json` and `jewels-combo.json`
 check sustained speed after a slow start and a score that holds for four
-frames with no illegal swaps.
+frames with no illegal swaps. The speed test allows three attempts
+without a custom reward. It checks that the planner extends the faster
+route and reaches 20 consecutive frames at or above 12 on frame 161.
 
 For an additional generated-world check, place `cartwheel-examples-4`
 beside the four repositories before configuring the campaign build.

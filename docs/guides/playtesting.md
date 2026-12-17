@@ -870,7 +870,8 @@ scalar distance to a destination useful for the current objective.
 
 The search ranks completed stages and consecutive matching frames first.
 It then prefers smaller nonnegative distances at the end of an action,
-followed by new coverage, reward score and shorter routes. Negative values
+followed by new coverage, reward score, a smaller numeric goal gap and
+shorter routes. Negative navigation distances
 rank behind available paths but stay eligible in case a later input opens
 a passage. Inspect `attempts[].distance` in `report.json`. Only the goal
 can establish success. To compare, remove `navigation` from a copy of the
@@ -976,6 +977,35 @@ and run `./cw replay out/landing/partial` to reproduce the progress.
 The search still fails. A violation, no evidence of progress or only
 terminal routes may leave no partial recording.
 
+### Guide a search with a numeric target
+
+A stage can guide the next input even when no route has completed it yet.
+For example, run the platformer with enough budget to try both actions
+and extend just one of them.
+
+```sh
+./cw explore tests/explore/two-jumps.json --out out/two-jumps
+./cw replay out/two-jumps/replay
+```
+
+The stage requires two to three jumps. Waiting leaves the counter at zero
+and jumping raises it to one. The gaps are two and one respectively, so
+the planner extends the jump route first. It finds the second jump on
+attempt four, at frame 140.
+
+Inspect `attempts[].goalGap` in `report.json`. The gap measures the
+distance from the field at the **end of the action** to the next stage's
+allowed range. Inside the range the gap is zero, even when the player
+needs to hold that value for more frames. The planner uses this value to
+break ties after stage count, streak, navigation, coverage and rewards,
+before comparing route lengths. A better value earlier in the action
+can still be saved for replay if the search misses.
+
+This applies to `equals`, `atLeast` and `atMost` conditions on a single
+field in a sequence stage. The report omits the gap for completed
+sequences, conflicting bounds, `differs` or mixed fields. For those
+stages you can supply a navigation field or explicit rewards.
+
 ### Inspect a missed stage
 
 `partial.progress` describes the next stage at the saved frame. In the
@@ -996,8 +1026,8 @@ The search compares every frame from the start of gameplay, including
 frames between actions. It prefers more completed stages, then a longer
 unbroken streak. For equal progress it uses the smallest nonnegative
 stage distance (falling back to `navigation.distance` when the stage
-omits a field), then more matching conditions. For a single numeric
-condition it also compares the gap. The earliest frame wins a tie.
+omits a field), then more matching conditions. For a numeric target or range on one
+field it also compares the gap. The earliest frame wins a tie.
 `distanceField` and `distance` name the navigation measurement when
 configured. A negative value means that the path was unavailable.
 

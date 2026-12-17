@@ -26,7 +26,14 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout',
       const exit=attempts.findIndex(a=>a.quit===60);
       assert(exit>=0 && exit<attempts.length-1,'Expected another branch after Quit');
     }
-    if (game==='cruise') assert.deepEqual(success.milestones,[10,161]);
+    if (game==='cruise') {
+      assert.deepEqual(success.milestones,[10,161]);
+      assert.deepEqual(attempts.map(a=>a.route),[[0],[1],[1,0]]);
+      assert.equal(attempts[0].goalGap,12);
+      assert.equal(attempts[1].goalGap,12-attempts[1].state['tux.speed']);
+      assert(attempts[1].goalGap>0 && attempts[1].goalGap<1);
+      assert.equal(attempts[2].goalGap,undefined);
+    }
     if (game==='jewels-combo') assert.deepEqual(success.milestones,[21,236]);
     const recording=join(out,success.recording);
     const replay=run('replay',recording);

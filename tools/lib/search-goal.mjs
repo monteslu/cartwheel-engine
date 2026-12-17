@@ -9,6 +9,18 @@ function condition(c) {
     op && Number.isFinite(c[op]),'Expected a goal field and one numeric '+predicates.join(', '));
   return state=>operators[op](state[c.field],c[op]);
 }
+// A range has a common unit and a meaningful distance on either side.
+// No ordering is implied for exclusions, conflicting bounds or unrelated fields.
+function interval(all) {
+  const field=all[0].field;
+  let low=-Infinity,high=Infinity;
+  for (const c of all) {
+    if (c.field!==field || Object.hasOwn(c,'differs')) return;
+    low=Math.max(low,c.atLeast??c.equals??-Infinity);
+    high=Math.min(high,c.atMost??c.equals??Infinity);
+  }
+  if (low<=high) return state=>Math.max(0,low-state[field],state[field]-high);
+}
 // Compare progress within a single stage. Distances to two different
 // destinations have no common scale. Negative distances mean no route.
 export function further(a,b) {
@@ -57,10 +69,7 @@ export function searchGoal(goal,start,navigation) {
       (stage.frames===undefined || Number.isSafeInteger(stage.frames) && stage.frames>0 && stage.frames<=2147483647),
       'Expected a nonempty all list, optional positive frames and optional distance field');
     const tests=stage.all.map(condition);
-    const [only]=stage.all;
-    const target=tests.length===1 ? only.atLeast??only.atMost??only.equals : undefined;
-    return {frames:stage.frames??1,tests,distance:stage.distance??navigation?.distance,
-      gap:target===undefined ? undefined : state=>Math.abs(state[only.field]-target)};
+    return {frames:stage.frames??1,tests,distance:stage.distance??navigation?.distance,gap:interval(stage.all)};
   });
   function count(stage,state) {
     let matched=0;
@@ -71,6 +80,7 @@ export function searchGoal(goal,start,navigation) {
     fields:goal.sequence.flatMap(s=>s.all.map(c=>c.field).concat(s.distance??[])),
     // A branch may advance several stages before the next action boundary.
     distanceField:completed=>stages[completed]?.distance,
+    gap:(completed,state)=>stages[completed]?.gap?.(state),
     observe(result,row) {
       if (row.frame<start) return;
       const done=result.milestones??[];
@@ -90,8 +100,6 @@ export function searchGoal(goal,start,navigation) {
       const stage=stages[milestones.length];
       const distance=stage.distance===undefined?undefined:row.state[stage.distance];
       if (stage!==current) matched=count(stage,row.state);
-      // A single threshold has a meaningful gap. Never add quantities
-      // with unrelated units just to break a tie between conjunctions.
       const gap=stage.gap?.(row.state);
       if (!milestones.length && !matched && !(distance>=0) && gap===undefined) return;
       const partial={row,milestones,streak:result.streak,matched,distance,gap};

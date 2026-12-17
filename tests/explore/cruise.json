@@ -5,6 +5,6 @@
     {"all":[{"field":"tux.speed","atMost":10}]},
     {"frames":20,"all":[{"field":"tux.speed","atLeast":12}]}
   ]},
-  "rewards":{"race.time":1},
+  "budget":3,
   "actions":[{"buttons":["left"],"frames":120},{"buttons":["south"],"frames":120}]
 }

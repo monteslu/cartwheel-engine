@@ -88,6 +88,9 @@ with `./cw actions` and `./cw explore`. Add `--by-control` to exploration to
 simplify successful routes and recorded violations. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage.
+[Search by numeric target](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)
+with `./cw explore tests/explore/two-jumps.json`. The planner uses the
+distance to the target range to break ties between routes.
 [Inspect a missed stage](docs/guides/playtesting.md#inspect-a-missed-stage)
 to see unmet conditions, remaining frames and the closest observed approach.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.

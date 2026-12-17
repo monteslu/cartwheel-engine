@@ -228,10 +228,14 @@ async function runSearch(plan,target,out,context) {
         const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, objective.score(last.state));
         // Negative distances mark missing paths. Keep these candidates in
         // the queue because future inputs may open a door or move a platform.
-        const distanceField=objective.distanceField?.(result.milestones?.length??0)??navigation?.distance;
+        const stages=result.milestones?.length??0;
+        // Continue from the actual branch end. The best earlier frame
+        // may have been followed by a reset or an overshoot.
+        const goalGap=objective.gap?.(stages,last.state);
+        const distanceField=objective.distanceField?.(stages)??navigation?.distance;
         const distance=distanceField ? last.state[distanceField] : undefined;
         const cost=distance<0 ? Infinity : distance??0;
-        attempts.push({ route: next, distanceField, distance, frames, quit:result.quit, score, state: last.state,
+        attempts.push({ route: next, distanceField, distance, goalGap, frames, quit:result.quit, score, state: last.state,
           failure:failure?.frame, hit:hit?.frame, milestones:result.milestones, streak:result.streak, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
@@ -241,12 +245,13 @@ async function runSearch(plan,target,out,context) {
           if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit, milestones:result.milestones };
           if (plan.sweep!==true) break;
         }
-        if (!result.quit && next.length < depth) queue.push({ route: next, cost, score, stages:result.milestones?.length??0, streak:result.streak??0,
+        if (!result.quit && next.length < depth) queue.push({ route: next, cost, score, stages, goalGap, streak:result.streak??0,
           novelty:(sample.newStates??0)+(sample.newTransitions??0) });
       }
       tracker.expanded(route,children);
       queue.sort((a,b) => b.stages-a.stages || b.streak-a.streak ||
-        (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score || a.route.length-b.route.length);
+        (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score ||
+        (a.goalGap??0)-(b.goalGap??0) || a.route.length-b.route.length);
     }
     let recoveryReport;
     if (recovery) {

@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Numeric sequence goals](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)
+  guide `cw explore` without custom rewards. The planner uses the gap at
+  each action boundary to break ties. Check `attempts[].goalGap` for the
+  distance to the next target or range.
+
 - [Missed stages](docs/guides/playtesting.md#inspect-a-missed-stage)
   in `cw explore` now report unmet conditions, numeric gaps and remaining
   frames. Replays capture the closest observed approach between actions
