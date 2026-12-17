@@ -1,0 +1,26 @@
+{
+  "app": "tiles2d",
+  "env": {"TILES2D_SCENE": "room"},
+  "start": 310,
+  "depth": 24,
+  "budget": 160,
+  "goal": {"sequence": [
+    {"distance": "nav.post_distance", "all": [
+      {"field": "nav.post_distance", "atLeast": 0},
+      {"field": "nav.post_distance", "atMost": 50}
+    ]},
+    {"distance": "nav.west_distance", "all": [
+      {"field": "nav.west_distance", "atLeast": 0},
+      {"field": "nav.west_distance", "atMost": 50}
+    ]}
+  ]},
+  "actions": [
+    {"buttons": ["right"], "frames": 40},
+    {"buttons": ["up"], "frames": 40},
+    {"buttons": ["down"], "frames": 40},
+    {"buttons": ["right", "down"], "frames": 40},
+    {"buttons": ["left"], "frames": 40},
+    {"buttons": ["left", "down"], "frames": 40},
+    {"buttons": ["right", "up"], "frames": 40}
+  ]
+}

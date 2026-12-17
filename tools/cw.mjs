@@ -101,7 +101,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},

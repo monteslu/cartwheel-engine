@@ -57,6 +57,24 @@ if (process.platform==='linux') {
   const fast=search('door-fast',{...door,rewards:{}},0,'--timeline');
   assert.deepEqual(fast.attempts,crossing.attempts);
   assert.deepEqual(fast.success,crossing.success);
+  // The second patrol post is behind the player. Keeping the east-post
+  // heuristic after the turn spends the remaining budget in the east.
+  const tour=JSON.parse(readFileSync('tests/explore/round-trip.json'));
+  const trip=search('tour',{...tour,rewards:{}},0,'--timeline');
+  assert.equal(trip.success.milestones.length,2);
+  assert(trip.success.milestones[0]<trip.success.milestones[1]);
+  assert(trip.success.trials<=trip.success.events+1);
+  assert(trip.success.events+1<trip.success.originalEvents);
+  for (const a of trip.attempts) {
+    if (a.hit) continue;
+    const key=a.milestones?.length?'nav.west_distance':'nav.post_distance';
+    assert.equal(a.distanceField,key);
+    assert.equal(a.distance,a.state[key]);
+  }
+  run(0,'tools/cw.mjs','replay',out+'/tour/replay');
+  delete tour.goal.sequence[1].distance;
+  const missed=search('tour-fixed',{...tour,rewards:{},navigation:{distance:'nav.post_distance'}},1,'--timeline');
+  assert.deepEqual(missed.partial.milestones,trip.success.milestones.slice(0,1));
 }
 // Start swaps out the room and marks its path unavailable. Rank a real
 // path first, then still try the missing path when no other branch remains.
@@ -170,6 +188,7 @@ assert.deepEqual(named.success,ok.success);
 const high={field:'x',atLeast:1},low={field:'x',atMost:1},ready={field:'ready',differs:0};
 const stage={all:[high,low,ready],frames:2};
 for (const goal of [{sequence:[]},{sequence:[{}]},{sequence:[{all:[]}]},
+  {sequence:[{...stage,distance:3}]},{sequence:[{...stage,distance:'not a field'}]},
   {sequence:[{...stage,frames:0}]},{sequence:[{...stage,frame:2}]},
   {sequence:[stage],...high},{...high,equals:1},{field:'x',atMost:'3'}])
   assert.throws(()=>searchGoal(goal,1));
@@ -246,6 +265,8 @@ if (process.platform==='linux') {
     '--dev','--out',out+'/partial-module').stdout);
   assert.equal(incompleteModule.code,'GOAL_NOT_REACHED');
   assert.deepEqual(incompleteModule.partial,partial.partial);
+  assert.equal(incompleteModule.next.argv[0],'inspect');
+  assert.equal(JSON.parse(run(0,'tools/cw.mjs',...incompleteModule.next.argv).stdout).frame,partial.partial.frame);
   const recorded=JSON.parse(run(0,'tools/cw.mjs','replay',out+'/partial-module/partial').stdout);
   assert.equal(recorded.mode,'module');
   assert(recorded.comparison.match);
@@ -478,6 +499,11 @@ for (const [name,status,code] of [['named',0],['budget',1,'GOAL_NOT_REACHED'],['
   const response=JSON.parse(command.stdout);
   assert.equal(response.code,code);
   assert.equal(response.ok,!status);
+  if (response.failure || response.nearest) {
+    const point=response.failure??response.nearest;
+    assert.equal(response.next.argv[0],'inspect');
+    assert.equal(JSON.parse(run(0,'tools/cw.mjs',...response.next.argv).stdout).frame,point.frame);
+  }
   const expected=JSON.parse(readFileSync(out+'/'+name+'/report.json'));
   const actual=JSON.parse(readFileSync(response.report));
   assert.deepEqual(actual.attempts,expected.attempts);

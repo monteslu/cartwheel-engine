@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Guide each search stage](docs/guides/playtesting.md#change-the-destination-after-each-stage)
+  with its own navigation field. The `tiles2d` example visits both patrol
+  posts after a door closes. Search tries removing repeated inputs together
+  and verifies the result. Failed searches can suggest the recorded frame
+  to inspect.
+
 - [Grade collision repairs](docs/guides/testing.md#grade-a-collision-repair)
   in matched Cartwheel Engine and Godot projects. The benchmark scorer
   now checks ten saved collision traces for each accepted repair.

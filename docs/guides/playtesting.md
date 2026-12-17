@@ -830,6 +830,42 @@ a passage. Inspect `attempts[].distance` in `report.json`. Only the goal
 can establish success. To compare, remove `navigation` from a copy of the
 plan and run with the same budget and a fresh output directory.
 
+## Change the destination after each stage
+
+In `tests/explore/round-trip.json`, the player heads east after the upper
+door closes and then returns to the west patrol post. Build `tiles2d` as
+above and try the route.
+
+```sh
+./cw explore tests/explore/round-trip.json --out out/tour
+./cw replay out/tour/replay
+```
+
+Each member of `goal.sequence` can name a `distance` field. For example,
+a game with a key and a locked gate might use the following goal.
+
+```json
+{
+  "sequence": [
+    {"distance":"nav.key", "all":[{"field":"inventory.key","equals":1}]},
+    {"distance":"nav.gate", "all":[{"field":"gate.open","equals":1}]}
+  ]
+}
+```
+
+At the end of an action the planner uses the first unfinished stage's
+distance. A stage without one falls back to `navigation.distance` if set.
+Publish every field throughout the run and use a negative value for an
+unavailable path. If a goal tests distance directly, check both bounds
+to exclude missing paths. The patrol example requires 0 through 50.
+
+Compare `attempts[].distanceField` and `distance` in the report with
+`success.milestones`. On a missed goal with a partial or nearest recording,
+pass `next.argv` to the CLI to inspect the saved frame. When reducing a
+route, the planner tries removing repeated inputs together before testing
+individual deletions. It replays each proposed change to check the outcome
+and milestone frames.
+
 ## Replay the closest observed value
 
 If a numeric goal using `equals`, `atLeast` or `atMost` falls short,

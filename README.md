@@ -91,6 +91,8 @@ its own game process. The saved replay checks each stage.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.
 [Guide a search around a closed door](docs/guides/playtesting.md#guide-search-around-a-closed-door) with a navigation distance.
+[Plan the return trip](docs/guides/playtesting.md#change-the-destination-after-each-stage)
+with a different path distance for each stage and replay both arrivals.
 For a missed numeric target, [replay the closest observed value](docs/guides/playtesting.md#replay-the-closest-observed-value).
 On Linux, combine `--dev --timeline` to search with the gameplay module and
 reuse checkpoints. [Verify the route in the standalone game](docs/guides/playtesting.md#search-after-a-gameplay-edit)

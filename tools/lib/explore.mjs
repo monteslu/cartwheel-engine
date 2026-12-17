@@ -228,9 +228,10 @@ async function runSearch(plan,target,out,context) {
         const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, objective.score(last.state));
         // Negative distances mark missing paths. Keep these candidates in
         // the queue because future inputs may open a door or move a platform.
-        const distance=navigation ? last.state[navigation.distance] : undefined;
+        const distanceField=objective.distanceField?.(result.milestones?.length??0)??navigation?.distance;
+        const distance=distanceField ? last.state[distanceField] : undefined;
         const cost=distance<0 ? Infinity : distance??0;
-        attempts.push({ route: next, distance, frames, quit:result.quit, score, state: last.state,
+        attempts.push({ route: next, distanceField, distance, frames, quit:result.quit, score, state: last.state,
           failure:failure?.frame, hit:hit?.frame, milestones:result.milestones, streak:result.streak, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
@@ -290,11 +291,21 @@ async function runSearch(plan,target,out,context) {
       const { row } = candidate;
       let input = candidate.input.filter(e => e.frame <= row.frame);
       let trials = 0;
+      async function preserves(fewer) {
+        const run=await play(fewer,row.frame);
+        trials++;
+        return isDeepStrictEqual(run[key],row) && (key==='failure' ||
+          (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones)));
+      }
+      // Search often repeats the same held input for several actions.
+      // Try dropping duplicates together, but verify even seemingly
+      // redundant events (a wheel delta, for example, can be a pulse).
+      const compact=input.filter((event,i)=>i<=setup.length ||
+        !isDeepStrictEqual(event,{...input[i-1],frame:event.frame}));
+      if (compact.length+1<input.length && await preserves(compact)) input=compact;
       for (let i = setup.length; i < input.length && trials < budget; ) {
         const fewer = input.filter((_,j) => j !== i);
-        const run = await play(fewer, row.frame);
-        trials++;
-        if (isDeepStrictEqual(run[key], row) && (key === 'failure' || (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones)))) {
+        if (await preserves(fewer)) {
           input = fewer;
           i = setup.length;
         } else i++;

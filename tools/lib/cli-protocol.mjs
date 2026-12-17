@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 // Shared stdout contract. Command payloads may add fields to this envelope.
 export const version=1;
 const categories=['usage','missing','conflict','build','gameplay','integrity','budget','unsupported','invalid','execution'];
@@ -29,6 +31,7 @@ function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
   if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
+  if (['GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
   if (['ASSERTION_FAILED','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
   if (['ARTIFACT_CHANGED','BINARY_CHANGED'].includes(code)) return 'integrity';
@@ -44,6 +47,14 @@ function suggestion(result,error) {
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
+  if (result.command==='explore' && result.dir) {
+    if (result.code==='GENERATION_FAILED') return {action:'inspect',field:'generation'};
+    if (result.code==='SEED_SEARCH_FAILED') return {action:'inspect',field:'firstFailure'};
+    if (result.code.startsWith('RECOVERY_')) return {action:'inspect',field:'recovery'};
+    const point=result.failure??result.partial??result.nearest;
+    if (point?.recording && point.frame)
+      return {action:'run',argv:['inspect',join(result.dir,point.recording),String(point.frame)]};
+  }
   if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])
     return {action:'run',argv:['diagnose',result.dir,'--offline']};
   if (result.category==='missing' && result.path) return {action:'inspect',field:'path'};

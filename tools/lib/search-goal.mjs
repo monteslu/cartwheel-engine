@@ -46,14 +46,17 @@ export function searchGoal(goal,start) {
   check(Object.keys(goal).length===1 && Array.isArray(goal.sequence) && goal.sequence.length>0,
     'Expected a nonempty goal sequence');
   const stages=goal.sequence.map(stage=>{
-    check(object(stage) && Object.keys(stage).every(k=>k==='frames'||k==='all') &&
+    check(object(stage) && Object.keys(stage).every(k=>k==='frames'||k==='all'||k==='distance') &&
+      (stage.distance===undefined || typeof stage.distance==='string' && /^[\w.-]+$/.test(stage.distance)) &&
       Array.isArray(stage.all) && stage.all.length>0 &&
       (stage.frames===undefined || Number.isSafeInteger(stage.frames) && stage.frames>0 && stage.frames<=2147483647),
-      'Each goal stage needs a nonempty all list and optional positive frame count');
-    return {frames:stage.frames??1,tests:stage.all.map(condition)};
+      'Expected a nonempty all list, optional positive frames and optional distance field');
+    return {frames:stage.frames??1,tests:stage.all.map(condition),distance:stage.distance};
   });
   return {
-    fields:goal.sequence.flatMap(s=>s.all.map(c=>c.field)),
+    fields:goal.sequence.flatMap(s=>s.all.map(c=>c.field).concat(s.distance??[])),
+    // A branch may advance several stages before the next action boundary.
+    distanceField:completed=>stages[completed]?.distance,
     observe(result,row) {
       if (row.frame<start) return;
       const done=result.milestones??[];
