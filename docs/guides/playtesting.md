@@ -154,7 +154,7 @@ the same inputs with another seed, and the game without player input.
 ```sh
 ./cw dev cw.json --cases cases.json --jobs 3 --out out/check-edit
 ./cw replay out/check-edit/case-0
-./cw verify out/check-edit/case-1
+./cw verify out/check-edit --jobs 3 --out out/verified-edit
 ```
 
 In an open `--stdio` session, send the same batch inline.
@@ -177,6 +177,15 @@ finish. A gameplay failure leaves other cases running. The reply and
 and the individual `failure` or error details. The zero-based case directory
 holds the trace for inspection or replay. `compilation.ms` covers the shared
 build and `elapsedMs` covers the batch of replays.
+
+Give the whole batch directory to `cw verify` to build the standalone
+executable once and compare all recorded fields on every frame. Use
+`--jobs` to run 1–32 checks at a time (default one). The verifier checks
+the source recordings and their hashes before building. A case without a
+complete recording needs another `cw dev` run. A difference produces
+`DIVERGED` and per-case `comparison` details. If the standalone build
+reproduces a failed assertion exactly, the comparison matches and the
+command still reports `ASSERTION_FAILED`.
 
 Standalone projects use an unoptimized gameplay module with the normal
 engine build. In-tree games use their existing hot module and require

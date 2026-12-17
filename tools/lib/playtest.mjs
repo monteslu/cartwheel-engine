@@ -1,5 +1,5 @@
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -151,6 +151,15 @@ export function trimPlan(p,frame) {
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
+// An asynchronous child lets independent batch cases share a bounded pool.
+export function simulationProcess(command,args,env,timeout) {
+  return new Promise(done=>{
+    const child=execFile(command,args,{env,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:8<<20},
+      (error,stdout,stderr)=>done({status:error ? 1 : 0,error,stdout,stderr}));
+    child.stdin?.end();
+  });
+}
+
 export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
   const start=performance.now();
   const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
@@ -163,11 +172,11 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
-  const r = dev ? await dev.runModule(p,files,env,file) : spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
+  const r = dev ? await dev.runModule(p,files,env,file) : await simulationProcess(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
     '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
     ...(p.commands?['--log',file('native.log')]:[]),
     '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
-    {env,encoding:'utf8',maxBuffer:8*1024*1024});
+    env);
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
   let controls;

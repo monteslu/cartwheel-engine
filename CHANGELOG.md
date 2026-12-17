@@ -8,6 +8,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw verify BATCH_DIR --jobs N` checks a complete dev batch against one
+  standalone build. Each case reports the first frame and fields that
+  diverged, including differences that still satisfy all assertions.
+
 - Optional `cw dev --tcc` for standalone Linux x64 C projects. Gameplay
   modules use TinyCC and the system linker. Replay selects the recorded
   module and `cw verify` checks it against the regular executable. The

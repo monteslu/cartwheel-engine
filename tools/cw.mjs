@@ -51,7 +51,8 @@ async function main() {
     'Use --trials 1..64 with explain','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
-  check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || values.jobs===undefined)),'Use --jobs with balance, simulate or dev --cases FILE','USAGE');
+  const batchCheck=command==='verify' && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
+  check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify BATCH or dev --cases FILE','USAGE');
   check(command==='capture' || (!values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') return {
     commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
@@ -62,7 +63,7 @@ async function main() {
     optimize:{usage:'--against BUILD [--limits FILE]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
-    verify:{usage:'RUN | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
+    verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
     assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]'},
@@ -79,6 +80,10 @@ async function main() {
   if (packageCheck) {
     check(!values.out,'Package verification writes no artifacts','USAGE');
     return await (await import('./lib/project.mjs')).verifyPackages(source,values.against);
+  }
+  if (batchCheck) {
+    dir=artifact(values.out);
+    return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1));
   }
   if (command==='package') {
     dir=artifact(values.out);

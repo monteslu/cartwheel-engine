@@ -3,12 +3,13 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { createInterface } from 'node:readline';
 import { dirname, resolve, join } from 'node:path';
 import { withBuildLock } from './build-lock.mjs';
 import { configureProject, onPath } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
-import { check, loadPlan, parsePlan, read, record, root } from './playtest.mjs';
+import { build, check, loadPlan, openRun, parsePlan, read, record, root, simulationProcess } from './playtest.mjs';
 import { readProject } from '../cwexport/util.mjs';
 import { nativeInput } from './input-script.mjs';
 
@@ -46,11 +47,7 @@ export async function runModule(p,files,env,file) {
     SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'dummy'});
   if (files.pak) env.CW_PAK=files.pak;
   if (files.assets) env.CW_ASSETS=files.assets;
-  const result=await new Promise(done=>{
-    const child=execFile(files.host,[files.game],{env,encoding:'utf8',timeout:120000,killSignal:'SIGKILL',maxBuffer:8<<20},
-      (error,stdout,stderr)=>done({status:error ? 1 : 0,error,stdout,stderr}));
-    child.stdin?.end();
-  });
+  const result=await simulationProcess(files.host,[files.game],env,120000);
   if (result.status===0) {
     const lines=result.stdout.split('\n').filter(l=>l.startsWith('{'));
     check(lines.length,'Missing decision history','TRACE_FAILED');
@@ -73,7 +70,31 @@ export function scenarios(source,cases,jobs=1) {
   return {plans,jobs:Math.min(jobs,plans.length)};
 }
 
-async function runCases({plans,jobs},dir,compilation,tcc) {
+// Read cases by index under the supplied directory. A copied batch may
+// contain obsolete absolute paths in its reports.
+export async function verifyBatch(source,dir,jobs) {
+  check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32,'Use 1..32 workers','USAGE');
+  const batch=read(join(source,'batch.json'));
+  check(batch.version===1 && Array.isArray(batch.results) && batch.count===batch.results.length &&
+    batch.count>=1 && batch.count<=256,'Expected a cw dev batch','INVALID_BATCH');
+  let first;
+  const references=batch.results.map((entry,index)=>{
+    check(entry?.index===index && entry.mode==='module' && entry.binary && entry.hashes,
+      'Missing module recording at case '+index,'INVALID_BATCH',{index});
+    const run=openRun(join(source,'case-'+index));
+    first ??= run;
+    check(run.report.mode==='module' && isDeepStrictEqual(entry.hashes,run.report.hashes) &&
+      entry.binary===run.report.binary && entry.binary===first.report.binary &&
+      ['app','project','build','exe'].every(k=>first.plan[k]===run.plan[k]),
+      'Inconsistent recording at case '+index,'ARTIFACT_CHANGED',{index});
+    return run;
+  });
+  const compilation=build(first.plan,dir);
+  const cases={plans:references.map(r=>r.plan),jobs:Math.min(jobs,batch.count),references};
+  return withBuildLock(first.plan.build,()=>runCases(cases,dir,compilation),console.error);
+}
+
+async function runCases({plans,jobs,references},dir,compilation,tcc) {
   const start=performance.now(), results=new Array(plans.length);
   let next=0;
   async function lane() {
@@ -81,20 +102,28 @@ async function runCases({plans,jobs},dir,compilation,tcc) {
       const index=next++, path=join(dir,'case-'+index);
       try {
         mkdirSync(path);
-        const recordData=await record(plans[index],path,{module:true,tcc});
-        results[index]={index,ok:!recordData.failure,...recordData};
+        const options=references ? {reference:references[index],allowChange:true} : {module:true,tcc};
+        const recordData=await record(plans[index],path,options);
+        const match=recordData.comparison?.match!==false;
+        results[index]={index,ok:match && !recordData.failure,...recordData};
       } catch (e) {
         results[index]={index,dir:path,ok:false,code:e.code??'RUN_FAILED',message:e.message,...e.details};
       }
     }
   }
   await Promise.all(Array.from({length:jobs},lane));
+  const binary=results.find(r=>r.binary)?.binary;
+  for (const result of results) {
+    if (result.binary && result.binary!==binary)
+      Object.assign(result,{ok:false,code:'BINARY_CHANGED',message:'Build changed within the batch'});
+  }
   const failures=results.filter(r=>!r.ok);
   const summary={version:1,dir,compilation,jobs,count:results.length,failed:failures.length,
     first:failures[0],elapsedMs:performance.now()-start,report:join(dir,'batch.json'),results};
   writeFileSync(summary.report,JSON.stringify(summary,null,2)+'\n');
   const error=failures.find(r=>r.code);
   if (error) check(false,'Replay case '+error.index+' could not run','RUN_FAILED',summary);
+  check(!failures.some(r=>r.comparison?.match===false),'Standalone trace diverged','DIVERGED',summary);
   check(!failures.length,'One or more gameplay assertions failed','ASSERTION_FAILED',summary);
   return summary;
 }

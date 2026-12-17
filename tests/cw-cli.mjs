@@ -62,6 +62,10 @@ if (process.platform==='linux') {
   assert.equal(batch.first.index,1);
   assert.equal(batch.failed,1);
   assert.equal(batch.first.failure.frame,168);
+  const parity=run(false,'verify',batch.dir,'--jobs','2');
+  assert.equal(parity.code,'ASSERTION_FAILED');
+  assert.equal(parity.failed,1);
+  assert(parity.results.every(r=>r.comparison.match));
   assert.equal(batch.results[0].hashes['trace.jsonl'],good.hashes['trace.jsonl']);
   assert.deepEqual(batch.results[0].hashes,batch.results[2].hashes);
   assert.equal(run(false,'dev',sample,'--cases',cases,'--stdio').code,'USAGE');
