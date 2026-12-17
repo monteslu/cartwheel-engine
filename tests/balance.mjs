@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { snapshots } from '../tools/state-trace.mjs';
 
 mkdirSync('out',{recursive:true});
@@ -66,6 +67,34 @@ const compareArchive=code=>run(code,'balance',file,'--strict','--against',join(m
 const unchanged=compareArchive(null);
 assert(unchanged.variants.every(v=>!v.regression.first && !v.regression.changedTraces));
 const receipt=read(join(moved,'balance.json'));
+// Model a baseline with a paused tick followed by a short payout error.
+// Recompute each receipt from its trace, keeping the final outcome intact.
+assert.deepEqual(unchanged.variants[0].regression.byField,[]);
+for(const [i,seed] of pickup.seeds.entries()) {
+  const path=join(moved,'traces','0-'+seed+'.jsonl.gz');
+  const rows=gunzipSync(readFileSync(path)).toString().trim().split('\n').map(s=>JSON.parse(s));
+  rows[2].tick--;
+  for(const f of i?[10,11,12,15]:[8,9]) rows[f-1].state.score++;
+  const digest=createHash('sha256');
+  for(const row of rows) digest.update(JSON.stringify([row.frame,row.tick,row.state])+'\n');
+  receipt.groups[0].results[i].hash=digest.digest('hex');
+  writeFileSync(path,gzipSync(rows.map(row=>JSON.stringify(row)).join('\n')+'\n'));
+}
+writeFileSync(join(moved,'balance.json'),JSON.stringify(receipt));
+const {first,byField}=compareArchive('BALANCE_REGRESSION').variants[0].regression;
+assert.equal(first.frame,3);
+assert.deepEqual(first.tick,[2,3]);
+assert.deepEqual(byField.map(r=>[r.field,r.affectedSeeds,r.changedFrames,r.episodes]),
+  [['score',2,6,3],['cw.tick',2,2,2]]);
+assert.equal(byField[0].longest.seed,3);
+assert.equal(byField[0].longest.through,12);
+assert.equal(byField[1].longest.seed,2);
+for(const {field,longest} of byField) {
+  const {failure}=run('ASSERTION_FAILED','run',longest.plan);
+  assert.equal(failure.field,field);
+  assert.equal(failure.frame,longest.from);
+  assert.equal(failure.actual,longest.actual);
+}
 receipt.groups[1].results[0].won=true;
 writeFileSync(join(moved,'balance.json'),JSON.stringify(receipt));
 assert.equal(compareArchive('ARTIFACT_CHANGED').seed,2);

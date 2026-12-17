@@ -300,7 +300,7 @@ endif()
   // Seed 2 diverges first even though its lane can complete last.
   const before=readFileSync(source,'utf8');
   const spec={version:1,seeds:[1,2],seedKey:'STUDY_SEED',variants:[{
-    name:'transient',plan:{version:1,app,project:game,env,frames:8,fields:['game.x']},win:goal
+    name:'transient',plan:{version:1,app,project:game,env,frames:11,fields:['game.x','game.score']},win:goal
   }]};
   writeFileSync(study,JSON.stringify(spec));
   const archive=run('balance',study,undefined,'--traces');
@@ -308,6 +308,10 @@ endif()
     int early=atoi(getenv("STUDY_SEED"))==2 ? 598 : 596;
     if (remaining==early) x++;
     if (remaining==early-2) x--;
+    if (early==596) {
+      if (remaining==597 || remaining==595) score+=7;
+      if (remaining==596 || remaining==591) score-=7;
+    }
     remaining--;`));
   const args=['--against',archive.report,'--jobs','2'];
   const info=run('balance',study,undefined,...args);
@@ -325,6 +329,14 @@ endif()
   assert.equal(change.recoveredAt,5);
   assert.deepEqual(change.fields,{'game.x':[80,81]});
   assert.equal(run('test',change.plan,'ASSERTION_FAILED').failure.frame,3);
+  const [points,motion]=variant.regression.byField;
+  assert.deepEqual(variant.regression.byField.map(r=>[r.field,r.affectedSeeds,r.changedFrames,r.episodes]),
+    [['game.score',1,5,2],['game.x',2,4,2]]);
+  assert.equal(motion.longest.seed,1); // Same length, first seed in study order.
+  assert.deepEqual(points.longest,{seed:1,from:6,through:9,frames:4,expected:0,actual:7,plan:points.longest.plan});
+  const score=run('test',points.longest.plan,'ASSERTION_FAILED').failure;
+  assert.equal(score.frame,6);
+  assert.equal(score.field,'game.score');
   writeFileSync(source,before);
   const checked=run('retest',change.recording,undefined,'--dev',...flags);
   assert(checked.repair.fixed && checked.repair.repeat.match);

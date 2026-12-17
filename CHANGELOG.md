@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Rank changed fields across seeds](docs/guides/playtesting.md#rank-changed-fields-across-seeds)
+  in `cw balance`. Replay the longest episode for each field, including
+  changes that resolve before the final score. Fixed a false divergence
+  when a strict replay added the tick counter in a different field order.
+
 - [Isolate controls in a failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
   with `cw minimize --by-control`. Set a trial budget and replay the
   reduced plan even if the search runs out of attempts. The reducer

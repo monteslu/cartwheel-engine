@@ -49,7 +49,7 @@ async function play(p,variant,{archive,baseline,old}) {
         const original=await evaluate(baseline,p,variant);
         check(Object.keys(original).every(k=>isDeepStrictEqual(original[k],old[k])),
           'Result or trace changed');
-        if (result.hash!==old.hash) result.difference=await difference(baseline,file);
+        if (result.hash!==old.hash) result.difference=await difference(baseline,file,p.fields);
       } catch(error) {
         check(false,'Invalid baseline trace for '+variant.name+' seed '+p.seed+': '+error.message,
           'ARTIFACT_CHANGED',{baseline,seed:p.seed,variant:variant.name});
@@ -63,13 +63,13 @@ async function play(p,variant,{archive,baseline,old}) {
 async function evaluate(file,p,variant) {
   const windows=[];
   let last,finish,failure,won=false;
-  const trace=createHash('sha256');
+  const trace=createHash('sha256'), selected=new Set(p.fields);
   for await (const row of snapshots(file)) {
     for(const k of p.fields) check(Object.hasOwn(row.state,k),'Missing '+k,'MISSING_FIELD',{frame:row.frame});
     // A replay of a tick-only divergence can add cw.tick to the fields.
-    // Hash the same selection as the original study in that case.
+    // Preserve registration order in the digest, including for old archives.
     const state=Object.keys(row.state).length===p.fields.length ? row.state :
-      Object.fromEntries(p.fields.map(k=>[k,row.state[k]]));
+      Object.fromEntries(Object.entries(row.state).filter(([k])=>selected.has(k)));
     trace.update(JSON.stringify([row.frame,row.tick,state])+'\n');
     failure??=replayFailure(row,p,windows,last?.state);
     if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
@@ -85,13 +85,29 @@ async function evaluate(file,p,variant) {
 
 // Both traces have been checked through the final frame. Report the first
 // observable change even when it resolves before the winner is decided.
-async function difference(before,after) {
+async function difference(before,after,selected) {
+  // Retain one interval per field, even if it flickers on every other frame.
+  const changes=new Map();
+  function mismatch(field,frame,expected,actual) {
+    if(!changes.has(field)) changes.set(field,{field,changedFrames:0,episodes:0});
+    const entry=changes.get(field);
+    if(entry.current?.through!==frame-1) {
+      entry.episodes++;
+      entry.current={from:frame,expected,actual};
+    }
+    entry.changedFrames++;
+    entry.current.through=frame;
+    entry.current.frames=frame-entry.current.from+1;
+    if(!entry.longest || entry.current.frames>entry.longest.frames) entry.longest=entry.current;
+  }
   const right=snapshots(after);
   let first;
   try {
     for await(const a of snapshots(before)) {
       const {value:b}=await right.next();
-      const fields=Object.keys(a.state).filter(k=>!isDeepStrictEqual(a.state[k],b.state[k]));
+      const fields=selected.filter(k=>!isDeepStrictEqual(a.state[k],b.state[k]));
+      for(const k of fields) mismatch(k,a.frame,a.state[k],b.state[k]);
+      if(a.tick!==b.tick && !fields.includes('cw.tick')) mismatch('cw.tick',a.frame,a.tick,b.tick);
       if (a.tick!==b.tick || fields.length) {
         first??={frame:a.frame,tick:[a.tick,b.tick],changedFrames:0,
           fields:Object.fromEntries(fields.map(k=>[k,[a.state[k],b.state[k]]]))};
@@ -99,7 +115,23 @@ async function difference(before,after) {
       } else if (first) first.recoveredAt??=a.frame;
     }
   } finally { await right.return(); }
+  if(first) first.byField=Array.from(changes.values(),({current,...entry})=>entry);
   return first;
+}
+
+// Merge in study order so scheduling cannot decide which seed to replay.
+function rankChanges(results) {
+  const totals=new Map();
+  for(const {seed,difference} of results) for(const change of difference?.byField??[]) {
+    const {field,episodes,changedFrames,longest}=change;
+    if(!totals.has(field)) totals.set(field,{field,affectedSeeds:0,changedFrames:0,episodes:0});
+    const entry=totals.get(field);
+    entry.affectedSeeds++;
+    entry.changedFrames+=changedFrames;
+    entry.episodes+=episodes;
+    if(!entry.longest || longest.frames>entry.longest.frames) entry.longest={seed,...longest};
+  }
+  return [...totals.values()].sort((a,b)=>b.changedFrames-a.changedFrames);
 }
 
 function comparisonKey(group) {
@@ -225,11 +257,14 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
       for(const [j,r] of results.entries()) {
         const before=previous.groups[i].results[j];
         if(baseline ? r.difference : r.hash!==before.hash) regression.changedTraces++;
-        if(r.difference && (!regression.first || r.difference.frame<regression.first.frame))
-          regression.first={seed:r.seed,...r.difference};
+        if(r.difference && (!regression.first || r.difference.frame<regression.first.frame)) {
+          const {byField,...first}=r.difference;
+          regression.first={seed:r.seed,...first};
+        }
         if(before.finished && !r.finished) regression.unfinished.push(r.seed);
         if(before.won!==r.won) regression[r.won?'gained':'lost'].push(r.seed);
       }
+      if(baseline) regression.byField=rankChanges(results);
       if(strict && regression.changedTraces)
         violations.push({name,changedTraces:regression.changedTraces});
       if(regression.lost.length || regression.unfinished.length)
@@ -260,6 +295,12 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
     const replay=parsePlan({...plan,assertions:[...assertions,...plan.assertions]},dir);
     first.plan=join(dir,'change-'+i+'.json');
     save(first.plan,replay);
+    for(const [index,{field,longest}] of regression.byField.entries()) {
+      const witness=trial(g,longest.seed);
+      const assertion={frame:longest.from,field,equals:longest.expected};
+      longest.plan=join(dir,'change-'+i+'-field-'+index+'.json');
+      save(longest.plan,parsePlan({...witness,assertions:[assertion,...witness.assertions]},dir));
+    }
     if (strict) {
       const path=artifact(join(dir,'change-'+i));
       const result=await record(replay,path);

@@ -1274,6 +1274,30 @@ retest the recording and run the full strict comparison again. The focused
 retest covers the first difference and original assertions. Only the
 full comparison checks every observed frame across all seeds.
 
+### Rank changed fields across seeds
+
+A one-frame movement error can precede a much longer scoring error.
+For a comparison against archived traces, read
+`variants[i].regression.byField`. The first entry has the most changed
+frames summed over all seeds. A frame can count toward several fields.
+The list is empty if all selected fields and ticks match.
+
+- `affectedSeeds` counts distinct trials with a difference in that field.
+- `episodes` counts continuous stretches of mismatched frames. A matching
+  frame ends an episode, even if the field diverges again later.
+- `longest` identifies the seed and inclusive frame range from `from` to
+  `through`. Equal lengths favor the first seed in study order, then the
+  earliest start. `expected` and `actual` are the values at that start.
+  Simulation tick differences appear under `cw.tick`.
+
+Run `./cw run` with the path in `longest.plan` to check the original
+value at the start of the longest episode. The plan keeps the study's
+other assertions. A mismatch should fail. Use the resulting recording
+with `cw diagnose`, then rerun the full comparison after a repair.
+Only the earliest difference per variant gets an automatic confirmation
+run under `--strict`. Inspect `groups[i].results[j].difference.byField`
+in the saved report for the breakdown on one changed seed.
+
 ## Rewind a live simulation on Linux
 
 Rebuild the native game before opening a session. A timeline keeps the

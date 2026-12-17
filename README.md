@@ -107,6 +107,8 @@ with `./cw balance`. Replay a loss from the saved plan.
 [Find the first changed frame across seeds](docs/guides/playtesting.md#find-the-first-changed-frame-across-seeds)
 with `--traces` on the baseline and `--against BASELINE/balance.json --strict`
 on the next build, even if the winner stays the same.
+[Rank changed fields](docs/guides/playtesting.md#rank-changed-fields-across-seeds)
+and replay the start of the longest mismatch in each field.
 [Check rewards and spending](docs/guides/playtesting.md#check-a-game-economy) against each frame’s balance change.
 
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
