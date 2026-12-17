@@ -1983,6 +1983,22 @@ the leftmost. The box is `[x,y,width,height]` in full-frame coordinates.
 Read `region.total` and `region.mean` for the sum and per-pixel average
 inside it. With no work for that metric, `region` is null.
 
+To compare a particular pixel with its surroundings, run the following
+command on the same capture.
+
+```sh
+./cw probe out/coverage 675 533
+```
+
+For each renderer, `overdraw` counts all opaque layers at the pixel.
+Read `extraLayers.mean` for the average number beyond the first across
+the surrounding window. `extraLayers.saturated` counts pixels that reached
+the layer limit. With the `light_count` view, compare `lightCount` at
+the pixel with `lightCandidates.mean` nearby. Both metrics include the
+window's `box` and `total`. The window moves inward near screen edges.
+Probing works without an object mask. Discover the views for each metric
+in `cw capabilities` under `probe.region.metrics`.
+
 The `top` array lists up to eight visible mesh IDs by total. Only pixels
 in that mesh's actual mask count, including separate visible patches.
 `mean` divides the total by all visible pixels of that mesh. `hotspot`

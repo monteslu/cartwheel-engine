@@ -87,6 +87,8 @@ async function main() {
   check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && (!values.gpu || values.turntable) && !values.post && values.light===undefined && values.caster===undefined && values.occluder===undefined && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
+    const {regionSize,views}=await import('./lib/capture.mjs');
+    const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
     const capabilities={
       protocol,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
@@ -107,7 +109,9 @@ async function main() {
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
-      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
+      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
+      hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
+      probe:{usage:usage.probe,origin:'top-left',region},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };

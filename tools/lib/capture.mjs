@@ -378,10 +378,27 @@ export function materialCoverage({mask,materialMask,materials,w,h},objects,name)
   return {pixels,missingMap,missingNormalMap,box:pixels?[left,top,right-left+1,bottom-top+1]:null};
 }
 
+export const regionSize=64;
+
+// Center the window on the requested pixel, sliding it in from an edge.
+// Count the same work as hotspots even if no object mask was requested.
+export function regionAt({w,h,rgba},x,y,baseline) {
+  const width=Math.min(regionSize,w),height=Math.min(regionSize,h);
+  const left=Math.max(0,Math.min(x-regionSize/2,w-width));
+  const top=Math.max(0,Math.min(y-regionSize/2,h-height));
+  let total=0,saturated=0;
+  for(let j=top;j<top+height;j++) for(let i=left;i<left+width;i++) {
+    const count=rgba[(j*w+i)*4+2];
+    total+=Math.max(0,count-baseline);
+    if(count===255) saturated++;
+  }
+  return {box:[left,top,width,height],total,mean:total/(width*height),...(baseline?{saturated}:{})};
+}
+
 // Scan every origin, including patches that straddle a tile or mesh edge.
 // Column sums cover at most 64 rows of 8-bit counts.
 export function densestRegion({w,h,rgba},baseline) {
-  const width=Math.min(64,w),height=Math.min(64,h);
+  const width=Math.min(regionSize,w),height=Math.min(regionSize,h);
   const columns=new Uint16Array(w);
   let best=0,box;
   for(let y=0;y<h;y++) {
@@ -480,8 +497,14 @@ export function probe(dir,x,y) {
       data.velocityAtLimit=rgb.slice(0,2).some(n=>n===0 || n===255);
     }
     if (view==='roughness' || view==='metalness') data[view]=rgb[0]/255;
-    if (view==='light_count') data.lightCount=rgb[2];
-    if (view==='overdraw') data.overdraw=rgb[2];
+    if (view==='light_count') {
+      data.lightCount=rgb[2];
+      data.lightCandidates=regionAt(img,x,y,0);
+    }
+    if (view==='overdraw') {
+      data.overdraw=rgb[2];
+      data.extraLayers=regionAt(img,x,y,1);
+    }
     if (view==='material_id') {
       const materials=checkedMaterials(dir,entry,img);
       data.materialId=decodeId(...rgb);

@@ -154,7 +154,7 @@ Use `--at 3,12,23` to inspect several frames in one playback per view and backen
 Use `--at violations` with limits to [save the first and worst frames automatically](docs/guides/playtesting.md#save-the-frames-that-exceed-a-budget).
 Compare rendering work offline with `./cw budget CURRENT --against BASELINE` to find the largest and longest changes in either direction.
 Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
-Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`.
+Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`. Compare a pixel with its surroundings using `./cw probe CAPTURE X Y`.
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).

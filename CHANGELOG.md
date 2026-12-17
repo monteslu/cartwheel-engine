@@ -9,6 +9,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - [Find concentrated overdraw and lighting work](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work)
   with `cw hotspots`. Each metric identifies the busiest rectangle across
   mesh boundaries and reports its total and average per pixel.
+  Use `cw probe` to compare any pixel with the same size window nearby.
+  Discover the required views with `cw capabilities`.
 
 - [Reproduce a flickering station sign](docs/guides/testing.md#grade-a-rendering-repair)
   in Cartwheel Engine and Godot. Compare the original, reference and
