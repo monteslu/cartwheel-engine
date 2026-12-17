@@ -940,7 +940,10 @@ On Linux, build `river_canyon` in `build/native` as well and run
 `node tests/explore/verify.mjs out/explore-check` with a new directory.
 It runs eight searches with checkpoints and fresh processes, checks
 the attempts and reduced inputs, then replays both recordings and compares
-trace hashes. The two ordered goals in `cruise.json` and `jewels-combo.json`
+trace hashes. Each route also runs as a two-case standalone batch with
+a deliberately impossible final tick in the second case. The module
+retest must reproduce that failure and match both traces frame for frame.
+The two ordered goals in `cruise.json` and `jewels-combo.json`
 check sustained speed after a slow start and a score that holds for four
 frames with no illegal swaps.
 

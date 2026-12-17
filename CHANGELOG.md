@@ -6,6 +6,16 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Fixed missing gameplay code in hot reload and CPU replay modules when
+  a game adds shared sources via `target_sources()` after `cw_add_app()`.
+  This fixes Lampline's missing BoardKit symbols.
+
+- On Linux, `cw retest FAILED_RUN --dev` and the `retest` request in
+  `cw dev --stdio` check a repair in the gameplay module. Both accept
+  single recordings and batches, repeat repaired cases and compare every
+  frame of previously passing cases. Use `cw verify` on the result to
+  check the standalone build.
+
 - `cw explore` starts the game directly for each fresh candidate and checks
   every action before the search begins, including actions beyond the budget.
 - `cw explore` and `cw balance` keep standalone project builds locked through

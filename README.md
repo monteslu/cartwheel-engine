@@ -51,6 +51,8 @@ received a click, even when the assertion failed much later.
 Use `--by-control` to isolate the relevant key, button or axis when several inputs change together.
 After editing the game, [retest the failed recording](docs/guides/playtesting.md#retest-a-repair)
 with `./cw retest FAILED_RUN`. It checks the entire plan and repeats a passing run to confirm the result.
+On Linux, use `./cw retest FAILED_RUN --dev` or send `{"retest":"FAILED_RUN"}`
+to an open `cw dev --stdio` session. Run `./cw verify` on the result to check the standalone build.
 For [multiple scenarios](docs/guides/playtesting.md#test-several-scenarios-per-edit),
 use `./cw test PLAN --cases cases.json --jobs 4`. The CLI builds once and launches each CPU simulation
 in a fresh game process. Pass the returned batch directory to `./cw retest` after a fix.

@@ -8,6 +8,25 @@
 # below); empty (the default), each cart takes its git checkout's version.
 set(CW_APP_VERSION "" CACHE STRING "the version in each cart's manifest (semver); empty: the app's git checkout's (tools/lib/app-version.mjs)")
 
+# Game wrappers can call target_sources() after cw_add_app() returns.
+# Mirror those additions at directory close. The original source list also
+# contains generated code whose inclusion differs between module types.
+function(cw__extend_modules)
+  get_property(_apps DIRECTORY PROPERTY CW_MODULE_APPS)
+  foreach(_app IN LISTS _apps)
+    get_target_property(_initial ${_app} CW_INITIAL_SOURCES)
+    get_target_property(_added ${_app} SOURCES)
+    list(REMOVE_ITEM _added ${_initial})
+    if(_added)
+      foreach(_suffix hot edit dev tiny)
+        if(TARGET ${_app}_${_suffix})
+          target_sources(${_app}_${_suffix} PRIVATE ${_added})
+        endif()
+      endforeach()
+    endif()
+  endforeach()
+endfunction()
+
 # ── cw_add_app(name SOURCES ... [ASSETS dir] [NET domain...] [PLUGINS dir] [NO_PLUGINS] [PROGRAMS table.txt...]
 #               [ART dir] [TITLE text] [DESCRIPTION text] [AUTHOR text] [VERSION semver] [CONTROLS token... | none] [PLAYERS n]) ──
 # Native: an executable. Cart: <name>.wasm packed into <name>.wasc (with the
@@ -183,6 +202,13 @@ function(cw_add_app name)
     target_link_libraries(${name} PRIVATE cartwheel_main)
   else()
     target_link_libraries(${name} PRIVATE cartwheel_main)
+    get_target_property(_initial ${name} SOURCES)
+    set_property(TARGET ${name} PROPERTY CW_INITIAL_SOURCES "${_initial}")
+    get_property(_scheduled DIRECTORY PROPERTY CW_MODULE_APPS SET)
+    if(NOT _scheduled)
+      cmake_language(DEFER CALL cw__extend_modules)
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CW_MODULE_APPS ${name})
     # the same sources as a module for cwhot (engine symbols come from the host)
     add_library(${name}_hot MODULE ${A_SOURCES})
     set_target_properties(${name}_hot PROPERTIES PREFIX "" EXCLUDE_FROM_ALL ON)

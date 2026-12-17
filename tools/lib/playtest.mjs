@@ -357,20 +357,20 @@ export async function confirmedFailure(original) {
   return previousFailure;
 }
 
-export async function retest(original,dir) {
+export async function retest(original,dir,{compile=build,...options}={}) {
   const previousFailure=await confirmedFailure(original);
   check(previousFailure,'Expected a failed recording. Use verify for trace parity.','NO_FAILURE');
-  const summary=await build(original.plan,dir,async compilation=>({
-    ...await repairCase(original,dir,previousFailure),compilation
+  const summary=await compile(original.plan,dir,async compilation=>({
+    ...await repairCase(original,dir,previousFailure,options),compilation
   }));
   check(!summary.repair.repeat || summary.repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
   check(summary.repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
   return summary;
 }
 
-export async function repairCase(original,dir,previousFailure) {
+export async function repairCase(original,dir,previousFailure,options={}) {
   const p=original.plan;
-  const result=await record(p,dir,{reference:original,allowChange:true});
+  const result=await record(p,dir,{...options,reference:original,allowChange:true});
   const repair={previousFailure,previousBinary:original.report.binary,
     previousTrace:original.report.hashes['trace.jsonl'],fixed:false};
   if (!result.failure) {

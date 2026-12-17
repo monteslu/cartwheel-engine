@@ -9,7 +9,7 @@ import { dirname, resolve, join } from 'node:path';
 import { withBuildLock } from './build-lock.mjs';
 import { configureProject, onPath } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
-import { build, check, confirmedFailure, repairCase, loadPlan, openRun, parsePlan, read, record, root, compiledDigest } from './playtest.mjs';
+import { build, check, confirmedFailure, repairCase, retest as retestRun, loadPlan, openRun, parsePlan, read, record, root, compiledDigest } from './playtest.mjs';
 import { readProject } from '../cwexport/util.mjs';
 export function moduleFiles(p,tcc=false) {
   const app=read(join(p.build,'apps',p.app+'.json'));
@@ -43,7 +43,12 @@ export async function testBatch(batch,dir) {
 }
 
 // Use case indices because copied batches can contain obsolete absolute paths.
-export async function verifyBatch(source,dir,jobs,{retest=false,buildDir}={}) {
+function checkTarget(plan,target) {
+  check(!target || ['app','project','build','exe'].every(k=>target[k]===plan[k]),
+    'Recording belongs to another game or build','PROJECT_MISMATCH');
+}
+
+export async function verifyBatch(source,dir,jobs,{retest=false,buildDir,module=false,tcc=false,target}={}) {
   check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32,'Use 1..32 workers','USAGE');
   const batch=read(join(source,'batch.json'));
   check(batch.version===1 && Array.isArray(batch.results) && batch.count===batch.results.length &&
@@ -53,6 +58,7 @@ export async function verifyBatch(source,dir,jobs,{retest=false,buildDir}={}) {
     check(entry?.index===index && entry.mode===batch.results[0].mode && [undefined,'module'].includes(entry.mode) && entry.binary && entry.hashes,
       'Missing recording at case '+index,'INVALID_BATCH',{index});
     const run=openRun(join(source,'case-'+index),buildDir);
+    checkTarget(run.plan,target);
     first ??= run;
     check(run.report.mode===entry.mode && isDeepStrictEqual(entry.hashes,run.report.hashes) &&
       entry.binary===run.report.binary && entry.binary===first.report.binary &&
@@ -65,7 +71,8 @@ export async function verifyBatch(source,dir,jobs,{retest=false,buildDir}={}) {
     for (const run of references) failures.push(await confirmedFailure(run));
     check(failures.some(Boolean),'Expected at least one failed recording','NO_FAILURE');
   }
-  return testBatch({plans:references.map(r=>r.plan),jobs:Math.min(jobs,batch.count),references,failures},dir);
+  const cases={plans:references.map(r=>r.plan),jobs:Math.min(jobs,batch.count),references,failures};
+  return module ? dev(first.plan,dir,cases,tcc) : testBatch(cases,dir);
 }
 
 async function runCases({plans,jobs,references,native,failures:previous},dir,compilation,tcc) {
@@ -76,12 +83,13 @@ async function runCases({plans,jobs,references,native,failures:previous},dir,com
       const index=next++, path=join(dir,'case-'+index);
       try {
         mkdirSync(path);
+        const options={module:!native,tcc:!!tcc};
         if (previous?.[index]) {
-          const result=await repairCase(references[index],path,previous[index]);
+          const result=await repairCase(references[index],path,previous[index],options);
           results[index]={index,ok:result.repair.fixed,...result};
           continue;
         }
-        const options=references ? {reference:references[index],allowChange:true} : {module:!native,tcc};
+        if (references) Object.assign(options,{reference:references[index],allowChange:true});
         const recordData=await record(plans[index],path,options);
         const match=recordData.comparison?.match!==false;
         results[index]={index,ok:match && !recordData.failure,...recordData};
@@ -103,12 +111,12 @@ async function runCases({plans,jobs,references,native,failures:previous},dir,com
   writeFileSync(summary.report,JSON.stringify(summary,null,2)+'\n');
   const error=failures.find(r=>r.code);
   if (error) check(false,'Replay case '+error.index+' could not run','RUN_FAILED',summary);
-  check(!failures.some(r=>(r.repair ? r.repair.repeat : r.comparison)?.match===false),'Standalone trace diverged','DIVERGED',summary);
+  check(!failures.some(r=>(r.repair ? r.repair.repeat : r.comparison)?.match===false),native?'Standalone trace diverged':'Module trace diverged','DIVERGED',summary);
   check(!failures.length,'One or more gameplay assertions failed','ASSERTION_FAILED',summary);
   return summary;
 }
 
-export async function dev(p,dir,batch,tcc=false) {
+function buildModule(p,dir,tcc,after) {
   if (tcc) {
     check(p.project && process.arch==='x64','--tcc requires a standalone Linux x64 project','UNSUPPORTED');
     check(onPath('tcc'),'Install TinyCC on PATH or omit --tcc','UNSUPPORTED');
@@ -139,12 +147,24 @@ export async function dev(p,dir,batch,tcc=false) {
     }
     writeFileSync(log,output);
     check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
-    const compilation={log,ms:performance.now()-start};
+    return after({log,ms:performance.now()-start});
+  },console.error);
+}
+
+export function dev(p,dir,batch,tcc=false) {
+  return buildModule(p,dir,tcc,async compilation=>{
     if (batch) return runCases(batch,dir,compilation,tcc);
     const result=await record(p,dir,{module:true,tcc});
     check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
     return {...result,compilation};
-  },console.error);
+  });
+}
+
+export function retestModule(original,dir,tcc=false,target) {
+  checkTarget(original.plan,target);
+  return retestRun(original,dir,{
+    compile:(p,out,after)=>buildModule(p,out,tcc,after),module:true,tcc
+  });
 }
 
 // One request per line. The driver persists. The game starts clean on each
@@ -156,15 +176,27 @@ export async function session(source,base,tcc=false) {
     const started=performance.now();
     try {
       const req=JSON.parse(line);
-      check(req && typeof req==='object' && !Array.isArray(req) && Object.keys(req).every(k=>['id','cases','jobs'].includes(k)) &&
+      check(req && typeof req==='object' && !Array.isArray(req) && Object.keys(req).every(k=>['id','cases','jobs','retest'].includes(k)) &&
         (req.id===undefined || typeof req.id==='string' || Number.isSafeInteger(req.id)),
         'Expected an object with an optional string or integer id','USAGE');
       id=req.id;
-      check(req.jobs===undefined || req.cases!==undefined,'jobs requires cases','USAGE');
-      const batch=req.cases===undefined ? null : scenarios(source,req.cases,req.jobs);
-      const p=batch?.plans[0] ?? loadPlan(source);
-      dir=mkdtempSync(join(base,'run-'));
-      const data=await dev(p,dir,batch,tcc);
+      let data;
+      if (req.retest!==undefined) {
+        check(typeof req.retest==='string' && req.retest.trim() && req.cases===undefined,
+          'Use retest with a recording directory and no cases','USAGE');
+        const recorded=resolve(req.retest), target=loadPlan(source);
+        const batch=existsSync(join(recorded,'batch.json'));
+        check(batch || req.jobs===undefined,'jobs requires a batch','USAGE');
+        dir=mkdtempSync(join(base,'run-'));
+        data=batch ? await verifyBatch(recorded,dir,req.jobs===undefined?1:req.jobs,{retest:true,module:true,tcc,target})
+          : await retestModule(openRun(recorded),dir,tcc,target);
+      } else {
+        check(req.jobs===undefined || req.cases!==undefined,'jobs requires cases','USAGE');
+        const batch=req.cases===undefined ? null : scenarios(source,req.cases,req.jobs);
+        const p=batch?.plans[0] ?? loadPlan(source);
+        dir=mkdtempSync(join(base,'run-'));
+        data=await dev(p,dir,batch,tcc);
+      }
       console.log(JSON.stringify({command:'dev',id,ok:true,...data,totalMs:performance.now()-started}));
     } catch(e) {
       console.log(JSON.stringify({version:1,command:'dev',id,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));

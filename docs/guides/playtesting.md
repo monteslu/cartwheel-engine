@@ -102,7 +102,10 @@ libraries already loaded by the host. The linker keeps startup objects and
 GCC runtime helpers, including wide integer division. C++ links, builds
 using `CW_SANITIZE` and projects with generated program tables keep their
 usual link settings. Ninja still checks for added and removed source files,
-header edits and packed asset changes on each request.
+header edits and packed asset changes on each request. When a game wrapper
+adds shared files with `target_sources(game PRIVATE shared.c)` after
+`cw_add_app()` in the same directory, the hot reload and CPU replay
+modules compile those files too.
 
 `cw dev` fingerprints the existing host while Ninja compiles the
 edit. After the build the driver checks the file identity again and hashes
@@ -523,6 +526,36 @@ the first across every recorded frame and field. A mismatch returns
 `DIVERGED`. On success, `repair.fixed` is true and `repair.repeat` includes
 the frame count and trace digest. The new recording contains the second run
 under `repeat/`. Only the checks and fields in the plan are covered.
+
+On Linux, a source checkout can run the same checks in the gameplay
+module. Start with a failed recording from either the standalone game
+or the module. For a batch, add `--jobs 2` to check two cases at once.
+Previously passing cases must match every recorded frame. A fixed case
+must pass twice with matching traces. Use `verify` on the successful
+result to confirm that the standalone game produces the same trace.
+
+```sh
+./cw retest out/failed-jump --dev --out out/quick-repair
+./cw verify out/quick-repair
+```
+
+For a standalone Linux x64 C project, add `--tcc` to `--dev` to use TinyCC.
+Use the ordinary standalone retest when relocating a build with `--build-dir`.
+
+An open `cw dev PLAN --stdio` session accepts a recording directory in
+place of new cases. Paths resolve from the driver's working directory.
+Send one request per edit and use the returned `dir` for verification.
+
+```json
+{"id":"jump","retest":"out/failed-jump"}
+{"id":"controls","retest":"out/jump-batch","jobs":2}
+```
+
+The driver checks that the current plan targets the recorded game and
+build, then uses the saved inputs, fields and assertions. Changing the
+live plan's expectations cannot turn a failure into a pass. The session's
+compiler choice applies to the new run. Omit `jobs` for a single recording
+and keep `cases` and `retest` in separate requests.
 
 When moving a trusted recording, copy the whole run directory. The optional
 `--build-dir` resolves from the current directory and replaces the saved

@@ -91,6 +91,11 @@ if (process.platform==='linux') {
   assert.equal(rerun.code,'ASSERTION_FAILED');
   assert.equal(rerun.repaired,0);
   assert.equal(rerun.first.repair.previousFailure.frame,168);
+  const rapid=run(false,'retest',parity.dir,'--dev','--jobs','2');
+  assert.equal(rapid.code,'ASSERTION_FAILED');
+  assert.equal(rapid.first.repair.previousFailure.frame,168);
+  assert(rapid.results.every(r=>r.mode==='module' && r.comparison.match));
+  assert.equal(run(false,'retest',rapid.first.dir,'--dev').failure.frame,168);
   assert.equal(batch.results[0].hashes['trace.jsonl'],good.hashes['trace.jsonl']);
   assert.deepEqual(batch.results[0].hashes,batch.results[2].hashes);
   assert.equal(run(false,'dev',sample,'--cases',cases,'--stdio').code,'USAGE');

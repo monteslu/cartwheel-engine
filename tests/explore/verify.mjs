@@ -1,6 +1,6 @@
 // Linux CPU integration with the four optional sibling game repositories.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { root } from '../../tools/lib/playtest.mjs';
@@ -9,10 +9,11 @@ if (process.platform !== 'linux' || process.argv.length !== 3)
   throw Error('On Linux run node tests/explore/verify.mjs NEW_DIRECTORY');
 const dir=resolve(process.argv[2]);
 mkdirSync(dir);
-function run(...args) {
+const run=(...args)=>invoke(0,...args);
+function invoke(status,...args) {
   const r=spawnSync(process.execPath, [join(root,'tools/cw.mjs'),...args],
     {cwd:root,encoding:'utf8',timeout:180000});
-  assert.equal(r.status,0,r.error?.message || r.stdout+r.stderr);
+  assert.equal(r.status,status,r.error?.message || r.stdout+r.stderr);
   return JSON.parse(r.stdout);
 }
 for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','jewels-combo']) {
@@ -36,5 +37,25 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout',
     reports.push({attempts,success,coverage,binary,input,trace:replay.hashes['trace.jsonl']});
   }
   assert.deepEqual(reports[0],reports[1],game+' diverged across search modes');
+  // Replay the same route in the standalone game and the module. Keep a
+  // passing control and force one failure at the end to exercise retesting.
+  const {success}=reports[0];
+  const plan=join(dir,game+'-fresh',success.recording,'plan.json');
+  const cases=join(dir,game+'-cases.json');
+  writeFileSync(cases,JSON.stringify([{},{
+    assertions:[{frame:success.frame,field:'cw.tick',equals:-1}]
+  }]));
+  const native=invoke(1,'test',plan,'--cases',cases,'--jobs','2','--out',join(dir,game+'-native'));
+  assert.equal(native.code,'ASSERTION_FAILED');
+  assert.equal(native.first.index,1);
+  assert.equal(native.first.failure.frame,success.frame);
+  assert.equal(native.results[0].hashes['trace.jsonl'],reports[0].trace);
+  const trial=invoke(1,'retest',native.dir,'--dev','--jobs','2','--out',join(dir,game+'-module'));
+  assert.equal(trial.code,'ASSERTION_FAILED');
+  assert.equal(trial.failed,1);
+  assert.equal(trial.first.index,1);
+  assert.deepEqual(trial.first.failure,native.first.failure);
+  assert.deepEqual(trial.first.repair.previousFailure,native.first.failure);
+  assert(trial.results.every(r=>r.mode==='module' && r.comparison.match));
   console.log('ok',game,'frame',reports[0].success.frame,'events',reports[0].input.length);
 }

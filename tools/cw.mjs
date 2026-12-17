@@ -21,14 +21,14 @@ function docs(term) {
 let command,dir;
 async function main() {
   const strings=['tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
-  const flags=['by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
   const sourceOnly=['new','dev','package','publish'];
-  check(!sdk || (!sourceOnly.includes(command) && !values.all),
+  check(!sdk || (!sourceOnly.includes(command) && !values.all && !values.dev),
     'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
   check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
     '--min-gain PERCENT requires optimize','USAGE');
@@ -38,7 +38,8 @@ async function main() {
     '--parts 1..32 requires --ragdoll','USAGE');
   check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
-  check(!values.tcc || command==='dev','--tcc requires dev','USAGE');
+  check(!values.dev || (command==='retest' && values['build-dir']===undefined),'--dev requires retest without --build-dir','USAGE');
+  check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev or retest --dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
@@ -76,9 +77,9 @@ async function main() {
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
       backend:'native-cpu',
-      dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
+      dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
-      retest:{usage:'RUN | BATCH [--jobs N] [--build-dir DIR]',requires:'failed recording'},
+      retest:{usage:'RUN | BATCH [--jobs N] '+(sdk?'[--build-dir DIR]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -117,7 +118,7 @@ async function main() {
   if (batchCheck) {
     dir=artifact(values.out);
     return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1),
-      {retest:command==='retest',buildDir:values['build-dir']});
+      {retest:command==='retest',buildDir:values['build-dir'],module:values.dev,tcc:values.tcc});
   }
   if (command==='package') {
     dir=artifact(values.out);
@@ -178,6 +179,7 @@ async function main() {
   }
   if (command==='retest') {
     dir=artifact(values.out);
+    if (values.dev) return await (await import('./lib/dev.mjs')).retestModule(original,dir,values.tcc);
     return await retest(original,dir);
   }
   if (command==='dev') {

@@ -137,6 +137,20 @@ int game_start(void) {
   // A fresh replay must accept the new record and reject the old one.
   const cmake=join(project,'CMakeLists.txt');
   const unmodified=readFileSync(cmake,'utf8');
+  // Like BoardKit, add shared gameplay code outside src/ after cw_add_app.
+  const shared=join(project,'shared.c');
+  writeFileSync(shared,'int shared_start(void) { return 64; }\n');
+  appendFileSync(cmake,'\ntarget_sources(relay_pickups PRIVATE shared.c)\n');
+  writeFileSync(source,'extern int shared_start(void);\n'+original.replace('cw_project_load_input();',
+    'cw_project_load_input(); x = shared_start();'));
+  const extended=await request();
+  assert.equal(extended.last.state['game.x'],112);
+  assert(run('verify',extended.dir).comparison.match);
+  writeFileSync(shared,'int shared_start(void) { return 70; }\n');
+  assert.equal((await request('ASSERTION_FAILED')).failure.actual,74);
+  writeFileSync(cmake,unmodified);
+  writeFileSync(source,original);
+  rmSync(shared);
   writeFileSync(join(project,'stamp.cmake'),'file(APPEND "${HOST}" "cw-test-host-change")\n');
   appendFileSync(cmake,`
 if(TARGET ${target})
@@ -155,6 +169,19 @@ endif()
   writeFileSync(source,original.replace('x = 64','x = 80'));
   const mismatch=await request('ASSERTION_FAILED');
   assert.equal(mismatch.failure.actual,84);
+  // The original failed check must survive edits to the live plan. A
+  // control with no input should keep its entire prior trace.
+  const mixed=await request('ASSERTION_FAILED',{cases:[{},{
+    input:[],assertions:[{frame:1,field:'game.x',equals:80}]
+  }]});
+  assert.equal(mixed.failed,1);
+  await request('USAGE',{retest:mismatch.dir,cases:[{}]});
+  await request('USAGE',{retest:mismatch.dir,jobs:2});
+  await request('NO_FAILURE',{retest:first.dir});
+  await request('ARTIFACT_CHANGED',{retest:serial.dir});
+  run('retest',mismatch.dir,'USAGE','--tcc');
+  run('retest',mismatch.dir,'USAGE','--dev','--build-dir',dir);
+  run('verify',first.dir,'USAGE','--dev');
   const drift=run('verify',parallel.dir,'DIVERGED','--jobs','3');
   assert.equal(drift.failed,4);
   assert.equal(drift.first.index,0);
@@ -169,6 +196,36 @@ endif()
   const edited=await request();
   assert.equal(edited.last.state['game.x'],128);
   assert(run('verify',edited.dir).comparison.match);
+  const unresolved=await request('ASSERTION_FAILED',{retest:mismatch.dir});
+  assert.equal(unresolved.failure.expected,68);
+  assert.equal(unresolved.repair.fixed,false);
+  assert.equal(unresolved.repair.repeat,undefined);
+  writeFileSync(plan,JSON.stringify({...config,project:'other-game'}));
+  await request('PROJECT_MISMATCH',{retest:mismatch.dir});
+  await request('PROJECT_MISMATCH',{retest:mixed.dir});
+  save();
+  writeFileSync(source,original);
+  const repaired=await request(undefined,{retest:mismatch.dir});
+  assert.equal(repaired.mode,'module');
+  assert.equal(repaired.compiler,tiny?'tcc':undefined);
+  assert.equal(repaired.repair.previousFailure.actual,84);
+  assert(repaired.repair.fixed && repaired.repair.repeat.match);
+  assert(run('verify',repaired.dir).comparison.match);
+  assert(run('retest',mismatch.dir,undefined,'--dev',...flags).repair.fixed);
+  const regression=await request('DIVERGED',{retest:mixed.dir,jobs:2});
+  assert.equal(regression.repaired,1);
+  assert.equal(regression.first.index,1);
+  assert.deepEqual(regression.first.comparison.fields['game.x'],[80,64]);
+  writeFileSync(source,original.replace('x = 64','x = 80').replace(
+    '  x += 4 *','  if (remaining == 600 && cw_action_pressed(0, right)) x = 64;\n  x += 4 *'));
+  const clean=await request(undefined,{retest:mixed.dir,jobs:2});
+  assert.equal(clean.repaired,1);
+  assert.equal(clean.failed,0);
+  assert(clean.results.every(r=>r.mode==='module' && r.compiler===(tiny?'tcc':undefined)));
+  assert(clean.results[0].repair.repeat.match && clean.results[1].comparison.match);
+  assert.equal(run('retest',mixed.dir,undefined,'--dev',...flags,'--jobs','2').repaired,1);
+  assert.equal(run('verify',clean.dir,undefined,'--jobs','2').failed,0);
+  writeFileSync(source,original.replace('x = 64','x = 80'));
   writeFileSync(settings,mapping.replace('pad:right','pad:south'));
   const changed=await request('ASSERTION_FAILED');
   assert.equal(changed.failure.actual,80);

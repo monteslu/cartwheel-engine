@@ -18,6 +18,8 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.sdk.target, target);
+assert(!caps.retest.usage.includes('--dev'));
+assert.equal(invoke(false,'retest','run','--dev').code,'UNSUPPORTED');
 assert.ok(existsSync(join(sdk,'tools/verify-exploration.mjs')));
 assert(caps.capture.usage.includes('violations'));
 assert.ok(caps.configured && caps.sdk.version && caps.sdk.commit);
