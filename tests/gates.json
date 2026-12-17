@@ -2781,6 +2781,7 @@
     },
     "note": "the camera flies 3 km across open_world at 150 m/s: cells load ahead and unload behind, the origin moves every kilometre (stream.rebases), and the activation history agrees on every host. Control: the drive instead of the flight"
   },
+  { "name": "stream-predict", "gpuArg": "--gpu", "script": "tests/stream-predict.mjs", "note": "Fly with coincident load and activation radii. A two-second forecast must reduce stalls and preserve simulation history." },
   {
     "name": "stream-perf",
     "script": "tests/stream-perf.mjs", "webgpu": false,

@@ -116,7 +116,8 @@ export function glPin() {
       : { ...(process.env.CW_GPU_SANDBOXED ? {} : { DRI_PRIME: 'pci-' + g.pci.replace(/[:.]/g, '_') }),
         SDL_VIDEODRIVER: process.env.SDL_VIDEODRIVER || 'offscreen' },
     check(where, log) {
-      const m = /wasmcart: GL: (.*?) \(/.exec(log || '') || /GL: [^|\n]*\| ([^|]*) \|/.exec(log || '');
+      // Mesa can put the chip identifier inside the renderer's parentheses.
+      const m = /wasmcart: GL: ([^\r\n]+)/.exec(log || '') || /GL: [^|\n]*\| ([^|]*) \|/.exec(log || '');
       if (!m) throw new Error(where + ': no GL renderer line in the log, so the GPU could not be checked');
       if (!m[1].toLowerCase().includes(g.match)) throw new Error(where + ': GL ran on ' + m[1].trim() + ', not the test GPU (' + g.match + ')');
       return m[1].trim();

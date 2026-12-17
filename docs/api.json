@@ -17432,7 +17432,7 @@
   },
   {
    "header": "cartwheel/stream.h",
-   "summary": "cartwheel world streaming: a big world cut into square cells that load,\nactivate, deactivate and unload around the player while the game runs,\nwith no loading screen.\n\n── cells ──────────────────────────────────────────────────────────────\nThe world is a cells_x x cells_z grid of cell_size metre squares on the XZ\nplane, cell (0, 0)'s min corner at `origin`. Cell (cx, cz) has id\ncz * cells_x + cx and, when path_format is set, one file of its own\n(snprintf(path, path_format, cx, cz)): one file per cell, so a lazily\nloaded web cart waits on one cell at most. A \".zst\" / \".lz4\" suffix\ndecompresses on the job pool (cartwheel/resource.h). Every cell needs its\nfile; an empty cell is a small file.\n\nA cell moves through:\n  NONE      not wanted\n  LOADING   its file is loading (cw_res_load_async_ex, nearest first)\n  LOADED    on_load ran (on the main thread, from cw_stream_frame, at\n            most prepare_per_frame cells a frame): what is only drawn\n            (meshes, terrain, scatter) exists and shows\n  ACTIVE    on_activate ran (from cw_stream_tick): what the simulation\n            sees (bodies, navmesh tiles, entities) exists\nand back down: on_deactivate (tick) then on_unload (tick), after which\nthe file is released (cw_res_set_residency_budget can keep it cached).\n\n── sources and radii ──────────────────────────────────────────────────\nSources (the player, the camera, a remote player) say where cells are\nneeded. A cell is wanted LOADED while its square comes within\nload_radius of a source (horizontal distance, the nearest point of the\nsquare), and ACTIVE within active_radius (<= load_radius). Hysteresis: a\ncell leaves a set only once it is farther than radius + hysteresis, so a\nplayer on a border does not make cells thrash. Loads start nearest first\n(source priority, then distance, then id), at most max_requests_per_tick\na tick.\n\n── determinism ────────────────────────────────────────────────────────\nWhat the simulation sees changes only in cw_stream_tick (call it from\nfixed_update), and only from the sources' positions: cells activate and\ndeactivate in cell id order on the tick their distance says, whatever the\ndisk, the network or the job pool did. When a cell must activate and its\nfile has not arrived (or on_load has not run), the tick waits for it: a\nSTALL, counted in the stats (stalls, stall_ms). That keeps every host\nidentical; size load_radius from your IO so stalls never happen\n(load_radius - active_radius is the distance the source travels while a\ncell loads). activation_hash folds every (tick, cell, on/off) event: equal\nhashes mean equal activation histories.\n\n── large worlds: the floating origin ──────────────────────────────────\nPositions far from the origin lose float precision (at 8 km a float\nsteps 1 mm; at 100 km, 8 mm, and the camera shakes). The stream keeps a\nLOCAL origin in double precision: everything the game simulates and draws\nlives in local float coordinates near it, and world positions are\ncw_dvec3. When the first source gets farther than rebase_distance from\nthe local origin (horizontally), cw_stream_tick moves the origin by whole\ncells toward it (shift = a whole number of cells, so a power-of-two\ncell_size keeps every shifted coordinate exact where precision allows),\nthen calls on_rebase with the shift: move your bodies\n(cw_world3d_shift_origin) and objects by -shift. Cells get on_cell_rebase\nwith their new local origin. It happens on a tick the sources decide, so\nit is deterministic. Rendering is camera-relative as a result: the camera\nand everything near it are near the local origin.\n\nThreads: main thread only. Callbacks run on the main thread.\nMemory: CW_MEM_GAME for the grid (cells_x * cells_z small records).",
+   "summary": "cartwheel world streaming: a big world cut into square cells that load,\nactivate, deactivate and unload around the player while the game runs,\nwith no loading screen.\n\n── cells ──────────────────────────────────────────────────────────────\nThe world is a cells_x x cells_z grid of cell_size metre squares on the XZ\nplane, cell (0, 0)'s min corner at `origin`. Cell (cx, cz) has id\ncz * cells_x + cx and, when path_format is set, one file of its own\n(snprintf(path, path_format, cx, cz)): one file per cell, so a lazily\nloaded web cart waits on one cell at most. A \".zst\" / \".lz4\" suffix\ndecompresses on the job pool (cartwheel/resource.h). Only enabled cells need files.\nA cell_enabled callback can omit empty areas.\n\nA cell moves through:\n  NONE      not wanted\n  LOADING   its file is loading (cw_res_load_async_ex, nearest first)\n  LOADED    on_load ran (on the main thread, from cw_stream_frame, at\n            most prepare_per_frame cells a frame): what is only drawn\n            (meshes, terrain, scatter) exists and shows\n  ACTIVE    on_activate ran (from cw_stream_tick): what the simulation\n            sees (bodies, navmesh tiles, entities) exists\nand back down: on_deactivate (tick) then on_unload (tick), after which\nthe file is released (cw_res_set_residency_budget can keep it cached).\n\n── sources and radii ──────────────────────────────────────────────────\nSources (the player, the camera, a remote player) say where cells are\nneeded. A cell is wanted LOADED while its square comes within\nload_radius of a source (horizontal distance, the nearest point of the\nsquare), and ACTIVE within active_radius (<= load_radius). Hysteresis: a\ncell leaves a set only once it is farther than radius + hysteresis, so a\nplayer on a border does not make cells thrash. Loads start nearest first\n(source priority, then distance, then id), at most max_requests_per_tick\na tick plus mandatory activations.\n\n── determinism ────────────────────────────────────────────────────────\nWhat the simulation sees changes only in cw_stream_tick (call it from\nfixed_update), from sources and the partition filter. Cells activate and\ndeactivate in cell id order on the tick their distance says, whatever the\ndisk, the network or the job pool did. When a cell must activate and its\nfile has not arrived (or on_load has not run), the tick waits for it: a\nSTALL, counted in the stats (stalls, stall_ms). That keeps every host\nidentical; size load_radius from your IO so stalls never happen\n(load_radius - active_radius is the distance the source travels while a\ncell loads). activation_hash folds every (tick, cell, on/off) event: equal\nhashes mean equal activation histories.\n\n── large worlds: the floating origin ──────────────────────────────────\nPositions far from the origin lose float precision (at 8 km a float\nsteps 1 mm; at 100 km, 8 mm, and the camera shakes). The stream keeps a\nLOCAL origin in double precision: everything the game simulates and draws\nlives in local float coordinates near it, and world positions are\ncw_dvec3. When the first source gets farther than rebase_distance from\nthe local origin (horizontally), cw_stream_tick moves the origin by whole\ncells toward it (shift = a whole number of cells, so a power-of-two\ncell_size keeps every shifted coordinate exact where precision allows),\nthen calls on_rebase with the shift: move your bodies\n(cw_world3d_shift_origin) and objects by -shift. Cells get on_cell_rebase\nwith their new local origin. It happens on a tick the sources decide, so\nit is deterministic. Rendering is camera-relative as a result: the camera\nand everything near it are near the local origin.\n\nThreads: main thread only. Callbacks run on the main thread.\nMemory: CW_MEM_GAME for the live set and candidate scratch space.",
    "functions": [
     {
      "name": "cw_stream_default_desc",
@@ -17455,7 +17455,7 @@
     {
      "name": "cw_stream_source_add",
      "signature": "int cw_stream_source_add(cw_stream *s, cw_dvec3 p, int priority)",
-     "doc": "A source at world position p; returns its index. Higher priority loads\nfirst. The first source added drives the origin. At most 8.",
+     "doc": "A source at world position p; returns its index. Higher priority loads\nfirst. The oldest live source drives the origin. At most 8.",
      "inline": false
     },
     {
@@ -17468,6 +17468,48 @@
      "name": "cw_stream_source_move_local",
      "signature": "void cw_stream_source_move_local(cw_stream *s, int src, t3_vec3 p)",
      "doc": "The same from local coordinates (what physics and the scene use).",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_source_add_position",
+     "signature": "int cw_stream_source_add_position(cw_stream *s, cw_stream_position p, int priority)",
+     "doc": "Like source_add and source_move, without forming an absolute world\ncoordinate. Invalid input returns -1 or false and leaves sources alone.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_source_move_position",
+     "signature": "bool cw_stream_source_move_position(cw_stream *s, int src, cw_stream_position p)",
+     "doc": "Move a live source by cell address. False leaves the position unchanged.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_normalize",
+     "signature": "bool cw_stream_normalize(const cw_stream *s, cw_stream_position *p)",
+     "doc": "Carry offsets across cell boundaries. On failure (non-finite offset or\naddress outside int32 range) the original is unchanged.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_position_from_local",
+     "signature": "bool cw_stream_position_from_local(const cw_stream *s, t3_vec3 local, cw_stream_position *out)",
+     "doc": "Convert local floats to a persistent cell address without adding the\nlarge world origin. Returns false when the address cannot be represented.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_position_to_local",
+     "signature": "t3_vec3 cw_stream_position_to_local(const cw_stream *s, cw_stream_position p)",
+     "doc": "Subtract integer cell addresses before rounding the result to floats.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_source_predict",
+     "signature": "bool cw_stream_source_predict(cw_stream *s, int src, int ticks)",
+     "doc": "Extrapolate this source by at most one load radius using its last\nfixed-tick displacement. Zero disables prediction. Extra cells use\nspare requests only and never activate until a real source approaches.",
+     "inline": false
+    },
+    {
+     "name": "cw_stream_source_remove",
+     "signature": "bool cw_stream_source_remove(cw_stream *s, int src)",
+     "doc": "Retire a player or camera. The next tick recomputes coverage. The\noldest remaining source drives rebasing. Removed indices can be reused.",
      "inline": false
     },
     {
@@ -17521,7 +17563,7 @@
     {
      "name": "cw_stream_to_world",
      "signature": "cw_dvec3 cw_stream_to_world(const cw_stream *s, t3_vec3 local)",
-     "doc": "Local to world: exact for every local float (a double holds the sum).",
+     "doc": "Local to absolute world. For offsets smaller than the precision of a\ndouble at that origin, use cw_stream_position_from_local.",
      "inline": false
     },
     {
@@ -17585,6 +17627,11 @@
      "decl": "typedef struct cw_stream cw_stream;"
     },
     {
+     "name": "cw_stream_position",
+     "doc": "A world position kept as a grid address and metres from that cell's\nminimum corner. offset.y is relative to the grid's fixed origin.y.\nCell coordinates may be outside the playable rectangle.",
+     "decl": "typedef struct cw_stream_position {\n  int32_t cx, cz;\n  cw_dvec3 offset;\n} cw_stream_position;"
+    },
+    {
      "name": "cw_cell_state",
      "doc": "",
      "decl": "typedef enum {\n  CW_CELL_NONE,\n  CW_CELL_LOADING,\n  CW_CELL_LOADED,\n  CW_CELL_ACTIVE,\n} cw_cell_state;"
@@ -17597,12 +17644,12 @@
     {
      "name": "cw_stream_desc",
      "doc": "",
-     "decl": "typedef struct cw_stream_desc {\n  int cells_x, cells_z;      /* grid size (each at most 4096) */\n  double cell_size;          /* metres; a power of two keeps origin shifts exact: 512 */\n  cw_dvec3 origin;           /* world position of cell (0, 0)'s min corner */\n  const char *path_format;   /* \"world/c_%d_%d.cell.zst\" (cx, cz); NULL = cells without files */\n  cw_res_type cell_type;     /* 0 = from the path's extension */\n  float load_radius;         /* metres: 1500 */\n  float active_radius;       /* metres (<= load_radius): 600 */\n  float hysteresis;          /* metres: 0 = cell_size / 4 */\n  int max_requests_per_tick; /* 0 = 8 */\n  int prepare_per_frame;     /* on_load calls per cw_stream_frame: 0 = 1 */\n  int res_lane;              /* cw_res lane of cell files: 0 */\n  double rebase_distance;    /* metres: 0 = never move the origin */\n  /* callbacks (main thread; any may be NULL) */\n  void *(*on_load)(cw_stream *s, const cw_stream_cell *c, void *user);   /* returns the cell's data */\n  void (*on_unload)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_activate)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_deactivate)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_rebase)(cw_stream *s, t3_vec3 shift, void *user);            /* before the cells' on_cell_rebase */\n  void (*on_cell_rebase)(cw_stream *s, const cw_stream_cell *c, void *user); /* every LOADED / ACTIVE cell, id order */\n  /* optional: is on_load's work done (a terrain set's background build: cw_terrain_set_ready)?\n   * With wait, finish it now and return true. A cell counts as LOADED only once this says so, and a\n   * cell that must activate while still preparing makes the tick wait (a stall). Polled each frame. */\n  bool (*cell_ready)(cw_stream *s, const cw_stream_cell *c, bool wait, void *user);\n  void *user;\n} cw_stream_desc;"
+     "decl": "typedef struct cw_stream_desc {\n  int cells_x, cells_z;      /* positive dimensions, at most INT32_MAX cells in total */\n  double cell_size;          /* metres; a power of two keeps origin shifts exact: 512 */\n  cw_dvec3 origin;           /* world position of cell (0, 0)'s min corner */\n  const char *path_format;   /* \"world/c_%d_%d.cell.zst\" (cx, cz); NULL = cells without files */\n  cw_res_type cell_type;     /* 0 = from the path's extension */\n  float load_radius;         /* metres: 1500 */\n  float active_radius;       /* metres (<= load_radius): 600 */\n  float hysteresis;          /* metres: 0 = cell_size / 4 */\n  int max_requests_per_tick; /* 0 = 8 */\n  int prepare_per_frame;     /* on_load calls per cw_stream_frame: 0 = 1 */\n  int res_lane;              /* cw_res lane of cell files: 0 */\n  double rebase_distance;    /* metres: 0 = never move the origin */\n  /* callbacks (main thread; any may be NULL) */\n  void *(*on_load)(cw_stream *s, const cw_stream_cell *c, void *user);   /* returns the cell's data */\n  void (*on_unload)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_activate)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_deactivate)(cw_stream *s, const cw_stream_cell *c, void *user);\n  void (*on_rebase)(cw_stream *s, t3_vec3 shift, void *user);            /* before the cells' on_cell_rebase */\n  void (*on_cell_rebase)(cw_stream *s, const cw_stream_cell *c, void *user); /* every LOADED / ACTIVE cell, id order */\n  /* optional: is on_load's work done (a terrain set's background build: cw_terrain_set_ready)?\n   * With wait, finish it now and return true. A cell counts as LOADED only once this says so, and a\n   * cell that must activate while still preparing makes the tick wait (a stall). Polled each frame. */\n  bool (*cell_ready)(cw_stream *s, const cw_stream_cell *c, bool wait, void *user);\n  void *user;\n  /* Optional deterministic partition filter. Evaluate from fixed-tick\n   * state only. False drops even an active cell on the next tick. */\n  bool (*cell_enabled)(int cx, int cz, void *user);\n  int max_prefetch_cells; /* total speculative cells across all sources, 0 = 8 */\n} cw_stream_desc;"
     },
     {
      "name": "cw_stream_stats",
      "doc": "",
-     "decl": "typedef struct cw_stream_stats {\n  int loading, loaded, active;      /* cells now (active cells are loaded too) */\n  uint64_t loads, activations, deactivations, unloads; /* so far */\n  int start_cells;                  /* cells the first tick activated (waiting for them: the start position's load) */\n  double start_ms;                  /* how long that took (wall clock) */\n  int stalls;                       /* later activations that had to wait for their cell (should stay 0) */\n  double stall_ms, stall_ms_max;    /* wall clock spent waiting (reported, never fed back) */\n  double prepare_ms_max;            /* the longest on_load so far (wall clock) */\n  int rebases;\n  uint64_t activation_hash;         /* FNV-1a 64 over (tick, cell id, on/off) events */\n  uint64_t ticks;\n} cw_stream_stats;"
+     "decl": "typedef struct cw_stream_stats {\n  int prefetching; /* current cells ahead of all actual sources */\n  uint64_t prefetched, prefetch_hits, prefetch_ready, prefetch_dropped;\n  int peak_cells;                    /* most simultaneous cell records */\n  int loading, loaded, active;      /* cells now (active cells are loaded too) */\n  uint64_t loads, activations, deactivations, unloads; /* so far */\n  int start_cells;                  /* cells the first tick activated (waiting for them: the start position's load) */\n  double start_ms;                  /* how long that took (wall clock) */\n  int stalls;                       /* later activations that had to wait for their cell (should stay 0) */\n  double stall_ms, stall_ms_max;    /* wall clock spent waiting (reported, never fed back) */\n  double prepare_ms_max;            /* the longest on_load so far (wall clock) */\n  int rebases;\n  uint64_t activation_hash;         /* FNV-1a 64 over (tick, cell id, on/off) events */\n  uint64_t ticks;\n} cw_stream_stats;"
     },
     {
      "name": "cw_geometry_stream",

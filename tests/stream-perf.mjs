@@ -19,8 +19,8 @@
 // Controls that must fail:
 //   - the same flight with a load radius of 620 m (cells asked for 20 m before
 //     they must be active) must stall;
-//   - with a residency cache that never evicts ("ow cache 4096"), memory must
-//     grow past the flat check.
+//   - with a residency cache that never evicts ("ow cache 4096"), cache usage must
+//     exceed the normal budget and keep growing over the last third.
 // Frame times are reported, not checked: on a shared machine another
 // process's load moves them (the main thread's CPU time moves least).
 //
@@ -58,17 +58,18 @@ function run(host, tag, cmds, extraEnv = {}, frames = FRAMES) {
     p.stderr.on('data', (d) => (err += d));
     p.on('close', (code) => {
       if (code !== 0) return res({ host, tag, error: err.trim().split('\n').slice(-2).join(' | ') });
-      res({ host, tag, state: host === 'wcnative' ? fromLog(readFileSync(log, 'utf8')) : JSON.parse(readFileSync(state, 'utf8')) });
+      res({ host, tag, state: host === 'wcnative' ? fromLog(readFileSync(log, 'utf8'), frames) : JSON.parse(readFileSync(state, 'utf8')) });
     });
   });
 }
 
 /** wasmcart-run reports no state: the app's periodic report lines carry the same numbers */
-function fromLog(text) {
+function fromLog(text, frames) {
   const s = { 'mem.process_mb': [], 'mem.km': [] };
   for (const line of text.split('\n')) {
     const m = /open_world: frame (\d+), ([\d.]+) km: (\d+) cells loaded, (\d+) active; process ([\d.]+) MB.*frame max ([\d.]+) ms, p99 ([\d.]+), over [\d.]+ ms: (\d+) \(main thread CPU max ([\d.]+) p50 ([\d.]+) p99 ([\d.]+).*stalls (\d+)/.exec(line);
-    if (!m) continue;
+    // The uncapped player keeps running while run-cart waits for the screenshot writer.
+    if (!m || +m[1] >= frames) continue;
     Object.assign(s, { 'world.frame': +m[1], 'stream.loaded': +m[3], 'stream.active': +m[4], 'perf.max_ms': +m[6], 'perf.p99_ms': +m[7],
       'perf.over_budget': +m[8], 'perf.cpu_max_ms': +m[9], 'perf.cpu_p50_ms': +m[10], 'perf.cpu_p99_ms': +m[11], 'stream.stalls': +m[12] });
     s['mem.process_mb'].push(+m[5]);
@@ -79,8 +80,9 @@ function fromLog(text) {
 }
 
 const mem = (s) => (s['mem.process_mb'] || []).slice(0, s['mem.samples'] || 0);
-const growth = (s) => {
-  const m = mem(s);
+const cache = s => (s['mem.cache_mb'] || []).slice(0, s['mem.samples'] || 0);
+const growth = (s, samples = mem) => {
+  const m = samples(s);
   if (m.length < 4) return NaN;
   const a = m[Math.floor((m.length * 2) / 3)], b = m[m.length - 1];
   return (b - a) / a;
@@ -106,6 +108,7 @@ const lines = [`open_world ${MODE}: ${FRAMES} frames, 16.4 km world, 512 m cells
 for (const [label, key, d] of rows) lines.push(pad(label, 20) + all.map((r) => pad(r.error ? '(failed)' : num(r.state[key], d), 20)).join(''));
 lines.push(pad('memory MB over time', 20) + all.map((r) => pad(r.error ? '' : mem(r.state).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 4)) === 0 || i === a.length - 1).map((v) => v.toFixed(0)).join('>'), 20)).join(''));
 lines.push(pad('growth, last third', 20) + all.map((r) => pad(r.error ? '' : (growth(r.state) * 100).toFixed(1) + ' %', 20)).join(''));
+lines.push(pad('cache MiB at end', 20) + all.map(r => pad(r.error || !cache(r.state).length ? '-' : cache(r.state).at(-1).toFixed(2), 20)).join(''));
 console.log(lines.join('\n'));
 writeFileSync(join(OUT, `stream-report-${MODE}.txt`), lines.join('\n') + '\n');
 
@@ -113,6 +116,7 @@ let fail = 0;
 const no = (why) => { fail++; console.log('FAIL ' + why); };
 for (const r of all.filter((r) => r.error)) no(`${r.tag}: ${r.error}`);
 for (const r of results.filter((r) => !r.error)) {
+  if (r.host !== 'wcnative' && !(cache(r.state).at(-1) <= 16)) no(r.tag + ': missing or over-budget cache sample');
   if (r.state['stream.stalls'] !== 0) no(`${r.tag}: ${r.state['stream.stalls']} stalls`);
   if (!(Math.abs(growth(r.state)) <= FLAT)) no(`${r.tag}: memory grew ${(growth(r.state) * 100).toFixed(1)} % over the last third`);
 }
@@ -122,6 +126,8 @@ if (nat && rom)
     if (nat.state[k] !== rom.state[k]) no(`romdev ${k} ${rom.state[k]} differs from native's ${nat.state[k]}`);
 const [c1, c2] = controls;
 if (!c1.error && !(c1.state['stream.stalls'] > 0)) { fail++; console.log('CONTROL PASSED: a 620 m load radius did not stall'); }
-if (!c2.error && Math.abs(growth(c2.state)) <= FLAT) { fail++; console.log('CONTROL PASSED: a cache that never evicts kept memory flat'); }
+// Driver allocations vary by machine and can hide retained cells in the RSS percentage.
+if (!c2.error && !(cache(c2.state).at(-1) > 16 && growth(c2.state, cache) > FLAT))
+  no('4096 MiB control did not exceed the normal cache budget and continue growing');
 console.log(fail ? `FAIL stream-perf (${fail})` : 'ok   stream-perf');
 process.exit(fail ? 1 : 0);

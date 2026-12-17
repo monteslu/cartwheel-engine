@@ -8,8 +8,8 @@
  * cz * cells_x + cx and, when path_format is set, one file of its own
  * (snprintf(path, path_format, cx, cz)): one file per cell, so a lazily
  * loaded web cart waits on one cell at most. A ".zst" / ".lz4" suffix
- * decompresses on the job pool (cartwheel/resource.h). Every cell needs its
- * file; an empty cell is a small file.
+ * decompresses on the job pool (cartwheel/resource.h). Only enabled cells need files.
+ * A cell_enabled callback can omit empty areas.
  *
  * A cell moves through:
  *   NONE      not wanted
@@ -30,11 +30,11 @@
  * cell leaves a set only once it is farther than radius + hysteresis, so a
  * player on a border does not make cells thrash. Loads start nearest first
  * (source priority, then distance, then id), at most max_requests_per_tick
- * a tick.
+ * a tick plus mandatory activations.
  *
  * ── determinism ────────────────────────────────────────────────────────
  * What the simulation sees changes only in cw_stream_tick (call it from
- * fixed_update), and only from the sources' positions: cells activate and
+ * fixed_update), from sources and the partition filter. Cells activate and
  * deactivate in cell id order on the tick their distance says, whatever the
  * disk, the network or the job pool did. When a cell must activate and its
  * file has not arrived (or on_load has not run), the tick waits for it: a
@@ -60,7 +60,7 @@
  * and everything near it are near the local origin.
  *
  * Threads: main thread only. Callbacks run on the main thread.
- * Memory: CW_MEM_GAME for the grid (cells_x * cells_z small records). */
+ * Memory: CW_MEM_GAME for the live set and candidate scratch space. */
 #ifndef CW_STREAM_H
 #define CW_STREAM_H
 
@@ -75,6 +75,14 @@ extern "C" {
 typedef struct cw_dvec3 { double x, y, z; } cw_dvec3;
 
 typedef struct cw_stream cw_stream;
+
+/* A world position kept as a grid address and metres from that cell's
+ * minimum corner. offset.y is relative to the grid's fixed origin.y.
+ * Cell coordinates may be outside the playable rectangle. */
+typedef struct cw_stream_position {
+  int32_t cx, cz;
+  cw_dvec3 offset;
+} cw_stream_position;
 
 typedef enum {
   CW_CELL_NONE,
@@ -94,7 +102,7 @@ typedef struct cw_stream_cell {
 } cw_stream_cell;
 
 typedef struct cw_stream_desc {
-  int cells_x, cells_z;      /* grid size (each at most 4096) */
+  int cells_x, cells_z;      /* positive dimensions, at most INT32_MAX cells in total */
   double cell_size;          /* metres; a power of two keeps origin shifts exact: 512 */
   cw_dvec3 origin;           /* world position of cell (0, 0)'s min corner */
   const char *path_format;   /* "world/c_%d_%d.cell.zst" (cx, cz); NULL = cells without files */
@@ -118,6 +126,10 @@ typedef struct cw_stream_desc {
    * cell that must activate while still preparing makes the tick wait (a stall). Polled each frame. */
   bool (*cell_ready)(cw_stream *s, const cw_stream_cell *c, bool wait, void *user);
   void *user;
+  /* Optional deterministic partition filter. Evaluate from fixed-tick
+   * state only. False drops even an active cell on the next tick. */
+  bool (*cell_enabled)(int cx, int cz, void *user);
+  int max_prefetch_cells; /* total speculative cells across all sources, 0 = 8 */
 } cw_stream_desc;
 /* The defaults noted above (grid and callbacks empty). */
 cw_stream_desc cw_stream_default_desc(void);
@@ -129,12 +141,33 @@ void cw_stream_destroy(cw_stream *s);
 
 /* ── sources ────────────────────────────────────────────────────────── */
 /* A source at world position p; returns its index. Higher priority loads
- * first. The first source added drives the origin. At most 8. */
+ * first. The oldest live source drives the origin. At most 8. */
 int cw_stream_source_add(cw_stream *s, cw_dvec3 p, int priority);
 /* Moves source src to world position p (call before cw_stream_tick). */
 void cw_stream_source_move(cw_stream *s, int src, cw_dvec3 p);
 /* The same from local coordinates (what physics and the scene use). */
 void cw_stream_source_move_local(cw_stream *s, int src, t3_vec3 p);
+
+/* Like source_add and source_move, without forming an absolute world
+ * coordinate. Invalid input returns -1 or false and leaves sources alone. */
+int cw_stream_source_add_position(cw_stream *s, cw_stream_position p, int priority);
+/* Move a live source by cell address. False leaves the position unchanged. */
+bool cw_stream_source_move_position(cw_stream *s, int src, cw_stream_position p);
+/* Carry offsets across cell boundaries. On failure (non-finite offset or
+ * address outside int32 range) the original is unchanged. */
+bool cw_stream_normalize(const cw_stream *s, cw_stream_position *p);
+/* Convert local floats to a persistent cell address without adding the
+ * large world origin. Returns false when the address cannot be represented. */
+bool cw_stream_position_from_local(const cw_stream *s, t3_vec3 local, cw_stream_position *out);
+/* Subtract integer cell addresses before rounding the result to floats. */
+t3_vec3 cw_stream_position_to_local(const cw_stream *s, cw_stream_position p);
+/* Extrapolate this source by at most one load radius using its last
+ * fixed-tick displacement. Zero disables prediction. Extra cells use
+ * spare requests only and never activate until a real source approaches. */
+bool cw_stream_source_predict(cw_stream *s, int src, int ticks);
+/* Retire a player or camera. The next tick recomputes coverage. The
+ * oldest remaining source drives rebasing. Removed indices can be reused. */
+bool cw_stream_source_remove(cw_stream *s, int src);
 
 /* ── per tick and per frame ─────────────────────────────────────────── */
 /* fixed_update: rebase when due, then decide the wanted sets from the
@@ -158,10 +191,14 @@ const cw_stream_desc *cw_stream_get_desc(const cw_stream *s);
 cw_dvec3 cw_stream_origin(const cw_stream *s); /* world position of local (0, 0, 0) */
 /* World (double) to local (float, relative to the local origin): what physics and three.c use. */
 t3_vec3 cw_stream_to_local(const cw_stream *s, cw_dvec3 world);
-/* Local to world: exact for every local float (a double holds the sum). */
+/* Local to absolute world. For offsets smaller than the precision of a
+ * double at that origin, use cw_stream_position_from_local. */
 cw_dvec3 cw_stream_to_world(const cw_stream *s, t3_vec3 local);
 
 typedef struct cw_stream_stats {
+  int prefetching; /* current cells ahead of all actual sources */
+  uint64_t prefetched, prefetch_hits, prefetch_ready, prefetch_dropped;
+  int peak_cells;                    /* most simultaneous cell records */
   int loading, loaded, active;      /* cells now (active cells are loaded too) */
   uint64_t loads, activations, deactivations, unloads; /* so far */
   int start_cells;                  /* cells the first tick activated (waiting for them: the start position's load) */

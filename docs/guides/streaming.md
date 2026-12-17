@@ -2,7 +2,7 @@
 
 Header: [cartwheel/stream.h](header:stream.h), with terrain sets in [cartwheel/terrain.h](header:terrain.h) and the loading pipeline in [cartwheel/resource.h](header:resource.h). Sample: `open_world` (a 16.4 km square world you drive or fly across). Gates: `unit-stream`, `open-world-drive`, `open-world-fly`, `stream-perf`.
 
-A world bigger than memory is cut into square cells. Cells load, appear, become solid and go away again around the player while the game runs: there is no loading screen and no frame waits for the disk.
+A world bigger than memory is cut into square cells. Cells load, appear, become solid and go away again around the player while the game runs. A cell can load in advance while play continues. Activation waits if its data is late.
 
 ## Cells
 
@@ -33,9 +33,64 @@ Sources ([cw_stream_source_add](api:cw_stream_source_add)) say where cells are n
 
 `load_radius - active_radius` is how far the player can travel while a cell loads. Size it from your load times and your fastest speed: `open_world` measures [the numbers below](#how-fast).
 
+## Dynamic world partitions
+
+The grid can address up to 2,147,483,647 cells in total. The stream keeps
+a hash map and a reusable pool for cells currently loading, loaded or
+active. Memory follows the peak live set, which you can inspect with
+`cw_stream_stats.peak_cells`. The stream visits the cell squares around
+each source, so a smaller radius still reduces CPU work. Optional request
+candidates use a bounded queue. Cells that must activate this tick always
+get a request, even if that exceeds the budget.
+
+Set `cw_stream_desc.cell_enabled` to a deterministic function of the cell
+coordinates and your fixed-tick state. This lets a game omit ocean cells,
+open a district or retire an area. A false result deactivates and unloads
+that cell on the next tick, bypassing distance hysteresis. Reopening it
+resumes the normal load and activation rules. Keep callbacks free of side
+effects and change the partition before the tick.
+
+Each player or camera can hold a separate source. Overlapping sources
+share one record per cell. Call [cw_stream_source_remove](api:cw_stream_source_remove)
+when a player leaves. The index can then be reused. The oldest remaining
+source drives rebasing. Removing every source empties the stream on the
+next tick.
+
+## Predictive loading
+
+Use [cw_stream_source_predict](api:cw_stream_source_predict) on fast-moving
+sources. Its horizon is in fixed ticks. At 60 ticks per second, the following
+gives a vehicle up to two seconds of lookahead.
+
+```c
+int vehicle = cw_stream_source_add(stream, start, 0);
+cw_stream_source_predict(stream, vehicle, 120);
+
+// In fixed_update, before cw_stream_tick
+cw_stream_source_move_local(stream, vehicle, chassis_position);
+```
+
+The stream projects the last tick's horizontal displacement forward by
+up to one load radius. A stationary source, its first sample and a jump
+longer than the radius skip prediction. Set the horizon to zero to turn it
+off. Forecasts spend spare requests after actual demand and never trigger
+activation. The default limit across all sources is eight extra cells.
+Set `max_prefetch_cells` to tune that limit. When the source turns,
+unneeded speculative reads are cancelled and their prepared data is
+unloaded. Keep simulation effects in `on_activate`, since `on_load` can run
+for cells that never enter gameplay.
+
+Track `prefetched` (requests), `prefetch_hits` (entered real load range),
+`prefetch_ready` (prepared by then), `prefetch_dropped` (left the forecast)
+and `prefetching` (still speculative). Compare stalls, peak cells and
+activation hashes on the same route. The `stream-predict` gate runs
+`open_world` with `ow fly`, `ow radius 600` and `ow predict 120`, then
+compares with prediction off. Its equal load and activation radii leave
+no ordinary preparation margin.
+
 ## Deterministic activation
 
-What the simulation sees changes only in [cw_stream_tick](api:cw_stream_tick), called from `fixed_update`, and only from the sources' positions. Cells activate and deactivate in cell id order on the tick their distance says, whatever the disk, the network or the job pool did. If a cell must become active and its file has not arrived, the tick waits for it and counts a **stall** ([cw_stream_stats](api:cw_stream_stats)): the frame takes longer, but the game stays the same on every host. A healthy setup has none; the start position's cells, loaded on the first tick, are counted apart (`start_cells`).
+What the simulation sees changes only in [cw_stream_tick](api:cw_stream_tick), called from `fixed_update`, from the sources and the fixed-tick partition filter. Cells activate and deactivate in cell id order on the tick their distance says, whatever the disk, the network or the job pool did. If a cell must become active and its file has not arrived, the tick waits for it and counts a **stall** ([cw_stream_stats](api:cw_stream_stats)): the frame takes longer, but the game stays the same on every host. A healthy setup has none; the start position's cells, loaded on the first tick, are counted apart (`start_cells`).
 
 `activation_hash` folds every activation and deactivation (tick, cell, on/off). Equal hashes on two hosts mean equal histories; `unit-stream` checks it across hosts and with slow, reordered decodes.
 
@@ -50,6 +105,31 @@ One height grid for a 16 km world at 2 m would be 67 million samples. A terrain 
 A float has 24 bits: 1 mm steps at 8 km, 8 mm at 100 km. Physics jitters and the camera shakes long before the edge of a big world. The stream keeps the world origin in double precision (`cw_dvec3`) and a local origin that everything simulated and drawn is relative to. When the first source gets `rebase_distance` from the local origin, the next tick moves the local origin by whole cells toward it and calls `on_rebase` with the shift; `open_world` moves its bodies with [cw_world3d_shift_origin](api:cw_world3d_shift_origin), and each cell gets `on_cell_rebase` with its new local position. The shift happens on a tick the sources decide, so it is deterministic, and the camera is always near the local origin, which makes the rendering camera-relative with nothing else to do. A power-of-two `cell_size` keeps every shift exact. [cw_stream_to_local](api:cw_stream_to_local) and [cw_stream_to_world](api:cw_stream_to_world) convert positions.
 
 Box3D has no origin shift of its own, so [cw_world3d_shift_origin](api:cw_world3d_shift_origin) sets each body's transform (O(bodies), velocities, sleep and interpolation kept). Joint anchors fixed to the world do not move.
+
+### Keep sub-millimetre offsets at a large origin
+
+A single absolute double loses small offsets when the world origin is
+large enough. Store long-lived positions as `cw_stream_position`, with
+signed cell indices and a double offset in metres. The vertical offset is
+relative to the grid's fixed Y origin. [cw_stream_normalize](api:cw_stream_normalize)
+carries X and Z across cell boundaries, including negative offsets. It
+rejects non-finite values and indices outside signed 32-bit range.
+
+```c
+cw_stream_position player = { .cx = 1999999997, .cz = 0,
+                              .offset = { 0.000125, 0.25, 2 } };
+int source = cw_stream_source_add_position(stream, player, 0);
+cw_stream_tick(stream);
+t3_vec3 local = cw_stream_position_to_local(stream, player);
+```
+
+Use [cw_stream_position_from_local](api:cw_stream_position_from_local)
+to save a local transform and [cw_stream_source_move_position](api:cw_stream_source_move_position)
+to restore the source after a rebase. A cell callback can use `c->local`
+directly. These paths subtract cell indices before converting to floats.
+The absolute double returned by `cw_stream_origin` can still round, and
+distant local floats still have ordinary float precision. Use a rebase
+distance appropriate for your game.
 
 ## How fast
 
@@ -85,7 +165,7 @@ What keeps frames flat:
 - scatter is placed on the job pool without the frame waiting for it;
 - moving the origin shifts what exists (bodies, terrain, scatter) instead of rebuilding it.
 
-`tests/stream-perf.mjs` fails on any stall or on memory still growing over the last third; its controls (a 620 m load radius must stall, a cache that never evicts must grow) prove both checks can fail.
+`tests/stream-perf.mjs` fails on any stall or on memory still growing over the last third; the 620 m load radius control must stall. The 4096 MiB control must exceed the normal 16 MiB residency budget and grow by over 5% in the last third, measured in `mem.cache_mb` so unrelated driver allocations cannot hide retained cells.
 
 ## Stream a static mesh
 

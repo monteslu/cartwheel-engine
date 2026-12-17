@@ -476,7 +476,7 @@ static int32_t cpu_over;
 static uint32_t hist_gpu[HIST];
 static float gpu_max, gpu_p50, gpu_p99, draw_ms_max;
 #define MEM_SAMPLES 64
-static float mem_mb[MEM_SAMPLES], res_mb[MEM_SAMPLES], km_at[MEM_SAMPLES];
+static float mem_mb[MEM_SAMPLES], res_mb[MEM_SAMPLES], cache_mb[MEM_SAMPLES], km_at[MEM_SAMPLES];
 static int32_t mem_n;
 static int32_t st_active, st_loaded, st_rebases, st_stalls, st_loads, st_unloads, st_start;
 static float st_stall_ms, st_prepare_max, origin_x, origin_z, set_ms;
@@ -533,6 +533,8 @@ static void percentile(void) {
 /* ── the world starts at tick 3: after a test host's start requests (frame 2) chose the run ── */
 
 static cw_res_type world_cell_type;
+static int predict_ticks;
+static int32_t prefetched, hits, ready_hits, dropped, ahead_cells, peak_cells;
 static float load_radius_set; /* "ow radius": overrides the preset's */
 static bool profile; /* "ow profile" (or OW_PROFILE natively): log the main thread's slow frames */
 #define START_TICK 3
@@ -547,10 +549,13 @@ static void ow_command(int argc, const char **argv, cw_reply *r) {
     cw_res_set_residency_budget((size_t)atof(argv[2]) * 1048576); /* the memory control: a cache that never evicts */
   } else if (argc >= 2 && !strcmp(argv[1], "profile")) {
     profile = true;
+  } else if (argc >= 3 && !strcmp(argv[1], "predict")) {
+    predict_ticks = atoi(argv[2]);
+    if (stream) cw_stream_source_predict(stream,src,predict_ticks);
   } else if (argc >= 3 && !strcmp(argv[1], "radius")) {
     load_radius_set = (float)atof(argv[2]);
   } else {
-    cw_reply_error(r, "usage: ow fly|drive|loop, or ow radius <metres>");
+    cw_reply_error(r, "usage: ow fly|drive|loop, ow radius <metres>, ow predict <ticks>");
     return;
   }
   cw_reply_printf(r, "{\"mode\":\"%s\",\"radius\":%g}", loop ? "loop" : fly ? "fly" : "drive", (double)load_radius_set);
@@ -587,6 +592,7 @@ static void world_start(void) {
   /* the start position: its cells load (the first tick waits for them) and the local origin moves there */
   cw_dvec3 start = fly ? fly_at(0) : (cw_dvec3){ road[30], road[31], road[32] };
   src = cw_stream_source_add(stream, start, 0);
+  cw_stream_source_predict(stream, src, predict_ticks);
   cw_stream_tick(stream);
   if (!fly) make_car();
   else {
@@ -673,7 +679,7 @@ static void init(void *u) {
     prop_mat[k]->roughness = 0.85f;
   }
 
-  cw_debug_command("ow", "ow fly|drive|loop|hover, ow radius <metres>, ow cache <MB>, ow profile: the run (before tick 3, when the world starts)", ow_command);
+  cw_debug_command("ow", "ow fly|drive|loop|hover, ow radius <metres>, ow cache <MB>, ow profile (before tick 3), ow predict <ticks> (also during play)", ow_command);
   world_cell_type = cell;
 
 
@@ -691,6 +697,12 @@ static void init(void *u) {
   cw_debug_i32("stream.loaded", &st_loaded);
   cw_debug_u32("stream.hash", &st_hash);
   cw_debug_i32("stream.rebases", &st_rebases);
+  cw_debug_i32("stream.prefetched", &prefetched);
+  cw_debug_i32("stream.hits", &hits);
+  cw_debug_i32("stream.ready_hits", &ready_hits);
+  cw_debug_i32("stream.dropped", &dropped);
+  cw_debug_i32("stream.ahead", &ahead_cells);
+  cw_debug_i32("stream.peak_cells", &peak_cells);
   cw_debug_i32("stream.loads", &st_loads);
   cw_debug_i32("stream.unloads", &st_unloads);
   cw_debug_i32("stream.start_cells", &st_start);
@@ -720,6 +732,7 @@ static void init(void *u) {
   cw_debug_f32("perf.terrain_ms", &set_ms);
   cw_debug_f32_array("mem.process_mb", mem_mb, MEM_SAMPLES);
   cw_debug_f32_array("mem.resource_mb", res_mb, MEM_SAMPLES);
+  cw_debug_f32_array("mem.cache_mb", cache_mb, MEM_SAMPLES);
   cw_debug_f32_array("mem.km", km_at, MEM_SAMPLES);
   cw_debug_i32("mem.samples", &mem_n);
 }
@@ -742,6 +755,12 @@ static void fixed_update(void *u, double dt) {
   cw_stream_stats st;
   cw_stream_get_stats(stream, &st);
   st_active = st.active, st_loaded = st.loaded, st_rebases = st.rebases, st_stalls = st.stalls, st_start = st.start_cells;
+  prefetched=(int32_t)st.prefetched;
+  hits=(int32_t)st.prefetch_hits;
+  ready_hits=(int32_t)st.prefetch_ready;
+  dropped=(int32_t)st.prefetch_dropped;
+  ahead_cells=st.prefetching;
+  peak_cells=st.peak_cells;
   st_loads = (int32_t)st.loads, st_unloads = (int32_t)st.unloads;
   st_hash = (uint32_t)(st.activation_hash ^ (st.activation_hash >> 32));
   st_stall_ms = (float)st.stall_ms;
@@ -787,6 +806,7 @@ static void update(void *u, double dt) {
     cw_res_get_stats(&rs);
     mem_mb[mem_n] = process_mb();
     res_mb[mem_n] = (float)(rs.cpu_bytes / 1048576.0);
+    cache_mb[mem_n] = (float)(rs.cached_bytes / 1048576.0);
     km_at[mem_n] = fly ? (float)((double)tick * 150.0 / 60.0 / 1000.0) : car_km;
     cw_info("open_world: frame %llu, %.2f km: %d cells loaded, %d active; process %.1f MB, resources %.1f MB (%d cached); "
             "frame max %.2f ms, p99 %.2f, over %.2f ms: %d (main thread CPU max %.2f p50 %.2f p99 %.2f; GPU max %.2f p50 %.2f p99 %.2f; draw CPU max %.2f); stalls %d",

@@ -339,6 +339,173 @@ static void test_geometry_pages(void) {
   t3_release(cam);
 }
 
+typedef struct partition {
+  int blocked, activated, deactivated, unloaded;
+} partition;
+
+static bool district(int x,int z,void *user) {
+  partition *p=user;
+  return x!=p->blocked && z>=0;
+}
+static void enter_district(cw_stream *s,const cw_stream_cell *c,void *user) {
+  partition *p=user;
+  p->activated++;
+}
+static void leave_district(cw_stream *s,const cw_stream_cell *c,void *user) {
+  partition *p=user;
+  p->deactivated++;
+}
+static void unload_district(cw_stream *s,const cw_stream_cell *c,void *user) {
+  partition *p=user;
+  p->unloaded++;
+}
+
+static void test_partitions(void) {
+  partition p={.blocked=-1};
+  cw_stream_desc d=cw_stream_default_desc();
+  d.cells_x=1000000; d.cells_z=2100; d.cell_size=64;
+  d.load_radius=20; d.active_radius=12; d.rebase_distance=128;
+  d.user=&p; d.cell_enabled=district;
+  d.on_activate=enter_district; d.on_deactivate=leave_district; d.on_unload=unload_district;
+  cw_stream *s=cw_stream_create(&d);
+  CHECK(s);
+  if (!s) return;
+  cw_dvec3 corner={999999.5*64,0,2099.5*64}, home={32,0,32};
+  int a=cw_stream_source_add(s,corner,0), b=cw_stream_source_add(s,corner,1);
+  cw_stream_tick(s);
+  CHECK(p.activated==1 && cw_stream_cell_state(s,999999,2099)==CW_CELL_ACTIVE);
+  CHECK(!cw_stream_cell_data(s,5,0));
+  cw_stream_source_move(s,b,home);
+  cw_stream_tick(s);
+  CHECK(p.activated==2 && !p.deactivated);
+  p.blocked=999999;
+  cw_stream_tick(s);
+  CHECK(p.deactivated==1 && p.unloaded==1 && cw_stream_cell_state(s,999999,2099)==CW_CELL_NONE);
+  p.blocked=-1;
+  cw_stream_tick(s);
+  CHECK(p.activated==3);
+  CHECK(cw_stream_source_remove(s,a));
+  CHECK(!cw_stream_source_remove(s,a));
+  CHECK_EQ_INT(cw_stream_source_add(s,corner,2),a);
+  cw_stream_tick(s);
+  CHECK(cw_stream_origin(s).x<128); /* b is older than the new source in slot a */
+  CHECK(cw_stream_source_remove(s,a));
+  for (int i=0;i<4096;i++) {
+    cw_stream_source_move(s,b,(cw_dvec3){32+128.0*i,0,32});
+    cw_stream_tick(s);
+    cw_stream_frame(s);
+  }
+  CHECK(cw_stream_source_remove(s,b));
+  cw_stream_tick(s);
+  cw_stream_stats st;
+  cw_stream_get_stats(s,&st);
+  CHECK(st.peak_cells==2 && !st.loading && !st.loaded && !st.active);
+  CHECK(p.activated==4098 && p.deactivated==p.activated && p.unloaded==p.activated);
+  FOLD(st.activation_hash);
+  cw_stream_destroy(s);
+}
+
+static void test_precision(void) {
+  cw_stream_desc d=cw_stream_default_desc();
+  d.cells_x=2000000000; d.cells_z=1;
+  d.cell_size=1024;
+  d.origin=(cw_dvec3){0x1p66,0x1p60,-0x1p65};
+  d.active_radius=0.001f; d.load_radius=0.01f; d.hysteresis=0.00001f;
+  d.rebase_distance=512;
+  cw_stream *s=cw_stream_create(&d);
+  CHECK(s);
+  if (!s) return;
+  const int x=1999999997;
+  cw_stream_position p={x,0,{0.000125,0.25,2}};
+  int src=cw_stream_source_add_position(s,p,0);
+  CHECK(src>=0);
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,x-1,0)==CW_CELL_ACTIVE);
+  CHECK(cw_stream_cell_state(s,x,0)==CW_CELL_ACTIVE);
+  t3_vec3 l=cw_stream_position_to_local(s,p);
+  CHECK(l.x==0.000125f && l.y==0.25f && l.z==2);
+  cw_stream_position q;
+  CHECK(cw_stream_position_from_local(s,(t3_vec3){-0.000125f,1.25f,2},&q));
+  CHECK(q.cx==x-1 && q.offset.x>1023.999 && q.offset.y==1.25);
+  CHECK(cw_stream_position_to_local(s,q).x==-0.000125f);
+  cw_stream_source_move_local(s,src,(t3_vec3){0.005f,1,2});
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,x-1,0)==CW_CELL_LOADED);
+  q=(cw_stream_position){x,0,{1024.000125,0,2}};
+  CHECK(cw_stream_normalize(s,&q) && q.cx==x+1 && fabs(q.offset.x-0.000125)<1e-12);
+  CHECK(cw_stream_source_move_position(s,src,q));
+  cw_stream_tick(s);
+  CHECK(cw_stream_position_to_local(s,q).x==0.000125f);
+  CHECK(cw_stream_cell_state(s,x+1,0)==CW_CELL_ACTIVE);
+  CHECK(cw_stream_cell_state(s,x-1,0)==CW_CELL_NONE);
+  q=(cw_stream_position){INT32_MAX,0,{1024,0,2}};
+  CHECK(!cw_stream_normalize(s,&q) && q.cx==INT32_MAX && q.offset.x==1024);
+  q.offset.x=NAN;
+  CHECK(!cw_stream_source_move_position(s,src,q));
+  cw_stream_tick(s);
+  cw_stream_stats st;
+  cw_stream_get_stats(s,&st);
+  CHECK(st.rebases==2 && st.active==2);
+  FOLD(st.activation_hash);
+  cw_stream_destroy(s);
+}
+
+static cw_stream_stats traverse(int horizon, bool reverse) {
+  cw_stream_desc d=cw_stream_default_desc();
+  d.cells_x=32; d.cells_z=1; d.cell_size=10;
+  d.active_radius=d.load_radius=4;
+  d.hysteresis=0.01f;
+  d.rebase_distance=12;
+  d.max_requests_per_tick=d.max_prefetch_cells=1;
+  cw_stream *s=cw_stream_create(&d);
+  int src=cw_stream_source_add(s,(cw_dvec3){3,0,5},0);
+  CHECK(cw_stream_source_predict(s,src,horizon));
+  CHECK(!cw_stream_source_predict(s,src,-1));
+  cw_stream_stats st;
+  bool bounded=true;
+  for (int step=3;step<=94;step++) {
+    int i=reverse ? 320-step : step;
+    cw_stream_source_move(s,src,(cw_dvec3){i,0,5});
+    cw_stream_tick(s);
+    cw_stream_get_stats(s,&st);
+    bounded &= st.prefetching<=1;
+    if (!reverse && i==4) CHECK(cw_stream_cell_state(s,1,0)==(horizon ? CW_CELL_LOADING : CW_CELL_NONE));
+    cw_stream_frame(s);
+  }
+  cw_stream_stats before_turn=st;
+  CHECK(bounded);
+  if (horizon && !reverse) {
+    CHECK(st.prefetch_hits==9 && st.prefetch_ready==9 && st.prefetching==1);
+    cw_stream_source_move(s,src,(cw_dvec3){93,0,5});
+    cw_stream_tick(s);
+    cw_stream_get_stats(s,&st);
+    CHECK(st.prefetch_dropped==1 && cw_stream_cell_state(s,10,0)==CW_CELL_NONE);
+    cw_stream_source_move(s,src,(cw_dvec3){304,0,5});
+    cw_stream_tick(s);
+    cw_stream_get_stats(s,&st);
+    CHECK(st.prefetching==0); /* teleport */
+    cw_stream_source_move(s,src,(cw_dvec3){305,0,5});
+    cw_stream_tick(s);
+    CHECK(cw_stream_source_predict(s,src,0));
+    cw_stream_tick(s);
+    cw_stream_get_stats(s,&st);
+    CHECK(!st.prefetching && st.prefetched==st.prefetch_hits+st.prefetch_dropped);
+  }
+  cw_stream_destroy(s);
+  return before_turn;
+}
+
+static void test_prediction(void) {
+  cw_stream_stats off=traverse(0,false),on=traverse(20,false);
+  CHECK(off.stalls==9 && on.stalls==0);
+  CHECK(off.activation_hash==on.activation_hash && off.rebases==on.rebases);
+  FOLD(on.activation_hash);
+  off=traverse(0,true);
+  on=traverse(20,true);
+  CHECK(off.stalls==9 && on.stalls==0 && off.activation_hash==on.activation_hash);
+  FOLD(on.activation_hash);
+}
+
 static void test_all(void) {
   setup();
   test_path();
@@ -346,6 +513,9 @@ static void test_all(void) {
   test_origin();
   test_physics_shift();
   test_geometry_pages();
+  test_partitions();
+  test_precision();
+  test_prediction();
 }
 
 CW_TEST_SUITE("stream", { "stream", test_all })

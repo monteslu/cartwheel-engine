@@ -4,6 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [sparse world partitions](docs/guides/streaming.md#dynamic-world-partitions), runtime cell filtering and removal of streaming sources. Grid storage now scales with the live set. A grid can address up to 2,147,483,647 cells.
+- Added `cw_stream_position` for persistent cell-relative coordinates and [predictive cell loading](docs/guides/streaming.md#predictive-loading) with a separate cap on speculative cells. Compare readiness and activation waits in `open_world` with `ow predict 120`.
+
 ## v0.176.0 (2026-12-17)
 
 - Added optional [WebGPU foliage placement](docs/guides/terrain.md#webgpu-placement) to `TerrainScatter3D` and `cw_scatter_def`. Terrain counters distinguish cells placed by compute from CPU placement. The API reference now includes every field of long structs.
