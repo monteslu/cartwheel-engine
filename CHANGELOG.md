@@ -6,6 +6,23 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.150.0 (2026-12-16)
+
+### Added
+
+- Run fixed-step server rules with `cwrelay --world --authority tools/arena-rules.mjs`.
+  The sample resolves contested pickups, limits movement and keeps scores on the server.
+  Players send sequenced controls with `cw_net_world_input` and receive their own
+  state, tick and input acknowledgement in `CW_WORLD_SELF`. Spatial filtering,
+  deltas, spectators and reconnects remain available.
+- `tools/bench-authority.mjs` measures dense rooms and checks every player's
+  acknowledgement and reconstructed neighbor state after each round.
+
+### Changed
+
+- Rebuild clients against the new SDK. `cw_world_event` now includes
+  `tick` and `sequence` for authoritative snapshots.
+
 ## v0.149.0 (2026-12-16)
 
 ### Added

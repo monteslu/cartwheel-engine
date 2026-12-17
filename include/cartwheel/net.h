@@ -116,14 +116,15 @@ cw_net_transport *cw_net_websocket_new(void);
 typedef enum {
   CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,
   CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA,
-  CW_WORLD_SPECTATOR
+  CW_WORLD_SPECTATOR, CW_WORLD_PLAYER, CW_WORLD_SELF
 } cw_world_kind;
 typedef struct cw_world_event {
   cw_world_kind kind;
   uint32_t id;
-  int16_t x, y; /* grid cell, UPDATE or RESTORE */
+  int16_t x, y; /* grid cell, UPDATE, SELF or RESTORE */
   const uint8_t *data; /* borrowed until the next transport poll */
   int len;
+  uint32_t tick, sequence; /* SELF only, server step and last consumed input */
 } cw_world_event;
 
 /* One complete snapshot per visible ID for spatial worlds with --delta. */
@@ -134,13 +135,13 @@ typedef struct cw_world_snapshot {
   uint8_t data[CW_NET_MAX_PACKET - 9];
 } cw_world_snapshot;
 
-/* Apply each UPDATE, RESTORE or DELTA in receive order. A full event initializes
+/* Apply each UPDATE, SELF, RESTORE or DELTA in receive order. A full event initializes
  * the snapshot. A delta requires the matching ID and size. Returns false
  * without modifying the snapshot if the event or baseline is invalid. */
 bool cw_net_world_apply(cw_world_snapshot *snapshot, const cw_world_event *event);
 
 /* Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the
- * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME, SPECTATOR or RESUMED.
+ * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME, PLAYER, SPECTATOR or RESUMED.
  * After RESUMED restore your own snapshot on RESTORE, rebuild neighbors
  * from UPDATE events, and wait for SYNCED before publishing again. */
 bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int len);
@@ -149,6 +150,11 @@ bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int le
  * Apply neighbor updates and leaves until CW_WORLD_SYNCED confirms the view.
  * With recovery, resume on the same spectator URL and restore the camera cell. */
 bool cw_net_world_watch(cw_net_transport *t, int link, int16_t x, int16_t y);
+
+/* Send 0..256 bytes of controls after CW_WORLD_PLAYER. Use increasing
+ * nonzero sequences. Each step consumes only the newest pending command.
+ * Apply CW_WORLD_SELF for your own state, including on resume. */
+bool cw_net_world_input(cw_net_transport *t, int link, uint32_t sequence, const void *data, int len);
 
 /* Publish a complete snapshot (0..1191 bytes) to players within one cell
  * on both axes. Moving into range exchanges the latest snapshots. */

@@ -232,10 +232,79 @@ on disconnect. By default a reconnect gets a fresh ID.
 The relay indexes signed 16-bit cells. Players in the same or any of the
 eight adjacent cells receive each other's latest state, including when
 they first move into range. Each snapshot carries up to 1,191 game bytes.
-The server assigns IDs and trusts client coordinates and state. Games
-requiring authoritative movement or ownership checks need a game server.
+By default the server assigns IDs and trusts client coordinates and state.
+Enable server rules below to control movement and ownership.
 Delivery cost grows with local density and becomes quadratic if everyone
 occupies one cell.
+
+### Server-authoritative worlds
+
+When players compete for a pickup, the server should decide who gets it.
+Try a two-direction race on a trusted network from the engine checkout.
+
+```sh
+node tools/cwrelay.mjs --world --authority tools/arena-rules.mjs --hz 30 --slots 8 --spectators 2 --resume-ms 10000 --delta
+```
+
+Connect to `ws://127.0.0.1:47731/race` using the spatial WebSocket transport.
+Answer `CW_WORLD_READY` as described [below](#recover-a-disconnected-player).
+On `CW_WORLD_PLAYER`, save your ID and any ticket. Process neighbor updates
+even before your first `CW_WORLD_SELF`. Each SELF has your current cell,
+game bytes, server tick and most recently consumed input sequence (zero
+at spawn). Apply it to your own snapshot with [cw_net_world_apply](api:cw_net_world_apply).
+In this game byte zero is your score and byte one is the signed pickup cell.
+Rebuild clients against the updated header because `cw_world_event` grew.
+
+Send controls with [cw_net_world_input](api:cw_net_world_input). The sample
+accepts 1 for right and 2 for left. Send at the simulation rate while moving.
+Starting with a per-player `uint32_t sequence = 0`, one move looks like this.
+
+```c
+uint8_t move = 1;
+if (sequence < UINT32_MAX && cw_net_world_input(socket, link, sequence + 1, &move, 1))
+    ++sequence;
+```
+
+Each step takes the highest new sequence received per player. Earlier
+commands are superseded. Use absolute controls of up to 256 bytes.
+Duplicates and old sequences are ignored. Sequences never wrap, so start
+a fresh player before exhaustion. Do not call `cw_net_world_send` on this
+link. The server chooses the sender from the connection and accepts only
+input packets. It sends SELF on state changes and consumed commands,
+including moves clipped at a boundary. Neighbor and camera updates use
+the usual spatial protocol. On resume expect SELF in place of RESTORE,
+reset your counter to its sequence and wait for SYNCED. Disconnect drops
+pending input. The server continues simulating retained players.
+
+To write your own rules, export a synchronous default factory from a
+trusted local ES module. The relay calls it once per room. Return an
+object with two methods.
+
+- `spawn(id)` returns mutable state with signed 16-bit integer cells `x`
+  and `y` and optional public `data` (a Uint8Array of up to 1,183 bytes).
+  Other properties stay on the server.
+- `step(players, tick, dt)` mutates each player's `state` in place and
+  returns nothing. Players arrive in join order with `id`, `online`, `state`
+  and `input` (Buffer or null). Validate command contents in your rules.
+  Tick is an unsigned 32-bit step count. The fixed interval is 1 / Hz
+  seconds, with 1–120 Hz supported and at most four catch-up steps per turn.
+
+The example awards ties in join order. Change the rule if your game needs
+a different tie breaker. Rules run in the relay process with its privileges.
+Use only operator-provided modules. This sample uses plaintext WebSockets
+and in-memory rooms without accounts or persistent saves.
+
+#### Measure dense authoritative rooms
+
+Run `node tools/bench-authority.mjs 128 90` for 128 players in one cell
+over 90 rounds. A separate relay process runs a 30 Hz counter simulation
+with 32-byte states and delta encoding. Each round waits for every player
+to receive its own acknowledgement and reconstruct every neighbor's
+counter. The reported p95 round time includes client processing and the
+wait for the next tick. Relay CPU and RSS exclude the clients. Setup
+traffic is excluded. A round requires N × (N − 1) neighbor deliveries
+plus N acknowledgements. This measures loopback delivery under fan-out,
+not internet latency or the cost of game-specific rules.
 
 ### Watch a spatial world
 
@@ -308,7 +377,7 @@ Read the reconstructed position and game bytes from the snapshot. Apply
 every message in order even when drawing less often. Skipping a delta can
 silently leave stale bytes. A missing or mismatched baseline requires a
 fresh neighborhood. Clear the table on disconnect. Recovery sends full
-snapshots, including the player's own `CW_WORLD_RESTORE`. The two server
+snapshots, including the player's own `CW_WORLD_RESTORE` or `CW_WORLD_SELF`. The two server
 flags `--delta` and `--resume-ms` work independently.
 
 ### Recover a disconnected player
@@ -321,7 +390,7 @@ setting of zero keeps the original handshake.
 1. On `CW_WORLD_READY` call [cw_net_world_join](api:cw_net_world_join)
    with `(socket, link, NULL, 0)` for a new player. Only send a join
    request in response to this event.
-2. On `CW_WORLD_WELCOME` or `CW_WORLD_RESUMED`, copy the private ticket
+2. On `CW_WORLD_WELCOME`, `CW_WORLD_PLAYER` or `CW_WORLD_RESUMED`, copy the private ticket
    from the borrowed event data before polling again. Check that
    `event.len == CW_WORLD_TICKET_BYTES` first. A normal welcome without a
    ticket means recovery is disabled. Replace the ticket on each resume.

@@ -347,6 +347,14 @@ bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, cons
   return t->send(t, link, packet, len + 4);
 }
 
+bool cw_net_world_input(cw_net_transport *t, int link, uint32_t sequence, const void *data, int len) {
+  if (!t || !t->send || link < 0 || !sequence || len < 0 || len > 256 || (len && !data)) return false;
+  uint8_t packet[261] = { 0x49, (uint8_t)sequence, (uint8_t)(sequence >> 8),
+                          (uint8_t)(sequence >> 16), (uint8_t)(sequence >> 24) };
+  if (len) memcpy(packet + 5, data, (size_t)len);
+  return t->send(t, link, packet, len + 5);
+}
+
 bool cw_net_world_watch(cw_net_transport *t, int link, int16_t x, int16_t y) {
   return cw_net_world_send(t, link, x, y, NULL, 0);
 }
@@ -367,7 +375,7 @@ bool cw_net_world_apply(cw_world_snapshot *snapshot, const cw_world_event *event
     if (event->len > 4) memcpy(snapshot->data + offset, event->data + 4, (size_t)(event->len - 4));
     return true;
   }
-  if ((event->kind != CW_WORLD_UPDATE && event->kind != CW_WORLD_RESTORE) ||
+  if ((event->kind != CW_WORLD_UPDATE && event->kind != CW_WORLD_RESTORE && event->kind != CW_WORLD_SELF) ||
       event->len < 0 || event->len > CW_NET_MAX_PACKET - 9 || (event->len && !event->data)) return false;
   snapshot->id = event->id;
   snapshot->x = event->x;
@@ -377,21 +385,28 @@ bool cw_net_world_apply(cw_world_snapshot *snapshot, const cw_world_event *event
   return true;
 }
 
+static uint32_t world_u32(const uint8_t *p) {
+  return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
 bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out) {
   if (!event || !out || event->type != CW_NET_EV_MESSAGE || !event->data ||
       event->len < 5 || event->len > CW_NET_MAX_PACKET) return false;
   const uint8_t *p = event->data;
-  uint32_t id = p[1] | ((uint32_t)p[2] << 8) | ((uint32_t)p[3] << 16) | ((uint32_t)p[4] << 24);
-  if (p[0] > CW_WORLD_SPECTATOR || (id == 0) != (p[0] == CW_WORLD_READY)) return false;
-  if (p[0] == CW_WORLD_UPDATE || p[0] == CW_WORLD_RESTORE) {
-    if (event->len < 9) return false;
+  uint32_t id = world_u32(p + 1);
+  if (p[0] > CW_WORLD_SELF || (id == 0) != (p[0] == CW_WORLD_READY)) return false;
+  if (p[0] == CW_WORLD_UPDATE || p[0] == CW_WORLD_RESTORE || p[0] == CW_WORLD_SELF) {
+    bool self = p[0] == CW_WORLD_SELF;
+    int header = self ? 17 : 9;
+    if (event->len < header) return false;
     *out = (cw_world_event){ (cw_world_kind)p[0], id, (int16_t)(p[5] | (p[6] << 8)),
-                            (int16_t)(p[7] | (p[8] << 8)), p + 9, event->len - 9 };
+                            (int16_t)(p[7] | (p[8] << 8)), p + header, event->len - header,
+                            self ? world_u32(p + 9) : 0, self ? world_u32(p + 13) : 0 };
   } else if (p[0] == CW_WORLD_DELTA) {
     int offset, size;
     if (!world_span(p + 5, event->len - 5, &offset, &size)) return false;
     *out = (cw_world_event){ .kind = CW_WORLD_DELTA, .id = id, .data = p + 5, .len = event->len - 5 };
-  } else if (p[0] == CW_WORLD_RESUMED || ((p[0] == CW_WORLD_WELCOME || p[0] == CW_WORLD_SPECTATOR) && event->len != 5)) {
+  } else if (p[0] == CW_WORLD_RESUMED || ((p[0] == CW_WORLD_WELCOME || p[0] == CW_WORLD_PLAYER || p[0] == CW_WORLD_SPECTATOR) && event->len != 5)) {
     if (event->len != 5 + CW_WORLD_TICKET_BYTES) return false;
     *out = (cw_world_event){ .kind = (cw_world_kind)p[0], .id = id,
                              .data = p + 5, .len = CW_WORLD_TICKET_BYTES };

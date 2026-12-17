@@ -784,6 +784,28 @@ static bool watch_packet(cw_net_transport *t, int link, const void *data, int le
   return t != NULL && link == 42 && len == 4 && !memcmp(data, expected, sizeof expected);
 }
 
+static bool input_packet(cw_net_transport *t, int link, const void *data, int len) {
+  const uint8_t expected[] = {0x49, 4, 3, 2, 1, 42};
+  return t && link == 3 && len == 6 && !memcmp(data, expected, sizeof expected);
+}
+
+static void test_authority(void) {
+  cw_net_transport t = {.send = input_packet};
+  CHECK(cw_net_world_input(&t, 3, 0x01020304, "*", 1));
+  CHECK(!cw_net_world_input(&t, 3, 0, NULL, 0));
+  CHECK(!cw_net_world_input(&t, 3, 1, NULL, 1));
+  CHECK(!cw_net_world_input(&t, 3, 1, "*", 257));
+  uint8_t packet[] = {CW_WORLD_SELF, 1,0,0,0, 255,255,2,0, 1,2,3,4, 255,255,255,255, 12};
+  cw_net_event e = {.type = CW_NET_EV_MESSAGE, .data = packet, .len = sizeof packet};
+  cw_world_event w = {0};
+  cw_world_snapshot state = {0};
+  CHECK(cw_net_world_decode(&e, &w) && w.tick == 0x04030201 && w.sequence == UINT32_MAX);
+  CHECK(cw_net_world_apply(&state, &w) && state.id == 1 && state.x == -1 && state.y == 2 &&
+        state.len == 1 && state.data[0] == 12);
+  e.len = 16;
+  CHECK(!cw_net_world_decode(&e, &w));
+}
+
 static void test_spectator(void) {
   cw_net_transport transport = {.send = watch_packet};
   CHECK(cw_net_world_watch(&transport, 42, -32768, 32767));
@@ -863,6 +885,26 @@ end:
 static bool world_read(cw_net_transport *t, cw_world_event *w, cw_world_kind kind) {
   cw_net_event e;
   return next_ws(t, &e) && cw_net_world_decode(&e, w) && w->kind == kind;
+}
+
+static void test_authority_ws(void) {
+  const char *addr = getenv("CW_TEST_AUTHORITY");
+  if (!addr) return;
+  cw_net_transport *t = cw_net_websocket_new();
+  cw_net_event e;
+  cw_world_event w = {0};
+  CHECK(t && t->open(t, addr) == 0 && next_ws(t, &e) && e.type == CW_NET_EV_CONNECT);
+  if (!t) return;
+  CHECK(world_read(t, &w, CW_WORLD_PLAYER));
+  uint32_t id = w.id;
+  CHECK(world_read(t, &w, CW_WORLD_SELF) && w.id == id && !w.sequence);
+  int x = w.x;
+  uint32_t tick = w.tick;
+  uint8_t right = 1;
+  CHECK(cw_net_world_input(t, 0, 19, &right, 1));
+  CHECK(world_read(t, &w, CW_WORLD_SELF) && w.id == id && w.x == x + 1 &&
+        w.sequence == 19 && w.tick > tick);
+  cw_net_transport_destroy(t);
 }
 
 static void test_world_watch(void) {
@@ -993,6 +1035,7 @@ end:
 static void test_websocket(void) {
   test_world();
   test_world_resume();
+  test_authority_ws();
   test_world_watch();
   const char *addr = getenv("CW_TEST_WS_ROOM");
   if (!addr) return;
@@ -1044,7 +1087,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
+CW_TEST_SUITE("net", WS_TEST { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

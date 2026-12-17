@@ -2,8 +2,8 @@
 // cwrelay: the room relay cartwheel's cw_net_relay_new transport talks to.
 // A WebSocket server (RFC 6455, no dependencies): every URL path is a room;
 // the relay gives each member a slot (the lowest free one), tells it its slot
-// and who else is there, and forwards datagrams between members. It never
-// parses the game's traffic.
+// and who else is there, and forwards datagrams between members. Spatial
+// rooms optionally use server-side simulation with --authority.
 //
 //   server -> client  [0xFF 'W' slot count]  welcome: you are `slot`
 //                     [0xFF 'J' slot]        a member joined
@@ -14,10 +14,11 @@
 //   node tools/cwrelay.mjs [--port 47731] [--host 127.0.0.1] [--slots 8] [--verbose]
 //   node tools/cwrelay.mjs --world [--slots 5000]   (spatial snapshots, see spatial-world.mjs)
 //   import { startRelay } from './cwrelay.mjs'; const r = await startRelay({ port: 0 }); r.port; await r.close();
+import { worldAuthority } from './world-authority.mjs';
 import { spatialWorld } from './spatial-world.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -30,7 +31,7 @@ function frame(opcode, payload) {
 }
 
 /** Start a relay. Resolves once listening; `port` is the bound port. */
-export function startRelay({ port = 47731, host = '127.0.0.1', world = false, delta = false, resumeMs = 0, spectators = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
+export function startRelay({ port = 47731, host = '127.0.0.1', world = false, authority, hz = 30, delta = false, resumeMs = 0, spectators = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
   if (!Number.isInteger(slots) || slots < 1 || slots > (world ? 65535 : 254))
     throw RangeError('invalid slot count');
   if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world))
@@ -38,6 +39,9 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
   if (!Number.isInteger(spectators) || spectators < 0 || spectators > 65535 || (spectators && !world))
     throw RangeError('spectators requires --world and 0..65535 camera slots');
   if (delta && !world) throw RangeError('delta requires --world');
+  if (authority !== undefined && (!world || typeof authority !== 'function'))
+    throw TypeError('authority requires --world and a game factory');
+  if (!Number.isInteger(hz) || hz < 1 || hz > 120) throw RangeError('hz must be 1..120');
   let nextId = 1, closing = false;
   const pending = new Set();
   // World packets are immutable. All recipients can share the same frame.
@@ -52,12 +56,20 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
     clearTimeout(player.timer);
     room.delete(player.slot);
     if (player.spectator) room.spectators--;
+    else room.authority?.leave(player);
     if (player.ticket) room.tickets.delete(player.ticket.toString('hex'));
     stats.left++;
     if (world) room.spatial.leave(player);
     else for (const other of room.values()) other.send(Buffer.from([0xff, 0x4c, player.slot]));
     if (!room.size) rooms.delete(path);
     log(`${path}: slot ${player.slot} left`);
+  }
+  function failRoom(path, room, error) {
+    console.error('cwrelay: authority error', path, error);
+    for (const player of room.values()) {
+      player.socket?.destroy();
+      expire(path, room, player);
+    }
   }
   const rooms = new Map(); // path -> Map(slot -> client)
   const log = (...a) => { if (verbose) console.error('cwrelay:', ...a); };
@@ -130,6 +142,10 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
           room = new Map();
           room.spectators = 0;
           if (world) room.spatial = spatialWorld(stats, delta);
+          if (authority) {
+            try { room.authority = worldAuthority(authority(), room.spatial, hz); }
+            catch (error) { failRoom(path, room, error); return socket.destroy(); }
+          }
           if (resumeMs) room.tickets = new Map();
           rooms.set(path, room);
         }
@@ -145,15 +161,20 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
         client.ticket = randomBytes(ticketBytes);
         room.tickets.set(client.ticket.toString('hex'), client);
       }
-      if (world) room.spatial.join(client, returning);
-      else {
+      if (world) {
+        room.set(slot, client);
+        try {
+          room.spatial.join(client, returning, room.authority);
+          if (authority && !spectator && !returning) room.authority.join(client);
+        } catch (error) { return failRoom(path, room, error); }
+      } else {
         send(Buffer.from([0xff, 0x57, slot, room.size + 1]));
         for (const [s, other] of room) {
           send(Buffer.from([0xff, 0x4a, s]));
           other.send(Buffer.from([0xff, 0x4a, slot]));
         }
+        room.set(slot, client);
       }
-      room.set(slot, client);
       log(`${path}: slot ${slot} connected (${room.size} in the room)`);
     }
     if (resumeMs) {
@@ -168,6 +189,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
       if (!client || client.socket !== socket || room.get(slot) !== client) return;
       if (!resumeMs || closing) return expire(path, room, client);
       // Keep the same object in the cell index, without retaining the old transport.
+      if (!spectator) room.authority?.disconnect(client);
       client.socket = client.send = null;
       client.until = performance.now() + resumeMs;
       client.timer = setTimeout(expire, resumeMs, path, room, client);
@@ -204,6 +226,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
         size = 0;
         if (world) {
           if (!client) admit(msg);
+          else if (authority && !spectator) room.authority.input(client, msg);
           else room.spatial.update(client, msg);
           if (socket.destroyed) return;
           continue;
@@ -222,12 +245,28 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
+      // Accumulate fractional milliseconds. Bound catch-up after a long stall.
+      const period = 1000 / hz;
+      let due = performance.now() + period, timer;
+      function advance() {
+        const now = performance.now();
+        for (let n = 0; due <= now && n < 4; n++, due += period) {
+          for (const [path, room] of rooms) {
+            try { room.authority.step(); }
+            catch (error) { failRoom(path, room, error); }
+          }
+        }
+        if (due <= now) due = now + period;
+        timer = setTimeout(advance, Math.max(1, due - performance.now()));
+      }
+      if (authority) timer = setTimeout(advance, period);
       const r = {
         port: server.address().port,
         stats,
         rooms,
         close: () => new Promise((res) => {
           closing = true;
+          clearTimeout(timer);
           for (const socket of pending) socket.destroy();
           for (const [path, room] of rooms) for (const c of room.values()) {
             if (c.socket) c.socket.destroy();
@@ -245,7 +284,12 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, de
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (name, def) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : def);
-  const r = await startRelay({ port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
+  let authority;
+  if (argv.includes('--authority')) {
+    authority = (await import(pathToFileURL(opt('--authority')).href)).default;
+    if (typeof authority !== 'function') throw TypeError('expected default game factory');
+  }
+  const r = await startRelay({ authority, hz: +opt('--hz', 30), port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
     world: argv.includes('--world'), delta: argv.includes('--delta'), resumeMs: +opt('--resume-ms', 0), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
     spectators: +opt('--spectators', 0), verbose: argv.includes('--verbose') });
   console.log(`cwrelay: ws://${opt('--host', '127.0.0.1')}:${r.port}/<room>`);

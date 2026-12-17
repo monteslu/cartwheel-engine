@@ -59,12 +59,13 @@ export function spatialWorld(stats, delta = false) {
     stats.bytes += packet.length;
   }
   return {
-    join(player, returning) {
+    join(player, returning, authority) {
       player.gone = message(2, player.slot);
-      player.send(message(returning ? 4 : player.spectator ? 8 : 0, player.slot, player.ticket));
+      player.send(message(returning ? 4 : player.spectator ? 8 : authority ? 9 : 0, player.slot, player.ticket));
       if (!returning) return;
       if (player.state) {
-        player.send(message(5, player.slot, player.state.subarray(5)));
+        if (authority && !player.spectator) authority.restore(player);
+        else player.send(message(5, player.slot, player.state.subarray(5)));
         for (const other of neighbors(player)) deliver(player, other.state);
       }
       player.send(message(6, player.slot));

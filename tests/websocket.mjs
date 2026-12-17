@@ -5,10 +5,12 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import arena from '../tools/arena-rules.mjs';
 import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
 const world=await startRelay({port:0,world:true});
+const auth=await startRelay({port:0,world:true,authority:arena});
 const watch=await startRelay({port:0,world:true,slots:1,spectators:1,delta:true});
 const resume=await startRelay({port:0,world:true,slots:2,resumeMs:10000,delta:true});
 const dir=mkdtempSync(join(tmpdir(),'cw-websocket-'));
@@ -16,6 +18,7 @@ try {
   const dump=join(dir,'result.json');
   const child=spawn('build/native/tests/unit/unit_net',[],{stdio:['ignore','ignore','pipe'],timeout:30000,
     env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_AUTHORITY:'ws://127.0.0.1:'+auth.port+'/arena',
       CW_TEST_WATCH:'ws://127.0.0.1:'+watch.port+'/camera',
       CW_TEST_RESUME:'ws://127.0.0.1:'+resume.port+'/resume',
       CW_TEST_WORLD:'ws://127.0.0.1:'+world.port+'/grid',CW_TEST_WS_ROOM:'ws://127.0.0.1:'+relay.port+'/test',SDL_VIDEODRIVER:'invalid',SDL_AUDIODRIVER:'invalid'}});
@@ -24,6 +27,7 @@ try {
   const code=await new Promise((ok,fail)=>{child.on('error',fail);child.on('close',ok);});
   assert.equal(code,0,log);
   assert.equal(JSON.parse(readFileSync(dump))['unit.failed'],0,log);
+  assert.equal(auth.stats.joined,1);
   assert.equal(resume.stats.resumed,1);
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
@@ -45,6 +49,7 @@ try {
   } finally { peer.destroy(); }
   console.log('ok   native WebSocket clients, full room refusal, packet limits, disconnect and slot reuse');
 } finally {
+  await auth.close();
   await watch.close();
   await resume.close();
   await world.close();
@@ -58,8 +63,8 @@ assert.throws(() => startRelay({port:0,delta:true}),RangeError);
 assert.throws(() => startRelay({port:0,spectators:1}),RangeError);
 assert.throws(() => startRelay({port:0,world:true,spectators:-1}),RangeError);
 const grid = await startRelay({port:0,world:true,slots:3,resumeMs:1500,spectators:2});
-async function enter(request = [0], kind = 0, path = '/grid') {
-  const ws = new WebSocket('ws://127.0.0.1:' + grid.port + path);
+async function enter(request = [0], kind = 0, path = '/grid', server = grid) {
+  const ws = new WebSocket('ws://127.0.0.1:' + server.port + path);
   ws.binaryType = 'arraybuffer';
   const queue = [];
   let wake;
@@ -86,6 +91,7 @@ async function enter(request = [0], kind = 0, path = '/grid') {
   if (!welcome) return;
   assert.equal(welcome.length, 21);
   return {
+    send: bytes => ws.send(Uint8Array.from(bytes)),
     id: welcome.readUInt32LE(1), ticket: welcome.subarray(5), read,
     watch: x => ws.send(Uint8Array.of(x,0,0,0)),
     move: (x, n) => ws.send(Uint8Array.of(x,0,0,0,n)),
@@ -171,3 +177,52 @@ try {
   await playerBack.read(6,player.id);
   console.log('ok   spectator invisibility, independent capacity, camera recovery and role separation');
 } finally { await grid.close(); }
+
+assert.throws(() => startRelay({authority:arena}),TypeError);
+assert.throws(() => startRelay({world:true,authority:arena,hz:0}),RangeError);
+const game = await startRelay({port:0,world:true,authority:arena,resumeMs:5000,spectators:1,delta:true});
+try {
+  const join = (path='/play') => enter([0],9,path,game);
+  const a = await join();
+  const initial = await a.read(10,a.id);
+  assert.equal(initial.readUInt32LE(13),0);
+  const cam = await enter([0],8,'/play?spectate=1',game);
+  cam.watch(1);
+  await cam.read(1,a.id);
+  await cam.read(6,cam.id);
+  a.send([0x49,5,0,0,0,1]);
+  const first = await a.read(10,a.id);
+  assert.equal(first.readInt16LE(5),1);
+  assert.equal((await cam.read(1,a.id)).readInt16LE(5),1);
+  a.send([0x49,5,0,0,0,2]);
+  a.send([0x49,4,0,0,0,2]);
+  a.send([0x49,6,0,0,0,1]);
+  const second = await a.read(10,a.id);
+  assert.equal(second.readInt16LE(5),2);
+  assert.equal(second.readUInt32LE(13),6);
+  assert.equal(second[17],1);
+  assert.equal(second.readInt8(18),-2);
+  assert.deepEqual((await cam.read(1,a.id)).subarray(9),second.subarray(17));
+  await a.close();
+  const back = await enter(a.ticket,4,'/play',game);
+  const restored = await back.read(10,a.id);
+  assert.deepEqual(restored.subarray(13),second.subarray(13));
+  await back.read(6,a.id);
+  back.send([0x49,6,0,0,0,1]);
+  back.send([0x49,7,0,0,0,2]);
+  assert.equal((await back.read(10,a.id)).readInt16LE(5),1);
+  const other = await join('/other');
+  assert.equal((await other.read(10,other.id)).readInt8(18),2);
+  other.move(17,255); // client-supplied position and score
+  await other.read(null);
+  for (const bytes of [[0x49,0,0,0,0], [0x49,1,0,0,0,...Array(257).fill(1)]]) {
+    const bad = await join('/bad'+bytes.length);
+    await bad.read(10,bad.id);
+    bad.send(bytes);
+    await bad.read(null);
+  }
+  cam.send([0x49,1,0,0,0,1]);
+  await cam.read(1,a.id);
+  await cam.read(null);
+  console.log('ok   authoritative input, camera, resume, stale packets, invalid frames and separate rooms');
+} finally { await game.close(); }
