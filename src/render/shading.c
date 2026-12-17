@@ -184,6 +184,7 @@ static void reinstall(t3_renderer *r, const char *name) {
 static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] = {
   { "cluster", "render", true }, { "clusteries", "render", true }, { "clusterns", "render", true }, { "csm", "render", true }, { "plain", "render", true },
   { "cwlayers", "materials" }, { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
+  { "skinsss", "subsurface", true },
   { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
@@ -561,7 +562,7 @@ void cw_shading_remove(t3_material *m, const char *name) {
  * program; from a caster, only when it moves nothing. A program with a part the material lacks is never taken. */
 static int drop_cost(const char *p, bool caster) {
   static const struct { const char *part; int cost; } LOOK[] = {
-    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "clusterns", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "gimrta", 2 }, { "gimrtn", 2 }, { "gimrtna", 2 }, { "hfog", 2 },
+    { "plain", 1 }, { "rim", 1 }, { "skinshade", 1 }, { "skinsss", 1 }, { "waterline", 1 }, { "cluster", 2 }, { "clusteries", 2 }, { "clusterns", 2 }, { "csm", 2 }, { "gi", 2 }, { "gimrt", 2 }, { "gimrta", 2 }, { "gimrtn", 2 }, { "gimrtna", 2 }, { "hfog", 2 },
   };
   for (size_t i = 0; i < sizeof LOOK / sizeof LOOK[0]; i++)
     if (!strcmp(LOOK[i].part, p)) return caster ? 0 : LOOK[i].cost;

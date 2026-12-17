@@ -1270,6 +1270,31 @@ There is no screen-space pass, no extra target and no texture: a few instruction
 
 Turn it on from code with [cw_skin_shading_apply](api:cw_skin_shading_apply) on a material (or [cw_skin_shading_apply_named](api:cw_skin_shading_apply_named) for every material of that name under a model), or from the file: a glTF material with `KHR_materials_diffuse_transmission` (its factor becomes the translucency, its colour the scatter colour) or with `"extras": {"skin_shading": true}` (or an object with `scatter`, `wrap`, `translucency`, `distortion`, `power`, `ambient`) gets it when it loads through the resource system. Very Low and Low draw skin as plain PBR (`cw_quality_scale("skin")` is 0 there) and pay nothing; Medium and up draw it.
 
+#### Control subsurface scattering by thickness
+
+Use the `skinsss` profile to diffuse light through a thin material. Give each material a thickness and
+three scatter distances in millimetres. Larger red distances let warm backlight travel farther.
+The [character sample](repo:samples/character_skin/make-character.mjs) stores the same parameters
+in its glTF material under `extras.skin_shading`.
+
+```c
+cw_skin_shading_desc skin = cw_skin_shading_default();
+skin.thickness_mm = 1.5f;
+skin.radius_mm = (t3_color){ 1.35f, 0.6f, 0.28f };
+cw_skin_shading_apply(material, &skin);
+```
+
+A positive thickness selects normalized diffuse wrap and two exponential falloffs for backlight.
+A grazing ray travels farther through the material. Specular highlights still come from the original material.
+Thickness is an artist-supplied approximation shared by all faces using that material. It stays fixed when
+the mesh scales. Split thin and thick areas into separate materials when they need different profiles.
+The model does not trace the rear surface or scatter light across a shadow map boundary.
+
+Set `thickness_mm` to zero for the original `skinshade` model. Survey both states if you switch at runtime.
+Low and Very Low quality remove either part. Compare `CHARACTER_FAST_SKIN=1` with the default in
+`character_skin`, or set `SI_THICKNESS` to 0.15, 1.5 or 12 in `surface_inputs` for a white backlight test.
+The timings below cover the original model.
+
 **glTF materials** load as r187's GLTFLoader builds them: each keeps its name (`t3_material.name`), and the factors of `KHR_materials_sheen`, `clearcoat`, `specular`, `ior`, `transmission`, `volume`, `emissive_strength`, `iridescence` and `anisotropy` make a MeshPhysicalMaterial (the clear coat normal texture too; the other extension textures are not read yet). A model generator can put cloth sheen, leather clear coat or eye gloss in the file and the game finds a material by name, with no node naming tricks.
 
 **Faces** use morph targets on the skinned head: see [Animation](guide:animation), "Faces: morph targets". **Many characters** share one load: [cw_gltf_instantiate](api:cw_gltf_instantiate) gives each its own skeleton, animation and morph weights over the same geometry, materials and textures.

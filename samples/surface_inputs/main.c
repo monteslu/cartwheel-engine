@@ -22,6 +22,7 @@
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/surface.h"
+#include "cartwheel/skin_shading.h"
 
 #define N 16 /* grid cells a side */
 static int32_t ready, skipped, draws;
@@ -90,7 +91,21 @@ static void build(void) {
   free(heat), free(col);
   const char *layer = cw_test_env("SI_LAYER");
   t3_material *m;
-  if (layer) {
+  const char *thickness = cw_test_env("SI_THICKNESS");
+  if (thickness) {
+    t3_light *back = t3_directional_light_new(0xffffff, 4);
+    t3_object_set_position(back, -1, -4, -6);
+    t3_object_add(cw_node3d_object(node("World")), back);
+    t3_release(back);
+    m = t3_mesh_standard_material_new(0xffffff);
+    cw_skin_shading_desc d = cw_skin_shading_default();
+    d.scatter = (t3_color){ 1, 1, 1 };
+    d.wrap = 0;
+    d.translucency = 1;
+    d.thickness_mm = (float)atof(thickness);
+    if (cw_test_env("SI_NEUTRAL")) d.radius_mm = (t3_color){ 1, 1, 1 };
+    cw_skin_shading_apply(m, &d);
+  } else if (layer) {
     m = layered(atoi(layer));
   } else {
     /* Lambert with vertex colours and a light map of nothing: a baked world's material */

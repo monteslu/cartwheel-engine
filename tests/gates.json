@@ -6458,7 +6458,7 @@
   {
     "name": "surface-inputs",
     "script": "tests/surface-inputs.mjs",
-    "note": "samples/surface_inputs: a surface on a Lambert ground with vertex colours and a light map reads a geometry attribute of its own by name (attribute('heat', 'float')) and cameraPosition: blue to red across the ground on GL and WebGPU, natively and on romdev, the same picture on both backends. Controls: the camera on -x (the ground turns green) and the attribute under another name (the draw is skipped) must fail the colour check"
+    "note": "samples/surface_inputs: test thickness-dependent backlight, masked material coats, detail normals, parallax occlusion from both sides and distance fading. A surface on a Lambert ground with vertex colours and a light map reads a geometry attribute of its own by name (attribute('heat', 'float')) and cameraPosition: blue to red across the ground on GL and WebGPU, natively and on romdev, the same picture on both backends. Controls: the camera on -x (the ground turns green) and the attribute under another name (the draw is skipped) must fail the colour check"
   },
   {
     "name": "csm-cull",

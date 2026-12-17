@@ -19,8 +19,12 @@
  *     power) + ambient, times `translucency`, the scatter colour, the
  *     surface's diffuse colour and the light's colour.
  *
- * No screen-space pass, no extra render targets, no textures: a few ALU
- * operations per light per skin pixel. A light's shadow darkens both terms
+ * Set thickness_mm above zero for normalized diffuse wrap and a pair of
+ * exponential lobes that attenuate backlight with distance through the
+ * material. radius_mm sets each colour channel's scatter length. The
+ * thickness is per material, independent of mesh scale.
+ *
+ * Neither model requires a screen pass or texture. Shadows darken both terms
  * as it darkens the rest of the light, so translucency needs the light not
  * to be blocked by the body itself (a rim light behind a head, say).
  *
@@ -35,7 +39,7 @@
  *     (the rest as cw_skin_shading_default);
  *   - extras "skin_shading": true (the defaults) or an object with any of
  *     "scatter" [r, g, b], "wrap", "translucency", "distortion", "power",
- *     "ambient" (over the defaults, or over what the extension gave).
+ *     "ambient", "thickness_mm", "radius_mm" [r,g,b] (over the defaults, or over what the extension gave).
  * Or by material name after loading: cw_skin_shading_apply_named.
  *
  * Cost: see docs/guides/rendering-3d.md, "Characters". */
@@ -56,6 +60,8 @@ typedef struct cw_skin_shading_desc {
   float distortion;    /* how much the surface normal bends the light seen through (0.25) */
   float power;         /* how tightly the glow gathers toward the light (3) */
   float ambient;       /* translucency that reaches every lit pixel, a softening term (0) */
+  float thickness_mm;  /* positive selects thickness-dependent diffusion, zero keeps the fast model */
+  t3_color radius_mm;  /* RGB scatter lengths in mm (defaults 1.2, 0.55, 0.3) */
 } cw_skin_shading_desc;
 
 /* the defaults above (a light-skinned human; darker skin wants a deeper

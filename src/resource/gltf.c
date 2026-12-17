@@ -253,6 +253,12 @@ static bool skin_of(const cwj *mat, cw_skin_shading_desc *out) {
     out->distortion = (float)cwj_num_or(cwj_get(s, "distortion"), out->distortion);
     out->power = (float)cwj_num_or(cwj_get(s, "power"), out->power);
     out->ambient = (float)cwj_num_or(cwj_get(s, "ambient"), out->ambient);
+    out->thickness_mm = (float)cwj_num_or(cwj_get(s, "thickness_mm"), 0);
+    const cwj *radius = cwj_get(s, "radius_mm");
+    if (radius && radius->type == CWJ_ARR && radius->count == 3)
+      out->radius_mm = (t3_color){ (float)cwj_num_or(radius->items[0], out->radius_mm.r),
+                                  (float)cwj_num_or(radius->items[1], out->radius_mm.g),
+                                  (float)cwj_num_or(radius->items[2], out->radius_mm.b) };
   }
   return any;
 }

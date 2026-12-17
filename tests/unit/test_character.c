@@ -63,16 +63,27 @@ static void test_materials(void) {
   NEAR(d.translucency, 0.45f, 1e-6f);
   NEAR(d.scatter.g, 0.35f, 1e-6f);
   CHECK(!cw_skin_shading_get(knit.m, NULL));
-  CHECK(cw_shading_has(skin.m, "skinshade"));
+  CHECK(cw_shading_has(skin.m, "skinsss") && !cw_shading_has(skin.m, "skinshade"));
+  CHECK(cw_skin_shading_get(skin.m, &d));
+  NEAR(d.radius_mm.r, 1.35f, 1e-6f);
+  NEAR(d.radius_mm.g, 0.6f, 1e-6f);
+  NEAR(d.radius_mm.b, 0.28f, 1e-6f);
+  NEAR(d.thickness_mm, 1.5f, 1e-6f);
   /* the quality switch: Low draws plain PBR, the others skin */
   cw_quality_set(CW_QUALITY_LOW, false);
   cw__skin_shading_frame();
   CHECK(!cw_skin_shading_enabled());
-  CHECK(!cw_shading_has(skin.m, "skinshade"));
+  CHECK(!cw_shading_has(skin.m, "skinshade") && !cw_shading_has(skin.m, "skinsss"));
   CHECK(cw_skin_shading_get(skin.m, NULL)); /* still skin: back on at the next preset */
   cw_quality_set(CW_QUALITY_MEDIUM, false);
   cw__skin_shading_frame();
-  CHECK(cw_shading_has(skin.m, "skinshade"));
+  CHECK(cw_shading_has(skin.m, "skinsss"));
+  d.thickness_mm = 0;
+  CHECK(cw_skin_shading_apply(skin.m, &d));
+  CHECK(cw_shading_has(skin.m, "skinshade") && !cw_shading_has(skin.m, "skinsss"));
+  d.thickness_mm = 1.5f;
+  CHECK(cw_skin_shading_apply(skin.m, &d));
+  CHECK(cw_shading_has(skin.m, "skinsss") && !cw_shading_has(skin.m, "skinshade"));
   cw_quality_set(CW_QUALITY_HIGH, false);
   cw__skin_shading_frame();
   /* from code, by name: the knit becomes skin (a test, not a look) and back */

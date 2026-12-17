@@ -19,6 +19,7 @@
  *   CHARACTER_COUNT=n        characters (1 to 64)
  *   CHARACTER_CLOSEUP=1      the camera on the first character's face
  *   CHARACTER_QUALITY=low|medium|high|ultra  the quality preset (Low draws skin as plain PBR)
+ *   CHARACTER_FAST_SKIN=1    use the original wrap and translucency model
  *   CHARACTER_NO_SKIN=1      the skin shading removed at frame 2 (the gate's control: state and picture differ)
  *   CHARACTER_NO_MORPH=1     no weights driven (all faces at rest)
  * Debug fields: skin.* (materials shaded, enabled), mat.* (what the loader
@@ -164,6 +165,13 @@ static void fixed(void *u, double dt) {
     if (e && atof(e) != 0) {
       t3_material *sk = material(inst[0], "Skin");
       if (sk) cw_skin_shading_remove(sk);
+    } else if (cw_test_env("CHARACTER_FAST_SKIN")) {
+      t3_material *sk = material(inst[0], "Skin");
+      cw_skin_shading_desc d;
+      if (cw_skin_shading_get(sk, &d)) {
+        d.thickness_mm = 0;
+        cw_skin_shading_apply(sk, &d);
+      }
     }
   }
   ticks++;

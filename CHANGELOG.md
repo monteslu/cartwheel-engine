@@ -6,6 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [thickness-dependent subsurface scattering](docs/guides/rendering-3d.md#control-subsurface-scattering-by-thickness) to Standard and Physical materials. Set `thickness_mm` and `radius_mm` in C or glTF. The character sample uses the new `skinsss` part, which is now reserved.
 - Added optional [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) on layered meshes. Mask alpha controls height with depth in metres, adjustable ray steps and distance fading.
 
 - Added [LayeredSurface3D](docs/guides/rendering-3d.md#blend-material-layers) and the built-in `cwlayers` surface. Blend a second albedo, roughness and metalness with a painted mask. Give fine tangent-space normals their own UV scale. Projects using the name `cwlayers` for a custom part must rename it.

@@ -223,7 +223,7 @@ function addMesh(name, m, material, targets) {
 const materials = [
   { name: 'Skin', pbrMetallicRoughness: { baseColorFactor: [0.80, 0.53, 0.42, 1], metallicFactor: 0, roughnessFactor: 0.55 },
     extensions: { KHR_materials_specular: { specularFactor: 0.5 } },
-    extras: { skin_shading: { scatter: [1.0, 0.35, 0.22], wrap: 0.55, translucency: 0.45, distortion: 0.25, power: 3 } } },
+    extras: { skin_shading: { thickness_mm: 1.5, radius_mm: [1.35, 0.6, 0.28], scatter: [1.0, 0.35, 0.22], wrap: 0.55, translucency: 0.45, distortion: 0.25, power: 3 } } },
   { name: 'MouthInside', pbrMetallicRoughness: { baseColorFactor: [0.18, 0.04, 0.05, 1], metallicFactor: 0, roughnessFactor: 0.6 } },
   { name: 'Eye', pbrMetallicRoughness: { baseColorFactor: [0.06, 0.035, 0.02, 1], metallicFactor: 0, roughnessFactor: 0.3 },
     extensions: { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatRoughnessFactor: 0.03 }, KHR_materials_specular: { specularFactor: 1, specularColorFactor: [1, 1, 1] } } },

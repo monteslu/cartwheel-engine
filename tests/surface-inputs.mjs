@@ -77,6 +77,17 @@ function relief(host, gpu) {
     `${host} ${gpu} relief: flat, recessed, occluded, reverse, distant, half ${marks.map(m => m.count + '@' + m.y.toFixed(1)).join(' ')}`);
 }
 
+function scatter(host, gpu) {
+  const results = ['0.15', '1.5', '12', '1.5'].map((mm, i) => run(host, gpu, 'sss' + i,
+    { SI_THICKNESS: mm, ...(i === 3 ? { SI_NEUTRAL: '1' } : {}) }));
+  const bad = results.find(r => r.err || r.st['si.skipped'] || r.st['cw.gpu.errors'] || !r.st['si.draws']);
+  if (bad) { say(false, `${host} ${gpu} scattering draw failed: ${bad.err || 'check state'}`); return; }
+  const [thin, mid, thick, neutral] = results.map(r => at(r.img, 0.5, 0.5));
+  say(mid[0] > mid[1] + 15 && mid[1] > mid[2] + 15 && thin[0] > mid[0] + 10 &&
+    thick[0] < mid[0] - 50 && neutral[0] > 60 && Math.max(...neutral) - Math.min(...neutral) <= 2,
+    `${host} ${gpu} backlit thickness: thin ${thin}, mid ${mid}, thick ${thick}, equal radii ${neutral}`);
+}
+
 for (const host of hosts) {
   const pics = {};
   for (const gpu of gpus) {
@@ -85,6 +96,7 @@ for (const host of hosts) {
     const c = colours(r);
     say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
     pics[gpu] = r.img;
+    scatter(host, gpu);
     relief(host, gpu);
     const layers = [0, 1, 2, 3].map(i => run(host, gpu, 'layer' + i, { SI_LAYER: String(i) }));
     for (const [i, layer] of layers.entries()) {

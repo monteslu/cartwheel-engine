@@ -91,7 +91,7 @@ void cw_shading_part_traits(const char *name, unsigned traits);
 /* The traits given to part `name` (0 for none, or an unknown part). */
 unsigned cw_shading_part_traits_of(const char *name);
 /* The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,
- * hfog, gi, gibuf, giproj, foliage, folalpha, rim, skinshade, meshdecal, velbuf, terrain, terrainlow, terrainmin,
+ * hfog, gi, gibuf, giproj, foliage, folalpha, rim, cwlayers, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,
  * terrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,
  * waterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching
  * with one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its
@@ -124,7 +124,7 @@ void cw__shading_part_traits_own(const char *name, unsigned traits);
 unsigned cw__shading_traits_epoch(void);
 unsigned long cw__shading_split_count(void);
 /* (engine internals) the engine part named by name[0..len) lights the surface and leaves it as it is (cluster,
- * clusteries, clusterns, csm, plain, skinshade, meshdecal; src/render/shading.c ENGINE_PARTS): gi composes with it, a mesh decal is
+ * clusteries, clusterns, csm, plain, skinshade, skinsss, meshdecal; src/render/shading.c ENGINE_PARTS): gi composes with it, a mesh decal is
  * clipped from its meshes */
 bool cw__shading_part_lights(const char *name, size_t len);
 #if defined(CW_ENGINE_SOURCE) && !defined(CW_SHADING_GUARDED)

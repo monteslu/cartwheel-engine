@@ -11,6 +11,7 @@
 #include "render/ext_slots.h"
 
 #define PART "skinshade"
+#define PROFILE "skinsss"
 
 typedef struct skin_rec {
   t3_material *m; /* retained */
@@ -24,7 +25,8 @@ static int enabled = -1; /* the quality setting's choice the parts follow (-1: n
 
 cw_skin_shading_desc cw_skin_shading_default(void) {
   return (cw_skin_shading_desc){ .scatter = { 1.0f, 0.35f, 0.22f }, .wrap = 0.55f, .translucency = 0.35f,
-                                 .distortion = 0.25f, .power = 3.0f, .ambient = 0.0f };
+                                 .distortion = 0.25f, .power = 3.0f, .ambient = 0.0f,
+                                 .radius_mm = { 1.2f, 0.55f, 0.3f } };
 }
 
 static int find(const t3_material *m) {
@@ -38,10 +40,18 @@ bool cw_skin_shading_enabled(void) {
 }
 
 /* the part on or off on m, as the quality setting says */
-static bool place(t3_material *m, bool on) {
-  if (on) return cw_shading_add(m, PART);
-  cw_shading_remove(m, PART);
-  return true;
+static bool place(t3_material *m, const cw_skin_shading_desc *d, bool on) {
+  const char *want = d->thickness_mm > 0 ? PROFILE : PART;
+  const char *other = d->thickness_mm > 0 ? PART : PROFILE;
+  bool replacing = cw_shading_has(m, other);
+  if (replacing) cw_shading_remove(m, other);
+  if (!on) {
+    cw_shading_remove(m, want);
+    return true;
+  }
+  if (cw_shading_add(m, want)) return true;
+  if (replacing) cw_shading_add(m, other);
+  return false;
 }
 
 bool cw_skin_shading_apply(t3_material *m, const cw_skin_shading_desc *d) {
@@ -55,9 +65,9 @@ bool cw_skin_shading_apply(t3_material *m, const cw_skin_shading_desc *d) {
     index_init = true;
   }
   cw_skin_shading_desc v = d ? *d : cw_skin_shading_default();
+  if (!place(m, &v, cw_skin_shading_enabled())) return false;
   int i = find(m);
   if (i < 0) {
-    if (!place(m, cw_skin_shading_enabled())) return false;
     cw_array_push(&recs, ((skin_rec){ t3_retain(m), v }));
     cw_map_set(&index_of, (uint64_t)(uintptr_t)m, (uint64_t)recs.count);
   } else {
@@ -69,7 +79,7 @@ bool cw_skin_shading_apply(t3_material *m, const cw_skin_shading_desc *d) {
 void cw_skin_shading_remove(t3_material *m) {
   int i = find(m);
   if (i < 0) return;
-  cw_shading_remove(m, PART);
+  place(m, &recs.data[i].d, false);
   cw_map_remove(&index_of, (uint64_t)(uintptr_t)m);
   int last = recs.count - 1;
   if (i != last) {
@@ -126,6 +136,10 @@ static void fill(t3_extension_ctx *c, void *u) {
   cw__ext_miss_direct_only = true; /* (a program without a direct light has neither: skinshade.mjs) */
   cw_ext_uniform(c, "skinScatter", s, 4);
   cw_ext_uniform(c, "skinTranslucency", t, 4);
+  if (d->thickness_mm > 0) {
+    float profile[4] = { d->radius_mm.r, d->radius_mm.g, d->radius_mm.b, d->thickness_mm };
+    cw_ext_uniform(c, "skinProfile", profile, 4);
+  }
   cw__ext_miss_direct_only = false;
 }
 
@@ -135,6 +149,8 @@ void cw__skin_shading_renderer_init(t3_renderer *r) {
   cw_shading_part(r, PART, fill, NULL);
   /* the hook reads only the material, which an instanced batch shares */
   cw_shading_part_batching(r, PART, true);
+  cw_shading_part(r, PROFILE, fill, NULL);
+  cw_shading_part_batching(r, PROFILE, true);
 }
 
 /* once a frame (before the scene draws): follow the quality setting */
@@ -143,7 +159,7 @@ void cw__skin_shading_frame(void) {
   int on = cw_skin_shading_enabled();
   if (on == enabled) return;
   enabled = on;
-  for (int i = 0; i < recs.count; i++) place(recs.data[i].m, on);
+  for (int i = 0; i < recs.count; i++) place(recs.data[i].m, &recs.data[i].d, on);
 }
 
 /* a fresh engine (tests): forget every material */
