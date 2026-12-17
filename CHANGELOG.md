@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- Edit benchmarks preserve failed rounds, including process exits after a correct tick. The JSON report distinguishes incomplete runs from completed comparisons.
 - `tools/agent-suite.mjs` schedules 24 alternating Cartwheel Engine and Godot attempts, lists missing evidence and verifies the client records, grading decisions and submitted artifacts before writing receipts.
 - Playtest assertions can compare two fields at the same frame with `equalsField`. An optional numeric `tolerance` allows small differences. Failures include both field names and values.
 - `cw drift RUN LEFT RIGHT` measures the first and largest numeric gaps, longest disagreement and recovery frame in a saved run. Use `--tolerance` to ignore small differences.

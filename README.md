@@ -26,7 +26,7 @@ or a complete batch with `./cw verify RUN_DIR` for standalone parity.
 
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
 in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
-verified tick from total process time and include 95% bootstrap intervals.
+verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
 
 [Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
 with `./cw new ../launch-pad --template platformer_3d`. Run

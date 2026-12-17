@@ -272,6 +272,16 @@ resamples of whole pairs within each order. Smaller runs report `null`.
 These timings cover one edit on one machine. Measure live reload, rendered
 latency and agent task completion separately.
 
+Use results only when `report.json` has `complete` set to true. A failed
+measurement records its engine, round, source hash, expected frame and log
+in `failure`. Check `reason` before investigating gameplay. For instance,
+`wrong-tick` means the recorded state differed, while `exit-after-tick`
+means the expected result arrived but the process failed to exit cleanly.
+The latter retains both timings, the exit code and the signal when available.
+Neither failure produces a paired score. Preserve unsuccessful reports when
+repeating the experiment. Run `node tests/agent-edit.mjs` on Linux to
+exercise the failure paths with a stub peer.
+
 For a paired run using the Linux gameplay module, add `--dev`. Both CLIs
 still start fresh each round. To measure the persistent driver separately,
 use `node tools/agent-edit.mjs "$trial/session" 20 --session`. This runs

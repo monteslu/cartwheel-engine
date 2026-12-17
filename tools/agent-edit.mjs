@@ -30,7 +30,7 @@ const temp=mkdtempSync(join(tmpdir(),'relay-edit-'));
 const cp=join(temp,'cartwheel'),gd=join(temp,'godot');
 const plan=join(temp,'plan.json');
 const tracked=spawnSync('git',['status','--porcelain','--untracked-files=no'],{cwd:root,encoding:'utf8'});
-const report={version:1,runs,driver,tcc:versionLine,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
+const report={version:1,complete:false,runs,driver,tcc:versionLine,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
   godot:version?.stdout.trim(),revision:spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim(),rounds:[]};
 const save=()=>writeFileSync(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
 let worker,lines,closed;
@@ -45,46 +45,82 @@ async function measure(engine,i) {
   const original=readFileSync(join(starters,engine,cw?'src/main.c':'main.gd'),'utf8');
   const text=original.replace(cw?'x = 64':'x := 64',cw?'x = '+x:'x := '+x);
   const sourceHash=createHash('sha256').update(text).digest('hex');
+  const expected=[1,x+4,599,0];
+  const log=engine+'-'+i+'.log';
+  function fail(reason,details) {
+    report.failure={engine,round:i,warmup:i===0,sourceHash,expected,log,reason,...details};
+    save();
+    throw Error(engine+' '+reason+' in round '+i+' (see '+join(out,log)+')');
+  }
   const run=join(out,'run-'+i);
   const args=cw?[join(root,'tools/cw.mjs'),driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
     ['--headless','--disable-render-loop','--fixed-fps','60','--path',gd,'--script',join(starters,'replay.gd'),'--',plan];
+  const env={...process.env};
+  delete env.RACE_SCREENSHOT;
+  if (i) env.CCACHE_DISABLE='1';
   writeFileSync(file,text);
   const start=performance.now();
   if (session) {
     worker.stdin.write(JSON.stringify({id:i})+'\n');
     const line=(await lines.next()).value;
-    const result=JSON.parse(line);
+    if (!line) {
+      writeFileSync(join(out,log),'Session closed without a response\n');
+      fail('missing-response',{});
+    }
+    let result;
+    try { result=JSON.parse(line); } catch {
+      writeFileSync(join(out,log),line+'\n');
+      fail('invalid-response',{});
+    }
+    if (!result || typeof result!=='object') {
+      writeFileSync(join(out,log),line+'\n');
+      fail('invalid-response',{});
+    }
     const state=result.last?.state;
     const observed=[result.last?.frame,state?.['game.x'],state?.['game.remaining'],state?.['game.score']];
-    if (result.id!==i || (tiny && result.compiler!=='tcc') || !result.ok || JSON.stringify(observed)!==JSON.stringify([1,x+4,599,0]))
-      throw Error('Session tick validation failed: '+line);
+    const valid=result.id===i && (!tiny || result.compiler==='tcc') && result.ok &&
+      JSON.stringify(observed)===JSON.stringify(expected);
     const ms=performance.now()-start;
-    writeFileSync(join(out,engine+'-'+i+'.log'),line+'\n');
+    writeFileSync(join(out,log),line+'\n');
+    if (!valid) fail('session-validation',{observed,ms});
     return {engine,sourceHash,observed,buildMs:result.compilation.ms,ms};
   }
-  const child=spawn(cw?process.execPath:godot,args,{env:i?{...process.env,CCACHE_DISABLE:'1'}:process.env,timeout:i?30000:600000});
-  let stdout='',stderr='',observed,buildMs,ms;
+  const child=spawn(cw?process.execPath:godot,args,{env,timeout:i?30000:600000});
+  let stdout='',stderr='',observed,buildMs,ms,invalid=false;
   child.stderr.setEncoding('utf8').on('data',chunk=>{stderr+=chunk;});
   // The message is usable before shutdown. Time both milestones so a
   // slow teardown cannot be mistaken for a slow edit or simulation.
   child.stdout.setEncoding('utf8').on('data',chunk=>{
     stdout+=chunk;
-    if (observed) return;
+    if (observed || invalid) return;
     const line=stdout.match(cw?/^(\{.*\})\r?\n/m:/^TRACE (.*)\r?\n/m);
     if (!line) return;
-    const data=JSON.parse(line[1]);
+    let data;
+    try { data=JSON.parse(line[1]); } catch { invalid=true; return; }
     if (cw) {
-      if (!data.ok || (tiny && data.compiler!=='tcc')) return;
+      if (!data?.ok || !data.last?.state || !data.compilation || (tiny && data.compiler!=='tcc')) {
+        invalid=true;
+        return;
+      }
       buildMs=data.compilation.ms;
       const {frame,state}=data.last;
       observed=[frame,state['game.x'],state['game.remaining'],state['game.score']];
-    } else observed=data;
-    if (JSON.stringify(observed)===JSON.stringify([1,x+4,599,0])) ms=performance.now()-start;
+    } else {
+      if (!Array.isArray(data)) { invalid=true; return; }
+      observed=data;
+    }
+    if (JSON.stringify(observed)===JSON.stringify(expected)) ms=performance.now()-start;
   });
-  const code=await new Promise((done,fail)=>child.once('error',fail).once('close',done));
+  let spawnError;
+  child.once('error',error=>{ spawnError=error.message; });
+  const {code,signal}=await new Promise(done=>child.once('close',(code,signal)=>done({code,signal})));
   const exitMs=performance.now()-start;
-  writeFileSync(join(out,engine+'-'+i+'.log'),stdout+stderr);
-  if (code!==0 || !ms || /SCRIPT ERROR:|ERROR:/.test(stderr)) throw Error(engine+' failed tick validation in round '+i);
+  writeFileSync(join(out,log),stdout+stderr+(spawnError??''));
+  const details={code,signal,observed,buildMs,ms,exitMs};
+  if (spawnError) fail('process-error',details);
+  if (code!==0) fail(ms?'exit-after-tick':'exit-before-verified-tick',details);
+  if (/SCRIPT ERROR:|ERROR:/.test(stderr)) fail('engine-error',details);
+  if (!ms) fail(invalid?'invalid-response':observed?'wrong-tick':'missing-tick',details);
   return {engine,sourceHash,observed,buildMs,ms,exitMs};
 }
 try {
@@ -110,12 +146,22 @@ try {
       save();
     }
   }
-  if (!session) report.paired=pairedEdits(report.rounds);
+  if (session) {
+    worker.stdin.end();
+    const [code,signal]=await closed;
+    worker=null;
+    if (code!==0) {
+      report.failure={engine:'cartwheel',reason:'session-exit',code,signal};
+      save();
+      throw Error('Session driver failed at shutdown');
+    }
+  } else report.paired=pairedEdits(report.rounds);
   report.summary=engines.map(engine=>{
     const values=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.ms).sort((a,b)=>a-b);
     const exits=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.exitMs).sort((a,b)=>a-b);
     return {engine,exitP50:session?undefined:exits[Math.ceil(.5*runs)-1],p50:values[Math.ceil(.5*runs)-1],p95:values[Math.ceil(.95*runs)-1],max:values.at(-1)};
   });
+  report.complete=true;
   save();
   console.log(JSON.stringify(report.summary));
 } finally {
