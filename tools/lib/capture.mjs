@@ -171,6 +171,7 @@ export function subjectCapture(dir,backend,frame) {
     color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers || lights),
     'Expected color with an object ID, overdraw or light count capture','INVALID_CAPTURE',{frame,backend});
   const image=checkedImage(dir,color);
+  check(image.w===manifest.size?.w && image.h===manifest.size?.h,'Color resolution differs','RESOLUTION',{frame,backend});
   function matching(entry) {
     check(entry.shot===backend+'-'+entry.view+'.png' && entry.frames===frame && entry.trace===color.trace,
       'Diagnostic frame or trace differs','INVALID_CAPTURE',{frame,backend,view:entry.view});
@@ -178,14 +179,59 @@ export function subjectCapture(dir,backend,frame) {
     check(result.w===image.w && result.h===image.h,'Diagnostic resolution differs','RESOLUTION',{frame,backend});
     return result;
   }
-  let objects;
+  let objects,mask;
   if(ids) {
-    const mask=matching(ids);
+    mask=matching(ids);
     const lines=readFileSync(join(dir,backend+'-object_id.passes.jsonl'),'utf8').trim().split('\n');
     objects=visibility(mask,JSON.parse(lines.at(-1)));
     check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
   }
-  return {image,objects,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,objects,mask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+}
+
+// Group screen work by the nearest opaque surface. An occluded layer can
+// contribute overdraw, so this is a location, not a cost assigned to a draw.
+export function hotspots(dir) {
+  const {frames,backends,images}=read(join(dir,'capture.json'));
+  check(Number.isSafeInteger(frames) && frames>0 && Array.isArray(backends) && backends.length &&
+    new Set(backends).size===backends.length && Array.isArray(images) && images.every(i=>backends.includes(i?.backend)),'Expected a diagnostic capture','INVALID_CAPTURE');
+  const result={};
+  for (const backend of backends) {
+    const passes=images.filter(i=>i.backend===backend &&
+      ['color','object_id','overdraw','light_count'].includes(i.view));
+    check(new Set(passes.map(i=>i.view)).size===passes.length &&
+      passes.every(i=>/^[a-f0-9]{64}$/.test(i.sha256)),'Missing hash or duplicate diagnostic pass','INVALID_CAPTURE');
+    const {mask,objects,overdraw,lightCount}=subjectCapture(dir,backend,frames);
+    check(mask && (overdraw || lightCount),'Capture object_id and overdraw or light_count together','INVALID_CAPTURE');
+    const ranks={};
+    for (const [metric,map] of [['extraLayers',overdraw],['lightCandidates',lightCount]]) {
+      if (!map) continue;
+      const byId=new Map(objects.map(o=>[o.id,{...o,total:0,peak:0,hotspot:null}]));
+      let total=0,background=0,saturated=0;
+      for(let i=0;i<mask.rgba.length;i+=4) {
+        const count=map.rgba[i+2];
+        if(metric==='extraLayers' && count===255) saturated++;
+        const n=metric==='extraLayers' ? Math.max(0,count-1) : count;
+        if(!n) continue;
+        total+=n;
+        const id=decodeId(mask.rgba[i],mask.rgba[i+1],mask.rgba[i+2]);
+        if(!id) { background+=n; continue; }
+        const row=byId.get(id);
+        row.total+=n;
+        if(n>row.peak) {
+          row.peak=n;
+          row.hotspot=[i/4%mask.w,Math.floor(i/4/mask.w)];
+        }
+      }
+      const ranked=[...byId.values()].filter(r=>r.total)
+        .sort((a,b)=>b.total-a.total || a.id-b.id);
+      const top=ranked.slice(0,8).map(r=>({...r,mean:r.total/r.pixels}));
+      const other=total-background-top.reduce((n,r)=>n+r.total,0);
+      ranks[metric]={total,background,other,top,...(map===overdraw?{saturated}:{})};
+    }
+    result[backend]=ranks;
+  }
+  return {frames,backends:result};
 }
 
 // Approximate values from the displayed, quantized images. Keep the raw

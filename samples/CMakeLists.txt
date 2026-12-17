@@ -371,7 +371,8 @@ cw_add_app(screen_track SOURCES screen_track/main.c ASSETS ${CMAKE_CURRENT_SOURC
 cw_add_app(board_kit SOURCES board_kit/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/board_kit/assets)
 cw_add_app(split_views SOURCES split_views/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/split_views/assets)
 # clustered lighting: a night street with 214 clustered lights and shadowed floodlights (cartwheel/lighting.h).
-cw_add_app(night_street SOURCES night_street/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/night_street/assets)
+cw_add_app(night_street SOURCES night_street/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/night_street/assets
+  PROGRAMS night_street/programs/night_street.txt ${CW_PROGRAMS})
 cw_add_app(night_street_perf SOURCES night_street/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/night_street/assets)
 target_compile_definitions(night_street_perf PRIVATE NS_PERF_BUILD=1)
 # noise: cw_noise on the CPU and its GLSL / WGSL ports side by side, with their difference

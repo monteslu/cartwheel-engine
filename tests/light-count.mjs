@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {auditPlan} from '../tools/lib/visual.mjs';
-import {probe} from '../tools/lib/capture.mjs';
+import {hotspots,probe} from '../tools/lib/capture.mjs';
 import {readImage} from '../tools/lib/png.mjs';
 
 mkdirSync('out/gate',{recursive:true});
@@ -14,7 +14,7 @@ function run(name,changes={}) {
   const file=root+'/'+name+'.json';
   writeFileSync(file,JSON.stringify({...plan,...changes}));
   const r=spawnSync(process.execPath,['tools/cw.mjs','capture',file,'--post','Street/Post',
-    '--views','light_count','--at','3','--out',root+'/'+name,'--gpu','both'],{encoding:'utf8'});
+    '--views',name==='full'?'light_count,object_id':'light_count','--at','3','--out',root+'/'+name,'--gpu','both'],{encoding:'utf8'});
   const result=JSON.parse(r.stdout);
   assert.equal(r.status,name==='forward'?1:0,r.stdout+r.stderr);
   return result;
@@ -28,6 +28,7 @@ for(const image of street.images.filter(i=>i.view==='light_count')) {
   assert(control.lighting.overflowed>0 && control.lighting.overflow_dropped>0);
 }
 for(const sub of ['','frame-3/']) {
+  const ranking=hotspots(street.dir+'/'+sub);
   const load=(result,backend)=>readImage(result.dir+'/'+sub+backend+'-light_count.png');
   const gl=load(street,'gl');
   for(const backend of ['gl','webgpu']) {
@@ -45,6 +46,13 @@ for(const sub of ['','frame-3/']) {
     const check=maxLightCount=>auditPlan({version:1,frames:[{frame,capture:'.',backend}],
       regions:[{name:'street',box:[0,0,map.w,map.h],maxLightCount}]},dir);
     const counts=check(255).frames[0].regions[0].lightCount;
+    const ranked=ranking.backends[backend].lightCandidates;
+    assert.equal(ranked.total,counts.candidates);
+    assert.equal(ranked.total,ranked.top.reduce((n,r)=>n+r.total,ranked.other+ranked.background));
+    const leader=ranked.top[0];
+    const hit=probe(dir,...leader.hotspot).backends[backend];
+    assert.equal(hit.objectId,leader.id);
+    assert.equal(hit.lightCount,leader.peak);
     assert(counts.peak>20 && counts.peak<=64);
     assert.equal(probe(dir,...counts.hotspot).backends[backend].lightCount,counts.peak);
     if(!sub) assert.deepEqual(counts,street.images.find(i=>i.backend===backend && i.view==='light_count').lightCount);

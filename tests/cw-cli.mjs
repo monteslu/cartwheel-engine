@@ -239,6 +239,43 @@ assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
 console.log('ok   cw build, playback, branching, input explanations, diagnostics, reduction, assertions and artifact checks');
 
+// One mesh with disconnected pixels surrounding another one. Its box
+// spans the screen but the middle pixel must count only for the other ID.
+{
+  const dir=join(root,'rank');
+  mkdirSync(dir);
+  const meshes=[{id:1,path:'/outer'},{id:2,path:'/middle'}];
+  const objects=meshes.map((m,i)=>({...m,pixels:i?1:2,box:i?[1,0,1,1]:[0,0,3,1]}));
+  writeFileSync(join(dir,'gl-object_id.passes.jsonl'),JSON.stringify({meshes}));
+  const images=[];
+  function pass(view,rgb) {
+    const shot='gl-'+view+'.png', file=join(dir,shot);
+    writePng(file,3,1,Uint8Array.from(rgb.flatMap(v=>[v&255,(v>>8)&255,(v>>16)&255,255])));
+    images.push({shot,view,backend:'gl',frames:1,trace:'a'.repeat(64),
+      sha256:createHash('sha256').update(readFileSync(file)).digest('hex'),
+      ...(view==='object_id'?{objects}:{})});
+  }
+  pass('color',[0,0,0]);
+  pass('object_id',[1,2,1].map(n=>n*0x3779b1));
+  pass('overdraw',[2,255,4].map(n=>n<<16));
+  pass('light_count',[7,2,6].map(n=>n<<16));
+  const manifest={version:1,size:{w:3,h:1},frames:1,backends:['gl'],images};
+  save('rank/capture.json',manifest);
+  const {extraLayers,lightCandidates}=run(true,'hotspots',dir).backends.gl;
+  assert.deepEqual(extraLayers.top.map(r=>[r.id,r.total,r.hotspot]),[[2,254,[1,0]],[1,4,[2,0]]]);
+  assert.equal(extraLayers.saturated,1);
+  assert.equal(lightCandidates.top[0].mean,6.5);
+  assert.equal(lightCandidates.total,15);
+  images[2].trace='b'.repeat(64);
+  save('rank/capture.json',manifest);
+  assert.equal(run(false,'hotspots',dir).code,'INVALID_CAPTURE');
+  images[2].trace=images[0].trace;
+  images[1].objects[0].path='/different';
+  save('rank/capture.json',manifest);
+  assert.equal(run(false,'hotspots',dir).code,'ARTIFACT_CHANGED');
+  console.log('ok   masked overdraw and light rankings, saturation, trace and mesh identity');
+}
+
 function pattern(file,fn) {
   const pixels=new Uint8Array(64*32*4);
   for(let i=0;i<64*32;i++) pixels.set([...fn(i%64,Math.floor(i/64)),255],4*i);

@@ -6,7 +6,7 @@ import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, r
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
-  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -53,7 +53,7 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','inspect','timeline','probe','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
@@ -151,6 +151,7 @@ async function main() {
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
+  if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {

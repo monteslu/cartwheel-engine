@@ -1081,6 +1081,33 @@ A node selects its visible bounding rectangle, including other surfaces
 in that rectangle. For fixed rectangles alone, `--views overdraw` is
 enough. Use a single camera at native resolution.
 
+## Rank visible meshes by screen work
+
+Capture `object_id` with `overdraw`, `light_count` or both. Use the capture
+directory for the last frame or a specific saved frame for an earlier one.
+
+```sh
+./cw hotspots out/coverage
+./cw hotspots out/coverage/frame-3
+```
+
+For each renderer, `extraLayers` sums opaque fragments beyond the first
+at each pixel. A pixel at the 255-layer limit contributes 254 extra layers.
+If `saturated` is positive, the total is a lower bound. `lightCandidates`
+sums the local light list lengths over the same screen.
+
+The `top` array lists up to eight visible mesh IDs by total. Only pixels
+in that mesh's actual mask count, including separate visible patches.
+`mean` divides the total by all visible pixels of that mesh. `hotspot`
+gives the first pixel at its peak. Pass those coordinates to `cw probe`
+to inspect the other recorded views. `background` counts work at pixels
+without an ID and `other` counts work outside the top eight meshes.
+
+A mesh identifies the frontmost surface at those pixels. Hidden geometry
+can contribute extra layers behind it. Several instance groups may share
+one scene node. Use the mesh ID to distinguish them within this frame.
+Check GPU timings before drawing conclusions about performance.
+
 ## Inspect clustered lighting
 
 `light_count` shows how many local lights the clustered shader would
@@ -1092,7 +1119,8 @@ cell. Use GPU timings to measure the actual shading cost.
 
 ```sh
 ninja -C build/native night_street
-./cw capture tests/playtests/street.json --gpu both --post Street/Post --views light_count --at 3 --out out/street
+./cw capture tests/playtests/street.json --gpu both --post Street/Post --views light_count,object_id --at 3 --out out/street
+./cw hotspots out/street
 ./cw probe out/street 976 493
 ```
 

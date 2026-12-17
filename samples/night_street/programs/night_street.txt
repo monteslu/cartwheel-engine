@@ -1,0 +1,10 @@
+# Opaque instance masks and clustered diagnostic pass for the night street.
+standard+instbig+icol+l1001+xgibuf
+basic+instbig+xgibuf
+standard+instbig+l1001+xgibuf
+basic+instbig+icol+xgibuf
+standard+instbig+icol+l1001+xcluster_gi
+standard+instbig+l1001+xcluster_gi
+# closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
+standard+instbig+icol+l1001+xclusterns_gi
+standard+instbig+l1001+xclusterns_gi

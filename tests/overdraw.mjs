@@ -23,6 +23,8 @@ const reset=capture(root+'/reset.json','reset','Room/Post','color');
 assert.deepEqual(reset.images.map(i=>i.sha256),room.images.filter(i=>i.view==='color').map(i=>i.sha256));
 const river=capture('tests/playtests/canyon.json','river','Root/Post','overdraw,object_id');
 const totals=[];
+const ranks=['','frame-3/'].map(sub=>JSON.parse(execFileSync(process.execPath,
+  ['tools/cw.mjs','hotspots',river.dir+'/'+sub],{encoding:'utf8'})));
 for(const backend of ['gl','webgpu']) {
   const screen=room.images.find(i=>i.backend===backend && i.view==='overdraw').overdraw;
   assert.equal(screen.peak,4);
@@ -40,6 +42,15 @@ for(const backend of ['gl','webgpu']) {
     for(let i=0;i<mask.rgba.length;i+=4)
       assert.equal(!!layers.rgba[i+2],!!(mask.rgba[i]||mask.rgba[i+1]||mask.rgba[i+2]));
     const stats=coverage(layers);
+    const ranked=ranks[sub?1:0].backends[backend].extraLayers;
+    assert.equal(ranked.total,stats.fragments-stats.covered);
+    assert.equal(ranked.saturated,stats.saturated);
+    assert.equal(ranked.background,0);
+    assert.equal(ranked.total,ranked.top.reduce((sum,item)=>sum+item.total,ranked.other));
+    const leader=ranked.top[0];
+    const point=probe(river.dir+'/'+sub,...leader.hotspot).backends[backend];
+    assert.equal(point.objectId,leader.id);
+    assert.equal(point.overdraw-1,leader.peak);
     assert(stats.peak>10 && stats.fragments>stats.covered*2);
     if(!sub) totals.push(stats.fragments);
   }

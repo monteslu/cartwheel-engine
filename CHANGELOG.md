@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw hotspots CAPTURE` ranks visible meshes by extra opaque layers and clustered light candidates at their exact pixels. Night Street includes the shaders needed for instanced object masks.
+
 - Run native scenario batches with `cw test PLAN --cases FILE --jobs N` in a checkout or desktop SDK. `cw retest BATCH` checks repairs twice and requires previously passing cases to keep their original traces.
 
 ### Changed
