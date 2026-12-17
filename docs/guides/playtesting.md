@@ -247,8 +247,8 @@ command still reports `ASSERTION_FAILED`.
 
 Standalone projects use an unoptimized gameplay module with the normal
 engine build. In-tree games use their existing hot module and require
-a configured Ninja tree. Use `cw test` for SDK projects, custom link
-dependencies or projects with plugins. To retain a running game's state
+a configured Ninja tree. The Linux SDK supplies a prebuilt host. Use
+`cw test` for other SDKs, custom link dependencies or projects with plugins. To retain a running game's state
 across compatible changes, use [live editing](#try-a-c-edit-in-the-running-game).
 
 ## Package and check a build
@@ -1120,6 +1120,51 @@ game, edit a function body in the game, then send the second request.
 A compatible reload advances `cw.tick` from 5 to 6. If compilation fails,
 fix the reported source location and repeat the second request. Close
 standard input to exit. Restart after incompatible changes to stored state.
+
+### Record and replay live edits
+
+In a Linux source checkout, record a CPU session in a fresh directory.
+These requests change a property in the live scene, switch to a gameplay
+module, then check that the scene kept its position. An interactive agent
+can also edit C source between requests.
+
+```sh
+ninja -C build/native cwhot hot_demo_hot.so
+node tools/iterate.mjs build/native samples/hot_demo_hot.so --record out/spin <<'EOF'
+{"steps":2,"expect":{"spin.ticks":3}}
+{"commands":["set Level/Box position vec3(1,2,3)"]}
+{"rebuild":true,"steps":1,"fields":["spin.speed","spin.angle"]}
+{"commands":["get Level/Box position"],"expect":{"spin.ticks":4}}
+EOF
+node tools/iterate.mjs build/native --replay out/spin
+```
+
+Treat the directory as executable code. Replay only trusted sessions.
+The receipt detects changed bytes relative to the saved hashes. Anyone
+who replaces the directory can also replace those hashes.
+
+The recorder waits for the startup pause after tick one. Use `steps`,
+`restart`, `rebuild: true` or `rebuild: "programs"` to control execution.
+Use the normal debug commands to edit nodes and reload scenes. A compiler
+failure leaves the game unchanged and creates no entry. Failed commands
+and failed expectations are recorded. Their outcomes must repeat too.
+
+Each accepted request has a zero-based `index`. The recording stores
+the seed, optional input file, pack at each launch, loose asset versions
+at each request and loaded native modules. Identical file contents share
+one copy. Keep the archive outside the loose asset tree. Nested symlinks
+are unsupported. The game uses a temporary save file for the session.
+
+Replay needs the same `cwhot` executable and compatible system libraries.
+It verifies file hashes before loading code and runs without a rebuild.
+`HOST_CHANGED` means the engine host differs. `ARTIFACT_CHANGED` means
+the manifest or a stored file changed. `DIVERGED` identifies the first
+request whose replies, selected fields or reload results disagree.
+A successful replay reports the number of verified requests, including
+any reproduced failures. Elapsed time, reload timing and temporary module
+paths are excluded. Avoid commands that return timing or other volatile
+data. External services, environment settings specific to the game and
+rendered frames are outside this CPU recording.
 
 ## Inspect a rendered frame
 

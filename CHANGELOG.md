@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Record and replay live edits](docs/guides/playtesting.md#record-and-replay-live-edits) in Linux CPU sessions. `tools/iterate.mjs --record` saves the loaded modules, inputs, assets and debug commands. Replay checks the host and saved bytes before running and reports the first request with different observations.
+
 ## v0.166.0 (2026-12-17)
 
 - [Diagnose a run offline](docs/guides/playtesting.md#diagnose-a-recording-offline) with `cw diagnose RUN --offline`. Add `--against PASSING_RUN` to compare inputs, decision history and gameplay fields across builds. The CLI rechecks the failure from the saved trace and reports gaps in older recordings.
