@@ -1,36 +1,95 @@
 // Capture one orbit in a single game process so every view reuses the same
 // packed resource and shader state. Retain full resolution PNGs for inspection.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, read, root, sdk } from './playtest.mjs';
 import { assetHostEnv } from './asset-host.mjs';
 import { readImage, writePng } from './png.mjs';
+
+const count=12, passes=9, warmup=count, measured=count*passes, frames=warmup+measured+5;
+export const previewLimits=['previewResourceBytes','previewCalls','previewTriangles','previewClippedViews','previewBlankViews','previewGpuMs'];
+export const minTimingSamples=3;
+
+export function checkOrbit(orbit,limits,summary) {
+  const {views,model,timerSupported}=orbit;
+  const costs=orbit.costs={};
+  function metric(field,actual,views,action) {
+    costs[field]=actual;
+    if(!Object.hasOwn(limits,field) || (actual!==null && actual<=limits[field])) return;
+    const examples=views.map(({degrees,file})=>({degrees,file}));
+    summary.violations.push({field,limit:limits[field],actual,path:model,views:examples,
+      ...(actual===null?{reason:timerSupported?'insufficientSamples':'timerUnavailable'}:{})});
+    summary.repairs.push({field,path:model,action});
+  }
+  function peak(field,key,action) {
+    const max=Math.max(...views.map(v=>v[key]));
+    metric(field,max,views.filter(v=>v[key]===max),action);
+  }
+  metric('previewResourceBytes',orbit.load.resourceBytes,[],'Review loaded geometry, texture resolution and the texture format on this backend.');
+  peak('previewCalls','calls','Check the number of mesh primitives and merge compatible materials.');
+  peak('previewTriangles','triangles','Inspect repeated instances and simplify the geometry used in the preview.');
+  const clipped=views.filter(v=>v.clipped), blank=views.filter(v=>!v.visible);
+  metric('previewClippedViews',clipped.length,clipped,'Inspect the frame edges and check the initial pose against the rest bounds.');
+  metric('previewBlankViews',blank.length,blank,'Inspect face orientation, material opacity and edge-on views.');
+  const missing=views.filter(v=>!timerSupported || v.samples.length<minTimingSamples);
+  if(missing.length) metric('previewGpuMs',null,missing,timerSupported?
+    'Repeat on an idle GPU and inspect turntable/timings.jsonl for delayed queries.':
+    'Use a device and backend with GPU timing enabled.');
+  else peak('previewGpuMs','gpuMs','Inspect the slowest angles for overlapping geometry and expensive materials. Profile the model in the game.');
+}
+
+function median(values) {
+  const sorted=values.slice().sort((a,b)=>a-b);
+  return sorted.length?(sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2:null;
+}
+
+// Timestamps arrive late and may be repeated or skipped. Join by renderer
+// frame ID before assigning a measurement to a camera angle.
+export function orbitSamples(rows) {
+  const times=new Map(), ids=new Set();
+  const samples=Array.from({length:count},()=>[]);
+  check(rows.length===frames,'Incomplete preview timing trace','RENDER_FAILED');
+  for(const [i,{frame,state:s}] of rows.entries()) {
+    const id=s?.['preview.render_frame'];
+    check(frame===i+1 && s?.['preview.view']===i%count && Number.isSafeInteger(id) && !ids.has(id) &&
+      s['cw.gpu.errors']===0,'Unexpected preview frame '+frame+'. Rebuild cwpreview.','RENDER_FAILED');
+    ids.add(id);
+    const source=s['preview.gpu_frame'],ms=s['preview.gpu_ms'];
+    if(source>0 && ids.has(source) && Number.isFinite(ms) && ms>=0) times.set(source,ms);
+  }
+  for(const {state:s} of rows.slice(warmup,warmup+measured)) {
+    const renderFrame=s['preview.render_frame'];
+    if(times.has(renderFrame)) samples[s['preview.view']].push({renderFrame,gpuMs:times.get(renderFrame)});
+  }
+  return samples;
+}
 
 export function turntable(dir,build,model,gpu) {
   const exe=join(sdk?join(root,'bin'):build,process.platform==='win32'?'cwpreview.exe':'cwpreview');
   check(existsSync(exe),sdk?'This SDK lacks cwpreview':'Build cwpreview with ninja -C build/native cwpreview','MISSING_TOOL');
   const dest=join(dir,'turntable'),shot=join(dest,'orbit.png'),state=join(dest,'orbit.json');
   mkdirSync(dest);
-  const count=12,edge=1080,size=360,cols=4;
+  const edge=1080,size=360,cols=4;
+  const trace=join(dest,'timings.jsonl');
+  const capture=i=>warmup+measured-count+i+1;
   const env={...assetHostEnv(),CW_PAK:join(dir,'game.cwpak'),CW_PREVIEW_MODEL:model,CW_WORKERS:'0',
-    CW_CAPTURE_AT:Array.from({length:count},(_,i)=>i+1).join(',')};
+    CW_PREVIEW_STEPS:String(count),CW_STATE_TRACE:trace,
+    CW_TRACE_FIELDS:'preview.view preview.render_frame preview.gpu_frame preview.gpu_ms cw.gpu.errors',
+    CW_CAPTURE_AT:Array.from({length:count},(_,i)=>capture(i)).join(',')};
   const run=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app','cwpreview',
-    '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(count+1),'--seed','1',
+    '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(frames),'--seed','1',
     '--shot',shot,'--state',state,'--log',join(dest,'render.log')],{env,encoding:'utf8',maxBuffer:8*1024*1024});
   check(run.status===0,run.error?.message||run.stderr?.slice(-900)||'Preview rendering failed','RENDER_FAILED');
   const sheet=Buffer.alloc(size*size*count*4);
-  const views=[],timings=new Map();
-  function collect(stats) {
-    if(stats['preview.gpu_frame']>0 && stats['preview.gpu_ms']>=0)
-      timings.set(stats['preview.gpu_frame'],stats['preview.gpu_ms']);
-  }
+  const views=[];
+  const samples=orbitSamples(readFileSync(trace,'utf8').trim().split('\n').map(line=>JSON.parse(line)));
   for(let i=0;i<count;i++) {
-    const base=shot+'.'+(i+1);
+    const base=shot+'.'+capture(i);
     const stats=read(base+'.json');
     check(stats['cw.gpu.api']===(gpu==='gl'?1:2) && stats['cw.gpu.errors']===0 && !stats['render.skipped'],
       'Invalid preview frame '+(i+1),'RENDER_FAILED');
-    collect(stats);
+    check(stats['preview.view']===i,'Wrong preview angle','RENDER_FAILED');
     const file='turntable/'+String(i*30).padStart(3,'0')+'.png';
     renameSync(base+'.png',join(dir,file));
     rmSync(base+'.passes.jsonl');
@@ -56,14 +115,23 @@ export function turntable(dir,build,model,gpu) {
   }
   const final=read(state);
   check(final['cw.gpu.errors']===0,'GPU error while collecting timings','RENDER_FAILED');
-  collect(final);
+
+  const load={resourceBytes:final['preview.resource_bytes'],fileBytes:final['preview.file_bytes'],
+    readMs:final['preview.read_ms'],decodeMs:final['preview.decode_ms'],finishMs:final['preview.finish_ms']};
+  check(Object.values(load).every(v=>Number.isFinite(v) && v>=0),'Missing preview resource statistics. Rebuild cwpreview.','RENDER_FAILED');
+  const log=readFileSync(join(dest,'render.log'),'utf8');
+  const ktx2Target=log.match(/textures: KTX2 transcodes to ([a-z0-9]+)/i)?.[1]??null;
+  const adapter=log.match(/(?:WebGPU adapter|GL): ([^\r\n]+)/)?.[1]??null;
   const timerSupported=final['preview.gpu_supported']===1;
   rmSync(shot);
-  for(const view of views) view.gpuMs=timings.get(view.renderFrame)??null;
-  const times=views.map(v=>v.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b);
-  const medianGpuMs=times.length?(times[(times.length-1)>>1]+times[times.length>>1])/2:null;
+  for(const [i,view] of views.entries()) {
+    view.samples=samples[i];
+    view.gpuMs=median(view.samples.map(s=>s.gpuMs));
+  }
+  const times=views.map(v=>v.gpuMs).filter(Number.isFinite);
+  const medianGpuMs=median(times);
   check(views.some(v=>v.visible>0),'All turntable frames were blank','RENDER_FAILED');
   const preview='turntable.png';
   writePng(join(dir,preview),cols*size,count/cols*size,sheet);
-  return {model,gpu,preview,timerSupported,medianGpuMs,timedViews:times.length,thumbnail:views[1].file,views};
+  return {model,gpu,adapter,ktx2Target,load,preview,timerSupported,minTimingSamples,warmupFrames:warmup,passes,medianGpuMs,timedViews:times.length,thumbnail:views[1].file,views};
 }

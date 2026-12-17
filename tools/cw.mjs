@@ -98,6 +98,7 @@ async function main() {
   if (command==='capabilities') {
     const {regionSize,views}=await import('./lib/capture.mjs');
     const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
+    const {previewLimits,minTimingSamples}=await import('./lib/turntable.mjs');
     const capabilities={
       protocol,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
@@ -115,7 +116,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
-      assets:{provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField']},
+      assets:{previewLimits,minTimingSamples,provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField']},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},

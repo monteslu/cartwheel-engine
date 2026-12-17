@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Model previews](docs/guides/resources.md#inspect-a-model-from-every-side)
+  now report load costs and per-angle GPU samples. Use `cw assets --turntable`
+  with `--limits` to catch oversized models, expensive draws, clipping and
+  blank views. A GPU time limit requires three samples per angle.
+
 ## v0.191.0 (2026-12-17)
 
 - [Compact spatial groups](docs/guides/networking.md#compact-groups)

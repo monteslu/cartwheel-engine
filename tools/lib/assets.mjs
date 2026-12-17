@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { auditProvenance } from './provenance.mjs';
+import { checkOrbit, previewLimits, turntable } from './turntable.mjs';
 import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
@@ -189,8 +190,12 @@ function repairs(inventory,textures,errors,violations) {
 export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
-  for (const [key,value] of Object.entries(limits))
-    check(keys.includes(key) && Number.isSafeInteger(value) && value>=0,'Invalid asset limit '+key);
+  for (const [key,value] of Object.entries(limits)) {
+    const rendered=previewLimits.includes(key);
+    check(!rendered || preview!==undefined,key+' requires --turntable MODEL','USAGE');
+    check((keys.includes(key) || rendered) && value>=0 &&
+      (key==='previewGpuMs'?Number.isFinite(value):Number.isSafeInteger(value)),'Invalid asset limit '+key);
+  }
   const tool = join(sdk?root:nativeBuild,(sdk?'bin/cwpack':'tools/cwpack/cwpack')+(process.platform==='win32'?'.exe':''));
   check(existsSync(tool),'Build cwpack with ninja -C build/native cwpack','MISSING_TOOL');
   const pak = join(dir,'game.cwpak');
@@ -227,7 +232,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   }
   const provenance=auditProvenance(dir,manifest,inventory,records,errors);
   const textures=audit.report(totals);
-  const violations = Object.entries(limits).filter(([k,v])=>totals[k]>v)
+  const violations = Object.entries(limits).filter(([k,v])=>keys.includes(k) && totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
   const summary = {provenance,totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
   if(collisionModel!==undefined && !errors.length && !violations.length) {
@@ -240,7 +245,8 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   }
   if(preview!==undefined && !errors.length && !violations.length) {
     check(inventory.some(i=>i.path===preview && i.geometry),'Expected a packed model path','PREVIEW_INVALID');
-    summary.turntable=(await import('./turntable.mjs')).turntable(dir,nativeBuild,preview,gpu);
+    summary.turntable=turntable(dir,nativeBuild,preview,gpu);
+    checkOrbit(summary.turntable,limits,summary);
   }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;

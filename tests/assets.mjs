@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict';
+import { checkOrbit, orbitSamples } from '../tools/lib/turntable.mjs';
 import { readImage } from '../tools/lib/png.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Late results are matched to the draw that issued the query. Ignore
+// warmup, a repeated result, and results for the collection frames.
+{
+  const rows=Array.from({length:125},(_,i)=>({frame:i+1,state:{
+    'preview.view':i%12,'preview.render_frame':i+101,'cw.gpu.errors':0,
+    'preview.gpu_frame':i+99,'preview.gpu_ms':i===13?100:i===121?0:1
+  }}));
+  rows[15].state['preview.gpu_frame']=113;
+  const samples=orbitSamples(rows);
+  assert.equal(samples[0].length,9);
+  assert.equal(samples[1].length,8);
+  assert.equal(samples[1][0].renderFrame,126);
+  assert.deepEqual(samples[11].at(-1),{renderFrame:220,gpuMs:0});
+  assert(samples.flat().every(t=>t.gpuMs<100 && t.renderFrame>=113 && t.renderFrame<=220));
+  assert.throws(()=>orbitSamples(rows.slice(1)),{code:'RENDER_FAILED'});
+  const orbit={model:'hero.glb',load:{resourceBytes:100},timerSupported:true,views:samples.map((group,i)=>({
+    calls:1,triangles:i+1,degrees:i*30,file:i+'.png',samples:group,visible:i,clipped:i===1,gpuMs:i===4?1.5:0
+  }))};
+  const limits={previewCalls:1,previewTriangles:11,previewGpuMs:1.25,previewClippedViews:0,previewBlankViews:0};
+  function audit() {
+    const result={violations:[],repairs:[]};
+    checkOrbit(orbit,limits,result);
+    assert.equal(result.violations.length,result.repairs.length);
+    return result.violations;
+  }
+  assert.deepEqual(audit().map(v=>[v.field,v.views[0].degrees]),[
+    ['previewTriangles',330],['previewClippedViews',30],['previewBlankViews',0],['previewGpuMs',120]]);
+  limits.previewGpuMs=1.5;
+  assert.equal(audit().length,3);
+  orbit.views[3].samples.length=2;
+  assert.equal(audit().at(-1).reason,'insufficientSamples');
+  assert.equal(orbit.costs.previewGpuMs,null);
+}
 const dir = mkdtempSync(join(tmpdir(),'cw-assets-'));
 const save = (name,value) => writeFileSync(join(dir,name),value);
 let step = 0;
@@ -78,6 +112,9 @@ try {
   save('roots.txt','quad.gltf\n');
   const original = run(true);
   assert.equal(original.turntable,undefined);
+  assert.equal(run(false,{previewCalls:1}).code,'USAGE');
+  for(const limits of [{previewGpuMs:-1},{previewGpuMs:"2"},{previewTriangles:1.25}])
+    assert.equal(run(false,limits,undefined,['--turntable','quad.gltf']).code,'INVALID_PLAN');
   assert.equal(run(false,{},undefined,['--turntable','../quad.gltf']).code,'PREVIEW_INVALID');
   assert.equal(run(false,{},undefined,['--turntable','quad.gltf','--gpu','both']).code,'USAGE');
   assert.equal(run(false,{triangles:0},undefined,['--turntable','quad.gltf']).code,'ASSET_BUDGET');

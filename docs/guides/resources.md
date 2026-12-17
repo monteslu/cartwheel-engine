@@ -369,8 +369,8 @@ ninja -C build/native cwpack cwpreview
 ```
 
 For a desktop SDK that includes `bin/cwpreview`, invoke the SDK's `cw` from
-your project. Choose either `gl` (default) or `webgpu`. The command runs
-only after validation and budget checks pass.
+your project. Choose either `gl` (default) or `webgpu`. Rendering starts
+after CPU validation and pack limits pass.
 
 Open `turntable.png` for a contact sheet, then inspect the 12 individual
 1080 × 1080 PNGs in `turntable/` at full size. Each step moves the camera
@@ -385,14 +385,47 @@ background. `clipped` flags any such pixels in the outer three rows or
 columns. Review those views for framing problems, especially with skinned
 models whose rest bounds differ from the initial pose.
 
-On GL, timings require timer queries. WebGPU needs the timestamp query
-feature enabled on the device. Check `timerSupported` before comparing
-runs. The preview draws one additional frame to collect late results.
-When a query returns, `gpuMs` records its result on the original render
-frame. A short draw can measure zero at the device's clock resolution.
-Missing samples remain `null`. `timedViews` and `medianGpuMs` describe the measured subset.
-These measurements cover the preview draw on that device. Profile the
-actual game separately for scene lighting, shadows and post-processing.
+To check the preview in CI, save a file such as `limits.json` and add
+`--limits limits.json` to the command above. These limits require
+`--turntable MODEL`. Choose thresholds for your target adapter and backend.
+
+```json
+{
+  "previewResourceBytes": 67108864,
+  "previewCalls": 8,
+  "previewTriangles": 50000,
+  "previewClippedViews": 0,
+  "previewBlankViews": 0,
+  "previewGpuMs": 0.75
+}
+```
+
+Compare `turntable.costs` across runs. Calls and triangles use the largest
+count in any view. The loader estimates the combined CPU and GPU payload
+added by the model and its dependencies in `load.resourceBytes`. Texture
+formats can change that estimate across backends. Check `ktx2Target`
+for the device's selected KTX2 transcode format when logged. For example,
+the same texture can take roughly four times as much space in RGBA8 as
+in BC7. Use `load.fileBytes` for
+bytes read and `readMs`, `decodeMs` and `finishMs` for loader timings.
+Measure peak VRAM separately.
+
+After a 12-frame warmup, the preview renders nine orbits and saves the
+last one. It waits five more frames for delayed timer results. Each view
+lists distinct `samples` by original render frame and their median `gpuMs`.
+A short draw can measure zero at the device's clock resolution.
+`timedViews` counts angles with any samples and `medianGpuMs` takes the
+median across those angles. The budget uses the **slowest angle's median**
+and requires at least three samples at every angle.
+
+GL requires timer queries and WebGPU requires timestamp queries. If timers
+are unavailable or coverage is insufficient, `costs.previewGpuMs` is null.
+Setting a timing limit then fails with `timerUnavailable` or
+`insufficientSamples`. Omit that limit to check only the other costs.
+On a preview budget failure, inspect `violations` and `repairs` in
+`assets.json` for the model, relevant views and suggested fixes.
+Profile the actual game separately for scene lighting, shadows and
+post-processing.
 
 ### Generate missing UVs
 

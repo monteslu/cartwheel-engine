@@ -12,8 +12,8 @@ static t3_renderer *renderer;
 static t3_scene *scene;
 static t3_camera *camera;
 static t3_light *key;
-static uint32_t calls, triangles, render_frame, gpu_frame;
-static double gpu_ms;
+static uint32_t calls, triangles, render_frame, gpu_frame, view;
+static double gpu_ms, resource_bytes, file_bytes, read_ms, decode_ms, finish_ms;
 static int32_t gpu_supported;
 static cw_res model;
 static t3_vec3 center;
@@ -50,8 +50,9 @@ static void light(t3_light *l, float x, float y, float z) {
 static void init(void *user) {
   const char *path = getenv("CW_PREVIEW_MODEL");
   if (!path || !getenv("CW_FRAMES")) CW_FATAL("Run cw assets with --turntable MODEL");
-  /* One more frame at the initial angle lets the last timing query land. */
-  steps = atoi(getenv("CW_FRAMES")) - 1;
+  /* Repeat identical camera poses while late timer queries resolve. */
+  const char *orbit = getenv("CW_PREVIEW_STEPS");
+  steps = orbit ? atoi(orbit) : atoi(getenv("CW_FRAMES")) - 1;
   if (steps < 1 || steps > 72) CW_FATAL("Invalid preview frame count");
   int w,h;
   cw_drawable_size(&w,&h);
@@ -59,6 +60,7 @@ static void init(void *user) {
   t3_renderer_set_clear_color(renderer,0x182437,1);
   t3_renderer_set_output_color_space(renderer,T3_SRGB_COLOR_SPACE);
   t3_renderer_set_gpu_timing(renderer,true);
+  cw_debug_u32("preview.view",&view);
   cw_debug_u32("preview.calls",&calls);
   cw_debug_u32("preview.triangles",&triangles);
   cw_debug_u32("preview.render_frame",&render_frame);
@@ -66,7 +68,20 @@ static void init(void *user) {
   cw_debug_f64("preview.gpu_ms",&gpu_ms);
   cw_debug_i32("preview.gpu_supported",&gpu_supported);
   scene = t3_scene_new();
+  cw_res_stats before, after;
+  cw_res_get_stats(&before);
   model = cw_res_load(path,CW_RES_GLTF);
+  cw_res_get_stats(&after);
+  resource_bytes = (double)(after.bytes - before.bytes);
+  file_bytes = (double)(after.file_bytes - before.file_bytes);
+  read_ms = after.read_ms - before.read_ms;
+  decode_ms = after.decode_ms - before.decode_ms;
+  finish_ms = after.finish_ms - before.finish_ms;
+  cw_debug_f64("preview.resource_bytes",&resource_bytes);
+  cw_debug_f64("preview.file_bytes",&file_bytes);
+  cw_debug_f64("preview.read_ms",&read_ms);
+  cw_debug_f64("preview.decode_ms",&decode_ms);
+  cw_debug_f64("preview.finish_ms",&finish_ms);
   if (!cw_res_gltf(model)) CW_FATAL("Cannot load preview model");
   t3_object *o = cw_gltf_instantiate(model);
   if (!o) CW_FATAL("Cannot instantiate preview model");
@@ -87,7 +102,8 @@ static void init(void *user) {
 }
 
 static void render(void *user, double alpha) {
-  const float angle = 6.28318530718f * frame++ / steps;
+  view = (uint32_t)(frame++ % steps);
+  const float angle = 6.28318530718f * view / steps;
   /* Keep the key light in camera space so the back stays legible. */
   t3_object_set_position(key,6*sinf(angle+0.63f),5,6*cosf(angle+0.63f));
   float r = distance*cosf(0.23f);
