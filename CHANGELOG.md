@@ -10,6 +10,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   with `cw minimize --by-control`. Set a trial budget and replay the
   reduced plan even if the search runs out of attempts. The reducer
   now checks the failure against the saved trace before testing edits.
+  Use `cw explore --by-control` to simplify both successful routes and
+  violations during search while keeping setup inputs intact.
 
 ## v0.190.0 (2026-12-17)
 

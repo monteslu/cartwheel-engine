@@ -9,7 +9,7 @@ import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -83,7 +83,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     function checkBuild() {
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
-    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline};
+    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl};
     if (!seeds) return runSearch(plan,target,out,context);
     // All workers share one build lock and identity, never a simulation or tracker.
     const began=performance.now(), results=new Array(seeds.length);
@@ -126,7 +126,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
 }
 
 async function runSearch(plan,target,out,context) {
-  const {files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline}=context;
+  const {files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl}=context;
   const {app,actions,goal,navigation,rewards={},budget=24,depth=5,start=1,seed=1}=plan;
   const tracker=coverageTracker({...plan,limits:target.limits});
   const capture=(plan,dir)=>record(plan,dir,{module,tcc});
@@ -303,13 +303,10 @@ async function runSearch(plan,target,out,context) {
       const compact=input.filter((event,i)=>i<=setup.length ||
         !isDeepStrictEqual(event,{...input[i-1],frame:event.frame}));
       if (compact.length+1<input.length && await preserves(compact)) input=compact;
-      for (let i = setup.length; i < input.length && trials < budget; ) {
-        const fewer = input.filter((_,j) => j !== i);
-        if (await preserves(fewer)) {
-          input = fewer;
-          i = setup.length;
-        } else i++;
-      }
+      const {reduceInputs}=await import('./control-edits.mjs');
+      const reduced=await reduceInputs(input,setup.length,preserves,()=>trials<budget,byControl);
+      input=reduced.input;
+      const controls=byControl?{complete:reduced.complete,removed:reduced.removedControls}:undefined;
       // Confirm through the regular replay driver so the saved recording can
       // go straight to diagnose, minimize, branch or verify.
       const dir=path(name);
@@ -333,7 +330,7 @@ async function runSearch(plan,target,out,context) {
         save(name+'/suite-plan.json',{...portable,project:'../..'});
       }
       save(name + '.json', input);
-      return { ...row, milestones:candidate.milestones, recording:name, events: input.length, trials, originalEvents: candidate.input.length };
+      return { ...row, milestones:candidate.milestones, recording:name, events: input.length, trials, controls, originalEvents: candidate.input.length };
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');

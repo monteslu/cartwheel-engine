@@ -113,3 +113,38 @@ export function* simplerInputs(event) {
     yield {control:part.control,after};
   }
 }
+
+// Preserve setup events before start. Callers choose what must reproduce
+// and count every simulation against their own reduction budget.
+export async function reduceInputs(input,start,test,available,byControl) {
+  const removed=[];
+  let complete=false;
+  sweep: for (;;) {
+    let changed=false;
+    for(let i=start;i<input.length;) {
+      if(!available()) break sweep;
+      const smaller=input.slice();
+      const [event]=smaller.splice(i,1);
+      if(await test(smaller)) {
+        input=smaller;
+        if(!byControl) { i=start; continue; }
+        changed=true;
+        continue;
+      }
+      if(byControl) for(const {control,after} of simplerInputs(event)) {
+        if(!available()) break sweep;
+        const candidate=input.slice();
+        candidate[i]=after;
+        if(await test(candidate)) {
+          input=candidate;
+          removed.push({frame:event.frame,control});
+          changed=true;
+          break;
+        }
+      }
+      i++;
+    }
+    if(!changed || input.length===start) { complete=true; break; }
+  }
+  return {input,complete,removedControls:byControl?removed:undefined};
+}

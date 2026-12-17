@@ -758,6 +758,20 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+Use `./cw explore tests/explore/landing.json --by-control` to simplify
+the winning inputs as well as any inputs that trigger violations.
+Search still tests the original actions. During reduction the planner
+can remove individual controls, so the saved script may contain button
+combinations outside the action list. Setup records stay intact.
+A successful route must reach the same milestones on the same frames
+and match the observed goal state. A failure must preserve the observed
+violation and its state.
+
+Each result uses up to `budget` reduction trials. Check
+`success.controls.removed` or `failure.controls.removed` for the accepted
+edits and `controls.complete` for whether the final pass finished.
+The same checks apply with `--timeline` and parallel seed searches.
+
 ## Search generated layouts
 
 When a game moves its objectives with the host seed, one fixed input

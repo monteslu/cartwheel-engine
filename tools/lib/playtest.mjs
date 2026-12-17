@@ -424,8 +424,6 @@ export async function minimize(original,dir,budget=128,byControl=false) {
       return isDeepStrictEqual(r.failure,failure) && isDeepStrictEqual(r.last,target);
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
-  const removed=[];
-  let complete=false;
   // Cheap coarse pass first. Finish with a full, unchanged sweep so a
   // later simplification cannot leave an earlier redundant input behind.
   for (let width=Math.ceil(initial/2); width>1 && trials<budget; width=Math.ceil(width/2)) {
@@ -435,36 +433,13 @@ export async function minimize(original,dir,budget=128,byControl=false) {
       else i+=width;
     }
   }
-  const simplify=byControl && (await import('./control-edits.mjs')).simplerInputs;
-  sweep: for (;;) {
-    let changed=false;
-    for(let i=0;i<p.input.length;) {
-      if(trials>=budget) break sweep;
-      const smaller=p.input.slice();
-      const [event]=smaller.splice(i,1);
-      if(await test(smaller)) {
-        p.input=smaller;
-        changed=true;
-        continue;
-      }
-      if(simplify) for(const {control,after} of simplify(event)) {
-        if(trials>=budget) break sweep;
-        const candidate=p.input.slice();
-        candidate[i]=after;
-        if(await test(candidate)) {
-          p.input=candidate;
-          removed.push({frame:event.frame,control});
-          changed=true;
-          break;
-        }
-      }
-      i++;
-    }
-    if(!changed || !p.input.length) { complete=true; break; }
-  }
+  const {reduceInputs}=await import('./control-edits.mjs');
+  const reduction=await reduceInputs(p.input,0,test,()=>trials<budget,byControl);
+  p.input=reduction.input;
   const attempts=trials;
   const result=await record(p,dir,{reference:original,prefix:0});
   check(isDeepStrictEqual(result.failure,failure) && isDeepStrictEqual(result.last,target) && await test(p.input),
     'Failed to confirm the reduced reproduction','DIVERGED');
-  return {failure,initial,retained:p.input.length,trials:attempts,complete,removedControls:byControl?removed:undefined,plan:join(dir,'plan.json')};
+  return {failure,initial,retained:p.input.length,trials:attempts,complete:reduction.complete,
+    removedControls:reduction.removedControls,plan:join(dir,'plan.json')};
 }

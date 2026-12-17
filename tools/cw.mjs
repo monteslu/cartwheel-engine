@@ -84,7 +84,7 @@ async function main() {
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
     '--against requires explore generation, diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
-  check(!values['by-control'] || ['explain','minimize'].includes(command),'--by-control requires explain or minimize','USAGE');
+  check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
   const maxTrials=command==='minimize'?128:command==='explain'?64:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or 1..128 with minimize','USAGE');
@@ -116,7 +116,7 @@ async function main() {
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
       assets:{provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
@@ -181,7 +181,7 @@ async function main() {
   if (command==='explore') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,
-      {module:values.dev,tcc:values.tcc,against:values.against,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
+      {module:values.dev,tcc:values.tcc,byControl:values['by-control'],against:values.against,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
     if (summary.count!==undefined) {
       check(summary.generation?.passed!==false,'Generated layouts failed validation','GENERATION_FAILED',summary);
       check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);

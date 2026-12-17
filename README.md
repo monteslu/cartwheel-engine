@@ -84,7 +84,8 @@ requests for frame checkpoints and rewind. Run a batch with
 
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
-with `./cw actions` and `./cw explore`. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
+with `./cw actions` and `./cw explore`. Add `--by-control` to exploration to
+simplify successful routes and recorded violations. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.

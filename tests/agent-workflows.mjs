@@ -276,6 +276,31 @@ if (process.platform==='linux') {
   const plan=JSON.parse(readFileSync(out+'/short-landing/partial/plan.json'));
   assert.deepEqual(plan.assertions.map(a=>[a.frame,a.through]),[[90,90],[90,90],[114,139],[114,139]]);
 }
+// Keep setup inputs verbatim while simplifying both sides of a jump.
+for(const violation of [false,true]) {
+  const setup=[{frame:1,keys:['b']}];
+  const config={...plan,budget:32,setup,avoid:violation?plan.goal:undefined,
+    actions:plan.actions.map((action,i)=>({...action,buttons:[...action.buttons,i?'r':'l']}))};
+  const path=out+'/shoulders-'+violation;
+  writeFileSync(path+'.json',JSON.stringify(config));
+  let fresh;
+  for(const fast of process.platform==='linux'?[false,true]:[false]) {
+    const dest=path+(fast?'-fast':'');
+    run(+violation,'tools/cw.mjs','explore',path+'.json','--by-control','--out',dest,...(fast?['--timeline']:[]));
+    const summary=JSON.parse(readFileSync(dest+'/report.json'));
+    const selected=violation?summary.failure:summary.success;
+    assert.equal(selected.frame,90);
+    assert.deepEqual(selected.controls,{complete:true,removed:[
+      {frame:40,control:'buttons.l'},{frame:90,control:'buttons.r'}]});
+    assert.deepEqual(JSON.parse(readFileSync(dest+'/'+selected.recording+'.json')),
+      [...setup,{frame:40,buttons:['start']},{frame:90,buttons:['south']}]);
+    if(fast) assert.deepEqual(selected,fresh);
+    else fresh=selected;
+    const replay=JSON.parse(run(+violation,'tools/cw.mjs','replay',dest+'/'+selected.recording).stdout);
+    assert(replay.comparison.match);
+    if(violation) assert.equal(replay.code,'ASSERTION_FAILED');
+  }
+}
 const blocked = search('forbidden', { avoid: plan.goal }, 1);
 assert.equal(blocked.failure.frame, ok.success.frame);
 assert.equal(blocked.success, undefined);
