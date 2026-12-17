@@ -24,6 +24,7 @@
 #include "render/static_batch_internal.h"
 #include "render/material_follow.h"
 #include "procedural_lod.h"
+#include "visibility/lod_projection.h"
 #include "cartwheel/gl.h"
 #include "render/gl_cache.h"
 #if CW_WGPU
@@ -991,6 +992,19 @@ static uint64_t float_bits(float f) {
   uint32_t u;
   memcpy(&u, &f, 4);
   return u;
+}
+
+int cw__mesh3d_draw_lod(cw_node n, const t3_mesh *mesh) {
+  mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (m && !m->batch_rec) {
+    if (m->plod) {
+      for (int i = 0; i < m->plod->count; i++)
+        if (m->plod->chunks[i].mesh == mesh) return m->plod->chunks[i].lod;
+    } else if (!m->procedural && (m->t3 == mesh || (m->res_obj == &mesh->base && cw_res_mesh(m->res)))) {
+      return m->lod;
+    }
+  }
+  return cw__gltf_geometry_lod(mesh->geometry);
 }
 
 bool cw__mesh3d_info(cw_node n, cw__mesh_info *out) {

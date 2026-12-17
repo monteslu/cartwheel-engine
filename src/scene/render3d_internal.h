@@ -67,6 +67,8 @@ t3_camera *cw__render3d_camera_prepare(cw_tree *t, int w, int h); /* monotonic c
 /* Fill info for a MeshInstance3D (builds what is pending first); false when
  * n is not one. */
 bool cw__mesh3d_info(cw_node n, cw__mesh_info *out);
+/* Per-draw geometry level for the object mask. Unknown meshes return -1. */
+int cw__mesh3d_draw_lod(cw_node n, const t3_mesh *mesh);
 /* Restore transient visibility after one split-screen view. */
 void cw__visibility_end_view(cw_tree *t);
 t3_camera *cw__render3d_view_camera(cw_node cam, int w, int h);

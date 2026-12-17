@@ -971,16 +971,20 @@ int cw__gltf_lod_projected(t3_object *instance, const t3_lod_projection *lens, t
   return c.tris;
 }
 
+int cw__gltf_geometry_lod(const t3_geometry *geometry) {
+  uint64_t v;
+  if (!maps_init || !cw_map_get(&geo_map, PKEY(geometry), &v)) return -1;
+  const cw_mesh *cm = (const cw_mesh *)(uintptr_t)v;
+  for (int l = cm->lod_count - 1; l >= 0; l--)
+    if (cm->lod[l] == geometry) return l;
+  return -1;
+}
+
 static int coarsest_lod(const t3_object *o) {
   int best = 0;
   if (is_mesh(o)) {
-    uint64_t v;
-    const t3_mesh *m = (const t3_mesh *)o;
-    if (cw_map_get(&geo_map, PKEY(m->geometry), &v)) {
-      const cw_mesh *cm = (const cw_mesh *)(uintptr_t)v;
-      for (int l = 0; l < cm->lod_count; l++)
-        if (cm->lod[l] == m->geometry) best = l;
-    }
+    int level = cw__gltf_geometry_lod(((const t3_mesh *)o)->geometry);
+    if (level > 0) best = level;
   }
   for (int i = 0; i < o->child_count; i++) best = CW_MAX(best, coarsest_lod(o->children[i]));
   return best;

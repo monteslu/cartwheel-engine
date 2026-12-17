@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "app": "gi_room",
+  "frames": 7,
+  "env": {"GI_NONE": "1", "GI_LOD": "1"},
+  "fields": ["gi.tick"],
+  "commands": "@5 set Room/Vis lod_error_px 1000;@7 set Room/Vis lod_error_px 0",
+  "assertions": [{"frame": 7, "field": "gi.tick", "equals": 7}]
+}

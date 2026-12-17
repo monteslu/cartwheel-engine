@@ -123,6 +123,44 @@ function alternatingObjects(history,capture,box,frame,cut) {
     box:pixels?[x+left,y+top,right-left+1,bottom-top+1]:null};
 }
 
+// Measure changes only at a verified switch of the same visible mesh.
+// The union includes pixels lost or gained around the silhouette.
+function lodChanges(prev,capture,objects) {
+  const changes=[];
+  let compared=0;
+  for(const obj of objects) {
+    const old=prev.byId.get(obj.id);
+    if(!old || old.uid!==obj.uid || old.path!==obj.path ||
+       !Number.isInteger(old.lod) || !Number.isInteger(obj.lod)) continue;
+    compared++;
+    if(old.lod===obj.lod) continue;
+    const [x,y,w,h]=obj.box,[u,v,r,s]=old.box;
+    const left=Math.min(x,u),right=Math.max(x+w,u+r),top=Math.min(y,v),bottom=Math.max(y+h,v+s);
+    const a=prev.mask.rgba,b=capture.mask.rgba;
+    let pixels=0,silhouette=0,color=0;
+    const samples=[];
+    for(let row=top;row<bottom;row++) {
+      for(let col=left,i=4*(row*capture.w+left);col<right;col++,i+=4) {
+        const before=decodeId(a[i],a[i+1],a[i+2])===obj.id;
+        const after=decodeId(b[i],b[i+1],b[i+2])===obj.id;
+        if(!before && !after) continue;
+        pixels++;
+        if(before!==after) silhouette++;
+        else {
+          let delta=0;
+          for(let c=0;c<3;c++) delta=Math.max(delta,Math.abs(prev.a.rgba[i+c]-capture.image.rgba[i+c]));
+          if(delta<12) continue;
+          color++;
+        }
+        if(samples.length<8) samples.push([col,row]);
+      }
+    }
+    changes.push({id:obj.id,path:obj.path,from:old.lod,to:obj.lod,pixels,silhouette,color,
+      fraction:(silhouette+color)/pixels,samples});
+  }
+  return {compared,changes};
+}
+
 function temporal(prev,a,b,box) {
   const [x,y,width,height]=box;
   let trail=0,pop=0,moving=0;
@@ -240,7 +278,7 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
-  const histories=new Map(),alternations=new Map();
+  const histories=new Map(),alternations=new Map(),lodChecked=new Map();
   let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
@@ -290,6 +328,12 @@ export function auditPlan(plan,base,load=readImage) {
       }
       let pixels,surface;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
+      if(region?.maxLodPop!==undefined) {
+        check(!inspect && typeof region.node==='string' && Number.isFinite(region.maxLodPop) &&
+          region.maxLodPop>=0 && region.maxLodPop<=1,'maxLodPop expects a node and a fraction from 0 to 1 without a material filter',
+          'INVALID_REGION',{frame,name});
+        if(!lodChecked.has(name)) lodChecked.set(name,false);
+      }
       if(inspect) {
         check((region.material===undefined || (typeof region.material==='string' && region.material.trim())) &&
           [region.requireMap,region.requireNormalMap].every(v=>v===undefined || typeof v==='boolean'),
@@ -350,6 +394,14 @@ export function auditPlan(plan,base,load=readImage) {
         const observed=actual[metric];
         if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
       }
+      if(region.maxLodPop!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
+          prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
+        const objects=capture.objects.filter(o=>o.path===region.node || o.path?.startsWith(region.node+'/'));
+        const lod=result.lod=lodChanges(prev,capture,objects);
+        if(lod.compared) lodChecked.set(name,true);
+        for(const change of lod.changes) if(change.fraction>region.maxLodPop)
+          issues.push({frame,name,issue:'visible LOD change',observed:change.fraction,limit:region.maxLodPop,change});
+      }
       if(region.maxObjectFlicker!==undefined) {
         const flicker=alternatingObjects(alternations.get(name),capture,box,frame,pair.cut);
         if(flicker) {
@@ -405,7 +457,12 @@ export function auditPlan(plan,base,load=readImage) {
       check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
+    if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,trace:capture.trace,
+      backend:capture.backend,byId:new Map(capture.objects.map(o=>[o.id,o]))});
   }
+  for(const [name,checked] of lodChecked)
+    check(checked,'LOD checks need a mesh with recorded levels visible in two consecutive frames of the same replay and backend',
+      'MISSING_LOD_WINDOW',{name});
   for(const [name,h] of alternations)
     check(h.checked,'Object flicker needs four consecutive frames from the same replay, backend and fixed box without a cut',
       'MISSING_OBJECT_WINDOW',{name});

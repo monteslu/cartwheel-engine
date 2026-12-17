@@ -43,6 +43,7 @@
 #include "cartwheel/scene2d.h"
 #include "cartwheel/ui.h"
 #include "three.h"
+#include "render3d_internal.h"
 
 #define WATCH_MAX 16
 #define WATCH_STRIDE 8
@@ -258,8 +259,10 @@ static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
                     (unsigned)o->id, (unsigned long long)cw_node_uid(owner));
     if (len > 0 && len < (int)sizeof path) cw_reply_str(index->reply, path);
     else cw_reply_raw(index->reply, "null");
+    const t3_mesh *mesh = (const t3_mesh *)o;
+    int lod = cw__mesh3d_draw_lod(owner, mesh);
+    if (lod >= 0) cw_reply_printf(index->reply, ",\"lod\":%d", lod);
     if (index->materials) {
-      const t3_mesh *mesh = (const t3_mesh *)o;
       cw_reply_raw(index->reply, ",\"materials\":[");
       for (int i = 0; i < mesh->material_count; i++) {
         const t3_material *m = mesh->materials[i];

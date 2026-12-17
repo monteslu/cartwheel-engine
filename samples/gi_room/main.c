@@ -251,6 +251,14 @@ static void fixed_update(void *u, double dt) {
   probe_perf_switches();
 #endif
   if (tick == 2) { /* the gate switches from frame 2, when every host has them (cw_test_env, cartwheel/debug.h) */
+    if (cw_test_env("GI_LOD")) {
+      cw_node vis = cw_node_new("VisibilityManager", "Vis");
+      cw_node_set(vis, "lod", cw_val_bool(true));
+      cw_node_set(vis, "lod_error_px", cw_val_float(0));
+      cw_node_set(vis, "occlusion_cull", cw_val_bool(false));
+      cw_node_set(vis, "impostors", cw_val_bool(false));
+      cw_node_add_child(node("Room"), vis);
+    }
     if (cw_test_env("GI_MATERIAL_SLOTS")) {
       /* One object, two independently named materials on its front face. */
       t3_geometry *g = t3_box_geometry_new(1.5f, 1.5f, 0.2f, 1, 1, 1);

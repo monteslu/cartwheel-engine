@@ -1865,6 +1865,50 @@ scale. `maxHighlights` limits the fraction at or above 254. Use
 `maxClipped` to bound their sum. These are measurements of the displayed
 image. Use a region that excludes intentionally black bars or white UI.
 
+### Measure LOD popping
+
+Capture consecutive frames with `object_id` to compare a mesh immediately
+before and after its level of detail changes. Keep the camera, light and
+pose fixed while changing the error budget to isolate the effect.
+
+```sh
+./cw capture tests/playtests/lod-switch.json --gpu both --post Room/Post --views object_id --at 3,4,5,6,7 --out out/sphere
+```
+
+Save this plan as `out/check-sphere.json`. Run `./cw visual out/check-sphere.json`
+to see the two deliberate regressions on frames 5 and 7. The gold ball
+switches from level 0 to 3 and back. About 34% of its pixels change in
+this example. Set the limit to 1 to inspect the measurements without
+rejecting the switch.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "ball", "node": "/root/Room/Gold", "maxLodPop": 0.1}],
+  "frames": [
+    {"frame": 3, "backend": "gl", "capture": "sphere/frame-3"},
+    {"frame": 4, "backend": "gl", "capture": "sphere/frame-4"},
+    {"frame": 5, "backend": "gl", "capture": "sphere/frame-5"},
+    {"frame": 6, "backend": "gl", "capture": "sphere/frame-6"},
+    {"frame": 7, "backend": "gl", "capture": "sphere"}
+  ]
+}
+```
+
+The limit applies separately to each visible mesh under the node.
+`lod.compared` counts matched meshes with known levels. `lod.changes`
+lists switches. A pixel counts once if it enters or leaves the mask
+(`silhouette`) or stays inside and changes by at least 12 in any displayed
+RGB channel (`color`). The denominator is the union of both masks.
+Movement, lighting changes and occlusion can also affect this measure.
+
+Use consecutive frames from one replay and backend without a cut.
+The check needs at least one matched pair with known levels. A stable
+level passes with an empty changes list. Use `minPixels` for disappearance.
+Material filters cannot be combined with this check. Batched and custom
+draws without recorded levels are skipped. Regenerate old captures with
+a current binary to include per-mesh levels.
+
 ### Find alternating surfaces
 
 When two meshes nearly share a plane, the depth test can alternate

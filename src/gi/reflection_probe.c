@@ -685,8 +685,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
    * and takes it off after */
   cw_debug_view debug = ctx->settings->debug_view;
   bool material_view = cw__material_view(debug);
-  bool diagnostic = cw__diagnostic_mask(debug);
-  bool want = (material_view && !diagnostic) || ctx->settings->ssr || ctx->settings->ssgi;
+  bool want = ctx->settings->ssr || ctx->settings->ssgi;
   /* (SSGI over Lambert materials: their G-buffer entries come only from the G-buffer's own draw, ssr.c) */
   bool lambert_gbuf = ctx->settings->ssgi && g->lambert_seen && !cw__gi_no_lambert();
   if (!later_view) g->mrt_n = want && !material_view && !lambert_gbuf && cw__gi_mrt_possible(ctx) ? (ctx->settings->ssgi ? 2 : 1) : 0;
@@ -721,19 +720,13 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   /* the screen-space passes' G-buffer, after this frame's captures (ssr.c) */
   gi_view v = cw__gi_view(ctx);
   cw__gi_planar(ctx, g, &v);
-  g->tagged_now = true;
-  if (g->mrt_n) {
-    /* (the scene pass writes them; cw__gi_mrt_resolve makes the half-size copies the screen-space passes read) */
-    g->gbuf_ok[v.k] = g->albedo_ok[v.k] = false;
-  } else {
-    /* Diagnostic views use the explicit half-size draw. SSR can otherwise
-     * consume MRTs directly without creating a sampleable packed copy. */
-    g->gbuf_ok[v.k] = want && cw__gi_gbuffer(ctx, g, &v, 1, material_view || ctx->settings->ssgi);
-    g->albedo_ok[v.k] = (ctx->settings->ssgi || debug == CW_VIEW_DIFFUSE) && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
+  g->gbuf_ok[v.k] = g->albedo_ok[v.k] = g->object_id_ok[v.k] = false;
+  if (!g->mrt_n && want && !material_view) {
+    g->tagged_now = true;
+    g->gbuf_ok[v.k] = cw__gi_gbuffer(ctx, g, &v, 1, ctx->settings->ssgi);
+    g->albedo_ok[v.k] = ctx->settings->ssgi && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
+    g->tagged_now = false;
   }
-  g->id_overflow = false;
-  g->object_id_ok[v.k] = diagnostic && cw__gi_gbuffer(ctx, g, &v, debug == CW_VIEW_OVERDRAW ? 4 : debug == CW_VIEW_MATERIAL_ID ? 5 : 3, true) && !g->id_overflow;
-  g->tagged_now = false;
   /* The first render of a frame draws the sun's shadow maps (the view armed them). The probe faces and the G-buffer
    * hold them (their renders draw only a map never drawn before, the first frame's, with the objects a probe's cull_mask
    * hides or the surfaces the G-buffer leaves out missing): arm them again, so the frame's own render draws them with
@@ -1264,7 +1257,39 @@ static bool gi_active(const cw_pass_ctx *ctx, void *user) {
   return g->mrt_n && !mrt_stale_test();
 }
 
+/* Probe captures need the whole world before camera culling. Debug
+ * surfaces need this camera's selected geometry after visibility (2000).
+ * Otherwise a level change reaches the ID mask one frame after color. */
+static bool diagnostics_active(const cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  return cw__material_view(ctx->settings->debug_view) && ctx->scene3d && ctx->renderer && ctx->camera;
+}
+
+static void diagnostics_exec(cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  gi_tree *g = cw_tree_slot(ctx->tree, "gi");
+  if (!g) return;
+  gi_view v = cw__gi_view(ctx);
+  cw_debug_view debug = ctx->settings->debug_view;
+  bool mask = cw__diagnostic_mask(debug);
+  g->tagged_now = true;
+  if (!mask || ctx->settings->ssr || ctx->settings->ssgi) {
+    g->gbuf_ok[v.k] = cw__gi_gbuffer(ctx, g, &v, 1, !mask || ctx->settings->ssgi);
+    g->albedo_ok[v.k] = (ctx->settings->ssgi || debug == CW_VIEW_DIFFUSE) && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
+  }
+  if (mask) {
+    int mode = debug == CW_VIEW_OVERDRAW ? 4 : debug == CW_VIEW_MATERIAL_ID ? 5 : 3;
+    g->id_overflow = false;
+    g->object_id_ok[v.k] = cw__gi_gbuffer(ctx, g, &v, mode, true) && !g->id_overflow;
+  }
+  g->tagged_now = false;
+  if (!cw__render3d_shadows_kept(ctx->tree)) t3_renderer_shadow_needs_update(ctx->renderer);
+}
+
 void cw__gi_add_shadow_pass(cw_pipeline *p) {
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "diagnostics", .phase = CW_PHASE_SHADOW, .order = 2010,
+                                           .active = diagnostics_active, .execute = diagnostics_exec, .webgpu = true,
+                                           .views = CW_PASS_VIEWS_EACH });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "gi", .phase = CW_PHASE_SHADOW, .order = 150,
                                            .writes = CW_RES_SHADOW, .active = gi_active, .execute = probes_exec, .webgpu = true,
                                            /* a split screen in one pass: the probes and the grid once (the first view's
