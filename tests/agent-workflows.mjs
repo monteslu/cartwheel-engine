@@ -92,6 +92,28 @@ if (process.platform==='linux') {
   const fast=search('landing-fast',landing,0,'--timeline');
   assert.deepEqual(fast.attempts,landed.attempts);
   assert.deepEqual(fast.success,landed.success);
+  const route=out+'/landing-module';
+  const found=JSON.parse(run(0,'tools/cw.mjs','explore','tests/explore/landing.json',
+    '--dev','--timeline','--out',route).stdout);
+  assert.equal(found.mode,'module');
+  assert.deepEqual(found.success,landed.success);
+  assert.deepEqual(JSON.parse(readFileSync(found.report)).attempts,landed.attempts);
+  assert.match(run(1,'tools/verify-exploration.mjs','--check',route).stderr,/Run cw verify/);
+  assert(!existsSync(route+'/rendered'));
+  run(0,'tools/cw.mjs','verify',route+'/replay','--out',route+'/standalone');
+  assert.deepEqual(readFileSync(route+'/standalone/trace.jsonl'),readFileSync(route+'/replay/trace.jsonl'));
+  const checked=JSON.parse(run(0,'tools/verify-exploration.mjs','--check',route).stdout);
+  assert.equal(checked.frames,found.success.frame);
+  assert.equal(checked.binary,landed.binary);
+  const originalReport=readFileSync(found.report);
+  const altered=JSON.parse(originalReport);
+  altered.success.state['player.jumps']++;
+  writeFileSync(found.report,JSON.stringify(altered));
+  assert.match(run(1,'tools/verify-exploration.mjs','--check',route).stderr,/Search state changed/);
+  writeFileSync(found.report,originalReport);
+  writeFileSync(route+'/standalone/trace.jsonl','tampered');
+  assert.match(run(1,'tools/verify-exploration.mjs','--check',route).stderr,/Recorded run changed/);
+  assert(!existsSync(route+'/rendered'));
 }
 // The jump leaves the floor for 24 frames. A 50-frame requirement
 // must preserve that evidence even after the player returns to ground.
@@ -105,6 +127,13 @@ run(0,'tools/cw.mjs','replay',out+'/airborne/partial');
 if (process.platform==='linux') {
   const fast=search('airborne-fast',partialPlan,1,'--timeline');
   assert.deepEqual(fast.partial,partial.partial);
+  const incompleteModule=JSON.parse(run(1,'tools/cw.mjs','explore',out+'/airborne.json',
+    '--dev','--out',out+'/partial-module').stdout);
+  assert.equal(incompleteModule.code,'GOAL_NOT_REACHED');
+  assert.deepEqual(incompleteModule.partial,partial.partial);
+  const recorded=JSON.parse(run(0,'tools/cw.mjs','replay',out+'/partial-module/partial').stdout);
+  assert.equal(recorded.mode,'module');
+  assert(recorded.comparison.match);
   const long={...landing.goal.sequence[1],frames:50};
   const incomplete=search('short-landing',{...partialPlan,goal:{sequence:[landing.goal.sequence[0],long]}},1,'--timeline');
   assert.deepEqual(incomplete.partial,{recording:'partial',frame:139,milestones:[90],streak:26,next:long});

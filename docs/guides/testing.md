@@ -938,7 +938,7 @@ done
 
 On Linux, build `river_canyon` in `build/native` as well and run
 `node tests/explore/verify.mjs out/explore-check` with a new directory.
-It runs eight searches with checkpoints and fresh processes, checks
+It runs eight searches with checkpoints, fresh processes and a gameplay module, checks
 the attempts and reduced inputs, then replays both recordings and compares
 trace hashes. Each route also runs as a two-case standalone batch with
 a deliberately impossible final tick in the second case. The module
@@ -971,6 +971,13 @@ tick and selected state. It verifies the result again before saving
 `replay.json` or `failure.json`. See `report.json` for attempts and counts.
 Any observed forbidden state or an unmet goal exits nonzero. An interrupted
 process saves its input in `interrupted.json`.
+
+For a search made with `--dev`, first run
+`./cw verify SEARCH/replay --out SEARCH/standalone` in the source checkout.
+The verifier checks the standalone recording against the module plan and
+every frame of the original trace. Use
+`node tools/verify-exploration.mjs --check SEARCH` to check the recording
+and executable digest without opening a graphics device.
 
 On a graphics test lane, stage each passing result alongside the same
 executable, assets, tools and runtime libraries. Preserve relative paths.

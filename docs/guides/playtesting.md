@@ -563,6 +563,31 @@ project, build and executable paths. Configure a native CMake tree with the
 same target first. Single-run `verify` accepts the same override. Native
 `replay` accepts it too and still requires the identical binary.
 
+## Search after a gameplay edit
+
+In a Linux source checkout, `cw explore --dev` builds the gameplay module
+and runs the search in the same host as `cw dev`. Use a fresh directory.
+For example, search for a takeoff followed by eight grounded frames,
+then check the resulting replay in the standalone game.
+
+```sh
+./cw explore tests/explore/landing.json --dev --timeline --out out/jump-search
+./cw verify out/jump-search/replay --out out/jump-search/standalone
+node tools/verify-exploration.mjs --check out/jump-search
+```
+
+For a standalone C project on Linux x64, add `--tcc` to `--dev` to
+compile gameplay with TinyCC. Omit `--timeline` to start a fresh host for
+each candidate. Both modes confirm the selected inputs in a fresh process.
+The report and saved recordings identify the module build. This applies to
+partial results, limit violations and escape routes too. Keep the module,
+host and asset pack together for `cw replay`.
+
+The last command checks the standalone executable digest and compares the
+recorded plans and gameplay traces without rendering. On a graphics test
+machine, omit `--check` to replay the route on GL and WebGPU. See
+[Testing](guide:testing) for staging instructions.
+
 ## Discover inputs and search for new gameplay states
 
 Build the sample, then ask the running game which bindings it has at the

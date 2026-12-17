@@ -36,6 +36,13 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout',
     const input=JSON.parse(readFileSync(join(recording,'input.json')));
     reports.push({attempts,success,coverage,binary,input,trace:replay.hashes['trace.jsonl']});
   }
+  const moduleOut=join(dir,game+'-module-search');
+  const hot=run('explore','tests/explore/'+game+'.json','--out',moduleOut,'--dev','--timeline');
+  assert.equal(hot.mode,'module');
+  assert.deepEqual(hot.success,reports[0].success);
+  assert.deepEqual(JSON.parse(readFileSync(hot.report)).attempts,reports[0].attempts);
+  const route=run('replay',join(moduleOut,hot.success.recording));
+  assert.equal(route.hashes['trace.jsonl'],reports[0].trace);
   assert.deepEqual(reports[0],reports[1],game+' diverged across search modes');
   // Replay the same route in the standalone game and the module. Keep a
   // passing control and force one failure at the end to exercise retesting.

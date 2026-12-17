@@ -116,7 +116,7 @@ async function runCases({plans,jobs,references,native,failures:previous},dir,com
   return summary;
 }
 
-function buildModule(p,dir,tcc,after) {
+export function buildModule(p,dir,tcc,after) {
   if (tcc) {
     check(p.project && process.arch==='x64','--tcc requires a standalone Linux x64 project','UNSUPPORTED');
     check(onPath('tcc'),'Install TinyCC on PATH or omit --tcc','UNSUPPORTED');

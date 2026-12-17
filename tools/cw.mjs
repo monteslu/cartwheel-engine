@@ -38,8 +38,8 @@ async function main() {
     '--parts 1..32 requires --ragdoll','USAGE');
   check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
-  check(!values.dev || (command==='retest' && values['build-dir']===undefined),'--dev requires retest without --build-dir','USAGE');
-  check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev or retest --dev','USAGE');
+  check(!values.dev || (['retest','explore'].includes(command) && values['build-dir']===undefined),'--dev requires explore or retest without --build-dir','USAGE');
+  check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
@@ -87,7 +87,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:sdk?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
@@ -143,7 +143,7 @@ async function main() {
   }
   if (command==='explore') {
     dir=artifact(values.out);
-    const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline);
+    const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,{module:values.dev,tcc:values.tcc});
     check(!summary.failure,'Search found a violation','LIMIT_VIOLATION',summary);
     if (summary.recovery?.required) {
       check(!summary.recovery.exhausted,'No safe recovery within the action depth','RECOVERY_EXHAUSTED',summary);

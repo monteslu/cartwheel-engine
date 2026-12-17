@@ -8,7 +8,9 @@ import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
-export async function explore(config,directory,useTimeline) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false}={}) {
+  const dev=module ? await import('./dev.mjs') : null;
+  const capture=(plan,dir)=>record(plan,dir,{module,tcc});
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
   // Resolve named actions once and record the concrete input so saved replays
@@ -56,7 +58,11 @@ export async function explore(config,directory,useTimeline) {
   },dirname(resolve(config)));
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
-  let runs=0,ticks=0,exe,time,binary;
+  let runs=0,ticks=0,exe,time,binary,files;
+  const digest=()=>dev ? dev.moduleFiles(target,tcc).binary : compiledDigest(exe,true).toString('hex');
+  function checkBuild() {
+    check(digest()===binary,'Build changed during search','BINARY_CHANGED');
+  }
   const attempts=[];
   function script(route) {
     const input = [];
@@ -111,7 +117,8 @@ export async function explore(config,directory,useTimeline) {
       catch(e) { save('interrupted.json',{plan,input,frames,error:e.message}); throw e; }
     }
     const trace=path('trial.jsonl');
-    const r=await simulateTrial({...target,input,frames},out,exe,binary);
+    checkBuild();
+    const r=await simulateTrial({...target,input,frames},out,exe,files);
     if (r.error || r.status!==0) {
       const error=r.stderr?.slice(-1500) || r.error?.message || 'Simulation failed';
       save('interrupted.json',{plan,input,frames,status:r.status,error});
@@ -178,11 +185,11 @@ export async function explore(config,directory,useTimeline) {
         mkdirSync(path(name));
         const test=parsePlan({...target,frames:hit.frame,input:input.filter(e=>e.frame<=hit.frame),
           assertions:objective.assertions(hit,result.milestones)},out);
-        const verified=await record(test,path(name));
+        const verified=await capture(test,path(name));
         runs++;
         ticks+=hit.frame;
         if (verified.failure || !isDeepStrictEqual(verified.last,hit))
-          throw Error('Standalone recovery diverged at '+name);
+          throw Error('Recovery replay diverged at '+name);
         if (!solution || hit.frame<solution.row.frame) solution={input,row:hit,milestones:result.milestones};
         return {frames,escape:{frame:hit.frame,milestones:result.milestones,recording:name}};
       });
@@ -213,7 +220,7 @@ export async function explore(config,directory,useTimeline) {
       mkdirSync(dir);
       const assertions=key==='hit'?objective.assertions(row,candidate.milestones):[];
       const test=parsePlan({...target,frames:row.frame,input,assertions},out);
-      const confirmed=await record(test,dir);
+      const confirmed=await capture(test,dir);
       runs++;
       ticks+=row.frame;
       const replay={};
@@ -246,7 +253,7 @@ export async function explore(config,directory,useTimeline) {
         assertions.push({...c,frame:row.frame-streak+1,through:row.frame});
       const dir=path('partial');
       mkdirSync(dir);
-      const confirmed=await record(parsePlan({...target,frames:row.frame,input,assertions},out),dir);
+      const confirmed=await capture(parsePlan({...target,frames:row.frame,input,assertions},out),dir);
       runs++;
       ticks+=row.frame;
       const replay={};
@@ -255,25 +262,27 @@ export async function explore(config,directory,useTimeline) {
         throw Error('Replay diverged for partial goal');
       partial={recording:'partial',frame:row.frame,milestones,streak,next};
     }
-    check(compiledDigest(exe,true).toString('hex')===binary,'Executable changed during search','BINARY_CHANGED');
-    const report = { plan, executable:exe, compilation, binary,
+    checkBuild();
+    const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
+    const report = { plan, executable:exe, compilation, binary, ...mode,
       success, failure, partial, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
-    return { app, compilation, success, failure, partial, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, compilation, ...mode, success, failure, partial, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };
   }
   async function launch(compilation) {
-    exe=executable(target);
-    binary=compiledDigest(exe,true).toString('hex');
+    files=dev?.moduleFiles(target,tcc);
+    exe=files?.host??executable(target);
+    binary=files?.binary??digest();
     time=performance.now();
     try {
       if (useTimeline) {
         const { timeline } = await import('./timeline.mjs');
         worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
-          env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true});
+          env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
         if (start>1) {
           await branch([],start-1);
           reusedFrames-=start-1;
@@ -282,5 +291,6 @@ export async function explore(config,directory,useTimeline) {
       return await search(compilation);
     } finally { await worker?.close(); }
   }
+  if (dev) return dev.buildModule(target,out,tcc,launch);
   return target.project ? build(target,out,launch) : launch();
 }

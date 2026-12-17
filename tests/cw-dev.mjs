@@ -51,6 +51,20 @@ try {
     assert.notEqual(standard.binary,first.binary);
     assert(run('verify',first.dir).comparison.match);
   }
+  // Search before relying on any standalone binary. Both modes must
+  // replay the packed input binding through the same gameplay module.
+  const quick=join(dir,'quick.json');
+  writeFileSync(quick,JSON.stringify({app:config.app,project:config.project,
+    goal:{field:'game.x',atLeast:72},actions:[{frames:3},{frames:3,buttons:['right']}]}));
+  for (const mode of [[],['--timeline']]) {
+    const found=run('explore',quick,undefined,'--dev',...flags,...mode);
+    assert.equal(found.mode,'module');
+    assert.equal(found.compiler,tiny?'tcc':undefined);
+    assert.equal(found.success.frame,2);
+    const route=join(found.dir,found.success.recording);
+    assert.equal(run('replay',route).binary,first.binary);
+    assert(run('verify',route).comparison.match);
+  }
   assert.equal(first.last.state['game.x'],112);
   assert.equal(first.last.state['game.remaining'],588);
   assert(run('replay',first.dir).comparison.match);

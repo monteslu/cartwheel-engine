@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- `cw explore --dev` searches in the Linux gameplay module. Combine it
+  with `--timeline` for checkpoints or `--tcc` for standalone C projects
+  on Linux x64. The graphics verifier checks a matching standalone
+  recording before rendering a module route. Use `--check` on the
+  verifier to validate those inputs without a GPU.
+
 - Fixed missing gameplay code in hot reload and CPU replay modules when
   a game adds shared sources via `target_sources()` after `cw_add_app()`.
   This fixes Lampline's missing BoardKit symbols.

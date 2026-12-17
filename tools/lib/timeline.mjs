@@ -1,25 +1,25 @@
 // Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { check, executable, root, replayFailure } from './playtest.mjs';
+import { check, executable, simulationAssets, replayFailure } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
-export async function timeline(plan,{stopAtQuit=false}={}) {
-  const exe=executable(plan);
+export async function timeline(plan,{stopAtQuit=false,files}={}) {
+  const exe=files?.host??executable(plan);
   check(process.platform==='linux' && readFileSync(exe).includes('CW_TIMELINE'),
     'Rebuild with Linux CPU timeline support','UNSUPPORTED');
   const dir=mkdtempSync(join(tmpdir(),'cw-timeline-')), input=join(dir,'input.txt');
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,plan.env,{CW_INPUT:input,CW_SAVE_FILE:join(dir,'save.bin'),CW_SEED:String(plan.seed),CW_TIMELINE:'1',
     CW_SIMULATE:'1',CW_WORKERS:'0',CW_FRAMES:'2147483647',CW_TRACE_FIELDS:plan.fields.join(' '),
-    CW_TRACE_EVENTS:'1',CW_START_CMDS:plan.commands??'',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
-    CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',plan.app,'assets')});
+    CW_TRACE_EVENTS:'1',CW_START_CMDS:plan.commands??'',SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy'});
+  simulationAssets(env,plan,exe,files);
   writeFileSync(input,nativeInput(plan.input));
-  const child=spawn(exe,[],{env,stdio:['pipe','ignore','pipe','pipe']});
+  const child=spawn(exe,files?[files.game]:[],{env,stdio:['pipe','ignore','pipe','pipe']});
   let log='',closed=false,busy=false;
   const exited=new Promise(resolve=>child.once('close',resolve));
   child.on('error',e=>{ log=e.message; });

@@ -254,6 +254,18 @@ function simulationProcess(command,args,env,timeout) {
   });
 }
 
+export function simulationAssets(env,p,exe,files) {
+  if (files) {
+    env.CW_HOT_MANUAL='1';
+    if (files.pak) env.CW_PAK=files.pak;
+    if (files.assets) env.CW_ASSETS=files.assets;
+  } else {
+    env.CW_FRAME_HZ='60';
+    env.CW_WARMUP_SPREAD='0';
+    env.CW_ASSETS=statSync(exe+'.assets',{throwIfNoEntry:false}) ? exe+'.assets' : join(root,'samples',p.app,'assets');
+  }
+}
+
 function simulate(p,dir,exe,{files,seat,trial=false}) {
   const file=name=>join(dir,name);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
@@ -275,23 +287,14 @@ function simulate(p,dir,exe,{files,seat,trial=false}) {
     env.CW_INPUT=file(trial?'trial.txt':'input.txt');
     writeFileSync(env.CW_INPUT,nativeInput(p.input));
   }
-  if (files) {
-    env.CW_HOT_MANUAL='1';
-    if (files.pak) env.CW_PAK=files.pak;
-    if (files.assets) env.CW_ASSETS=files.assets;
-  } else {
-    env.CW_FRAME_HZ='60';
-    env.CW_WARMUP_SPREAD='0';
-    env.CW_ASSETS=statSync(exe+'.assets',{throwIfNoEntry:false}) ? exe+'.assets' : join(root,'samples',p.app,'assets');
-  }
+  simulationAssets(env,p,exe,files);
   return simulationProcess(exe,files?[files.game]:[],env,trial?60000:120000);
 }
 
 // Keep exploratory trials isolated without a second JS driver per branch.
 // A trial needs only its trace. The selected replay still gets a full record.
-export function simulateTrial(p,dir,exe,binary) {
-  check(compiledDigest(exe,true).toString('hex')===binary,'Executable changed during search','BINARY_CHANGED');
-  return simulate(p,dir,exe,{trial:true});
+export function simulateTrial(p,dir,exe,files) {
+  return simulate(p,dir,exe,{trial:true,files});
 }
 
 export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
