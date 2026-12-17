@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
+import { controlEdits, records } from '../tools/lib/control-edits.mjs';
 import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
 
 mkdirSync('out',{recursive:true});
@@ -104,6 +105,28 @@ assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
 assert.equal(run(false,'explain',bad.dir).code,'USAGE');
 assert.equal(run(false,'explain',good.dir,'--against',good.dir).code,'NO_FAILURE');
 assert.equal(run(false,'explain',bad.dir,'--against',bad.dir).code,'NO_PASS');
+// A partial frame preserves held inputs but never repeats wheel/text impulses.
+// Named and numeric aliases for a key have the same physical identity.
+{
+  const held={frame:1,buttons:['south'],keys:['enter','a'],axes:{rx:0.5},wheel:3,text:'old',
+    mouse:{x:3,y:5,buttons:['right']},pad3:{buttons:['east'],axes:{ly:0.5}},
+    touches:[{id:2,x:40,y:50}]};
+  const after={frame:4,keys:[40,'b'],axes:{lx:1},wheel:{x:1,y:2},text:'next',
+    mouse:{x:7,y:9,buttons:['left']},pad3:{buttons:['west'],axes:{ly:1}},
+    touches:[{id:1,x:2,y:3}]};
+  const edit={frame:4,before:null,after};
+  const parts=controlEdits([held],[edit]);
+  assert.deepEqual(records(parts),[edit]);
+  const pick=(...ids)=>records(parts.filter(e=>ids.includes(e.control)))[0].after;
+  const selected=pick('keys.a','buttons.south','mouse.y','mouse.buttons.left','pad3.axes.ly','touches.2','axes.rx');
+  assert.deepEqual(selected,{frame:4,buttons:[],keys:['enter'],axes:{rx:0},
+    mouse:{x:3,y:9,buttons:['right','left']},pad3:{buttons:['east'],axes:{ly:1}},touches:[]});
+  assert.deepEqual(pick('wheel.x').wheel,{x:1});
+  assert.deepEqual(pick('pad3.buttons.west').pad3.buttons,['east','west']);
+  assert.deepEqual(pick('touches.1').touches,[...held.touches,after.touches[0]]);
+  assert.equal(held.mouse.y,5);
+  assert(!parts.some(p=>p.control==='keys.enter'||p.control==='keys.40'));
+}
 const why=run(true,'explain',bad.dir,'--against',good.dir);
 assert.equal(why.initial,2);
 assert.equal(why.retained,1);
@@ -114,6 +137,30 @@ assert.deepEqual(why.firstDifference.fields,{'player.jumps':[0,1]});
 assert.equal(why.onsets[0].frame,168);
 assert(why.history.edited.events.some(e=>e.detail==='ground jump'));
 assert.equal(run(true,'replay',why.dir).comparison.frames,200);
+// Simultaneous inputs on one frame. Only the jump button is needed.
+// The movement axis was held before frame 168 and must stay held.
+const noisy=run(true,'branch',bad.dir,'167',save('noisy.json',[{
+  frame:168,buttons:['l','south','r'],keys:['b','f7'],axes:{ly:-1,rx:0.6},
+  pad2:{buttons:['south']},mouse:{x:34,y:57,buttons:['left']},wheel:2,text:'x',touches:[{id:2,x:1,y:1}]
+}]));
+assert.equal(run(false,'diagnose',bad.dir,'--by-control').code,'USAGE');
+const isolated=run(true,'explain',bad.dir,'--against',noisy.dir,'--by-control');
+assert.equal(isolated.initial,11);
+assert.equal(isolated.retained,1);
+assert(isolated.complete);
+assert.deepEqual(isolated.edits,why.edits);
+assert.deepEqual(isolated.interventions,[{frame:168,control:'buttons.south',from:false,to:true}]);
+assert.deepEqual(isolated.controls,[{without:168,control:'buttons.south',failure:bad.failure}]);
+assert.equal(run(true,'replay',isolated.dir).comparison.frames,200);
+if(process.platform==='linux') {
+  const fast=run(true,'explain',bad.dir,'--against',noisy.dir,'--by-control','--timeline');
+  for(const key of ['edits','interventions','controls','onsets','firstDifference','trials','complete'])
+    assert.deepEqual(fast[key],isolated[key]);
+}
+const short=run(true,'explain',bad.dir,'--against',noisy.dir,'--by-control','--trials','1');
+assert(!short.complete && short.trials===1);
+assert.equal(run(true,'replay',short.dir).comparison.frames,200);
+console.log('ok   isolated a jump within a single multi-device input frame and verified the removal control');
 const jumpPlan=JSON.parse(readFileSync(join(good.dir,'plan.json')));
 const mismatch=run(true,'run',save('seed.json',{...jumpPlan,seed:8}));
 assert.equal(run(false,'explain',bad.dir,'--against',mismatch.dir).code,'INCOMPATIBLE_RUNS');

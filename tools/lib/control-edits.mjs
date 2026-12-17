@@ -1,0 +1,95 @@
+// Break an input record into independent changes against the failing
+// recording's state at that frame. A missing record means "keep holding".
+// Text and wheel impulses only live for one frame.
+import {isDeepStrictEqual as equal} from 'node:util';
+import {scancodes,wheelOf} from './input-script.mjs';
+
+function split(edit,held) {
+  const {frame,before,after}=edit;
+  const start=before??{...held,frame};
+  if(!before) { delete start.text; delete start.wheel; }
+  const parts=[];
+  function change(control,from,to,set) {
+    if(!equal(from,to)) parts.push({frame,control,from:from??null,to:to??null,set,start,edit});
+  }
+  function buttons(name,a,b,device,key='buttons',code=v=>v) {
+    const map=list=>new Map((list??[]).map(v=>[code(v),v]));
+    const left=map(a),right=map(b);
+    for(const id of new Set([...left.keys(),...right.keys()])) {
+      change(name+'.'+(right.get(id)??left.get(id)),left.has(id),right.has(id),record=>{
+        const target=device(record),values=map(target[key]);
+        if(right.has(id)) values.set(id,right.get(id));
+        else values.delete(id);
+        target[key]=[...values.values()];
+      });
+    }
+  }
+  if(after) {
+    buttons('keys',start.keys,after.keys,r=>r,'keys',v=>scancodes([v])[0]);
+    for(const pad of ['', 'pad2','pad3','pad4']) {
+      const device=r=>pad?r[pad]:r;
+      const a=device(start), b=device(after), prefix=pad?pad+'.':'';
+      // A connection/disconnection has to carry the whole device.
+      if(!a || !b) {
+        change(pad,a,b,r=>{ if(b) r[pad]=b; else delete r[pad]; });
+        continue;
+      }
+      buttons(prefix+'buttons',a.buttons,b.buttons,device);
+      for(const axis of pad?['lx','ly']:['lx','ly','rx','ry','lt','rt']) {
+        const value=b.axes?.[axis]??0;
+        change(prefix+'axes.'+axis,a.axes?.[axis]??0,value,r=>(device(r).axes??={})[axis]=value);
+      }
+    }
+    if(start.mouse && after.mouse) {
+      buttons('mouse.buttons',start.mouse.buttons,after.mouse.buttons,r=>r.mouse);
+      for(const k of ['x','y']) change('mouse.'+k,start.mouse[k],after.mouse[k],r=>r.mouse[k]=after.mouse[k]);
+    } else change('mouse',start.mouse,after.mouse,r=>{ if(after.mouse) r.mouse=after.mouse; else delete r.mouse; });
+    const touches=r=>new Map((r.touches??[]).map(t=>[t.id,t]));
+    const a=touches(start), b=touches(after);
+    for(const id of new Set([...a.keys(),...b.keys()])) {
+      change('touches.'+id,a.get(id),b.get(id),r=>{
+        const active=touches(r);
+        if(b.has(id)) active.set(id,b.get(id)); else active.delete(id);
+        r.touches=[...active.values()];
+      });
+    }
+    for(const k of ['x','y']) {
+      const value=wheelOf(after.wheel)?.[k]??0;
+      change('wheel.'+k,wheelOf(start.wheel)?.[k]??0,value,r=>r.wheel={...wheelOf(r.wheel),[k]:value});
+    }
+    change('text',start.text,after.text,r=>{ if(after.text) r.text=after.text; else delete r.text; });
+  }
+  // A deletion or an explicit restatement may itself matter when earlier
+  // edits change what is held. Keep that operation atomic.
+  if(!parts.length) parts.push({frame,control:'record',from:before,to:after,edit});
+  for(const part of parts) part.count=parts.length;
+  return parts;
+}
+
+export function controlEdits(input,changes) {
+  let cursor=0,held={};
+  return changes.flatMap(edit=>{
+    while(cursor<input.length && input[cursor].frame<edit.frame) held=input[cursor++];
+    return split(edit,held);
+  });
+}
+
+// Keep the original representation for intact edits, including scancode
+// aliases and the distinction between deleting and releasing a record.
+export function records(parts) {
+  const edits=[];
+  for(let i=0;i<parts.length;) {
+    const first=parts[i];
+    let j=i+1;
+    while(j<parts.length && parts[j].frame===first.frame) j++;
+    if(!first.control) edits.push(first);
+    else if(j-i===first.count) edits.push(first.edit);
+    else {
+      const after=structuredClone(first.start);
+      for(let k=i;k<j;k++) parts[k].set(after);
+      edits.push({...first.edit,after});
+    }
+    i=j;
+  }
+  return edits;
+}

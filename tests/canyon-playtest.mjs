@@ -71,6 +71,17 @@ if (!rendered) {
   assert(why.history.failed.events.some(e=>e.detail==='in range without held input'));
   assert(why.history.edited.events.some(e=>e.detail==='cleared while in range'));
   assert.equal(why.onsets.find(o=>o.field==='canyon.cleared').frame,1348);
+  // Same missing hold, but restore the key next to unrelated keys and
+  // controller inputs. The full lap must still succeed after reduction.
+  const chord=input.map(e=>e.frame===1280?{...e,keys:['e','z','f9'],buttons:['l','r']}:e);
+  const crowded=await record({...plan,input:chord},artifact());
+  assert(!crowded.failure);
+  const key=await explain(openRun(bad.dir),openRun(crowded.dir),artifact(),{byControl:true});
+  assert(key.complete);
+  assert.deepEqual(key.interventions,[{frame:1280,control:'keys.e',from:false,to:true}]);
+  assert.deepEqual(key.controls,[{without:1280,control:'keys.e',failure:bad.failure}]);
+  assert.equal(key.firstDifference.frame,1280);
+  assert.equal(key.onsets.find(o=>o.field==='canyon.cleared').frame,1348);
   console.log('River Canyon explained the early release',why.firstDifference,why.report);
 }
 

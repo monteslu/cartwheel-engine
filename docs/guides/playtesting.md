@@ -303,7 +303,7 @@ The engine event counter starts at zero, so an event at 167 belongs to
 input frame 168.
 
 The command replays both originals, tries removing groups of input edits,
-then removes one edit at a time. An edit replaces a whole frame record.
+then removes one edit at a time. By default an edit replaces a whole frame record.
 A null `after` deletes that record and lets the preceding held input
 continue. An explicit record with empty keys releases them. Every trial
 runs through the end of the plan, including checks after the first failure.
@@ -322,6 +322,27 @@ The command replays the resulting plan again to confirm its state trace.
 - `history` includes up to 24 recent events per run, with counts for omitted
   or evicted events. The command retries at the failure frame when a long
   recording has evicted earlier events.
+
+When several controls change together, ask which ones matter.
+
+```sh
+./cw explain out/jump/miss --against out/jump/original --by-control
+```
+
+In this example, `interventions` reports `buttons.south` switching from
+false to true at frame 168. The movement axis was already held. The
+verified plan keeps that movement, and `controls` reports the failed
+jump when the button change is removed.
+
+With `--by-control`, `initial` and `retained` count individual changes.
+`edits` still gives the resulting whole frame records. Each trial starts
+from the failed recording's input at that frame. It can keep or drop
+individual keys, pad buttons and axes, mouse coordinates and buttons,
+wheel axes, touch slots and a text event. A new or disconnected device,
+a deleted record and an explicit restatement of held input each stay
+together. Earlier text and wheel events never repeat as held inputs.
+The same trial budget applies. Check `complete` before treating each
+retained control as necessary.
 
 On Linux, add `--timeline` for executable recordings to reuse a checkpoint
 before the first changed input. The engine checks both original traces

@@ -1,9 +1,10 @@
-// Intervene on whole input records. Removing a record continues the prior
+// Intervene on input records or individual controls. Removing a record continues the prior
 // held state, which is different from sending an empty record to release it.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
+import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, timeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { check, openRun, read, record, trimPlan } from './playtest.mjs';
@@ -17,7 +18,7 @@ function changes(p,q) {
 }
 function apply(p,edits) {
   const entries=new Map(p.input.map(e=>[e.frame,e]));
-  for(const {frame,after} of edits) {
+  for(const {frame,after} of records(edits)) {
     if(after) entries.set(frame,after);
     else entries.delete(frame);
   }
@@ -70,7 +71,10 @@ async function reduce(edits,budget,test) {
         controls.length=0;
         if(width===1) i=0;
       } else {
-        if(width===1) controls.push({without:edits[i].frame,failure:trial.failure});
+        if(width===1) {
+          const {frame,control}=edits[i];
+          controls.push({without:frame,...(control?{control}:{}),failure:trial.failure});
+        }
         i+=width;
       }
     }
@@ -109,7 +113,7 @@ async function checkpointSearch(failed,passing,changes,budget) {
   } finally { await worker.close(); }
 }
 
-export async function explain(failed,passing,dir,{budget=64,fast=false}={}) {
+export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false}={}) {
   const {failure}=failed.report;
   check(failure,'Specify a failed recording first','NO_FAILURE');
   check(!passing.report.failure,'The comparison recording must pass','NO_PASS');
@@ -117,7 +121,8 @@ export async function explain(failed,passing,dir,{budget=64,fast=false}={}) {
   check(failed.report.binary===passing.report.binary && failed.report.mode===passing.report.mode &&
     equal({...p,input:[]},{...q,input:[]}),
     'Use the same binary, mode and plan with only input changes','INCOMPATIBLE_RUNS');
-  const all=changes(p,q);
+  const delta=changes(p,q);
+  const all=byControl?controlEdits(p.input,delta):delta;
   const initial=all.length;
   check(initial,'No input changes in the recorded frames','NO_CHANGES');
   async function temporary(plan,reference,prefix) {
@@ -156,9 +161,10 @@ export async function explain(failed,passing,dir,{budget=64,fast=false}={}) {
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
   const result={version:1,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
-    initial,retained:edits.length,trials,budget,complete,prefix,edits,controls,firstDifference,
+    initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
+    interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
     onsets,observation,history:{failed:await history(failed),edited:await history(edited)}};
   const report=join(dir,'explanation.json');
   writeFileSync(report,JSON.stringify(result,null,2)+'\n');
-  return {...result,report,onsets:onsets.slice(0,16),edits:edits.slice(0,16),controls:controls.slice(0,16)};
+  return {...result,report,onsets:onsets.slice(0,16),edits:result.edits.slice(0,16),interventions:result.interventions?.slice(0,16),controls:controls.slice(0,16)};
 }

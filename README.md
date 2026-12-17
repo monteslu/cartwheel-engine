@@ -40,6 +40,7 @@ to examine a frame or `./cw capabilities` to discover the available commands.
 [Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
 with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a
 replayable plan and the first frame each observed field changed.
+Use `--by-control` to isolate the relevant key, button or axis when several inputs change together.
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
