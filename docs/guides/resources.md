@@ -232,6 +232,31 @@ It compares every attribute and morph delta byte for byte, keeping seams
 and different skin weights separate. Leave it disabled when vertex identity
 or disconnected topology matters.
 
+### Fit a static model to scene units
+
+To make a crate two units tall and put its base at Y = 0, add these
+settings to `crate.glb.cwimport` next to the source file.
+
+```text
+mesh.height = 2
+mesh.ground = true
+```
+
+Either setting works alone. Height scales the whole scene uniformly about
+the origin. Grounding translates it vertically after scaling. Both are off
+by default. Use `set mesh.height 2` in `roots.txt` only when every model
+should have that height.
+
+cwpack measures the referenced vertices after applying nested transforms.
+It adds one parent node, preserving the original node indices and mesh
+data. The packed model and its baked collision share that transform.
+Check the collision report's minimum and maximum Y values to verify the fit.
+
+Use a single scene with static geometry. The measurement uses the base
+pose and ignores animation. Skins, explicit morph weights, sparse position
+or index accessors and GPU instancing are unsupported. Height must be a
+positive finite number and requires nonzero vertical extent.
+
 ### Bake a static collision mesh
 
 Generate a physics mesh from the same packed positions and indices the

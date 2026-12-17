@@ -351,6 +351,43 @@ try {
   assert.deepEqual(floor.collision.min,[4,3,-1]);
   assert.deepEqual(floor.collision.max,[12,3,0]);
   assert.equal(floor.collision.sha256,run(true,{},undefined,bake('quad.gltf')).collision.sha256);
+  {
+    // Two nested instances, including a reflected matrix. Only the second
+    // instance is raised. Scaling must affect horizontal axes and offsets too.
+    model.nodes[2].matrix[13]=4;
+    save('quad.gltf',JSON.stringify(model));
+    save('roots.txt','set mesh.height 2\nset mesh.ground true\nset mesh.compress true\nquad.gltf\n');
+    const fitted=run(true,{},undefined,bake('quad.gltf'));
+    assert.deepEqual(fitted.collision.min.map(v=>Math.abs(v)<1e-6?0:v),[2,0,-0.5]);
+    assert.deepEqual(fitted.collision.max,[6,2,0]);
+    const glb=readFileSync(join(fitted.dir,'assets/quad.gltf'));
+    const output=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12)));
+    assert.deepEqual(output.nodes.slice(0,3),model.nodes);
+    assert.deepEqual(output.scenes[0].nodes,[3]);
+    assert.deepEqual(output.nodes[3].children,[0]);
+    for(const bad of ['2cm','0','-1','nan']) {
+      save('roots.txt','set mesh.height '+bad+'\nquad.gltf\n');
+      run(false);
+    }
+    save('roots.txt','set mesh.ground true\nquad.gltf\n');
+    assert.deepEqual(run(true,{},undefined,bake('quad.gltf')).collision.max,[12,4,0]);
+    // A spare vertex hundreds of units away must not affect the fit.
+    model.nodes=[{mesh:0,translation:[0,-3,0]}];
+    const raw=readFileSync(join(dir,'quad.bin'));
+    raw.writeFloatLE(500,5*12+4);
+    model.meshes[0].primitives[0].indices=model.accessors.length;
+    model.accessors.push({bufferView:model.bufferViews.length,count:3,type:'SCALAR',componentType:5123});
+    model.bufferViews.push({buffer:0,byteOffset:raw.length,byteLength:6});
+    model.buffers[0].byteLength+=6;
+    save('quad.bin',Buffer.concat([raw,Buffer.from([0,0,1,0,2,0])]));
+    save('quad.gltf',JSON.stringify(model));
+    save('roots.txt','set mesh.height 5\nset mesh.ground true\nquad.gltf\n');
+    assert.deepEqual(run(true,{},undefined,bake('quad.gltf')).collision.max,[5,5,0]);
+    model.nodes[0].scale=[1,0,1];
+    save('quad.gltf',JSON.stringify(model));
+    run(false);
+    console.log('ok   static glTF scale, ground alignment and packed collision bounds');
+  }
   copyFileSync(join(floor.dir,'collision.cwm'),join(dir,'floor.cwm'));
   save('roots.txt','collision.cwm = floor.cwm\n');
   const shipped=run(true);

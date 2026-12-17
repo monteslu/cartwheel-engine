@@ -31,6 +31,7 @@
 #include "cwpack.h"
 #include "gltf_doc.h"
 #include "meshoptimizer.h"
+#include "three.h"
 
 #define CW_MESH_MAX_LODS_IMPORT 7 /* cartwheel/resource.h CW_MESH_MAX_LODS - 1 */
 
@@ -55,7 +56,9 @@ static bool acc_resolve(cw_gltf_doc *d, cwj *accessors, int ai, acc_view *o) {
   o->stride = stride ? stride : o->es;
   o->count = (int)cwj_int(a, "count", 0);
   size_t off = (size_t)cwj_int(a, "byteOffset", 0);
-  if (o->count && off + (size_t)(o->count - 1) * o->stride + o->es > d->views[bv].len) return false;
+  size_t len = d->views[bv].len;
+  if (o->count <= 0 || o->stride < o->es || off > len || o->es > len - off ||
+      (size_t)(o->count - 1) > (len - off - o->es) / o->stride) return false;
   o->data = d->views[bv].data + off;
   return true;
 }
@@ -69,6 +72,152 @@ static double comp_value(const uint8_t *p, int ct) {
   case 5125: { uint32_t v; memcpy(&v, p, 4); return v; }
   default: { float v; memcpy(&v, p, 4); return v; }
   }
+}
+
+/* Measure referenced vertices in the default scene. A parent transform leaves
+ * original node indices, animation targets and shared mesh data intact. */
+typedef struct {
+  cw_gltf_doc *doc;
+  cwj *nodes, *accessors;
+  bool *seen;
+  double lo, hi;
+} height_scan;
+
+static bool read_vector(cwj *v, int n, double *out) {
+  if (!v || v->type != CWJ_ARR || v->count != n) return false;
+  for (int i = 0; i < n; i++) {
+    out[i] = cwj_num_or(v->items[i], NAN);
+    if (!isfinite(out[i])) return false;
+  }
+  return true;
+}
+
+static bool local_matrix(cwj *node, t3_mat4 *m) {
+  cwj *matrix = cwj_get(node, "matrix"), *t = cwj_get(node, "translation"),
+      *r = cwj_get(node, "rotation"), *s = cwj_get(node, "scale");
+  if (matrix) {
+    double e[16];
+    if (t || r || s || !read_vector(matrix, 16, e) || e[3] || e[7] || e[11] || e[15] != 1) return false;
+    for (int i = 0; i < 16; i++) m->e[i] = (float)e[i];
+  } else {
+    double p[3] = {0}, q[4] = {0,0,0,1}, scale[3] = {1,1,1};
+    if ((t && !read_vector(t, 3, p)) || (r && !read_vector(r, 4, q)) || (s && !read_vector(s, 3, scale))) return false;
+    if (fabs(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3] - 1) > 0.0001) return false;
+    t3_mat4_compose_d(m, p, q, scale);
+  }
+  return true;
+}
+
+static bool measure_primitive(height_scan *h, cwj *prim, const float *e) {
+  acc_view pos, idx;
+  int ai = (int)cwj_int(cwj_get(prim, "attributes"), "POSITION", -1);
+  if (!acc_resolve(h->doc, h->accessors, ai, &pos) || pos.count <= 0 ||
+      !cwj_string(pos.acc, "type") || strcmp(cwj_string(pos.acc, "type"), "VEC3")) return false;
+  int ct = (int)cwj_int(pos.acc, "componentType", 0);
+  if (ct != 5126 && (ct < 5120 || ct > 5123)) return false;
+  cwj *norm = cwj_get(pos.acc, "normalized");
+  double divisor = 1;
+  if (norm && norm->b) {
+    if (ct == 5126) return false;
+    const double maxval[] = {127,255,32767,65535};
+    divisor = maxval[ct - 5120];
+  }
+  int count = pos.count, it = 0;
+  if (cwj_get(prim, "indices")) {
+    if (!acc_resolve(h->doc, h->accessors, (int)cwj_int(prim, "indices", -1), &idx) ||
+        !cwj_string(idx.acc, "type") || strcmp(cwj_string(idx.acc, "type"), "SCALAR")) return false;
+    it = (int)cwj_int(idx.acc, "componentType", 0);
+    if (it != 5121 && it != 5123 && it != 5125) return false;
+    count = idx.count;
+  }
+  for (int i = 0; i < count; i++) {
+    uint32_t v = it ? (uint32_t)comp_value(idx.data + i * idx.stride, it) : (uint32_t)i;
+    if (v >= (uint32_t)pos.count) return false;
+    double y = e[13];
+    for (int k = 0; k < 3; k++) {
+      double x = comp_value(pos.data + v * pos.stride + k * (pos.es / 3), ct);
+      if (divisor != 1) x = fmax(-1, x / divisor);
+      y += e[4*k+1] * x;
+    }
+    if (!isfinite(y)) return false;
+    h->lo = fmin(h->lo, y);
+    h->hi = fmax(h->hi, y);
+  }
+  return count > 0;
+}
+
+static bool measure_nodes(height_scan *h, cwj *list, const t3_mat4 *parent, int depth) {
+  if (!list || list->type != CWJ_ARR || depth > 256) return false;
+  for (int i = 0; i < list->count; i++) {
+    double id = cwj_num_or(list->items[i], -1);
+    if (!(id >= 0 && id < h->nodes->count && id == floor(id)) || h->seen[(int)id]) return false;
+    h->seen[(int)id] = true;
+    cwj *node = h->nodes->items[(int)id], *children = cwj_get(node, "children");
+    t3_mat4 local, world;
+    if (cwj_get(node, "skin") || cwj_get(cwj_get(node, "extensions"), "EXT_mesh_gpu_instancing") ||
+        !local_matrix(node, &local)) return false;
+    t3_mat4_multiply(&world, parent, &local);
+    if (cwj_get(node, "mesh")) {
+      cwj *mesh = cwj_at(cwj_get(h->doc->root, "meshes"), (int)cwj_int(node, "mesh", -1));
+      cwj *prims = cwj_get(mesh, "primitives");
+      if (!prims || prims->type != CWJ_ARR || cwj_get(mesh, "weights") || cwj_get(node, "weights")) return false;
+      for (int j = 0; j < prims->count; j++)
+        if (!measure_primitive(h, prims->items[j], world.e)) return false;
+    }
+    if (children && !measure_nodes(h, children, &world, depth+1)) return false;
+  }
+  return true;
+}
+
+static bool fit_scene(cw_gltf_doc *d, const cwp_settings *set, const char *name) {
+  const char *height = cwp_settings_get(set, "mesh.height", NULL);
+  bool ground = cwp_settings_bool(set, "mesh.ground", false);
+  if (!height && !ground) return true;
+  char *end;
+  double target = height ? strtod(height, &end) : 0;
+  if (height && (*end || !isfinite(target) || target <= 0)) {
+    cwp_report("%s: mesh.height must be a positive finite number", name);
+    return false;
+  }
+  cwj *scenes = cwj_get(d->root, "scenes");
+  /* A root shared with another scene cannot also become a child. */
+  if (!scenes || scenes->count != 1) {
+    cwp_report("%s: mesh.height/mesh.ground require exactly one scene", name);
+    return false;
+  }
+  cwj *scene = cwj_at(scenes, (int)cwj_int(d->root, "scene", 0));
+  cwj *roots = cwj_get(scene, "nodes"), *nodes = cwj_get(d->root, "nodes");
+  t3_mat4 identity;
+  t3_mat4_identity(&identity);
+  height_scan h = {d, nodes, cwj_get(d->root, "accessors"), NULL, INFINITY, -INFINITY};
+  if (nodes && nodes->type == CWJ_ARR && nodes->count) {
+    h.seen = cw_calloc(nodes->count, sizeof(bool), CW_MEM_GENERAL);
+    bool ok = measure_nodes(&h, roots, &identity, 0);
+    cw_free(h.seen);
+    if (!ok) h.lo = INFINITY;
+  }
+  if (!isfinite(h.lo) || (height && h.hi <= h.lo)) {
+    cwp_report("%s: mesh.height/mesh.ground need measurable static default scene geometry (height needs Y extent)", name);
+    return false;
+  }
+  float scale = height ? (float)(target / (h.hi - h.lo)) : 1;
+  float offset = ground ? (float)(-h.lo * scale) : 0;
+  if (!isfinite(scale) || scale <= 0 || !isfinite(offset)) {
+    cwp_report("%s: mesh.height/mesh.ground transform out of range", name);
+    return false;
+  }
+  cwj *wrapper = cwj_obj(), *sc = cwj_arr(), *tr = cwj_arr(), *next = cwj_arr();
+  for (int i = 0; i < 3; i++) {
+    cwj_push(sc, cwj_numf(scale));
+    cwj_push(tr, cwj_numf(i == 1 ? offset : 0));
+  }
+  cwj_set(wrapper, "children", cwj_clone(roots));
+  cwj_set(wrapper, "scale", sc);
+  cwj_set(wrapper, "translation", tr);
+  cwj_push(next, cwj_num(nodes->count));
+  cwj_push(nodes, wrapper);
+  cwj_set(scene, "nodes", next);
+  return true;
 }
 
 /* recompute accessor min/max over tight data (vertices may have been dropped) */
@@ -640,6 +789,10 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
   cwj *asset = cwj_get(d.root, "asset");
   if (asset) {
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
+  }
+  if (!fit_scene(&d, set, name)) {
+    cw_gltf_doc_free(&d);
+    return NULL;
   }
   process_meshes(&d, set, st);
   process_images(&d, name, set, st);

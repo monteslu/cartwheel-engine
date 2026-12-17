@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Fit static glTF models to scene units](docs/guides/resources.md#fit-a-static-model-to-scene-units)
+  with optional height and ground alignment. The same transform applies to
+  baked collision meshes.
+
 - [Resume interrupted transfers](docs/guides/networking.md#resume-a-partial-transfer)
   on ordered and background channels. Save a checkpoint on disconnect,
   verify the received prefix and queue only the remaining fragments.
