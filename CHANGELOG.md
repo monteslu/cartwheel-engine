@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+### Added
+
+- `agent-score.mjs --paired --suite --verify-evidence` checks each trial's build, grader output and usage record before scoring a comparison. All four graders identify the task in their reports.
+
+### Fixed
+
+- Godot benchmark replays isolate recorded actions from physical input. A connected controller could move a player during a headless run.
+
 ## v0.156.0 (2026-12-16)
 
 ### Added

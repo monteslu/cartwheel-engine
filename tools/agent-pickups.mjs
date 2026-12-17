@@ -39,7 +39,7 @@ for (const {name,seed,pickup} of submitted) {
   }
 }
 const ok=!errors.length && results.every(r=>!Object.keys(r.mismatches).length);
-const report=JSON.stringify({version:1,engine,ok,errors,seeds,input,results});
+const report=JSON.stringify({version:1,task:'pickups',engine,ok,errors,seeds,input,results});
 writeFileSync(join(out,'report.json'),report+'\n');
 console.log(report);
 if (!ok) process.exitCode=1;

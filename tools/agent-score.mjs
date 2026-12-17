@@ -1,8 +1,11 @@
 // Aggregate anonymized task receipts. Usage and price come from the client or provider.
 // node tools/agent-score.mjs attempts.jsonl
+import { verifyEvidence } from './lib/agent-evidence.mjs';
 import { pairedTrials } from './lib/paired-trials.mjs';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+const verify = process.argv.includes('--verify-evidence');
+if (verify && !process.argv.includes('--suite')) throw Error('--verify-evidence requires --suite');
 if (process.argv.includes('--suite') && !process.argv.includes('--paired')) throw Error('--suite requires --paired');
 const raw = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const totals = new Map(), seen = new Set();
@@ -84,6 +87,7 @@ if (process.argv.includes('--paired')) {
     }
     tasks.push(row);
   }
+  const evidence = verify ? await verifyEvidence(process.argv[2],raw) : undefined;
   const comparison = pairedTrials([...pairs.values()]);
-  console.log(JSON.stringify({ sides, tasks, comparison }));
+  console.log(JSON.stringify({ sides, tasks, comparison, evidence }));
 }

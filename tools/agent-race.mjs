@@ -69,7 +69,7 @@ for (const [name,rows] of [['rendered',rendered],['grid',start],['racing',racing
   if (i>=0) errors.push({name,firstDifference:i+1});
 }
 for (const i of ids) run('hold-'+i,i);
-const report=JSON.stringify({version:1,engine,ok:!errors.length,errors,results});
+const report=JSON.stringify({version:1,task:'race',engine,ok:!errors.length,errors,results});
 writeFileSync(join(out,'report.json'),report+'\n');
 console.log(report);
 if (errors.length) process.exitCode=1;

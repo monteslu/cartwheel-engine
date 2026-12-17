@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const dir=mkdtempSync(join(tmpdir(),'cw-agent-repair-'));
@@ -16,6 +16,24 @@ function grade(engine,run,mode,expected) {
   return report.results;
 }
 try {
+  // A physical controller event during an idle replay must not change x.
+  const script=join(dir,'noisy.gd'), plan=join(dir,'idle.json');
+  const driver=readFileSync('tests/agent-repair/replay.gd','utf8');
+  const noisy=driver.replace('    tick += 1',`    tick += 1
+    if tick == 4:
+        var event := InputEventJoypadButton.new()
+        event.button_index = JOY_BUTTON_DPAD_RIGHT
+        event.pressed = true
+        Input.parse_input_event(event)`);
+  assert.notEqual(noisy,driver);
+  writeFileSync(script,noisy);
+  writeFileSync(plan,JSON.stringify({frames:10,input:[],fields:['game.x']}));
+  const probe=spawnSync(process.env.GODOT_BIN||'godot',['--headless','--disable-render-loop',
+    '--fixed-fps','60','--path',resolve('tests/agent-repair/godot'),'--script',script,'--',plan],
+    {encoding:'utf8',timeout:30000});
+  assert.equal(probe.status,0,probe.stderr);
+  assert.deepEqual(probe.stdout.split('\n').filter(s=>s.startsWith('TRACE ')).map(s=>JSON.parse(s.slice(6))[1]),
+    Array(10).fill(64));
   const hashes=[];
   for (const engine of ['cartwheel','godot']) {
     const project=join(dir,engine);

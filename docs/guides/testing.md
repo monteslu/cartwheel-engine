@@ -325,6 +325,33 @@ has fewer than two pairs. Small trial sets can give misleadingly narrow
 intervals. Treat the three-repeat suite as a pilot and predeclare a larger
 custom trial set before making a performance claim.
 
+### Verify trial evidence
+
+Run `node tools/agent-score.mjs receipts.jsonl --paired --suite --verify-evidence`
+to check all 24 attempts before producing ratios. This mode reads files
+without running submitted code. In each receipt, set `evidence` to a
+subdirectory relative to the receipts file and `sha256` to an object
+mapping each filename below to the lowercase SHA-256 of its exact bytes.
+Keep the original receipts separately so changes to the files are detectable.
+
+- `usage.json` contains a unique nonempty string `session` and the client
+  record. Copy the engine, revision, model, task, trial, machine, protocol,
+  promptHash, limitMs, elapsedMs, token counts, tools, interventions and
+  costUSD fields into the receipt without changing their values.
+- `report.json` is the task grader output. Use the engine names `godot` and
+  `cartwheel`. A passing automated report is necessary for acceptance.
+  Review the playable build and the remaining prompt requirements yourself.
+- `build` is the playable file or an archive of its complete distribution.
+- A successful repair also needs `starter.json`, the original grader
+  report in starter mode. Use fixed mode for `report.json`.
+- If an attempt fails before grading, retain `usage.json` and a nonempty
+  `failure.log` in place of the build and reports. Mark the attempt rejected.
+
+The output includes `evidence.verifiedAttempts`. These checks establish
+file integrity and consistency with the receipts. They cannot authenticate
+provider usage or prove a grader ran against the submitted build. Keep
+the raw logs and rerun graded projects in a trusted environment.
+
 ### Check rendered frames
 
 With Pillow and NumPy installed, run `python3 tests/visual.py` for numerical controls and `python3 tools/visual_audit.py --references approved --material --out out/visual.json captures/*.png` on matched frames. Use identical camera, seed, resolution, light and exposure within a pair. Repeat across lighting setups. The tool compares exposure, highlight run lengths, clipping, colour range, spatial detail at 1, 4 and 16 pixels, and the worst 64-pixel tile. For labels add `--labels DIR` with one same-stem JSON array of objects containing name, box [x,y,width,height] and optional marker [x,y] in output pixels. Contrast estimates use the interior's 5th and 95th percentile relative luminance. Pixel statistics can flag regressions for inspection. They cannot judge material identity or certify legibility on their own.

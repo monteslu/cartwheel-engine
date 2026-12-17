@@ -87,7 +87,7 @@ for (let first=second+2;first<landing && first<=second+3;first++) {
 const reset=run('reset',[...taps,landing+1],landing+1);
 same(route,reset,landing,'before reset');
 if (reset[landing+1][2]<=0 || reset[landing+1][3]!==0) errors.push('jump failed after landing');
-const report=JSON.stringify({version:1,engine,ok:!errors.length,errors,takeoff,second,blocked,landing,results});
+const report=JSON.stringify({version:1,task:'jump',engine,ok:!errors.length,errors,takeoff,second,blocked,landing,results});
 writeFileSync(join(out,'report.json'),report+'\n');
 console.log(report);
 if (errors.length) process.exitCode=1;

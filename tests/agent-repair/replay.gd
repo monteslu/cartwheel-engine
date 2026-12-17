@@ -7,6 +7,11 @@ var cursor := 0
 
 func _initialize():
     plan = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
+    # Only the recorded actions may drive a replay. Even a headless
+    # runner can receive events from a connected controller.
+    for action in ["ui_left", "ui_right", "ui_accept"]:
+        InputMap.action_erase_events(action)
+        Input.action_release(action)
     game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
     root.add_child(game)
 

@@ -216,6 +216,42 @@ assert.equal(JSON.parse(grade(0).stdout).tasks.length, 12);
 all[0].checks[0] = false;
 grade(1);
 all[0].accepted = false;
+// Exercise a complete synthetic evidence bundle, including a timeout.
+function save(a,name,value) {
+  const bytes = typeof value === 'string' ? value : JSON.stringify(value);
+  writeFileSync(resolve(out,a.evidence,name),bytes);
+  a.sha256[name] = createHash('sha256').update(bytes).digest('hex');
+}
+for (const [i,a] of all.entries()) {
+  a.evidence = 'trial-'+i;
+  mkdirSync(resolve(out,a.evidence));
+  a.sha256 = {};
+  save(a,'usage.json',{...a,session:String(i)});
+  if (!a.accepted) { save(a,'failure.log','timeout'); continue; }
+  const report = {version:1,task:a.task,engine:a.engine,ok:true,results:[{}]};
+  if (a.task==='repair') {
+    save(a,'starter.json',{...report,mode:'starter'});
+    report.mode='fixed';
+  }
+  save(a,'report.json',report);
+  save(a,'build','fixture');
+}
+function audit(status) {
+  writeFileSync(receipts, all.map(a => JSON.stringify(a)).join('\n'));
+  return run(status,'tools/agent-score.mjs',receipts,'--paired','--suite','--verify-evidence');
+}
+assert.equal(JSON.parse(audit(0).stdout).evidence.verifiedAttempts,24);
+all[1].inputTokens++;
+assert.match(audit(1).stderr,/Usage mismatch inputTokens/);
+all[1].inputTokens--;
+save(all[1],'usage.json',{...all[1],session:'0'});
+assert.match(audit(1).stderr,/reused session/);
+save(all[1],'usage.json',{...all[1],session:'1'});
+writeFileSync(resolve(out,all[1].evidence,'build'),'tampered');
+assert.match(audit(1).stderr,/checksum mismatch/);
+save(all[1],'build','fixture');
+save(all[1],'report.json',{version:1,task:'race',engine:'B',ok:true,results:[{}]});
+assert.match(audit(1).stderr,/Incompatible grader/);
 grade(0);
 all.pop();
 grade(1);

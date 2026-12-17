@@ -22,7 +22,7 @@ for (const [name,events] of Object.entries(routes)) {
   results.push(grade(name,input));
 }
 const ok=results.every(r=>!Object.keys(r.mismatches).length);
-const report=JSON.stringify({version:1,engine,mode,ok,results});
+const report=JSON.stringify({version:1,task:'repair',engine,mode,ok,results});
 save('report.json',report+'\n');
 console.log(report);
 if (!ok) process.exitCode=1;
