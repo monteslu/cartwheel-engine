@@ -5333,6 +5333,12 @@
     "note": "three.c checks the instanced meshes' culling spheres once a frame (t3_renderer_begin_frame at the start of each cw_pipeline_render) instead of at every render: samples/motion_vectors with its crowd (13 instanced swarms written every frame) at frames 75 and 200 and samples/foliage_field under a dollying camera at frame 150, natively on GL and WebGPU, draw the pictures of every render checking (CW_TEST_T3_FRAME=0) byte for byte. Control: the crowd's two frames must differ; three.c's own control (test/test_inst_frame.c, T3_TEST_INST_PER_PASS=1) must fail"
   },
   {
+    "name": "overdraw",
+    "script": "tests/overdraw.mjs",
+    "webgpu": false,
+    "note": "Count overlapping opaque fragments in River Canyon and the GI room, compare GL and WebGPU and verify material restoration."
+  },
+  {
     "name": "capture-sequence",
     "script": "tests/capture-sequence.mjs",
     "webgpu": false,

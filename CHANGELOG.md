@@ -4,9 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.157.0 (2026-12-16)
 
 ### Added
+
+- `cw capture --views overdraw` measures overlapping opaque fragments on GL and WebGPU. Inspect one pixel with `cw probe` or set `maxOverdraw` on a fixed or moving region in `cw visual` to find the frame and pixel that exceeded the limit.
 
 - `cw capture --at 3,12,23` saves earlier frames with their own state and pass data during each playback. `cw probe` and `cw visual` check the recorded PNG hashes before using those images.
 
@@ -19,6 +21,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - `agent-score.mjs --paired --suite --verify-evidence` checks each trial's build, grader output and usage record before scoring a comparison. All four graders identify the task in their reports.
 
 ### Fixed
+
+- Update three.c to v0.187.75 for explicit blending on opaque materials. WebGPU now honors the selected blend mode and GL blends in linear space before sRGB encoding.
 
 - WebGPU could clear the first material or object mask after drawing it. The initial clear now runs before the scene draw.
 

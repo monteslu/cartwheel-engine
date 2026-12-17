@@ -931,6 +931,52 @@ ID. A rendering ID outside 1–16,777,215 makes the view unavailable.
 Regenerate project tables using `gibuf` after upgrading and keep the raw
 PNG and pass logs with the capture.
 
+## Find opaque overdraw
+
+Use the overdraw view to locate stacked geometry. It uses the same
+opaque surfaces as the object mask, disables depth testing and depth
+writes, and adds one count for each fragment. The scene keeps its
+normal material settings after the draw. This measures potential
+overlap before depth rejection. It excludes transparent effects and
+cannot predict GPU time or how many fragments survive early depth tests.
+
+```sh
+./cw capture tests/playtests/canyon.json --gpu both --post Root/Post --views object_id,overdraw --at 3 --out out/coverage
+./cw probe out/coverage 1117 652
+```
+
+Read `overdraw` in each backend's probe result. The PNG runs from green
+to red as layers accumulate. The blue byte stores the count directly,
+with 255 meaning at least 255. Black marks an empty pixel. Each overdraw
+image in `capture.json` includes `fragments`, `covered` pixels, `peak`,
+the first peak pixel in `hotspot`, and the `mean` across all pixels,
+including empty ones. If `saturated` is positive, the total, peak and
+mean are lower bounds.
+
+To set a limit, save this plan as `out/coverage-check.json` and run
+`./cw visual out/coverage-check.json`.
+
+```json
+{
+  "version": 1,
+  "frames": [
+    {"frame": 3, "capture": "coverage/frame-3", "backend": "gl"},
+    {"frame": 24, "capture": "coverage", "backend": "gl"}
+  ],
+  "regions": [
+    {"name": "channel", "box": [0, 0, 1920, 1080], "maxOverdraw": 128},
+    {"name": "log", "node": "/root/Root/Driftwood0", "maxOverdraw": 128}
+  ]
+}
+```
+
+`maxOverdraw` accepts integers from 0 to 254. A failure includes
+the frame, region, observed peak, limit and hotspot in full-frame
+coordinates. Use `cw probe` there to identify the frontmost mesh.
+A node selects its visible bounding rectangle, including other surfaces
+in that rectangle. For fixed rectangles alone, `--views overdraw` is
+enough. Use a single camera at native resolution.
+
 ## Check screenshot quality and motion
 
 Run `./cw visual shots.json` on aligned RGB or RGBA PNG captures from the

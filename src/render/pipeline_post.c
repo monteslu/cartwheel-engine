@@ -3401,6 +3401,11 @@ static const char *VIEW_FS = S(
     else if (u_view == 4) o = vec4(texture(u_buf, v_uv).xy * 20.0 + 0.5, 0.5, 1.0);
     else if (u_view == 7) o = vec4(vec3(texture(u_buf, v_uv).b), 1.0);
     else if (u_view == 8) o = vec4(vec3(texture(u_buf, v_uv).a), 1.0);
+    else if (u_view == 11) {
+      float b = texelFetch(u_buf, ivec2(v_uv * vec2(textureSize(u_buf, 0))), 0).b;
+      float n = round(b * 255.0);
+      o = vec4(clamp((n-1.0)*0.25,0.0,1.0), clamp(min(n, (9.0-n)*0.2),0.0,1.0)*0.8, b, 1.0);
+    }
     else if (u_view == 10) o = vec4(texelFetch(u_buf, ivec2(v_uv * vec2(textureSize(u_buf, 0))), 0).rgb, 1.0);
     else if (u_view == 9) o = vec4(texture(u_buf, v_uv).rgb, 1.0);
     else { vec3 b = texture(u_buf, v_uv).rgb * u_norm; o = vec4(b / (1.0 + b), 1.0); }
@@ -3418,7 +3423,7 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
   if (!view_prog) return;
   unsigned buf = 0;
   float norm = 1;
-  if (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_OBJECT_ID) {
+  if (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_OVERDRAW) {
     static bool registered;
     static int32_t ready;
     if (!registered) registered = true, cw_debug_i32("render.material_view_ready", &ready);

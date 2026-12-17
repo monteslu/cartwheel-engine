@@ -9,7 +9,7 @@ import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
 import { decodeImage } from './png.mjs';
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id'];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','overdraw'];
 function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -33,6 +33,19 @@ function visibility({w,rgba},index) {
   return [...seen.values()].sort((a,b)=>b.pixels-a.pixels || a.id-b.id);
 }
 
+// The blue byte is an additive fragment count, saturated at 255.
+export function coverage(image,[x,y,width,height]=[0,0,image.w,image.h]) {
+  let fragments=0,covered=0,saturated=0,peak=0,hotspot=null;
+  for(let row=y;row<y+height;row++) for(let col=x;col<x+width;col++) {
+    const n=image.rgba[4*(row*image.w+col)+2];
+    fragments+=n;
+    if(n) covered++;
+    if(n===255) saturated++;
+    if(n>peak) { peak=n; hotspot=[col,row]; }
+  }
+  return {fragments,covered,saturated,peak,hotspot,mean:fragments/(width*height)};
+}
+
 function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -52,7 +65,7 @@ function inspectView(base,backend,view,mode,post,frame) {
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
-  if (['roughness','metalness','diffuse','object_id'].includes(view))
+  if (['roughness','metalness','diffuse','object_id','overdraw'].includes(view))
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
   check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
     {key,frame,undrawn:state['cw.three.undrawn'],log:key+'.log'});
@@ -60,7 +73,7 @@ function inspectView(base,backend,view,mode,post,frame) {
     state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
   const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
   const objects=view==='object_id'?visibility(image,index):undefined;
-  return {w:image.w,h:image.h,backend,view,objects,frames:frame,sha256:digest(bytes),
+  return {w:image.w,h:image.h,backend,view,objects,overdraw:view==='overdraw'?coverage(image):undefined,frames:frame,sha256:digest(bytes),
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
@@ -141,16 +154,26 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
 export function subjectCapture(dir,backend,frame) {
   const manifest=read(join(dir,'capture.json'));
   const find=view=>manifest.images?.find(i=>i.backend===backend && i.view===view);
-  const color=find('color'), ids=find('object_id');
+  const color=find('color'), ids=find('object_id'), layers=find('overdraw');
   check(['gl','webgpu'].includes(backend) && manifest.version===1 && manifest.frames===frame &&
-    color?.shot===backend+'-color.png' && ids?.shot===backend+'-object_id.png' &&
-    color.frames===frame && ids.frames===frame && color.trace && color.trace===ids.trace,
-    'Expected matching color and object ID captures','INVALID_CAPTURE',{frame,backend});
-  const mask=checkedImage(dir,ids);
-  const lines=readFileSync(join(dir,backend+'-object_id.passes.jsonl'),'utf8').trim().split('\n');
-  const objects=visibility(mask,JSON.parse(lines.at(-1)));
-  check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
-  return {image:checkedImage(dir,color),objects,w:mask.w,h:mask.h};
+    color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers),
+    'Expected color with object ID or overdraw captures','INVALID_CAPTURE',{frame,backend});
+  const image=checkedImage(dir,color);
+  function matching(entry) {
+    check(entry.shot===backend+'-'+entry.view+'.png' && entry.frames===frame && entry.trace===color.trace,
+      'Diagnostic frame or trace differs','INVALID_CAPTURE',{frame,backend,view:entry.view});
+    const result=checkedImage(dir,entry);
+    check(result.w===image.w && result.h===image.h,'Diagnostic resolution differs','RESOLUTION',{frame,backend});
+    return result;
+  }
+  let objects;
+  if(ids) {
+    const mask=matching(ids);
+    const lines=readFileSync(join(dir,backend+'-object_id.passes.jsonl'),'utf8').trim().split('\n');
+    objects=visibility(mask,JSON.parse(lines.at(-1)));
+    check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
+  }
+  return {image,objects,overdraw:layers && matching(layers),...manifest.size};
 }
 
 // Approximate values from the displayed, quantized images. Keep the raw
@@ -178,6 +201,7 @@ export function probe(dir,x,y) {
       data.velocityAtLimit=rgb.slice(0,2).some(n=>n===0 || n===255);
     }
     if (view==='roughness' || view==='metalness') data[view]=rgb[0]/255;
+    if (view==='overdraw') data.overdraw=rgb[2];
     if (view==='object_id') {
       data.objectId=decodeId(...rgb);
       data.object=objects.find(o=>o.id===data.objectId)??null;

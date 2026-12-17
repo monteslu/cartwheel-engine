@@ -472,7 +472,7 @@ typedef CW_ARRAY(gb_hidden) gb_list;
 typedef struct gb_lam { t3_material *m; uint16_t ext; } gb_lam; /* a Lambert material switched, and its own extension */
 typedef struct gb_ctx {
   gb_list hidden;
-  bool object_id;         /* unlit basic surfaces take part only in the ID draw */
+  bool diagnostic;        /* include unlit basic surfaces in both full-size views */
   bool lambert;           /* Lambert materials draw into the G-buffer (SSGI on) */
   CW_ARRAY(gb_lam) lams;  /* those switched to their G-buffer program for this draw */
   uint16_t ids[8];        /* the G-buffer extensions they were switched to (one a surface, at most a few) */
@@ -490,7 +490,7 @@ bool cw__gi_no_lambert(void) {
  * extensions and switch to gibuf for the diagnostic draw only. */
 static bool extra_material(const gb_ctx *c, const t3_material *m) {
   return (c->lambert && m->type == T3_MESH_LAMBERT_MATERIAL) ||
-         (c->object_id && m->type == T3_MESH_BASIC_MATERIAL);
+         (c->diagnostic && m->type == T3_MESH_BASIC_MATERIAL);
 }
 static bool gb_keep(const t3_mesh *m, const gb_ctx *c) {
   for (int i = 0; i < m->material_count; i++) {
@@ -505,7 +505,7 @@ static void ext_switch(t3_material *m, uint16_t id);
 /* a kept mesh's extra materials draw the G-buffer program: switched once each (a material shared by many meshes is
  * already on one of the draw's G-buffer extensions), put back after the draw */
 static void gb_switch_extra(gb_ctx *c, const t3_mesh *m) {
-  if (!c->lambert && !c->object_id) return;
+  if (!c->lambert && !c->diagnostic) return;
   for (int i = 0; i < m->material_count; i++) {
     t3_material *mt = m->materials[i];
     if (!extra_material(c, mt)) continue;
@@ -604,14 +604,32 @@ static void ext_switch(t3_material *m, uint16_t id) {
   if (m->extension != id) m->extension = id, m->version++;
 }
 
+/* Use the ID shader's constant output with additive blending to count
+ * opaque coverage. Keep material.transparent unchanged for program lookup.
+ * Override explicit blends on the ID pass too so each ID remains exact. */
+typedef struct gb_state { int blending; bool test, write; } gb_state;
+static gb_state gb_diagnostic(t3_material *m, int mode) {
+  gb_state saved = { m->blending, m->depth_test, m->depth_write };
+  m->blending = mode == 4 ? T3_ADDITIVE_BLENDING : T3_NO_BLENDING;
+  if (mode == 4) m->depth_test = m->depth_write = false;
+  m->version++;
+  return saved;
+}
+static void gb_restore(t3_material *m, gb_state saved) {
+  m->blending = saved.blending;
+  m->depth_test = saved.test;
+  m->depth_write = saved.write;
+  m->version++;
+}
+
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert) {
   t3_renderer *r = ctx->renderer;
   int w = v->hw, h = v->hh;
-  if (mode == 3) w = v->rect[2], h = v->rect[3];
-  cw_rt *rt = mode == 3 ? &g->object_id[v->k] : mode == 2 ? &g->albedo[v->k] : &g->gbuf[v->k];
+  if (mode >= 3) w = v->rect[2], h = v->rect[3];
+  cw_rt *rt = mode >= 3 ? &g->object_id[v->k] : mode == 2 ? &g->albedo[v->k] : &g->gbuf[v->k];
   if (!rt->fbo || rt->w != w || rt->h != h) {
     cw__rt_destroy(rt);
-    if (!cw__rt_create(rt, w, h, mode == 3 ? CW_RT_RGBA8 : CW_RT_RGBA16F, true)) return false;
+    if (!cw__rt_create(rt, w, h, mode >= 3 ? CW_RT_RGBA8 : CW_RT_RGBA16F, true)) return false;
     /* The pipeline queues an initial clear on allocation. Submit it before
      * three.c draws on its own encoder or the first frame gets erased. */
     if (cw_gpu_backend() == CW_GPU_WEBGPU) cw__gi_wgpu_order();
@@ -625,7 +643,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     g->gbuf_hook = r;
   }
   if (!g->tagged_now) cw__gi_tag(g, &ctx->scene3d->base); /* (the gi pass tagged it just before) */
-  gb_ctx gc = { .object_id = mode == 3, .lambert = lambert && !cw__gi_no_lambert() };
+  gb_ctx gc = { .diagnostic = mode >= 3, .lambert = lambert && !cw__gi_no_lambert() };
   /* CW_TEST_GBUF_WALK=1: the scene walked each time, as before (a control) */
   static int walk = -1;
   if (walk < 0) { const char *e = getenv("CW_TEST_GBUF_WALK"); walk = e && atoi(e); }
@@ -641,6 +659,13 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
     t3_material *m = g->mats.data[i];
     saved[i] = m->extension;
     ext_switch(m, gbuf_ext(m));
+  }
+  int count = g->mats.count + gc.lams.count;
+  gb_state *states = NULL;
+  if (gc.diagnostic && count) {
+    states = cw_alloc((size_t)count * sizeof *states, CW_MEM_RENDER);
+    for (int i = 0; i < g->mats.count; i++) states[i] = gb_diagnostic(g->mats.data[i], mode);
+    for (int i = 0; i < gc.lams.count; i++) states[g->mats.count+i] = gb_diagnostic(gc.lams.data[i].m, mode);
   }
   cw__material_hook_hold(true); /* (the G-buffer programs are not the materials' own: three.c's material hook leaves them alone) */
   t3_scene *sc = ctx->scene3d;
@@ -708,6 +733,11 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
   cw__gi_gbuf_drawn();
   g->mode = 0;
   cw__material_hook_hold(false);
+  if (states) {
+    for (int i = gc.lams.count-1; i >= 0; i--) gb_restore(gc.lams.data[i].m, states[g->mats.count+i]);
+    for (int i = g->mats.count-1; i >= 0; i--) gb_restore(g->mats.data[i], states[i]);
+    cw_free(states);
+  }
   for (int i = 0; i < g->mats.count; i++) ext_switch(g->mats.data[i], saved[i]);
   cw_free(saved);
   for (int i = 0; i < gc.lams.count; i++) ext_switch(gc.lams.data[i].m, gc.lams.data[i].ext);
