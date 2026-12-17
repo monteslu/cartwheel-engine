@@ -728,6 +728,52 @@ Inspect `firstFailure` and replay the recording inside that seed's directory.
 A recovery failure can coexist with a successful route, so check the
 per-seed report for the stalled prefixes.
 
+## Validate generated state across builds
+
+A successful route on every seed can hide a generator that always produces
+the same map. To measure the layout separately from the route, include
+`generation` in a seeded search. The Arena Game plan above uses
+
+```json
+{
+  "generation": {"fields": ["coins.xz"], "frame": 1, "minDistinct": 2}
+}
+```
+
+The planner runs two independent simulations per seed up to `frame`
+(between 1 and `start`, inclusive), without any planned movement. It compares
+the selected numeric fields or arrays at that frame exactly. Pick positions,
+tile data or a digest of generated game state. A seed number or clock alone
+cannot establish that the layout varies. The threshold applies only to the
+selected fields. For example, Arena Game deliberately gives seeds 0 and 1
+the same starting coins, so those two seeds alone fail this threshold.
+
+To enter a game through its menus, supply `setup` as an array of replay
+events strictly before `start`. Every route begins with those events.
+The reducer preserves them. Generation recordings include setup events up
+to the observation frame. Choose a frame after the level loads. A single
+scalar goal can still match during setup. Use an ordered goal if the checks
+should start only after setup.
+
+To catch a change to an existing world after a rebuild, keep the original
+search directory and run
+
+```sh
+./cw explore tests/explore/pickups.json --jobs 2 \
+  --against out/pickups/report.json --out out/rebuilt
+./cw replay out/rebuilt/seed-3/layout
+```
+
+Use the same app, ordered seeds, generation settings, setup through the
+observation frame, environment and commands. The engine checks both saved
+recordings against their hashes. A layout change, a mismatch on repeat or
+too few distinct layouts returns `GENERATION_FAILED`, even when every seed
+reaches the gameplay goal. The summary lists duplicate groups, unstable
+seeds and changed seeds. Inspect `results[].layout` in the report for field
+names and compare `layout/trace.jsonl` with `layout-repeat/trace.jsonl` in
+the seed directory. The two extra simulations count toward runs and ticks
+and leave the route search budget intact.
+
 ## Guide search around a closed door
 
 The `tiles2d` sample closes its upper doorway at room tick 300. Let the

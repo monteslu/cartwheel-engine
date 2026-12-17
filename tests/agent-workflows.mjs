@@ -75,6 +75,22 @@ function layoutStudy(name,patch,code,...flags) {
 }
 const layouts=layoutStudy('layouts',{},undefined,'--jobs','2');
 assert.equal(layouts.reached,4);
+assert.equal(layouts.generation.distinct,4);
+assert.deepEqual(layouts.generation.duplicates,[]);
+assert.deepEqual(layouts.generation.unstable,[]);
+const aliases=layoutStudy('aliases',{seeds:[0,1]},'GENERATION_FAILED','--jobs','2');
+assert.equal(aliases.reached,2);
+assert.equal(aliases.generation.distinct,1);
+assert.deepEqual(aliases.generation.duplicates,[[0,1]]);
+assert.equal(aliases.generation.passed,false);
+const gen=pickups.generation;
+for (const [index,patch] of [{frame:2},{frame:0},{fields:[]},{fields:['score','score']},
+  {minDistinct:0},{minDistinct:5},{typo:0}].entries())
+  layoutStudy('invalid-generation-'+index,{generation:{...gen,...patch}},'INVALID_PLAN');
+const layoutBaseline=out+'/layouts/report.json';
+layoutStudy('wrong-seeds',{seeds:[2,4]},'INCOMPATIBLE_BASELINE','--against',layoutBaseline);
+layoutStudy('wrong-generation',{generation:undefined},'USAGE','--against',layoutBaseline);
+run(0,'tools/cw.mjs','replay',out+'/layouts/seed-2/layout');
 assert.equal(layouts.workers,2);
 assert.deepEqual(layouts.results.map(r=>r.seed),pickups.seeds);
 assert.equal(layouts.attempts,layouts.results.reduce((n,r)=>n+r.attempts,0));
@@ -88,13 +104,18 @@ for (const r of layouts.results) {
 }
 assert.equal(inputs.size,4);
 if (process.platform==='linux') {
-  const fast=layoutStudy('layouts-fast',{},undefined,'--jobs','3','--timeline');
+  const fast=layoutStudy('layouts-fast',{},undefined,'--jobs','3','--timeline','--against',layoutBaseline);
+  assert.deepEqual(fast.generation.changed,[]);
+  assert.equal(fast.generation.baseline,layouts.binary);
   for (const [i,r] of fast.results.entries()) {
     const saved=JSON.parse(readFileSync(r.report));
     const cold=JSON.parse(readFileSync(layouts.results[i].report));
     for (const key of ['plan','binary','attempts','success']) assert.deepEqual(saved[key],cold[key]);
   }
 }
+const repeated=out+'/layouts/seed-2/layout-repeat/trace.jsonl';
+writeFileSync(repeated,readFileSync(repeated)+'\n');
+layoutStudy('bad-evidence',{},'ARTIFACT_CHANGED','--against',layoutBaseline);
 const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_SEARCH_FAILED','--jobs','3');
 assert.deepEqual(mixedLayouts.results.map(r=>r.status),['missed','reached','missed']);
 assert.equal(mixedLayouts.firstFailure.seed,5);
@@ -108,6 +129,23 @@ for (const [i,seeds] of [[],[1,1],[-1],[2**32],[null],Array.from({length:257},(_
 layoutStudy('bad-layout-seed',{seed:2},'INVALID_PLAN');
 layoutStudy('bad-layout-jobs',{},'USAGE','--jobs','33');
 layoutStudy('unseeded-jobs',{seeds:undefined},'USAGE','--jobs','2');
+// Preserve the fixed menu input, including redundant releases, when
+// reducing the planned route. The layout sample sees only earlier inputs.
+const setup=[{frame:40,buttons:['start']},{frame:43},{frame:46}];
+const setupPlan={start:90,seeds:[3],setup,goal:plan.goal,rewards:{},
+  generation:{fields:['game.state'],frame:44,minDistinct:1},actions:[{buttons:['south'],frames:20}]};
+const menuStart=layoutStudy('menu-start',{...setupPlan,app:plan.app,navigation:undefined},undefined);
+const menuDir=out+'/menu-start/seed-3/';
+assert.deepEqual(JSON.parse(readFileSync(menuDir+'layout/input.json')),setup.slice(0,2));
+const planned=JSON.parse(readFileSync(menuDir+'replay/input.json'));
+assert.deepEqual(planned.slice(0,3),setup);
+assert.equal(planned[3].frame,90);
+if (process.platform==='linux') {
+  layoutStudy('menu-fast',{...setupPlan,app:plan.app,navigation:undefined},undefined,'--timeline','--against',menuStart.report);
+  assert.deepEqual(JSON.parse(readFileSync(out+'/menu-fast/seed-3/replay/input.json')),planned);
+}
+for (const [i,setup] of [[{frame:90}],[{frame:2},{frame:1}],null,'input.json'].entries())
+  layoutStudy('bad-setup-'+i,{start:90,setup},'INVALID_PLAN');
 const nearPlan={goal:{field:'cw.tick',equals:61.5},depth:1,budget:2};
 const near=search('near',nearPlan,1);
 assert(!near.success);

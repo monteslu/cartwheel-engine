@@ -952,8 +952,8 @@ original coin layout for an absent seed, zero or one.
 
 ## Explore gameplay objectives
 
-Run `node tests/agent-workflows.mjs` after building native platformer3d
-to exercise a successful search, a forbidden state and budget exhaustion.
+Run `node tests/agent-workflows.mjs` after building native `platformer3d`,
+`tiles2d` and `arena_game` to exercise a successful search, a forbidden state and budget exhaustion.
 For broader coverage, place the four optional game repositories beside
 the engine or set `-DGAMES_ROOT=/path/to/parent`. From the engine root
 with native dependencies installed, use a fresh results directory.
@@ -985,6 +985,22 @@ retest must reproduce that failure and match both traces frame for frame.
 The two ordered goals in `cruise.json` and `jewels-combo.json`
 check sustained speed after a slow start and a score that holds for four
 frames with no illegal swaps.
+
+For an additional generated-world check, place `cartwheel-examples-4`
+beside the four repositories before configuring the campaign build.
+On Linux run
+
+```sh
+ninja -C build/campaign groundswell
+node tests/explore/groundswell.mjs out/groundswell-check
+```
+
+The test starts Groundswell through its menu and measures `game.hash`
+at frame 139. That digest includes terrain, walkers, settlements and mana.
+The planner must shape at least 40 points of land on each of four worlds.
+It compares the layout, attempts, inputs and trace hashes across fresh
+runs, checkpoint searches and gameplay modules. With revision `e30be73`
+the four worlds were distinct and reached the goal at frames 172 or 208.
 
 On Linux, append `--timeline` to the exploration command to keep a
 single-threaded worker and reuse matching prefixes during search and

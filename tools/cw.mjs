@@ -68,8 +68,8 @@ async function main() {
   check(!values.out || !['publish','new','capabilities','docs','inspect','drift','timeline','probe','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
-  check(values.offline || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
+  check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires explore generation, diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
   check(!values['by-control'] || command==='explain','--by-control requires explain','USAGE');
   check(values.trials===undefined || (command==='explain' && /^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(values.trials)),
     'Use --trials 1..64 with explain','USAGE');
@@ -96,7 +96,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
@@ -153,8 +153,9 @@ async function main() {
   if (command==='explore') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,
-      {module:values.dev,tcc:values.tcc,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
+      {module:values.dev,tcc:values.tcc,against:values.against,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
     if (summary.count!==undefined) {
+      check(summary.generation?.passed!==false,'Generated layouts failed validation','GENERATION_FAILED',summary);
       check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);
       return summary;
     }

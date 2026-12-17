@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Verify generated worlds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `cw explore`. Detect repeated layouts, inconsistent generation and changes against saved recordings. Fixed setup inputs can enter a match before search begins. Added a Groundswell integration test covering four worlds.
+
 ## v0.169.0 (2026-12-17)
 
 - [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) with `cw explore`, `seeds` and `--jobs`. Each seed gets its own input search, replay evidence and result. The Arena Game example finds coins at different spawn points.

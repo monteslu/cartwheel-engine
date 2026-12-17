@@ -3,12 +3,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
+import { generationCheck } from './generation.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
 import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -67,6 +68,11 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     rewardLoops:plan.rewardLoops?.map(r=>({...r,from:Math.max(start,r.from??1)})),
     progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
   },dirname(resolve(config)));
+  if (plan.setup!==undefined) {
+    check(Array.isArray(plan.setup) && start>1 && plan.setup.every(e=>e?.frame<start),'Use setup inputs before the first search action');
+    parsePlan({...target,input:plan.setup,frames:start-1},out);
+  }
+  const generation=generationCheck(plan,target,against);
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
   async function launch(compilation) {
@@ -89,11 +95,13 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
         const dir=resolve(out,'seed-'+seed);
         try {
           mkdirSync(dir);
-          const {seeds:_,...single}=plan;
+          const layout=await generation?.observe(dir,seed,index,context);
+          const {seeds:_,generation:spec,...single}=plan;
           const r=await runSearch({...single,seed},{...target,seed},dir,context);
           const status=r.failure?'violation':r.recovery?.required && (r.recovery.exhausted || r.recovery.incomplete)
             ?'recoveryFailed':r.success?'reached':'missed';
-          results[index]={seed,status,report:r.report,attempts:r.attempts,runs:r.runs,ticks:r.ticks,
+          results[index]={seed,status,layout,report:r.report,attempts:r.attempts,
+            runs:r.runs+(generation?2:0),ticks:r.ticks+2*(generation?.frame??0),
             frame:r.failure?.frame??r.success?.frame,recording:r.failure?.recording??r.success?.recording??
               r.partial?.recording??r.nearest?.recording};
         } catch(e) { error??=e; }
@@ -108,6 +116,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       for (const key of ['attempts','runs','ticks']) totals[key]+=r[key];
     }
     const summary={app,binary,compilation,workers,count:results.length,...totals,
+      generation:generation?.summarize(results),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
     writeFileSync(summary.report,JSON.stringify({...summary,plan,results},null,2)+'\n');
     return summary;
@@ -125,9 +134,10 @@ async function runSearch(plan,target,out,context) {
   const path=name=>resolve(out,name);
   const save=(name,value)=>writeFileSync(path(name),JSON.stringify(value,null,2)+'\n');
   let runs=0,ticks=0;
+  const setup=plan.setup??[];
   const attempts=[];
   function script(route) {
-    const input = [];
+    const input = setup.slice();
     let frame = start;
     for (const index of route) {
       const { frames, hold = frames, ...event } = actions[index];
@@ -280,13 +290,13 @@ async function runSearch(plan,target,out,context) {
       const { row } = candidate;
       let input = candidate.input.filter(e => e.frame <= row.frame);
       let trials = 0;
-      for (let i = 0; i < input.length && trials < budget; ) {
+      for (let i = setup.length; i < input.length && trials < budget; ) {
         const fewer = input.filter((_,j) => j !== i);
         const run = await play(fewer, row.frame);
         trials++;
         if (isDeepStrictEqual(run[key], row) && (key === 'failure' || (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones)))) {
           input = fewer;
-          i = 0;
+          i = setup.length;
         } else i++;
       }
       // Confirm through the regular replay driver so the saved recording can
@@ -368,7 +378,7 @@ async function runSearch(plan,target,out,context) {
       worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
         env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
       if (start>1) {
-        await branch([],start-1);
+        await branch(setup,start-1);
         reusedFrames-=start-1;
       }
     }

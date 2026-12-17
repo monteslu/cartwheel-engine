@@ -1,6 +1,7 @@
 {
   "app": "arena_game",
   "seeds": [2, 3, 4, 5],
+  "generation": {"fields": ["coins.xz"], "frame": 1, "minDistinct": 2},
   "depth": 8,
   "budget": 64,
   "navigation": {"distance": "nearest_coin_sq"},

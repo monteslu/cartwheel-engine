@@ -1,0 +1,17 @@
+{
+  "app": "groundswell",
+  "build": "build/campaign",
+  "exe": "build/campaign/project/games/groundswell/groundswell",
+  "env": {"GROUNDSWELL_STAGE": "none"},
+  "seeds": [2, 17, 42, 88],
+  "setup": [{"frame": 40, "buttons": ["south"]}, {"frame": 43}],
+  "start": 140,
+  "generation": {"fields": ["game.hash"], "frame": 139, "minDistinct": 4},
+  "goal": {"field": "game.shaped_mine", "atLeast": 40},
+  "budget": 16, "depth": 4,
+  "actions": [
+    {"buttons": ["south"], "frames": 96, "hold": 75},
+    {"buttons": ["east"], "frames": 96, "hold": 75},
+    {"buttons": ["right"], "frames": 48, "hold": 40}
+  ]
+}

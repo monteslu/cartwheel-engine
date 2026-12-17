@@ -49,9 +49,13 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   assert.equal(short.code,'GOAL_NOT_REACHED');
   assert.equal(short.nearest.distance,1);
   assert.equal(call('replay',join(short.dir,short.nearest.recording)).comparison.frames,20);
-  writeFileSync(join(cwd,'layouts.json'),JSON.stringify({...search,seeds:[9,3]}));
+  writeFileSync(join(cwd,'layouts.json'),JSON.stringify({...search,seeds:[9,3],start:8,
+    generation:{fields:['ticks'],frame:8,minDistinct:1}}));
   const layouts=call('explore','layouts.json','--jobs','2');
   assert.equal(layouts.reached,2);
+  assert.deepEqual(layouts.generation.duplicates,[[9,3]]);
+  const checkLayouts=['explore','layouts.json','--jobs','2','--against',layouts.report];
+  assert.equal(call(...checkLayouts).generation.passed,true);
   assert.deepEqual(JSON.parse(readFileSync(layouts.report)).results.map(r=>r.seed),[9,3]);
   const route=call('explore','ordered.json');
   assert.deepEqual(route.success.milestones,[8,13]);
@@ -85,6 +89,11 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
       save();
       bad = invoke(false, 'test', 'bug.json');
       assert.equal(bad.failure.frame, 8);
+      const altered=invoke(false,...checkLayouts);
+      assert.equal(altered.code,'GENERATION_FAILED');
+      assert.deepEqual(altered.generation.changed,[9,3]);
+      assert.equal(altered.reached,2);
+      assert.deepEqual(JSON.parse(readFileSync(altered.report)).results[0].layout.changed,['ticks']);
       const changed=invoke(false,...compare);
       assert.equal(changed.code,'BALANCE_REGRESSION');
       assert.equal(changed.variants[0].wins,2);

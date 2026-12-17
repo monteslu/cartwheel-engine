@@ -6,3 +6,6 @@ add_subdirectory("${GAMES_ROOT}/more-cartwheel-examples/games/tuxracer" games/tu
 add_subdirectory("${GAMES_ROOT}/even-more-cartwheel-examples/games/jewels" games/jewels)
 include("${GAMES_ROOT}/cartwheel-boardgames/games/common/boardkit/boardkit.cmake")
 add_subdirectory("${GAMES_ROOT}/cartwheel-boardgames/games/lampline" games/lampline)
+if(EXISTS "${GAMES_ROOT}/cartwheel-examples-4/games/groundswell/CMakeLists.txt")
+  add_subdirectory("${GAMES_ROOT}/cartwheel-examples-4/games/groundswell" games/groundswell)
+endif()
