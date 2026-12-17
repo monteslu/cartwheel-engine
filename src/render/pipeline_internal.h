@@ -107,6 +107,9 @@ struct cw_pipeline {
   cw_post_settings s;
   char *missing_states;    /* the states three.c's generated table lacked last frame */
   CW_ARRAY(pool_rt *) pool;
+  uint64_t target_budget, target_peak, target_reclaimed;
+  int target_evictions;
+  uint64_t msaa_last;
   CW_ARRAY(persist_rt *) persist;
   /* the scene's MSAA target (renderbuffers, resolved into the scene rt) */
   unsigned msaa_fbo, msaa_color, msaa_depth;

@@ -11,7 +11,9 @@ const originalMetrics=['draw_calls','triangles','visible','frustum_culled','occl
 
 const lightingMetrics=['clustered_lights','lights_dropped','cluster_references','cluster_peak','cluster_dropped',
   'shadow_faces','shadow_cascades'];
-export const renderMetrics=[...originalMetrics,...lightingMetrics];
+const litMetrics=[...originalMetrics,...lightingMetrics];
+const targetMetrics=['target_bytes','target_excess_bytes','target_trim_bytes'];
+export const renderMetrics=[...litMetrics,...targetMetrics];
 
 const maximum=n=>Number.isFinite(n) && n>=0;
 export function readBudget(file,frames,paired=false) {
@@ -70,16 +72,18 @@ export async function measure(dir,image,budget,baseline,inspect=[]) {
   const baseHash=baseline && createHash('sha256');
   // Older captures remain usable for their original counters. A new
   // limit always requires that counter in every compared frame.
-  let metrics=lightingMetrics.some(k=>Object.hasOwn(peaks?.metrics??{},k) || Object.hasOwn(budget,k))
-    ? renderMetrics : originalMetrics;
+  const schema=row=>targetMetrics.some(k=>Object.hasOwn(row??{},k)) ? renderMetrics :
+    lightingMetrics.some(k=>Object.hasOwn(row??{},k)) ? litMetrics : originalMetrics;
+  let metrics=schema({...peaks?.metrics,...budget});
   let complete=peaks?.rendered_frames===frames && peaks.last_frame===frames;
   function sample({frame,tick,work},reference) {
     if (!complete) return;
     // A partial peak table can still accompany a modern trace. A change
     // of counter schema halfway through is never a valid legacy recording.
-    if (metrics===originalMetrics && lightingMetrics.some(k=>Object.hasOwn(work??{},k))) {
+    const observed=schema(work);
+    if (observed.length>metrics.length) {
       if (frame!==1) { complete=false; return; }
-      metrics=renderMetrics;
+      metrics=observed;
     }
     if (work?.rendered!==true || work.frame!==frame || work.tick!==tick ||
         !metrics.every(k=>maximum(work[k])) ||

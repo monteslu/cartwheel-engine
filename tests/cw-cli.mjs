@@ -692,7 +692,16 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   save('baseline/cpu/input.json',[]);
   writeFileSync(join(ref,'gl-color.jsonl'),color.join('\n'));
   assert.equal(run(false,'budget',dir,'--against',ref).code,'INVALID_CAPTURE');
-  const legacy=color.map(line=>{
+  const lit=color.map(line=>{
+    const row=JSON.parse(line);
+    for (const field of ['target_bytes','target_excess_bytes','target_trim_bytes']) delete row.work[field];
+    return JSON.stringify(row);
+  });
+  writeFileSync(join(dir,'gl-color.jsonl'),lit.join('\n'));
+  const oldLit=await measure(dir,image,{triangles:200});
+  assert(oldLit.digest && oldLit.metrics.includes('lights_dropped') && !oldLit.metrics.includes('target_bytes'));
+  await assert.rejects(measure(dir,image,{target_bytes:100}),{code:'INCOMPLETE_REPORT'});
+  const legacy=lit.map(line=>{
     const row=JSON.parse(line);
     for(const field of ['clustered_lights','lights_dropped','cluster_references','cluster_peak',
       'cluster_dropped','shadow_faces','shadow_cascades']) delete row.work[field];

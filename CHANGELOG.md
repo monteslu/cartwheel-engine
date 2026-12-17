@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Render target budgets](docs/guides/rendering-3d.md#render-target-budgets)
+  reclaim idle attachments. Inspect the largest persistent allocation with
+  `pipeline memory` and check per-frame byte limits with `./cw budget`.
+
 - [Dynamic resolution](docs/guides/rendering-3d.md#dynamic-resolution)
   predicts GPU cost and adjusts scene size within player settings. Games
   can poll native timers or supply measurements directly.

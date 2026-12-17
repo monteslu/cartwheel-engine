@@ -27,6 +27,9 @@ for (const {work,peaks} of fail.images) {
   assert.equal(work.grid_updates,1);
   assert.equal(work.grid_deferred,1);
   assert.equal(work.tick,8);
+  assert.ok(work.target_bytes>0);
+  assert.equal(work.target_excess_bytes,0);
+  assert.equal(work.target_trim_bytes,0);
   assert(work.draw_calls>0 && work.triangles>0);
   assert.deepEqual(peaks.metrics.grid_deferred,{value:1,frame:8,tick:8});
 }
@@ -36,6 +39,13 @@ function offline(budget,...options) {
   const result=JSON.parse(r.stdout);
   assert.equal(r.status,result.ok?0:1);
   return result;
+}
+const memory=offline({target_bytes:1});
+assert.equal(memory.code,'RENDER_BUDGET');
+for (const v of memory.violations) {
+  assert.equal(v.over,8);
+  assert.equal(v.first.frame,1);
+  assert.equal(v.value,fail.images.find(i=>i.backend===v.backend).peaks.metrics.target_bytes.value);
 }
 assert.deepEqual(fail.violationFrames,[1]);
 assert.deepEqual(fail.samples,[{frame:1,path:'frame-1'}]);
@@ -88,14 +98,18 @@ assert.equal(capture('invalid',{grid_update:0}).code,'INVALID_LIMITS');
 for (const gpu of ['gl','webgpu']) {
   const file=dir+'/'+gpu+'.jsonl';
   const r=spawnSync(process.execPath,['tools/run-cart.mjs','--host','native','--gpu',gpu,
-    '--app','procedural_lod','--frames','8','--end-cmds','perf render 7;perf slow 1;perf peaks;perf render;perf',
+    '--app','procedural_lod','--frames','8','--end-cmds','perf render 7;perf slow 1;perf peaks;perf render;perf;pipeline memory',
     '--end-out',file],{encoding:'utf8',env:{...process.env,PL_CHUNKS:'1',PL_BUDGET:'4',PL_RIM:'1'}});
   assert.equal(r.status,0,r.stderr);
-  const [previous,slow,peaks,last,current]=readFileSync(file,'utf8').trim().split('\n').map(JSON.parse);
+  const [previous,slow,peaks,last,current,targets]=readFileSync(file,'utf8').trim().split('\n').map(JSON.parse);
   console.log(gpu,previous,peaks.metrics.lod_peak_px);
   assert.deepEqual(previous,slow.slowest.work);
   assert.equal(previous.frame,7);
   assert.equal(last.frame,8);
+  assert.equal(targets.total, last.target_bytes);
+  assert.equal(targets.pooled+targets.persistent+targets.warm+targets.msaa, targets.total);
+  assert.equal(targets.over_budget,false);
+  assert.ok(targets.largest_key && targets.largest_bytes>0);
   assert.equal(last.triangles,current.triangles);
   assert.equal(last.draw_calls,current.draw_calls);
   const lod=peaks.metrics.lod_peak_px;

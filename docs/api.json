@@ -10842,6 +10842,18 @@
      "inline": false
     },
     {
+     "name": "cw_pipeline_target_budget",
+     "signature": "void cw_pipeline_target_budget(cw_pipeline *p, uint64_t bytes)",
+     "doc": "Soft ceiling in bytes. Zero disables budget trimming. After all views,\nevict idle scratch targets oldest first. Current-frame targets, named\nhistories and pinned prewarm allocations survive even above budget.",
+     "inline": false
+    },
+    {
+     "name": "cw_pipeline_target_memory",
+     "signature": "cw_target_memory cw_pipeline_target_memory(const cw_pipeline *p)",
+     "doc": "Read the current estimate without querying the driver.",
+     "inline": false
+    },
+    {
      "name": "cw_pass_rt",
      "signature": "const cw_rt *cw_pass_rt(cw_pass_ctx *ctx, int w, int h, cw_rt_format f, bool with_depth)",
      "doc": "A pooled target, the caller's until the end of the frame. Same size and\nformat targets are reused across frames, so this costs no allocation in a\nsteady state. with_depth adds a DEPTH_COMPONENT24 texture.",
@@ -11111,6 +11123,11 @@
      "name": "cw_view",
      "doc": "",
      "decl": "typedef struct cw_view {\n  cw_node camera;\n  float x, y, w, h;\n} cw_view;"
+    },
+    {
+     "name": "cw_target_memory",
+     "doc": "Estimated attachment storage owned by one pipeline, in bytes. Color\nand depth only, excluding driver padding, the output, scene assets and\nstandalone targets. Peak is sampled before trimming at frame end.",
+     "decl": "typedef struct cw_target_memory {\n  uint64_t budget, total, peak, pooled, persistent, msaa, warm;\n  uint64_t reclaimed; /* cumulative bytes trimmed under budget pressure */\n  int evictions;\n  const char *largest_key; /* largest persistent target, NULL if none */\n  uint64_t largest_bytes;\n} cw_target_memory;"
     },
     {
      "name": "cw_pass_blend",

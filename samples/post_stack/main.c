@@ -120,7 +120,13 @@ static void apply_props(const char *props) {
   }
 }
 
+static double target_total, target_reclaimed, target_peak, target_persistent, target_msaa;
 static void init(void *u) {
+  cw_debug_f64("post.target_bytes", &target_total);
+  cw_debug_f64("post.target_reclaimed", &target_reclaimed);
+  cw_debug_f64("post.target_peak", &target_peak);
+  cw_debug_f64("post.target_persistent", &target_persistent);
+  cw_debug_f64("post.target_msaa", &target_msaa);
   (void)u;
   cw_debug_i32("post.seg", &seg_index);
   cw_debug_i32("post.passes", &passes_mask);
@@ -140,6 +146,14 @@ static void update(void *u, double dt) {
   (void)u;
   (void)dt;
   frame_no++;
+  cw_pipeline *pipe = cw_pipeline_of(cw_scene_app_tree());
+  if (frame_no == 2 && cw_test_env("POST_TRIM")) cw_pipeline_target_budget(pipe, 1);
+  cw_target_memory mem = cw_pipeline_target_memory(pipe);
+  target_total = (double)mem.total;
+  target_peak = (double)mem.peak;
+  target_reclaimed = (double)mem.reclaimed;
+  target_persistent = (double)mem.persistent;
+  target_msaa = (double)mem.msaa;
   if (cw_test_env("POST_DYNAMIC")) {
     /* Drive the real timer reads against a deliberately tiny budget. */
     if (frame_no == 2) cw_quality_dynamic_resolution(0.01f, CW_GFX_RES_75);

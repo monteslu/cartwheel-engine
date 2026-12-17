@@ -61,12 +61,12 @@ static struct {
  * The timing ring closes one frame later. Peaks also cover the final render
  * and survive ring eviction in long replays. */
 enum { CALLS, TRIS, VISIBLE, FRUSTUM, OCCLUSION, CAPTURES, UPDATES, DEFERRED, LOD,
-       CLUSTERED, LIGHT_DROPS, LIGHT_REFS, CELL_MAX, CELL_DROPS, ATLAS_FACES, CASCADES, METRICS };
+       CLUSTERED, LIGHT_DROPS, LIGHT_REFS, CELL_MAX, CELL_DROPS, ATLAS_FACES, CASCADES, TARGET_BYTES, TARGET_EXCESS, TARGET_TRIM, METRICS };
 static const char *const metrics[METRICS] = {
   "draw_calls", "triangles", "visible", "frustum_culled", "occlusion_culled",
   "reflection_captures", "grid_updates", "grid_deferred", "lod_peak_px",
   "clustered_lights", "lights_dropped", "cluster_references", "cluster_peak", "cluster_dropped",
-  "shadow_faces", "shadow_cascades"
+  "shadow_faces", "shadow_cascades", "target_bytes", "target_excess_bytes", "target_trim_bytes"
 };
 typedef struct {
   unsigned long long frame, tick, mesh;
@@ -77,6 +77,14 @@ typedef struct {
 
 static render_work live, history[RING], peaks[METRICS];
 static unsigned long long rendered_frames, last_frame;
+
+/* A backdrop or subviewport can submit the same pipeline more than
+ * once. Report the largest resident set and overage, and sum evictions. */
+void cw__perf_targets(double bytes, double excess, double reclaimed) {
+  if (bytes > live.values[TARGET_BYTES]) live.values[TARGET_BYTES] = bytes;
+  if (excess > live.values[TARGET_EXCESS]) live.values[TARGET_EXCESS] = excess;
+  live.values[TARGET_TRIM] += reclaimed;
+}
 
 void cw__perf_draw(unsigned calls, unsigned triangles) {
   live.values[CALLS] += calls;

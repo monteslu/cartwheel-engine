@@ -1427,6 +1427,13 @@ of atlas faces and cascaded sun maps. Older traces can still be checked
 against the counters they recorded. Rebuild and capture again to use
 new counters.
 
+For [render target budgets](rendering-3d.md#render-target-budgets),
+`{"target_bytes":134217728,"target_excess_bytes":0}` checks that each
+pipeline retains at most 128 MiB in attachments after trimming and fits
+its own configured ceiling. `target_trim_bytes` counts bytes evicted
+under pressure across pipelines per frame. Frequent evictions suggest
+that effects keep rebuilding scratch images.
+
 ### Recheck a capture offline
 
 Run `./cw budget out/room --limits limits.json` on a saved capture.

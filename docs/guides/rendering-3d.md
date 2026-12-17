@@ -136,6 +136,36 @@ The header's comment walks through an EFFECTS pass that samples depth, and lists
 
 Every pass can be timed on the GPU where the host has timer queries (natively; carts never use them). The timers are off until asked for, because reading them back costs the CPU every frame: `CW_GPU_TIMERS=1` turns them on from the start, and the debug command `pipeline`, which lists the passes, whether they ran and their GPU ms, turns them on from its first call. `cw_pipeline_pass_stats` gives the same in code (`gpu_ms` -1 while the timers are off).
 
+### Render target budgets
+
+Set a soft ceiling for the pipeline of a scene. This is useful for
+reclaiming scratch images after changing resolution or switching effects.
+
+```c
+cw_pipeline *p = cw_pipeline_of(tree);
+cw_pipeline_target_budget(p, 128ull * 1024 * 1024);
+cw_target_memory m = cw_pipeline_target_memory(p);
+```
+
+After all views finish, pressure retires idle pooled images and unused
+multisample attachments in order of last use. Named histories, pinned
+prewarm resources and images used this frame survive. A budget of zero
+keeps normal cache behavior. If the necessary attachments exceed the
+limit, the frame still renders. Reduce the scene resolution or the cost
+of the effects in use.
+
+Ask the debug channel for `pipeline memory` to read `total`, `peak`,
+`budget`, `over_budget`, `pooled`, `persistent`, `msaa`, `warm`,
+`largest_key`, `largest_bytes`, `evictions` and `reclaimed`. The peak
+samples storage before trimming. The largest key identifies a persistent
+target. Reclaimed bytes accumulate across frames and may count a target
+again if an effect recreates it.
+
+These are estimates from dimensions, color format, four bytes per depth
+sample and sample count. They exclude standalone targets, output buffers,
+mesh and texture assets, driver overhead and delayed frees. See
+[replay budgets](playtesting.md#recheck-a-capture-offline) for frame limits.
+
 ### Split screen in one pass
 
 Split screen with a shared post chain (`cw_pipeline_set_views_shared_post`) draws its views into one target in one pass: the scene is one three.c render through an array camera (each view culled and sorted by its own camera, one render pass, the frame's uploads once), and every pass that draws a view's part of the picture runs once per view inside its rectangle. The picture is the one each view drawn on its own gives (the `views-array` gate holds them within 0.3% of their pixels on GL and WebGPU, at two and four views, at Very Low and with volumetric fog). It is on by default; `cw_pipeline_set_views_array(p, false)` (or the debug request `pipeline views_array 0`) draws each view on its own, and `cw_pipeline_views_array_used` (or the `pipeline` request's `views_array` and `views_array_why`) says what the last frame did.

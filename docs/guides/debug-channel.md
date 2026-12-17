@@ -165,6 +165,11 @@ Reset also clears the history. Counts add across views and trees.
   `cluster_peak` is the largest retained count in any cell across views.
 - `shadow_faces` counts local light atlas faces redrawn.
   `shadow_cascades` counts cascaded sun maps redrawn.
+- `target_bytes` and `target_excess_bytes` report the largest single
+  pipeline attachment total and largest remaining budget overage after
+  trimming. `target_trim_bytes` sums budget evictions in bytes this frame.
+  [`pipeline memory`](rendering-3d.md#render-target-budgets) breaks down
+  the current tree's usage.
 
 For a fixed-frame native run with `CW_STATE_TRACE` and `CW_TRACE_FIELDS`,
 set `CW_TRACE_RENDER=1` to include a `work` object beside each record's

@@ -135,6 +135,20 @@ static void test_persistent(void) {
   CHECK(b == a && !fresh);
   const cw_rt *c = cw_pipeline_rt_persistent(p, "test.hist", 16, 8, CW_RT_RGBA16F, &fresh);
   CHECK(c && fresh && c->w == 16);
+  cw_pass_ctx ctx = { .pipeline = p };
+  const cw_rt *scratch = cw_pass_rt(&ctx, 8, 4, CW_RT_RGBA8, true);
+  CHECK(scratch != NULL);
+  cw_target_memory m = cw_pipeline_target_memory(p);
+  CHECK(m.pooled == 8*4*8 && m.persistent == 16*8*8 && m.total == 1280);
+  CHECK(m.largest_bytes == 1024 && m.largest_key && !strcmp(m.largest_key, "test.hist"));
+  cw_pipeline_target_budget(p, 1);
+  cw_pipeline_render(t, 32, 32, 0);
+  m = cw_pipeline_target_memory(p);
+  CHECK(m.peak == 1280 && m.evictions == 0);
+  cw_pipeline_render(t, 32, 32, 0);
+  m = cw_pipeline_target_memory(p);
+  CHECK(m.peak == 1280 && m.total == 1024 && m.reclaimed == 256 && m.evictions == 1);
+  CHECK(cw_pipeline_rt_persistent(p, "test.hist", 16, 8, CW_RT_RGBA16F, &fresh) == c && !fresh);
   CHECK(cw_pipeline_caps_get()->float_render);
   cw_tree_free(t);
 }

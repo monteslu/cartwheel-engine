@@ -738,6 +738,23 @@ cw_rt *cw_rt_new(int w, int h, cw_rt_format f, bool with_depth);
 /* Free a target from cw_rt_new (NULL is fine); not one from the pool. */
 void cw_rt_free(cw_rt *rt);
 
+/* Estimated attachment storage owned by one pipeline, in bytes. Color
+ * and depth only, excluding driver padding, the output, scene assets and
+ * standalone targets. Peak is sampled before trimming at frame end. */
+typedef struct cw_target_memory {
+  uint64_t budget, total, peak, pooled, persistent, msaa, warm;
+  uint64_t reclaimed; /* cumulative bytes trimmed under budget pressure */
+  int evictions;
+  const char *largest_key; /* largest persistent target, NULL if none */
+  uint64_t largest_bytes;
+} cw_target_memory;
+/* Soft ceiling in bytes. Zero disables budget trimming. After all views,
+ * evict idle scratch targets oldest first. Current-frame targets, named
+ * histories and pinned prewarm allocations survive even above budget. */
+void cw_pipeline_target_budget(cw_pipeline *p, uint64_t bytes);
+/* Read the current estimate without querying the driver. */
+cw_target_memory cw_pipeline_target_memory(const cw_pipeline *p);
+
 /* A pooled target, the caller's until the end of the frame. Same size and
  * format targets are reused across frames, so this costs no allocation in a
  * steady state. with_depth adds a DEPTH_COMPONENT24 texture. */

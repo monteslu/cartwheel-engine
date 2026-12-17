@@ -20,6 +20,7 @@
 #include "scene/render3d_internal.h"
 #include "lighting_internal.h"
 #include "view_mask.h"
+#include "debug/perf_internal.h"
 
 #ifdef T3_MISSING_HOOK
 /* A draw whose program state no table has (three.c skips it): say which node, mesh and material it is, once per
@@ -216,6 +217,18 @@ static void pass_free(pass_rec *r) {
   cw_free(r);
 }
 
+static void release_msaa(cw_pipeline *p) {
+  if (p->msaa_rt.fbo) cw__rt_destroy(&p->msaa_rt);
+  if (p->msaa_fbo) {
+    glDeleteFramebuffers(1, &p->msaa_fbo);
+    glDeleteRenderbuffers(1, &p->msaa_color);
+    glDeleteRenderbuffers(1, &p->msaa_depth);
+    cw__rt_gl_generation++; /* (a name that may come back for other storage) */
+  }
+  p->msaa_fbo = p->msaa_color = p->msaa_depth = 0;
+  p->msaa_samples = p->msaa_gl_samples = 0;
+}
+
 static void pipeline_free(void *ptr) {
   cw_pipeline *p = ptr;
   for (int i = 0; i < p->passes.count; i++) pass_free(p->passes.data[i]);
@@ -232,16 +245,10 @@ static void pipeline_free(void *ptr) {
     cw_free(p->persist.data[i]);
   }
   cw_array_free(&p->persist);
-  if (p->msaa_rt.fbo) cw__rt_destroy(&p->msaa_rt);
+  release_msaa(p);
   cw__rt_destroy(&p->warm_m), cw__rt_destroy(&p->warm_c);
   if (p->arr_cam) t3_release(p->arr_cam);
   cw__pw_forget(p);
-  if (p->msaa_fbo) {
-    glDeleteFramebuffers(1, &p->msaa_fbo);
-    glDeleteRenderbuffers(1, &p->msaa_color);
-    glDeleteRenderbuffers(1, &p->msaa_depth);
-    cw__rt_gl_generation++; /* (a name that may come back for other storage) */
-  }
   cw_array_free(&p->stats);
   cw_free(p->missing_states);
   free(p->sg_glsl), free(p->sg_wgsl);
@@ -338,13 +345,99 @@ static void cmd_pipeline_test(int argc, const char **argv, cw_reply *r) {
   } else cw_reply_error(r, "usage: pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1 | triangle_cull -1|0|<n>");
 }
 
+static uint64_t attachment_bytes(int w, int h, cw_rt_format f, bool depth) {
+  unsigned bpp = f == CW_RT_RGBA16F ? 8 : f == CW_RT_R16F || f == CW__RT_RG8 ? 2 : f == CW_RT_R8 ? 1 : 4;
+  return (uint64_t)w * h * (bpp + (depth ? 4 : 0));
+}
+
+static uint64_t target_bytes(const cw_rt *rt) {
+  return rt->fbo ? attachment_bytes(rt->w, rt->h, rt->format, rt->depth_tex != 0) : 0;
+}
+
+void cw_pipeline_target_budget(cw_pipeline *p, uint64_t bytes) {
+  if (p) p->target_budget = bytes;
+}
+
+cw_target_memory cw_pipeline_target_memory(const cw_pipeline *p) {
+  cw_target_memory m = {0};
+  if (!p) return m;
+  m.budget = p->target_budget;
+  m.peak = p->target_peak;
+  m.evictions = p->target_evictions;
+  m.reclaimed = p->target_reclaimed;
+  for (int i = 0; i < p->pool.count; i++) m.pooled += target_bytes(&p->pool.data[i]->rt);
+  for (int i = 0; i < p->persist.count; i++) {
+    const persist_rt *e = p->persist.data[i];
+    uint64_t size = target_bytes(&e->rt);
+    m.persistent += size;
+    if (size > m.largest_bytes) {
+      m.largest_bytes = size;
+      m.largest_key = e->key;
+    }
+  }
+  if (p->msaa_fbo)
+    m.msaa = attachment_bytes(p->msaa_w, p->msaa_h, p->msaa_format, true) * CW_MAX(p->msaa_gl_samples, p->msaa_samples);
+  m.msaa += 4 * target_bytes(&p->msaa_rt);
+  m.warm = target_bytes(&p->warm_c) + 4 * target_bytes(&p->warm_m);
+  m.total = m.pooled + m.persistent + m.msaa + m.warm;
+  return m;
+}
+
+/* Frame end, after every split-screen view and offscreen submission. */
+static void target_trim(cw_pipeline *p) {
+  cw_target_memory mem = cw_pipeline_target_memory(p);
+  uint64_t total = mem.total;
+  p->target_peak = CW_MAX(p->target_peak, total);
+  while (p->target_budget && total > p->target_budget) {
+    int pick = -1;
+    for (int i = 0; i < p->pool.count; i++) {
+      pool_rt *e = p->pool.data[i];
+      if (e->used || e->last_frame >= p->frame || (e->keep && p->post_warm_have)) continue;
+      if (pick < 0 || e->last_frame < p->pool.data[pick]->last_frame) pick = i;
+    }
+    if (mem.msaa && p->msaa_last < p->frame && (pick < 0 || p->msaa_last < p->pool.data[pick]->last_frame)) {
+      release_msaa(p);
+      total -= mem.msaa;
+      p->target_reclaimed += mem.msaa;
+      p->target_evictions++;
+      mem.msaa = 0;
+      continue;
+    }
+    if (pick < 0) break;
+    pool_rt *e = p->pool.data[pick];
+    uint64_t size = target_bytes(&e->rt);
+    total -= size;
+    p->target_reclaimed += size;
+    p->target_evictions++;
+    cw__rt_destroy(&e->rt);
+    cw_free(e);
+    cw_array_remove_swap(&p->pool, pick);
+  }
+  uint64_t excess = mem.budget && total > mem.budget ? total - mem.budget : 0;
+  cw__perf_targets((double)total, (double)excess, (double)(mem.total - total));
+}
+
 static int32_t views_submits_dbg;
 static void cmd_pipeline(int argc, const char **argv, cw_reply *r) {
-  gpu_timing = 1;
+  bool memory = argc == 2 && !strcmp(argv[1], "memory");
+  if (!memory) gpu_timing = 1;
   cw_tree *t = cw_current_tree();
   cw_pipeline *p = t ? cw_tree_slot(t, "pipeline") : NULL;
   if (!p) {
     cw_reply_error(r, "no pipeline on the current tree (it is made on the first 3D frame)");
+    return;
+  }
+  if (memory) {
+    cw_target_memory m = cw_pipeline_target_memory(p);
+    cw_reply_printf(r, "{\"budget\":%llu,\"total\":%llu,\"peak\":%llu,\"pooled\":%llu,\"persistent\":%llu,\"msaa\":%llu,"
+                    "\"warm\":%llu,\"reclaimed\":%llu,\"evictions\":%d,\"over_budget\":%s,\"largest_bytes\":%llu,\"largest_key\":",
+                    (unsigned long long)m.budget, (unsigned long long)m.total, (unsigned long long)m.peak,
+                    (unsigned long long)m.pooled, (unsigned long long)m.persistent, (unsigned long long)m.msaa,
+                    (unsigned long long)m.warm, (unsigned long long)m.reclaimed, m.evictions,
+                    m.budget && m.total > m.budget ? "true" : "false", (unsigned long long)m.largest_bytes);
+    if (m.largest_key) cw_reply_str(r, m.largest_key);
+    else cw_reply_raw(r, "null");
+    cw_reply_raw(r, "}");
     return;
   }
   /* pipeline views_array 0|1: split screen in one pass or view by view (cw_pipeline_set_views_array; A/B timing) */
@@ -416,7 +509,7 @@ cw_pipeline *cw_pipeline_of(cw_tree *t) {
   if (!cmd_done) {
     cmd_done = true;
     cw_debug_i32("cw.views_submits", &views_submits_dbg); /* the last frame's one-pass views sent to the GPU one by one (WebGPU: submitted, GL: flushed; 0: none) */
-    cw_debug_command("pipeline", "pipeline [views_array 0|1] [views_submit 0|1] [shared_post 0|1]: render passes (phase, ran, GPU ms), HDR format, timer support, missing three.c states; views_array sets split screen in one pass on or off first, views_submit its views sent to the GPU one by one or together, shared_post one post chain over the views or one a view", cmd_pipeline);
+    cw_debug_command("pipeline", "pipeline memory: attachment bytes and budget; pipeline [views_array 0|1] [views_submit 0|1] [shared_post 0|1]: render passes (phase, ran, GPU ms), HDR format, timer support, missing three.c states; views_array sets split screen in one pass on or off first, views_submit its views sent to the GPU one by one or together, shared_post one post chain over the views or one a view", cmd_pipeline);
     cw_debug_command("pipeline_test", "pipeline_test gl_msaa_on_webgpu | views_stall <ms> | prepass -1|0|1: test controls: puts back a GL call on WebGPU runs that the dual-cart check must catch; a one-pass split screen slowed by ms a view; the depth prepass forced off or on (-1: as the settings say)",
                      cmd_pipeline_test);
   }
@@ -973,11 +1066,7 @@ static unsigned msaa_fbo(cw_pipeline *p, int w, int h, cw_rt_format f, int sampl
   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
     cw_error("render pipeline: %dx MSAA on a %s target is not supported here; the scene renders without MSAA",
              samples, f == CW_RT_RGBA16F ? "RGBA16F" : f == CW__RT_RG11B10F ? "R11G11B10F" : "RGBA8");
-    glDeleteFramebuffers(1, &p->msaa_fbo);
-    glDeleteRenderbuffers(1, &p->msaa_color);
-    glDeleteRenderbuffers(1, &p->msaa_depth);
-    cw__rt_gl_generation++; /* (a name that may come back for other storage) */
-    p->msaa_fbo = 0;
+    release_msaa(p);
     p->msaa_failed = (int)f + 1;
     return 0;
   }
@@ -1103,6 +1192,7 @@ void cw__pipeline_gpu_time(cw_pipeline *p, const char *name, float ms) {
 /* the frame's stats, once its last run is done (passes read the previous
  * frame's during a frame) */
 static void frame_stats(cw_pipeline *p) {
+  target_trim(p);
   cw__lighting_frame_end(p->tree);
   static bool field;
   static int32_t resolves;
@@ -2096,6 +2186,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   /* foliage (cartwheel/foliage.h): smooth cut-out edges by coverage when the scene pass is multisampled, hashed
    * otherwise; the hashed noise moves every frame under TAA */
   cw__foliage_frame(scene_draw && scene_draw != scene, taa, p->frame);
+  if (scene_draw != scene) p->msaa_last = p->frame;
   p->scene_rt = scene, p->scene_draw_rt = scene_draw;
   p->prepass_ran = false;
   /* WebGPU MSAA: every render pass into the multisampled scene resolves its colour at its end. When the viewmodel
