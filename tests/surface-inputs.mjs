@@ -62,6 +62,18 @@ for (const host of hosts) {
     const c = colours(r);
     say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
     pics[gpu] = r.img;
+    const layers = [0, 1, 2, 3].map(i => run(host, gpu, 'layer' + i, { SI_LAYER: String(i) }));
+    for (const [i, layer] of layers.entries()) {
+      if (layer.err) { say(false, host + ' ' + gpu + ' layer ' + i + ': ' + layer.err); continue; }
+      const { L, R } = colours(layer);
+      const clean = layer.st['si.skipped'] === 0 && !(layer.st['cw.gpu.errors'] ?? 0);
+      const left = L[2] > L[0] + 40;
+      const right = i === 0 ? R[2] > R[0] + 40 : i !== 2 ? R[0] > R[2] + 40 :
+        layers[1].img && R[0] > R[2] + 25 && R[0] < at(layers[1].img, 0.64, 0.62)[0] - 40;
+      say(clean && left && right, `${host} ${gpu} layer ${i}: left ${L}, right ${R}, clean ${clean}`);
+    }
+    if (layers[1].img && layers[3].img)
+      say(diffImages(layers[1].img, layers[3].img).gt16 === 0, `${host} ${gpu} missing detail leaves the coat unchanged`);
     for (const [tag, env, what] of [['camera', { SI_CAMERA_X: '-2' }, 'the camera on -x (green)'], ['attr', { SI_ATTR: 'warmth' }, "no 'heat' attribute (skipped)"]]) {
       const x = run(host, gpu, tag, env);
       if (x.err) { say(false, `${host} ${gpu} control ${tag}: run failed: ${x.err}`); continue; }

@@ -16254,6 +16254,12 @@
      "inline": false
     },
     {
+     "name": "cw__shading_part_everywhere_own",
+     "signature": "void cw__shading_part_everywhere_own(const char *name, t3_extension_fill fill, void *user, bool batching)",
+     "doc": "",
+     "inline": false
+    },
+    {
      "name": "cw__shading_part_traits_own",
      "signature": "void cw__shading_part_traits_own(const char *name, unsigned traits)",
      "doc": "",

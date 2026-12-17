@@ -3,3 +3,4 @@
 # surveyed (tools/programs.mjs): 1 state(s) the runs drew
 lambert+vcol+lmap+l0001+xheatmix
 lambert+vcol+lmap+c1lmap+l0001+xheatmix
+standard+l1001+xcwlayers

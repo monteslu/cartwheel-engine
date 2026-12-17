@@ -183,7 +183,7 @@ static void reinstall(t3_renderer *r, const char *name) {
  * probe light) is taken by each. */
 static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] = {
   { "cluster", "render", true }, { "clusteries", "render", true }, { "clusterns", "render", true }, { "csm", "render", true }, { "plain", "render", true },
-  { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
+  { "cwlayers", "materials" }, { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
   { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
@@ -333,12 +333,15 @@ unsigned cw_shading_part_traits_of(const char *name) {
 
 void cw_shading_part_everywhere(const char *name, t3_extension_fill fill, void *user, bool batching) {
   if (collides("cw_shading_part_everywhere", name)) return;
+  cw__shading_part_everywhere_own(name, fill, user, batching);
+}
+void cw__shading_part_everywhere_own(const char *name, t3_extension_fill fill, void *user, bool batching) {
   if (!part_name_ok("cw_shading_part_everywhere", name)) return;
   global_part *g = global_of(name, true);
   g->fill = fill, g->user = user, g->batching = batching, g->everywhere = fill != NULL;
   for (int i = 0; i < nR; i++) {
-    cw_shading_part(R[i], name, fill, user);
-    cw_shading_part_batching(R[i], name, batching);
+    cw__shading_part_own(R[i], name, fill, user);
+    cw__shading_part_batching_own(R[i], name, batching);
   }
 }
 
@@ -355,8 +358,8 @@ void cw__shading_renderer_init(t3_renderer *r) {
   R[nR++] = r;
   for (int i = 0; i < nG; i++)
     if (G[i].everywhere) {
-      cw_shading_part(r, G[i].name, G[i].fill, G[i].user);
-      cw_shading_part_batching(r, G[i].name, G[i].batching);
+      cw__shading_part_own(r, G[i].name, G[i].fill, G[i].user);
+      cw__shading_part_batching_own(r, G[i].name, G[i].batching);
     }
 }
 

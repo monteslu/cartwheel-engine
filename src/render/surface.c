@@ -154,12 +154,12 @@ static bool ident_ok(const char *s, bool lower_only, size_t max) {
 static void node_type_make(surface *s, const char *type_name);
 
 bool cw__shading_name_collides(const char *fn, const char *name); /* src/render/shading.c */
-bool cw_surface_register(const cw_surface_desc *d) {
+static bool register_surface(const cw_surface_desc *d, bool builtin) {
   if (!d || !ident_ok(d->name, true, NAME_MAX_ - 1)) {
     cw_error("cw_surface_register: '%s' is not a surface name ([a-z0-9], at most %d characters)", d && d->name ? d->name : "(null)", NAME_MAX_ - 1);
     return false;
   }
-  if (cw__shading_name_collides("cw_surface_register", d->name)) return false; /* a part name the engine owns: refused, loudly */
+  if (!builtin && cw__shading_name_collides("cw_surface_register", d->name)) return false; /* a part name the engine owns: refused, loudly */
   if (d->param_count < 0 || d->param_count > MAX_PARAMS || (d->param_count && !d->params)) {
     cw_error("cw_surface_register: surface %s: %d parameters (at most %d)", d->name, d->param_count, MAX_PARAMS);
     return false;
@@ -238,12 +238,27 @@ bool cw_surface_register(const cw_surface_desc *d) {
     }
     S[nS++] = s;
   }
-  cw_shading_part_traits(s->name, CW_PART_SURFACE | (s->moves ? CW_PART_MOVES_VERTICES : 0));
+  cw__shading_part_traits_own(s->name, CW_PART_SURFACE | (s->moves ? CW_PART_MOVES_VERTICES : 0));
   /* a batch shares its material, and the one value of the object (the inverse world matrix) is not in an
    * instanced program: meshes with a surface may be auto-instanced */
-  cw_shading_part_everywhere(s->name, fill, s, true);
+  cw__shading_part_everywhere_own(s->name, fill, s, true);
   if (fresh && d->node_type && *d->node_type) node_type_make(s, d->node_type);
   return true;
+}
+
+bool cw_surface_register(const cw_surface_desc *d) { return register_surface(d, false); }
+
+void cw__register_layered_surface(void);
+void cw__register_layered_surface(void) {
+  static const cw_surface_param params[] = {
+    { "amount", CW_SURFACE_FLOAT }, { "tint", CW_SURFACE_COLOR, .value = { 1, 1, 1, 1 } },
+    { "rough", CW_SURFACE_FLOAT, .value = { 0.6f } }, { "metal", CW_SURFACE_FLOAT },
+    { "scale", CW_SURFACE_VEC2, .value = { 1, 1 } }, { "detailScale", CW_SURFACE_VEC2, .value = { 1, 1 } },
+    { "strength", CW_SURFACE_FLOAT }, { "albedo", CW_SURFACE_TEXTURE },
+    { "mask", CW_SURFACE_TEXTURE }, { "detail", CW_SURFACE_TEXTURE }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwlayers", .params = params,
+    .param_count = sizeof params / sizeof params[0], .node_type = "LayeredSurface3D" }, true);
 }
 
 bool cw_surface_known(const char *name) { return find_surface(name) != NULL; }
@@ -603,7 +618,17 @@ static void node_type_make(surface *s, const char *type_name) {
   cw_scene_register_builtin_types(); /* (a game registers its surfaces in cw_main, before the runner has: "Node" must exist) */
   cw_node_type *t = cw_calloc(1, sizeof *t, CW_MEM_RENDER);
   char doc[160];
-  snprintf(doc, sizeof doc, "The game's '%s' surface on its parent's meshes (cartwheel/surface.h); the properties are its parameters.", s->name);
+  if (!strcmp(s->name, "cwlayers")) {
+    static const char *const descriptions[] = {
+      "Coat weight multiplied by mask red. Zero preserves the base finish.",
+      "Linear RGB multiplier for the coat albedo.", "Coat roughness multiplied by mask green.",
+      "Coat metalness multiplied by mask blue.", "Coat UV scale.", "Tangent detail UV scale.",
+      "Detail normal strength. Zero keeps the base normal.", "Coat color texture (sRGB).",
+      "Linear RGB texture for coverage, roughness and metalness.", "Linear tangent normal map (RG, positive Z)."
+    };
+    for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
+    snprintf(doc, sizeof doc, "Blends a masked coat and tangent detail normals over the parent meshes' materials.");
+  } else snprintf(doc, sizeof doc, "The game's '%s' surface on its parent's meshes (cartwheel/surface.h); the properties are its parameters.", s->name);
   *t = (cw_node_type){ .name = cw_intern(type_name), .parent = "Node", .data_size = sizeof(snode) + (size_t)s->np * 16, .props = props,
                        .doc = cw_intern(doc), .init = snode_init, .destroy = snode_destroy, .exit_tree = snode_exit,
                        .pre_render = snode_pre_render };

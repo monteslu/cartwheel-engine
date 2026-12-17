@@ -12492,6 +12492,114 @@
    ]
   },
   {
+   "name": "LayeredSurface3D",
+   "parent": "Node",
+   "doc": "Blends a masked coat and tangent detail normals over the parent meshes' materials.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "amount",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Coat weight multiplied by mask red. Zero preserves the base finish."
+    },
+    {
+     "name": "tint",
+     "type": "color",
+     "default": "color(1, 1, 1, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RGB multiplier for the coat albedo."
+    },
+    {
+     "name": "rough",
+     "type": "float",
+     "default": "0.6",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Coat roughness multiplied by mask green."
+    },
+    {
+     "name": "metal",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Coat metalness multiplied by mask blue."
+    },
+    {
+     "name": "scale",
+     "type": "vec2",
+     "default": "vec2(1, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Coat UV scale."
+    },
+    {
+     "name": "detailScale",
+     "type": "vec2",
+     "default": "vec2(1, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Tangent detail UV scale."
+    },
+    {
+     "name": "strength",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Detail normal strength. Zero keeps the base normal."
+    },
+    {
+     "name": "albedo",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Coat color texture (sRGB)."
+    },
+    {
+     "name": "mask",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RGB texture for coverage, roughness and metalness."
+    },
+    {
+     "name": "detail",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear tangent normal map (RG, positive Z)."
+    }
+   ]
+  },
+  {
    "name": "Trigger",
    "parent": "Node",
    "doc": "A data-driven rule: when `source` emits `signal`, do `action` on `target` (cartwheel/triggers.h).",

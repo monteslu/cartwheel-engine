@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [LayeredSurface3D](docs/guides/rendering-3d.md#blend-material-layers) and the built-in `cwlayers` surface. Blend a second albedo, roughness and metalness with a painted mask. Give fine tangent-space normals their own UV scale. Projects using the name `cwlayers` for a custom part must rename it.
+
 ## v0.173.0 (2026-12-17)
 
 - [Specular occlusion](docs/guides/rendering-3d.md#reduce-reflection-light-in-tight-corners) uses ambient visibility, roughness and viewing angle at the reflecting surface. Set `ssr_specular_occlusion` with SSR and SSAO enabled.

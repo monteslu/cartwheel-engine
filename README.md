@@ -104,6 +104,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
+[Blend material layers](docs/guides/rendering-3d.md#blend-material-layers) with `LayeredSurface3D`. Paint a second finish over a mesh and add fine normal detail under the same mask.
+
 [Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects).
 
 [Reduce reflection light in tight corners](docs/guides/rendering-3d.md#reduce-reflection-light-in-tight-corners) with depth-aware specular occlusion.

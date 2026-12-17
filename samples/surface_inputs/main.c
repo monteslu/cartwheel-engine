@@ -28,6 +28,27 @@ static int32_t ready, skipped, draws;
 
 static cw_node node(const char *p) { return cw_node_get(cw_tree_root(cw_scene_app_tree()), p); }
 
+/* SI_LAYER=0 leaves the blue base visible, 1 paints the right half red, 2 adds a slope. */
+static t3_material *layered(int mode) {
+  t3_light *sun = t3_directional_light_new(0xffffff, 3.0f);
+  t3_object_set_position(sun, -5, 4, 1);
+  t3_object_add(cw_node3d_object(node("World")), sun);
+  t3_release(sun);
+  t3_material *m = t3_mesh_standard_material_new(0x2040ee);
+  cw_surface_apply(m, "cwlayers");
+  cw_surface_set_float(m, "cwlayers", "amount", mode ? 1 : 0);
+  cw_surface_set_float(m, "cwlayers", "strength", mode >= 2 ? 1 : 0);
+  cw_surface_set(m, "cwlayers", "tint", (float[]){ 0.9f, 0.04f, 0.02f, 1 }, 4);
+  static const uint8_t ramp[] = { 0,255,255,255, 0,255,255,255, 255,255,255,255, 255,255,255,255 };
+  static const uint8_t slope[] = { 185,128,241,255 };
+  t3_texture *mask = t3_data_texture_new(4, 1, ramp), *detail = t3_data_texture_new(1, 1, slope);
+  cw_surface_set_texture(m, "cwlayers", "mask", mask);
+  if (mode != 3) cw_surface_set_texture(m, "cwlayers", "detail", detail);
+  t3_release(mask);
+  t3_release(detail);
+  return m;
+}
+
 static void build(void) {
   const char *attr = cw_test_env("SI_ATTR");
   const char *cx = cw_test_env("SI_CAMERA_X");
@@ -49,13 +70,19 @@ static void build(void) {
   t3_geometry_set_attribute(g, T3_ATTR_COLOR, a);
   t3_release(a);
   free(heat), free(col);
-  /* Lambert with vertex colours and a light map of nothing: a baked world's material */
-  t3_material *m = t3_mesh_lambert_material_new(0xffffff);
-  m->vertex_colors = true;
-  m->emissive = (t3_color){ 1, 1, 1 };
-  static const uint8_t black[4] = { 0, 0, 0, 255 };
-  m->light_map = t3_data_texture_new(1, 1, black);
-  cw_surface_apply(m, "heatmix");
+  const char *layer = cw_test_env("SI_LAYER");
+  t3_material *m;
+  if (layer) {
+    m = layered(atoi(layer));
+  } else {
+    /* Lambert with vertex colours and a light map of nothing: a baked world's material */
+    m = t3_mesh_lambert_material_new(0xffffff);
+    m->vertex_colors = true;
+    m->emissive = (t3_color){ 1, 1, 1 };
+    static const uint8_t black[4] = { 0, 0, 0, 255 };
+    m->light_map = t3_data_texture_new(1, 1, black);
+    cw_surface_apply(m, "heatmix");
+  }
   t3_mesh *mesh = t3_mesh_new(g, m);
   t3_object_set_rotation(&mesh->base, -1.5707963f, 0, 0); /* the plane faces +y */
   t3_object_add(cw_node3d_object(node("World")), &mesh->base);

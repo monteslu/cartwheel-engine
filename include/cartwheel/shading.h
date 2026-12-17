@@ -118,6 +118,7 @@ bool cw_shading_set(t3_material *m, const char *const *parts, int n);
  * the engine library only, CMakeLists.txt) */
 void cw__shading_part_own(t3_renderer *r, const char *name, t3_extension_fill fill, void *user);
 void cw__shading_part_batching_own(t3_renderer *r, const char *name, bool on);
+void cw__shading_part_everywhere_own(const char *name, t3_extension_fill fill, void *user, bool batching);
 void cw__shading_part_traits_own(const char *name, unsigned traits);
 /* (engine internals) moves whenever a part's traits change; extension names split so far (each id once) */
 unsigned cw__shading_traits_epoch(void);

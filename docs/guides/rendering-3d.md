@@ -1382,6 +1382,39 @@ t3_material *m = cw_toon_material(src, 4);    /* one material; yours to release 
 A toon material keeps the surface's colour and colour map, emissive colour, map and intensity (a glow that ignores the light: fuses, eyes, signs), normal map, ambient occlusion, light map, alpha map and cutout, vertex colours, transparency and sides. It has no roughness, metalness, reflections or highlights. Every light lights it, with shadows: ambient and hemisphere light, three.c's lights, the clustered omni and spot lights and the cascaded sun. Each light is banded on its own, so two lights give two sets of bands, and a lamp's falloff with distance stays smooth inside a band. For a ramp of your own (uneven steps), set `gradient_map` on the material: a DataTexture with both filters nearest, as three.js asks; its red channel scales the light.
 
 It is cheaper than the physically based materials (no highlight, no environment lookup; one texture read per light). The plain lighting model of the Very Low preset, rim lights and skin shading are for the physically based materials and leave a toon one as it is. `samples/toon_shading` shows banded spheres, an emissive cylinder and two toon trees from one glTF beside their physically based twins; its gate is `toon-shading`.
+### Blend material layers
+
+Add a `LayeredSurface3D` child to a mesh with a Standard or Physical material and UVs.
+For example, fade matte paint over exposed steel by animating `amount` from zero to one.
+
+```ini
+[node name="Paint" parent="Hull" type="LayeredSurface3D"]
+amount = 0.75
+tint = color(0.8, 0.06, 0.02, 1)
+rough = 0.7
+metal = 0
+```
+
+The node applies to the parent’s meshes. The base finish remains visible where the coat has no coverage.
+Opacity and the shadow silhouette stay unchanged. Three optional textures control the coat.
+
+| Property | Texture | Coordinates |
+| --- | --- | --- |
+| `mask` | Linear RGB. Red multiplies coverage, green multiplies roughness and blue multiplies metalness. Use white for channels you want to leave at full strength. | Original mesh UVs |
+| `albedo` | sRGB color multiplied by the linear `tint` | UVs multiplied by `scale` |
+| `detail` | Linear tangent normal in red and green with positive Z reconstructed | UVs multiplied by `detailScale` |
+
+Both scales default to (1, 1). Use repeat wrapping, linear filtering and mipmaps.
+Set `strength` to 1 to see the detail in the painted areas. Zero, the default, keeps the underlying normal.
+The shader uses screen derivatives to orient the detail over the existing normal, including mirrored UVs.
+Missing color and mask textures act as white. Missing normal detail leaves the coat unchanged.
+
+In C, call `cw_surface_apply(m, "cwlayers")` after scene type registration, then set the same properties
+with `cw_surface_set_float`, `cw_surface_set` and `cw_surface_set_texture` from `cartwheel/surface.h`.
+The engine supplies the shader. Survey the new program states with `node tools/programs.mjs <app>`.
+The [surface_inputs sample](repo:samples/surface_inputs/main.c) shows the blue base, masked red coat,
+detail lighting and missing texture control with `SI_LAYER` set to 0, 1, 2 and 3 respectively.
+
 ### Writing your own surface
 
 A game often needs a surface no stock material has: something that burns away, rock with no uv layout, grass that leans in the wind, a force field, lava, a toon ramp. A **surface** ([surface.h](header:surface.h)) is the way to write one and keep everything the engine does with light. You write what the surface *is* (its colour, normal, roughness, glow, holes and vertex positions) as three.js r187 TSL; the engine goes on lighting it: three.c's lights and shadows, the hundreds of clustered lamps, the sun's cascades, reflection probes and the light probe grid, screen-space reflections, fog and decals. A material with a surface whose effect is at zero draws the same pixels as the plain material (`tests/custom-surface.mjs` holds that on GL and WebGPU, on forward and clustered lighting and down to the Very Low preset).
