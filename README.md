@@ -112,6 +112,10 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 
+[Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)
+with `./cw scan model.ply --out out/scan`. Preserve vertex colors or an
+atlas, normalize units, then audit the GLB or bake collision geometry.
+
 [Track asset sources and licenses](docs/guides/resources.md#track-asset-sources-and-licenses)
 with `./cw assets roots.txt --provenance provenance.json`. Check source
 files, packed hashes and notices together during `./cw verify --all`
@@ -248,6 +252,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed
   resources.
+- [WebTransport experiment](docs/guides/networking.md#test-webtransport-packet-sizes) checks browser datagram limits, stream fallback and recovery after a dropped packet.
 - [Reliable transfers](docs/guides/networking.md#large-game-messages) send up to 1 MiB per message. Keep a level change in order with game events or [stream a snapshot in the background](docs/guides/networking.md#background-transfers) while gameplay continues. [Resume a partial transfer](docs/guides/networking.md#resume-a-partial-transfer) after reconnecting.
 - [Orbital Dispatch](docs/guides/networking.md#orbital-dispatch) demonstrates host-controlled ownership, RPCs and scene replication over a simulated lossy link. Run `./cw test tests/playtests/dispatch.json` after building `net_dispatch`. Use [`./cw drift RUN host.owner pilot.owner`](docs/guides/playtesting.md#measure-disagreement-in-a-recording) to see how long each ownership transfer can take. The replay limits consecutive mismatches and checks exact agreement at home.
 - [Rollback networking](docs/guides/networking.md) with 2D and 3D rigid body snapshots, [ticket-based match recovery after a dropped connection](docs/guides/networking.md#reconnect-a-rollback-player), native and wasmcart players in one WebSocket room, [matchmaking and ready checks](docs/guides/networking.md#matchmaking-and-ready-checks), transferable ownership of spawned nodes, [server-authoritative gameplay](docs/guides/networking.md#server-authoritative-worlds), spatial filtering, [grouped updates](docs/guides/networking.md#group-spatial-updates), snapshot deltas, reconnects and [read-only spectators](docs/guides/networking.md#watch-a-spatial-world) for large multiplayer worlds, localization and accessibility, a profiler with

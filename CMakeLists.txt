@@ -181,7 +181,7 @@ include(cmake/plugins.cmake)
 
 include(cmake/app.cmake)
 if(NOT CW_CART AND NOT ANDROID AND NOT IOS AND (CW_SDK OR (NOT CMAKE_CROSSCOMPILING AND NOT CW_ENGINE_ONLY)))
-  cw_add_app(cwpreview SOURCES tools/cwpreview.c NO_PLUGINS PROGRAMS samples/programs/cw_samples.txt)
+  cw_add_app(cwpreview SOURCES tools/cwpreview.c NO_PLUGINS PROGRAMS tools/programs/cw_preview.txt samples/programs/cw_samples.txt)
   if(CW_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(cwpreview PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../deps/native-dawn/lib")
   endif()

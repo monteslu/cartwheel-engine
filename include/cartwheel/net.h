@@ -45,7 +45,7 @@ extern "C" {
 #endif
 
 #define CW_NET_MAX_PEERS 8       /* player slots per session */
-#define CW_NET_MAX_PACKET 1200   /* bytes per datagram (fits every MTU) */
+#define CW_NET_MAX_PACKET 1200   /* bytes per packet (check the transport limit) */
 #define CW_NET_MAX_MESSAGE 1100  /* bytes per ordinary message payload */
 #define CW_NET_MAX_LARGE_MESSAGE 1048576 /* bytes per large reliable game message */
 

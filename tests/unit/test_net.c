@@ -1875,7 +1875,10 @@ static void test_resume_ws(const char *addr) {
   cw_free(p.data);
 }
 
+#include "webtransport.inc"
+
 static void test_websocket(void) {
+  if (getenv("CW_TEST_WEBTRANSPORT")) browser_channels();
   if (getenv("CW_TEST_TRANSFER_REJOIN")) test_resume_ws(getenv("CW_TEST_TRANSFER_REJOIN"));
   if (getenv("CW_TEST_REJOIN")) rejoin_game(getenv("CW_TEST_REJOIN"), true);
   test_match_ws();

@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.189.0 (2026-12-17)
+
+- [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)
+  with `cw scan`. Convert triangulated PLY meshes to GLB with local
+  coordinates, rebuilt normals, vertex colors or a texture atlas.
+  The turntable now renders vertex-colored standard materials.
+
+- [Test WebTransport packet sizes](docs/guides/networking.md#test-webtransport-packet-sizes)
+  in Chromium. Bridge native sessions over HTTP/3 datagrams and streams,
+  then verify delivery after an injected loss.
+
 ## v0.188.0 (2026-12-17)
 
 - [Track asset sources and licenses](docs/guides/resources.md#track-asset-sources-and-licenses)

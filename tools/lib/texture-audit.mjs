@@ -4,7 +4,7 @@ import { posix } from 'node:path';
 
 const ktx2=Buffer.from('ab4b5458203230bb0d0a1a0a','hex');
 const png=Buffer.from('89504e470d0a1a0a','hex');
-function dimensions(b) {
+export function dimensions(b) {
   if (b.length>=80 && b.subarray(0,12).equals(ktx2)) {
     const u=i=>b.readUInt32LE(i);
     const width=u(20), height=u(24)||1, depth=u(28)||1, layers=u(32)||1, faces=u(36);

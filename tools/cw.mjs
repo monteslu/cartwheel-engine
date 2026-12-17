@@ -9,7 +9,7 @@ import { validateInput } from './lib/input-script.mjs';
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
-  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -23,7 +23,7 @@ function docs(term) {
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
+  const strings=['up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
   const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -40,6 +40,12 @@ async function main() {
     '--min-gain PERCENT requires optimize','USAGE');
   check(command==='optimize'||values.target===undefined,'--target requires optimize','USAGE');
   check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
+  if (command==='scan') {
+    check(['y','z'].includes(values.up??'y') && Number.isFinite(Number(values.scale??1)) &&
+      Number(values.scale??1)>0 && (values.texture===undefined || values.texture.trim()),
+      'Expected --up y|z, positive --scale and a texture path if supplied','USAGE');
+  } else check(values.up===undefined && values.scale===undefined && values.texture===undefined,
+    '--up, --scale and --texture require scan','USAGE');
   check(values.turntable===undefined || (command==='assets' && values.turntable && ['gl','webgpu'].includes(values.gpu??'gl')),
     '--turntable MODEL [--gpu gl|webgpu] requires assets','USAGE');
   check(values.ragdoll===undefined || (command==='assets' && values.ragdoll),'--ragdoll MODEL requires assets','USAGE');
@@ -106,6 +112,7 @@ async function main() {
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
+      scan:(await import('./lib/scan.mjs')).scanSpec,
       assets:{provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
@@ -148,6 +155,10 @@ async function main() {
     return await (await import('./lib/project.mjs')).packageProject(source,dir,values);
   }
   if (command==='new') return (await import('./lib/project.mjs')).createProject(source,values.template,values.app);
+  if (command==='scan') {
+    dir=artifact(values.out);
+    return (await import('./lib/scan.mjs')).scan(source,dir,values);
+  }
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{

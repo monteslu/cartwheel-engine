@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.188.0
+version=0.189.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -185,6 +185,13 @@ node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --
 
 The result includes a capsule preview, a JSON report and an editable
 `ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
+
+## Import scan meshes
+
+Starting with v0.189.0, run `"$SDK/cw" scan model.ply --out out/model`
+with a desktop SDK. [Prepare a PLY surface](guides/resources.md#import-a-reconstructed-scan)
+and check its orientation and scale in a turntable preview. The optional
+WebTransport experiment runs from a source checkout.
 
 ## Verify asset sources and inspect screen regions
 

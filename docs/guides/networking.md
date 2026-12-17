@@ -35,6 +35,45 @@ The relay is a dependency-free Node script:
 node tools/cwrelay.mjs --port 47731 --verbose
 ```
 
+## Test WebTransport packet sizes
+
+WebTransport is an optional browser experiment. For shipping games use
+the transports above. The test needs Python 3.11 or newer, Chromium
+and a native build. It opens two temporary loopback ports, creates a
+short-lived certificate in memory and pins it in the browser.
+
+```sh
+ninja -C build/native unit_net
+python3 -m venv out/wt
+out/wt/bin/pip install aioquic==1.9.3 playwright==1.66.0
+out/wt/bin/python -m playwright install chromium
+out/wt/bin/python tests/webtransport.py
+```
+
+Set `CHROMIUM` to an installed executable to skip the browser download.
+The [browser API](https://www.w3.org/TR/webtransport/) reports a datagram
+limit at runtime. In our Chromium 149 and 151 runs both endpoints
+reported 1,024 bytes. A {{name}} packet can reach 1,200 bytes, including
+its session header. The test uses datagrams up to the smaller reported
+limit and sends each larger packet over a separate unidirectional stream.
+Each stream ends after one packet. The receiving relay bounds its buffer
+and waits for the complete packet before forwarding it.
+
+The first control compares both directions at seven sizes. The second
+bridges two native [sessions](api:cw_net_session_new) through two browser
+connections and the Python HTTP/3 relay. It drops one reliable packet,
+checks retransmission and ordered delivery of eight messages, then checks
+all 20,000 bytes of a fragmented transfer. In both browser runs the relay
+forwarded 18 datagrams and 18 streams during the session control.
+
+The bridge serializes transfers and advances a virtual clock. These
+counts establish packet compatibility only. A runtime adapter would need
+independent receive queues for streams and datagrams, a bound on pending
+writes, cancellation on disconnect, and a policy for bypassing stale
+updates. Keep the session's reliable and ordered transport flags clear
+because a mixed link can lose or reorder packets. Test concurrent senders
+and network loss before using the approach in a game.
+
 ## Matchmaking and ready checks
 
 Start a relay that pairs players in ready order. For example, to run

@@ -165,6 +165,59 @@ selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
 
+### Import a reconstructed scan
+
+Use `cw scan` after photogrammetry or lidar reconstruction. Export a
+triangulated PLY surface with consistent outward winding. Reconstruct
+a surface from raw points or photographs in your scanning tool first.
+This example uses a tiny [vertex color fixture](repo:tests/fixtures/scan.ply)
+with millimeter coordinates and Z pointing up.
+
+```sh
+./cw scan tests/fixtures/scan.ply --scale .001 --up z --out out/statue
+./cw assets out/statue/roots.txt --collision scan.glb --out out/statue-check
+```
+
+On a graphics host with `cwpreview` built, inspect the packed result.
+
+```sh
+./cw assets out/statue/roots.txt --turntable scan.glb --gpu gl --out out/statue-views
+```
+
+The first command creates a static `scan.glb`, a `roots.txt` requesting
+mesh optimization, compression and two levels of detail, and a `scan.json`
+report. Check the report's input and output hashes, bounds, removed
+triangles, unreferenced vertices and seam splits. Use the asset audit to
+inspect the actual levels of detail and decoded memory cost. For a
+[reviewed inventory](#track-asset-sources-and-licenses), list the original
+scan and atlas as sources for the resulting model.
+
+Use `--scale` for meters per input unit. The default is 1. The importer
+subtracts the center of the used vertices' bounding box at ground level
+in double precision, then applies scale. With `--up z` it rotates
+`(x,y,z)` to `(x,z,-y)`. The default is Y up. The report retains the
+original origin for placing multiple scans relative to one another.
+The importer drops zero-area faces, removes unused vertices and
+recomputes area-weighted normals before splitting texture seams.
+If converting to 32-bit positions collapses a triangle, import smaller
+regions separately.
+
+For an atlas, pass `--texture albedo.jpg` or a PNG explicitly. The importer
+never opens paths from PLY comments. A TextureFile hint requires the flag.
+Use per-vertex `u,v`, `s,t` or `texture_u,texture_v`, or per-face
+`texcoord` lists of three UV pairs. The importer flips V from bottom-left
+to top-left. A single base color atlas takes precedence over vertex colors.
+Without an atlas, unsigned byte `red`, `green` and `blue` values become
+linear vertex colors from sRGB. Other scalar properties, including alpha,
+are ignored. The material defaults to opaque, rough and nonmetallic.
+
+Use PLY 1.0 in ASCII or either binary byte order. Supply a vertex element
+followed by a face element with a `vertex_indices` or `vertex_index` list.
+The limits are 512 MiB for the mesh, 128 MiB for the atlas, four million
+vertices including seam splits and eight million triangles. Use
+`cw capabilities` to discover the command. Run `node tests/scan.mjs`
+for the CPU checks or add `--gpu` for a GL and WebGPU orbit.
+
 ### Track asset sources and licenses
 
 Keep a reviewed file alongside the project. The
