@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure relay latency](docs/guides/networking.md#measure-delivery-latency)
+  for players, spectators and the last recipient of each update. Use
+  `bench-world.mjs --batch` to compare grouped delivery, client and relay
+  CPU time and WebSocket payload sizes.
+
 - [Rank changed fields across seeds](docs/guides/playtesting.md#rank-changed-fields-across-seeds)
   in `cw balance`. Replay the longest episode for each field, including
   changes that resolve before the final score. Fixed a false divergence

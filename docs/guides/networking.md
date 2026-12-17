@@ -825,6 +825,7 @@ benchmark subshell if necessary.
 node tools/bench-world.mjs 128 5
 node tools/bench-world.mjs 256 8 --dense --recover
 node tools/bench-world.mjs 256 8 --dense --recover --delta
+(ulimit -Sn 16384 && node tools/bench-world.mjs 1024 90 9000 --recover)
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000)
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000 --recover)
 (ulimit -Sn 16384 && node tools/bench-world.mjs 4000 68 9000 --spectators 1000 --recover --delta)
@@ -859,23 +860,66 @@ rotated tickets, own snapshots and every neighbor before accepting the
 sync marker. The separate `recoveryMs` includes disconnect and resync.
 A final untimed round checks delivery across all players after recovery.
 
-In one 30.22-second Linux loopback run, 4,000 players and 1,000 cameras
-shared a sparse world with deltas. The relay accepted 272,000 player
-updates (9,001 per second) and forwarded 2,717,348 messages. Clients
-verified every delivery. The relay process used 8.07 CPU seconds and
-233.7 MiB resident memory at the end of the timed rounds. The recovery
-round restored 1,000 players and 250 cameras in 222 ms.
+### Measure delivery latency
 
-A 30-second loopback run with 5,000 players in one world accepted
-270,000 updates at 9,000 per second and delivered 2,114,316 neighbor
-updates. The relay used 8.76 CPU seconds (0.29 cores on average) and
-205.5 MiB resident memory at the end. With recovery enabled, a separate
-run at the same load used 8.82 CPU seconds and 230.7 MiB before the outage.
-All 1,250 disconnected players resumed in 209 ms in that run. CPU and
-memory figures exclude the clients.
-This measures sparse snapshot delivery on one machine. It does not test
-internet latency, dense crowds or 5,000-player rollback. The native client
-tests in `node tests/websocket.mjs` cover cell changes and disconnects.
+The benchmark records time from just before WebSocket send to the start of
+the matching receive callback. The scripted clients share a monotonic clock
+in one process. These times include client scheduling, queueing, loopback
+transport and relay work. They exclude warmup, recovery and the wait before
+sending each update. The relay runs separately.
+
+Read `deliveryMs.player` and `deliveryMs.spectator` for per-delivery
+histograms. The spectator entry is null without cameras.
+`deliveryMs.lastRecipient` counts each update once, when its last expected
+recipient receives it. Each summary gives sample count, approximate
+percentiles and maximum in milliseconds. The benchmark checks the counts
+against the grid and number of timed rounds.
+
+These single runs used Node 24.16.0 on Linux with a Ryzen AI 9 HX 370.
+The sparse tests targeted 9,000 updates per second with recovery enabled.
+
+| Shared world | Deliveries | Updates/s | Player p50 ms | Player p95 ms | Player p99 ms | Last recipient p95 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,024 players | 703,080 | 9,003 | 0.448 | 0.889 | 1.157 | 0.919 |
+| 5,000 players | 2,114,316 | 9,000 | 0.473 | 0.943 | 1.480 | 0.974 |
+| 4,000 players + 1,000 cameras, deltas | 2,717,348 | 9,001 | 0.547 | 1.300 | 1.904 | 1.365 |
+
+| Shared world | Elapsed s | Relay CPU s | Client CPU s | Relay RSS MiB | Forwarded MB/s | Recovery ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,024 players | 10.24 | 1.85 | 2.69 | 140.8 | 2.541 | 59 |
+| 5,000 players | 30.00 | 6.08 | 8.42 | 255.7 | 2.608 | 219 |
+| 4,000 players + 1,000 cameras, deltas | 30.22 | 7.58 | 10.36 | 248.6 | 0.899 | 201 |
+
+The cameras received 592,756 updates with a p95 of 1.732 ms.
+RSS was sampled after the timed rounds. Client CPU covers all simulated
+sockets and delivery checks. These runs measure snapshot delivery on
+one machine. Internet latency, gameplay simulation and rollback require
+separate tests.
+
+### Measure crowded cells
+
+In one cell each of the 512 players receives 511 updates per round.
+Eight rounds produced 2,093,056 verified deliveries per run. These
+are medians of five paired runs, alternating which mode ran first.
+Each round sent a burst with no target rate. Both modes used deltas.
+
+```sh
+node tools/bench-world.mjs 512 8 --dense --delta --recover
+node tools/bench-world.mjs 512 8 --dense --delta --recover --batch
+```
+
+| Mode | WebSocket messages | Payload MB | Player p95 ms | Last recipient p95 ms | Relay CPU s | Client CPU s | Elapsed s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Individual | 2,093,056 | 20.93 | 232.319 | 272.383 | 0.40 | 2.35 | 1.96 |
+| Batched | 28,665 | 25.13 | 55.071 | 69.311 | 0.28 | 0.49 | 0.47 |
+
+Use `--batch` to request grouped WebSocket messages. The benchmark
+checks every enclosed update and uses the same arrival time for all
+updates in a group. `payloadBytes` includes the grouping headers and
+excludes WebSocket framing. Batching reduced callback overhead in
+these runs at the cost of more payload bytes. All clients share one
+event loop, so callbacks can queue behind other clients.
+
 
 ## Known gaps
 

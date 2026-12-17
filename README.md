@@ -264,6 +264,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed
   resources.
+- [Multiplayer load tests](docs/guides/networking.md#measure-delivery-latency) report delivery latency, bandwidth and CPU use in a shared world with up to 5,000 scripted clients on loopback. [Compare batched updates](docs/guides/networking.md#measure-crowded-cells) in a crowded cell.
 - [WebTransport experiment](docs/guides/networking.md#test-webtransport-packet-sizes) checks browser datagram limits, stream fallback and recovery after a dropped packet.
 - [Reliable transfers](docs/guides/networking.md#large-game-messages) send up to 1 MiB per message. Keep a level change in order with game events or [stream a snapshot in the background](docs/guides/networking.md#background-transfers) while gameplay continues. [Resume a partial transfer](docs/guides/networking.md#resume-a-partial-transfer) after reconnecting.
 - [Orbital Dispatch](docs/guides/networking.md#orbital-dispatch) demonstrates host-controlled ownership, RPCs and scene replication over a simulated lossy link. Run `./cw test tests/playtests/dispatch.json` after building `net_dispatch`. Use [`./cw drift RUN host.owner pilot.owner`](docs/guides/playtesting.md#measure-disagreement-in-a-recording) to see how long each ownership transfer can take. The replay limits consecutive mismatches and checks exact agreement at home.
