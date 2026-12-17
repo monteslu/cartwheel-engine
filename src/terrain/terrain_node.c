@@ -54,6 +54,8 @@ typedef struct scatter3d {
   int fade_mode;             /* SHRINK, DITHER */
   float lod_blend;
   float tint_jitter;         /* -1: the shape's own (GRASS 0.25, the rest 0) */
+  bool seasonal;
+  float season;
   bool root_from_terrain;
   float root_height;
   float bend;
@@ -244,9 +246,13 @@ static void scatter_init(cw_node n, void *data) {
 }
 
 static void scatter_changed(cw_node n, void *data, const cw_prop *p) {
-  (void)n;
-  (void)p;
-  ((scatter3d *)data)->dirty = true;
+  scatter3d *s = data;
+  if (p && !strcmp(p->name, "season")) {
+    if (!s->seasonal || s->dirty || s->layer < 0) return;
+    cw_terrain *t = terrain_of_data(cw_node_data_t(cw_node_parent(n), terrain_t));
+    if (cw_terrain_scatter_season(t, s->layer, s->season)) return;
+  }
+  s->dirty = true;
 }
 
 static void scatter_remove(cw_terrain *t, scatter3d *s) {
@@ -336,6 +342,8 @@ static void scatter_apply(cw_node n, scatter3d *s, cw_terrain *t) {
   d.fade_mode = s->fade_mode ? CW_SCATTER_FADE_DITHER : CW_SCATTER_FADE_SHRINK;
   d.lod_blend = s->lod_blend;
   d.tint_jitter = s->tint_jitter >= 0 ? s->tint_jitter : own && s->shape == 0 ? 0.25f : 0;
+  d.seasonal = s->seasonal;
+  d.season = s->season;
   d.root_from_terrain = s->root_from_terrain;
   d.root_height = s->root_height;
   d.bend = s->bend;
@@ -412,13 +420,15 @@ static const cw_prop scatter_props[] = {
   { .name = "wind_direction", .type = CW_T_VEC2, .flags = CW_PROP_DEFAULT, .offset = offsetof(scatter3d, wind_direction), .size = sizeof(float) * 2,
     .doc = "Wind: world x, z it blows toward." },
   CW_PROP_FIELD_RANGE(scatter3d, wind_gust, CW_T_FLOAT, 0, 1, "Wind: share of the strength that comes in gusts travelling over the field."),
-  CW_PROP_FIELD_RANGE(scatter3d, wind_gust_scale, CW_T_FLOAT, 0.5, 1000, "Wind: metres between gust fronts."),
+  CW_PROP_FIELD_RANGE(scatter3d, wind_gust_scale, CW_T_FLOAT, 0.5, 1000, "Wind: typical gust size in metres."),
   CW_PROP_FIELD(scatter3d, smooth_alpha, CW_T_BOOL, CW_PROP_DEFAULT, "Alpha-tested meshes (leaf and grass cards): alpha to coverage under MSAA, hashed alpha TAA resolves without it: no stair-stepped or flickering edges."),
   CW_PROP_FIELD(scatter3d, two_sided_lighting, CW_T_BOOL, CW_PROP_DEFAULT, "Double-sided meshes: back faces lit with the front face's normal (no dark backs on leaves with up-bent normals)."),
   { .name = "fade_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(scatter3d, fade_mode), .size = sizeof(int),
     .enum_names = fade_names, .doc = "SHRINK: instances shrink over the fade and LODs switch at lod_distance. DITHER: each instance at its own distance: it shrinks away over its own share of the fade, and over the lod_blend metres it lowers to a fifth of its height, swaps to the next LOD and grows back (one LOD of an instance at a time, whole instances: no grain under TAA in motion, no depth fighting between LODs, the pop softened and spread over the band)." },
   CW_PROP_FIELD_RANGE(scatter3d, lod_blend, CW_T_FLOAT, 0, 1000, "DITHER: metres over which each LOD crossfades with the next, centred on its switch distance."),
   CW_PROP_FIELD_RANGE(scatter3d, tint_jitter, CW_T_FLOAT, -1, 1, "Per-instance colour variation 0..1 (brightness and a dry yellow); -1: the shape's own (GRASS 0.25, the rest none)."),
+  CW_PROP_FIELD(scatter3d, seasonal, CW_T_BOOL, CW_PROP_DEFAULT, "Enable seasonal tint across all mesh parts."),
+  CW_PROP_FIELD_RANGE(scatter3d, season, CW_T_FLOAT, 0, 1, "Year fraction from spring through summer (0.25), autumn (0.5) and winter (0.75)."),
   CW_PROP_FIELD(scatter3d, root_from_terrain, CW_T_BOOL, CW_PROP_DEFAULT, "Each instance's lower part takes the terrain's colour under it (cw_terrain_albedo_at), blending into its own colour above."),
   CW_PROP_FIELD_RANGE(scatter3d, root_height, CW_T_FLOAT, 0, 100, "Metres the root colour reaches (0: 0.6 of the mesh's height)."),
   CW_PROP_FIELD_RANGE(scatter3d, bend, CW_T_FLOAT, 0, 1.5, "Radians the tops turn over at a mover's full push (cw_foliage_mover_add: characters pushing through grass; 0: movers ignored, 1.1 lays grass well over)."),

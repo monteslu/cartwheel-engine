@@ -78,7 +78,8 @@ struct tr_scatter {
   cw_job *gen;
   struct gen_job *gen_ctx;
   bool view_used[TR_VIEWS];       /* a later view has GPU copies of some cells (freed when the views draw one at a time) */
-  bool icol;                      /* instances carry a colour (tint_jitter, root_from_terrain) */
+  float season;                   /* independent of placement jobs */
+  bool icol;                      /* instances carry a colour (seasonal, tint_jitter, root_from_terrain) */
   bool foliage;                   /* the materials are the layer's own copies with the foliage parts */
   bool pixel_dither;              /* DITHER drawn as the screen-door control (CW_TEST_FOLIAGE_PIXEL_DITHER), read each
                                    * update (pixel_dither_tick): its materials and its posing change together */
@@ -331,6 +332,38 @@ int cw_terrain_scatter_cell(cw_terrain *t, int layer, int cx, int cz, float *out
   return m;
 }
 
+bool cw_terrain_scatter_season(cw_terrain *t, int layer, float season) {
+  if (!t || layer < 0 || layer >= TR_MAX_SCATTER || !isfinite(season)) return false;
+  tr_scatter *s = t->scatter[layer];
+  if (!s || !s->def.seasonal) return false;
+  season -= floorf(season);
+  if (season == s->season) return true;
+  s->season = season;
+  for (int k = 0; k < s->cnx * s->cnz; k++)
+    for (int v = 0; v < TR_VIEWS; v++) s->cells[k].v[v].posed_state = -2;
+  return true;
+}
+
+/* Keep placement colours immutable. Neighbours turn at different dates
+ * and reach different autumn hues, independent of density and LOD. */
+static const float *season_color(const tr_scatter *s, const float *in, float rgb[3]) {
+  if (!s->def.seasonal) return in + 9;
+  uint32_t bits;
+  memcpy(&bits, in + 8, sizeof bits);
+  float date = s->season + 0.11f * (unit(mix32(bits ^ 0xe43921adu)) - 0.5f);
+  float red = unit(mix32(bits ^ 0x61e278bdu));
+  float palette[4][3] = { { 1.46f, 1.25f, 0.78f }, { 1, 1, 1 },
+                          { 3.9f + red, 0.88f - 0.55f * red, 0.26f }, { 1.55f, 0.57f, 0.75f } };
+  float x = 4 * (date - floorf(date));
+  int i = (int)x;
+  float f = cw_smoothstep(0.18f, 0.82f, x - i);
+  for (int k = 0; k < 3; k++) {
+    float a = palette[i & 3][k], b = palette[(i + 1) & 3][k];
+    rgb[k] = in[9 + k] * (a + (b - a) * f);
+  }
+  return rgb;
+}
+
 int cw_terrain_scatter_cell_colors(cw_terrain *t, int layer, int cx, int cz, float *out, int cap) {
   if (!t || layer < 0 || layer >= TR_MAX_SCATTER || !t->scatter[layer]) return 0;
   tr_scatter *s = t->scatter[layer];
@@ -341,7 +374,10 @@ int cw_terrain_scatter_cell_colors(cw_terrain *t, int layer, int cx, int cz, flo
   float *tmp = cw_alloc(sizeof(float) * INST_F * CELL_MAX, CW_MEM_RENDER);
   int n = place(t, s, cx, cz, tmp, CELL_MAX);
   int m = CW_MIN(n, cap);
-  for (int i = 0; i < m; i++) memcpy(&out[3 * i], &tmp[INST_F * i + 9], sizeof(float) * 3);
+  for (int i = 0; i < m; i++) {
+    float rgb[3];
+    memcpy(&out[3 * i], season_color(s, tmp + INST_F * i, rgb), sizeof rgb);
+  }
   cw_free(tmp);
   return m;
 }
@@ -455,7 +491,8 @@ int cw_terrain_scatter_add(cw_terrain *t, const cw_scatter_def *def) {
   }
   for (int l = s->nlod; l < CW_SCATTER_LODS; l++)
     for (int p = 0; p < CW_SCATTER_PARTS; p++) s->def.geometry[l][p] = NULL, s->def.material[l][p] = NULL;
-  s->icol = s->def.tint_jitter > 0 || s->def.root_from_terrain;
+  s->season = isfinite(s->def.season) ? s->def.season - floorf(s->def.season) : 0;
+  s->icol = s->def.seasonal || s->def.tint_jitter > 0 || s->def.root_from_terrain;
   s->tint[0] = s->tint[1] = s->tint[2] = 1;
   if (!(s->def.lod_blend >= 0)) s->def.lod_blend = 0;
   s->pixel_dither = pixel_dither();
@@ -718,6 +755,8 @@ static void pose_cells(int begin, int end, int worker, void *u) {
       for (int k = 0; k < 4 && i + k < c->n; k++) {
         const float *in = &c->inst[INST_F * (i + k)];
         if (in[8] >= j->density) continue;
+        float rgb[3];
+        const float *color = season_color(j->s, in, rgb);
         float dist = sqrtf(d2[k]);
         /* (0 where the finest level draws its triangles unmorphed: well inside its morph start, its vertices are too) */
         float oy = cv->ground && dist > j->morph0 - 10 * j->t->def.vertex_spacing ? drawn_offset(j, in, &levels) : 0;
@@ -759,7 +798,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
               write_matrix(mm, in, kl, j->origin[0], j->origin[1], oy);
               if (gx != gy)
                 for (int c = 0; c < 3; c++) mm[c] *= gx / gy, mm[8 + c] *= gx / gy; /* (local x and z: the width) */
-              put_row(dst[l], col[l], cnt[l]++, mm, &in[9], &cv->dlo[l], &cv->dhi[l]);
+              put_row(dst[l], col[l], cnt[l]++, mm, color, &cv->dlo[l], &cv->dhi[l]);
             }
             continue;
           }
@@ -778,7 +817,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             float kl = k * grow * shrink;
             if (kl >= 0.02f) {
               write_matrix(mt, in, kl, j->origin[0], j->origin[1], oy);
-              put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
+              put_row(dst[l], col[l], cnt[l]++, mt, color, &cv->dlo[l], &cv->dhi[l]);
             }
             if (next_grow <= 0) break;
             grow = next_grow;
@@ -793,7 +832,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
             if (l > 0 && dist < d->lod_distance[l - 1] - hw - rr) continue;
             if (l + 1 < nl && dist >= d->lod_distance[l] + hw + rr) continue;
             write_matrix(mt, in, 1, j->origin[0], j->origin[1], oy);
-            put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
+            put_row(dst[l], col[l], cnt[l]++, mt, color, &cv->dlo[l], &cv->dhi[l]);
           }
           continue;
         }
@@ -802,7 +841,7 @@ static void pose_cells(int begin, int end, int worker, void *u) {
         int l = 0;
         while (l + 1 < nl && dist >= d->lod_distance[l]) l++;
         write_matrix(mt, in, f, j->origin[0], j->origin[1], oy);
-        put_row(dst[l], col[l], cnt[l]++, mt, &in[9], &cv->dlo[l], &cv->dhi[l]);
+        put_row(dst[l], col[l], cnt[l]++, mt, color, &cv->dlo[l], &cv->dhi[l]);
       }
     }
     int drawn = 0;

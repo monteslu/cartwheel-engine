@@ -11503,7 +11503,7 @@
      "readonly": false,
      "min": 0.5,
      "max": 1000,
-     "doc": "Wind: metres between gust fronts."
+     "doc": "Wind: typical gust size in metres."
     },
     {
      "name": "smooth_alpha",
@@ -11552,6 +11552,24 @@
      "min": -1,
      "max": 1,
      "doc": "Per-instance colour variation 0..1 (brightness and a dry yellow); -1: the shape's own (GRASS 0.25, the rest none)."
+    },
+    {
+     "name": "seasonal",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Enable seasonal tint across all mesh parts."
+    },
+    {
+     "name": "season",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Year fraction from spring through summer (0.25), autumn (0.5) and winter (0.75)."
     },
     {
      "name": "root_from_terrain",

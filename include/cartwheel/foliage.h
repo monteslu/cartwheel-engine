@@ -9,7 +9,7 @@
  * taken from the vertex's world position (a smooth noise about a metre
  * across), so neighbouring plants never sway in lockstep, plus `gust`, a
  * share of the strength that travels over the field along the wind in
- * fronts `gust_scale` metres apart. The lean stays between none and
+ * irregular patches about `gust_scale` metres across. The lean stays between none and
  * `strength` downwind, with a little flutter across the wind (an eighth of
  * the strength). The clock is the engine's frame clock (the rendered
  * frames' cw_frame_dt summed, snapped to the fixed step in test runs), so
@@ -127,7 +127,7 @@ typedef struct cw_wind {
   float frequency;      /* sways a second (0.5) */
   float direction[2];   /* world x, z the wind blows toward (1, 0; normalised when used) */
   float gust;           /* 0..1: the share of the strength that comes in gusts travelling over the field (0.5) */
-  float gust_scale;     /* metres between gust fronts (14) */
+  float gust_scale;     /* typical gust size in metres (14) */
 } cw_wind;
 
 typedef struct cw_foliage_desc {
@@ -171,6 +171,10 @@ int cw_foliage_apply_tree(t3_object *root, const cw_foliage_desc *d);
 /* How many materials have foliage. */
 int cw_foliage_count(void);
 
+/* Normalized gust envelope (0..1), before squaring and local flutter.
+ * Travels downwind at gust_scale * frequency / 4 metres per second
+ * (minimum scale 0.5 m). Use the same clock and settings as the foliage. */
+float cw_wind_gust(const cw_wind *w, float x, float z, float t);
 /* Where the wind puts a point of a plant: the lean (world metres, x y z) a
  * vertex at world (x, z), `share` of the way up (0 root .. 1 at height), on
  * a mesh of height h at instance scale s gets at time t (seconds of the

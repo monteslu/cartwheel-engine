@@ -414,6 +414,8 @@ typedef struct cw_scatter_def {
   bool shadow_at_root;      /* one shadow sample per instance, at its root: no speckled shadow edges under TAA: false */
   float shadow_soften;      /* 0..1: shadow_at_root's sample moves toward each fragment's own point with height: 0 */
   bool gpu_distribution;     /* WebGPU placement for newly visible cells. Off by default. Gameplay queries stay on CPU. */
+  bool seasonal;             /* allocate seasonal instance colours, off by default */
+  float season;              /* spring 0, summer 0.25, autumn 0.5, winter 0.75, wraps at 1 */
 } cw_scatter_def;
 enum { CW_SCATTER_FADE_SHRINK = 0, CW_SCATTER_FADE_DITHER = 1 };
 /* The defaults noted above, no meshes. */
@@ -432,6 +434,9 @@ void cw_scatter_def_builtin(cw_scatter_def *d, cw_scatter_shape shape, float r, 
 void cw_scatter_def_release(cw_scatter_def *d);
 /* Adds a scatter layer; returns its index (-1 when 16 exist). */
 int cw_terrain_scatter_add(cw_terrain *t, const cw_scatter_def *def);
+/* Change the year fraction without replacing instances. Returns false for
+ * non-finite dates, missing layers or layers created without seasonal. */
+bool cw_terrain_scatter_season(cw_terrain *t, int layer, float season);
 /* Removes a scatter layer and its instances (its index is free again). */
 void cw_terrain_scatter_remove(cw_terrain *t, int layer);
 /* Regenerates every cell (after a density map or the heights changed). */
@@ -440,7 +445,7 @@ void cw_terrain_scatter_invalidate(cw_terrain *t);
  * x, y, z, scale, yaw quintuples into out (up to cap). Returns the count.
  * What a test hashes. */
 int cw_terrain_scatter_cell(cw_terrain *t, int layer, int cx, int cz, float *out, int cap);
-/* The same instances' colours, linear r, g, b triples (1, 1, 1 for a layer without tint_jitter or
+/* The same instances' colours, linear r, g, b triples (1, 1, 1 for a layer without seasonal, tint_jitter or
  * root_from_terrain): what each instance's colour attribute holds. Returns the count. */
 int cw_terrain_scatter_cell_colors(cw_terrain *t, int layer, int cx, int cz, float *out, int cap);
 

@@ -249,6 +249,24 @@ static float vnoise(float x, float z) {
   return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
+/* Advect an irregular gust field in a wind-aligned frame. Keep the
+ * projections and weights in sync with extensions/foliage.mjs. */
+static float gust_field(float x, float z, float dx, float dz, float scale, float cycles) {
+  float u = (x * dx + z * dz) / scale - 0.25f * cycles;
+  float v = (z * dx - x * dz) / scale;
+  float a = cw_sin(6.2831853f * (0.8137f * u + 0.3171f * v));
+  float b = cw_sin(6.2831853f * (1.2743f * u - 0.5423f * v) + 2.17f);
+  float c = cw_sin(6.2831853f * (0.3861f * u - 0.7439f * v) + 4.81f);
+  return cw_clampf(0.5f + 0.36f * a + 0.23f * b + 0.17f * c, 0, 1);
+}
+
+float cw_wind_gust(const cw_wind *w, float x, float z, float t) {
+  if (!w) return 0;
+  float dx = w->direction[0], dz = w->direction[1], l = sqrtf(dx * dx + dz * dz);
+  if (l < 1e-6f) dx = 1, dz = 0, l = 1;
+  return gust_field(x, z, dx / l, dz / l, CW_MAX(0.5f, w->gust_scale), w->frequency * t);
+}
+
 t3_vec3 cw_wind_lean(const cw_wind *w, float x, float z, float share, float h, float s, float t) {
   if (!w || !(w->strength > 0)) return (t3_vec3){ 0, 0, 0 };
   float dx = w->direction[0], dz = w->direction[1], l = sqrtf(dx * dx + dz * dz);
@@ -259,7 +277,7 @@ t3_vec3 cw_wind_lean(const cw_wind *w, float x, float z, float share, float h, f
   float g = cw_clampf(w->gust, 0, 1), L = w->gust_scale > 0.5f ? w->gust_scale : 0.5f;
   float th = 6.2831853f * (w->frequency * t + 2 * vnoise(x * 0.9f, z * 0.9f));
   float s1 = cw_sin(th);
-  float gw = 0.5f + 0.5f * cw_sin(6.2831853f * ((x * dx + z * dz) / L - 0.25f * w->frequency * t));
+  float gw = gust_field(x, z, dx, dz, L, w->frequency * t);
   gw *= gw;
   float a = k * ((1 - g) * (0.5f + 0.5f * s1) + g * gw * (0.75f + 0.25f * s1));
   float c = k * 0.125f * cw_sin(2.3f * th + 1.7f);

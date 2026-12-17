@@ -26,3 +26,10 @@ if (gpu==='webgpu' && host==='native') {
   assert.ok(placed.state['scatter.kept']<unmasked.state['scatter.kept']*0.85);
   for (const frame of [12,24,42]) run('move'+frame,{SL_MOVE:'1',SL_GPU:'1'},frame);
 }
+
+const autumn=run('autumn',{SL_GPU:'1',SL_SEASON:'1'});
+const autumnCpu=run('autumn-cpu',{SL_SEASON:'1'});
+assert.equal(placed.state['scatter.instances'],autumn.state['scatter.instances']);
+console.log('seasonal tint',diffImages(placed,autumn));
+assert.ok(diffImages(placed,autumn).gt16>0.01);
+assert.ok(diffImages(autumn,autumnCpu).gt16<0.002);

@@ -28,6 +28,10 @@ static cw_node ground, meadow, wood;
  * grayscale map varies the meadow density away from its edges. */
 static void field(void) {
   if (!cw_test_env("SL_UNMASKED")) cw_node_set(meadow,"density_map",cw_val_string("meadow.png"));
+  if (cw_test_env("SL_SEASON")) {
+    cw_node_set(meadow,"seasonal",cw_val_bool(true));
+    cw_node_set(meadow,"season",cw_val_float(0.25f));
+  }
   cw_node_set(meadow,"layers",cw_val_int(1));
   cw_node_set(meadow,"scale_min",cw_val_float(0.45f));
   cw_node_set(meadow,"scale_max",cw_val_float(1.65f));
@@ -65,6 +69,7 @@ static void fixed(void *u,double dt) {
   }
   if (ticks==2 && cw_test_env("SL_FIELD")) field();
   cw_terrain *t=cw_terrain_of(ground);
+  if (ticks==12 && cw_test_env("SL_SEASON")) cw_node_set(meadow,"season",cw_val_float(0.5f));
   if (ticks==3 && cw_test_env("SL_RESET")) cw_terrain_scatter_invalidate(t);
   if (ticks>=2 && cw_test_env("SL_FIELD")) {
     cw_node camera=cw_node_get(cw_tree_root(cw_scene_app_tree()),"World/Camera");

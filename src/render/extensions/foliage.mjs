@@ -107,7 +107,13 @@ export async function apply(ctx, next) {
     const t = frame.x;
     const th = float(TAU).mul(wind.y.mul(t).add(vnoise(w.xz.mul(0.9)).mul(frame.w))).toVar();
     const s1 = sin(th);
-    const gw0 = sin(float(TAU).mul(dot(w.xz, vec2(dx, dz)).div(wind2.y).sub(wind.y.mul(t).mul(0.25)))).mul(0.5).add(0.5);
+    // Same wind-relative field as gust_field in foliage.c.
+    const u = dot(w.xz, vec2(dx, dz)).div(wind2.y).sub(wind.y.mul(t).mul(0.25)).toVar();
+    const v = dot(w.xz, vec2(dz.negate(), dx)).div(wind2.y).toVar();
+    const wave = (a, b, phase) => sin(u.mul(a).add(v.mul(b)).mul(TAU).add(phase));
+    const gw0 = clamp(wave(0.8137, 0.3171, 0).mul(0.36).add(0.5)
+      .add(wave(1.2743, -0.5423, 2.17).mul(0.23))
+      .add(wave(0.3861, -0.7439, 4.81).mul(0.17)), 0, 1).toVar();
     const gw = gw0.mul(gw0);
     const g = wind2.x;
     const along = k.mul(float(1).sub(g).mul(s1.mul(0.5).add(0.5)).add(g.mul(gw).mul(s1.mul(0.25).add(0.75)))).toVar();

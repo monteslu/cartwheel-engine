@@ -178,6 +178,30 @@ Shadow casting ignores layers, and a one-pass split screen's views keep their ow
 
 A TerrainScatter3D property set while the game runs applies at the next tick, or at once when the game reads the terrain through [cw_terrain_of](api:cw_terrain_of). That includes `mesh`: setting it on a live layer (curved grass blades in place of flat cards, a season's trees) loads the new mesh and draws it in the same places. Before v0.85.0 the layer kept the meshes it had loaded and the swap did nothing. `unit_terrain` holds it (`scatter_mesh_swap`); its control brings back the old cache and must see the old mesh still drawn.
 
+### Seasons and wind
+
+Enable `seasonal` on a TerrainScatter3D layer and set `season` to the
+fraction of a year since spring. At 0 the meadow has fresh green tips,
+0.25 keeps its summer palette, 0.5 turns the grass gold and russet, and
+0.75 brings muted winter colours. The year loops back to spring at 1.
+Plants change at slightly different times according to their seed.
+
+In C, set `cw_scatter_def.seasonal` before adding the layer. Advance
+`cw_terrain_scatter_season(terrain, layer, year_fraction)` on the simulation
+clock. The function wraps negative dates too. It refreshes visible colours
+without redistributing plants or changing collision. A colour change affects
+all parts sharing the instance colour, including bark on a combined mesh.
+For root blending it affects the terrain-coloured base. Keep evergreens and
+rocks on separate layers. Winter changes tint only and preserves leaf count.
+
+Gusts move through the field in irregular patches. Give layers the same
+direction, frequency and gust scale to align the patches, then vary strength
+to model stiffness. Sample `cw_wind_gust(&wind, x, z, seconds)` for a
+normalized envelope at a world position. For example, use it to vary airborne
+pollen as a gust passes. Use `cw_wind_lean` for the actual stem displacement.
+Regenerate existing foliage program tables with the new SDK to pick up the
+shader change.
+
 ### WebGPU placement
 
 Set `gpu_distribution = true` on a TerrainScatter3D child or set

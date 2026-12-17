@@ -308,6 +308,21 @@ static void test_vehicle(void) {
 }
 
 static void test_scatter(void) {
+  cw_wind w = cw_wind_default();
+  w.direction[0] = 3;
+  w.direction[1] = 4;
+  w.gust_scale = 20;
+  w.frequency = 1;
+  float variation = 0;
+  for (int i = -32; i <= 32; i++) {
+    float a = cw_wind_gust(&w, i, 3, 0);
+    CHECK(a >= 0 && a <= 1);
+    CHECK(fabsf(a - cw_wind_gust(&w, i + 3, 7, 1)) < 0.00001f);
+    variation += fabsf(a - cw_wind_gust(&w, i, 3, 4));
+  }
+  CHECK(variation > 1); /* no exact repeat after travelling one scale */
+  w.frequency = 0;
+  CHECK(cw_wind_gust(&w, 2, 3, 0) == cw_wind_gust(&w, 2, 3, 85));
   cw_terrain *t = make(256, 9);
   /* layer 1 on the eastern half */
   uint32_t *ctl = cw_alloc(sizeof(uint32_t) * 257 * 257, CW_MEM_GAME);
@@ -330,6 +345,22 @@ static void test_scatter(void) {
   d.min_slope_cos = 0.95f;
   int c = cw_terrain_scatter_add(t, &d);
   static float pa[5 * 8192], pb[5 * 8192], pc[5 * 8192];
+  CHECK(!cw_terrain_scatter_season(t, a, 0.5f));
+  d.layers = 0;
+  d.seasonal = true;
+  d.season = 0.25f;
+  int seasonal = cw_terrain_scatter_add(t, &d);
+  int nsites = cw_terrain_scatter_cell(t, seasonal, 0, 0, pa, 8192);
+  CHECK(nsites > 1 && cw_terrain_scatter_cell_colors(t, seasonal, 0, 0, pb, 8192) == nsites);
+  CHECK(cw_terrain_scatter_season(t, seasonal, -0.5f));
+  CHECK(cw_terrain_scatter_cell_colors(t, seasonal, 0, 0, pc, 8192) == nsites);
+  CHECK(pc[0] > 3 * pb[0] && pc[1] < pb[1] && pc[0] != pc[3]);
+  CHECK(cw_terrain_scatter_season(t, seasonal, 1.25f));
+  CHECK(cw_terrain_scatter_cell_colors(t, seasonal, 0, 0, pc, 8192) == nsites);
+  CHECK(!memcmp(pb, pc, 3 * nsites * sizeof(float)));
+  CHECK(cw_terrain_scatter_cell(t, seasonal, 0, 0, pc, 8192) == nsites);
+  CHECK(!memcmp(pa, pc, 5 * nsites * sizeof(float)));
+  cw_terrain_scatter_remove(t, seasonal);
   int total = 0, same = 0, diff = 0, wrong_layer = 0, steep = 0;
   for (int cz = 0; cz < 8; cz++)
     for (int cx = 0; cx < 8; cx++) {
