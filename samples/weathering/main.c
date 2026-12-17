@@ -2,15 +2,52 @@
  * depression use separate channels of one linear texture. */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
+#include "cartwheel/weather.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/surface.h"
 
-static int32_t ticks;
+static int32_t ticks, strikes, wet, frozen, drops, mist, flash;
+static cw_node station;
+
+static void lightning(cw_node n, const cw_value *args, int argc, void *data) {
+  (void)n; (void)args; (void)argc; (void)data;
+  strikes++;
+}
+
+static void weather(int argc, const char **argv, cw_reply *reply) {
+  if (argc != 2 || (strcmp(argv[1], "snow") && strcmp(argv[1], "storm") &&
+                    strcmp(argv[1], "rain") && strcmp(argv[1], "clear"))) {
+    cw_reply_error(reply, "weather snow|storm|rain|clear");
+    return;
+  }
+  if (!cw_node_valid(station)) {
+    cw_node bench = cw_node_get(cw_tree_root(cw_scene_app_tree()), "Bench");
+    station = cw_scene_instance_path("storm.cwscene");
+    cw_node_add_child(bench, station);
+    cw_connect(station, "lightning", bench, NULL, lightning, NULL, 0);
+    cw_node_set(cw_node_get(bench, "Env"), "ambient_energy", cw_val_float(1.8));
+  }
+  bool storm = !strcmp(argv[1], "storm");
+  cw_node_set(station, "temperature", cw_val_float(!strcmp(argv[1], "snow") ? -6 : 14));
+  cw_node_set(station, "convection", cw_val_float(storm ? 1 : 0));
+  cw_node_set(station, "humidity", cw_val_float(!strcmp(argv[1], "clear") ? 0.25 : 1));
+  cw_node_set(station, "time_scale", cw_val_float(storm ? 1 : 60));
+  cw_reply_printf(reply, "ok");
+}
+
 static void init(void *user) {
   (void)user;
   cw_debug_i32("weather.tick", &ticks);
+  cw_debug_command("weather", "weather snow|storm|rain|clear", weather);
+  cw_debug_i32("weather.strikes", &strikes);
+  cw_debug_i32("weather.wet", &wet);
+  cw_debug_i32("weather.frozen", &frozen);
+  cw_debug_i32("weather.emitters", &drops);
+  cw_debug_i32("weather.mist", &mist);
+  cw_debug_i32("weather.flash", &flash);
 }
 
 static void paint(void) {
@@ -63,6 +100,21 @@ static void fixed(void *user, double dt) {
     }
     const char *zoom = cw_test_env("WE_HEIGHT");
     if (zoom) cw_node_set(cw_node_get(root, "Bench/Camera"), "position", cw_val_vec3(0, (float)atof(zoom), 0));
+  }
+  if (cw_node_valid(station)) {
+    cw_weather_ground ground;
+    cw_weather_sample s;
+    cw_weather_read(station, &s, &ground);
+    cw_value v;
+    wet = cw_node_get_prop(finish, "rain", &v) && v.f > 0 && fabs(v.f-ground.wetness) < 1e-5;
+    frozen = ground.ice > 0;
+    mist = cw_node_get_prop(cw_node_get(station, "Mist"), "density", &v) && v.f > 0.001;
+    if (s.flash > 0 && cw_node_get_prop(cw_node_get(root, "Bench/Key"), "energy", &v) && v.f > 0) flash = 1;
+    const char *systems[] = { "Rain", "Snow", "Hail" };
+    drops = 0;
+    for (int i = 0; i < 3; i++)
+      if (cw_node_get_prop(cw_node_get(station, systems[i]), "emitting", &v) && v.b) drops |= 1 << i;
+    return;
   }
   const char *rain = cw_test_env("WE_RAIN");
   cw_node_set(finish, "rain", cw_val_float(rain ? (float)atof(rain) : 0.5f - 0.5f * cosf(ticks * 0.035f)));

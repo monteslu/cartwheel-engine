@@ -6,8 +6,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [Weather3D and deterministic weather queries](docs/guides/rendering-3d.md#moving-weather-fronts). Stations drive fog, precipitation, lightning and wet surfaces. Ground patches retain rain and frozen water through runoff, thaw and drying. Try `weather storm` in the weathering sample.
 - Added optional [date-driven sun and moon](docs/guides/rendering-3d.md#date-driven-sun-and-moon) to ProceduralSky. The new `cw_sky_ephemeris` query and `environment` command expose the directions and lunar illumination. GL and WebGPU shade the visible moon from the sun direction.
-
 - Added [sparse world partitions](docs/guides/streaming.md#dynamic-world-partitions), runtime cell filtering and removal of streaming sources. Grid storage now scales with the live set. A grid can address up to 2,147,483,647 cells.
 - Added `cw_stream_position` for persistent cell-relative coordinates and [predictive cell loading](docs/guides/streaming.md#predictive-loading) with a separate cap on speculative cells. Compare readiness and activation waits in `open_world` with `ow predict 120`.
 

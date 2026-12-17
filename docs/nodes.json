@@ -2242,6 +2242,248 @@
    ]
   },
   {
+   "name": "Weather3D",
+   "parent": "Node3D",
+   "doc": "A fixed-tick weather station driving fog, wet surfaces, precipitation and lightning.",
+   "signals": [
+    "lightning"
+   ],
+   "properties": [
+    {
+     "name": "seed",
+     "type": "int",
+     "default": "1337",
+     "stored": true,
+     "readonly": false,
+     "min": -2147480000,
+     "max": 2147480000,
+     "doc": "Seed shared by all stations on a front."
+    },
+    {
+     "name": "front_size",
+     "type": "float",
+     "default": "1000",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 10000000,
+     "doc": "Weather feature size in metres."
+    },
+    {
+     "name": "wind_x",
+     "type": "float",
+     "default": "8",
+     "stored": true,
+     "readonly": false,
+     "min": -500,
+     "max": 500,
+     "doc": "Wind along X in m/s."
+    },
+    {
+     "name": "wind_z",
+     "type": "float",
+     "default": "3",
+     "stored": true,
+     "readonly": false,
+     "min": -500,
+     "max": 500,
+     "doc": "Wind along Z in m/s."
+    },
+    {
+     "name": "temperature",
+     "type": "float",
+     "default": "14",
+     "stored": true,
+     "readonly": false,
+     "min": -100,
+     "max": 100,
+     "doc": "Background temperature in degrees Celsius."
+    },
+    {
+     "name": "humidity",
+     "type": "float",
+     "default": "0.72",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Background relative humidity."
+    },
+    {
+     "name": "variation",
+     "type": "float",
+     "default": "0.85",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Moving front strength. Zero selects uniform conditions."
+    },
+    {
+     "name": "intensity",
+     "type": "float",
+     "default": "24",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000,
+     "doc": "Peak rainfall in mm per hour."
+    },
+    {
+     "name": "convection",
+     "type": "float",
+     "default": "0.25",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Storm strength at saturation. High values bring hail and lightning."
+    },
+    {
+     "name": "exposure",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Share of precipitation that reaches the ground."
+    },
+    {
+     "name": "time_scale",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 3600,
+     "doc": "Weather seconds per fixed simulation second."
+    },
+    {
+     "name": "flash_energy",
+     "type": "float",
+     "default": "5",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1000000,
+     "doc": "Peak lightning light energy."
+    },
+    {
+     "name": "fog",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "HeightFog driven by humidity and precipitation."
+    },
+    {
+     "name": "surface",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "WeatheredSurface3D driven by accumulated liquid water."
+    },
+    {
+     "name": "light",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "Dedicated Light3D for lightning flashes."
+    },
+    {
+     "name": "rain",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "GPUParticles3D for rain streaks."
+    },
+    {
+     "name": "snow",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "GPUParticles3D for drifting snow."
+    },
+    {
+     "name": "hail",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "GPUParticles3D for hailstones."
+    },
+    {
+     "name": "cloud",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Local cloud coverage."
+    },
+    {
+     "name": "visibility",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Horizontal visibility in metres."
+    },
+    {
+     "name": "rain_rate",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Rainfall in mm per hour."
+    },
+    {
+     "name": "snow_rate",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Snow water equivalent in mm per hour."
+    },
+    {
+     "name": "hail_rate",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Hail water equivalent in mm per hour."
+    },
+    {
+     "name": "flash",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Lightning envelope."
+    },
+    {
+     "name": "wetness",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Retained liquid saturation."
+    },
+    {
+     "name": "ice",
+     "type": "float",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Snow and ice water equivalent in mm."
+    }
+   ]
+  },
+  {
    "name": "HeightFog",
    "parent": "Node",
    "doc": "Exponential height fog in the post chain (from depth): sky-coloured, with a sun lobe.",

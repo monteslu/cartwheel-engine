@@ -684,6 +684,44 @@ Longitude increases eastward. With `north = 0`, east is +X and north is −Z. Th
 
 In `sky_day`, send the debug command `observe` to run this midnight crossing. Query `environment` for `utc_day`, `sun`, `moon`, `illuminated` and the two light energies. Gameplay can call `cw_sky_ephemeris` without a renderer or a system clock. The model approximates geometric directions around 1900–2100, including lunar parallax on a spherical Earth. It omits refraction and eclipse shadows. The calculations use [USNO solar coordinates](https://aa.usno.navy.mil/faq/sun_approx), [sidereal time](https://aa.usno.navy.mil/faq/GAST) and [Schlyter’s lunar elements and corrections](https://stjarnhimlen.se/comp/ppcomp.html).
 
+### Moving weather fronts
+
+Add a `Weather3D` station to a fixed location. A station samples the weather at its world XZ position every fixed tick. Nearby stations with the same seed, start time and wind see the same front move past at different times. `front_size` sets the characteristic width in metres. `wind_x` and `wind_z` set travel in metres per second. Changing wind changes future motion without jumping the front.
+
+```ini
+[node name="Weather" parent="." type="Weather3D"]
+seed = 731
+front_size = 800
+wind_x = 6
+wind_z = 2
+temperature = 12
+humidity = 0.78
+variation = 0.9
+convection = 0.8
+intensity = 30
+fog = "../Fog"
+surface = "../Ground/Finish"
+```
+
+The paths are optional. This example assumes a sibling `HeightFog` and a ground mesh with a `WeatheredSurface3D` child. Each target should have one driver. The station sets fog density using humidity and precipitation. Read `visibility` in metres for the model's 2% contrast range at the fog's base height. The camera's actual range also depends on height falloff, the opacity limit and the scene.
+
+Set `variation` to zero and `humidity` to one for constant precipitation. `intensity` is the peak rate in mm of water per hour. Above 2 °C precipitation is liquid unless strong convection converts some to hail. Below −1 °C it falls as snow. The station blends between the two temperatures. `exposure` scales the fraction reaching the ground, which retains up to 4 mm of water. The surface saturates at 1 mm. Rain can stop while the ground stays wet. Frozen water melts as the temperature rises.
+
+For visual effects, assign `rain`, `snow` and `hail` paths to separate, unrotated `GPUParticles3D` nodes. The station drives emission, size, direction and speed. Author the emission volume, count, gravity, lifetime and appearance in the scene. The [example station](repo:samples/weathering/assets/storm.cwscene) uses stretched rain, turbulent flakes and bouncing hail. A dedicated `Light3D` at the `light` path follows flashes. Connect the `lightning` signal to receive the integer strike ID once per sampled discharge. High `time_scale` values accelerate weather and accumulation but can skip short flashes. Particle motion still runs on the normal simulation clock.
+
+In the [weathering sample](repo:samples/weathering/main.c), send `weather storm` for rain, hail and lightning, `weather snow` to freeze the ground, `weather rain` to thaw it and `weather clear` to let it dry. Only the storm uses real time. The other commands advance weather at 60× speed. Inspect `weather.strikes`, `weather.emitters`, `weather.wet` and `weather.frozen`. For continuous readings, inspect the station's read-only properties or call `cw_weather_read`.
+
+For a streamed world, keep one `cw_weather_ground` per patch in the save state. Use absolute metres across origin shifts. A station moved with the player carries its local water history with it. The [weather.h](header:weather.h) functions also work in a simulation without a renderer.
+
+```c
+cw_weather w = cw_weather_default();
+cw_weather_ground patch = {0};
+for (int tick = 1; tick <= 3600; tick++) {
+  cw_weather_sample air = cw_weather_at(&w, 1250, -875, tick / 60.0);
+  cw_weather_accumulate(&patch, &air, 1, 1.0 / 60);
+}
+```
+
 ### Sky and fog in the showcase
 
 The showcase's environment is all scene-file properties:

@@ -59,3 +59,27 @@ for (const frame of [20,45,85]) {
   previous = delta;
 }
 assert.ok(changes(base,shot('wide',{ WE_HEIGHT:'11' })).changed>area*0.25);
+
+// Matched times and seeds. Isolate each precipitation system and the
+// actual light pulse, independently of the station's debug readings.
+function station(name, mode, frame, control, env = {}) {
+  const commands = ['weather ' + mode];
+  if (control) commands.push('set Bench/Station' + (control.startsWith('/') ? '' : ' ') + control);
+  return captureApp('weathering', 'station', name, env, frame, undefined, commands);
+}
+for (const [mode, system, frame] of [['storm','Rain',65],['storm','Hail',65],['snow','Snow',106]]) {
+  const a = station(system, mode, frame);
+  const b = station(system+'Off', mode, frame, '/'+system+' visible false');
+  const d = changes(a,b);
+  console.log(gpu,system,d);
+  assert.ok(d.changed > area*0.0002 && d.delta > 0,system+' reaches the frame');
+}
+const lightning = station('flash','storm',185);
+const unlit = station('unlit','storm',185,'flash_energy 0');
+const pulse = changes(lightning,unlit);
+console.log(gpu,'lightning',pulse);
+assert.ok(pulse.changed > area*0.25 && pulse.delta > 2*area,'flash lights the slab');
+const wide = {WE_HEIGHT:'11'};
+const early = station('early','storm',60,null,wide);
+const late = station('late','storm',67,null,wide);
+assert.ok(changes(early,late).changed>area*0.0005,'precipitation moves at wide zoom');

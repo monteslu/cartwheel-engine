@@ -1842,6 +1842,8 @@ void cw__register_node3d_types(void) {
   cw__register_pipeline_types();
   void cw__register_sky_types(void); /* src/render/sky.c */
   cw__register_sky_types();
+  void cw__register_weather_types(void); /* src/render/weather.c */
+  cw__register_weather_types();
   void cw__register_fog_types(void); /* src/render/fog.c */
   cw__register_fog_types();
   void cw__register_fog_volume_types(void); /* src/render/volumetric_fog.c */

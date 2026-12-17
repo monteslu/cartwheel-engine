@@ -20427,6 +20427,54 @@
     }
    ],
    "macros": []
+  },
+  {
+   "header": "cartwheel/weather.h",
+   "summary": "Seeded moving fronts and surface water. World units are metres.\nUse one ground record per stationary patch, including patches outside\nthe camera. The Weather3D scene node runs one such station.",
+   "functions": [
+    {
+     "name": "cw_weather_default",
+     "signature": "cw_weather cw_weather_default(void)",
+     "doc": "A temperate moving front. Set variation to zero for uniform conditions.",
+     "inline": false
+    },
+    {
+     "name": "cw_weather_at",
+     "signature": "cw_weather_sample cw_weather_at(const cw_weather *weather, double x, double z, double seconds)",
+     "doc": "Pure fixed-time query, independent of camera and sample order. Supply\nabsolute XZ metres and elapsed seconds. Typical front size is 1000 m.",
+     "inline": false
+    },
+    {
+     "name": "cw_weather_accumulate",
+     "signature": "float cw_weather_accumulate(cw_weather_ground *ground, const cw_weather_sample *sample, float exposure, double seconds)",
+     "doc": "Advance one patch, initially zero. Exposure scales incoming precipitation\nfrom 0 (covered) to 1 (open). Returns runoff and evaporation in mm.",
+     "inline": false
+    },
+    {
+     "name": "cw_weather_read",
+     "signature": "bool cw_weather_read(cw_node node, cw_weather_sample *sample, cw_weather_ground *ground)",
+     "doc": "Read the latest fixed tick of a Weather3D node. Either output can be NULL.",
+     "inline": false
+    }
+   ],
+   "types": [
+    {
+     "name": "cw_weather",
+     "doc": "",
+     "decl": "typedef struct cw_weather {\n  int seed;\n  float front_size;       /* characteristic width in metres */\n  float wind_x, wind_z;    /* translation in m/s */\n  float temperature;      /* Celsius, at the base of the front */\n  float humidity;         /* background relative humidity, 0..1 */\n  float variation;        /* strength of the moving fronts, 0..1 */\n  float intensity;        /* precipitation at saturation, mm per hour */\n  float convection;       /* thunderstorm potential, 0..1 */\n} cw_weather;"
+    },
+    {
+     "name": "cw_weather_sample",
+     "doc": "",
+     "decl": "typedef struct cw_weather_sample {\n  float temperature, humidity, cloud;  /* Celsius, relative humidity and coverage */\n  float rain, snow, hail;              /* mm water equivalent per hour */\n  float visibility;                    /* horizontal range at 2% contrast, metres */\n  float flash;                         /* 0..1 lightning envelope */\n  uint32_t strike;                     /* nonzero event ID during the flash */\n} cw_weather_sample;"
+    },
+    {
+     "name": "cw_weather_ground",
+     "doc": "",
+     "decl": "typedef struct cw_weather_ground {\n  float water, ice;        /* liquid and frozen water equivalent in mm */\n  float wetness;           /* 0..1, saturated at 1 mm of liquid */\n} cw_weather_ground;"
+    }
+   ],
+   "macros": []
   }
  ]
 }
