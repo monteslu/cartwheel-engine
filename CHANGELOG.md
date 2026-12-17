@@ -4,9 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.181.0 (2026-12-17)
 
-- Published [first-tick timing data](benchmarks/edit-0.180.0/) with
+- Added [matched replay repair projects](docs/guides/testing.md#grade-a-replay-repair)
+  for Cartwheel Engine and Godot. The benchmark checks the first
+  divergent field and regrades all eight traces for accepted repairs.
+
+- Published [first-tick timing data](https://github.com/monteslu/cartwheel-engine/tree/v0.181.0/benchmarks/edit-0.180.0) with
   source hashes, paired Godot 4.4 observations and an offline checker.
 
 - Added a [12-task agent benchmark](docs/guides/testing.md#run-the-extended-agent-benchmark)

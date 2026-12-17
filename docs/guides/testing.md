@@ -402,7 +402,7 @@ and Godot. No paid engine or account is required by the scorer.
 | --- | --- |
 | Jump | Empty project and the double-jump controls above |
 | Race | Empty project and the eight-driver controls above |
-| Replay repair | A playable pickup game with a repeat-scoring regression, failing replay, known-good trace and separate held-out input |
+| Replay repair | [Generate matched projects, a failing replay and a known-good trace](#grade-a-replay-repair) |
 | Tabletop | Same material references for both projects and camera poses for review |
 | Swim | Matching buoy positions and an underwater gate |
 | Arena | A local four-client test network and a spectator |
@@ -485,6 +485,64 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` uses
 synthetic records to test the accounting and supplies no engine results.
+
+### Grade a replay repair
+
+The extended benchmark includes matching 1080p pickup projects for
+{{name}} and Godot 4. Each player should score once per light, even
+after leaving and returning. The rules freeze movement and scoring
+after tick 600. The supplied recording runs another 20 ticks.
+
+From an engine source checkout, create a fresh project for each
+scheduled attempt. Use a unique directory for each participant.
+
+```sh
+node tools/agent-regression.mjs prepare cartwheel ../trial-cw
+node tools/agent-regression.mjs prepare godot ../trial-gd
+```
+
+Give each agent the assigned project, its scheduled prompt and the
+corresponding playback command. Keep the evaluation tools, other
+project and held-out routes outside the agent's workspace. Use an
+installed CLI or a separate clean checkout for the engine.
+
+```sh
+./cw test ../trial-cw/recording.json --out ../cw-run
+godot --headless --disable-render-loop --fixed-fps 60 --path ../trial-gd \
+  --script res://replay.gd -- recording.json
+```
+
+The reference file `known-good.json` contains rows in the order
+`[frame, game.x, game.remaining, game.score]`. Frames start at 1.
+Compare the engine trace or Godot's `TRACE` lines with those rows.
+The submission includes `diagnosis.json` with the first divergent
+`frame`, full `field` name, `expected` value and `actual` value.
+
+After submission, run the grader on a trusted copy or in an isolated
+environment. Set `ATTEMPT` to the scheduled attempt directory and
+`GODOT_BIN` to Godot 4 if the executable is outside PATH. Run the
+command for that attempt's engine.
+
+```sh
+node tools/agent-regression.mjs grade cartwheel ../trial-cw "$ATTEMPT/replay"
+# For a separate Godot attempt
+node tools/agent-regression.mjs grade godot ../trial-gd "$ATTEMPT/replay"
+```
+
+The grader rebuilds a clean starter and runs the original recording,
+the submission and two held-out routes twice each. It records eight
+traces, the diagnosis and the four checks in `replay/report.json`.
+A failed check gives a nonzero exit. For accepted attempts the extended
+scorer rechecks all 4,960 rows and the diagnosis independently and
+includes their hashes. Keep the normal usage, grading and visual
+evidence as well. Other engines can provide matching observations in
+the same format with their own trusted playback driver.
+
+Run `node tests/agent-regression.mjs` to exercise both engines with an
+unchanged game, a partial fix and a complete fix. On a graphics worker,
+run `node tests/agent-regression-views.mjs NEW_DIR` to check both starters
+at three checkpoints. These integration checks use scripted changes
+and do not count as agent attempts.
 
 ### Score agent trials
 

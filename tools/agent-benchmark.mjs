@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeRegression,routes} from './lib/agent-regression.mjs';
 import {decodeImage} from './lib/png.mjs';
 
 const read=file=>JSON.parse(readFileSync(file));
@@ -70,6 +71,15 @@ async function score(root,plan) {
         check(Array.isArray(grade[key]) && grade[key].length===list.length && grade[key].every(v=>typeof v==='boolean'),
           'Invalid '+key+' ratings in '+dir);
       check(typeof grade.deployed==='boolean','Missing deployment result in '+dir);
+      if(expected.task==='replay') {
+        const observations={};
+        for(const name of ['starter',...Object.keys(routes)]) for(const suffix of ['','-repeat']) {
+          const key=name+suffix;
+          observations[key]=await load('replay/'+key+'.trace.json');
+        }
+        const result=gradeRegression(await load('replay/diagnosis.json'),observations);
+        check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
+      }
       await load('build');
       await load('review.log');
       if(grade.verification.some(Boolean)) await load('verification.log');

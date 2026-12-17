@@ -1,7 +1,7 @@
 [
   {
     "task": "replay",
-    "prompt": "Repair the supplied regression in a playable pickup game. Compare the supplied failing input recording with the known-good trace. Locate the first divergent tick and state field, repair the cause, and replay both the failure and a held-out route. Keep the score, movement and timer rules intact.",
+    "prompt": "Repair the supplied regression in a playable pickup game. Compare the supplied failing input recording with the known-good trace. Locate the first divergent tick and state field, repair the cause, and replay both the failure and a held-out route. Keep the score, movement and timer rules intact. Write diagnosis.json in the project root with frame (one-based), field (full game.* name), expected and actual as the four keys. The evaluator supplies held-out inputs after submission.",
     "checks": ["First divergent tick and field match the reference", "Original recording fails before the fix", "Corrected run matches the complete known-good trace", "Held-out route passes without changes to controls or timer"]
   },
   {

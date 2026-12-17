@@ -18,6 +18,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Inspect the raw edit timings](benchmarks/edit-0.180.0/) and verify the first gameplay tick after each source change.
 
+[Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
+
 [Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
