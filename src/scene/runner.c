@@ -33,6 +33,27 @@ static struct {
   const char *scene_path;  /* interned */
 } run;
 
+static double warm_ms = 12;
+static int warm_limit;
+static struct {
+  int32_t frames, slices, programs, peak_programs, limit_yields, time_yields;
+  double peak_ms, total_ms;
+} warm_stats;
+
+void cw_scene_warmup_budget(double ms, int programs) {
+  warm_ms = ms > 0 && ms <= 60000 ? ms : 12;
+  warm_limit = programs > 0 ? programs : 0;
+}
+
+static void cmd_warmup(int argc, const char **argv, cw_reply *r) {
+  (void)argc; (void)argv;
+  cw_reply_printf(r, "{\"budget_ms\":%.4f,\"program_limit\":%d,\"frames\":%d,\"slices\":%d,"
+                  "\"programs\":%d,\"peak_programs\":%d,\"limit_yields\":%d,\"time_yields\":%d,"
+                  "\"peak_ms\":%.4f,\"total_ms\":%.4f}", warm_ms, warm_limit, warm_stats.frames, warm_stats.slices,
+                  warm_stats.programs, warm_stats.peak_programs, warm_stats.limit_yields, warm_stats.time_yields,
+                  warm_stats.peak_ms, warm_stats.total_ms);
+}
+
 cw_tree *cw_scene_app_tree(void) { return run.tree; }
 const char *cw_scene_app_current_scene(void) { return run.scene_path; }
 
@@ -118,6 +139,11 @@ static void r_preinit(void) {
   cw_set_current_tree(run.tree);
   cw_tree_seed(run.tree, cw_host_seed() ? cw_host_seed() : 0x5eed);
   if (run.base.debug) {
+    cw_debug_i32("cw.gpu.warm_frames", &warm_stats.frames);
+    cw_debug_i32("cw.gpu.warm_slices", &warm_stats.slices);
+    cw_debug_i32("cw.gpu.warm_programs", &warm_stats.programs);
+    cw_debug_i32("cw.gpu.warm_limit_yields", &warm_stats.limit_yields);
+    cw_debug_i32("cw.gpu.warm_time_yields", &warm_stats.time_yields);
     cw_debug_i32("tree.nodes", &run.node_count);
     cw_debug_u32("tree.tick", &run.tick);
     cw_debug_i32("render.draw_calls", &run.draw_calls);
@@ -166,6 +192,7 @@ static void r_init(void *u) {
   (void)u;
   r_preinit();
   cw__debug_status_hook = status_hook;
+  cw_debug_command("warmup", "warmup: loading-screen shader slices, program counts, elapsed time and budget yields", cmd_warmup);
   cw_debug_command("checkpoint", "checkpoint save|status|restore|clear: reflected tree state only, restore while paused", cmd_checkpoint);
   cw_debug_command("change_scene", "change_scene <scene.cwscene>: replace the main scene (the project layer's copy wins over the asset)", cmd_change_scene);
   cw_debug_command("reload_scene", "reload_scene [scene.cwscene]: re-read the scene's text (project layer, then assets) and "
@@ -283,6 +310,7 @@ static void warm_restart(void) {
   prewarm_done = false; /* the new content: prewarmed at the phase's end */
   free(warm.objs);
   memset(&warm, 0, sizeof warm);
+  memset(&warm_stats, 0, sizeof warm_stats);
   warm.mid = true;
   warm.whole_bar = !cw__loading_mid_has_step();
 }
@@ -425,10 +453,10 @@ static bool r_warmup(void *u) {
 }
 
 /* a warm-up render: the slices of the scene this frame compiles. A frame
- * keeps rendering slices while it has time left (WARM_BUDGET_MS of wall
+ * keeps rendering slices while it has time left (warm_ms of wall
  * clock), so a fast machine is through the phase in a few frames while a slow
  * one still shows the bar move; at least one slice a frame either way. */
-enum { WARM_BUDGET_MS = 12, WARM_SLOW_MS = 40 };
+enum { WARM_SLOW_MS = 40 };
 static double warm_now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -445,6 +473,9 @@ static void warm_slice(int w, int h) {
     if (warm.last_ms > WARM_SLOW_MS) warm.step = warm.step > 1 ? warm.step / 2 : 1; /* a slow slice: smaller bites */
     else if (warm.reps > 0 && warm.shown >= warm.reps) warm.step *= 2;
     else warm.step = st.programs != warm.programs ? 1 : warm.step < 16 ? warm.step * 2 : 16;
+    /* A mesh may need several programs. Bound the number of new mesh
+     * representatives before measuring the actual builds after the draw. */
+    if (warm_limit && warm.step > warm_limit && warm.shown < warm.reps) warm.step = warm_limit;
     warm.shown += warm.step;
   }
   warm.programs = st.programs;
@@ -477,6 +508,12 @@ static void warm_slice(int w, int h) {
   free(was);
   if (last) warm.final = true;
 }
+static int warm_programs(void) {
+  cw_render3d_stats st;
+  cw_render3d_get_stats(run.tree, &st);
+  return st.programs + cw_pipeline_pass_builds();
+}
+
 static void warm_render(int w, int h, double alpha) {
   if (warm.frame < 2) return;
   double t0 = warm_now_ms();
@@ -488,15 +525,31 @@ static void warm_render(int w, int h, double alpha) {
    * are what it checks, and on a loaded machine one slice can spend the whole budget, so a frame had only its first) */
   const char *ms = cw_test_env("CW_TEST_WARM_SLICES");
   int min_slices = ms ? atoi(ms) : 1, slices = 0;
+  int before = warm_programs(), builds;
+  double elapsed;
   do {
     /* CW_TEST_WARM_NO_PRERENDER=1: a later slice without it, as before (the control of gate warm-states) */
     if (!first && !cw_test_env("CW_TEST_WARM_NO_PRERENDER")) cw_tree_pre_render(run.tree, alpha);
     first = false;
     double s0 = warm_now_ms();
     warm_slice(w, h);
-    warm.last_ms = warm_now_ms() - s0;
+    double now = warm_now_ms();
+    warm.last_ms = now - s0;
+    elapsed = now - t0;
+    builds = warm_programs() - before;
+    if (builds < 0) builds = 0;
     slices++;
-  } while (!warm.final && (slices < min_slices || warm_now_ms() - t0 < WARM_BUDGET_MS));
+    if (warm.final) break;
+    if (slices < min_slices) continue;
+    if (warm_limit && builds >= warm_limit) { warm_stats.limit_yields++; break; }
+    if (elapsed >= warm_ms) { warm_stats.time_yields++; break; }
+  } while (true);
+  warm_stats.frames++;
+  warm_stats.slices += slices;
+  warm_stats.programs += builds;
+  warm_stats.total_ms += elapsed;
+  if (elapsed > warm_stats.peak_ms) warm_stats.peak_ms = elapsed;
+  if (builds > warm_stats.peak_programs) warm_stats.peak_programs = builds;
   /* the bar: the objects shown so far */
   cw_load_stage st;
   int done, total;

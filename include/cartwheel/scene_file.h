@@ -111,6 +111,11 @@ bool cw_scene_node_in_instance(cw_node n, cw_node root);
  * the tree in base.init through cw_scene_app_tree(). Physics worlds made with
  * physics3d.h directly are stepped by the app, in base.fixed_update. */
 cw_app_desc cw_scene_app(const char *main_scene, const cw_app_desc *base);
+/* Soft limits for the scene runner's loading-screen shader work. Call
+ * from init. A frame always finishes at least one scene slice. A slice
+ * can create several programs. ms <= 0 restores 12 ms and programs <= 0
+ * removes the program limit. Deterministic runs skip loading slices. */
+void cw_scene_warmup_budget(double ms, int programs);
 cw_tree *cw_scene_app_tree(void); /* the runner's tree; NULL before the app starts */
 /* Replace the main scene (or, with none, everything under the root) with a
  * new instance of path. The project layer's copy (cartwheel/vfs.h) wins over

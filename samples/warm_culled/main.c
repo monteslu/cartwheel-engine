@@ -13,6 +13,8 @@ static int32_t ticks, base, grown;
 
 static void init(void *user) {
   (void)user;
+  const char *budget = cw_test_env("WARM_BUDGET");
+  if (budget) cw_scene_warmup_budget(!strcmp(budget, "time") ? 0.001 : 5000, !strcmp(budget, "program") ? 1 : 0);
   cw_debug_i32("warm.tick", &ticks);
   cw_debug_i32("warm.base", &base);
   cw_debug_i32("warm.new", &grown);

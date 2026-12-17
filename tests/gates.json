@@ -43,6 +43,7 @@
   { "name": "scatter-gpu", "gpuArg": "--gpu", "script": "tests/scatter-gpu.mjs", "note": "Compare computed meadow sites with CPU placement, invalidate an in-flight batch and verify thinning by a packed density map." },
   { "name": "scatter-layers", "script": "tests/scatter-layers.mjs", "note": "TerrainScatter3D render_layers and cast_shadow_lods (samples/scatter_layers, native GL and WebGPU): the grass and trees on layer 1 with the camera drawing layers 0 and 1 draw the picture of layer 0 byte for byte; a camera of layer 0 alone leaves them out (control CW_TEST_SCATTER_RENDER_LAYERS=0 draws them); a depth prepass of layer 0 (depth_prepass_layers 1, inside the scene pass) draws the picture of none (at most 0.05% of pixels over 2/255, none over 16/255); cast_shadow_lods 2 puts the far trees' shadows on the field (control CW_TEST_SCATTER_CAST_LODS=1 does not), 0 and 1 byte for byte" },
   { "name": "ssao-gather", "script": "tests/ssao-gather.mjs", "note": "the SSAO composite's 4x4 filter read with 8 textureGather on WebGPU (native) draws the picture of its 16 samples byte for byte (CW_TEST_AO_GATHER=0): post_stack's SSAO segment and split_array's one-pass split screen (samples there). Control: CW_TEST_AO_GATHER=2 (each block's rows the wrong way round) must change the picture" },
+  { "name": "warm-budget", "gpuArg": "--gpu", "script": "tests/warm-budget.mjs", "note": "Spread shader work across loading frames and keep programs ready after turning the camera." },
   { "name": "gl-program-cache", "webgpu": false, "script": "tests/gl-program-cache.mjs", "note": "Native GL binary reuse across launches, shader edits and corrupt storage." },
   { "name": "target-budget", "gpuArg": "--gpu", "script": "tests/target-budget.mjs", "note": "Reclaim idle render targets after bloom and preserve live histories under an impossible budget." },
   { "name": "temporal-upscale", "gpuArg": "--gpu", "script": "tests/temporal-upscale.mjs", "note": "Compare 50% TAA reconstruction with bicubic against a supersampled still room and spinning bar. Check full-resolution overlays." },
@@ -6388,7 +6389,7 @@
   {
     "name": "warm-states",
     "script": "tests/warm-states.mjs",
-    "note": "the warm-up draws only the program states play draws: samples/warm_states (a cascaded sun, a probe grid, many meshes over few materials) loaded through romdev as a player's host runs it (no seed, the warm-up spread, several slices a frame) has no missing state on GL and WebGPU; control: CW_TEST_WARM_NO_PRERENDER=1, a frame's later slices without their pre-render, draws the sun as a plain shadowed light and misses states"
+    "note": "the warm-up draws only the program states play draws: samples/warm_states (a cascaded sun, a probe grid, many meshes over few materials) loaded through romdev as a player's host runs it (no seed, the warm-up spread, several slices a frame) has no missing state on GL and WebGPU; control: CW_TEST_WARM_NO_PRERENDER=1, a frame's later slices without their pre-render, loses its shadow cascades even when the shared shader table covers the plain sun"
   },
   {
     "name": "touch-host-pad",

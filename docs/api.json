@@ -16063,6 +16063,12 @@
      "inline": false
     },
     {
+     "name": "cw_scene_warmup_budget",
+     "signature": "void cw_scene_warmup_budget(double ms, int programs)",
+     "doc": "Soft limits for the scene runner's loading-screen shader work. Call\nfrom init. A frame always finishes at least one scene slice. A slice\ncan create several programs. ms <= 0 restores 12 ms and programs <= 0\nremoves the program limit. Deterministic runs skip loading slices.",
+     "inline": false
+    },
+    {
      "name": "cw_scene_app_tree",
      "signature": "cw_tree *cw_scene_app_tree(void)",
      "doc": "the runner's tree; NULL before the app starts",

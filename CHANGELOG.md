@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [shader warmup budgets](docs/guides/rendering-3d.md#shader-warmup-budgets).
+  Set loading-frame limits with `cw_scene_warmup_budget` and inspect
+  the results with the `warmup` debug command.
+
 - Added an opt-in [native GL program cache](docs/guides/rendering-3d.md#native-gl-program-cache)
   for materials and pipeline passes using [three.c v0.187.82](https://github.com/monteslu/three.c/releases/tag/v0.187.82).
   Inspect reuse and fallback with `pipeline cache`.

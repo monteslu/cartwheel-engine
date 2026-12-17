@@ -136,6 +136,35 @@ The header's comment walks through an EFFECTS pass that samples depth, and lists
 
 Every pass can be timed on the GPU where the host has timer queries (natively; carts never use them). The timers are off until asked for, because reading them back costs the CPU every frame: `CW_GPU_TIMERS=1` turns them on from the start, and the debug command `pipeline`, which lists the passes, whether they ran and their GPU ms, turns them on from its first call. `cw_pipeline_pass_stats` gives the same in code (`gpu_ms` -1 while the timers are off).
 
+### Shader warmup budgets
+
+Scene apps automatically render portions of the scene under the loading
+screen, including meshes outside the camera view. This prepares materials
+and WebGPU pipelines before players turn the camera. To spread work over
+more loading frames, set two soft limits in the app's init callback.
+
+```c
+cw_scene_warmup_budget(6.0, 2);
+```
+
+The runner yields after a complete slice when at least 6 ms have elapsed
+or it has added at least two programs in this frame. A single mesh can
+require several programs. The final full-scene render also finishes as a
+unit. The default is 12 ms without a program limit. Pass zero for either
+argument to restore that default. The settings persist across loading
+phases. Deterministic tests normally skip this work. Use
+`tools/run-cart.mjs --warmup-spread` to exercise the loading screen.
+
+The `warmup` debug command reports shader work for the current or last
+loading phase, including peak wall time per frame, the number of slices
+and how often each limit caused a yield. Program counts combine new
+renderer material programs with pipeline pass builds. GL material
+programs restored from disk still count as work. A WebGPU pass can add
+both a shader and a pipeline. Compare counts on the same backend.
+For replay checks use `cw.gpu.warm_frames`, `cw.gpu.warm_slices`,
+`cw.gpu.warm_programs`, `cw.gpu.warm_limit_yields` and
+`cw.gpu.warm_time_yields`.
+
 ### Native GL program cache
 
 Reuse compiled materials and render passes between native launches. Choose
