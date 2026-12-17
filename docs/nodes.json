@@ -1385,6 +1385,24 @@
      "doc": "Reject reflection samples across roughness boundaries, including flush surfaces."
     },
     {
+     "name": "ssr_planar_normal",
+     "type": "vec3",
+     "default": "vec3(0, 0, 0)",
+     "stored": true,
+     "readonly": false,
+     "doc": "Normal of the mirrored plane for offscreen SSR misses. Zero disables it."
+    },
+    {
+     "name": "ssr_planar_distance",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -100000,
+     "max": 100000,
+     "doc": "Signed distance along the normalized plane normal."
+    },
+    {
      "name": "ssr_hierarchical",
      "type": "bool",
      "default": "false",

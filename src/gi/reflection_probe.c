@@ -73,6 +73,8 @@ static void gtree_free(void *p) {
   cw__gi_grid_tree_free(g);
   for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->gbuf[k]), cw__rt_destroy(&g->albedo[k]), cw__rt_destroy(&g->object_id[k]);
   for (int a = 0; a < 3; a++) cw__rt_destroy(&g->mrt_full[a]);
+  if (g->mirror) t3_release(g->mirror);
+  for (int k = 0; k < CW_MAX_VIEWS; k++) cw__rt_destroy(&g->planar[k]);
   if (g->dummy) t3_release(g->dummy);
   if (g->dummy_cube) t3_release(g->dummy_cube);
   if (g->pmrem) t3_pmrem_generator_destroy(g->pmrem);
@@ -645,7 +647,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
    * EVERY_N_FRAMES probes once per view); the G-buffer below is each view's own */
   bool later_view = ctx->view_count > 0 ? ctx->view_index > 0 : ctx->pipeline && ctx->pipeline->view_i > 0;
   if (!later_view) {
-    g->stats.captures = 0;
+    g->stats.captures = g->stats.planar_views = 0;
     g->stats.reflection_steps = g->stats.reflection_deferred = 0;
     g->stats.reflection_budget = capture_budget();
     if (g->reflection_budget > 0 && g->reflection_budget < g->stats.reflection_budget)
@@ -718,6 +720,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   }
   /* the screen-space passes' G-buffer, after this frame's captures (ssr.c) */
   gi_view v = cw__gi_view(ctx);
+  cw__gi_planar(ctx, g, &v);
   g->tagged_now = true;
   if (g->mrt_n) {
     /* (the scene pass writes them; cw__gi_mrt_resolve makes the half-size copies the screen-space passes read) */

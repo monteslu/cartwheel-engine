@@ -1074,6 +1074,44 @@ timings at 1920×1080, using the last 16 frames of a 96-frame run with
 compares against a full march and checks split views, AO, G-buffer copies
 and allocation fallback.
 
+### Reflect offscreen objects on a flat surface
+
+For a polished floor at world Y = 0, set these PostProcess properties.
+
+```ini
+ssr = true
+ssr_planar_normal = vec3(0, 1, 0)
+ssr_planar_distance = 0
+ssr_edge_fade = 0.05
+```
+
+Choose one plane per pipeline. The distance is measured from the world
+origin along the normalized normal. For a wall at Z = -4 facing positive Z,
+use `vec3(0, 0, 1)` and `-4`. Set the normal to zero to turn the extra
+draw off. Cameras behind the plane, orthographic cameras and additional
+scoped views skip it. Use a perspective camera and a metallic surface
+within 0.02 world units of the plane with a matching normal (within
+about 1.8 degrees). Strong normal maps can fall outside that range.
+
+The engine draws a half-resolution view through a reflected camera,
+clipped at the plane. A screen-space miss uses that view. On a hit the
+trace favors the mirror when the screen color fades or the samples
+disagree, reducing seams at occluders. As with ordinary SSR, this adds
+the reflection over the material's existing probe or sky lighting.
+Reduce `ssr_intensity` if a bright probe makes the surface too bright.
+An active mirror takes the place of `ssr_backdrop` for that view.
+The mirror captures scene geometry before post-processing.
+
+Budget one additional scene draw for each eligible view. Inspect
+`cw_gi_stats.planar_views` and the GI and SSR pass timings together.
+In `gi_room` at 1920×1080 on an RX 7600M XT, median total GPU pass time
+rose from 2.10 to 2.28 ms on GL and 1.93 to 2.08 ms on WebGPU. These are
+five runs each with 96 frames, GPU timers on, AA and SSGI off, high
+quality hierarchical SSR and `GI_PLANE=0` compared with the variable
+unset. Cost depends on what the camera sees. The `ssr-planar` gate checks
+an offscreen emissive post, clipping, split views, temporal accumulation
+and ambient occlusion.
+
 ### Keep reflections on the same finish
 
 When polished and matte materials meet on a flat floor, depth alone cannot

@@ -102,6 +102,7 @@ static void probe_perf_switches(void) {
  * beyond the old 64-entry scheduling window (5). */
 static cw_node layout_group, layout_region;
 static int layout_mode;
+static int32_t planar_views;
 static int32_t first_capture = -1, peak_steps, peak_before;
 static void count_capture(cw_node probe, bool before, void *user) {
   (void)user;
@@ -154,6 +155,7 @@ static void init(void *u) {
   cw_debug_i32("gi.global", &grid_counts[0]);
   cw_debug_i32("gi.left", &grid_counts[1]);
   cw_debug_i32("gi.right", &grid_counts[2]);
+  cw_debug_i32("gi.planar_views", &planar_views);
   cw_debug_i32("gi.first_capture", &first_capture);
   cw_debug_i32("gi.peak_steps", &peak_steps);
   cw_debug_i32("gi.peak_before", &peak_before);
@@ -291,6 +293,20 @@ static void fixed_update(void *u, double dt) {
       cw_node3d_set_position(right, (t3_vec3){2.25f, -0.1f, 2});
       cw_node_set(right, "roughness", cw_val_float((float)atof(e)));
       cw_node_set(right, "metalness", cw_val_float(0.6f));
+    }
+    e = cw_test_env("GI_MARKER");
+    if (e) {
+      cw_node marker = node("Room/Spinner");
+      cw_node3d_set_position(marker, (t3_vec3){ (float)atof(e), 0.65f, 4.2f });
+      cw_node_set(marker, "size", cw_val_vec3(0.08f, 0.6f, 0.04f));
+      cw_node_set(marker, "emissive", cw_val_color(8, 0, 5, 1));
+      cw_node_set(marker, "cast_shadow", cw_val_bool(false));
+    }
+    e = cw_test_env("GI_PLANE");
+    if (e) {
+      cw_node post = node("Room/Post");
+      cw_node_set(post, "ssr_planar_normal", cw_val_vec3(0, 1, 0));
+      cw_node_set(post, "ssr_planar_distance", cw_val_float(atof(e)));
     }
     e = cw_test_env("GI_HISTORY");
     if (e) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float((float)atof(e)));
@@ -607,6 +623,7 @@ static void render(void *u, double alpha) {
     refreshed += s.grid_updates;
     if (s.grid_updates > peak_refresh) peak_refresh = s.grid_updates;
   }
+  planar_views = s.planar_views;
   probes = s.reflection_probes;
   captures = s.captures_total;
   bound = s.probes_bound_max;

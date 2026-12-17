@@ -310,6 +310,8 @@ typedef struct cw_post_settings {
    * Physical material of a tree with SSR, a probe or a grid); off on the Low
    * effects preset */
   bool ssr;
+  t3_vec3 ssr_planar_normal; /* world plane normal, zero disables the mirror fallback */
+  float ssr_planar_distance; /* dot(normalized normal, world position) at the plane */
   bool ssr_roughness_filter; /* false: when enabled, keep reflection taps on similar finishes */
   bool ssr_hierarchical;    /* false: add a 32x32 depth grid to skip groups of twelve reflection samples when enabled */
   float ssr_max_distance;   /* 1: how far a reflection reaches (view units, r187's maxDistance) */

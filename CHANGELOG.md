@@ -6,6 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Planar reflections](docs/guides/rendering-3d.md#reflect-offscreen-objects-on-a-flat-surface) fill screen-space misses on a floor or wall with a clipped mirror view on GL and WebGPU. Off by default.
 - [Place reflection probes](docs/guides/rendering-3d.md#place-reflection-probes-automatically) within room bounds, reject blocked origins and edit the generated nodes.
 - [Refresh nearby reflections](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects) from moving regions or explicit world boxes. The scheduler now considers probes beyond the first 64 due and respects a reduced frame cap during spread captures.
 - Enable [`ssr_roughness_filter`](docs/guides/rendering-3d.md#keep-reflections-on-the-same-finish) on PostProcess to keep reflection blur from crossing a change in surface finish.

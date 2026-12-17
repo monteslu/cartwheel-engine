@@ -37,6 +37,7 @@
 #include "gi_internal.h"
 void cw__shading_gbuf_name(const char *ext, char out[64]); /* src/render/shading.c */
 #include "render/pipeline_internal.h"
+#include "render/lighting_internal.h"
 #include "scene/render3d_internal.h"
 #if CW_WGPU
 #include "render/pipeline_wgpu.h"
@@ -474,6 +475,39 @@ static const char *BD_WGSL = S(
   });
 #endif
 
+/* A planar capture and a backdrop are alternate miss sources at slot
+ * three. On the plane, fade screen hits into the mirrored view. Elsewhere
+ * misses leave the surface's existing probe or sky lighting alone. */
+static const char *PLANAR_GL = S(
+  uniform sampler2D u_bd;
+  uniform vec4 u_bd_rect;
+  bool receiver(vec3 P, vec3 N) {
+    return abs(dot(u_bd_rect,vec4(P,1.0))) <= 0.02 && dot(u_bd_rect.xyz,N) >= 0.9995;
+  }
+  vec3 planar(vec3 R, vec3 I, vec2 uv, float metal) {
+
+    vec2 st = vec2(1.0-uv.x-u_proj[2].x,uv.y);
+    vec3 c = textureLod(u_bd,st,0.0).rgb * metal * ((dot(I,R)+1.0)*0.5);
+    float lum = max(dot(c,vec3(0.2126,0.7152,0.0722)),1e-4);
+    return max(c * (min(10.0/lum,1.0)*u_params.w),vec3(0.0));
+  }
+  void main() { );
+#if CW_WGPU
+static const char *PLANAR_WG = S(
+  @group(0) @binding(4) var u_bd: texture_2d<f32>;
+  fn receiver(P:vec3f,N:vec3f) -> bool {
+    return abs(dot(u.u_bd_rect,vec4f(P,1.0))) <= 0.02 && dot(u.u_bd_rect.xyz,N) >= 0.9995;
+  }
+  fn planar(R:vec3f,I:vec3f,uv:vec2f,metal:f32) -> vec3f {
+
+    let st = vec2f(1.0-uv.x-u.u_proj[2].x,uv.y);
+    let c = textureSampleLevel(u_bd,cw_linear,st,0.0).rgb * metal * ((dot(I,R)+1.0)*0.5);
+    let lum = max(dot(c,vec3f(0.2126,0.7152,0.0722)),1e-4);
+    return max(c * (min(10.0/lum,1.0)*u.u_params.w),vec3f(0.0));
+  }
+  @fragment fn fs );
+#endif
+
 /* src with `find` replaced by `with` (each must be there once); into a buffer of the caller's */
 static bool splice(char *out, size_t cap, const char *src, const char *const *find, const char *const *with, int n) {
   size_t o = 0;
@@ -654,6 +688,128 @@ static void gb_restore(t3_material *m, gb_state saved) {
   m->version++;
 }
 
+static void draw_target(cw_pass_ctx *ctx, cw_rt *rt, t3_camera *camera) {
+  t3_renderer *r = ctx->renderer;
+  t3_scene *sc = ctx->scene3d;
+  int w = rt->w, h = rt->h;
+#if CW_WGPU
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) {
+    /* (the SHADOW phase: three.c records on command buffers of its own, as
+     * the probe captures do; rows bottom-up, as every offscreen target) */
+    t3_external_target et = { .samples = 1, .load_color = false, .load_depth = false, .clear_rgba = { 0, 0, 0, 0 }, .clear_depth = cw_gpu_reversed_depth() ? 0.0f : 1.0f,
+                              .x = 0, .y = 0, .w = w, .h = h, .flip_y = true };
+    et.color = (uintptr_t)cw__pw_attach(rt->tex), et.depth = (uintptr_t)cw__pw_attach(rt->depth_tex);
+    et.color_format = (int)cw__pw_format(rt->tex), et.depth_format = (int)cw__pw_format(rt->depth_tex);
+    t3_renderer_set_external_encoder(r, 0);
+    t3_renderer_set_external_target(r, &et);
+    t3_renderer_render(r, sc, camera);
+    t3_renderer_set_external_target(r, NULL);
+  } else
+#endif
+  {
+    /* GL: the target's framebuffer, cleared here, and the renderer's own
+     * viewport over its bottom-left w x h (three.c measures it from the top
+     * of its drawing buffer). (An external target would do, but going back
+     * from one with NULL leaves three.c 0.186.13 believing it still draws
+     * into it.) */
+    cw_pass_bind_target(ctx, rt);
+    cw__pass_state_reset(); /* (no scissor left from a split screen view's pass: the whole target is cleared) */
+    cw_pass_clear(0, 0, 0, 0, true);
+    int bw, bh, vx, vy, vw, vh, sx, sy, sw, sh;
+    t3_renderer_get_size(r, &bw, &bh);
+    t3_renderer_get_viewport(r, &vx, &vy, &vw, &vh);
+    bool st = t3_renderer_get_scissor(r, &sx, &sy, &sw, &sh);
+    bool auto_clear = t3_renderer_get_auto_clear(r);
+    t3_renderer_reset_bindings(r);
+    t3_renderer_set_framebuffer(r, rt->fbo);
+    t3_renderer_set_viewport(r, 0, bh - h, w, h);
+    t3_renderer_set_scissor(r, 0, bh - h, w, h);
+    t3_renderer_set_scissor_test(r, true);
+    t3_renderer_set_auto_clear(r, false);
+    t3_renderer_render(r, sc, camera);
+    t3_renderer_set_auto_clear(r, auto_clear);
+    t3_renderer_set_viewport(r, vx, vy, vw, vh);
+    t3_renderer_set_scissor(r, sx, sy, sw, sh);
+    t3_renderer_set_scissor_test(r, st);
+    t3_renderer_set_framebuffer(r, ctx->pipeline->bound_fbo);
+    t3_renderer_reset_bindings(r);
+  }
+}
+
+static t3_vec3 mirror_vec(t3_vec3 v, t3_vec3 n) {
+  return t3_vec3_sub(v, t3_vec3_scale(n, 2 * t3_vec3_dot(n, v)));
+}
+
+/* The reflected camera reverses screen X. Clip at the receiving plane,
+ * keeping objects on the viewer's side. The same plane in the original
+ * camera's view space selects receivers in the half-resolution trace. */
+void cw__gi_planar(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v) {
+  int k = v->k;
+  g->planar_valid[k] = false;
+  t3_vec3 normal = ctx->settings->ssr_planar_normal;
+  float len = t3_vec3_length(normal);
+  if (!ctx->settings->ssr || !(len > 1e-6f) || !isfinite(len) || !ctx->camera ||
+      ctx->proj.e[11] != -1 || ctx->pipeline->rt_scope) return;
+  normal = t3_vec3_scale(normal, 1 / len);
+  t3_camera *camera = ctx->camera;
+  const t3_mat4 *world = &camera->base.matrix_world;
+  t3_vec3 eye = t3_mat4_get_position(world);
+  float height = t3_vec3_dot(eye, normal) - ctx->settings->ssr_planar_distance;
+  if (!(height > 0.001f && height < camera->far)) return;
+  const float *m = world->e;
+  float *plane = g->planar_plane[k];
+  for (int i = 0; i < 3; i++)
+    plane[i] = t3_vec3_dot(normal, (t3_vec3){m[4*i], m[4*i+1], m[4*i+2]});
+  plane[3] = height;
+  /* Mirroring the forward and up axes also negates the right axis of
+   * the reflected basis. The mirror camera sees plane (x,-y,-z,-h). */
+  t3_mat4 projection = ctx->proj;
+  float *e = projection.e;
+  float x = plane[0], y = -plane[1], z = -plane[2];
+  /* A small clip bias excludes the receiver itself at grazing angles. */
+  float clip = height + 0.001f;
+  float denom = x * ((x >= 0 ? 1 : -1) + e[8]) / e[0] +
+                y * ((y >= 0 ? 1 : -1) + e[9]) / e[5] - z - clip * (1 + e[10]) / e[14];
+  if (!(denom > 1e-5f)) return;
+  float scale = 2 / denom;
+  e[2] = x * scale;
+  e[6] = y * scale;
+  e[10] = z * scale + 1;
+  e[14] = -clip * scale;
+  if (!g->mirror) g->mirror = t3_perspective_camera_new(camera->fov, camera->aspect, camera->near, camera->far);
+  t3_camera *cam = g->mirror;
+  if (!cam) return;
+  cam->near = camera->near;
+  cam->far = camera->far;
+  cam->fov = camera->fov;
+  cam->zoom = camera->zoom;
+  cam->aspect = camera->aspect;
+  cam->base.layers = camera->base.layers;
+  cam->base.position = t3_vec3_sub(eye, t3_vec3_scale(normal, 2 * height));
+  cam->base.up = mirror_vec((t3_vec3){m[4],m[5],m[6]}, normal);
+  t3_vec3 target = t3_vec3_sub(cam->base.position, mirror_vec((t3_vec3){m[8],m[9],m[10]}, normal));
+  t3_object_look_at(cam, target.x, target.y, target.z);
+  t3_object_update_matrix_world(cam, true);
+  cam->projection_matrix = projection;
+  t3_mat4_invert(&cam->projection_matrix_inverse, &projection);
+
+  cw_rt *rt = &g->planar[k];
+  if (!rt->fbo || rt->w != v->hw || rt->h != v->hh) {
+    cw__rt_destroy(rt);
+    if (!cw__rt_create(rt, v->hw, v->hh, CW_RT_RGBA16F, true)) return;
+  }
+  if (cw_gpu_backend() == CW_GPU_WEBGPU) cw__gi_wgpu_order();
+  bool held = t3_renderer_get_shadow_hold(ctx->renderer);
+  t3_renderer_set_shadow_hold(ctx->renderer, true);
+  cw__lighting_capture(ctx->tree, true);
+  draw_target(ctx, rt, cam);
+  cw__lighting_capture(ctx->tree, false);
+  t3_renderer_set_shadow_hold(ctx->renderer, held);
+  g->faces_drawn = true;
+  g->planar_valid[k] = true;
+  g->stats.planar_views++;
+}
+
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert) {
   t3_renderer *r = ctx->renderer;
   int w = v->hw, h = v->hh;
@@ -719,48 +875,7 @@ bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bo
   if (!draw_maps) t3_renderer_set_shadow_hold(r, true);
   bool ok = true;
   /* the G-buffer target, cleared to 0 (metalness 0: no reflection) and depth 1 */
-#if CW_WGPU
-  if (cw_gpu_backend() == CW_GPU_WEBGPU) {
-    /* (the SHADOW phase: three.c records on command buffers of its own, as
-     * the probe captures do; rows bottom-up, as every offscreen target) */
-    t3_external_target et = { .samples = 1, .load_color = false, .load_depth = false, .clear_rgba = { 0, 0, 0, 0 }, .clear_depth = cw_gpu_reversed_depth() ? 0.0f : 1.0f,
-                              .x = 0, .y = 0, .w = w, .h = h, .flip_y = true };
-    et.color = (uintptr_t)cw__pw_attach(rt->tex), et.depth = (uintptr_t)cw__pw_attach(rt->depth_tex);
-    et.color_format = (int)cw__pw_format(rt->tex), et.depth_format = (int)cw__pw_format(rt->depth_tex);
-    t3_renderer_set_external_encoder(r, 0);
-    t3_renderer_set_external_target(r, &et);
-    t3_renderer_render(r, sc, ctx->camera);
-    t3_renderer_set_external_target(r, NULL);
-  } else
-#endif
-  {
-    /* GL: the target's framebuffer, cleared here, and the renderer's own
-     * viewport over its bottom-left w x h (three.c measures it from the top
-     * of its drawing buffer). (An external target would do, but going back
-     * from one with NULL leaves three.c 0.186.13 believing it still draws
-     * into it.) */
-    cw_pass_bind_target(ctx, rt);
-    cw__pass_state_reset(); /* (no scissor left from a split screen view's pass: the whole target is cleared) */
-    cw_pass_clear(0, 0, 0, 0, true);
-    int bw, bh, vx, vy, vw, vh, sx, sy, sw, sh;
-    t3_renderer_get_size(r, &bw, &bh);
-    t3_renderer_get_viewport(r, &vx, &vy, &vw, &vh);
-    bool st = t3_renderer_get_scissor(r, &sx, &sy, &sw, &sh);
-    bool auto_clear = t3_renderer_get_auto_clear(r);
-    t3_renderer_reset_bindings(r);
-    t3_renderer_set_framebuffer(r, rt->fbo);
-    t3_renderer_set_viewport(r, 0, bh - h, w, h);
-    t3_renderer_set_scissor(r, 0, bh - h, w, h);
-    t3_renderer_set_scissor_test(r, true);
-    t3_renderer_set_auto_clear(r, false);
-    t3_renderer_render(r, sc, ctx->camera);
-    t3_renderer_set_auto_clear(r, auto_clear);
-    t3_renderer_set_viewport(r, vx, vy, vw, vh);
-    t3_renderer_set_scissor(r, sx, sy, sw, sh);
-    t3_renderer_set_scissor_test(r, st);
-    t3_renderer_set_framebuffer(r, ctx->pipeline->bound_fbo);
-    t3_renderer_reset_bindings(r);
-  }
+  draw_target(ctx, rt, ctx->camera);
   t3_renderer_set_shadow_hold(r, held);
   cw__gi_gbuf_drawn();
   g->mode = 0;
@@ -815,9 +930,9 @@ void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo) {
  * the attachments (WebGPU, cw__gi_mrt_direct), 4 SSAO's occlusion at the hit (fuse_ao_ssr), 8 hierarchical trace; bd: with the backdrop
  * fallback */
 enum { TR_NEAR = 1, TR_DIRECT = 2, TR_AO = 4, TR_HIZ = 8, TR_N = 16 };
-static unsigned trace_progs[TR_N], trace_bd_progs[TR_N], comp_prog, comp_ao_prog, near_prog, coarse_prog;
+static unsigned trace_progs[TR_N], trace_bd_progs[TR_N], trace_plane_progs[TR_N], comp_prog, comp_ao_prog, near_prog, coarse_prog;
 static bool coarse_failed;
-static bool trace_failed[TR_N], trace_bd_failed[TR_N];
+static bool trace_failed[TR_N], trace_bd_failed[TR_N], trace_plane_failed[TR_N];
 static bool trace_near; /* (the trace programs carry the grid's test: WebGPU and, since v0.121, GL) */
 static bool trace_near_batch = true; /* (its loop four steps at a time; CW_TEST_SSR_NEAR=3: one at a time, the timing A/B) */
 
@@ -1192,19 +1307,34 @@ static const char *trace_src(bool wg, int fl) {
   return done[b][fl] > 0 ? buf[b][fl] : NULL;
 }
 /* the trace program for flags, with the backdrop fallback or not (made on first use; 0: it did not build) */
-static unsigned trace_program(bool wg, int fl, bool bd) {
-  unsigned *pp = bd ? &trace_bd_progs[fl] : &trace_progs[fl];
-  bool *failed = bd ? &trace_bd_failed[fl] : &trace_failed[fl];
+enum { MISS_NONE, MISS_BACKDROP, MISS_PLANE };
+static unsigned trace_program(bool wg, int fl, int miss) {
+  bool plane = miss == MISS_PLANE, bd = miss == MISS_BACKDROP;
+  unsigned *pp = plane ? &trace_plane_progs[fl] : bd ? &trace_bd_progs[fl] : &trace_progs[fl];
+  bool *failed = plane ? &trace_plane_failed[fl] : bd ? &trace_bd_failed[fl] : &trace_failed[fl];
   if (*pp || *failed) return *pp;
   static char buf[32768];
   char name[48];
-  snprintf(name, sizeof name, "ssr.trace%s%s%s%s", bd ? "_backdrop" : "", fl & TR_HIZ ? "_hiz" : fl & TR_NEAR ? "_near" : "", fl & TR_DIRECT ? "_direct" : "", fl & TR_AO ? "_ao" : "");
+  snprintf(name, sizeof name, "ssr.trace%s%s%s%s", plane ? "_plane" : bd ? "_backdrop" : "", fl & TR_HIZ ? "_hiz" : fl & TR_NEAR ? "_near" : "", fl & TR_DIRECT ? "_direct" : "", fl & TR_AO ? "_ao" : "");
   const char *src = trace_src(wg, fl);
   bool ok = src != NULL;
 #if CW_WGPU
   if (wg) {
     static char tr[24576];
-    if (ok && bd) {
+    if (ok && plane) {
+      const char *find[] = { "u_vr: vec4f };", "@fragment fn fs",
+        "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }",
+        "if (dist > maxd) { return vec4f(0.0, 0.0, 0.0, gb.b); }",
+        "return vec4f(max(col, vec3f(0.0)), gb.b);" };
+      const char *with[] = { "u_vr: vec4f, u_bd_rect: vec4f };", PLANAR_WG,
+        "if (!found) { if (receiver(P,N)) { return vec4f(planar(R,I,uv,metal),gb.b); } return vec4f(0,0,0,gb.b); }",
+        "if (dist > maxd) { if (receiver(P,N)) { return vec4f(planar(R,I,uv,metal),gb.b); } return vec4f(0,0,0,gb.b); }",
+        "if (receiver(P,N)) { let mirrored = planar(R,I,uv,metal); "
+        "let errorRGB = length(mirrored-col)/(0.01+length(mirrored)+length(col)); "
+        "col = mix(mirrored,col,ratio*ratio*(1.0-smoothstep(0.03,0.25,errorRGB))); } return vec4f(max(col, vec3f(0.0)), gb.b);" };
+      ok = splice(tr, sizeof tr, src, find, with, 5);
+      src = tr;
+    } else if (ok && bd) {
       const char *find[] = { "u_vr: vec4f };", "@fragment fn fs", "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }" };
       const char *with[] = { "u_vr: vec4f, u_bd_rect: vec4f };", NULL, "if (!found) { return vec4f(bd_miss(P, R, I, uv, metal), gb.b); }" };
       static char head[8192];
@@ -1218,7 +1348,17 @@ static unsigned trace_program(bool wg, int fl, bool bd) {
   } else
 #endif
   {
-    if (ok && bd) {
+    if (ok && plane) {
+      const char *find[] = { "void main() {", "if (!found) return;", "if (dist > maxd) return;",
+        "o = vec4(max(col, vec3(0.0)), gb.b);" };
+      const char *with[] = { PLANAR_GL,
+        "if (!found) { if (receiver(P,N)) o = vec4(planar(R,I,uv,metal),gb.b); return; }",
+        "if (dist > maxd) { if (receiver(P,N)) o = vec4(planar(R,I,uv,metal),gb.b); return; }",
+        "if (receiver(P,N)) { vec3 mirrored = planar(R,I,uv,metal); "
+        "float errorRGB = length(mirrored-col)/(0.01+length(mirrored)+length(col)); "
+        "col = mix(mirrored,col,ratio*ratio*(1.0-smoothstep(0.03,0.25,errorRGB))); } o = vec4(max(col, vec3(0.0)), gb.b);" };
+      ok = splice(buf, sizeof buf, src, find, with, 4);
+    } else if (ok && bd) {
       static char head[8192];
       snprintf(head, sizeof head, "%svoid main() {", BD_GLSL);
       const char *find[] = { "void main() {", "if (!found) return;" };
@@ -1229,7 +1369,7 @@ static unsigned trace_program(bool wg, int fl, bool bd) {
   }
   if (!*pp) {
     *failed = true;
-    cw_error("ssr: the trace program %s did not build%s", name, fl || bd ? "; the plain trace runs" : "");
+    cw_error("ssr: the trace program %s did not build%s", name, fl || miss ? "; the plain trace runs" : "");
   }
   return *pp;
 }
@@ -1440,7 +1580,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   const cw_rt *near = NULL;
   if (trace_near && near_mode(ctx) != 4)
     near = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.near", v.k, nm), nw, nh, CW__RT_R32F, NULL);
-  if (near && !trace_program(wg, TR_NEAR, false)) near = NULL;
+  if (near && !trace_program(wg, TR_NEAR, MISS_NONE)) near = NULL;
   int grid = near ? TR_NEAR : 0;
   const cw_rt *coarse = NULL;
   if (near && trace_near_batch && s->ssr_hierarchical && !coarse_failed) {
@@ -1453,15 +1593,15 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
       coarse_failed = !coarse_prog;
     }
     /* Mode 7 simulates a failed allocation. The 4x4 trace remains valid. */
-    if (coarse_prog && near_mode(ctx) != 7 && trace_program(wg, TR_NEAR | TR_HIZ, false)) {
+    if (coarse_prog && near_mode(ctx) != 7 && trace_program(wg, TR_NEAR | TR_HIZ, MISS_NONE)) {
       coarse = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.coarse", v.k, nm), (nw + 7) / 8, (nh + 7) / 8, CW__RT_R32F, NULL);
       if (coarse) grid |= TR_HIZ;
     }
   }
-  if (!grid && !trace_program(wg, 0, false)) { ao_left(ctx, aoh); return; }
+  if (!grid && !trace_program(wg, 0, MISS_NONE)) { ao_left(ctx, aoh); return; }
   /* the G-buffer: WebGPU's attachments read straight (no SSGI), else the half-size copy (the scene pass's MRT output,
    * gi_mrt.c, or drawn by the gi pass, reflection_probe.c) */
-  bool direct = trace_program(wg, grid | TR_DIRECT, false) && cw__gi_mrt_direct(ctx, g, &v);
+  bool direct = trace_program(wg, grid | TR_DIRECT, MISS_NONE) && cw__gi_mrt_direct(ctx, g, &v);
   if (!direct) {
     cw__gi_mrt_resolve(ctx, g, &v);
     if (!g->gbuf_ok[v.k] || g->gbuf[v.k].w != hw || g->gbuf[v.k].h != hh) { ao_left(ctx, aoh); return; }
@@ -1475,7 +1615,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   if (ao_hit < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR_HIT"); ao_hit = e && *e ? atoi(e) != 0 : 1; }
   int fl = grid | (direct ? TR_DIRECT : 0) | (aoh && ao_ctl != 1 && ao_hit != 0 ? TR_AO : 0);
   /* (a program the fusion needs did not build: the SSAO composite as before, the trace reads its colour) */
-  if (aoh && ao_ctl != 1 && (cp == comp_prog || !trace_program(wg, fl, false))) {
+  if (aoh && ao_ctl != 1 && (cp == comp_prog || !trace_program(wg, fl, MISS_NONE))) {
     ao_left(ctx, aoh);
     return;
   }
@@ -1487,10 +1627,17 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   bool clip = cw__vclip.on;
   cw__vclip.on = false;
   /* the backdrops where a ray leaves the screen's scene (cw_post_settings.ssr_backdrop; backdrop.c makes the composite) */
-  unsigned bd_tex = 0, tp0 = trace_program(wg, fl, false), tp = tp0;
+  unsigned bd_tex = 0, tp0 = trace_program(wg, fl, MISS_NONE), tp = tp0;
   float bd_rect[4];
-  if (s->ssr_backdrop && cw__backdrop_ssr(ctx, &bd_tex, bd_rect)) {
-    unsigned bp = trace_program(wg, fl, true);
+  if (g->planar_valid[v.k]) {
+    unsigned bp = trace_program(wg, fl, MISS_PLANE);
+    if (bp) {
+      tp = bp;
+      bd_tex = g->planar[v.k].tex;
+      memcpy(bd_rect, g->planar_plane[v.k], sizeof bd_rect);
+    }
+  } else if (s->ssr_backdrop && cw__backdrop_ssr(ctx, &bd_tex, bd_rect)) {
+    unsigned bp = trace_program(wg, fl, MISS_BACKDROP);
     if (bp) tp = bp;
   }
   if (near) {

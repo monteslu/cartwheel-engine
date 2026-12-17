@@ -112,6 +112,10 @@ typedef struct gi_tree {
   t3_renderer *hook_renderer, *gbuf_hook;
   /* the screen-space passes' G-buffer (ssr.c) and the mode the gi part draws in: 0 lit, 1 G-buffer */
   cw_rt object_id[CW_MAX_VIEWS];
+  t3_camera *mirror;
+  cw_rt planar[CW_MAX_VIEWS];
+  bool planar_valid[CW_MAX_VIEWS];
+  float planar_plane[CW_MAX_VIEWS][4];
   bool object_id_ok[CW_MAX_VIEWS], id_overflow;
   cw_rt gbuf[CW_MAX_VIEWS], albedo[CW_MAX_VIEWS]; /* the G-buffer: normal + roughness + metalness; diffuse colour (SSGI); one a
                                                   * view of a split screen drawn in one pass (cw__gi_view), [0] otherwise */
@@ -168,6 +172,7 @@ void cw__gi_add_shadow_pass(cw_pipeline *p);
  * the full-resolution depth and colour through rect (u_vr) and work in the view's own coordinates everywhere else,
  * so one view gives the same numbers as before. */
 typedef struct gi_view { int k; int rect[4]; int hw, hh; } gi_view;
+void cw__gi_planar(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
 gi_view cw__gi_view(const cw_pass_ctx *ctx);
 /* a persistent target's name for view k (k > 0 gets ".k") */
 const char *cw__gi_rt_name(const char *base, int k, char out[40]);

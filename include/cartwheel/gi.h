@@ -219,6 +219,7 @@ typedef struct cw_gi_stats {
   int reflection_budget;   /* effective capture slots in the last frame */
   int reflection_steps;    /* whole captures and spread job steps attempted */
   int reflection_deferred; /* ready probes waiting for a slot */
+  int planar_views;        /* mirrored views rendered in the last frame */
 } cw_gi_stats;
 /* The tree's GI counters (zeros for a tree without GI nodes). */
 void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out);
