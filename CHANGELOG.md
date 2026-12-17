@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Branch motion](docs/guides/terrain.md#branch-motion) adds damped wind and
+  impact response for individual trees. The new `forest-branches` gate checks
+  motion in the `scatter_layers` sample.
+
 ## v0.178.0 (2026-12-17)
 
 - Added [procedural forests](docs/guides/terrain.md#procedural-forests) with seeded groves, broadleaf trees, grass in canopy gaps and leaf litter. Try `grove walk` in scatter_layers.

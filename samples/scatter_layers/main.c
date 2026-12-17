@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/math.h"
 #include "cartwheel/terrain.h"
 #include "cartwheel/render3d.h"
 #include <math.h>
@@ -60,6 +61,149 @@ static void field(void) {
   cw_terrain_scatter_invalidate(t);
 }
 
+/* A foreground tree uses the fixed-step hierarchy. The surrounding stand
+ * can keep using the cheaper vertex wind even while a player shakes it. */
+enum { LIMBS = 12, SHOOTS = 5, BONES = 1 + LIMBS * (1 + SHOOTS) };
+static cw_branch_def bough[BONES];
+static cw_branch_pose pose[BONES];
+static t3_instanced_mesh *wood_mesh, *leaves;
+static t3_vec3 foot;
+static int tree_clock;
+static float tip_x;
+static bool lively;
+
+/* One instanced spray per twig. Each leaf folds about its central vein,
+ * with a shaded base, a lighter tip and both windings for the underside. */
+static float leaf_random(uint32_t *seed) {
+  *seed ^= *seed << 13;
+  *seed ^= *seed >> 17;
+  *seed ^= *seed << 5;
+  return (*seed >> 8) / 16777216.0f;
+}
+
+static t3_geometry *leaf_spray(void) {
+  enum { COUNT = 480, N = COUNT * 5 };
+  static t3_vec3 pos[N], normals[N], rgb[N];
+  static uint16_t index[COUNT * 24];
+  uint32_t seed = 9671;
+  int at = 0;
+  for (int i=0;i<COUNT;i++) {
+    float s,c;
+    cw_sincos(leaf_random(&seed)*CW_TAU,&s,&c);
+    float v=1.8f*leaf_random(&seed)-0.84f;
+    float r=sqrtf(1-v*v)*(0.2f+0.72f*sqrtf(leaf_random(&seed)));
+    float length=0.15f+0.24f*leaf_random(&seed), width=0.34f*length;
+    float slope=0.87f*leaf_random(&seed)-0.27f+0.45f*v;
+    t3_vec3 a={r*c,v*0.8f,r*s};
+    t3_vec3 dir={length*c,length*slope,length*s};
+    t3_vec3 side={-width*s,width*0.36f,width*c};
+    int k=i*5;
+    pos[k]=a;
+    pos[k+2]=t3_vec3_add(a,dir);
+    pos[k+4]=t3_vec3_lerp(a,pos[k+2],0.48f);
+    pos[k+1]=t3_vec3_add(pos[k+4],side);
+    pos[k+3]=t3_vec3_sub(pos[k+4],side);
+    pos[k+4].y+=0.45f*width;
+    float value=(0.86f+v*0.39f)*(0.64f+leaf_random(&seed)*0.7f);
+    t3_vec3 tint={0.062f+0.06f*leaf_random(&seed),0.3f,0.026f+0.018f*leaf_random(&seed)};
+    for (int j=0;j<5;j++) {
+      float radial=0.65f+0.28f*leaf_random(&seed);
+      normals[k+j]=t3_vec3_normalize((t3_vec3){c*radial,0.66f+v*0.7f,s*radial});
+      rgb[k+j]=t3_vec3_scale(tint,value*(j==0?0.47f:j==2?1.35f:1));
+      if (j==4) continue;
+      int next=k+(j+1)%4;
+      index[at++]=k+j; index[at++]=next; index[at++]=k+4;
+      index[at++]=k+4; index[at++]=next; index[at++]=k+j;
+    }
+  }
+  t3_geometry *g=t3_geometry_new();
+  t3_attribute *p=t3_attribute_new(T3_FLOAT32,pos,N,3);
+  t3_attribute *n=t3_attribute_new(T3_FLOAT32,normals,N,3);
+  t3_attribute *col=t3_attribute_new(T3_FLOAT32,rgb,N,3);
+  t3_attribute *idx=t3_attribute_new(T3_UINT16,index,at,1);
+  t3_geometry_set_attribute(g,T3_ATTR_POSITION,p);
+  t3_geometry_set_attribute(g,T3_ATTR_NORMAL,n);
+  t3_geometry_set_attribute(g,T3_ATTR_COLOR,col);
+  t3_geometry_set_index(g,idx);
+  t3_release(p); t3_release(n); t3_release(col); t3_release(idx);
+  return g;
+}
+
+static t3_instanced_mesh *tree_mesh(t3_geometry *g, unsigned color, int n) {
+  t3_material *m = t3_mesh_standard_material_new(color);
+  m->roughness = 0.92f;
+  m->vertex_colors = g->attributes[T3_ATTR_COLOR] != NULL;
+  t3_instanced_mesh *im = t3_instanced_mesh_new(g, m, n);
+  im->mesh.base.cast_shadow = im->mesh.base.receive_shadow = true;
+  im->instance_matrix->usage = T3_DYNAMIC_DRAW;
+  t3_object_add(&cw_render3d_scene(cw_scene_app_tree())->base, im);
+  t3_release(g);
+  t3_release(m);
+  t3_release(im);
+  return im;
+}
+
+static void tree_start(t3_vec3 base, bool active) {
+  foot = base;
+  if (!wood_mesh) {
+    wood_mesh = tree_mesh(t3_cylinder_geometry_new(0.63f,1,1,9,1,false),0x724328,BONES);
+    leaves = tree_mesh(leaf_spray(),0xffffff,LIMBS*SHOOTS);
+    uint32_t seed = 5231;
+    for (int i=0;i<LIMBS*SHOOTS;i++) {
+      float t = leaf_random(&seed);
+      float h = 0.7f + 0.45f*i/(LIMBS*SHOOTS);
+      t3_instanced_mesh_set_color_at(leaves,i,(t3_color){(0.59f+1.35f*t)*h,h,(1.23f-0.62f*t)*h});
+    }
+  }
+  wood_mesh->mesh.base.visible = leaves->mesh.base.visible = true;
+  tree_clock = 0;
+  lively = active;
+  memset(pose,0,sizeof pose);
+  bough[0] = (cw_branch_def){ -1, 0, {0.2f,5.3f,0.1f},0.62f,0.68f,0.82f,0.14f };
+  for (int i=0;i<LIMBS;i++) {
+    int j = 1+i*(1+SHOOTS);
+    float theta = 2.39996f*i, h = (float)i/LIMBS;
+    float reach = (1.95f - 1.1f*h)*(1+0.19f*cw_sin(i*3.67f));
+    float s,c;
+    cw_sincos(theta,&s,&c);
+    bough[j] = (cw_branch_def){0,0.29f+0.67f*h,{c*reach,1.18f+0.33f*s,s*reach},1.28f+h,0.4f,1,0.42f};
+    for (int k=0;k<SHOOTS;k++) {
+      float a,b;
+      cw_sincos(theta+2.29f*k,&a,&b);
+      bough[j+k+1]=(cw_branch_def){j,0.48f+0.13f*k,{b*0.76f,0.62f+0.22f*a,a*0.76f},
+                                   2.8f+0.23f*k,0.34f,0.64f,0.65f};
+    }
+  }
+}
+
+static void tree_step(float dt) {
+  cw_wind w=cw_wind_default();
+  w.strength=0.64f;
+  w.frequency=0.68f;
+  if (lively && tree_clock==30) pose[1].velocity.z=6;
+  if (!cw_wind_branches(lively?&w:NULL,foot,bough,pose,BONES,tree_clock*dt,dt)) return;
+  tree_clock++;
+  tip_x=pose[2].tip.x;
+  int n=0;
+  for (int i=0;i<BONES;i++) {
+    t3_mat4 m;
+    t3_vec3 dir=t3_vec3_sub(pose[i].tip,pose[i].base);
+    t3_vec3 a=t3_vec3_normalize(dir);
+    t3_quat turn=t3_quat_normalize((t3_quat){a.z,0,-a.x,1+a.y});
+    bool shoot=i>0 && bough[i].parent>0;
+    float r=i==0?0.23f:shoot?0.04f:0.105f;
+    t3_mat4_compose(&m,t3_vec3_lerp(pose[i].base,pose[i].tip,0.5f),turn,(t3_vec3){r,t3_vec3_length(dir),r});
+    t3_instanced_mesh_set_matrix_at(wood_mesh,i,&m);
+    if (shoot) {
+      float size=0.62f+0.19f*cw_sin(i*2.17f);
+      t3_mat4_compose(&m,pose[i].tip,turn,(t3_vec3){size*1.08f,size*1.11f,size});
+      t3_instanced_mesh_set_matrix_at(leaves,n++,&m);
+    }
+  }
+  wood_mesh->instance_matrix->version++;
+  leaves->instance_matrix->version++;
+}
+
 static int32_t forest_count;
 static int walking;
 static cw_forest forest = { -1, -1, -1, 0 };
@@ -91,8 +235,11 @@ static void grove(int argc, const char **argv, cw_reply *reply) {
   d.trees.seasonal = d.grass.seasonal = true;
   d.trees.season = d.grass.season = 0.25f;
   walking = 0;
-  bool wide = false;
+  bool wide = false, demo = false, still = false;
+  if (wood_mesh) wood_mesh->mesh.base.visible = leaves->mesh.base.visible = false;
   for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "branches")) demo = true;
+    if (!strcmp(argv[i], "still")) still = true;
     if (!strcmp(argv[i], "walk")) walking = ticks + 1;
     if (!strcmp(argv[i], "wide")) wide = true;
     if (!strcmp(argv[i], "autumn")) d.trees.season = d.grass.season = 0.5f;
@@ -108,6 +255,13 @@ static void grove(int argc, const char **argv, cw_reply *reply) {
   float y = cw_terrain_height_at(t, -6, -7);
   cw_node3d_set_position(camera, wide ? (t3_vec3){ -12, 35, -24 } : (t3_vec3){ -6, y + 1.7f, -7 });
   cw_node3d_look_at(camera, wide ? (t3_vec3){ 0, 3, 5 } : (t3_vec3){ 0, 6.5f, 1 }, (t3_vec3){ 0, 1, 0 });
+  if (demo) {
+    walking = 0;
+    float h = cw_terrain_height_at(t, 0, 0);
+    tree_start((t3_vec3){0,h-0.15f,0},!still);
+    cw_node3d_set_position(camera, (t3_vec3){-4,h+2,-6});
+    cw_node3d_look_at(camera,(t3_vec3){0,h+3.4f,0},(t3_vec3){0,1,0});
+  }
   cw_reply_printf(reply, "trees %d", forest_count);
 }
 
@@ -120,6 +274,7 @@ static void fixed(void *u,double dt) {
   }
   if (cw_node_valid(meadow) && ticks==2 && cw_test_env("SL_FIELD")) field();
   cw_terrain *t=cw_terrain_of(ground);
+  if (wood_mesh && wood_mesh->mesh.base.visible) tree_step((float)dt);
   if (walking) {
     float z = -7 + 80 * sinf((ticks - walking) * (0.075f / 80));
     float x = 0.38f*z + 4*sinf(z*0.18f) + 2*sinf(z*0.29f);
@@ -155,7 +310,8 @@ static void init(void *u) {
   cw_node trees = cw_node_new("TerrainScatter3D", "Trees");
   cw_node_add_child(terrain, trees);
   ground=terrain; meadow=grass; wood=trees;
-  cw_debug_command("grove", "grove [wide|walk] [autumn] [clear] [floor]", grove);
+  cw_debug_command("grove", "grove [wide|walk|branches] [still] [autumn] [clear] [floor]", grove);
+  cw_debug_f32("scatter.tip_x",&tip_x);
   cw_debug_i32("scatter.trees",&forest_count);
   cw_debug_i32("scatter.gpu",&gpu_cells);
   cw_debug_i32("scatter.cpu",&cpu_cells);

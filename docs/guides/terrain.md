@@ -256,6 +256,35 @@ pollen as a gust passes. Use `cw_wind_lean` for the actual stem displacement.
 Regenerate existing foliage program tables with the new SDK to pick up the
 shader change.
 
+### Branch motion
+
+Use `cw_wind_branches` for trees close enough to touch. The forest scatter
+layers keep using vertex wind. Choose which trees need individual poses
+and supply their rest shapes in metres, parents first.
+
+```c
+static const cw_branch_def limbs[] = {
+  /* parent, attachment, offset, frequency (Hz), damping, flexibility, limit (rad) */
+  { -1, 0,    {0, 3, 0},     1.2f, 0.8f, 0.25f, 0.1f },
+  {  0, 0.7f, {1, 0.8f, 0},  3.0f, 0.5f, 1.0f,  0.4f }
+};
+static cw_branch_pose pose[2];
+
+/* Once per fixed tick. Keep a separate pose array for each tree. */
+if (hit) pose[1].velocity.z += 6.0f;
+cw_wind_branches(&wind, root, limbs, pose, 2, time, dt);
+```
+
+The limb starts 70% of the way up the posed trunk. Draw each segment
+between its world-space `base` and `tip`. Its `rotation` includes inherited
+sway, so use it directly for attached leaves. A damping ratio of 1 gives
+critical damping. A zero angle limit locks a limb to its parent. Pass
+`NULL` for wind to let the tree settle. Invalid parent order returns
+`false` before any pose changes.
+
+Run `grove branches` in `scatter_layers` to see the tree respond to an
+impulse at tick 30. Compare with `grove branches still` at tick 38.
+
 ### WebGPU placement
 
 Set `gpu_distribution = true` on a TerrainScatter3D child or set

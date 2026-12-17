@@ -307,6 +307,41 @@ static void test_vehicle(void) {
   cw_world3d_destroy(w);
 }
 
+static void test_branches(void) {
+  cw_branch_def d[] = {
+    { -1, 0, { 0, 4, 0 }, 0.7f, 0.7f, 0.6f, 0.2f },
+    { 0, 0.75f, { 1, 1, 0 }, 2, 0.55f, 2, 0.4f },
+    { 1, 1, { 0, 0.2f, 0.2f }, 40, 0.5f, 1, 0.3f },
+    { 0, 1, { 0, 1, 0 }, 0, 0, 0, 0 },
+  };
+  cw_branch_pose p[4] = { 0 }, saved[4];
+  t3_vec3 root = { 8, 0, 2 };
+  cw_wind wind = cw_wind_default();
+  CHECK(cw_wind_branches(NULL, root, d, p, 4, 0, 0));
+  CHECK(p[1].base.y == 3 && p[2].base.x == 9 && p[3].tip.y == 5);
+  memcpy(saved, p, sizeof p);
+  d[2].parent = 2;
+  CHECK(!cw_wind_branches(&wind, root, d, p, 4, 1, 0.1f));
+  CHECK(!memcmp(p, saved, sizeof p));
+  d[2].parent = 1;
+  p[1].velocity.z = 200;
+  CHECK(cw_wind_branches(NULL, root, d, p, 4, 0, 0.016f));
+  CHECK(fabsf(p[1].angle.z - 0.4f) < 1e-5f && p[1].velocity.z == 0);
+  CHECK(p[0].tip.x == 8 && p[2].base.x == p[1].tip.x);
+  for (int k = 0; k < 240; k++) {
+    CHECK(cw_wind_branches(&wind, root, d, p, 4, k / 60.0f, 1.0f / 60));
+    for (int j = 0; j < 4; j++) {
+      CHECK(fabsf(t3_vec3_distance_sq(p[j].tip, p[j].base) - t3_vec3_length_sq(d[j].offset)) < 0.0001f);
+      CHECK(t3_vec3_length(p[j].angle) <= d[j].max_angle + 1e-6f);
+      FOLD(p[j].tip);
+    }
+    CHECK(p[2].base.y == p[1].tip.y && p[3].base.x == p[0].tip.x);
+  }
+  CHECK(p[0].tip.x > 8 && p[3].tip.x > p[0].tip.x && t3_vec3_length(p[1].angle) > 0.001f);
+  for (int k = 0; k < 360; k++) CHECK(cw_wind_branches(NULL, root, d, p, 4, 0, 1.0f / 60));
+  for (int j = 0; j < 4; j++) CHECK(t3_vec3_distance_sq(p[j].tip, saved[j].tip) < 1e-7f);
+}
+
 static int forest_sites(cw_terrain *t, int layer) {
   static float sites[8192 * 5];
   int count = 0;
@@ -887,6 +922,6 @@ static void test_height_texture_invalidation(void) {
 }
 
 CW_TEST_SUITE("terrain", { "height_texture_invalidation", test_height_texture_invalidation }, { "height_exact", test_height_exact }, { "cdlod", test_cdlod }, { "physics", test_physics },
-              { "forest", test_forest }, { "vehicle", test_vehicle }, { "scatter", test_scatter }, { "scatter_part_lods", test_scatter_part_lods }, { "control", test_control },
+              { "branches", test_branches }, { "forest", test_forest }, { "vehicle", test_vehicle }, { "scatter", test_scatter }, { "scatter_part_lods", test_scatter_part_lods }, { "control", test_control },
               { "import", test_import }, { "scene_file", test_scene_file },
               { "density_map_late", test_density_map_late }, { "scatter_mesh_swap", test_scatter_mesh_swap })

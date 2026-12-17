@@ -286,6 +286,69 @@ t3_vec3 cw_wind_lean(const cw_wind *w, float x, float z, float share, float h, f
   return (t3_vec3){ dx * a - dz * c, -drop, dz * a + dx * c };
 }
 
+static bool finite3(t3_vec3 v) { return isfinite(v.x) && isfinite(v.y) && isfinite(v.z); }
+
+bool cw_wind_branches(const cw_wind *wind, t3_vec3 root, const cw_branch_def *def,
+                      cw_branch_pose *pose, int count, float time, float dt) {
+  if (!def || !pose || count < 1 || !finite3(root) || !isfinite(time) || !(dt >= 0 && dt <= 1)) return false;
+  if (wind && (!isfinite(wind->strength) || !isfinite(wind->frequency) || !isfinite(wind->gust) ||
+               !isfinite(wind->gust_scale) || !isfinite(wind->direction[0]) || !isfinite(wind->direction[1]))) return false;
+  for (int i = 0; i < count; i++) {
+    const cw_branch_def *d = def + i;
+    float len2 = t3_vec3_length_sq(d->offset);
+    if (d->parent < -1 || d->parent >= i || !(d->attach >= 0 && d->attach <= 1) ||
+        !(len2 > 1e-10f && isfinite(len2)) || !(d->frequency >= 0 && isfinite(d->frequency)) ||
+        !(d->damping >= 0 && isfinite(d->damping)) || !(d->flexibility >= 0 && isfinite(d->flexibility)) ||
+        !(d->max_angle >= 0 && d->max_angle <= CW_PI) || !finite3(pose[i].angle) || !finite3(pose[i].velocity)) return false;
+  }
+  for (int i = 0; i < count; i++) {
+    const cw_branch_def *d = def + i;
+    cw_branch_pose *p = pose + i;
+    t3_quat parent = t3_quat_identity();
+    p->base = root;
+    if (d->parent >= 0) {
+      const cw_branch_pose *q = pose + d->parent;
+      p->base = t3_vec3_lerp(q->base, q->tip, d->attach);
+      parent = q->rotation;
+    }
+    t3_vec3 arm = t3_vec3_apply_quat(d->offset, parent);
+    if (d->max_angle == 0) {
+      p->angle = p->velocity = (t3_vec3){ 0 };
+    } else if (dt > 0) {
+      /* A lateral displacement at the tip gives an angular target around
+       * the attachment. Rotation about the arm contributes no bending. */
+      float len2 = t3_vec3_length_sq(arm);
+      t3_vec3 tip = t3_vec3_add(p->base, arm);
+      t3_vec3 drag = cw_wind_lean(wind, tip.x, tip.z, 1, sqrtf(len2), d->flexibility, time);
+      t3_vec3 target = t3_vec3_scale(t3_vec3_cross(arm, drag), 1 / len2);
+      /* Implicit Euler for the spring and damping terms. Stable even for
+       * twigs with a natural period shorter than the simulation tick. */
+      float w = CW_TAU * d->frequency;
+      float denom = 1 + dt * w * (2 * d->damping + dt * w);
+      t3_vec3 force = t3_vec3_scale(t3_vec3_sub(target, p->angle), dt * w * w);
+      p->velocity = t3_vec3_scale(t3_vec3_add(p->velocity, force), 1 / denom);
+      p->angle = t3_vec3_add(p->angle, t3_vec3_scale(p->velocity, dt));
+    }
+    float theta = t3_vec3_length(p->angle);
+    p->rotation = parent;
+    if (theta > 1e-7f) {
+      t3_vec3 axis = t3_vec3_scale(p->angle, 1 / theta);
+      if (theta > d->max_angle) {
+        theta = d->max_angle;
+        p->angle = t3_vec3_scale(axis, theta);
+        float speed = t3_vec3_dot(axis, p->velocity);
+        if (speed > 0) p->velocity = t3_vec3_sub(p->velocity, t3_vec3_scale(axis, speed));
+      }
+      float sn, cs;
+      cw_sincos(0.5f * theta, &sn, &cs);
+      t3_quat q = { axis.x * sn, axis.y * sn, axis.z * sn, cs };
+      p->rotation = t3_quat_normalize(t3_quat_multiply(q, parent));
+    }
+    p->tip = t3_vec3_add(p->base, t3_vec3_apply_quat(d->offset, p->rotation));
+  }
+  return true;
+}
+
 /* ── materials ──────────────────────────────────────────────────────── */
 
 static int find(const t3_material *m) {

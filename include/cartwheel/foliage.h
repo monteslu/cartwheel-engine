@@ -130,6 +130,32 @@ typedef struct cw_wind {
   float gust_scale;     /* typical gust size in metres (14) */
 } cw_wind;
 
+/* A branch points along offset (metres) in the tree's rest pose. The base
+ * sits a fraction attach along its parent. Parent -1 starts at the root.
+ * Put parents before children. Each branch is a damped angular spring. */
+typedef struct cw_branch_def {
+  int parent;
+  float attach;            /* 0..1 */
+  t3_vec3 offset;
+  float frequency;         /* natural frequency, Hz */
+  float damping;           /* damping ratio, 1 critically damped */
+  float flexibility;       /* wind displacement multiplier, 0 ignores wind */
+  float max_angle;         /* local angular limit in radians, 0 rigid */
+} cw_branch_def;
+/* Zero-initialize the array. State and outputs are in world axes. Add an
+ * angular impulse to velocity (radians/s) before stepping to shake a limb. */
+typedef struct cw_branch_pose {
+  t3_vec3 angle, velocity;
+  t3_vec3 base, tip;
+  t3_quat rotation;        /* transforms rest offsets, includes parent sway */
+} cw_branch_pose;
+/* Advance a tree in parent order, without allocations. dt is a fixed tick
+ * in seconds (0..1), time the simulation clock in seconds. NULL wind lets
+ * branches settle. A zero dt evaluates the pose. Invalid definitions or
+ * clocks return false without changing any pose. */
+bool cw_wind_branches(const cw_wind *wind, t3_vec3 root, const cw_branch_def *def,
+                      cw_branch_pose *pose, int count, float time, float dt);
+
 typedef struct cw_foliage_desc {
   cw_wind wind;
   float height;             /* metres from the mesh's root (y 0) to where the full lean is reached; 0 = the
