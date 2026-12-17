@@ -43,6 +43,14 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const route=call('explore','ordered.json');
   assert.deepEqual(route.success.milestones,[8,13]);
   assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);
+  const study={version:1,seeds:[3,9],variants:[{
+    name:'clock',plan:{version:1,app:'hostcheck',frames:30,fields:['ticks']},
+    win:{field:'cw.tick',equals:30}
+  }]};
+  writeFileSync(join(cwd,'study.json'),JSON.stringify(study));
+  const baseline=call('balance','study.json','--traces','--jobs','2');
+  const compare=['balance','study.json','--against',baseline.report,'--strict'];
+  assert.equal(call(...compare).variants[0].regression.changedTraces,0);
   if (target === 'linux-x64') {
     // In the disposable host-check game, skip one tick. Restore the source
     // before rebuilding the release cart and exercising the graphics host.
@@ -51,12 +59,19 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     assert.notEqual(broken, clean);
     plan.assertions = [{frame: 8, field: 'ticks', equals: 8}, {frame: 30, field: 'ticks', equals: 30}];
     const save = () => writeFileSync(join(cwd, 'bug.json'), JSON.stringify(plan));
-    let bad, late, batch, drifting;
+    let bad, late, batch, drifting, change;
     try {
       writeFileSync(source, broken);
       save();
       bad = invoke(false, 'test', 'bug.json');
       assert.equal(bad.failure.frame, 8);
+      const changed=invoke(false,...compare);
+      assert.equal(changed.code,'BALANCE_REGRESSION');
+      assert.equal(changed.variants[0].wins,2);
+      change=changed.variants[0].regression.first;
+      assert.equal(change.seed,3);
+      assert.equal(change.frame,8);
+      assert.deepEqual(change.fields.ticks,[8,9]);
       // A passing control watches the engine clock. A stricter one also
       // observes the changed game clock, so its trace must diverge.
       const control = {assertions:[{frame:30,field:'cw.tick',equals:30}]};
@@ -99,6 +114,8 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     assert.equal(drift.first.index, 0);
     assert.equal(drift.first.comparison.frame, 8);
     call('verify', repaired.dir, '--jobs', '2');
+    assert(call('retest',change.recording).repair.fixed);
+    assert.equal(call(...compare).variants[0].regression.changedTraces,0);
   }
 }
 assert.ok(!existsSync(join(sdk, 'out')));

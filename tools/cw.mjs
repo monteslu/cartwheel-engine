@@ -21,7 +21,7 @@ function docs(term) {
 let command,dir;
 async function main() {
   const strings=['tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
-  const flags=['dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -38,6 +38,8 @@ async function main() {
     '--parts 1..32 requires --ragdoll','USAGE');
   check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
+  check(!values.traces || command==='balance','--traces requires balance','USAGE');
+  check(!values.strict || (command==='balance' && values.against),'--strict requires balance --against','USAGE');
   check(!values.dev || (['retest','explore'].includes(command) && values['build-dir']===undefined),'--dev requires explore or retest without --build-dir','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
@@ -86,7 +88,7 @@ async function main() {
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
-      assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
+      assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:sdk?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
@@ -136,7 +138,7 @@ async function main() {
   }
   if (command==='balance') {
     dir=artifact(values.out);
-    const summary=await (await import('./lib/balance.mjs')).study(source,Number(values.jobs??1),dir,values.against);
+    const summary=await (await import('./lib/balance.mjs')).study(source,Number(values.jobs??1),dir,values.against,values);
     check(!summary.failed,'A trial violated a gameplay assertion','ASSERTION_FAILED',summary);
     check(!summary.violations.length,'Balance limits exceeded','BALANCE_REGRESSION',summary);
     return summary;

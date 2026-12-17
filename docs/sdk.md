@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.162.0
+version=0.163.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -197,6 +197,11 @@ With v0.162.0 or later, use `"$SDK/cw" explore search.json` to
 in the built game. Run `node "$SDK/tools/verify-exploration.mjs" DIR` on
 a GL and WebGPU test host with the returned search directory and the
 same executable and assets. It compares gameplay fields on every frame.
+With v0.163.0 or later, save a compressed baseline with
+`"$SDK/cw" balance study.json --traces --out out/before`. After rebuilding,
+run `"$SDK/cw" balance study.json --against out/before/balance.json --strict`
+to [check for gameplay changes across seeds](guide:playtesting#find-the-first-changed-frame-across-seeds).
+Pass the first changed recording to `"$SDK/cw" retest` after a fix.
 On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
 Project creation, live editing, packaging, publishing, `verify --all` and
 plans with a `project` field still require the engine source tree.

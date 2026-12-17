@@ -4,7 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.163.0 (2026-12-16)
+
+- `cw balance --traces` saves a compressed gameplay trace per variant and
+  seed. Compare a build with `--against BASELINE/balance.json --strict`
+  to catch temporary changes even when the same player wins. The report
+  identifies the first differing fields and includes a recording for
+  `cw retest`. The desktop SDK includes this workflow.
+- `tools/state-trace.mjs` reads gzip traces directly for tick inspection
+  and comparisons.
 
 - `cw explore --dev` searches in the Linux gameplay module. Combine it
   with `--timeline` for checkpoints or `--tcc` for standalone C projects

@@ -2,12 +2,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import { tmpdir } from 'node:os';
+import { scrubDisplay } from './wgpu-pin.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
-import { build, check, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, root } from './playtest.mjs';
+import { artifact, build, check, record, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, simulationAssets } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
 function keys(obj,allowed) {
@@ -22,7 +25,7 @@ function condition(c) {
   return {...c,frame:1,through:2147483647};
 }
 
-async function play(p,variant) {
+async function play(p,variant,{archive,baseline,old}) {
   const exe=executable(p);
   check(compiledDigest(exe,true).toString('hex')===variant.binary,'Executable changed during study','BINARY_CHANGED');
   const dir=mkdtempSync(join(tmpdir(),'cw-balance-'));
@@ -30,31 +33,73 @@ async function play(p,variant) {
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
     Object.assign(env,p.env,{CW_SIMULATE:'1',CW_START_CMDS:p.commands??'',CW_FRAMES:String(p.frames),CW_WORKERS:'0',CW_SEED:String(p.seed),
       CW_STATE_TRACE:join(dir,'trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),CW_INPUT:join(dir,'input.txt'),
-      CW_SAVE_FILE:join(dir,'save.bin'),SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',
-      CW_ASSETS:existsSync(exe+'.assets')?exe+'.assets':join(root,'samples',p.app,'assets')});
+      CW_SAVE_FILE:join(dir,'save.bin'),SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy'});
+    scrubDisplay(env);
+    simulationAssets(env,p,exe);
     writeFileSync(env.CW_INPUT,nativeInput(p.input));
     const child=spawn(exe,[],{env,stdio:['ignore','ignore','pipe'],timeout:120000,killSignal:'SIGKILL'});
     let log='';
     child.stderr.on('data',d=>{log=(log+d).slice(-2000);});
     const status=await new Promise((res,rej)=>{child.once('error',rej);child.once('close',res);});
     check(status===0,'Game failed for seed '+p.seed+': '+log,'RUN_FAILED');
-    const windows=[];
-    let last,finish,failure,won=false;
-    const trace=createHash('sha256');
-    for await (const row of snapshots(env.CW_STATE_TRACE)) {
-      for(const k of p.fields) check(Object.hasOwn(row.state,k),'Missing '+k,'MISSING_FIELD',{frame:row.frame});
-      trace.update(JSON.stringify([row.frame,row.tick,row.state])+'\n');
-      failure??=replayFailure(row,p,windows,last?.state);
-      if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
-        finish=row;
-        won=!failureAt(row,[variant.win]);
+    const file=env.CW_STATE_TRACE;
+    const result=await evaluate(file,p,variant);
+    if (baseline) {
+      try {
+        const original=await evaluate(baseline,p,variant);
+        check(Object.keys(original).every(k=>isDeepStrictEqual(original[k],old[k])),
+          'Result or trace changed');
+        if (result.hash!==old.hash) result.difference=await difference(baseline,file);
+      } catch(error) {
+        check(false,'Invalid baseline trace for '+variant.name+' seed '+p.seed+': '+error.message,
+          'ARTIFACT_CHANGED',{baseline,seed:p.seed,variant:variant.name});
       }
-      last=row;
     }
-    check(last?.frame===p.frames,'Incomplete trial','INCOMPLETE_RUN');
-    return {seed:p.seed,won,finished:!!finish,frame:finish?.frame,tick:finish?.tick,state:(finish??last).state,
-      failure,hash:trace.digest('hex')};
+    if (archive) await pipeline(createReadStream(file),createGzip({level:1}),createWriteStream(archive,{flags:'wx'}));
+    return result;
   } finally { rmSync(dir,{recursive:true,force:true}); }
+}
+
+async function evaluate(file,p,variant) {
+  const windows=[];
+  let last,finish,failure,won=false;
+  const trace=createHash('sha256');
+  for await (const row of snapshots(file)) {
+    for(const k of p.fields) check(Object.hasOwn(row.state,k),'Missing '+k,'MISSING_FIELD',{frame:row.frame});
+    // A replay of a tick-only divergence can add cw.tick to the fields.
+    // Hash the same selection as the original study in that case.
+    const state=Object.keys(row.state).length===p.fields.length ? row.state :
+      Object.fromEntries(p.fields.map(k=>[k,row.state[k]]));
+    trace.update(JSON.stringify([row.frame,row.tick,state])+'\n');
+    failure??=replayFailure(row,p,windows,last?.state);
+    if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
+      finish=row;
+      won=!failureAt(row,[variant.win]);
+    }
+    last=row;
+  }
+  check(last?.frame===p.frames,'Incomplete trial','INCOMPLETE_RUN');
+  return {seed:p.seed,won,finished:!!finish,frame:finish?.frame,tick:finish?.tick,state:(finish??last).state,
+    failure,hash:trace.digest('hex')};
+}
+
+// Both traces have been checked through the final frame. Report the first
+// observable change even when it resolves before the winner is decided.
+async function difference(before,after) {
+  const right=snapshots(after);
+  let first;
+  try {
+    for await(const a of snapshots(before)) {
+      const {value:b}=await right.next();
+      const fields=Object.keys(a.state).filter(k=>!isDeepStrictEqual(a.state[k],b.state[k]));
+      if (a.tick!==b.tick || fields.length) {
+        first??={frame:a.frame,tick:[a.tick,b.tick],changedFrames:0,
+          fields:Object.fromEntries(fields.map(k=>[k,[a.state[k],b.state[k]]]))};
+        first.changedFrames++;
+      } else if (first) first.recoveredAt??=a.frame;
+    }
+  } finally { await right.return(); }
+  return first;
 }
 
 function comparisonKey(group) {
@@ -62,7 +107,7 @@ function comparisonKey(group) {
   return {name:group.name,plan,finish:group.finish,win:group.win};
 }
 
-export async function study(file,jobs,dir,against) {
+export async function study(file,jobs,dir,against,{traces=false,strict=false}={}) {
   const spec=read(file),base=dirname(resolve(file));
   keys(spec,['version','seeds','seedKey','variants']);
   const {version,seeds,seedKey,variants}=spec;
@@ -92,7 +137,8 @@ export async function study(file,jobs,dir,against) {
   });
   const previous=against===undefined?null:read(against);
   if(against!==undefined) {
-    check(previous?.version===1 && previous.spec?.seedKey===seedKey &&
+    check(previous?.version===1 && [undefined,'jsonl.gz'].includes(previous.traces) &&
+      previous.spec?.seedKey===seedKey &&
       isDeepStrictEqual(previous.spec?.seeds,seeds) && previous.groups?.length===groups.length &&
       groups.every((g,i)=>{
         const old=previous.groups[i];
@@ -104,6 +150,10 @@ export async function study(file,jobs,dir,against) {
           });
       }), 'Expected the same seeds, plans and objectives with valid baseline trials','INCOMPATIBLE_BASELINE');
   }
+  const baseline=previous?.traces ? join(dirname(resolve(against)),'traces') : undefined;
+  check(!strict || baseline,'Strict comparisons need a baseline made with --traces','INCOMPATIBLE_BASELINE');
+  const archive=traces ? join(dir,'traces') : undefined;
+  if (archive) mkdirSync(archive);
   // Hold one lock per real project until every lane drains. Consistent
   // acquisition order prevents two studies locking A/B and B/A from cycling.
   const projects=new Map(),builds=[];
@@ -115,7 +165,7 @@ export async function study(file,jobs,dir,against) {
   }
   const paths=[...projects.keys()].sort();
   function acquire(i) {
-    if(i===paths.length) return runTrials({spec,groups,builds,jobs,dir,previous});
+    if(i===paths.length) return runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,strict});
     const p=projects.get(paths[i]),logDir=join(dir,'build-'+i);
     mkdirSync(logDir);
     return build(p,logDir,compiled=>{
@@ -126,7 +176,7 @@ export async function study(file,jobs,dir,against) {
   return acquire(0);
 }
 
-async function runTrials({spec,groups,builds,jobs,dir,previous}) {
+async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,strict}) {
   const {variants,seeds,seedKey}=spec;
   const digest=g=>compiledDigest(executable(g.plan),true).toString('hex');
   for(const g of groups) g.binary=digest(g);
@@ -137,7 +187,13 @@ async function runTrials({spec,groups,builds,jobs,dir,previous}) {
     while(!abort && next<count) {
       const id=next++,index=Math.floor(id/groups.length),g=groups[id%groups.length];
       const plan=trial(g,seeds[index]);
-      try { g.results[index]=await play(plan,g); }
+      const name=(id%groups.length)+'-'+plan.seed+'.jsonl.gz';
+      try {
+        g.results[index]=await play(plan,g,{
+          archive:archive && join(archive,name),baseline:baseline && join(baseline,name),
+          old:previous?.groups[id%groups.length].results[index]
+        });
+      }
       catch(e) {
         if(!abort) save(join(dir,'interrupted.json'),plan);
         abort=true;
@@ -168,10 +224,14 @@ async function runTrials({spec,groups,builds,jobs,dir,previous}) {
       regression={lost:[],gained:[],unfinished:[],changedTraces:0};
       for(const [j,r] of results.entries()) {
         const before=previous.groups[i].results[j];
-        if(r.hash!==before.hash) regression.changedTraces++;
+        if(baseline ? r.difference : r.hash!==before.hash) regression.changedTraces++;
+        if(r.difference && (!regression.first || r.difference.frame<regression.first.frame))
+          regression.first={seed:r.seed,...r.difference};
         if(before.finished && !r.finished) regression.unfinished.push(r.seed);
         if(before.won!==r.won) regression[r.won?'gained':'lost'].push(r.seed);
       }
+      if(strict && regression.changedTraces)
+        violations.push({name,changedTraces:regression.changedTraces});
       if(regression.lost.length || regression.unfinished.length)
         violations.push({name,lost:regression.lost,unfinished:regression.unfinished});
     }
@@ -189,7 +249,30 @@ async function runTrials({spec,groups,builds,jobs,dir,previous}) {
       medianFinish:times.length?(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2:null,
       vsFirst:i?paired:undefined};
   });
-  const summary={count,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
+  // Save one precise, executable counterexample per variant. Use a
+  // separate plan so winning/losing seed selection stays unchanged.
+  for (const [i,{regression}] of summaries.entries()) {
+    const first=regression?.first;
+    if (!first) continue;
+    const g=groups[i],plan=trial(g,first.seed);
+    const assertions=Object.entries(first.fields).map(([field,[equals]])=>({frame:first.frame,field,equals}));
+    if (!assertions.length) assertions.push({frame:first.frame,field:'cw.tick',equals:first.tick[0]});
+    const replay=parsePlan({...plan,assertions:[...assertions,...plan.assertions]},dir);
+    first.plan=join(dir,'change-'+i+'.json');
+    save(first.plan,replay);
+    if (strict) {
+      const path=artifact(join(dir,'change-'+i));
+      const result=await record(replay,path);
+      const repeated=await evaluate(join(path,'trace.jsonl'),plan,g);
+      const expected=g.results.find(r=>r.seed===first.seed);
+      check(result.binary===g.binary && repeated.hash===expected.hash &&
+        result.failure?.frame===first.frame && result.failure.field===assertions[0].field &&
+        result.failure.op==='equals',
+        'First difference did not reproduce','DIVERGED',{path,first,failure:result.failure});
+      first.recording=path;
+    }
+  }
+  const summary={count,traces:archive?'jsonl.gz':undefined,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
   save(summary.report,{version:1,...summary,spec,groups});
   return summary;
 }

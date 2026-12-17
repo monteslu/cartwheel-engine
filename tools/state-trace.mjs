@@ -1,12 +1,15 @@
 // Compare gameplay traces or inspect a tick without loading a long run into memory.
 import { createReadStream } from 'node:fs';
+import { createGunzip } from 'node:zlib';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 export async function* snapshots(file) {
-  const input = createReadStream(file);
+  const source = createReadStream(file);
+  const input = String(file).endsWith('.gz') ? source.pipe(createGunzip()) : source;
+  if (input!==source) source.on('error',err=>input.destroy(err));
   const lines = createInterface({ input, crlfDelay: Infinity });
   let frame = 0, tick = 0;
   try {
@@ -24,6 +27,7 @@ export async function* snapshots(file) {
   } finally {
     lines.close();
     input.destroy();
+    if (input!==source) source.destroy();
   }
 }
 

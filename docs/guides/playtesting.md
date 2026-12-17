@@ -893,11 +893,56 @@ can reflect a deterministic strategy or a seed that the game ignores.
 Use `--against` on a new build to detect lost wins or newly unfinished
 trials even when aggregate rates stay constant. The comparison requires
 matching seeds, objectives and normalized plans except for executable and
-build locations. Changed trace counts are informational. The report records
+build locations. Changed trace counts are informational by default. The report records
 binary digests and per-seed outcomes. Each variant has a runnable replay
 plan prioritizing a regression, unfinished trial or loss. A failed gameplay
 assertion also writes `failure.json`. These measurements describe the
 specified inputs and bots. They do not estimate human win rates.
+
+### Find the first changed frame across seeds
+
+Use a trace baseline to catch a change that disappears before the round
+ends. For example, a player could move a frame early and still win on the
+same turn. Run the same study before and after editing the game.
+
+```sh
+./cw balance tests/playtests/bots.json --jobs 4 --traces --out out/before
+# Rebuild the edited game.
+ninja -C build/native hex_board
+./cw balance tests/playtests/bots.json --jobs 4 --against out/before/balance.json --strict --out out/after
+```
+
+Keep the baseline's `traces/` directory next to `balance.json`. There is
+one gzip file per variant and seed. For example, inspect tick 100 of
+seed 1 in the first variant without unpacking the study.
+
+```sh
+node tools/state-trace.mjs out/before/traces/0-1.jsonl.gz --tick 100
+```
+
+With a trace baseline, `--against` checks each archived trace against its
+recorded digest and outcome. A missing, unreadable or inconsistent trial
+returns `ARTIFACT_CHANGED`. Older reports without traces still support
+aggregate comparison. Add `--traces` on the comparison run to save its
+traces for another study.
+
+Read `variants[i].regression.first` for the earliest change in that
+variant. Ties follow seed order. The result includes the seed, frame,
+tick pair and a map of changed fields to `[before, after]`. For that seed,
+`changedFrames` counts all mismatched frames and `recoveredAt` gives the
+first later frame that matched, if any. The full report keeps each
+changed seed's `difference` under `groups[i].results`. The generated
+`change-i.json` plan checks the original values at the first difference.
+
+Use `--strict` when each observed field and tick must match. It requires
+a trace baseline and returns `BALANCE_REGRESSION` for a change, even with
+the same win rate. The driver reruns the earliest changed seed per affected
+variant and checks that the new trace repeats. A mismatch on repeat
+returns `DIVERGED`. Otherwise `regression.first.recording` points to a
+failed recording for `cw diagnose` and `cw retest`. After a repair,
+retest the recording and run the full strict comparison again. The focused
+retest covers the first difference and original assertions. Only the
+full comparison checks every observed frame across all seeds.
 
 ## Rewind a live simulation on Linux
 

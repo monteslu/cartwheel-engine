@@ -288,6 +288,39 @@ endif()
   assert.equal(result.count,4);
   assert.equal(result.failed,0);
   assert(!existsSync(lock));
+  // A short state change recovers before finish. Both seeds still win.
+  // Seed 2 diverges first even though its lane can complete last.
+  const before=readFileSync(source,'utf8');
+  const spec={version:1,seeds:[1,2],seedKey:'STUDY_SEED',variants:[{
+    name:'transient',plan:{version:1,app,project:game,env,frames:8,fields:['game.x']},win:goal
+  }]};
+  writeFileSync(study,JSON.stringify(spec));
+  const archive=run('balance',study,undefined,'--traces');
+  writeFileSync(source,before.replace('  remaining--;',`
+    int early=atoi(getenv("STUDY_SEED"))==2 ? 598 : 596;
+    if (remaining==early) x++;
+    if (remaining==early-2) x--;
+    remaining--;`));
+  const args=['--against',archive.report,'--jobs','2'];
+  const info=run('balance',study,undefined,...args);
+  assert.equal(info.variants[0].regression.first.recording,undefined);
+  const strict=run('balance',study,'BALANCE_REGRESSION',...args,'--strict');
+  assert(!existsSync(lock));
+  const variant=strict.variants[0];
+  assert.equal(variant.wins,2);
+  assert.deepEqual(variant.regression.lost,[]);
+  assert.equal(variant.regression.changedTraces,2);
+  const {first:change}=variant.regression;
+  assert.equal(change.seed,2);
+  assert.equal(change.frame,3);
+  assert.equal(change.changedFrames,2);
+  assert.equal(change.recoveredAt,5);
+  assert.deepEqual(change.fields,{'game.x':[80,81]});
+  assert.equal(run('test',change.plan,'ASSERTION_FAILED').failure.frame,3);
+  writeFileSync(source,before);
+  const checked=run('retest',change.recording,undefined,'--dev',...flags);
+  assert(checked.repair.fixed && checked.repair.repeat.match);
+  assert.equal(run('balance',study,undefined,...args,'--strict').variants[0].regression.changedTraces,0);
   const invalid=JSON.parse(readFileSync(study));
   invalid.variants[0].plan.fields=['game.absent'];
   writeFileSync(study,JSON.stringify(invalid));
