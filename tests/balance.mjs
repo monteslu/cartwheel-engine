@@ -19,6 +19,25 @@ function run(expected,...args) {
 const pickup=read('tests/playtests/pickups.json');
 const file=join(out,'study.json');
 const save=s=>writeFileSync(file,JSON.stringify(s));
+// Legal payments can trip a separate farming rule. Confirm the exact
+// trips survive parallel seed runs and a standalone replay.
+const rewardStudy={version:1,seeds:[3,7],variants:[{
+  name:'landings',win:{field:'score',atLeast:90},
+  plan:{version:1,app:'platformer3d',frames:300,input:read('tests/platformer3d-input.json').filter(e=>e.frame<=300),
+    rewardLoops:read('tests/explore/reward-loop.json').rewardLoops,
+    limits:[{field:'score',flows:{coins:10,gems:50}}],
+    progress:[{field:'cw.tick',within:2,delta:1}],
+    assertions:[{frame:1,through:300,field:'coins',equalsField:'gems',tolerance:100,maxMismatchFrames:2}]}
+}]};
+save(rewardStudy);
+const profits=run('ASSERTION_FAILED','balance',file,'--jobs','2','--traces');
+assert.equal(profits.failed,2);
+const loopReplay=run('ASSERTION_FAILED','run',join(profits.dir,'failure.json'));
+for (const trial of read(profits.report).groups[0].results) {
+  assert.deepEqual(trial.failure,loopReplay.failure);
+  assert.equal(trial.failure.op,'rewardLoop');
+  assert.deepEqual(trial.failure.trips.map(t=>t.gain),[10,50]);
+}
 // Reject a stale host before starting any game process.
 const stale=join(out,'stale');
 writeFileSync(stale,'stale host',{mode:0o755});

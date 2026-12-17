@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Detect repeated rewards](docs/guides/playtesting.md#detect-repeated-rewards) with `rewardLoops` in tests, searches and balance studies. A failing replay records each departure, return and gain. The Platformer3D example shows how inventory distinguishes finite pickups from suspected farming.
+
 ## v0.168.0 (2026-12-17)
 
 - Fixed Android compilation of the TCP debugger by including the protocol definitions explicitly. The v0.167.0 tag failed the Android SDK build. This release includes its changes below.

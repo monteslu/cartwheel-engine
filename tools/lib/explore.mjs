@@ -59,6 +59,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
     build:plan.project?plan.build:plan.build && resolve(plan.build),
     fields,frames:1,seed,env:plan.env,commands:plan.commands,limits:guards,
+    rewardLoops:plan.rewardLoops?.map(r=>({...r,from:Math.max(start,r.from??1)})),
     progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
   },dirname(resolve(config)));
   // Validate every candidate up front, including actions the budget may never reach.

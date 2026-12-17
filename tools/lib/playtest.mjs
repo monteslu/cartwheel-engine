@@ -9,7 +9,7 @@ import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/util.mjs';
 import { limitFields, limitViolation } from './limits.mjs';
-import { progressFields, progressFailure } from './progress.mjs';
+import { progressFields, progressFailure, rewardFields, rewardFailure } from './progress.mjs';
 import { scrubDisplay } from './wgpu-pin.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
@@ -50,7 +50,7 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','limits','commands','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
     check(!sdk,'SDK plans use build and exe in a configured CMake game. Project plans require an engine checkout.','UNSUPPORTED');
@@ -107,7 +107,7 @@ export function parsePlan(p,base) {
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
   const assertionFields = p.assertions.flatMap(a => Object.hasOwn(a,'equalsField') ? [a.field,a.equalsField] : [a.field]);
-  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress)])];
+  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops)])];
   check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -202,7 +202,8 @@ export function replayFailure(row,p,windows,previous) {
     const {reason:op,limit:expected,...detail}=limit;
     return {frame:row.frame,tick:row.tick,op,expected,...detail};
   }
-  return progressFailure(row,p.progress,windows);
+  return progressFailure(row,p.progress,windows) ??
+    rewardFailure(row,p.rewardLoops,windows,(p.progress?.length??0)+p.assertions.length);
 }
 export function openRun(dir,buildDir) {
   const r = read(join(dir,'report.json'));

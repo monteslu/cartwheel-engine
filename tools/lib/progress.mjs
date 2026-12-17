@@ -41,3 +41,40 @@ export function progressFailure(row,rules,windows) {
     }
   }
 }
+
+// A loop must leave the named state and return to it. Track both the last
+// return and the last frame before departure so waiting for a payout or
+// repeatedly spending and refunding one balance cannot count as farming.
+export function rewardFields(rules=[]) {
+  if (!Array.isArray(rules) || !rules.every(r=>object(r) && field(r.field) &&
+      Object.keys(r).every(k=>['field','returnTo','minGain','cycles','from'].includes(k)) &&
+      object(r.returnTo) && Object.keys(r.returnTo).length>0 &&
+      Object.entries(r.returnTo).every(([k,n])=>field(k) && k!==r.field && Number.isFinite(n)) &&
+      Number.isSafeInteger(r.minGain) && r.minGain>0 &&
+      Number.isSafeInteger(r.cycles) && r.cycles>=2 && r.cycles<=256 &&
+      (r.from===undefined || Number.isSafeInteger(r.from) && r.from>0)))
+    throw Error('Invalid reward loop rule');
+  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo)]);
+}
+export function rewardFailure(row,rules,windows,offset=0) {
+  if (!rules) return;
+  for (const [i,{field,returnTo,minGain,cycles,from=1}] of rules.entries()) {
+    if (row.frame<from) continue;
+    const actual=value(row,field);
+    if (!Number.isSafeInteger(actual)) throw Error('Expected integer balance for '+field+' at frame '+row.frame);
+    let home=true;
+    for (const [key,n] of Object.entries(returnTo)) if (value(row,key)!==n) home=false;
+    if (!home) continue;
+    const slot=offset+i, prior=windows[slot];
+    let trips=prior?.trips??[];
+    if (prior && row.frame>prior.frame+1) {
+      const baseline=Math.max(prior.balance,trips.at(-1)?.actual??prior.balance);
+      const gain=actual-baseline;
+      if (!Number.isSafeInteger(gain)) throw Error('Unsafe loop gain for '+field+' at frame '+row.frame);
+      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain}];
+      if (trips.length===cycles) return {frame:row.frame,tick:row.tick,field,op:'rewardLoop',
+        returnTo,minGain,cycles,from:trips[0].from,actual,trips};
+    }
+    windows[slot]={frame:row.frame,balance:actual,trips};
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "app": "platformer3d",
+  "seed": 3,
+  "start": 40,
+  "depth": 6,
+  "budget": 44,
+  "sweep": true,
+  "goal": {"field": "score", "atLeast": 90},
+  "limits": [{"field": "score", "flows": {"coins": 10, "gems": 50}}],
+  "rewardLoops": [
+    {"field": "score", "returnTo": {"player.floor": 1, "checkpoint": 0}, "minGain": 10, "cycles": 2}
+  ],
+  "actions": [
+    {"buttons": ["start"], "frames": 20, "hold": 6},
+    {"axes": {"ly": -1}, "frames": 108},
+    {"buttons": ["south"], "axes": {"ly": -1}, "frames": 22},
+    {"axes": {"ly": -1}, "frames": 33}
+  ]
+}

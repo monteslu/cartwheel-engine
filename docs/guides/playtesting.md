@@ -213,7 +213,7 @@ In an open `--stdio` session, send the same batch inline.
 ```
 
 Each override replaces the entire value of `seed`, `frames`, `input`, `fields`,
-`assertions`, `limits`, `progress`, `commands` or `env`. Relative input paths
+`assertions`, `limits`, `progress`, `rewardLoops`, `commands` or `env`. Relative input paths
 resolve beside the base plan. Each resulting plan needs at least one field
 to observe. Keep the app, project and build settings in the base plan.
 Use 1–256 cases and 1–32 workers (default one). For large games start with
@@ -475,6 +475,7 @@ its output. Keep credentials out of plans.
 | env | String game settings or CW_SIM_AUDIO |
 | commands | Up to 32 semicolon-separated debug requests. The first runs at frame 2, the next at frame 3 and so on. Prefix a command with `@10 ` to run it at frame 10. Reserve one slot for diagnostic capture views. |
 | limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
+| rewardLoops | Flag consecutive profitable returns to a named state. |
 | progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
 | assertions | Check field at frame and optionally through an inclusive end frame. Use one of `equals`, `differs`, `atLeast`, `atMost` or `equalsField`. Assertion fields are traced automatically. |
@@ -816,6 +817,50 @@ The planner adds the counter fields to the trace automatically.
 A `balance` failure reports the previous balance, expected and observed
 totals and each changed counter's contribution. The same limits work in
 search plans, saved replays and the variant plans used by `cw balance`.
+
+## Detect repeated rewards
+
+A payout can be correct on every frame and still let a player earn gold
+by reopening the same chest. In a replay, exploration or balance variant
+plan, name the state the player returns to and the balance to watch.
+
+```json
+{
+  "rewardLoops": [{
+    "field": "gold",
+    "returnTo": {"room": 4, "chest.open": 0, "quest.stage": 2},
+    "minGain": 5,
+    "cycles": 2
+  }]
+}
+```
+
+All fields in `returnTo` must match their exact numeric values together.
+The player must leave that state for at least one frame and return.
+The first trip uses the last balance before leaving. Subsequent trips use
+the higher of that balance and the previous return balance. Waiting for
+interest and spending then refunding the same gold cannot build a streak.
+A return below `minGain` resets it. Use safe integers for balances and a
+positive integer for `minGain`. Set `cycles` from 2 to 256. Optional `from`
+starts observation on a replay frame. Search starts no earlier than `start`.
+
+A `rewardLoop` failure includes the departure and return frames, balance
+and net gain of every trip in `trips`. Use `sweep: true` to keep searching
+after the first goal. Reproduce a deliberately broad rule with
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/reward-loop.json --out out/rewards
+./cw diagnose out/rewards/failure --offline
+```
+
+The search is expected to fail. The player earns 10 and 50 points on two
+trips off the floor before checkpoint one. Both pickups are legitimate.
+Add `"gems": 0` to `returnTo` in a **copy** of the saved failure plan and
+run it with `./cw test`. The second landing no longer counts because the
+player has collected a finite gem. Include relevant inventory, world and
+quest fields before treating a repeated reward as an exploit. A finite
+trace alone cannot prove the player can repeat it indefinitely.
 
 ## Retest a search result
 

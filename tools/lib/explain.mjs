@@ -99,8 +99,8 @@ export async function diagnoseOffline(run,passing) {
     const q=passing.plan;
     // Only compare equivalent checks. Paths, builds, settings and inputs
     // may differ, so the first observed difference does not prove cause.
-    const checks=({app,frames,fields,assertions,limits,progress})=>
-      ({app,frames,fields:[...fields].sort(),assertions,limits,progress});
+    const checks=({app,frames,fields,assertions,limits,progress,rewardLoops})=>
+      ({app,frames,fields:[...fields].sort(),assertions,limits,progress,rewardLoops});
     check(equal(checks(p),checks(q)),'Use the same game, duration, fields and checks','INCOMPATIBLE_RUNS');
     check(!(await confirmedTrace(passing)).failure,'The comparison recording must pass','NO_PASS');
     const delta=changes(p,q).filter(change=>change.frame<=at);

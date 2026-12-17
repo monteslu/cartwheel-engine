@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { rewardFailure, rewardFields } from '../tools/lib/progress.mjs';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { gradeJump, gradeRace, raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
@@ -213,6 +214,51 @@ if (process.platform==='linux') {
   const fast=search('overpaid-fast',payment,1,'--timeline');
   assert.deepEqual(fast.failure,overpaid.failure);
 }
+// Track departures and returns, including branch-local resets. A payment
+// while waiting at home or a spend/refund round trip cannot extend a chain.
+const loop={field:'gold',returnTo:{room:1,key:0},minGain:5,cycles:2};
+assert.deepEqual(rewardFields([loop]),['gold','room','key']);
+for (const patch of [{cycles:1},{cycles:257},{returnTo:{}},{returnTo:{gold:0}},
+  {minGain:0},{minGain:1.5},{from:0},{from:null},{typo:true}])
+  assert.throws(()=>rewardFields([{...loop,...patch}]),/Invalid reward/);
+function trip(windows,frame,room,gold,rule=loop) {
+  return rewardFailure({frame,tick:frame,state:{room,key:0,gold}},[rule],windows);
+}
+const collected=[];
+for (const [i,[room,gold]] of [[1,0],[1,10],[0,10],[1,15],[1,10],[0,10]].entries())
+  assert(!trip(collected,i+1,room,gold));
+const refund=collected.slice();
+assert(!trip(refund,7,1,15));
+assert(!trip(refund,8,0,15));
+assert(!trip(refund,9,1,20));
+assert.deepEqual(trip(collected,7,1,20).trips.map(t=>t.gain),[5,5]);
+assert.throws(()=>trip([],1,1,1.2),/integer balance/);
+const overflow=[];
+trip(overflow,1,1,-Number.MAX_SAFE_INTEGER);
+assert.throws(()=>trip(overflow,3,1,2),/Unsafe loop gain/);
+const late=[];
+for (let frame=1;frame<=5;frame++)
+  assert(!trip(late,frame,frame%2,frame*10,{...loop,from:2}));
+
+const farming=JSON.parse(readFileSync('tests/explore/reward-loop.json'));
+const flagged=search('farming',{...farming,rewards:{}},1);
+assert.equal(flagged.failure.frame,254);
+assert.deepEqual(flagged.failure.violation.trips.map(t=>[t.from,t.through,t.gain]),[[167,206,10],[222,254,50]]);
+assert.ok(flagged.failure.events<flagged.failure.originalEvents);
+const observed=JSON.parse(readFileSync(out+'/farming/failure/plan.json'));
+assert.equal(observed.rewardLoops[0].from,40);
+const offline=JSON.parse(run(0,'tools/cw.mjs','diagnose',out+'/farming/failure','--offline').stdout);
+assert.deepEqual(offline.failure.trips,flagged.failure.violation.trips);
+// Include the collected gems in the state. The second trip spent a finite
+// pickup, so the player has not returned to that same state.
+observed.rewardLoops[0].returnTo.gems=0;
+writeFileSync(out+'/finite.json',JSON.stringify(observed));
+run(0,'tools/cw.mjs','test',out+'/finite.json');
+if (process.platform==='linux') {
+  const fast=search('farming-fast',{...farming,rewards:{}},1,'--timeline');
+  assert.deepEqual(fast.failure,flagged.failure);
+  assert.deepEqual(fast.attempts,flagged.attempts);
+}
 const sweep = { sweep:true,coverage:{'player.jumps':1},limits:[{field:'player.jumps',maxGain:0}] };
 const coverage = search('coverage', sweep, 1);
 assert.equal(coverage.failure.frame,ok.success.frame);
@@ -323,7 +369,7 @@ if (process.platform==='linux') {
   for(const key of ['attempts','failure','success']) assert.deepEqual(fast[key],stalled[key]);
 }
 // The generated plan keeps the original safety rules and is independently runnable.
-for (const [name,expected] of [['overpaid','balance'],['coverage','maxGain'],['forbidden','below'],['progress','progress']]) {
+for (const [name,expected] of [['farming','rewardLoop'],['overpaid','balance'],['coverage','maxGain'],['forbidden','below'],['progress','progress']]) {
   const recording=out+'/'+name+'/failure';
   const replay=JSON.parse(run(1,'tools/cw.mjs','run',recording+'/plan.json').stdout);
   assert.equal(replay.code,'ASSERTION_FAILED');
