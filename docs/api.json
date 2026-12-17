@@ -17694,6 +17694,12 @@
      "inline": false
     },
     {
+     "name": "cw_geometry_stream_set_hysteresis",
+     "signature": "bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin)",
+     "doc": "Delay coarsening a visible region until the coarser error is at most\n(1 - margin) times the pixel target. Retain resident or pending detail\nonly from spare budget. Zero disables this (default). Returns false for\nNULL or a margin outside [0,1), leaving the previous setting unchanged.",
+     "inline": false
+    },
+    {
      "name": "cw_geometry_stream_update",
      "signature": "cw_geometry_stream_stats cw_geometry_stream_update(cw_geometry_stream *s, t3_camera *camera, int viewport_height, float error_px)",
      "doc": "Request detail for visible regions in projected error order. A miss draws\na resident fallback. Failed pages are skipped until the stream reopens.\nReturns the latest snapshot, or zeros on invalid arguments.",

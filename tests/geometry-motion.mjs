@@ -18,3 +18,20 @@ for (const frame of [12,45,90]) {
   assert.ok(mid>root && mid<9216);
   assert.equal(view(frame,180000),9216);
 }
+
+// A 20 cm camera oscillation straddles the first detail threshold.
+// With a release margin the first refinement should survive every cycle.
+function oscillate(margin) {
+  const {state:s}=captureApp('geometry_stream','geometry-motion','oscillate-'+margin,
+    {PAGE_OSCILLATE:String(margin),PAGE_BYTES:'180000'},34);
+  assert.equal(s['pages.failures'],0);
+  assert.ok(s['pages.bytes']<=180000);
+  console.log('margin',margin,'requests',s['pages.requests'],'evictions',s['pages.evictions']);
+  return s;
+}
+const immediate=oscillate(0);
+const stable=oscillate(0.15);
+assert.ok(immediate['pages.evictions']>=4);
+assert.ok(stable['pages.requests']>0 && stable['pages.requests']<immediate['pages.requests']);
+assert.equal(stable['pages.evictions'],0);
+assert.ok(stable['pages.refined']>0);

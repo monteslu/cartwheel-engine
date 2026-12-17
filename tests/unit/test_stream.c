@@ -322,6 +322,37 @@ static void test_geometry_pages(void) {
     cw_geometry_stream_close(s);
     CHECK(parent->child_count==0);
   }
+  /* Oscillate around the largest projected root error. The narrow side
+   * starts a read. The wide side should allow it to finish and stay put. */
+  CHECK(!cw_geometry_stream_set_hysteresis(NULL,0));
+  s = cw_geometry_stream_open("geometry.bin",m,1480,1);
+  CHECK(s);
+  if (s) {
+    cw_geometry_stream_stats st = cw_geometry_stream_update(s,cam,720,100000);
+    float edge = st.peak_error_px;
+    CHECK(edge > 0 && isfinite(edge));
+    CHECK(cw_geometry_stream_set_hysteresis(s,0.15f));
+    CHECK(!cw_geometry_stream_set_hysteresis(s,-0.1f));
+    CHECK(!cw_geometry_stream_set_hysteresis(s,1));
+    CHECK(!cw_geometry_stream_set_hysteresis(s,NAN));
+    st = cw_geometry_stream_update(s,cam,720,edge*0.99f);
+    CHECK(st.pending==1 && st.requests==1);
+    cw_res_wait_all();
+    for (int i=0; i<20; i++) {
+      st = cw_geometry_stream_update(s,cam,720,edge*(i%2 ? 0.99f : 1.05f));
+      CHECK(st.refined==1 && st.detail_bytes+st.pending_bytes<=1480);
+      CHECK(st.requests==1 && !st.evictions && !st.cancelled);
+    }
+    st = cw_geometry_stream_update(s,cam,720,edge*1.20f);
+    CHECK(!st.refined && st.evictions==1);
+    CHECK(cw_geometry_stream_set_hysteresis(s,0));
+    st = cw_geometry_stream_update(s,cam,720,edge*0.99f);
+    CHECK(st.pending==1 && st.requests==2);
+    cw_res_wait_all();
+    st = cw_geometry_stream_update(s,cam,720,edge*1.05f);
+    CHECK(!st.refined && st.cancelled==1);
+    cw_geometry_stream_close(s);
+  }
   s = cw_geometry_stream_open("corrupt.bin",m,6000,4);
   CHECK(s);
   if (s) {

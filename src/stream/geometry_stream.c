@@ -24,6 +24,7 @@ struct cw_geometry_stream {
   region *regions, **order;
   size_t budget;
   int max_pending;
+  float hysteresis;
   cw_geometry_stream_stats stats;
 };
 
@@ -112,6 +113,12 @@ fail:
   return NULL;
 }
 
+bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin) {
+  if (!s || !(margin >= 0 && margin < 1)) return false;
+  s->hysteresis = margin;
+  return true;
+}
+
 static int priority_order(const void *lhs, const void *rhs) {
   const region *a = *(region *const *)lhs, *b = *(region *const *)rhs;
   if (a->priority != b->priority) return a->priority > b->priority ? -1 : 1;
@@ -164,6 +171,24 @@ cw_geometry_stream_stats cw_geometry_stream_update(cw_geometry_stream *s, t3_cam
     if (l > goal) st->limited++;
     r->wanted = l;
     if (l != r->coarse) room -= r->levels[l].bytes;
+  }
+  /* Reserve all normal selections first. Keeping an existing finer page
+   * must never displace detail that another region needs to meet target. */
+  if (s->hysteresis > 0) {
+    float release = error * (1.0f - s->hysteresis);
+    for (int i = 0; i < st->visible; i++) {
+      region *r = s->order[i];
+      int l = r->wanted;
+      if (!l || !isfinite(r->pixels)) continue;
+      float projected = r->levels[l].error * r->pixels;
+      if (projected > error || projected <= release) continue;
+      int keep = r->request.id ? r->reading : r->current;
+      if (keep >= l || r->levels[keep].failed) continue;
+      size_t available = room + (l == r->coarse ? 0 : r->levels[l].bytes);
+      if (r->levels[keep].bytes > available) continue;
+      room = available - r->levels[keep].bytes;
+      r->wanted = keep;
+    }
   }
   /* Evict before reserving incoming pages. Retain the coarse mesh even
    * when its replacement is missing, cancelled or corrupt. */

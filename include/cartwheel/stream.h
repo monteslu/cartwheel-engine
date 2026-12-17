@@ -233,6 +233,11 @@ cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *mater
 /* Borrowed scene group. Attach it once and apply transforms to the group.
  * The stream owns its children and detaches the group at destruction. */
 t3_object *cw_geometry_stream_group(cw_geometry_stream *s);
+/* Delay coarsening a visible region until the coarser error is at most
+ * (1 - margin) times the pixel target. Retain resident or pending detail
+ * only from spare budget. Zero disables this (default). Returns false for
+ * NULL or a margin outside [0,1), leaving the previous setting unchanged. */
+bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin);
 /* Request detail for visible regions in projected error order. A miss draws
  * a resident fallback. Failed pages are skipped until the stream reopens.
  * Returns the latest snapshot, or zeros on invalid arguments. */

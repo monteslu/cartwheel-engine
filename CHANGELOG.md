@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.183.0 (2026-12-17)
+
+- [Keep geometry detail near a threshold](docs/guides/streaming.md#keep-detail-near-a-threshold)
+  with `cw_geometry_stream_set_hysteresis`. Visible regions can keep a
+  finer page or finish a pending read when the detail budget permits.
 
 - [Guide each search stage](docs/guides/playtesting.md#change-the-destination-after-each-stage)
   with its own navigation field. The `tiles2d` example visits both patrol

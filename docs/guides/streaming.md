@@ -224,6 +224,30 @@ Run `geometry-pages` for reproducible packing, `unit-stream` for cancellation
 and damaged files, and `geometry-stream` and `geometry-motion` for rendering
 and budget checks.
 
+## Keep detail near a threshold
+
+If small camera movements repeatedly load and discard the same page, set
+a release margin once after opening the stream.
+
+```c
+cw_geometry_stream_set_hysteresis(cliff, 0.15f);
+```
+
+With a 1.5 pixel target the stream still requests finer detail when the
+coarse error exceeds 1.5 pixels. It can keep the finer page until the
+coarse error drops to 1.275 pixels. The same rule lets an outstanding
+read finish. Only visible regions qualify. The stream first reserves space
+for every normal selection, so a retained page cannot take bytes needed
+by another visible region. A margin of zero restores the default.
+The function returns false for a missing stream or a value outside [0, 1).
+
+Use the `geometry-motion` gate to compare the same camera movement with
+margins of 0 and 0.15. The sample sets its pixel target from the initial
+coarse mesh, then moves 0.1 units to either side of the starting point
+every four ticks. Compare `pages.requests`, `pages.evictions` and
+`pages.bytes` in the two captures. For your game, sample the differences
+in the cumulative request and eviction counts between frames.
+
 ## Stream a color texture
 
 Use `cw_virtual_texture` when the camera sees a known part of a large
