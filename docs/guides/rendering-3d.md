@@ -466,6 +466,8 @@ For a long camera pan, try `cascade_depth_snap = 4` to set a minimum step of fou
 
 Each stabilized map keeps its own record of casters. A rigid mesh entering or leaving the map changes that record. A distant mesh moving entirely outside the map leaves it alone. Skinned, instanced, batched and morphing meshes count toward all maps. This mode checks bounds every update and draws the full shadow square when it changes, so it can cost more during rapid motion. The ordinary fit can cull to a tighter receiver box.
 
+Wind and bending on [foliage](terrain.md) can change a caster even when its transform stays still. Active wind on an instanced grass layer can therefore redraw every cascade. With zero wind strength or frequency and no change to the mover slots, the layer can reuse its maps.
+
 Compare the change in `cw.csm.total_rendered` during the same camera path with and without stabilization. This counts all cascades drawn across views since startup. For a single update read `cw.csm.rendered`. On the 32-frame `gi_room` drift in `tests/csm-stable.mjs`, three 2048² cascades redrew 93 times with the ordinary fit and 7 times on a four-texel grid. The final stabilized image matched a fresh draw of the same grid on both OpenGL and WebGPU.
 
 ### Estimate virtual shadow page costs

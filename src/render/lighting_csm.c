@@ -304,7 +304,11 @@ static uint64_t caster_key(const t3_object *o, uint64_t h) {
   const t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry; /* (the geometry the maps draw) */
   if (g) h = mix64(mix64(h, (uint64_t)(uintptr_t)g), g->version);
   for (int i = 0; i < m->material_count; i++)
-    if (m->materials[i]) h = mix64(h, m->materials[i]->version);
+    if (m->materials[i]) {
+      h = mix64(h, m->materials[i]->version);
+      uint64_t pose = cw__foliage_shadow_key(m->materials[i]);
+      if (pose) h = mix64(h, pose);
+    }
   if (o->type == T3_INSTANCED_MESH) {
     const t3_instanced_mesh *im = (const t3_instanced_mesh *)o;
     h = mix64(mix64(h, (uint64_t)im->count), im->instance_matrix ? im->instance_matrix->version : 0);

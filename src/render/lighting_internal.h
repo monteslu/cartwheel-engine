@@ -6,6 +6,9 @@
 #include "cartwheel/lighting.h"
 #include "cartwheel/pipeline.h"
 
+/* The vertex shader can move foliage without changing a world matrix. */
+uint64_t cw__foliage_shadow_key(const t3_material *m);
+
 /* what a BatchedMesh casts, as one number: it moves when an instance is added, moved, hidden or deleted */
 static inline uint64_t cw__batched_key(const t3_batched_mesh *b) { return ((uint64_t)(uintptr_t)b << 20) ^ b->version; }
 

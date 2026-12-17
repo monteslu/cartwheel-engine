@@ -85,6 +85,10 @@
  * not see it. A material with bend 0 ignores movers (its programs skip the
  * work); movers cost nothing when none is near (a branch a vertex).
  *
+ * Cached cascades and atlas shadows follow the wind phase and the packed
+ * mover discs. Setting frequency to zero freezes the wind pose, allowing
+ * reuse once the movers and their trails stop changing.
+ *
  * Shadow at the root (shadow_at_root): the sun's (and clustered lights')
  * shadow is taken at one point per instance, its root lifted a quarter of
  * the height, instead of at each fragment. A blade is thinner than a pixel at

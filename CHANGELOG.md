@@ -7,6 +7,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ## Unreleased
 
 - [Stabilize sun cascades](docs/guides/rendering-3d.md#stabilize-cascades-during-camera-motion) with `cascade_snap` and `cascade_depth_snap`. A rigid caster outside one stabilized map can move without invalidating that map. Track cumulative redraws with `cw.csm.total_rendered`.
+- Fixed stale shadows on windblown and bent foliage in sun cascades and the local light atlas. Paused wind and stationary movers can still reuse maps.
 - [Estimate virtual shadow page costs](docs/guides/rendering-3d.md#estimate-virtual-shadow-page-costs) from native camera traces. Includes a reproducible comparison of six camera and caster paths on OpenGL and WebGPU.
 
 ## v0.171.0 (2026-12-17)

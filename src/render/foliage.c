@@ -12,6 +12,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/shading.h"
 #include "render/ext_slots.h"
+#include "lighting_internal.h"
 
 #define PART "foliage"
 #define PART_ALPHA "folalpha"
@@ -273,6 +274,25 @@ static int find(const t3_material *m) {
   uint64_t v;
   if (!index_init || !m || !cw_map_get(&index_of, (uint64_t)(uintptr_t)m, &v)) return -1;
   return (int)v - 1;
+}
+
+/* Include only inputs that move vertices in the shadow pass. Stationary
+ * movers keep the same signature. A fading trail changes its weight until
+ * it disappears, including the transition back to unbent geometry. */
+uint64_t cw__foliage_shadow_key(const t3_material *m) {
+  int i = find(m);
+  if (i < 0) return 0;
+  const cw_foliage_desc *d = &recs.data[i].d;
+  const cw_wind *w = &d->wind;
+  if (d->bend > 0) pack_slots();
+  int slots = d->bend > 0 ? F.nslots : 0;
+  if (!(w->strength > 0) && !slots) return 0;
+  float time = cw_foliage_time();
+  float pose[] = { d->height, w->strength, w->frequency, w->direction[0], w->direction[1],
+                   w->gust, w->gust_scale, w->strength > 0 && w->frequency != 0 ? time : 0,
+                   F.lockstep ? 1.0f : 0.0f, d->bend };
+  uint64_t key = cw_hash_bytes(pose, sizeof pose, 0);
+  return slots ? cw_hash_bytes(F.slots, sizeof F.slots[0] * (size_t)slots, key) : key;
 }
 
 static bool lit_type(const t3_material *m) {

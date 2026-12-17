@@ -21,6 +21,7 @@
  *   FOL_CAM     play (default), pan (the play camera turning 2 degrees a second; FOL_PAN=<degrees a second>), dolly
  *               (looking level, moving forward 1 m a second through the LOD distance), run (the shadow and grain
  *               scenes: forward 4 m a second, turning as the pan)
+ *   FOL_CAST=1  cast grass shadows, FOL_SNAP=1 stabilize cascades, FOL_ARRIVE=<tick> delay FOL_MOVER
  *   FOL_WIND=<m> wind strength (FOL_FREQ, FOL_GUST)      FOL_ALPHA=smooth      FOL_FADE=dither (FOL_BLEND=<m>)
  *   FOL_ROOT=1 root_from_terrain     FOL_TWOSIDED=1     FOL_JITTER=<0..1>     FOL_NOGRASS=1 (no scatter drawn)
  *   FOL_BEND=<rad> bend around movers (FOL_RECOVER=<s> the mover's recover, 1; FOL_RADIUS=<m> its radius, 0.8)
@@ -388,6 +389,7 @@ static void apply(void) {
   cw_scatter_def o = cw_scatter_default_def();
   layer_options(&o);
   cw_node_set(grass_node, "wind_strength", cw_val_float(o.wind.strength));
+  if (env("FOL_CAST")) cw_node_set(grass_node, "cast_shadow", cw_val_bool(true));
   cw_node_set(grass_node, "wind_frequency", cw_val_float(o.wind.frequency));
   cw_node_set(grass_node, "wind_gust", cw_val_float(o.wind.gust));
   cw_node_set(grass_node, "smooth_alpha", cw_val_bool(o.smooth_alpha));
@@ -403,6 +405,7 @@ static void apply(void) {
   if (csm > 0) {
     cw_node sun = cw_node_get(root, "World/Sun");
     cw_node_set(sun, "shadow_cascades", cw_val_int(csm));
+    if (env("FOL_SNAP")) cw_node_set(sun, "cascade_snap", cw_val_int(4));
     cw_node_set(sun, "shadow_distance", cw_val_float(40));
   }
   if (env("FOL_JITTER")) cw_node_set(grass_node, "tint_jitter", cw_val_float(envf("FOL_JITTER", 0.25f)));
@@ -1060,7 +1063,7 @@ static void fixed_update(void *u, double dt) {
   tick++;
   if (!applied && tick >= 2) apply();
   /* FOL_MOVER=1 (other scenes): a mover standing 0.5 m right of the view's middle, 6 m ahead of the camera */
-  if (applied && strcmp(scene, "bend") && env("FOL_MOVER") && mover == -1) {
+  if (applied && strcmp(scene, "bend") && env("FOL_MOVER") && tick >= envf("FOL_ARRIVE", 2) && mover == -1) {
     cw_foliage_mover m = cw_foliage_mover_default();
     m.x = -0.5f, m.z = 2;
     m.radius = envf("FOL_RADIUS", 0.8f);
