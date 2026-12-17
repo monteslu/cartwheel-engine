@@ -1748,9 +1748,10 @@
       "WORLD_NORMALS",
       "ROUGHNESS",
       "METALNESS",
-      "DIFFUSE"
+      "DIFFUSE",
+      "OBJECT_ID"
      ],
-     "doc": "Show an intermediate buffer instead of the image (depth, view or world normals, AO, velocity, bloom, roughness, metalness, diffuse)."
+     "doc": "Show an intermediate buffer instead of the image (depth, view or world normals, AO, velocity, bloom, roughness, metalness, diffuse, object id)."
     }
    ]
   },

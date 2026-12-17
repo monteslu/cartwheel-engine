@@ -110,6 +110,8 @@ typedef struct gi_tree {
   const t3_texture *env_seen; /* scene.environment at the last frame */
   t3_renderer *hook_renderer, *gbuf_hook;
   /* the screen-space passes' G-buffer (ssr.c) and the mode the gi part draws in: 0 lit, 1 G-buffer */
+  cw_rt object_id[CW_MAX_VIEWS];
+  bool object_id_ok[CW_MAX_VIEWS], id_overflow;
   cw_rt gbuf[CW_MAX_VIEWS], albedo[CW_MAX_VIEWS]; /* the G-buffer: normal + roughness + metalness; diffuse colour (SSGI); one a
                                                   * view of a split screen drawn in one pass (cw__gi_view), [0] otherwise */
   bool gbuf_ok[CW_MAX_VIEWS], albedo_ok[CW_MAX_VIEWS]; /* drawn this frame */

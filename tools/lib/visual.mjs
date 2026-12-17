@@ -1,5 +1,6 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
 import { dirname, resolve } from 'node:path';
+import { subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
@@ -149,9 +150,17 @@ export function auditPlan(plan,base,load=readImage) {
   let prev;
   for(const pair of plan.frames) {
     const frame=pair?.frame;
+    let capture;
+    if(pair?.capture!==undefined) {
+      check(load===readImage && typeof pair.capture==='string' && pair.actual===undefined,
+        'Use a capture directory instead of actual for a scene check','INVALID_CAPTURE',{frame});
+      capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame);
+    }
+    const shot=capture?.actual??pair?.actual;
     check(Number.isSafeInteger(frame) && frame>=0 && (!prev || prev.frame<frame) &&
-      typeof pair.actual==='string' && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
-    const [a,b]=[pair.actual,pair.reference].map(f=>f===undefined?null:load(resolve(base,f),frame));
+      typeof shot==='string' && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
+    const [a,b]=[shot,pair.reference].map(f=>f===undefined?null:load(resolve(base,f),frame));
+    check(!capture || (a.w===capture.w && a.h===capture.h),'Object mask resolution differs','RESOLUTION',{frame});
     check(!b || (a.w===b.w && a.h===b.h),'Reference resolution differs','RESOLUTION',{frame});
     const labels=pair.labels===undefined ? plan.labels : pair.labels;
     const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
@@ -166,9 +175,27 @@ export function auditPlan(plan,base,load=readImage) {
     const results=[],names=new Set();
     for(const region of regions) {
       const name=region?.name;
-      const box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
+      let box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
+      let pixels;
+      if(region?.node!==undefined || region?.minPixels!==undefined) {
+        const node=region.node, min=region.minPixels??1;
+        check(capture && typeof name==='string' && name.length && !names.has(name) && typeof node==='string' &&
+          node.startsWith('/root/') && !node.endsWith('/') && box===undefined &&
+          Number.isSafeInteger(min) && min>0,'Expected a captured node and a positive pixel count','INVALID_REGION',{frame,name});
+        let left=a.w,top=a.h,right=0,bottom=0;
+        pixels=0;
+        for(const obj of capture.objects) if(obj.path===node || obj.path?.startsWith(node+'/')) {
+          const [x,y,w,h]=obj.box;
+          left=Math.min(left,x); top=Math.min(top,y);
+          right=Math.max(right,x+w); bottom=Math.max(bottom,y+h);
+          pixels+=obj.pixels;
+        }
+        if(pixels<min) issues.push({frame,name,node,issue:'insufficient visible pixels',observed:pixels,limit:min});
+        if(!pixels) { names.add(name); results.push({name,node,pixels,box:null}); continue; }
+        box=[left,top,right-left,bottom-top];
+      }
       check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) && box.length===4 &&
-        box.every(Number.isSafeInteger) && Math.min(...box)>=0 && Math.min(box[2],box[3])>=2 &&
+        box.every(Number.isSafeInteger) && Math.min(...box)>=0 && Math.min(box[2],box[3])>=(pixels?1:2) &&
         box[0]+box[2]<=a.w && box[1]+box[3]<=a.h,'Invalid or duplicate region','INVALID_REGION',{frame,name});
       names.add(name);
       const tiling=region.tiling===undefined ? plan.tiling??false : region.tiling;
@@ -176,8 +203,9 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || tiling || motion || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || tiling || motion || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
+      if(pixels) Object.assign(result,{node:region.node,pixels});
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});
       for(const [key,metric,max,issue] of thresholds) {

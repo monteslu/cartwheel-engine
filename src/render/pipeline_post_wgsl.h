@@ -1071,6 +1071,7 @@ WGSL_DECL WGSL_VIEW = S(
     if (u.u_view == 4) { return vec4f(buf.xy * 20.0 + 0.5, 0.5, 1.0); }
     if (u.u_view == 7) { return vec4f(vec3f(buf.b), 1.0); }
     if (u.u_view == 8) { return vec4f(vec3f(buf.a), 1.0); }
+    if (u.u_view == 10) { return vec4f(textureLoad(u_buf, vec2i(uv * vec2f(textureDimensions(u_buf))), 0).rgb, 1.0); }
     if (u.u_view == 9) { return vec4f(buf.rgb, 1.0); }
     let b = buf.rgb * u.u_norm;
     return vec4f(b / (1.0 + b), 1.0);

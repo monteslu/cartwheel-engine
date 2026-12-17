@@ -606,10 +606,11 @@ static void ext_switch(t3_material *m, uint16_t id) {
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert) {
   t3_renderer *r = ctx->renderer;
   int w = v->hw, h = v->hh;
-  cw_rt *rt = mode == 2 ? &g->albedo[v->k] : &g->gbuf[v->k];
+  if (mode == 3) w = v->rect[2], h = v->rect[3];
+  cw_rt *rt = mode == 3 ? &g->object_id[v->k] : mode == 2 ? &g->albedo[v->k] : &g->gbuf[v->k];
   if (!rt->fbo || rt->w != w || rt->h != h) {
     cw__rt_destroy(rt);
-    if (!cw__rt_create(rt, w, h, CW_RT_RGBA16F, true)) return false;
+    if (!cw__rt_create(rt, w, h, mode == 3 ? CW_RT_RGBA8 : CW_RT_RGBA16F, true)) return false;
   }
   if (g->hook_renderer != r) {
     cw__gi_hooks(r, g);

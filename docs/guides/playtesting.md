@@ -857,6 +857,50 @@ The command checks that the buffer was bound and no draw was skipped.
 Only surfaces represented in the half-resolution G-buffer contribute.
 Sample away from edges, transparent overlays and the sky.
 
+### Identify the object at a pixel
+
+```sh
+./cw capture tests/playtests/materials.json --gpu both --post Room/Post --views object_id --out out/room
+./cw probe out/room 960 993
+```
+
+Look for `object.path` equal to `/root/Room/Floor` on each backend.
+The probe reports the rendering object's ID, the scene node's UID as a
+decimal string, its visible pixel count and the rectangle around those
+pixels. Each entry in the object ID view's `objects` array describes one
+visible mesh. Compare paths or stable UIDs across runs. Rendering IDs
+depend on allocation order and can change between sessions.
+
+To check how much of the gold ball is visible, save the following beside
+the `room` directory as `out/framing.json` and run
+`./cw visual out/framing.json`.
+
+```json
+{
+  "version": 1,
+  "regions": [
+    {"name": "ball", "node": "/root/Room/Gold", "minPixels": 50000, "margin": 24}
+  ],
+  "frames": [{"frame": 5, "capture": "room", "backend": "gl"}]
+}
+```
+
+For each additional frame, capture a replay ending at that tick in its
+own directory. Include a color and `object_id` view from the same backend.
+The checker counts pixels belonging to the node and its descendants,
+then uses their combined box for the framing and color checks. It fails
+if the node disappears. Color statistics cover the rectangle, including
+any background between the visible parts.
+
+The `OBJECT_ID` diagnostic draws G-buffer surfaces at render resolution
+with the depth test enabled. Use a single camera at native resolution.
+The mask excludes overlays and surfaces outside that pass, including
+transparent effects. An instanced mesh shares one ID. Black is the
+background. Objects without an owning scene node have only a rendering
+ID. A rendering ID outside 1–16,777,215 makes the view unavailable.
+Regenerate project tables using `gibuf` after upgrading and keep the raw
+PNG and pass logs with the capture.
+
 ## Check screenshot quality and motion
 
 Run `./cw visual shots.json` on aligned RGB or RGBA PNG captures from the
@@ -896,8 +940,8 @@ observed value and threshold in the JSON result.
 
 Give a region a name and put its screen bounds in each frame's `boxes`.
 Use rectangles measured from the rendered image or exported by the game.
-The checker measures the supplied area. It cannot identify a character
-from the region name. Omit the region's default `box` to require coordinates
+For a 3D scene, [use an object ID capture](#identify-the-object-at-a-pixel)
+to derive the box directly from a node path. Omit the region's default `box` to require coordinates
 on every frame.
 
 ```json

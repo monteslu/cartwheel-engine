@@ -66,7 +66,7 @@ with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest 
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights. Attach `LightProbeRegion3D` to a door or glowing prop to update the places it leaves and enters. Prioritize the closest changed probe and [share a capture budget across rooms](docs/guides/rendering-3d.md#share-a-bounce-lighting-budget-across-rooms) with `cw_gi_set_grid_budget`.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)
-with `./cw capture`. Add `--limits FILE` to catch geometry and lighting spikes anywhere in the replay.
+with `./cw capture`. [Identify a visible mesh and check its screen coverage](docs/guides/playtesting.md#identify-the-object-at-a-pixel) with `--views object_id`. Add `--limits FILE` to catch geometry and lighting spikes anywhere in the replay.
 Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
 Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges. [Follow a moving subject](docs/guides/playtesting.md#check-a-moving-subject) to check framing, contrast, saturation and sharpness. Add `motionTiling` to check moving effects against a detailed background without a reference image.

@@ -26,6 +26,8 @@ export async function apply({ TSL, THREE, mat, props, sentinel, kind }) {
       const p = n.xy.div(abs(n.x).add(abs(n.y)).add(abs(n.z))).toVar();
       const q = select(n.z.lessThan(0), vec2(float(1).sub(abs(p.y)), float(1).sub(abs(p.x))).mul(vec2(sign(p.x), sign(p.y))), p);
       o.assign(vec4(q, roughness, metalness));
+    }).ElseIf(mode.x.greaterThan(2.5), () => {
+      o.assign(vec4(mode.yzw, 1)); // diagnostic object id, exact RGB bytes
     }).Else(() => {
       o.assign(pbr ? vec4(diffuseColor.rgb.mul(float(1).sub(metalness)), 1) : vec4(diffuseColor.rgb, 1));
     });

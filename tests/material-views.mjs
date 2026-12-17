@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
+import { auditPlan } from '../tools/lib/visual.mjs';
 import { probe } from '../tools/lib/capture.mjs';
 import assert from 'node:assert/strict';
 
@@ -7,20 +8,43 @@ mkdirSync('out/gate',{recursive:true});
 const dir=mkdtempSync('out/gate/materials-')+'/frame';
 const {images,size:{w,h}}=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
   'tests/playtests/materials.json','--gpu','both','--post','Room/Post',
-  '--views','roughness,metalness,diffuse','--out',dir],{encoding:'utf8'}));
-assert.equal(images.length,8);
+  '--views','roughness,metalness,diffuse,object_id','--out',dir],{encoding:'utf8'}));
+assert.equal(images.length,10);
+const masks=images.filter(i=>i.view==='object_id');
+assert.equal(masks.length,2);
+for (const {objects} of masks) {
+  assert.equal(objects.length,8);
+  assert(objects.every(o=>o.path?.startsWith('/root/Room/') && o.uid));
+}
+const [gl,wgpu]=masks.map(m=>new Map(m.objects.map(o=>[o.path,o.pixels])));
+for (const [path,count] of gl) assert(Math.abs(count-wgpu.get(path))<w*h*.001,path);
+for (const backend of ['gl','webgpu']) {
+  const track=(node,minPixels,frame=5)=>auditPlan({version:1,frames:[{frame,capture:'.',backend}],
+    regions:[{name:'target',node,minPixels}]},dir);
+  const floor=track('/root/Room/Floor',500000).frames[0].regions[0];
+  assert.equal(floor.pixels,masks.find(m=>m.backend===backend).objects[0].pixels);
+  assert(track('/root/Room',w*h*.9).frames[0].regions[0].pixels>floor.pixels);
+  assert.throws(()=>track('/root/Room/Floor',w*h),{code:'VISUAL_REGRESSION'});
+  assert.throws(()=>track('/root/Room/Invisible',1),{code:'VISUAL_REGRESSION'});
+  assert.throws(()=>track('/root/Room',1,6),{code:'INVALID_CAPTURE'});
+}
 // Compare reconstructed values with the authored linear materials. The
 // metallic floor's diffuse component is 40% of its base color.
-for (const [x,y,r,m,d] of [
-  [.5,.92,.12,.6,[.02,.02,.024]], [.08,.45,.85,0,[.7,.06,.04]],
-  [.92,.45,.85,0,[.05,.45,.1]], [.5,.32,.8,0,[.6,.6,.58]],
+for (const [x,y,r,m,d,name] of [
+  [.5,.92,.12,.6,[.02,.02,.024],'floor'], [.08,.45,.85,0,[.7,.06,.04],'left'],
+  [.92,.45,.85,0,[.05,.45,.1],'right'], [.5,.32,.8,0,[.6,.6,.58],'back'],
 ]) {
   const result=probe(dir,Math.floor(w*x),Math.floor(h*y));
   for (const backend of ['gl','webgpu']) {
     const values=result.backends[backend];
+    const object=values.object;
+    assert(object?.id>0 && object.path.toLowerCase().endsWith('/room/'+name),JSON.stringify({backend,name,values}));
+    const [left,top,width,height]=object.box;
+    assert(result.x>=left && result.x<left+width && result.y>=top && result.y<top+height);
+    assert(object.pixels>10000 && object.pixels<=width*height);
     const actual=[values.roughness,values.metalness,...values.diffuseLinear];
     const expected=[r,m,...d];
     assert(actual.every((v,i)=>Math.abs(v-expected[i])<2/255),JSON.stringify({x,y,backend,actual,expected}));
   }
 }
-console.log('ok   GL and WebGPU roughness, metalness and linear diffuse contribution match scene materials');
+console.log('ok   GL and WebGPU roughness, metalness, linear diffuse contribution and object IDs match scene materials');

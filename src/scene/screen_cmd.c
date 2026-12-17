@@ -234,6 +234,55 @@ static void watch_frame_end(void) {
 
 /* ── the command ────────────────────────────────────────────────────── */
 
+/* The object ID pass labels drawables, while a MeshInstance3D usually
+ * owns a group one level above the drawable. Stop at nested node roots
+ * so every imported submesh maps to its nearest owning scene node. */
+typedef struct mesh_index {
+  cw_map roots;
+  cw_reply *reply;
+  bool comma;
+} mesh_index;
+
+static bool mark_root(cw_node n, void *user) {
+  t3_object *o = cw_node3d_object(n);
+  if (o) cw_map_set(&((mesh_index *)user)->roots, o->id, 1);
+  return true;
+}
+
+static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
+  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH) {
+    char path[1024];
+    int len = cw_node_path(owner, (cw_node){ 0 }, path, sizeof path);
+    cw_reply_printf(index->reply, "%s{\"id\":%u,\"uid\":\"%llu\",\"path\":", index->comma ? "," : "",
+                    (unsigned)o->id, (unsigned long long)cw_node_uid(owner));
+    if (len > 0 && len < (int)sizeof path) cw_reply_str(index->reply, path);
+    else cw_reply_raw(index->reply, "null");
+    cw_reply_raw(index->reply, "}");
+    index->comma = true;
+  }
+  for (int i = 0; i < o->child_count; i++)
+    if (!cw_map_get(&index->roots, o->children[i]->id, NULL)) emit_mesh(index, owner, o->children[i]);
+}
+
+static bool list_meshes(cw_node n, void *user) {
+  t3_object *o = cw_node3d_object(n);
+  if (o) emit_mesh(user, n, o);
+  return true;
+}
+
+static void cmd_mesh_ids(int argc, const char **argv, cw_reply *r) {
+  (void)argv;
+  cw_tree *t = cw_current_tree();
+  if (!t || argc != 1) { cw_reply_error(r, "mesh_ids needs a scene tree and no arguments"); return; }
+  mesh_index index = { .reply = r };
+  cw_map_init(&index.roots, CW_MEM_SCENE);
+  cw_node_walk(cw_tree_root(t), mark_root, &index);
+  cw_reply_raw(r, "{\"meshes\":[");
+  cw_node_walk(cw_tree_root(t), list_meshes, &index);
+  cw_reply_raw(r, "]}");
+  cw_map_free(&index.roots);
+}
+
 static void cmd_screen(int argc, const char **argv, cw_reply *r) {
   cw_tree *t = cw_current_tree();
   if (!t) { cw_reply_error(r, "no scene tree (this app does not run one: cw_scene_app or cw_set_current_tree)"); return; }
@@ -321,6 +370,7 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
 }
 
 void cw__screen_register_debug_command(void) {
+  cw_debug_command("mesh_ids", "mesh_ids: map rendering object ids to owning node paths and uids", cmd_mesh_ids);
   cw_debug_command("screen", "screen <node> [<node>...] [view=<i>]: where nodes are on the picture the last frame drew: "
                              "{x,y,w,h,cx,cy,visible} in drawable pixels (a Node3D's mesh box through its view's camera, a "
                              "Control's rectangle, a Node2D's point), per view in split screen; screen watch <node>[@<view>] "

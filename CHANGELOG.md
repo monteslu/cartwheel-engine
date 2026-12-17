@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `cw capture --views object_id` and `cw probe` identify visible meshes, scene paths and pixel bounds. Use `node` and `minPixels` with `cw visual` to test visibility and framing. Regenerate game shader tables that use the `gibuf` extension.
+
 - `cw visual` accepts per-frame subject boxes with limits on edge clearance, size, contrast, saturation, sharpness and clipping. These checks can run without a reference image.
 
 - Add `flows` to a playtest limit to check every balance change against earning and spending counters. Search, replay and seed comparisons report the first incorrect payout and its contributing counters.

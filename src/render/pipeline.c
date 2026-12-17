@@ -2388,6 +2388,9 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         continue;
       }
       if (ph == CW_PHASE_OVERLAY) { /* layers: app = UI (HUDs), order >= 500 = DEBUG draw */
+        /* Diagnostic IDs are packed bytes. UI or debug draws would create
+         * spurious objects in the capture. */
+        if (s->debug_view == CW_VIEW_OBJECT_ID) continue;
         if (r->d.order >= 500 ? !(layers & CW_LAYER_DEBUG) : !(layers & CW_LAYER_UI) && r->name == cw_intern("app")) continue;
       }
       ctx.src = ctx.dst = NULL;

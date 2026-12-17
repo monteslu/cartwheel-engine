@@ -37,6 +37,11 @@ Built in for every app:
 
 Scene apps add `tree`, `node`, `changes <revision>`, `get`, `screen`, `set`, `props`, `methods`, `call`, `emit`, `spawn`, `free`, `save`, `types`, `group`, `tree_pause`, `change_scene` and `reload_scene`. Modules add theirs: `res` and `reload` (resources), `phys` and `impulse` (physics), `anim*` and `animtree*` (animation), `pipeline`, `lighting`, `environment` (rendering), `a11y`, `l10n`. Nodes are addressed as `#uid` (stable across edits) or by path.
 
+`mesh_ids` lists rendering object IDs with their owning scene paths
+and UIDs. A model can own several meshes. Use this list with the
+[object ID view](playtesting.md#identify-the-object-at-a-pixel) from the
+same run to associate visible surfaces with scene nodes.
+
 ### Where nodes are on the picture: `screen`
 
 `screen <node> [<node>...] [view=<i>]` answers where each node is on the picture, for a tool that follows things in a recording (romdev's `frame({op:'video'})` sidecar, a tutorial's arrows and highlights). Nodes are named as `get` names them (`#uid`, a path) or by a bare name, the first node of that name in tree order. Each box is `{x, y, w, h, cx, cy, visible}` in the window's drawable pixels (the picture a host captures), with the same box in canvas pixels under `canvas`:

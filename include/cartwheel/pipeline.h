@@ -230,10 +230,12 @@ typedef enum {
  * chain's result (needs bloom), or geometric world-space normals from
  * depth (RGB = 0.5 + 0.5 * normal, black for background). Material views
  * read the half-size G-buffer: roughness, metalness or linear diffuse
- * color after multiplication by (1 - metalness). */
+ * color after multiplication by (1 - metalness). OBJECT_ID encodes the
+ * three.c object id for visible G-buffer surfaces at render resolution.
+ * A black pixel means no participating surface. */
 typedef enum {
   CW_VIEW_NONE, CW_VIEW_DEPTH, CW_VIEW_NORMALS, CW_VIEW_AO, CW_VIEW_VELOCITY, CW_VIEW_BLOOM, CW_VIEW_WORLD_NORMALS,
-  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_COUNT
+  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_OBJECT_ID, CW_VIEW_COUNT
 } cw_debug_view;
 
 /* Every post setting, with its default. The PostProcess node (docs/nodes.json)
