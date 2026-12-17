@@ -7560,6 +7560,12 @@
      "inline": false
     },
     {
+     "name": "cw_net_world_unpack",
+     "signature": "int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capacity)",
+     "doc": "Decode a single message or a ?batch=1 group into borrowed events in wire\norder. Returns the count or -1 on invalid input or insufficient capacity.\nDiscard the entire output on error. Consume before the next poll.",
+     "inline": false
+    },
+    {
      "name": "cw_net_relay_new",
      "signature": "cw_net_transport *cw_net_relay_new(cw_net_transport *base)",
      "doc": "Room relay client over a base transport (tools/cwrelay.mjs is the server):\nopen() dials the relay through `base`; the relay assigns this endpoint a\nslot (assigned_slot) and announces the other members, each of which\nappears as a link whose id is its slot. Datagrams are forwarded as-is. Owns\n`base`.",
@@ -7994,6 +8000,10 @@
     {
      "name": "CW_WORLD_TICKET_BYTES",
      "doc": "Size of the private ticket on a resumable spatial link."
+    },
+    {
+     "name": "CW_WORLD_BATCH_MAX",
+     "doc": "Maximum events in one 1200-byte spatial packet (one tag and at least\ntwo length bytes plus a five-byte header per event)."
     },
     {
      "name": "CW_NET_MSG_GAME",

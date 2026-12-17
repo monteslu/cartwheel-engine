@@ -80,7 +80,9 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, au
     const key = req.headers['sec-websocket-key'];
     if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
     const [path, query] = (req.url || '/').split('?', 2);
-    const spectator = world && !!query && new URLSearchParams(query).get('spectate') === '1';
+    const params = world && query ? new URLSearchParams(query) : null;
+    const spectator = params?.get('spectate') === '1';
+    const batch = params?.get('batch') === '1';
     // Resolve the room at admission. It can disappear during the handshake.
     let room, client, slot;
     const full = () => {
@@ -95,7 +97,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, au
     const accept = createHash('sha1').update(key + GUID).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.setNoDelay(true);
-    function send(bytes) {
+    function transmit(bytes) {
       if (socket.destroyed) return;
       if (socket.writableLength > 1024 * 1024) return socket.destroy();
       if (!world) return socket.write(frame(2, bytes));
@@ -117,6 +119,44 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, au
         socket.uncork();
       }
     }
+    // Opt-in clients receive ordered groups. Handshakes and synchronization
+    // markers always follow any outstanding data in their own messages.
+    let first, buffer, used = 1, scheduled = false;
+    function drain() {
+      if (!first) return;
+      transmit(used === 1 ? first : buffer.subarray(0, used));
+      first = null;
+      used = 1;
+    }
+    function append(bytes) {
+      buffer.writeUInt16LE(bytes.length, used);
+      buffer.set(bytes, used + 2);
+      used += bytes.length + 2;
+    }
+    function enqueue(bytes) {
+      const kind = bytes[0];
+      if ((kind !== 1 && kind !== 2 && kind !== 7 && kind !== 10) || bytes.length > 1190) {
+        drain();
+        return transmit(bytes);
+      }
+      if (first && used + (used === 1 ? first.length + 2 : 0) + bytes.length + 2 > 1200)
+        drain();
+      if (!first) {
+        first = bytes;
+        if (!scheduled) {
+          scheduled = true;
+          setImmediate(() => { scheduled = false; drain(); });
+        }
+        return;
+      }
+      if (used === 1) {
+        buffer ??= Buffer.allocUnsafe(1200);
+        buffer[0] = 11;
+        append(first);
+      }
+      append(bytes);
+    }
+    const send = batch ? enqueue : transmit;
     let deadline;
     function finishHandshake() {
       clearTimeout(deadline);

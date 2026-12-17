@@ -83,6 +83,7 @@ jobs:
           node tests/world-delta.mjs
           node tests/world-authority.mjs
           node tools/bench-authority.mjs 16 4
+          node tools/bench-authority.mjs 128 4 --batch
           node tools/bench-world.mjs 96 4 --dense --delta --recover
           node tests/canyon-playtest.mjs
           node tests/arena-replay.mjs

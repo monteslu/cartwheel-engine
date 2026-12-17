@@ -237,6 +237,44 @@ Enable server rules below to control movement and ownership.
 Delivery cost grows with local density and becomes quadratic if everyone
 occupies one cell.
 
+### Group spatial updates
+
+Add `?batch=1` to a spatial WebSocket URL, or use
+`?spectate=1&batch=1` for a camera. This option applies per connection.
+Players in the same room can choose independently. Repeat the option
+on reconnect. Both client-published and server-authoritative worlds support
+grouping, with or without deltas.
+
+Use [cw_net_world_unpack](api:cw_net_world_unpack) for every transport
+MESSAGE on that link, including the handshake. It returns one event for
+an ordinary packet and several for a group. For example, inside your
+transport poll loop, with game-specific handlers for each event and error
+
+```c
+if (packet.type == CW_NET_EV_MESSAGE) {
+    cw_world_event events[CW_WORLD_BATCH_MAX];
+    int n = cw_net_world_unpack(&packet, events, CW_WORLD_BATCH_MAX);
+    if (n < 0) {
+        reconnect_world();
+        break;
+    }
+    for (int i = 0; i < n; ++i) handle_world_event(&events[i]);
+}
+```
+
+Apply each event in order before polling again. Data pointers borrow
+the incoming packet. On a malformed packet or insufficient capacity,
+discard all output and reconnect for a fresh baseline. The single-event
+decoder rejects groups.
+
+The relay collects UPDATE, LEAVE, DELTA and SELF events for at most one
+event-loop turn. It flushes before control messages, including SYNCED.
+Single events still travel directly. Groups start with byte 11 followed
+by repeated little-endian 16-bit lengths and complete original events.
+The 1,200-byte limit includes all lengths and headers. Grouping reduces
+WebSocket dispatch overhead. It preserves the number of logical updates
+and can add payload bytes.
+
 ### Server-authoritative worlds
 
 When players compete for a pickup, the server should decide who gets it.
@@ -305,6 +343,20 @@ wait for the next tick. Relay CPU and RSS exclude the clients. Setup
 traffic is excluded. A round requires N × (N − 1) neighbor deliveries
 plus N acknowledgements. This measures loopback delivery under fan-out,
 not internet latency or the cost of game-specific rules.
+
+Compare both modes with the same number of rounds and players.
+
+```sh
+node tools/bench-authority.mjs 256 45
+node tools/bench-authority.mjs 256 45 --batch
+```
+
+The `messages` field counts incoming WebSocket messages during timed
+rounds. Check that `forwarded` and `acknowledgements` match across runs.
+In three local runs per mode with 256 players, the median of the per-run
+p95 round times was 114.1 ms individually and 36.2 ms grouped. Each run
+verified 2,937,600 neighbor updates and 11,520 acknowledgements. Results
+depend on client load, hardware, command arrival and state size.
 
 ### Watch a spatial world
 

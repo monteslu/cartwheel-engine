@@ -27,7 +27,7 @@ try {
   const code=await new Promise((ok,fail)=>{child.on('error',fail);child.on('close',ok);});
   assert.equal(code,0,log);
   assert.equal(JSON.parse(readFileSync(dump))['unit.failed'],0,log);
-  assert.equal(auth.stats.joined,1);
+  assert.equal(auth.stats.joined,2);
   assert.equal(resume.stats.resumed,1);
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
@@ -175,6 +175,34 @@ try {
   await playerBack.read(5,player.id);
   await playerBack.read(1,second.id);
   await playerBack.read(6,player.id);
+  await resumed.close();
+  const grouped=await enter(resumed.ticket,4,url+'&batch=1');
+  await grouped.read(5,cam.id);
+  function checkPair(packet,kind) {
+    const ids = [];
+    for (let i = 1; i < packet.length;) {
+      const length = packet.readUInt16LE(i);
+      assert.equal(length,kind === 1 ? 10 : 5);
+      assert.equal(packet[i+2],kind);
+      ids.push(packet.readUInt32LE(i+3));
+      i += length + 2;
+    }
+    assert.deepEqual(ids,[player.id,second.id]);
+  }
+  checkPair(await grouped.read(11),1);
+  await grouped.read(6,cam.id);
+  grouped.watch(10);
+  checkPair(await grouped.read(11),2);
+  await grouped.read(6,cam.id);
+  grouped.watch(2);
+  checkPair(await grouped.read(11),1);
+  await grouped.read(6,cam.id);
+  second.send([3,0,0,0,...Array(1191).fill(42)]);
+  const full = await grouped.read(1,second.id);
+  assert.equal(full.length,1200);
+  assert.equal(full[1199],42);
+  assert.deepEqual(await playerBack.read(1,second.id),full);
+  console.log('ok   grouped recovery, camera order, full-size snapshots and mixed links');
   console.log('ok   spectator invisibility, independent capacity, camera recovery and role separation');
 } finally { await grid.close(); }
 

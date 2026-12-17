@@ -162,6 +162,15 @@ bool cw_net_world_send(cw_net_transport *t, int link, int16_t x, int16_t y, cons
 /* Decode one transport MESSAGE. Returns false for other events or invalid packets. */
 bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out);
 
+/* Maximum events in one 1200-byte spatial packet (one tag and at least
+ * two length bytes plus a five-byte header per event). */
+#define CW_WORLD_BATCH_MAX ((CW_NET_MAX_PACKET - 1) / 7)
+
+/* Decode a single message or a ?batch=1 group into borrowed events in wire
+ * order. Returns the count or -1 on invalid input or insufficient capacity.
+ * Discard the entire output on error. Consume before the next poll. */
+int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capacity);
+
 /* Room relay client over a base transport (tools/cwrelay.mjs is the server):
  * open() dials the relay through `base`; the relay assigns this endpoint a
  * slot (assigned_slot) and announces the other members, each of which

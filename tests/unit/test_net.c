@@ -789,6 +789,36 @@ static bool input_packet(cw_net_transport *t, int link, const void *data, int le
   return t && link == 3 && len == 6 && !memcmp(data, expected, sizeof expected);
 }
 
+static void test_world_batch(void) {
+  uint8_t bytes[CW_NET_MAX_PACKET] = {11};
+  cw_world_event events[CW_WORLD_BATCH_MAX];
+  cw_net_event e = {CW_NET_EV_MESSAGE, 0, bytes, 1};
+  for (int i = 0; i < CW_WORLD_BATCH_MAX; ++i) {
+    bytes[e.len] = 5;
+    bytes[e.len + 2] = CW_WORLD_LEAVE;
+    bytes[e.len + 3] = (uint8_t)(i + 1);
+    e.len += 7;
+  }
+  CHECK(cw_net_world_unpack(&e, events, CW_WORLD_BATCH_MAX) == CW_WORLD_BATCH_MAX);
+  for (int i = 0; i < CW_WORLD_BATCH_MAX; ++i)
+    CHECK(events[i].id == (uint32_t)(i + 1) && events[i].kind == CW_WORLD_LEAVE);
+  CHECK(cw_net_world_unpack(&e, events, CW_WORLD_BATCH_MAX - 1) == -1);
+  e.len--;
+  CHECK(cw_net_world_unpack(&e, events, CW_WORLD_BATCH_MAX) == -1);
+  e.len = 15;
+  bytes[10] = CW_WORLD_SYNCED;
+  CHECK(cw_net_world_unpack(&e, events, 2) == -1);
+  bytes[10] = 11;
+  CHECK(cw_net_world_unpack(&e, events, 2) == -1);
+  bytes[8] = 255;
+  CHECK(cw_net_world_unpack(&e, events, 2) == -1);
+  e.len = 8;
+  CHECK(cw_net_world_unpack(&e, events, 2) == -1);
+  e.data += 3;
+  e.len = 5;
+  CHECK(cw_net_world_unpack(&e, events, 1) == 1 && events[0].id == 1);
+}
+
 static void test_authority(void) {
   cw_net_transport t = {.send = input_packet};
   CHECK(cw_net_world_input(&t, 3, 0x01020304, "*", 1));
@@ -904,6 +934,19 @@ static void test_authority_ws(void) {
   CHECK(cw_net_world_input(t, 0, 19, &right, 1));
   CHECK(world_read(t, &w, CW_WORLD_SELF) && w.id == id && w.x == x + 1 &&
         w.sequence == 19 && w.tick > tick);
+  char url[128];
+  snprintf(url, sizeof url, "%s?batch=1", addr);
+  cw_net_transport *b = cw_net_websocket_new();
+  CHECK(b && b->open(b, url) == 0 && next_ws(b, &e) && e.type == CW_NET_EV_CONNECT);
+  if (b) {
+    CHECK(world_read(b, &w, CW_WORLD_PLAYER));
+    uint32_t other = w.id;
+    cw_world_event batch[2] = {0};
+    CHECK(next_ws(b, &e) && cw_net_world_unpack(&e, batch, 2) == 2);
+    CHECK(batch[0].kind == CW_WORLD_UPDATE && batch[0].id == id && batch[0].x == x + 1);
+    CHECK(batch[1].kind == CW_WORLD_SELF && batch[1].id == other && batch[1].x == x);
+    cw_net_transport_destroy(b);
+  }
   cw_net_transport_destroy(t);
 }
 
@@ -1087,7 +1130,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
+CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

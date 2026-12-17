@@ -416,3 +416,24 @@ bool cw_net_world_decode(const cw_net_event *event, cw_world_event *out) {
   }
   return true;
 }
+
+int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capacity) {
+  if (!event || !out || capacity < 1 || event->type != CW_NET_EV_MESSAGE ||
+      !event->data || event->len < 5 || event->len > CW_NET_MAX_PACKET) return -1;
+  if (event->data[0] != 11) return cw_net_world_decode(event, out) ? 1 : -1;
+  int count = 0;
+  for (int i = 1; i < event->len;) {
+    if (count == capacity || event->len - i < 2) return -1;
+    int len = event->data[i] | (event->data[i + 1] << 8);
+    i += 2;
+    if (len < 5 || len > event->len - i) return -1;
+    cw_net_event part = {CW_NET_EV_MESSAGE, event->link, event->data + i, len};
+    if (!cw_net_world_decode(&part, out + count)) return -1;
+    cw_world_kind kind = out[count].kind;
+    if (kind != CW_WORLD_UPDATE && kind != CW_WORLD_DELTA &&
+        kind != CW_WORLD_LEAVE && kind != CW_WORLD_SELF) return -1;
+    count++;
+    i += len;
+  }
+  return count >= 2 ? count : -1;
+}

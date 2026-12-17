@@ -6,6 +6,17 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.151.0 (2026-12-16)
+
+### Added
+
+- Spatial players and spectators can request `?batch=1` to receive ordered
+  groups of updates in one WebSocket message. Use `cw_net_world_unpack`
+  with `CW_WORLD_BATCH_MAX` slots for both grouped and single packets.
+  Existing connections keep the original protocol by default.
+- `tools/bench-authority.mjs --batch` reports WebSocket message counts and
+  checks all neighbor states and acknowledgements in dense rooms.
+
 ## v0.150.0 (2026-12-16)
 
 ### Added

@@ -100,7 +100,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed
   resources.
-- [Rollback networking](docs/guides/networking.md) with 2D and 3D rigid body snapshots, native and wasmcart players in one WebSocket room, transferable ownership of spawned nodes, [server-authoritative gameplay](docs/guides/networking.md#server-authoritative-worlds), spatial filtering, snapshot deltas, reconnects and [read-only spectators](docs/guides/networking.md#watch-a-spatial-world) for large multiplayer worlds, localization and accessibility, a profiler with
+- [Rollback networking](docs/guides/networking.md) with 2D and 3D rigid body snapshots, native and wasmcart players in one WebSocket room, transferable ownership of spawned nodes, [server-authoritative gameplay](docs/guides/networking.md#server-authoritative-worlds), spatial filtering, [grouped updates](docs/guides/networking.md#group-spatial-updates), snapshot deltas, reconnects and [read-only spectators](docs/guides/networking.md#watch-a-spatial-world) for large multiplayer worlds, localization and accessibility, a profiler with
   Perfetto traces, graphics presets with an Auto mode that holds a budget,
   and a game shell (title, player join, settings, pause).
 - Button prompts: a game names the action (`"{jump}: hop a gap"`) and the
