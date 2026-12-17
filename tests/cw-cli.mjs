@@ -435,6 +435,8 @@ console.log('ok   cw build, playback, branching, input explanations, diagnostics
   const {extraLayers,lightCandidates}=run(true,'hotspots',dir).backends.gl;
   assert.deepEqual(extraLayers.top.map(r=>[r.id,r.total,r.hotspot]),[[2,254,[1,0]],[1,4,[2,0]]]);
   assert.equal(extraLayers.saturated,1);
+  assert.deepEqual(extraLayers.region,{box:[0,0,3,1],total:258,mean:86});
+  assert.deepEqual(lightCandidates.region,{box:[0,0,3,1],total:15,mean:5});
   assert.equal(lightCandidates.top[0].mean,6.5);
   assert.equal(lightCandidates.total,15);
   images[2].trace='b'.repeat(64);
@@ -824,3 +826,20 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   assert.equal(budget(false,200).code,'INVALID_CAPTURE');
 }
 console.log('ok   offline replay budgets, first exceedance, equal peaks, frame windows and incomplete evidence');
+
+
+// An isolated peak loses to sustained work crossing both 64-pixel boundaries.
+{
+  const {densestRegion}=await import('../tools/lib/capture.mjs');
+  const w=132,h=129,rgba=new Uint8Array(w*h*4);
+  const region=()=>densestRegion({w,h,rgba},1);
+  assert.equal(region(),null);
+  rgba[2]=255;
+  for(let y=45;y<109;y++) for(let x=33;x<97;x++) rgba[(y*w+x)*4+2]=3;
+  assert.deepEqual(region(),{box:[33,45,64,64],total:8192,mean:2});
+  rgba.fill(255);
+  assert.deepEqual(region(),{box:[0,0,64,64],total:254*4096,mean:254});
+  rgba.fill(0);
+  rgba[rgba.length-2]=2;
+  assert.deepEqual(region(),{box:[68,65,64,64],total:1,mean:1/4096});
+}

@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find concentrated overdraw and lighting work](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work)
+  with `cw hotspots`. Each metric identifies the busiest rectangle across
+  mesh boundaries and reports its total and average per pixel.
+
+- [Reproduce a flickering station sign](docs/guides/testing.md#grade-a-rendering-repair)
+  in Cartwheel Engine and Godot. Compare the original, reference and
+  repaired scenes at six ticks during a continuous camera sweep.
+
 ## v0.187.0 (2026-12-17)
 
 - [Check hardware targets](docs/guides/playtesting.md#check-a-hardware-target)

@@ -1975,6 +1975,14 @@ at each pixel. A pixel at the 255-layer limit contributes 254 extra layers.
 If `saturated` is positive, the total is a lower bound. `lightCandidates`
 sums the local light list lengths over the same screen.
 
+Use `region.box` to investigate concentrated work across several meshes.
+The tool slides a 64 by 64 pixel window one pixel at a time and returns
+the rectangle with the greatest total, including background. Each side
+shrinks to fit a smaller capture. Ties favor the topmost window and then
+the leftmost. The box is `[x,y,width,height]` in full-frame coordinates.
+Read `region.total` and `region.mean` for the sum and per-pixel average
+inside it. With no work for that metric, `region` is null.
+
 The `top` array lists up to eight visible mesh IDs by total. Only pixels
 in that mesh's actual mask count, including separate visible patches.
 `mean` divides the total by all visible pixels of that mesh. `hotspot`

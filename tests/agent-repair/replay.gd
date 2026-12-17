@@ -4,9 +4,11 @@ var game
 var plan
 var tick := 0
 var cursor := 0
+var captures := PackedInt32Array()
 
 func _initialize():
     plan = JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
+    captures = PackedInt32Array(plan.get("captures", []))
     # Only the recorded actions may drive a replay. Even a headless
     # runner can receive events from a connected controller.
     for action in ["ui_left", "ui_right", "ui_accept", "ui_up", "ui_down", "ui_cancel", "ui_home"]:
@@ -21,6 +23,11 @@ func _physics_process(_delta):
         for field in plan.fields:
             row.append(game.get(field.trim_prefix("game.")))
         print("TRACE ", JSON.stringify(row))
+    if tick in captures and OS.has_environment("RACE_SCREENSHOT"):
+        var path := OS.get_environment("RACE_SCREENSHOT") + "." + str(tick) + ".png"
+        if root.get_texture().get_image().save_png(path) != OK:
+            quit(1)
+            return true
     if tick == plan.frames:
         if OS.has_environment("RACE_SCREENSHOT"):
             root.get_texture().get_image().save_png(OS.get_environment("RACE_SCREENSHOT"))

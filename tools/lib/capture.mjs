@@ -378,6 +378,29 @@ export function materialCoverage({mask,materialMask,materials,w,h},objects,name)
   return {pixels,missingMap,missingNormalMap,box:pixels?[left,top,right-left+1,bottom-top+1]:null};
 }
 
+// Scan every origin, including patches that straddle a tile or mesh edge.
+// Column sums cover at most 64 rows of 8-bit counts.
+export function densestRegion({w,h,rgba},baseline) {
+  const width=Math.min(64,w),height=Math.min(64,h);
+  const columns=new Uint16Array(w);
+  let best=0,box;
+  for(let y=0;y<h;y++) {
+    let sum=0;
+    for(let x=0;x<w;x++) {
+      const i=(y*w+x)*4+2;
+      columns[x]+=Math.max(0,rgba[i]-baseline);
+      if(y>=height) columns[x]-=Math.max(0,rgba[i-height*w*4]-baseline);
+      sum+=columns[x];
+      if(x>=width) sum-=columns[x-width];
+      if(y>=height-1 && x>=width-1 && sum>best) {
+        best=sum;
+        box=[x+1-width,y+1-height,width,height];
+      }
+    }
+  }
+  return best ? {box,total:best,mean:best/(width*height)} : null;
+}
+
 // Group screen work by the nearest opaque surface. An occluded layer can
 // contribute overdraw, so this is a location, not a cost assigned to a draw.
 export function hotspots(dir) {
@@ -416,7 +439,8 @@ export function hotspots(dir) {
         .sort((a,b)=>b.total-a.total || a.id-b.id);
       const top=ranked.slice(0,8).map(r=>({...r,mean:r.total/r.pixels}));
       const other=total-background-top.reduce((n,r)=>n+r.total,0);
-      ranks[metric]={total,background,other,top,...(map===overdraw?{saturated}:{})};
+      const region=densestRegion(map,map===overdraw?1:0);
+      ranks[metric]={total,background,other,top,region,...(map===overdraw?{saturated}:{})};
     }
     result[backend]=ranks;
   }

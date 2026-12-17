@@ -522,7 +522,27 @@ publish failures with successes. `node tests/agent-benchmark.mjs` and
 
 ### Grade a rendering repair
 
-Before scheduling, supply each engine with a scene containing a flickering
+Generate the station project for each participant. Replace `cartwheel`
+with `godot` in both commands for the Godot trial. Give the participant
+the generated project and task prompt. Keep the reference and grader
+outside the participant workspace.
+
+```sh
+node tools/agent-sign.mjs prepare cartwheel NEW_PROJECT
+node tools/agent-sign.mjs grade cartwheel PROJECT "$ATTEMPT/render"
+```
+
+Run the grader on an isolated graphics host after reviewing the project.
+Use the native build tools for {{name}} and set `GODOT_BIN` to the
+Godot executable for Godot trials. Keep the station app name, the
+`game.tick` counter (`tick` in Godot) and the camera path. Each version
+runs a 40-tick replay. Capture ticks 12 through 14 and 36 through 38
+in one continuous sweep. The grader regenerates the original and
+an independent reference from reviewer sources. It compares the
+submitted version against both. Run `node tests/agent-sign.mjs` for
+the live controls on both engines.
+
+For additional engines, supply a comparable scene containing a flickering
 opaque sign, fixed lighting and a wall with visible detail. Record a
 lateral sweep parallel to the wall, once near the sign and once far away.
 Keep a stable reference from the same backend and a matching replay

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/monteslu/cartwheel-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/monteslu/cartwheel-engine/actions/workflows/ci.yml)
 
-An [MIT-licensed](LICENSE), open-source 2D and 3D game engine written in C. The same game source builds as a
+An [MIT-licensed](LICENSE), open-source 2D and 3D game engine written in C for agent-first development. The same game source builds as a
 native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
@@ -14,39 +14,22 @@ in a native player and in RetroArch.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
-[Compare agent workflows with Godot](docs/guides/testing.md#compare-free-engine-workflows)
-using the same gameplay checks for bug repairs, seeded pickup games, double jumps and one-lap races.
-[Prepare the paired trial schedule](docs/guides/testing.md#prepare-a-paired-agent-suite) and collect receipts from evaluator decisions and client usage records.
-[Audit one attempt](docs/guides/testing.md#audit-one-attempt) with `node tools/agent-suite.mjs audit GRADER_DIR`.
-[Verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons. The scorer grades saved jump and race traces and recomputes expected pickup and repair trace hashes offline.
+Use `./cw capabilities` to discover commands, schemas and performance targets.
+An agent can build a game, play it with recorded input, explain a failure
+and check a fix from the command line. [Start a project](#start-a-project),
+[inspect a replay](#inspect-a-replay) or [compare agent workflows](#benchmark-agent-workflows).
 
-[Inspect the raw edit timings](benchmarks/edit-0.180.0/) and verify the first gameplay tick after each source change.
+## Start a project
 
-[Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
+[Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
+with `./cw new ../launch-pad --template platformer_3d`. Run
+`./cw test ../launch-pad/cw.json` to build it and verify a jump and pickup.
+Use `./cw verify --all ../launch-pad` for the suite and `./cw package ../launch-pad --all`
+to build the configured exports. [Compare two builds](docs/guides/playtesting.md#package-and-check-a-build)
+with `./cw verify out/second --against out/first` before publishing.
 
-[Check a rendering repair](docs/guides/testing.md#grade-a-rendering-repair) against matched near and far camera sweeps.
-
-[Grade a multiplayer arena](docs/guides/testing.md#grade-a-multiplayer-arena) with four players, a spectator and a forced reconnect. Run native C and Godot clients in the same match.
-
-[Grade a browser port](docs/guides/testing.md#grade-a-web-port) against native gameplay, keyboard input, layout and reload behavior.
-
-[Grade a swimming course](docs/guides/testing.md#grade-a-swimming-course) against moving waves with a submerged gate, a reverse approach and a dry-land control.
-
-[Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
-
-[Check an optimization](docs/guides/testing.md#grade-an-optimization) against five paired runs with raw frame intervals, matched gameplay and full-resolution images.
-
-[Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) in Cartwheel Engine and Godot. Check both players’ moves, scores and legacy saves on every tick.
-
-[Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
-
-[Find foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording) in a saved walk with `./cw stance RUN CONFIG`. Check travel relative to the floor or a moving platform.
-
-[Check all 28 four-in-a-row lines](docs/guides/testing.md#grade-a-tabletop-game) for both players and review the winning board from two angles.
-
-[Verify an autonomous dungeon run](docs/guides/testing.md#grade-an-autonomous-dungeon-run) by playing back the bot’s moves with normal controls and trying the same exit without its key.
-
-[Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) across two to seven engines. Check partial results and compare matched trials. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
+Using a [desktop SDK with the CLI](docs/sdk.md#playtest-an-sdk-game)?
+Run `"$SDK/cw" capabilities` from your game directory to discover commands and the exact SDK revision.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) include a prebuilt replay host, so only your game compiles. Add `--stdio` to test successive edits
@@ -59,19 +42,7 @@ or a complete batch with `./cw verify RUN_DIR` for standalone parity.
 For standalone source projects the CLI holds the native build lock through
 the replay so a concurrent build cannot replace the game mid-test.
 
-[Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
-in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
-verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
-
-[Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
-with `./cw new ../launch-pad --template platformer_3d`. Run
-`./cw test ../launch-pad/cw.json` to build it and verify a jump and pickup.
-Use `./cw verify --all ../launch-pad` for the suite and `./cw package ../launch-pad --all`
-to build the configured exports. [Compare two builds](docs/guides/playtesting.md#package-and-check-a-build)
-with `./cw verify out/second --against out/first` before publishing.
-
-Using a [desktop SDK with the CLI](docs/sdk.md#playtest-an-sdk-game)?
-Run `"$SDK/cw" capabilities` from your game directory to discover commands and the exact SDK revision.
+## Inspect a replay
 
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
@@ -135,6 +106,12 @@ on the next build, even if the winner stays the same.
 
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
 
+[Check foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording) relative to the floor or a moving platform with `./cw stance RUN CONFIG`.
+
+## Inspect graphics and assets
+
+[Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
+
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Add [`--turntable MODEL`](docs/guides/resources.md#inspect-a-model-from-every-side) for 12 full-resolution views, draw statistics and GPU timings on supported GL and WebGPU devices. Use `meshBytes` to budget decoded geometry and `repairs` to see the largest contributors. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Generate missing UVs](docs/guides/resources.md#generate-missing-uvs) with xatlas. [Merge duplicate materials](docs/guides/resources.md#merge-duplicate-materials) and enforce a material budget. [Scale and ground static models](docs/guides/resources.md#fit-a-static-model-to-scene-units) with `mesh.height` and `mesh.ground`. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N` in source builds and [desktop SDKs with cwfit](docs/sdk.md#fit-a-ragdoll-in-a-desktop-sdk).
 
@@ -177,7 +154,7 @@ Use `--at 3,12,23` to inspect several frames in one playback per view and backen
 Use `--at violations` with limits to [save the first and worst frames automatically](docs/guides/playtesting.md#save-the-frames-that-exceed-a-budget).
 Compare rendering work offline with `./cw budget CURRENT --against BASELINE` to find the largest and longest changes in either direction.
 Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
-Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`.
+Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`.
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).
@@ -195,7 +172,37 @@ with the default on the same recording. In static scenes, enable
 `meshlet_occlusion` with `meshlet_culling` and `occlusion_cull` to test
 hidden sections of large meshes against the depth pyramid.
 
-The stack:
+## Benchmark agent workflows
+
+[Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
+in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
+verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
+
+[Inspect the raw edit timings](benchmarks/edit-0.180.0/) or
+[prepare paired trials](docs/guides/testing.md#prepare-a-paired-agent-suite).
+[Audit one attempt](docs/guides/testing.md#audit-one-attempt) with
+`node tools/agent-suite.mjs audit GRADER_DIR` and
+[verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing results.
+
+[Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
+Compare matched trials and keep failed attempts in the report. The scorer
+checks the saved observations for each accepted attempt.
+
+| Task | Evidence |
+| --- | --- |
+| [Double jump](docs/guides/testing.md#grade-a-double-jump) and [racing](docs/guides/testing.md#grade-a-one-lap-race) | Extra jump attempts and eight stuck-driver controls |
+| [Rendering repair](docs/guides/testing.md#grade-a-rendering-repair) | Compare a flickering station sign at two distances in Cartwheel Engine and Godot |
+| [Multiplayer arena](docs/guides/testing.md#grade-a-multiplayer-arena) | Four players, one spectator and a forced reconnect, including mixed C and Godot clients |
+| [Browser port](docs/guides/testing.md#grade-a-web-port) | Native gameplay, keyboard input, layout and reload behavior |
+| [Swimming](docs/guides/testing.md#grade-a-swimming-course) | Moving waves, submerged gate and dry-land control |
+| [Optimization](docs/guides/testing.md#grade-an-optimization) | Five paired runs, raw frame intervals, matched gameplay and images |
+| [Replay repair](docs/guides/testing.md#grade-a-replay-repair) | A known-good recording and two held-out routes |
+| [Collision](docs/guides/testing.md#grade-a-collision-repair) | Thin walls, contact position and grazing shots |
+| [Undo](docs/guides/testing.md#grade-an-undo-feature) | Independent player histories and two legacy saves |
+| [Tabletop](docs/guides/testing.md#grade-a-tabletop-game) | All 28 winning lines for each player and two camera angles |
+| [Dungeon](docs/guides/testing.md#grade-an-autonomous-dungeon-run) | Replay the bot's moves on unseen maps and try to escape without a key |
+
+## Engine features
 
 - SDL2 for windows, input and audio (wasmcart-sdl2 inside carts).
 - [three.c](https://github.com/monteslu/three.c), the three.js r187 API in C,
