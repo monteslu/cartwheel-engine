@@ -1,0 +1,24 @@
+diff --git a/src/wgpu/emdawnwebgpu-glue.mjs b/src/wgpu/emdawnwebgpu-glue.mjs
+index 47c50cb..72b0e03 100644
+--- a/src/wgpu/emdawnwebgpu-glue.mjs
++++ b/src/wgpu/emdawnwebgpu-glue.mjs
+@@ -1016,12 +1016,13 @@ async function createWasm() {
+       },
+   makePassTimestampWrites:(ptr) => {
+         if (ptr === 0) return undefined;
+-        return {
+-          "querySet": WebGPU.getJsObject(
+-            HEAPU32[(((ptr)+(4))>>2)]),
+-          "beginningOfPassWriteIndex": HEAPU32[(((ptr)+(8))>>2)],
+-          "endOfPassWriteIndex": HEAPU32[(((ptr)+(12))>>2)],
+-        };
++        // WGPU_QUERY_SET_INDEX_UNDEFINED means omit this edge of the pass.
++        const begin = HEAPU32[(ptr + 8) >> 2];
++        const end = HEAPU32[(ptr + 12) >> 2];
++        const writes = { querySet: WebGPU.getJsObject(HEAPU32[(ptr + 4) >> 2]) };
++        if (begin !== 0xffffffff) writes.beginningOfPassWriteIndex = begin;
++        if (end !== 0xffffffff) writes.endOfPassWriteIndex = end;
++        return writes;
+       },
+   makePipelineConstants:(constantCount, constantsPtr) => {
+         if (!constantCount) return;

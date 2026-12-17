@@ -602,6 +602,36 @@ function optimize(ok,series,limits) {
   const report=save('perf.json',timings(series));
   return run(ok,'optimize',report,'--against','base','--limits',save('limits.json',limits));
 }
+const measured=timings(rows);
+for(const r of measured.results) r.display={renderer:'AMD Radeon RX 7600 (RADV NAVI33)',view:[960,540,1920,1080,0,0],
+  preset:4,mode:0,api:1,errors:0,skipped:0,simulation:0};
+function targetRun(ok,data,target,...extra) {
+  return run(ok,'optimize',save('target.json',data),'--against','base','--target',target,...extra);
+}
+const desktop=targetRun(true,measured,'rx7600','--limits',save('loose.json',{p95:95,wall:11}));
+assert.deepEqual(desktop.limits,{p95:16.7,wall:11});
+assert.equal(desktop.cases[0].display.preset,4);
+assert.equal(desktop.target.model,'Radeon RX 7600');
+assert.equal(targetRun(false,measured,'other').code,'USAGE');
+assert.equal(targetRun(false,timings(rows),'rx7600').code,'TARGET_MISMATCH');
+for(const change of [{renderer:'Radeon RX 7600M XT'},{renderer:'Radeon RX 7600 XT (RADV)'},{renderer:'llvmpipe'},
+  {view:[960,540,1280,720,0,0]},{preset:3},{mode:2},{api:2},{errors:1},{simulation:1},{skipped:1}]) {
+  const bad=structuredClone(measured);
+  Object.assign(bad.results[3].display,change);
+  const failure=targetRun(false,bad,'rx7600');
+  assert.equal(failure.code,'TARGET_MISMATCH');
+  assert.equal(failure.row,3);
+  assert.equal(failure.next.field,'observed');
+}
+for(const [target,renderer,w,h] of [['rx7600mxt','AMD Radeon RX 7600M XT (RADV NAVI33)',1920,1080],
+  ['steammachine','AMD Steam Machine (RADV NAVI33)',1920,1080],['780m','AMD Radeon 780M Graphics (RADV)',1600,900],['890m','AMD Radeon(TM) 890M',1920,1080]]) {
+  const report=structuredClone(measured);
+  for(const r of report.results) Object.assign(r.display,{renderer,view:[960,540,w,h,0,0]});
+  assert.equal(targetRun(true,report,target).cases[0].selected,'fast');
+}
+const invalidGPU=structuredClone(measured);
+invalidGPU.results[2].display.errors=1;
+assert.equal(run(false,'optimize',save('gpu-errors.json',invalidGPU),'--against','base').code,'INCOMPLETE_REPORT');
 const fastest=optimize(true,rows,{}).cases[0];
 assert.equal(fastest.selected,'fast');
 assert.deepEqual(fastest.measurements[1].stats.p95,{median:9,pairedDelta:-3,fasterRuns:3});

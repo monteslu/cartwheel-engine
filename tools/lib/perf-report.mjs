@@ -16,3 +16,36 @@ export function validState(state,gpu,frame,fields) {
     state['cw.gpu.errors']===0 && !state['render.skipped'] && state['cw.simulation']===0 &&
     fields.every(field=>Object.hasOwn(state,field));
 }
+
+// Keep variants separate even when the driver reports the same PCI device.
+export const targets={
+  '780m':{model:'Radeon 780M',width:1600,height:900,ms:16.7},
+  '890m':{model:'Radeon 890M',width:1920,height:1080,ms:16.7},
+  steammachine:{model:'AMD Steam Machine',width:1920,height:1080,preset:4,ms:16.7},
+  rx7600:{model:'Radeon RX 7600',width:1920,height:1080,preset:4,ms:16.7},
+  rx7600mxt:{model:'Radeon RX 7600M XT',width:1920,height:1080,preset:4,ms:16.7}
+};
+
+export function display(renderer,state) {
+  return {renderer,view:state?.['cw.view'],preset:state?.['cw.quality'],mode:state?.['cw.quality_mode'],
+    api:state?.['cw.gpu.api'],errors:state?.['cw.gpu.errors'],simulation:state?.['cw.simulation'],skipped:state?.['render.skipped']};
+}
+
+export function mismatch(profile,gpu,d) {
+  const name=d?.renderer;
+  if(typeof name!=='string'||/software|swiftshader|llvmpipe/i.test(name)) return 'renderer';
+  // The GL name can be wrapped by ANGLE. The suffix after the model
+  // identifies the driver. Do not silently accept XT or mobile variants.
+  const model=name.replace(/\(TM\)/gi,'').replace(/\s+/g,' ').trim();
+  if(!new RegExp('\\b'+profile.model+'(?: Graphics)?(?= *[(,]|$)','i').test(model)) return 'renderer';
+  if(!Array.isArray(d.view)||d.view.length!==6||!d.view.every(Number.isSafeInteger)||d.view[2]!==profile.width||d.view[3]!==profile.height) return 'view';
+  if(!Number.isInteger(d.preset)||d.preset<0||d.preset>4||d.mode!==0||
+     (profile.preset!==undefined&&d.preset!==profile.preset)) return 'preset';
+  return renderIssue(gpu,d);
+}
+
+export function renderIssue(gpu,d) {
+  if(!d||!['gl','webgpu'].includes(gpu)||d.api!==(gpu==='gl'?1:2)) return 'api';
+  if(d.errors!==0||d.simulation!==0||(d.skipped??0)!==0) return 'render';
+  return null;
+}

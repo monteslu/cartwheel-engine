@@ -32,6 +32,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Grade a swimming course](docs/guides/testing.md#grade-a-swimming-course) against moving waves with a submerged gate, a reverse approach and a dry-land control.
 
+[Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
+
 [Check an optimization](docs/guides/testing.md#grade-an-optimization) against five paired runs with raw frame intervals, matched gameplay and full-resolution images.
 
 [Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) in Cartwheel Engine and Godot. Check both players’ moves, scores and legacy saves on every tick.

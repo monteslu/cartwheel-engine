@@ -2348,6 +2348,44 @@ Counts are `draws` and `tris`. Missing required metrics and incomplete
 runs fail the comparison. If every build misses a budget in any case,
 the command returns `PERFORMANCE_BUDGET` with per-build violations.
 
+### Check a hardware target
+
+Use `cw capabilities` to read `optimize.targets`. Choose the machine
+before collecting measurements. The target checks the renderer name
+reported by the driver, independently of any test lane label. It also
+requests the output size and preset. It cannot select a different GPU.
+
+```sh
+node tools/perf-frame.mjs --apps water_open_sea --hosts native --gpus gl,webgpu \
+  --target rx7600 --builds baseline,build --runs 5 --window 300 --end 480 \
+  --visual-dir views --match-state water.tick --json timings.json
+./cw optimize timings.json --against baseline --target rx7600 \
+  --visual views/visual.json --min-gain 5
+```
+
+| Target | Reported device | Output | Preset |
+| --- | --- | --- | --- |
+| `780m` | Radeon 780M | 1600 × 900 | High by default |
+| `890m` | Radeon 890M | 1920 × 1080 | High by default |
+| `rx7600` | Radeon RX 7600 | 1920 × 1080 | Ultra |
+| `rx7600mxt` | Radeon RX 7600M XT | 1920 × 1080 | Ultra |
+| `steammachine` | AMD Steam Machine | 1920 × 1080 | Ultra |
+
+On integrated GPUs, use `--quality verylow|low|medium|high|ultra` on
+the profiler to choose a fixed preset. Each target caps the median
+of run means and the median of run p95 times at 16.7 ms. A limits file
+can tighten either cap and add a p99 limit. For Chromium omit the visual
+arguments and allow at least three warmup frames. Give shaders and
+assets time to settle before drawing conclusions from a short run.
+
+Each clean run records the renderer and final debug fields in `display`.
+The viewport measures the output picture. Internal passes can use
+different resolutions. The optimizer checks every run and any matched
+capture against that case's display. `TARGET_MISMATCH` includes the
+row, expected target, failed field and observed display. Collect fresh
+reports for older runs missing these fields. Measurements with recorded
+GPU errors, skipped draws or simulation mode fail even without a target.
+
 ### Require a visible match and a repeatable speedup
 
 Use a new directory for visual evidence. For native runs, the profiler

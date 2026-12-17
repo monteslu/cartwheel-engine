@@ -18,7 +18,7 @@ try {
   for(const host of ['native','chromium']) {
     const file=dir+'/'+host+'.json',views=dir+'/views';
     const args=['tools/perf-frame.mjs','--hosts',host,'--apps','water_open_sea','--gpus','gl,webgpu',
-      '--window','24','--end','40','--runs','3','--builds',builds.join(','),'--json',file];
+      '--quality','ultra','--window','24','--end','40','--runs','3','--builds',builds.join(','),'--json',file];
     if(host==='native') args.push('--visual-dir',views,'--visual-at','12,24,40','--match-state','water.tick');
     const run=spawnSync(process.execPath,args,{encoding:'utf8'});
     assert.equal(run.status,0,run.stderr);
@@ -27,6 +27,12 @@ try {
     for(const r of report.results) {
       assert.deepEqual([r.first,r.last,r.perf.frames],[16,39,24]);
       if(host==='chromium') assert.equal(r.frames,24);
+      assert.equal(r.display.errors,0);
+      assert.equal(r.display.preset,4);
+      assert.equal(r.display.mode,0);
+      assert.equal(r.display.api,r.gpu==='gl'?1:2);
+      assert(r.display.renderer);
+      assert.deepEqual(r.display.view.slice(2,4),[1920,1080]);
     }
     const summary=optimize(file,'base',undefined,host==='native'?views+'/visual.json':undefined);
     assert.deepEqual(summary.cases.map(c=>c.gpu),['gl','webgpu']);

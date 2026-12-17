@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.187.0 (2026-12-17)
+
+- [Check hardware targets](docs/guides/playtesting.md#check-a-hardware-target)
+  in the profiler and `cw optimize`. Verify each run against the reported
+  GPU, picture size, fixed preset and 16.7 ms frame budget. Reject
+  measurements with GPU errors.
+- Fix Chromium WebGPU timing for spans crossing multiple passes. The
+  pinned wasmcart binding now omits unused timestamp indices. Rerun
+  earlier Chromium WebGPU profiles affected by validation errors.
+
 ## v0.186.0 (2026-12-17)
 
 - [Check a flicker repair](docs/guides/testing.md#grade-a-rendering-repair)

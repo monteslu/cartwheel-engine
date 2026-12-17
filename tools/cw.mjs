@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { artifact, build, check, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { targets } from './lib/perf-report.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
@@ -22,7 +23,7 @@ function docs(term) {
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
+  const strings=['target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
   const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -37,6 +38,7 @@ async function main() {
     'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
   check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
     '--min-gain PERCENT requires optimize','USAGE');
+  check(command==='optimize'||values.target===undefined,'--target requires optimize','USAGE');
   check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
   check(values.turntable===undefined || (command==='assets' && values.turntable && ['gl','webgpu'].includes(values.gpu??'gl')),
     '--turntable MODEL [--gpu gl|webgpu] requires assets','USAGE');
@@ -95,7 +97,7 @@ async function main() {
       retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
-      optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
+      optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
@@ -173,7 +175,7 @@ async function main() {
     check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
     return summary;
   }
-  if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain']);
+  if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain'],values.target);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);

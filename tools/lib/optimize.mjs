@@ -1,7 +1,7 @@
 // Compare the clean, interleaved runs produced by tools/perf-frame.mjs.
 // Never pool different scenes, hosts or backends into one score.
 import { isDeepStrictEqual } from 'node:util';
-import { row as perfRow, stateKeys, validState } from './perf-report.mjs';
+import { row as perfRow, stateKeys, validState, targets, display, mismatch, renderIssue } from './perf-report.mjs';
 import { dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ function median(values) {
 const round=x=>Math.round(x*10000)/10000;
 const caseKey=({app,host,gpu})=>JSON.stringify([app,host,gpu]);
 const object=v=>v && typeof v==='object' && !Array.isArray(v);
-function verifyRows(report) {
+function verifyRows(report,target,displays) {
   const clean=report.results.filter(r=>r.mode==='clean'),ends=new Map();
   for(const [i,r] of clean.entries()) {
     const saved=report.rows[i];
@@ -26,6 +26,18 @@ function verifyRows(report) {
     const expected=perfRow(r);
     for(const [key,value] of Object.entries(expected)) requireRun((saved[key]??null)===(value??null),key);
     const key=caseKey(saved);
+    if(target) {
+      const field=mismatch(target,r.gpu,r.display);
+      check(!field,'Timing run does not match the hardware target','TARGET_MISMATCH',
+        {row:i,target,field,observed:r.display??null});
+      check(!displays.has(key)||isDeepStrictEqual(displays.get(key),r.display),
+        'Display changed between runs','TARGET_MISMATCH',{row:i,target,field:'display',observed:r.display});
+      displays.set(key,r.display);
+    }
+    if(r.display!==undefined) {
+      requireRun(!renderIssue(r.gpu,r.display),'display');
+      if(r.host==='chromium') requireRun(r.display.renderer===(r.gpu==='webgpu'?r.adapter?.description:r.renderer),'renderer');
+    }
     requireRun(Number.isSafeInteger(r.end) && r.end>report.window && (!ends.has(key) || ends.get(key)===r.end),'end');
     ends.set(key,r.end);
     requireRun(r.perf?.frames===report.window,'frames');
@@ -36,7 +48,7 @@ function verifyRows(report) {
   return ends;
 }
 
-function prepareVisual(file,groups,builds,against,recorded,stateFields,ends) {
+function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,displays) {
   const plan=read(file), base=dirname(file), cases=new Map(), hashes=new Map();
   check(plan?.version===1 && Array.isArray(plan.cases) && plan.cases.length===groups.size,
     'Provide visual evidence for each performance case','INCOMPLETE_VISUAL');
@@ -84,6 +96,8 @@ function prepareVisual(file,groups,builds,against,recorded,stateFields,ends) {
           catch { check(false,'Unreadable screenshot state','INCOMPLETE_VISUAL',details); }
           check(frame>0 && frame<=ends.get(key) && validState(state,entry.gpu,frame,stateFields),
             'Invalid screenshot state','INCOMPLETE_VISUAL',details);
+          if(displays.has(key)) check(isDeepStrictEqual(display(hash.renderer,state),displays.get(key)),
+            'Screenshot display differs from timing run','INCOMPLETE_VISUAL',details);
           states.set(id(key,build,frame),state);
         }
         paths.set(path,{build,frame,path:shots[build],sha256:hash?.sha256,stateSha256:hash?.stateSha256});
@@ -122,7 +136,10 @@ function prepareVisual(file,groups,builds,against,recorded,stateFields,ends) {
   return cases;
 }
 
-export function optimize(file,against,limitsFile,visualFile,gain) {
+export function optimize(file,against,limitsFile,visualFile,gain,targetName) {
+  check(targetName===undefined||Object.hasOwn(targets,targetName),'Unknown hardware target','USAGE');
+  const target=targetName===undefined?undefined:{name:targetName,...targets[targetName]};
+  const displays=new Map();
   const minGain=gain===undefined?undefined:Number(gain);
   check(minGain===undefined || (minGain>0 && minGain<=100),'Expected --min-gain above 0 and at most 100','USAGE');
   const report=read(file),limits=limitsFile?read(limitsFile):{};
@@ -133,7 +150,11 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
     report.results.filter(r=>r.mode==='clean').length===report.rows.length,'Failed or missing measurements','INCOMPLETE_REPORT');
   check(limits && typeof limits==='object' && !Array.isArray(limits) &&
     Object.entries(limits).every(([k,v])=>metrics.includes(k) && Number.isFinite(v) && v>=0),'Invalid performance limits');
-  const ends=verifyRows(report);
+  if(target) {
+    for(const metric of ['wall','p95']) limits[metric]=Math.min(target.ms,limits[metric]??Infinity);
+    check(!visualFile||report.stateFields,'Target comparisons require measured screenshot states','INCOMPLETE_VISUAL');
+  }
+  const ends=verifyRows(report,target,displays);
   const groups=new Map(), builds=[];
   for (const row of report.rows) {
     check(row && ['app','host','gpu','build'].every(k=>typeof row[k]==='string' && row[k].length),'Invalid measurement labels');
@@ -144,7 +165,7 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
   }
   check(builds.length>=2 && builds.includes(against),'Expected the reference build and at least one alternative');
   check((report.visual===undefined && report.stateFields===undefined) || visualFile,'This report requires --visual FILE','INCOMPLETE_VISUAL');
-  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual,report.stateFields,ends);
+  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual,report.stateFields,ends,displays);
   const cases=[];
   for (const rows of groups.values()) {
     const {app,host,gpu}=rows[0],runs=rows.length/builds.length;
@@ -184,9 +205,9 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
     eligible.sort((a,b)=>a.stats.p95.median-b.stats.p95.median || a.stats.p99.median-b.stats.p99.median ||
       Number(b.build===against)-Number(a.build===against));
     const end=ends.get(caseKey(rows[0]));
-    cases.push({app,host,gpu,runs,first:end-report.window,last:end-1,measurements,selected:eligible[0]?.build??null});
+    cases.push({app,host,gpu,display:displays.get(caseKey(rows[0])),runs,first:end-report.window,last:end-1,measurements,selected:eligible[0]?.build??null});
   }
-  const summary={against,window:report.window,limits,minGain,stateFields:report.stateFields,cases};
+  const summary={against,target,window:report.window,limits,minGain,stateFields:report.stateFields,cases};
   check(cases.every(c=>c.selected),'No eligible build in one or more cases',visual?'OPTIMIZATION_FAILED':'PERFORMANCE_BUDGET',summary);
   return summary;
 }

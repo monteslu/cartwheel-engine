@@ -30,6 +30,7 @@ export const protocol={
 function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
   if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
+  if (code==='TARGET_MISMATCH') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
   if (['GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
@@ -45,6 +46,7 @@ function category(code) {
 function suggestion(result,error) {
   if (result.category==='usage'||result.category==='unsupported')
     return {action:'run',argv:['capabilities']};
+  if (result.code==='TARGET_MISMATCH') return {action:'inspect',field:'observed'};
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
