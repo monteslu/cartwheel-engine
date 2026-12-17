@@ -33,7 +33,52 @@ function measure(image,box) {
     for(let i=0;i<256;i++) if((n-=hist[i])<0) return i;
   }
   return {sharpness:edge/Math.max(1,contrast),contrast:percentile(.95)-percentile(.05),
-    saturation:saturation/count,clipped:clipped/count};
+    saturation:saturation/count,clipped:clipped/count,
+    crushed:(hist[0]+hist[1])/count,highlights:(hist[254]+hist[255])/count};
+}
+
+// Each signed byte records the direction and length of an alternating
+// sequence in one colour channel. Three alternating steps need
+// four frames. The previous image is already retained for pair checks.
+function shimmer(history,prev,a,b,box,frame,cut) {
+  const [x,y,w,h]=box;
+  const prior=history.box;
+  history.box=box;
+  const connected=!cut && prev?.frame+1===frame && history.last===prev.frame &&
+    prev.a.w===a.w && prev.a.h===a.h && Boolean(b)===Boolean(prev.b) &&
+    prior[2]===w && prior[3]===h;
+  history.last=frame;
+  if(!connected) {
+    history.steps=0;
+    history.streak=null;
+    return;
+  }
+  const streak=history.streak??=new Int8Array(w*h*3);
+  const samples=[];
+  let count=0, left=w,top=h,right=-1,bottom=-1;
+  for(let row=0,k=0;row<h;row++) {
+    let i=4*((y+row)*a.w+x), j=4*((prior[1]+row)*a.w+prior[0]);
+    for(let col=0;col<w;col++,i+=4,j+=4) {
+      let hit=false;
+      for(let c=0;c<3;c++,k++) {
+        const delta=a.rgba[i+c]-prev.a.rgba[j+c]-(b ? b.rgba[i+c]-prev.b.rgba[j+c] : 0);
+        const last=streak[k];
+        const sign=delta>=12?1:delta<=-12?-1:0;
+        streak[k]=sign*last<0 ? sign*Math.min(3,1+Math.abs(last)) : sign;
+        if(Math.abs(streak[k])===3) hit=true;
+      }
+      if(hit) {
+        count++;
+        if(samples.length<8) samples.push([x+col,y+row]);
+        left=Math.min(left,col); right=Math.max(right,col);
+        top=Math.min(top,row); bottom=Math.max(bottom,row);
+      }
+    }
+  }
+  if(++history.steps<3) return;
+  history.checked=true;
+  return {from:frame-3,pixels:count,fraction:count/(w*h),samples,
+    box:count ? [x+left,y+top,right-left+1,bottom-top+1] : null};
 }
 
 function temporal(prev,a,b,box) {
@@ -138,6 +183,8 @@ const limits=[
   ['minSharpness','sharpness',255,'soft detail'],
   ['minSaturation','saturation',255,'low saturation'],
   ['maxClipped','clipped',1,'excess clipping'],
+  ['maxCrushed','crushed',1,'crushed blacks'],
+  ['maxHighlights','highlights',1,'clipped highlights'],
   ['minHeight','height',1,'small subject'],
   ['margin','margin',Infinity,'tight framing'],
 ];
@@ -151,6 +198,7 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
+  const histories=new Map();
   let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
@@ -180,6 +228,11 @@ export function auditPlan(plan,base,load=readImage) {
     const results=[],names=new Set();
     for(const region of regions) {
       const name=region?.name;
+      if(region?.maxShimmer!==undefined) {
+        check(Number.isFinite(region.maxShimmer) && region.maxShimmer>=0 && region.maxShimmer<=1,
+          'maxShimmer expects a fraction from 0 to 1','INVALID_REGION',{frame,name});
+        if(!histories.has(name)) histories.set(name,{});
+      }
       let box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
       const checks=maps.filter(([key])=>region?.[key]!==undefined);
       for(const [key,field,view,max] of checks) {
@@ -214,7 +267,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || tiling || motion || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || tiling || motion || histories.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(pixels) Object.assign(result,{node:region.node,pixels});
       for(const [key,field,,,summarize,issue] of checks) {
@@ -231,7 +284,15 @@ export function auditPlan(plan,base,load=readImage) {
         if(metric==='height') actual.height=h/a.h;
         if(metric==='margin') actual.margin=Math.min(x,y,a.w-x-w,a.h-y-h);
         const observed=actual[metric];
-        if(key==='maxClipped' ? observed>limit : observed<limit) flag(issue,observed,limit);
+        if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
+      }
+      if(region.maxShimmer!==undefined) {
+        const flicker=shimmer(histories.get(name),prev,a,b,box,frame,pair.cut);
+        if(flicker) {
+          result.shimmer=flicker;
+          if(flicker.fraction>region.maxShimmer) issues.push({frame,name,issue:'possible shimmer',
+            observed:flicker.fraction,limit:region.maxShimmer,from:flicker.from,box:flicker.box,samples:flicker.samples});
+        }
       }
       if(region.maxChanged!==undefined) {
         const limit=region.maxChanged;
@@ -273,6 +334,8 @@ export function auditPlan(plan,base,load=readImage) {
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
   }
+  for(const [name,h] of histories)
+    check(h.checked,'Shimmer needs four consecutive matching frames without a cut','MISSING_SHIMMER_WINDOW',{name});
   check(!needsMotion || checkedMotion,'Motion tiling needs two frames without a cut between them','MISSING_MOTION_PAIR');
   check(!issues.length,'Visual checks failed','VISUAL_REGRESSION',{issues,frames});
   return {issues,frames};

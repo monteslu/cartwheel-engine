@@ -1785,6 +1785,46 @@ zoom level. A dark night scene may need different limits from a sunlit
 race. These checks work without a reference. When you include one, the
 same box applies to both images and the relative checks still run.
 
+### Find shimmer and clipped tones
+
+Use a fixed camera and a tight box around a surface that should stay
+steady. For example, check a railing after the camera settles.
+
+```json
+{
+  "version": 1,
+  "regions": [
+    {"name": "railing", "box": [120, 150, 240, 80],
+     "maxShimmer": 0.002, "maxCrushed": 0.01, "maxHighlights": 0.03}
+  ],
+  "frames": [
+    {"frame": 41, "actual": "41.png"},
+    {"frame": 42, "actual": "42.png"},
+    {"frame": 43, "actual": "43.png"},
+    {"frame": 44, "actual": "44.png"}
+  ]
+}
+```
+
+Each limit is a fraction of the region. A pixel counts as shimmering
+when the same RGB channel rises, falls and rises again, or the reverse,
+by at least 12 levels on each step. With references, the check measures
+changes in the difference from the approved image. This lets intentional
+flashes pass if the reference contains them. Without references, flashing
+lights, animated water and moving detail may trigger the check.
+
+The report gives the first and last frame, pixel count, fraction and the
+bounding box of the affected pixels in the last image. The first eight
+matching pixels appear in `samples` as exact [x, y] coordinates. Region boxes can
+follow a translating subject. A cut, gap, size change or switch between
+reference and unpaired frames resets the sequence. Each region with
+`maxShimmer` needs at least one four-frame window.
+
+`maxCrushed` limits the fraction with luma at or below 1 on the 0–255
+scale. `maxHighlights` limits the fraction at or above 254. Use
+`maxClipped` to bound their sum. These are measurements of the displayed
+image. Use a region that excludes intentionally black bars or white UI.
+
 ### Check labels and map markers
 
 Supply tight text boxes and optional marker centres in screenshot pixels.

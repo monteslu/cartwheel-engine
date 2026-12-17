@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- `cw visual` can [locate temporal shimmer](docs/guides/playtesting.md#find-shimmer-and-clipped-tones)
+  over four frames and limit crushed blacks and clipped highlights separately.
+
 - [Morph targets](docs/guides/rendering-3d.md#motion-vectors) contribute
   their own motion to TAA and motion blur, including on skinned meshes.
   The velocity pass follows both absolute and relative targets.

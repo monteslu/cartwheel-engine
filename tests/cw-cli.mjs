@@ -445,6 +445,30 @@ assert(visual(false,blur).issues.some(r=>r.issue==='sharpness loss'));
 assert(visual(false,abrupt,old).issues.some(r=>r.issue==='unexpected abrupt change'));
 assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined);
 
+{
+  const flicker=pattern('flicker.png',(x,y)=>[210,170,(x>=11 && x<16 && y<8)?140:120]);
+  const calm=pattern('calm.png',()=>[210,170,120]);
+  const clips=pattern('clips.png',x=>x<16?[0,0,0]:x>=56?[255,255,255]:[80,90,100]);
+  const region={name:'edges',box:[0,0,64,32],maxShimmer:0.01};
+  const series=[calm,flicker,calm,flicker].map((actual,frame)=>({actual,frame}));
+  const inspect=(ok,frames,rule=region)=>run(ok,'visual',save('shimmer.json',{version:1,regions:[rule],frames}));
+  const hit=inspect(false,series);
+  assert.equal(hit.issues[0].issue,'possible shimmer');
+  assert.deepEqual(hit.issues[0].box,[11,0,5,8]);
+  assert.equal(hit.frames[3].regions[0].shimmer.pixels,40);
+  assert.equal(hit.issues[0].samples.length,8);
+  assert.deepEqual(hit.issues[0].samples[0],[11,0]);
+  const follow=series.map(f=>({...f,boxes:{edges:[f.frame,0,32,32]}}));
+  assert.deepEqual(inspect(false,follow).issues[0].box,[13,0,3,8]);
+  inspect(true,series.map(f=>({...f,reference:f.actual})));
+  inspect(true,series.map(f=>({...f,actual:f.frame<2?calm:flicker})));
+  for(const edit of [{cut:true},{frame:6},{boxes:{edges:[0,0,32,32]}}])
+    assert.equal(inspect(false,[...series.slice(0,3),{...series[3],...edit}]).code,'MISSING_SHIMMER_WINDOW');
+  assert.equal(inspect(false,series,{...region,maxShimmer:-1}).code,'INVALID_REGION');
+  const clipping=inspect(false,[{frame:1,actual:clips}],{name:'tones',box:region.box,maxCrushed:.2,maxHighlights:.1});
+  assert.deepEqual(clipping.issues.map(x=>[x.issue,x.observed]),[['crushed blacks',.25],['clipped highlights',.125]]);
+}
+
 // Per-frame subject boxes share thresholds without needing a reference.
 const subject={name:'runner',minContrast:90,minSharpness:80,minSaturation:45,maxClipped:0,margin:4,minHeight:.5};
 function track(ok,actual,boxes={runner:[24,6,28,20]},rules=subject) {
