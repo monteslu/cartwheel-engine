@@ -77,11 +77,12 @@ requests for frame checkpoints and rewind. Run a batch with
 with `./cw actions` and `./cw explore`. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage.
+For a missed numeric target, [replay the closest observed value](docs/guides/playtesting.md#replay-the-closest-observed-value).
 On Linux, combine `--dev --timeline` to search with the gameplay module and
 reuse checkpoints. [Verify the route in the standalone game](docs/guides/playtesting.md#search-after-a-gameplay-edit)
 before testing on GL and WebGPU.
 [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
-and replay the exact inputs that worked. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
+and replay the exact inputs that worked. If the search runs out of trials, inspect the first untested continuation with `./cw test`. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
 with `./cw test out/search/failure/plan.json` after a fix.
 
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)

@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { gradeJump, gradeRace, raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
+import { recover } from '../tools/lib/recovery.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
 
@@ -41,6 +42,15 @@ function search(name, options, status, ...flags) {
   writeFileSync(config, JSON.stringify({ ...plan, ...options }));
   run(status, 'tools/explore.mjs', config, out + '/' + name, ...flags);
   return JSON.parse(readFileSync(out + '/' + name + '/report.json'));
+}
+const nearPlan={goal:{field:'cw.tick',equals:61.5},depth:1,budget:2};
+const near=search('near',nearPlan,1);
+assert(!near.success);
+assert.deepEqual(near.nearest,{recording:'nearest',field:'cw.tick',frame:61,value:61,target:61.5,distance:0.5});
+run(0,'tools/cw.mjs','replay',out+'/near/nearest');
+if (process.platform==='linux') {
+  const fast=search('near-fast',nearPlan,1,'--timeline');
+  assert.deepEqual(fast.nearest,near.nearest);
 }
 const ok = search('jump', {}, 0);
 assert.equal(ok.success.state['player.jumps'], 1);
@@ -224,6 +234,26 @@ function recoveryCheck(name,patch,code) {
   assert.equal(result.code,code);
   return result;
 }
+for (let budget=1;budget<=9;budget++) {
+  const {routes,summary}=await recover({depth:2,budget},[[0],[1]],2,async()=>({frames:1}));
+  assert.equal(summary.trials,Math.min(8,budget));
+  for (const [i,route] of routes.entries()) {
+    const n=Math.min(4,Math.ceil((budget-i)/2));
+    assert.equal(route.remaining,String(4-n));
+    assert.equal(route.status,n===4?'exhausted':'incomplete');
+    assert.deepEqual(route.nextSuffix,[[0,0],[0,1],[1,0],[1,1]][n]);
+  }
+}
+const large=await recover({depth:64,budget:1},[[]],2,async()=>({frames:1}));
+assert.equal(large.routes[0].remaining,String(2n**65n-5n));
+const mixed=recoveryCheck('mixed',{recovery:{depth:2,budget:7,required:true}},'RECOVERY_EXHAUSTED');
+assert.equal(mixed.recovery.exhausted,1);
+assert.equal(mixed.recovery.incomplete,1);
+const pending=JSON.parse(readFileSync(mixed.report)).recovery.routes[1];
+assert.deepEqual(pending.nextSuffix,[1,1]);
+const nextPath=out+'/mixed/'+pending.nextPlan;
+assert.equal(JSON.parse(readFileSync(nextPath)).frames,54);
+run(0,'tools/cw.mjs','test',nextPath);
 const complete=recoveryCheck('no-escape',{recovery:{depth:2,budget:8,required:true}},'RECOVERY_EXHAUSTED');
 assert.equal(complete.recovery.exhausted,2);
 assert.equal(complete.recovery.incomplete,0);

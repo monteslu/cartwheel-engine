@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.167.0 (2026-12-17)
+
+- [Replay the closest observed value](docs/guides/playtesting.md#replay-the-closest-observed-value) when a numeric goal falls short in `cw explore`. The recording checks the observed value, and the search still reports the unmet goal.
+
+- Fixed a false exhaustion report when `cw explore` ran out of recovery trials partway through a round. Each incomplete route now includes an exact remaining count and a runnable plan for its first untested continuation.
 
 - Native TCP debugger replies avoid delayed acknowledgments between the header and JSON. Linux GCC and Clang builds skip optimization for C in the temporary live edit module. Full reloads and shipped games keep their build flags. The platformer edit benchmark now handles quoted pack arguments.
 

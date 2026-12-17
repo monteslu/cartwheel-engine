@@ -44,6 +44,11 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     {all:[{field:'ticks',atLeast:9}],frames:5}
   ]}};
   writeFileSync(join(cwd,'ordered.json'),JSON.stringify(search));
+  writeFileSync(join(cwd,'short.json'),JSON.stringify({...search,goal:{field:'cw.tick',atLeast:21}}));
+  const short=invoke(false,'explore','short.json');
+  assert.equal(short.code,'GOAL_NOT_REACHED');
+  assert.equal(short.nearest.distance,1);
+  assert.equal(call('replay',join(short.dir,short.nearest.recording)).comparison.frames,20);
   const route=call('explore','ordered.json');
   assert.deepEqual(route.success.milestones,[8,13]);
   assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);

@@ -20,10 +20,17 @@ export function searchGoal(goal,start) {
   check(object(goal),'Expected a search goal');
   if (!Object.hasOwn(goal,'sequence')) {
     const matches=condition(goal);
+    const target=goal.atLeast??goal.atMost??goal.equals;
     return {
       fields:[goal.field],
       observe(result,row) {
         if (matches(row.state)) result.hit=row;
+        else if (row.frame>=start && target!==undefined) {
+          const value=row.state[goal.field];
+          const distance=Math.abs(value-target);
+          if (Number.isFinite(distance) && (!result.nearest || distance<result.nearest.distance))
+            result.nearest={row,distance,value,target};
+        }
       },
       // Preserve the original atLeast priority. Other predicates approach
       // their target from above or either side.

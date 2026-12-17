@@ -695,6 +695,19 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+## Replay the closest observed value
+
+If a numeric goal using `equals`, `atLeast` or `atMost` falls short,
+look for `nearest` in the result. Run `./cw replay out/search/nearest`
+for a search saved to `out/search`. The recording ends on the first frame
+with the smallest absolute gap, even if the value changed again before
+the action ended. The search verifies that observation in a fresh replay.
+
+Only frames from `start` onward on routes without a violation or quit
+qualify. A failure recording takes precedence. The command still reports
+`GOAL_NOT_REACHED`. The gap describes the observed field alone and cannot
+establish whether other routes could reach the target.
+
 ## Search for an ordered sequence
 
 A jump counter can increase even if the player never lands. Ask for a
@@ -851,9 +864,17 @@ zero-based indices into `actions`. The plan file reproduces the prefix.
 | `exhausted` | Every continuation through the configured depth was tried without a safe success. Other inputs or longer routes may still work. |
 | `incomplete` | The budget ran out while continuations remained. |
 
+For each incomplete route, `nextSuffix` lists the first untested actions.
+Run the prefix and those actions with `./cw test out/escape/continue-1.json`
+if `nextPlan` is `continue-1.json`. This runs the inputs without asserting
+a successful escape. Increase the recovery budget and repeat the search
+to check the goal. The summary's `continuationsPerPrefix` and each unresolved
+route's `remaining` are decimal strings so large counts stay exact.
+
 With `required: true`, unresolved prefixes fail the command with
 `RECOVERY_EXHAUSTED` or `RECOVERY_INCOMPLETE` even if a different route
-succeeded. The default is false. Gameplay violations and failure to reach
+succeeded. Exhaustion takes precedence when both occur. Check each route
+for its own status. The default is false. Gameplay violations and failure to reach
 the overall goal still fail the command.
 
 ## Detect stalled gameplay

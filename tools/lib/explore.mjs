@@ -132,9 +132,14 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   }
   async function search(compilation) {
     const queue = [{ route: [], score: 0 }];
-    let solution, bug, closest;
+    let solution, bug, closest, best;
     function considerPartial(result,route) {
-      if (!result.hit && !result.failure && !result.quit && further(result.partial,closest))
+      if (result.hit || result.failure || result.quit) return;
+      const point=result.nearest;
+      if (point && (!best || point.distance<best.distance ||
+          (point.distance===best.distance && point.row.frame<best.row.frame)))
+        best={...point,route};
+      if (further(result.partial,closest))
         closest={...result.partial,route};
     }
     while (queue.length && attempts.length < budget && (!solution || plan.sweep===true)) {
@@ -196,6 +201,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       for (const [i,item] of recoveryReport.routes.entries()) {
         item.plan='stall-'+i+'.json';
         save(item.plan,{...target,...script(item.prefix)});
+        if (item.nextSuffix) {
+          item.nextPlan='continue-'+i+'.json';
+          save(item.nextPlan,{...target,...script([...item.prefix,...item.nextSuffix])});
+        }
       }
     }
     // Preserve the exact first observed signature and frame. Try deleting every
@@ -243,7 +252,21 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     const success = await reduce('replay', solution, 'hit');
     // Keep the strongest observed prefix even when an action outlasts
     // a streak. It is evidence of progress, never an overall success.
-    let partial;
+    let nearest, partial;
+    if (!solution && !bug && best) {
+      const {row,distance,value,target:threshold,route}=best;
+      const {frame}=row;
+      const input=script(route).input.filter(e=>e.frame<=frame);
+      const assertions=[{field:goal.field,equals:value,frame}];
+      const dir=path('nearest');
+      mkdirSync(dir);
+      const confirmed=await capture(parsePlan({...target,frames:frame,input,assertions},out),dir);
+      runs++;
+      ticks+=frame;
+      if (confirmed.failure || !isDeepStrictEqual(confirmed.last,row))
+        throw Error('Replay diverged for nearest observed value');
+      nearest={recording:'nearest',field:goal.field,frame,value,target:threshold,distance};
+    }
     if (!solution && !bug && closest) {
       const {row,milestones,streak,route}=closest;
       const input=script(route).input.filter(e=>e.frame<=row.frame);
@@ -265,10 +288,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
     const report = { plan, executable:exe, compilation, binary, ...mode,
-      success, failure, partial, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
+      success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
-    return { app, compilation, ...mode, success, failure, partial, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, compilation, ...mode, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };

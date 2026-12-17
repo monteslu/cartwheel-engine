@@ -31,14 +31,13 @@ export async function recover(options,stalls,count,probe) {
   const work=routes.map(()=>continuations(count,options.depth));
   let trials=0;
   // Share a single budget round-robin so one hard prefix cannot monopolise it.
-  while (true) {
+  while (trials<options.budget) {
     let advanced=false;
-    for (let i=0;i<routes.length;i++) {
+    for (let i=0;i<routes.length && trials<options.budget;i++) {
       const item=routes[i];
       if (item.status!=='incomplete') continue;
       const next=work[i].next();
       if (next.done) { item.status='exhausted'; continue; }
-      if (trials===options.budget) continue;
       advanced=true;
       const suffix=next.value;
       const result=await probe(item.prefix,suffix,i);
@@ -51,7 +50,19 @@ export async function recover(options,stalls,count,probe) {
     }
     if (!advanced) break;
   }
-  const summary={depth:options.depth,budget:options.budget,trials,required:options.required??false,
+  // Only look ahead after the shared budget stops the entire round.
+  // The product can exceed the safe integer range even for two actions.
+  let total=0n;
+  for (let size=2;size<=options.depth;size++) total+=BigInt(count)**BigInt(size);
+  for (const [i,item] of routes.entries()) {
+    if (item.status==='incomplete') {
+      const next=work[i].next();
+      if (next.done) item.status='exhausted';
+      else item.nextSuffix=next.value;
+    }
+    if (item.status!=='recovered') item.remaining=String(total-BigInt(item.trials.length));
+  }
+  const summary={continuationsPerPrefix:String(total),depth:options.depth,budget:options.budget,trials,required:options.required??false,
     recovered:0,exhausted:0,incomplete:0};
   for (const item of routes) summary[item.status]++;
   return {summary,routes};
