@@ -56,14 +56,14 @@ static const char *TRACE_GLSL = S(
   uniform vec4 u_size;         /* the view's full w, h; trace w, h */
   uniform vec4 u_vr;           /* the view's corner in the full-resolution depth and colour, and their size (cw__gi_view) */
   uniform vec4 u_params;       /* max distance, thickness, quality, intensity */
-  uniform vec4 u_cam;          /* near, far, max steps, 0 */
+  uniform vec4 u_cam;          /* near, far, max steps, edge fade */
   uniform vec4 u_mask;         /* max roughness, roughness fade start, fade near, fade far (cw_post_settings ssr_*) */
   out vec4 o;
   /* the game's mask: none at or over the roughness limit or the far distance, faded out before them */
   float ssr_mask(float rough, float dist) {
     float m = 1.0;
-    if (u_mask.x < 1.0) m = rough >= u_mask.x ? 0.0 : u_mask.y < u_mask.x ? smoothstep(u_mask.x, u_mask.y, rough) : 1.0;
-    if (u_mask.w > 0.0) m *= dist >= u_mask.w ? 0.0 : smoothstep(u_mask.w, u_mask.z, dist);
+    if (u_mask.x < 1.0) m = rough >= u_mask.x ? 0.0 : u_mask.y < u_mask.x ? smoothstep(-u_mask.x, -u_mask.y, -rough) : 1.0;
+    if (u_mask.w > 0.0) m *= dist >= u_mask.w ? 0.0 : u_mask.z < u_mask.w ? smoothstep(-u_mask.w, -u_mask.z, -dist) : 1.0;
     return m;
   }
   vec3 view_pos(vec2 uv, float d) {
@@ -146,11 +146,18 @@ static const char *TRACE_GLSL = S(
     vec3 vp = view_pos(hit_uv, hit_d);
     float dist = plane_dist(vp, P, N);
     if (dist > maxd) return;
-    vec3 col = texture(u_color, (u_vr.xy + hit_uv * u_size.xy) / u_vr.zw).rgb * metal;
+    /* Linear filtering must stay inside this player's view. */
+    vec2 hit_px = hit_uv * u_size.xy;
+    vec2 sample_px = clamp(hit_px, vec2(0.5), u_size.xy - 0.5);
+    vec3 col = texture(u_color, (u_vr.xy + sample_px) / u_vr.zw).rgb * metal;
     float ratio = 1.0 - dist / maxd;
     col *= ratio * ratio * (dot(I, R) + 1.0) * 0.5;
     float lum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
     col *= min(10.0 / lum, 1.0) * u_params.w;
+    if (u_cam.w > 0.0) {
+      vec2 edge = min(hit_px, u_size.xy - hit_px);
+      col *= smoothstep(0.0, u_cam.w * min(u_size.x, u_size.y), min(edge.x, edge.y));
+    }
     o = vec4(max(col, vec3(0.0)), gb.b);
   });
 
@@ -219,8 +226,14 @@ static const char *TRACE_WGSL = S(
   @group(0) @binding(2) var u_gbuf: texture_2d<f32>;
   fn ssr_mask(rough: f32, dist: f32) -> f32 {
     var m = 1.0;
-    if (u.u_mask.x < 1.0) { m = select(select(1.0, smoothstep(u.u_mask.x, u.u_mask.y, rough), u.u_mask.y < u.u_mask.x), 0.0, rough >= u.u_mask.x); }
-    if (u.u_mask.w > 0.0) { m *= select(smoothstep(u.u_mask.w, u.u_mask.z, dist), 0.0, dist >= u.u_mask.w); }
+    if (u.u_mask.x < 1.0) {
+      if (rough >= u.u_mask.x) { return 0.0; }
+      if (u.u_mask.y < u.u_mask.x) { m = smoothstep(-u.u_mask.x, -u.u_mask.y, -rough); }
+    }
+    if (u.u_mask.w > 0.0) {
+      if (dist >= u.u_mask.w) { return 0.0; }
+      if (u.u_mask.z < u.u_mask.w) { m *= smoothstep(-u.u_mask.w, -u.u_mask.z, -dist); }
+    }
     return m;
   }
   @group(0) @binding(3) var u_color: texture_2d<f32>;
@@ -322,11 +335,17 @@ static const char *TRACE_WGSL = S(
     let vp = view_pos(hit_uv, hit_d);
     let dist = plane_dist(vp, P, N);
     if (dist > maxd) { return vec4f(0.0, 0.0, 0.0, gb.b); }
-    var col = textureSampleLevel(u_color, cw_linear, (u.u_vr.xy + hit_uv * u.u_size.xy) / u.u_vr.zw, 0.0).rgb * metal;
+    let hit_px = hit_uv * u.u_size.xy;
+    let sample_px = clamp(hit_px, vec2f(0.5), u.u_size.xy - 0.5);
+    var col = textureSampleLevel(u_color, cw_linear, (u.u_vr.xy + sample_px) / u.u_vr.zw, 0.0).rgb * metal;
     let ratio = 1.0 - dist / maxd;
     col = col * (ratio * ratio * (dot(I, R) + 1.0) * 0.5);
     let lum = max(dot(col, vec3f(0.2126, 0.7152, 0.0722)), 1e-4);
     col = col * (min(10.0 / lum, 1.0) * u.u_params.w);
+    if (u.u_cam.w > 0.0) {
+      let edge = min(hit_px, u.u_size.xy - hit_px);
+      col *= smoothstep(0.0, u.u_cam.w * min(u.u_size.x, u.u_size.y), min(edge.x, edge.y));
+    }
     return vec4f(max(col, vec3f(0.0)), gb.b);
   });
 
@@ -797,7 +816,8 @@ static bool trace_near_batch = true; /* (its loop four steps at a time; CW_TEST_
  * out (nothing drawn: the far plane's), held a millionth further out so no rounding can make it nearer than a pixel.
  * CW_TEST_SSR_NEAR=0: the trace without it (the reference and the timing A/B); =2: the grid holds the farthest z of
  * each block instead (steps that could hit are left out: the control, the picture must differ); =3: the grid tested a
- * step at a time, not four steps' texels read together (the timing A/B of NEAR_LOOP_WGSL) */
+ * step at a time, not four steps' texels read together (the timing A/B of NEAR_LOOP_WGSL). Mode 4 simulates
+ * a failed grid allocation after the grid program was built. */
 static const char *NEAR_WGSL = S(
   struct U { u_size: vec4f, u_vr: vec4f, u_cam: vec4f };
   @group(0) @binding(0) var<uniform> u: U;
@@ -1167,19 +1187,27 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
       if (trace_near && !(near_prog = cw_pass_program("ssr.near", NEAR_GLSL))) trace_near = false;
     }
   }
-  unsigned trace_prog = trace_program(wg, trace_near ? TR_NEAR : 0, false);
-  if (!trace_prog || !comp_prog || !ctx->depth_tex) { ao_left(ctx, aoh); return; }
+  if (!comp_prog || !ctx->depth_tex) { ao_left(ctx, aoh); return; }
   gi_tree *g = cw__gi_tree(ctx->tree);
   gi_view v = cw__gi_view(ctx);
   int hw = v.hw, hh = v.hh;
+  /* A failed grid allocation must select the full-depth march. Binding
+   * full depth at the grid slot would sample unrelated quarter coordinates. */
+  char nm[40];
+  int nw = (v.rect[2] + 3) / 4, nh = (v.rect[3] + 3) / 4;
+  const cw_rt *near = NULL;
+  if (trace_near && near_mode(ctx) != 4)
+    near = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.near", v.k, nm), nw, nh, CW__RT_R32F, NULL);
+  if (near && !trace_program(wg, TR_NEAR, false)) near = NULL;
+  int grid = near ? TR_NEAR : 0;
+  if (!grid && !trace_program(wg, 0, false)) { ao_left(ctx, aoh); return; }
   /* the G-buffer: WebGPU's attachments read straight (no SSGI), else the half-size copy (the scene pass's MRT output,
    * gi_mrt.c, or drawn by the gi pass, reflection_probe.c) */
-  bool direct = trace_program(wg, (trace_near ? TR_NEAR : 0) | TR_DIRECT, false) && cw__gi_mrt_direct(ctx, g, &v);
+  bool direct = trace_program(wg, grid | TR_DIRECT, false) && cw__gi_mrt_direct(ctx, g, &v);
   if (!direct) {
     cw__gi_mrt_resolve(ctx, g, &v);
     if (!g->gbuf_ok[v.k] || g->gbuf[v.k].w != hw || g->gbuf[v.k].h != hh) { ao_left(ctx, aoh); return; }
   }
-  char nm[40];
   const cw_rt *tr = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.trace", v.k, nm), hw, hh, CW_RT_RGBA16F, NULL);
   if (!tr) { ao_left(ctx, aoh); return; }
   static int ao_ctl = -1;
@@ -1187,7 +1215,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   unsigned cp = aoh && comp_ao_prog && ao_ctl != 1 ? comp_ao_prog : comp_prog;
   static int ao_hit = -1; /* CW_TEST_AO_SSR_HIT=0: the trace takes no occlusion at its hits (the timing A/B of AO_HIT_WGSL) */
   if (ao_hit < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR_HIT"); ao_hit = e && *e ? atoi(e) != 0 : 1; }
-  int fl = (trace_near ? TR_NEAR : 0) | (direct ? TR_DIRECT : 0) | (aoh && ao_ctl != 1 && ao_hit != 0 ? TR_AO : 0);
+  int fl = grid | (direct ? TR_DIRECT : 0) | (aoh && ao_ctl != 1 && ao_hit != 0 ? TR_AO : 0);
   /* (a program the fusion needs did not build: the SSAO composite as before, the trace reads its colour) */
   if (aoh && ao_ctl != 1 && (cp == comp_prog || !trace_program(wg, fl, false))) {
     ao_left(ctx, aoh);
@@ -1207,20 +1235,15 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     unsigned bp = trace_program(wg, fl, true);
     if (bp) tp = bp;
   }
-  const cw_rt *near = NULL;
-  if (trace_near) {
-    int nw = (v.rect[2] + 3) / 4, nh = (v.rect[3] + 3) / 4;
-    near = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.near", v.k, nm), nw, nh, CW__RT_R32F, NULL);
-    if (near) {
-      cw_pass_bind_target(ctx, near);
-      cw_pass_use(near_prog);
-      cw_pass_bind_texture(0, ctx->depth_tex);
-      if (!wg) cw_pass_uniform1i(near_prog, "u_depth", 0);
-      cw_pass_uniform4f(near_prog, "u_size", (float)v.rect[2], (float)v.rect[3], (float)nw, (float)nh);
-      cw_pass_uniform4f(near_prog, "u_vr", vr[0], vr[1], vr[2], vr[3]);
-      cw_pass_uniform4f(near_prog, "u_cam", cam->near, cam->far, 0, near_mode(ctx) == 2 ? 1.0f : 0.0f);
-      cw_pass_fullscreen();
-    }
+  if (near) {
+    cw_pass_bind_target(ctx, near);
+    cw_pass_use(near_prog);
+    cw_pass_bind_texture(0, ctx->depth_tex);
+    if (!wg) cw_pass_uniform1i(near_prog, "u_depth", 0);
+    cw_pass_uniform4f(near_prog, "u_size", (float)v.rect[2], (float)v.rect[3], (float)nw, (float)nh);
+    cw_pass_uniform4f(near_prog, "u_vr", vr[0], vr[1], vr[2], vr[3]);
+    cw_pass_uniform4f(near_prog, "u_cam", cam->near, cam->far, 0, near_mode(ctx) == 2 ? 1.0f : 0.0f);
+    cw_pass_fullscreen();
   }
   cw_pass_bind_target(ctx, tr);
   cw_pass_use(tp);
@@ -1228,8 +1251,8 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   bool swap = direct && cw__gi_mrt_direct_mode() == 2;
   cw_pass_bind_texture(1, direct ? g->mrt_full[wg && swap ? 1 : 0].tex : g->gbuf[v.k].tex);
   cw_pass_bind_texture(2, ctx->src->tex);
-  if (trace_near) {
-    cw_pass_bind_texture(4, near ? near->tex : ctx->depth_tex);
+  if (near) {
+    cw_pass_bind_texture(4, near->tex);
     if (!wg) cw_pass_uniform1i(tp, "u_near", 4);
   }
   if (direct && wg) cw_pass_bind_texture(6, g->mrt_full[swap ? 0 : 1].tex);
@@ -1256,7 +1279,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform4f(tp, "u_size", (float)v.rect[2], (float)v.rect[3], (float)hw, (float)hh);
   cw_pass_uniform4f(tp, "u_vr", vr[0], vr[1], vr[2], vr[3]);
   cw_pass_uniform4f(tp, "u_params", s->ssr_max_distance, s->ssr_thickness, s->ssr_quality, s->ssr_intensity);
-  cw_pass_uniform4f(tp, "u_cam", cam->near, cam->far, 512, 0);
+  cw_pass_uniform4f(tp, "u_cam", cam->near, cam->far, 512, fminf(s->ssr_edge_fade, 0.5f));
   cw_pass_uniform4f(tp, "u_mask", s->ssr_max_roughness, s->ssr_rough_fade, s->ssr_fade_near, s->ssr_fade_far);
   {
     const float *e = cam->projection_matrix.e;

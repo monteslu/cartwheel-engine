@@ -67,6 +67,9 @@ for (const ssgi of ['0', '1']) {
   if (!(r.any > 0.01)) bad(`${GPU} SSGI ${ssgi}: the room reflects nothing (${pc(r)} of the pixels from SSR off): nothing here could fail`);
 }
 const ref = readImage(join(OUT, `${GPU}-ref-ssgi0.png`));
+const fallback=diffImages(run('no-grid',{GI_SSGI:'0',CW_TEST_SSR_NEAR:'4'}),ref);
+console.log(`${GPU} without grid storage: ${pc(fallback)} from full-depth trace`);
+if (!fallback.comparable || fallback.any>(GPU==='gl'?0.00001:0)) bad('missing depth grid must preserve the full-depth trace');
 for (const [name, env] of [['near-control', { CW_TEST_SSR_NEAR: '2' }], ['direct-control', { CW_TEST_GI_MRT_DIRECT: '2' }]]) {
   const c = diffImages(run(name, { GI_SSGI: '0', ...env }), ref);
   console.log(`${GPU} ${name}: ${pc(c)} of the pixels from the reference`);

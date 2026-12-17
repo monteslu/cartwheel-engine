@@ -5299,7 +5299,7 @@
   {
     "name": "ssr-mask",
     "script": "tests/ssr-mask.mjs",
-    "note": "the screen-space reflections' mask (PostProcess ssr_max_roughness, ssr_rough_fade, ssr_fade_near, ssr_fade_far): samples/gi_room natively on GL and WebGPU, a mask that keeps every surface of the room (a distance fade from 1000 to 2000 m) draws the default's picture byte for byte, a roughness limit under every surface and a distance fade ending before the room each draw SSR off's (GI_SSR=0) byte for byte. Control: the default must differ from SSR off"
+    "note": "Split-screen reflection isolation and the screen-space reflection mask (PostProcess ssr_edge_fade, ssr_max_roughness, ssr_rough_fade, ssr_fade_near, ssr_fade_far): samples/gi_room natively on GL and WebGPU, a mask that keeps every surface of the room (a distance fade from 1000 to 2000 m) draws the default's picture byte for byte, a roughness limit under every surface and a distance fade ending before the room each draw SSR off's (GI_SSR=0) byte for byte. Control: the default must differ from SSR off"
   },
   {
     "name": "gi-mrt",

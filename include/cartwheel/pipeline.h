@@ -328,6 +328,10 @@ typedef struct cw_post_settings {
   float ssr_fade_near;      /* 0 */
   float ssr_fade_far;       /* 0: off */
 #define CW_HAS_SSR_MASK 1
+  /* Fade a reflection as its hit approaches a view edge. Fraction of
+   * the shorter view dimension (0 to 0.5). Zero preserves hard edges. */
+  float ssr_edge_fade;
+#define CW_HAS_SSR_EDGE_FADE 1
   /* screen-space bounce light and AO: three.js r187's SSGINode (SSILVB) at
    * half resolution over the same G-buffer plus the surfaces' diffuse
    * colour; composited as r187's example does (colour x AO + diffuse x GI).

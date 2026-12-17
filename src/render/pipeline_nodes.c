@@ -151,6 +151,7 @@ static const cw_prop post_props[] = {
   FR(ssr_rough_fade, 0, 1, "The roughness from which reflections fade out, to ssr_max_roughness."),
   FR(ssr_fade_near, 0, 100000, "The distance from which reflections fade out, to ssr_fade_far."),
   FR(ssr_fade_far, 0, 100000, "Beyond this distance surfaces reflect nothing and are not traced (0: no distance fade)."),
+  FR(ssr_edge_fade, 0, 0.5, "Fade hits near each view edge over this fraction of its shorter side (0 disables the fade)."),
   FB(ssgi, "Screen-space bounce light and AO (half resolution) of surfaces with the GI shading part (gi.h) and of opaque "
            "Lambert materials (baked light included). Ultra only unless ssgi_presets says lower."),
   FE(ssgi_presets, ssgi_presets_names, "The lowest effects preset SSGI runs on (ULTRA_ONLY by default); below Ultra with "

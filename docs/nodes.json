@@ -1367,6 +1367,16 @@
      "doc": "Beyond this distance surfaces reflect nothing and are not traced (0: no distance fade)."
     },
     {
+     "name": "ssr_edge_fade",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 0.5,
+     "doc": "Fade hits near each view edge over this fraction of its shorter side (0 disables the fade)."
+    },
+    {
      "name": "ssgi",
      "type": "bool",
      "default": "false",

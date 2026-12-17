@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- Set `PostProcess.ssr_edge_fade` to soften screen-space reflections as their hits leave a camera's view. The fade is relative to each view's shorter side and defaults to zero.
+
+### Fixed
+
+- Screen-space reflections no longer sample the adjacent player's color along split-screen seams. Equal distance fade endpoints give a hard cutoff. If the nearest-depth grid cannot be allocated, the trace uses full-resolution depth directly.
+
 ## v0.158.0 (2026-12-16)
 
 ### Added
