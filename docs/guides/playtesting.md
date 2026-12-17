@@ -892,6 +892,36 @@ flagged regions visually, especially when changing lighting or motion blur.
 A failed check exits with status 1 and includes the affected frame, region,
 observed value and threshold in the JSON result.
 
+### Check a moving subject
+
+Give a region a name and put its screen bounds in each frame's `boxes`.
+Use rectangles measured from the rendered image or exported by the game.
+The checker measures the supplied area. It cannot identify a character
+from the region name. Omit the region's default `box` to require coordinates
+on every frame.
+
+```json
+{
+  "version": 1,
+  "regions": [
+    {"name": "rider", "margin": 24, "minHeight": 0.18,
+     "minContrast": 70, "minSaturation": 35, "minSharpness": 18, "maxClipped": 0.05}
+  ],
+  "frames": [
+    {"frame": 40, "actual": "40.png", "boxes": {"rider": [340, 260, 120, 220]}},
+    {"frame": 41, "actual": "41.png", "boxes": {"rider": [365, 258, 120, 220]}}
+  ]
+}
+```
+
+`margin` counts pixels from the nearest screen edge. `minHeight` is the
+fraction of screen height occupied by the box. The contrast, saturation
+and sharpness floors use the 0–255 measurements above. `maxClipped` is a
+fraction from zero to one. Choose limits from approved shots at each
+zoom level. A dark night scene may need different limits from a sunlit
+race. These checks work without a reference. When you include one, the
+same box applies to both images and the relative checks still run.
+
 ### Check labels and map markers
 
 Supply tight text boxes and optional marker centres in screenshot pixels.

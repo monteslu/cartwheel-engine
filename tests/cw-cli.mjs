@@ -172,6 +172,25 @@ assert(visual(false,blur).issues.some(r=>r.issue==='sharpness loss'));
 assert(visual(false,abrupt,old).issues.some(r=>r.issue==='unexpected abrupt change'));
 assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined);
 
+// Per-frame subject boxes share thresholds without needing a reference.
+const subject={name:'runner',minContrast:90,minSharpness:80,minSaturation:45,maxClipped:0,margin:4,minHeight:.5};
+function track(ok,actual,boxes={runner:[24,6,28,20]},rules=subject) {
+  return run(ok,'visual',save('track.json',{version:1,regions:[rules],frames:[
+    {frame:3,actual:old,boxes:{runner:[12,4,28,20]}},{frame:4,actual,boxes}]}));
+}
+const runner=track(true,next).frames[1].regions[0];
+assert.deepEqual(runner.box,[24,6,28,20]);
+assert.equal(runner.actual.margin,6);
+assert.equal(runner.actual.height,.625);
+assert.deepEqual(track(false,blur).issues.map(i=>i.issue),['soft detail']);
+const grey=pattern('grey.png',()=>[255,255,255]);
+assert.deepEqual(track(false,grey,{runner:[0,0,12,12]}).issues.map(i=>i.issue),
+  ['low contrast','soft detail','low saturation','excess clipping','small subject','tight framing']);
+for(const boxes of [{},{runner:null},{runner:[3,3,4,4],unknown:[1,1,4,4]}])
+  assert.equal(track(false,next,boxes).code,'INVALID_REGION');
+for(const change of [{maxClipped:2},{margin:1.5},{minSharpness:-1},{minHeight:null}])
+  assert.equal(track(false,next,undefined,{...subject,...change}).code,'INVALID_REGION');
+
 const city={name:'City',box:[12,4,40,16],marker:[54,10]};
 function labels(ok,actual,items=[city],names=['City']) {
   return run(ok,'visual',save('labels.json',{version:1,expectedLabels:names,labels:[city],

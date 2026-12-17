@@ -125,6 +125,17 @@ function changedFraction(a,b,[x,y,w,h]) {
   return changed/(w*h);
 }
 
+// Explicit quality floors are useful when no approved reference exists.
+// Keep the units identical to measure() and report thresholds in those units.
+const limits=[
+  ['minContrast','contrast',255,'low contrast'],
+  ['minSharpness','sharpness',255,'soft detail'],
+  ['minSaturation','saturation',255,'low saturation'],
+  ['maxClipped','clipped',1,'excess clipping'],
+  ['minHeight','height',1,'small subject'],
+  ['margin','margin',Infinity,'tight framing'],
+];
+
 export function audit(file) {
   return auditPlan(read(file),dirname(file));
 }
@@ -149,9 +160,13 @@ export function auditPlan(plan,base,load=readImage) {
     const onlyLabels=!b && !plan.tiling && !plan.motionTiling && labelRows && (labels?.length || expected?.length);
     const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
     check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
+    const boxes=pair.boxes===undefined ? {} : pair.boxes;
+    check(boxes && typeof boxes==='object' && !Array.isArray(boxes),
+      'Expected named region boxes','INVALID_REGION',{frame});
     const results=[],names=new Set();
     for(const region of regions) {
-      const {name,box}=region??{};
+      const name=region?.name;
+      const box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
       check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) && box.length===4 &&
         box.every(Number.isSafeInteger) && Math.min(...box)>=0 && Math.min(box[2],box[3])>=2 &&
         box[0]+box[2]<=a.w && box[1]+box[3]<=a.h,'Invalid or duplicate region','INVALID_REGION',{frame,name});
@@ -160,10 +175,21 @@ export function auditPlan(plan,base,load=readImage) {
       const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
-      check(b || tiling || motion,'Reference required unless checking tiling','MISSING_REFERENCE',{frame,name});
+      const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
+      check(b || tiling || motion || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});
+      for(const [key,metric,max,issue] of thresholds) {
+        const limit=region[key];
+        check(Number.isFinite(limit) && limit>=0 && limit<=max && (key!=='margin' || Number.isSafeInteger(limit)),
+          'Invalid '+key,'INVALID_REGION',{frame,name});
+        const [x,y,w,h]=box;
+        if(metric==='height') actual.height=h/a.h;
+        if(metric==='margin') actual.margin=Math.min(x,y,a.w-x-w,a.h-y-h);
+        const observed=actual[metric];
+        if(key==='maxClipped' ? observed>limit : observed<limit) flag(issue,observed,limit);
+      }
       if(region.maxChanged!==undefined) {
         const limit=region.maxChanged;
         check(b && Number.isFinite(limit) && limit>=0 && limit<=1,
@@ -199,6 +225,8 @@ export function auditPlan(plan,base,load=readImage) {
         if(t.pop>popLimit) flag('unexpected abrupt change',t.pop,popLimit);
       }
     }
+    for(const name of Object.keys(boxes))
+      check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
   }
