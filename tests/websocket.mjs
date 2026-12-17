@@ -42,6 +42,9 @@ try {
   assert.equal(world.stats.forwarded,7 + 320);
   assert.equal(rejoin.stats.joined,2);
   assert.equal(rejoin.stats.resumed,1);
+  assert.equal(sessions.stats.joined,8);
+  assert.ok(sessions.stats.bytes >= 7 * 1024 * 1024);
+  console.log('ok   gameplay arrived before the 1 MiB snapshot on all seven WebSocket peers');
   assert.equal(relay.stats.joined,3);
   assert.equal(relay.stats.forwarded,4);
   // Force a TCP EOF without sending a WebSocket close frame.

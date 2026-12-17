@@ -8420,7 +8420,7 @@
     "controlEnv": {
       "CW_TEST_INJECT_FAIL": "1"
     },
-    "note": "channels over a lossy simulated network (1,200-message reliable burst, simultaneous 1 MiB transfers, malformed fragments, queue limits, refused protocol), tree snapshots (structure, values, private state, host-stable hash), RPC + NetSynchronizer + NetSpawner, rollback with its own no-rollback control that must desync"
+    "note": "channels over a lossy simulated network (1,200-message reliable burst, simultaneous 1 MiB transfers, gameplay during background delivery, legacy peers, malformed fragments, queue limits, refused protocol), tree snapshots (structure, values, private state, host-stable hash), RPC + NetSynchronizer + NetSpawner, rollback with its own no-rollback control that must desync"
   },
   {
     "name": "net-dispatch",

@@ -267,6 +267,10 @@ typedef struct cw_net_peer_stats {
   uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */
   uint32_t assembling_bytes;     /* bytes of a large message received in order */
   uint32_t large_delivered;      /* complete messages handed to a large-message handler */
+  uint32_t pending_bulk;         /* unacknowledged background fragments */
+  uint32_t bulk_assembling_bytes; /* contiguous bytes received on the background channel */
+  uint32_t bulk_delivered;       /* completed background callbacks */
+  bool supports_transfers;       /* peer advertised large and bulk message support at handshake */
 } cw_net_peer_stats;
 cw_net_peer_stats cw_net_get_peer_stats(cw_net_session *s, int player); /* zeros for an out-of-range player */
 
@@ -281,7 +285,8 @@ typedef void (*cw_net_msg_fn)(cw_net_session *s, int from, const uint8_t *data, 
 void cw_net_on_message(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
 /* Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes of game data (type 32..255)
  * in reliable order. Copies the bytes before returning. False on invalid
- * input, no recipient or insufficient queue space at any destination.
+ * input, no recipient, a peer without transfer support or insufficient
+ * queue space at any destination.
  * CW_NET_ALL queues for every connected peer or none. Both ends must
  * support large messages and agree on a game protocol version. */
 bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *data, int len);
@@ -289,6 +294,14 @@ bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *
  * Receives complete messages only. Data is valid during the call.
  * Replacing or removing the handler discards partial data for this type. */
 void cw_net_on_large(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
+/* Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes on the independent background
+ * channel. Same copy, broadcast and failure rules as cw_net_send_large.
+ * Ordered only relative to other bulk sends. Version the game protocol. */
+bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *data, int len);
+/* Receive complete background messages of this game type. Bytes live
+ * only during the call. Replacing or removing the handler (NULL) drops
+ * partial background data for the type. */
+void cw_net_on_bulk(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
 /* Peer joined / left listeners (up to 8; adding the same fn + user twice is one). */
 typedef void (*cw_net_peer_fn)(cw_net_session *s, int player, bool connected, void *user);
 void cw_net_on_peer(cw_net_session *s, cw_net_peer_fn fn, void *user); /* see above; logs when all 8 are taken */

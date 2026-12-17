@@ -7688,13 +7688,25 @@
     {
      "name": "cw_net_send_large",
      "signature": "bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *data, int len)",
-     "doc": "Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes of game data (type 32..255)\nin reliable order. Copies the bytes before returning. False on invalid\ninput, no recipient or insufficient queue space at any destination.\nCW_NET_ALL queues for every connected peer or none. Both ends must\nsupport large messages and agree on a game protocol version.",
+     "doc": "Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes of game data (type 32..255)\nin reliable order. Copies the bytes before returning. False on invalid\ninput, no recipient, a peer without transfer support or insufficient\nqueue space at any destination.\nCW_NET_ALL queues for every connected peer or none. Both ends must\nsupport large messages and agree on a game protocol version.",
      "inline": false
     },
     {
      "name": "cw_net_on_large",
      "signature": "void cw_net_on_large(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user)",
      "doc": "Register a separate handler for large messages of this game type.\nReceives complete messages only. Data is valid during the call.\nReplacing or removing the handler discards partial data for this type.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_send_bulk",
+     "signature": "bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *data, int len)",
+     "doc": "Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes on the independent background\nchannel. Same copy, broadcast and failure rules as cw_net_send_large.\nOrdered only relative to other bulk sends. Version the game protocol.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_on_bulk",
+     "signature": "void cw_net_on_bulk(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user)",
+     "doc": "Receive complete background messages of this game type. Bytes live\nonly during the call. Replacing or removing the handler (NULL) drops\npartial background data for the type.",
      "inline": false
     },
     {
@@ -7994,7 +8006,7 @@
     {
      "name": "cw_net_peer_stats",
      "doc": "",
-     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */\n  uint32_t assembling_bytes;     /* bytes of a large message received in order */\n  uint32_t large_delivered;      /* complete messages handed to a large-message handler */\n} cw_net_peer_stats;"
+     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */\n  uint32_t assembling_bytes;     /* bytes of a large message received in order */\n  uint32_t large_delivered;      /* complete messages handed to a large-message handler */\n  uint32_t pending_bulk;         /* unacknowledged background fragments */\n  uint32_t bulk_assembling_bytes; /* contiguous bytes received on the background channel */\n  uint32_t bulk_delivered;       /* completed background callbacks */\n  bool supports_transfers;       /* peer advertised large and bulk message support at handshake */\n} cw_net_peer_stats;"
     },
     {
      "name": "cw_net_msg_fn",

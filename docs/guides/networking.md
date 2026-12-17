@@ -115,9 +115,29 @@ cw_net_on_large(session, 66, install_level, game);
 bool queued = cw_net_send_large(session, player, 66, encoded, size);
 ```
 
-The sender copies the bytes and queues consecutive reliable fragments. A successful return means queued locally. To confirm installation, have the receiver reply after validating the level. [cw_net_on_large](api:cw_net_on_large) uses a separate handler for game types 32 through 255, even for a one-byte transfer. The callback receives the complete payload once and the data is valid only during the call. Each peer has at most one partial receive buffer. Disconnecting or replacing the handler discards the partial message. Resend after reconnecting.
+The sender copies the bytes and queues consecutive reliable fragments. A successful return means queued locally. To confirm installation, have the receiver reply after validating the level. [cw_net_on_large](api:cw_net_on_large) uses a separate handler for game types 32 through 255, even for a one-byte transfer. The callback receives the complete payload once and the data is valid only during the call. Each peer has at most one partial receive buffer per reliable channel. Disconnecting or replacing the handler discards the partial message. Resend after reconnecting.
 
 The reliable queue has 4,096 sequence slots per destination, including gaps awaiting earlier acknowledgements. A fragment carries up to 1,091 data bytes. If any selected queue lacks space, a reliable broadcast returns false before adding anything. Check the destination and size, keep polling and retry once space opens. Inspect `pending_reliable` (messages including fragments), `assembling_bytes` (contiguous bytes currently received) and `large_delivered` (completed callbacks) with `cw_net_get_peer_stats`.
+
+### Background transfers
+
+Choose [cw_net_send_bulk](api:cw_net_send_bulk) for a join snapshot, map or replay that can arrive independently of gameplay. Use `cw_net_send_large` when later reliable events must wait for the payload. Both APIs copy the data, accept 1 byte through 1 MiB and require a matching game handler. The handshake exposes `supports_transfers` for each peer. If any recipient lacks engine support, either transfer API returns false without queuing fragments. The flag cannot tell you whether a game registered a handler.
+
+```c
+/* Receiver, before polling. install_snapshot has the cw_net_msg_fn signature. */
+cw_net_on_bulk(session, 67, install_snapshot, game);
+
+/* Sender, after the handshake. */
+cw_net_peer_stats peer = cw_net_get_peer_stats(session, player);
+bool queued = peer.supports_transfers &&
+              cw_net_send_bulk(session, player, 67, encoded, size);
+```
+
+Background messages arrive in order relative to each other. A reliable game event can overtake them. Include a simulation tick in the snapshot so the receiver can reconcile newer events before installing it. [cw_net_on_bulk](api:cw_net_on_bulk) is independent of the normal and large handlers even for the same type. Replacing it discards partial background data for that type.
+
+Each peer gets an independent 4,096-slot background queue and a 256-fragment receive window. Track `pending_bulk`, `bulk_assembling_bytes` and `bulk_delivered` with `cw_net_get_peer_stats`. Gameplay gets first use of each flush. Background traffic uses up to four of the sixteen packets per peer and gets the last packet when both queues stay busy. The channels share the transport and its bandwidth.
+
+In the `unit-net` test with 18% simulated loss, a 1 MiB transfer and 120 one-byte gameplay messages, the first gameplay message arrived on tick 4 with background delivery and tick 303 with ordered delivery. The snapshot finished on ticks 353 and 303 respectively. These are virtual ticks for fixed seeds at 60 Hz. Run `node tests/websocket.mjs` with the native `unit_net` executable built to check delivery order on a local eight-client relay.
 
 Sessions do not forward traffic between peers. With UDP, every peer connects to every other peer it plays with; through a relay, every member of a room already has a link to every other member.
 
@@ -743,6 +763,6 @@ tests in `node tests/websocket.mjs` cover cell changes and disconnects.
 ## Known gaps
 
 - **Native WebSocket scope** is IPv4 and plain `ws://` for trusted test networks. Native `wss://` URLs are rejected. The sample relay does not authenticate players.
-- **One ordered channel per peer.** A large transfer can delay later reliable messages. There is no automatic resume across disconnects.
+- **Interrupted transfers** must restart after a disconnect. Neither reliable channel resumes partial data automatically.
 - **IPv4 only** on the UDP transport; no NAT traversal, encryption or authentication. Use a relay to reach peers behind NAT.
 - **Static ownership** assumes a stable host in slot 0 and the same scene paths on every peer. Host migration is up to the game.
