@@ -1036,7 +1036,7 @@ WGSL_DECL WGSL_LENS = S(
   });
 
 WGSL_DECL WGSL_VIEW = S(
-  struct U { u_inv_proj: mat4x4f, u_size: vec2f, u_view: i32, u_norm: f32, u_pz: vec4f, u_camera_world: mat4x4f };
+  struct U { u_inv_proj: mat4x4f, u_size: vec2f, u_view: i32, u_norm: f32, u_pz: vec4f, u_camera_world: mat4x4f, u_grid: vec4f, u_slice: vec2f };
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @group(0) @binding(2) var u_buf: texture_2d<f32>;
@@ -1071,6 +1071,17 @@ WGSL_DECL WGSL_VIEW = S(
     if (u.u_view == 4) { return vec4f(buf.xy * 20.0 + 0.5, 0.5, 1.0); }
     if (u.u_view == 7) { return vec4f(vec3f(buf.b), 1.0); }
     if (u.u_view == 8) { return vec4f(vec3f(buf.a), 1.0); }
+    if (u.u_view == 12) {
+      let depth = textureLoad(u_depth, q, 0).r;
+      if (u.u_grid.x < 1.0 || depth > 1e30) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+      let xy = vec2i(floor(uv * u.u_grid.xy));
+      let z = log(max(depth, 0.0001)) * u.u_slice.x + u.u_slice.y;
+      let cell = xy.x + i32(u.u_grid.x) * (xy.y + i32(u.u_grid.y) * i32(clamp(z, 0.0, u.u_grid.z-1.0)));
+      let w = i32(u.u_grid.w);
+      let b = textureLoad(u_buf, vec2i(cell % w, cell / w), 0).r;
+      let n = round(b * 255.0);
+      return vec4f(clamp(n/24.0,0.0,1.0), clamp(min(n/6.0,(48.0-n)/24.0),0.0,1.0), b, 1.0);
+    }
     if (u.u_view == 11) {
       let b = textureLoad(u_buf, vec2i(uv * vec2f(textureDimensions(u_buf))), 0).b;
       let n = round(b * 255.0);

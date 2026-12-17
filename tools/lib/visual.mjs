@@ -1,9 +1,14 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
 import { dirname, resolve } from 'node:path';
-import { coverage, subjectCapture } from './capture.mjs';
+import { coverage, lightCount, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
+
+const maps=[
+  ['maxOverdraw','overdraw','overdraw',254,coverage,'opaque overdraw'],
+  ['maxLightCount','lightCount','light_count',255,lightCount,'clustered light count']
+];
 
 function measure(image,box) {
   const {w,rgba}=image, [x,y,width,height]=box;
@@ -176,11 +181,11 @@ export function auditPlan(plan,base,load=readImage) {
     for(const region of regions) {
       const name=region?.name;
       let box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
-      const layers=region?.maxOverdraw;
-      if(layers!==undefined) {
-        check(capture?.overdraw,'Capture --views overdraw to check coverage','INVALID_CAPTURE',{frame,name});
-        check(Number.isSafeInteger(layers) && layers>=0 && layers<255,
-          'Expected maxOverdraw between 0 and 254','INVALID_REGION',{frame,name});
+      const checks=maps.filter(([key])=>region?.[key]!==undefined);
+      for(const [key,field,view,max] of checks) {
+        check(capture?.[field],'Capture --views '+view+' to check '+key,'INVALID_CAPTURE',{frame,name});
+        check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
+          'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
       let pixels;
       if(region?.node!==undefined || region?.minPixels!==undefined) {
@@ -209,13 +214,12 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || tiling || motion || layers!==undefined || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || tiling || motion || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(pixels) Object.assign(result,{node:region.node,pixels});
-      if(layers!==undefined) {
-        result.overdraw=coverage(capture.overdraw,box);
-        const {peak,hotspot}=result.overdraw;
-        if(peak>layers) issues.push({frame,name,issue:'opaque overdraw',observed:peak,limit:layers,hotspot});
+      for(const [key,field,,,summarize,issue] of checks) {
+        const {peak,hotspot}=result[field]=summarize(capture[field],box);
+        if(peak>region[key]) issues.push({frame,name,issue,observed:peak,limit:region[key],hotspot});
       }
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});

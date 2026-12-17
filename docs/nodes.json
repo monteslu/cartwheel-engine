@@ -1750,7 +1750,8 @@
       "METALNESS",
       "DIFFUSE",
       "OBJECT_ID",
-      "OVERDRAW"
+      "OVERDRAW",
+      "LIGHT_COUNT"
      ],
      "doc": "Show an intermediate buffer instead of the image (depth, view or world normals, AO, velocity, bloom, roughness, metalness, diffuse, object id)."
     }

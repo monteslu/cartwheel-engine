@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "app": "night_street",
+  "frames": 8,
+  "fields": ["cw.tick", "ns.tick"],
+  "assertions": [{"frame": 8, "field": "ns.tick", "equals": 8}]
+}

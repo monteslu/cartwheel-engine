@@ -977,6 +977,50 @@ A node selects its visible bounding rectangle, including other surfaces
 in that rectangle. For fixed rectangles alone, `--views overdraw` is
 enough. Use a single camera at native resolution.
 
+## Inspect clustered lighting
+
+`light_count` shows how many local lights the clustered shader would
+consider at the visible scene depth. Each pixel reads the list length
+from the current camera's lighting grid. This includes lights that the
+shader may later reject by range, cone or surface normal. It excludes
+forward lights and the sun. An unlit surface can still occupy a crowded
+cell. Use GPU timings to measure the actual shading cost.
+
+```sh
+ninja -C build/native night_street
+./cw capture tests/playtests/street.json --gpu both --post Street/Post --views light_count --at 3 --out out/street
+./cw probe out/street 976 493
+```
+
+Use one camera and clustered lighting. A missing grid fails the
+capture. The blue byte gives the candidate count, also available as
+`lightCount` in each backend's probe result. Zero can mean empty
+background or a cell with no lights. The capture manifest reports
+`lightCount.peak`, the first peak pixel in `hotspot`, and the sum and
+mean across the frame as `candidates` and `mean`. The accompanying
+`lighting` record describes the entire grid. Check `overflowed` and
+`overflow_dropped` before interpreting a low visible peak. A cell at
+its capacity discards additional references.
+
+Save this as `out/street-check.json` and run `./cw visual out/street-check.json`.
+The second frame checks the same view after the camera moves.
+
+```json
+{
+  "version": 1,
+  "frames": [
+    {"frame": 3, "capture": "street/frame-3", "backend": "webgpu"},
+    {"frame": 8, "capture": "street", "backend": "webgpu"}
+  ],
+  "regions": [{"name": "road", "box": [0, 0, 1920, 1080], "maxLightCount": 60}]
+}
+```
+
+Choose a `maxLightCount` between 0 and 255. A breach reports the
+observed peak and full-frame pixel coordinates. Include `object_id`
+in the capture to follow a node's bounding rectangle or `overdraw`
+to check geometry overlap in the same region.
+
 ## Check screenshot quality and motion
 
 Run `./cw visual shots.json` on aligned RGB or RGBA PNG captures from the

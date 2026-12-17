@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/lighting.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/math.h"
 #include "cartwheel/platform.h"
@@ -3364,7 +3365,27 @@ static void lens_exec(cw_pass_ctx *ctx, void *u) {
 /* ── debug views ────────────────────────────────────────────────────── */
 
 static unsigned view_prog;
+/* Mirror cluster_part.mjs froxelRecord. Pack the low byte of each
+ * record for the float sampler used by the diagnostic pass. */
+static unsigned light_counts(cw_pass_ctx *ctx, float grid[4], float slice[2]) {
+  cw_froxel_grid *g = cw_lighting_froxels(ctx->tree);
+  if (!g || ctx->view_count > 1) return 0;
+  int nx, ny, nz, cells;
+  cw_froxel_grid_dims(g, &nx, &ny, &nz, slice, slice+1);
+  const uint32_t *records = cw_froxel_records(g, &cells);
+  if (!records || cells <= 0) return 0;
+  const int width = 1024, height = (cells-1)/width+1;
+  uint8_t *bytes = cw_calloc((size_t)height, width, CW_MEM_RENDER);
+  for (int i = 0; i < cells; i++) bytes[i] = (uint8_t)records[i];
+  unsigned tex = cw_pass_texture_new(width, height, CW_RT_R8, bytes);
+  cw_free(bytes);
+  grid[0] = nx; grid[1] = ny; grid[2] = nz; grid[3] = width;
+  return tex;
+}
+
 static const char *VIEW_FS = S(
+  uniform vec4 u_grid;
+  uniform vec2 u_slice;
   uniform sampler2D u_depth;
   uniform sampler2D u_buf;
   uniform mat4 u_inv_proj;
@@ -3401,6 +3422,16 @@ static const char *VIEW_FS = S(
     else if (u_view == 4) o = vec4(texture(u_buf, v_uv).xy * 20.0 + 0.5, 0.5, 1.0);
     else if (u_view == 7) o = vec4(vec3(texture(u_buf, v_uv).b), 1.0);
     else if (u_view == 8) o = vec4(vec3(texture(u_buf, v_uv).a), 1.0);
+    else if (u_view == 12) {
+      if (u_grid.x < 1.0 || texelFetch(u_depth, q, 0).r >= 1.0) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+      ivec2 xy = ivec2(floor(v_uv * u_grid.xy));
+      float z = log(max(-vpos(q).z, 0.0001)) * u_slice.x + u_slice.y;
+      int cell = xy.x + int(u_grid.x) * (xy.y + int(u_grid.y) * int(clamp(z, 0.0, u_grid.z-1.0)));
+      int w = int(u_grid.w);
+      float b = texelFetch(u_buf, ivec2(cell % w, cell / w), 0).r;
+      float n = round(b * 255.0);
+      o = vec4(clamp(n/24.0,0.0,1.0), clamp(min(n/6.0,(48.0-n)/24.0),0.0,1.0), b, 1.0);
+    }
     else if (u_view == 11) {
       float b = texelFetch(u_buf, ivec2(v_uv * vec2(textureSize(u_buf, 0))), 0).b;
       float n = round(b * 255.0);
@@ -3423,7 +3454,14 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
   if (!view_prog) return;
   unsigned buf = 0;
   float norm = 1;
-  if (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_OVERDRAW) {
+  float grid[4] = {0}, slice[2] = {0};
+  if (v == CW_VIEW_LIGHT_COUNT) {
+    static bool registered;
+    static int32_t ready;
+    if (!registered) registered = true, cw_debug_i32("render.light_count_ready", &ready);
+    buf = light_counts(ctx, grid, slice);
+    ready = buf != 0;
+  } else if (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_OVERDRAW) {
     static bool registered;
     static int32_t ready;
     if (!registered) registered = true, cw_debug_i32("render.material_view_ready", &ready);
@@ -3453,9 +3491,14 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
   else t3_mat4_identity(&world);
   cw_pass_uniform_mat4(view_prog, "u_camera_world", &world);
   cw_pass_uniform2f(view_prog, "u_size", (float)ctx->width, (float)ctx->height);
+  if (v == CW_VIEW_LIGHT_COUNT) {
+    cw_pass_uniform4f(view_prog, "u_grid", grid[0], grid[1], grid[2], grid[3]);
+    cw_pass_uniform2f(view_prog, "u_slice", slice[0], slice[1]);
+  }
   cw_pass_uniform1i(view_prog, "u_view", (int)v);
   cw_pass_uniform1f(view_prog, "u_norm", norm);
   cw_pass_fullscreen();
+  if (v == CW_VIEW_LIGHT_COUNT) cw_pass_texture_free(buf);
 }
 
 /* ── the tree's 2D pass and its UI overlays (scene2d.h) ──────────────── */

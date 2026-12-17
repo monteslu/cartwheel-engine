@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- `cw capture --views light_count` maps clustered light candidates at scene depth on GL and WebGPU. Inspect a pixel with `cw probe`, check grid overflow in the manifest and set `maxLightCount` on a region in `cw visual`.
+
 ## v0.157.0 (2026-12-16)
 
 ### Added

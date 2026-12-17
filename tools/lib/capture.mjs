@@ -9,7 +9,7 @@ import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
 import { decodeImage } from './png.mjs';
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','overdraw'];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','overdraw','light_count'];
 function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -46,6 +46,11 @@ export function coverage(image,[x,y,width,height]=[0,0,image.w,image.h]) {
   return {fragments,covered,saturated,peak,hotspot,mean:fragments/(width*height)};
 }
 
+export function lightCount(image,box) {
+  const {fragments,covered,peak,hotspot,mean}=coverage(image,box);
+  return {candidates:fragments,covered,peak,hotspot,mean};
+}
+
 function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -67,13 +72,20 @@ function inspectView(base,backend,view,mode,post,frame) {
   const state=read(base+'.json');
   if (['roughness','metalness','diffuse','object_id','overdraw'].includes(view))
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
+  if(view==='light_count') check(state['render.light_count_ready']===1,
+    'Use one camera with an active clustered light grid','VIEW_FAILED',{key,frame});
   check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
     {key,frame,undrawn:state['cw.three.undrawn'],log:key+'.log'});
   check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
     state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
   const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
   const objects=view==='object_id'?visibility(image,index):undefined;
-  return {w:image.w,h:image.h,backend,view,objects,overdraw:view==='overdraw'?coverage(image):undefined,frames:frame,sha256:digest(bytes),
+  const lights=view==='light_count'?lightCount(image):undefined;
+  if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
+    'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
+  return {w:image.w,h:image.h,backend,view,objects,frames:frame,sha256:digest(bytes),
+    overdraw:view==='overdraw'?coverage(image):undefined,
+    lightCount:lights,lighting:lights?index:undefined,
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
@@ -108,7 +120,7 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
       const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
         '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
         '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
-        '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':''),'--end-out',base+'.passes.jsonl',
+        '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
         '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
       check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
       const selected=[];
@@ -154,10 +166,10 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
 export function subjectCapture(dir,backend,frame) {
   const manifest=read(join(dir,'capture.json'));
   const find=view=>manifest.images?.find(i=>i.backend===backend && i.view===view);
-  const color=find('color'), ids=find('object_id'), layers=find('overdraw');
+  const color=find('color'), ids=find('object_id'), layers=find('overdraw'), lights=find('light_count');
   check(['gl','webgpu'].includes(backend) && manifest.version===1 && manifest.frames===frame &&
-    color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers),
-    'Expected color with object ID or overdraw captures','INVALID_CAPTURE',{frame,backend});
+    color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers || lights),
+    'Expected color with an object ID, overdraw or light count capture','INVALID_CAPTURE',{frame,backend});
   const image=checkedImage(dir,color);
   function matching(entry) {
     check(entry.shot===backend+'-'+entry.view+'.png' && entry.frames===frame && entry.trace===color.trace,
@@ -173,7 +185,7 @@ export function subjectCapture(dir,backend,frame) {
     objects=visibility(mask,JSON.parse(lines.at(-1)));
     check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
   }
-  return {image,objects,overdraw:layers && matching(layers),...manifest.size};
+  return {image,objects,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // Approximate values from the displayed, quantized images. Keep the raw
@@ -201,6 +213,7 @@ export function probe(dir,x,y) {
       data.velocityAtLimit=rgb.slice(0,2).some(n=>n===0 || n===255);
     }
     if (view==='roughness' || view==='metalness') data[view]=rgb[0]/255;
+    if (view==='light_count') data.lightCount=rgb[2];
     if (view==='overdraw') data.overdraw=rgb[2];
     if (view==='object_id') {
       data.objectId=decodeId(...rgb);
