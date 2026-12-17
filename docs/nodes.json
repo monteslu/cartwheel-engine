@@ -12630,6 +12630,84 @@
    ]
   },
   {
+   "name": "FabricSurface3D",
+   "parent": "Node",
+   "doc": "Directional fabric and velvet on the parent's Physical materials.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "angle",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Fiber angle in radians from the U axis."
+    },
+    {
+     "name": "nap",
+     "type": "float",
+     "default": "0.8",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Directional pile strength from zero to one."
+    },
+    {
+     "name": "fuzz",
+     "type": "color",
+     "default": "color(1, 1, 1, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear sheen tint."
+    },
+    {
+     "name": "softness",
+     "type": "float",
+     "default": "0.65",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Sheen roughness multiplier."
+    },
+    {
+     "name": "stretch",
+     "type": "float",
+     "default": "0.7",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Anisotropic strength multiplier."
+    },
+    {
+     "name": "flow",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Influence of the fibers map from zero to one."
+    },
+    {
+     "name": "fibers",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RG direction, B stretch and A pile mask."
+    }
+   ]
+  },
+  {
    "name": "Trigger",
    "parent": "Node",
    "doc": "A data-driven rule: when `source` emits `signal`, do `action` on `target` (cartwheel/triggers.h).",

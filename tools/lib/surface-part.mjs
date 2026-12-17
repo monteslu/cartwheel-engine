@@ -12,6 +12,7 @@
 //            color      vec3 or vec4 (alpha is the opacity)      -> material.colorNode
 //            normal     the shading normal, view space           -> material.normalNode
 //            roughness, metalness   float                        -> roughnessNode, metalnessNode
+//            sheen, sheenRoughness, anisotropy   Physical only: vec3, float and tangent-space vec2
 //            emissive   vec3                                     -> emissiveNode
 //            ao         float                                    -> aoNode
 //            opacity    float                                    -> opacityNode
@@ -35,7 +36,8 @@
 // from the engine. Parameters reach the program as uniforms and textures named ext.<name>_<param>, which
 // src/render/surface.c fills for each draw from the values C set (cw_surface_set...).
 const LIT = new Set(['standard', 'physical', 'lambert', 'phong', 'toon']);
-const OUTPUTS = new Set(['color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
+const PHYSICAL = ['sheen', 'sheenRoughness', 'anisotropy'];
+const OUTPUTS = new Set([...PHYSICAL, 'color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
 const WIDTH = { float: 1, vec2: 2, vec3: 3, vec4: 4, color: 4, mat4: 16 };
 
 /** the declared parameter as { type, count }, { texture } or { texture, volume } (throws on anything else) */
@@ -147,6 +149,7 @@ export function surfaceApply(mod) {
       if (out.normal) mat.normalNode = out.normal;
       if (out.roughness && 'roughness' in mat) mat.roughnessNode = out.roughness;
       if (out.metalness && 'metalness' in mat) mat.metalnessNode = out.metalness;
+      if (kind === 'physical') for (const key of PHYSICAL) if (out[key]) mat[key + 'Node'] = out[key];
       if (out.emissive) mat.emissiveNode = out.emissive;
       if (out.ao) mat.aoNode = out.ao;
       if (out.opacity) mat.opacityNode = out.opacity;

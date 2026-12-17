@@ -6,6 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [FabricSurface3D](docs/guides/rendering-3d.md#brush-fabric-and-velvet) and the reserved `cwfiber` surface. Custom Physical surfaces can return sheen, sheen roughness and anisotropy nodes.
 - Added [thickness-dependent subsurface scattering](docs/guides/rendering-3d.md#control-subsurface-scattering-by-thickness) to Standard and Physical materials. Set `thickness_mm` and `radius_mm` in C or glTF. The character sample uses the new `skinsss` part, which is now reserved.
 - Added optional [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) on layered meshes. Mask alpha controls height with depth in metres, adjustable ray steps and distance fading.
 

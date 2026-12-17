@@ -104,6 +104,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
+[Brush fabric and velvet](docs/guides/rendering-3d.md#brush-fabric-and-velvet) with directional pile, sheen and painted fiber flow.
+
 [Control subsurface scattering](docs/guides/rendering-3d.md#control-subsurface-scattering-by-thickness) with material thickness and RGB scatter distances from C or glTF.
 
 [Blend material layers](docs/guides/rendering-3d.md#blend-material-layers) with `LayeredSurface3D`. Paint a second finish over a mesh and add fine normal detail under the same mask. Its alpha channel supplies [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) for recessed details.

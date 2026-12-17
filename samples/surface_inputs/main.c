@@ -92,7 +92,32 @@ static void build(void) {
   const char *layer = cw_test_env("SI_LAYER");
   t3_material *m;
   const char *thickness = cw_test_env("SI_THICKNESS");
-  if (thickness) {
+  const char *fiber = cw_test_env("SI_FIBER");
+  if (fiber) {
+    t3_light *sun = t3_directional_light_new(0xffffff, 3);
+    t3_object_set_position(sun, -4, 5, 2);
+    t3_object_add(cw_node3d_object(node("World")), sun);
+    t3_release(sun);
+    int mode = atoi(fiber);
+    m = t3_mesh_physical_material_new(0x9c1e32);
+    m->roughness = 0.48f;
+    if (mode == 3) {
+      m->sheen = 1;
+      m->sheen_color = (t3_color){ 1, 1, 1 };
+      m->sheen_roughness = 1;
+      m->anisotropy = 1;
+    }
+    cw_surface_apply(m, "cwfiber");
+    cw_surface_set_float(m, "cwfiber", "nap", 1);
+    cw_surface_set_float(m, "cwfiber", "angle", mode == 1 ? 3.14159265f : 0);
+    if (mode == 2) {
+      static const uint8_t directions[] = { 255,128,255,255, 0,128,255,255 };
+      t3_texture *map = t3_data_texture_new(2, 1, directions);
+      cw_surface_set_texture(m, "cwfiber", "fibers", map);
+      cw_surface_set_float(m, "cwfiber", "flow", 1);
+      t3_release(map);
+    }
+  } else if (thickness) {
     t3_light *back = t3_directional_light_new(0xffffff, 4);
     t3_object_set_position(back, -1, -4, -6);
     t3_object_add(cw_node3d_object(node("World")), back);

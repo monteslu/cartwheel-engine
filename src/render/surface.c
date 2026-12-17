@@ -248,8 +248,8 @@ static bool register_surface(const cw_surface_desc *d, bool builtin) {
 
 bool cw_surface_register(const cw_surface_desc *d) { return register_surface(d, false); }
 
-void cw__register_layered_surface(void);
-void cw__register_layered_surface(void) {
+void cw__register_builtin_surfaces(void);
+void cw__register_builtin_surfaces(void) {
   static const cw_surface_param params[] = {
     { "amount", CW_SURFACE_FLOAT }, { "tint", CW_SURFACE_COLOR, .value = { 1, 1, 1, 1 } },
     { "rough", CW_SURFACE_FLOAT, .value = { 0.6f } }, { "metal", CW_SURFACE_FLOAT },
@@ -261,6 +261,13 @@ void cw__register_layered_surface(void) {
   };
   register_surface(&(cw_surface_desc){ .name = "cwlayers", .params = params,
     .param_count = sizeof params / sizeof params[0], .node_type = "LayeredSurface3D" }, true);
+  static const cw_surface_param fiber[] = {
+    { "angle", CW_SURFACE_FLOAT }, { "nap", CW_SURFACE_FLOAT, .value = { 0.8f } },
+    { "fuzz", CW_SURFACE_COLOR, .value = { 1, 1, 1, 1 } }, { "softness", CW_SURFACE_FLOAT, .value = { 0.65f } },
+    { "stretch", CW_SURFACE_FLOAT, .value = { 0.7f } }, { "flow", CW_SURFACE_FLOAT }, { "fibers", CW_SURFACE_TEXTURE }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwfiber", .params = fiber,
+    .param_count = sizeof fiber / sizeof fiber[0], .node_type = "FabricSurface3D" }, true);
 }
 
 bool cw_surface_known(const char *name) { return find_surface(name) != NULL; }
@@ -276,6 +283,10 @@ bool cw_surface_apply(t3_material *m, const char *name) {
   if (m->type != T3_MESH_STANDARD_MATERIAL && m->type != T3_MESH_PHYSICAL_MATERIAL && m->type != T3_MESH_LAMBERT_MATERIAL &&
       m->type != T3_MESH_PHONG_MATERIAL) {
     complain(s, "cw_surface_apply: surface %s: material '%s' is not a Standard, Physical, Lambert or Phong material", name, m->name);
+    return false;
+  }
+  if (!strcmp(name, "cwfiber") && m->type != T3_MESH_PHYSICAL_MATERIAL) {
+    complain(s, "cw_surface_apply: surface %s needs a Physical material on '%s'", name, m->name);
     return false;
   }
   if (find_rec(s, m) >= 0) return true;
@@ -632,6 +643,14 @@ static void node_type_make(surface *s, const char *type_name) {
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Blends a masked coat and tangent detail normals over the parent meshes' materials.");
+  } else if (!strcmp(s->name, "cwfiber")) {
+    static const char *const descriptions[] = {
+      "Fiber angle in radians from the U axis.", "Directional pile strength from zero to one.",
+      "Linear sheen tint.", "Sheen roughness multiplier.", "Anisotropic strength multiplier.",
+      "Influence of the fibers map from zero to one.", "Linear RG direction, B stretch and A pile mask."
+    };
+    for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
+    snprintf(doc, sizeof doc, "Directional fabric and velvet on the parent's Physical materials.");
   } else snprintf(doc, sizeof doc, "The game's '%s' surface on its parent's meshes (cartwheel/surface.h); the properties are its parameters.", s->name);
   *t = (cw_node_type){ .name = cw_intern(type_name), .parent = "Node", .data_size = sizeof(snode) + (size_t)s->np * 16, .props = props,
                        .doc = cw_intern(doc), .init = snode_init, .destroy = snode_destroy, .exit_tree = snode_exit,

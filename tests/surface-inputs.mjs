@@ -88,6 +88,18 @@ function scatter(host, gpu) {
     `${host} ${gpu} backlit thickness: thin ${thin}, mid ${mid}, thick ${thick}, equal radii ${neutral}`);
 }
 
+function fabric(host, gpu) {
+  const shots = [0, 1, 2, 3].map(i => run(host, gpu, 'fabric' + i, { SI_FIBER: String(i), SI_CAMERA_X: '4' }));
+  const bad = shots.find(r => r.err || r.st['si.skipped'] || r.st['cw.gpu.errors'] || !r.st['si.draws']);
+  if (bad) { say(false, `${host} ${gpu} fabric draw failed: ${bad.err || 'check state'}`); return; }
+  const [forward, reverse, brushed, physical] = shots.map(r => r.img);
+  const change = diffImages(forward, reverse).gt16;
+  const a = diffImages(forward, brushed).gt16, b = diffImages(reverse, brushed).gt16;
+  const native = diffImages(forward, physical).gt16;
+  say(change > 0.02 && a > 0.005 && b > 0.005 && a < change && b < change && native < 0.001,
+    `${host} ${gpu} fabric: reverse ${change}, brushed ${a} / ${b}, physical ${native}`);
+}
+
 for (const host of hosts) {
   const pics = {};
   for (const gpu of gpus) {
@@ -96,6 +108,7 @@ for (const host of hosts) {
     const c = colours(r);
     say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
     pics[gpu] = r.img;
+    fabric(host, gpu);
     scatter(host, gpu);
     relief(host, gpu);
     const layers = [0, 1, 2, 3].map(i => run(host, gpu, 'layer' + i, { SI_LAYER: String(i) }));

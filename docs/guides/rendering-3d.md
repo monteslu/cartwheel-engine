@@ -1407,6 +1407,35 @@ t3_material *m = cw_toon_material(src, 4);    /* one material; yours to release 
 A toon material keeps the surface's colour and colour map, emissive colour, map and intensity (a glow that ignores the light: fuses, eyes, signs), normal map, ambient occlusion, light map, alpha map and cutout, vertex colours, transparency and sides. It has no roughness, metalness, reflections or highlights. Every light lights it, with shadows: ambient and hemisphere light, three.c's lights, the clustered omni and spot lights and the cascaded sun. Each light is banded on its own, so two lights give two sets of bands, and a lamp's falloff with distance stays smooth inside a band. For a ramp of your own (uneven steps), set `gradient_map` on the material: a DataTexture with both filters nearest, as three.js asks; its red channel scales the light.
 
 It is cheaper than the physically based materials (no highlight, no environment lookup; one texture read per light). The plain lighting model of the Very Low preset, rim lights and skin shading are for the physically based materials and leave a toon one as it is. `samples/toon_shading` shows banded spheres, an emissive cylinder and two toon trees from one glTF beside their physically based twins; its gate is `toon-shading`.
+### Brush fabric and velvet
+
+Use a Physical material with UVs. A `MeshInstance3D` with nonzero `sheen` selects Physical.
+The `FabricSurface3D` child changes the diffuse colour and sheen as the viewer moves with or against
+the pile, and aligns the stretched highlight with the fibers.
+
+```ini
+[node name="Cushion" parent="." type="MeshInstance3D"]
+color = color(0.32, 0.016, 0.03, 1)
+roughness = 0.65
+sheen = 1
+sheen_color = color(0.95, 0.38, 0.30, 1)
+sheen_roughness = 0.7
+
+[node name="Velvet" parent="Cushion" type="FabricSurface3D"]
+angle = 0.6
+nap = 0.9
+stretch = 0.55
+```
+
+Rotate `angle` in radians from the U axis. `nap` sets the directional pile effect.
+`fuzz` tints sheen, `softness` scales sheen roughness and `stretch` scales anisotropy.
+Where the underlying Physical material has no sheen or anisotropy, the node supplies those values directly.
+
+For locally brushed areas, assign a linear `fibers` texture and set `flow = 1`. Encode a unit direction
+in red and green (0 to 1 maps to -1 to 1), stretch in blue and pile strength in alpha.
+With no texture, leave `flow` at zero. In C apply `cwfiber` to a Physical material after scene registration.
+Compare `SI_FIBER=0`, 1 and 2 in `surface_inputs` for forward, reversed and painted directions.
+
 ### Blend material layers
 
 Add a `LayeredSurface3D` child to a mesh with a Standard or Physical material and UVs.
@@ -1491,6 +1520,8 @@ export function surface({ TSL, p, base, caster }) {
 |---|---|---|
 | `color` | the albedo, vec3 or vec4 (alpha is the opacity) | `colorNode` |
 | `normal` | the shading normal, view space | `normalNode` |
+| `sheen`, `sheenRoughness` | Physical sheen RGB and roughness | `sheenNode`, `sheenRoughnessNode` |
+| `anisotropy` | Physical tangent-space direction times strength, vec2 | `anisotropyNode` |
 | `roughness`, `metalness` | float | `roughnessNode`, `metalnessNode` |
 | `emissive` | light the surface gives off, vec3 (above 1 blooms) | `emissiveNode` |
 | `ao` | ambient occlusion, float | `aoNode` |
