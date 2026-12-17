@@ -119,7 +119,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - 3D audio with HRTF and reverb zones; MPEG-1 video cutscenes.
 - Noise on the CPU and GPU, background jobs and streamed, compressed
   resources.
-- [Orbital Dispatch](docs/guides/networking.md#orbital-dispatch) demonstrates host-controlled ownership, RPCs and scene replication over a simulated lossy link. Run `./cw test tests/playtests/dispatch.json` after building `net_dispatch`.
+- [Orbital Dispatch](docs/guides/networking.md#orbital-dispatch) demonstrates host-controlled ownership, RPCs and scene replication over a simulated lossy link. Run `./cw test tests/playtests/dispatch.json` after building `net_dispatch`. The replay uses `equalsField` to bound position differences in flight and require exact agreement at home.
 - [Rollback networking](docs/guides/networking.md) with 2D and 3D rigid body snapshots, [ticket-based match recovery after a dropped connection](docs/guides/networking.md#reconnect-a-rollback-player), native and wasmcart players in one WebSocket room, [matchmaking and ready checks](docs/guides/networking.md#matchmaking-and-ready-checks), transferable ownership of spawned nodes, [server-authoritative gameplay](docs/guides/networking.md#server-authoritative-worlds), spatial filtering, [grouped updates](docs/guides/networking.md#group-spatial-updates), snapshot deltas, reconnects and [read-only spectators](docs/guides/networking.md#watch-a-spatial-world) for large multiplayer worlds, localization and accessibility, a profiler with
   Perfetto traces, graphics presets with an Auto mode that holds a budget,
   and a game shell (title, player join, settings, pause).

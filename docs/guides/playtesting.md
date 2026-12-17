@@ -400,7 +400,7 @@ its output. Keep credentials out of plans.
 | limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
 | progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
-| assertions | Check field at frame and optionally through an inclusive end frame. Use one of equals, differs, atLeast or atMost. Assertion fields are traced automatically. |
+| assertions | Check field at frame and optionally through an inclusive end frame. Use one of `equals`, `differs`, `atLeast`, `atMost` or `equalsField`. Assertion fields are traced automatically. |
 
 `build` only compiles. `run` uses an existing build. `test` does both.
 `replay RUN` checks the executable digest and compares the whole trace.
@@ -409,6 +409,28 @@ divergence. To check a repair against an existing failure, use `retest`.
 If the intended behavior itself changed, run `test` on the updated plan.
 These runs start with isolated save files. Keep external assets and game
 settings fixed when comparing builds. The trace covers only selected fields.
+
+### Compare two fields in a replay
+
+A courier pilot sees movement before the host receives an update. The
+[Orbital Dispatch plan](repo:tests/playtests/dispatch.json) allows a gap
+of up to 50 units during the run. Once the courier is home, the positions
+must match exactly on every frame from 560 through 600.
+
+```json
+[
+  {"frame":1,"through":600,"field":"host.x","equalsField":"pilot.x","tolerance":50},
+  {"frame":560,"through":600,"field":"host.x","equalsField":"pilot.x"}
+]
+```
+
+Put these entries in `assertions`. Both fields are traced automatically.
+They must have different names and belong to the same simulation.
+Without `tolerance`, values must match exactly. With it, both values must
+be numbers and their absolute difference cannot exceed the nonnegative
+threshold. The first mismatch reports `field` and `actual` alongside
+`expectedField` and `expected`. Set the first tolerance to zero to see
+the pilot pull ahead at frame 65 in the bundled replay.
 
 ### Retest a repair
 

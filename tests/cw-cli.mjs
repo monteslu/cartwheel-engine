@@ -27,6 +27,7 @@ function save(file,value) {
   return path;
 }
 assert(run(true,'capabilities').commands.branch);
+assert(run(true,'capabilities').predicates.includes('equalsField'));
 // A cached non-host digest must never bypass the CPU-only executable check.
 const stale=join(root,'stale');
 writeFileSync(stale,'old build');
@@ -228,6 +229,16 @@ const repaired=run(true,'branch',bad.dir,'167',save('fix.json',[{frame:168,butto
 assert.equal(repaired.last.state['player.jumps'],1);
 assert.equal(run(false,'branch',bad.dir,'169','fix.json').code,'INVALID_PLAN');
 const plan={version:1,app:'platformer3d',frames:10,assertions:[{frame:1,through:10,field:'cw.tick',atMost:4}]};
+const pair={frame:1,through:10,field:'cw.tick',equalsField:'player.jumps'};
+const pairPlan=extra=>save('pair.json',{...plan,assertions:[{...pair,...extra}]});
+assert.deepEqual(run(false,'run',pairPlan({tolerance:4})).failure,
+  {field:'cw.tick',frame:5,tick:5,op:'equalsField',expectedField:'player.jumps',expected:0,actual:5,tolerance:4});
+assert.equal(run(false,'run',pairPlan({})).failure.frame,1);
+assert.equal(run(true,'run',pairPlan({tolerance:10})).last.state['player.jumps'],0);
+assert.equal(run(false,'run',pairPlan({equalsField:'missing.field'})).code,'MISSING_FIELD');
+for(const invalid of [{equalsField:'cw.tick'},{equalsField:''},{equalsField:0},{equals:1},
+  {tolerance:-1},{tolerance:null},{tolerance:'4'},{equalsField:undefined,equals:0,tolerance:1}])
+  assert.equal(run(false,'run',pairPlan(invalid)).code,'INVALID_PLAN');
 save('cw.json',plan);
 assert.equal(run(false,'run').failure.frame,5);
 assert.equal(run(false,'run',save('invalid.json',{...plan,assertion:[]})).code,'INVALID_PLAN');

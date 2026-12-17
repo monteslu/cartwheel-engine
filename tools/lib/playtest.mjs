@@ -30,6 +30,8 @@ const operators = {
   atMost: (a,b) => Number.isFinite(a) && a <= b
 };
 export const predicates = Object.keys(operators);
+// Balance win/finish predicates only accept literal targets.
+export const assertionOps = [...predicates,'equalsField'];
 export function loadPlan(file) {
   return parsePlan(read(file),dirname(resolve(file)));
 }
@@ -78,14 +80,20 @@ export function parsePlan(p,base) {
   check(Array.isArray(p.fields) && Array.isArray(p.assertions),'Expected arrays of fields and assertions');
   for (const a of p.assertions) {
     check(object(a) && typeof a.field === 'string', 'Expected assertion field');
-    const ops = predicates.filter(k => Object.hasOwn(a,k));
-    check(ops.length === 1 && Object.keys(a).every(k => ['field','frame','through',ops[0]].includes(k)),
-      'Use one of '+predicates.join(', ')+' per assertion');
+    const ops = assertionOps.filter(k => Object.hasOwn(a,k));
+    check(ops.length === 1 && Object.keys(a).every(k => ['field','frame','through',ops[0]].includes(k) ||
+      (ops[0]==='equalsField' && k==='tolerance')),
+      'Use one of '+assertionOps.join(', ')+' per assertion');
+    if (ops[0]==='equalsField') {
+      check(typeof a.equalsField==='string' && a.equalsField!==a.field,'Expected a different field to compare');
+      if (Object.hasOwn(a,'tolerance')) check(Number.isFinite(a.tolerance) && a.tolerance>=0,'Expected a nonnegative tolerance');
+    }
     if (ops[0].startsWith('at')) check(Number.isFinite(a[ops[0]]), 'Numeric threshold required');
     check(positive(a.frame) && (a.through === undefined || positive(a.through)) &&
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
-  p.fields = [...new Set([...p.fields, ...p.assertions.map(a => a.field), ...limitFields(p.limits), ...progressFields(p.progress)])];
+  const assertionFields = p.assertions.flatMap(a => Object.hasOwn(a,'equalsField') ? [a.field,a.equalsField] : [a.field]);
+  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress)])];
   check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -127,7 +135,16 @@ export function executable(p) {
 export function failureAt(row,assertions) {
   for (const a of assertions) {
     if (row.frame < a.frame || row.frame > (a.through ?? a.frame)) continue;
-    const op = predicates.find(k=>Object.hasOwn(a,k)), actual = row.state[a.field];
+    const actual = row.state[a.field];
+    if (Object.hasOwn(a,'equalsField')) {
+      const expected = row.state[a.equalsField];
+      const matches = a.tolerance === undefined ? isDeepStrictEqual(actual,expected) :
+        Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual-expected)<=a.tolerance;
+      if (!matches) return {frame:row.frame,tick:row.tick,field:a.field,op:'equalsField',
+        expectedField:a.equalsField,expected,actual,...(a.tolerance===undefined?{}:{tolerance:a.tolerance})};
+      continue;
+    }
+    const op = predicates.find(k=>Object.hasOwn(a,k));
     if (!operators[op](actual,a[op])) return {frame:row.frame,tick:row.tick,field:a.field,op,expected:a[op],actual};
   }
 }

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- Playtest assertions can compare two fields at the same frame with `equalsField`. An optional numeric `tolerance` allows small differences. Failures include both field names and values.
+- Orbital Dispatch checks the position gap throughout each flight and requires the two peers to agree on position, cargo and ownership for the final 41 frames.
+
 ## v0.160.0 (2026-12-16)
 
 ### Added

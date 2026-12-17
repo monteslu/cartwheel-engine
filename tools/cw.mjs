@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, inspect, loadPlan, openRun, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
@@ -70,7 +70,7 @@ async function main() {
   check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const capabilities={
-      commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
+      commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},

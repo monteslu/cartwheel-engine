@@ -183,7 +183,9 @@ ninja -C build/native net_dispatch
 
 At frame 360 the pilot owns the second flight and both cargo counts are
 one. At frame 600 the station owns the courier and each peer has two
-parcels. Inspect `host.x` and `pilot.x` for the effect of latency. The
+parcels. The [paired assertions](playtesting.md#compare-two-fields-in-a-replay)
+allow a 50-unit gap between `host.x` and `pilot.x` in flight. Frames
+560 through 600 require identical position, owner and cargo. The
 `dispatch.dropped` and `dispatch.retries` counters distinguish packet
 loss from reliable retransmission. See the
 [sample instructions](repo:samples/net_dispatch/README.md) for controls.
