@@ -302,6 +302,16 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_NO_CEILING");
     if (e) cw_node_free(node("Room/Ceiling"));
+    e = cw_test_env("GI_CONTACT");
+    if (e) {
+      cw_node post = node("Room/Post");
+      const char *path = cw_test_env("GI_CONTACT_PATH");
+      cw_node_set(post, "contact_light", cw_val_string(path ? path : "../Sun"));
+      cw_node_set(post, "contact_length", cw_val_float((float)atof(e)));
+      cw_node_set(post, "contact_strength", cw_val_float(0.85f));
+      cw_node_set(post, "contact_thickness", cw_val_float(0.18f));
+      cw_node_set(post, "contact_steps", cw_val_int(24));
+    }
     e = cw_test_env("GI_BLOCKER_HEIGHT");
     if (e) {
       /* Slide a thin plate up the 45 degree sun ray. Its footprint on the

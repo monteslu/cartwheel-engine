@@ -4,8 +4,9 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.171.0 (2026-12-17)
 
+- [Screen-space contact shadows](docs/guides/rendering-3d.md#screen-space-contact-shadows) trace short rays toward a selected directional light on OpenGL and WebGPU. Set `contact_light` on PostProcess to enable the pass. It clips rays to each split-screen view.
 - [Contact-hardening sun shadows](docs/guides/rendering-3d.md#contact-hardening-sun-shadows) on OpenGL and WebGPU. Set `shadow_light_slope` on a cascaded DirectionalLight3D to soften shadows with distance from the caster. The default keeps fixed PCF. Regenerate project program tables that use `src/render/extensions` when upgrading.
 
 ## v0.170.0 (2026-12-17)

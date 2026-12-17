@@ -735,6 +735,137 @@ static void velocity_exec(cw_pass_ctx *ctx, void *u) {
   ctx->velocity = v;
 }
 
+/* Short directional rays in view space. Compare against the front surface
+ * only within a finite thickness, fading hits near the end of the ray. */
+static unsigned contact_prog;
+static const char *CONTACT_FS = S(
+  uniform sampler2D u_src, u_depth;
+  uniform mat4 u_proj, u_inv_proj;
+  uniform vec4 u_rect, u_ray, u_params;
+  out vec4 o;
+  vec3 position_at(ivec2 p) {
+    float z = texelFetch(u_depth, p + ivec2(u_rect.xy), 0).r;
+    vec2 uv = (vec2(p) + 0.5) / u_rect.zw;
+    vec4 v = u_inv_proj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+    return v.xyz / v.w;
+  }
+  void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    o = texelFetch(u_src, pixel, 0);
+    if (texelFetch(u_depth, pixel, 0).r >= 1.0) return;
+    ivec2 p = pixel - ivec2(u_rect.xy);
+    vec3 start = position_at(p);
+    /* Choose the more continuous neighbour on each axis. Reject back faces
+     * and account for the depth slope within a sample's half pixel. */
+    ivec2 hi = ivec2(u_rect.zw) - 1;
+    vec3 dx = position_at(min(p + ivec2(1, 0), hi)) - start;
+    vec3 dy = position_at(min(p + ivec2(0, 1), hi)) - start;
+    vec3 dl = start - position_at(max(p - ivec2(1, 0), ivec2(0)));
+    vec3 db = start - position_at(max(p - ivec2(0, 1), ivec2(0)));
+    if (p.x == hi.x || (p.x > 0 && abs(dl.z) < abs(dx.z))) dx = dl;
+    if (p.y == hi.y || (p.y > 0 && abs(db.z) < abs(dy.z))) dy = db;
+    if (dot(cross(dx, dy), u_ray.xyz) <= 0.0) return;
+    float bias = max(0.0005, -start.z * 0.0002) + 0.5 * (abs(dx.z) + abs(dy.z));
+    float occlusion = 0.0;
+    for (int i = 0; i < int(u_params.z); ++i) {
+      float t = (float(i) + 0.5) / u_params.z;
+      vec3 v = start + u_ray.xyz * (t * u_ray.w);
+      vec4 clip = u_proj * vec4(v, 1.0);
+      if (clip.w <= 0.0 || abs(clip.z) > clip.w) break;
+      vec2 q = (clip.xy / clip.w * 0.5 + 0.5) * u_rect.zw;
+      if (any(lessThan(q, vec2(0))) || any(greaterThanEqual(q, u_rect.zw))) break;
+      if (all(equal(ivec2(q), p))) continue;
+      float gap = position_at(ivec2(q)).z - v.z;
+      if (gap > bias && gap < u_params.x) {
+        float hit = (1.0 - smoothstep(0.65, 1.0, t)) * (1.0 - smoothstep(0.75, 1.0, gap / u_params.x));
+        occlusion = max(occlusion, hit);
+        if (occlusion >= 1.0) break;
+      }
+    }
+    o.rgb *= 1.0 - u_params.y * occlusion;
+  });
+static const char *CONTACT_WGSL = S(
+  struct U { u_proj: mat4x4f, u_inv_proj: mat4x4f, u_rect: vec4f, u_ray: vec4f, u_params: vec4f, u_pz: vec4f };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_src: texture_2d<f32>;
+  @group(0) @binding(2) var u_depth: texture_2d<f32>;
+  fn position_at(p: vec2i) -> vec3f {
+    let z = win_depth(textureLoad(u_depth, p + vec2i(u.u_rect.xy), 0).r, u.u_pz);
+    let uv = (vec2f(p) + 0.5) / u.u_rect.zw;
+    let h = u.u_inv_proj * vec4f(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+    return h.xyz / h.w;
+  }
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
+    let pixel = vec2i(cw_frag_coord(pos));
+    let src = textureLoad(u_src, pixel, 0);
+    let z = win_depth(textureLoad(u_depth, pixel, 0).r, u.u_pz);
+    if (z >= 1.0) { return src; }
+    let p = pixel - vec2i(u.u_rect.xy);
+    let origin = position_at(p);
+    let hi = vec2i(u.u_rect.zw) - 1;
+    var dx = position_at(min(p + vec2i(1, 0), hi)) - origin;
+    var dy = position_at(min(p + vec2i(0, 1), hi)) - origin;
+    let dl = origin - position_at(max(p - vec2i(1, 0), vec2i(0)));
+    let db = origin - position_at(max(p - vec2i(0, 1), vec2i(0)));
+    if (p.x == hi.x || (p.x > 0 && abs(dl.z) < abs(dx.z))) { dx = dl; }
+    if (p.y == hi.y || (p.y > 0 && abs(db.z) < abs(dy.z))) { dy = db; }
+    if (dot(cross(dx, dy), u.u_ray.xyz) <= 0.0) { return src; }
+    let bias = max(0.0005, -origin.z * 0.0002) + 0.5 * (abs(dx.z) + abs(dy.z));
+    var occlusion = 0.0;
+    for (var i = 0; i < i32(u.u_params.z); i++) {
+      let t = (f32(i) + 0.5) / u.u_params.z;
+      let v = origin + u.u_ray.xyz * (t * u.u_ray.w);
+      let clip = u.u_proj * vec4f(v, 1.0);
+      if (clip.w <= 0.0 || abs(clip.z) > clip.w) { break; }
+      let q = (clip.xy / clip.w * 0.5 + 0.5) * u.u_rect.zw;
+      if (any(q < vec2f(0)) || any(q >= u.u_rect.zw)) { break; }
+      if (all(vec2i(q) == p)) { continue; }
+      let gap = -textureLoad(u_depth, vec2i(q) + vec2i(u.u_rect.xy), 0).r - v.z;
+      if (gap > bias && gap < u.u_params.x) {
+        let hit = (1.0 - smoothstep(0.65, 1.0, t)) * (1.0 - smoothstep(0.75, 1.0, gap / u.u_params.x));
+        occlusion = max(occlusion, hit);
+        if (occlusion >= 1.0) { break; }
+      }
+    }
+    return vec4f(src.rgb * (1.0 - u.u_params.y * occlusion), src.a);
+  });
+
+static bool contact_active(const cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  const cw_post_settings *s = ctx->settings;
+  cw_node n = s->contact_light;
+  if (!n.id || !ctx->camera || s->contact_length <= 0 || s->contact_strength <= 0 || s->contact_thickness <= 0 ||
+      cw_node_tree(n) != ctx->tree || !cw_node_is(n, "DirectionalLight3D") || !cw_node_visible_in_tree(n)) return false;
+  const t3_light *sun = (const t3_light *)cw_node3d_object(n);
+  return sun && sun->base.type == T3_DIRECTIONAL_LIGHT && sun->target && sun->intensity > 0;
+}
+
+static void contact_exec(cw_pass_ctx *ctx, void *user) {
+  (void)user;
+  if (!contact_prog) contact_prog = prog_of("contact_shadows", CONTACT_FS, NULL, NULL, WGSL_COMMON, CONTACT_WGSL, NULL);
+  if (!contact_prog) return;
+  const cw_post_settings *s = ctx->settings;
+  const t3_light *sun = (const t3_light *)cw_node3d_object(s->contact_light);
+  t3_vec3 d = t3_vec3_sub(t3_mat4_get_position(&sun->base.matrix_world), t3_mat4_get_position(&sun->target->matrix_world));
+  d = t3_vec3_normalize(t3_vec3_transform_direction(d, &ctx->view));
+  int full[4] = { 0, 0, ctx->width, ctx->height };
+  const int *r = ctx->view_count > 0 ? ctx->view_rect : full;
+  unsigned pr = contact_prog;
+  cw_pass_bind_target(ctx, ctx->dst);
+  cw_pass_use(pr);
+  cw_pass_bind_texture(0, ctx->src->tex);
+  cw_pass_bind_texture(1, ctx->depth_tex);
+  cw_pass_uniform1i(pr, "u_src", 0);
+  cw_pass_uniform1i(pr, "u_depth", 1);
+  set_pz(pr, ctx);
+  cw_pass_uniform_mat4(pr, "u_proj", &ctx->camera->projection_matrix);
+  cw_pass_uniform_mat4(pr, "u_inv_proj", ctx->view_count > 0 ? &ctx->inv_proj : &ctx->pipeline->inv_proj_jittered);
+  cw_pass_uniform4f(pr, "u_rect", (float)r[0], (float)r[1], (float)r[2], (float)r[3]);
+  cw_pass_uniform4f(pr, "u_ray", d.x, d.y, d.z, s->contact_length);
+  cw_pass_uniform4f(pr, "u_params", s->contact_thickness, CW_CLAMP(s->contact_strength, 0, 1), (float)CW_CLAMP(s->contact_steps, 1, 32), 0);
+  cw_pass_fullscreen();
+}
+
 /* ── GTAO (ground-truth ambient occlusion, Jimenez et al. 2016) ────────
  * Half resolution: per pixel, `slices` directions (rotated by a 4x4
  * pattern) each march `steps` samples per side for the horizon angles, and
@@ -3553,6 +3684,9 @@ void cw__pipeline_add_builtin_passes(cw_pipeline *p) {
                                            .views = CW_PASS_VIEWS_ONCE /* a t3_array_camera: every view in one render */ });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "velocity", .phase = CW_PHASE_POST, .order = 0,
                                            .reads = CW_RES_DEPTH, .writes = CW_RES_VELOCITY, .execute = velocity_exec, .webgpu = true });
+  cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "contact_shadows", .phase = CW_PHASE_POST, .order = 90,
+                                           .reads = CW_RES_COLOR | CW_RES_DEPTH, .writes = CW_RES_COLOR,
+                                           .active = contact_active, .execute = contact_exec, .webgpu = true, .views = CW_PASS_VIEWS_EACH });
   cw_pipeline_add_pass(p, &(cw_pass_desc){ .name = "ssao", .phase = CW_PHASE_POST, .order = 100,
                                            .reads = CW_RES_COLOR | CW_RES_DEPTH, .writes = CW_RES_COLOR,
                                            .active = ssao_active, .execute = ssao_exec, .webgpu = true, .views = CW_PASS_VIEWS_EACH });

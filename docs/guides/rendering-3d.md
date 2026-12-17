@@ -426,6 +426,24 @@ The slope is the tangent of the light's angular radius, clamped to 0–1. With a
 
 This approximation of percentage-closer soft shadows (PCSS) estimates the gap by comparing depths at four positions in the shadow map. It adds 20 comparison samples per contributing cascade to the usual five filter samples. The estimate has limited depth precision and very wide filters can look grainy. Start with a modest radius. Set the slope to 0 to skip the extra reads. Single shadow maps and local lights use fixed filtering.
 
+### Screen-space contact shadows
+
+Use short screen-space rays to bring out small gaps beneath a tyre, a character’s feet or a piece on a board. On a PostProcess node with a sibling DirectionalLight3D named Sun, try the following scene settings.
+
+```ini
+contact_light = "../Sun"
+contact_length = 0.25
+contact_thickness = 0.06
+contact_strength = 0.45
+contact_steps = 12
+```
+
+The light path enables the pass. The other four values above are the defaults. From C, assign the light’s `cw_node` handle to `cw_pipeline_settings(p)->contact_light` if you control the post settings directly. A PostProcess node writes those settings each frame.
+
+The pass traces from a visible surface toward the light for up to `contact_length` world units. A sample counts as blocked when it lies just behind visible geometry, within `contact_thickness` world units of its front surface in view depth. Reduce thickness if shadows bridge gaps. Increase `contact_steps` (1–32) if a thin caster disappears, especially when increasing length. `contact_strength` sets the maximum fraction of scene colour removed, including indirect light. Keep it low where shadow maps already darken the surface.
+
+The profiler lists `contact_shadows` before SSAO. It runs at full resolution per camera and clips rays at the view boundary. Offscreen geometry and objects absent from the depth buffer cannot cast these shadows. Keep shadow maps for distant or hidden casters. An empty path, a hidden or missing light, or zero length, thickness or strength skips the pass.
+
 ### Shadows for many lamps: the shadow atlas
 
 In CLUSTERED mode a shadowed omni or spot light is clustered too (`shadow_atlas`, on by default): instead of three.c's own shadow map, it gets a tile of one depth atlas, a spot light one tile and an omni light a 3 x 2 block of cube faces. A tile is as big as the light is on screen (its bounding sphere's size in pixels), at most the light's `shadow_size`, and the tiles are packed largest first; when the atlas (`shadow_atlas_size`, 4096 a side) is full, the least important lights get smaller tiles, and then none. A tile is redrawn only when its light moved or a shadow caster inside the light's range changed, and at most `shadow_updates_per_frame` faces (24) are redrawn a frame, the biggest lights first: a street of static lamps costs its shadows once. The light loop filters each light's tile with r187's PCF and the light's `shadow_bias`, `shadow_normal_bias` and shadow intensity. Turn `shadow_atlas` off to keep shadowed lights on three.c's path, as r187 does (8 of a kind at most).

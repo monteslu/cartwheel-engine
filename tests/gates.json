@@ -5283,6 +5283,11 @@
     "note": "a static world (cw_render3d_set_world_static, as three.js code keeps its own with scene.matrixWorldAutoUpdate = false): gi_room's room static with the spinner and the gold ball moving (nodes, which update their own matrices when they move), natively over 90 frames, draws the whole-scene update's picture byte for byte and the engine's update leaves the room alone (render.world_static_skipped 1). Control: moved nodes not updating their matrices (CW_TEST_WORLD_STATIC_NODES=0) draw where they were"
   },
   {
+    "name": "contact-shadows",
+    "script": "tests/contact-shadows.mjs",
+    "note": "Screen-space rays hit a nearby plate, miss a lifted one, leave the sky and floor clear, skip a non-light path and isolate split-screen cameras."
+  },
+  {
     "name": "shadow-filter",
     "script": "tests/shadow-filter.mjs",
     "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity and light slope reuse them. A plate lifted along the sun ray must soften its shadow according to light size."

@@ -230,7 +230,39 @@ static void test_missing_states_are_loud(void) {
   cw_tree_free(plain);
 }
 
-CW_TEST_SUITE("pipeline", { "order", test_order }, { "post_chain", test_post_chain }, { "persistent", test_persistent },
+static bool contact_ran(cw_tree *tree) {
+  cw_tree_pre_render(tree, 0);
+  cw_pipeline_render(tree, 32, 32, 0);
+  const cw_pass_stat *st;
+  int count = cw_pipeline_pass_stats(cw_pipeline_of(tree), &st);
+  for (int i = 0; i < count; i++)
+    if (!strcmp(st[i].name, "contact_shadows")) return st[i].ran;
+  return false;
+}
+
+static void test_contact(void) {
+  cw_tree *tree = make_tree(true);
+  cw_node root = cw_tree_root(tree);
+  cw_node_free(cw_node_get(root, "Box"));
+  cw_node post = cw_node_new("PostProcess", "Post"), sun = cw_node_new("DirectionalLight3D", "Sun");
+  cw_node_add_child(root, post);
+  cw_node_add_child(root, sun);
+  CHECK(!contact_ran(tree));
+  cw_node_set(post, "contact_light", cw_val_string("../Sun"));
+  CHECK(contact_ran(tree));
+  cw_node_set(sun, "visible", cw_val_bool(false));
+  CHECK(!contact_ran(tree));
+  cw_node_set(sun, "visible", cw_val_bool(true));
+  cw_node_set(post, "contact_strength", cw_val_float(0));
+  CHECK(!contact_ran(tree));
+  cw_node_set(post, "contact_strength", cw_val_float(1));
+  CHECK(contact_ran(tree));
+  cw_node_free(sun);
+  CHECK(!contact_ran(tree));
+  cw_tree_free(tree);
+}
+
+CW_TEST_SUITE("pipeline", { "contact", test_contact }, { "order", test_order }, { "post_chain", test_post_chain }, { "persistent", test_persistent },
               { "cube", test_cube },
               { "render3d_stats_background", test_render3d_stats_background },
               { "missing_states_are_loud", test_missing_states_are_loud })

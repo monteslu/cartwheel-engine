@@ -51,7 +51,7 @@
  *                      "velocity" (0, when something reads CW_RES_VELOCITY: the
  *                      camera's motion rebuilt from depth, then every mesh
  *                      that moved since the last frame drawn over it),
- *                      "ssao" (100), "taa" (200), "dof" (250), "motion_blur"
+ *                      "contact_shadows" (90), "ssao" (100), "taa" (200), "dof" (250), "motion_blur"
  *                      (270), "exposure" (290:
  *                      automatic exposure), "bloom" (300), "glints" (320), "tonemap"
  *                      (500, HDR to display), "grade" (550, 3D LUT), "aa"
@@ -399,6 +399,12 @@ typedef struct cw_post_settings {
   int glint_points;               /* 4: rays a light throws (4, 6 or 8) */
   float glint_rotation;           /* 0.35: the star's turn, radians */
   bool meshlet_culling;          /* WebGPU: variable clusters for full-range triangle culling, off by default */
+  /* Screen-space contact shadows. A live DirectionalLight3D enables the pass. */
+  cw_node contact_light;          /* PostProcess path relative to the node, empty disables */
+  float contact_length;           /* maximum ray length in world units (0.25) */
+  float contact_thickness;        /* view depth tolerance in world units (0.06) */
+  float contact_strength;         /* maximum darkening (0.45) */
+  int contact_steps;              /* samples per pixel (12, up to 32) */
 } cw_post_settings;
 
 /* ── the pass context ──────────────────────────────────────────────── */

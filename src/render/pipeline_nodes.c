@@ -7,6 +7,7 @@
 
 typedef struct post_node {
   cw_post_settings s;
+  const char *contact_light;
   const char *lut;       /* asset path of a .cube LUT (interned) */
   const char *lut_built; /* the path grade_lut was loaded from */
 } post_node;
@@ -42,6 +43,10 @@ static void post_init(cw_node n, void *data) {
   s->bloom_knee = 0.5f;
   s->bloom_radius = 1;
   s->bloom_levels = 6;
+  s->contact_length = 0.25f;
+  s->contact_thickness = 0.06f;
+  s->contact_strength = 0.45f;
+  s->contact_steps = 12;
   s->ssao_radius = 0.5f;
   s->ssao_intensity = 1;
   s->ssao_power = 1.5f;
@@ -70,6 +75,7 @@ static void post_init(cw_node n, void *data) {
   s->vignette_smoothness = 0.5f;
   s->grain_intensity = 0.04f;
   s->ca_intensity = 0.004f;
+  p->contact_light = cw_intern("");
   p->lut = cw_intern("");
 }
 
@@ -84,6 +90,7 @@ static void post_pre_render(cw_node n, void *data, double alpha) {
     p->lut_built = p->lut;
   }
   cw_pipeline *pl = cw_pipeline_of(t);
+  p->s.contact_light = p->contact_light && *p->contact_light ? cw_node_get(n, p->contact_light) : (cw_node){ 0 };
   *cw_pipeline_settings(pl) = p->s;
 }
 
@@ -135,6 +142,11 @@ static const cw_prop post_props[] = {
   FR(bloom_knee, 0, 1, "Soft transition around the threshold, as a fraction of it."),
   FR(bloom_radius, 0.1, 4, "Upsample tent radius in texels of each level."),
   FI(bloom_levels, 1, 10, "Downsample levels (each halves the size)."),
+  CW_PROP_FIELD(post_node, contact_light, CW_T_STRING, CW_PROP_DEFAULT, "Path to a DirectionalLight3D for screen-space contact shadows. Empty disables the pass."),
+  FR(contact_length, 0, 100, "Maximum distance toward the light in world units."),
+  FR(contact_thickness, 0, 10, "Maximum depth behind a visible surface that counts as occluded, in world units."),
+  FR(contact_strength, 0, 1, "Maximum contact shadow darkening."),
+  FI(contact_steps, 1, 32, "Screen-space samples per light ray."),
   FB(ssao, "Ground-truth ambient occlusion (half resolution, depth-aware upsample)."),
   FR(ssao_radius, 0.01, 100, "AO radius in world units."),
   FR(ssao_intensity, 0, 1, "AO strength."),

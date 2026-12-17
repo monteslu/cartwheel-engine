@@ -1243,6 +1243,54 @@
      "doc": "Downsample levels (each halves the size)."
     },
     {
+     "name": "contact_light",
+     "type": "string",
+     "default": "\"\"",
+     "stored": true,
+     "readonly": false,
+     "doc": "Path to a DirectionalLight3D for screen-space contact shadows. Empty disables the pass."
+    },
+    {
+     "name": "contact_length",
+     "type": "float",
+     "default": "0.25",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100,
+     "doc": "Maximum distance toward the light in world units."
+    },
+    {
+     "name": "contact_thickness",
+     "type": "float",
+     "default": "0.06",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 10,
+     "doc": "Maximum depth behind a visible surface that counts as occluded, in world units."
+    },
+    {
+     "name": "contact_strength",
+     "type": "float",
+     "default": "0.45",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Maximum contact shadow darkening."
+    },
+    {
+     "name": "contact_steps",
+     "type": "int",
+     "default": "12",
+     "stored": true,
+     "readonly": false,
+     "min": 1,
+     "max": 32,
+     "doc": "Screen-space samples per light ray."
+    },
+    {
      "name": "ssao",
      "type": "bool",
      "default": "false",

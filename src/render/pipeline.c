@@ -163,6 +163,10 @@ static void settings_default(cw_post_settings *s) {
   s->bloom_knee = 0.5f;
   s->bloom_radius = 1;
   s->bloom_levels = 6;
+  s->contact_length = 0.25f;
+  s->contact_thickness = 0.06f;
+  s->contact_strength = 0.45f;
+  s->contact_steps = 12;
   s->ssao_radius = 0.5f;
   s->ssao_intensity = 1;
   s->ssao_power = 1.5f;
