@@ -307,6 +307,66 @@ static void test_vehicle(void) {
   cw_world3d_destroy(w);
 }
 
+static int forest_sites(cw_terrain *t, int layer) {
+  static float sites[8192 * 5];
+  int count = 0;
+  for (int z = 0; z < 2; z++)
+    for (int x = 0; x < 2; x++) {
+      int n = cw_terrain_scatter_cell(t, layer, x, z, sites, 8192);
+      count += n;
+      for (int i = 0; i < n; i++) {
+        FOLD(sites[5 * i]);
+        FOLD(sites[5 * i + 2]);
+      }
+    }
+  return count;
+}
+
+static void test_forest(void) {
+  cw_terrain *t = make(64, 91);
+  cw_forest_def d = cw_forest_default_def();
+  cw_forest f = { -1, -1, -1, 0 };
+  d.coverage = 1;
+  d.trees.min_slope_cos = d.grass.min_slope_cos = d.litter.min_slope_cos = 0;
+  uint8_t mask[] = { 255, 0 };
+  d.trees.density_map = mask;
+  d.trees.dm_w = 2;
+  d.trees.dm_h = 1;
+  CHECK(cw_terrain_forest_add(t, &d, &f));
+  int trees = forest_sites(t, f.trees), grass = forest_sites(t, f.grass), litter = forest_sites(t, f.litter);
+  CHECK(trees == f.tree_count && trees > 60 && litter > 100);
+  float p[5];
+  CHECK(!cw_terrain_scatter_cell(t, f.trees, 1, 0, p, 1));
+  CHECK(!cw_terrain_scatter_cell(t, f.trees, 1, 1, p, 1));
+  CHECK(cw_terrain_scatter_cell(t, f.litter, 1, 0, p, 1) == 1); /* crowns span the cell boundary */
+  cw_terrain_forest_remove(t, &f);
+  CHECK(f.trees == -1 && !t->scatter[0] && !t->scatter[1] && !t->scatter[2]);
+  d.transmission = 1;
+  CHECK(cw_terrain_forest_add(t, &d, &f));
+  CHECK(f.tree_count == trees && forest_sites(t, f.grass) > grass && forest_sites(t, f.litter) == 0);
+  cw_terrain_forest_remove(t, &f);
+  d.coverage = 0;
+  CHECK(cw_terrain_forest_add(t, &d, &f));
+  CHECK(f.tree_count == 0 && forest_sites(t, f.litter) == 0);
+  cw_terrain_forest_remove(t, &f);
+  /* A custom tree with a retained mesh must survive releasing the caller's
+   * references. Too few free layers must leave existing layers untouched. */
+  d.coverage = 1;
+  cw_scatter_def_builtin(&d.trees, CW_SCATTER_TREE, 1, 1, 1);
+  int ids[TR_MAX_SCATTER - 2];
+  for (int i = 0; i < TR_MAX_SCATTER - 2; i++) ids[i] = cw_terrain_scatter_add(t, &d.trees);
+  CHECK(!cw_terrain_forest_add(t, &d, &f) && f.trees == -1 && !t->scatter[TR_MAX_SCATTER - 2]);
+  for (int i = 0; i < TR_MAX_SCATTER - 2; i++) cw_terrain_scatter_remove(t, ids[i]);
+  CHECK(cw_terrain_forest_add(t, &d, &f));
+  cw_scatter_def_release(&d.trees);
+  CHECK(forest_sites(t, f.trees) == trees);
+  cw_terrain_forest_remove(t, &f);
+  d.grass.dm_w = 0;
+  d.grass.density_map = mask;
+  CHECK(!cw_terrain_forest_add(t, &d, &f) && f.trees == -1 && !t->scatter[0]);
+  cw_terrain_destroy(t);
+}
+
 static void test_scatter(void) {
   cw_wind w = cw_wind_default();
   w.direction[0] = 3;
@@ -827,6 +887,6 @@ static void test_height_texture_invalidation(void) {
 }
 
 CW_TEST_SUITE("terrain", { "height_texture_invalidation", test_height_texture_invalidation }, { "height_exact", test_height_exact }, { "cdlod", test_cdlod }, { "physics", test_physics },
-              { "vehicle", test_vehicle }, { "scatter", test_scatter }, { "scatter_part_lods", test_scatter_part_lods }, { "control", test_control },
+              { "forest", test_forest }, { "vehicle", test_vehicle }, { "scatter", test_scatter }, { "scatter_part_lods", test_scatter_part_lods }, { "control", test_control },
               { "import", test_import }, { "scene_file", test_scene_file },
               { "density_map_late", test_density_map_late }, { "scatter_mesh_swap", test_scatter_mesh_swap })

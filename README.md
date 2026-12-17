@@ -169,7 +169,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - [Moving weather fronts](docs/guides/rendering-3d.md#moving-weather-fronts) with rain, snow, hail, lightning, humidity-driven fog and ground wetness.
 - [Volumetric clouds and moving shadows](docs/guides/rendering-3d.md#volumetric-clouds), volumetric fog and light shafts, height fog, [date-driven sun and moon](docs/guides/rendering-3d.md#date-driven-sun-and-moon), post effects, GPU
   particles, decals on surfaces and meshes.
-- Terrain (CDLOD, splat layers, [seasonal foliage and wind](docs/guides/terrain.md#seasons-and-wind), [GPU foliage placement](docs/guides/terrain.md#webgpu-placement), collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
+- Terrain (CDLOD, splat layers, [procedural forests](docs/guides/terrain.md#procedural-forests), [seasonal foliage and wind](docs/guides/terrain.md#seasons-and-wind), [GPU foliage placement](docs/guides/terrain.md#webgpu-placement), collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
   reflection, refraction, [depth-aware ripples](docs/guides/water.md#shallow-ripples-and-breakers),
   [moving river obstacles](docs/guides/water.md#moving-river-obstacles), [propeller wash](docs/guides/water.md#propeller-wash) and floating bodies, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),
   [predictive loading](docs/guides/streaming.md#predictive-loading),

@@ -802,3 +802,158 @@ void cw_scatter_def_release(cw_scatter_def *d) {
       d->material[l][p] = NULL;
     }
 }
+
+/* Each twig, branch and crown is a sweep between two points. Rings have
+ * shared normals, a taper for wood or a rough outline for leaf clusters. */
+typedef struct forest_mesh {
+  t3_vec3 pos[4096], normal[4096], rgb[4096];
+  uint16_t idx[12288];
+  int nv, ni;
+} forest_mesh;
+
+static void sweep(forest_mesh *m, t3_vec3 a, t3_vec3 b, int sides, float radius, float taper, t3_vec3 color, int seed) {
+  t3_vec3 axis = t3_vec3_normalize(t3_vec3_sub(b, a));
+  t3_vec3 ref = fabsf(axis.x) < 0.9f ? (t3_vec3){ 1, 0, 0 } : (t3_vec3){ 0, 0, 1 };
+  t3_vec3 u = t3_vec3_normalize(t3_vec3_cross(axis, ref)), v = t3_vec3_cross(u, axis);
+  bool crown = taper < 0;
+  int rings_n = crown ? 5 : 2;
+  for (int r = 0; r < rings_n; r++) {
+    float h = (float)r / (rings_n - 1);
+    float rad = crown ? sqrtf(4 * h * (1 - h)) : 1 - (1 - taper) * h;
+    int start = m->nv;
+    for (int j = 0; j < sides; j++) {
+      float theta = 6.2831853f * j / sides;
+      t3_vec3 dir = t3_vec3_add(t3_vec3_scale(u, cosf(theta)), t3_vec3_scale(v, sinf(theta)));
+      float f = tuft_u(seed + j, r + 11);
+      float w = radius * rad * (crown ? 0.72f + 0.55f * f : 1);
+      int k = m->nv++;
+      m->pos[k] = t3_vec3_add(t3_vec3_lerp(a, b, h), t3_vec3_scale(dir, w));
+      m->normal[k] = crown ? t3_vec3_add(t3_vec3_scale(dir, rad), t3_vec3_scale(axis, 2 * h - 1)) : dir;
+      m->rgb[k] = t3_vec3_scale(color, crown ? 0.42f + 0.65f * h + 0.37f * f : 0.72f + 0.4f * f);
+      if (r > 0) {
+        int next = start + (j + 1) % sides;
+        uint16_t *idx = m->idx + m->ni;
+        idx[0] = k - sides, idx[1] = k, idx[2] = next - sides;
+        idx[3] = next - sides, idx[4] = k, idx[5] = next;
+        m->ni += 6;
+      }
+    }
+  }
+}
+
+/* Broken edges and pockets of light at the outer shoots. The two sides
+ * of each small spray share a sky-facing normal, like the grass tufts. */
+static void sprays(forest_mesh *m, t3_vec3 p, float r, t3_vec3 color, int branch, bool far) {
+  int count = far ? 25 : 75;
+  for (int i = 0; i < count; i++) {
+    int h = i + 151 * branch;
+    float a = 6.2831853f * tuft_u(h, 62), y = 1.84f * tuft_u(h, 63) - 0.88f;
+    float q = sqrtf(1 - y * y);
+    t3_vec3 out = { cosf(a) * q, y, sinf(a) * q };
+    t3_vec3 across = { -sinf(a), 0, cosf(a) };
+    float size = (far ? 0.31f : 0.18f) * (0.54f + 0.76f * tuft_u(h, 64));
+    t3_vec3 o = t3_vec3_add(p, t3_vec3_scale(out, r * (0.78f + 0.33f * tuft_u(h, 65))));
+    o.y += 0.12f * r;
+    int k = m->nv;
+    m->pos[k] = t3_vec3_add(o, t3_vec3_scale(across, -size));
+    m->pos[k+1] = t3_vec3_add(o, t3_vec3_scale(across, size * 0.83f));
+    m->pos[k+2] = t3_vec3_add(o, t3_vec3_scale(out, size * 1.23f));
+    m->pos[k].y += size * 0.46f;
+    m->pos[k+2].y += size * (0.83f - 1.66f * tuft_u(h, 66));
+    float light = (0.56f + 0.64f * tuft_u(h, 67)) * (1 + 0.38f * y);
+    for (int j = 0; j < 3; j++) {
+      m->normal[k+j] = t3_vec3_normalize(t3_vec3_add(out, (t3_vec3){ 0, 0.66f, 0 }));
+      m->rgb[k+j] = t3_vec3_scale(color, light * (j == 2 ? 1.62f : 0.54f));
+    }
+    uint16_t *idx = m->idx + m->ni;
+    idx[0] = k, idx[1] = k + 1, idx[2] = k + 2, idx[3] = k, idx[4] = k + 2, idx[5] = k + 1;
+    m->nv += 3, m->ni += 6;
+  }
+}
+
+static void broadleaf(forest_mesh *m, bool far, bool wood) {
+  t3_vec3 bark = { 0.16f, 0.074f, 0.026f };
+  t3_vec3 foot = { 0, -0.2f, 0 }, fork = { 0.14f, 1.55f, -0.09f }, top = { -0.16f, 4.95f, 0.21f };
+  if (wood) {
+    sweep(m, foot, fork, far ? 5 : 12, 0.27f, 0.62f, bark, 31);
+    sweep(m, fork, top, far ? 5 : 12, 0.17f, 0.29f, bark, 29);
+    if (!far) {
+      for (int i = 0; i < 5; i++) {
+        float a = 1.2566f * i + 0.53f * tuft_u(i, 79);
+        sweep(m, (t3_vec3){ 0.02f, 0.38f, 0 }, (t3_vec3){ cosf(a) * 0.59f, -0.17f, sinf(a) * 0.59f },
+              5, 0.18f, 0.45f, bark, 9 + i);
+      }
+    }
+  }
+  int branches = far ? 4 : 11;
+  for (int j = 0; j < branches; j++) {
+    float theta = j * 2.39996f + 0.55f * tuft_u(j, 22);
+    float t = (float)j / branches, reach = (1.42f - t) * (0.65f + 0.56f * tuft_u(j, 23));
+    float x = reach * cosf(theta), z = reach * sinf(theta), y = 2.75f + 2.4f * t + 0.38f * tuft_u(j, 24);
+    if (!far && wood) {
+      t3_vec3 start = t3_vec3_lerp(fork, top, (y - 2.8f) / 3.4f);
+      t3_vec3 joint = { x * 0.68f, y - 0.78f, z * 0.68f };
+      sweep(m, start, joint, 6, 0.106f, 0.73f, bark, 51 + j);
+      sweep(m, joint, (t3_vec3){ x, y, z }, 5, 0.078f, 0.18f, bark, 17 + j);
+    }
+    if (wood) continue;
+    float r = far ? 1.21f : 0.67f + 0.39f * tuft_u(j, 25);
+    t3_vec3 green = { 0.048f + 0.056f * t, 0.135f + 0.14f * t, 0.024f + 0.029f * t };
+    sweep(m, (t3_vec3){ x, y - r * 0.79f, z }, (t3_vec3){ x * 0.85f, y + r, z * 0.85f }, far ? 5 : 9, r * 0.86f, -1, green, 71 * j);
+    sprays(m, (t3_vec3){ x, y, z }, r, green, j, far);
+  }
+}
+
+static void leaf_litter(forest_mesh *m, bool far) {
+  if (!far) {
+    t3_vec3 bark = { 0.21f, 0.11f, 0.039f };
+    sweep(m, (t3_vec3){ -0.28f, 0.019f, -0.1f }, (t3_vec3){ 0.26f, 0.011f, 0.12f }, 5, 0.022f, 0.3f, bark, 4);
+    sweep(m, (t3_vec3){ 0, 0.017f, 0.01f }, (t3_vec3){ 0.14f, 0.036f, -0.13f }, 4, 0.012f, 0.28f, bark, 9);
+  }
+  for (int j = 0; j < (far ? 2 : 5); j++) {
+    float x = 0.45f * (tuft_u(j, 45) - 0.5f), z = 0.48f * (tuft_u(j, 46) - 0.5f);
+    float a = 6.28f * tuft_u(j, 47), dx = cosf(a) * 0.085f, dz = sinf(a) * 0.085f;
+    float y = 0.011f + j * 0.004f;
+    int k = m->nv;
+    m->pos[k] = (t3_vec3){ x - dx, y, z - dz };
+    m->pos[k + 1] = (t3_vec3){ x - dz * 0.48f, y + 0.006f, z + dx * 0.48f };
+    m->pos[k + 2] = (t3_vec3){ x + dx, y + 0.022f, z + dz };
+    m->pos[k + 3] = (t3_vec3){ x + dz * 0.41f, y, z - dx * 0.41f };
+    for (int i = k; i < k + 4; i++) {
+      m->normal[i] = (t3_vec3){ 0, 1, 0 };
+      m->rgb[i] = (t3_vec3){ 0.31f + tuft_u(j, 48) * 0.19f, 0.072f + 0.14f * tuft_u(j, 49), 0.025f };
+    }
+    uint16_t *idx = m->idx + m->ni;
+    idx[0] = k, idx[1] = k + 1, idx[2] = k + 2, idx[3] = k, idx[4] = k + 2, idx[5] = k + 3;
+    m->nv += 4, m->ni += 6;
+  }
+}
+
+void cw__forest_mesh(cw_scatter_def *d, int kind) {
+  if (kind == 1) {
+    cw_scatter_def_builtin(d, CW_SCATTER_GRASS, 1, 1, 1);
+    return;
+  }
+  forest_mesh *m = cw_alloc(sizeof *m, CW_MEM_RENDER);
+  for (int l = 0; l < 2; l++) for (int p = 0; p < (kind == 0 ? 2 : 1); p++) {
+    m->nv = m->ni = 0;
+    if (kind == 0) broadleaf(m, l != 0, p == 1);
+    else leaf_litter(m, l != 0);
+    t3_geometry *g = t3_geometry_new();
+    t3_attribute *pos = t3_attribute_new(T3_FLOAT32, m->pos, m->nv, 3);
+    t3_attribute *nrm = t3_attribute_new(T3_FLOAT32, m->normal, m->nv, 3);
+    t3_attribute *rgb = t3_attribute_new(T3_FLOAT32, m->rgb, m->nv, 3);
+    t3_attribute *idx = t3_attribute_new(T3_UINT16, m->idx, m->ni, 1);
+    t3_geometry_set_attribute(g, T3_ATTR_POSITION, pos);
+    t3_geometry_set_attribute(g, T3_ATTR_NORMAL, nrm);
+    t3_geometry_set_attribute(g, T3_ATTR_COLOR, rgb);
+    t3_geometry_set_index(g, idx);
+    t3_release(pos), t3_release(nrm), t3_release(rgb), t3_release(idx);
+    d->geometry[l][p] = g;
+    t3_material *mat = t3_mesh_standard_material_new(0xffffff);
+    mat->vertex_colors = true;
+    mat->roughness = 0.92f;
+    d->material[l][p] = mat;
+  }
+  cw_free(m);
+}

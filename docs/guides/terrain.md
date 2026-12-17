@@ -178,6 +178,60 @@ Shadow casting ignores layers, and a one-pass split screen's views keep their ow
 
 A TerrainScatter3D property set while the game runs applies at the next tick, or at once when the game reads the terrain through [cw_terrain_of](api:cw_terrain_of). That includes `mesh`: setting it on a live layer (curved grass blades in place of flat cards, a season's trees) loads the new mesh and draws it in the same places. Before v0.85.0 the layer kept the meshes it had loaded and the swap did nothing. `unit_terrain` holds it (`scatter_mesh_swap`); its control brings back the old cache and must see the old mesh still drawn.
 
+### Procedural forests
+
+Place a broadleaf forest after the terrain heights, holes and painted layers
+are ready. The generator creates three scatter layers with their own geometry,
+detail levels, density maps and draw ranges. The built-in trees use one mesh
+part for branches and bark and another for the canopy, so autumn leaves change
+colour while wood keeps its original colour.
+
+```c
+cw_forest_def d = cw_forest_default_def();
+d.seed = 71;
+d.grove_size = 42;
+d.coverage = 0.6f;
+d.trees.layers = d.grass.layers = d.litter.layers = 1u;  /* terrain layer 0 */
+d.grass.wind = d.trees.wind = cw_wind_default();
+d.trees.seasonal = d.grass.seasonal = true;
+d.trees.season = d.grass.season = 0.25f;
+cw_forest woods;
+if (cw_terrain_forest_add(terrain, &d, &woods)) {
+  /* Keep woods for as long as this terrain owns the forest. */
+  cw_terrain_scatter_season(terrain, woods.trees, 0.5f);
+}
+```
+
+- `grove_size` sets the scale of the noise in metres. `coverage` changes
+  how much of it supports trees. At 0 there are no trees. At 1 only the
+  scatter filters and any supplied density map limit planting. A value of
+  0.6 does not promise trees on 60 percent of the surface.
+- Every accepted tree shades a patch of ground with a radius of
+  `crown_radius * scale`. Light transmission rises smoothly toward its edge.
+  Overlapping crowns multiply transmission, including across scatter cell
+  boundaries. Grass favours light and fallen leaves and twigs favour shade.
+  This is a planting model. Sun shadows still come from the rendered geometry.
+- Set `trees`, `grass` or `litter` geometry and materials to use custom
+  assets. Custom meshes keep their authored proportions and share instance
+  colours across all parts. Each layer can use its own slope limit and painted
+  mask. A density of zero leaves that layer empty.
+- To remove or regenerate the forest call `cw_terrain_forest_remove(terrain,
+  &woods)` on the original terrain before reusing the handle. Creating a forest
+  needs three free scatter layers. Failure leaves the output unchanged.
+
+Bake at load time. The generator visits all potential tree sites on the CPU
+once. Each map uses one byte per half-metre sample, capped at 2048 samples per
+axis, so the three layers retain at most 12 MiB of density maps. The maximum
+terrain span is 8192 metres on each axis. Use separate terrains for a larger
+world. The maps are local to one terrain and do not project crowns onto its
+neighbours. Terrain edits require a new bake. Changing quality, camera or
+season does not change the full-density tree sites or the light map.
+Enable `gpu_distribution` on each layer to distribute visible cells on WebGPU.
+
+Try `grove`, `grove walk` and `grove wide autumn` in `scatter_layers`.
+Compare `grove wide clear` to remove trees and `grove floor` to let all light
+through the crowns while retaining the same trees.
+
 ### Seasons and wind
 
 Enable `seasonal` on a TerrainScatter3D layer and set `season` to the

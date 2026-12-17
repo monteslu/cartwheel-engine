@@ -449,6 +449,31 @@ int cw_terrain_scatter_cell(cw_terrain *t, int layer, int cx, int cz, float *out
  * root_from_terrain): what each instance's colour attribute holds. Returns the count. */
 int cw_terrain_scatter_cell_colors(cw_terrain *t, int layer, int cx, int cz, float *out, int cap);
 
+/* A forest is three ordinary scatter layers. Set geometry and material on
+ * any layer to use your own meshes, or leave them empty for built-ins.
+ * Each optional density map multiplies the generated coverage. */
+typedef struct cw_forest_def {
+  cw_scatter_def trees, grass, litter;
+  uint32_t seed;           /* shared layout seed, mixed with each layer seed */
+  float grove_size;        /* metres across a stand */
+  float coverage;          /* 0 clears all trees, 1 allows trees across the whole map */
+  float crown_radius;      /* metres at unit tree scale */
+  float transmission;      /* fraction of light passing through one crown at its centre */
+} cw_forest_def;
+typedef struct cw_forest {
+  int trees, grass, litter; /* scatter layer indices */
+  int tree_count;           /* before quality thinning */
+} cw_forest;
+/* Mixed clearings, grass in sunlight, leaf litter under overlapping crowns. */
+cw_forest_def cw_forest_default_def(void);
+/* Bake three density maps from the terrain and full-density tree sites.
+ * Call during loading, and rebuild after terrain edits. Leaves the terrain
+ * and out unchanged on failure. The caller retains ownership of input meshes. */
+bool cw_terrain_forest_add(cw_terrain *t, const cw_forest_def *def, cw_forest *out);
+/* Remove the three layers from their original terrain and clear the handle.
+ * Do not remove individual layers while the handle owns them. */
+void cw_terrain_forest_remove(cw_terrain *t, cw_forest *forest);
+
 /* ── terrain sets: terrain that streams with a world's cells ────────────
  * A big world (cartwheel/stream.h) is too big for one height grid: a 16 km
  * square at 2 m would be 67 M samples. A terrain set holds one small

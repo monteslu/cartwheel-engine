@@ -18172,6 +18172,24 @@
      "inline": false
     },
     {
+     "name": "cw_forest_default_def",
+     "signature": "cw_forest_def cw_forest_default_def(void)",
+     "doc": "Mixed clearings, grass in sunlight, leaf litter under overlapping crowns.",
+     "inline": false
+    },
+    {
+     "name": "cw_terrain_forest_add",
+     "signature": "bool cw_terrain_forest_add(cw_terrain *t, const cw_forest_def *def, cw_forest *out)",
+     "doc": "Bake three density maps from the terrain and full-density tree sites.\nCall during loading, and rebuild after terrain edits. Leaves the terrain\nand out unchanged on failure. The caller retains ownership of input meshes.",
+     "inline": false
+    },
+    {
+     "name": "cw_terrain_forest_remove",
+     "signature": "void cw_terrain_forest_remove(cw_terrain *t, cw_forest *forest)",
+     "doc": "Remove the three layers from their original terrain and clear the handle.\nDo not remove individual layers while the handle owns them.",
+     "inline": false
+    },
+    {
      "name": "cw_terrain_set_create",
      "signature": "cw_terrain_set *cw_terrain_set_create(cw_tree *tree, const cw_terrain_set_desc *d)",
      "doc": "One per tree. NULL (logged) without a tree or template.",
@@ -18268,6 +18286,16 @@
      "name": "cw_scatter_shape",
      "doc": "The built-in scatter shapes (TerrainScatter3D's `shape`).",
      "decl": "typedef enum { CW_SCATTER_GRASS, CW_SCATTER_ROCK, CW_SCATTER_TREE } cw_scatter_shape;"
+    },
+    {
+     "name": "cw_forest_def",
+     "doc": "A forest is three ordinary scatter layers. Set geometry and material on\nany layer to use your own meshes, or leave them empty for built-ins.\nEach optional density map multiplies the generated coverage.",
+     "decl": "typedef struct cw_forest_def {\n  cw_scatter_def trees, grass, litter;\n  uint32_t seed;           /* shared layout seed, mixed with each layer seed */\n  float grove_size;        /* metres across a stand */\n  float coverage;          /* 0 clears all trees, 1 allows trees across the whole map */\n  float crown_radius;      /* metres at unit tree scale */\n  float transmission;      /* fraction of light passing through one crown at its centre */\n} cw_forest_def;"
+    },
+    {
+     "name": "cw_forest",
+     "doc": "",
+     "decl": "typedef struct cw_forest {\n  int trees, grass, litter; /* scatter layer indices */\n  int tree_count;           /* before quality thinning */\n} cw_forest;"
     },
     {
      "name": "cw_terrain_set",

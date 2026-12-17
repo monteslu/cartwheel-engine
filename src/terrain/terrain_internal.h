@@ -189,6 +189,7 @@ void cw__scatter_update_end(cw_terrain *t);
 void cw__scatter_attach(cw_terrain *t, tr_scatter *s);
 void cw__scatter_shift(cw_terrain *t, t3_vec3 d);
 void cw__scatter_sync(cw_terrain *t); /* placement in flight done (before heights, control or origin change) */
+void cw__forest_mesh(cw_scatter_def *d, int kind);
 void cw__scatter_colors_dirty(cw_terrain *t); /* the layers' colours changed: layers with root_from_terrain place again */
 
 /* ── SIMD (GCC / clang vector extensions: SSE natively, simd128 in carts) ── */

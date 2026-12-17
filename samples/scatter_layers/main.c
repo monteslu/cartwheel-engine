@@ -60,18 +60,77 @@ static void field(void) {
   cw_terrain_scatter_invalidate(t);
 }
 
+static int32_t forest_count;
+static int walking;
+static cw_forest forest = { -1, -1, -1, 0 };
+static void grove(int argc, const char **argv, cw_reply *reply) {
+  if (cw_node_valid(meadow)) {
+    field();
+    cw_node_free(meadow);
+    cw_node_free(wood);
+  }
+  cw_terrain *t = cw_terrain_of(ground);
+  cw_terrain_forest_remove(t, &forest);
+  cw_forest_def d = cw_forest_default_def();
+  cw_terrain_def shade = *cw_terrain_get_def(t);
+  shade.macro_tint = 0.58f;
+  shade.macro_tint_scale = 4;
+  cw_terrain_set_shading(t, &shade);
+  d.trees.wind = d.grass.wind = cw_wind_default();
+  d.trees.wind.strength = 0.18f;
+  d.grass.density = 3.4f;
+  d.trees.layers = d.grass.layers = d.litter.layers = 1;
+  static uint8_t tree_mask[256*256];
+  for (int z=0;z<256;z++) {
+    float dz=z-127.5f, track=128+0.38f*dz+4*sinf(dz*0.18f)+2*sinf(dz*0.29f);
+    for (int x=0;x<256;x++) tree_mask[z*256+x]=fabsf(x+0.5f-track)>2.3f?255:0;
+  }
+  d.trees.density_map=tree_mask;
+  d.trees.dm_w=d.trees.dm_h=256;
+  d.trees.gpu_distribution = d.grass.gpu_distribution = d.litter.gpu_distribution = cw_test_env("SL_GPU") != NULL;
+  d.trees.seasonal = d.grass.seasonal = true;
+  d.trees.season = d.grass.season = 0.25f;
+  walking = 0;
+  bool wide = false;
+  for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "walk")) walking = ticks + 1;
+    if (!strcmp(argv[i], "wide")) wide = true;
+    if (!strcmp(argv[i], "autumn")) d.trees.season = d.grass.season = 0.5f;
+    if (!strcmp(argv[i], "clear")) d.coverage = 0;
+    if (!strcmp(argv[i], "floor")) d.transmission = 1;
+  }
+  if (!cw_terrain_forest_add(t, &d, &forest)) {
+    cw_reply_printf(reply, "forest failed");
+    return;
+  }
+  forest_count = forest.tree_count;
+  cw_node camera = cw_node_get(cw_tree_root(cw_scene_app_tree()), "World/Camera");
+  float y = cw_terrain_height_at(t, -6, -7);
+  cw_node3d_set_position(camera, wide ? (t3_vec3){ -12, 35, -24 } : (t3_vec3){ -6, y + 1.7f, -7 });
+  cw_node3d_look_at(camera, wide ? (t3_vec3){ 0, 3, 5 } : (t3_vec3){ 0, 6.5f, 1 }, (t3_vec3){ 0, 1, 0 });
+  cw_reply_printf(reply, "trees %d", forest_count);
+}
+
 static void fixed(void *u,double dt) {
   (void)u; (void)dt;
   ticks++;
-  if (ticks==2 && cw_test_env("SL_GPU")) {
+  if (cw_node_valid(meadow) && ticks==2 && cw_test_env("SL_GPU")) {
     cw_node_set(meadow,"gpu_distribution",cw_val_bool(true));
     cw_node_set(wood,"gpu_distribution",cw_val_bool(true));
   }
-  if (ticks==2 && cw_test_env("SL_FIELD")) field();
+  if (cw_node_valid(meadow) && ticks==2 && cw_test_env("SL_FIELD")) field();
   cw_terrain *t=cw_terrain_of(ground);
-  if (ticks==12 && cw_test_env("SL_SEASON")) cw_node_set(meadow,"season",cw_val_float(0.5f));
+  if (walking) {
+    float z = -7 + 80 * sinf((ticks - walking) * (0.075f / 80));
+    float x = 0.38f*z + 4*sinf(z*0.18f) + 2*sinf(z*0.29f);
+    float y = cw_terrain_height_at(t, x, z) + 1.75f;
+    cw_node cam = cw_node_get(cw_tree_root(cw_scene_app_tree()), "World/Camera");
+    cw_node3d_set_position(cam,(t3_vec3){x,y,z});
+    cw_node3d_look_at(cam,(t3_vec3){x+4,y-0.2f,z+6},(t3_vec3){0,1,0});
+  }
+  if (cw_node_valid(meadow) && ticks==12 && cw_test_env("SL_SEASON")) cw_node_set(meadow,"season",cw_val_float(0.5f));
   if (ticks==3 && cw_test_env("SL_RESET")) cw_terrain_scatter_invalidate(t);
-  if (ticks>=2 && cw_test_env("SL_FIELD")) {
+  if (cw_node_valid(meadow) && ticks>=2 && cw_test_env("SL_FIELD")) {
     cw_node camera=cw_node_get(cw_tree_root(cw_scene_app_tree()),"World/Camera");
     float step=cw_test_env("SL_MOVE")?(float)ticks:0;
     float z=step*0.8f-6, x=0.35f*step;
@@ -96,6 +155,8 @@ static void init(void *u) {
   cw_node trees = cw_node_new("TerrainScatter3D", "Trees");
   cw_node_add_child(terrain, trees);
   ground=terrain; meadow=grass; wood=trees;
+  cw_debug_command("grove", "grove [wide|walk] [autumn] [clear] [floor]", grove);
+  cw_debug_i32("scatter.trees",&forest_count);
   cw_debug_i32("scatter.gpu",&gpu_cells);
   cw_debug_i32("scatter.cpu",&cpu_cells);
   cw_debug_i32("scatter.kept",&kept);

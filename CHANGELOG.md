@@ -4,8 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.178.0 (2026-12-17)
 
+- Added [procedural forests](docs/guides/terrain.md#procedural-forests) with seeded groves, broadleaf trees, grass in canopy gaps and leaf litter. Try `grove walk` in scatter_layers.
+- Updated three.c to [v0.187.81](https://github.com/monteslu/three.c/releases/tag/v0.187.81) to fix WebGPU draws when mesh parts share instance transforms and use different colour attributes.
 - Added [seasonal terrain scatter](docs/guides/terrain.md#seasons-and-wind) and irregular wind gusts that gameplay can sample with `cw_wind_gust`. Regenerate foliage program tables to update the wind shader.
 - Added [moving river obstacles](docs/guides/water.md#moving-river-obstacles) with immediate flow updates that preserve sediment inventories. Try `driftwood` in River Canyon.
 - Added optional [depth-aware ripples and breaker foam](docs/guides/water.md#shallow-ripples-and-breakers) on rivers and baked beaches. The `breakers` command in water_shore shows the effect.

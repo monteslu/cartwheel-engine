@@ -225,3 +225,15 @@ standard+vcol+instbig+l1001+xplain
 standard+vcol+instbig+senv+l1001+xcsm
 standard+vcol+instbig+shadow+l1001
 standard+vcol+instbig+shadow+l1001+xplain
+depth+instbig+xfoliage
+standard+vcol+instbig+shadow+senv+l1001+xfoliage
+# closure (tools/programs.mjs): 9 state(s), the surveyed materials in the environments surveyed for their class
+depth+instbig+xcsm_foliage
+standard+vcol+instbig+l1001+xcsm_foliage
+standard+vcol+instbig+l1001+xcsm_foliage_plain
+standard+vcol+instbig+l1001+xfoliage
+standard+vcol+instbig+l1001+xfoliage_plain
+standard+vcol+instbig+senv+l1001+xcsm_foliage
+standard+vcol+instbig+shadow+l1001+xfoliage
+standard+vcol+instbig+shadow+l1001+xfoliage_plain
+standard+vcol+instbig+shadow+senv+l1001+xfoliage_plain
