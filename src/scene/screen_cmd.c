@@ -241,7 +241,7 @@ static void watch_frame_end(void) {
 typedef struct mesh_index {
   cw_map roots;
   cw_reply *reply;
-  bool comma;
+  bool comma, materials;
 } mesh_index;
 
 static bool mark_root(cw_node n, void *user) {
@@ -258,6 +258,22 @@ static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
                     (unsigned)o->id, (unsigned long long)cw_node_uid(owner));
     if (len > 0 && len < (int)sizeof path) cw_reply_str(index->reply, path);
     else cw_reply_raw(index->reply, "null");
+    if (index->materials) {
+      const t3_mesh *mesh = (const t3_mesh *)o;
+      cw_reply_raw(index->reply, ",\"materials\":[");
+      for (int i = 0; i < mesh->material_count; i++) {
+        const t3_material *m = mesh->materials[i];
+        if (i) cw_reply_raw(index->reply, ",");
+        if (!m) { cw_reply_raw(index->reply, "null"); continue; }
+        cw_reply_printf(index->reply, "{\"id\":%u,\"name\":", (unsigned)m->id);
+        if (m->name) cw_reply_str(index->reply, m->name);
+        else cw_reply_raw(index->reply, "null");
+        cw_reply_printf(index->reply, ",\"color\":[%.8g,%.8g,%.8g],\"roughness\":%.8g,\"metalness\":%.8g,"
+                        "\"map\":%s,\"normalMap\":%s}", m->color.r, m->color.g, m->color.b, m->roughness, m->metalness,
+                        m->map ? "true" : "false", m->normal_map ? "true" : "false");
+      }
+      cw_reply_raw(index->reply, "]");
+    }
     cw_reply_raw(index->reply, "}");
     index->comma = true;
   }
@@ -272,10 +288,10 @@ static bool list_meshes(cw_node n, void *user) {
 }
 
 static void cmd_mesh_ids(int argc, const char **argv, cw_reply *r) {
-  (void)argv;
   cw_tree *t = cw_current_tree();
-  if (!t || argc != 1) { cw_reply_error(r, "mesh_ids needs a scene tree and no arguments"); return; }
-  mesh_index index = { .reply = r };
+  bool materials = argc == 2 && !strcmp(argv[1], "materials");
+  if (!t || (argc != 1 && !materials)) { cw_reply_error(r, "mesh_ids [materials] requires a scene tree"); return; }
+  mesh_index index = { .reply = r, .materials = materials };
   cw_map_init(&index.roots, CW_MEM_SCENE);
   cw_node_walk(cw_tree_root(t), mark_root, &index);
   cw_reply_raw(r, "{\"meshes\":[");
@@ -371,7 +387,7 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
 }
 
 void cw__screen_register_debug_command(void) {
-  cw__tree_command("mesh_ids", "mesh_ids: map rendering object ids to owning node paths and uids", cmd_mesh_ids);
+  cw__tree_command("mesh_ids", "mesh_ids [materials]: map object ids to node paths, uids and optional material slots", cmd_mesh_ids);
   cw__tree_command("screen", "screen <node> [<node>...] [view=<i>]: where nodes are on the picture the last frame drew: "
                              "{x,y,w,h,cx,cy,visible} in drawable pixels (a Node3D's mesh box through its view's camera, a "
                              "Control's rectangle, a Node2D's point), per view in split screen; screen watch <node>[@<view>] "

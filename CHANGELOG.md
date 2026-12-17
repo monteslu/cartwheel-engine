@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.180.0 (2026-12-17)
+
+- Capture [`material_id`](docs/guides/playtesting.md#identify-the-material-at-a-pixel)
+  to inspect the material at a pixel. Check visible material coverage
+  and catch missing color and normal maps with `cw visual`.
 
 - `cw visual` can [locate temporal shimmer](docs/guides/playtesting.md#find-shimmer-and-clipped-tones)
   over four frames and limit crushed blacks and clipped highlights separately.

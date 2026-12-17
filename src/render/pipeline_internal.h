@@ -8,6 +8,13 @@
 #include "cartwheel/gl.h"
 #include "cartwheel/pipeline.h"
 
+static inline bool cw__diagnostic_mask(cw_debug_view v) {
+  return v == CW_VIEW_OBJECT_ID || v == CW_VIEW_MATERIAL_ID || v == CW_VIEW_OVERDRAW;
+}
+static inline bool cw__material_view(cw_debug_view v) {
+  return (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_DIFFUSE) || cw__diagnostic_mask(v);
+}
+
 /* program states no table had (src/render/programs.c) */
 extern int32_t cw__missing_programs;
 /* pass programs compiled and WebGPU pass pipelines made so far (cw_pipeline_pass_builds) */

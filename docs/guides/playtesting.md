@@ -1602,6 +1602,46 @@ ID. A rendering ID outside 1–16,777,215 makes the view unavailable.
 Regenerate project tables using `gibuf` after upgrading and keep the raw
 PNG and pass logs with the capture.
 
+## Identify the material at a pixel
+
+A mesh can use different materials on adjacent triangles. Capture both
+IDs to tell which material drew the pixel. Try the two triangles in the
+GI room from the repository root.
+
+```sh
+./cw capture tests/playtests/material-slots.json --gpu both --post Room/Post --views object_id,material_id --out out/tile
+./cw probe out/tile 844 453
+./cw probe out/tile 1075 626
+```
+
+Both probes hit the same mesh. The first hits Copper in slot 0 and the
+second hits Blue enamel in slot 1. If the same material occupies several
+slots, `materialSlots` lists all matches on that mesh. The material record
+includes authored color, roughness, metalness and map bindings. The same
+opaque surface and ID limits as `object_id` apply. Use `mesh_ids materials`
+in the debug console to inspect the scene's slot assignments.
+
+Save this as `out/check-tile.json` and run `./cw visual out/check-tile.json`.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame": 5, "capture": "tile", "backend": "webgpu"}],
+  "regions": [
+    {"name": "metal", "node": "/root/Room", "material": "Copper", "minPixels": 90000},
+    {"name": "paint", "node": "/root/Room", "material": "Blue enamel", "minPixels": 90000}
+  ]
+}
+```
+
+The optional `material` matches an exact name on the node or its descendants.
+Only matching visible pixels count toward `minPixels` (default 1). Color
+checks use their bounding box. On textured surfaces add `"requireMap": true`
+or `"requireNormalMap": true` to flag any selected pixel without the requested
+binding. Omit `material` to check every visible surface on the subtree.
+These checks verify bindings. Use a reference image to detect wrong texture
+content or UVs.
+
 ## Find opaque overdraw
 
 Use the overdraw view to locate stacked geometry. It uses the same

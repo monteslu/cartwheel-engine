@@ -251,6 +251,20 @@ static void fixed_update(void *u, double dt) {
   probe_perf_switches();
 #endif
   if (tick == 2) { /* the gate switches from frame 2, when every host has them (cw_test_env, cartwheel/debug.h) */
+    if (cw_test_env("GI_MATERIAL_SLOTS")) {
+      /* One object, two independently named materials on its front face. */
+      t3_geometry *g = t3_box_geometry_new(1.5f, 1.5f, 0.2f, 1, 1, 1);
+      for (int k = 0; k < g->group_count; k++) g->groups[k].material_index = 0;
+      g->groups[4].count = 3;
+      t3_geometry_add_group(g, g->groups[4].start + 3, 3, 1);
+      t3_material *m[] = { t3_mesh_standard_material_new(0xf04c1d), t3_mesh_standard_material_new(0x205cfa) };
+      m[0]->name = "Copper";
+      m[1]->name = "Blue enamel";
+      t3_mesh *tile = t3_mesh_new_multi(g, m, 2);
+      t3_object_set_position(tile, 0, 1.5f, 5);
+      t3_object_add(cw_node3d_object(node("Room")), tile);
+      t3_release(tile); t3_release(g); t3_release(m[0]); t3_release(m[1]);
+    }
     const char *e = cw_test_env("GI_PROBES");
     if (e && !strcmp(e, "0")) {
       cw_node_set(node("Room/RoomProbe"), "intensity", cw_val_float(0));

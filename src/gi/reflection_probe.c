@@ -684,8 +684,8 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
    * tagging below puts the gimrt part (with SSGI, gimrta: its diffuse colour too) on the gi materials while it is on,
    * and takes it off after */
   cw_debug_view debug = ctx->settings->debug_view;
-  bool material_view = debug >= CW_VIEW_ROUGHNESS && debug <= CW_VIEW_OVERDRAW;
-  bool diagnostic = debug == CW_VIEW_OBJECT_ID || debug == CW_VIEW_OVERDRAW;
+  bool material_view = cw__material_view(debug);
+  bool diagnostic = cw__diagnostic_mask(debug);
   bool want = (material_view && !diagnostic) || ctx->settings->ssr || ctx->settings->ssgi;
   /* (SSGI over Lambert materials: their G-buffer entries come only from the G-buffer's own draw, ssr.c) */
   bool lambert_gbuf = ctx->settings->ssgi && g->lambert_seen && !cw__gi_no_lambert();
@@ -732,7 +732,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
     g->albedo_ok[v.k] = (ctx->settings->ssgi || debug == CW_VIEW_DIFFUSE) && g->gbuf_ok[v.k] && cw__gi_gbuffer(ctx, g, &v, 2, true);
   }
   g->id_overflow = false;
-  g->object_id_ok[v.k] = diagnostic && cw__gi_gbuffer(ctx, g, &v, debug == CW_VIEW_OVERDRAW ? 4 : 3, true) && !g->id_overflow;
+  g->object_id_ok[v.k] = diagnostic && cw__gi_gbuffer(ctx, g, &v, debug == CW_VIEW_OVERDRAW ? 4 : debug == CW_VIEW_MATERIAL_ID ? 5 : 3, true) && !g->id_overflow;
   g->tagged_now = false;
   /* The first render of a frame draws the sun's shadow maps (the view armed them). The probe faces and the G-buffer
    * hold them (their renders draw only a map never drawn before, the first frame's, with the objects a probe's cull_mask
@@ -1009,13 +1009,16 @@ void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user) {
   gi_tree *g = user;
   float m[4] = { (float)g->mode, 0, 0, 0 };
   if (g->mode == 4) m[3] = 1.0f / 255.0f; /* one blue byte per fragment */
-  else if (g->mode == 3) {
+  else if (g->mode == 3 || g->mode == 5) {
     const t3_object *obj = t3_extension_object(c);
-    if (!obj || !obj->id || obj->id > 0xffffffu) g->id_overflow = true;
+    const t3_material *mat = t3_extension_material(c);
+    uint32_t id = g->mode == 5 ? (mat ? mat->id : 0) : (obj ? obj->id : 0);
+    m[0] = 3; /* Both diagnostics use the same lossless RGB path. */
+    if (!id || id > 0xffffffu) g->id_overflow = true;
     else {
       /* Odd multiplier spreads adjacent ids over RGB. Inverse mod 2^24
        * is 0x8b2f51. Keep black reserved for the cleared target. */
-      uint32_t key = obj->id * 0x3779b1u;
+      uint32_t key = id * 0x3779b1u;
       for (int i = 0; i < 3; i++) m[i+1] = (float)((key >> (8*i)) & 255u) / 255.0f;
     }
   }
@@ -1242,7 +1245,7 @@ unsigned cw__gi_material_view(const cw_pass_ctx *ctx) {
   const gi_tree *g = cw_tree_slot(ctx->tree, "gi");
   if (!g || !ctx->scene3d || !ctx->renderer) return 0;
   int k = cw__gi_view(ctx).k;
-  if (ctx->settings->debug_view == CW_VIEW_OBJECT_ID || ctx->settings->debug_view == CW_VIEW_OVERDRAW)
+  if (cw__diagnostic_mask(ctx->settings->debug_view))
     return g->object_id_ok[k] ? g->object_id[k].tex : 0;
   if (ctx->settings->debug_view == CW_VIEW_DIFFUSE) return g->albedo_ok[k] ? g->albedo[k].tex : 0;
   return g->gbuf_ok[k] ? g->gbuf[k].tex : 0;
@@ -1250,7 +1253,7 @@ unsigned cw__gi_material_view(const cw_pass_ctx *ctx) {
 
 static bool gi_active(const cw_pass_ctx *ctx, void *user) {
   (void)user;
-  if (ctx->settings->debug_view >= CW_VIEW_ROUGHNESS && ctx->settings->debug_view <= CW_VIEW_OVERDRAW) return true;
+  if (cw__material_view(ctx->settings->debug_view)) return true;
   if (ctx->settings->ssr || ctx->settings->ssgi) return true;
   const gi_tree *g = cw_tree_slot(ctx->tree, "gi");
   if (!g) return false;

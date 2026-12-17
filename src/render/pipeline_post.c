@@ -3738,7 +3738,7 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
     if (!registered) registered = true, cw_debug_i32("render.light_count_ready", &ready);
     buf = light_counts(ctx, grid, slice);
     ready = buf != 0;
-  } else if (v >= CW_VIEW_ROUGHNESS && v <= CW_VIEW_OVERDRAW) {
+  } else if (cw__material_view(v)) {
     static bool registered;
     static int32_t ready;
     if (!registered) registered = true, cw_debug_i32("render.material_view_ready", &ready);
@@ -3772,7 +3772,7 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform4f(view_prog, "u_grid", grid[0], grid[1], grid[2], grid[3]);
     cw_pass_uniform2f(view_prog, "u_slice", slice[0], slice[1]);
   }
-  cw_pass_uniform1i(view_prog, "u_view", (int)v);
+  cw_pass_uniform1i(view_prog, "u_view", v == CW_VIEW_MATERIAL_ID ? CW_VIEW_OBJECT_ID : (int)v);
   cw_pass_uniform1f(view_prog, "u_norm", norm);
   cw_pass_fullscreen();
   if (v == CW_VIEW_LIGHT_COUNT) cw_pass_texture_free(buf);

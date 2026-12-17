@@ -8,8 +8,8 @@ mkdirSync('out/gate',{recursive:true});
 const dir=mkdtempSync('out/gate/materials-')+'/frame';
 const {images,size:{w,h}}=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
   'tests/playtests/materials.json','--gpu','both','--post','Room/Post','--at','3',
-  '--views','roughness,metalness,diffuse,object_id','--out',dir],{encoding:'utf8'}));
-assert.equal(images.length,10);
+  '--views','roughness,metalness,diffuse,object_id,material_id','--out',dir],{encoding:'utf8'}));
+assert.equal(images.length,12);
 const masks=images.filter(i=>i.view==='object_id');
 assert.equal(masks.length,2);
 for (const {objects} of masks) {
@@ -40,6 +40,11 @@ for (const [x,y,r,m,d,name] of [
       const values=result.backends[backend];
       const object=values.object;
       assert(object?.id>0 && object.path.toLowerCase().endsWith('/room/'+name),JSON.stringify({backend,name,values}));
+      assert.ok(values.materialId>0 && values.material.id===values.materialId);
+      assert.deepEqual(values.materialSlots,[0]);
+      assert.ok(values.material.bindings.some(b=>b.path===object.path && b.uid===object.uid));
+      assert.ok(Math.abs(values.material.roughness-r)<1e-5 && Math.abs(values.material.metalness-m)<1e-5);
+      assert.ok(values.material.color.every((v,i)=>Math.abs(v*(1-m)-d[i])<1e-5));
       const [left,top,width,height]=object.box;
       assert(result.x>=left && result.x<left+width && result.y>=top && result.y<top+height);
       assert(object.pixels>10000 && object.pixels<=width*height);
@@ -56,14 +61,17 @@ console.log('ok   GL and WebGPU roughness, metalness, linear diffuse contributio
 const canyon=mkdtempSync('out/gate/canyon-objects-')+'/frame';
 const result=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
   'tests/playtests/canyon.json','--gpu','both','--post','Root/Post',
-  '--views','object_id','--out',canyon],{encoding:'utf8'}));
+  '--views','object_id,material_id','--out',canyon],{encoding:'utf8'}));
 const counts=[];
 for (const backend of ['gl','webgpu']) {
   const mask=result.images.find(i=>i.view==='object_id' && i.backend===backend);
   assert(mask.objects.every(o=>o.path?.startsWith('/root/Root/')));
+  const materials=result.images.find(i=>i.view==='material_id' && i.backend===backend).materials;
+  assert.ok(materials.some(m=>m.map && m.bindings.length));
+  assert.equal(materials.reduce((n,m)=>n+m.pixels,0),mask.objects.reduce((n,o)=>n+o.pixels,0));
   const check=auditPlan({version:1,frames:[{frame:24,capture:'.',backend}],
     regions:['Gorge','West','East','Driftwood0'].map(name=>({
-      name,node:'/root/Root/'+name,minPixels:name==='Driftwood0'?500:50000
+      name,node:'/root/Root/'+name,requireMap:['West','East'].includes(name),minPixels:name==='Driftwood0'?500:50000
     }))},canyon);
   counts.push(check.frames[0].regions.map(r=>r.pixels));
 }

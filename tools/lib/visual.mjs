@@ -1,6 +1,6 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
 import { dirname, resolve } from 'node:path';
-import { coverage, lightCount, subjectCapture } from './capture.mjs';
+import { coverage, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
@@ -240,23 +240,38 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
           'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
-      let pixels;
-      if(region?.node!==undefined || region?.minPixels!==undefined) {
+      let pixels,surface;
+      const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
+      if(inspect) {
+        check((region.material===undefined || (typeof region.material==='string' && region.material.trim())) &&
+          [region.requireMap,region.requireNormalMap].every(v=>v===undefined || typeof v==='boolean'),
+          'Expected a material name and boolean texture requirements','INVALID_REGION',{frame,name});
+        check(capture?.mask && capture.materialMask,'Capture --views object_id,material_id for material checks','INVALID_CAPTURE',{frame,name});
+      }
+      if(inspect || region?.node!==undefined || region?.minPixels!==undefined) {
         const node=region.node, min=region.minPixels??1;
         check(capture?.objects && typeof name==='string' && name.length && !names.has(name) && typeof node==='string' &&
           node.startsWith('/root/') && !node.endsWith('/') && box===undefined &&
           Number.isSafeInteger(min) && min>0,'Expected a captured node and a positive pixel count','INVALID_REGION',{frame,name});
-        let left=a.w,top=a.h,right=0,bottom=0;
-        pixels=0;
-        for(const obj of capture.objects) if(obj.path===node || obj.path?.startsWith(node+'/')) {
-          const [x,y,w,h]=obj.box;
-          left=Math.min(left,x); top=Math.min(top,y);
-          right=Math.max(right,x+w); bottom=Math.max(bottom,y+h);
-          pixels+=obj.pixels;
+        const objects=capture.objects.filter(obj=>obj.path===node || obj.path?.startsWith(node+'/'));
+        if(inspect) {
+          surface=materialCoverage(capture,objects,region.material);
+          ({pixels,box}=surface);
+          for(const [key,field,issue] of [['requireMap','missingMap','missing color map'],['requireNormalMap','missingNormalMap','missing normal map']])
+            if(region[key] && surface[field]) issues.push({frame,name,node,issue,observed:surface[field],limit:0});
+        } else {
+          let left=a.w,top=a.h,right=0,bottom=0;
+          pixels=0;
+          for(const obj of objects) {
+            const [x,y,w,h]=obj.box;
+            left=Math.min(left,x); top=Math.min(top,y);
+            right=Math.max(right,x+w); bottom=Math.max(bottom,y+h);
+            pixels+=obj.pixels;
+          }
+          box=[left,top,right-left,bottom-top];
         }
         if(pixels<min) issues.push({frame,name,node,issue:'insufficient visible pixels',observed:pixels,limit:min});
         if(!pixels) { names.add(name); results.push({name,node,pixels,box:null}); continue; }
-        box=[left,top,right-left,bottom-top];
       }
       check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) && box.length===4 &&
         box.every(Number.isSafeInteger) && Math.min(...box)>=0 && Math.min(box[2],box[3])>=(pixels?1:2) &&
@@ -270,6 +285,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(b || pixels || tiling || motion || histories.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(pixels) Object.assign(result,{node:region.node,pixels});
+      if(surface) Object.assign(result,{material:region.material,missingMap:surface.missingMap,missingNormalMap:surface.missingNormalMap});
       for(const [key,field,,,summarize,issue] of checks) {
         const {peak,hotspot}=result[field]=summarize(capture[field],box);
         if(peak>region[key]) issues.push({frame,name,issue,observed:peak,limit:region[key],hotspot});

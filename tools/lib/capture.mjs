@@ -9,7 +9,7 @@ import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
 import { decodeImage } from './png.mjs';
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','overdraw','light_count'];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count'];
 function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -31,6 +31,23 @@ function visibility({w,rgba},index) {
     box[3]=y-box[1]+1;
   }
   return [...seen.values()].sort((a,b)=>b.pixels-a.pixels || a.id-b.id);
+}
+
+// One material can be bound to multiple slots, on the same mesh or
+// different meshes. Keep every binding and count the pixels only once.
+function materialVisibility(image,index) {
+  check(Array.isArray(index?.meshes),'Missing material index','VIEW_FAILED');
+  const materials=new Map();
+  for(const mesh of index.meshes) {
+    check(Array.isArray(mesh.materials),'Missing material slots','VIEW_FAILED');
+    mesh.materials.forEach((m,slot)=>{
+      if(!m) return;
+      let entry=materials.get(m.id);
+      if(!entry) materials.set(m.id,entry={...m,bindings:[]});
+      entry.bindings.push({objectId:mesh.id,uid:mesh.uid,path:mesh.path,slot});
+    });
+  }
+  return visibility(image,{meshes:[...materials.values()]});
 }
 
 // The blue byte is an additive fragment count, saturated at 255.
@@ -70,7 +87,7 @@ function inspectView(base,backend,view,mode,post,frame) {
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
-  if (['roughness','metalness','diffuse','object_id','overdraw'].includes(view))
+  if (['roughness','metalness','diffuse','object_id','material_id','overdraw'].includes(view))
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
   if(view==='light_count') check(state['render.light_count_ready']===1,
     'Use one camera with an active clustered light grid','VIEW_FAILED',{key,frame});
@@ -80,10 +97,11 @@ function inspectView(base,backend,view,mode,post,frame) {
     state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
   const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
   const objects=view==='object_id'?visibility(image,index):undefined;
+  const materials=view==='material_id'?materialVisibility(image,index):undefined;
   const lights=view==='light_count'?lightCount(image):undefined;
   if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
     'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
-  return {w:image.w,h:image.h,backend,view,objects,frames:frame,sha256:digest(bytes),
+  return {w:image.w,h:image.h,backend,view,objects,materials,frames:frame,sha256:digest(bytes),
     overdraw:view==='overdraw'?coverage(image):undefined,
     lightCount:lights,lighting:lights?index:undefined,
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
@@ -119,7 +137,7 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
     const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
       '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
       '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
-      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
+      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
       '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
     check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
     const selected=[];
@@ -190,6 +208,13 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
   return result;
 }
 
+function checkedMaterials(dir,{backend,materials:expected},img) {
+  const lines=readFileSync(join(dir,backend+'-material_id.passes.jsonl'),'utf8').trim().split('\n');
+  const materials=materialVisibility(img,JSON.parse(lines.at(-1)));
+  check(JSON.stringify(materials)===JSON.stringify(expected),'Material mask or index changed','ARTIFACT_CHANGED',{backend});
+  return materials;
+}
+
 // Derive visible pixels from the mask itself, never from caller-supplied boxes.
 export function subjectCapture(dir,backend,frame) {
   const manifest=read(join(dir,'capture.json'));
@@ -214,7 +239,30 @@ export function subjectCapture(dir,backend,frame) {
     objects=visibility(mask,JSON.parse(lines.at(-1)));
     check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
   }
-  return {image,objects,mask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  const entry=find('material_id'),materialMask=entry && matching(entry);
+  const materials=entry && checkedMaterials(dir,entry,materialMask);
+  return {image,objects,mask,materials,materialMask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+}
+
+// A shared material can also appear outside this subtree, even inside
+// its bounding box. Intersect both masks before evaluating map bindings.
+export function materialCoverage({mask,materialMask,materials,w,h},objects,name) {
+  const ids=new Set(objects.map(o=>o.id));
+  const byId=new Map(materials.map(m=>[m.id,m]));
+  const a=mask.rgba,b=materialMask.rgba;
+  let pixels=0,missingMap=0,missingNormalMap=0,left=w,top=h,right=0,bottom=0;
+  for(let i=0;i<a.length;i+=4) {
+    if(!ids.has(decodeId(a[i],a[i+1],a[i+2]))) continue;
+    const m=byId.get(decodeId(b[i],b[i+1],b[i+2]));
+    if(name!==undefined && m?.name!==name) continue;
+    pixels++;
+    if(!m?.map) missingMap++;
+    if(!m?.normalMap) missingNormalMap++;
+    const x=i/4%w,y=Math.floor(i/4/w);
+    left=Math.min(left,x); top=Math.min(top,y);
+    right=Math.max(right,x); bottom=Math.max(bottom,y);
+  }
+  return {pixels,missingMap,missingNormalMap,box:pixels?[left,top,right-left+1,bottom-top+1]:null};
 }
 
 // Group screen work by the nearest opaque surface. An occluded layer can
@@ -289,6 +337,11 @@ export function probe(dir,x,y) {
     if (view==='roughness' || view==='metalness') data[view]=rgb[0]/255;
     if (view==='light_count') data.lightCount=rgb[2];
     if (view==='overdraw') data.overdraw=rgb[2];
+    if (view==='material_id') {
+      const materials=checkedMaterials(dir,entry,img);
+      data.materialId=decodeId(...rgb);
+      data.material=materials.find(m=>m.id===data.materialId)??null;
+    }
     if (view==='object_id') {
       data.objectId=decodeId(...rgb);
       data.object=objects.find(o=>o.id===data.objectId)??null;
@@ -296,6 +349,10 @@ export function probe(dir,x,y) {
     if (view==='diffuse') data.diffuseLinear=rgb.map(v=>v/255);
     if (view==='ao') data.visibility=rgb[0]/255;
   }
-  for (const data of Object.values(backends)) if (data.worldNormal===null) data.viewDepth=null;
+  for (const data of Object.values(backends)) {
+    if (data.worldNormal===null) data.viewDepth=null;
+    if (data.objectId && data.material?.bindings)
+      data.materialSlots=data.material.bindings.filter(b=>b.objectId===data.objectId).map(b=>b.slot);
+  }
   return {x,y,backends};
 }

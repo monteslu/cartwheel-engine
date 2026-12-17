@@ -232,6 +232,7 @@ typedef enum {
  * read the half-size G-buffer: roughness, metalness or linear diffuse
  * color after multiplication by (1 - metalness). OBJECT_ID encodes the
  * three.c object id for visible G-buffer surfaces at render resolution.
+ * MATERIAL_ID encodes the material bound for each draw at that resolution.
  * OVERDRAW counts participating opaque fragments before depth rejection.
  * Blue stores the count in bytes (255 means at least 255). Green shows
  * low counts, red shows high counts. Black means no participating surface.
@@ -239,7 +240,7 @@ typedef enum {
  * depth in the blue byte, before per-light range and normal tests. */
 typedef enum {
   CW_VIEW_NONE, CW_VIEW_DEPTH, CW_VIEW_NORMALS, CW_VIEW_AO, CW_VIEW_VELOCITY, CW_VIEW_BLOOM, CW_VIEW_WORLD_NORMALS,
-  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_OBJECT_ID, CW_VIEW_OVERDRAW, CW_VIEW_LIGHT_COUNT, CW_VIEW_COUNT
+  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_OBJECT_ID, CW_VIEW_OVERDRAW, CW_VIEW_LIGHT_COUNT, CW_VIEW_MATERIAL_ID, CW_VIEW_COUNT
 } cw_debug_view;
 
 /* Every post setting, with its default. The PostProcess node (docs/nodes.json)

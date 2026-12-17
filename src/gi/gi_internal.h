@@ -176,7 +176,8 @@ void cw__gi_planar(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v);
 gi_view cw__gi_view(const cw_pass_ctx *ctx);
 /* a persistent target's name for view k (k > 0 gets ".k") */
 const char *cw__gi_rt_name(const char *base, int k, char out[40]);
-/* draw view v's G-buffer (mode 1) or diffuse colour (mode 2); with lambert (SSGI on) opaque Lambert materials draw into it too */
+/* Draw the view's G-buffer (1), diffuse (2), object IDs (3), overdraw (4) or material IDs (5).
+ * With lambert, opaque Lambert materials draw into it too. */
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert);
 /* the gi part composes with m's extension (none, the lighting parts, surfaces): cw__gi_tag's rule, for any material kind */
 bool cw__gi_composes(const t3_material *m);
