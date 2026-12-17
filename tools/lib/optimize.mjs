@@ -1,5 +1,7 @@
 // Compare the clean, interleaved runs produced by tools/perf-frame.mjs.
 // Never pool different scenes, hosts or backends into one score.
+import { isDeepStrictEqual } from 'node:util';
+import { row as perfRow, stateKeys, validState } from './perf-report.mjs';
 import { dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -15,17 +17,41 @@ function median(values) {
 const round=x=>Math.round(x*10000)/10000;
 const caseKey=({app,host,gpu})=>JSON.stringify([app,host,gpu]);
 const object=v=>v && typeof v==='object' && !Array.isArray(v);
-function prepareVisual(file,groups,builds,against,recorded) {
+function verifyRows(report) {
+  const clean=report.results.filter(r=>r.mode==='clean'),ends=new Map();
+  for(const [i,r] of clean.entries()) {
+    const saved=report.rows[i];
+    const requireRun=(ok,field)=>check(ok,'Performance row disagrees with clean run','INCOMPLETE_REPORT',{row:i,field});
+    requireRun(object(saved) && typeof r.app==='string' && ['native','chromium'].includes(r.host),'labels');
+    const expected=perfRow(r);
+    for(const [key,value] of Object.entries(expected)) requireRun((saved[key]??null)===(value??null),key);
+    const key=caseKey(saved);
+    requireRun(Number.isSafeInteger(r.end) && r.end>report.window && (!ends.has(key) || ends.get(key)===r.end),'end');
+    ends.set(key,r.end);
+    requireRun(r.perf?.frames===report.window,'frames');
+    if(r.host==='chromium') requireRun(r.frames===report.window,'frames');
+    if(r.host==='chromium' || r.first!==undefined || r.last!==undefined)
+      requireRun(r.first===r.end-report.window && r.last===r.end-1,'window');
+  }
+  return ends;
+}
+
+function prepareVisual(file,groups,builds,against,recorded,stateFields,ends) {
   const plan=read(file), base=dirname(file), cases=new Map(), hashes=new Map();
   check(plan?.version===1 && Array.isArray(plan.cases) && plan.cases.length===groups.size,
     'Provide visual evidence for each performance case','INCOMPLETE_VISUAL');
   const id=(key,build,frame)=>JSON.stringify([key,build,frame]);
+  const digest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+  if(stateFields!==undefined) check(Array.isArray(recorded) && Array.isArray(stateFields) &&
+    stateFields.every(k=>typeof k==='string' && k.length) && stateKeys.every(k=>stateFields.includes(k)),
+    'Invalid state fields','INCOMPLETE_VISUAL');
   if (recorded!==undefined) {
     check(Array.isArray(recorded) && recorded.length,'Invalid visual record','INCOMPLETE_VISUAL');
     for(const shot of recorded) {
       const key=shot && id(caseKey(shot),shot.build,shot.frame);
-      check(key && !hashes.has(key) && /^[a-f0-9]{64}$/.test(shot.sha256),'Invalid or duplicate screenshot hash','INCOMPLETE_VISUAL');
-      hashes.set(key,shot.sha256);
+      check(key && !hashes.has(key) && digest(shot.sha256) &&
+        (stateFields ? digest(shot.stateSha256) : shot.stateSha256===undefined),'Invalid or duplicate screenshot hash','INCOMPLETE_VISUAL');
+      hashes.set(key,shot);
     }
   }
   let count=0;
@@ -33,7 +59,9 @@ function prepareVisual(file,groups,builds,against,recorded) {
     const key=object(entry) && caseKey(entry);
     check(groups.has(key) && !cases.has(key) && Array.isArray(entry.frames) && entry.frames.length,
       'Unknown, duplicate or empty visual case','INCOMPLETE_VISUAL',{key});
-    const evidence=new Map();
+    const evidence=new Map(),states=new Map();
+    if(stateFields) for(const frame of [ends.get(key)-1,ends.get(key)])
+      check(entry.frames.some(f=>f?.frame===frame),'Missing final comparison frame','INCOMPLETE_VISUAL',{key,frame});
     for(const pair of entry.frames) {
       const {frame,shots}=pair??{};
       check(Number.isSafeInteger(frame) && !evidence.has(frame) && object(shots) &&
@@ -44,7 +72,21 @@ function prepareVisual(file,groups,builds,against,recorded) {
       for(const build of builds) {
         const path=resolve(base,shots[build]), hash=hashes.get(id(key,build,frame));
         check(!paths.has(path) && (!recorded || hash),'Missing or reused screenshot','INCOMPLETE_VISUAL',{key,build,frame});
-        paths.set(path,{build,frame,path:shots[build],sha256:hash});
+        if(stateFields) {
+          const details={key,frame,build,path:path+'.json'};
+          let bytes;
+          try { bytes=readFileSync(details.path); }
+          catch { check(false,'Missing screenshot state','INCOMPLETE_VISUAL',details); }
+          check(createHash('sha256').update(bytes).digest('hex')===hash.stateSha256,
+            'Screenshot state changed','ARTIFACT_CHANGED',details);
+          let state;
+          try { state=JSON.parse(bytes); }
+          catch { check(false,'Unreadable screenshot state','INCOMPLETE_VISUAL',details); }
+          check(frame>0 && frame<=ends.get(key) && validState(state,entry.gpu,frame,stateFields),
+            'Invalid screenshot state','INCOMPLETE_VISUAL',details);
+          states.set(id(key,build,frame),state);
+        }
+        paths.set(path,{build,frame,path:shots[build],sha256:hash?.sha256,stateSha256:hash?.stateSha256});
         count++;
       }
       evidence.set(frame,paths);
@@ -67,6 +109,11 @@ function prepareVisual(file,groups,builds,against,recorded) {
         if(error.code!=='VISUAL_REGRESSION') throw error;
         issues=error.details.issues;
       }
+      if(stateFields) for(const {frame} of frames) {
+        const actual=states.get(id(key,build,frame)), reference=states.get(id(key,against,frame));
+        for(const field of stateFields) if(!isDeepStrictEqual(actual[field],reference[field]))
+          issues.push({issue:'state mismatch',frame,field,expected:reference[field],observed:actual[field]});
+      }
       const shots=frames.map(f=>evidence.get(f.frame).get(resolve(base,f.actual)));
       return {shots,issues};
     });
@@ -86,6 +133,7 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
     report.results.filter(r=>r.mode==='clean').length===report.rows.length,'Failed or missing measurements','INCOMPLETE_REPORT');
   check(limits && typeof limits==='object' && !Array.isArray(limits) &&
     Object.entries(limits).every(([k,v])=>metrics.includes(k) && Number.isFinite(v) && v>=0),'Invalid performance limits');
+  const ends=verifyRows(report);
   const groups=new Map(), builds=[];
   for (const row of report.rows) {
     check(row && ['app','host','gpu','build'].every(k=>typeof row[k]==='string' && row[k].length),'Invalid measurement labels');
@@ -95,8 +143,8 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
     if (!builds.includes(row.build)) builds.push(row.build);
   }
   check(builds.length>=2 && builds.includes(against),'Expected the reference build and at least one alternative');
-  check(report.visual===undefined || visualFile,'This report requires --visual FILE','INCOMPLETE_VISUAL');
-  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual);
+  check((report.visual===undefined && report.stateFields===undefined) || visualFile,'This report requires --visual FILE','INCOMPLETE_VISUAL');
+  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual,report.stateFields,ends);
   const cases=[];
   for (const rows of groups.values()) {
     const {app,host,gpu}=rows[0],runs=rows.length/builds.length;
@@ -135,9 +183,10 @@ export function optimize(file,against,limitsFile,visualFile,gain) {
     const eligible=measurements.filter(m=>!m.violations.length);
     eligible.sort((a,b)=>a.stats.p95.median-b.stats.p95.median || a.stats.p99.median-b.stats.p99.median ||
       Number(b.build===against)-Number(a.build===against));
-    cases.push({app,host,gpu,runs,measurements,selected:eligible[0]?.build??null});
+    const end=ends.get(caseKey(rows[0]));
+    cases.push({app,host,gpu,runs,first:end-report.window,last:end-1,measurements,selected:eligible[0]?.build??null});
   }
-  const summary={against,window:report.window,limits,minGain,cases};
+  const summary={against,window:report.window,limits,minGain,stateFields:report.stateFields,cases};
   check(cases.every(c=>c.selected),'No eligible build in one or more cases',visual?'OPTIMIZATION_FAILED':'PERFORMANCE_BUDGET',summary);
   return summary;
 }

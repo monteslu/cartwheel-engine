@@ -1214,6 +1214,22 @@ echo '{"p95":16.67,"p99":20}' > limits.json
 ./cw optimize perf.json --against baseline --limits limits.json
 ```
 
+Each measured frame runs from its start to the next frame start.
+For example, `--end 40 --window 24` measures frames 16 through 39.
+Frame 40 closes the last interval. Choose a window from 1 to 2048 and
+an end frame greater than the window. The Chromium player waits for the
+profiler before starting the interval. It counts frames in the player loop
+and includes GPU timestamps submitted during that interval even when the
+readback finishes later.
+
+The comparison rebuilds each summary row from its clean run, including
+the app, host, backend, build and rounded timings. A changed row, a
+short sample or inconsistent end frames return `INCOMPLETE_REPORT`.
+Rerun older Chromium measurements that lack exact frame boundaries.
+To exercise the collection and comparison together on a graphics test
+host, build the native and cart versions of `water_open_sea` and run
+`node tests/perf-frame.mjs`.
+
 The comparison runs offline. It requires three or more complete rounds in
 the same build order. It reports medians and the median of candidate
 minus baseline for each pair. Negative deltas mean less time or fewer
@@ -1241,9 +1257,30 @@ node tools/perf-frame.mjs --apps terrain_detail --hosts native --gpus gl,webgpu 
 ./cw optimize perf.json --against baseline --visual views/visual.json --min-gain 5
 ```
 
-Reports recorded with `--visual-dir` require `--visual`. Each shot's
-SHA-256 in the report must match the file for that exact build, app,
-host, backend and tick. A missing case or frame stops the comparison.
+For a game with additional state to compare, include the fields by name.
+For example, profile Open Sea and check its water simulation partway
+through playback as well as on the last two frames.
+
+```sh
+node tools/perf-frame.mjs --apps water_open_sea --hosts native --gpus gl,webgpu \
+  --builds baseline,build --runs 3 --end 40 --window 24 --visual-dir sea \
+  --visual-at 12,24 --match-state water.tick --json sea.json
+./cw optimize sea.json --against baseline --visual sea/visual.json
+```
+
+`--visual-at` adds increasing frame numbers to the last two frames.
+`--match-state` adds comma-separated debug fields to the defaults
+`cw.tick`, `cw.view`, `cw.quality`, `cw.quality_mode` and `cw.quality_rung`.
+The optimizer compares each selected value exactly, including arrays.
+Use deterministic fields available in every sampled frame. A mismatch
+disqualifies that candidate even when the images match. Inspect
+`visual.issues` for the frame, field and both values.
+
+Reports recorded with `--visual-dir` require `--visual`. Keep each PNG
+next to its `.png.json` state file. The report records separate SHA-256
+hashes for both files for each build, app, host, backend and frame.
+Older native reports with only PNG hashes still check the images.
+A missing case or frame stops the comparison.
 Keep builds and assets unchanged throughout profiling. Use deterministic
 inputs, including any game-specific environment settings.
 

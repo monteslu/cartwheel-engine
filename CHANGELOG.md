@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `perf-frame.mjs --visual-dir` records hashed debug state alongside each screenshot. Add checkpoints with `--visual-at` and compare gameplay fields with `--match-state`. `cw optimize` rejects candidates with mismatched state.
+
 - `cw assets` flags missing normal-map frames, invalid tangent vectors and triangles mixing opposite tangent signs at every LOD. Set `mesh.orthogonalize_tangents true` to correct skew and length while preserving the authored signs during mesh optimization.
 
 - `cw capture --limits` and `cw budget` check clustered light lists, dropped lights, discarded references and shadow redraws on every frame. The same counters are available from `perf render` and `perf peaks`.
@@ -15,6 +17,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - `cw capture --views light_count` maps clustered light candidates at scene depth on GL and WebGPU. Inspect a pixel with `cw probe`, check grid overflow in the manifest and set `maxLightCount` on a region in `cw visual`.
 
 ### Fixed
+
+- Chromium profiling now measures the exact frame window in the player loop and counts WebGPU timestamps by submission time. `cw optimize` checks summary rows against clean runs. Older Chromium reports need a fresh run to record frame boundaries.
 
 - `agent-score.mjs --verify-evidence` rejects incomplete or contradictory passing reports. It checks the jump and race controls and reconstructs pickup and repair traces before accepting their hashes.
 

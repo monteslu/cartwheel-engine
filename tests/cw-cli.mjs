@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { writePng } from "../tools/lib/png.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -249,8 +250,14 @@ console.log('ok   matched movement, ghosting, blur, abrupt changes, camera cuts 
 const rows=[1,2,3].flatMap(i=>['base','fast'].map(build=>({
   app:'arena',gpu:'gl',host:'native',build,wall:4,p95:(build==='base'?10:7)+i,p99:build==='base'?14:19
 })));
+function timings(series) {
+  return {window:180,rows:series,results:series.map(({app,host,gpu,build,wall,p95,p99})=>({
+    app:app+'_auto',host,gpu,build,end:300,first:120,last:299,mode:'clean',
+    ...(host==='native'?{perf:{frames:180,frame:{avg:wall,p95,p99}}}:{frames:180,perf:{frames:180},wall:{avg:wall,p95,p99}})
+  }))};
+}
 function optimize(ok,series,limits) {
-  const report=save('perf.json',{window:180,rows:series,results:series.map(()=>({mode:'clean'}))});
+  const report=save('perf.json',timings(series));
   return run(ok,'optimize',report,'--against','base','--limits',save('limits.json',limits));
 }
 const fastest=optimize(true,rows,{}).cases[0];
@@ -265,12 +272,21 @@ assert.equal(optimize(false,rows,{unknown:1}).code,'INVALID_PLAN');
 const copy=pattern('copy.png',x=>x>=32?[210,170,120]:[30,50,80]);
 const view={app:'arena',host:'native',gpu:'gl',labels:[city],expectedLabels:['City'],
   frames:[{frame:2,shots:{base:next,fast:copy}}]};
-const timed={window:180,rows,results:rows.map(()=>({mode:'clean'}))};
+const timed=timings(rows);
+assert.equal(optimize(true,rows.map(r=>({...r,host:'chromium'})),{}).cases[0].selected,'fast');
+for(const change of [
+  r=>r.rows[1].p95=0, r=>r.results[1].build='base', r=>r.results[2].end--,
+  r=>r.results[0].perf.frames--, r=>r.results[1].first++, r=>r.results[0]={mode:'clean'}
+]) {
+  const report=structuredClone(timed);
+  change(report);
+  assert.equal(run(false,'optimize',save('tampered.json',report),'--against','base').code,'INCOMPLETE_REPORT');
+}
 function choose(ok,entry,report=timed,limits={}) {
   return run(ok,'optimize',save('times.json',report),'--against','base',
     '--visual',save('views.json',{version:1,cases:[entry]}),'--limits',save('max.json',limits));
 }
-const gain=(series,pct,limits={},ok=true)=>run(ok,'optimize',save('gain.json',{...timed,rows:series}),
+const gain=(series,pct,limits={},ok=true)=>run(ok,'optimize',save('gain.json',timings(series)),
   '--against','base','--min-gain',String(pct),'--limits',save('max.json',limits));
 assert.equal(gain(rows,20).cases[0].selected,'fast');
 assert.equal(gain(rows,26).cases[0].selected,'base');
@@ -284,6 +300,39 @@ const visualHashes=matched.measurements.flatMap(m=>m.visual.shots.map(s=>({...s,
 const recorded={...timed,visual:visualHashes};
 assert.equal(choose(true,view,recorded).cases[0].selected,'fast');
 assert.equal(run(false,'optimize',save('linked.json',recorded),'--against','base').code,'INCOMPLETE_VISUAL');
+// Equal PNGs cannot hide a different game state or a lower quality setting.
+{
+  const fields=['cw.tick','cw.view','cw.quality','cw.quality_mode','cw.quality_rung','game.keys'];
+  const report={...timed,stateFields:fields,visual:[]},entry={...view,frames:[]};
+  const digest=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
+  for(const frame of [100,299,300]) {
+    const shots={};
+    for(const build of ['base','fast']) {
+      const name=shots[build]=frame+'-'+build+'.png';
+      writeFileSync(join(root,name),readFileSync(join(root,next)));
+      const state=save(name+'.json',{'cw.frame':frame,'cw.tick':frame,'cw.gpu.api':1,'cw.gpu.errors':0,
+        'cw.simulation':0,'cw.view':[64,32],'cw.quality':3,'cw.quality_mode':0,'cw.quality_rung':0,'game.keys':2});
+      report.visual.push({app:'arena',host:'native',gpu:'gl',build,frame,
+        sha256:digest(join(root,name)),stateSha256:digest(state)});
+    }
+    entry.frames.push({frame,shots});
+  }
+  assert.equal(choose(true,entry,report).cases[0].selected,'fast');
+  const name='100-fast.png.json',state=JSON.parse(readFileSync(join(root,name)));
+  const file=save(name,{...state,'game.keys':1});
+  assert.equal(choose(false,entry,report).code,'ARTIFACT_CHANGED');
+  report.visual[1].stateSha256=digest(file);
+  const mismatch=choose(true,entry,report).cases[0];
+  assert.equal(mismatch.selected,'base');
+  assert.deepEqual(mismatch.measurements[1].visual.issues,[{issue:'state mismatch',frame:100,field:'game.keys',expected:2,observed:1}]);
+  save(name,{...state,'cw.quality':1});
+  report.visual[1].stateSha256=digest(file);
+  assert.equal(choose(true,entry,report).cases[0].selected,'base');
+  save(name,{...state,'game.keys':undefined});
+  report.visual[1].stateSha256=digest(file);
+  assert.equal(choose(false,entry,report).code,'INCOMPLETE_VISUAL');
+  console.log('ok   raw native and Chromium timings, state hashes, quality and gameplay mismatches');
+}
 const soft={...view,frames:[{frame:2,shots:{base:next,fast:blur}}]};
 assert.equal(choose(false,soft,recorded).code,'ARTIFACT_CHANGED');
 const quality=choose(true,soft).cases[0];

@@ -4,7 +4,7 @@
 //
 //   node tools/perf-frame.mjs [--apps platformer3d_auto,action2d_auto] [--hosts native,chromium]
 //        [--gpus gl,webgpu] [--window 600] [--end N] [--runs 1]
-//        [--visual-dir NEW_DIR] [--gpu-timers] [--profile] [--count] [--trace] [--build build] [--json out/perf-frame/report.json]
+//        [--visual-dir NEW_DIR] [--visual-at 30,60] [--match-state game.score,game.level] [--gpu-timers] [--profile] [--count] [--trace] [--build build] [--json out/perf-frame/report.json]
 //
 // Every run plays the game's own autopilot (<game>_auto) on the fixed 1/60 s
 // clock, one simulation tick per rendered frame, and measures the last
@@ -61,6 +61,7 @@ import { launchChromium } from './lib/chromium.mjs';
 import { killTree } from './lib/gpu-guard.mjs';
 import { tempDir } from './lib/tmp.mjs';
 import { splitCart, wcFiles } from './cwexport/web.mjs';
+import { row, r2, stateKeys, validState } from './lib/perf-report.mjs';
 import { workersOverride } from './lib/workers.mjs';
 
 await enterGpuSandbox();
@@ -98,7 +99,17 @@ const gates = (() => {
 })();
 const endOf = (app) => +opt('end', 0) || Math.max(gates[app] || 0, WINDOW + 120);
 
+if (!Number.isSafeInteger(WINDOW) || WINDOW<1 || WINDOW>2048 ||
+    APPS.some(app=>!Number.isSafeInteger(endOf(app)) || endOf(app)<=WINDOW))
+  throw Error('--window needs 1 to 2048 frame intervals and --end must be greater than --window');
 const visualDir=opt('visual-dir');
+const extraFrames=flag('visual-at')?opt('visual-at','').split(',').map(Number):[];
+const extraFields=flag('match-state')?opt('match-state','').split(','):[];
+const stateFields=visualDir?[...new Set([...stateKeys,...extraFields])]:undefined;
+if ((extraFields.length || extraFrames.length) && !visualDir) throw Error('--visual-at and --match-state require --visual-dir');
+if (extraFields.some(k=>!k.trim() || k.trim()!==k)) throw Error('Expected comma-separated field names for --match-state');
+if (extraFrames.some((f,i)=>!Number.isSafeInteger(f) || f<1 || (i && f<=extraFrames[i-1]) || APPS.some(app=>f>endOf(app))))
+  throw Error('--visual-at requires increasing positive frame numbers up to the final frame');
 if (flag('visual-dir')) {
   const names=BUILDS.map(b=>b.split('/').pop());
   if (!visualDir || HOSTS.join()!=='native' || new Set(names).size!==BUILDS.length ||
@@ -109,7 +120,7 @@ if (flag('visual-dir')) {
 await takeSuiteLock('perf-frame');
 
 const log = (...a) => console.error(...a);
-const r2 = (x) => (x == null || Number.isNaN(x) ? null : Math.round(x * 100) / 100);
+
 
 // ── native ─────────────────────────────────────────────────────────────
 function nativeExe(app, BUILD) {
@@ -146,17 +157,18 @@ function runNative(app, gpu, BUILD, capture) {
   if (pin) pin.check('native', (/WebGPU adapter: (.*)/.exec(r.stderr) || [])[1]);
   else if (gl) gl.check('native', r.stderr);
   if (capture) {
-    const state=JSON.parse(readFileSync(env.CW_DEBUG_DUMP));
-    if (state['cw.frame']!==end || state['cw.gpu.api']!==(gpu==='gl'?1:2) ||
-        state['cw.gpu.errors']!==0 || state['render.skipped'] || state['cw.simulation']!==0)
-      throw Error('Invalid graphics state at '+capture.shot);
-    return createHash('sha256').update(readFileSync(capture.shot)).digest('hex');
+    const bytes=readFileSync(env.CW_DEBUG_DUMP), state=JSON.parse(bytes);
+    if (!validState(state,gpu,end,stateFields))
+      throw Error('Invalid graphics state or missing fields at '+capture.shot+': '+stateFields.filter(k=>!Object.hasOwn(state,k)).join(','));
+    return {sha256:createHash('sha256').update(readFileSync(capture.shot)).digest('hex'),
+      stateSha256:createHash('sha256').update(bytes).digest('hex')};
   }
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('{'));
   const perf = JSON.parse(lines.find((l) => l.includes('"frames"')));
+  if (perf.frames!==WINDOW) throw Error('Incomplete native timing window: '+perf.frames+' of '+WINDOW);
   const pipe = lines.find((l) => l.includes('"passes"'));
   const pipeline = pipe ? JSON.parse(pipe) : null;
-  return { host: 'native', gpu, app, end, mode: 'clean', build: BUILD.split('/').pop(), secs: (Date.now() - t0) / 1000, perf, pipeline,
+  return { host: 'native', gpu, app, end, first:end-WINDOW, last:end-1, mode: 'clean', build: BUILD.split('/').pop(), secs: (Date.now() - t0) / 1000, perf, pipeline,
     gpu_ms: pipeline && pipeline.gpu_ms > 0 ? pipeline.gpu_ms : null };
 }
 
@@ -182,11 +194,31 @@ async function buildSite(app, gpu, BUILD) {
 window.__cwHost = host;
 { const P = window.__perf, rf = host.runFrame;
   host.runFrame = function (...a) { // a GL / WebGPU cart's frame is synchronous: wc_render and everything it calls
+    if (P && P.last === host.frameCount && P.close === undefined) {
+      P.close = performance.now();
+      P.finish(window.cwDebug.command('perf ${WINDOW}'));
+    }
     if (!P || !P.armed) return rf.apply(this, a);
     P.rafStarts.push(performance.now());
     try { return rf.apply(this, a); } finally { P.rafEnds.push(performance.now()); } }; }
 if (window.__cwPinClock) { let k = 0; const step = 1000 / 60;
   host._writeTime = ((orig) => function () { orig.call(this, k * step, step, k); k++; })(host._writeTime); }`);
+  // Gate the first measured frame until the browser and optional profilers
+  // are ready. Frame N completes the interval that began on N-1, as on native.
+  const frameHook='async function frame() {';
+  if (!player.includes(frameHook)) throw new Error('player.js changed: no frame hook');
+  player=player.replace(frameHook,frameHook+`
+  const P = window.__perf;
+  const number = host.frameCount + 1;
+  if (number === ${endOf(app)-WINDOW}) {
+    await new Promise(resolve => { P.resume = resolve; });
+    P.armed = window.__countArmed = true;
+    P.first = number;
+  }
+  if (number === ${endOf(app)}) {
+    P.armed = window.__countArmed = false;
+    P.last = number - 1;
+  }`);
   // the player hands the dual cart its canvas for WebGPU (wgpuCanvas): measure WebGPU on the discrete GPU, GL with wgpu: false
   const load = 'await host.load(bytes, { wasm: CODE, wgpuCanvas: canvas,';
   if (!player.includes(load)) throw new Error('player.js changed: no host.load line to hook');
@@ -233,7 +265,7 @@ function serve(site) {
 // WebGPU, timestamp writes on every pass.
 const INIT = `(() => {
   window.__cwPinClock = true;
-  const P = window.__perf = { rafStarts: [], rafEnds: [], gpu: { total: 0, frames: 0, passes: {}, spans: 0, groups: 0 }, armed: false, counts: null };
+  const P = window.__perf = { pending: new Set(), rafStarts: [], rafEnds: [], gpu: { total: 0, frames: 0, passes: {}, spans: 0, groups: 0 }, armed: false, counts: null };
   if (!window.__cwGpuTime || !self.GPUAdapter) return;
   const rd = GPUAdapter.prototype.requestDevice;
   GPUAdapter.prototype.requestDevice = async function (desc = {}) {
@@ -272,9 +304,10 @@ const INIT = `(() => {
       enc.resolveQuerySet(qs, 0, count, res, 0);
       enc.copyBufferToBuffer(res, 0, rb, 0, count * 8);
       sub.call(this, [...cbs, enc.finish()]);
-      rb.mapAsync(GPUMapMode.READ).then(() => {
+      const measured = P.armed;
+      const readback = rb.mapAsync(GPUMapMode.READ).then(() => {
         const t = new BigInt64Array(rb.getMappedRange(0, count * 8));
-        if (P.armed) {
+        if (measured) {
           let lo = null, hi = null;
           for (let i = 0; i < count; i += 2) {
             const a = t[i], b = t[i + 1];
@@ -288,7 +321,11 @@ const INIT = `(() => {
           if (lo !== null) { P.gpu.spans += Number(hi - lo) / 1e6; P.gpu.groups++; }
         }
         rb.unmap(); free.push(rb);
-      }).catch(() => {});
+      }).catch(() => { if (measured) P.gpu.unavailable = true; });
+      if (measured) {
+        P.pending.add(readback);
+        readback.finally(() => P.pending.delete(readback));
+      }
     };
   }
 })();`;
@@ -385,7 +422,7 @@ function traceBusy(events, frames) {
 
 async function runChromium(app, gpu, BUILD, mode) {
   const PROFILE = mode === 'profile', TRACE = mode === 'trace', COUNT = mode === 'count';
-  const end = endOf(app), start = end - WINDOW;
+  const end = endOf(app);
   const site = await buildSite(app, gpu, BUILD);
   const server = await serve(site);
   const WC = join(ROOT, 'deps/wasmcart');
@@ -404,7 +441,7 @@ async function runChromium(app, gpu, BUILD, mode) {
     await workersOverride(page);
     if (COUNT) await page.addInitScript(COUNT_INIT);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await page.waitForFunction(() => window.cwStatus && (window.cwStatus.ok === false || window.cwStatus.frames > 0), null, { timeout: 120000 });
+    await page.waitForFunction(() => window.cwStatus && (window.cwStatus.ok === false || (window.cwStatus.frames > 0 || window.__perf.resume !== undefined)), null, { timeout: 120000 });
     const st = await page.evaluate(() => window.cwStatus);
     if (!st.ok) throw new Error(`player failed: ${st.error}\n${logs.join('\n')}`);
     result.renderer = await verify(page);
@@ -416,8 +453,7 @@ async function runChromium(app, gpu, BUILD, mode) {
       if (!usesWgpu) throw new Error('the cart did not run on WebGPU');
     }
     await page.keyboard.press('Shift'); // a gesture: the player starts its audio (the autopilot ignores devices)
-    const at = (f) => page.waitForFunction((n) => window.__cwHost.frameCount >= n, f, { timeout: 600000, polling: 50 });
-    await at(start);
+    await page.waitForFunction(() => !!window.__perf.resume, null, { timeout: 600000 });
     let cdp = null;
     if (PROFILE) {
       cdp = await page.context().newCDPSession(page);
@@ -426,19 +462,34 @@ async function runChromium(app, gpu, BUILD, mode) {
     }
     if (TRACE) await browser.startTracing(page, { categories: ['toplevel'] }); // (more categories: hundreds of MB a run)
     if (cdp) await cdp.send('Profiler.start');
-    await page.evaluate(() => window.cwDebug.command('perf reset'));
-    const f0 = await page.evaluate(() => { window.__perf.armed = true; window.__countArmed = true; return window.__cwHost.frameCount; });
-    await at(end);
-    const f1 = await page.evaluate(() => { window.__perf.armed = false; window.__countArmed = false; return window.__cwHost.frameCount; });
-    const perfReply = await page.evaluate(() => window.cwDebug.command('perf'));
+    // Keep automation polling out of the measured frames.
+    const perfReply = await page.evaluate(() => new Promise((resolve,reject) => {
+      const timer=setTimeout(()=>reject(Error('Timed out measuring frames')),600000);
+      window.__perf.finish=reply=>{ clearTimeout(timer); resolve(reply); };
+      window.__perf.resume();
+    }));
     let profile = null, trace = null;
     if (cdp) profile = (await cdp.send('Profiler.stop')).profile;
     if (TRACE) trace = JSON.parse((await browser.stopTracing()).toString());
     // let the last timestamp readbacks land
-    await page.waitForTimeout(300);
-    const frames = f1 - f0;
-    const P = await page.evaluate(() => ({ s: window.__perf.rafStarts, e: window.__perf.rafEnds, gpu: window.__perf.gpu, counts: window.__importCounts || null, st: window.cwStatus }));
-    const intervals = P.s.slice(1).map((t, i) => t - P.s[i]);
+    await page.evaluate(async () => {
+      const waiting=window.__perf.pending;
+      if (!waiting.size) return;
+      let timer;
+      try {
+        await Promise.race([Promise.all(waiting),new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('GPU timestamps did not settle')),10000);
+        })]);
+      } finally { clearTimeout(timer); }
+    });
+    const frames = WINDOW;
+    const P = await page.evaluate(() => ({ first: window.__perf.first, last: window.__perf.last, close: window.__perf.close, s: window.__perf.rafStarts, e: window.__perf.rafEnds, gpu: window.__perf.gpu, counts: window.__importCounts || null, st: window.cwStatus }));
+    if (P.first!==end-WINDOW || P.last!==end-1 || P.s.length!==frames || P.e.length!==frames ||
+        !Number.isFinite(P.close) || perfReply?.frames!==frames)
+      throw Error('Incomplete Chromium window: '+JSON.stringify({start:P.first,last:P.last,starts:P.s.length,ends:P.e.length,perf:perfReply?.frames}));
+    result.first=P.first;
+    result.last=P.last;
+    const intervals = [...P.s.slice(1),P.close].map((t, i) => t - P.s[i]);
     const cpu = P.e.map((t, i) => t - P.s[i]);
     const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
     const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
@@ -477,16 +528,6 @@ async function runChromium(app, gpu, BUILD, mode) {
 }
 
 // ── report ─────────────────────────────────────────────────────────────
-function row(r) {
-  const p = r.perf || {};
-  const a = (k) => (p[k] ? r2(p[k].avg) : null);
-  const wall = r.host === 'native' ? a('frame') : r.wall && r.wall.avg;
-  return { app: r.app.replace(/_auto$/, ''), host: r.host, gpu: r.gpu, build: r.build, wall, p95: r.host === 'native' ? (p.frame ? r2(p.frame.p95) : null) : r.wall && r.wall.p95,
-    p99: r.host === 'native' ? (p.frame?.p99 != null ? r2(p.frame.p99) : null) : r.wall?.p99,
-    frame_cpu: r.frame_cpu ? r.frame_cpu.avg : null, input: a('input'), sim: a('sim'), update: a('update'), render: a('render'),
-    present: a('present'), audio: a('audio'), gpu_ms: r.gpu_ms != null ? r2(r.gpu_ms) : null, draws: p.draw_calls ?? null, tris: p.triangles ?? null };
-}
-
 const results = [];
 for (const app of APPS)
   for (const gpu of GPUS)
@@ -521,19 +562,19 @@ if (visualDir && !results.some(r=>r.error)) {
   for (const app of APPS) for (const gpu of GPUS) {
     const entry={app:app.replace(/_auto$/, ''),host:'native',gpu,frames:[]};
     cases.push(entry);
-    for (const frame of [endOf(app)-1,endOf(app)]) {
+    for (const frame of [...new Set([...extraFrames,endOf(app)-1,endOf(app)])].sort((a,b)=>a-b)) {
       const shots=Object.create(null);
       for (const buildDir of BUILDS) {
         const build=buildDir.split('/').pop(), name='shot-'+visual.length+'.png';
-        const sha256=runNative(app,gpu,buildDir,{frame,shot:join(visualDir,name)});
+        const hashes=runNative(app,gpu,buildDir,{frame,shot:join(visualDir,name)});
         shots[build]=name;
-        visual.push({app:entry.app,host:'native',gpu,build,frame,sha256});
+        visual.push({app:entry.app,host:'native',gpu,build,frame,...hashes});
       }
       entry.frames.push({frame,shots});
     }
   }
   writeFileSync(join(visualDir,'visual.json'),JSON.stringify({version:1,cases},null,2)+'\n');
 }
-writeFileSync(jsonOut, JSON.stringify({ when: new Date().toISOString(), load, window: WINDOW, rows, results, visual }, null, 1));
+writeFileSync(jsonOut, JSON.stringify({ when: new Date().toISOString(), load, window: WINDOW, rows, results, visual, stateFields }, null, 1));
 log(`load ${load}; full results: ${jsonOut}`);
 process.exit(results.some((r) => r.error) ? 1 : 0);
