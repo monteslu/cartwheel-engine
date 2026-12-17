@@ -12,6 +12,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - `cw capture --views light_count` maps clustered light candidates at scene depth on GL and WebGPU. Inspect a pixel with `cw probe`, check grid overflow in the manifest and set `maxLightCount` on a region in `cw visual`.
 
+### Fixed
+
+- `agent-score.mjs --verify-evidence` rejects incomplete or contradictory passing reports. It checks the jump and race controls and reconstructs pickup and repair traces before accepting their hashes.
+
 ## v0.157.0 (2026-12-16)
 
 ### Added

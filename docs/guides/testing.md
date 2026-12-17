@@ -347,6 +347,14 @@ Keep the original receipts separately so changes to the files are detectable.
 - If an attempt fails before grading, retain `usage.json` and a nonempty
   `failure.log` in place of the build and reports. Mark the attempt rejected.
 
+For passing reports, the verifier checks the named controls and
+trace hashes. The repeated jump and the run without the third press
+must match the submitted route. The race must include matching headless
+and rendered finishes, both pre-finish snapshots and all eight held-driver
+runs with the correct missing finisher. For pickups and repairs the
+verifier reconstructs each expected 620-tick trace and checks its digest,
+final state and collection outcome against the report.
+
 The output includes `evidence.verifiedAttempts`. These checks establish
 file integrity and consistency with the receipts. They cannot authenticate
 provider usage or prove a grader ran against the submitted build. Keep

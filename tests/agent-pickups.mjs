@@ -1,4 +1,5 @@
 // Optional integration test. Build disposable reference games, never trial receipts.
+import { passingReport } from '../tools/lib/agent-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,8 +35,10 @@ try {
       const r=spawnSync(process.execPath,['tools/agent-pickups.mjs',engine,project,trial,out],
         {encoding:'utf8',timeout:660000});
       assert.equal(r.status,ok?0:1,r.stderr+r.stdout);
+      assert(r.stdout.trim(),r.stderr || 'Grader exited without a report');
       const report=JSON.parse(r.stdout);
       assert.equal(report.ok,ok);
+      assert.equal(passingReport(report),ok);
       return report;
     }
     const good=check('valid',game,true);

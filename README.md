@@ -12,7 +12,7 @@ with a native CPU simulation. The same recording can drive a rendered game.
 
 [Compare agent workflows with Godot](docs/guides/testing.md#compare-free-engine-workflows)
 using the same gameplay checks for bug repairs, seeded pickup games, double jumps and one-lap races.
-[Verify the trial evidence](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons.
+[Verify the trial evidence](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons. The scorer checks task controls and recomputes the expected pickup and repair trace hashes offline.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits

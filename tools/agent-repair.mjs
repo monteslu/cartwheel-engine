@@ -1,5 +1,6 @@
 // Independent fixed-tick check for the two repair starters and submitted projects.
 // Runs trusted local project code. Keep this evaluator outside the trial checkout.
+import { repairRoutes } from './lib/agent-oracle.mjs';
 import { createGrader } from './lib/agent-replay.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -10,14 +11,9 @@ if (!['starter','fixed'].includes(mode) || !['cartwheel','godot'].includes(engin
 const project=resolve(source), out=resolve(destination);
 mkdirSync(out);
 const save=(name,body)=>writeFileSync(join(out,name),body);
-const routes={
-  overlap:[[1,'right'],[33],[140,'right'],[204],[222,'right'],[300],[600,'left']],
-  reverse:[[1,'right'],[97],[220,'left'],[304],[440,'left'],[510]],
-  timeout:[[1,'left'],[40], [60,'left','right'], [560,'right'],[601,'left']]
-};
 const grade=createGrader(engine,project,out,mode);
 const results=[];
-for (const [name,events] of Object.entries(routes)) {
+for (const [name,events] of Object.entries(repairRoutes)) {
   const input=events.map(([frame,...buttons])=>({frame,buttons}));
   results.push(grade(name,input));
 }

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
+import { pickupResults } from '../tools/lib/agent-oracle.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
 
 // Alternating order must not invert the timing ratio. There is no
@@ -235,7 +236,7 @@ for (const change of [{ trial: '2' }, { promptHash: 'b'.repeat(64) }, { model: '
 const suite = JSON.parse(readFileSync('tests/agent-tasks.json'));
 const all = [];
 for (const t of suite) for (const trial of ['1','2','3']) for (const base of [left,right])
-  all.push({ ...base, trial, task: t.task, limitMs: 1800000, checks: t.checks.map(() => true),
+  all.push({ ...base, engine:base===left?'cartwheel':'godot', trial, task: t.task, limitMs: 1800000, checks: t.checks.map(() => true),
     promptHash: createHash('sha256').update(t.prompt).digest('hex') });
 const receipts = out + '/suite.jsonl';
 function grade(status) {
@@ -258,10 +259,31 @@ for (const [i,a] of all.entries()) {
   a.sha256 = {};
   save(a,'usage.json',{...a,session:String(i)});
   if (!a.accepted) { save(a,'failure.log','timeout'); continue; }
-  const report = {version:1,task:a.task,engine:a.engine,ok:true,results:[{}]};
-  if (a.task==='repair') {
-    save(a,'starter.json',{...report,mode:'starter'});
+  const report = {version:1,task:a.task,engine:a.engine,ok:true,errors:[]};
+  const row=name=>({name,sha256:createHash('sha256').update(
+    ['repeat','without-third'].includes(name)?'route':name==='rendered'?'headless':name
+  ).digest('hex')});
+  if(a.task==='jump') {
+    Object.assign(report,{takeoff:2,second:4,blocked:6,landing:9});
+    report.results=['route','repeat','without-third','without-first','without-second','retry-6','retry-7','reset']
+      .map((name,i)=>({...row(name),goal:i<3?11:null}));
+  } else if(a.task==='race') {
+    const ids=Array.from({length:8},(_,i)=>i);
+    report.results=['headless','rendered','grid','racing',...ids.map(i=>'hold-'+i)].map((name,index)=>{
+      const ticks=ids.map(i=>index===2 || index===3 || i===index-4 ? 0 : 60+i);
+      return {...row(name),ticks,order:ids.filter(i=>ticks[i])};
+    });
+  } else if(a.task==='pickups') {
+    Object.assign(report,{seeds:[0,1],input:[{frame:1,buttons:['right']},{frame:33,buttons:[]}],
+      results:[{pickup:192},{pickup:448}]});
+    report.results=pickupResults(report);
+  } else {
+    delete report.errors;
+    report.mode='starter';
+    report.results=pickupResults(report);
+    save(a,'starter.json',report);
     report.mode='fixed';
+    report.results=pickupResults(report);
   }
   save(a,'report.json',report);
   save(a,'build','fixture');
@@ -271,6 +293,20 @@ function audit(status) {
   return run(status,'tools/agent-score.mjs',receipts,'--paired','--suite','--verify-evidence');
 }
 assert.equal(JSON.parse(audit(0).stdout).evidence.verifiedAttempts,24);
+for(const task of suite) {
+  const attempt=all.find(a=>a.task===task.task && a.accepted);
+  const original=JSON.parse(readFileSync(resolve(out,attempt.evidence,'report.json')));
+  const broken=structuredClone(original);
+  if(task.task==='jump') broken.results[1].sha256='a'.repeat(64);
+  if(task.task==='race') broken.results.at(-1).ticks[7]=67;
+  if(task.task==='pickups') broken.results[2].collected=null;
+  if(task.task==='repair') broken.results[0].final[3]++;
+  for(const report of [broken,{...original,results:[{}]}]) {
+    save(attempt,'report.json',report);
+    assert.match(audit(1).stderr,/Incompatible grader/);
+  }
+  save(attempt,'report.json',original);
+}
 all[1].inputTokens++;
 assert.match(audit(1).stderr,/Usage mismatch inputTokens/);
 all[1].inputTokens--;

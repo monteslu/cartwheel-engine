@@ -1,4 +1,5 @@
 // Optional integration check. Requires a graphics host, Godot 4 and native build tools.
+import { passingReport } from '../tools/lib/agent-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -98,8 +99,10 @@ if (stuck.length) process.exitCode=1;
     for (const file of ['report.json','grid.png','racing.png','rendered.png'])
       if (existsSync(join(out,file))) cpSync(join(out,file),join(evidence,engine+'-'+name+'-'+file));
     assert.equal(r.status,ok?0:1,r.stderr+r.stdout);
+    assert(r.stdout.trim(),r.stderr || 'Grader exited without a report');
     const report=JSON.parse(r.stdout);
     assert.equal(report.ok,ok);
+    assert.equal(passingReport(report),ok);
     return report;
   }
   const valid=grade('valid',game,checker,true);

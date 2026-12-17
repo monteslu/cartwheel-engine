@@ -1,4 +1,6 @@
 // Check a local, portable trial bundle without executing submitted code.
+import { isDeepStrictEqual } from 'node:util';
+import { pickupResults } from './agent-oracle.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -9,6 +11,48 @@ function inside(root, path) {
   const rel = relative(root, file);
   if (!rel || rel === '..' || rel.startsWith('..'+sep) || isAbsolute(rel)) throw Error('Outside evidence directory');
   return file;
+}
+
+// Acceptance requires every positive and negative control, even if a
+// submitted summary claims success. Never launch games while scoring.
+export function passingReport(report) {
+  const {task,results:r,errors}=report;
+  if(report.version!==1 || !['godot','cartwheel'].includes(report.engine) || report.ok!==true || !Array.isArray(r) || !r.length ||
+     r.some(row=>!row || typeof row.name!=='string' || typeof row.sha256!=='string' || !/^[a-f0-9]{64}$/.test(row.sha256)) ||
+     (task!=='repair' && (!Array.isArray(errors) || errors.length))) return false;
+  const names=expected=>isDeepStrictEqual(r.map(row=>row.name),expected);
+  if(task==='repair') return errors===undefined && ['starter','fixed'].includes(report.mode) && isDeepStrictEqual(r,pickupResults(report));
+  if(task==='pickups') {
+    const {seeds,input}=report;
+    if(report.mode!==undefined || r.length!==6 || !Array.isArray(seeds) || seeds.length!==2 || seeds[0]===seeds[1] ||
+       !seeds.every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff) ||
+       !Array.isArray(input) || !input.length || input.length>600 ||
+       input.some((e,i)=>!Number.isInteger(e?.frame) || e.frame<1 || e.frame>600 || (i && e.frame<=input[i-1].frame) ||
+         !Array.isArray(e.buttons) || e.buttons.length>2 || new Set(e.buttons).size!==e.buttons.length ||
+         e.buttons.some(b=>!['left','right'].includes(b)))) return false;
+    return r[0].pickup!==r[1].pickup && r.slice(0,2).every(({pickup})=>
+      Number.isInteger(pickup) && pickup>=16 && pickup<=624 && Math.abs(pickup-64)>24) &&
+      (r[0].collected===null)!==(r[1].collected===null) && isDeepStrictEqual(r,pickupResults(report));
+  }
+  if(task==='jump') {
+    const {takeoff,second,blocked,landing}=report, goal=r[0].goal;
+    if(![takeoff,second,blocked,landing,goal].every(Number.isSafeInteger) ||
+       !(2<=takeoff && takeoff+2<=second && second+2<=blocked && blocked<landing && landing<goal && goal<=3600)) return false;
+    const retry=[second+2,second+3].filter(t=>t<landing).map(t=>'retry-'+t);
+    return names(['route','repeat','without-third','without-first','without-second',...retry,'reset']) &&
+      r.slice(1,3).every(row=>row.sha256===r[0].sha256 && row.goal===goal);
+  }
+  if(task==='race') {
+    const ids=Array.from({length:8},(_,i)=>i);
+    if(!names(['headless','rendered','grid','racing',...ids.map(i=>'hold-'+i)]) ||
+       new Set(r.map(row=>row.sha256)).size!==11 || r[0].sha256!==r[1].sha256 || !isDeepStrictEqual(r[0].ticks,r[1].ticks)) return false;
+    return r.every(({ticks,order},index)=>{
+      if(!Array.isArray(ticks) || ticks.length!==8 || !ticks.every((t,i)=>
+        index===2 || index===3 || i===index-4 ? t===0 : Number.isInteger(t) && t>=6 && t<=3600)) return false;
+      return isDeepStrictEqual(order,ids.filter(i=>ticks[i]).sort((a,b)=>ticks[a]-ticks[b] || a-b));
+    });
+  }
+  return false;
 }
 
 export async function verifyEvidence(receipts, rows) {
@@ -45,7 +89,7 @@ export async function verifyEvidence(receipts, rows) {
     }
     const report = await artifact('report.json');
     if (report.version !== 1 || report.task !== a.task || report.engine !== a.engine ||
-        typeof report.ok !== 'boolean' || (a.accepted && !report.ok) ||
+        typeof report.ok !== 'boolean' || (report.ok && !passingReport(report)) || (a.accepted && !report.ok) ||
         !Array.isArray(report.results) || !report.results.length ||
         (a.task === 'repair' && report.mode !== 'fixed'))
       throw Error('Incompatible grader report in '+dir);
@@ -53,7 +97,7 @@ export async function verifyEvidence(receipts, rows) {
     if (a.accepted && a.task === 'repair') {
       const starter = await artifact('starter.json');
       if (starter.version !== 1 || starter.engine !== a.engine || starter.task !== a.task ||
-          starter.mode !== 'starter' || starter.ok !== true || !Array.isArray(starter.results) || !starter.results.length)
+          starter.mode !== 'starter' || !passingReport(starter))
         throw Error('Missing original bug reproduction in '+dir);
     }
   }

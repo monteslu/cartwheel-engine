@@ -1,4 +1,5 @@
 // Optional local integration test. Requires Godot 4 and native build dependencies.
+import { passingReport } from '../tools/lib/agent-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,8 +12,10 @@ function grade(engine,run,mode,expected) {
   const p=spawnSync(process.execPath,['tools/agent-repair.mjs',mode,engine,join(dir,engine),out],
     {encoding:'utf8',timeout:660000});
   assert.equal(p.status,expected?0:1,p.stderr+p.stdout);
+  assert(p.stdout.trim(),p.stderr || 'Grader exited without a report');
   const report=JSON.parse(readFileSync(join(out,'report.json')));
   assert.equal(report.ok,expected);
+  assert.equal(passingReport(report),expected);
   return report.results;
 }
 try {

@@ -1,3 +1,4 @@
+import { expected } from './agent-oracle.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -74,24 +75,4 @@ export function createGrader(engine,project,out,mode) {
     writeFileSync(join(out,name+'.trace.json'),trace);
     return {name,...(seeded?{seed,pickup,collected:rows.find(row=>row[3]>0)?.[0]??null}:{}),sha256:digest(trace),mismatches,final:rows.at(-1)};
   }
-}
-
-// Geometry is a 32 px player, 8 px radius pickups and a 4 px step.
-// Compute contacts from the route, independent of either game's reported x.
-function expected(input,centers,starter=false) {
-  const changes=new Map(input.map(e=>[e.frame,e.buttons]));
-  let x=64, buttons=[],score=0;
-  const collected=new Set();
-  return Array.from({length:620},(_,index)=>{
-    const frame=index+1;
-    buttons=changes.get(frame)??buttons;
-    if (frame<=600) {
-      x=Math.min(624,Math.max(16,x+4*(buttons.includes('right')-buttons.includes('left'))));
-      for (const center of centers) if (Math.abs(x-center)<=24) {
-        if (starter || !collected.has(center)) score++;
-        collected.add(center);
-      }
-    }
-    return [frame,x,Math.max(0,600-frame),score];
-  });
 }
