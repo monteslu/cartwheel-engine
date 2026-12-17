@@ -5922,6 +5922,10 @@
     "note": "the GPU noise ports agree with cw_noise on every host and backend (difference rows of noise_demo); control: another seed on the GPU must fail"
   },
   {
+    "name": "warm-water", "script": "tests/warm-water.mjs",
+    "note": "Spread the first water compile over loading frames. Eager and delayed surfaces must give the same tick 24 image and state in Chromium."
+  },
+  {
     "name": "river-canyon-break",
     "app": "river_canyon",
     "frames": 106,

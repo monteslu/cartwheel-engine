@@ -258,6 +258,7 @@ Hosts that run them:
 with `node tools/bench-startup.mjs --app hello --input tests/hello-startup.json --field x --out hello-start.json`.
 The benchmark checks when a control changes gameplay, even if a loading screen appears first.
 Add `--profile-calls` to identify browser graphics calls that hold up the busiest startup frame.
+For [captures at the same gameplay tick](docs/guides/testing.md#capture-a-gameplay-tick-after-loading), run Chromium with `--until-tick 24 --frames 90`.
 
 Run any app on any host with the same frame count and input script:
 

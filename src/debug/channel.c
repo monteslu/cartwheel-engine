@@ -18,7 +18,7 @@
 #include <stdlib.h>
 
 #include "cartwheel/core.h"
-#include "cartwheel/debug.h"
+#include "channel_internal.h"
 #include "cartwheel/gl.h"
 #include "platform/internal.h"
 #include "cartwheel/jobs.h"
@@ -60,17 +60,22 @@ struct cw_reply {
   void *wait_state;
 };
 
-typedef struct { const char *name, *usage; cw_debug_cmd_fn fn; } cmd_entry;
+typedef struct { const char *name, *usage; cw_debug_cmd_fn fn; bool (*ready)(void); } cmd_entry;
 static CW_ARRAY(cmd_entry) cmds;
 
 void cw_debug_command(const char *name, const char *usage, cw_debug_cmd_fn fn) {
+  cw__debug_command_when(name, usage, fn, NULL);
+}
+
+void cw__debug_command_when(const char *name, const char *usage, cw_debug_cmd_fn fn, bool (*ready)(void)) {
   for (int i = 0; i < cmds.count; i++)
     if (!strcmp(cmds.data[i].name, name)) {
       cmds.data[i].fn = fn;
+      cmds.data[i].ready = ready;
       cmds.data[i].usage = usage;
       return;
     }
-  cmd_entry e = { name, usage, fn };
+  cmd_entry e = { name, usage, fn, ready };
   cw_array_push(&cmds, e);
 }
 
@@ -611,7 +616,7 @@ static void ensure_builtins(void) {
   cw__vfs_register_commands();
 }
 
-/* Before the app's init a request for a command not registered yet is held
+/* Before the app's init a request for a command not ready yet is held
  * (in order: requests behind it wait too) until cw__debug_channel_app_ready. */
 static bool must_wait(const char *request) {
   if (app_ready) return false;
@@ -621,7 +626,8 @@ static bool must_wait(const char *request) {
   size_t n = strcspn(s, " \t\n");
   if (!n) return false; /* empty: answered now (an error) */
   for (int i = 0; i < cmds.count; i++)
-    if (strlen(cmds.data[i].name) == n && !strncmp(cmds.data[i].name, s, n)) return false;
+    if (strlen(cmds.data[i].name) == n && !strncmp(cmds.data[i].name, s, n))
+      return cmds.data[i].ready && !cmds.data[i].ready();
   return true;
 }
 

@@ -12,7 +12,7 @@
 #include <stdlib.h>
 
 #include "scene_internal.h"
-#include "cartwheel/debug.h"
+#include "debug/channel_internal.h"
 #include "cartwheel/scene_file.h"
 
 static cw_node resolve(const char *ref, cw_reply *r) {
@@ -532,26 +532,34 @@ static void cmd_emit(int argc, const char **argv, cw_reply *r) {
 
 void cw__screen_register_debug_command(void); /* scene/screen_cmd.c */
 
+/* A cart can register types before the first loading frame. Wait for the
+ * scene before dispatching a command that addresses its nodes. */
+static bool tree_ready(void) { return cw_current_tree() != NULL; }
+
+void cw__tree_command(const char *name, const char *usage, cw_debug_cmd_fn fn) {
+  cw__debug_command_when(name, usage, fn, tree_ready);
+}
+
 void cw__scene_register_debug_commands(void) {
   cw__phys_register_debug_commands();
   cw__screen_register_debug_command();
-  cw_debug_command("tree", "tree [node] [depth]: the node tree as JSON (name, type, uid, groups, position) and the "
+  cw__tree_command("tree", "tree [node] [depth]: the node tree as JSON (name, type, uid, groups, position) and the "
                            "revision it is at (changes <revision> continues from there)", cmd_tree);
-  cw_debug_command("node", "node <node>: one node flat: uid, name, type, path, parent uid, index, child uids", cmd_node);
-  cw_debug_command("changes", "changes <revision> [limit]: what changed since: added/removed/renamed/moved nodes and "
+  cw__tree_command("node", "node <node>: one node flat: uid, name, type, path, parent uid, index, child uids", cmd_node);
+  cw__tree_command("changes", "changes <revision> [limit]: what changed since: added/removed/renamed/moved nodes and "
                               "debug-channel set/call edits, in order; resync:true means take a new tree", cmd_changes);
-  cw_debug_command("get", "get <node> <property> [property...]: values (several in one reply)", cmd_get);
-  cw_debug_command("set", "set <node> <property> <value>: set a property, type-checked (values as scene files write "
+  cw__tree_command("get", "get <node> <property> [property...]: values (several in one reply)", cmd_get);
+  cw__tree_command("set", "set <node> <property> <value>: set a property, type-checked (values as scene files write "
                           "them: 2.5, vec3(1, 2, 3), color(1, 0, 0, 1), \"text\", ENUM_NAME, #uid)", cmd_set);
-  cw_debug_command("props", "props <node>: every property with type, value, owner type, range, enum names, doc", cmd_props);
-  cw_debug_command("methods", "methods <node>: the methods call can invoke, with argument types", cmd_methods);
-  cw_debug_command("call", "call <node> <method> [args...]: invoke a method (arguments type-checked against its signature)", cmd_call);
-  cw_debug_command("free", "free <node>: free a node and its subtree", cmd_free);
-  cw_debug_command("spawn", "spawn <scene.cwscene | NodeType> <parent node> [name]: add a node", cmd_spawn);
-  cw_debug_command("save", "save [node]: the subtree as .cwscene text", cmd_save);
-  cw_debug_command("tree_pause", "tree_pause [0|1]: query or set the GAME's pause (what a pause menu sets; "
+  cw__tree_command("props", "props <node>: every property with type, value, owner type, range, enum names, doc", cmd_props);
+  cw__tree_command("methods", "methods <node>: the methods call can invoke, with argument types", cmd_methods);
+  cw__tree_command("call", "call <node> <method> [args...]: invoke a method (arguments type-checked against its signature)", cmd_call);
+  cw__tree_command("free", "free <node>: free a node and its subtree", cmd_free);
+  cw__tree_command("spawn", "spawn <scene.cwscene | NodeType> <parent node> [name]: add a node", cmd_spawn);
+  cw__tree_command("save", "save [node]: the subtree as .cwscene text", cmd_save);
+  cw__tree_command("tree_pause", "tree_pause [0|1]: query or set the GAME's pause (what a pause menu sets; "
                                  "the debugger's freeze is pause/step/resume)", cmd_tree_pause);
   cw_debug_command("types", "types: registered node types with docs and signals", cmd_types);
-  cw_debug_command("group", "group <name>: paths and uids of the nodes in a group, tree order", cmd_group);
-  cw_debug_command("emit", "emit <node> <signal> [args...]: emit a signal", cmd_emit);
+  cw__tree_command("group", "group <name>: paths and uids of the nodes in a group, tree order", cmd_group);
+  cw__tree_command("emit", "emit <node> <signal> [args...]: emit a signal", cmd_emit);
 }

@@ -33,6 +33,7 @@
 
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
+#include "scene_internal.h"
 #include "cartwheel/pick3d.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
@@ -370,8 +371,8 @@ static void cmd_screen(int argc, const char **argv, cw_reply *r) {
 }
 
 void cw__screen_register_debug_command(void) {
-  cw_debug_command("mesh_ids", "mesh_ids: map rendering object ids to owning node paths and uids", cmd_mesh_ids);
-  cw_debug_command("screen", "screen <node> [<node>...] [view=<i>]: where nodes are on the picture the last frame drew: "
+  cw__tree_command("mesh_ids", "mesh_ids: map rendering object ids to owning node paths and uids", cmd_mesh_ids);
+  cw__tree_command("screen", "screen <node> [<node>...] [view=<i>]: where nodes are on the picture the last frame drew: "
                              "{x,y,w,h,cx,cy,visible} in drawable pixels (a Node3D's mesh box through its view's camera, a "
                              "Control's rectangle, a Node2D's point), per view in split screen; screen watch <node>[@<view>] "
                              "... boxes them at every frame's end into the debug field screen.box (8 floats each: x,y,w,h,cx,"

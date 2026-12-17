@@ -39,6 +39,12 @@ meshes use baked vertex colours. Screen-space ambient occlusion adds
 contact shadows. HeightFog adds aerial perspective, and ACES Filmic maps
 the highlights in the spray.
 
+The `warm-water` gate runs the Chromium cart with its loading screen.
+The initial empty slice builds post-processing programs. The water mesh
+and its shaders follow as the scene appears. On GL the gate checks when
+the `waterFrame` block first compiles. Both renderers must reproduce the
+eager-loading control's image and gameplay fields at tick 24.
+
 The `river-canyon-light` gate compares frame 100 across graphics backends.
 Its control hides the west cliff while leaving the camera and river alone.
 The colour image must change for the gate to pass.

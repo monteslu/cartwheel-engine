@@ -23,6 +23,7 @@
 #include "cartwheel/quality.h"
 #include "cartwheel/water.h"
 #include "water_internal.h"
+#include "render/pipeline_internal.h"
 #define S(...) #__VA_ARGS__ "\n"
 #include "../render/pipeline_post_wgsl.h"
 
@@ -276,7 +277,7 @@ static bool uw_active(const cw_pass_ctx *ctx, void *user) {
   cw_node n;
   water3d *d;
   bool c, u;
-  return pick(ctx, &n, &d, &c, &u);
+  return !cw__warm_empty && pick(ctx, &n, &d, &c, &u);
 }
 
 static void uw_exec(cw_pass_ctx *ctx, void *user) {

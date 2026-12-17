@@ -56,7 +56,7 @@ class GL {
   detachShader() {}
   getProgramParameter(p) { now+=p.delay; return true; }
   getShaderParameter() { now+=2; return true; }
-  compileShader(ms) { assert.ok(this instanceof GL); now+=ms; return false; }
+  compileShader(ms) { assert.ok(this instanceof GL); now+=typeof ms==='number'?ms:1; return false; }
   linkProgram() { now+=5; throw failure; }
 }
 class Device {
@@ -82,6 +82,10 @@ const shader={}, program={delay:7};
 const source='layout(std140) uniform waterFrame { vec4 wave; }; uniform highp sampler2D u_depth; uniform vec3 u_sun;';
 gl.shaderSource(shader,source);
 gl.attachShader(program,shader);
+probe.begin();
+gl.compileShader(shader);
+gl.compileShader(shader);
+assert.deepEqual(probe.end()[0].blocks,['waterFrame']);
 probe.begin();
 gl.getProgramParameter(program,0x8b82);
 gl.detachShader(program,shader);

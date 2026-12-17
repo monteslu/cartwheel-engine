@@ -29,6 +29,7 @@
 //             is filled in from /run/user/<uid> when the shell has none (it would wait on the display).
 //             CW_WORKERS gives its cart the job pool a native run gets (tools/lib/gpu-sandbox.mjs)
 //
+// --until-tick N: Chromium stops on exactly cw.tick N, with --frames as a hard limit.
 // --startup-field NAME: Chromium wall times and debug values for tools/bench-startup.mjs
 // --warmup-spread: the app's warm-up spread over frames under the loading screen, as a player
 // gets it (native, chromium, wcnative, and romdev, loaded with no seed; test runs otherwise do it all in frame 1).
@@ -100,6 +101,10 @@ if (args.seed !== undefined && (host === 'native' || host === 'romdev')) {
     throw Error('--seed requires an unsigned 32-bit integer');
   args.seed = String(Number(args.seed)); // CW_SEED is parsed with base detection
 }
+const untilTick=args['until-tick']===undefined?undefined:Number(args['until-tick']);
+if (untilTick!==undefined && (host!=='chromium' || typeof args['until-tick']!=='string' ||
+    !Number.isSafeInteger(untilTick) || untilTick<1 || typeof args.frames!=='string' || !Number.isSafeInteger(+args.frames) || +args.frames<1))
+  throw Error('--until-tick requires Chromium, a positive tick and an explicit positive --frames limit');
 const startupField=args['startup-field'];
 if (args['profile-calls']!==undefined && (!startupField || args['profile-calls']!==true))
   throw Error('--profile-calls requires --startup-field NAME');
@@ -602,7 +607,7 @@ window.run = async (cfg) => {
   const pads = [{ connected: true, buttons: 0 }, { connected: false }, { connected: false }, { connected: false }];
   let si = 0;
   let keys = new Set(), mouse = null, touches = new Map();
-  // --start-cmds: request i goes into the cart's dbg.cmd mailbox before frame i + 2
+  // --start-cmds: request i is due before frame i + 2. Untimed requests wait for a free mailbox.
   // input scripts are in the cart's LOGICAL pixels (as natively); the host's
   // pointer is in framebuffer pixels (cw_app_desc.render_scale): cw.view = [lw, lh, picture w, h, x, y]
   let sx = 1, sy = 1, ox = 0, oy = 0;
@@ -631,17 +636,32 @@ window.run = async (cfg) => {
     for (let p = ex.wc_debug_state(); ; p += 16) {
       const name = dv.getUint32(p, true);
       if (!name) break;
-      f[str(name)] = { ptr: dv.getUint32(p + 4, true) };
+      f[str(name)] = { ptr: dv.getUint32(p + 4, true), len: dv.getUint32(p + 12, true) };
     }
+    // The mailbox holds one request. During a spread load the cart may
+    // wait for the scene to register a command before it can answer.
+    if (f['dbg.reply_seq'] && dv.getUint32(f['dbg.cmd_seq'].ptr,true)!==dv.getUint32(f['dbg.reply_seq'].ptr,true)) return false;
     const bytes = new TextEncoder().encode(text);
+    if (bytes.length>=f['dbg.cmd'].len) throw Error('--start-cmds: request exceeds debug mailbox');
     for (let i = 0; i < bytes.length; i++) dv.setUint8(f['dbg.cmd'].ptr + i, bytes[i]);
     dv.setUint8(f['dbg.cmd'].ptr + bytes.length, 0);
     dv.setUint32(f['dbg.cmd_seq'].ptr, dv.getUint32(f['dbg.cmd_seq'].ptr, true) + 1, true);
+    return true;
   };
+  const queue=[];
+  let framesRun=0;
   for (k = 0; k < cfg.frames; k++) {
     // a cart spreads its warm-up over frames (a loading screen) and can run Auto unless told otherwise (firstCmd above)
     if (k === 0 && cfg.firstCmd && host.instance.exports.wc_debug_state) postCmd(cfg.firstCmd);
-    for (const [at, text] of cfg.startPlan) if (at === k) postCmd(text);
+    for (const [at,text,timed] of cfg.startPlan) {
+      if (at!==k) continue;
+      if (timed && queue.length) throw Error('--start-cmds: conflicting requests at frame '+(k+1));
+      queue.push({text,timed});
+    }
+    if (queue.length) {
+      if (postCmd(queue[0].text)) queue.shift();
+      else if (queue[0].timed) throw Error('--start-cmds: mailbox busy at frame '+(k+1));
+    }
     while (si < cfg.script.length && cfg.script[si].frame - 1 <= k) {
       if (startup && si===0) startup.inputMs = performance.now() - start;
       const s = cfg.script[si++];
@@ -678,8 +698,17 @@ window.run = async (cfg) => {
       startup.samples.push({ms,calls,stepMs:ms-(beforeFrame-start),tick:fields?.['cw.tick'],
         loading:fields?.['cw.loading'],value:fields?.[cfg.startupField]});
     }
+    framesRun=k+1;
+    let done=framesRun===cfg.frames;
+    if (cfg.untilTick!==undefined) {
+      const tick=startup ? startup.samples[k].tick : readState('cw.tick')?.['cw.tick'];
+      if (!Number.isSafeInteger(tick)) throw Error('--until-tick requires a numeric cw.tick field');
+      if (tick>cfg.untilTick || (done && tick<cfg.untilTick))
+        throw Error('Missed tick '+cfg.untilTick+' at frame '+framesRun+' (cw.tick '+tick+')');
+      done=tick===cfg.untilTick;
+    }
     /* a WebGPU frame is read in the task that drew it */
-    if (cfg.gpu === 'webgpu' && k === cfg.frames - 1) gframe = await host.readGpuFrame();
+    if (cfg.gpu === 'webgpu' && done) gframe = await host.readGpuFrame();
     // WebGPU: wait until the GPU has finished the frame, then let the results of the
     // frame's readbacks (occlusion queries, pixel reads) land before the next one, as
     // native runs (which keep two frames in flight and wait) and romdev (one frame
@@ -687,10 +716,12 @@ window.run = async (cfg) => {
     // delivered its results a frame late here only, and occlusion_wait's counts
     // differed on this host alone.
     if (cfg.gpu === 'webgpu' && host._wgpu && host._wgpu.device) await host._wgpu.device.queue.onSubmittedWorkDone();
+    if (done && cfg.untilTick!==undefined) break;
     // yield to the event loop between frames, as a page driven by rAF does:
     // wasi-thread workers start, and receive messages, only when it runs
     await new Promise((r) => setTimeout(r, 0));
   }
+  if (queue.length) throw Error('--start-cmds: mailbox still busy with '+queue.length+' unsent requests');
   let w, h, px;
   if (gframe) {
     w = gframe.width;
@@ -735,7 +766,7 @@ window.run = async (cfg) => {
   // the pixels as base64: a 1920x1080 frame as a JSON number array took seconds to cross
   let b = '';
   for (let i = 0; i < px.length; i += 0x8000) b += String.fromCharCode.apply(null, px.subarray(i, i + 0x8000));
-  return { w, h, px64: btoa(b), state, startup, crossOriginIsolated, topDown: !!gframe, adapter };
+  return { w, h, px64: btoa(b), state, startup, framesRun, crossOriginIsolated, topDown: !!gframe, adapter };
 };
 window.ready = true;
 </script></body></html>`;
@@ -775,7 +806,7 @@ window.ready = true;
     await page.waitForFunction('window.ready === true');
     const pinned = await verify(page);
     if (pinned && args.verbose) console.error(`chromium pinned to ${process.env.CW_CHROMIUM_GPU || process.env.CW_CHROMIUM_RENDER_NODE}: ${pinned}`);
-    const cfg = { startupField, gpu, spread, firstCmd, startPlan, match: pin ? pin.match : '', power: pin ? pin.power : '', featureLevel: cartFeatureLevel(), frames, frameHz, script: script.map((s) => ({ ...s, mask: mask(s.buttons, WC_BITS), masks: ['pad2', 'pad3', 'pad4'].map((k) => (s[k] ? mask(s[k].buttons, WC_BITS) : 0)), scancodes: scancodes(s.keys),
+    const cfg = { startupField, untilTick, gpu, spread, firstCmd, startPlan:startPlan.map(([at,text],i)=>[at,text,startCmds[i].startsWith('@')]), match: pin ? pin.match : '', power: pin ? pin.power : '', featureLevel: cartFeatureLevel(), frames, frameHz, script: script.map((s) => ({ ...s, mask: mask(s.buttons, WC_BITS), masks: ['pad2', 'pad3', 'pad4'].map((k) => (s[k] ? mask(s[k].buttons, WC_BITS) : 0)), scancodes: scancodes(s.keys),
       mouseMask: mouseMask(s.mouse), wheelXY: wheelOf(s.wheel) })) };
     const r = await page.evaluate((c) => window.run(c), cfg).catch((e) => { throw new Error(`${e.message}\n${logs.join('\n')}`); });
     if (!r.crossOriginIsolated) throw new Error('page is not cross-origin isolated: threads cannot run');
@@ -803,7 +834,7 @@ window.ready = true;
       if (typeof args['gl-audit'] === 'string') writeFileSync(resolve(args['gl-audit']), JSON.stringify(audit, null, 1) + '\n');
       console.error(`gl-audit: ${audit.draws} draws, ${audit.findings} findings ${JSON.stringify(audit.kinds)}`);
     }
-    result({ host, frames, shot: args.shot, state: args.state, startup:r.startup });
+    result({ host, frames:r.framesRun, ...(untilTick?{tick:r.state['cw.tick']}:{}), shot: args.shot, state: args.state, startup:r.startup });
   } finally {
     await browser.close();
     server.close();

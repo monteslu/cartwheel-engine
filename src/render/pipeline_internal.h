@@ -15,6 +15,9 @@ extern int32_t cw__pass_builds;
 /* A warm-up slice is rendering (src/scene/runner.c): only part of the scene is shown, so what the gi pass would capture
  * (the probe grid's bake, reflection probes) would keep a partial scene's light for good: it waits for a full render. */
 extern bool cw__warm_partial;
+/* Initial loading slice with every collected mesh hidden. Delay procedural
+ * water meshes until the runner starts revealing scene objects. */
+extern bool cw__warm_empty;
 /* the app's scene exposure in any form (cw_pipeline_set_scene_exposure, its texture, the roll-off), and the GPU parts of it */
 #define CW__SE_GPU(p) ((p)->se_tex != NULL || (p)->se_max > (p)->se_knee)
 #define CW__SE_ANY(p) ((p)->se_on || CW__SE_GPU(p))

@@ -465,8 +465,13 @@ static void warm_slice(int w, int h) {
   }
   /* (what a slice of the scene would capture into the probe grid or a reflection probe stays out until the full render) */
   cw__warm_partial = show < warm.n;
+  /* Water builds its own meshes inside the render. Keep them out of the initial
+   * empty slice, where they would otherwise compile alongside all post passes.
+   * A reload may already own surfaces. Leave its capture and visibility alone. */
+  cw__warm_empty = cw__warm_partial && !show && !warm.mid && !cw_test_env("CW_TEST_WARM_EAGER_WATER");
   if (last && !prewarm_done) prewarm_queue(); /* the full render: the backdrops and looks not shown yet are drawn in it too */
   cw_pipeline_render(run.tree, w, h, 0);
+  cw__warm_empty = false;
   cw__warm_partial = false;
   for (int i = 0; i < warm.n; i++) warm.objs[i]->visible = was[i * 2], warm.objs[i]->frustum_culled = was[i * 2 + 1];
   free(was);

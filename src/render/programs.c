@@ -39,6 +39,7 @@ __attribute__((weak)) const char *cw__app_target_name(void) { return "<app>"; }
 int32_t cw__missing_programs;
 /* a warm-up slice is rendering part of the scene (src/scene/runner.c; read by the gi pass, pipeline_internal.h) */
 bool cw__warm_partial;
+bool cw__warm_empty;
 const char *cw__programs_fix_command(void);
 const char *cw__programs_fix_command(void) {
   static char buf[160];

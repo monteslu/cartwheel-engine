@@ -1577,7 +1577,7 @@ static void fill(t3_extension_ctx *c, void *user) {
 static void water_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   water_tree *wt = cw_tree_slot(ctx->tree, "water");
-  if (!wt || !ctx->camera || !ctx->renderer) return;
+  if (cw__warm_empty || !wt || !ctx->camera || !ctx->renderer) return;
   if (wt->bound != ctx->renderer) {
     t3_renderer_set_extension(ctx->renderer, "water", fill, NULL);
     t3_renderer_set_extension(ctx->renderer, "waterlow", fill, NULL); /* effects Very Low: the same values, those it has */
@@ -1792,7 +1792,7 @@ static bool water_screen_active(const cw_pass_ctx *ctx, void *u) {
   water_tree *wt = cw_tree_slot(ctx->tree, "water");
   if (!wt) return false;
   wt->screen_pass = false;
-  if (!ctx->camera || !ctx->renderer) return false;
+  if (cw__warm_empty || !ctx->camera || !ctx->renderer) return false;
   for (int i = 0; i < wt->nodes.count; i++) {
     cw_node n = wt->nodes.data[i];
     water3d *d = cw_node_data_t(n, water_t);

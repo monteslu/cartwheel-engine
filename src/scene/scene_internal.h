@@ -2,6 +2,7 @@
 #define CW_SCENE_INTERNAL_H
 
 #include "cartwheel/scene.h"
+#include "cartwheel/debug.h"
 
 #define CW__MAX_TYPE_DEPTH 12
 
@@ -105,6 +106,7 @@ void cw__register_physics3d_types(void);
  * demand, CPU side: no GL needed), for collision shapes made from a mesh;
  * NULL when the node has none */
 t3_mesh *cw__mesh3d_t3(cw_node n);
+void cw__tree_command(const char *name, const char *usage, cw_debug_cmd_fn fn);
 void cw__scene_register_debug_commands(void);
 struct cw_packed_scene;
 void cw__scene_cache_put(const char *path, struct cw_packed_scene *ps); /* scene_file.c */

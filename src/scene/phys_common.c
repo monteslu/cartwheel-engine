@@ -175,6 +175,6 @@ static void cmd_impulse(int argc, const char **argv, cw_reply *r) {
 }
 
 void cw__phys_register_debug_commands(void) {
-  cw_debug_command("phys", "phys: the tree's physics worlds (stats, state hash) and project layer names", cmd_phys);
-  cw_debug_command("impulse", "impulse <path> x y [z]: push a RigidBody2D/3D", cmd_impulse);
+  cw__tree_command("phys", "phys: the tree's physics worlds (stats, state hash) and project layer names", cmd_phys);
+  cw__tree_command("impulse", "impulse <path> x y [z]: push a RigidBody2D/3D", cmd_impulse);
 }

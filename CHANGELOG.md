@@ -8,11 +8,17 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- Chromium captures with `tools/run-cart.mjs --until-tick N --frames LIMIT` stop at the exact gameplay tick even when the number of loading frames varies. Missing or skipped ticks fail the run.
 - `tools/bench-startup.mjs` compares scripted and neutral Chromium runs on GL and WebGPU. Measure cart download size, loading time, first frame and first gameplay response. Set byte and time limits for a regression check. Use `--profile-calls` to rank synchronous browser graphics calls by frame and inspect the shader uniforms behind slow GL queries.
 
 ### Changed
 
+- The first empty shader warm-up slice leaves Water3D for the next slice, separating water compilation from post-processing. The new `warm-water` gate compares state and pixels with eager water at the same tick.
 - River Canyon uses the engine worker pool to generate cliff heights and shade the walls in parallel before the first gameplay tick.
+
+### Fixed
+
+- Early scene debug requests wait for the tree during startup. The Chromium runner queues subsequent commands and reports conflicts with explicitly scheduled frames. Previously a camera edit could fail before the scene loaded and the next edit would hide its error.
 
 ## v0.159.1 (2026-12-16)
 

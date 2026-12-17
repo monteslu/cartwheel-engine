@@ -434,6 +434,37 @@ its end. A stage may contain several kinds of work. Use the profiler to
 identify which operation took the time. Set `--max-step-ms` to fail if
 any scripted run exceeds that frame-call budget.
 
+### Capture a gameplay tick after loading
+
+When two builds spend different numbers of frames loading, compare the
+first frame that reports the same `cw.tick`. For example, hold W from
+frame 1 and capture tick 24 with a limit of 90 browser frames.
+
+```sh
+node tools/run-cart.mjs --host chromium --gpu gl --app river_canyon --warmup-spread --input tests/canyon-startup.json --until-tick 24 --frames 90 --shot out/river.png --state out/river.json
+```
+
+The JSON summary reports the actual frame count and tick. The runner
+fails if the cart skips the requested tick, lacks a numeric `cw.tick` or
+exhausts the frame limit. Input scripts and debug commands still run on
+browser frames. Use a held control for comparisons across loading screens.
+The option works with both GL and WebGPU in Chromium.
+
+With a spread load, the first `set` can arrive before the scene exists.
+The debug channel holds scene requests until a tree is available or app
+initialization ends. The Chromium runner queues subsequent commands while
+the mailbox is occupied. For example, these two edits move the camera
+underwater and rotate it before the first gameplay tick.
+
+```sh
+ninja -C build/cart-wgpu water_shore
+node tools/run-cart.mjs --host chromium --gpu webgpu --app water_shore --warmup-spread --start-cmds "set Root/Camera position vec3(0, -1.2, 10);set Root/Camera rotation vec3(0.12, 0, 0)" --until-tick 12 --frames 90 --shot out/under.png --state out/under.json
+```
+
+An explicit `@N` schedules delivery on browser frame N. Chromium fails
+if an earlier request blocks that frame. Choose a later frame or leave
+off the frame number when only the order matters.
+
 ### Find browser calls that stall startup
 
 Repeat the run with `--profile-calls` and a fresh output path. For example,
@@ -449,7 +480,9 @@ time. Each row shows the call count, total `ms` and longest call `maxMs`.
 For GL program and shader queries, `slowest` includes the numeric parameter,
 source lengths and up to eight block names and eight individual uniform
 names per shader. For example, a block named `waterFrame` points to
-`src/water/extensions/water_shading.mjs`. One slow status check can include
+`src/water/extensions/water_shading.mjs`. The GL `compileShader` row also
+collects up to 32 distinct block names across those shaders for the frame.
+One slow status check can include
 time waiting on earlier work. WebGPU methods returning promises only
 measure the time until the method returns the promise.
 
@@ -592,7 +625,7 @@ An array of gate objects. Every key `tests/gate.mjs` reads:
 | `expect` | `{field: value}` the native run must report exactly |
 | `controlFrames` | frames for the control run (default: `frames - 1`, or `frames` with a control input) |
 | `controlInput` | a different input script for the control |
-| `startCmds` | debug-channel requests every host posts at load (`run-cart --start-cmds`), request i answered at the start of frame i + 2: how a test says what a real host would, e.g. `["touch_primary 1"]` for a phone |
+| `startCmds` | debug-channel requests every host posts at load (`run-cart --start-cmds`), request i scheduled for frame i + 2 by default. During [spread loading](#capture-a-gameplay-tick-after-loading), a reply may arrive later. For example, use `["touch_primary 1"]` for a phone |
 | `controlStartCmds` | the control run's start requests (default: none, so a `startCmds` gate's control runs without them) |
 | `env` | environment for every run of the gate, controls too (a control's `controlEnv` wins): how a game picks one mode for a gate, a mini-game or a skill level, say. Native runs get it as their environment, a cart as the debug channel's `env` request (a game reads the switch from frame 2: `cw_test_env`, above) |
 | `controlEnv` | environment for the control run; a value `"repo:<path>"` names a repository file that is copied into `out/` first |

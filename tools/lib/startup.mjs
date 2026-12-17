@@ -142,6 +142,14 @@ export function installStartupProbe(backend, realm=globalThis) {
           if(!row) totals.set(method,row={method,count:0,ms:0,maxMs:0});
           row.count++;
           row.ms+=ms;
+          if(method==='compileShader') {
+            const info=describe(args[0]);
+            if(info?.blocks.length) {
+              row.blocks??=[];
+              for(const name of info.blocks)
+                if(row.blocks.length<32 && !row.blocks.includes(name)) row.blocks.push(name);
+            }
+          }
           if(ms>row.maxMs) {
             row.maxMs=ms;
             if(method==='getProgramParameter' || method==='getShaderParameter') {
