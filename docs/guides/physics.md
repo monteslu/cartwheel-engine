@@ -13,6 +13,10 @@ The node layer is built on the wrapper, so everything below about layers, events
 
 ## Worlds, bodies, shapes
 
+For static glTF levels, [bake a collision mesh](guide:resources#bake-a-static-collision-mesh)
+from the packed scene with `cw assets --collision`. Load the result once
+with [cw_mesh3d_load](api:cw_mesh3d_load) and share it across static bodies.
+
 A world is created from a def ([cw_world3d_default_def](api:cw_world3d_default_def): gravity (0, -10, 0), 4 substeps, sleeping and continuous collision on) that can also name its 32 collision layers:
 
 @include samples/physics3d_stack/main.c#world_def

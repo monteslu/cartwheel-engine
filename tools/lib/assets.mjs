@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bakeCollision } from './collision.mjs';
 import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
 import { check, read, root } from './playtest.mjs';
@@ -11,12 +12,13 @@ import { check, read, root } from './playtest.mjs';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const keys = ['packBytes','assetBytes','triangles','vertices','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
 
-async function geometry(bytes, path, errors, audit) {
+async function geometry(bytes, path, errors, audit, select) {
   check(bytes.length >= 20 && bytes.toString('ascii',0,4)==='glTF' && bytes.readUInt32LE(4)===2 &&
     bytes.readUInt32LE(8)===bytes.length && bytes.toString('ascii',16,20)==='JSON', 'Invalid packed GLB '+path);
   const g = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
   audit.model(path,g,bytes);
   const measure=await meshReader(g,bytes);
+  select?.(g,measure);
   const positions = new Set();
   const result = {...emptyMeshCounts(),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
     skins:g.skins?.length??0,animations:g.animations?.length??0,missingLods:0};
@@ -86,7 +88,7 @@ async function geometry(bytes, path, errors, audit) {
   return result;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native')) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{collision:collisionModel,lod=0}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
@@ -101,6 +103,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   check(run.status===0,run.error?.message||run.stderr.trim().slice(-2048)||'cwpack failed','PACK_FAILED');
   const files = read(join(dir,'manifest.json')).files;
   const audit=textureAudit();
+  let bake;
   const inventory = [], seen = new Map(), errors = [];
   const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
@@ -112,7 +115,9 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       totals.duplicateBytes += bytes.length;
     } else seen.set(sha256,path);
     if (/\.gl(tf|b)$/i.test(path)) {
-      item.geometry = await geometry(bytes,path,errors,audit);
+      item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
+        bake=()=>bakeCollision(g,measure,path,lod,dir);
+      } : undefined);
       for (const key of ['vertices','triangles','missingLods',...meshLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
@@ -126,6 +131,10 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const violations = Object.entries(limits).filter(([k,v])=>totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
   const summary = {totals,errors,violations,files:files.length};
+  if(collisionModel!==undefined && !errors.length && !violations.length) {
+    check(bake,'Expected a packed model path','COLLISION_INVALID');
+    summary.collision=bake();
+  }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;
 }

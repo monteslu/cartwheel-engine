@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readImage } from '../tools/lib/png.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,9 +8,9 @@ import { join } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(),'cw-assets-'));
 const save = (name,value) => writeFileSync(join(dir,name),value);
 let step = 0;
-function run(ok,limits={},source=join(dir,'roots.txt')) {
+function run(ok,limits={},source=join(dir,'roots.txt'),extra=[]) {
   save('limits.json',JSON.stringify(limits));
-  const r = spawnSync(process.execPath,['tools/cw.mjs','assets',source,'--limits',join(dir,'limits.json'),
+  const r = spawnSync(process.execPath,['tools/cw.mjs','assets',source,...extra,'--limits',join(dir,'limits.json'),
     '--out',join(dir,'pack'+step++)],{encoding:'utf8',timeout:60000});
   assert.equal(r.status,ok?0:1,r.stdout+r.stderr);
   const data = JSON.parse(r.stdout);
@@ -230,6 +231,51 @@ try {
   assert.equal(maps.find(t=>t.path==='textures/ground.png').format,'ktx2');
   assert(maps.some(t=>t.format==='jpeg' && t.width===1024));
   assert(maps.some(t=>t.transfer==='linear' && t.uses.length===2));
+  const bake=(path,lod=0)=>['--collision',path,'--lod',String(lod)];
+  const manifest='samples/gltf_scene/project/roots.txt';
+  const bottle=run(true,{},manifest,bake('models/WaterBottle.glb',2)).collision;
+  const full=run(true,{},manifest,bake('models/WaterBottle.glb')).collision;
+  assert(bottle.triangles>0 && bottle.triangles<full.triangles);
+  assert.equal(bottle.parts[0].level,2);
+  assert.equal(run(false,{},manifest,bake('models/CesiumMan.glb')).code,'COLLISION_INVALID');
+  assert.equal(run(false,{},manifest,bake('../any.glb')).code,'COLLISION_INVALID');
+  fixture();
+  save('roots.txt','set mesh.compress true\nquad.gltf\n');
+  assert.equal(run(false,{},undefined,bake('quad.gltf')).code,'COLLISION_INVALID');
+  delete model.meshes[0].primitives[0].targets;
+  model.nodes=[
+    {translation:[4,3,0],children:[1,2]},
+    {mesh:0,rotation:[-Math.SQRT1_2,0,0,Math.SQRT1_2],scale:[2,1,1]},
+    {mesh:0,matrix:[-2,0,0,0, 0,0,-1,0, 0,1,0,0, 8,0,0,1]}
+  ];
+  save('quad.gltf',JSON.stringify(model));
+  const floor=run(true,{},undefined,bake('quad.gltf',3));
+  const preview=readImage(join(floor.dir,floor.collision.preview));
+  assert.equal(preview.w,512);
+  assert.equal(preview.h,512);
+  let front=0,back=0;
+  for(let i=0;i<preview.rgba.length;i+=4) {
+    if(preview.rgba[i+2]>100) front++;
+    if(preview.rgba[i]>100) back++;
+  }
+  assert(front>1000 && !back,'Mirrored faces must still point up');
+  assert.equal(floor.collision.vertices,8);
+  assert.equal(floor.collision.triangles,4);
+  assert.deepEqual(floor.collision.parts.map(p=>p.level),[0,0]);
+  assert.deepEqual(floor.collision.min,[4,3,-1]);
+  assert.deepEqual(floor.collision.max,[12,3,0]);
+  assert.equal(floor.collision.sha256,run(true,{},undefined,bake('quad.gltf')).collision.sha256);
+  copyFileSync(join(floor.dir,'collision.cwm'),join(dir,'floor.cwm'));
+  save('roots.txt','collision.cwm = floor.cwm\n');
+  const shipped=run(true);
+  assert.deepEqual(readFileSync(join(shipped.dir,'assets/collision.cwm')),readFileSync(join(floor.dir,'collision.cwm')));
+  const dump=join(dir,'physics.json');
+  const sim=spawnSync('build/native/tests/unit/unit_physics',[],{encoding:'utf8',timeout:20000,
+    env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_COLLISION:'1',CW_ASSETS:join(dir,'empty'),CW_PAK:join(shipped.dir,'game.cwpak'),SDL_VIDEODRIVER:'invalid',SDL_AUDIODRIVER:'invalid'}});
+  assert.equal(sim.status,0,sim.stderr);
+  assert.equal(JSON.parse(readFileSync(dump))['unit.failed'],0,sim.stderr);
+  console.log('ok   static collision bake, packed LODs, reflected instances, runtime raycasts and unsupported poses');
   console.log('ok   packed models, vertex welding, seams, morphs, caching, UVs, texture budgets, colour space, notices and malformed IES');
 } finally { rmSync(dir,{recursive:true,force:true}); }
 

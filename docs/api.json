@@ -9949,6 +9949,18 @@
      "inline": false
     },
     {
+     "name": "cw_mesh3d_decode",
+     "signature": "cw_mesh3d cw_mesh3d_decode(const void *data, size_t len)",
+     "doc": "Build a static collision mesh from cw assets --collision output.\nInput bytes may be released immediately. Returns a null handle for invalid data.",
+     "inline": false
+    },
+    {
+     "name": "cw_mesh3d_load",
+     "signature": "cw_mesh3d cw_mesh3d_load(const char *path)",
+     "doc": "Read a CWM1 collision mesh through cw_asset_load. Null on failure.\nDestroy attached shapes before freeing the mesh with cw_mesh3d_destroy.",
+     "inline": false
+    },
+    {
      "name": "cw_mesh3d_destroy",
      "signature": "void cw_mesh3d_destroy(cw_mesh3d m)",
      "doc": "Frees the mesh; destroy every shape made from it first. No-op on an invalid handle.",

@@ -196,6 +196,59 @@ It compares every attribute and morph delta byte for byte, keeping seams
 and different skin weights separate. Leave it disabled when vertex identity
 or disconnected topology matters.
 
+### Bake a static collision mesh
+
+Generate a physics mesh from the same packed positions and indices the
+renderer uses. Pass the model's path inside the pack, including any alias.
+
+```sh
+./cw assets samples/gltf_scene/project/roots.txt --collision models/WaterBottle.glb --lod 2 --out out/bottle
+```
+
+Inspect `out/bottle/collision.png`. Cyan triangles face the camera and
+orange triangles face away. This CPU thumbnail shows the collision surface
+without textures. Check the bounds, triangle count, dropped triangles,
+per-instance triangle ranges, actual LODs and SHA-256 in the `collision`
+object of `assets.json`. A simpler level can bridge openings or change
+contact points. Test the areas that matter in gameplay.
+
+The default level is zero (original geometry). For each primitive the
+baker uses the requested level or the coarsest available level if there
+are fewer. It walks the default scene, falling back to the first scene.
+It composes parent transforms, corrects winding on mirrored instances,
+converts triangle strips and fans, drops triangles below Box3D's default
+area threshold and welds coincident positions across texture seams.
+Points and lines are ignored. Animation is not sampled. Skins, morph
+targets, GPU instancing, Draco geometry and singular mesh transforms
+are rejected. Use a separate static proxy for those assets.
+
+The generated `collision.cwm` sits beside the audit archive. To ship it,
+copy the file into the project's asset tree, list its relative path in
+the game's roots manifest and rebuild. Keep any required source notices
+with the game. For example, if the packed path is `collision.cwm`, attach
+it to an existing static body with
+
+```c
+cw_mesh3d mesh = cw_mesh3d_load("collision.cwm");
+if (mesh.id) {
+    cw_shape3d_def def = cw_shape3d_default_def();
+    cw_shape3d shape = cw_shape3d_mesh(body, &def, mesh, (t3_vec3){1, 1, 1});
+    if (!cw_shape3d_valid(shape)) cw_mesh3d_destroy(mesh);
+}
+```
+
+Keep the mesh handle until all its shapes or their worlds are destroyed.
+The model's node transforms are already baked. Apply any game placement
+through the body. Share one mesh among multiple static bodies. For
+memory-backed data use [cw_mesh3d_decode](api:cw_mesh3d_decode).
+
+CWM1 contains four ASCII magic bytes, two little-endian uint32 counts
+(vertices then triangles), XYZ float32 triples and zero-based uint32
+index triples. Each count is limited to four million. Coordinate
+magnitudes must be below 100,000 units and inside Box3D's world bounds.
+The loader builds the acceleration structure at load time. Use the
+default physics scale of one unit per meter for matching area thresholds.
+
 ### roots.txt and references
 
 The manifest lists **roots**, and `cwpack` packs only what they reach: a glTF's external images, a scene's `[ext_scene]` sub-scenes and every `res(0x<uid>)` value in it, a localization project's catalogs and fonts. A main scene alone can be the whole manifest. Lines are `set <key> <value>` (a project-wide import setting), `<res path>` (a file beside roots.txt) or `<res path> = <source path>` (a source elsewhere, relative to roots.txt, or to the engine checkout when it starts with `@engine/`, as in `fonts/NotoSansJP.ttf = @engine/deps/fonts/noto-sans-jp.ttf`):

@@ -6,6 +6,17 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.153.0 (2026-12-16)
+
+### Added
+
+- `cw assets ROOTS --collision MODEL --lod N` bakes the packed glTF
+  scene into a welded static collision mesh and a `collision.png` thumbnail.
+  The report records bounds, actual levels, triangle ranges and a checksum.
+- `cw_mesh3d_load` reads the result from the game's assets. Use
+  `cw_mesh3d_decode` for in-memory data. Both build a reusable Box3D
+  collision mesh for static bodies.
+
 ## v0.152.0 (2026-12-16)
 
 ### Added

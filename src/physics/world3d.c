@@ -1,5 +1,8 @@
 /* Box3D wrapper: worlds, bodies, shapes, joints, events, sync, debug draw. */
+#include <stdlib.h>
 #include <string.h>
+#include "cartwheel/platform.h"
+#include "box3d/constants.h"
 
 #include "internal.h"
 #include "cartwheel/profile.h"
@@ -636,6 +639,59 @@ cw_mesh3d cw_mesh3d_create(const t3_vec3 *vertices, int vertex_count, const int3
   *slot = data;
   return (cw_mesh3d){ id };
 }
+static uint32_t mesh_word(const uint8_t *p) {
+  return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* CWM1 stores little-endian float triples and triangle index triples.
+ * Read by byte so callers can pass an unaligned slice of a larger asset. */
+cw_mesh3d cw_mesh3d_decode(const void *data, size_t len) {
+  cw_mesh3d result = { 0 };
+  const uint8_t *p = data;
+  if (!p || len < 12 || memcmp(p, "CWM1", 4)) return result;
+  uint32_t nv = mesh_word(p + 4), nt = mesh_word(p + 8);
+  if (nv < 3 || nv > 4000000 || nt < 1 || nt > 4000000 || len != 12u * (1 + nv + nt)) return result;
+  t3_vec3 *points = cw_alloc(nv * sizeof *points, CW_MEM_PHYSICS);
+  int32_t *indices = cw_alloc(3 * nt * sizeof *indices, CW_MEM_PHYSICS);
+  const float limit = fminf(B3_HUGE, 100000.0f);
+  const float min_area = 0.01f * B3_LINEAR_SLOP * B3_LINEAR_SLOP;
+  p += 12;
+  for (uint32_t i = 0; i < nv; i++) {
+    float v[3];
+    for (int axis = 0; axis < 3; axis++, p += 4) {
+      uint32_t bits = mesh_word(p);
+      if ((bits & 0x7f800000u) == 0x7f800000u) goto done;
+      memcpy(&v[axis], &bits, 4);
+      if (fabsf(v[axis]) >= limit) goto done;
+    }
+    points[i] = (t3_vec3){ v[0], v[1], v[2] };
+  }
+  for (uint32_t i = 0; i < 3 * nt; i++, p += 4) {
+    uint32_t index = mesh_word(p);
+    if (index >= nv) goto done;
+    indices[i] = (int32_t)index;
+  }
+  for (uint32_t i = 0; i < 3 * nt; i += 3) {
+    b3Vec3 a = v3(points[indices[i]]);
+    b3Vec3 u = b3Sub(v3(points[indices[i + 1]]), a);
+    b3Vec3 v = b3Sub(v3(points[indices[i + 2]]), a);
+    if (0.5f * b3Length(b3Cross(u, v)) < min_area) goto done;
+  }
+  result = cw_mesh3d_create(points, (int)nv, indices, (int)nt);
+done:
+  cw_free(indices);
+  cw_free(points);
+  return result;
+}
+
+cw_mesh3d cw_mesh3d_load(const char *path) {
+  size_t len = 0;
+  void *bytes = path ? cw_asset_load(path, &len) : NULL;
+  cw_mesh3d result = cw_mesh3d_decode(bytes, len);
+  free(bytes);
+  return result;
+}
+
 void cw_mesh3d_destroy(cw_mesh3d m) {
   b3MeshData *d = mesh_get(m);
   if (!d) return;

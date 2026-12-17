@@ -20,13 +20,15 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
+  check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
   check(!values.tcc || command==='dev','--tcc requires dev','USAGE');
   check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   const needsPlan = ['dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
@@ -65,7 +67,7 @@ async function main() {
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
     verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
     package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
-    assets:{usage:'[--limits FILE]'},balance:{usage:'[--jobs N] [--against balance.json]'},
+    assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
     actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
     budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
     capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
@@ -92,7 +94,7 @@ async function main() {
   if (command==='new') return (await import('./lib/project.mjs')).createProject(source,values.template,values.app);
   if (command==='assets') {
     dir=artifact(values.out);
-    const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits);
+    const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{collision:values.collision,lod:Number(values.lod??0)});
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
     check(!summary.violations.length,'Asset budget exceeded','ASSET_BUDGET',summary);
     return summary;

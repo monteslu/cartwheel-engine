@@ -52,7 +52,7 @@ with `./cw balance`. Replay a loss from the saved plan.
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
 
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
-`./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs and zero-area triangles at each LOD, normals, notices, texture dimensions, color space and size budgets.
+`./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs and zero-area triangles at each LOD, normals, notices, texture dimensions, color space and size budgets. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails.
 
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.

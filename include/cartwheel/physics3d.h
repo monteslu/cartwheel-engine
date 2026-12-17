@@ -273,6 +273,12 @@ b3ShapeId cw_shape3d_raw(cw_shape3d s);
 /* Collision meshes (resources; one mesh serves many shapes). Builds a BVH
  * from `triangle_count` triangles (3 indices each). Cost: O(n log n). */
 cw_mesh3d cw_mesh3d_create(const t3_vec3 *vertices, int vertex_count, const int32_t *indices, int triangle_count);
+/* Build a static collision mesh from cw assets --collision output.
+ * Input bytes may be released immediately. Returns a null handle for invalid data. */
+cw_mesh3d cw_mesh3d_decode(const void *data, size_t len);
+/* Read a CWM1 collision mesh through cw_asset_load. Null on failure.
+ * Destroy attached shapes before freeing the mesh with cw_mesh3d_destroy. */
+cw_mesh3d cw_mesh3d_load(const char *path);
 /* Frees the mesh; destroy every shape made from it first. No-op on an invalid handle. */
 void cw_mesh3d_destroy(cw_mesh3d m);
 

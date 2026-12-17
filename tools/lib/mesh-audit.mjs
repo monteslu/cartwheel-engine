@@ -77,7 +77,7 @@ export async function meshReader(g,bytes) {
     accessors.set(i,get);
     return get;
   }
-  return (p,uvSets,vertices,count,triangles,lod=false)=>{
+  return (p,uvSets,vertices,count,triangles,lod=false,emit)=>{
     const counts={degenerateTriangles:0,collapsedUvTriangles:0,unmeasuredPrimitives:0},first={};
     if(!lod) counts.invalidNormals=0;
     if(p.extensions?.KHR_draco_mesh_compression) return {...counts,unmeasuredPrimitives:1};
@@ -109,6 +109,10 @@ export async function meshReader(g,bytes) {
         counts.degenerateTriangles++;
         first.degenerateTriangle??=t;
         continue;
+      }
+      if(emit) {
+        if(p.mode===5 && t%2) emit(b,a,c,position);
+        else emit(a,b,c,position);
       }
       for(const [name,get] of uv) {
         const x=get(a,0),y=get(a,1);

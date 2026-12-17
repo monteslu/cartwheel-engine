@@ -938,7 +938,58 @@ static void test_findings2(void) {
   cw_world3d_destroy(w3);
 }
 
-CW_TEST_SUITE("physics", { "ray3", test_ray3 }, { "shapes3", test_shapes3 }, { "batch3", test_batch3 },
+static void test_collision_asset(void) {
+  /* Unaligned CWM1 with a triangle in the XZ plane, front face up. */
+  uint8_t storage[61] = {0, 'C','W','M','1', 3,0,0,0, 1,0,0,0};
+  uint8_t *p = storage + 1;
+  p[34] = p[38] = 128;
+  p[35] = p[39] = 63;
+  p[52] = 1;
+  p[56] = 2;
+  CHECK(!cw_mesh3d_decode(NULL, 60).id);
+  CHECK(!cw_mesh3d_decode(p, 59).id);
+  p[56] = 1;
+  CHECK(!cw_mesh3d_decode(p, 60).id);
+  p[56] = 3;
+  CHECK(!cw_mesh3d_decode(p, 60).id);
+  p[56] = 2;
+  p[39] = 127;
+  CHECK(!cw_mesh3d_decode(p, 60).id);
+  p[39] = 63;
+  cw_mesh3d mesh = cw_mesh3d_decode(p, 60);
+  CHECK(mesh.id);
+  cw_world3d world = cw_world3d_create(NULL);
+  cw_body3d_def bd = cw_body3d_default_def();
+  bd.type = CW_BODY_STATIC;
+  cw_body3d body = cw_body3d_create(world, &bd);
+  cw_shape3d_def sd = cw_shape3d_default_def();
+  cw_shape3d shape = cw_shape3d_mesh(body, &sd, mesh, (t3_vec3){1, 1, 1});
+  CHECK(cw_shape3d_valid(shape));
+  cw_ray_hit3d hit;
+  CHECK(cw_world3d_raycast(world, (t3_vec3){0.2f,1,0.2f}, (t3_vec3){0,-2,0}, NULL, &hit));
+  CHECK(!cw_world3d_raycast(world, (t3_vec3){0.8f,1,0.8f}, (t3_vec3){0,-2,0}, NULL, &hit));
+  cw_world3d_destroy(world);
+  cw_mesh3d_destroy(mesh);
+#if !CW_CART
+  if (getenv("CW_TEST_COLLISION")) {
+    mesh = cw_mesh3d_load("collision.cwm");
+    CHECK(mesh.id);
+    world = cw_world3d_create(NULL);
+    body = cw_body3d_create(world, &bd);
+    shape = cw_shape3d_mesh(body, &sd, mesh, (t3_vec3){1, 1, 1});
+    CHECK(cw_shape3d_valid(shape));
+    for (int i = 0; i < 2; i++) {
+      CHECK(cw_world3d_raycast(world, (t3_vec3){i ? 11 : 5,9,-0.4f}, (t3_vec3){0,-10,0}, NULL, &hit));
+      CHECK(NEAR(hit.point.y, 3, 0.001f) && hit.normal.y > 0.99f);
+    }
+    CHECK(!cw_world3d_raycast(world, (t3_vec3){8,9,-0.4f}, (t3_vec3){0,-10,0}, NULL, &hit));
+    cw_world3d_destroy(world);
+    cw_mesh3d_destroy(mesh);
+  }
+#endif
+}
+
+CW_TEST_SUITE("physics", { "collision_asset", test_collision_asset }, { "ray3", test_ray3 }, { "shapes3", test_shapes3 }, { "batch3", test_batch3 },
               { "joints_events3", test_joints_events3 }, { "mover3", test_mover3 }, { "contacts3", test_contacts3 }, { "ray2", test_ray2 },
               { "shapes2", test_shapes2 }, { "joints_events2", test_joints_events2 }, { "mover2", test_mover2 }, { "large_world2", test_large_world2 }, { "snapshot2", test_snapshot2 },
               { "recording2", test_recording2 }, { "v32_extras2", test_v32_extras2 },
