@@ -1074,6 +1074,31 @@ timings at 1920×1080, using the last 16 frames of a 96-frame run with
 compares against a full march and checks split views, AO, G-buffer copies
 and allocation fallback.
 
+### Reduce reflection light in tight corners
+
+On a rough floor a ball's reflection can stay bright directly under
+the ball, even though the contact area receives very little light.
+Enable SSAO and set `ssr_specular_occlusion` on PostProcess.
+
+```ini
+ssao = true
+ssr = true
+ssr_specular_occlusion = 0.6
+```
+
+The setting runs from zero (off, the default) to one. It scales with
+`ssao_intensity`. The reflection trace filters a 3×3 patch of ambient
+visibility around the reflecting surface, rejecting taps at different
+depths. Surface roughness and viewing angle determine how much of that
+occlusion applies. The result attenuates the reflected contribution,
+including a planar or backdrop fallback, before temporal accumulation.
+It leaves the direct lighting and the existing probe contribution alone.
+
+This is a screen-space approximation. It cannot account for occluders
+outside the depth buffer. If either SSR or SSAO is off the setting has
+no effect. The `ssr-visibility` gate compares the fused and separate SSAO
+paths, intermediate strength, both split views and disabled controls.
+
 ### Reflect offscreen objects on a flat surface
 
 For a polished floor at world Y = 0, set these PostProcess properties.

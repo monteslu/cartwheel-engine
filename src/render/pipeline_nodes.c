@@ -162,6 +162,7 @@ static const cw_prop post_props[] = {
   FR(ssr_max_distance, 0.01, 1000, "How far a screen-space reflection reaches (view units)."),
   FR(ssr_thickness, 0.001, 100, "How deep a surface counts as hit behind the depth."),
   FR(ssr_quality, 0, 1, "March steps per pixel of the ray's screen length."),
+  FR(ssr_specular_occlusion, 0, 1, "Reduce reflection light in occluded areas by surface roughness and viewing angle. Requires SSAO."),
   FR(ssr_history, 0, 0.95, "Reproject the previous reflection per view. Zero disables temporal accumulation."),
   FR(ssr_intensity, 0, 10, "Screen-space reflection strength."),
   FB(ssr_backdrop, "A screen-space reflection ray that leaves the scene on screen takes the backdrops the way it points (backdrop.h)."),

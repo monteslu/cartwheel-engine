@@ -1112,6 +1112,7 @@ static void ssao_exec(cw_pass_ctx *ctx, void *u) {
   static int skip = -1;
   if (skip < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SKIP"); skip = e && !strcmp(e, "ao") ? 1 : e && !strcmp(e, "comp") ? 2 : 0; }
   if (skip != 1) cw_pass_fullscreen();
+  if (skip != 1 && s->ssr && s->ssr_specular_occlusion > 0) ctx->pipeline->ssr_visibility = ao;
   if ((ctx->pipeline->fuse_ao_taa || ctx->pipeline->fuse_ao_ssr) && !fog && ctx->view_count == 0) {
     /* the TAA pass or the SSR composite filters and applies the occlusion (pipeline_internal.h fuse_ao_taa,
      * fuse_ao_ssr): the colour goes on as it came */

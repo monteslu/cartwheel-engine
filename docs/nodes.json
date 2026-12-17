@@ -1441,6 +1441,16 @@
      "doc": "March steps per pixel of the ray's screen length."
     },
     {
+     "name": "ssr_specular_occlusion",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Reduce reflection light in occluded areas by surface roughness and viewing angle. Requires SSAO."
+    },
+    {
      "name": "ssr_history",
      "type": "float",
      "default": "0",

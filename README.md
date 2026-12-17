@@ -106,6 +106,7 @@ with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest 
 
 [Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects).
 
+[Reduce reflection light in tight corners](docs/guides/rendering-3d.md#reduce-reflection-light-in-tight-corners) with depth-aware specular occlusion.
 [Reflect offscreen objects on a flat surface](docs/guides/rendering-3d.md#reflect-offscreen-objects-on-a-flat-surface) with a mirrored camera, screen-space hits and the existing probe lighting.
 [Roughness filtering](docs/guides/rendering-3d.md#keep-reflections-on-the-same-finish) keeps reflections from bleeding across polished and matte floor panels.
 [Temporal reflection filtering](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion) reduces shimmer during slow camera pans. Set `PostProcess.ssr_history` to `0.8` to try it.

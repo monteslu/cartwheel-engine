@@ -224,6 +224,7 @@ struct cw_pipeline {
    * composite itself (cw__ssao_composite) */
   bool fuse_ao_ssr;
   const cw_rt *ao_half;
+  const cw_rt *ssr_visibility; /* this run's receiver AO, independent of composite fusion */
   float ao_k;
   /* the app's scene grade (cw_pipeline_set_scene_grade): its GLSL and WGSL functions, the generation (bumped by each
    * set, so the tonemap programs that carry it are built again) and its two vec4 parameters */

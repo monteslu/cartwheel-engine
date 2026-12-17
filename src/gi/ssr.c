@@ -1061,7 +1061,30 @@ static const char *GBUF_DIRECT_WGSL = S(
  * the occlusion is the same across them). One view (the fusion's condition): the texel is the view's. */
 static const char *AO_HIT_WGSL = S(
   @group(0) @binding(6) var u_ao: texture_2d<f32>;
+  fn spec_visibility(q: vec2i, P: vec3f, N: vec3f, rough: f32) -> f32 {
+    if (u.u_ao_p.w <= 0.0) { return 1.0; }
+    let origin = vec2i(u.u_ao_box.xy);
+    let last = origin + vec2i(u.u_ao_box.zw) - 1;
+    var sum = 0.0;
+    var weights = 0.0;
+    for (var j = -1; j <= 1; j++) {
+      for (var i = -1; i <= 1; i++) {
+        let t = clamp(origin+q+vec2i(i,j),origin,last);
+        let tap = textureLoad(u_ao,t,0).rg;
+        let diff = (tap.y + P.z) / (0.02 * abs(P.z) + 0.005);
+        let w = max(0.0,1.0-diff*diff)*f32((2-abs(i))*(2-abs(j)));
+        sum += w*tap.x;
+        weights += w;
+      }
+    }
+    if (weights < 1e-4) { return 1.0; }
+    let ao = clamp(sum/weights,0.0,1.0);
+    let nv = clamp(dot(N,-normalize(P)),0.0,1.0);
+    let vis = clamp(pow(max(nv+ao,1e-5),exp2(-16.0*rough-1.0)) - 1.0 + ao,0.0,1.0);
+    return mix(1.0,vis,u.u_ao_p.w);
+  }
   fn ssr_aof(hit_uv: vec2f) -> f32 {
+    if (u.u_ao_p.z == 0.0) { return 1.0; }
     let t = clamp(vec2i(hit_uv * u.u_size.xy), vec2i(0), vec2i(u.u_size.xy) - 1);
     let uv = (vec2f(t) + 0.5) / u.u_size.xy;
     let d = win_depth(textureLoad(u_depth, t, 0).r, u.u_pz);
@@ -1092,7 +1115,30 @@ static const char *AO_HIT_GLSL = S(
   uniform sampler2D u_ao;
   uniform mat4 u_ao_ip;
   uniform vec4 u_ao_p;
+  uniform vec4 u_ao_box;
+  float spec_visibility(ivec2 q, vec3 P, vec3 N, float rough) {
+    if (u_ao_p.w <= 0.0) return 1.0;
+    ivec2 origin = ivec2(u_ao_box.xy);
+    ivec2 last = origin + ivec2(u_ao_box.zw) - 1;
+    float sum = 0.0, weights = 0.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        ivec2 t = clamp(origin+q+ivec2(i,j),origin,last);
+        vec2 tap = texelFetch(u_ao,t,0).rg;
+        float diff = (tap.y + P.z) / (0.02 * abs(P.z) + 0.005);
+        float w = max(0.0,1.0-diff*diff)*float((2-abs(i))*(2-abs(j)));
+        sum += w*tap.x;
+        weights += w;
+      }
+    }
+    if (weights < 1e-4) return 1.0;
+    float ao = clamp(sum/weights,0.0,1.0);
+    float nv = clamp(dot(N,-normalize(P)),0.0,1.0);
+    float vis = clamp(pow(max(nv+ao,1e-5),exp2(-16.0*rough-1.0)) - 1.0 + ao,0.0,1.0);
+    return mix(1.0,vis,u_ao_p.w);
+  }
   float ssr_aof(vec2 hit_uv) {
+    if (u_ao_p.z == 0.0) return 1.0;
     ivec2 t = clamp(ivec2(hit_uv * u_size.xy), ivec2(0), ivec2(u_size.xy) - 1);
     vec2 uv = (vec2(t) + 0.5) / u_size.xy;
     float d = texelFetch(u_depth, ivec2(u_vr.xy) + t, 0).r;
@@ -1253,11 +1299,11 @@ static const char *trace_src(bool wg, int fl) {
   int b = wg ? 1 : 0;
   if (!fl) return wg ? TRACE_WGSL_SRC : TRACE_GLSL;
   if (!done[b][fl]) {
-    const char *find[8], *with[8];
+    const char *find[10], *with[10];
     int n = 0;
     static char dec[8192], fns[8192];
     if (wg) {
-      if (fl & TR_AO) find[n] = "struct U { u_proj: mat4x4f,", with[n++] = "struct U { u_ao_ip: mat4x4f, u_ao_p: vec4f, u_proj: mat4x4f,";
+      if (fl & TR_AO) find[n] = "struct U { u_proj: mat4x4f,", with[n++] = "struct U { u_ao_ip: mat4x4f, u_ao_p: vec4f, u_ao_box: vec4f, u_proj: mat4x4f,";
       if (fl & TR_DIRECT) find[n] = "@group(0) @binding(2) var u_gbuf: texture_2d<f32>;", with[n++] = "";
       /* (the declarations and functions the flags add, after the colour's binding: every binding and the uniform
        * block are declared by then) */
@@ -1267,6 +1313,10 @@ static const char *trace_src(bool wg, int fl) {
                fl & TR_DIRECT ? GBUF_DIRECT_WGSL : "", fl & TR_AO ? AO_HIT_WGSL : "");
       find[n] = "@group(0) @binding(3) var u_color: texture_2d<f32>;", with[n++] = dec;
       if (fl & TR_DIRECT) find[n] = "let gb = textureLoad(u_gbuf, q, 0);", with[n++] = "let gb = gbuf_at(q);";
+      if (fl & TR_AO) find[n] = "let metal = gb.a * ssr_mask(gb.b, -P.z);",
+                       with[n++] = "var metal = gb.a * ssr_mask(gb.b,-P.z);";
+      if (fl & TR_AO) find[n] = "let maxd = u.u_params.x;",
+                       with[n++] = "metal *= spec_visibility(q,P,N,gb.b); let maxd = u.u_params.x;";
       bool batch = (fl & TR_NEAR) && trace_near_batch;
       if ((fl & TR_NEAR) && !batch) find[n] = "let vz = view_z_at(uvs); let rayz = 1.0 / (rz0 + s * (rz1 - rz0));",
                                    with[n++] = "let rayz = 1.0 / (rz0 + s * (rz1 - rz0)); if (rayz > near_at(xy)) { continue; } let vz = view_z_at(uvs);";
@@ -1278,6 +1328,8 @@ static const char *trace_src(bool wg, int fl) {
                fl & TR_DIRECT ? GBUF_DIRECT_GLSL : "");
       find[n] = "void main() {", with[n++] = fns;
       if (fl & TR_DIRECT) find[n] = "vec4 gb = texelFetch(u_gbuf, q, 0);", with[n++] = "vec4 gb = texelFetch(u_gbuf, gbuf_px(q), 0);";
+      if (fl & TR_AO) find[n] = "float maxd = u_params.x;",
+                       with[n++] = "metal *= spec_visibility(q,P,N,gb.b); float maxd = u_params.x;";
       if (fl & TR_NEAR) find[n] = "float ds = depth_at(uvs); float vz = view_z(ds); float rayz = 1.0 / (rz0 + s * (rz1 - rz0));",
                         with[n++] = "float rayz = 1.0 / (rz0 + s * (rz1 - rz0)); if (rayz > near_at(xy)) continue; float ds = depth_at(uvs); float vz = view_z(ds);";
       if (fl & TR_DIRECT) find[n] = "texelFetch(u_gbuf, clamp(ivec2(uvs * u_size.zw), ivec2(0), ivec2(u_size.zw) - 1), 0).rg",
@@ -1613,7 +1665,13 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   unsigned cp = aoh && comp_ao_prog && ao_ctl != 1 ? comp_ao_prog : comp_prog;
   static int ao_hit = -1; /* CW_TEST_AO_SSR_HIT=0: the trace takes no occlusion at its hits (the timing A/B of AO_HIT_WGSL) */
   if (ao_hit < 0 && ctx->frame > 0) { const char *e = cw_test_env("CW_TEST_AO_SSR_HIT"); ao_hit = e && *e ? atoi(e) != 0 : 1; }
-  int fl = grid | (direct ? TR_DIRECT : 0) | (aoh && ao_ctl != 1 && ao_hit != 0 ? TR_AO : 0);
+  /* The receiver and hit use different visibility. Hit lighting already
+   * includes SSAO when the composite ran separately. Do not apply it twice. */
+  bool hit_ao = aoh && ao_ctl != 1 && ao_hit != 0;
+  const cw_rt *receiver = ctx->pipeline->ssr_visibility;
+  const cw_rt *visibility = hit_ao ? aoh : receiver;
+  int fl = grid | (direct ? TR_DIRECT : 0) | (visibility ? TR_AO : 0);
+  if (visibility && !trace_program(wg, fl, MISS_NONE) && !hit_ao) fl &= ~TR_AO;
   /* (a program the fusion needs did not build: the SSAO composite as before, the trace reads its colour) */
   if (aoh && ao_ctl != 1 && (cp == comp_prog || !trace_program(wg, fl, MISS_NONE))) {
     ao_left(ctx, aoh);
@@ -1675,11 +1733,14 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
   if (direct && wg) cw_pass_bind_texture(6, g->mrt_full[swap ? 0 : 1].tex);
   if (direct && !wg) cw_pass_uniform1f(tp, "u_gctl", swap ? 1.0f : 0.0f);
   if (fl & TR_AO) {
-    /* SSAO's occlusion at the hit (AO_HIT_WGSL / AO_HIT_GLSL): the SSAO composite's own values, one view */
-    cw_pass_bind_texture(5, aoh->tex);
+    int box[4] = { 0, 0, visibility->w, visibility->h };
+    if (ctx->view_count > 0) cw__view_clip_rect(visibility->w, visibility->h, box);
+    cw_pass_bind_texture(5, visibility->tex);
     if (!wg) cw_pass_uniform1i(tp, "u_ao", 5);
     cw_pass_uniform_mat4(tp, "u_ao_ip", &ctx->pipeline->inv_proj_jittered);
-    cw_pass_uniform4f(tp, "u_ao_p", (float)aoh->w, (float)aoh->h, ctx->pipeline->ao_k, 0);
+    cw_pass_uniform4f(tp, "u_ao_box", box[0], box[1], box[2], box[3]);
+    float strength = receiver ? CW_CLAMP(s->ssr_specular_occlusion * s->ssao_intensity, 0, 1) : 0;
+    cw_pass_uniform4f(tp, "u_ao_p", visibility->w, visibility->h, hit_ao ? ctx->pipeline->ao_k : 0, strength);
   }
   if (tp != tp0) {
     cw_pass_bind_texture(3, bd_tex);

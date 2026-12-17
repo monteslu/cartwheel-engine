@@ -308,6 +308,8 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(post, "ssr_planar_normal", cw_val_vec3(0, 1, 0));
       cw_node_set(post, "ssr_planar_distance", cw_val_float(atof(e)));
     }
+    e = cw_test_env("GI_SPECULAR_AO");
+    if (e) cw_node_set(node("Room/Post"), "ssr_specular_occlusion", cw_val_float(atof(e)));
     e = cw_test_env("GI_HISTORY");
     if (e) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float((float)atof(e)));
     if (cw_test_env("GI_HIZ")) cw_node_set(node("Room/Post"), "ssr_hierarchical", cw_val_bool(true));

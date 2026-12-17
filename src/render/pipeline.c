@@ -674,7 +674,7 @@ static bool ao_ssr_on(void) {
 static void plan_fusion(cw_pipeline *p, const cw_post_settings *s, bool post, bool own_view) {
   p->fuse_fog = p->fuse_bloom = p->fuse_grade = p->fuse_lens = p->fuse_lens_tm = p->fuse_distort = p->fuse_aa_tm = p->fuse_fog_tm = false;
   p->fuse_ao_taa = p->fuse_ao_ssr = false;
-  p->ao_half = NULL;
+  p->ssr_visibility = p->ao_half = NULL;
   p->bloom_glow = NULL;
   if (!post || s->debug_view != CW_VIEW_NONE || test_no_fusion()) return;
   int bl = active_index(p, "bloom"), tm = active_index(p, "tonemap"), gr = active_index(p, "grade");
