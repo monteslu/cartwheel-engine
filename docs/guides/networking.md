@@ -115,7 +115,7 @@ cw_net_on_large(session, 66, install_level, game);
 bool queued = cw_net_send_large(session, player, 66, encoded, size);
 ```
 
-The sender copies the bytes and queues consecutive reliable fragments. A successful return means queued locally. To confirm installation, have the receiver reply after validating the level. [cw_net_on_large](api:cw_net_on_large) uses a separate handler for game types 32 through 255, even for a one-byte transfer. The callback receives the complete payload once and the data is valid only during the call. Each peer has at most one partial receive buffer per reliable channel. Disconnecting or replacing the handler discards the partial message. Resend after reconnecting.
+The sender copies the bytes and queues consecutive reliable fragments. A successful return means queued locally. To confirm installation, have the receiver reply after validating the level. [cw_net_on_large](api:cw_net_on_large) uses a separate handler for game types 32 through 255, even for a one-byte transfer. The callback receives the complete payload once and the data is valid only during the call. Each peer has at most one partial receive buffer per reliable channel. Disconnecting or replacing the handler discards the partial message. [Save a checkpoint](#resume-a-partial-transfer) to resume after reconnecting.
 
 The reliable queue has 4,096 sequence slots per destination, including gaps awaiting earlier acknowledgements. A fragment carries up to 1,091 data bytes. If any selected queue lacks space, a reliable broadcast returns false before adding anything. Check the destination and size, keep polling and retry once space opens. Inspect `pending_reliable` (messages including fragments), `assembling_bytes` (contiguous bytes currently received) and `large_delivered` (completed callbacks) with `cw_net_get_peer_stats`.
 
@@ -140,6 +140,78 @@ Each peer gets an independent 4,096-slot background queue and a 256-fragment rec
 In the `unit-net` test with 18% simulated loss, a 1 MiB transfer and 120 one-byte gameplay messages, the first gameplay message arrived on tick 4 with background delivery and tick 303 with ordered delivery. The snapshot finished on ticks 353 and 303 respectively. These are virtual ticks for fixed seeds at 60 Hz. Run `node tests/websocket.mjs` with the native `unit_net` executable built to check delivery order on a local eight-client relay.
 
 Sessions do not forward traffic between peers. With UDP, every peer connects to every other peer it plays with; through a relay, every member of a room already has a link to every other member.
+
+### Resume a partial transfer
+
+When a player reconnects during a map download, keep the contiguous
+prefix already received. The game decides when it is safe to reconnect
+to the same source and which version of the map to request. Reserve a
+reliable game message for the request and bump the game protocol ID on
+both ends. The original fragment format is unchanged.
+
+In this example, `map` is immutable for the match. Each receiving client
+maintains one checkpoint for its map source. Use separate state per
+source when downloading from multiple peers.
+
+```c
+enum { MAP = 70, REQUEST_MAP = 71 };
+typedef struct { int source; cw_net_checkpoint *saved; } download;
+
+static void peer_changed(cw_net_session *s, int slot, bool joined, void *user) {
+  download *d = user;
+  if (joined || slot != d->source) return;
+  cw_net_checkpoint_free(d->saved);
+  d->saved = cw_net_transfer_save(s, slot, true, MAP);
+}
+
+/* Call after verifying the source and map version on the new connection.
+   Register the map handler before restoring. */
+static bool request_rest(download *d, cw_net_session *s, int source) {
+  d->source = source;
+  if (!cw_net_transfer_request(s, source, REQUEST_MAP, d->saved)) return false;
+  cw_net_checkpoint_free(d->saved);
+  d->saved = NULL;
+  return true;
+}
+```
+
+Register `peer_changed` with [cw_net_on_peer](api:cw_net_on_peer) and the
+map handler with [cw_net_on_bulk](api:cw_net_on_bulk). During a leave
+callback, the peer is already disconnected but the prefix is still
+available. If closing the local session yourself, call
+[cw_net_transfer_save](api:cw_net_transfer_save) before freeing it.
+The returned copy survives session replacement. It is local to the
+process. Free unused copies with [cw_net_checkpoint_free](api:cw_net_checkpoint_free).
+
+Register the following handler with `cw_net_on_message` on the sender.
+Supply the complete original bytes, including the part already sent.
+
+```c
+typedef struct { const uint8_t *bytes; int size; } map_data;
+static void request_map(cw_net_session *s, int from, const uint8_t *request,
+                        int len, void *user) {
+  map_data *map = user;
+  /* First check the player's permission and the requested map version. */
+  if (!cw_net_transfer_resume(s, from, true, MAP, map->bytes, map->size, request, len)) {
+    /* Reject invalid requests. For a legitimate stale checkpoint, queue
+       a full cw_net_send_bulk instead. Retry later if the queue is full. */
+  }
+}
+```
+
+[cw_net_transfer_request](api:cw_net_transfer_request) copies the prefix
+back into an empty receiver and queues an 18-byte request. Ordinary
+reliable events may still arrive while it waits. A new whole transfer
+on that stream replaces the prefix. Coordinate one download at a time.
+[cw_net_transfer_resume](api:cw_net_transfer_resume) checks the stream,
+type, length, fragment boundary and prefix hash before queuing the rest.
+A matching prefix alone cannot identify a version whose later bytes
+changed. Validate the full payload before installation. Set `bulk` to
+`false` on both ends and use `cw_net_on_large` for the ordered channel.
+
+Run `node tests/websocket.mjs` after building `unit_net` to interrupt a
+snapshot over a local WebSocket relay, reconnect with a match ticket
+and check the restored bytes, queued fragment count and complete message.
 
 ## Authority, RPC and replication
 
@@ -763,6 +835,6 @@ tests in `node tests/websocket.mjs` cover cell changes and disconnects.
 ## Known gaps
 
 - **Native WebSocket scope** is IPv4 and plain `ws://` for trusted test networks. Native `wss://` URLs are rejected. The sample relay does not authenticate players.
-- **Interrupted transfers** must restart after a disconnect. Neither reliable channel resumes partial data automatically.
+- **Transfer checkpoints** live in memory. Restarting the receiving process requires a new transfer.
 - **IPv4 only** on the UDP transport; no NAT traversal, encryption or authentication. Use a relay to reach peers behind NAT.
 - **Static ownership** assumes a stable host in slot 0 and the same scene paths on every peer. Host migration is up to the game.

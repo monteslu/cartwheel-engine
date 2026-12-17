@@ -7766,6 +7766,30 @@
      "inline": false
     },
     {
+     "name": "cw_net_transfer_save",
+     "signature": "cw_net_checkpoint *cw_net_transfer_save(cw_net_session *s, int from, bool bulk, uint8_t type)",
+     "doc": "Save a large (bulk=false) or background (bulk=true) receive of type.\nCall between polls or from the departing peer's leave callback. NULL\nif no prefix is available. The transfer itself continues unchanged.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_checkpoint_free",
+     "signature": "void cw_net_checkpoint_free(cw_net_checkpoint *checkpoint)",
+     "doc": "Free a checkpoint. NULL is allowed.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_transfer_request",
+     "signature": "bool cw_net_transfer_request(cw_net_session *s, int from, uint8_t request_type, const cw_net_checkpoint *checkpoint)",
+     "doc": "After reconnecting to the same trusted source, restore the prefix and\nqueue one reliable game message of request_type (32..255). The game\nchooses a dedicated type identifying the asset and version. Register\nthe receive handler first. False leaves the stream untouched. On success\nkeep or free the checkpoint. Start before other transfers on this stream.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_transfer_resume",
+     "signature": "bool cw_net_transfer_resume(cw_net_session *s, int player, bool bulk, uint8_t type, const void *data, int len, const uint8_t *request, int request_len)",
+     "doc": "In the request handler, supply the original complete payload and pass\nthrough the request bytes. Queue only the remaining fragments for one\nplayer. False on a prefix, type, stream or length mismatch, invalid\nrequest or queue failure. The prefix hash detects stale data. It cannot\nauthenticate peers or replace application-level payload validation.",
+     "inline": false
+    },
+    {
      "name": "cw_net_on_peer",
      "signature": "void cw_net_on_peer(cw_net_session *s, cw_net_peer_fn fn, void *user)",
      "doc": "see above; logs when all 8 are taken",
@@ -8068,6 +8092,11 @@
      "name": "cw_net_msg_fn",
      "doc": "One handler per message type (a later call replaces it; NULL removes it).\ndata is valid during the call only.",
      "decl": "typedef void (*cw_net_msg_fn)(cw_net_session *s, int from, const uint8_t *data, int len, void *user);"
+    },
+    {
+     "name": "cw_net_checkpoint",
+     "doc": "An owned copy of one contiguous, incomplete receive. A checkpoint is\nlocal to this process and survives session destruction.",
+     "decl": "typedef struct cw_net_checkpoint cw_net_checkpoint;"
     },
     {
      "name": "cw_net_peer_fn",

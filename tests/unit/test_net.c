@@ -236,6 +236,109 @@ static void on_block(cw_net_session *s, int from, const uint8_t *data, int len, 
   probe->blocks++;
 }
 
+typedef struct resume_probe {
+  cw_net_checkpoint *saved;
+  uint8_t *data;
+  int length, received, requests, full, prefix, queued;
+  bool bulk, changed;
+} resume_probe;
+
+static void save_on_leave(cw_net_session *s, int slot, bool connected, void *user) {
+  if (connected) return;
+  resume_probe *p = user;
+  CHECK(!cw_net_peer_connected(s, slot));
+  CHECK(!cw_net_transfer_save(s, slot, p->bulk, 71));
+  p->saved = cw_net_transfer_save(s, slot, p->bulk, 70);
+  CHECK(p->saved != NULL);
+}
+
+static void resumed(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  (void)s;
+  resume_probe *p = user;
+  CHECK_EQ_INT(from, 0);
+  CHECK(len == p->length && !memcmp(data, p->data, (size_t)len));
+  p->received++;
+}
+
+static void send_suffix(cw_net_session *s, int from, const uint8_t *req, int size, void *user) {
+  resume_probe *p = user;
+  p->requests++;
+  CHECK(!cw_net_transfer_resume(s, CW_NET_ALL, p->bulk, 70, p->data, p->length, req, size));
+  CHECK(!cw_net_transfer_resume(s, from, !p->bulk, 70, p->data, p->length, req, size));
+  CHECK(!cw_net_transfer_resume(s, from, p->bulk, 71, p->data, p->length, req, size));
+  CHECK(!cw_net_transfer_resume(s, from, p->bulk, 70, p->data, p->length - 1, req, size));
+  CHECK(!cw_net_transfer_resume(s, from, p->bulk, 70, p->data, p->length, req, size - 1));
+  uint8_t invalid[18] = { 0 };
+  CHECK_EQ_INT(size, sizeof invalid);
+  if (size != sizeof invalid) return;
+  memcpy(invalid, req, sizeof invalid);
+  memset(invalid + 6, 255, 4);
+  CHECK(!cw_net_transfer_resume(s, from, p->bulk, 70, p->data, p->length, invalid, size));
+  /* An ordinary ordered message can arrive before the response. */
+  CHECK(cw_net_send(s, from, CW_NET_RELIABLE, 72, NULL, 0));
+  bool sent = cw_net_transfer_resume(s, from, p->bulk, 70, p->data, p->length, req, size);
+  CHECK(sent == !p->changed);
+  if (!sent) CHECK((p->bulk ? cw_net_send_bulk : cw_net_send_large)(s, from, 70, p->data, p->length));
+  cw_net_peer_stats st = cw_net_get_peer_stats(s, from);
+  p->queued = (int)(p->bulk ? st.pending_bulk : st.pending_reliable - 1);
+}
+
+static void test_transfer_resume(void) {
+  cw_net_checkpoint_free(NULL);
+  for (int k = 0; k < 4; k++) {
+    resume_probe p = { .bulk = (k & 1) != 0, .changed = k >= 2, .length = 262151 };
+    p.data = cw_alloc((size_t)p.length, CW_MEM_CORE);
+    for (int j = 0; j < p.length; j++) p.data[j] = (uint8_t)(j ^ (j >> 8));
+    cw_net_loopback *hub = cw_net_loopback_new();
+    cw_net_session *a = cw_net_session_new(&(cw_net_session_desc){ cw_net_loopback_endpoint(hub, "a"), 0, 564, 0 });
+    cw_net_session *b = cw_net_session_new(&(cw_net_session_desc){ cw_net_loopback_endpoint(hub, "b"), 1, 564, 0 });
+    CHECK(cw_net_connect(b, "loop:a"));
+    cw_net_on_peer(b, save_on_leave, &p);
+    (p.bulk ? cw_net_on_bulk : cw_net_on_large)(b, 70, resumed, &p);
+    for (int t = 0; t < 20; t++) { cw_net_poll(a, t * DT); cw_net_poll(b, t * DT); }
+    CHECK((p.bulk ? cw_net_send_bulk : cw_net_send_large)(a, 1, 70, p.data, p.length));
+    cw_net_peer_stats sent = cw_net_get_peer_stats(a, 1);
+    p.full = (int)(p.bulk ? sent.pending_bulk : sent.pending_reliable);
+    for (int t = 20; t < 34; t++) { cw_net_poll(a, t * DT); cw_net_poll(b, t * DT); }
+    cw_net_peer_stats got = cw_net_get_peer_stats(b, 0);
+    p.prefix = (int)(p.bulk ? got.bulk_assembling_bytes : got.assembling_bytes);
+    CHECK(p.prefix > 0 && p.prefix < p.length);
+    cw_net_checkpoint *copy = cw_net_transfer_save(b, 0, p.bulk, 70);
+    CHECK(copy != NULL);
+    cw_net_checkpoint_free(copy);
+    cw_net_session_free(a);
+    cw_net_poll(b, 34 * DT);
+    CHECK(!cw_net_transfer_save(b, 0, p.bulk, 70));
+    CHECK_EQ_INT(p.received, 0);
+    cw_net_session_free(b);
+    cw_net_loopback_free(hub);
+
+    hub = cw_net_loopback_new();
+    a = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "a", 51, .15f), 0, 564, 0 });
+    b = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "b", 52, .15f), 1, 564, 0 });
+    CHECK(!cw_net_transfer_request(b, 0, 71, p.saved));
+    CHECK(cw_net_connect(b, "loop:a"));
+    cw_net_on_message(a, 71, send_suffix, &p);
+    for (int t = 0; t < 120; t++) { cw_net_poll(a, t * DT); cw_net_poll(b, t * DT); }
+    CHECK(!cw_net_transfer_request(b, 0, 71, p.saved));
+    (p.bulk ? cw_net_on_bulk : cw_net_on_large)(b, 70, resumed, &p);
+    CHECK(!cw_net_transfer_request(b, 0, 1, p.saved));
+    if (p.changed) p.data[0] ^= 1;
+    CHECK(cw_net_transfer_request(b, 0, 71, p.saved));
+    CHECK(!cw_net_transfer_request(b, 0, 71, p.saved));
+    cw_net_checkpoint_free(p.saved);
+    for (int t = 120; t < 1300; t++) { cw_net_poll(a, t * DT); cw_net_poll(b, t * DT); }
+    CHECK_EQ_INT(p.requests, 1);
+    CHECK_EQ_INT(p.received, 1);
+    CHECK_EQ_INT(p.queued, p.full - (p.changed ? 0 : p.prefix / 1091));
+    cw_info("resume bulk=%d changed=%d: %d saved bytes, queued %d of %d fragments", p.bulk, p.changed, p.prefix, p.queued, p.full);
+    cw_net_session_free(a);
+    cw_net_session_free(b);
+    cw_net_loopback_free(hub);
+    cw_free(p.data);
+  }
+}
+
 static void test_bulk(void) {
   int arrival[2];
   for (int bulk = 0; bulk < 2; bulk++) {
@@ -1709,7 +1812,71 @@ end:
   cw_net_transport_destroy(b);
 }
 
+static void test_resume_ws(const char *addr) {
+  resume_probe p = { .bulk = true, .length = 524305 };
+  p.data = cw_alloc((size_t)p.length, CW_MEM_CORE);
+  for (int i = 0; i < p.length; i++) p.data[i] = (uint8_t)(i ^ (i >> 10));
+  cw_net_transport *ra, *rb;
+  cw_net_session *a = rejoin_session(NULL, 0, addr, &ra, NULL);
+  cw_net_session *b = rejoin_session(NULL, 1, addr, &rb, NULL);
+  cw_net_match_ticket ticket = { 0 };
+  double now = 0;
+  for (int phase = 0; phase < 2; phase++) {
+    for (int i = 0; i < 3000 && (!cw_net_peer_count(a) || !cw_net_peer_count(b)); i++) {
+      now += .001;
+      cw_net_poll(a, now); cw_net_poll(b, now);
+      SDL_Delay(1);
+    }
+    if (!phase && cw_net_local_player(a) == 1) {
+      cw_net_session *swap = a; a = b; b = swap;
+      cw_net_transport *tmp = ra; ra = rb; rb = tmp;
+    }
+    CHECK(cw_net_peer_connected(a, 1) && cw_net_peer_connected(b, 0));
+    if (!cw_net_peer_connected(a, 1) || !cw_net_peer_connected(b, 0)) break;
+    if (!phase) {
+      CHECK(cw_net_relay_ticket(ra, &ticket));
+      cw_net_on_bulk(b, 70, resumed, &p);
+      cw_net_on_peer(b, save_on_leave, &p);
+      CHECK(cw_net_send_bulk(a, 1, 70, p.data, p.length));
+      p.full = (int)cw_net_get_peer_stats(a, 1).pending_bulk;
+      for (int i = 0; i < 1500 && cw_net_get_peer_stats(b, 0).bulk_assembling_bytes < 131072; i++) {
+        now += .001;
+        cw_net_poll(a, now); cw_net_poll(b, now);
+        SDL_Delay(1);
+      }
+      cw_net_session_free(a);
+      for (int i = 0; i < 1500 && cw_net_peer_count(b); i++) {
+        now += .001;
+        cw_net_poll(b, now);
+        SDL_Delay(1);
+      }
+      CHECK(p.saved && p.received == 0);
+      cw_net_off_peer(b, save_on_leave, &p);
+      a = rejoin_session(NULL, 0, addr, &ra, &ticket);
+    } else {
+      cw_net_on_message(a, 71, send_suffix, &p);
+      CHECK(cw_net_transfer_request(b, 0, 71, p.saved));
+      p.prefix = (int)cw_net_get_peer_stats(b, 0).bulk_assembling_bytes;
+      CHECK(p.prefix >= 131072 && p.prefix < p.length);
+      for (int i = 0; i < 3000 && !p.received; i++) {
+        now += .001;
+        cw_net_poll(a, now); cw_net_poll(b, now);
+        SDL_Delay(1);
+      }
+      CHECK_EQ_INT(p.requests, 1);
+      CHECK_EQ_INT(p.received, 1);
+      CHECK_EQ_INT(p.queued, p.full - p.prefix / 1091);
+      cw_info("ws transfer: restored %d bytes and sent %d of %d fragments", p.prefix, p.queued, p.full);
+    }
+  }
+  cw_net_session_free(a);
+  cw_net_session_free(b);
+  cw_net_checkpoint_free(p.saved);
+  cw_free(p.data);
+}
+
 static void test_websocket(void) {
+  if (getenv("CW_TEST_TRANSFER_REJOIN")) test_resume_ws(getenv("CW_TEST_TRANSFER_REJOIN"));
   if (getenv("CW_TEST_REJOIN")) rejoin_game(getenv("CW_TEST_REJOIN"), true);
   test_match_ws();
   test_match_sessions();
@@ -1767,7 +1934,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "bulk", test_bulk }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
+CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "bulk", test_bulk }, { "transfer_resume", test_transfer_resume }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

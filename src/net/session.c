@@ -60,6 +60,7 @@ typedef struct assembly {
   uint8_t *data;
   uint32_t total, used;
   uint8_t type;
+  bool awaiting_resume;
 } assembly;
 
 typedef struct reliable_stream {
@@ -98,6 +99,8 @@ struct cw_net_session {
   uint32_t protocol;
   double timeout, now;
   peer peers[CW_NET_MAX_PEERS];
+  const assembly *leaving;
+  int leaving_slot;
   link_rec links[MAX_LINKS];
   struct { cw_net_msg_fn fn; void *user; } handlers[256], large[STREAMS][256];
   struct { cw_net_peer_fn fn; void *user; } peer_fns[8];
@@ -282,14 +285,14 @@ bool cw_net_send(cw_net_session *s, int player, cw_net_channel ch, uint8_t type,
   return enqueue(s, player, ch == CW_NET_RELIABLE ? GAME : -1, type, data, len);
 }
 
-static bool send_transfer(cw_net_session *s, int player, int stream, uint8_t type, const void *data, int len) {
+static bool send_transfer(cw_net_session *s, int player, int stream, uint8_t type, const void *data, int len, int start) {
   if (!s || !data || type < CW_NET_MSG_GAME || len <= 0 || len > CW_NET_MAX_LARGE_MESSAGE) return false;
-  int count = (len + FRAGMENT_BYTES - 1) / FRAGMENT_BYTES;
+  int count = (len - start + FRAGMENT_BYTES - 1) / FRAGMENT_BYTES;
   if (!reliable_space(s, player, stream, count, true)) return false;
   /* No callbacks or peer changes between the reservation and the last
    * enqueue. Fragments are consecutive on the ordered channel. */
   uint8_t buf[CW_NET_MAX_MESSAGE];
-  for (int offset = 0; offset < len; offset += FRAGMENT_BYTES) {
+  for (int offset = start; offset < len; offset += FRAGMENT_BYTES) {
     cw__wbuf w = { buf, 0, sizeof buf, false };
     cw__w_u8(&w, type);
     cw__w_u32(&w, (uint32_t)len);
@@ -301,10 +304,70 @@ static bool send_transfer(cw_net_session *s, int player, int stream, uint8_t typ
 }
 
 bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *data, int len) {
-  return send_transfer(s, player, GAME, type, data, len);
+  return send_transfer(s, player, GAME, type, data, len, 0);
 }
 bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *data, int len) {
-  return send_transfer(s, player, BULK, type, data, len);
+  return send_transfer(s, player, BULK, type, data, len, 0);
+}
+
+/* A game opts into a resume by registering a request message. Fragment
+ * headers stay unchanged. The application decides who may request an asset. */
+struct cw_net_checkpoint {
+  uint32_t protocol, total, used;
+  uint8_t type, stream;
+  uint8_t prefix[];
+};
+
+cw_net_checkpoint *cw_net_transfer_save(cw_net_session *s, int from, bool bulk, uint8_t type) {
+  if (!s || from < 0 || from >= CW_NET_MAX_PEERS || type < CW_NET_MSG_GAME) return NULL;
+  int stream = bulk ? BULK : GAME;
+  const assembly *a = &s->peers[from].streams[stream].incoming;
+  if (!s->peers[from].connected && s->leaving && s->leaving_slot == from) a = &s->leaving[stream];
+  if (a->type != type || !a->used || a->used >= a->total) return NULL;
+  cw_net_checkpoint *c = cw_alloc(sizeof *c + a->used, CW_MEM_CORE);
+  c->protocol = s->protocol;
+  c->type = type;
+  c->stream = (uint8_t)stream;
+  c->total = a->total;
+  c->used = a->used;
+  memcpy(c->prefix, a->data, a->used);
+  return c;
+}
+
+void cw_net_checkpoint_free(cw_net_checkpoint *checkpoint) { cw_free(checkpoint); }
+
+#define RESUME_BYTES 18 /* game type, stream, total, offset, prefix hash */
+
+bool cw_net_transfer_request(cw_net_session *s, int from, uint8_t request_type, const cw_net_checkpoint *c) {
+  if (!s || !c || request_type < CW_NET_MSG_GAME || !cw_net_peer_connected(s, from) ||
+      c->protocol != s->protocol || !s->peers[from].st.supports_transfers || !s->large[c->stream][c->type].fn)
+    return false;
+  assembly *a = &s->peers[from].streams[c->stream].incoming;
+  if (a->data) return false;
+  uint8_t buf[RESUME_BYTES];
+  cw__wbuf w = { buf, 0, sizeof buf, false };
+  cw__w_u8(&w, c->type);
+  cw__w_u8(&w, c->stream);
+  cw__w_u32(&w, c->total);
+  cw__w_u32(&w, c->used);
+  cw__w_u64(&w, cw_hash_bytes(c->prefix, c->used, 0));
+  if (!cw_net_send(s, from, CW_NET_RELIABLE, request_type, buf, w.len)) return false;
+  *a = (assembly){ cw_alloc(c->total, CW_MEM_CORE), c->total, c->used, c->type, true };
+  memcpy(a->data, c->prefix, c->used);
+  return true;
+}
+
+bool cw_net_transfer_resume(cw_net_session *s, int player, bool bulk, uint8_t type, const void *data, int len,
+                            const uint8_t *request, int request_len) {
+  if (!s || !data || !request || request_len != RESUME_BYTES || len <= 0 || len > CW_NET_MAX_LARGE_MESSAGE ||
+      type < CW_NET_MSG_GAME || !cw_net_peer_connected(s, player)) return false;
+  int stream = bulk ? BULK : GAME;
+  cw__rbuf r = { request, request_len, 0, false };
+  if (cw__r_u8(&r) != type || cw__r_u8(&r) != stream || cw__r_u32(&r) != (uint32_t)len) return false;
+  uint32_t offset = cw__r_u32(&r);
+  if (!offset || offset >= (uint32_t)len || offset % FRAGMENT_BYTES ||
+      cw__r_u64(&r) != cw_hash_bytes(data, offset, 0)) return false;
+  return send_transfer(s, player, stream, type, data, len, (int)offset);
 }
 
 /* ── packets out ─────────────────────────────────────────────────────── */
@@ -439,9 +502,23 @@ static void peer_disconnect(cw_net_session *s, int slot, const char *why) {
   if (!p->connected) return;
   cw_info("net: player %d left (%s)", slot, why);
   if (p->link >= 0 && p->link < MAX_LINKS) s->links[p->link].slot = -1;
+  /* Keep the public disconnected state during callbacks. Retain only
+   * the contiguous prefixes until the last listener has returned. */
+  assembly leaving[STREAMS];
+  for (int k = 0; k < STREAMS; k++) {
+    leaving[k] = p->streams[k].incoming;
+    p->streams[k].incoming = (assembly){ 0 };
+  }
   peer_reset(p);
   cw__net_replicate_peer_left(s, slot);
+  const assembly *previous = s->leaving;
+  int previous_slot = s->leaving_slot;
+  s->leaving = leaving;
+  s->leaving_slot = slot;
   peer_event(s, slot, false);
+  s->leaving = previous;
+  s->leaving_slot = previous_slot;
+  for (int k = 0; k < STREAMS; k++) discard(&leaving[k]);
 }
 
 static void deliver(cw_net_session *s, int from, uint8_t type, const uint8_t *data, int len) {
@@ -458,7 +535,7 @@ static void ordered(cw_net_session *s, int from, int stream, uint8_t type, const
   peer *p = &s->peers[from];
   assembly *a = &p->streams[stream].incoming;
   if (type != CW__NM_FRAGMENT) {
-    if (a->data) discard(a);
+    if (a->data && !a->awaiting_resume) discard(a);
     deliver(s, from, type, data, len);
     return;
   }
@@ -473,12 +550,13 @@ static void ordered(cw_net_session *s, int from, int stream, uint8_t type, const
   }
   if (!offset) {
     discard(a);
-    *a = (assembly){ cw_alloc(total, CW_MEM_CORE), total, 0, game };
+    *a = (assembly){ cw_alloc(total, CW_MEM_CORE), total, 0, game, false };
   }
   if (a->type != game || a->total != total || a->used != offset) {
     discard(a);
     return;
   }
+  a->awaiting_resume = false;
   memcpy(a->data + offset, data + r.pos, (size_t)(len - r.pos));
   a->used += (uint32_t)(len - r.pos);
   if (a->used == total) {

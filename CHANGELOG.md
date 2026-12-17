@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Resume interrupted transfers](docs/guides/networking.md#resume-a-partial-transfer)
+  on ordered and background channels. Save a checkpoint on disconnect,
+  verify the received prefix and queue only the remaining fragments.
+
 ## v0.181.0 (2026-12-17)
 
 - Added [matched replay repair projects](docs/guides/testing.md#grade-a-replay-repair)

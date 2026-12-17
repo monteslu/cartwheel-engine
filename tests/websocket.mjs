@@ -9,6 +9,7 @@ import arena from '../tools/arena-rules.mjs';
 import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
+const transfer=await startRelay({port:0,slots:2,match:2,resumeMs:10000});
 const rejoin=await startRelay({port:0,slots:2,match:2,resumeMs:10000});
 const world=await startRelay({port:0,world:true});
 const sessions=await startRelay({port:0,match:8});
@@ -21,6 +22,7 @@ try {
   const dump=join(dir,'result.json');
   const child=spawn('build/native/tests/unit/unit_net',[],{stdio:['ignore','ignore','pipe'],timeout:30000,
     env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_TRANSFER_REJOIN:'ws://127.0.0.1:'+transfer.port+'/snapshot',
       CW_TEST_REJOIN:'ws://127.0.0.1:'+rejoin.port+'/rejoin',
       CW_TEST_MATCH_SESSIONS:'ws://127.0.0.1:'+sessions.port+'/eight',
       CW_TEST_MATCH:'ws://127.0.0.1:'+match.port+'/duel?ready=0',
@@ -40,6 +42,11 @@ try {
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
   assert.equal(world.stats.forwarded,7 + 320);
+  assert.equal(transfer.stats.joined,2);
+  assert.equal(transfer.stats.resumed,1);
+  assert.ok(transfer.stats.bytes>=524305);
+  assert.match(log,/ws transfer: restored/);
+  console.log(log.split('\n').find(line=>line.includes('ws transfer: restored')));
   assert.equal(rejoin.stats.joined,2);
   assert.equal(rejoin.stats.resumed,1);
   assert.equal(sessions.stats.joined,8);
@@ -62,6 +69,7 @@ try {
   } finally { peer.destroy(); }
   console.log('ok   native WebSocket clients, full room refusal, packet limits, disconnect and slot reuse');
 } finally {
+  await transfer.close();
   await rejoin.close();
   await sessions.close();
   await match.close();

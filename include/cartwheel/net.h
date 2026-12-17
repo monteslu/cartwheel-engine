@@ -302,6 +302,29 @@ bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *d
  * only during the call. Replacing or removing the handler (NULL) drops
  * partial background data for the type. */
 void cw_net_on_bulk(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
+/* An owned copy of one contiguous, incomplete receive. A checkpoint is
+ * local to this process and survives session destruction. */
+typedef struct cw_net_checkpoint cw_net_checkpoint;
+/* Save a large (bulk=false) or background (bulk=true) receive of type.
+ * Call between polls or from the departing peer's leave callback. NULL
+ * if no prefix is available. The transfer itself continues unchanged. */
+cw_net_checkpoint *cw_net_transfer_save(cw_net_session *s, int from, bool bulk, uint8_t type);
+/* Free a checkpoint. NULL is allowed. */
+void cw_net_checkpoint_free(cw_net_checkpoint *checkpoint);
+/* After reconnecting to the same trusted source, restore the prefix and
+ * queue one reliable game message of request_type (32..255). The game
+ * chooses a dedicated type identifying the asset and version. Register
+ * the receive handler first. False leaves the stream untouched. On success
+ * keep or free the checkpoint. Start before other transfers on this stream. */
+bool cw_net_transfer_request(cw_net_session *s, int from, uint8_t request_type, const cw_net_checkpoint *checkpoint);
+/* In the request handler, supply the original complete payload and pass
+ * through the request bytes. Queue only the remaining fragments for one
+ * player. False on a prefix, type, stream or length mismatch, invalid
+ * request or queue failure. The prefix hash detects stale data. It cannot
+ * authenticate peers or replace application-level payload validation. */
+bool cw_net_transfer_resume(cw_net_session *s, int player, bool bulk, uint8_t type, const void *data, int len,
+                            const uint8_t *request, int request_len);
+
 /* Peer joined / left listeners (up to 8; adding the same fn + user twice is one). */
 typedef void (*cw_net_peer_fn)(cw_net_session *s, int player, bool connected, void *user);
 void cw_net_on_peer(cw_net_session *s, cw_net_peer_fn fn, void *user); /* see above; logs when all 8 are taken */
