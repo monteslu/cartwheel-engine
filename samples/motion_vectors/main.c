@@ -145,6 +145,17 @@ static void update(void *u, double dt) {
   cw_node_set(post, "debug_view", cw_val_enum(frame_no > 60 && frame_no <= 90 && mode == 0 ? "VELOCITY" : "NONE"));
   const char *const movers[] = { "Spinner", "Walker", "Swarm" };
   for (int i = 0; i < 3; i++) cw_node_set(cw_node_get(yard, movers[i]), "visible", cw_val_bool(mode != 2 && mode != 3));
+  /* A stationary occluder disappears. Both surfaces have zero velocity. */
+  const char *reveal = cw_test_env("MV_REVEAL");
+  if (reveal) {
+    if (frame_no == 2) { /* host options arrive after the first tick */
+      cw_node3d_set_position(cw_node_get(yard, "PostB"), (t3_vec3){ -3.54f, 1, -2.45f });
+      cw_node_set(cw_node_get(yard, "PostB"), "color", cw_val_color(0.01f, 0.01f, 0.01f, 1));
+      cw_node_set(cw_node_get(yard, "PostA"), "color", cw_val_color(0.18f, 0.18f, 0.18f, 1));
+    }
+    cw_node_set(post, "taa_depth_rejection", cw_val_float(atoi(reveal) == 1 ? 0.04f : 0));
+    cw_node_set(cw_node_get(yard, "PostA"), "visible", cw_val_bool(frame_no < 25 && atoi(reveal) != 2));
+  }
   const char *cr = cw_test_env("MV_CROWD");
   if (cr && *cr == '1' && !crowd.on) crowd_make();
 

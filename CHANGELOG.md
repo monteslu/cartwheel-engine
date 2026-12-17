@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Depth rejection](docs/guides/rendering-3d.md#reject-stale-depth-history)
+  gives TAA an optional check for newly exposed surfaces on GL and WebGPU.
+  Set `taa_depth_rejection` to a relative distance tolerance to enable it.
+
 - [Branch motion](docs/guides/terrain.md#branch-motion) adds damped wind and
   impact response for individual trees. The new `forest-branches` gate checks
   motion in the `scatter_layers` sample.

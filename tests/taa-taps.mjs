@@ -37,6 +37,8 @@ function run(gpu, frame, tag, extra) {
   const shot = join(OUT, `${gpu}-${frame}-${tag}.png`);
   const env = { ...process.env, CW_GPU: gpu, CW_FRAMES: String(frame), CW_SCREENSHOT: shot, SDL_AUDIODRIVER: 'dummy',
     CW_ASSETS: exe + '.assets', ...(gpu === 'webgpu' ? wgpuPin().env : {}), ...extra };
+  // Keep radeonsi on one shader variant throughout this exact pixel comparison.
+  if (gpu === 'gl') env.AMD_DEBUG = [env.AMD_DEBUG, 'nooptvariant'].filter(Boolean).join(',');
   return new Promise((res, rej) => {
     const p = spawn('timeout', ['-s', 'KILL', '300', exe], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';

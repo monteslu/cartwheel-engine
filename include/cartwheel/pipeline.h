@@ -285,6 +285,7 @@ typedef struct cw_post_settings {
    * a moving object's edge follows the object), Catmull-Rom history fetch,
    * YCoCg neighbourhood clip */
   bool taa;
+  float taa_depth_rejection; /* relative view-depth tolerance, 0 disables depth history */
   float taa_feedback;       /* 0.9: history weight */
   int taa_samples;          /* 8 jitter positions */
   cw_aa_mode aa;            /* NONE */

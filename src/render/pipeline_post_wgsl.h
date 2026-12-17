@@ -477,9 +477,17 @@ WGSL_DECL WGSL_EXP_ADAPT = S(
     return vec4f(hi, (ev - hi) * 1024.0, 0.0, 1.0);
   });
 
+WGSL_DECL WGSL_TAA_DEPTH = S(
+  @group(0) @binding(1) var u_depth: texture_2d<f32>;
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+    let z = cw_load(u_depth, uv).r;
+    return vec4f(select(log2(max(z, 1e-6)), 64.0, z > 1e30), 0.0, 0.0, 1.0);
+  });
+
 WGSL_DECL WGSL_TAA = S(
   struct U { u_size: vec2f, u_jit: vec2f, u_motion: vec4f, u_feedback: f32, u_fresh: i32, u_has_prev: i32, u_ao_on: i32, u_ao_size: vec2f,
-             u_ao_k: f32 };
+             u_ao_k: f32, u_tol: f32, u_to_old: mat4x4f, u_pz: vec4f };
+  @group(0) @binding(7) var u_old_z: texture_2d<f32>;
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
   @group(0) @binding(2) var u_hist: texture_2d<f32>;
@@ -592,6 +600,13 @@ WGSL_DECL WGSL_TAA = S(
     if (u.u_has_prev != 0 && u.u_motion.w > 0.0) {
       let vq = textureSampleLevel(u_vel_prev, cw_linear, prev, 0.0).xy;
       gone = length((vel - vq) * u.u_size) > max(0.5, u.u_motion.w * max(speed, length(vq * u.u_size)));
+    }
+    if (u.u_tol > 0.0 && !gone) {
+      let depth = cw_load(u_depth, uv).r;
+      let p = u.u_to_old * vec4f(uv * 2.0 - 1.0, win_depth(depth, u.u_pz) * 2.0 - 1.0, 1.0);
+      let z = select(-p.z / p.w, exp2(64.0), depth > 1e30);
+      let old = exp2(textureLoad(u_old_z, clamp(vec2i(prev * u.u_size), vec2i(0), top), 0).r);
+      gone = abs(old - z) > u.u_tol * max(z, 1e-6);
     }
     var moving = clamp(speed * u.u_motion.z, 0.0, 1.0);
     if (u.u_motion.z < 0.0) { moving = 1.0; }

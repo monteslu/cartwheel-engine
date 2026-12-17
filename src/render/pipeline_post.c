@@ -1190,13 +1190,27 @@ void cw__ssao_composite(cw_pass_ctx *ctx, const cw_rt *ao) {
  * resampled every frame softens what moves, and a turning thing's shading moves on. A pixel whose history
  * surface left (the last frame's velocity there is not this pixel's: the ground a mover uncovered) drops its
  * history. Still pixels are as before: the jittered frame into a full-weight history. */
-static unsigned taa_prog;
+/* One depth history, read before replacement. Log distance in R16F keeps
+ * the relative precision useful at both ends of a large camera range. */
+static unsigned taa_prog, taa_depth_prog;
+static const char *TAA_DEPTH_FS = S(
+  uniform sampler2D u_depth;
+  uniform mat4 u_inv_proj;
+  out vec4 o;
+  void main() {
+    float d = texture(u_depth, v_uv).r;
+    vec4 p = u_inv_proj * vec4(v_uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    o = vec4(d >= 1.0 ? 64.0 : log2(max(-p.z / p.w, 1e-6)), 0.0, 0.0, 1.0);
+  });
 static const char *TAA_FS = S(
   uniform sampler2D u_src;
   uniform sampler2D u_hist;
   uniform sampler2D u_vel;
   uniform sampler2D u_depth;
   uniform sampler2D u_vel_prev;
+  uniform sampler2D u_old_z;
+  uniform mat4 u_to_old;
+  uniform float u_tol;
   uniform int u_has_prev;
   uniform vec2 u_size;
   uniform vec2 u_jit;     /* this frame's projection jitter, pixels */
@@ -1311,6 +1325,13 @@ static const char *TAA_FS = S(
       vec2 vq = texture(u_vel_prev, prev).xy;
       gone = length((vel - vq) * u_size) > max(0.5, u_motion.w * max(speed, length(vq * u_size)));
     }
+    if (u_tol > 0.0 && !gone) {
+      float d = texelFetch(u_depth, px0, 0).r;
+      vec4 p = u_to_old * vec4(v_uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+      float z = d >= 1.0 ? exp2(64.0) : -p.z / p.w;
+      float old = exp2(texelFetch(u_old_z, clamp(ivec2(prev * u_size), ivec2(0), top), 0).r);
+      gone = abs(old - z) > u_tol * max(z, 1e-6);
+    }
     float moving = u_motion.z < 0.0 ? 1.0 : clamp(speed * u_motion.z, 0.0, 1.0);
     vec3 now = cur.rgb;
     if (moving > 0.0 || gone) now = mix(cur.rgb, unjittered(), gone ? 1.0 : moving);
@@ -1353,7 +1374,7 @@ static char *str_sub(const char *src, const char *const *pairs, int n) {
 }
 static unsigned taa_program(void) {
   const char *t = cw_test_env("CW_TEST_TAA_TAPS");
-  if (!t || !*t) return prog_of("taa", TAA_FS, NULL, NULL, WGSL_TAA, NULL, NULL);
+  if (!t || !*t) return prog_of("taa", TAA_FS, NULL, NULL, WGSL_COMMON, WGSL_TAA, NULL);
   bool shift = !strcmp(t, "shift");
   static const char *const G[] = {
     "vec4 cur = texelFetch(u_src, px0, 0);", "vec4 cur = texture(u_src, v_uv); vec2 px = 1.0 / u_size;",
@@ -1376,7 +1397,7 @@ static unsigned taa_program(void) {
   bool wg = cw_gpu_backend() == CW_GPU_WEBGPU;
   char *src = shift ? str_sub(wg ? WGSL_TAA : TAA_FS, wg ? WS : GS, 1) : str_sub(wg ? WGSL_TAA : TAA_FS, wg ? W : G, 5);
   if (!src) return 0;
-  unsigned p = prog_of(shift ? "taa.test_shift" : "taa.test_filtered", src, NULL, NULL, src, NULL, NULL);
+  unsigned p = prog_of(shift ? "taa.test_shift" : "taa.test_filtered", src, NULL, NULL, WGSL_COMMON, src, NULL);
   cw_free(src);
   return p;
 }
@@ -1410,6 +1431,14 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   const cw_rt *dst = odd ? a : b, *hist = odd ? b : a;
   bool fresh = fresh_a || fresh_b || ctx->pipeline->taa_reset;
   ctx->pipeline->taa_reset = false;
+  cw_pipeline *pl = ctx->pipeline;
+  const cw_rt *depth = NULL;
+  bool new_depth = false;
+  float tol = ctx->settings->taa_depth_rejection;
+  if (tol > 0 && ctx->view_count == 0) {
+    if (!taa_depth_prog) taa_depth_prog = prog_of("taa.depth", TAA_DEPTH_FS, NULL, NULL, WGSL_TAA_DEPTH, NULL, NULL);
+    if (taa_depth_prog) depth = cw_pipeline_rt_persistent(pl, "taa.depth", ctx->width, ctx->height, CW_RT_R16F, &new_depth);
+  }
   const cw_rt *vprev = ctx->pipeline->velocity_prev;
   float m[4];
   taa_motion(m);
@@ -1425,6 +1454,16 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform1i(taa_prog, "u_depth", 3);
   cw_pass_bind_texture(4, vprev ? vprev->tex : ctx->velocity->tex);
   cw_pass_uniform1i(taa_prog, "u_vel_prev", 4);
+  cw_pass_bind_texture(6, depth ? depth->tex : ctx->velocity->tex);
+  cw_pass_uniform1i(taa_prog, "u_old_z", 6);
+  bool compare = depth && !fresh && !new_depth && pl->taa_depth_next == ctx->frame;
+  cw_pass_uniform1f(taa_prog, "u_tol", compare ? tol : 0);
+  if (compare) {
+    t3_mat4 to_old;
+    t3_mat4_multiply(&to_old, &pl->taa_depth_view, &pl->inv_view_proj_jittered);
+    cw_pass_uniform_mat4(taa_prog, "u_to_old", &to_old);
+    set_pz(taa_prog, ctx);
+  }
   cw_pass_uniform1i(taa_prog, "u_has_prev", vprev ? 1 : 0);
   /* SSAO's occlusion (fuse_ao_taa), taken for this run; without it a texture the program does not read.
    * CW_TEST_AO_TAA=2: fused, the occlusion never applied (tests/ssao-taa-fusion.mjs's control) */
@@ -1447,6 +1486,16 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform1i(taa_prog, "u_fresh", fresh ? 1 : 0);
   cw_pass_fullscreen();
   ctx->result = dst;
+  if (depth) {
+    cw_pass_bind_target(ctx, depth);
+    cw_pass_use(taa_depth_prog);
+    cw_pass_bind_texture(0, ctx->depth_tex);
+    cw_pass_uniform1i(taa_depth_prog, "u_depth", 0);
+    cw_pass_uniform_mat4(taa_depth_prog, "u_inv_proj", &pl->inv_proj_jittered);
+    cw_pass_fullscreen();
+    pl->taa_depth_view = ctx->view;
+    pl->taa_depth_next = ctx->frame + 1;
+  }
   ctx->pipeline->taa_frames = fresh ? 1 : ctx->pipeline->taa_frames + 1;
 }
 

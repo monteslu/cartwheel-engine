@@ -285,6 +285,27 @@ Following the motion was not enough on its own: on a fast mover TAA was still tw
 
 The test holds TAA at or under no TAA on every mover (its control, TAA without the moving-pixel terms, `CW_TEST_TAA_STILL_ONLY=1`, must fail that) and the still yard under TAA as sharp as before (error within 2 %, mean gradient at least 98 %; its control treats every pixel as moving and must fail). The velocity pass keeps the last frame's velocity target (two targets by frame parity) for the uncovered-ground test.
 
+#### Reject stale depth history
+
+If a closed door vanishes in one tick, its motion and the motion of the
+wall behind it can both be zero. Try `taa = true` with
+`taa_depth_rejection = 0.04` on PostProcess. Each pixel checks the
+previous distance at its motion-compensated position. The renderer uses
+the previous camera to predict where the current surface was. A difference
+above 4% of that distance drops the history and reconstructs the pixel
+from this frame.
+
+Zero (the default) skips the extra full-screen pass and R16F history
+(about 4 MiB at 1080p). The check runs on individual views and needs
+two consecutive frames. It assumes the surface stayed at the same world
+position when predicting distance. Raise the tolerance if fast motion
+toward the camera or steep slopes cause shimmer. On plain backgrounds
+the usual color clipping may already be sufficient.
+
+`node tests/gate.mjs taa-reveal --gpu both` removes a stationary post
+in front of a contrasting edge and compares the exposed pixels against
+the same scene drawn without the post from the start.
+
 What keeps the camera's motion: blended materials (they write no depth), sprites, points and lines, and a morph target's change of shape (a morphed mesh still moves with its node and bones). A first person viewmodel is treated as still on the screen. A mesh seen for the first time, or again after being hidden, has no previous pose for one frame.
 
 The pass runs only when something reads the velocity target (TAA, the VELOCITY debug view, a pass of your own that declares `CW_RES_VELOCITY`), so the Very Low and Low presets, which draw without TAA, never pay for it. `samples/motion_vectors` shows the three kinds of mover under TAA and then the velocity buffer itself (`debug_view = VELOCITY`: grey is still).

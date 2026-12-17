@@ -201,6 +201,8 @@ struct cw_pipeline {
     uint32_t camera;
     int w, h, count;
   } ssr_prev[CW_MAX_VIEWS];
+  t3_mat4 taa_depth_view;
+  uint64_t taa_depth_next;
   int taa_frames;     /* frames accumulated in the TAA history */
   /* post fusion this frame, GL and WebGPU (pipeline.c decides,
    * pipeline_post.c draws): the height fog inside the SSAO composite (not
