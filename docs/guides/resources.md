@@ -275,9 +275,12 @@ background. `clipped` flags any such pixels in the outer three rows or
 columns. Review those views for framing problems, especially with skinned
 models whose rest bounds differ from the initial pose.
 
-When a GPU query returns, `gpuMs` records its result on the original
-render frame. Missing samples, including untimed WebGPU views, remain
-`null`. `timedViews` and `medianGpuMs` describe the measured subset.
+On GL, timings require timer queries. WebGPU needs the timestamp query
+feature enabled on the device. Check `timerSupported` before comparing
+runs. The preview draws one additional frame to collect late results.
+When a query returns, `gpuMs` records its result on the original render
+frame. A short draw can measure zero at the device's clock resolution.
+Missing samples remain `null`. `timedViews` and `medianGpuMs` describe the measured subset.
 These measurements cover the preview draw on that device. Profile the
 actual game separately for scene lighting, shadows and post-processing.
 

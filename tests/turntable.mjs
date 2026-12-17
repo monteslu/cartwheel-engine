@@ -23,13 +23,16 @@ for(const name of ['WaterBottle','CesiumMan','BoxTextured']) {
     for(const [i,v] of result.views.entries()) {
       assert.equal(v.degrees,i*30);
       assert(v.visible>10000 && !v.clipped && v.calls>0 && v.triangles>0,JSON.stringify(v));
-      assert(v.gpuMs===null || v.gpuMs>0);
+      assert(v.gpuMs===null || v.gpuMs>=0);
       const shot=readImage(join(output,v.file));
       assert.equal(shot.w,1080);
       assert.equal(shot.h,1080);
     }
     assert.equal(new Set(result.views.map(v=>v.renderFrame)).size,12);
     assert.equal(result.timedViews,result.views.filter(v=>v.gpuMs!==null).length);
+    if(result.timerSupported) assert(result.timedViews>0 && Number.isFinite(result.medianGpuMs));
+    else assert(result.timedViews===0 && result.medianGpuMs===null);
+    if(process.env.CW_WGPU_TIMESTAMPS==='0' && gpu==='webgpu') assert.equal(result.timerSupported,false);
     console.log(name,gpu,result.timedViews,'timed views, median GPU ms',result.medianGpuMs);
     results.push(result.views);
   }

@@ -14,6 +14,7 @@ static t3_camera *camera;
 static t3_light *key;
 static uint32_t calls, triangles, render_frame, gpu_frame;
 static double gpu_ms;
+static int32_t gpu_supported;
 static cw_res model;
 static t3_vec3 center;
 static float distance;
@@ -49,7 +50,8 @@ static void light(t3_light *l, float x, float y, float z) {
 static void init(void *user) {
   const char *path = getenv("CW_PREVIEW_MODEL");
   if (!path || !getenv("CW_FRAMES")) CW_FATAL("Run cw assets with --turntable MODEL");
-  steps = atoi(getenv("CW_FRAMES"));
+  /* One more frame at the initial angle lets the last timing query land. */
+  steps = atoi(getenv("CW_FRAMES")) - 1;
   if (steps < 1 || steps > 72) CW_FATAL("Invalid preview frame count");
   int w,h;
   cw_drawable_size(&w,&h);
@@ -62,6 +64,7 @@ static void init(void *user) {
   cw_debug_u32("preview.render_frame",&render_frame);
   cw_debug_u32("preview.gpu_frame",&gpu_frame);
   cw_debug_f64("preview.gpu_ms",&gpu_ms);
+  cw_debug_i32("preview.gpu_supported",&gpu_supported);
   scene = t3_scene_new();
   model = cw_res_load(path,CW_RES_GLTF);
   if (!cw_res_gltf(model)) CW_FATAL("Cannot load preview model");
@@ -98,6 +101,7 @@ static void render(void *user, double alpha) {
   render_frame = info->frame;
   gpu_frame = info->gpu_frame;
   gpu_ms = info->gpu_ms;
+  gpu_supported = info->gpu_timer_supported;
   if (info->skipped || !info->calls) CW_FATAL("Preview draw failed, check the three.c program table");
 }
 

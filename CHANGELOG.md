@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Updated three.c to [v0.187.83](https://github.com/monteslu/three.c/releases/tag/v0.187.83)
+  for asynchronous WebGPU timing. Model previews report support, measured
+  view counts and the median of the available results.
+
 - [Inspect packed models](docs/guides/resources.md#inspect-a-model-from-every-side)
   with `cw assets --turntable MODEL` on GL or WebGPU. Review a contact
   sheet, 12 full-size views, draw counts and available GPU timings.

@@ -14,25 +14,27 @@ export function turntable(dir,build,model,gpu) {
   mkdirSync(dest);
   const count=12,edge=1080,size=360,cols=4;
   const env={...assetHostEnv(),CW_PAK:join(dir,'game.cwpak'),CW_PREVIEW_MODEL:model,CW_WORKERS:'0',
-    CW_CAPTURE_AT:Array.from({length:count-1},(_,i)=>i+1).join(',')};
+    CW_CAPTURE_AT:Array.from({length:count},(_,i)=>i+1).join(',')};
   const run=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app','cwpreview',
-    '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(count),'--seed','1',
+    '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(count+1),'--seed','1',
     '--shot',shot,'--state',state,'--log',join(dest,'render.log')],{env,encoding:'utf8',maxBuffer:8*1024*1024});
   check(run.status===0,run.error?.message||run.stderr?.slice(-900)||'Preview rendering failed','RENDER_FAILED');
   const sheet=Buffer.alloc(size*size*count*4);
   const views=[],timings=new Map();
+  function collect(stats) {
+    if(stats['preview.gpu_frame']>0 && stats['preview.gpu_ms']>=0)
+      timings.set(stats['preview.gpu_frame'],stats['preview.gpu_ms']);
+  }
   for(let i=0;i<count;i++) {
-    const last=i===count-1,base=shot+'.'+(i+1);
-    const stats=read(last?state:base+'.json');
+    const base=shot+'.'+(i+1);
+    const stats=read(base+'.json');
     check(stats['cw.gpu.api']===(gpu==='gl'?1:2) && stats['cw.gpu.errors']===0 && !stats['render.skipped'],
       'Invalid preview frame '+(i+1),'RENDER_FAILED');
-    if(stats['preview.gpu_ms']>0) timings.set(stats['preview.gpu_frame'],stats['preview.gpu_ms']);
+    collect(stats);
     const file='turntable/'+String(i*30).padStart(3,'0')+'.png';
-    renameSync(last?shot:base+'.png',join(dir,file));
-    if (!last) {
-      rmSync(base+'.passes.jsonl');
-      rmSync(base+'.json');
-    }
+    renameSync(base+'.png',join(dir,file));
+    rmSync(base+'.passes.jsonl');
+    rmSync(base+'.json');
     const {w,h,rgba}=readImage(join(dir,file));
     check(w===edge && h===edge,'Unexpected preview dimensions','RENDER_FAILED');
     let visible=0,clipped=false;
@@ -52,11 +54,16 @@ export function turntable(dir,build,model,gpu) {
     views.push({degrees:i*30,file,visible,clipped,renderFrame:stats['preview.render_frame'],
       calls:stats['preview.calls'],triangles:stats['preview.triangles']});
   }
+  const final=read(state);
+  check(final['cw.gpu.errors']===0,'GPU error while collecting timings','RENDER_FAILED');
+  collect(final);
+  const timerSupported=final['preview.gpu_supported']===1;
+  rmSync(shot);
   for(const view of views) view.gpuMs=timings.get(view.renderFrame)??null;
   const times=views.map(v=>v.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b);
   const medianGpuMs=times.length?(times[(times.length-1)>>1]+times[times.length>>1])/2:null;
   check(views.some(v=>v.visible>0),'All turntable frames were blank','RENDER_FAILED');
   const preview='turntable.png';
   writePng(join(dir,preview),cols*size,count/cols*size,sheet);
-  return {model,gpu,preview,medianGpuMs,timedViews:times.length,thumbnail:views[1].file,views};
+  return {model,gpu,preview,timerSupported,medianGpuMs,timedViews:times.length,thumbnail:views[1].file,views};
 }
