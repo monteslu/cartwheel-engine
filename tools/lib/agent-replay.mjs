@@ -7,11 +7,10 @@ import { root } from './playtest.mjs';
 const digest=body=>createHash('sha256').update(body).digest('hex');
 
 // Both games run in a fresh process per route. Reuse the native build.
-export function createGrader(engine,project,out,mode) {
+export function createReplay(engine,project,out) {
   const save=(name,body)=>writeFileSync(join(out,name),body);
-  const seeded=mode==='pickups';
   let built=false;
-  function replay(name,plan) {
+  return function replay(name,plan) {
     const file=join(out,name+'.json');
     save(name+'.json',JSON.stringify(plan,null,2)+'\n');
     const cw=engine==='cartwheel';
@@ -19,21 +18,26 @@ export function createGrader(engine,project,out,mode) {
     const exe=cw?process.execPath:process.env.GODOT_BIN||'godot';
     const args=cw?[join(root,'tools/cw.mjs'),built?'run':'test',file,'--out',dir]:
       ['--headless','--disable-render-loop','--fixed-fps','60','--path',project,'--script',join(root,'tests/agent-repair/replay.gd'),'--',file];
-    const r=spawnSync(exe,args,{env:seeded?{...process.env,CW_SEED:String(plan.seed)}:process.env,encoding:'utf8',timeout:built?30000:600000,maxBuffer:8<<20});
+    const r=spawnSync(exe,args,{env:plan.seed!==undefined?{...process.env,CW_SEED:String(plan.seed)}:process.env,encoding:'utf8',timeout:built?30000:600000,maxBuffer:8<<20});
     save(name+'.log',(r.stdout||'')+(r.stderr||''));
     if (r.error || r.status!==0 || (!cw && /SCRIPT ERROR:|ERROR:/.test(r.stderr)))
       throw Error(r.error?.message||'Replay failed. See '+join(out,name+'.log'));
     built=true;
     const rows=cw?readFileSync(join(dir,'trace.jsonl'),'utf8').trim().split('\n').map(line=>{
       const {frame,state}=JSON.parse(line);
-      return [frame,state['game.x'],state['game.remaining'],state['game.score'],...(seeded?[state['game.pickup']]:[])];
+      return [frame,...plan.fields.map(field=>state[field])];
     }):r.stdout.split('\n').filter(s=>s.startsWith('TRACE ')).map(s=>JSON.parse(s.slice(6)));
-    if (rows.length!==plan.frames || rows.some((r,i)=>r.length!==(seeded?5:4) || r[0]!==i+1 || !r.every(Number.isSafeInteger)))
+    if (rows.length!==plan.frames || rows.some((r,i)=>r.length!==plan.fields.length+1 || r[0]!==i+1 || !r.every(Number.isSafeInteger)))
       throw Error('Malformed trace for '+name);
     return rows;
   }
+}
+
+export function createGrader(engine,project,out,mode) {
+  const replay=createReplay(engine,project,out);
+  const seeded=mode==='pickups';
   return function grade(name,input,seed) {
-    const plan={version:1,project,app:'relay_pickups',frames:620,fields:['game.x','game.score','game.remaining'],input};
+    const plan={version:1,project,app:'relay_pickups',frames:620,fields:['game.x','game.remaining','game.score'],input};
     if (seeded) {
       plan.seed=seed;
       plan.fields.push('game.pickup');
@@ -51,7 +55,7 @@ export function createGrader(engine,project,out,mode) {
       }
     }
     const trace=JSON.stringify(rows)+'\n';
-    save(name+'.trace.json',trace);
+    writeFileSync(join(out,name+'.trace.json'),trace);
     return {name,...(seeded?{seed,pickup,collected:rows.find(row=>row[3]>0)?.[0]??null}:{}),sha256:digest(trace),mismatches,final:rows.at(-1)};
   }
 }

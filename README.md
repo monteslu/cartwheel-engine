@@ -11,7 +11,7 @@ in a native player and in RetroArch.
 with a native CPU simulation. The same recording can drive a rendered game.
 
 [Compare agent workflows with Godot](docs/guides/testing.md#compare-free-engine-workflows)
-using the same gameplay checks for bug repairs and seeded pickup games.
+using the same gameplay checks for bug repairs, seeded pickup games and double jumps.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits

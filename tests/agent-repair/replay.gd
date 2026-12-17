@@ -12,9 +12,9 @@ func _initialize():
 
 func _physics_process(_delta):
     if tick > 0:
-        var row := [tick, game.x, game.remaining, game.score]
-        if "game.pickup" in plan.get("fields", []):
-            row.append(game.pickup)
+        var row := [tick]
+        for field in plan.fields:
+            row.append(game.get(field.trim_prefix("game.")))
         print("TRACE ", JSON.stringify(row))
     if tick == plan.frames:
         game.set_physics_process(false)
@@ -29,5 +29,10 @@ func _physics_process(_delta):
                 Input.action_press("ui_" + direction)
             else:
                 Input.action_release("ui_" + direction)
+        if plan.get("app") == "relay_jump":
+            if "south" in buttons:
+                Input.action_press("ui_accept")
+            else:
+                Input.action_release("ui_accept")
         cursor += 1
     return false

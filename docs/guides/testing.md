@@ -149,6 +149,58 @@ placement against the reported positions before awarding credit. Run
 `node tests/agent-pickups.mjs` for a scripted cross-engine self-test with
 deliberate placement and timeout errors. Exclude these runs from agent scores.
 
+### Grade a double jump
+
+For comparable 3D courses, freeze a common interface before starting the
+jump trials. Use a 60 Hz physics tick. Choose the movement and gravity in
+each game. Report integer x along the track and positive height y above
+two level platforms. The starting platform ends at `edge`, the next begins
+at `far`, and the finish line lies beyond the landing point. Start grounded.
+Report grounded and goal as integer flags. Goal is 1 when grounded at or
+past `finish`. Keep reporting after the finish.
+
+Use app ID `relay_jump` in {{name}} with debug fields `game.x`, `game.y`,
+`game.grounded` and `game.goal`. Bind left, right and jump to `pad:left`,
+`pad:right` and `pad:south`. For Godot 4, use those properties without the
+prefix on the main scene root and actions `ui_left`, `ui_right` and
+`ui_accept`. Apply jump impulses on the press tick.
+
+Submit a playable build and a trial file with up to 3600 ticks, at least
+one grounded tick before takeoff, three one-tick presses and at least one
+tick after landing. Run through the finish without jumping again. This
+example uses the headless self-test's distances and timing.
+
+```json
+{
+  "frames":35, "edge":7, "far":21, "finish":30,
+  "takeoff":5, "second":12, "blocked":18, "landing":25,
+  "input":[
+    {"frame":1,"buttons":["right"]},
+    {"frame":5,"buttons":["right","south"]},
+    {"frame":6,"buttons":["right"]},
+    {"frame":12,"buttons":["right","south"]},
+    {"frame":13,"buttons":["right"]},
+    {"frame":18,"buttons":["right","south"]},
+    {"frame":19,"buttons":["right"]}
+  ]
+}
+```
+
+```sh
+node tools/agent-jump.mjs cartwheel PROJECT TRIAL.json NEW_DIR
+node tools/agent-jump.mjs godot PROJECT TRIAL.json NEW_DIR
+```
+
+The grader repeats the full route, then removes each jump separately to
+measure its effect. The first two must lift the player above the trajectory
+without that input. Removing the third must leave the trace unchanged.
+Two alternating press sequences probe the remaining airborne ticks. A
+fresh jump must work immediately after landing. Inspect `report.json`
+and the saved traces, then check that the submitted 3D course matches
+the reported geometry and plays correctly. Run `node tests/agent-jump.mjs`
+to exercise both engines with scripted physics fixtures and injected bugs.
+These fixtures only test the grader.
+
 ### Measure edit latency
 
 Measure edit latency separately from the agent trials.
