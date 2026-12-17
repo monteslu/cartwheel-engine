@@ -233,6 +233,15 @@ assert.equal(range([{field:'x',equals:3}]).gap(0,{x:5}),2);
 for (const extra of [{field:'x',atMost:1},{field:'x',differs:4},{field:'y',atLeast:5}])
   assert.equal(range([...bounds,extra]).gap(0,{x:2,y:1}),undefined);
 
+const flag={field:'state',equals:41};
+const withFlag=range([...bounds,flag]);
+assert.deepEqual(withFlag.gaps(0,{x:10,state:42}),{x:3,state:1});
+assert.deepEqual(withFlag.gaps(0,{x:10,state:-7}),{x:3,state:1});
+assert.deepEqual(withFlag.gaps(0,{x:4,state:41}),{x:0,state:0});
+for (const all of [[flag,{field:'x',equals:9}],[flag,...bounds,{field:'x',atMost:1}],
+  [...bounds,{field:'state',differs:9}]])
+  assert.equal(range(all).gaps(0,{x:2,state:3}),undefined);
+
 const objective=searchGoal({sequence:[stage,{all:[high]}]},2);
 const before={};
 const step=(r,frame,x=1,ready=1)=>objective.observe(r,{frame,state:{x,ready}});
@@ -263,6 +272,27 @@ assert.equal(miss.partial.frame,90);
 assert.equal(miss.partial.progress.unmet[0].gap,1);
 if (process.platform==='linux')
   assert.deepEqual(search('two-jumps-fast',jumps,0,'--timeline').attempts,twice.attempts);
+const combo={rewards:{},...JSON.parse(readFileSync('tests/explore/land-twice.json'))};
+const grounded=search('land-twice',combo,0);
+assert.deepEqual(grounded.attempts.map(a=>a.route),[[0],[1],[1,0],[1,1]]);
+assert.deepEqual(grounded.attempts.map(a=>a.goalGaps),[
+  {'player.jumps':2,'player.floor':0},{'player.jumps':1,'player.floor':0},
+  {'player.jumps':1,'player.floor':0},undefined]);
+assert.deepEqual(grounded.success.milestones,[164]);
+run(0,'tools/cw.mjs','replay',out+'/land-twice/replay');
+const halfway=search('halfway',{...combo,budget:2},1);
+assert.equal(halfway.partial.frame,114);
+assert.equal(halfway.partial.progress.unmet[0].gap,1);
+run(0,'tools/cw.mjs','replay',out+'/halfway/partial');
+// With a shorter action the player is still airborne. The better jump
+// count and worse floor flag are incomparable. Keep both alternatives.
+const trade=search('trade',{...combo,budget:6,actions:combo.actions.map(a=>({...a,frames:15}))},1);
+assert.deepEqual(trade.attempts[1].goalGaps,{'player.jumps':1,'player.floor':1});
+assert.deepEqual(trade.attempts.map(a=>a.route),[[0],[1],[0,0],[0,1],[1,0],[1,1]]);
+const reverse=search('reverse',{...combo,actions:combo.actions.slice().reverse(),budget:3},0);
+assert.deepEqual(reverse.success.milestones,[164]);
+if (process.platform==='linux')
+  assert.deepEqual(search('land-twice-fast',combo,0,'--timeline').attempts,grounded.attempts);
 const landing={rewards:{},...JSON.parse(readFileSync('tests/explore/landing.json'))};
 const landed=search('landing',landing,0);
 assert.deepEqual(landed.success.milestones,[90,121]);

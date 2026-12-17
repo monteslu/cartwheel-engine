@@ -56,7 +56,7 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   call('replay', run.dir, '--build-dir', 'build/native');
   const search={app:'hostcheck',actions:[{frames:10}],depth:2,budget:2,goal:{sequence:[
     {all:[{field:'cw.tick',equals:8}]},
-    {all:[{field:'ticks',atLeast:9}],frames:5}
+    {all:[{field:'ticks',atLeast:9},{field:'cw.tick',atMost:13}],frames:5}
   ]}};
   writeFileSync(join(cwd,'ordered.json'),JSON.stringify(search));
   writeFileSync(join(cwd,'short.json'),JSON.stringify({...search,goal:{field:'cw.tick',atLeast:21}}));
@@ -72,6 +72,13 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const checkLayouts=['explore','layouts.json','--jobs','2','--against',layouts.report];
   assert.equal(call(...checkLayouts).generation.passed,true);
   assert.deepEqual(JSON.parse(readFileSync(layouts.report)).results.map(r=>r.seed),[9,3]);
+  writeFileSync(join(cwd,'partial.json'),JSON.stringify({...search,budget:1}));
+  const partial=invoke(false,'explore','partial.json');
+  assert.equal(partial.code,'GOAL_NOT_REACHED');
+  assert.equal(partial.partial.frame,10);
+  assert.equal(partial.partial.progress.remainingFrames,3);
+  assert.deepEqual(JSON.parse(readFileSync(partial.report)).attempts[0].goalGaps,{ticks:0,'cw.tick':0});
+  assert.equal(call('replay',join(partial.dir,partial.partial.recording)).comparison.frames,10);
   const route=call('explore','ordered.json');
   assert.deepEqual(route.success.milestones,[8,13]);
   assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);

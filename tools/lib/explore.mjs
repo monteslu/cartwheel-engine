@@ -5,9 +5,25 @@ import { isDeepStrictEqual } from 'node:util';
 import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
 import { generationCheck } from './generation.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
-import { further, searchGoal } from './search-goal.mjs';
+import { further, improves, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
+
+function priority(a,b) {
+  return b.stages-a.stages || b.streak-a.streak ||
+    (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score;
+}
+
+// Start with the shortest, earliest tied route. A single scan is enough:
+// any branch dominating a later replacement also dominated its predecessor.
+function orderRoutes(queue) {
+  queue.sort((a,b)=>priority(a,b) || (a.goalGap??0)-(b.goalGap??0) || a.route.length-b.route.length);
+  if (!queue[0]?.goalGaps) return;
+  let best=0;
+  for (let i=1;i<queue.length && !priority(queue[i],queue[0]);i++)
+    if (improves(queue[i].goalGaps,queue[best].goalGaps)) best=i;
+  if (best) queue.unshift(queue.splice(best,1)[0]);
+}
 
 export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
@@ -232,10 +248,11 @@ async function runSearch(plan,target,out,context) {
         // Continue from the actual branch end. The best earlier frame
         // may have been followed by a reset or an overshoot.
         const goalGap=objective.gap?.(stages,last.state);
+        const goalGaps=objective.gaps?.(stages,last.state);
         const distanceField=objective.distanceField?.(stages)??navigation?.distance;
         const distance=distanceField ? last.state[distanceField] : undefined;
         const cost=distance<0 ? Infinity : distance??0;
-        attempts.push({ route: next, distanceField, distance, goalGap, frames, quit:result.quit, score, state: last.state,
+        attempts.push({ route: next, distanceField, distance, goalGap, goalGaps, frames, quit:result.quit, score, state: last.state,
           failure:failure?.frame, hit:hit?.frame, milestones:result.milestones, streak:result.streak, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
@@ -245,13 +262,11 @@ async function runSearch(plan,target,out,context) {
           if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit, milestones:result.milestones };
           if (plan.sweep!==true) break;
         }
-        if (!result.quit && next.length < depth) queue.push({ route: next, cost, score, stages, goalGap, streak:result.streak??0,
+        if (!result.quit && next.length < depth) queue.push({ route: next, cost, score, stages, goalGap, goalGaps, streak:result.streak??0,
           novelty:(sample.newStates??0)+(sample.newTransitions??0) });
       }
       tracker.expanded(route,children);
-      queue.sort((a,b) => b.stages-a.stages || b.streak-a.streak ||
-        (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score ||
-        (a.goalGap??0)-(b.goalGap??0) || a.route.length-b.route.length);
+      orderRoutes(queue);
     }
     let recoveryReport;
     if (recovery) {

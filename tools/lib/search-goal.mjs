@@ -21,6 +21,37 @@ function interval(all) {
   }
   if (low<=high) return state=>Math.max(0,low-state[field],state[field]-high);
 }
+// A conjunction can mix clocks, counters and flags. Compare each range in
+// its own units. Equality-only fields can be enum values, so a miss costs
+// one regardless of the enum's numeric encoding.
+function ranges(all) {
+  if (!all.some(c=>'atLeast' in c || 'atMost' in c)) return;
+  const groups=new Map();
+  for (const c of all) {
+    if (!groups.has(c.field)) groups.set(c.field,[]);
+    groups.get(c.field).push(c);
+  }
+  if (groups.size<2) return;
+  const measures=[];
+  for (const [field,group] of groups) {
+    const gap=interval(group);
+    if (!gap) return;
+    measures.push([field,group.every(c=>'equals' in c) ? state=>Number(gap(state)!==0) : gap]);
+  }
+  return state=>Object.fromEntries(measures.map(([field,measure])=>[field,measure(state)]));
+}
+
+// Dominance is a partial order. Incomparable alternatives must not be
+// treated as equal by a sort comparator.
+export function improves(a,b) {
+  let better=false;
+  for (const field of Object.keys(a)) {
+    if (a[field]>b[field]) return false;
+    if (a[field]<b[field]) better=true;
+  }
+  return better;
+}
+
 // Compare progress within a single stage. Distances to two different
 // destinations have no common scale. Negative distances mean no route.
 export function further(a,b) {
@@ -29,6 +60,10 @@ export function further(a,b) {
   if (a.streak!==b.streak) return a.streak>b.streak;
   const cost=p=>p.distance>=0?p.distance:Infinity;
   if (cost(a)!==cost(b)) return cost(a)<cost(b);
+  if (a.gaps) {
+    if (improves(a.gaps,b.gaps)) return true;
+    if (improves(b.gaps,a.gaps)) return false;
+  }
   if (a.matched!==b.matched) return a.matched>b.matched;
   if (a.gap!==b.gap) return a.gap<b.gap;
   return a.row.frame<b.row.frame;
@@ -69,7 +104,7 @@ export function searchGoal(goal,start,navigation) {
       (stage.frames===undefined || Number.isSafeInteger(stage.frames) && stage.frames>0 && stage.frames<=2147483647),
       'Expected a nonempty all list, optional positive frames and optional distance field');
     const tests=stage.all.map(condition);
-    return {frames:stage.frames??1,tests,distance:stage.distance??navigation?.distance,gap:interval(stage.all)};
+    return {frames:stage.frames??1,tests,distance:stage.distance??navigation?.distance,gap:interval(stage.all),gaps:ranges(stage.all)};
   });
   function count(stage,state) {
     let matched=0;
@@ -81,6 +116,7 @@ export function searchGoal(goal,start,navigation) {
     // A branch may advance several stages before the next action boundary.
     distanceField:completed=>stages[completed]?.distance,
     gap:(completed,state)=>stages[completed]?.gap?.(state),
+    gaps:(completed,state)=>stages[completed]?.gaps?.(state),
     observe(result,row) {
       if (row.frame<start) return;
       const done=result.milestones??[];
@@ -100,9 +136,9 @@ export function searchGoal(goal,start,navigation) {
       const stage=stages[milestones.length];
       const distance=stage.distance===undefined?undefined:row.state[stage.distance];
       if (stage!==current) matched=count(stage,row.state);
-      const gap=stage.gap?.(row.state);
-      if (!milestones.length && !matched && !(distance>=0) && gap===undefined) return;
-      const partial={row,milestones,streak:result.streak,matched,distance,gap};
+      const gap=stage.gap?.(row.state),gaps=stage.gaps?.(row.state);
+      if (!milestones.length && !matched && !(distance>=0) && gap===undefined && !gaps) return;
+      const partial={row,milestones,streak:result.streak,matched,distance,gap,gaps};
       if (further(partial,result.partial)) result.partial=partial;
     },
     describe({row,milestones,streak,matched,distance}) {

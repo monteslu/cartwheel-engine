@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.192.0
+version=0.193.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -306,7 +306,11 @@ Pass the returned directory to `verify` for exact trace comparison or
 `retest` to check failed scenarios and guard passing ones.
 With v0.162.0 or later, use `"$SDK/cw" explore search.json` to
 [find an ordered sequence](guide:playtesting#search-for-an-ordered-sequence)
-in the built game. Run `node "$SDK/tools/verify-exploration.mjs" DIR` on
+in the built game. Starting with v0.193.0, inspect `attempts[].goalGaps`
+for [multi-field goals](guide:playtesting#compare-several-goal-fields).
+Use `partial.progress` and the saved replay to
+[inspect a missed stage](guide:playtesting#inspect-a-missed-stage).
+Run `node "$SDK/tools/verify-exploration.mjs" DIR` on
 a GL and WebGPU test host with the returned search directory and the
 same executable and assets. It compares gameplay fields on every frame.
 With v0.163.0 or later, save a compressed baseline with

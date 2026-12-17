@@ -16,7 +16,7 @@ function invoke(status,...args) {
   assert.equal(r.status,status,r.error?.message || r.stdout+r.stderr);
   return JSON.parse(r.stdout);
 }
-for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','jewels-combo']) {
+for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','sprint','jewels-combo']) {
   const reports=[];
   for (const mode of ['timeline','fresh']) {
     const out=join(dir,game+'-'+mode);
@@ -33,6 +33,13 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout',
       assert.equal(attempts[1].goalGap,12-attempts[1].state['tux.speed']);
       assert(attempts[1].goalGap>0 && attempts[1].goalGap<1);
       assert.equal(attempts[2].goalGap,undefined);
+    }
+    if (game==='sprint') {
+      assert.deepEqual(success.milestones,[10,161]);
+      assert.deepEqual(attempts.map(a=>a.route),[[0],[1],[1,0]]);
+      assert.deepEqual(attempts[0].goalGaps,{'race.time':0,'tux.speed':12});
+      assert.deepEqual(attempts[1].goalGaps,{'race.time':0,'tux.speed':12-attempts[1].state['tux.speed']});
+      assert(success.state['race.time']<=3 && attempts[2].state['race.time']>3);
     }
     if (game==='jewels-combo') assert.deepEqual(success.milestones,[21,236]);
     const recording=join(out,success.recording);

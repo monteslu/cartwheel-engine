@@ -1573,16 +1573,19 @@ done
 
 On Linux, build `river_canyon` in `build/native` as well and run
 `node tests/explore/verify.mjs out/explore-check` with a new directory.
-It runs eight searches with checkpoints, fresh processes and a gameplay module, checks
+It runs nine searches with checkpoints, fresh processes and a gameplay module, checks
 the attempts and reduced inputs, then replays both recordings and compares
 trace hashes. Each route also runs as a two-case standalone batch with
 a deliberately impossible final tick in the second case. The module
 retest must reproduce that failure and match both traces frame for frame.
-The two ordered goals in `cruise.json` and `jewels-combo.json`
-check sustained speed after a slow start and a score that holds for four
-frames with no illegal swaps. The speed test allows three attempts
-without a custom reward. It checks that the planner extends the faster
-route and reaches 20 consecutive frames at or above 12 on frame 161.
+The ordered goals in `cruise.json` and `jewels-combo.json` check sustained
+speed after a slow start and a score that holds for four frames with no
+illegal swaps. The speed test allows three attempts without a custom
+reward. The planner extends the faster route and reaches 20 consecutive
+frames at or above 12 on frame 161. The `sprint.json` variant adds a
+three-second race deadline. It checks both gaps separately and verifies
+that the goal was reached before the deadline even though the final
+action ended after it.
 
 For an additional generated-world check, place `cartwheel-examples-4`
 beside the four repositories before configuring the campaign build.

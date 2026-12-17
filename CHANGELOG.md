@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.193.0 (2026-12-17)
+
+- [Multi-field goals](docs/guides/playtesting.md#compare-several-goal-fields)
+  report gaps in each field's units. When routes tie, `cw explore` can
+  prefer a smaller gap on one field while preserving the others.
 
 - [Numeric sequence goals](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)
   guide `cw explore` without custom rewards. The planner uses the gap at

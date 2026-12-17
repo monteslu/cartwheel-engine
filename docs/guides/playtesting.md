@@ -1003,8 +1003,46 @@ can still be saved for replay if the search misses.
 
 This applies to `equals`, `atLeast` and `atMost` conditions on a single
 field in a sequence stage. The report omits the gap for completed
-sequences, conflicting bounds, `differs` or mixed fields. For those
-stages you can supply a navigation field or explicit rewards.
+sequences, conflicting bounds, `differs` or mixed fields.
+
+### Compare several goal fields
+
+To check two jumps **and** a landing, run the following example.
+
+```sh
+./cw explore tests/explore/land-twice.json --out out/land-twice
+./cw replay out/land-twice/replay
+```
+
+The first two attempts end on the ground. Waiting leaves both jumps
+outstanding. Jumping once leaves one. The report shows the gaps at those
+action boundaries in `attempts[].goalGaps`.
+
+```json
+[
+  {"player.jumps": 2, "player.floor": 0},
+  {"player.jumps": 1, "player.floor": 0}
+]
+```
+
+The planner extends the second route and reaches the second landing at
+frame 164. Shorten both actions to 15 frames and the jump ends in midair.
+Its gaps become 1 and 1. Neither route is better on both fields.
+
+When stages, streak, navigation, coverage and rewards tie, the planner
+starts with the shortest route in input order. Another route takes its
+place if it reduces at least one gap without increasing any other gap.
+This is called Pareto dominance. Other routes remain available for later
+attempts. The same comparison helps select a replay on a missed stage
+before comparing the number of matching conditions and the frame.
+
+The planner reports one gap per field for a mixed stage with at least
+one `atLeast` or `atMost` bound. Each range retains its own units. For
+a field tested only by `equals`, a match gives zero and a miss gives one.
+This lets an agent use a state ID without treating adjacent IDs as
+similar states. Stages with conflicting bounds, `differs` or only equality
+checks skip this comparison. Supply a navigation field or rewards to
+guide those stages.
 
 ### Inspect a missed stage
 
