@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Morph targets](docs/guides/rendering-3d.md#motion-vectors) contribute
+  their own motion to TAA and motion blur, including on skinned meshes.
+  The velocity pass follows both absolute and relative targets.
+
 - Added [shader warmup budgets](docs/guides/rendering-3d.md#shader-warmup-budgets).
   Set loading-frame limits with `cw_scene_warmup_budget` and inspect
   the results with the `warmup` debug command.

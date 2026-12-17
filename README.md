@@ -181,7 +181,8 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [predictive loading](docs/guides/streaming.md#predictive-loading),
   [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh) and
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture).
-- Animation with skinning, tweens and inverse kinematics; cloth and ropes.
+- Animation with skinning, tweens, inverse kinematics, cloth, ropes and
+  [motion vectors for morph targets](docs/guides/rendering-3d.md#motion-vectors).
 - Navigation: navmeshes, paths, obstacles and crowds (Recast and Detour).
 - [Shader warmup budgets](docs/guides/rendering-3d.md#shader-warmup-budgets) spread compilation across loading frames on GL and WebGPU.
 - [Native GL program caching](docs/guides/rendering-3d.md#native-gl-program-cache) lets agents reuse compiled materials and post effects across runs.

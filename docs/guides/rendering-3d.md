@@ -359,7 +359,19 @@ What it leaves alone: the UI and every overlay (they draw after the post chain),
 
 The velocity target (`CW_RES_VELOCITY`, an RG16F image of each pixel's motion since the last frame in uv units) holds two things. The camera's motion is rebuilt from depth for the whole frame, which is exact for everything that stood still. Then every mesh that moved since the last frame is drawn over it with the scene's depth for the depth test: a node that moved or turned, a skinned mesh whose bones moved, and an instanced mesh whose instance matrices were written. Each is drawn with one small program that places the vertex where it is now and where it was a frame ago (the previous world matrix, the previous bone matrices, the previous instance matrices), so a walking character's limbs, a spinning prop and every box of an instanced swarm carry their own motion.
 
-Nothing is tracked or drawn for what stands still: the pass compares each mesh's matrices with the last frame's, keeps the previous pose by swapping two buffers when it changed, and uploads bone and instance data only for the meshes it draws. A scene with no moving mesh pays the comparison and no draw. In `samples/motion_vectors` at 1920 x 1080 on a Radeon 890M (WebGPU) the whole velocity pass takes 0.17 ms of GPU time with the three movers drawn (a 19-bone character, 48 instances, one mesh), the same within noise as with the camera's motion alone; drawing them costs about 0.5 ms of CPU time in a development cart. The debug fields `cw.velocity.objects` and `cw.velocity.tracked` report how many meshes were drawn and how many are followed. Terrain scatter cells (grass, stones, trees) rewrite their instance matrices every frame the camera moves, to fade instances out with distance and swap their level of detail; that only rescales each instance where it stands, so it counts as standing still (camera motion only), as the wind's sway does (it is in the shader). `CW_TEST_VELOCITY_SCALE_ONLY=0` counts those writes as motion again (a control).
+Opaque meshes with position morph targets also carry the motion of the
+shape itself. Both absolute and relative targets work. For a skinned mesh,
+the pass applies the previous bind and bone transforms to the previous
+shape. A new geometry or a mesh returning after a hidden frame starts
+without a velocity streak. The engine keeps the influence weights and
+builds a local position texture on the CPU only when needed for a draw.
+The texture takes 16 bytes per vertex, with rows padded to 1024 vertices
+for larger meshes. A stationary shape can reuse it while its skeleton
+moves. The `velocity-morph` gate compares the velocity image for an object
+translation with the same displacement from a relative target, an absolute
+target and a target combined with a moving joint.
+
+A stationary mesh needs no velocity draw. The pass compares each mesh's matrices with the last frame's, keeps the previous pose by swapping two buffers when it changed, and uploads bone and instance data only for the meshes it draws. A scene with no moving mesh pays the comparison and no draw. In `samples/motion_vectors` at 1920 x 1080 on a Radeon 890M (WebGPU) the whole velocity pass takes 0.17 ms of GPU time with the three movers drawn (a 19-bone character, 48 instances, one mesh), the same within noise as with the camera's motion alone; drawing them costs about 0.5 ms of CPU time in a development cart. The debug fields `cw.velocity.objects` and `cw.velocity.tracked` report how many meshes were drawn and how many are followed. Terrain scatter cells (grass, stones, trees) rewrite their instance matrices every frame the camera moves, to fade instances out with distance and swap their level of detail; that only rescales each instance where it stands, so it counts as standing still (camera motion only), as the wind's sway does (it is in the shader). `CW_TEST_VELOCITY_SCALE_ONLY=0` counts those writes as motion again (a control).
 
 On WebGPU the camera's motion is written by the copy of the linear depth that the passes after the opaque phase sample (its second attachment, the same arithmetic on the same depth at the same pixel), so the velocity pass draws only the moved meshes and the frame reads its depth once less; the velocity target holds the same bits (`tests/velocity-copy.mjs`, `CW_TEST_VEL_COPY=0` the separate full-screen pass). In Ember Throne at 1920 x 1080 on a Radeon 780M (WebGPU, 2600 MHz) the velocity pass went from 0.29 to 0.47 ms to 0.10 to 0.26 ms and the frame's GPU time down by 0.04 to 0.14 ms (six areas, one interleaved run).
 
@@ -449,7 +461,7 @@ pass and a mask pass. Use individual views for this feature.
 The glass case in `taa-reveal` checks the previous mask by removing a
 panel that never wrote depth.
 
-What keeps the camera's motion: blended materials (they write no depth), sprites, points and lines, and a morph target's change of shape (a morphed mesh still moves with its node and bones). A first person viewmodel is treated as still on the screen. A mesh seen for the first time, or again after being hidden, has no previous pose for one frame.
+Blended materials, sprites, points and lines still use camera motion. A first person viewmodel is treated as still on the screen. A mesh seen for the first time, or again after being hidden, has no previous pose for one frame.
 
 The pass runs only when something reads the velocity target (TAA, the VELOCITY debug view, a pass of your own that declares `CW_RES_VELOCITY`), so the Very Low and Low presets, which draw without TAA, never pay for it. `samples/motion_vectors` shows the three kinds of mover under TAA and then the velocity buffer itself (`debug_view = VELOCITY`: grey is still).
 

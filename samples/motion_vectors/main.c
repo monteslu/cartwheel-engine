@@ -134,6 +134,49 @@ static void init(void *u) {
   cw_node3d_set_object(cw_node_get(yard, "Swarm"), (t3_object *)swarm);
 }
 
+/* A translating box, by a morph target or by the equivalent model
+ * transform. The velocity pass must agree on the two paths. */
+static void morph_pose(int variant) {
+  static t3_mesh *box;
+  static t3_object *bone;
+  if (!box) {
+    t3_geometry *g = t3_box_geometry_new(1, 1, 1, 1, 1, 1);
+    if (variant != 0) {
+      const t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
+      t3_attribute *target = t3_attribute_new(T3_FLOAT32, pos->array, pos->count, 3);
+      float *xyz = t3_attribute_f32(target);
+      if (variant == 1) memset(xyz, 0, sizeof(float) * 3 * (size_t)pos->count);
+      for (int i = 0; i < pos->count; i++) xyz[3*i] += 1;
+      t3_geometry_set_morph_attributes(g, &target, NULL, 1, variant == 1);
+      t3_release(target);
+    }
+    t3_material *mat = t3_mesh_standard_material_new(0xcf4724);
+    if (variant == 3) {
+      int n = g->attributes[T3_ATTR_POSITION]->count;
+      t3_attribute *indices = t3_attribute_new(T3_UINT16, NULL, n, 4);
+      t3_attribute *weights = t3_attribute_new(T3_FLOAT32, NULL, n, 4);
+      for (int i = 0; i < n; i++) t3_attribute_f32(weights)[4*i] = 1;
+      t3_geometry_set_attribute(g, T3_ATTR_SKIN_INDEX, indices);
+      t3_geometry_set_attribute(g, T3_ATTR_SKIN_WEIGHT, weights);
+      t3_release(indices); t3_release(weights);
+      t3_skinned_mesh *skin = t3_skinned_mesh_new(g, mat);
+      box = &skin->mesh;
+      bone = t3_bone_new();
+      t3_object_add(&box->base, bone);
+      t3_skeleton *sk = t3_skeleton_new(&bone, 1, NULL);
+      t3_skinned_mesh_bind(skin, sk, NULL);
+      t3_release(sk); t3_release(bone);
+    } else box = t3_mesh_new(g, mat);
+    if (variant) t3_mesh_update_morph_targets(box);
+    t3_object_add(cw_node3d_object(yard), box);
+    t3_release(box); t3_release(mat); t3_release(g);
+  }
+  float x = frame_no < 8 ? 0 : frame_no > 16 ? 1 : (float)(frame_no - 8) / 8;
+  if (bone) t3_object_set_position(bone, 0.5f * x, 0, 0);
+  if (variant) box->morph_influences[0] = bone ? 0.5f * x : x;
+  t3_object_set_position(box, variant ? -0.5f : x - 0.5f, 1, 1);
+}
+
 static void update(void *u, double dt) {
   (void)u;
   (void)dt;
@@ -145,6 +188,12 @@ static void update(void *u, double dt) {
   cw_node_set(post, "debug_view", cw_val_enum(frame_no > 60 && frame_no <= 90 && mode == 0 ? "VELOCITY" : "NONE"));
   const char *const movers[] = { "Spinner", "Walker", "Swarm" };
   for (int i = 0; i < 3; i++) cw_node_set(cw_node_get(yard, movers[i]), "visible", cw_val_bool(mode != 2 && mode != 3));
+  const char *morph = cw_test_env("MV_MORPH");
+  if (morph) {
+    for (int i = 0; i < 3; i++) cw_node_set(cw_node_get(yard, movers[i]), "visible", cw_val_bool(false));
+    cw_node_set(post, "debug_view", cw_val_enum("VELOCITY"));
+    morph_pose(atoi(morph));
+  }
   /* A stationary occluder disappears. Both surfaces have zero velocity. */
   const char *reveal = cw_test_env("MV_REVEAL");
   if (reveal) {

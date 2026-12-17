@@ -2,12 +2,13 @@
  *
  * The velocity pass first writes the camera's motion, rebuilt from depth: exact for everything that stood
  * still. Then this file draws the meshes that moved since the last frame over it, with the scene's depth
- * for the depth test, each through one plain material carrying the "velbuf" program
- * (extensions/velbuf.mjs): the vertex as it is now through this frame's view-projection, minus the same
+ * for the depth test, each through a material carrying velbuf or velmorph
+ * (src/motion/extensions/velmorph.mjs): the vertex as it is now through this frame's view-projection, minus the same
  * vertex as it was posed a frame ago through the last frame's.
  *
  * What counts as moved (compared bit for bit, once a frame):
  *   a mesh           its world matrix changed
+ *   a morph target  its influence changed (also when combined with bones)
  *   a skinned mesh   its world matrix, its bind matrices or any bone matrix changed
  *   an instanced mesh  its world matrix changed, or its instance matrices were written (the attribute's
  *                    version) this frame
@@ -17,7 +18,7 @@
  * are written only for the meshes drawn. Blended materials are left to the camera's motion (they write no
  * depth); so are sprites, points and lines.
  *
- * GL: the previous poses of every mesh drawn go into ONE texture the engine owns (the atlas: each mesh's texels
+ * GL: previous bone and instance matrices share one texture the engine owns (the atlas: each mesh's texels
  * from an offset the program reads in ext.velInfo, three.c binds it as it is), written with one upload a frame
  * before the draws: an upload is a GPU copy with a wait around it on radeonsi, and one a mesh (86 a frame in
  * Ember Throne's wood) cost the Steam Machine's 7600 0.19 of the pass's 0.37 ms. The framebuffer of the
@@ -40,11 +41,25 @@
 #define VEL_INST_W 1024 /* texels a row of the previous instance matrices (256 instances), and of the GL atlas */
 #define VEL_MAX_BONES 1024
 
+typedef struct vel_morph {
+  int targets;
+  uint32_t geom_id, geom_version;
+  t3_texture *shape;
+  t3_mat4 prev_bind;
+  float weights[]; /* previous frame, followed by the weights baked into shape */
+} vel_morph;
+
+static void morph_free(vel_morph *m) {
+  if (m && m->shape) t3_release(m->shape);
+  cw_free(m);
+}
+
 typedef struct vel_obj {
   uint32_t id;
   uint64_t seen;       /* the pipeline frame `now` was taken on (+ 1; 0 = never) */
   t3_mat4 now, before; /* object to world (a skinned mesh: world x bindMatrixInverse) */
   t3_mat4 bind;
+  vel_morph *morph;
   bool moved;
   /* skinned: bone matrices, [0] this frame's and [1] the last frame's (swapped when they change) */
   float *bones[2];
@@ -67,7 +82,7 @@ typedef struct vel_fbo { unsigned fbo, color, depth, gen; int w, h; bool ok; } v
 
 typedef struct vel_state {
   cw_map objs; /* object id -> vel_obj* */
-  t3_material *mat;
+  t3_material *mat, *morph_mat;
   t3_renderer *hook;
   uint64_t frame; /* the pipeline frame being drawn (+ 1) */
   t3_mat4 view_proj, prev_view_proj;
@@ -98,6 +113,7 @@ typedef struct vel_state {
 } vel_state;
 
 static void obj_free(vel_obj *e) {
+  morph_free(e->morph);
   cw_free(e->bones[0]);
   cw_free(e->bones[1]);
   cw_free(e->inst[0]);
@@ -114,6 +130,7 @@ static void state_free(void *p) {
   cw_map_free(&v->objs);
   cw_array_free(&v->flat_obj), cw_array_free(&v->flat_end);
   if (v->mat) t3_release(v->mat);
+  if (v->morph_mat) t3_release(v->morph_mat);
   if (v->atlas_tex) t3_release(v->atlas_tex); /* (adopted: deletes its GL texture) */
   cw_free(v->atlas_up);
   cw_free(v->atlas_last);
@@ -164,6 +181,55 @@ static bool test_on(const char *name) {
   return e && *e == '1';
 }
 
+/* Store the previous local position at the vertex index. The standard
+ * morph shader still places the current vertex, including its depth.
+ * New or replaced geometry has no valid vertex correspondence. */
+static bool morph_update(vel_obj *e, const t3_mesh *mesh, bool *fresh, bool moving) {
+  const t3_geometry *g = mesh->geometry;
+  int count = g->morph_position ? g->morph_count : 0;
+  vel_morph *m = e->morph;
+  if (!m || count != m->targets || m->geom_id != g->id || m->geom_version != g->version) {
+    morph_free(m);
+    e->morph = NULL;
+    *fresh = true;
+    if (!count) return false;
+    m = e->morph = cw_calloc(1, sizeof *m + (size_t)count * 2 * sizeof(float), CW_MEM_RENDER);
+    m->targets = count;
+    m->geom_id = g->id;
+    m->geom_version = g->version;
+  }
+  float *prior = m->weights, *baked = prior + count;
+  const float *weights = mesh->morph_influences;
+  bool changed = false;
+  for (int k = 0; k < count; k++)
+    if (prior[k] != (weights && k < mesh->morph_influence_count ? weights[k] : 0)) { changed = true; break; }
+  if (!changed && !moving) return false;
+  if (!*fresh && (!m->shape || memcmp(prior, baked, (size_t)count * sizeof(float)))) {
+    const t3_attribute *attr = g->attributes[T3_ATTR_POSITION];
+    int n = attr->count;
+    if (!m->shape) m->shape = t3_data_texture_new_typed(CW_MIN(n, VEL_INST_W), (n + VEL_INST_W - 1) / VEL_INST_W, NULL, T3_FLOAT_TYPE);
+    float *dst = (float *)m->shape->pixels;
+    float base = 1;
+    if (!g->morph_relative) for (int k = 0; k < count; k++) base -= prior[k];
+    for (int i = 0; i < n; i++) {
+      const float *src = (const float *)attr->array + (size_t)i * attr->item_size;
+      for (int j = 0; j < 3; j++) dst[4*i+j] = base * src[j];
+    }
+    for (int k = 0; k < count; k++) {
+      if (!prior[k]) continue;
+      const t3_attribute *target = g->morph_position[k];
+      for (int i = 0; i < n; i++) {
+        const float *src = (const float *)target->array + (size_t)i * target->item_size;
+        for (int j = 0; j < 3; j++) dst[4*i+j] += prior[k] * src[j];
+      }
+    }
+    memcpy(baked, prior, (size_t)count * sizeof(float));
+    m->shape->version++;
+  }
+  if (changed) for (int k = 0; k < count; k++) prior[k] = weights && k < mesh->morph_influence_count ? weights[k] : 0;
+  return changed;
+}
+
 /* this frame's pose of a mesh into its record; true when it differs from the last frame's */
 static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
   bool fresh = e->seen + 1 != v->frame; /* not looked at last frame: no previous pose */
@@ -198,6 +264,7 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
     } else if (memcmp(e->bones[1], e->bones[0], bytes) != 0) {
       memcpy(e->bones[1], e->bones[0], bytes); /* it stopped: the last frame's pose is this one */
     }
+    if (e->morph) e->morph->prev_bind = e->bind;
     if (memcmp(&e->bind, &sm->bind_matrix, sizeof e->bind) != 0) e->bind = sm->bind_matrix, moved = moved || !fresh;
   } else if (o->type == T3_INSTANCED_MESH) {
     const t3_instanced_mesh *im = (const t3_instanced_mesh *)o;
@@ -241,6 +308,8 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
     e->before = e->now;
     if (memcmp(&e->now, &m, sizeof m) != 0) moved = true;
   }
+  if (o->type != T3_INSTANCED_MESH && (e->morph || ((t3_mesh *)o)->geometry->morph_count))
+    moved |= morph_update(e, (t3_mesh *)o, &fresh, moved);
   e->now = m;
   e->seen = v->frame;
   return moved && !fresh;
@@ -331,12 +400,13 @@ static void fill(t3_extension_ctx *c, void *user) {
   uint64_t val = 0;
   if (!o || !cw_map_get(&v->objs, o->id, &val)) return;
   vel_obj *e = (vel_obj *)(uintptr_t)val;
-  cw_ext_uniform(c, "velModel", e->now.e, 16);
+  if (e->morph) cw_ext_texture(c, "velMorph", e->morph->shape);
+  cw_ext_uniform(c, "velModel", e->morph ? o->matrix_world.e : e->now.e, 16);
   cw_ext_uniform(c, "velPrevModel", e->before.e, 16);
   /* ext.velInfo: x the texture's width in texels, y the mesh's first texel, z (skinned) the texels from this frame's
    * bones to the last frame's */
   if (o->type == T3_SKINNED_MESH) {
-    cw_ext_uniform(c, "velBind", e->bind.e, 16);
+    cw_ext_uniform(c, "velBind", e->morph ? e->morph->prev_bind.e : e->bind.e, 16);
     float info[4] = { (float)(e->nb * 4), 0, (float)(e->nb * 4), 0 };
     if (v->atlas_on) info[0] = VEL_INST_W, info[1] = (float)e->atlas_base;
     if (v->atlas_on && v->atlas_shift) info[1] += 4; /* (CW_TEST_VELOCITY_ATLAS_SHIFT: a control, the wrong texels) */
@@ -561,6 +631,7 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
     }
     if (v->hook != r) {
       t3_renderer_set_extension(r, "velbuf", fill, v);
+      t3_renderer_set_extension(r, "velmorph", fill, v);
       v->hook = r;
     }
     /* the previous poses in one texture (the atlas) on both backends; CW_TEST_VELOCITY_ATLAS=0 (WebGPU, a gate's
@@ -580,7 +651,11 @@ int cw__velocity_objects(cw_pass_ctx *ctx, const cw_rt *vel) {
       /* one material for every group of the mesh, its own put back after the draw */
       d->mats = d->m->materials;
       d->n = d->m->material_count;
-      d->one = v->mat;
+      if (e->morph && !v->morph_mat) {
+        v->morph_mat = t3_material_clone(v->mat);
+        t3_material_set_extension(v->morph_mat, "velmorph");
+      }
+      d->one = e->morph ? v->morph_mat : v->mat;
       d->m->materials = &d->one;
       d->m->material_count = 1;
     }
