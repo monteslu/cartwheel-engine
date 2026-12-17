@@ -2,59 +2,24 @@
 // clean host per test to reset static data, engine objects and input state.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, statSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { createInterface } from 'node:readline';
 import { dirname, resolve, join } from 'node:path';
 import { withBuildLock } from './build-lock.mjs';
 import { configureProject, onPath } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
-import { build, check, confirmedFailure, repairCase, loadPlan, openRun, parsePlan, read, record, root, simulationProcess } from './playtest.mjs';
+import { build, check, confirmedFailure, repairCase, loadPlan, openRun, parsePlan, read, record, root, compiledDigest } from './playtest.mjs';
 import { readProject } from '../cwexport/util.mjs';
-import { nativeInput } from './input-script.mjs';
-
-// Only reuse content digests for unchanged files in the same process.
-const digests=new Map();
-function digest(path,host) {
-  const {dev,ino,size,mtimeNs,ctimeNs}=statSync(path,{bigint:true});
-  const key=[dev,ino,size,mtimeNs,ctimeNs].join(':');
-  const cached=digests.get(path);
-  if (cached?.key===key) return cached.hash;
-  const bytes=readFileSync(path);
-  if (host) check(bytes.includes('CW_SIMULATE'),'Rebuild cwhot for simulation','UNSUPPORTED');
-  const hash=createHash('sha256').update(bytes).digest();
-  if (digests.size>=12) digests.clear();
-  digests.set(path,{key,hash});
-  return hash;
-}
-
 export function moduleFiles(p,tcc=false) {
   const app=read(join(p.build,'apps',p.app+'.json'));
   const host=join(p.build,'cwhot'), game=app.binary+(tcc?'_tiny.so':p.project?'_dev.so':'_hot.so');
   check(!p.exe || p.exe===app.binary,'Module playback requires the project executable path','USAGE');
   const hash=createHash('sha256');
   for(const file of [host,game,app.pak].filter(Boolean)) {
-    hash.update(digest(file,file===host));
+    hash.update(compiledDigest(file,file===host));
   }
   return {host,game,pak:app.pak,assets:app.assets,binary:hash.digest('hex')};
-}
-
-export async function runModule(p,files,env,file) {
-  const input=file('input.txt');
-  writeFileSync(input,nativeInput(p.input));
-  Object.assign(env,{CW_INPUT:input,CW_SIMULATE:'1',CW_HOT_MANUAL:'1',CW_FRAMES:String(p.frames),
-    CW_SEED:String(p.seed),CW_DEBUG_CMDS:'why recent 64',CW_DEBUG_DUMP:file('state.json'),
-    SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'dummy'});
-  if (files.pak) env.CW_PAK=files.pak;
-  if (files.assets) env.CW_ASSETS=files.assets;
-  const result=await simulationProcess(files.host,[files.game],env,120000);
-  if (result.status===0) {
-    const lines=result.stdout.split('\n').filter(l=>l.startsWith('{'));
-    if (!lines.length && read(file('state.json'))['cw.frame']<p.frames) return result;
-    check(lines.length,'Missing decision history','TRACE_FAILED');
-    writeFileSync(file('events.json'),lines.at(-1)+'\n');
-  }
-  return result;
 }
 
 // Allow replay variations only. Every case must run the same build.
@@ -170,7 +135,7 @@ export async function dev(p,dir,batch,tcc=false) {
       // Hash the resident host while Ninja compiles gameplay. It may be
       // absent or mid-link. moduleFiles checks its identity again after
       // Ninja succeeds and reads any replacement before starting replay.
-      try { digest(join(p.build,'cwhot'),true); } catch { /* speculative read only */ }
+      try { compiledDigest(join(p.build,'cwhot'),true); } catch { /* speculative read only */ }
       ok=await building===0;
     }
     writeFileSync(log,output);

@@ -201,7 +201,10 @@ to observe. Keep the app, project and build settings in the base plan.
 Use 1–256 cases and 1–32 workers (default one). For large games start with
 a few workers and measure memory use.
 
-The driver validates the cases before building. Each case gets a fresh
+The driver validates the cases before building. Native CPU replays start the
+executable directly and check for simulation support before launch. Within
+one command, the driver reuses a binary digest only while file identity,
+size and modification and change times remain unchanged. Each case gets a fresh
 game process and save file. Keep loose assets unchanged until all workers
 finish. A gameplay failure leaves other cases running. The reply and
 `batch.json` list `results` in input order. Check `failed`, `first.index`

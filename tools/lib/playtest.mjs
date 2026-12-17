@@ -10,6 +10,7 @@ import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/util.mjs';
 import { limitFields, limitViolation } from './limits.mjs';
 import { progressFields, progressFailure } from './progress.mjs';
+import { scrubDisplay } from './wgpu-pin.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
@@ -164,8 +165,25 @@ export function trimPlan(p,frame) {
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
+// Reuse a build digest within one CLI invocation. Never cache recordings.
+// The simulation marker is required even on cache hits for a host binary.
+const digests=new Map();
+export function compiledDigest(path,host=false) {
+  const {dev,ino,size,mtimeNs,ctimeNs}=statSync(path,{bigint:true});
+  const key=[dev,ino,size,mtimeNs,ctimeNs].join(':');
+  let entry=digests.get(path);
+  if (entry?.key!==key) {
+    const bytes=readFileSync(path);
+    entry={key,simulation:bytes.includes('CW_SIMULATE'),hash:createHash('sha256').update(bytes).digest()};
+    if (digests.size>=12) digests.clear();
+    digests.set(path,entry);
+  }
+  check(!host || entry.simulation,'Rebuild the native executable with simulation support','UNSUPPORTED');
+  return entry.hash;
+}
+
 // An asynchronous child lets independent batch cases share a bounded pool.
-export function simulationProcess(command,args,env,timeout) {
+function simulationProcess(command,args,env,timeout) {
   return new Promise(done=>{
     const child=execFile(command,args,{env,encoding:'utf8',timeout,killSignal:'SIGKILL',maxBuffer:8<<20},
       (error,stdout,stderr)=>done({status:error ? 1 : 0,error,stdout,stderr}));
@@ -177,7 +195,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const start=performance.now();
   const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
   const files=dev?.moduleFiles(p,tcc);
-  const exe=files?.host??executable(p), binary=files?.binary??sha(exe);
+  const exe=files?.host??executable(p), binary=files?.binary??compiledDigest(exe,true).toString('hex');
   if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
   const file = name=>join(dir,name);
   write(file('plan.json'),p);
@@ -185,16 +203,36 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
   Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
     CW_SAVE_FILE:file('save.bin')});
-  const r = dev ? await dev.runModule(p,files,env,file) : await simulationProcess(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--simulate','--app',p.app,
-    '--exe',exe,'--seed',String(p.seed),'--frames',String(p.frames),'--input',file('input.json'),
-    ...(p.commands?['--log',file('native.log')]:[]),
-    '--end-cmds',seat===undefined?'why recent 64':'why recent 64;actions '+seat,'--end-out',file(seat===undefined?'events.json':'end.jsonl'),'--state',file('state.json')],
-    env);
+  // Launch the game directly. Keep each scenario in its own process without
+  // starting a second Node runtime or probing a graphics adapter per case.
+  scrubDisplay(env);
+  Object.assign(env,{CW_SIMULATE:'1',CW_FRAMES:String(p.frames),CW_SEED:String(p.seed),
+    CW_DEBUG_CMDS:seat===undefined?'why recent 64':'why recent 64;actions '+seat,
+    CW_DEBUG_DUMP:file('state.json'),SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'dummy'});
+  if (p.input.length) {
+    env.CW_INPUT=file('input.txt');
+    writeFileSync(env.CW_INPUT,nativeInput(p.input));
+  }
+  if (files) {
+    env.CW_HOT_MANUAL='1';
+    if (files.pak) env.CW_PAK=files.pak;
+    if (files.assets) env.CW_ASSETS=files.assets;
+  } else {
+    env.CW_FRAME_HZ='60';
+    env.CW_WARMUP_SPREAD='0';
+    env.CW_ASSETS=statSync(exe+'.assets',{throwIfNoEntry:false}) ? exe+'.assets' : join(root,'samples',p.app,'assets');
+  }
+  const r=await simulationProcess(exe,files?[files.game]:[],env,120000);
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
+  if (p.commands) writeFileSync(file('native.log'),r.stderr);
   const state = read(file('state.json'));
   check(!(state['cw.frame']<p.frames),'Game ended at frame '+state['cw.frame']+' before frame '+p.frames,
     'EARLY_EXIT',{frame:state['cw.frame'],expected:p.frames,dir});
+  const count=seat===undefined?1:2;
+  const replies=r.stdout.split('\n').filter(l=>l.startsWith('{')).slice(-count);
+  check(replies.length===count,'Missing decision history','TRACE_FAILED');
+  writeFileSync(file(seat===undefined?'events.json':'end.jsonl'),replies.join('\n')+'\n');
   let controls;
   if (seat!==undefined) {
     const [events,info]=readFileSync(file('end.jsonl'),'utf8').trim().split('\n').map(JSON.parse);

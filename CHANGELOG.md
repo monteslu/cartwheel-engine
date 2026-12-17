@@ -10,6 +10,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - Run native scenario batches with `cw test PLAN --cases FILE --jobs N` in a checkout or desktop SDK. `cw retest BATCH` checks repairs twice and requires previously passing cases to keep their original traces.
 
+### Changed
+
+- Native CPU playtests launch the game directly, reusing the executable digest while the build stays unchanged. Each case still has its own process, save file and input script.
+
 ## v0.159.0 (2026-12-16)
 
 ### Added

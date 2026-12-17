@@ -47,7 +47,8 @@ Use `--by-control` to isolate the relevant key, button or axis when several inpu
 After editing the game, [retest the failed recording](docs/guides/playtesting.md#retest-a-repair)
 with `./cw retest FAILED_RUN`. It checks the entire plan and repeats a passing run to confirm the result.
 For [multiple scenarios](docs/guides/playtesting.md#test-several-scenarios-per-edit),
-use `./cw test PLAN --cases cases.json --jobs 4` and pass the returned batch directory to `./cw retest` after a fix.
+use `./cw test PLAN --cases cases.json --jobs 4`. The CLI builds once and launches each CPU simulation
+in a fresh game process. Pass the returned batch directory to `./cw retest` after a fix.
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with

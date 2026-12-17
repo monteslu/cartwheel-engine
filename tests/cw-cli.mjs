@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
+import { compiledDigest } from '../tools/lib/playtest.mjs';
 import { controlEdits, records } from '../tools/lib/control-edits.mjs';
 import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
 
@@ -26,6 +27,17 @@ function save(file,value) {
   return path;
 }
 assert(run(true,'capabilities').commands.branch);
+// A cached non-host digest must never bypass the CPU-only executable check.
+const stale=join(root,'stale');
+writeFileSync(stale,'old build');
+assert.equal(compiledDigest(stale).toString('hex'),createHash('sha256').update('old build').digest('hex'));
+assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
+const stalePlan=save('stale.json',{version:1,app:'stale',exe:stale,fields:['cw.tick'],frames:1});
+assert.equal(run(false,'run',stalePlan).code,'UNSUPPORTED');
+writeFileSync(stale,'CW_SIMULATE');
+assert.equal(compiledDigest(stale,true).toString('hex'),createHash('sha256').update('CW_SIMULATE').digest('hex'));
+writeFileSync(stale,'stale again after rebuild');
+assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
 for (const at of ['2','3,3','9,4','3,','4.5','201']) {
   const result=run(false,'capture',sample,'--gpu','gl','--post','Root/Post','--at',at);
   assert.equal(result.code,'USAGE');
