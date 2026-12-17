@@ -4,6 +4,7 @@
  *   mesh.optimize   true: per primitive vertex-cache and overdraw order,
  *                   then vertex-fetch order (unused vertices dropped) over
  *                   the vertex buffer the primitives share
+ *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
  *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
  *   mesh.lods       "0.5 0.25": simplified index buffers at those triangle
  *                   ratios (meshopt_simplify), listed in the primitive's
@@ -202,9 +203,34 @@ static float *lod_uvs(cw_gltf_doc *d, cwj *accessors, cwj *prim, size_t count) {
   return out;
 }
 
+/* Gram-Schmidt on the packed copy. Preserve the authored sign. A zero or
+ * parallel tangent needs a new UV-derived direction, so leave it for audit. */
+static void project_tangent(uint8_t *dst, const uint8_t *normal) {
+  float n[3], t[3];
+  memcpy(n, normal, sizeof n);
+  memcpy(t, dst, sizeof t);
+  double nn = 0, nt = 0, tt = 0;
+  for (int j = 0; j < 3; j++) {
+    nn += (double)n[j] * n[j];
+    nt += (double)n[j] * t[j];
+    tt += (double)t[j] * t[j];
+  }
+  if (!(nn > 0 && tt > 0 && isfinite(nn) && isfinite(tt))) return;
+  double v[3], length2 = 0;
+  for (int j = 0; j < 3; j++) {
+    v[j] = t[j] - n[j] * (nt / nn);
+    length2 += v[j] * v[j];
+  }
+  if (length2 <= tt * 1e-12) return;
+  double scale = 1 / sqrt(length2);
+  for (int j = 0; j < 3; j++) t[j] = (float)(v[j] * scale);
+  memcpy(dst, t, sizeof t);
+}
+
 static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_stats *st) {
   cwj *root = d->root, *meshes = cwj_get(root, "meshes"), *accessors = cwj_get(root, "accessors");
   if (!meshes || !accessors) return;
+  bool project = cwp_settings_bool(set, "mesh.orthogonalize_tangents", false);
   bool dedup = cwp_settings_bool(set, "mesh.deduplicate", false);
   bool optimize = cwp_settings_bool(set, "mesh.optimize", true);
   bool compress = cwp_settings_bool(set, "mesh.compress", false);
@@ -326,12 +352,24 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
     }
     st->vertices_in += nv;
     st->vertices_out += (int)newv;
+    /* Resolve both streams before replacing either accessor. */
+    cwj *attrs = cwj_get(prim0, "attributes");
+    int tangent = (int)cwj_int(attrs, "TANGENT", -1);
+    acc_view normal;
+    bool fix = project && optimize && tangent >= 0 &&
+               acc_resolve(d, accessors, (int)cwj_int(attrs, "NORMAL", -1), &normal) &&
+               normal.count == nv && normal.es == 12 && cwj_int(normal.acc, "componentType", 0) == 5126;
     /* vertex streams in the new order, one tight view each */
     for (int k = 0; k < G->acc_n && optimize; k++) {
       size_t es = av[k].es;
       uint8_t *nb = cw_calloc(newv ? newv : 1, es, CW_MEM_GENERAL);
-      for (int i = 0; i < nv; i++)
-        if (remap[i] != ~0u) memcpy(nb + (size_t)remap[i] * es, av[k].data + (size_t)i * av[k].stride, es);
+      bool adjust = fix && G->acc[k] == tangent && es == 16 && cwj_int(av[k].acc, "componentType", 0) == 5126;
+      for (int i = 0; i < nv; i++) {
+        if (remap[i] == ~0u) continue;
+        uint8_t *dst = nb + (size_t)remap[i] * es;
+        memcpy(dst, av[k].data + (size_t)i * av[k].stride, es);
+        if (adjust) project_tangent(dst, normal.data + (size_t)i * normal.stride);
+      }
       int v = cw_gltf_doc_add_view(d, nb, newv * es, 0, 34962);
       if (compress && es % 4 == 0 && es <= 256) {
         d->views[v].compress = CW_MESHOPT_ATTRIBUTES;

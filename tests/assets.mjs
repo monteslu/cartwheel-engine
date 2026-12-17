@@ -49,7 +49,10 @@ try {
     materials:[{pbrMetallicRoughness:{baseColorTexture:{index:0}}}],
     images:[{uri:'checker.png'}],textures:[{source:0}],accessors:[],bufferViews:[]};
   copyFileSync('tests/unit/res_project/textures/checker.png',join(dir,'checker.png'));
-  function fixture(seam=false,morph=false) {
+  function fixture(seam=false,morph=false,tangents) {
+    const attrs=model.meshes[0].primitives[0].attributes;
+    if(tangents) attrs.TANGENT=4;
+    else delete attrs.TANGENT;
     const parts=[];
     model.accessors=[];
     model.bufferViews=[];
@@ -58,11 +61,12 @@ try {
       [0,0,0,1,0,0,1,1,0,0,0,0,1,1,0,0,1,0],
       Array(6).fill([0,0,1]).flat(),
       [0,0,1,0,1,1,seam?0.5:0,0,1,1,0,1],
-      Array.from({length:18},(_,k)=>Number(morph&&k===14))
+      Array.from({length:18},(_,k)=>Number(morph&&k===14)),
+      ...(tangents?[tangents]:[])
     ].entries()) {
       const b = Buffer.from(new Float32Array(a).buffer);
       model.bufferViews.push({buffer:0,byteOffset:byteLength,byteLength:b.length});
-      model.accessors.push({bufferView:i,count:6,componentType:5126,type:i===2?'VEC2':'VEC3'});
+      model.accessors.push({bufferView:i,count:6,componentType:5126,type:i===2?'VEC2':i===4?'VEC4':'VEC3'});
       parts.push(b);
       byteLength+=b.length;
     }
@@ -131,6 +135,47 @@ try {
   model.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord=0;
   model.materials[0].normalTexture={index:0};
   fixture();
+  assert.equal(run(false,{missingTangentFrames:0}).totals.missingTangentFrames,1);
+  for(const compress of [false,true]) {
+    save('roots.txt','set mesh.compress '+compress+'\nquad.gltf\n');
+    // Opposite signs on different triangles are valid at a split UV seam.
+    const tangents=Array.from({length:6},(_,i)=>[1,0,0,i<3?1:-1]).flat();
+    fixture(false,false,tangents);
+    const limits={missingTangentFrames:0,invalidTangents:0,mixedTangentTriangles:0};
+    run(true,limits);
+    tangents.splice(0,12, 0,0,1,1, 2,0,0,1, 1,0,0,-1);
+    tangents[15]=0;
+    fixture(false,false,tangents);
+    const bad=run(false,limits);
+    assert.equal(bad.code,'ASSET_BUDGET');
+    assert.equal(bad.totals.invalidTangents,3);
+    assert.equal(bad.totals.mixedTangentTriangles,1);
+    const audit=JSON.parse(readFileSync(join(bad.dir,'assets.json')));
+    const first=audit.inventory.find(i=>i.geometry).geometry.primitives[0].quality.first;
+    assert(Number.isInteger(first.invalidTangent.vertex));
+    assert.deepEqual(first.mixedTangent.handedness.slice().sort(),[-1,1,1]);
+    save('roots.txt','set mesh.orthogonalize_tangents true\nset mesh.compress '+compress+'\nquad.gltf\n');
+    const partial=run(false,limits);
+    // Projecting fixes length but cannot recover a parallel vector or a missing sign.
+    assert.equal(partial.totals.invalidTangents,2);
+    assert.equal(partial.totals.mixedTangentTriangles,1);
+    const tilted=Array.from({length:6},(_,i)=>[2,0,1,i<3?1:-1]).flat();
+    fixture(false,false,tilted);
+    const corrected=run(true,limits);
+    if(!compress) {
+      const bytes=readFileSync(join(corrected.dir,'assets/quad.gltf'));
+      const end=20+bytes.readUInt32LE(12);
+      const g=JSON.parse(bytes.toString('utf8',20,end));
+      const a=g.accessors[g.meshes[0].primitives[0].attributes.TANGENT];
+      const offset=end+8+(g.bufferViews[a.bufferView].byteOffset??0)+(a.byteOffset??0);
+      const vectors=Array.from({length:6},(_,i)=>Array.from({length:4},(_,j)=>bytes.readFloatLE(offset+i*16+j*4)));
+      assert.deepEqual(vectors.sort(),Array.from({length:6},(_,i)=>[1,0,0,i<3?-1:1]));
+    }
+    save('roots.txt','set mesh.orthogonalize_tangents true\nset mesh.optimize false\nquad.gltf\n');
+    assert.equal(run(false,limits).totals.invalidTangents,6);
+  }
+  save('roots.txt','quad.gltf\nquad.LICENSE.md\nsame.txt\n');
+  fixture();
   const mixed=run(false,{textureTransferConflicts:0,textureEdge:63,textureRgbaBytes:16383});
   assert.equal(mixed.code,'ASSET_BUDGET');
   assert.equal(mixed.violations.length,3);
@@ -155,6 +200,7 @@ try {
   save('quad.gltf',JSON.stringify(model));
   save('roots.txt','set texture.format ktx2\nset texture.mips true\nquad.gltf\n');
   const coat=run(true,{textureTransferConflicts:0,unknownTextures:0});
+  assert.equal(coat.totals.missingTangentFrames,1);
   const [normal]=textures(coat);
   assert.equal(normal.transfer,'linear');
   assert.equal(normal.uses[0].slot,'clearcoatNormalTexture');
@@ -224,6 +270,19 @@ try {
   assert(lods.length>=4 && lods.every(l=>l.quality.unmeasuredPrimitives===0));
   assert.equal(scene.totals.collapsedLodUvTriangles,lods.reduce((sum,l)=>sum+l.quality.collapsedUvTriangles,0));
   assert(scene.totals.collapsedLodUvTriangles>0);
+  assert.equal(scene.totals.mixedTangentTriangles,80);
+  assert.equal(scene.totals.invalidTangents,34);
+  assert.equal(scene.totals.mixedLodTangentTriangles,lods.reduce((sum,l)=>sum+l.quality.mixedTangentTriangles,0));
+  assert(scene.totals.mixedLodTangentTriangles>0);
+  const rejected=run(false,{mixedLodTangentTriangles:0},'samples/gltf_scene/project/roots.txt');
+  assert.equal(rejected.code,'ASSET_BUDGET');
+  assert.equal(rejected.violations[0].actual,scene.totals.mixedLodTangentTriangles);
+  copyFileSync('deps/three.c/test/assets/WaterBottle.glb',join(dir,'bottle.glb'));
+  save('roots.txt','set mesh.orthogonalize_tangents true\nset mesh.compress true\nset mesh.lods 0.5 0.2\nbottle.glb\n');
+  const repaired=run(true,{invalidTangents:0});
+  assert.equal(repaired.totals.mixedTangentTriangles,80);
+  assert.equal(repaired.totals.mixedLodTangentTriangles,scene.totals.mixedLodTangentTriangles);
+  console.log('ok   packed tangent length, orthogonality, handedness, normal maps and LOD seams');
   assert.equal(scene.totals.unknownTextures,0);
   assert.equal(scene.totals.textureTransferConflicts,0);
   assert.equal(scene.totals.textureEdge,2048);
@@ -330,6 +389,15 @@ try {
   const p={attributes:{POSITION:0,TEXCOORD_1:1},indices:2,mode:6};
   assert.equal(measure(p,sets,4,4,2).collapsedUvTriangles,0);
   assert.equal(measure({...p,mode:5},sets,4,4,2).degenerateTriangles,0);
+  // Signed normalized tangents, with a malformed third sign in one triangle.
+  const signs=Buffer.from([127,0,0,127, 127,0,0,0, 127,0,0,-127, 127,0,0,-128]);
+  buffers.push(signs);
+  bufferViews.push({buffer:0,byteOffset:length,byteLength:signs.length});
+  accessors.push({bufferView:5,type:'VEC4',componentType:5120,count:4,normalized:true});
+  const signed=(await reader())({...p,attributes:{...p.attributes,TANGENT:3}},sets,4,4,2);
+  assert.equal(signed.invalidTangents,1);
+  assert.equal(signed.mixedTangentTriangles,2);
+  assert.deepEqual(signed.first.mixedTangent.handedness,[1,0,-1]);
   delete accessors[1].sparse;
   assert.equal((await reader())(p,sets,4,4,2).collapsedUvTriangles,1);
   buffers[4][3]=4;

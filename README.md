@@ -58,7 +58,7 @@ with `./cw balance`. Replay a loss from the saved plan.
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
 
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
-`./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs and zero-area triangles at each LOD, normals, notices, texture dimensions, color space and size budgets. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N`.
+`./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N`.
 
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.

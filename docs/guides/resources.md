@@ -132,6 +132,10 @@ Every limit is an optional nonnegative integer maximum.
 | `degenerateLodTriangles` | Zero-area triangles across generated LODs |
 | `collapsedLodUvTriangles` | Triangles with collapsed UVs across generated LODs |
 | `invalidNormals` | Supplied base normals whose squared length differs from one by more than 0.05, counted per primitive |
+| `missingTangentFrames` | Triangle primitives using a normal or clearcoat normal map without both a normal and a tangent stream |
+| `invalidTangents` | Supplied tangents with a bad length, normal alignment or sign, counted once per vertex per primitive |
+| `mixedTangentTriangles` | Nondegenerate base triangles containing both signs of tangent handedness |
+| `mixedLodTangentTriangles` | Nondegenerate triangles containing both signs across generated LODs |
 | `unmeasuredPrimitives` | Triangle primitives or LODs without a geometry measurement, including Draco streams |
 | `missingLods` | Triangle-list primitives with at least 1,000 triangles and no packed LOD |
 | `missingNotices` | Models without a nonempty sibling such as `tree.LICENSE.md` or `tree.LICENSE.txt` |
@@ -144,6 +148,38 @@ base positions before skinning or morphing. UV checks use the coordinates
 selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
+
+### Check tangent frames for normal maps
+
+A tangent points along the texture surface. Its fourth component gives the
+sign of the bitangent. A mirrored UV island can use the opposite sign from
+its neighbor. A single triangle spanning both signs is worth checking,
+particularly if the lighting changes at a LOD transition. Look at
+`quality.first.mixedTangent` for the triangle, vertex indices and signs.
+Missing frames are an optional budget because some pipelines compute a
+basis in the shader.
+
+For each supplied tangent, the audit checks that the squared length of XYZ
+is within 0.05 of one, that W is +1 or −1, and that the absolute dot product
+with the normal, when present, is at most 0.05. See
+`quality.first.invalidTangent` for the first vertex and measured values.
+
+To repair skewed or non-unit tangents, add this line before the model in
+`roots.txt` and rerun `cw assets` with `{"invalidTangents":0}` as the limits file.
+
+```text
+set mesh.orthogonalize_tangents true
+```
+
+During mesh optimization the packer projects each float tangent onto the
+plane perpendicular to its float normal and normalizes the result. It
+preserves W, vertex seams and morph deltas. The setting defaults to off
+and applies to supported triangle lists with `mesh.optimize` enabled.
+Missing streams, sparse or quantized inputs, invalid signs and zero or
+near-parallel directions need attention in the source model. Recheck
+the mixed-sign counts separately after packing.
+
+### Preserve UVs when simplifying
 
 To trade some reduction for closer texture alignment, try
 `set mesh.lod_uv_weight 1` in the manifest. Positive weights add the
@@ -261,7 +297,7 @@ Per-file settings live in a sidecar, `<file>.cwimport`, with `key = value` lines
 
 @include samples/gltf_scene/project/textures/ground.png.cwimport
 
-Settings the importers read: `texture.format` (`ktx2` or the source format), `texture.mode` (`etc1s` small, `uastc` high quality), `texture.quality`, `texture.effort`, `texture.mips`, `texture.color`; `mesh.optimize`, `mesh.compress` (EXT_meshopt_compression), `mesh.lods` (target ratios, e.g. `0.5 0.2`), `mesh.lod_error`, `mesh.lod_uv_weight`; `audio.format`, `audio.bitrate`, `audio.complexity`; `font.subset`, `font.subset_chars`; `pack.compress` (pack entries: `zstd`, the default, `lz4`, `deflate` or `none`), `pack.level` (zstd 1..22, default 12; lz4 1..12, default 9).
+Settings the importers read: `texture.format` (`ktx2` or the source format), `texture.mode` (`etc1s` small, `uastc` high quality), `texture.quality`, `texture.effort`, `texture.mips`, `texture.color`; `mesh.optimize`, `mesh.orthogonalize_tangents`, `mesh.compress` (EXT_meshopt_compression), `mesh.lods` (target ratios, e.g. `0.5 0.2`), `mesh.lod_error`, `mesh.lod_uv_weight`; `audio.format`, `audio.bitrate`, `audio.complexity`; `font.subset`, `font.subset_chars`; `pack.compress` (pack entries: `zstd`, the default, `lz4`, `deflate` or `none`), `pack.level` (zstd 1..22, default 12; lz4 1..12, default 9).
 
 ### What the formats buy
 

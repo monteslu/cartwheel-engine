@@ -61,6 +61,7 @@ async function geometry(bytes, path, errors, audit, select) {
       else {
         try {
           level.quality=measure({...p,mode:4,indices:lod.indices},uvSets,n,size*3,size,true);
+          result.mixedLodTangentTriangles+=level.quality.mixedTangentTriangles;
           result.degenerateLodTriangles+=level.quality.degenerateTriangles;
           result.collapsedLodUvTriangles+=level.quality.collapsedUvTriangles;
           result.unmeasuredPrimitives+=level.quality.unmeasuredPrimitives;
