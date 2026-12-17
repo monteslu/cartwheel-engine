@@ -1377,6 +1377,14 @@
      "doc": "Screen-space reflections (half resolution) of surfaces with the GI shading part (gi.h)."
     },
     {
+     "name": "ssr_hierarchical",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Skip groups of twelve reflection samples with a second depth grid. Best for long rays at high ssr_quality."
+    },
+    {
      "name": "ssr_max_distance",
      "type": "float",
      "default": "1",

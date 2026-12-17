@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Hierarchical screen-space reflections](docs/guides/rendering-3d.md#hierarchical-screen-space-reflections) can skip twelve depth samples at once. Enable `ssr_hierarchical` on PostProcess for high-quality rays. Each split view gets its own depth hierarchy.
+
 ## v0.172.0 (2026-12-17)
 
 - [Cutout shadows](docs/guides/rendering-3d.md#cutout-shadows) on GL and WebGPU with three.c v0.187.76. The shadow atlas and sun cascades now follow changes to `alpha_test`, mask pixels and UV transforms. Regenerate project program tables for masked casters with shader extensions or a second UV set.

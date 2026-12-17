@@ -154,6 +154,7 @@ static const cw_prop post_props[] = {
   FI(ssao_slices, 1, 8, "Directions per pixel."),
   FI(ssao_steps, 1, 16, "Horizon steps per direction side."),
   FB(ssr, "Screen-space reflections (half resolution) of surfaces with the GI shading part (gi.h)."),
+  FB(ssr_hierarchical, "Skip groups of twelve reflection samples with a second depth grid. Best for long rays at high ssr_quality."),
   FR(ssr_max_distance, 0.01, 1000, "How far a screen-space reflection reaches (view units)."),
   FR(ssr_thickness, 0.001, 100, "How deep a surface counts as hit behind the depth."),
   FR(ssr_quality, 0, 1, "March steps per pixel of the ray's screen length."),

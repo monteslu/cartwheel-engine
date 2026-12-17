@@ -234,6 +234,9 @@ static void fixed_update(void *u, double dt) {
       cw_pipeline_split(pipeline, cams, 2);
       cw_pipeline_set_views_shared_post(pipeline, true);
     }
+    if (cw_test_env("GI_HIZ")) cw_node_set(node("Room/Post"), "ssr_hierarchical", cw_val_bool(true));
+    e = cw_test_env("GI_SSR_QUALITY");
+    if (e) cw_node_set(node("Room/Post"), "ssr_quality", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SSR_MASK"); /* "max,fade,near,far,edge": the PostProcess's reflection mask (tests/ssr-mask.mjs) */
     if (e) {
       float m[5] = { 1, 1, 0, 0, 0 };

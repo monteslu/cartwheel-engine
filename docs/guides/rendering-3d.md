@@ -978,6 +978,34 @@ Screen-space reflections and bounce light are PostProcess settings on top of the
 
 Both read a G-buffer the "gi" pass draws after the probes: the scene a second time at half resolution with a program of its own (the "gibuf" shading part) that writes the view normal, roughness and metalness instead of the lit colour and does no lighting (and, for SSGI, a third time for the diffuse colour). Only surfaces with the part (every Standard and Physical material of a tree with a probe, a grid, SSR or SSGI) are in it; anything else is not reflected and gets no bounce light. The G-buffer draws holding the shadow maps (it reads none of them): the view's own render draws them, once a frame. Where the scene pass can take more attachments (GLES 3, a core WebGPU device; a split screen drawn in one pass writes each view into its rectangle of them) the G-buffer is no draw of its own: the scene pass writes it beside the colour, as MRT outputs of the gi materials' programs (the "gimrt" part: the octahedral view normal in an RG16F attachment and roughness and metalness in an RG8 one, 6 bytes a sample, as Slop New York's original keeps its normal in half floats and its reflection terms in bytes (on WebGPU; GL keeps one RGBA16F attachment); with SSGI on, "gimrta", which writes the diffuse colour to a fourth attachment; as three.js r187's SSR and SSGI examples set `mrt()` on their scene pass), and the screen-space passes read half-resolution copies (SSR alone, on WebGPU, reads the attachments themselves). As r187's `mrt()` on the whole scene pass has every material write the attachments, every other opaque material of the scene (Basic, Lambert, Phong, Toon, and a Standard one whose extension keeps gi out) carries the "gimrtn" part while the scene pass writes them ("gimrtna" with SSGI): the view normal, roughness 0 and metalness 0 (a surface that takes no reflection; with SSGI its diffuse colour). So an unlit sign over a mirror-like facade is a surface without reflection in the G-buffer whatever the order the two are drawn in (before it, the G-buffer under such a sign held the facade when the facade was drawn first and nothing when the sign was: SSR's picture followed the draw order). Blended draws and a game's plain extension that is not a shading part stay out; `CW_TEST_GI_MRT_NONE=0` leaves the part off (gate `gi-mrt-order`). When SSR and SSGI go off (a style or a setting that turns them off) the "gi" pass runs once more and takes the attachments and the parts off, so the scene pass stops writing a G-buffer nothing reads (gate `gi-mrt-off`). The debug fields `gi.mrt_passes` and `gi.gbuf_draws` count the scene passes that wrote it and the draws of its own; `CW_TEST_GI_MRT=0` draws it on its own everywhere. A game's program table needs the `_gimrt` states of its gi materials with SSR, the `_gimrta` ones with SSGI, and the `_gimrtn` / `_gimrtna` states of its other opaque materials (`tools/programs.mjs` surveys them; a missing one draws without the part, as before).
 
+### Hierarchical screen-space reflections
+
+For long rays on polished floors or metal, try these PostProcess settings.
+
+```ini
+ssr = true
+ssr_quality = 1
+ssr_hierarchical = true
+```
+
+The ordinary trace checks the nearest depth in each 4×4 block before
+sampling the full-resolution depth. The hierarchical trace adds a 32×32
+level per view. It skips twelve samples if the whole segment lies in
+front of every block it crosses. Otherwise the trace falls back to the
+original tests and the same hit refinement. If the second grid cannot
+be allocated, tracing continues with the first grid.
+
+The extra pass costs time. Leave it off at the default quality unless
+timing your scene shows a benefit. In five alternating native runs per
+setting on an RX 7600M XT, the median SSR time in `gi_room` fell from
+0.802 to 0.688 ms on GL and 0.818 to 0.704 ms on WebGPU. The final images
+were byte-identical within each backend. These are scene-specific pass
+timings at 1920×1080, using the last 16 frames of a 96-frame run with
+`CW_GPU_TIMERS=1 GI_SSR_QUALITY=1 GI_SSGI=0 GI_AA=0`, with and without
+`GI_HIZ=1`. Read `gi.ms_ssr` from the state. The `ssr-hierarchy` gate
+compares against a full march and checks split views, AO, G-buffer copies
+and allocation fallback.
+
 ### Fade reflections at the edge of a view
 
 When a reflected object leaves the camera's view, the screen-space

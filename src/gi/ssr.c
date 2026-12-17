@@ -799,10 +799,11 @@ void cw__gi_gbuffer_prewarm(cw_pass_ctx *ctx, t3_texture *env, bool albedo) {
 /* ── the pass ───────────────────────────────────────────────────────── */
 
 /* the trace's programs by what they carry (TR_*): flags 1 the grid's test (WebGPU), 2 the G-buffer read straight from
- * the attachments (WebGPU, cw__gi_mrt_direct), 4 SSAO's occlusion at the hit (fuse_ao_ssr); bd: with the backdrop
+ * the attachments (WebGPU, cw__gi_mrt_direct), 4 SSAO's occlusion at the hit (fuse_ao_ssr), 8 hierarchical trace; bd: with the backdrop
  * fallback */
-enum { TR_NEAR = 1, TR_DIRECT = 2, TR_AO = 4, TR_N = 8 };
-static unsigned trace_progs[TR_N], trace_bd_progs[TR_N], comp_prog, comp_ao_prog, near_prog;
+enum { TR_NEAR = 1, TR_DIRECT = 2, TR_AO = 4, TR_HIZ = 8, TR_N = 16 };
+static unsigned trace_progs[TR_N], trace_bd_progs[TR_N], comp_prog, comp_ao_prog, near_prog, coarse_prog;
+static bool coarse_failed;
 static bool trace_failed[TR_N], trace_bd_failed[TR_N];
 static bool trace_near; /* (the trace programs carry the grid's test: WebGPU and, since v0.121, GL) */
 static bool trace_near_batch = true; /* (its loop four steps at a time; CW_TEST_SSR_NEAR=3: one at a time, the timing A/B) */
@@ -856,6 +857,42 @@ static const char *NEAR_GLSL = S(
       for (int i = 0; i < 4; i++) {
         float d = texelFetch(u_depth, ivec2(u_vr.xy) + clamp(b + ivec2(i, j), ivec2(0), lim), 0).r;
         m = u_cam.w > 0.5 ? max(m, d) : min(m, d);
+      }
+    o = vec4(m, 0.0, 0.0, 1.0);
+  });
+/* Each view owns its grid. WebGPU has already converted depth to negative
+ * view z. GL keeps window depth until the comparison. u_size.z selects
+ * the intentionally wrong reduction used by the regression test. */
+static const char *COARSE_WGSL = S(
+  struct U { u_size: vec4f };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_grid: texture_2d<f32>;
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv0: vec2f) -> @location(0) vec4f {
+    let o = vec2i(cw_frag_coord(pos)) * 8;
+    let lim = vec2i(u.u_size.xy) - 1;
+    let bad = u.u_size.z > 0.5;
+    var m = select(-3.0e38, 3.0e38, bad);
+    for (var j = 0; j < 8; j++) {
+      for (var i = 0; i < 8; i++) {
+        let z = textureLoad(u_grid, min(o + vec2i(i, j), lim), 0).r;
+        m = select(max(m,z), min(m,z), bad);
+      }
+    }
+    return vec4f(m, 0.0, 0.0, 1.0);
+  });
+static const char *COARSE_GLSL = S(
+  uniform sampler2D u_grid;
+  uniform vec4 u_size;
+  out vec4 o;
+  void main() {
+    ivec2 b = ivec2(gl_FragCoord.xy) * 8;
+    ivec2 lim = ivec2(u_size.xy) - 1;
+    bool bad = u_size.z > 0.5;
+    float m = bad ? -1.0 : 2.0;
+    for (int j = 0; j < 8; j++)
+      for (int i = 0; i < 8; i++) {
+        float d = texelFetch(u_grid, min(b + ivec2(i, j), lim), 0).r;
+        m = bad ? max(m,d) : min(m,d);
       }
     o = vec4(m, 0.0, 0.0, 1.0);
   });
@@ -958,6 +995,44 @@ static const char *AO_HIT_GLSL = S(
 #else
 #define TRACE_WGSL_SRC ""
 #endif
+/* Reject twelve consecutive samples if their entire ray segment is in
+ * front of the nearest surface in its bounding rectangle. Screen x,y and
+ * reciprocal z are monotone. A footprint spanning more than two 32-pixel
+ * cells on either axis falls back to the original four-step loop. */
+static const char *SKIP_WGSL = S(
+  if (i + 11 < total) {
+    let a = d0 + stepv * f32(i);
+    let b = d0 + stepv * f32(i+11);
+    if (all(b >= vec2f(0.0)) && all(b <= u.u_size.zw)) {
+      let lim = vec2i(u.u_size.xy) - 1;
+      let p = clamp(vec2i(a / u.u_size.zw * u.u_size.xy), vec2i(0), lim) >> vec2u(5u);
+      let q = clamp(vec2i(b / u.u_size.zw * u.u_size.xy), vec2i(0), lim) >> vec2u(5u);
+      if (all(abs(p-q) <= vec2i(1))) {
+        let farz = min(1.0 / (rz0 + f32(i) / f32(total) * (rz1-rz0)),
+                       1.0 / (rz0 + f32(i+11) / f32(total) * (rz1-rz0)));
+        let z = max(max(textureLoad(u_coarse,p,0).r,textureLoad(u_coarse,q,0).r),
+                    max(textureLoad(u_coarse,vec2i(p.x,q.y),0).r,textureLoad(u_coarse,vec2i(q.x,p.y),0).r));
+        if (farz > z) { i += 12; continue; }
+      }
+    }
+  });
+static const char *SKIP_GLSL = S(
+  if (i + 11 < total) {
+    vec2 a = d0 + stepv * float(i);
+    vec2 b = d0 + stepv * float(i+11);
+    if (all(greaterThanEqual(b,vec2(0.0))) && all(lessThanEqual(b,u_size.zw))) {
+      ivec2 lim = ivec2(u_size.xy) - 1;
+      ivec2 p = clamp(ivec2(a / u_size.zw * u_size.xy), ivec2(0), lim) >> 5;
+      ivec2 q = clamp(ivec2(b / u_size.zw * u_size.xy), ivec2(0), lim) >> 5;
+      if (all(lessThanEqual(abs(p-q),ivec2(1)))) {
+        float farz = min(1.0 / (rz0 + float(i) / float(total) * (rz1-rz0)),
+                         1.0 / (rz0 + float(i+11) / float(total) * (rz1-rz0)));
+        float d = min(min(texelFetch(u_coarse,p,0).r,texelFetch(u_coarse,q,0).r),
+                      min(texelFetch(u_coarse,ivec2(p.x,q.y),0).r,texelFetch(u_coarse,ivec2(q.x,p.y),0).r));
+        if (farz > view_z(d)) { i += 12; continue; }
+      }
+    }
+  });
 /* WebGPU, with the grid: the march's loop four steps at a time, each four's grid texels read together before the
  * first is tested (each step's read of the grid depends on nothing the step before read, so the GPU waits once for
  * four), then the steps one by one as the plain loop takes them: the same tests in the same order, the same breaks and
@@ -966,7 +1041,7 @@ static const char *NEAR_LOOP_WGSL =
   "var i = 1; var done = false; "
   "loop { "
   "if (done || i >= total) { break; } "
-  "let nz = vec4f(near_at(d0 + stepv * f32(i)), near_at(d0 + stepv * f32(i + 1)), near_at(d0 + stepv * f32(i + 2)), near_at(d0 + stepv * f32(i + 3))); "
+  "%s let nz = vec4f(near_at(d0 + stepv * f32(i)), near_at(d0 + stepv * f32(i + 1)), near_at(d0 + stepv * f32(i + 2)), near_at(d0 + stepv * f32(i + 3))); "
   "for (var k = 0; k < 4; k++) { "
   "let ii = i + k; "
   "if (ii >= total) { done = true; break; } "
@@ -1000,7 +1075,7 @@ static const char *NEAR_LOOP_WGSL =
 static const char *NEAR_LOOP_GLSL =
   "int i = 1; bool done = false; "
   "while (!done && i < total) { "
-  "vec4 nz = vec4(near_at(d0 + stepv * float(i)), near_at(d0 + stepv * float(i + 1)), near_at(d0 + stepv * float(i + 2)), near_at(d0 + stepv * float(i + 3))); "
+  "%s vec4 nz = vec4(near_at(d0 + stepv * float(i)), near_at(d0 + stepv * float(i + 1)), near_at(d0 + stepv * float(i + 2)), near_at(d0 + stepv * float(i + 3))); "
   "for (int k = 0; k < 4; k++) { "
   "int ii = i + k; "
   "if (ii >= total) { done = true; break; } "
@@ -1052,16 +1127,17 @@ static const char *trace_src(bool wg, int fl) {
   if (!done[b][fl]) {
     const char *find[8], *with[8];
     int n = 0;
-    static char dec[TR_N][8192], fns[TR_N][8192];
+    static char dec[8192], fns[8192];
     if (wg) {
       if (fl & TR_AO) find[n] = "struct U { u_proj: mat4x4f,", with[n++] = "struct U { u_ao_ip: mat4x4f, u_ao_p: vec4f, u_proj: mat4x4f,";
       if (fl & TR_DIRECT) find[n] = "@group(0) @binding(2) var u_gbuf: texture_2d<f32>;", with[n++] = "";
       /* (the declarations and functions the flags add, after the colour's binding: every binding and the uniform
        * block are declared by then) */
-      snprintf(dec[fl], sizeof dec[fl], "@group(0) @binding(3) var u_color: texture_2d<f32>; %s%s%s%s",
+      snprintf(dec, sizeof dec, "@group(0) @binding(3) var u_color: texture_2d<f32>; %s%s%s%s%s",
+               fl & TR_HIZ ? "@group(0) @binding(8) var u_coarse: texture_2d<f32>; " : "",
                fl & TR_NEAR ? NEAR_AT_WGSL : "", fl & TR_DIRECT ? WGSL_FUSE_ROUND : "",
                fl & TR_DIRECT ? GBUF_DIRECT_WGSL : "", fl & TR_AO ? AO_HIT_WGSL : "");
-      find[n] = "@group(0) @binding(3) var u_color: texture_2d<f32>;", with[n++] = dec[fl];
+      find[n] = "@group(0) @binding(3) var u_color: texture_2d<f32>;", with[n++] = dec;
       if (fl & TR_DIRECT) find[n] = "let gb = textureLoad(u_gbuf, q, 0);", with[n++] = "let gb = gbuf_at(q);";
       bool batch = (fl & TR_NEAR) && trace_near_batch;
       if ((fl & TR_NEAR) && !batch) find[n] = "let vz = view_z_at(uvs); let rayz = 1.0 / (rz0 + s * (rz1 - rz0));",
@@ -1070,9 +1146,9 @@ static const char *trace_src(bool wg, int fl) {
       if (fl & TR_AO) find[n] = "/ u.u_vr.zw, 0.0).rgb * metal;", with[n++] = "/ u.u_vr.zw, 0.0).rgb * metal * ssr_aof(hit_uv);";
     } else {
       /* GL: the occlusion, the grid and the direct read (GBUF_DIRECT_GLSL) */
-      snprintf(fns[fl], sizeof fns[fl], "%s%s%s void main() {", fl & TR_AO ? AO_HIT_GLSL : "", fl & TR_NEAR ? NEAR_AT_GLSL : "",
+      snprintf(fns, sizeof fns, "%s%s%s%s void main() {", fl & TR_HIZ ? "uniform sampler2D u_coarse; " : "", fl & TR_AO ? AO_HIT_GLSL : "", fl & TR_NEAR ? NEAR_AT_GLSL : "",
                fl & TR_DIRECT ? GBUF_DIRECT_GLSL : "");
-      find[n] = "void main() {", with[n++] = fns[fl];
+      find[n] = "void main() {", with[n++] = fns;
       if (fl & TR_DIRECT) find[n] = "vec4 gb = texelFetch(u_gbuf, q, 0);", with[n++] = "vec4 gb = texelFetch(u_gbuf, gbuf_px(q), 0);";
       if (fl & TR_NEAR) find[n] = "float ds = depth_at(uvs); float vz = view_z(ds); float rayz = 1.0 / (rz0 + s * (rz1 - rz0));",
                         with[n++] = "float rayz = 1.0 / (rz0 + s * (rz1 - rz0)); if (rayz > near_at(xy)) continue; float ds = depth_at(uvs); float vz = view_z(ds);";
@@ -1086,14 +1162,14 @@ static const char *trace_src(bool wg, int fl) {
       const char *gq = "clamp(ivec2(uvs * u_size.zw), ivec2(0), ivec2(u_size.zw) - 1)";
       char rd[256];
       snprintf(rd, sizeof rd, fl & TR_DIRECT ? "texelFetch(u_gbuf, gbuf_px(%s), 0).rg" : "texelFetch(u_gbuf, %s, 0).rg", gq);
-      snprintf(loop, sizeof loop, NEAR_LOOP_GLSL, rd);
+      snprintf(loop, sizeof loop, NEAR_LOOP_GLSL, fl & TR_HIZ ? SKIP_GLSL : "", rd);
       memcpy(tmp, buf[b][fl], strlen(buf[b][fl]) + 1);
       if (!splice_range(buf[b][fl], sizeof buf[b][fl], tmp, "for (int i = 1; i < 1024; i++) {", "if (!found) return;", loop))
         done[b][fl] = -1;
     }
     if (done[b][fl] > 0 && wg && (fl & TR_NEAR) && trace_near_batch) {
       static char loop[4096], tmp[24576];
-      snprintf(loop, sizeof loop, NEAR_LOOP_WGSL, fl & TR_DIRECT ? "textureLoad(u_gn, gbuf_px(gq), 0).rg" : "textureLoad(u_gbuf, gq, 0).rg");
+      snprintf(loop, sizeof loop, NEAR_LOOP_WGSL, fl & TR_HIZ ? SKIP_WGSL : "", fl & TR_DIRECT ? "textureLoad(u_gn, gbuf_px(gq), 0).rg" : "textureLoad(u_gbuf, gq, 0).rg");
       memcpy(tmp, buf[b][fl], strlen(buf[b][fl]) + 1);
       if (!splice_range(buf[b][fl], sizeof buf[b][fl], tmp, "for (var i = 1; i < 1024; i++) {", "if (!found) { return vec4f(0.0, 0.0, 0.0, gb.b); }", loop))
         done[b][fl] = -1;
@@ -1109,7 +1185,7 @@ static unsigned trace_program(bool wg, int fl, bool bd) {
   if (*pp || *failed) return *pp;
   static char buf[32768];
   char name[48];
-  snprintf(name, sizeof name, "ssr.trace%s%s%s%s", bd ? "_backdrop" : "", fl & TR_NEAR ? "_near" : "", fl & TR_DIRECT ? "_direct" : "", fl & TR_AO ? "_ao" : "");
+  snprintf(name, sizeof name, "ssr.trace%s%s%s%s", bd ? "_backdrop" : "", fl & TR_HIZ ? "_hiz" : fl & TR_NEAR ? "_near" : "", fl & TR_DIRECT ? "_direct" : "", fl & TR_AO ? "_ao" : "");
   const char *src = trace_src(wg, fl);
   bool ok = src != NULL;
 #if CW_WGPU
@@ -1200,6 +1276,22 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     near = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.near", v.k, nm), nw, nh, CW__RT_R32F, NULL);
   if (near && !trace_program(wg, TR_NEAR, false)) near = NULL;
   int grid = near ? TR_NEAR : 0;
+  const cw_rt *coarse = NULL;
+  if (near && trace_near_batch && s->ssr_hierarchical && !coarse_failed) {
+    if (!coarse_prog) {
+#if CW_WGPU
+      if (wg) coarse_prog = cw_pass_program_wgsl("ssr.coarse", COARSE_WGSL);
+      else
+#endif
+        coarse_prog = cw_pass_program("ssr.coarse", COARSE_GLSL);
+      coarse_failed = !coarse_prog;
+    }
+    /* Mode 7 simulates a failed allocation. The 4x4 trace remains valid. */
+    if (coarse_prog && near_mode(ctx) != 7 && trace_program(wg, TR_NEAR | TR_HIZ, false)) {
+      coarse = cw_pipeline_rt_persistent(ctx->pipeline, cw__gi_rt_name("ssr.coarse", v.k, nm), (nw + 7) / 8, (nh + 7) / 8, CW__RT_R32F, NULL);
+      if (coarse) grid |= TR_HIZ;
+    }
+  }
   if (!grid && !trace_program(wg, 0, false)) { ao_left(ctx, aoh); return; }
   /* the G-buffer: WebGPU's attachments read straight (no SSGI), else the half-size copy (the scene pass's MRT output,
    * gi_mrt.c, or drawn by the gi pass, reflection_probe.c) */
@@ -1245,8 +1337,20 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform4f(near_prog, "u_cam", cam->near, cam->far, 0, near_mode(ctx) == 2 ? 1.0f : 0.0f);
     cw_pass_fullscreen();
   }
+  if (coarse) {
+    cw_pass_bind_target(ctx, coarse);
+    cw_pass_use(coarse_prog);
+    cw_pass_bind_texture(0, near->tex);
+    if (!wg) cw_pass_uniform1i(coarse_prog, "u_grid", 0);
+    cw_pass_uniform4f(coarse_prog, "u_size", (float)nw, (float)nh, near_mode(ctx) == 6 ? 1.0f : 0.0f, 0);
+    cw_pass_fullscreen();
+  }
   cw_pass_bind_target(ctx, tr);
   cw_pass_use(tp);
+  if (coarse) {
+    cw_pass_bind_texture(7, coarse->tex);
+    if (!wg) cw_pass_uniform1i(tp, "u_coarse", 7);
+  }
   cw_pass_bind_texture(0, ctx->depth_tex);
   bool swap = direct && cw__gi_mrt_direct_mode() == 2;
   cw_pass_bind_texture(1, direct ? g->mrt_full[wg && swap ? 1 : 0].tex : g->gbuf[v.k].tex);
