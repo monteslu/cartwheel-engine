@@ -36,7 +36,7 @@ export function check(condition, message, code = 'INVALID_PLAN', details = {}) {
 }
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const object = v => !!v && typeof v === 'object' && !Array.isArray(v);
-const operators = {
+export const operators = {
   equals: isDeepStrictEqual, differs: (a,b) => !isDeepStrictEqual(a,b),
   atLeast: (a,b) => Number.isFinite(a) && a >= b,
   atMost: (a,b) => Number.isFinite(a) && a <= b

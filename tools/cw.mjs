@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openRun, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, inspect, loadPlan, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
@@ -86,7 +86,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},

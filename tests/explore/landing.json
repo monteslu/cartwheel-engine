@@ -1,0 +1,13 @@
+{
+  "app":"platformer3d", "start":40, "budget":12, "depth":4,
+  "goal":{"sequence":[
+    {"all":[{"field":"player.jumps","equals":1},{"field":"player.floor","equals":0}]},
+    {"frames":8,"all":[{"field":"player.floor","equals":1},{"field":"player.jumps","atMost":1}]}
+  ]},
+  "limits":[{"field":"deaths","max":0}],
+  "actions":[
+    {"buttons":["start"],"frames":50,"hold":4},
+    {"buttons":["south"],"frames":50,"hold":4},
+    {"frames":50}
+  ]
+}

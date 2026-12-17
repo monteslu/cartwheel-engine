@@ -15,7 +15,7 @@ function run(...args) {
   assert.equal(r.status,0,r.error?.message || r.stdout+r.stderr);
   return JSON.parse(r.stdout);
 }
-for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout']) {
+for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','jewels-combo']) {
   const reports=[];
   for (const mode of ['timeline','fresh']) {
     const out=join(dir,game+'-'+mode);
@@ -25,6 +25,8 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout']
       const exit=attempts.findIndex(a=>a.quit===60);
       assert(exit>=0 && exit<attempts.length-1,'Expected another branch after Quit');
     }
+    if (game==='cruise') assert.deepEqual(success.milestones,[10,161]);
+    if (game==='jewels-combo') assert.deepEqual(success.milestones,[21,236]);
     const recording=join(out,success.recording);
     const replay=run('replay',recording);
     assert.equal(replay.comparison.match,true);

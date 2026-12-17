@@ -578,6 +578,58 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+## Search for an ordered sequence
+
+A jump counter can increase even if the player never lands. Ask for a
+takeoff followed by eight consecutive frames on the floor. From a source
+checkout with the native build configured, run the example in a new directory.
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/landing.json --out out/landing
+./cw replay out/landing/replay
+```
+
+The plan uses this goal.
+
+```json
+{
+  "goal": {
+    "sequence": [
+      {"all": [{"field":"player.jumps","equals":1}, {"field":"player.floor","equals":0}]},
+      {"frames":8, "all": [{"field":"player.floor","equals":1}, {"field":"player.jumps","atMost":1}]}
+    ]
+  }
+}
+```
+
+The first stage starts watching at `start` (default 1). All conditions
+in a stage must hold together on every frame of its run. A miss resets
+only that stage’s streak. A completed stage stays complete and the next
+one starts watching on the following frame. Omit `frames` for a single
+frame. Each condition takes one numeric `equals`, `differs`, `atLeast` or
+`atMost`. For a single observation you can also put a condition directly
+in `goal`. That form checks from frame 1, including the wait before input.
+
+The planner prefers routes with more completed stages, then a longer
+current streak, before comparing coverage and rewards. See `attempts`
+in `report.json` for partial progress. The example returns
+`success.milestones` of `[90,121]`. The reduced replay checks both
+takeoff conditions at frame 90 and both landing conditions on every
+frame from 114 through 121. Reduction preserves the first completion
+frame of each stage. Saved escape recordings from recovery searches
+include the same range checks. Limits and progress deadlines still
+apply throughout the search.
+
+If the search runs out of routes or budget, `GOAL_NOT_REACHED` can include
+a `partial` recording. Try the landing plan with `budget` set to 5 and
+the second stage extended to 50 frames. The search reaches 26 grounded
+frames by frame 139. Inspect `partial.next` for the remaining requirement
+and run `./cw replay out/landing/partial` to reproduce the progress. Only
+the completed stages and observed streak are asserted. The overall search
+still fails. A violation, no matching frames or only terminal routes may
+leave no partial recording.
+
 ## Check a game economy
 
 Run `./cw test tests/playtests/score.json` to check 1,800 ticks of the 3D

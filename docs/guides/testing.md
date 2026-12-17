@@ -938,9 +938,11 @@ done
 
 On Linux, build `river_canyon` in `build/native` as well and run
 `node tests/explore/verify.mjs out/explore-check` with a new directory.
-It runs all five searches with checkpoints and fresh processes, checks
+It runs eight searches with checkpoints and fresh processes, checks
 the attempts and reduced inputs, then replays both recordings and compares
-trace hashes.
+trace hashes. The two ordered goals in `cruise.json` and `jewels-combo.json`
+check sustained speed after a slow start and a score that holds for four
+frames with no illegal swaps.
 
 On Linux, append `--timeline` to the exploration command to keep a
 single-threaded worker and reuse matching prefixes during search and
@@ -953,10 +955,11 @@ startup commands. The search resolves `build` and `exe` from the working
 directory and `project` and `controls` from the search file. Each action
 supplies a replay event and a duration in frames. A shorter hold releases
 input for the remaining frames. Each candidate starts a fresh simulation.
-The search prioritizes the final goal field plus weighted reward fields.
-It inspects every tick for `goal` and optional `avoid` thresholds, each
-specified as `{"field":"game.score","atLeast":1}`. All selected fields
-must be numeric and available throughout the trace.
+The search inspects each tick for a goal and optional `avoid` threshold.
+A simple `{"field":"game.score","atLeast":1}` goal favors higher scores
+plus weighted rewards. An [ordered goal](guide:playtesting#search-for-an-ordered-sequence)
+prioritizes completed stages and consecutive matching frames.
+All selected fields must be numeric and available throughout the trace.
 
 Depth limits the number of actions in a route. Budget limits candidates and
 separately limits deletion trials per result. The tool trims the route and
@@ -968,9 +971,15 @@ process saves its input in `interrupted.json`.
 
 On a graphics test lane, stage each passing result alongside the same
 executable, assets, tools and runtime libraries. Preserve relative paths.
+If a native build has a `.assets` symlink to a source directory outside
+the staged tree, copy its contents alongside the executable under the
+same `.assets` name. Lampline needs its main scene there.
 Run `node tools/verify-exploration.mjs out/explore/{spout,tuxracer,jewels,lampline}`
 in Bash with fresh copies of the results. This checks the binary digest and
 writes a new `rendered` directory under each result with native GL and
-WebGPU screenshots and state dumps. Both backends matched the selected
-fields at the target tick in all four runs above. Asset contents and
-intermediate rendered ticks are outside this comparison.
+WebGPU screenshots, state dumps and gameplay traces. Each backend’s
+`*.comparison.json` compares the simulation with every rendered frame
+through the goal. A mismatch reports the first divergent frame. This
+requires the full search directory including the CPU recording. The
+comparison covers gameplay fields and ticks. It does not compare pixels
+or hash asset contents.

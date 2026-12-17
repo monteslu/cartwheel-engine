@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { build, executable, parsePlan, record } from './playtest.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
+import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
@@ -35,8 +36,9 @@ export async function explore(config,directory,useTimeline) {
   if (!app || ![budget,depth,start].every(integer) || !Array.isArray(actions) || !actions.length ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
-      ![goal, ...(avoid ? [avoid] : [])].every(g => g?.field && Number.isFinite(g.atLeast)) ||
+      (avoid && (!avoid.field || !Number.isFinite(avoid.atLeast))) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
+  const objective=searchGoal(goal,start);
   const recovery=recoveryOptions(plan);
   const maxFrames=start-1+(depth+(recovery?.depth??0))*Math.max(...actions.map(a=>a.frames));
   if (!Number.isSafeInteger(maxFrames) || maxFrames>=2147483647) throw Error('Search exceeds the replay frame range');
@@ -44,7 +46,7 @@ export async function explore(config,directory,useTimeline) {
   if (!Array.isArray(limits)) throw Error('Invalid limits');
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
   const tracker=coverageTracker({...plan,limits:guards});
-  const fields = [...new Set([...tracker.fields, goal.field, ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
+  const fields = [...new Set([...tracker.fields, ...objective.fields, ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
   const out = resolve(directory);
   const path = name => resolve(out, name);
@@ -82,7 +84,7 @@ export async function explore(config,directory,useTimeline) {
     if (row.quit) result.quit=row.frame;
     tracker.observe(result,row);
     result.last=row;
-    if (!result.hit && row.state[goal.field] >= goal.atLeast) result.hit = row;
+    if (!result.hit) objective.observe(result,row);
   }
 
   let worker, reusedFrames = 0;
@@ -135,7 +137,11 @@ export async function explore(config,directory,useTimeline) {
   }
   async function search() {
     const queue = [{ route: [], score: 0 }];
-    let solution, bug;
+    let solution, bug, closest;
+    function considerPartial(result,route) {
+      if (!result.hit && !result.failure && !result.quit && further(result.partial,closest))
+        closest={...result.partial,route};
+    }
     while (queue.length && attempts.length < budget && (!solution || plan.sweep===true)) {
       const { route } = queue.shift();
       const children=[];
@@ -143,23 +149,27 @@ export async function explore(config,directory,useTimeline) {
         const next = [...route, index];
         const { input, frames } = script(next);
         const result = await play(input, frames);
+        considerPartial(result,next);
         const { last, hit, failure } = result;
         const sample=tracker.sample(next,result,frames-actions[index].frames+1);
         children.push({...sample,quit:result.quit,hit:hit?.frame,failure:failure?.frame});
-        const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, last.state[goal.field]);
-        attempts.push({ route: next, frames, quit:result.quit, score, state: last.state, failure: failure?.frame, hit: hit?.frame, ...sample });
+        const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, objective.score(last.state));
+        attempts.push({ route: next, frames, quit:result.quit, score, state: last.state,
+          failure:failure?.frame, hit:hit?.frame, milestones:result.milestones, streak:result.streak, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
           continue;
         }
         if (hit) {
-          if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit };
+          if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit, milestones:result.milestones };
           if (plan.sweep!==true) break;
         }
-        if (!result.quit && next.length < depth) queue.push({ route: next, score, novelty:(sample.newStates??0)+(sample.newTransitions??0) });
+        if (!result.quit && next.length < depth) queue.push({ route: next, score, stages:result.milestones?.length??0, streak:result.streak??0,
+          novelty:(sample.newStates??0)+(sample.newTransitions??0) });
       }
       tracker.expanded(route,children);
-      queue.sort((a,b) => b.novelty-a.novelty || b.score - a.score || a.route.length - b.route.length);
+      queue.sort((a,b) => b.stages-a.stages || b.streak-a.streak ||
+        b.novelty-a.novelty || b.score-a.score || a.route.length-b.route.length);
     }
     let recoveryReport;
     if (recovery) {
@@ -168,6 +178,7 @@ export async function explore(config,directory,useTimeline) {
         const {input,frames}=script(route);
         const result=await play(input,frames);
         tracker.sample(route,result,frames-actions[route.at(-1)].frames+1);
+        considerPartial(result,route);
         const {hit,failure}=result;
         if (failure) {
           if (!bug || failure.frame<bug.row.frame) bug={input,row:failure};
@@ -178,14 +189,14 @@ export async function explore(config,directory,useTimeline) {
         const name='escape-'+index;
         mkdirSync(path(name));
         const test=parsePlan({...target,frames:hit.frame,input:input.filter(e=>e.frame<=hit.frame),
-          assertions:[{frame:hit.frame,field:goal.field,atLeast:goal.atLeast}]},out);
+          assertions:objective.assertions(hit,result.milestones)},out);
         const verified=await record(test,path(name));
         runs++;
         ticks+=hit.frame;
         if (verified.failure || !isDeepStrictEqual(verified.last,hit))
           throw Error('Standalone recovery diverged at '+name);
-        if (!solution || hit.frame<solution.row.frame) solution={input,row:hit};
-        return {frames,escape:{frame:hit.frame,recording:name}};
+        if (!solution || hit.frame<solution.row.frame) solution={input,row:hit,milestones:result.milestones};
+        return {frames,escape:{frame:hit.frame,milestones:result.milestones,recording:name}};
       });
       for (const [i,item] of recoveryReport.routes.entries()) {
         item.plan='stall-'+i+'.json';
@@ -203,7 +214,7 @@ export async function explore(config,directory,useTimeline) {
         const fewer = input.filter((_,j) => j !== i);
         const run = await play(fewer, row.frame);
         trials++;
-        if (isDeepStrictEqual(run[key], row) && (key === 'failure' || !run.failure)) {
+        if (isDeepStrictEqual(run[key], row) && (key === 'failure' || (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones)))) {
           input = fewer;
           i = 0;
         } else i++;
@@ -212,7 +223,7 @@ export async function explore(config,directory,useTimeline) {
       // go straight to diagnose, minimize, branch or verify.
       const dir=path(name);
       mkdirSync(dir);
-      const assertions=key==='hit'?[{frame:row.frame,field:goal.field,atLeast:goal.atLeast}]:[];
+      const assertions=key==='hit'?objective.assertions(row,candidate.milestones):[];
       const test=parsePlan({...target,frames:row.frame,input,assertions},out);
       const confirmed=await record(test,dir);
       runs++;
@@ -222,7 +233,7 @@ export async function explore(config,directory,useTimeline) {
       if (key==='failure' ? confirmed.failure?.frame!==row.frame ||
           confirmed.failure.field!==row.violation.field || confirmed.failure.op!==row.violation.reason
         : confirmed.failure) throw Error('Regression plan diverged for '+name);
-      if (!isDeepStrictEqual(replay[key], row) || (key === 'hit' && replay.failure))
+      if (!isDeepStrictEqual(replay[key], row) || (key === 'hit' && (replay.failure || !isDeepStrictEqual(replay.milestones,candidate.milestones))))
         throw Error('Replay diverged for ' + name);
       if (test.project) {
         // This copy is meant for tests/playtests/ in the game repository.
@@ -231,15 +242,36 @@ export async function explore(config,directory,useTimeline) {
         save(name+'/suite-plan.json',{...portable,project:'../..'});
       }
       save(name + '.json', input);
-      return { ...row, recording:name, events: input.length, trials, originalEvents: candidate.input.length };
+      return { ...row, milestones:candidate.milestones, recording:name, events: input.length, trials, originalEvents: candidate.input.length };
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');
+    // Keep the strongest observed prefix even when an action outlasts
+    // a streak. It is evidence of progress, never an overall success.
+    let partial;
+    if (!solution && !bug && closest) {
+      const {row,milestones,streak,route}=closest;
+      const input=script(route).input.filter(e=>e.frame<=row.frame);
+      const assertions=objective.assertions(row,milestones);
+      const next=goal.sequence[milestones.length];
+      if (streak) for (const c of next.all)
+        assertions.push({...c,frame:row.frame-streak+1,through:row.frame});
+      const dir=path('partial');
+      mkdirSync(dir);
+      const confirmed=await record(parsePlan({...target,frames:row.frame,input,assertions},out),dir);
+      runs++;
+      ticks+=row.frame;
+      const replay={};
+      for await (const frame of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,frame);
+      if (confirmed.failure || replay.hit || !isDeepStrictEqual(replay.partial,{row,milestones,streak}))
+        throw Error('Replay diverged for partial goal');
+      partial={recording:'partial',frame:row.frame,milestones,streak,next};
+    }
     const report = { plan, executable:exe, compilation, binary: createHash('sha256').update(readFileSync(exe)).digest('hex'),
-      success, failure, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
+      success, failure, partial, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
-    return { app, compilation, success, failure, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, compilation, success, failure, partial, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };

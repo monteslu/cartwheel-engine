@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
+import { searchGoal } from '../tools/lib/search-goal.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
 
 // Alternating order must not invert the timing ratio. There is no
@@ -49,6 +50,67 @@ const named=search('named',{controls:'catalogue/actions.json',actions:[
 ]},0);
 assert.deepEqual(named.attempts,ok.attempts);
 assert.deepEqual(named.success,ok.success);
+// Only simultaneous matches count. A missed frame breaks the streak and
+// restoring a checkpoint must not carry a sibling's stage completion.
+const high={field:'x',atLeast:1},low={field:'x',atMost:1},ready={field:'ready',differs:0};
+const stage={all:[high,low,ready],frames:2};
+for (const goal of [{sequence:[]},{sequence:[{}]},{sequence:[{all:[]}]},
+  {sequence:[{...stage,frames:0}]},{sequence:[{...stage,frame:2}]},
+  {sequence:[stage],...high},{...high,equals:1},{field:'x',atMost:'3'}])
+  assert.throws(()=>searchGoal(goal,1));
+const objective=searchGoal({sequence:[stage,{all:[high]}]},2);
+const before={};
+const step=(r,frame,x=1,ready=1)=>objective.observe(r,{frame,state:{x,ready}});
+step(before,1);
+step(before,2);
+const branch={...before};
+step(branch,3);
+assert.deepEqual(branch.milestones,[3]);
+assert(!branch.hit);
+step(branch,4);
+assert.deepEqual(branch.milestones,[3,4]);
+step(before,3,1,0);
+step(before,4,2);
+step(before,5);
+step(before,6);
+assert.deepEqual(before.milestones,[6]);
+const landing={rewards:{},...JSON.parse(readFileSync('tests/explore/landing.json'))};
+const landed=search('landing',landing,0);
+assert.deepEqual(landed.success.milestones,[90,121]);
+const landingPlan=JSON.parse(readFileSync(out+'/landing/replay/plan.json'));
+assert.deepEqual(landingPlan.assertions,[
+  ...landing.goal.sequence[0].all.map(c=>({...c,frame:90,through:90})),
+  ...landing.goal.sequence[1].all.map(c=>({...c,frame:114,through:121}))
+]);
+run(0,'tools/cw.mjs','replay',out+'/landing/replay');
+landingPlan.assertions[2].frame--;
+writeFileSync(out+'/early-land.json',JSON.stringify(landingPlan));
+const early=JSON.parse(run(1,'tools/cw.mjs','run',out+'/early-land.json','--out',out+'/early-land').stdout);
+assert.equal(early.failure.frame,113);
+assert.equal(early.failure.field,'player.floor');
+if (process.platform==='linux') {
+  const fast=search('landing-fast',landing,0,'--timeline');
+  assert.deepEqual(fast.attempts,landed.attempts);
+  assert.deepEqual(fast.success,landed.success);
+}
+// The jump leaves the floor for 24 frames. A 50-frame requirement
+// must preserve that evidence even after the player returns to ground.
+const airborne={...landing.goal.sequence[0],frames:50};
+const partialPlan={...landing,budget:5,goal:{sequence:[airborne]}};
+const partial=search('airborne',partialPlan,1);
+assert(!partial.success);
+assert.deepEqual(partial.partial,{recording:'partial',frame:113,milestones:[],streak:24,next:airborne});
+assert.equal(partial.attempts.at(-1).streak,0);
+run(0,'tools/cw.mjs','replay',out+'/airborne/partial');
+if (process.platform==='linux') {
+  const fast=search('airborne-fast',partialPlan,1,'--timeline');
+  assert.deepEqual(fast.partial,partial.partial);
+  const long={...landing.goal.sequence[1],frames:50};
+  const incomplete=search('short-landing',{...partialPlan,goal:{sequence:[landing.goal.sequence[0],long]}},1,'--timeline');
+  assert.deepEqual(incomplete.partial,{recording:'partial',frame:139,milestones:[90],streak:26,next:long});
+  const plan=JSON.parse(readFileSync(out+'/short-landing/partial/plan.json'));
+  assert.deepEqual(plan.assertions.map(a=>[a.frame,a.through]),[[90,90],[90,90],[114,139],[114,139]]);
+}
 const blocked = search('forbidden', { avoid: plan.goal }, 1);
 assert.equal(blocked.failure.frame, ok.success.frame);
 assert.equal(blocked.success, undefined);
@@ -143,6 +205,16 @@ assert.equal(forbidden.failure.frame,40);
 assert.equal(forbidden.recovery.summary.recovered,0);
 assert.equal(forbidden.failure.violation.reason,'below');
 if (process.platform==='linux') {
+  const ordered=search('escape-ordered',{...escape,goal:{sequence:[
+    {all:[{field:'player.jumps',equals:0}]},
+    {all:[{field:'player.jumps',atLeast:1}],frames:3}
+  ]}},0,'--timeline');
+  assert.equal(ordered.recovery.summary.recovered,2);
+  for (const route of ordered.recovery.routes) {
+    assert.deepEqual(route.escape.milestones,[10,42]);
+    const witness=JSON.parse(readFileSync(out+'/escape-ordered/'+route.escape.recording+'/plan.json'));
+    assert.deepEqual(witness.assertions.map(a=>[a.frame,a.through]),[[10,10],[40,42]]);
+  }
   const fast=search('escape-fast',escape,0,'--timeline');
   for (const key of ['success','recovery','coverage','attempts'])
     assert.deepEqual(fast[key],recovered[key]);
