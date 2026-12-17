@@ -62,6 +62,7 @@ static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
 static const char *filter_edit;
+static float camera_drift;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
 static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
@@ -288,6 +289,12 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(node("Room/Sun"), "shadow_distance", cw_val_float(30));
     }
     filter_edit = cw_test_env("GI_FILTER_EDIT");
+    e = cw_test_env("GI_CAMERA_DRIFT");
+    if (e) camera_drift = (float)atof(e);
+    e = cw_test_env("GI_DEPTH_SNAP");
+    if (e) cw_node_set(node("Room/Sun"), "cascade_depth_snap", cw_val_float((float)atof(e)));
+    e = cw_test_env("GI_CASCADE_SNAP");
+    if (e) cw_node_set(node("Room/Sun"), "cascade_snap", cw_val_int(atoi(e)));
     e = cw_test_env("GI_SUN_SLOPE");
     if (e) cw_node_set(node("Room/Sun"), "shadow_light_slope", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SUN_RADIUS");
@@ -391,10 +398,13 @@ static void fixed_update(void *u, double dt) {
     }
     if (local_mode == 4 || local_mode == 5) cw_light_probe_grid_rebake(grid);
   }
+  if (camera_drift) cw_node3d_set_position(node("Room/Camera"), (t3_vec3){ camera_drift * (float)tick, 1.9f, 8.2f });
   if (filter_edit) {
+    if (!strcmp(filter_edit, "distant")) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 24 + (float)tick * 0.1f, 0.7f, 4.3f });
     /* Freeze the casters, then change only a sampling property at tick 10. */
     if (tick == 10) {
       cw_node sun = node("Room/Sun");
+      if (!strcmp(filter_edit, "caster")) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 0, 0.7f, 4.3f });
       if (!strcmp(filter_edit, "radius")) cw_node_set(sun, "shadow_radius", cw_val_float(4));
       if (!strcmp(filter_edit, "slope")) cw_node_set(sun, "shadow_light_slope", cw_val_float(0.05f));
       if (!strcmp(filter_edit, "normal")) cw_node_set(sun, "shadow_normal_bias", cw_val_float(0.1f));

@@ -52,8 +52,10 @@
  * shadow and shadow_cascades 1-4 is three.js r187's CSMShadowNode: the view
  * from the camera's near to shadow_distance (r187's maxFar) split by r187's
  * practical split, each cascade an orthographic map of shadow_size fitted
- * around its slice with r187's width and texel snapping (no shimmer as the
- * camera moves), the four in one depth atlas, picked per fragment by depth
+ * around its slice with r187's width and texel snapping by default.
+ * cascade_snap (1..8 texels) stabilizes the fit in all three axes and
+ * caches the full square per cascade. cascade_depth_snap sets a minimum
+ * depth step in world units. All four share one atlas, selected by depth
  * and cross-faded (cascade_fade, r187's fade). The sun leaves three.c's
  * list and the "csm" shading part draws it, with r187's PCF on its
  * cascade. A cascade is redrawn only when its matrix or a shadow caster

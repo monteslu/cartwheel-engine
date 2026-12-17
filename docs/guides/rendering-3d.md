@@ -458,6 +458,37 @@ The view from the camera's near to `shadow_distance` (r187's `maxFar`; 0 is the 
 
 `samples/street_sun` is the night street by day: the sun alone, four cascades reaching 250 m down the street. Its `csm-parity` gate checks, on GL and on WebGPU, that the cascades put shadows where one big shadow map over the same ground puts them; `csm-cull` and `csm-clear` check that the culled casters and the single clear leave the picture as it was.
 
+### Stabilize cascades during camera motion
+
+Try `cascade_snap = 4` on a DirectionalLight3D with `shadow_cascades` enabled. Small movements of the camera can then reuse the shadow maps while the scene stays still. The default of 0 keeps the original fit. Values from 1 to 8 specify the grid spacing in shadow texels. The engine snaps the shadow camera along all three light-space axes and holds its orientation to the light. It reserves half a grid cell at either edge so snapping the centre still covers the slice.
+
+For a long camera pan, try `cascade_depth_snap = 4` to set a minimum step of four world units along the light ray. Zero follows the texel spacing. The depth step only applies when `cascade_snap` is enabled and leaves enough room before the far plane. Use a smaller step when a large change to the light’s depth range causes a visible transition.
+
+Each stabilized map keeps its own record of casters. A rigid mesh entering or leaving the map changes that record. A distant mesh moving entirely outside the map leaves it alone. Skinned, instanced, batched and morphing meshes count toward all maps. This mode checks bounds every update and draws the full shadow square when it changes, so it can cost more during rapid motion. The ordinary fit can cull to a tighter receiver box.
+
+Compare the change in `cw.csm.total_rendered` during the same camera path with and without stabilization. This counts all cascades drawn across views since startup. For a single update read `cw.csm.rendered`. On the 32-frame `gi_room` drift in `tests/csm-stable.mjs`, three 2048² cascades redrew 93 times with the ordinary fit and 7 times on a four-texel grid. The final stabilized image matched a fresh draw of the same grid on both OpenGL and WebGPU.
+
+### Estimate virtual shadow page costs
+
+For a game with frequent cascade redraws, the offline tool estimates how many texels a tiled depth cache would have to refresh. The engine still draws whole cascades. The experiment follows the idea of [caching virtual shadow pages between frames](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine). It covers the full cascade square, including invisible receivers, and keeps only the previous frame’s pages. It does not model GPU time, draw submission overhead or shader cost.
+
+For a native run with one view, one stabilized sun and `CW_FRAMES` set, use `CW_CSM_PAGES=1`, `CW_STATE_TRACE=shadow.jsonl` and `CW_TRACE_FIELDS="cw.csm.grid cw.csm.rendered cw.gpu.errors cw.three.missing"`. Run `node tools/shadow-pages.mjs shadow.jsonl`. For the reference paths, build `gi_room` and `street_sun`, run `node tests/csm-pages.mjs --gpu gl` and repeat with `--gpu webgpu`. Analyse the traces with `node tools/shadow-pages.mjs out/gate/pages-*.jsonl`.
+
+The report compares 64, 128 and 256 texel pages with a two-texel border on each side. A page is reused only when it still overlaps the map and the caster set, light direction, depth range and resolution are unchanged. The strict estimate discards pages when the shadow camera moves along the light ray. The optimistic estimate assumes their depths can be transformed without clipping or precision loss. `peakBytes32` counts four bytes per padded texel, excluding metadata.
+
+The table shows 128-texel pages over 63 active updates per path on a Radeon RX 7600. OpenGL and WebGPU produced the same counts. Both percentages compare estimated page writes with measured full-map texels refreshed on that row. Lower is better.
+
+| Path | Cascade redraws | Strict | Optimistic |
+|---|---:|---:|---:|
+| Indoor drift | 7 | 120% | 103% |
+| Distant moving caster | 96 | 120% | 120% |
+| Indoor pan | 137 | 94% | 6% |
+| Indoor pan, four-unit depth step | 118 | 10% | 7% |
+| Street fly-through | 219 | 84% | 2% |
+| Street fly-through, four-unit depth step | 210 | 41% | 3% |
+
+A stable depth range made page reuse much more promising during pans. The four-cascade street needed a projected peak of 76.84 MiB for padded pages against 64 MiB for a 4096² depth atlas at four bytes per texel. For slow motion or frequently changing casters, the existing whole-map cache already avoided work with less bookkeeping. Before adopting paging, measure a depth-driven subset of visible pages, the cost of rendering borders and the effect of invalidating only pages touched by moving casters.
+
 ### Real fixtures: IES profiles
 
 A real lamp does not throw a clean cone. Its reflector and glass give it rings, hot spots and a cut-off, and manufacturers publish that shape as an IES photometric file (`.ies`, the LM-63 text format). `ies_profile` on a `SpotLight3D` or an `OmniLight3D` gives the light that shape, as three.js r187's IESSpotLight does:

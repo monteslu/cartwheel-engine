@@ -300,6 +300,10 @@ static void fixed_update(void *u, double dt) {
     parity = pa ? atoi(pa) : 0;
     build(t);
     /* street_sun's control: one shadow map around the sun instead of cascades */
+    const char *depth_snap = getenv("NS_DEPTH_SNAP");
+    if (NS_DAY && depth_snap) cw_node_set(cw_node_get(cw_tree_root(t), "Street/Sun"), "cascade_depth_snap", cw_val_float((float)atof(depth_snap)));
+    const char *snap = getenv("NS_CASCADE_SNAP");
+    if (NS_DAY && snap) cw_node_set(cw_node_get(cw_tree_root(t), "Street/Sun"), "cascade_snap", cw_val_int(atoi(snap)));
     const char *nc = getenv("NS_NO_CASCADES");
     const char *na = getenv("NS_NO_ATLAS"); /* shadowed lights back on three.c's own maps */
     if (na && *na == '1') cw_node_set(cw_node_get(cw_tree_root(t), "Street/Lighting"), "shadow_atlas", cw_val_bool(false));

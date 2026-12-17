@@ -4,6 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Stabilize sun cascades](docs/guides/rendering-3d.md#stabilize-cascades-during-camera-motion) with `cascade_snap` and `cascade_depth_snap`. A rigid caster outside one stabilized map can move without invalidating that map. Track cumulative redraws with `cw.csm.total_rendered`.
+- [Estimate virtual shadow page costs](docs/guides/rendering-3d.md#estimate-virtual-shadow-page-costs) from native camera traces. Includes a reproducible comparison of six camera and caster paths on OpenGL and WebGPU.
+
 ## v0.171.0 (2026-12-17)
 
 - [Screen-space contact shadows](docs/guides/rendering-3d.md#screen-space-contact-shadows) trace short rays toward a selected directional light on OpenGL and WebGPU. Set `contact_light` on PostProcess to enable the pass. It clips rays to each split-screen view.

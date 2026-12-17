@@ -48,6 +48,8 @@ struct cw__csm {
   uint64_t key[4], ckey[4]; /* each cascade's matrix key and the casters' key it was drawn with */
   bool valid[4], ckey_ok[4]; /* (ckey_ok: the casters were keyed the frame it was drawn) */
   int rendered;
+  uint64_t grid_key[4]; /* rotation, resolution, projection and casters, excluding translation */
+  uint32_t grid_epoch[4];
   /* the shadow casters' key, once a frame (split screen fits the cascades once a
    * view; the casters are the same for every view) */
   uint64_t casters, casters_frame;
@@ -55,6 +57,10 @@ struct cw__csm {
 };
 
 static void cmd_csm_test(int argc, const char **argv, cw_reply *r);
+/* Per cascade: grid origin in texels, size, generation, light-space depth,
+ * redraw. Optional diagnostics for the offline virtual page study. */
+static float grid_dbg[4 * 6];
+static uint32_t total_rendered_dbg; /* all sun cascades rendered since process start */
 static int32_t rendered_dbg; /* cascades redrawn in the last fit, including zero on cache hits */
 static int32_t culled_dbg; /* the last frame's cascades drawn with their casters culled to the read box */
 static int32_t caster_draws_dbg; /* and the draws of their casters */
@@ -74,6 +80,8 @@ cw__csm *cw__csm_new(void) {
   static bool cmd;
   if (!cmd) {
     cmd = true;
+    cw_debug_f32_array("cw.csm.grid", grid_dbg, 24);
+    cw_debug_u32("cw.csm.total_rendered", &total_rendered_dbg);
     cw_debug_i32("cw.csm.rendered", &rendered_dbg);
     cw_debug_i32("cw.csm.box_culled", &culled_dbg);
     cw_debug_i32("cw.csm.caster_draws", &caster_draws_dbg);
@@ -282,36 +290,66 @@ static bool key_floats(void) {
   if (v < 0) { const char *e = getenv("CW_TEST_CSM_KEY_FLOATS"); v = e && atoi(e); }
   return v;
 }
+static bool casts(const t3_object *o) {
+  return (o->type == T3_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SKINNED_MESH || o->type == T3_BATCHED_MESH) && o->cast_shadow;
+}
+static uint64_t caster_key(const t3_object *o, uint64_t h) {
+  const t3_mesh *m = (const t3_mesh *)o;
+  h = mix64(h, (uint64_t)(uintptr_t)o);
+  if (o->type == T3_BATCHED_MESH) h = mix64(h, cw__batched_key((const t3_batched_mesh *)o));
+  if (key_floats())
+    for (int i = 0; i < 16; i++) h = mixf(h, o->matrix_world.e[i]);
+  else
+    h = mix64(h, o->_world_version);
+  const t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry; /* (the geometry the maps draw) */
+  if (g) h = mix64(mix64(h, (uint64_t)(uintptr_t)g), g->version);
+  for (int i = 0; i < m->material_count; i++)
+    if (m->materials[i]) h = mix64(h, m->materials[i]->version);
+  if (o->type == T3_INSTANCED_MESH) {
+    const t3_instanced_mesh *im = (const t3_instanced_mesh *)o;
+    h = mix64(mix64(h, (uint64_t)im->count), im->instance_matrix ? im->instance_matrix->version : 0);
+  }
+  if (o->type == T3_SKINNED_MESH) {
+    const t3_skinned_mesh *sm = (const t3_skinned_mesh *)o;
+    if (sm->skeleton)
+      for (int b = 0; b < sm->skeleton->bone_count; b++) {
+        if (key_floats())
+          for (int i = 0; i < 16; i++) h = mixf(h, sm->skeleton->bones[b]->matrix_world.e[i]);
+        else
+          h = mix64(mix64(h, (uint64_t)(uintptr_t)sm->skeleton->bones[b]), sm->skeleton->bones[b]->_world_version);
+      }
+  }
+  for (int i = 0; i < m->morph_influence_count; i++) h = mixf(h, m->morph_influences[i]);
+  return h;
+}
+
+/* Stabilized cascades keep a separate key for each shadow camera. Walk the
+ * casters once, hashing rigid meshes only into maps their bounds touch.
+ * Leaving a map changes its key just as entering does. Without a reliable
+ * rigid sphere (e.g. skin, morph or instance) invalidate conservatively. */
+static void map_keys(const t3_object *o, const t3_frustum *maps, uint64_t *keys, int n) {
+  if (!o->visible) return;
+  if (casts(o)) {
+    const t3_mesh *m = (const t3_mesh *)o;
+    t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry;
+    bool bounded = o->type == T3_MESH && o->frustum_culled && !m->morph_influence_count && g && g->attributes[T3_ATTR_POSITION];
+    t3_sphere sphere = { 0 };
+    if (bounded) {
+      if (!g->has_bounding_sphere) t3_geometry_compute_bounding_sphere(g);
+      sphere.center = t3_vec3_apply_mat4(g->bounding_sphere.center, &o->matrix_world);
+      sphere.radius = g->bounding_sphere.radius * t3_mat4_max_scale_on_axis(&o->matrix_world);
+      bounded = g->has_bounding_sphere && sphere.radius >= 0;
+    }
+    uint64_t key = caster_key(o, 1469598103934665603ull);
+    for (int i = 0; i < n; i++)
+      if (!bounded || t3_frustum_intersects_sphere(&maps[i], sphere)) keys[i] = mix64(keys[i], key);
+  }
+  for (int i = 0; i < o->child_count; i++) map_keys(o->children[i], maps, keys, n);
+}
+
 static uint64_t casters_key(const t3_object *o, uint64_t h) {
   if (!o->visible) return h;
-  if ((o->type == T3_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_SKINNED_MESH || o->type == T3_BATCHED_MESH) && o->cast_shadow) {
-    const t3_mesh *m = (const t3_mesh *)o;
-    h = mix64(h, (uint64_t)(uintptr_t)o);
-    if (o->type == T3_BATCHED_MESH) h = mix64(h, cw__batched_key((const t3_batched_mesh *)o));
-    if (key_floats())
-      for (int i = 0; i < 16; i++) h = mixf(h, o->matrix_world.e[i]);
-    else
-      h = mix64(h, o->_world_version);
-    const t3_geometry *g = m->shadow_geometry ? m->shadow_geometry : m->geometry; /* (the geometry the maps draw) */
-    if (g) h = mix64(mix64(h, (uint64_t)(uintptr_t)g), g->version);
-    for (int i = 0; i < m->material_count; i++)
-      if (m->materials[i]) h = mix64(h, m->materials[i]->version);
-    if (o->type == T3_INSTANCED_MESH) {
-      const t3_instanced_mesh *im = (const t3_instanced_mesh *)o;
-      h = mix64(mix64(h, (uint64_t)im->count), im->instance_matrix ? im->instance_matrix->version : 0);
-    }
-    if (o->type == T3_SKINNED_MESH) {
-      const t3_skinned_mesh *sm = (const t3_skinned_mesh *)o;
-      if (sm->skeleton)
-        for (int b = 0; b < sm->skeleton->bone_count; b++) {
-          if (key_floats())
-            for (int i = 0; i < 16; i++) h = mixf(h, sm->skeleton->bones[b]->matrix_world.e[i]);
-          else
-            h = mix64(mix64(h, (uint64_t)(uintptr_t)sm->skeleton->bones[b]), sm->skeleton->bones[b]->_world_version);
-        }
-    }
-    for (int i = 0; i < m->morph_influence_count; i++) h = mixf(h, m->morph_influences[i]);
-  }
+  if (casts(o)) h = caster_key(o, h);
   for (int i = 0; i < o->child_count; i++) h = casters_key(o->children[i], h);
   return h;
 }
@@ -427,8 +465,29 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   float vcull[4][16];
   int nv = 0;
   bool views = views_on();
+  bool force = cfg->snap && test_flag("CW_TEST_CSM_FORCE_REDRAW");
+  bool trace_grid = cfg->snap && test_flag("CW_CSM_PAGES");
+  memset(grid_dbg, 0, sizeof grid_dbg);
+  t3_frustum maps[4];
+  uint64_t keys[4] = { 0 };
   for (int round = 0; round < 2; round++) {
   if (round == 1) {
+    if (cfg->snap && !force) {
+      map_keys(&ctx->scene3d->base, maps, keys, n);
+      caster_walks_dbg++;
+      for (int i = 0; i < n; i++)
+        if (!redraw[i] && (!c->ckey_ok[i] || c->ckey[i] != keys[i])) redraw[i] = true, redraws++;
+    }
+    if (trace_grid) {
+      for (int i = 0; i < n; i++) {
+        uint64_t g = mixf(mixf(mixf(keys[i], snear), sfar), c->texel[i]);
+        for (int k = 0; k < 3; k++) g = mixf(g, orient.e[8 + k]);
+        if (!c->valid[i] || c->grid_key[i] != g) c->grid_epoch[i]++;
+        c->grid_key[i] = g;
+        grid_dbg[i * 6 + 3] = (float)c->grid_epoch[i];
+        grid_dbg[i * 6 + 5] = (float)redraw[i];
+      }
+    }
     if (!redraws) break;
 #if CW_WGPU
     clear_all = webgpu && redraws == n && !test_rect_clear();
@@ -445,6 +504,9 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       float lin = fr[i].f[0].z / (fmax - near);
       width += 0.25f * lin * lin * (fmax - near);
     }
+    /* Leave half a grid cell on both sides for rounding the centre. This
+     * keeps the slice inside the map even at the coarsest setting. */
+    if (cfg->snap) width *= (float)size / (float)(size - cfg->snap);
     float half = width / 2, texel = width / (float)size;
     c->texel[i] = texel;
     c->fitted = true;
@@ -456,8 +518,18 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       for (int q = 0; q < 3; q++) mn[q] = CW_MIN(mn[q], a[q]), mx[q] = CW_MAX(mx[q], a[q]);
     }
     t3_vec3 ctr = { (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, mx[2] + LIGHT_MARGIN };
-    ctr.x = floorf(ctr.x / texel) * texel;
-    ctr.y = floorf(ctr.y / texel) * texel;
+    if (cfg->snap) {
+      float cell = texel * (float)cfg->snap;
+      ctr.x = floorf(ctr.x / cell + 0.5f) * cell;
+      ctr.y = floorf(ctr.y / cell + 0.5f) * cell;
+      /* Move back only if the far plane still covers the slice. */
+      float dz = CW_MAX(cell, cfg->depth_snap);
+      float z = ceilf(ctr.z / dz) * dz;
+      if (z - mn[2] + fabsf(nbias) + texel < sfar) ctr.z = z;
+    } else {
+      ctr.x = floorf(ctr.x / texel) * texel;
+      ctr.y = floorf(ctr.y / texel) * texel;
+    }
     t3_vec3 lctr = ctr; /* (in light space: the cascade camera's view is light space less this) */
     (void)lctr;
     ctr = t3_vec3_apply_mat4(ctr, &orient);
@@ -468,7 +540,10 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     t3_camera_update_projection_matrix(oc);
     oc->base.position = ctr;
     oc->base.up = (t3_vec3){ 0, 1, 0 };
-    t3_object_look_at(oc, ctr.x + ldir.x, ctr.y + ldir.y, ctr.z + ldir.z);
+    /* Reuse the light basis so rounding a distant eye + direction never
+     * rotates the map when a grid boundary is crossed. */
+    if (cfg->snap) t3_object_set_quaternion(oc, t3_quat_from_rotation_matrix(&orient));
+    else t3_object_look_at(oc, ctr.x + ldir.x, ctr.y + ldir.y, ctr.z + ldir.z);
     t3_object_update_matrix_world(oc, false);
     /* LightShadow.updateMatrices: bias * projection * view; then the quarter
      * (before the y flip) and r187's per-cascade bias, bias * (i + 1) */
@@ -486,8 +561,24 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
      * range even when the camera, light and objects all stay still. */
     key = mixf(key, nbias);
     key = mixf(key, ls ? ls->radius : 1);
+    key = mix64(key, (uint64_t)cfg->snap);
     if (round == 0) {
-      bool same = c->valid[i] && c->key[i] == key;
+      bool same = !force && c->valid[i] && c->key[i] == key;
+      if (cfg->snap) {
+        t3_mat4 vp;
+        t3_mat4_multiply(&vp, &oc->projection_matrix, &oc->matrix_world_inverse);
+        t3_frustum_from_matrix(&maps[i], &vp);
+        if (trace_grid) {
+          float *g = grid_dbg + i * 6;
+          g[0] = roundf(lctr.x / texel) - (float)size * 0.5f;
+          g[1] = roundf(lctr.y / texel) - (float)size * 0.5f;
+          g[2] = (float)size;
+          g[4] = lctr.z;
+        }
+        redraw[i] = !same;
+        redraws += redraw[i];
+        continue;
+      }
       if (same && !ck_now) {
         c->casters = cw_test_env("CW_TEST_CSM_KEY_STALE") ? 1 : casters_key(&ctx->scene3d->base, 1469598103934665603ull);
         c->casters_frame = ctx->frame + 1;
@@ -529,7 +620,9 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
      * through the cascade's own camera as before; a caster wholly outside the box can put no shadow where the
      * cascade is read (its shadow falls along the light, at the same light-space x and y). */
     float *cull = vcull[nv];
-    if (!test_cull_square()) {
+    /* With a stabilized fit the camera may rotate inside the same cell.
+     * Cache the entire square so newly exposed receivers see their casters. */
+    if (!cfg->snap && !test_cull_square()) {
       float r0 = c->ranges[2 * i], r1 = c->ranges[2 * i + 1];
       float l0 = r0, l1 = r1;
       if (c->fade) {
@@ -571,9 +664,10 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
       draws += t3_renderer_info(ctx->renderer)->calls - calls0;
     }
     c->key[i] = key;
-    /* (a cascade drawn while its matrix moved has no casters' key of its own: the first frame it holds still keys
-     * them and draws it once more) */
-    c->ckey[i] = c->casters, c->ckey_ok[i] = ck_now;
+    /* The ordinary fit walks casters only when at least one matrix held
+     * still. Stabilized maps have individual keys on every update. */
+    c->ckey[i] = cfg->snap ? keys[i] : c->casters;
+    c->ckey_ok[i] = cfg->snap ? !force : ck_now;
     /* (not kept from the renderer's first frame: three.c's GL depth pass filled no
      * camera for casters drawn before its first scene render, so the map was
      * empty; the next frame draws it again) */
@@ -586,6 +680,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     cw__render_shadow_depth_views(ctx->renderer, ctx->scene3d, vcam, vet, nv);
     draws += t3_renderer_info(ctx->renderer)->calls - calls0;
   }
+  total_rendered_dbg += (uint32_t)c->rendered;
   rendered_dbg = c->rendered;
   if (c->rendered) culled_dbg = boxes, caster_draws_dbg = (int32_t)draws;
   if (!webgpu) {

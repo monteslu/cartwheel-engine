@@ -5293,6 +5293,17 @@
     "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity and light slope reuse them. A plate lifted along the sun ray must soften its shadow according to light size."
   },
   {
+    "name": "csm-stable",
+    "script": "tests/csm-stable.mjs",
+    "note": "Check stabilized sun cascades against forced redraws during slow and fast camera motion, with nearby and distant moving casters."
+  },
+  {
+    "name": "shadow-pages",
+    "script": "tests/shadow-pages.mjs",
+    "webgpu": false,
+    "note": "Offline page accounting across negative grid origins, depth shifts, caster changes and invalid trace rows."
+  },
+  {
     "name": "csm-key",
     "script": "tests/csm-key.mjs",
     "note": "the sun's cascades keyed by their matrix and, only when that held still, by their casters' world-matrix recompute counts (src/render/lighting_csm.c): gi_room with three cascades natively over 90 frames draws the picture the float-by-float key draws, byte for byte, and walks the casters for the still cascades (cw.csm.caster_walks > 0). Control: a casters' key that never changes (CW_TEST_CSM_KEY_STALE=1) freezes the spinner's shadow and must differ"
