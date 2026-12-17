@@ -45,7 +45,9 @@ The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
 [Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
 with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a
-replayable plan and the first frame each observed field changed.
+replayable plan and the first frame each observed field changed. Compare
+`history.failed.atEdit` with `history.edited.atEdit` to see which widget
+received a click, even when the assertion failed much later.
 Use `--by-control` to isolate the relevant key, button or axis when several inputs change together.
 After editing the game, [retest the failed recording](docs/guides/playtesting.md#retest-a-repair)
 with `./cw retest FAILED_RUN`. It checks the entire plan and repeats a passing run to confirm the result.

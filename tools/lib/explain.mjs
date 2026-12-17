@@ -48,11 +48,31 @@ async function differences(a,b,through) {
   throw Error('Incomplete failure trace');
 }
 
-function context(dir,first,last) {
-  const {events,evicted}=read(join(dir,'events.json'));
-  // Input events use the engine's zero-based frame counter.
-  const nearby=events.filter(e=>e.frame>=first-1 && e.frame<last);
-  return {events:nearby.slice(-24),omitted:Math.max(0,nearby.length-24),evicted};
+// "why recent 64" can drop events before the 256-entry engine ring overflows.
+// IDs start at zero. The oldest saved frame may itself be incomplete.
+function missingStart({events},frame) {
+  return events[0]?.id>0 && events[0].frame>=frame-1;
+}
+
+async function history(run,dir,first,last) {
+  async function through(frame) {
+    const tmp=mkdtempSync(join(dir,'history-'));
+    try {
+      const r=await record(trimPlan(run.plan,frame),tmp,{reference:run,prefix:frame});
+      check(r.comparison.match,'History replay diverged','DIVERGED',{comparison:r.comparison});
+      return read(join(tmp,'events.json'));
+    } finally { rmSync(tmp,{recursive:true,force:true}); }
+  }
+  const saved=read(join(run.dir,'events.json'));
+  // Stopping at the failure only helps if later events displaced earlier ones.
+  const tail=saved.events.at(-1)?.frame>=last;
+  const recent=tail && missingStart(saved,first) ? await through(last) : saved;
+  const nearby=recent.events.filter(e=>e.frame>=first-1 && e.frame<last);
+  const start=first<last && missingStart(recent,first) ? await through(first) : recent;
+  return {events:nearby.slice(-24),omitted:Math.max(0,nearby.length-24),evicted:recent.evicted,
+    incomplete:missingStart(recent,first),
+    atEdit:{frame:first,events:start.events.filter(e=>e.frame===first-1),
+      recovered:start!==saved,possiblyTruncated:missingStart(start,first)}};
 }
 
 async function reduce(edits,budget,test) {
@@ -149,21 +169,13 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   const {firstDifference,onsets,observation}=await differences(failed.trace,edited.trace,failure.frame);
   check(firstDifference && firstDifference.frame>=edits[0].frame,
     'State changes do not follow the edited inputs','DIVERGED',{firstDifference});
-  async function history(run) {
-    const recent=context(run.dir,edits[0].frame,failure.frame);
-    if(!recent.evicted || failure.frame===p.frames) return recent;
-    // A long tail can evict the decision. Stop at the failure to recover it.
-    const tmp=mkdtempSync(join(dir,'history-'));
-    try {
-      const r=await record(trimPlan(run.plan,failure.frame),tmp,{reference:run,prefix:failure.frame});
-      check(r.comparison.match,'History replay diverged','DIVERGED',{comparison:r.comparison});
-      return context(tmp,edits[0].frame,failure.frame);
-    } finally { rmSync(tmp,{recursive:true,force:true}); }
-  }
   const result={version:1,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
     initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
     interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
-    onsets,observation,history:{failed:await history(failed),edited:await history(edited)}};
+    onsets,observation,history:{
+      failed:await history(failed,dir,edits[0].frame,failure.frame),
+      edited:await history(edited,dir,edits[0].frame,failure.frame)
+    }};
   const report=join(dir,'explanation.json');
   writeFileSync(report,JSON.stringify(result,null,2)+'\n');
   return {...result,report,onsets:onsets.slice(0,16),edits:result.edits.slice(0,16),interventions:result.interventions?.slice(0,16),controls:controls.slice(0,16)};

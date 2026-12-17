@@ -355,9 +355,20 @@ The command replays the resulting plan again to confirm its state trace.
 - `onsets` gives the first observed difference per field up to the original
   failure. These observations depend on the fields you record. They cannot
   establish which line of game code caused a bug.
-- `history` includes up to 24 recent events per run, with counts for omitted
-  or evicted events. The command retries at the failure frame when a long
-  recording has evicted earlier events.
+- Compare `history.failed.atEdit` and `history.edited.atEdit` for events
+  on the first retained input edit. For example, a change to `mouse.x` on
+  frame 3 can move focus from a checkbox to a button. Look for the widget
+  path in the `subject` of the `ui` event. The replay frame is one-based,
+  so the raw event has `frame: 2`.
+- Each side also lists up to 24 recent events between that edit and the
+  failure. `omitted` counts additional matching events in the 64-event
+  snapshot. `evicted` counts events overwritten in the engine ring.
+  `incomplete` flags a snapshot that may lack the start of this interval.
+- When needed, the command replays through the failure or first edit and
+  checks the recorded state prefix. `atEdit.recovered` marks events taken
+  from such a replay. If `atEdit.possiblyTruncated` is true, even that
+  snapshot may begin partway through the frame. An absent event in a
+  partial snapshot cannot rule out a handler.
 
 When several controls change together, ask which ones matter.
 

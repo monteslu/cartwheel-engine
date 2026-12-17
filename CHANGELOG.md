@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- `cw explain` preserves events at the first retained input change on both
+  runs. It recovers missing focus and input decisions by replaying a
+  verified prefix, including when later activity fills the 64-event snapshot
+  before anything is evicted from the engine history.
+
 ## v0.161.0 (2026-12-16)
 
 ### Added

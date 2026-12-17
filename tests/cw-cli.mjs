@@ -172,6 +172,8 @@ assert.deepEqual(why.controls,[{without:168,failure:bad.failure}]);
 assert.deepEqual(why.firstDifference.fields,{'player.jumps':[0,1]});
 assert.equal(why.onsets[0].frame,168);
 assert(why.history.edited.events.some(e=>e.detail==='ground jump'));
+assert.equal(why.history.edited.atEdit.recovered,false);
+assert(why.history.edited.atEdit.events.some(e=>e.detail==='ground jump'));
 assert.equal(run(true,'replay',why.dir).comparison.frames,200);
 // Simultaneous inputs on one frame. Only the jump button is needed.
 // The movement axis was held before frame 168 and must stay held.
@@ -197,6 +199,39 @@ const short=run(true,'explain',bad.dir,'--against',noisy.dir,'--by-control','--t
 assert(!short.complete && short.trials===1);
 assert.equal(run(true,'replay',short.dir).comparison.frames,200);
 console.log('ok   isolated a jump within a single multi-device input frame and verified the removal control');
+// More than 64 events can hide the click even with zero ring evictions.
+{
+  function pointer(x,frame=120) {
+    const input=[{frame:3,mouse:{x,y:37,buttons:['left']}},{frame:4,mouse:{x:80,y:37}}];
+    for(let frame=6;frame<=100;frame++)
+      input.push({frame,mouse:{x:180,y:37,buttons:frame%2?[]:['left']}});
+    return save('pointer-'+x+'.json',{version:1,app:'ui_interact',frames:120,input,fields:['pressed'],
+      assertions:[{frame,field:'pressed',equals:1}]});
+  }
+  const hit=run(true,'test',pointer(80)),miss=run(false,'run',pointer(180));
+  const why=run(true,'explain',miss.dir,'--against',hit.dir,'--by-control');
+  assert.equal(why.failure.frame,120);
+  assert.equal(why.firstDifference.frame,4);
+  assert.deepEqual(why.interventions,[{frame:3,control:'mouse.x',from:180,to:80}]);
+  for(const [side,widget] of [['failed','Check'],['edited','Click']]) {
+    const {events,evicted,incomplete,atEdit}=why.history[side];
+    assert.equal(events.length,24);
+    assert.equal(evicted,0);
+    assert(incomplete && atEdit.recovered && !atEdit.possiblyTruncated);
+    assert.equal(atEdit.frame,3);
+    assert.deepEqual(atEdit.events.map(e=>[e.frame,e.kind,e.subject]),
+      ['focus','ui'].map(kind=>[2,kind,'/root/Root/'+widget]));
+  }
+  const earlyHit=run(true,'run',pointer(80,5)),earlyMiss=run(false,'run',pointer(180,5));
+  const early=run(true,'explain',earlyMiss.dir,'--against',earlyHit.dir);
+  for(const side of ['failed','edited']) {
+    const h=early.history[side];
+    assert(!h.incomplete && h.atEdit.recovered);
+    assert.deepEqual(h.atEdit.events,why.history[side].atEdit.events);
+    assert(h.events.some(e=>e.frame===3 && e.kind==='ui'));
+  }
+  console.log('ok   recovered the original and corrected pointer targets before a delayed failure');
+}
 const jumpPlan=JSON.parse(readFileSync(join(good.dir,'plan.json')));
 const mismatch=run(true,'run',save('seed.json',{...jumpPlan,seed:8}));
 assert.equal(run(false,'explain',bad.dir,'--against',mismatch.dir).code,'INCOMPATIBLE_RUNS');
