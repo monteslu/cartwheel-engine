@@ -26,6 +26,9 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/quality.h"
 #include "terrain_internal.h"
+#if CW_WGPU
+#include "../fx/fx_wgpu.h"
+#endif
 #include "../render/view_layers.h"
 #include "../render/pipeline_internal.h"
 
@@ -67,6 +70,11 @@ struct tr_scatter {
   float cell;                     /* cell size, metres: 32 x a power of two (TR_SCATTER_CELL) */
   t3_object *parent;              /* the terrain's group (cw__terrain_parent), NULL out of a scene */
   /* cells being placed on the job pool (one batch at a time; the main thread never waits for it) */
+#if CW_WGPU
+  WGPUComputePipeline gpu_pipeline;
+  WGPUBindGroupLayout gpu_layout;
+  bool gpu_disabled;
+#endif
   cw_job *gen;
   struct gen_job *gen_ctx;
   bool view_used[TR_VIEWS];       /* a later view has GPU copies of some cells (freed when the views draw one at a time) */
@@ -241,6 +249,33 @@ static void orient(float yaw, t3_vec3 n, bool align, float q[4]) {
   q[3] = b[3] * a[3] - b[0] * a[0] - b[1] * a[1] - b[2] * a[2];
 }
 
+static void finish_site(const cw_terrain *t, const tr_scatter *s, float lx, float lz, float fx, float fz,
+                        float height, t3_vec3 nrm, uint32_t h3, float *o) {
+  const cw_scatter_def *d = &s->def;
+  uint32_t h4 = mix32(h3 ^ 0x1B56C4E9u), h5 = mix32(h4 ^ 0x9E3779B9u);
+  float scale = d->scale_min + (d->scale_max - d->scale_min) * unit(h4);
+  float yaw = unit(h5) * CW_TAU;
+  o[0] = lx; /* x, z in the terrain's own frame (posing adds the origin): a moved terrain places nothing again */
+  o[1] = height - d->sink * scale;
+  o[2] = lz;
+  o[3] = scale;
+  orient(yaw, nrm, d->align_to_normal, &o[4]);
+  o[8] = unit(mix32(h5 ^ 0x2545F491u)); /* rank */
+  o[9] = o[10] = o[11] = 1;
+  if (s->icol) {
+    /* (hashes of their own: the placement above is what it was) */
+    uint32_t h6 = mix32(h5 ^ 0x7F4A7C15u), h7 = mix32(h6 ^ 0x94D049BBu);
+    float j = cw_clampf(d->tint_jitter, 0, 1);
+    float b = 1 + j * (unit(h6) - 0.5f) * 1.2f, y = j * (unit(h7) - 0.5f) * 2; /* brightness; + a dry yellow, - a deep green */
+    float col[3] = { b * (1 + 0.45f * y), b * (1 + 0.1f * y), b * (1 - 0.6f * y) };
+    if (d->root_from_terrain) {
+      t3_vec3 a = cw__terrain_albedo_fast(t, fx, fz);
+      col[0] *= a.x * s->tint[0], col[1] *= a.y * s->tint[1], col[2] *= a.z * s->tint[2];
+    }
+    o[9] = col[0], o[10] = col[1], o[11] = col[2];
+  }
+}
+
 static int place(const cw_terrain *t, const tr_scatter *s, int cx, int cz, float *out, int cap) {
   const cw_scatter_def *d = &s->def;
   float sp = t->def.vertex_spacing;
@@ -274,29 +309,7 @@ static int place(const cw_terrain *t, const tr_scatter *s, int cx, int cz, float
       }
       t3_vec3 nrm = cw__terrain_normal_fast(t, fx, fz);
       if (nrm.y < d->min_slope_cos) continue;
-      uint32_t h4 = mix32(h3 ^ 0x1B56C4E9u), h5 = mix32(h4 ^ 0x9E3779B9u);
-      float scale = d->scale_min + (d->scale_max - d->scale_min) * unit(h4);
-      float yaw = unit(h5) * CW_TAU;
-      float *o = &out[INST_F * n++];
-      o[0] = lx; /* x, z in the terrain's own frame (posing adds the origin): a moved terrain places nothing again */
-      o[1] = cw__terrain_height_fast(t, fx, fz) - d->sink * scale;
-      o[2] = lz;
-      o[3] = scale;
-      orient(yaw, nrm, d->align_to_normal, &o[4]);
-      o[8] = unit(mix32(h5 ^ 0x2545F491u)); /* rank */
-      o[9] = o[10] = o[11] = 1;
-      if (s->icol) {
-        /* (hashes of their own: the placement above is what it was) */
-        uint32_t h6 = mix32(h5 ^ 0x7F4A7C15u), h7 = mix32(h6 ^ 0x94D049BBu);
-        float j = cw_clampf(d->tint_jitter, 0, 1);
-        float b = 1 + j * (unit(h6) - 0.5f) * 1.2f, y = j * (unit(h7) - 0.5f) * 2; /* brightness; + a dry yellow, - a deep green */
-        float col[3] = { b * (1 + 0.45f * y), b * (1 + 0.1f * y), b * (1 - 0.6f * y) };
-        if (d->root_from_terrain) {
-          t3_vec3 a = cw__terrain_albedo_fast(t, fx, fz);
-          col[0] *= a.x * s->tint[0], col[1] *= a.y * s->tint[1], col[2] *= a.z * s->tint[2];
-        }
-        o[9] = col[0], o[10] = col[1], o[11] = col[2];
-      }
+      finish_site(t,s,lx,lz,fx,fz,cw__terrain_height_fast(t,fx,fz),nrm,h3,&out[INST_F*n++]);
     }
   return n;
 }
@@ -367,9 +380,15 @@ t3_geometry *cw__scatter_geometry(const cw_terrain *t, int layer, int lod, int p
   return s && lod >= 0 && lod < CW_SCATTER_LODS && part >= 0 && part < CW_SCATTER_PARTS ? s->def.geometry[lod][part] : NULL;
 }
 
+#if CW_WGPU
+static void gpu_drop(tr_scatter *s);
+#endif
 void cw__scatter_free(tr_scatter *s) {
   if (!s) return;
   gen_collect(s, true);
+#if CW_WGPU
+  gpu_drop(s);
+#endif
   for (int i = 0; i < s->cnx * s->cnz; i++) cell_reset(s, &s->cells[i]);
   for (int l = 0; l < CW_SCATTER_LODS; l++)
     for (int p = 0; p < CW_SCATTER_PARTS; p++) {
@@ -508,30 +527,42 @@ void cw_terrain_scatter_invalidate(cw_terrain *t) {
 
 /* ── per frame ──────────────────────────────────────────────────────── */
 
+#if CW_WGPU
+typedef struct sc_site {
+  float x, y, z;
+  uint32_t hash;
+  float nx, ny, nz;
+  uint32_t alive;
+} sc_site;
+#endif
 typedef struct gen_job {
   cw_terrain *t;
   tr_scatter *s;
   sc_cell **list;
   int n;
+#if CW_WGPU
+  cw__wg_readback *rb;
+  const sc_site *sites;
+  uint64_t frame;
+  int candidates;
+#endif
 } gen_job;
 
-/* the batch in flight: adopt it once placed (wait: now) */
-static bool gen_collect(tr_scatter *s, bool wait) {
-  if (wait) pose_join(s);
-  if (!s->gen) return true;
-  if (!wait && !cw_job_done(s->gen)) return false;
-  cw_job_wait(s->gen);
-  s->gen = NULL;
-  for (int i = 0; i < s->gen_ctx->n; i++) {
-    sc_cell *c = s->gen_ctx->list[i];
-    c->generating = false;
-    c->generated = true;
+#if CW_WGPU
+#include "scatter_gpu.inc"
+
+static int expand_sites(gen_job *j, int index, float *tmp) {
+  int n=0;
+  const sc_site *row=j->sites+index*j->candidates;
+  float sp=j->t->def.vertex_spacing;
+  for (int i=0;i<j->candidates;i++) {
+    const sc_site *p=row+i;
+    if (!p->alive) continue;
+    finish_site(j->t,j->s,p->x,p->z,p->x/sp,p->z/sp,p->y,(t3_vec3){p->nx,p->ny,p->nz},p->hash,tmp+INST_F*n++);
   }
-  cw_free(s->gen_ctx->list);
-  cw_free(s->gen_ctx);
-  s->gen_ctx = NULL;
-  return true;
+  return n;
 }
+#endif
 
 static void gen_cells(int begin, int end, int worker, void *u) {
   (void)worker;
@@ -539,7 +570,12 @@ static void gen_cells(int begin, int end, int worker, void *u) {
   float *tmp = cw_alloc(sizeof(float) * INST_F * CELL_MAX, CW_MEM_RENDER);
   for (int i = begin; i < end; i++) {
     sc_cell *c = j->list[i];
-    int n = place(j->t, j->s, c->cx, c->cz, tmp, CELL_MAX);
+    int n;
+#if CW_WGPU
+    if (j->sites) n = expand_sites(j,i,tmp);
+    else
+#endif
+    n = place(j->t, j->s, c->cx, c->cz, tmp, CELL_MAX);
     c->n = n;
     c->inst = n ? cw_alloc(sizeof(float) * INST_F * (size_t)n, CW_MEM_RENDER) : NULL;
     if (n) memcpy(c->inst, tmp, sizeof(float) * INST_F * (size_t)n);
@@ -552,6 +588,55 @@ static void gen_cells(int begin, int end, int worker, void *u) {
     c->ymax = n ? hi : 0;
   }
   cw_free(tmp);
+}
+
+/* Only consume a completed mapping. An edit can discard a pending snapshot
+ * immediately. Once workers read the mapping, join them before freeing it. */
+static bool gen_collect(tr_scatter *s, bool wait) {
+  if (wait) pose_join(s);
+  gen_job *j=s->gen_ctx;
+  if (!j) return true;
+  bool discard=false;
+#if CW_WGPU
+  if (!s->gen && j->rb) {
+    if (wait) discard=true;
+    else {
+      j->sites=cw__wg_readback_latest(j->rb,NULL);
+      if (!j->sites) {
+        if (cw_frame_index()-j->frame<16) return false;
+        s->gpu_disabled=true;
+      }
+      s->gen=cw_job_range(j->n,1,gen_cells,j);
+    }
+  }
+#endif
+  if (!discard) {
+    if (!wait && !cw_job_done(s->gen)) return false;
+    cw_job_wait(s->gen);
+    s->gen=NULL;
+  }
+  for (int i=0;i<j->n;i++) {
+    sc_cell *c=j->list[i];
+    c->generating=false;
+    if (discard) continue;
+    c->generated=true;
+#if CW_WGPU
+    if (j->sites) {
+      j->t->stats.scatter_gpu_cells++;
+      j->t->stats.scatter_gpu_candidates+=j->candidates;
+      j->t->stats.scatter_gpu_kept+=c->n;
+      continue;
+    }
+#endif
+    j->t->stats.scatter_cpu_cells++;
+  }
+#if CW_WGPU
+  if (j->rb) cw__wg_readback_free(j->rb);
+#endif
+  cw_free(j->list);
+  cw_free(j);
+  s->gen_ctx=NULL;
+  return true;
 }
 
 typedef struct pose_job {
@@ -849,19 +934,22 @@ static void scatter_one(cw_terrain *t, tr_scatter *s, t3_vec3 cam, const t3_frus
   /* placement runs on the job pool without the frame waiting for it: a cell is placed a frame or two
    * after it comes into range, where it is still faded to nothing (the last `fade` metres) */
   gen_collect(s, false);
-  if (ng && !s->gen) {
+  if (ng && !s->gen_ctx) {
     if (d->root_from_terrain) {
       /* the terrain's tint, as cw_terrain_albedo_at gives it (read here, on the main thread) */
       t3_material *tm = cw_terrain_material(t);
       if (tm) s->tint[0] = tm->color.r, s->tint[1] = tm->color.g, s->tint[2] = tm->color.b;
     }
-    gen_job *gj = cw_alloc(sizeof *gj, CW_MEM_RENDER);
+    gen_job *gj = cw_calloc(1, sizeof *gj, CW_MEM_RENDER);
     gj->t = t, gj->s = s, gj->n = ng;
     gj->list = cw_alloc(sizeof(sc_cell *) * (size_t)ng, CW_MEM_RENDER);
     memcpy(gj->list, gen, sizeof(sc_cell *) * (size_t)ng);
-    for (int i = 0; i < ng; i++) gen[i]->generating = true;
     s->gen_ctx = gj;
-    s->gen = cw_job_range(ng, 1, gen_cells, gj);
+#if CW_WGPU
+    if (!gpu_start(gj))
+#endif
+      s->gen = cw_job_range(ng, 1, gen_cells, gj);
+    for (int i = 0; i < gj->n; i++) gen[i]->generating = true;
   }
   for (int z = z0; z <= z1; z++)
     for (int x = x0; x <= x1; x++) {

@@ -152,7 +152,7 @@ A scatter layer ([cw_terrain_scatter_add](api:cw_terrain_scatter_add), or a [Ter
 
 - **Cells.** 32 m, doubled while that stays within a quarter of the layer's visible range, so a long-range layer stays a few dozen draws.
 - **Placement.** A pure function of the cell and the layer's seed by integer hashing. A candidate is kept by density, the density map, the control layers it may grow on, holes and slope. The same instances land on every host at any worker count.
-- **Drawing.** Each cell is one InstancedMesh per mesh LOD with its own bounds. Cells are generated, culled and posed on the job pool.
+- **Drawing.** Each cell is one InstancedMesh per mesh LOD with its own bounds. By default the job pool generates and poses the cells. The camera culls whole cells.
 - **LOD and fade.** Instances switch LOD by distance and shrink away over the end of the visible range (`fade_mode = SHRINK`), or cross each band at their own distance (`DITHER`, below).
 - **Quality thinning.** Each instance has a rank, and quality thins a layer by rank, so thinning never reshuffles.
 
@@ -177,6 +177,39 @@ Shadow casting ignores layers, and a one-pass split screen's views keep their ow
 **Shadows from a far LOD.** `cast_shadow` makes LOD 0 cast; `cast_shadow_lods` (`cw_scatter_def.cast_shadow_lods`) lets the next LODs cast too: 2 casts from LODs 0 and 1. A bush whose far level is its outer leaf cards can then switch at 25 m and still cast out to the sun's 40 m of shadow, where before the full bush had to be drawn out to the shadow's range to keep its shadow. In Ember Throne's wood (bushes switching at 25 m instead of 40, LOD 1 casting, LOD 2 kept at 80 m) the frame went from 28.9 to 28.3 ms mean (p95 30.1 to 29.6) on WebGPU and 34.9 to 33.7 (p95 36.9 to 35.7) on GL on a Radeon 780M at 1920 x 1080; the shadows are those of the far level's cards, so a game judges them in its own frames. `lod_distance2` sets where LOD 2 takes over (0: twice `lod_distance`), so a near first switch need not bring the second in early. 0 and 1 draw as before, byte for byte. Gate `scatter-layers`: the built-in TREE's LOD 1 casting puts the far trees' shadows on the field (control `CW_TEST_SCATTER_CAST_LODS=1`).
 
 A TerrainScatter3D property set while the game runs applies at the next tick, or at once when the game reads the terrain through [cw_terrain_of](api:cw_terrain_of). That includes `mesh`: setting it on a live layer (curved grass blades in place of flat cards, a season's trees) loads the new mesh and draws it in the same places. Before v0.85.0 the layer kept the meshes it had loaded and the swap did nothing. `unit_terrain` holds it (`scatter_mesh_swap`); its control brings back the old cache and must see the old mesh still drawn.
+
+### WebGPU placement
+
+Set `gpu_distribution = true` on a TerrainScatter3D child or set
+`cw_scatter_def.gpu_distribution` before adding the layer. This is an
+opt-in visual setting. Existing layers keep their CPU placement by default.
+
+For each new cell WebGPU generates jittered positions from the seed,
+filters them against the density map, painted layer, holes and slope,
+and samples the height and normal of the ground triangle. Adjacent
+workgroups write distinct candidate slots. After an asynchronous readback,
+workers process the surviving sites in cell order, apply orientation and
+tint, and pose the instances for each camera. The draw path still supports
+the same LOD, wind, root colors and shadow settings. Moving within already
+placed cells requires no new readback.
+
+One layer can have one batch in flight, up to 256 cells or 65,536 candidate
+sites (2 MiB of output). Uploads cover a rectangle of ground samples with a
+one-sample border. GL, batches exceeding 2,097,152 ground samples or a
+4 MiB density map, and unavailable compute use the job pool. If readback
+has not arrived after 16 frames the layer falls back to CPU placement.
+Call [cw_terrain_scatter_invalidate](api:cw_terrain_scatter_invalidate)
+after changing the terrain to discard pending placement and rebuild the cells.
+
+Read `scatter_gpu_cells`, `scatter_gpu_candidates`, `scatter_gpu_kept`
+and `scatter_cpu_cells` in [cw_terrain_get_stats](api:cw_terrain_get_stats)
+for cumulative placement counts. The `scatter_instances` count describes
+the current view. GPU floating-point rounding can affect a candidate right
+on a cutoff. Use [cw_terrain_scatter_cell](api:cw_terrain_scatter_cell)
+for deterministic gameplay queries. It always uses CPU placement.
+
+Run the `scatter-gpu` gate to compare the two paths in the same meadow.
+It also checks mask coverage and invalidation while a batch is pending.
 
 ### Grass and foliage
 

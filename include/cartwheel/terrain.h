@@ -348,6 +348,8 @@ typedef struct cw_terrain_stats {
   int nodes_visited;
   int levels[CW_TERRAIN_MAX_LODS]; /* patches per level */
   int scatter_cells, scatter_cells_visible, scatter_instances, scatter_draws;
+  uint64_t scatter_gpu_cells, scatter_gpu_candidates, scatter_gpu_kept; /* completed since terrain creation */
+  uint64_t scatter_cpu_cells; /* placement by the job pool, including fallback */
   float select_ms, scatter_ms, upload_ms;
   uint64_t selection_hash;      /* FNV-1a over the selected patches (tests) */
 } cw_terrain_stats;
@@ -411,6 +413,7 @@ typedef struct cw_scatter_def {
                                ignored */
   bool shadow_at_root;      /* one shadow sample per instance, at its root: no speckled shadow edges under TAA: false */
   float shadow_soften;      /* 0..1: shadow_at_root's sample moves toward each fragment's own point with height: 0 */
+  bool gpu_distribution;     /* WebGPU placement for newly visible cells. Off by default. Gameplay queries stay on CPU. */
 } cw_scatter_def;
 enum { CW_SCATTER_FADE_SHRINK = 0, CW_SCATTER_FADE_DITHER = 1 };
 /* The defaults noted above, no meshes. */

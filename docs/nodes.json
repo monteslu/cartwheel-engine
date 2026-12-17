@@ -10974,6 +10974,14 @@
      "doc": "Largest uniform scale."
     },
     {
+     "name": "gpu_distribution",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Place new cells with WebGPU compute when available. Placement queries use the CPU."
+    },
+    {
      "name": "align",
      "type": "bool",
      "default": "true",

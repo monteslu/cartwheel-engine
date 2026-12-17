@@ -16,8 +16,70 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/terrain.h"
+#include "cartwheel/render3d.h"
+#include <math.h>
 #include "cartwheel/scene.h"
 #include "cartwheel/scene_file.h"
+
+static int32_t gpu_cells, cpu_cells, kept, candidates, instances, ticks;
+static cw_node ground, meadow, wood;
+/* A meandering track selects the painted layer. A separate odd-width
+ * grayscale map varies the meadow density away from its edges. */
+static void field(void) {
+  if (!cw_test_env("SL_UNMASKED")) cw_node_set(meadow,"density_map",cw_val_string("meadow.png"));
+  cw_node_set(meadow,"layers",cw_val_int(1));
+  cw_node_set(meadow,"scale_min",cw_val_float(0.45f));
+  cw_node_set(meadow,"scale_max",cw_val_float(1.65f));
+  cw_node_set(meadow,"tint_jitter",cw_val_float(0.48f));
+  cw_node_set(wood,"shape",cw_val_enum("ROCK"));
+  cw_node_set(wood,"scale_min",cw_val_float(0.14f));
+  cw_node_set(wood,"scale_max",cw_val_float(1.05f));
+  cw_node_set(wood,"tint_jitter",cw_val_float(0.5f));
+  cw_node_set(wood,"align",cw_val_bool(true));
+  cw_terrain *t=cw_terrain_of(ground);
+  static uint32_t ctl[257*257];
+  static float h[257*257];
+  for (int z=0;z<257;z++) for (int x=0;x<257;x++) {
+    float dz=z-128.0f;
+    float track=128+0.38f*dz+4*sinf(dz*0.18f)+2*sinf(dz*0.29f);
+    float dx=x-track;
+    float ridge=2.8f*sinf(x*0.14f+0.5f*cosf(z*0.19f))+1.4f*cosf(z*0.17f-x*0.044f);
+    h[z*257+x]=5+ridge*dx*dx/(120+dx*dx)+0.7f*sinf(dz*0.2f);
+    int blend=(int)(255-120*fabsf(x-track));
+    ctl[z*257+x]=cw_terrain_control(0,1,blend>0?blend:0,0,0,x<88 && z<98);
+  }
+  cw_terrain_set_heights_m(t,0,0,257,257,h);
+  cw_terrain_set_control(t,0,0,257,257,ctl);
+  cw_terrain_set_layer_pixels(t,0,(const uint8_t[]){88,101,36,128},NULL,1,1,1);
+  cw_terrain_set_layer_pixels(t,1,(const uint8_t[]){164,105,52,128},NULL,1,1,1);
+  cw_terrain_scatter_invalidate(t);
+}
+
+static void fixed(void *u,double dt) {
+  (void)u; (void)dt;
+  ticks++;
+  if (ticks==2 && cw_test_env("SL_GPU")) {
+    cw_node_set(meadow,"gpu_distribution",cw_val_bool(true));
+    cw_node_set(wood,"gpu_distribution",cw_val_bool(true));
+  }
+  if (ticks==2 && cw_test_env("SL_FIELD")) field();
+  cw_terrain *t=cw_terrain_of(ground);
+  if (ticks==3 && cw_test_env("SL_RESET")) cw_terrain_scatter_invalidate(t);
+  if (ticks>=2 && cw_test_env("SL_FIELD")) {
+    cw_node camera=cw_node_get(cw_tree_root(cw_scene_app_tree()),"World/Camera");
+    float step=cw_test_env("SL_MOVE")?(float)ticks:0;
+    float z=step*0.8f-6, x=0.35f*step;
+    float y=cw_terrain_height_at(t,x,z)+2.2f+0.32f*step;
+    cw_node3d_set_position(camera,(t3_vec3){x,y,z});
+    cw_node3d_look_at(camera,(t3_vec3){x+2,y-4-step*0.25f,z+9},(t3_vec3){0,1,0});
+  }
+  cw_terrain_stats st;
+  cw_terrain_get_stats(t,&st);
+  gpu_cells=(int32_t)st.scatter_gpu_cells; cpu_cells=(int32_t)st.scatter_cpu_cells;
+  candidates=(int32_t)st.scatter_gpu_candidates; kept=(int32_t)st.scatter_gpu_kept;
+  instances=st.scatter_instances;
+}
 
 static void init(void *u) {
   (void)u;
@@ -28,6 +90,12 @@ static void init(void *u) {
   cw_node terrain = cw_node_get(root, "World/Terrain"), grass = cw_node_get(root, "World/Terrain/Grass");
   cw_node trees = cw_node_new("TerrainScatter3D", "Trees");
   cw_node_add_child(terrain, trees);
+  ground=terrain; meadow=grass; wood=trees;
+  cw_debug_i32("scatter.gpu",&gpu_cells);
+  cw_debug_i32("scatter.cpu",&cpu_cells);
+  cw_debug_i32("scatter.kept",&kept);
+  cw_debug_i32("scatter.candidates",&candidates);
+  cw_debug_i32("scatter.instances",&instances);
   cw_node_set(trees, "shape", cw_val_enum("TREE"));
   cw_node_set(trees, "density", cw_val_float(0.03f));
   cw_node_set(trees, "min_slope", cw_val_float(40));
@@ -60,6 +128,6 @@ static void init(void *u) {
 
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc, (void)argv;
-  static cw_app_desc base = { .title = "scatter_layers", .width = 640, .height = 360, .debug = true, .init = init };
+  static cw_app_desc base = { .title = "scatter_layers", .width = 640, .height = 360, .debug = true, .init = init, .fixed_update = fixed };
   return cw_scene_app("main.cwscene", &base);
 }

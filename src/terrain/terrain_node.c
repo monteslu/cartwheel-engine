@@ -39,7 +39,7 @@ typedef struct scatter3d {
   int layers;
   float min_slope;           /* degrees: the steepest ground it grows on (90 = any) */
   float scale_min, scale_max;
-  bool align;
+  bool align, gpu_distribution;
   float sink;
   float visible_range, fade;
   float lod_distance;
@@ -321,6 +321,7 @@ static void scatter_apply(cw_node n, scatter3d *s, cw_terrain *t) {
   d.scale_min = s->scale_min;
   d.scale_max = s->scale_max;
   d.align_to_normal = s->align;
+  d.gpu_distribution = s->gpu_distribution;
   d.sink = s->sink;
   d.visible_range = s->visible_range;
   d.fade = s->fade;
@@ -393,6 +394,7 @@ static const cw_prop scatter_props[] = {
   CW_PROP_FIELD_RANGE(scatter3d, min_slope, CW_T_FLOAT, 0, 90, "Steepest ground it grows on, degrees."),
   CW_PROP_FIELD_RANGE(scatter3d, scale_min, CW_T_FLOAT, 0.01, 100, "Smallest uniform scale."),
   CW_PROP_FIELD_RANGE(scatter3d, scale_max, CW_T_FLOAT, 0.01, 100, "Largest uniform scale."),
+  CW_PROP_FIELD(scatter3d, gpu_distribution, CW_T_BOOL, CW_PROP_DEFAULT, "Place new cells with WebGPU compute when available. Placement queries use the CPU."),
   CW_PROP_FIELD(scatter3d, align, CW_T_BOOL, CW_PROP_DEFAULT, "Tilt with the ground (grass, rocks) instead of standing up (trees)."),
   CW_PROP_FIELD_RANGE(scatter3d, sink, CW_T_FLOAT, 0, 10, "Metres pushed into the ground (x scale)."),
   CW_PROP_FIELD_RANGE(scatter3d, visible_range, CW_T_FLOAT, 1, 10000, "Metres it is drawn to."),

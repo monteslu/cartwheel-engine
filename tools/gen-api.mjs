@@ -61,7 +61,7 @@ export function parseHeader(file, dir = INC, prefix = 'cartwheel') {
         depth += (nl.match(/\{/g) || []).length - (nl.match(/\}/g) || []).length;
       }
       const name = (decl.match(/\}\s*(\w+)\s*;\s*$/) || decl.match(/typedef[^;{]*?\b(\w+)\s*;/) || decl.match(/typedef .*\(\*(\w+)\)/) || [])[1];
-      if (name) out.types.push({ name, doc: pending, decl: decl.length < 2000 ? decl : decl.slice(0, 2000) + ' ...' });
+      if (name) out.types.push({ name, doc: pending, decl });
       pending = '';
       continue;
     }
