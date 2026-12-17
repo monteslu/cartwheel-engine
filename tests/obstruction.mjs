@@ -48,7 +48,12 @@ for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
     assert.equal(report.state,name==='full'?'obstructed':'visible');
     assert.deepEqual(report.obstruction,row.obstruction);
     assert.equal(report.silhouette.pixels,row.pixels);
+    if(name==='full') assert.equal(report.silhouette.p10LumaGap,null);
     if(name==='full') assert.equal(report.silhouette.meanLumaGap,null);
+    if(name==='part' && frame===5) {
+      const region={name:'ball',node:rule.node,minEdgeGap:20,minEdgeGapP10:12};
+      assert.throws(()=>audit(region),e=>e.details?.issues[0]?.issue==='weak outline detail');
+    }
     if(name==='part') {
       const {meanLumaGap,controls}=report.silhouette;
       assert(meanLumaGap>0 && meanLumaGap<255);

@@ -49,6 +49,8 @@ try {
   assert.equal(s.edges,4);
   assert.equal(s.borderPixels,4);
   assert.equal(s.meanLumaGap,20);
+  assert.equal(s.p10LumaGap,10);
+  assert.equal(s.controls[0].p10LumaGap,0);
   assert.equal(s.meanMaxChannelGap,20);
   assert.equal(s.meanLuma,110);
   assert.equal(s.controls[0].gapChangeWhenDisabled,-10);
@@ -57,9 +59,9 @@ try {
   const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
   assert.equal(missing.state,'unobserved');
   assert.equal(missing.silhouette.meanLumaGap,null);
-  const audit=(ok,minEdgeGap)=>{
+  const audit=(ok,minEdgeGap,minEdgeGapP10)=>{
     writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
-      regions:[{name:'ship',node,minEdgeGap}]}));
+      regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10}]}));
     return run(ok,'visual',file('plan.json'));
   };
   assert.equal(audit(true,20).frames[0].regions[0].silhouette.meanLumaGap,20);
@@ -67,6 +69,12 @@ try {
   assert.equal(failed.issues[0].issue,'weak silhouette');
   assert.deepEqual(failed.next.argv,subject.probe);
   assert.equal(audit(false,-1).code,'INVALID_REGION');
+  assert.equal(audit(true,20,10).frames[0].regions[0].silhouette.p10LumaGap,10);
+  const weak=audit(false,20,11);
+  assert.equal(weak.issues[0].issue,'weak outline detail');
+  assert.equal(weak.issues[0].observed,10);
+  assert.deepEqual(weak.next.argv,subject.probe);
+  assert.equal(audit(false,undefined,256).code,'INVALID_REGION');
   light.effect.original=9;
   save();
   assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');

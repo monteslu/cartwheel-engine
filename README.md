@@ -113,6 +113,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
 with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
+Use `minEdgeGapP10` to catch low contrast along part of an outline.
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 

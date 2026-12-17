@@ -40,7 +40,7 @@ export function silhouette({mask,w,h,image,controls=[]},objects) {
   const ids=mask.rgba;
   for(let i=0;i<inside.length;i++)
     inside[i]=+member.has(decodeId(ids[4*i],ids[4*i+1],ids[4*i+2]));
-  const rows=[{image},...controls].map(({image,view,target})=>({view,target,rgba:image.rgba,sum:0,rgb:0,luma:0}));
+  const rows=[{image},...controls].map(({image,view,target})=>({view,target,rgba:image.rgba,gaps:new Uint32Array(256),sum:0,rgb:0,luma:0}));
   let pixels=0,edges=0,weakest=null,borderPixels=0;
   const point=i=>[i%w,Math.floor(i/w)];
   const luma=(b,i)=>(54*b[i]+183*b[i+1]+19*b[i+2]+128)>>8;
@@ -51,6 +51,7 @@ export function silhouette({mask,w,h,image,controls=[]},objects) {
     for(const row of rows) {
       const c=row.rgba;
       const gap=Math.abs(luma(c,a)-luma(c,b));
+      row.gaps[gap]++;
       row.sum+=gap;
       row.rgb+=Math.max(Math.abs(c[a]-c[b]),Math.abs(c[a+1]-c[b+1]),Math.abs(c[a+2]-c[b+2]));
       if(row===rows[0] && (!weakest || gap<weakest.gap))
@@ -67,7 +68,12 @@ export function silhouette({mask,w,h,image,controls=[]},objects) {
     if(i>=w) edge(i,i-w);
     if(i<inside.length-w) edge(i,i+w);
   }
-  const measure=row=>({meanLuma:pixels?row.luma/pixels:null,meanLumaGap:edges?row.sum/edges:null,
+  function p10(gaps) {
+    if(!edges) return null;
+    let rank=Math.ceil(edges/10);
+    for(let i=0;i<gaps.length;i++) if((rank-=gaps[i])<=0) return i;
+  }
+  const measure=row=>({p10LumaGap:p10(row.gaps),meanLuma:pixels?row.luma/pixels:null,meanLumaGap:edges?row.sum/edges:null,
     meanMaxChannelGap:edges?row.rgb/edges:null});
   return {pixels,borderPixels,edges,weakest,...measure(rows[0]),
     controls:rows.slice(1).map(row=>({view:row.view,target:row.target,...measure(row),

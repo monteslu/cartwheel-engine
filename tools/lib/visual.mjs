@@ -476,9 +476,11 @@ export function auditPlan(plan,base,load=readImage) {
           'Expected a material name and boolean texture requirements','INVALID_REGION',{frame,name});
         check(capture?.mask && capture.materialMask,'Capture --views object_id,material_id for material checks','INVALID_CAPTURE',{frame,name});
       }
-      if(region?.minEdgeGap!==undefined) check(!inspect && !shadow && typeof region.node==='string' &&
-        Number.isFinite(region.minEdgeGap) && region.minEdgeGap>=0 && region.minEdgeGap<=255,
-        'minEdgeGap expects an object subtree and a displayed luma gap from 0 to 255','INVALID_REGION',{frame,name});
+      const edgeChecks=[['minEdgeGap','meanLumaGap','weak silhouette'],['minEdgeGapP10','p10LumaGap','weak outline detail']]
+        .filter(([key])=>region?.[key]!==undefined);
+      for(const [key] of edgeChecks) check(!inspect && !shadow && typeof region.node==='string' &&
+        Number.isFinite(region[key]) && region[key]>=0 && region[key]<=255,
+        key+' expects an object subtree and a displayed luma gap from 0 to 255','INVALID_REGION',{frame,name});
       if(obstructionCheck) check(!inspect && !shadow && typeof region.node==='string',
         'Obstruction requires a node without a material or shadow filter','INVALID_REGION',{frame,name});
       if(inspect || region?.node!==undefined || region?.minPixels!==undefined) {
@@ -503,11 +505,14 @@ export function auditPlan(plan,base,load=readImage) {
           }
           box=[left,top,right-left,bottom-top];
         }
-        if(region.minEdgeGap!==undefined && pixels) {
+        if(edgeChecks.length && pixels) {
           outline=silhouette(capture,objects);
-          if(!outline.edges || outline.meanLumaGap<region.minEdgeGap)
-            issues.push({frame,name,node,issue:outline.edges?'weak silhouette':'no visible boundary',
-              observed:outline.meanLumaGap,limit:region.minEdgeGap,hotspot:outline.weakest?.inside});
+          for(const [key,field,issue] of edgeChecks) {
+            if(!outline.edges || outline[field]<region[key])
+              issues.push({frame,name,node,issue:outline.edges?issue:'no visible boundary',
+                observed:outline[field],limit:region[key],hotspot:outline.weakest?.inside});
+            if(!outline.edges) break;
+          }
         }
         if(obstructionCheck) {
           blocked=obstruction(capture,region,frame);

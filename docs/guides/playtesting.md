@@ -1743,6 +1743,10 @@ For each backend, inspect the following fields.
   edges between parts of the subtree and ignores off-screen neighbors.
   `meanMaxChannelGap` uses the largest RGB channel difference for each
   pair. It can reveal color separation at similar brightness.
+- `p10LumaGap` is the tenth percentile of those absolute luma differences.
+  Sort gaps from smallest to largest and take rank `ceil(edges / 10)`
+  starting at one. A bright rim can raise the average while the unlit
+  side of a character blends into the background.
 - Each lighting control compares the same pixel pairs. A positive
   `gapChangeWhenDisabled` means removing that effect increased separation.
   Values include postprocessing. Without a measurable boundary the gap is
@@ -1751,8 +1755,15 @@ For each backend, inspect the following fields.
   or a weakest boundary pixel when the subject is unobstructed.
 
 To guard against regressions, set `minEdgeGap` on an object region in
-a `cw visual` plan. Choose the floor from approved frames at the same
-resolution. Combine it with `minPixels` and `maxObstruction` to guard
+a `cw visual` plan. Add `minEdgeGapP10` to guard the lower end of the
+distribution. For example, this region passes a mean gap of 21.5 but
+fails if the tenth percentile falls to 5.
+
+```json
+{"name":"ball","node":"/root/Room/Chrome","minEdgeGap":20,"minEdgeGapP10":6}
+```
+
+Choose the floors from approved frames at the same resolution. Combine it with `minPixels` and `maxObstruction` to guard
 coverage too. An entirely filled screen has no boundary and fails an
 edge requirement. Material and shadow filters require separate regions.
 

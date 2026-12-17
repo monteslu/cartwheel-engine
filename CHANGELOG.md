@@ -8,7 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
   with `cw visibility`. Measure coverage and outline contrast against
-  obstacle and lighting controls. Check a minimum gap with `cw visual`.
+  obstacle and lighting controls. Check the mean and tenth percentile
+  of edge contrast with `cw visual`.
 
 ## v0.189.0 (2026-12-17)
 
