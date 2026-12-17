@@ -378,6 +378,109 @@ Archive the receipts separately. The schedule cannot establish actual
 execution order, agent independence or the accuracy of reported usage.
 Maintain the original client logs for that review.
 
+### Run the extended agent benchmark
+
+Use the extended benchmark to compare two engines on the same machine
+with the same model and tools. The evaluator reviews the games and logs.
+The scorer checks the recorded decisions and measurements offline.
+Use the [four-task suite](#prepare-a-paired-agent-suite) for automated
+gameplay grading of the existing {{name}} and Godot projects.
+
+The source checkout includes prompts, rubrics and a scorer. Evaluators
+supply the actual engine installations, equivalent starter projects,
+measurements and reviews. Freeze those inputs before starting. Use the
+same assets, visual targets, input routes, hardware, display settings,
+cache policy and network conditions. For a free comparison, use {{name}}
+and Godot. No paid engine or account is required by the scorer.
+
+| Task | What to prepare |
+| --- | --- |
+| Jump | Empty project and the double-jump controls above |
+| Race | Empty project and the eight-driver controls above |
+| Replay repair | A playable pickup game with a repeat-scoring regression, failing replay, known-good trace and separate held-out input |
+| Tabletop | Same material references for both projects and camera poses for review |
+| Swim | Matching buoy positions and an underwater gate |
+| Arena | A local four-client test network and a spectator |
+| Collision | A projectile crossing two thin walls in one tick and a grazing route |
+| Rendering | A flickering wall sign with a recorded camera sweep |
+| Optimization | Matched forest scenes with five interleaved baseline and candidate runs |
+| Feature | A placement game with legacy saves and recorded turns |
+| Dungeon | Three unseen seeds and a control with no key |
+| Web | A native pickup game with a scoring route and offline browser profile |
+
+Use actual revisions in the following example protocol. Record the
+fingerprint of a bundle containing both sets of starter projects,
+evaluator scripts and matching reference data in `fixtures`. Archive
+that bundle separately. Set the limits before seeing any submissions.
+
+```json
+{
+  "engines": [
+    {"name": "cartwheel", "revision": "Cartwheel Engine commit"},
+    {"name": "godot", "revision": "Godot build identifier"}
+  ],
+  "machine": "hardware and driver identifier",
+  "model": "pinned model and reasoning settings",
+  "tools": "common tool and network policy",
+  "cache": "one unscored warm build per project",
+  "grading": "review protocol revision",
+  "fixtures": "starter bundle digest",
+  "limitMs": 1800000, "tokenLimit": 200000,
+  "toolLimit": 300, "frameBudgetMs": 16.667
+}
+```
+
+```sh
+node tools/agent-benchmark.mjs init ../extended protocol.json
+# Run and review each fresh session in schedule order.
+node tools/agent-benchmark.mjs score ../extended > report.json
+```
+
+Keep the original schedule and protocol digest outside the trial tree.
+The schedule alternates engine order and gives each of the 12 tasks
+three trials per engine, for 72 independent sessions. Give each agent
+its exact prompt and project. Keep grading data outside its workspace.
+Use identical time, token and tool limits. Save these files in each
+attempt directory next to the original `prompt.txt`.
+
+- `usage.json` includes the exact `expected` object from the schedule,
+  a unique `session` string and integer `inputTokens`, `outputTokens`,
+  `elapsedMs`, `tools` and `interventions`. Include cached input tokens
+  once. Count human assistance after the initial brief.
+- `grade.json` includes `checks`, four booleans in scheduled order.
+  Any failed check or exceeded budget scores zero for the attempt.
+  Include a `reason` string and save `failure.log` for these attempts.
+- For accepted attempts include `visual` and `verification` boolean
+  arrays in schedule order and a boolean `deployed` in the grade.
+  Save the playable archive as `build` and reviewer rationale as
+  `review.log`. Include `verification.log` for any verification credit
+  and `deploy.log` for a successful launch on a clean target.
+- For every accepted attempt record `start.png`, `middle.png` and
+  `end.png` at 1920 × 1080 and `frames.json` as an array of 300
+  consecutive positive frame durations in milliseconds after warmup.
+  Use the same camera route and no frame cap. Review motion as well as
+  stills, with engine labels hidden when possible.
+
+| Metric | Points | Fraction earned on accepted attempts |
+| --- | ---: | --- |
+| Completion | 25 | All task checks passed within the limits |
+| Time | 15 | Fraction of time budget remaining |
+| Tokens | 15 | Fraction of token budget remaining |
+| Visual quality | 15 | Fraction of the three visual checks passed |
+| Autonomous verification | 10 | Fraction of two verification checks passed |
+| Runtime | 10 | Frame budget divided by nearest-rank p95, capped at 1 |
+| Human interventions | 5 | One divided by one plus intervention count |
+| Deployment | 5 | Clean-target launch verified |
+
+Each engine's score averages all 36 attempts. The report includes
+individual decisions, raw usage, failed attempts and file hashes.
+Keep it with the original evidence. Recompute and compare the report
+before publishing. A digest establishes which files were scored. It
+cannot establish whether the evaluator ran a build, timed a real
+session or assigned an appropriate visual grade. Review logs and
+publish failures with successes. `node tests/agent-benchmark.mjs` uses
+synthetic records to test the accounting and supplies no engine results.
+
 ### Score agent trials
 
 `node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.

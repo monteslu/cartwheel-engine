@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added a [12-task agent benchmark](docs/guides/testing.md#run-the-extended-agent-benchmark)
+  for reviewer-graded comparisons between two engine revisions. It
+  checks budgets, records evidence hashes and includes failures.
+
 - [Measure lighting at a pixel](docs/guides/playtesting.md#measure-lighting-at-a-pixel)
   with matched replays. Inspect difference images and signed RGB changes
   for a light, its shadows and screen-space global illumination.

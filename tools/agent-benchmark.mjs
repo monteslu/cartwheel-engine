@@ -1,0 +1,124 @@
+// Prepare or audit a reviewer-graded benchmark. Never execute submissions.
+import {createHash} from 'node:crypto';
+import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {decodeImage} from './lib/png.mjs';
+
+const read=file=>JSON.parse(readFileSync(file));
+const digest=v=>createHash('sha256').update(v).digest('hex');
+const tasks=[...read(new URL('../tests/agent-tasks.json',import.meta.url)).filter(t=>['jump','race'].includes(t.task)),
+  ...read(new URL('../tests/agent-extended.json',import.meta.url))];
+const weights={completion:25,time:15,tokens:15,visual:15,verification:10,runtime:10,interventions:5,deployment:5};
+const visual=['Legible targets and text','Material and lighting quality','Stable motion without distracting repeats or flicker'];
+const verification=['Agent supplied a repeatable success check','Agent demonstrated a failing control'];
+const positive=n=>Number.isSafeInteger(n) && n>0;
+const label=s=>typeof s==='string' && !!s.trim();
+function check(ok,message) { if(!ok) throw Error(message); }
+function schedule(config) {
+  const {engines,limitMs,tokenLimit,toolLimit,frameBudgetMs}=config;
+  check(['model','machine','tools','cache','grading','fixtures'].every(k=>label(config[k])) &&
+    [limitMs,tokenLimit,toolLimit].every(positive) && Number.isFinite(frameBudgetMs) && frameBudgetMs>0,
+    'Missing protocol, fixture revision or budgets');
+  check(Array.isArray(engines) && engines.length===2 && engines.every(e=>label(e?.name) && label(e.revision)) &&
+    engines[0].name!==engines[1].name,'Specify two distinct engines and revisions');
+  const protocol=digest(JSON.stringify({config,tasks,weights,visual,verification}));
+  const attempts=[];
+  for(const task of tasks) for(let trial=1;trial<=3;trial++) {
+    const order=attempts.length%4?[1,0]:[0,1];
+    for(const side of order) {
+      const id=String(attempts.length+1).padStart(2,'0')+'-'+task.task+'-'+trial;
+      const expected={id,protocol,engine:engines[side].name,revision:engines[side].revision,task:task.task,trial,promptHash:digest(task.prompt)};
+      attempts.push({expected,side,prompt:task.prompt,checks:task.checks});
+    }
+  }
+  return {version:1,config,weights,visual,verification,protocol,attempts};
+}
+
+async function score(root,plan) {
+  const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
+  const sessions=new Set(),attempts=[];
+  const sides=engines.map(({name,revision})=>({name,revision,accepted:0,elapsedMs:0,tokens:0,interventions:0,
+    points:Object.fromEntries(Object.keys(weights).map(k=>[k,0]))}));
+  for(const {expected,side,checks} of plan.attempts) {
+    const dir=inside(root,expected.id);
+    const hashes={};
+    async function load(name) {
+      const {digest,value}=await evidenceFile(dir,name,name.endsWith('.json'));
+      hashes[name]=digest;
+      return value;
+    }
+    await load('prompt.txt');
+    check(hashes['prompt.txt']===expected.promptHash,'Prompt changed in '+dir);
+    const usage=await load('usage.json'),grade=await load('grade.json');
+    const {session,inputTokens,outputTokens,elapsedMs,tools,interventions}=usage;
+    const tokens=inputTokens+outputTokens;
+    check(isDeepStrictEqual(usage.expected,expected) && label(session) && !sessions.has(session) &&
+      [tools,interventions,inputTokens,outputTokens].every(v=>Number.isSafeInteger(v) && v>=0) &&
+      Number.isSafeInteger(tokens) && positive(elapsedMs),'Invalid usage or reused session in '+dir);
+    sessions.add(session);
+    check(Array.isArray(grade.checks) && grade.checks.length===checks.length &&
+      grade.checks.every(c=>typeof c==='boolean'),'Invalid rubric in '+dir);
+    const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
+    const accepted=within && grade.checks.every(Boolean);
+    const points=Object.fromEntries(Object.keys(weights).map(k=>[k,0]));
+    let p95Ms=null;
+    if(accepted) {
+      check(tokens>0,'Missing token usage in '+dir);
+      for(const [key,list] of Object.entries({visual,verification}))
+        check(Array.isArray(grade[key]) && grade[key].length===list.length && grade[key].every(v=>typeof v==='boolean'),
+          'Invalid '+key+' ratings in '+dir);
+      check(typeof grade.deployed==='boolean','Missing deployment result in '+dir);
+      await load('build');
+      await load('review.log');
+      if(grade.verification.some(Boolean)) await load('verification.log');
+      if(grade.deployed) await load('deploy.log');
+      for(const file of ['start.png','middle.png','end.png']) {
+        const img=decodeImage(await load(file),file,{maxPixels:1920*1080});
+        check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
+      }
+      const times=await load('frames.json');
+      check(Array.isArray(times) && times.length===300 && times.every(t=>Number.isFinite(t) && t>0),'Expected 300 frame times in '+dir);
+      p95Ms=times.sort((a,b)=>a-b)[284];
+      const fraction=a=>a.filter(Boolean).length/a.length;
+      const metrics={completion:1,time:1-elapsedMs/limitMs,tokens:1-tokens/tokenLimit,
+        visual:fraction(grade.visual),verification:fraction(grade.verification),runtime:Math.min(1,frameBudgetMs/p95Ms),
+        interventions:1/(1+interventions),deployment:Number(grade.deployed)};
+      for(const key of Object.keys(weights)) points[key]=weights[key]*metrics[key];
+    } else {
+      check(label(grade.reason),'Document the failure in '+dir);
+      await load('failure.log');
+    }
+    const s=sides[side];
+    s.accepted+=Number(accepted);
+    s.elapsedMs+=elapsedMs; s.tokens+=tokens; s.interventions+=interventions;
+    for(const key of Object.keys(weights)) s.points[key]+=points[key];
+    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,points,hashes});
+  }
+  for(const s of sides) {
+    s.attempts=attempts.length/2;
+    for(const k of Object.keys(s.points)) s.points[k]/=s.attempts;
+    s.score=Object.values(s.points).reduce((sum,n)=>sum+n,0);
+  }
+  return {version:1,protocol:plan.protocol,config:plan.config,weights,sides,attempts};
+}
+
+const [action,path,config,...extra]=process.argv.slice(2);
+check(['init','score'].includes(action) && path && !extra.length && (action==='init')===!!config,
+  'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | score DIR');
+if(action==='init') {
+  const plan=schedule(read(config));
+  mkdirSync(path);
+  writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
+  for(const {expected,prompt} of plan.attempts) {
+    const dir=join(path,expected.id);
+    mkdirSync(dir);
+    writeFileSync(join(dir,'prompt.txt'),prompt,{flag:'wx'});
+  }
+  console.log(JSON.stringify({protocol:plan.protocol,attempts:plan.attempts.length}));
+} else {
+  const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
+  check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
+  console.log(JSON.stringify(await score(root,plan)));
+}

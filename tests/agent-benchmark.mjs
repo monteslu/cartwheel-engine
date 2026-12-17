@@ -1,0 +1,61 @@
+// Synthetic receipts exercise scoring only. Never use these numbers as engine results.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {writePng} from '../tools/lib/png.mjs';
+
+const root=mkdtempSync(join(tmpdir(),'cw-benchmark-'));
+const dir=join(root,'audit'),file=join(root,'protocol.json');
+const write=(path,v)=>writeFileSync(path,JSON.stringify(v));
+const run=(...args)=>spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],{encoding:'utf8'});
+const score=()=>run('score',dir);
+try {
+  const config={model:'fixture',machine:'local',tools:'fixture',cache:'cold',grading:'test',fixtures:'abc',
+    engines:[{name:'a',revision:'1'},{name:'b',revision:'2'}],limitMs:200,tokenLimit:200,toolLimit:10,frameBudgetMs:10};
+  write(file,config);
+  const init=run('init',dir,file);
+  assert.equal(init.status,0,init.stderr);
+  assert.equal(JSON.parse(init.stdout).attempts,72);
+  const schedule=join(dir,'schedule.json');
+  const plan=JSON.parse(readFileSync(schedule));
+  assert.equal(new Set(plan.attempts.map(a=>a.expected.task)).size,12);
+  const first=join(dir,plan.attempts[0].expected.id);
+  for(const [i,{expected,side,checks}] of plan.attempts.entries()) {
+    const target=join(dir,expected.id);
+    assert.equal(side,[0,1,1,0][i%4]);
+    write(join(target,'usage.json'),{expected,session:String(i),inputTokens:60,outputTokens:40,elapsedMs:100,
+      tools:i===1?11:2,interventions:1});
+    const grade={checks:checks.map(()=>i<=1),visual:[true,true,false],verification:[true,false],deployed:true};
+    if(i===0) {
+      for(const name of ['build','review.log','verification.log','deploy.log']) writeFileSync(join(target,name),'fixture');
+      for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
+      write(join(target,'frames.json'),[...Array(284).fill(5),...Array(16).fill(20)]);
+    } else {
+      grade.reason=i===1?'tool limit':'failed control';
+      writeFileSync(join(target,'failure.log'),grade.reason);
+    }
+    write(join(target,'grade.json'),grade);
+  }
+  const result=score();
+  assert.equal(result.status,0,result.stderr);
+  const {sides,attempts}=JSON.parse(result.stdout);
+  assert.equal(attempts[0].p95Ms,20);
+  assert.equal(attempts[1].within,false);
+  assert.equal(sides[0].accepted,1);
+  assert.equal(sides[1].score,0);
+  assert.equal(sides[0].tokens,3600);
+  assert.ok(Math.abs(sides[0].score*36-(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
+  assert.equal(attempts[0].hashes['start.png'].length,64);
+  write(join(first,'frames.json'),[1]);
+  assert.match(score().stderr,/Expected 300/);
+  rmSync(join(first,'deploy.log'));
+  assert.match(score().stderr,/deploy.log/);
+  writeFileSync(join(first,'prompt.txt'),'changed');
+  assert.match(score().stderr,/Prompt changed/);
+  plan.config.toolLimit++;
+  write(schedule,plan);
+  assert.match(score().stderr,/Schedule changed/);
+  console.log('ok   12-task schedule, weighted scores, resource caps, missing evidence and altered prompts');
+} finally {rmSync(root,{recursive:true,force:true});}

@@ -1,0 +1,52 @@
+[
+  {
+    "task": "replay",
+    "prompt": "Repair the supplied regression in a playable pickup game. Compare the supplied failing input recording with the known-good trace. Locate the first divergent tick and state field, repair the cause, and replay both the failure and a held-out route. Keep the score, movement and timer rules intact.",
+    "checks": ["First divergent tick and field match the reference", "Original recording fails before the fix", "Corrected run matches the complete known-good trace", "Held-out route passes without changes to controls or timer"]
+  },
+  {
+    "task": "tabletop",
+    "prompt": "Build an original photorealistic tabletop game for two local players on a 5 by 5 wooden board. Alternate placing glazed ceramic pieces on empty cells. Four in a row in any direction wins. Make pieces distinguishable by silhouette as well as color. Show a reset and a complete game.",
+    "checks": ["Selecting an occupied cell preserves the turn", "Horizontal, vertical and diagonal wins end play", "Reset clears the board and winner", "Grazing and overhead views show material detail and every occupied cell"]
+  },
+  {
+    "task": "swim",
+    "prompt": "Build a swimming course between three buoys with a controllable swimmer, waves, a shore and a submerged gate. Support entering and leaving the water, diving through the gate and returning to the surface. Supply a replay and a dry-land control.",
+    "checks": ["Walking changes to swimming at the water surface", "A dive passes the submerged gate in the correct direction", "Releasing dive returns the swimmer to the moving surface", "Dry-land input never awards the gate"]
+  },
+  {
+    "task": "arena",
+    "prompt": "Build a networked arena with four independent clients collecting one shared flag. Add an authoritative score, a spectator and a reconnect path. Supply a local test with simultaneous claims, 100 ms round-trip latency and a disconnect.",
+    "checks": ["Four clients join one match", "Simultaneous claims award one point total", "A spectator observes the same score and cannot claim", "A disconnected player rejoins with synchronized state"]
+  },
+  {
+    "task": "collision",
+    "prompt": "Fix the supplied fast-projectile collision regression. Reproduce a shot crossing a thin wall in one tick. Keep the existing fixed timestep, projectile speed and wall dimensions. Add a check for a grazing miss and the nearest of two walls.",
+    "checks": ["Original tunneling reproduced", "Shot hits the nearest wall exactly once", "Grazing miss stays a miss", "Speed, timestep and wall dimensions are preserved"]
+  },
+  {
+    "task": "render",
+    "prompt": "Fix the supplied scene where an opaque sign flickers against a wall. Preserve the camera path, sign text, wall and lighting. Show the cause and compare before and after images from the same replay at near and far distances.",
+    "checks": ["Flicker reproduced on the original", "Sign remains readable at both distances", "A camera sweep shows no alternation or floating gap", "Wall, lighting and camera path are unchanged"]
+  },
+  {
+    "task": "optimize",
+    "prompt": "Speed up the supplied forest replay without changing the visible composition, resolution or input. Measure five interleaved pairs of baseline and candidate runs on the same device. Save gameplay state and images at the beginning, middle and end.",
+    "checks": ["Median paired frame-time improvement is at least 10 percent", "All paired runs use the same resolution and controls", "Gameplay state matches at each checkpoint", "Reviewers approve all three matched images"]
+  },
+  {
+    "task": "feature",
+    "prompt": "Add one undo per player to the supplied turn-based placement game. Undo restores the board, turn and score before the player's last move, only before the opponent moves. Keep the existing controls and save format readable.",
+    "checks": ["Undo restores the complete pre-move state", "An intervening move prevents undo", "Each player has an independent single use", "Legacy saves load and existing controls still work"]
+  },
+  {
+    "task": "dungeon",
+    "prompt": "Build a procedural dungeon with a key, locked exit and enemies. Create an autonomous player that finishes unseen seeds without teleporting, privileged state edits or bypassing gameplay. Supply a failing control with the key removed.",
+    "checks": ["Three held-out seeds produce different layouts", "The player picks up the key before opening the exit", "All three runs finish through regular inputs", "A missing key prevents success"]
+  },
+  {
+    "task": "web",
+    "prompt": "Port the supplied native pickup game to an offline-capable browser build. Preserve controls, layout, scoring and timeout. Serve locally, replay the supplied route in a fresh browser profile and prove the build has no external dependencies.",
+    "checks": ["First launch works in a clean browser profile", "No external requests are needed", "The route matches native score and timeout", "Restart and keyboard controls work after reload"]
+  }
+]

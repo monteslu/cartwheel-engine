@@ -16,6 +16,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 [Audit one attempt](docs/guides/testing.md#audit-one-attempt) with `node tools/agent-suite.mjs audit GRADER_DIR`.
 [Verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons. The scorer grades saved jump and race traces and recomputes expected pickup and repair trace hashes offline.
 
+[Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
+
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) include a prebuilt replay host, so only your game compiles. Add `--stdio` to test successive edits
 through one driver. Standalone Linux x64 projects can also use
