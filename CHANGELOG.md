@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure lighting at a pixel](docs/guides/playtesting.md#measure-lighting-at-a-pixel)
+  with matched replays. Inspect difference images and signed RGB changes
+  for a light, its shadows and screen-space global illumination.
+
 - [Measure LOD popping](docs/guides/playtesting.md#measure-lod-popping)
   with `cw visual` and `maxLodPop`. Object masks report the selected
   level for tracked meshes. Fixed a one-frame lag in diagnostic geometry

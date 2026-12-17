@@ -1642,6 +1642,44 @@ binding. Omit `material` to check every visible surface on the subtree.
 These checks verify bindings. Use a reference image to detect wrong texture
 content or UVs.
 
+## Measure lighting at a pixel
+
+To find out why a surface looks dark, replay the same inputs with one
+lighting setting changed at a time. This example turns off the point
+light, then its shadows alone, then screen-space global illumination.
+
+```sh
+./cw capture tests/playtests/lighting.json --gpu both --post Room/Post --light Room/Lamp --views light_off,shadow_off,ssgi_off --at 4 --out out/lamp
+./cw probe out/lamp 959 595
+```
+
+At this pixel in the GI room, disabling the lamp has little effect.
+Disabling its shadows makes the pixel much brighter. The shadow already
+blocked light from the lamp there. Find other useful pixels in each
+image's `effect.hotspot` or open `gl-shadow_off-difference.png`.
+
+| View | Change applied from frame 3 |
+| --- | --- |
+| `light_off` | Set the selected light's `energy` to zero |
+| `shadow_off` | Disable that light's `shadow` property and keep its energy |
+| `ssgi_off` | Disable the PostProcess node's SSGI pass, including its occlusion |
+
+Supply `--light PATH` when using either of the first two views. For
+`ssgi_off` use a preset that actually runs the pass, such as Ultra in
+this plan. Capture verifies the original and changed properties at each
+sample, checks whether SSGI ran when requested and compares the gameplay
+trace with the CPU recording. A game that resets the setting before
+capture can cause `VIEW_FAILED`.
+
+`cw probe` reports `lightingDelta` in displayed RGB levels, original
+minus modified. A negative channel means the original is darker. The
+difference PNG stores absolute values. `effect` records the peak absolute
+channel change and its location, the mean over all channels, and the
+count and fraction of pixels with any channel changing by at least 12.
+Each comparison includes exposure, reflections, temporal history and
+post-processing. Effects can overlap. Do not add these differences to
+reconstruct linear lighting.
+
 ## Find opaque overdraw
 
 Use the overdraw view to locate stacked geometry. It uses the same

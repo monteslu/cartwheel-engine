@@ -7,9 +7,40 @@ import { join } from 'node:path';
 import { check, executable, read, record, root } from './playtest.mjs';
 import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
-import { decodeImage } from './png.mjs';
+import { decodeImage, writePng } from './png.mjs';
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count'];
+// Replay a single lighting change and measure its displayed effect. This
+// includes exposure and post-processing, so the deltas are not radiance.
+const lightingViews=['light_off','shadow_off','ssgi_off'];
+function compareLight(dir,images,backend,control) {
+  const base=images.find(i=>i.backend===backend && i.view==='color');
+  const entry=images.find(i=>i.backend===backend && i.view===control.view);
+  if(!entry) return; // Startup samples only have a color capture.
+  const original=base?.settings?.[control.view];
+  check(entry.trace===base?.trace && entry.frames===base.frames &&
+    (control.value===false ? original===true : Number.isFinite(original) && original>0),
+    'Expected an enabled lighting source in the color replay','VIEW_FAILED',{backend,control,original,frame:entry.frames});
+  const {w,h,rgba:a}=checkedImage(dir,base), b=checkedImage(dir,entry).rgba;
+  const diff=new Uint8Array(a.length);
+  let peak=0,hotspot=null,changed=0,total=0;
+  for(let i=0;i<a.length;i+=4) {
+    let max=0;
+    for(let c=0;c<3;c++) {
+      const d=diff[i+c]=Math.abs(a[i+c]-b[i+c]);
+      max=Math.max(d,max);
+      total+=d;
+    }
+    diff[i+3]=255;
+    if(max>=12) changed++;
+    if(max>peak) {peak=max;hotspot=[i/4%w,Math.floor(i/4/w)];}
+  }
+  const shot=backend+'-'+control.view+'-difference.png';
+  writePng(join(dir,shot),w,h,diff);
+  entry.effect={target:control.target,original,disabled:control.value,shot,peak,hotspot,changed,
+    fraction:changed/(w*h),meanAbsolute:total/(w*h*3),sha256:digest(readFileSync(join(dir,shot)))};
+}
+
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count',...lightingViews];
 export function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -78,12 +109,23 @@ function checkedImage(dir,entry) {
   return decodeImage(bytes,path);
 }
 
-function inspectView(base,backend,view,mode,post,frame) {
+function inspectView(base,backend,view,mode,post,frame,settings) {
   const key=backend+'-'+view;
-  const [property,pipeline,work,peaks,index]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+  const [property,pipeline,work,peaks,...extra]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+  const index=extra[0];
+  const values=settings.length?Object.fromEntries(settings.map(({view},i)=>{
+    const {value,type}=extra[i]??{};
+    check(view==='light_off' ? type==='float' && value!=='' && Number.isFinite(Number(value)) :
+      type==='bool' && ['true','false'].includes(value),'Invalid lighting setting','VIEW_FAILED',{key,frame,view,type,value});
+    return [view,type==='float'?Number(value):value==='true'];
+  })):undefined;
+  if(lightingViews.includes(view)) check(values?.[view]===settings[0].value,
+    'Lighting override did not hold','VIEW_FAILED',{key,frame,settings,values});
   check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,frame,property});
   const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
-  check(view==='color' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key,frame});
+  if(settings.some(s=>s.view==='ssgi_off')) check(pass('ssgi')===(view==='color'),
+    'SSGI must run in the original image and stop in the control. Check the quality preset.','VIEW_FAILED',{key,frame});
+  check(mode==='NONE' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key,frame});
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
@@ -101,13 +143,13 @@ function inspectView(base,backend,view,mode,post,frame) {
   const lights=view==='light_count'?lightCount(image):undefined;
   if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
     'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
-  return {w:image.w,h:image.h,backend,view,objects,materials,frames:frame,sha256:digest(bytes),
+  return {w:image.w,h:image.h,backend,view,settings:values,objects,materials,frames:frame,sha256:digest(bytes),
     overdraw:view==='overdraw'?coverage(image):undefined,
     lightCount:lights,lighting:lights?index:undefined,
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
-export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_normals,velocity'}) {
+export async function capture(p,dir,{gpu,post,light,limits,at,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
@@ -117,6 +159,13 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
   check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
     'Use at least three frames and --post PATH to a PostProcess node','USAGE');
+  const needsLight=modes.includes('light_off') || modes.includes('shadow_off');
+  check(needsLight ? typeof light==='string' && /^[\w./-]+$/.test(light) : light===undefined,
+    'Use --light PATH with light_off or shadow_off','USAGE');
+  const controls=modes.filter(v=>lightingViews.includes(v)).map(view=>({
+    view,target:view==='ssgi_off'?post+' ssgi':light+(view==='light_off'?' energy':' shadow'),
+    value:view==='light_off'?0:false
+  }));
   const automatic=at==='violations';
   check(!automatic || limits!==undefined,'--at violations requires --limits FILE','USAGE');
   const requested=at===undefined || automatic?[]:at.split(',').map(Number);
@@ -131,13 +180,17 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
   let size;
   async function render(backend,view,samples,repeat=false) {
     const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
-    const mode=view==='color'?'NONE':view.toUpperCase();
+    const control=controls.find(c=>c.view===view);
+    const settings=view==='color'?controls:control?[control]:[];
+    const mode=view==='color' || control?'NONE':view.toUpperCase();
+    const command=control?'@3 set '+control.target+' '+control.value:view==='color'?'':'@3 set '+post+' debug_view '+mode;
+    const inspect=settings.map(c=>';get '+c.target).join('');
     const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+(repeat?'.repeat.save':'.save'),
       CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
     const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
       '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
-      '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
-      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
+      '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,command].filter(Boolean).join(';'),
+      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':inspect),'--end-out',base+'.passes.jsonl',
       '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
     check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
     const selected=[];
@@ -148,9 +201,9 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
         check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
         renameSync(source,dest+ext);
       }
-      selected.push(inspectView(dest,backend,view,mode,post,sample.frame));
+      selected.push(inspectView(dest,backend,view,mode,post,sample.frame,settings));
     }
-    const final=inspectView(base,backend,view,mode,post,p.frames);
+    const final=inspectView(base,backend,view,mode,post,p.frames,settings);
     const {peaks}=final;
     const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
     const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
@@ -193,6 +246,10 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
       if (pass.measured) violations.push(...pass.measured.violations);
       images.push(pass.image);
     }
+  }
+  for(const backend of backends) for(const c of controls) {
+    compareLight(dir,images,backend,c);
+    for(const sample of diagnostic) compareLight(join(dir,sample.path),sample.images,backend,c);
   }
   const result={version:1,binary:reference.binary,size,images,budget,violations,backends,frames:p.frames};
   if (automatic) result.violationFrames=requested;
@@ -350,6 +407,10 @@ export function probe(dir,x,y) {
     if (view==='ao') data.visibility=rgb[0]/255;
   }
   for (const data of Object.values(backends)) {
+    for(const view of lightingViews) if(data.rgb[view]) {
+      check(data.rgb.color,'Missing original color','INVALID_CAPTURE');
+      (data.lightingDelta??={})[view]=data.rgb.color.map((v,i)=>v-data.rgb[view][i]);
+    }
     if (data.worldNormal===null) data.viewDepth=null;
     if (data.objectId && data.material?.bindings)
       data.materialSlots=data.material.bindings.filter(b=>b.objectId===data.objectId).map(b=>b.slot);

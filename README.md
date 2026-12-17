@@ -144,6 +144,7 @@ Combine `object_id` with either `overdraw` or `light_count` to [rank visible mes
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).
+Use `--light PATH --views light_off,shadow_off,ssgi_off` to [measure how lighting affects the displayed image](docs/guides/playtesting.md#measure-lighting-at-a-pixel).
 Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails, [shimmer and clipped highlights](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges. [Follow a moving subject](docs/guides/playtesting.md#check-a-moving-subject) to check framing, contrast, saturation and sharpness. Add `motionTiling` to check moving effects against a detailed background without a reference image.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
