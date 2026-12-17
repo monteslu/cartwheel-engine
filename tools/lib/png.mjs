@@ -7,9 +7,10 @@ export function readImage(path) {
   return decodeImage(readFileSync(path),path);
 }
 
-export function decodeImage(buf,path) {
+export function decodeImage(buf,path,{maxPixels}={}) {
+  if (maxPixels && buf.readBigUInt64BE(0)!==0x89504e470d0a1a0an) throw Error(path+': expected PNG');
   if (buf[0] === 0x50 && buf[1] === 0x36) return readPpm(buf, path);
-  return readPng(buf, path);
+  return readPng(buf, path, maxPixels);
 }
 
 function readPpm(buf, path) {
@@ -25,24 +26,38 @@ function readPpm(buf, path) {
   return { w, h, rgba };
 }
 
-function readPng(buf, path) {
+function readPng(buf, path, maxPixels) {
   if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error(`${path}: not a PNG`);
   let off = 8, w = 0, h = 0, ct = 0, depth = 0;
   const idat = [];
+  let ended = false;
   while (off < buf.length) {
     const len = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
     const data = buf.subarray(off + 8, off + 8 + len);
+    if (maxPixels) {
+      if (off+12+len>buf.length || ended || (off===8)!==(type==='IHDR') ||
+          (type==='IHDR' && (len!==13 || data[10] || data[11] || data[12])) ||
+          (type==='IEND' && len!==0) ||
+          crc32(buf.subarray(off+4,off+8+len))!==buf.readUInt32BE(off+8+len))
+        throw Error(path+': invalid PNG chunk '+type);
+      ended=type==='IEND';
+    }
     if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); depth = data[8]; ct = data[9]; }
     else if (type === 'IDAT') idat.push(data);
     off += 12 + len;
   }
+  if (maxPixels && !ended) throw Error(path+': missing PNG end');
   if (depth !== 8 || (ct !== 2 && ct !== 6)) throw new Error(`${path}: need 8-bit RGB/RGBA (got depth ${depth} type ${ct})`);
   const bpp = ct === 6 ? 4 : 3, stride = w * bpp;
-  const raw = inflateSync(Buffer.concat(idat));
+  if (maxPixels && (!w || !h || w*h>maxPixels)) throw Error(path+': invalid capture dimensions');
+  const expected = (stride + 1) * h;
+  const raw = inflateSync(Buffer.concat(idat),maxPixels?{maxOutputLength:expected}:undefined);
+  if (maxPixels && raw.length!==expected) throw Error(path+': incomplete capture');
   const rgba = new Uint8Array(w * h * 4);
   let prev = new Uint8Array(stride);
   for (let y = 0; y < h; y++) {
     const f = raw[y * (stride + 1)];
+    if (maxPixels && f>4) throw Error(path+': unknown scanline filter');
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     const cur = new Uint8Array(stride);
     for (let i = 0; i < stride; i++) {

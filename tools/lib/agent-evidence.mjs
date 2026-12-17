@@ -1,5 +1,6 @@
 // Check a local, portable trial bundle without executing submitted code.
 import { isDeepStrictEqual } from 'node:util';
+import { gradeJump, gradeRace, maxCaptureBytes, raceCapture } from './agent-controls.mjs';
 import { pickupResults } from './agent-oracle.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -55,16 +56,70 @@ export function passingReport(report) {
   return false;
 }
 
+// Only derive filenames after validating the complete, ordered control list.
+// The filenames in a submitted report never choose arbitrary files to read.
+export function observationNames(report) {
+  if (!report.ok || !['jump','race'].includes(report.task)) return [];
+  if (!passingReport(report)) throw Error('Incompatible grader report');
+  const files=[];
+  for (const {name} of report.results) {
+    files.push(name+'.json',name+'.trace.json');
+    if (report.task==='race') {
+      if (name!=='grid' && name!=='racing') files.push(name+'.check.json');
+      if (['grid','racing','rendered'].includes(name)) files.push(name+'.png');
+    }
+  }
+  return files;
+}
+
+function auditControls(report,observations) {
+  const {spec,task}=report;
+  if (!spec || (task==='jump' && ['takeoff','second','blocked','landing'].some(k=>spec[k]!==report[k])))
+    throw Error('Missing or inconsistent '+task+' specification');
+  const grade=task==='jump'?gradeJump:gradeRace;
+  const {results,errors}=grade(spec,{
+    replay(name,plan) {
+      // The machine-specific project directory is never resolved or run.
+      const {project,...observed}=observations.get(name+'.json');
+      if (typeof project!=='string' || !project || !isDeepStrictEqual(observed,plan))
+        throw Error('Control plan mismatch '+name);
+      return observations.get(name+'.trace.json');
+    },
+    checkDriver:name=>observations.get(name+'.check.json'),
+    capture:name=>raceCapture(observations.get(name+'.png'),name+'.png')
+  });
+  if (errors.length || !isDeepStrictEqual(results,report.results))
+    throw Error('Invalid '+task+' observations: '+JSON.stringify(errors[0]??'trace result mismatch'));
+}
+
 export async function evidenceFile(dir,name,json=true) {
   const file = inside(dir, name);
   const stat = statSync(file);
   if (!stat.isFile() || !stat.size || (json && stat.size > 16*1024*1024))
     throw Error('Invalid evidence file '+file);
+  const image = name.endsWith('.png');
+  if (image && stat.size>maxCaptureBytes) throw Error('Oversized capture '+file);
   const digest = createHash('sha256');
-  const bytes = json ? readFileSync(file) : null;
-  if (json) digest.update(bytes);
+  const bytes = json || image ? readFileSync(file) : null;
+  if (bytes) digest.update(bytes);
   else for await (const chunk of createReadStream(file)) digest.update(chunk);
-  return {file,digest:digest.digest('hex'),value:json?JSON.parse(bytes):undefined};
+  return {file,digest:digest.digest('hex'),value:json?JSON.parse(bytes):bytes??undefined};
+}
+
+// The single-report check is useful before a session has usage records.
+// A sealed suite also pins each input, trace, image and checker output.
+export async function auditReport(dir,report,hashes) {
+  if (!passingReport(report)) throw Error('Incompatible grader report in '+dir);
+  const observations=new Map();
+  const traces=new Map(report.results.map(r=>[r.name+'.trace.json',r.sha256]));
+  for (const name of observationNames(report)) {
+    const {digest,value}=await evidenceFile(dir,name,name.endsWith('.json'));
+    if (hashes && hashes[name]!==digest) throw Error('Evidence checksum mismatch '+name+' in '+dir);
+    if (traces.has(name) && traces.get(name)!==digest) throw Error('Trace checksum mismatch '+name+' in '+dir);
+    observations.set(name,value);
+  }
+  if (observations.size) auditControls(report,observations);
+  return {ok:true,task:report.task,engine:report.engine,controls:report.results.length};
 }
 
 export async function verifyEvidence(receipts, rows) {
@@ -100,6 +155,7 @@ export async function verifyEvidence(receipts, rows) {
         !Array.isArray(report.results) || !report.results.length ||
         (a.task === 'repair' && report.mode !== 'fixed'))
       throw Error('Incompatible grader report in '+dir);
+    if (report.ok) await auditReport(dir,report,hashes);
     await artifact('build', false);
     if (a.accepted && a.task === 'repair') {
       const starter = await artifact('starter.json');

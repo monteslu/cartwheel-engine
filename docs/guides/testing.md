@@ -300,6 +300,22 @@ On Linux with mold installed and a compiler supporting it, compare
 The linker choice applies to that temporary native build. Keep both
 reports so the toolchain change remains visible.
 
+### Audit one attempt
+
+Run the audit from the same evaluator revision that produced the grader
+directory. This command reads the saved evidence offline. It never
+launches the submitted game or its checker.
+
+```sh
+node tools/agent-suite.mjs audit NEW_DIR
+```
+
+Use the output directory from any of the four graders. A passing result
+identifies the task, engine and number of controls. A failed report,
+missing evidence or inconsistent observation exits with an error.
+The audit checks gameplay evidence only. The paired suite also checks
+usage records, session IDs, builds and grading decisions.
+
 ### Prepare a paired agent suite
 
 An evaluator can prepare all 24 attempts before giving any agent a task.
@@ -403,17 +419,30 @@ Keep the original receipts separately so changes to the files are detectable.
 - `report.json` is the task grader output. Use the engine names `godot` and
   `cartwheel`. A passing automated report is necessary for acceptance.
   Review the playable build and the remaining prompt requirements yourself.
+- For a passing jump or race report, keep the generated `spec` in the
+  report and the `NAME.json` plan and `NAME.trace.json` observations for
+  each named run. Copy these files alongside the report without editing
+  them. The plan's project path is recorded but never opened by the audit.
+- For a passing race, also keep `grid.png`, `racing.png`, `rendered.png`
+  and each full run's `NAME.check.json` with the submitted checker's exit
+  status and standard output. Use RGB or RGBA PNG captures with 8 bits per
+  channel, up to 16,777,216 pixels and 80 MiB per file. If an older grader
+  omitted the spec or checker records, rerun that trial's grading from the
+  original submission before using the new scorer.
 - `build` is the playable file or an archive of its complete distribution.
 - A successful repair also needs `starter.json`, the original grader
   report in starter mode. Use fixed mode for `report.json`.
 - If an attempt fails before grading, retain `usage.json` and a nonempty
   `failure.log` in place of the build and reports. Mark the attempt rejected.
 
-For passing reports, the verifier checks the named controls and
-trace hashes. The repeated jump and the run without the third press
-must match the submitted route. The race must include matching headless
-and rendered finishes, both pre-finish snapshots and all eight held-driver
-runs with the correct missing finisher. For pickups and repairs the
+For passing reports the verifier reconstructs the jump and race plans
+from the trial specification and grades the archived observations again.
+It checks the jump trajectories, crossing, landing, blocked presses and
+reset. It compares the rendered race with the headless baseline at every
+tick, checks the countdown, motion and finishes for all eight drivers,
+and checks that the submitted checker identified each held driver from
+the output it recorded. The three captures must show distinct, nonblank
+images. Review their contents yourself. For pickups and repairs the
 verifier reconstructs each expected 620-tick trace and checks its digest,
 final state and collection outcome against the report.
 

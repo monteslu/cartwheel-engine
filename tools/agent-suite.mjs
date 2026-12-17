@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evidenceFile, inside } from './lib/agent-evidence.mjs';
+import { auditReport, evidenceFile, inside, observationNames } from './lib/agent-evidence.mjs';
 
 const tasks=JSON.parse(readFileSync(new URL('../tests/agent-tasks.json',import.meta.url)));
 const hash=text=>createHash('sha256').update(text).digest('hex');
@@ -32,8 +32,12 @@ function schedule(config) {
 
 async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
-  if (!['init','status','collect'].includes(action) || !path || extra.length || (action==='init')!==!!config)
-    throw Error('Usage: node tools/agent-suite.mjs init NEW_DIR CONFIG.json | status DIR | collect DIR');
+  if (!['init','status','collect','audit'].includes(action) || !path || extra.length || (action==='init')!==!!config)
+    throw Error('Usage: node tools/agent-suite.mjs init NEW_DIR CONFIG.json | status DIR | collect DIR | audit GRADER_DIR');
+  if (action==='audit') {
+    const dir=realpathSync(path);
+    return auditReport(dir,(await evidenceFile(dir,'report.json')).value);
+  }
   if (action==='init') {
     const plan=schedule(read(config));
     mkdirSync(path);
@@ -54,6 +58,8 @@ async function main() {
     const failed=has('failure.log');
     if (failed && has('report.json')) throw Error('Ambiguous grading outcome in '+dir);
     const names=['usage.json','checks.json',...(failed?['failure.log']:['report.json','build'])];
+    if (has('report.json') && ['jump','race'].includes(expected.task))
+      names.push(...observationNames((await evidenceFile(dir,'report.json')).value));
     const decision=has('checks.json')?await evidenceFile(dir,'checks.json'):null;
     const grade=decision?.value;
     if (has('checks.json') && (!Array.isArray(grade) || grade.length!==checks.length || grade.some(v=>typeof v!=='boolean')))

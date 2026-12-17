@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Audit a single benchmark attempt](docs/guides/testing.md#audit-one-attempt) with `node tools/agent-suite.mjs audit GRADER_DIR`. The offline scorer now rechecks jump and race plans, every recorded tick, race captures and stuck-driver checker results. Passing jump and race reports from earlier graders need fresh grading to supply the new evidence.
+
 ## v0.164.0 (2026-12-17)
 
 - Added an independent [background transfer channel](docs/guides/networking.md#background-transfers). Use `cw_net_send_bulk` and `cw_net_on_bulk` to send snapshots while gameplay continues. Inspect `supports_transfers` before sending to older peers. A new eight-client WebSocket test checks that all seven recipients receive a gameplay message before completing a 1 MiB broadcast.

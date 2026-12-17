@@ -103,6 +103,9 @@ if (stuck.length) process.exitCode=1;
     const report=JSON.parse(r.stdout);
     assert.equal(report.ok,ok);
     assert.equal(passingReport(report),ok);
+    const audit=spawnSync(process.execPath,['tools/agent-suite.mjs','audit',out],{encoding:'utf8'});
+    assert.equal(audit.status,ok?0:1,audit.stderr);
+    if (ok) assert.equal(JSON.parse(audit.stdout).controls,report.results.length);
     return report;
   }
   const valid=grade('valid',game,checker,true);

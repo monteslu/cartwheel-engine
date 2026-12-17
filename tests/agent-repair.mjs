@@ -16,6 +16,9 @@ function grade(engine,run,mode,expected) {
   const report=JSON.parse(readFileSync(join(out,'report.json')));
   assert.equal(report.ok,expected);
   assert.equal(passingReport(report),expected);
+  const audit=spawnSync(process.execPath,['tools/agent-suite.mjs','audit',out],{encoding:'utf8'});
+  assert.equal(audit.status,expected?0:1,audit.stderr);
+  if (expected) assert.equal(JSON.parse(audit.stdout).controls,report.results.length);
   return report.results;
 }
 try {

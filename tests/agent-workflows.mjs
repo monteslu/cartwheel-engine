@@ -1,3 +1,4 @@
+import { writePng } from '../tools/lib/png.mjs';
 import { createHash } from "node:crypto";
 // CPU-only controls with real game input and synthetic benchmark receipts.
 import assert from 'node:assert/strict';
@@ -5,6 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
+import { gradeJump, gradeRace, raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
@@ -361,18 +363,43 @@ for (const [i,a] of all.entries()) {
   save(a,'usage.json',{...a,session:String(i)});
   if (!a.accepted) { save(a,'failure.log','timeout'); continue; }
   const report = {version:1,task:a.task,engine:a.engine,ok:true,errors:[]};
-  const row=name=>({name,sha256:createHash('sha256').update(
-    ['repeat','without-third'].includes(name)?'route':name==='rendered'?'headless':name
-  ).digest('hex')});
+  function trace(name,rows) {
+    const file=name+'.trace.json';
+    save(a,file,JSON.stringify(rows)+'\n');
+    return {name,sha256:a.sha256[file]};
+  }
   if(a.task==='jump') {
     Object.assign(report,{takeoff:2,second:4,blocked:6,landing:9});
+    report.spec={frames:11,takeoff:2,second:4,blocked:6,landing:9,edge:2,far:8,finish:11,
+      input:Array.from({length:7},(_,i)=>({frame:i+1,buttons:i%2?['right','south']:['right']}))};
     report.results=['route','repeat','without-third','without-first','without-second','retry-6','retry-7','reset']
-      .map((name,i)=>({...row(name),goal:i<3?11:null}));
+      .map((name,i)=>{
+        const rows=Array.from({length:[11,11,11,2,4,9,9,10][i]},(_,t)=>{
+          const tick=t+1;
+          const air=i!==3 && tick>=2 && (tick<9 || (i===7 && tick===10));
+          return [tick,tick,air?(tick===4 && i!==4?2:1):0,Number(!air),Number(tick===11)];
+        });
+        return {...trace(name,rows),goal:i<3?11:null};
+      });
   } else if(a.task==='race') {
     const ids=Array.from({length:8},(_,i)=>i);
+    report.spec={frames:13,countdown:4,lap:4,finish:ids.map(i=>6+i)};
     report.results=['headless','rendered','grid','racing',...ids.map(i=>'hold-'+i)].map((name,index)=>{
-      const ticks=ids.map(i=>index===2 || index===3 || i===index-4 ? 0 : 60+i);
-      return {...row(name),ticks,order:ids.filter(i=>ticks[i])};
+      const frames=index===2?2:index===3?5:13;
+      const rows=Array.from({length:frames},(_,i)=>{
+        const tick=i+1;
+        const done=ids.map(id=>id===index-4 || tick<6+id?0:6+id);
+        const progress=ids.map(id=>tick<=4 || id===index-4?0:done[id]?4:1);
+        return [tick,Math.max(0,4-tick),...progress,...done];
+      });
+      if (frames===13) save(a,name+'.check.json',{status:Number(index>=4),stdout:index<4?'[]':'['+(index-4)+']'});
+      if (index>=1 && index<=3) {
+        const file=name+'.png',path=resolve(out,a.evidence,file);
+        writePng(path,2,1,new Uint8Array([0,0,0,255,index,50,60,255]));
+        a.sha256[file]=createHash('sha256').update(readFileSync(path)).digest('hex');
+      }
+      const ticks=rows.at(-1).slice(10);
+      return {...trace(name,rows),ticks,order:ids.filter(i=>ticks[i])};
     });
   } else if(a.task==='pickups') {
     Object.assign(report,{seeds:[0,1],input:[{frame:1,buttons:['right']},{frame:33,buttons:[]}],
@@ -385,6 +412,18 @@ for (const [i,a] of all.entries()) {
     save(a,'starter.json',report);
     report.mode='fixed';
     report.results=pickupResults(report);
+  }
+  if (report.spec) {
+    const grade=a.task==='jump'?gradeJump:gradeRace;
+    const load=file=>JSON.parse(readFileSync(resolve(out,a.evidence,file)));
+    grade(report.spec,{
+      replay(name,plan) {
+        save(a,name+'.json',{...plan,project:'/offline/fixture'});
+        return load(name+'.trace.json');
+      },
+      checkDriver:name=>load(name+'.check.json'),
+      capture:name=>raceCapture(readFileSync(resolve(out,a.evidence,name+'.png')),name+'.png')
+    });
   }
   save(a,'report.json',report);
   save(a,'build','fixture');
@@ -449,6 +488,43 @@ for(const task of suite) {
   const broken=structuredClone(original);
   if(task.task==='jump') broken.results[1].sha256='a'.repeat(64);
   if(task.task==='race') broken.results.at(-1).ticks[7]=67;
+  // Change a control, then recompute both hashes. The gameplay checks
+  // must still reject the evidence even with a consistent summary.
+  if (['race','jump'].includes(task.task)) {
+    const race=task.task==='race', row=original.results.at(-1), file=row.name+'.trace.json';
+    const planName=row.name+'.json';
+    const plan=JSON.parse(readFileSync(resolve(out,attempt.evidence,planName)));
+    save(attempt,planName,{...plan,frames:plan.frames-1});
+    assert.match(audit(1).stderr,/Control plan mismatch/);
+    save(attempt,planName,plan);
+    const text=readFileSync(resolve(out,attempt.evidence,file),'utf8');
+    const frames=JSON.parse(text);
+    if (race) frames[4][9]=1;
+    else frames.at(-1)[2]=0;
+    save(attempt,file,JSON.stringify(frames)+'\n');
+    const tampered=structuredClone(original);
+    tampered.results.at(-1).sha256=attempt.sha256[file];
+    save(attempt,'report.json',tampered);
+    assert.match(audit(1).stderr,/Invalid (race|jump) observations/);
+    save(attempt,file,text);
+    save(attempt,'report.json',original);
+    if (race) {
+      save(attempt,'hold-7.check.json',{status:0,stdout:'[]'});
+      assert.match(audit(1).stderr,/incorrect stuck driver/);
+      save(attempt,'hold-7.check.json',{status:1,stdout:'[7]'});
+      const old=attempt.sha256['grid.png'],path=resolve(out,attempt.evidence,'grid.png');
+      const png=readFileSync(path);
+      const damaged=Buffer.from(png);
+      damaged[damaged.length-1]^=1;
+      assert.throws(()=>raceCapture(damaged,'broken.png'),/invalid PNG chunk/);
+      assert.throws(()=>raceCapture(png.subarray(0,png.length-12),'short.png'),/missing PNG end/);
+      copyFileSync(resolve(out,attempt.evidence,'rendered.png'),path);
+      attempt.sha256['grid.png']=attempt.sha256['rendered.png'];
+      assert.match(audit(1).stderr,/unchanged image/);
+      writeFileSync(path,png);
+      attempt.sha256['grid.png']=old;
+    }
+  }
   if(task.task==='pickups') broken.results[2].collected=null;
   if(task.task==='repair') broken.results[0].final[3]++;
   for(const report of [broken,{...original,results:[{}]}]) {
