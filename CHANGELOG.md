@@ -8,7 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
-- `tools/bench-startup.mjs` compares scripted and neutral Chromium runs on GL and WebGPU. Measure cart download size, loading time, first frame and first gameplay response. Set byte and time limits for a regression check.
+- `tools/bench-startup.mjs` compares scripted and neutral Chromium runs on GL and WebGPU. Measure cart download size, loading time, first frame and first gameplay response. Set byte and time limits for a regression check. Use `--profile-calls` to rank synchronous browser graphics calls by frame and inspect the shader uniforms behind slow GL queries.
 
 ### Changed
 

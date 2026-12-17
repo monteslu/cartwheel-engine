@@ -434,6 +434,30 @@ its end. A stage may contain several kinds of work. Use the profiler to
 identify which operation took the time. Set `--max-step-ms` to fail if
 any scripted run exceeds that frame-call budget.
 
+### Find browser calls that stall startup
+
+Repeat the run with `--profile-calls` and a fresh output path. For example,
+inspect the slowest frame in each GL trial with the following commands.
+
+```sh
+node tools/bench-startup.mjs --app river_canyon --input tests/canyon-startup.json --field canyon.speed --warmup-spread --frames 48 --gpu gl --profile-calls --out out/canyon-calls.json
+jq '.backends.gl.timings[].peakStep | {frame, ms, calls: .calls[:3]}' out/canyon-calls.json
+```
+
+The report ranks selected browser graphics methods by synchronous elapsed
+time. Each row shows the call count, total `ms` and longest call `maxMs`.
+For GL program and shader queries, `slowest` includes the numeric parameter,
+source lengths and up to eight block names and eight individual uniform
+names per shader. For example, a block named `waterFrame` points to
+`src/water/extensions/water_shading.mjs`. One slow status check can include
+time waiting on earlier work. WebGPU methods returning promises only
+measure the time until the method returns the promise.
+
+Inspect `loadCalls` and `samples[].calls` in either member of each raw pair
+to see other frames. An empty list means no monitored methods ran in that
+interval. These numbers exclude GPU execution after the call returns.
+Profiling adds overhead, so repeat without the flag for timing budgets.
+
 ## Before the first run
 
 CPU simulation with `--simulate` needs no GPU configuration. The steps

@@ -101,6 +101,8 @@ if (args.seed !== undefined && (host === 'native' || host === 'romdev')) {
   args.seed = String(Number(args.seed)); // CW_SEED is parsed with base detection
 }
 const startupField=args['startup-field'];
+if (args['profile-calls']!==undefined && (!startupField || args['profile-calls']!==true))
+  throw Error('--profile-calls requires --startup-field NAME');
 if (startupField!==undefined && (host!=='chromium' || typeof startupField!=='string' ||
     !/^[\w.-]+$/.test(startupField) || !Number.isInteger(frames) || frames<1 || frames>600))
   throw Error('--startup-field NAME requires Chromium and 1..600 frames');
@@ -565,6 +567,8 @@ async function runChromium() {
 import { CartHostWeb } from '/wc/src/CartHostWeb.js';
 window.run = async (cfg) => {
   // This clock starts after browser launch, page imports and GPU pinning.
+  const probe = window.__cwStartupCalls;
+  probe?.begin();
   const start = performance.now();
   const startup = cfg.startupField ? { samples: [] } : undefined;
   let host = new CartHostWeb();
@@ -579,6 +583,7 @@ window.run = async (cfg) => {
     await load('compatibility');
   }
   if (startup) startup.loadMs = performance.now() - start;
+  if (probe) startup.loadCalls = probe.end();
   const adapter = host.getGpuAdapterInfo ? host.getGpuAdapterInfo() : null;
   if (cfg.gpu === 'webgpu' && !host.usesWgpu) throw new Error('the cart did not run on WebGPU (usesWgpu false)');
   // a browser may withhold the device name (privacy): then the bubblewrap pin and the DRM
@@ -663,12 +668,14 @@ window.run = async (cfg) => {
       pads[0] = { connected: true, buttons: s.mask, leftX: st(ax.lx), leftY: st(ax.ly), rightX: st(ax.rx), rightY: st(ax.ry),
         leftTrigger: Math.round((ax.lt || 0) * 32767), rightTrigger: Math.round((ax.rt || 0) * 32767) };
     }
+    probe?.begin();
     const beforeFrame = startup ? performance.now() : 0;
     await host.runFrame(pads);
     if (startup) {
       const ms = performance.now() - start;
+      const calls = probe?.end();
       const fields = readState(cfg.startupField);
-      startup.samples.push({ms,stepMs:ms-(beforeFrame-start),tick:fields?.['cw.tick'],
+      startup.samples.push({ms,calls,stepMs:ms-(beforeFrame-start),tick:fields?.['cw.tick'],
         loading:fields?.['cw.loading'],value:fields?.[cfg.startupField]});
     }
     /* a WebGPU frame is read in the task that drew it */
@@ -754,6 +761,10 @@ window.ready = true;
     const logs = [];
     page.on('console', (m) => logs.push(m.text()));
     page.on('pageerror', (e) => logs.push('pageerror: ' + e.message));
+    if (args['profile-calls']) {
+      const {installStartupProbe}=await import('./lib/startup.mjs');
+      await page.addInitScript(installStartupProbe,gpu);
+    }
     // --init-script <file>: a page script run before the cart (its window.__cwDump lands in out/init-script-dump.json)
     if (typeof args['init-script'] === 'string') await page.addInitScript({ path: resolve(args['init-script']) });
     await workersOverride(page);

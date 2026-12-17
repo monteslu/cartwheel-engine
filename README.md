@@ -257,6 +257,7 @@ Hosts that run them:
 [Measure cart startup in Chromium](docs/guides/testing.md#measure-browser-startup-and-first-gameplay-response)
 with `node tools/bench-startup.mjs --app hello --input tests/hello-startup.json --field x --out hello-start.json`.
 The benchmark checks when a control changes gameplay, even if a loading screen appears first.
+Add `--profile-calls` to identify browser graphics calls that hold up the busiest startup frame.
 
 Run any app on any host with the same frame count and input script:
 

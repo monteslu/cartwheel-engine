@@ -43,3 +43,58 @@ const early=trial(0,0);
 early.played.inputMs=22;
 assert.throws(()=>summarizeStartup([early,early],6,3,5000),/before the input/);
 console.log('ok   startup frame and tick alignment, no response, unstable state, clock and byte controls');
+
+// Exercise the same serialized function that runs before Chromium loads a cart.
+const {installStartupProbe}=await import('../tools/lib/startup.mjs');
+const install=Function('return ('+installStartupProbe.toString()+')')();
+let now=0;
+const failure=new Error('test');
+const result=Promise.resolve(42);
+class GL {
+  shaderSource() {}
+  attachShader() {}
+  detachShader() {}
+  getProgramParameter(p) { now+=p.delay; return true; }
+  getShaderParameter() { now+=2; return true; }
+  compileShader(ms) { assert.ok(this instanceof GL); now+=ms; return false; }
+  linkProgram() { now+=5; throw failure; }
+}
+class Device {
+  createRenderPipelineAsync() { now+=3; return result; }
+}
+const realm={WebGL2RenderingContext:GL,GPUDevice:Device,performance:{now:()=>now}};
+install('gl',realm);
+const gl=new GL(), probe=realm.__cwStartupCalls;
+gl.compileShader(20);
+probe.begin();
+assert.equal(gl.compileShader(1),false);
+gl.compileShader(2);
+assert.throws(()=>gl.linkProgram(),err=>err===failure);
+new Device().createRenderPipelineAsync();
+const calls=probe.end();
+assert.deepEqual(calls,[
+  {method:'linkProgram',ms:5,count:1,maxMs:5},
+  {method:'compileShader',ms:3,count:2,maxMs:2}
+]);
+probe.begin();
+assert.deepEqual(probe.end(),[]);
+const shader={}, program={delay:7};
+const source='layout(std140) uniform waterFrame { vec4 wave; }; uniform highp sampler2D u_depth; uniform vec3 u_sun;';
+gl.shaderSource(shader,source);
+gl.attachShader(program,shader);
+probe.begin();
+gl.getProgramParameter(program,0x8b82);
+gl.detachShader(program,shader);
+program.delay=1;
+gl.getProgramParameter(program,0x8b86);
+gl.getShaderParameter(shader,0x8b81);
+const desc=[{chars:source.length,blocks:['waterFrame'],uniforms:['u_depth','u_sun']}];
+assert.deepEqual(probe.end().map(c=>c.slowest),[{pname:0x8b82,shaders:desc},{pname:0x8b81,shaders:desc}]);
+install('webgpu',realm);
+realm.__cwStartupCalls.begin();
+assert.equal(new Device().createRenderPipelineAsync(),result);
+assert.deepEqual(realm.__cwStartupCalls.end(),[{method:'createRenderPipelineAsync',ms:3,count:1,maxMs:3}]);
+const profiled=trial(0,0);
+profiled.played.samples[1].calls=calls;
+assert.deepEqual(summary([profiled,profiled]).timings[0].peakStep.calls,calls);
+console.log('ok   browser call timing preserves results and errors, isolates frames and ranks the peak step');

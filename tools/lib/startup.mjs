@@ -49,6 +49,7 @@ export function summarizeStartup(pairs,frames,inputFrame,cartBytes,spread=false)
     const [done,total,stage]=samples[peak].loading;
     const peakStep={frame:peak+1,ms:samples[peak].stepMs,done,total,
       stage:['none','assets','textures','meshes','shaders','scene'][stage]??stage};
+    if (samples[peak].calls) peakStep.calls=samples[peak].calls;
     return {peakStep,downloadMs:downloads.reduce((t,d)=>t+d.ms,0),bodyBytes:cartBytes*downloads.length,
       loadMs,firstFrameMs:samples[0].ms,responseMs:samples[i].ms,afterInputMs:samples[i].ms-inputMs,
       responseFrame:i+1,responseTick:tick,neutral:values.neutral.get(index).value,played:value};
@@ -59,4 +60,98 @@ export function summarizeStartup(pairs,frames,inputFrame,cartBytes,spread=false)
     median[key]=(a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2;
   }
   return {median,timings};
+}
+
+// Installed in a fresh Chromium page. Measure synchronous CPU time only.
+// Keep totals per entry point so thousands of calls still fit in one report.
+export function installStartupProbe(backend, realm=globalThis) {
+  let totals;
+  realm.__cwStartupCalls = {
+    begin() { totals=new Map(); },
+    end() {
+      const calls=[...totals.values()].sort((a,b)=>b.ms-a.ms);
+      totals=null;
+      return calls;
+    }
+  };
+  // Associate a slow status query with the GLSL the cart submitted. Avoid
+  // extra driver queries and keep full shader sources out of the report.
+  const shaders=new WeakMap(), programs=new WeakMap();
+  const gl=backend==='gl' && realm.WebGL2RenderingContext?.prototype;
+  if(gl?.shaderSource && gl.attachShader) {
+    const source=gl.shaderSource, attach=gl.attachShader;
+    gl.shaderSource=function(shader,text) {
+      const result=source.apply(this,arguments);
+      shaders.set(shader,{text});
+      return result;
+    };
+    gl.attachShader=function(program,shader) {
+      const result=attach.apply(this,arguments);
+      if(!programs.has(program)) programs.set(program,new Set());
+      programs.get(program).add(shader);
+      return result;
+    };
+    const detach=gl.detachShader;
+    if(detach) gl.detachShader=function(program,shader) {
+      const result=detach.apply(this,arguments);
+      programs.get(program)?.delete(shader);
+      return result;
+    };
+  }
+  function describe(shader) {
+    const entry=shaders.get(shader);
+    if(!entry) return;
+    if(!entry.info) {
+      const text=entry.text;
+      const uniforms=[];
+      for(const m of text.matchAll(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?\w+\s+(\w+)/g)) {
+        uniforms.push(m[1].slice(0,64));
+        if(uniforms.length===8) break;
+      }
+      const blocks=[];
+      for(const m of text.matchAll(/\buniform\s+(\w+)\s*\{/g)) {
+        blocks.push(m[1].slice(0,64));
+        if(blocks.length===8) break;
+      }
+      entry.info={chars:text.length,blocks,uniforms};
+    }
+    return entry.info;
+  }
+  const methods=backend==='gl' ? {
+    WebGL2RenderingContext:['compileShader','linkProgram','getProgramParameter','getShaderParameter',
+      'getUniformLocation','getActiveUniform','checkFramebufferStatus','getError','getParameter',
+      'clientWaitSync','getBufferSubData','readPixels','finish','texImage2D','texSubImage2D','bufferData']
+  } : {
+    GPUDevice:['createShaderModule','createComputePipeline','createRenderPipeline',
+      'createComputePipelineAsync','createRenderPipelineAsync','createTexture','createBuffer','createBindGroup'],
+    GPUQueue:['submit','writeTexture','writeBuffer','copyExternalImageToTexture'],
+    GPUCanvasContext:['getCurrentTexture']
+  };
+  for(const [type,names] of Object.entries(methods)) {
+    const proto=realm[type]?.prototype;
+    for(const method of names) {
+      const original=proto?.[method];
+      if(typeof original!=='function') continue;
+      proto[method]=function(...args) {
+        if(!totals) return original.apply(this,args);
+        const start=realm.performance.now();
+        try { return original.apply(this,args); }
+        finally {
+          const ms=realm.performance.now()-start;
+          let row=totals.get(method);
+          if(!row) totals.set(method,row={method,count:0,ms:0,maxMs:0});
+          row.count++;
+          row.ms+=ms;
+          if(ms>row.maxMs) {
+            row.maxMs=ms;
+            if(method==='getProgramParameter' || method==='getShaderParameter') {
+              const [object,pname]=args;
+              const stages=method==='getProgramParameter'?[...(programs.get(object)??[])]:[object];
+              row.slowest={pname,shaders:stages.map(describe).filter(Boolean)};
+            }
+          }
+        }
+      };
+    }
+  }
 }
