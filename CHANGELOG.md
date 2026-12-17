@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Unwrap missing UVs](docs/guides/resources.md#generate-missing-uvs) in
+  cwpack and both editors with xatlas. Existing source checkouts need
+  `scripts/fetch-deps.sh --only xatlas` before rebuilding.
+
 - [Merge duplicate glTF materials](docs/guides/resources.md#merge-duplicate-materials)
   while preserving independent animation targets and material variants.
   Use the `materials` limit in `./cw assets` to catch regressions.

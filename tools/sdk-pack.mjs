@@ -317,7 +317,7 @@ const manifest = {
   system: T.system, processor: T.processor, cart: CART, wgpu: WGPU,
   determinism: { compile_options: ['-ffp-contract=off', '-fno-fast-math'], enforced_by: 'lib/cmake/cartwheel/cartwheelConfig.cmake' },
   toolchains,
-  dependencies: Object.fromEntries(['three.c', 'box2d', 'box3d', 'sdl2', 'miniaudio', 'meshoptimizer', 'basis_universal', 'wasmcart-libs', 'kb', 'stb', 'recastnavigation']
+  dependencies: Object.fromEntries(['three.c', 'box2d', 'box3d', 'sdl2', 'miniaudio', 'meshoptimizer', 'xatlas', 'basis_universal', 'wasmcart-libs', 'kb', 'stb', 'recastnavigation']
     .map((n) => [n, lockRev(n)]).filter(([, v]) => v)),
   native_dawn: dawn, angle: angleDir, runtime,
   libraries: libs.map((f) => f.split(sep).join('/')).sort(),

@@ -37,6 +37,10 @@
 typedef struct { const char *kind, *key, *def, *choices, *doc; } setting_def;
 static const setting_def SETTINGS[] = {
   { "gltf", "mesh.optimize", "true", "true|false", "vertex-cache, overdraw and vertex-fetch order per primitive" },
+  { "gltf", "mesh.generate_uvs", "false", "true|false", "unwrap missing TEXCOORD_0 on triangle meshes" },
+  { "gltf", "mesh.merge_materials", "false", "true|false", "share identical materials, preserving animation targets" },
+  { "gltf", "mesh.height", "", NULL, "fit a static scene to this height in world units (clear to keep the source size)" },
+  { "gltf", "mesh.ground", "false", "true|false", "move the lowest vertex of a static scene to Y = 0" },
   { "gltf", "mesh.lods", "0.5 0.25", NULL, "simplified index buffers at these triangle ratios (\"\" for none)" },
   { "gltf", "mesh.lod_error", "0.02", NULL, "the simplifier's error bound, relative to the mesh extent" },
   { "gltf", "mesh.compress", "false", "true|false", "EXT_meshopt_compression on vertex and index data" },
@@ -245,8 +249,8 @@ static void run_import(imp *m, bool use_cache) {
       if (out) {
         ok = true;
         m->out_bytes = out_n;
-        snprintf(m->note, sizeof m->note, "%d/%d primitives optimized, %d -> %d vertices, %d triangles, %d LODs (%d triangles)%s",
-                 st.prims_optimized, st.prims, st.vertices_in, st.vertices_out, st.triangles, st.lods, st.lod_triangles,
+        snprintf(m->note, sizeof m->note, "%d/%d primitives optimized, %d -> %d vertices, %d triangles, %d LODs (%d triangles), %d merged materials%s",
+                 st.prims_optimized, st.prims, st.vertices_in, st.vertices_out, st.triangles, st.lods, st.lod_triangles, st.merged_materials,
                  st.compressed_views ? ", meshopt compressed" : "");
         cw_free(out);
       } else {

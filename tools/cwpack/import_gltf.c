@@ -32,6 +32,7 @@
 #include "gltf_doc.h"
 #include "meshoptimizer.h"
 #include "three.h"
+#include "xatlas_c.h"
 
 #define CW_MESH_MAX_LODS_IMPORT 7 /* cartwheel/resource.h CW_MESH_MAX_LODS - 1 */
 
@@ -171,6 +172,7 @@ static bool measure_nodes(height_scan *h, cwj *list, const t3_mat4 *parent, int 
 
 static bool fit_scene(cw_gltf_doc *d, const cwp_settings *set, const char *name) {
   const char *height = cwp_settings_get(set, "mesh.height", NULL);
+  if (height && !*height) height = NULL;
   bool ground = cwp_settings_bool(set, "mesh.ground", false);
   if (!height && !ground) return true;
   char *end;
@@ -297,6 +299,159 @@ static int new_accessor(cwj *root) {
   cwj *accs = cwj_get(root, "accessors");
   cwj_push(accs, cwj_obj());
   return accs->count - 1;
+}
+
+/* Atlas only primitives missing UV0. xatlas may split vertices at seams.
+ * Copy all streams through xref, including joint weights and morph targets.
+ * Keep any source accessor still used by another primitive. */
+static bool atlas_add(cw_gltf_doc *d, xatlasAtlas *atlas, cwj *prim) {
+  cwj *a = cwj_get(d->root, "accessors"), *attrs = cwj_get(prim, "attributes");
+  acc_view p, ix;
+  if (cwj_int(prim, "mode", 4) != 4 || cwj_get(attrs, "TANGENT") ||
+      cwj_get(cwj_get(prim, "extensions"), "KHR_draco_mesh_compression") ||
+      cwj_get(cwj_get(prim, "extras"), "cw_lods") ||
+      !acc_resolve(d, a, (int)cwj_int(attrs, "POSITION", -1), &p) ||
+      cwj_int(p.acc, "componentType", 0) != 5126 || p.es != 12) return false;
+  xatlasMeshDecl decl;
+  xatlasMeshDeclInit(&decl);
+  float *points = cw_alloc((size_t)p.count * 12, CW_MEM_GENERAL);
+  bool ok = true;
+  for (int i = 0; i < p.count; i++) {
+    memcpy(points + 3*(size_t)i, p.data + i*p.stride, 12);
+    for (int j = 0; j < 3; j++) if (!isfinite(points[3*(size_t)i+j])) ok = false;
+  }
+  decl.vertexPositionData = points;
+  decl.vertexPositionStride = 12;
+  decl.vertexCount = p.count;
+  uint32_t *indices = NULL;
+  if (cwj_get(prim, "indices")) {
+    ok = ok && acc_resolve(d, a, (int)cwj_int(prim, "indices", -1), &ix);
+    int ct = ok ? (int)cwj_int(ix.acc, "componentType", 0) : 0;
+    if ((ct != 5121 && ct != 5123 && ct != 5125) || !cwj_string(ix.acc, "type") ||
+        strcmp(cwj_string(ix.acc, "type"), "SCALAR") || ix.count % 3) ok = false;
+    if (ok) {
+      indices = cw_alloc((size_t)ix.count * 4, CW_MEM_GENERAL);
+      for (int i = 0; i < ix.count; i++) {
+        indices[i] = (uint32_t)comp_value(ix.data + i*ix.stride, ct);
+        if (indices[i] >= decl.vertexCount) ok = false;
+      }
+      decl.indexData = indices;
+      decl.indexCount = ix.count;
+      decl.indexFormat = XATLAS_INDEX_FORMAT_UINT32;
+    }
+  } else if (p.count % 3) ok = false;
+  if (ok) ok = xatlasAddMesh(atlas, &decl, 0) == XATLAS_ADD_MESH_ERROR_SUCCESS;
+  cw_free(indices);
+  cw_free(points);
+  return ok;
+}
+
+static bool atlas_streams(cw_gltf_doc *d, cwj *attrs, int *users, const xatlasMesh *mesh, int count) {
+  cwj *accessors = cwj_get(d->root, "accessors");
+  for (int i = 0; i < attrs->count; i++) {
+    int ai = (int)cwj_num_or(attrs->items[i], -1);
+    acc_view v;
+    if (!acc_resolve(d, accessors, ai, &v) || v.count != count) return false;
+    uint8_t *data = cw_alloc(v.es * mesh->vertexCount, CW_MEM_GENERAL);
+    for (uint32_t j = 0; j < mesh->vertexCount; j++)
+      memcpy(data + j*v.es, v.data + mesh->vertexArray[j].xref*v.stride, v.es);
+    cwj *acc = v.acc;
+    if (--users[ai]) {
+      acc = cwj_clone(acc);
+      cwj_set(attrs, attrs->keys[i], cwj_num(accessors->count));
+      cwj_push(accessors, acc);
+    }
+    int view = cw_gltf_doc_add_view(d, data, v.es * mesh->vertexCount, 0, 34962);
+    cwj_set(acc, "bufferView", cwj_num(view));
+    cwj_set(acc, "count", cwj_num(mesh->vertexCount));
+    cwj_remove(acc, "byteOffset");
+    recompute_bounds(acc, data, (int)mesh->vertexCount, v.es);
+  }
+  return true;
+}
+
+static bool atlas_apply(cw_gltf_doc *d, cwj *prim, int *users, const xatlasAtlas *atlas, const xatlasMesh *mesh) {
+  cwj *a = cwj_get(d->root, "accessors"), *attrs = cwj_get(prim, "attributes");
+  int count = (int)cwj_int(cwj_at(a, (int)cwj_int(attrs, "POSITION", -1)), "count", 0);
+  if (!mesh->vertexCount || !mesh->indexCount || count <= 0) return false;
+  for (uint32_t i = 0; i < mesh->vertexCount; i++) {
+    const xatlasVertex *v = &mesh->vertexArray[i];
+    if (v->atlasIndex != 0 || v->xref >= (uint32_t)count || !isfinite(v->uv[0]) || !isfinite(v->uv[1])) return false;
+  }
+  if (!atlas_streams(d, attrs, users, mesh, count)) return false;
+  cwj *targets = cwj_get(prim, "targets");
+  for (int t = 0; targets && t < targets->count; t++)
+    if (!atlas_streams(d, targets->items[t], users, mesh, count)) return false;
+  float *uv = cw_alloc((size_t)mesh->vertexCount * 8, CW_MEM_GENERAL);
+  for (uint32_t i = 0; i < mesh->vertexCount; i++) {
+    uv[2*i] = mesh->vertexArray[i].uv[0] / atlas->width;
+    uv[2*i+1] = mesh->vertexArray[i].uv[1] / atlas->height;
+  }
+  int id = new_accessor(d->root);
+  cwj *acc = cwj_at(a, id);
+  int view = cw_gltf_doc_add_view(d, (uint8_t *)uv, (size_t)mesh->vertexCount * 8, 0, 34962);
+  cwj_set(acc, "bufferView", cwj_num(view));
+  cwj_set(acc, "count", cwj_num(mesh->vertexCount));
+  cwj_set(acc, "componentType", cwj_num(5126));
+  cwj_set(acc, "type", cwj_str("VEC2"));
+  cwj_set(attrs, "TEXCOORD_0", cwj_num(id));
+  int ia = (int)cwj_int(prim, "indices", -1);
+  if (ia < 0 || --users[ia]) {
+    ia = new_accessor(d->root);
+    cwj_set(prim, "indices", cwj_num(ia));
+  }
+  write_indices(d, cwj_at(a, ia), mesh->indexArray, mesh->indexCount, mesh->vertexCount, false);
+  return true;
+}
+
+static bool generate_uvs(cw_gltf_doc *d, const char *name) {
+  cwj *a = cwj_get(d->root, "accessors"), *meshes = cwj_get(d->root, "meshes");
+  if (!a || !meshes) return true;
+  int *users = cw_calloc((size_t)a->count+1, sizeof *users, CW_MEM_GENERAL);
+  xatlasAtlas *atlas = xatlasCreate();
+  bool ok = true;
+  unsigned n = 0;
+  for (int m = 0; ok && m < meshes->count; m++) {
+    cwj *ps = cwj_get(meshes->items[m], "primitives");
+    for (int p = 0; ok && ps && p < ps->count; p++) {
+      cwj *prim = ps->items[p], *attrs = cwj_get(prim, "attributes"), *targets = cwj_get(prim, "targets");
+      int ia = (int)cwj_int(prim, "indices", -1);
+      if (ia >= 0 && ia < a->count) users[ia]++;
+      for (int t = -1; t < (targets ? targets->count : 0); t++) {
+        cwj *streams = t < 0 ? attrs : targets->items[t];
+        for (int j = 0; j < streams->count; j++) {
+          double ai = cwj_num_or(streams->items[j], -1);
+          if (!(ai >= 0 && ai < a->count && ai == floor(ai))) { ok = false; break; }
+          users[(int)ai]++;
+        }
+      }
+      if (ok && !cwj_get(attrs, "TEXCOORD_0")) {
+        ok = atlas_add(d, atlas, prim);
+        n++;
+      }
+    }
+  }
+  if (ok && n) {
+    xatlasPackOptions pack;
+    xatlasPackOptionsInit(&pack);
+    pack.padding = 4;
+    pack.resolution = 1024;
+    xatlasGenerate(atlas, NULL, &pack);
+    ok = atlas->meshCount == n && atlas->atlasCount == 1 && atlas->width && atlas->height;
+    unsigned i = 0;
+    for (int m = 0; ok && m < meshes->count; m++) {
+      cwj *ps = cwj_get(meshes->items[m], "primitives");
+      for (int p = 0; ok && ps && p < ps->count; p++) {
+        cwj *prim = ps->items[p];
+        if (!cwj_get(cwj_get(prim, "attributes"), "TEXCOORD_0"))
+          ok = atlas_apply(d, prim, users, atlas, &atlas->meshes[i++]);
+      }
+    }
+  }
+  xatlasDestroy(atlas);
+  cw_free(users);
+  if (!ok) cwp_report("%s: mesh.generate_uvs needs nondegenerate float triangle meshes without sparse streams, tangents or baked LODs", name);
+  return ok;
 }
 
 static void parse_lods(const char *s, float *r, int *n) {
@@ -791,6 +946,7 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
   if (!fit_scene(&d, set, name) ||
+      (cwp_settings_bool(set, "mesh.generate_uvs", false) && !generate_uvs(&d, name)) ||
       (cwp_settings_bool(set, "mesh.merge_materials", false) && !cwp_merge_materials(d.root, name, &st->merged_materials))) {
     cw_gltf_doc_free(&d);
     return NULL;

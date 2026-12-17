@@ -39,6 +39,7 @@ wasmcart-sdl2 https://github.com/wasmcart/wasmcart-sdl2.git  c34f74f80a727bcae27
 stb           https://github.com/nothings/stb.git           2c980bb59875b0d32144a71867fbdebb2f77cd20
 miniaudio     https://github.com/mackron/miniaudio.git      9634bedb5b5a2ca38c1ee7108a9358a4e233f14d
 meshoptimizer https://github.com/zeux/meshoptimizer.git     9e1f07b159d3cb777f1c67ed31fc11fd117986f4
+xatlas        https://github.com/jpcy/xatlas.git             f700c7790aaa030e794b52ba7791a05c085faf0c
 wasmcart-libs https://github.com/wasmcart/wasmcart-libs.git  1208c5ac3071df05f46d1acafa58aab964b8094d
 basis_universal https://github.com/BinomialLLC/basis_universal.git 9bebe16726b3a61c8c213eeee3b7cffb462ef34e
 kb            https://github.com/JimmyLefevre/kb.git       cc63806775f615908ec9562653af4726d8b895d5

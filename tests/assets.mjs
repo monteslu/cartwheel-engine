@@ -116,6 +116,75 @@ try {
     fixture();
     console.log('ok   material budgets, names, metadata, variants and independent animated materials');
   }
+  {
+    // A closed cube needs vertex splits. The morph and colors encode the
+    // source vertex so a misplaced seam copy is observable.
+    const g=structuredClone(model);
+    const prim=g.meshes[0].primitives[0];
+    prim.attributes={POSITION:0,COLOR_0:1};
+    prim.targets=[{POSITION:2}];
+    prim.indices=3;
+    const xyz=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1];
+    const ix=[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5];
+    const bytes=Buffer.concat([new Float32Array(xyz),new Float32Array(xyz.map(v=>(v+1)/2)),
+      new Float32Array(xyz.map(v=>v/4)),new Uint16Array(ix)].map(v=>Buffer.from(v.buffer)));
+    g.accessors=[0,1,2].map(bufferView=>({bufferView,type:'VEC3',componentType:5126,count:8}));
+    g.accessors.push({bufferView:3,type:'SCALAR',componentType:5123,count:36});
+    g.bufferViews=[0,1,2,3].map(i=>({buffer:0,byteOffset:i*96,byteLength:i===3?72:96}));
+    g.buffers[0].byteLength=bytes.length;
+    save('quad.bin',bytes);
+    save('quad.gltf',JSON.stringify(g));
+    save('roots.txt','set mesh.generate_uvs true\nset mesh.lods 0.5\nquad.gltf\n');
+    const generated=run(true,{collapsedUvTriangles:0,unmeasuredPrimitives:0});
+    assert.equal(generated.totals.triangles,12);
+    assert(generated.totals.vertices>8);
+    const packed=readFileSync(join(generated.dir,'assets/quad.gltf'));
+    const cold=join(dir,'atlas-cold');
+    const repack=spawnSync('build/native/tools/cwpack/cwpack',['--manifest',join(dir,'roots.txt'),
+      '--engine-root',process.cwd(),'--out',cold,'--cache',join(dir,'cold-cache')],{encoding:'utf8'});
+    assert.equal(repack.status,0,repack.stderr);
+    assert.deepEqual(readFileSync(join(cold,'assets/quad.gltf')),packed);
+    const end=20+packed.readUInt32LE(12);
+    const doc=JSON.parse(packed.toString('utf8',20,end));
+    const p=doc.meshes[0].primitives[0];
+    function get(id,i) {
+      const a=doc.accessors[id],view=doc.bufferViews[a.bufferView];
+      const offset=end+8+(view.byteOffset??0)+(a.byteOffset??0);
+      if(a.type==='SCALAR') return packed.readUInt16LE(offset+2*i);
+      const n=a.type==='VEC2'?2:3;
+      return Array.from({length:n},(_,k)=>packed.readFloatLE(offset+4*(n*i+k)));
+    }
+    const triangles=[];
+    for(let i=0;i<36;i+=3) {
+      const ids=[];
+      for(let k=i;k<i+3;k++) {
+        const v=get(p.indices,k),pos=get(p.attributes.POSITION,v);
+        const id=Array.from({length:8},(_,j)=>j).find(j=>pos.every((x,c)=>x===xyz[j*3+c]));
+        assert.notEqual(id,undefined);
+        ids.push(id);
+        assert.deepEqual(get(p.attributes.COLOR_0,v),pos.map(x=>(x+1)/2));
+        assert.deepEqual(get(p.targets[0].POSITION,v),pos.map(x=>x/4));
+        assert(get(p.attributes.TEXCOORD_0,v).every(x=>x>0 && x<1));
+      }
+      triangles.push(ids.join(','));
+    }
+    assert.deepEqual(triangles.sort(),Array.from({length:12},(_,i)=>ix.slice(i*3,i*3+3).join(',')).sort());
+    save('roots.txt','set mesh.generate_uvs true\nset mesh.compress true\nquad.gltf\n');
+    g.meshes[0].primitives.push(structuredClone(prim));
+    save('quad.gltf',JSON.stringify(g));
+    assert.equal(run(true,{collapsedUvTriangles:0}).totals.triangles,24);
+    fixture();
+    save('roots.txt','set mesh.generate_uvs true\nquad.gltf\n');
+    assert.deepEqual(corners(run(true)),corners(original));
+    const flat=structuredClone(model);
+    delete flat.meshes[0].primitives[0].attributes.TEXCOORD_0;
+    save('quad.gltf',JSON.stringify(flat));
+    assert.equal(run(true,{collapsedUvTriangles:0}).totals.triangles,2);
+    save('quad.bin',Buffer.alloc(flat.buffers[0].byteLength));
+    run(false);
+    fixture();
+    console.log('ok   UV unwrapping, seams, vertex colors, morphs, shared streams, compression and authored UVs');
+  }
   assert.equal(original.totals.vertices,6);
   save('roots.txt','set mesh.deduplicate true\nquad.gltf\n');
   const welded = run(true);

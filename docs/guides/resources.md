@@ -233,6 +233,29 @@ It compares every attribute and morph delta byte for byte, keeping seams
 and different skin weights separate. Leave it disabled when vertex identity
 or disconnected topology matters.
 
+### Generate missing UVs
+
+If `./cw assets` reports `MISSING_UV` for `TEXCOORD_0`, try
+`mesh.generate_uvs = true` in the model's `.cwimport` file. For an
+existing source checkout, run `scripts/fetch-deps.sh --only xatlas` and
+rebuild cwpack. The SDK includes the unwrapper in cwpack.
+
+The importer uses xatlas to unwrap the triangle primitives missing UV0
+together. It leaves authored coordinates alone. A cut can add vertices.
+The importer copies vertex colors, normals, skin weights and morph data
+to both sides of each cut before optimizing, simplifying and compressing.
+Use `{"collapsedUvTriangles":0,"unmeasuredPrimitives":0}` as limits and
+compare the vertex count and pack size before and after.
+
+Generated coordinates give you a layout for baking or painting a new
+texture. They cannot recover the placement of artwork made for lost UVs.
+The generated atlas is separate from existing layouts. Use a separate
+material if those layouts need different textures. For meshes missing
+UV0, supply nondegenerate triangle lists with float positions and dense
+attributes. Remove stale tangents and existing baked LODs before import.
+UV generation, material merging, height and grounding are also available
+in the editor's import settings.
+
 ### Merge duplicate materials
 
 Put `mesh.merge_materials = true` in a model's `.cwimport` sidecar to

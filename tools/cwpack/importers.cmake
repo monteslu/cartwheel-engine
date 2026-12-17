@@ -26,3 +26,13 @@ if(NOT CW_CART)
   # engine's BASISD_* definitions to the encoder's consumers.
   set_property(TARGET cw_basisu_encoder APPEND PROPERTY INTERFACE_LINK_LIBRARIES $<LINK_ONLY:cw_basisu_transcoder>)
 endif()
+
+# Use the same deterministic unwrapping code in native cwpack and both editors.
+add_library(cw_xatlas STATIC ${DEPS}/xatlas/source/xatlas/xatlas.cpp)
+target_include_directories(cw_xatlas PUBLIC ${DEPS}/xatlas/source/xatlas)
+target_compile_definitions(cw_xatlas PRIVATE XATLAS_C_API=1 XA_MULTITHREADED=0 NDEBUG)
+target_compile_options(cw_xatlas PRIVATE -O2 -ffp-contract=off)
+target_link_libraries(cw_importers PRIVATE cw_xatlas)
+if(TARGET cwpack)
+  target_link_libraries(cwpack PRIVATE cw_xatlas)
+endif()
