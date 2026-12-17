@@ -138,6 +138,24 @@ Use `actions 0` to list the first seat's device and pad masks, named actions, ef
 
 Inspect device, binding, action, focus, ui, transition, animation, contact, physics and decision events. Games can call `cw_debug_note("decision", seat, "jump", "air jump")` on the main thread at the point where a choice is made. Only explicit notes identify game-specific reasons. `ui_hit X Y [control-path]` queries UI coordinates, the top hit, pointer capture, modal state and focus. Giving the intended path adds visibility, disabled state and global bounds. `perf slow 120` returns the most expensive average measured frame phase and its main-thread CPU time when available. The nested `slowest` object identifies the longest single frame in that window, its largest measured phase, and `frames_ago` (zero for the most recently completed frame). A long wall time and a short main-thread time can indicate waiting. Use `perf 120` for mean, p50, p95, p99 and maximum per phase. The ring holds 2,048 frames. Each percentile uses the sorted sample at zero-based index `floor(count * percentile / 100)`. On windows of 100 frames or fewer p99 equals the maximum.
 
+### Record frame intervals
+
+`perf samples N` returns the last N completed wall-clock intervals from
+oldest to newest in `ms`, with inclusive frame numbers `first` and `last`.
+Request 1 to 2,048 intervals. If fewer are available after startup or
+`perf reset`, the command returns an error. Each interval runs from the
+start of one frame to the next and includes waiting.
+
+For example, with the native Alpine Lake sample built, skip 60 frames
+and measure frames 61 through 360. Starting frame 361 closes frame 360.
+
+```sh
+mkdir -p out
+node tools/run-cart.mjs --app alpine_lake --host native --gpu webgpu --frames 361 --end-cmds 'perf samples 300' --end-out out/intervals.json --state out/lake.json
+```
+
+### Inspect render work
+
 `perf render` returns the most recent render sample, including the last
 frame before exit. `perf render 42` requests absolute frame 42. Samples
 carry the frame and fixed tick separately. `perf slow` includes that same

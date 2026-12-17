@@ -1,4 +1,6 @@
 // Synthetic receipts exercise scoring only. Never use these numbers as engine results.
+import {createHash} from 'node:crypto';
+import {pairedGains} from '../tools/lib/agent-optimize.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
@@ -52,6 +54,8 @@ try {
   const duplicate=structuredClone(samples);
   for (const mode of modes) for(const row of duplicate[seeds[1]][mode]) row[11]=1;
   assert(!gradeDungeon(seeds,duplicate).ok);
+  const optimize=plan.attempts.findIndex(a=>a.expected.task==='optimize' && a.side===0);
+  const performance=join(dir,plan.attempts[optimize].expected.id,'optimize');
   const feature=plan.attempts.findIndex(a=>a.expected.task==='feature' && a.side===0);
   const collision=plan.attempts.findIndex(a=>a.expected.task==='collision' && a.side===0);
   const first=join(dir,plan.attempts[accepted].expected.id);
@@ -60,7 +64,7 @@ try {
     assert.equal(side,[0,1,1,0][i%4]);
     write(join(target,'usage.json'),{expected,session:String(i),inputTokens:60,outputTokens:40,elapsedMs:100,
       tools:i===1?11:2,interventions:1});
-    const grade={checks:checks.map(()=>i===accepted || i===feature || i===collision || i===tabletop || i===dungeon || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
+    const grade={checks:checks.map(()=>i===accepted || i===optimize || i===feature || i===collision || i===tabletop || i===dungeon || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
     if(i===tabletop) {
       mkdirSync(views);
       for(const name of ['rules','repeat']) write(join(views,name+'.trace.json'),board());
@@ -71,6 +75,25 @@ try {
       mkdirSync(join(target,'dungeon'));
       for(const seed of seeds) for(const mode of modes)
         write(join(target,'dungeon',seed+'-'+mode+'.trace.json'),samples[seed][mode]);
+    }
+    if(i===optimize) {
+      mkdirSync(performance);
+      const input=[{frame:1,buttons:['up']}];
+      write(join(performance,'input.json'),input);
+      writeFileSync(join(performance,'baseline'),'before');
+      const hash=value=>createHash('sha256').update(value).digest('hex');
+      const runs=[0,1,1,0,0,1,1,0,0,1].map((b,i)=>({
+        variant:b?'candidate':'baseline',device:'gpu',width:1920,height:1080,
+        input:hash(JSON.stringify(input)),build:hash(b?'fixture':'before'),
+        ms:b?[...Array(284).fill(i===9?5:9),...Array(16).fill(20)]:Array(300).fill(10),
+        states:[1,150,300].map(tick=>({tick,x:tick*2}))
+      }));
+      write(join(performance,'runs.json'),{version:1,runs});
+      for(const name of ['start','middle','end']){
+        const pixels=new Uint8Array(1920*1080*4);
+        pixels[0]=128;
+        writePng(join(performance,name+'.png'),1920,1080,pixels);
+      }
     }
     if(i===feature) {
       mkdirSync(join(target,'feature'));
@@ -88,7 +111,7 @@ try {
       for(const name of ['starter',...Object.keys(routes)]) for(const suffix of ['','-repeat'])
         write(join(target,'replay',name+suffix+'.trace.json'),name==='starter'?reference('recording',true):reference(name));
     }
-    if(i===accepted || i===feature || i===collision || i===tabletop || i===dungeon) {
+    if(i===accepted || i===optimize || i===feature || i===collision || i===tabletop || i===dungeon) {
       for(const name of ['build','review.log','verification.log','deploy.log']) writeFileSync(join(target,name),'fixture');
       for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
       write(join(target,'frames.json'),[...Array(284).fill(5),...Array(16).fill(20)]);
@@ -103,11 +126,32 @@ try {
   const {sides,attempts}=JSON.parse(result.stdout);
   assert.equal(attempts[accepted].p95Ms,20);
   assert.equal(attempts[1].within,false);
-  assert.equal(sides[0].accepted,5);
+  assert.equal(sides[0].accepted,6);
   assert.equal(sides[1].score,0);
   assert.equal(sides[0].tokens,3600);
-  assert.ok(Math.abs(sides[0].score*36-5*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
+  assert.ok(Math.abs(sides[0].score*36-6*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
   assert.equal(attempts[accepted].hashes['start.png'].length,64);
+  const opt=attempts[optimize];
+  assert.deepEqual(opt.optimization.gains,[10,10,10,10,50]);
+  assert.equal(opt.optimization.improvement,10);
+  assert.equal(opt.optimization.images['start.png'].max,128);
+  const perfFile=join(performance,'runs.json');
+  const raw=JSON.parse(readFileSync(perfFile));
+  for(const change of [
+    r=>r[0].device='another', r=>r.reverse(), r=>r[2].height=720,
+    r=>r[8].build='other',r=>r[3].input='changed',r=>r[4].states[2].x++,
+    r=>r[1].ms.pop(),r=>r[9].ms[0]++,r=>r[0].states.pop(),
+    r=>r.forEach(run=>run.states[1]={tick:150,other:1})
+  ]) {
+    const copy=structuredClone(raw);
+    change(copy.runs);
+    assert.throws(()=>pairedGains(copy,opt.hashes,raw.runs[9].ms),/Optimization evidence/);
+  }
+  const slow=structuredClone(raw);
+  for(const i of [1,2,5]) slow.runs[i].ms.fill(10);
+  write(perfFile,slow);
+  assert.match(score().stderr,/median improvement below/);
+  write(perfFile,raw);
   pose('grazing',255);
   assert.match(score().stderr,/Expected different tabletop views/);
   pose('grazing',128);

@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Record frame intervals](docs/guides/debug-channel.md#record-frame-intervals)
+  with `perf samples N`. The [optimization benchmark](docs/guides/testing.md#grade-an-optimization)
+  recalculates paired gains and checks replay, build, resolution, device
+  and gameplay observations before accepting an improvement.
+
 - [Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) with matched Cartwheel Engine and Godot starter projects. The extended benchmark now checks twelve recorded runs before accepting a feature attempt.
 
 ## v0.185.0 (2026-12-17)

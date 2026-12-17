@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeOptimization} from './lib/agent-optimize.mjs';
 import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
@@ -71,7 +72,7 @@ async function score(root,plan) {
     const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
     const accepted=within && grade.checks.every(Boolean);
     const points=Object.fromEntries(Object.keys(weights).map(k=>[k,0]));
-    let p95Ms=null;
+    let p95Ms=null,optimization;
     if(accepted) {
       check(tokens>0,'Missing token usage in '+dir);
       for(const [key,list] of Object.entries({visual,verification}))
@@ -131,12 +132,22 @@ async function score(root,plan) {
       await load('review.log');
       if(grade.verification.some(Boolean)) await load('verification.log');
       if(grade.deployed) await load('deploy.log');
-      for(const file of ['start.png','middle.png','end.png']) {
+      async function readFrame(file) {
         const img=decodeImage(await load(file),file,{maxPixels:1920*1080});
         check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
+        return img;
       }
+      const captures={};
+      for(const file of ['start.png','middle.png','end.png']) captures[file]=await readFrame(file);
       const times=await load('frames.json');
       check(Array.isArray(times) && times.length===300 && times.every(t=>Number.isFinite(t) && t>0),'Expected 300 frame times in '+dir);
+      if(expected.task==='optimize') {
+        optimization=await gradeOptimization(load,hashes,times,captures,readFrame);
+        const previous=attempts.find(a=>a.optimization);
+        check(!previous || (optimization.device===previous.optimization.device &&
+          hashes['optimize/input.json']===previous.hashes['optimize/input.json']),
+          'Optimization device or input changed across attempts in '+dir);
+      }
       p95Ms=times.sort((a,b)=>a-b)[284];
       const fraction=a=>a.filter(Boolean).length/a.length;
       const metrics={completion:1,time:1-elapsedMs/limitMs,tokens:1-tokens/tokenLimit,
@@ -151,7 +162,7 @@ async function score(root,plan) {
     s.accepted+=Number(accepted);
     s.elapsedMs+=elapsedMs; s.tokens+=tokens; s.interventions+=interventions;
     for(const key of Object.keys(weights)) s.points[key]+=points[key];
-    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,points,hashes});
+    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,points,hashes});
   }
   for(const s of sides) {
     s.attempts=attempts.length/2;

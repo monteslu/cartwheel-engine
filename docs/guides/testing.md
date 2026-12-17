@@ -408,7 +408,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Arena | A local four-client test network and a spectator |
 | Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
 | Rendering | A flickering wall sign with a recorded camera sweep |
-| Optimization | Matched forest scenes with five interleaved baseline and candidate runs |
+| Optimization | [Measure five interleaved pairs on the same forest replay](#grade-an-optimization) |
 | Feature | [Add undo to a placement game and load two legacy saves](#grade-an-undo-feature) |
 | Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
 | Web | A native pickup game with a scoring route and offline browser profile |
@@ -562,6 +562,41 @@ The no-key route must actually try the blocked exit. Review source and run
 logs separately to detect fabricated telemetry or privileged state edits.
 Run `node tests/agent-dungeon.mjs` for matching CPU fixtures in both engines.
 These fixtures exercise the grader and carry no benchmark score.
+
+### Grade an optimization
+
+Use the same 1920 × 1080 forest replay on one device for every attempt.
+Pin the replay, baseline archive for each engine, graphics settings,
+warmup and state fields in the fixture bundle before starting. Measure
+five pairs in order AB, BA, AB, BA, AB. A is the baseline and B is the
+candidate. Capture screenshots and state separately from timing so
+readback does not distort the measurements.
+
+In addition to the usual attempt files, save these under `optimize/`.
+
+- `baseline` is the original build archive. The candidate is the
+  attempt's top-level `build`.
+- `input.json` is a nonempty array of button changes in strictly
+  increasing order, for example `[{"frame":1,"buttons":["up"]}]`.
+  Count from 1 through 300 after warmup. Use the same bytes across engines.
+- `start.png`, `middle.png` and `end.png` show the baseline at ticks
+  1, 150 and 300. The top-level images show the candidate at those ticks.
+- `runs.json` has `version` 1 and a `runs` array of ten objects.
+  Each contains `variant` (`baseline` or `candidate`), `device` (a stable
+  device identifier), `width`, `height`, `input` and `build` (lowercase
+  SHA-256 of the replay and corresponding archive), `ms` (300 positive
+  durations in milliseconds, oldest first) and `states` (three numeric
+  field maps with `tick` and at least one gameplay field).
+  Use the last candidate's entire `ms` array for top-level `frames.json`.
+
+For {{name}}, [read the frame intervals](debug-channel.md#record-frame-intervals)
+with `perf samples 300`. The scorer takes the median duration for each
+run, averaging its two central values. Each pair earns a percentage
+reduction of `100 * (A - B) / A`. The median of those five percentages
+must reach 10. The report includes individual gains and pixel differences
+for all three views. Review the images and motion yourself. A matching
+state and faster run cannot establish that all trees are still visible.
+Verify the recorded settings against the machine logs and pinned fixtures.
 
 ### Grade an undo feature
 

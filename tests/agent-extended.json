@@ -31,7 +31,7 @@
   },
   {
     "task": "optimize",
-    "prompt": "Speed up the supplied forest replay without changing the visible composition, resolution or input. Measure five interleaved pairs of baseline and candidate runs on the same device. Save gameplay state and images at the beginning, middle and end.",
+    "prompt": "Speed up the supplied forest replay without changing the visible composition, resolution or input. Measure five interleaved pairs of baseline and candidate runs on the same device. After warmup, record 300 frame durations per run. Alternate baseline-first and candidate-first pairs, starting with baseline. Save gameplay state and images at ticks 1, 150 and 300.",
     "checks": ["Median paired frame-time improvement is at least 10 percent", "All paired runs use the same resolution and controls", "Gameplay state matches at each checkpoint", "Reviewers approve all three matched images"]
   },
   {

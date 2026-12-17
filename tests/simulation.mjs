@@ -35,7 +35,7 @@ assert(spike.phase_ms <= spike.frame_ms);
 // evicts 1..3 without losing the last 2048 or reporting stale work.
 const history = run('hot_demo', { CW_FRAMES:'2052', CW_DEBUG_CMDS:[
   'perf render 3','perf render 4','perf render','perf slow 5','perf render 4x','perf peaks',
-  'perf reset','perf render','perf slow 1'].join(';') });
+  'perf reset','perf render','perf slow 1','perf samples 1'].join(';') });
 assert.equal(history.status, 0, history.stderr);
 const [old,oldestWork,last,slow,invalid,peaks,,resetWork,empty] = history.stdout.trim().split('\n').map(JSON.parse);
 assert.match(old.error,/unavailable/);
@@ -44,6 +44,19 @@ assert.deepEqual(last,{frame:2052,tick:2052,rendered:false});
 assert.equal(slow.slowest.work.frame,2051-slow.slowest.frames_ago);
 assert.match(invalid.error,/positive frame/);
 assert.equal(peaks.rendered_frames,0);
+assert.match(JSON.parse(history.stdout.trim().split('\n').at(-1)).error,/not enough/);
+const samples=run('hot_demo',{CW_FRAMES:'2052',CW_DEBUG_CMDS:[
+  'perf samples 2048','perf samples 300','perf slow 300','perf samples 2049',
+  'perf samples -3','perf samples 10x','perf samples','perf samples 0','perf samples 2 3'].join(';')});
+assert.equal(samples.status,0,samples.stderr);
+const [allTimes,windowTimes,bottleneck,...badCounts]=samples.stdout.trim().split('\n').map(JSON.parse);
+assert.deepEqual([allTimes.first,allTimes.last,allTimes.ms.length],[4,2051,2048]);
+assert.deepEqual([windowTimes.first,windowTimes.last],[1752,2051]);
+assert.deepEqual(windowTimes.ms,allTimes.ms.slice(-300));
+assert(windowTimes.ms.every(ms=>Number.isFinite(ms)&&ms>=0));
+assert(Math.abs(windowTimes.ms[299-bottleneck.slowest.frames_ago]-bottleneck.slowest.frame_ms)<.000051);
+assert.equal(badCounts.length,6);
+for(const bad of badCounts) assert.match(bad.error,/expected perf samples/);
 assert.match(resetWork.error,/unavailable/);
 assert.match(empty.error,/no completed/);
 for (const options of [{ CW_FRAMES: '0' }, { CW_SCREENSHOT: 'unused.png' }, { CW_PLAYER_TIMING: '1' }]) {

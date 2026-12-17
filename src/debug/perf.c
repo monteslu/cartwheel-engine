@@ -213,6 +213,22 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     cw_reply_error(r, "frame unavailable");
     return;
   }
+  if (argc > 1 && !strcmp(argv[1], "samples")) {
+    char *end;
+    unsigned long count = argc == 3 ? strtoul(argv[2], &end, 10) : 0;
+    if (!count || count > RING || *end || strspn(argv[2], "0123456789") != strlen(argv[2])) {
+      cw_reply_error(r, "expected perf samples N (1..2048)");
+      return;
+    }
+    if (count > P.n) { cw_reply_error(r, "not enough completed frames"); return; }
+    unsigned first = P.n - (unsigned)count;
+    cw_reply_printf(r, "{\"first\":%llu,\"last\":%llu,\"ms\":[",
+                    history[first % RING].frame, history[(P.n - 1) % RING].frame);
+    for (unsigned i = 0; i < count; i++)
+      cw_reply_printf(r, "%s%.9g", i ? "," : "", P.ring[PH_FRAME][(first + i) % RING]);
+    cw_reply_raw(r, "]}");
+    return;
+  }
   /* "perf N": the last N frames only (default: all since the reset, up to the ring) */
   unsigned n = P.n < RING ? P.n : RING;
   if (argc > 1 && atoi(argv[1]) > 0 && (unsigned)atoi(argv[1]) < n) n = (unsigned)atoi(argv[1]);
@@ -287,7 +303,7 @@ void cw__perf_mark(int k) {
 void cw__perf_frame_begin(void) {
   if (!P.registered) {
     P.registered = true;
-    cw_debug_command("perf", "perf render [FRAME] and perf peaks report render work. perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
+    cw_debug_command("perf", "perf render [FRAME] and perf peaks report render work. perf samples N returns completed frame intervals in order. perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
   }
   double now = cw__perf_now_ms(), cnow = thread_cpu_ms();
   if (P.last_start > 0) {

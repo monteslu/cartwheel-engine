@@ -24,6 +24,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
 
+[Check an optimization](docs/guides/testing.md#grade-an-optimization) against five paired runs with raw frame intervals, matched gameplay and full-resolution images.
+
 [Grade an undo feature](docs/guides/testing.md#grade-an-undo-feature) in Cartwheel Engine and Godot. Check both players’ moves, scores and legacy saves on every tick.
 
 [Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
