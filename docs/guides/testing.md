@@ -403,7 +403,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Jump | Empty project and the double-jump controls above |
 | Race | Empty project and the eight-driver controls above |
 | Replay repair | [Generate matched projects, a failing replay and a known-good trace](#grade-a-replay-repair) |
-| Tabletop | Same material references for both projects and camera poses for review |
+| Tabletop | [Replay 56 wins and compare two views of the same board](#grade-a-tabletop-game) |
 | Swim | Matching buoy positions and an underwater gate |
 | Arena | A local four-client test network and a spectator |
 | Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
@@ -485,6 +485,45 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` uses
 synthetic records to test the accounting and supplies no engine results.
+
+### Grade a tabletop game
+
+Use the same wood and ceramic references and camera poses for both
+submissions. The 5 by 5 board starts empty, with player one to move.
+Expose integer fields `p1` and `p2` as occupancy masks, `cursor` as the
+cell index, `turn` as 1 or 2 and `winner` as 0 until someone wins.
+Cell (x, y) has index 5y + x, starting at zero in the upper left.
+
+Use app `tabletop`, pad directions, South to place, East to reset and
+the `game.` field prefix in {{name}}. For Godot 4 use main scene
+properties without the prefix and `ui_left`, `ui_right`, `ui_up`, `ui_down`,
+`ui_accept` and `ui_cancel`. Sample action levels in the physics callback
+and compare with the previous tick. An injected press must act that tick.
+The cursor stops at the edges. A winning move leaves the turn with the
+winner and locks the board and cursor until reset.
+
+Run the command for the trusted submission in its own attempt directory.
+
+```sh
+node tools/agent-tabletop.mjs cartwheel ../submission "$ATTEMPT/tabletop"
+# For a Godot project set GODOT_BIN if godot is outside PATH.
+node tools/agent-tabletop.mjs godot ../other-project "$OTHER_ATTEMPT/tabletop"
+```
+
+Each process plays 3,888 ticks. The grader tries occupied cells, held
+buttons, a false win across a row boundary and resets during play. Each
+player wins on every one of the 28 legal four-cell segments. Keep
+`rules.trace.json` and `repeat.trace.json` in the generated directory.
+The offline scorer independently checks both runs against the expected
+board, cursor, winner and turn on every tick.
+
+Add two 1920 × 1080 captures of the same winning position as
+`tabletop/overhead.png` and `tabletop/grazing.png`. The scorer rejects
+identical images. Reviewers check that the pieces match across views,
+both silhouettes read clearly and the wood grain and ceramic highlights
+hold up close. Record that judgment in `review.log`.
+`node tests/agent-tabletop.mjs` checks both engine adapters with CPU
+fixtures. These fixtures have no art and earn no benchmark score.
 
 ### Grade an autonomous dungeon run
 

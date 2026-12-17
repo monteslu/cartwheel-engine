@@ -6,7 +6,7 @@
   },
   {
     "task": "tabletop",
-    "prompt": "Build an original photorealistic tabletop game for two local players on a 5 by 5 wooden board. Alternate placing glazed ceramic pieces on empty cells. Four in a row in any direction wins. Make pieces distinguishable by silhouette as well as color. Show a reset and a complete game.",
+    "prompt": "Build an original photorealistic tabletop game for two local players on a 5 by 5 wooden board. Alternate placing glazed ceramic pieces on empty cells. Four in a row in any direction wins. Make pieces distinguishable by silhouette as well as color. Show a reset and a complete game. Start P1 at top left. Move one cell per directional press without wrapping. South places and East resets, once per press. Freeze all state on a win until reset. Expose p1 and p2 as row-major 25-bit masks (top left bit 0), cursor as cell 0-24, turn as 1 or 2 and winner as 0, 1 or 2. For Cartwheel Engine use app tabletop, pad buttons and game.* debug fields. For Godot expose root properties and use ui directions, ui_accept and ui_cancel. Detect edges from current button levels in physics ticks. Capture the same winning board from overhead and at a grazing angle.",
     "checks": ["Selecting an occupied cell preserves the turn", "Horizontal, vertical and diagonal wins end play", "Reset clears the board and winner", "Grazing and overhead views show material detail and every occupied cell"]
   },
   {

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Grade tabletop submissions](docs/guides/testing.md#grade-a-tabletop-game)
+  with repeated input traces on Cartwheel Engine and Godot. The scorer
+  checks 56 wins, occupied cells and resets and requires two distinct
+  camera views. Use a new schedule for the updated prompt.
+
 ## v0.184.0 (2026-12-17)
 
 - [Check shadow contact](docs/guides/playtesting.md#check-shadow-contact)

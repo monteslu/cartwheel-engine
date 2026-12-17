@@ -26,6 +26,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
 
+[Check all 28 four-in-a-row lines](docs/guides/testing.md#grade-a-tabletop-game) for both players and review the winning board from two angles.
+
 [Verify an autonomous dungeon run](docs/guides/testing.md#grade-an-autonomous-dungeon-run) by playing back the bot’s moves with normal controls and trying the same exit without its key.
 
 [Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.

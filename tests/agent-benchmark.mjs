@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {reference as board} from '../tools/lib/agent-tabletop.mjs';
 import {gradeDungeon,frames,modes} from '../tools/lib/agent-dungeon.mjs';
 import {reference as shot,routes as shots} from '../tools/lib/agent-collision.mjs';
 import {reference,routes} from '../tools/lib/agent-regression.mjs';
@@ -25,6 +26,9 @@ try {
   const plan=JSON.parse(readFileSync(schedule));
   assert.equal(new Set(plan.attempts.map(a=>a.expected.task)).size,12);
   const accepted=plan.attempts.findIndex(a=>a.expected.task==='replay' && a.side===0);
+  const tabletop=plan.attempts.findIndex(a=>a.expected.task==='tabletop' && a.side===0);
+  const views=join(dir,plan.attempts[tabletop].expected.id,'tabletop');
+  const pose=(name,color)=>writePng(join(views,name+'.png'),1920,1080,new Uint8Array(1920*1080*4).fill(color));
   const dungeon=plan.attempts.findIndex(a=>a.expected.task==='dungeon' && a.side===0);
   const seeds=plan.config.dungeonSeeds[0];
   assert.equal(new Set(plan.config.dungeonSeeds.flat()).size,9);
@@ -54,7 +58,13 @@ try {
     assert.equal(side,[0,1,1,0][i%4]);
     write(join(target,'usage.json'),{expected,session:String(i),inputTokens:60,outputTokens:40,elapsedMs:100,
       tools:i===1?11:2,interventions:1});
-    const grade={checks:checks.map(()=>i===accepted || i===collision || i===dungeon || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
+    const grade={checks:checks.map(()=>i===accepted || i===collision || i===tabletop || i===dungeon || i===1),visual:[true,true,false],verification:[true,false],deployed:true};
+    if(i===tabletop) {
+      mkdirSync(views);
+      for(const name of ['rules','repeat']) write(join(views,name+'.trace.json'),board());
+      pose('overhead',255);
+      pose('grazing',128);
+    }
     if(i===dungeon) {
       mkdirSync(join(target,'dungeon'));
       for(const seed of seeds) for(const mode of modes)
@@ -71,7 +81,7 @@ try {
       for(const name of ['starter',...Object.keys(routes)]) for(const suffix of ['','-repeat'])
         write(join(target,'replay',name+suffix+'.trace.json'),name==='starter'?reference('recording',true):reference(name));
     }
-    if(i===accepted || i===collision || i===dungeon) {
+    if(i===accepted || i===collision || i===tabletop || i===dungeon) {
       for(const name of ['build','review.log','verification.log','deploy.log']) writeFileSync(join(target,name),'fixture');
       for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
       write(join(target,'frames.json'),[...Array(284).fill(5),...Array(16).fill(20)]);
@@ -86,11 +96,19 @@ try {
   const {sides,attempts}=JSON.parse(result.stdout);
   assert.equal(attempts[accepted].p95Ms,20);
   assert.equal(attempts[1].within,false);
-  assert.equal(sides[0].accepted,3);
+  assert.equal(sides[0].accepted,4);
   assert.equal(sides[1].score,0);
   assert.equal(sides[0].tokens,3600);
-  assert.ok(Math.abs(sides[0].score*36-3*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
+  assert.ok(Math.abs(sides[0].score*36-4*(25+7.5+7.5+10+5+5+2.5+5))<1e-8);
   assert.equal(attempts[accepted].hashes['start.png'].length,64);
+  pose('grazing',255);
+  assert.match(score().stderr,/Expected different tabletop views/);
+  pose('grazing',128);
+  const tampered=board();
+  tampered[8][5]++;
+  write(join(views,'repeat.trace.json'),tampered);
+  assert.match(score().stderr,/Tabletop observations do not support.*game.cursor/);
+  write(join(views,'repeat.trace.json'),board());
   const keyFile=join(dir,plan.attempts[dungeon].expected.id,'dungeon',seeds[0]+'-absent.trace.json');
   write(keyFile,samples[seeds[0]].manual);
   assert.match(score().stderr,/Dungeon observations do not support/);

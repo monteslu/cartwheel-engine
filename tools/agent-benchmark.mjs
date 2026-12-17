@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
 import {gradeRegression,routes} from './lib/agent-regression.mjs';
@@ -84,6 +85,18 @@ async function score(root,plan) {
         }
         const result=gradeRegression(await load('replay/diagnosis.json'),observations);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
+      }
+      if(expected.task==='tabletop') {
+        const result=gradeTabletop({rules:await load('tabletop/rules.trace.json'),
+          repeat:await load('tabletop/repeat.trace.json')});
+        check(result.ok,'Tabletop observations do not support acceptance in '+dir+' '+JSON.stringify(result));
+        const views=[];
+        for(const file of ['tabletop/overhead.png','tabletop/grazing.png']) {
+          const img=decodeImage(await load(file),file,{maxPixels:1920*1080});
+          check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
+          views.push(digest(img.rgba));
+        }
+        check(views[0]!==views[1],'Expected different tabletop views in '+dir);
       }
       if(expected.task==='dungeon') {
         const seeds=plan.config.dungeonSeeds[expected.trial-1],runs={};
