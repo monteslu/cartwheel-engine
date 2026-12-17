@@ -406,7 +406,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Tabletop | Same material references for both projects and camera poses for review |
 | Swim | Matching buoy positions and an underwater gate |
 | Arena | A local four-client test network and a spectator |
-| Collision | A projectile crossing two thin walls in one tick and a grazing route |
+| Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
 | Rendering | A flickering wall sign with a recorded camera sweep |
 | Optimization | Matched forest scenes with five interleaved baseline and candidate runs |
 | Feature | A placement game with legacy saves and recorded turns |
@@ -485,6 +485,44 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` uses
 synthetic records to test the accounting and supplies no engine results.
+
+### Grade a collision repair
+
+The matched {{name}} and Godot 4 projects fire a point projectile at
+96 units per tick at 60 Hz. On tick 3 the original shot moves from
+x = 256 to x = 352, skipping both walls. A corrected shot must stop
+at the first contact, x = 300 from the left or x = 343 from the right.
+A shot at y = 139 must clear both walls by one unit.
+
+Create a fresh project per attempt from the same evaluator checkout.
+Give each participant only their starter, scheduled prompt and playback
+command. Keep the grader and reference outputs separate.
+
+```sh
+node tools/agent-collision.mjs prepare cartwheel ../shot-cw
+node tools/agent-collision.mjs prepare godot ../shot-gd
+./cw test ../shot-cw/recording.json --out ../shot-run
+godot --headless --disable-render-loop --fixed-fps 60 --path ../shot-gd \
+  --script res://replay.gd -- recording.json
+```
+
+For each trusted submission run the matching command below. Set
+`ATTEMPT` separately for each scheduled attempt. Set `GODOT_BIN` if
+Godot 4 is outside PATH.
+
+```sh
+node tools/agent-collision.mjs grade cartwheel ../shot-cw "$ATTEMPT/collision"
+node tools/agent-collision.mjs grade godot ../shot-gd "$ATTEMPT/collision"
+```
+
+The grader rebuilds an untouched starter, repeats its failing shot and
+runs four submitted routes twice each. Check `report.json` for the first
+mismatch per run. Copy the four check results into `grade.json` and keep
+all ten trace files in `collision/` for offline scoring. Each row starts
+with a one-based tick followed by the fields in `recording.json`.
+Review the implementation and participant tests too. Trace checks alone
+cannot detect fabricated telemetry. Use `node tests/agent-collision.mjs`
+to exercise a partial and a complete fix in both engines.
 
 ### Grade a replay repair
 

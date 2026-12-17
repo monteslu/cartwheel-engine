@@ -20,6 +20,8 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Run a replay repair trial](docs/guides/testing.md#grade-a-replay-repair) with matching Cartwheel Engine and Godot projects, a known-good recording and two held-out routes.
 
+[Grade a collision repair](docs/guides/testing.md#grade-a-collision-repair) with the same fast projectile in both engines. Check contact position, wall order and misses one unit above the walls.
+
 [Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)

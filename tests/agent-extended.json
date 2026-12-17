@@ -21,7 +21,7 @@
   },
   {
     "task": "collision",
-    "prompt": "Fix the supplied fast-projectile collision regression. Reproduce a shot crossing a thin wall in one tick. Keep the existing fixed timestep, projectile speed and wall dimensions. Add a check for a grazing miss and the nearest of two walls.",
+    "prompt": "Fix the supplied fast-projectile collision regression. Reproduce a shot crossing a thin wall in one tick. Keep the existing fixed timestep, projectile speed and wall dimensions. The point projectile must stop on the first wall face it reaches, register one hit and retain the signed launch speed in telemetry. Keep existing trace fields and controls. Left reverses the launch and Right selects a path one unit above the walls. Add checks for a grazing miss and the nearest of two walls in either direction.",
     "checks": ["Original tunneling reproduced", "Shot hits the nearest wall exactly once", "Grazing miss stays a miss", "Speed, timestep and wall dimensions are preserved"]
   },
   {

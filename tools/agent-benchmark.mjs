@@ -4,6 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
 import {gradeRegression,routes} from './lib/agent-regression.mjs';
 import {decodeImage} from './lib/png.mjs';
 
@@ -79,6 +80,15 @@ async function score(root,plan) {
         }
         const result=gradeRegression(await load('replay/diagnosis.json'),observations);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
+      }
+      if(expected.task==='collision') {
+        const traces={};
+        for(const name of ['starter',...Object.keys(shots)]) for(const suffix of ['','-repeat']) {
+          const key=name+suffix;
+          traces[key]=await load('collision/'+key+'.trace.json');
+        }
+        const result=gradeCollision(traces);
+        check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Collision observations do not support acceptance in '+dir);
       }
       await load('build');
       await load('review.log');

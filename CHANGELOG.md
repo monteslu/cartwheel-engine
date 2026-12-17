@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Grade collision repairs](docs/guides/testing.md#grade-a-collision-repair)
+  in matched Cartwheel Engine and Godot projects. The benchmark scorer
+  now checks ten saved collision traces for each accepted repair.
+
 - `cw capabilities` exposes a JSON Schema for command responses.
   [Failed commands](docs/guides/playtesting.md#failure-recovery) and
   `dev --stdio` requests include a category and a machine-readable next
