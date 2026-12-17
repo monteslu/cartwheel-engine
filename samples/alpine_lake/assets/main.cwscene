@@ -1,0 +1,72 @@
+[scene format=1]
+[node name="Root" type="Node3D"]
+
+[node name="Post" parent="." type="PostProcess"]
+tonemap = ACES_FILMIC
+ssao = true
+ssao_radius = 0.78
+ssao_power = 1.8
+aa = SMAA
+
+[node name="Haze" parent="." type="HeightFog"]
+density = 0.0018
+height_falloff = 0.012
+use_sky_color = false
+color = color(0.12, 0.22, 0.35, 1)
+sky_distance = 520
+volumetric = true
+volumetric_distance = 480
+cloud_base = 82
+cloud_depth = 54
+cloud_coverage = 0.32
+cloud_shadow = 0.23
+cloud_scale = 137
+sun_scatter = 0.043
+start_distance = 15
+
+[node name="Sky" parent="." type="ProceduralSky"]
+sun = "../Sun"
+time_of_day = 16.48
+latitude = 35
+declination = 12
+north = -125
+sky_energy = 1.68
+ground_color = color(0.018, 0.04, 0.046, 1)
+rayleigh = 1.35
+
+[node name="Sun" parent="." type="DirectionalLight3D"]
+shadow = true
+shadow_extent = 40
+
+[node name="Camera" parent="." type="Camera3D"]
+fov = 49
+near = 0.05
+far = 1100
+
+[node name="Water" parent="." type="Water3D"]
+size = vec2(176, 176)
+subdivisions = 400
+floor_map_size = 512
+wave_count = 4
+wave0 = vec4(39, 7.4, 0.031, 0.18)
+wave1 = vec4(115, 4.2, 0.019, 0.25)
+wave2 = vec4(72, 2.1, 0.009, 0.26)
+wave3 = vec4(-18, 3.6, 0.012, 0.19)
+resolution_scale = 1
+refraction_scale = 1
+distortion = 0.045
+swell_reflect = 0.12
+roughness = 0.255
+normal_scale = 0.11
+detail = 0.22
+flow_speed = 0.034
+normal_map = "gen://noise?size=512&type=opensimplex2&fractal=fbm&octaves=4&freq=0.016&lacunarity=2.17&gain=0.43&seamless=1&out=normal&strength=3"
+deep_color = color(0.001, 0.016, 0.023, 1)
+shallow_color = color(0.012, 0.067, 0.048, 1)
+clarity = 2.9
+scatter = 0.12
+murk = 0.97
+see_through = 1.2
+caustics = 0.09
+shore_foam = 0.02
+crest_foam = 0

@@ -1,0 +1,4 @@
+standard+map+vcol+shadow+senv+atest+ds+l1000
+standard+map+rep+nmap+vcol+shadow+senv+l1000
+# closure (tools/programs.mjs): 1 state(s), the surveyed materials in the environments surveyed for their class
+standard+map+vcol+rep+nmap+shadow+senv+l1000

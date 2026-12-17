@@ -6348,6 +6348,17 @@
     "note": "overlays at the output's full size over a scene at 25% (cw_quality_scene_scale) on romdev, GL and WebGPU: an OVERLAY pass before the canvas pass sees the full output and its one-pixel checker is pixel exact, cw_render_size is a quarter; controls: CW_TEST_OVERLAY_SCALED=1 (the old scaled target) fails the checker, scene_scale 0 fails the quarter size"
   },
   {
+    "name": "alpine-lake",
+    "app": "alpine_lake",
+    "frames": 6,
+    "fields": ["lake.tick", "lake.depth", "lake.trees", "lake.wide", "cw.three.missing"],
+    "expect": {"lake.tick": 6, "lake.depth": 1, "lake.wide": 0, "cw.three.missing": 0},
+    "controlEnv": {"ALPINE_WIDE": "1"},
+    "controlFrames": 6,
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "note": "Compare the shoreline against an elevated view of the same procedural basin, with the same waves and camera tick."
+  },
+  {
     "name": "water-sandbar",
     "app": "water_shore",
     "frames": 8,

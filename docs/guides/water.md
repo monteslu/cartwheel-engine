@@ -10,6 +10,31 @@ or hold E at the surface to break it. Run `node tests/canyon-playtest.mjs`
 after building `river_canyon` to check the route and saved progress on the
 CPU. See [Testing](guide:testing) for the matching cart checks.
 
+## Explore Alpine Lake
+
+Build the [alpine_lake sample](repo:samples/alpine_lake/main.c) and press
+Space or the south face button to move between the shore and the overlook.
+Press again during the ascent to reverse direction.
+
+```sh
+ninja -C build/native alpine_lake
+node tools/run-cart.mjs --app alpine_lake --host native --gpu webgpu --frames 30 --shot out/shore.png --state out/shore.json
+node tools/run-cart.mjs --app alpine_lake --host native --gpu webgpu --frames 30 --env '{"ALPINE_WIDE":"1"}' --shot out/overlook.png --state out/overlook.json
+```
+
+Both cameras see the same 176 metre lake at the same tick. The terrain
+generator samples the basin at 512 by 512 cell centres to supply the water
+depth. The map represents the ground under the rocks. It excludes individual
+stones, so a CPU query returns the depth to the bed even under a boulder.
+The [scene](repo:samples/alpine_lake/assets/main.cwscene) sets the wave
+directions, sky and fog. Change `roughness` to adjust how broad the sun
+reflection is, or `clarity` to expose more of the submerged shelf.
+
+Check `lake.depth` for successful grid installation, `lake.trees` for the
+number of spruces and `lake.lift` for the camera transition from 0 to 1.
+The `alpine-lake` gate compares hosts at the shoreline and uses the raised
+camera as a visual control.
+
 ## A body of water
 
 A [Water3D](node:Water3D) is a rectangle of `size` metres in its node's XZ plane, at rest at the node's height, facing up. By default up to four authored waves move it, each a `vec4` of direction (degrees, 0 = +X, 90 = +Z), wavelength (metres), amplitude (metres) and steepness (0 for round swells, 1 for sharp crests). Long waves travel faster, as on the sea: a wave's speed is `sqrt(g / k)` for its wave number `k`, times `wave_speed`.
