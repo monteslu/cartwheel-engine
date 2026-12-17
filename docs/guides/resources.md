@@ -114,6 +114,20 @@ same import cache. The command checks packed glTF attribute counts,
 triangle counts, decreasing LOD sizes and core PBR texture, image and UV
 references, including texture coordinate overrides.
 
+Inspect `repairs` for suggestions and up to five leading contributors per
+exceeded budget. Amounts use the limit's units except for `packBytes`,
+which ranks files by their unpacked size. Missing UV errors identify the
+primitive and requested coordinate set. Review these suggestions before
+changing an asset. The audit itself leaves the source untouched.
+
+Each model's `geometry.meshPayload` separates base attributes, morph data,
+base indices and LOD indices. `meshBytes` sums the component widths times
+the element counts after decompression. Shared accessors count once per
+model. This estimates logical data size and excludes padding, textures,
+animation clips, GPU format changes and allocator overhead. Check
+`textureRgbaBytes` separately and profile the running scene for actual
+memory use.
+
 Every limit is an optional nonnegative integer maximum.
 
 | Limit | What is counted |
@@ -125,6 +139,7 @@ Every limit is an optional nonnegative integer maximum.
 | `textureTransferConflicts` | Images with conflicting color and data roles or an incompatible KTX2 transfer function |
 | `assetBytes` | Sum of unpacked files including the resource index |
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
+| `meshBytes` | Decoded payload of unique mesh accessors, including morphs and LOD indices |
 | `materials` | Material definitions across all packed glTF models |
 | `triangles` | Base geometry across packed models, before scene instancing |
 | `vertices` | Elements of distinct position accessors within each model |

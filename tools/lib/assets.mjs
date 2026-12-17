@@ -11,7 +11,34 @@ import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs'
 import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','materials','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
+const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
+
+// Logical payload of unique mesh accessors after decompression. Keep this
+// independent of interleaved padding, host allocations and GPU conversions.
+function meshPayload(g,path,errors) {
+  const seen=new Set(), bytes={attributes:0,morphs:0,indices:0,lodIndices:0};
+  function add(id,role) {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const a=g.accessors?.[id];
+    const width={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4}[a?.componentType];
+    const components={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT2:4,MAT3:9,MAT4:16}[a?.type];
+    const size=width*components*a?.count;
+    if(!Number.isSafeInteger(id) || id<0 || !Number.isSafeInteger(a?.count) ||
+       !Number.isSafeInteger(size) || size<=0 || !Number.isSafeInteger(bytes[role]+size)) {
+      errors.push({path,code:'MESH_ACCESSOR',detail:{id,role}});
+      return;
+    }
+    bytes[role]+=size;
+  }
+  for(const mesh of g.meshes??[]) for(const p of mesh.primitives??[]) {
+    for(const id of Object.values(p.attributes??{})) add(id,'attributes');
+    for(const target of p.targets??[]) for(const id of Object.values(target)) add(id,'morphs');
+    if (p.indices!==undefined) add(p.indices,'indices');
+    for(const lod of p.extras?.cw_lods??[]) add(lod.indices,'lodIndices');
+  }
+  return {meshPayload:bytes,meshBytes:Object.values(bytes).reduce((a,b)=>a+b,0)};
+}
 
 async function geometry(bytes, path, errors, audit, select) {
   check(bytes.length >= 20 && bytes.toString('ascii',0,4)==='glTF' && bytes.readUInt32LE(4)===2 &&
@@ -21,7 +48,7 @@ async function geometry(bytes, path, errors, audit, select) {
   const measure=await meshReader(g,bytes);
   select?.(g,measure);
   const positions = new Set();
-  const result = {...emptyMeshCounts(),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
+  const result = {...emptyMeshCounts(),...meshPayload(g,path,errors),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
     skins:g.skins?.length??0,animations:g.animations?.length??0,missingLods:0};
   for (const [mesh,m] of (g.meshes??[]).entries()) for (const [primitive,p] of m.primitives.entries()) {
     const fail = (code, detail) => errors.push({path,mesh,primitive,code,detail});
@@ -90,6 +117,63 @@ async function geometry(bytes, path, errors, audit, select) {
   return result;
 }
 
+// Point to individual packed resources. Never apply lossy changes automatically.
+function repairs(inventory,textures,errors,violations) {
+  const advice=[];
+  const help={
+    meshBytes:'Inspect meshPayload. Remove unused morphs or reduce the base mesh. Compression alone keeps the decoded size.',
+    materials:'Review material identities before enabling mesh.merge_materials on this model.',
+    missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
+    triangles:'Simplify the source geometry. Extra LODs leave the base triangle count unchanged.',
+    vertices:'Check seams and duplicate vertices. Try mesh.deduplicate with mesh.optimize on meshes with normals.',
+    invalidTangents:'Repair zero or nonfinite tangents at source. For skew alone try mesh.orthogonalize_tangents.',
+    missingTangentFrames:'Export normals and tangents for the UV set used by the normal map.',
+    collapsedUvTriangles:'Re-unwrap the affected triangles in the source UV set.',
+    collapsedLodUvTriangles:'Try a higher mesh.lod_uv_weight for UV0 and inspect the simplified triangles.',
+    degenerateTriangles:'Remove zero-area faces before importing the model.',
+    degenerateLodTriangles:'Use a less aggressive mesh.lods ratio and verify the simplified faces.',
+    invalidNormals:'Recalculate normalized vertex normals on the source mesh.',
+    mixedTangentTriangles:'Split mirrored UV seams and rebuild tangent handedness.',
+    mixedLodTangentTriangles:'Check mirrored UV seams and reduce simplification near the seam.',
+    unmeasuredPrimitives:'Inspect the primitive data and export supported dense triangle streams.',
+    duplicateBytes:'Replace duplicate references with a shared asset path.',
+    missingNotices:'Add the source license as a same-stem .LICENSE.txt or .LICENSE.md file to the pack.',
+    textureEdge:'Resize the largest image dimension and inspect it at gameplay distance.',
+    textureRgbaBytes:'Review dimensions, layers and mip chains. File compression alone keeps this RGBA footprint.',
+    unknownTextures:'Check the image header and convert unsupported formats to PNG, JPEG or KTX2 for measurement.',
+    textureTransferConflicts:'Inspect the listed material uses. Separate color and linear data maps and set texture.color on each.',
+    packBytes:'Inspect the largest unpacked sources and compare pack compression settings.',
+    assetBytes:'Check the largest files for unneeded data and review compression settings.'
+  };
+  for(const e of errors) if(e.code==='MISSING_UV') {
+    const uv=e.detail.attribute;
+    advice.push({field:e.code,path:e.path,mesh:e.mesh,primitive:e.primitive,
+      action:uv==='TEXCOORD_0'?'Restore UV0 or enable mesh.generate_uvs and rebake the texture for the new layout.':
+        'Restore '+uv+' or correct the texture coordinate selection for '+e.detail.slot+'.'});
+  }
+  for(const {field} of violations) {
+    if(!help[field]) continue;
+    const candidates=[];
+    for(const item of textureLimits.includes(field)?textures:inventory) {
+      let amount;
+      switch(field) {
+        case 'assetBytes': case 'packBytes': amount=item.bytes; break;
+        case 'duplicateBytes': amount=item.duplicateOf?item.bytes:0; break;
+        case 'missingNotices': amount=Number(Boolean(item.geometry && !item.notice)); break;
+        case 'textureRgbaBytes': amount=item.rgbaBytes; break;
+        case 'textureEdge': amount=item.format?Math.max(item.width,item.height,item.depth??1):0; break;
+        case 'unknownTextures': amount=Number(!item.format); break;
+        case 'textureTransferConflicts': amount=Number(Boolean(item.transferConflict)); break;
+        default: amount=item.geometry?.[field];
+      }
+      if(amount>0) candidates.push({path:item.path,amount});
+    }
+    candidates.sort((a,b)=>b.amount-a.amount);
+    if(candidates.length) advice.push({field,action:help[field],contributors:candidates.slice(0,5)});
+  }
+  return advice;
+}
+
 export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
@@ -107,7 +191,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const audit=textureAudit();
   let bake;
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -120,7 +204,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
         bake=()=>bakeCollision(g,measure,path,lod,dir);
       } : undefined);
-      for (const key of ['vertices','triangles','materials','missingLods',...meshLimits]) totals[key] += item.geometry[key];
+      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...meshLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;
@@ -132,7 +216,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const textures=audit.report(totals);
   const violations = Object.entries(limits).filter(([k,v])=>totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
-  const summary = {totals,errors,violations,files:files.length};
+  const summary = {totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
   if(collisionModel!==undefined && !errors.length && !violations.length) {
     check(bake,'Expected a packed model path','COLLISION_INVALID');
     summary.collision=bake();

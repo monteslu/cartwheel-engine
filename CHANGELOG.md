@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Budget decoded geometry](docs/guides/resources.md#audit-a-game-pack)
+  with `meshBytes`. Asset reports suggest repairs for missing UVs and rank
+  the largest contributors to exceeded budgets.
+
 - [Unwrap missing UVs](docs/guides/resources.md#generate-missing-uvs) in
   cwpack and both editors with xatlas. Existing source checkouts need
   `scripts/fetch-deps.sh --only xatlas` before rebuilding.

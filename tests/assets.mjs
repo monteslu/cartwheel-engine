@@ -189,6 +189,13 @@ try {
   save('roots.txt','set mesh.deduplicate true\nquad.gltf\n');
   const welded = run(true);
   assert.equal(welded.totals.vertices,4);
+  // Position + normal + UV + morph, and six uint16 indices.
+  assert.equal(welded.totals.meshBytes,4*(12+12+8+12)+12);
+  assert.deepEqual(JSON.parse(readFileSync(join(welded.dir,'assets.json'))).inventory
+    .find(i=>i.geometry).geometry.meshPayload,{attributes:128,morphs:48,indices:12,lodIndices:0});
+  const over=run(false,{meshBytes:187});
+  assert.deepEqual(over.repairs[0].contributors,[{path:'quad.gltf',amount:188}]);
+  assert.deepEqual(over.violations,[{field:'meshBytes',limit:187,actual:188}]);
   assert.equal(welded.totals.triangles,2);
   assert.deepEqual(corners(welded),corners(original));
   const cached = run(true);
@@ -239,6 +246,8 @@ try {
   const invalid = run(false);
   assert.equal(invalid.code,'ASSET_INVALID');
   assert.equal(invalid.errors[0].code,'MISSING_UV');
+  assert.match(invalid.repairs[0].action,/TEXCOORD_1/);
+  assert.doesNotMatch(invalid.repairs[0].action,/generate_uvs/);
   assert.equal(run(false,{typo:1}).code,'INVALID_PLAN');
   model.materials[0].pbrMetallicRoughness.baseColorTexture.texCoord=0;
   model.materials[0].normalTexture={index:0};
@@ -290,6 +299,8 @@ try {
   assert.equal(mixed.totals.textureRgbaBytes,64*64*4);
   const textures=r=>JSON.parse(readFileSync(join(r.dir,'assets.json'))).textures;
   const [map]=textures(mixed);
+  assert.deepEqual(mixed.repairs.map(r=>r.contributors[0]),[
+    {path:'checker.png',amount:1},{path:'checker.png',amount:64},{path:'checker.png',amount:16384}]);
   assert(map.transferConflict);
   assert.deepEqual(map.uses.map(u=>u.transfer).sort(),['linear','srgb']);
   assert.equal(map.width,64);
@@ -347,6 +358,7 @@ try {
       const g=JSON.parse(bytes.toString('utf8',20,end));
       const [lod]=g.meshes[0].primitives[0].extras.cw_lods;
       const a=g.accessors[lod.indices],p=g.accessors[0];
+      assert.equal(result.totals.meshBytes,p.count*(integer?16:20)+2*(indices.length+a.count));
       const start=end+8+(g.bufferViews[a.bufferView].byteOffset??0);
       const base=end+8+(g.bufferViews[p.bufferView].byteOffset??0);
       let kept=false;
