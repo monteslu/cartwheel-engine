@@ -16,7 +16,14 @@ import {writePng} from '../tools/lib/png.mjs';
 const root=mkdtempSync(join(tmpdir(),'cw-benchmark-'));
 const dir=join(root,'audit'),file=join(root,'protocol.json');
 const write=(path,v)=>writeFileSync(path,JSON.stringify(v));
-const run=(...args)=>spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],{encoding:'utf8'});
+let invocation=0;
+function run(...args) {
+  invocation++;
+  const result=spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],
+    {encoding:'utf8',timeout:30000,killSignal:'SIGKILL'});
+  if(result.error) throw Error('Benchmark '+args[0]+' call '+invocation+' failed: '+result.error.message);
+  return result;
+}
 const score=()=>run('score',dir);
 try {
   const config={model:'fixture',machine:'local',tools:'fixture',cache:'cold',grading:'test',fixtures:'abc',

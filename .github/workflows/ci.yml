@@ -65,6 +65,7 @@ jobs:
           cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
           ninja -C build/native
       - name: CPU simulation and replay controls
+        timeout-minutes: 8
         run: |
           ninja -C build/native cwhot hot_demo_hot.so platformer3d_hot.so platformer3d_edit.so unit_resource_hot unit_looks_edit
           node tests/simulation.mjs
@@ -76,8 +77,15 @@ jobs:
           node tests/cw-project.mjs
           node tests/timeline.mjs
           node tests/dispatch.mjs
-          node tests/agent-workflows.mjs
-          node tests/agent-benchmark.mjs
+      - name: Agent workflow evidence
+        timeout-minutes: 5
+        run: node tests/agent-workflows.mjs
+      - name: Agent benchmark scoring
+        timeout-minutes: 3
+        run: node tests/agent-benchmark.mjs
+      - name: Startup, networking and iteration controls
+        timeout-minutes: 8
+        run: |
           node tests/startup.mjs
           python3 tests/sdk-archive.py
           node tools/bench-relay.mjs 2 8
