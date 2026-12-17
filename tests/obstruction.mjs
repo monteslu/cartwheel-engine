@@ -1,0 +1,63 @@
+// Hide one foreground mesh without moving the camera or the subject.
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {auditPlan} from '../tools/lib/visual.mjs';
+import {probe} from '../tools/lib/capture.mjs';
+
+mkdirSync('out/gate',{recursive:true});
+const dir=mkdtempSync('out/gate/obstruction-');
+const plan=JSON.parse(readFileSync('tests/playtests/obstruction.json'));
+const rule={name:'ball',node:'/root/Room/Chrome',occluder:'/root/Room/Gold',maxObstruction:.25};
+const args=(name,commands)=>{
+  const file=dir+'/'+name+'.json';
+  writeFileSync(file,JSON.stringify({...plan,commands}));
+  return ['tools/cw.mjs','capture',file,'--gpu','both','--post','Room/Post','--at','4',
+    '--views','occluder_off','--occluder','Room/Gold','--out',dir+'/'+name];
+};
+for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
+  const result=JSON.parse(execFileSync(process.execPath,args(name,plan.commands.replace('0.65',String(x))),{encoding:'utf8'}));
+  for(const backend of ['gl','webgpu']) for(const frame of [4,5]) {
+    const capture=name+(frame===5?'':'/frame-4');
+    const audit=(region=rule)=>auditPlan({version:1,frames:[{frame,capture,backend}],regions:[region]},dir);
+    let row;
+    if(name==='clear') row=audit().frames[0].regions[0];
+    else {
+      assert.throws(()=>audit(),e=>{
+        if(e.code!=='VISUAL_REGRESSION') return false;
+        row=e.details.frames[0].regions[0];
+        const issue=e.details.issues[0];
+        assert.equal(issue.issue,'camera obstruction');
+        const [command,path,u,v]=issue.probe;
+        assert.equal(command,'probe');
+        const sample=probe(path,+u,+v).backends[backend];
+        assert.equal(sample.object.path,rule.occluder);
+        assert.equal(sample.revealed.path,rule.node);
+        return true;
+      });
+    }
+    const {total,blocked,fraction}=row.obstruction;
+    console.log(name,backend,frame,blocked,total);
+    assert.equal(total,row.pixels+blocked);
+    assert.ok(total>48000 && total<51000);
+    if(name==='part') assert.ok(fraction>.45 && fraction<.5);
+    else assert.equal(fraction,name==='clear'?0:1);
+    if(frame===5 && name==='clear') {
+      assert.throws(()=>audit({...rule,node:rule.occluder}),{code:'INVALID_REGION'});
+      assert.throws(()=>audit({...rule,occluder:'/root/Room/Plinth'}),{code:'INVALID_CAPTURE'});
+      assert.throws(()=>audit({...rule,node:'/root/Room/Missing'}),{code:'INVALID_CAPTURE'});
+    }
+  }
+  const manifest=result.dir+'/capture.json';
+  const original=readFileSync(manifest);
+  const data=JSON.parse(original);
+  data.images.find(i=>i.backend==='gl' && i.view==='occluder_off').trace+='stale';
+  writeFileSync(manifest,JSON.stringify(data));
+  assert.throws(()=>auditPlan({version:1,frames:[{capture:name,frame:5,backend:'gl'}],regions:[rule]},dir),
+    {code:'INVALID_CAPTURE'});
+  assert.throws(()=>probe(result.dir,20,20),{code:'INVALID_CAPTURE'});
+  writeFileSync(manifest,original);
+}
+const missing=spawnSync(process.execPath,args('hidden','quality ultra;@2 set Room/Gold visible false'),{encoding:'utf8'});
+assert.equal(missing.status,1);
+assert.match(missing.stdout,/visible occluder/);

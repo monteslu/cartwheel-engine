@@ -167,6 +167,7 @@ Combine `object_id` with either `overdraw` or `light_count` to [rank visible mes
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).
+Use `--occluder PATH --views occluder_off` to [measure how much of a subject the foreground hides](docs/guides/playtesting.md#measure-camera-obstruction).
 Use `--views bloom_off` to [check how far glow spreads and which details it obscures](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).
 Use `--caster PATH --views caster_off` to [measure a mesh’s shadow gap on a named floor](docs/guides/playtesting.md#check-shadow-contact).
 Use `--light PATH --views light_off,shadow_off,ssgi_off` to [measure how lighting affects the displayed image](docs/guides/playtesting.md#measure-lighting-at-a-pixel).

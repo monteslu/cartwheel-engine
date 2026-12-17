@@ -48,7 +48,8 @@ writeFileSync(stale,'CW_SIMULATE');
 assert.equal(compiledDigest(stale,true).toString('hex'),createHash('sha256').update('CW_SIMULATE').digest('hex'));
 writeFileSync(stale,'stale again after rebuild');
 assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
-for(const options of [['--views','caster_off'],['--views','caster_off','--caster','Room/Box;quit'],
+for(const options of [['--views','occluder_off'],['--views','occluder_off','--occluder','Room/Box;quit'],
+    ['--views','color','--occluder','Room/Box'],['--views','caster_off'],['--views','caster_off','--caster','Room/Box;quit'],
     ['--views','color','--caster','Room/Box'],['--views','light_off'],['--views','shadow_off','--light','Room/Lamp;quit'],
     ['--views','ssgi_off','--light','Room/Lamp'],['--at','violations']])
   assert.equal(run(false,'capture',sample,'--gpu','gl','--post','Root/Post',...options).code,'USAGE');
@@ -465,6 +466,8 @@ console.log('ok   cw build, playback, branching, input explanations, diagnostics
   const inner=run(false,'visual',bloom('/root/middle'));
   assert.deepEqual(inner.issues[0].hotspot,[1,0]);
   assert.equal(inner.issues[0].observed,1);
+  assert.deepEqual(inner.next,{action:'run',argv:['probe',dir,'1','0']});
+  assert.equal(run(true,...inner.next.argv).backends.gl.object.path,'/root/middle');
   assert.equal(run(false,'visual',bloom('/root/outer',{maxBloomWashout:0})).code,'INVALID_REGION');
   images[2].settings.bloom_off=true;
   save('rank/capture.json',manifest);

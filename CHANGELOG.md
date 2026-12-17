@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.185.0 (2026-12-17)
+
+- [Measure camera obstruction](docs/guides/playtesting.md#measure-camera-obstruction)
+  with `cw capture --occluder PATH --views occluder_off`. Set a
+  `maxObstruction` limit and probe the hidden mesh. Visual failures
+  with a capture and pixel location suggest the matching probe command.
 
 - [Check bloom in the final image](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail)
   with `cw capture --views bloom_off`. Limit the area brightened and

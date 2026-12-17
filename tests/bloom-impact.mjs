@@ -56,8 +56,10 @@ for(const strong of [false,true]) {
   writeFileSync(manifest,JSON.stringify(data));
   assert.throws(gl,{code:'INVALID_CAPTURE'});
   writeFileSync(manifest,original);
+  const shot=readFileSync(result.dir+'/'+off.shot);
   appendFileSync(result.dir+'/'+off.shot,'changed');
   assert.throws(gl,{code:'ARTIFACT_CHANGED'});
+  writeFileSync(result.dir+'/'+off.shot,shot);
 }
 const disabled=spawnSync(process.execPath,args('disabled','bloom false'),{encoding:'utf8'});
 assert.equal(disabled.status,1);

@@ -1748,6 +1748,51 @@ Each comparison includes exposure, reflections, temporal history and
 post-processing. Effects can overlap. Do not add these differences to
 reconstruct linear lighting.
 
+## Measure camera obstruction
+
+To check whether one object blocks a character, replay a frame with
+the suspected blocker hidden. The diagnostic uses object IDs for both
+renders, so reflections and changes in brightness do not count as
+obstruction. This example moves the gold sphere between the camera
+and a chrome sphere in the [GI room](repo:tests/playtests/obstruction.json).
+
+```sh
+ninja -C build/native gi_room
+./cw capture tests/playtests/obstruction.json --gpu both --post Room/Post --occluder Room/Gold --views occluder_off --out out/blocked
+```
+
+Save the following as `out/sight.json`. The capture takes a path relative
+to the scene root. Use absolute node paths for the visual check.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame":5, "capture":"blocked", "backend":"gl"}],
+  "regions": [{
+    "name":"ball", "node":"/root/Room/Chrome",
+    "occluder":"/root/Room/Gold", "maxObstruction":0.25
+  }]
+}
+```
+
+Run `./cw visual out/sight.json`. Expect a failure with about 47% of the
+chrome sphere hidden. Run `./cw` with the arguments in `next.argv`.
+At the selected pixel, `object` names the gold sphere and `revealed`
+names the chrome sphere. Move the gold sphere's X position from 0.65
+to 1.8 in a copy of the plan and repeat the capture in a new directory
+to clear the view.
+
+The `occluder_off` view automatically includes `object_id`. It sets
+`visible` to false on frame 3 for the control replay and checks the
+setting at each sample. Use distinct subtrees for subject and blocker.
+The denominator is the number of subject pixels visible with the blocker
+hidden. Other obstacles and the camera crop still apply. A fully hidden
+subject can report 100% obstruction and fail `minPixels` as well. If the
+subject remains invisible in the control, there is no denominator and
+the check rejects the capture. It also rejects changes to the subject
+silhouette outside the blocker. Use opaque meshes recorded in the object
+buffer. A transparent overlay or HUD needs a separate visual check.
+
 ## Measure bloom spread and lost detail
 
 The `bloom` view shows the intermediate glow buffer. To measure what

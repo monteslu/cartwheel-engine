@@ -43,7 +43,7 @@ function compareLight(dir,images,backend,control) {
     fraction:changed/(w*h),meanAbsolute:total/(w*h*3),sha256:digest(readFileSync(join(dir,shot)))};
 }
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count',...lightingViews];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count','occluder_off',...lightingViews];
 export function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -112,10 +112,13 @@ function checkedImage(dir,entry) {
   return decodeImage(bytes,path);
 }
 
-function inspectView(base,backend,view,mode,post,frame,settings) {
+function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
   const key=backend+'-'+view;
   const [property,pipeline,work,peaks,...extra]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
   const index=extra[0];
+  const blocker=mode==='OBJECT_ID' && occluder ? '/root/'+occluder : undefined;
+  if(blocker) check(extra[1]?.type==='bool' && extra[1].value===String(view==='object_id'),
+    'Expected a visible occluder in the original and a hidden one in the control','VIEW_FAILED',{key,frame,blocker});
   const values=settings.length?Object.fromEntries(settings.map(({view},i)=>{
     const {value,type}=extra[i]??{};
     check(view==='light_off' ? type==='float' && value!=='' && Number.isFinite(Number(value)) :
@@ -133,7 +136,7 @@ function inspectView(base,backend,view,mode,post,frame,settings) {
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
-  if (['roughness','metalness','diffuse','object_id','material_id','overdraw'].includes(view))
+  if (['roughness','metalness','diffuse','object_id','occluder_off','material_id','overdraw'].includes(view))
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
   if(view==='light_count') check(state['render.light_count_ready']===1,
     'Use one camera with an active clustered light grid','VIEW_FAILED',{key,frame});
@@ -142,29 +145,33 @@ function inspectView(base,backend,view,mode,post,frame,settings) {
   check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
     state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
   const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
-  const objects=view==='object_id'?visibility(image,index):undefined;
+  const objects=mode==='OBJECT_ID'?visibility(image,index):undefined;
   const materials=view==='material_id'?materialVisibility(image,index):undefined;
   const lights=view==='light_count'?lightCount(image):undefined;
   if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
     'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
-  return {w:image.w,h:image.h,backend,view,settings:values,objects,materials,frames:frame,sha256:digest(bytes),
+  return {w:image.w,h:image.h,backend,view,blocker,settings:values,objects,materials,frames:frame,sha256:digest(bytes),
     overdraw:view==='overdraw'?coverage(image):undefined,
     lightCount:lights,lighting:lights?index:undefined,
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
-export async function capture(p,dir,{gpu,post,light,caster,limits,at,views:list='depth,world_normals,velocity'}) {
+export async function capture(p,dir,{gpu,post,light,caster,occluder,limits,at,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
   const modes=[...new Set(['color',...list.split(',')])];
-  if(modes.includes('caster_off') && !modes.includes('object_id')) modes.push('object_id');
+  const unmask=modes.includes('occluder_off');
+  check(unmask ? typeof occluder==='string' && /^(?:[\w-]+\/)*[\w-]+$/.test(occluder) : occluder===undefined,
+    'Use --occluder PATH with occluder_off (relative to the scene tree root)','USAGE');
+  if((modes.includes('caster_off') || unmask) && !modes.includes('object_id')) modes.push('object_id');
   const commands=p.commands?.split(';').filter(Boolean)??[];
   for(const [i,command] of commands.entries()) {
     const scheduled=command.startsWith('@')?parseInt(command.slice(1),10):i+2;
     check(scheduled<=p.frames,'Scene command falls after the capture. Use @N to select an earlier frame.',
       'INVALID_PLAN',{command,scheduled,frames:p.frames});
   }
+  check(!unmask || commands.length<=30,'Reserve two command slots for occluder_off','USAGE');
   check(commands.length<32 || modes.length===1,
     'Reserve one command slot for diagnostic views','USAGE');
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
@@ -195,15 +202,17 @@ export async function capture(p,dir,{gpu,post,light,caster,limits,at,views:list=
     const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
     const control=controls.find(c=>c.view===view);
     const settings=view==='color'?controls:control?[control]:[];
-    const mode=view==='color' || control?'NONE':view.toUpperCase();
-    const command=control?'@3 set '+control.target+' '+control.value:view==='color'?'':'@3 set '+post+' debug_view '+mode;
+    const mode=view==='color' || control?'NONE':view==='occluder_off'?'OBJECT_ID':view.toUpperCase();
+    const command=control?'@3 set '+control.target+' '+control.value:view==='color'?'':'@3 set '+post+' debug_view '+mode+
+      (view==='occluder_off'?';@3 set '+occluder+' visible false':'');
+    const meshIds=';mesh_ids'+(unmask?';get '+occluder+' visible':'');
     const inspect=settings.map(c=>';get '+c.target).join('');
     const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+(repeat?'.repeat.save':'.save'),
       CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
     const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
       '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
       '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,command].filter(Boolean).join(';'),
-      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':inspect),'--end-out',base+'.passes.jsonl',
+      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(mode==='OBJECT_ID'?meshIds:view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':inspect),'--end-out',base+'.passes.jsonl',
       '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
     check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
     const selected=[];
@@ -214,9 +223,9 @@ export async function capture(p,dir,{gpu,post,light,caster,limits,at,views:list=
         check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
         renameSync(source,dest+ext);
       }
-      selected.push(inspectView(dest,backend,view,mode,post,sample.frame,settings));
+      selected.push(inspectView(dest,backend,view,mode,post,sample.frame,settings,occluder));
     }
-    const final=inspectView(base,backend,view,mode,post,p.frames,settings);
+    const final=inspectView(base,backend,view,mode,post,p.frames,settings,occluder);
     const {peaks}=final;
     const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
     const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
@@ -288,7 +297,10 @@ function checkedMaterials(dir,{backend,materials:expected},img) {
 // Derive visible pixels from the mask itself, never from caller-supplied boxes.
 export function subjectCapture(dir,backend,frame) {
   const manifest=read(join(dir,'capture.json'));
-  const find=view=>manifest.images?.find(i=>i.backend===backend && i.view===view);
+  const entries=manifest.images?.filter(i=>i.backend===backend);
+  check(entries && new Set(entries.map(i=>i.view)).size===entries.length,
+    'Missing or duplicate capture entries','INVALID_CAPTURE',{frame,backend});
+  const find=view=>entries.find(i=>i.view===view);
   const bloom=find('bloom_off');
   const color=find('color'), ids=find('object_id'), layers=find('overdraw'), lights=find('light_count');
   check(['gl','webgpu'].includes(backend) && manifest.version===1 && manifest.frames===frame &&
@@ -303,13 +315,24 @@ export function subjectCapture(dir,backend,frame) {
     check(result.w===image.w && result.h===image.h,'Diagnostic resolution differs','RESOLUTION',{frame,backend});
     return result;
   }
-  let objects,mask;
-  if(ids) {
-    mask=matching(ids);
-    const lines=readFileSync(join(dir,backend+'-object_id.passes.jsonl'),'utf8').trim().split('\n');
-    objects=visibility(mask,JSON.parse(lines.at(-1)));
-    check(JSON.stringify(objects)===JSON.stringify(ids.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
+  const clear=find('occluder_off');
+  if(clear || ids?.blocker) check(ids?.sha256 && clear?.sha256 && color.sha256 &&
+    /^\/root\/(?:[\w-]+\/)*[\w-]+$/.test(ids.blocker) && ids.blocker===clear.blocker,
+    'Expected paired object IDs with the same occluder','INVALID_CAPTURE',{frame,backend});
+  function objectMask(entry) {
+    const image=matching(entry);
+    const lines=readFileSync(join(dir,backend+'-'+entry.view+'.passes.jsonl'),'utf8').trim().split('\n');
+    if(clear) {
+      const flag=JSON.parse(lines.pop());
+      check(flag.type==='bool' && flag.value===String(entry===ids),'Occluder visibility changed',
+        'INVALID_CAPTURE',{frame,backend});
+    }
+    const objects=visibility(image,JSON.parse(lines.at(-1)));
+    check(JSON.stringify(objects)===JSON.stringify(entry.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
+    return image;
   }
+  const mask=ids && objectMask(ids),objects=ids?.objects;
+  const unblocked=clear && {mask:objectMask(clear),objects:clear.objects,blocker:clear.blocker};
   const entry=find('material_id'),materialMask=entry && matching(entry);
   const materials=entry && checkedMaterials(dir,entry,materialMask);
   const off=find('caster_off');
@@ -331,7 +354,7 @@ export function subjectCapture(dir,backend,frame) {
       'Expected a verified bloom control','INVALID_CAPTURE',{frame,backend});
     bloomOff=matching(bloom);
   }
-  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,backend,trace:color.trace,objects,mask,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside
@@ -403,15 +426,23 @@ export function hotspots(dir) {
 // Approximate values from the displayed, quantized images. Keep the raw
 // bytes alongside them so callers can distinguish clipping from real data.
 export function probe(dir,x,y) {
-  const {version,size:{w,h},images}=read(join(dir,'capture.json'));
+  const {version,frames,size:{w,h},images}=read(join(dir,'capture.json'));
   check(version===1 && Number.isSafeInteger(x) && Number.isSafeInteger(y) && x>=0 && y>=0 && x<w && y<h,
     'Expected integer pixel coordinates inside the capture','INVALID_PIXEL');
   const backends={};
+  // Verify paired replay settings and ID indexes before naming a hidden
+  // object. Reuse the decoded frames when probing this pair.
+  const verified=new Map();
+  for(const {backend,view,blocker} of images) if(view==='occluder_off' || blocker || view==='bloom_off') {
+    if(verified.has(backend)) continue;
+    const c=subjectCapture(dir,backend,frames);
+    verified.set(backend,{color:c.image,object_id:c.mask,occluder_off:c.unblocked?.mask,bloom_off:c.bloomOff});
+  }
   for (const entry of images) {
     const {backend,shot,view,objects}=entry;
     check(['gl','webgpu'].includes(backend) && views.includes(view) && shot===backend+'-'+view+'.png',
       'Unexpected capture manifest','INVALID_CAPTURE');
-    const img=checkedImage(dir,entry);
+    const img=verified.get(backend)?.[view]??checkedImage(dir,entry);
     check(img.w===w && img.h===h,'Mismatched capture dimensions','INVALID_CAPTURE');
     const data=backends[backend]??={rgb:{}};
     const idx=4*(y*w+x);
@@ -431,6 +462,11 @@ export function probe(dir,x,y) {
       const materials=checkedMaterials(dir,entry,img);
       data.materialId=decodeId(...rgb);
       data.material=materials.find(m=>m.id===data.materialId)??null;
+    }
+    if(view==='occluder_off') {
+      const id=decodeId(...rgb);
+      data.revealed=objects.find(o=>o.id===id)??null;
+      data.occluder=entry.blocker;
     }
     if (view==='object_id') {
       data.objectId=decodeId(...rgb);

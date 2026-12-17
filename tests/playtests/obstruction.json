@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "app": "gi_room",
+  "frames": 5,
+  "commands": "quality ultra;@2 set Room/Gold position vec3(0.65, 1.5, 4.3)",
+  "fields": ["cw.tick","gi.tick"],
+  "assertions": [{"frame":5,"field":"gi.tick","equals":5}]
+}

@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.184.0
+version=0.185.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -185,6 +185,13 @@ node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --
 
 The result includes a capsule preview, a JSON report and an editable
 `ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
+
+## Inspect camera obstruction in an SDK game
+
+Starting with v0.185.0 use `"$SDK/cw" capture PLAN --post PATH --gpu both --occluder NODE --views occluder_off --out out/sight`.
+Choose the scene path of an opaque foreground mesh for `NODE`. Compare
+[the two object masks](guides/playtesting.md#measure-camera-obstruction)
+with `"$SDK/cw" visual MANIFEST`.
 
 ## Inspect bloom in an SDK game
 
