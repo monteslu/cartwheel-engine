@@ -25,6 +25,7 @@ struct cw_rollback {
   cw_rollback_desc d;
   int local;   /* local slot, -1 when every player is local */
   bool started, resim;
+  uint32_t protocol;
   uint64_t tick, sim_tick;
   uint8_t known[IN_RING][CW_NET_MAX_PEERS][CW_ROLLBACK_MAX_INPUT];
   uint8_t used[IN_RING][CW_NET_MAX_PEERS][CW_ROLLBACK_MAX_INPUT];
@@ -138,10 +139,34 @@ static void on_hash(cw_net_session *s, int from, const uint8_t *data, int len, v
 static void on_peer(cw_net_session *s, int player, bool connected, void *user) {
   (void)s;
   cw_rollback *rb = user;
+  if (rb->d.wait_for_reconnect) return; /* never confirm a prediction just because the link closed */
   if (!connected && player < rb->d.players && rb->started) {
     rb->dropped[player] = true;
     cw_warn("rollback: player %d dropped; its input repeats from now on", player);
   }
+}
+
+static void bind_session(cw_rollback *rb, cw_net_session *session) {
+  if (rb->d.session) {
+    cw_net_on_message(rb->d.session, CW__NM_RB_INPUT, NULL, NULL);
+    cw_net_on_message(rb->d.session, CW__NM_RB_HASH, NULL, NULL);
+    cw_net_off_peer(rb->d.session, on_peer, rb);
+  }
+  rb->d.session = session;
+  if (session) {
+    cw_net_on_message(session, CW__NM_RB_INPUT, on_input, rb);
+    cw_net_on_message(session, CW__NM_RB_HASH, on_hash, rb);
+    cw_net_on_peer(session, on_peer, rb);
+  }
+}
+
+bool cw_rollback_rebind(cw_rollback *rb, cw_net_session *session) {
+  if (!rb || !rb->started || !rb->d.wait_for_reconnect) return false;
+  if (session == rb->d.session) return true;
+  if (session && (cw_net_local_player(session) != rb->local ||
+                  cw__net_protocol(session) != rb->protocol || !cw__net_rollback_available(session))) return false;
+  bind_session(rb, session);
+  return true;
 }
 
 cw_rollback *cw_rollback_new(const cw_rollback_desc *desc) {
@@ -175,10 +200,10 @@ cw_rollback *cw_rollback_new(const cw_rollback_desc *desc) {
     rb->have_until[p] = (uint64_t)rb->d.input_delay;
   }
   cw_tree_set_slot(rb->d.tree, "cw.rollback", rb, free_nothing);
-  if (rb->d.session) {
-    cw_net_on_message(rb->d.session, CW__NM_RB_INPUT, on_input, rb);
-    cw_net_on_message(rb->d.session, CW__NM_RB_HASH, on_hash, rb);
-    cw_net_on_peer(rb->d.session, on_peer, rb);
+  rb->d.session = NULL;
+  if (desc->session) {
+    rb->protocol = cw__net_protocol(desc->session);
+    bind_session(rb, desc->session);
   }
   return rb;
 }
@@ -190,11 +215,7 @@ void cw_rollback_set_no_rollback(cw_rollback *rb, bool on) {
 void cw_rollback_free(cw_rollback *rb) {
   if (!rb) return;
   if (cw_tree_slot(rb->d.tree, "cw.rollback") == rb) cw_tree_set_slot(rb->d.tree, "cw.rollback", NULL, NULL);
-  if (rb->d.session) {
-    cw_net_on_message(rb->d.session, CW__NM_RB_INPUT, NULL, NULL);
-    cw_net_on_message(rb->d.session, CW__NM_RB_HASH, NULL, NULL);
-    cw_net_off_peer(rb->d.session, on_peer, rb);
-  }
+  bind_session(rb, NULL);
   for (int i = 0; i < rb->nstates; i++) cw_state_free(rb->states[i]);
   cw_free(rb->states);
   cw_free(rb->state_tick);
@@ -229,7 +250,10 @@ static void send_inputs(cw_rollback *rb) {
   uint64_t newest = rb->have_until[me]; /* exclusive */
   for (int p = 0; p < rb->d.players; p++) {
     if (p == me || !cw_net_peer_connected(s, p)) continue;
-    uint64_t start = CW_MAX(rb->remote_ack[p], newest > 64 ? newest - 64 : 0);
+    /* A disconnected peer may already be behind us when we enter
+     * prediction. Retain both peers' prediction windows for recovery. */
+    uint64_t window = rb->d.wait_for_reconnect ? IN_RING / 2 : 64;
+    uint64_t start = CW_MAX(rb->remote_ack[p], newest > window ? newest - window : 0);
     /* Keep sending the ack even when there are no new inputs. A full
      * resend window of wide inputs needs more than one message. */
     const int capacity = (CW_NET_MAX_MESSAGE - 14) / rb->d.input_size;
@@ -281,6 +305,7 @@ static void hash_confirmed(cw_rollback *rb) {
 int cw_rollback_advance(cw_rollback *rb, double now) {
   cw_net_session *s = rb->d.session;
   rb->st.frames++;
+  if (!s && rb->started) return 0; /* detached network game, never sample as all-local */
   if (s) {
     cw_net_poll(s, now);
     rb->local = cw_net_local_player(s);

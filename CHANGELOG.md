@@ -6,7 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.155.0 (2026-12-16)
+
 ### Added
+
+- **Rollback recovery.** Set `wait_for_reconnect` on every peer to keep missing inputs provisional. Use `cw_rollback_rebind` to detach and resume a running game on a new session with the same slot and protocol. Peers stall at `max_prediction` and correct their predictions when input returns.
 
 - **Visual checks for build selection.** `perf-frame.mjs --visual-dir` captures native screenshots after timing. `cw optimize --visual` checks their hashes and excludes visual regressions. Use `maxChanged` on a subject region and `--min-gain` to require a repeatable p95 improvement.
 - **Moving texture checks.** `cw visual` can scan changes between captures for repeating effects with `motionTiling`. It reports both ticks, the affected pixel box and the offset between repeats. Mark camera cuts to keep sequences separate.

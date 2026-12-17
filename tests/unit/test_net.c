@@ -12,6 +12,9 @@
 #include "cartwheel/scene_file.h"
 #include "scene/scene_internal.h"
 #include "test.h"
+#if !CW_CART
+#include <SDL_timer.h>
+#endif
 
 #define DT (1.0 / 60)
 
@@ -853,6 +856,128 @@ static void test_spectator(void) {
   CHECK(!cw_net_world_decode(&event, &w));
 }
 
+/* Disconnect after wrapping the input ring. Preserve both games but
+ * replace one session, then compare every recovered hash to local play. */
+static cw_net_session *rejoin_session(cw_net_loopback *hub, int i, const char *url, uint32_t protocol) {
+  cw_net_transport *tr;
+#if !CW_CART
+  if (url) tr = cw_net_relay_new(cw_net_websocket_new());
+  else
+#endif
+    tr = lossy(hub, i ? "returning" : "host", (uint64_t)i + 12, 0.08f);
+  cw_net_session *s = cw_net_session_new(&(cw_net_session_desc){ tr, url ? -1 : i, protocol, 5 });
+  if (url || i) CHECK(cw_net_connect(s, url ? url : "loop:host"));
+  return s;
+}
+
+static void rejoin_game(const char *url, bool recover) {
+  if (!cw_node_type_find("TestRBMover")) cw_node_type_register(&rbm_type);
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *s[3] = {0};
+  cw_tree *tree[3];
+  cw_rollback *rb[3];
+  const int depth = 48;
+  double now = 0;
+  for (int i = 0; i < 3; i++) {
+    if (i < 2) s[i] = rejoin_session(hub, i, url, 42);
+    tree[i] = cw_tree_new();
+    cw_tree_seed(tree[i], 99);
+    for (int p = 0; p < 2; p++) {
+      cw_node m = cw_node_new("TestRBMover", p ? "P1" : "P0");
+      cw_node_set(m, "player", cw_val_int(p));
+      cw_node_add_child(cw_tree_root(tree[i]), m);
+    }
+    rb[i] = cw_rollback_new(&(cw_rollback_desc){ .session = s[i], .tree = tree[i], .players = 2,
+      .input_size = CW_ROLLBACK_MAX_INPUT, .input_delay = 2, .max_prediction = depth,
+      .hash_interval = 8, .dt = DT, .sample_input = rb_sample, .wait_for_reconnect = recover });
+    CHECK(!cw_rollback_rebind(rb[i], NULL));
+  }
+  for (int step = 0; step < 4000 && cw_rollback_tick(rb[1]) < 300; step++) {
+#if !CW_CART
+    if (url) SDL_Delay(1);
+#endif
+    now += url ? 0.001 : DT;
+    for (int i = 0; i < 2; i++) cw_rollback_advance(rb[i], now);
+  }
+  CHECK(cw_rollback_tick(rb[1]) == 300);
+  if (cw_rollback_tick(rb[1]) != 300) goto end;
+  int slot = cw_net_local_player(s[1]);
+  if (recover) {
+    CHECK(!cw_rollback_rebind(rb[1], s[0]));
+    CHECK(cw_rollback_rebind(rb[1], NULL));
+  } else {
+    CHECK(!cw_rollback_rebind(rb[1], NULL));
+    cw_rollback_free(rb[1]);
+    rb[1] = NULL;
+  }
+  cw_net_session_free(s[1]);
+  s[1] = NULL;
+  for (int i = 0; i < 400; i++) {
+#if !CW_CART
+    if (url && i < 20) SDL_Delay(1);
+#endif
+    now += DT;
+    cw_rollback_advance(rb[0], now);
+    if (recover) cw_rollback_advance(rb[1], now);
+  }
+  CHECK(!cw_net_peer_connected(s[0], slot));
+  if (!recover) {
+    CHECK(cw_rollback_confirmed_tick(rb[0]) > 500); /* original repeat policy */
+    goto end;
+  }
+  CHECK(cw_rollback_tick(rb[1]) == 300);
+  CHECK(cw_rollback_confirmed_tick(rb[0]) <= 302);
+  CHECK(cw_rollback_tick(rb[0]) == cw_rollback_confirmed_tick(rb[0]) + (uint64_t)depth);
+  CHECK(cw_rollback_get_stats(rb[0]).stalls > 100);
+  cw_net_session *wrong = cw_net_session_new(&(cw_net_session_desc){
+      cw_net_loopback_endpoint(hub, "wrong"), slot, 43, 0 });
+  CHECK(!cw_rollback_rebind(rb[1], wrong));
+  cw_net_session_free(wrong);
+  s[1] = rejoin_session(hub, 1, url, 42);
+#if !CW_CART
+  if (url) {
+    CHECK(!cw_rollback_rebind(rb[1], s[1])); /* awaiting assignment */
+    for (int i = 0; i < 2000 && cw_net_local_player(s[1]) < 0; i++) {
+      SDL_Delay(1);
+      cw_net_poll(s[1], now);
+    }
+  }
+#endif
+  CHECK(cw_net_local_player(s[1]) == slot);
+  CHECK(cw_rollback_rebind(rb[1], s[1]));
+  for (int step = 0; step < 5000; step++) {
+#if !CW_CART
+    if (url) SDL_Delay(1);
+#endif
+    now += url ? 0.001 : DT;
+    for (int i = 0; i < 2; i++) cw_rollback_advance(rb[i], now);
+    if (cw_rollback_confirmed_tick(rb[0]) > 560 && cw_rollback_confirmed_tick(rb[1]) > 560) break;
+  }
+  for (int i = 0; i < 560; i++) cw_rollback_advance(rb[2], i * DT);
+  for (int i = 0; i < 2; i++) {
+    CHECK(cw_rollback_get_stats(rb[i]).desyncs == 0);
+    CHECK(cw_rollback_confirmed_tick(rb[i]) > 560);
+    bool matched = true;
+    for (uint64_t t = 270; t <= 550; t++) {
+      uint32_t expected = 0, actual = 0;
+      matched &= cw_rollback_state_hash(rb[2], t, &expected) && cw_rollback_state_hash(rb[i], t, &actual) && actual == expected;
+    }
+    CHECK(matched);
+  }
+end:
+  for (int i = 0; i < 3; i++) {
+    cw_rollback_free(rb[i]);
+    if (s[i]) cw_net_session_free(s[i]);
+    cw_tree_free(tree[i]);
+  }
+  cw_net_loopback_free(hub);
+}
+
+static void test_rollback_rejoin(void) {
+  rejoin_game(NULL, true);
+  rejoin_game(NULL, false);
+}
+
 #if !CW_CART
 #include "net/net_internal.h"
 /* Enabled only by tests/websocket.mjs, which owns an ephemeral loopback relay. */
@@ -1144,6 +1269,7 @@ end:
 }
 
 static void test_websocket(void) {
+  if (getenv("CW_TEST_REJOIN")) rejoin_game(getenv("CW_TEST_REJOIN"), true);
   test_match_ws();
   test_match_sessions();
   test_world();
@@ -1203,4 +1329,4 @@ end:
 CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
-              { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })
+              { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

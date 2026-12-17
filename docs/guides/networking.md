@@ -169,6 +169,60 @@ Its peers are a tree, a session and a rollback each:
 
 [cw_rollback_get_stats](api:cw_rollback_get_stats) reports rollbacks, re-simulated ticks, the deepest rollback, stalls, mispredictions, desyncs (and the first desynced tick) and the wall time spent saving and re-simulating. [cw_rollback_saved_state](api:cw_rollback_saved_state) returns the snapshot of a recent tick for `cw_state_dump`. Pass `session = NULL` for local multiplayer: every player is local and `sample_input` is asked for each.
 
+### Reconnect a rollback player
+
+By default, when a peer leaves during play, the remaining games keep
+repeating that player's last input as confirmed. To let a player return,
+set `wait_for_reconnect = true` in the [cw_rollback_desc](api:cw_rollback_desc)
+on **every peer** before the match. Keep the same game version, protocol
+and input settings on all machines.
+
+With recovery enabled, each connected peer predicts only up to
+`max_prediction` ticks beyond the confirmed inputs. The session keeps
+polling while the game stalls. On the returning machine, keep the original
+tree and rollback alive. Detach outside the poll or advance call, before
+freeing the dead session. While detached, `cw_rollback_advance` returns
+zero and samples no inputs.
+
+```c
+// Once the game has started, disconnect the old transport.
+int slot = cw_net_local_player(session);
+if (cw_rollback_rebind(rb, NULL)) {
+    cw_net_session_free(session);
+    session = NULL;
+}
+```
+
+Reconnect to the original peers with a fresh session. On a relay use
+local slot -1 at creation and poll until the server assigns a slot.
+For a direct connection use the original slot. While the game is detached,
+poll the replacement in the network loop.
+
+```c
+cw_net_poll(replacement, now);
+int assigned = cw_net_local_player(replacement);
+if (assigned == slot && cw_rollback_rebind(rb, replacement)) {
+    session = replacement;
+    replacement = NULL;
+}
+```
+
+[cw_rollback_rebind](api:cw_rollback_rebind) checks the original local
+slot and protocol. The replacement must have room for a peer listener
+and no other rollback handlers. A failed call leaves both sessions and
+the game binding unchanged. After success, resume calling
+`cw_rollback_advance` on every machine. The peers resend missing input
+and correct predictions using the retained snapshots. Set a timeout in
+the game if you want to abandon the match when a player cannot return.
+
+This handles a transport interruption in a running game. Restarting a
+process loses the required history. Use a trusted direct connection or
+a private room that can restore the same slot. A plain relay gives out
+the lowest free slot and does not authenticate a returning player.
+`--match` forms new isolated rooms, so reconnecting to the waiting pool
+cannot recover an old match. Spatial worlds have a separate
+[ticket-based recovery flow](#recover-a-disconnected-player).
+
 ### Cost
 
 Rollback costs one snapshot per tick and, after a misprediction, a restore plus re-simulation of up to `max_prediction` ticks inside one frame. Both scale with the size of the rolled-back tree, so keep it to the simulation and leave cosmetics outside it. In `net_arena` (80 ms latency, 40 ms jitter, 10% loss) the peers roll back about once every four ticks, at most 8 ticks deep, and the snapshot and rollback each take a few microseconds per frame on a desktop. `CW_NET_BALLAST=N` adds N passive nodes to the simulated tree to see how the cost grows; `tests/net.mjs --only perf` prints the numbers.

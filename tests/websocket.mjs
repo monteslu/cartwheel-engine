@@ -9,6 +9,7 @@ import arena from '../tools/arena-rules.mjs';
 import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
+const rejoin=await startRelay({port:0,slots:2});
 const world=await startRelay({port:0,world:true});
 const sessions=await startRelay({port:0,match:8});
 const match=await startRelay({port:0,match:2});
@@ -20,6 +21,7 @@ try {
   const dump=join(dir,'result.json');
   const child=spawn('build/native/tests/unit/unit_net',[],{stdio:['ignore','ignore','pipe'],timeout:30000,
     env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_REJOIN:'ws://127.0.0.1:'+rejoin.port+'/rejoin',
       CW_TEST_MATCH_SESSIONS:'ws://127.0.0.1:'+sessions.port+'/eight',
       CW_TEST_MATCH:'ws://127.0.0.1:'+match.port+'/duel?ready=0',
       CW_TEST_AUTHORITY:'ws://127.0.0.1:'+auth.port+'/arena',
@@ -38,6 +40,7 @@ try {
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
   assert.equal(world.stats.forwarded,7 + 320);
+  assert.equal(rejoin.stats.joined,3);
   assert.equal(relay.stats.joined,3);
   assert.equal(relay.stats.forwarded,4);
   // Force a TCP EOF without sending a WebSocket close frame.
@@ -55,6 +58,7 @@ try {
   } finally { peer.destroy(); }
   console.log('ok   native WebSocket clients, full room refusal, packet limits, disconnect and slot reuse');
 } finally {
+  await rejoin.close();
   await sessions.close();
   await match.close();
   await auth.close();

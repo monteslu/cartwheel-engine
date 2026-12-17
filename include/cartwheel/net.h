@@ -389,12 +389,20 @@ typedef struct cw_rollback_desc {
   void (*sample_input)(cw_rollback *rb, int player, void *out, void *user);
   void *user;
   bool no_rollback;     /* test control: wrong predictions are never corrected */
+  bool wait_for_reconnect; /* keep missing input provisional and stall at max_prediction on disconnect */
 } cw_rollback_desc;
 
 /* Asserts on a bad desc. Defaults apply for 0 fields except input_delay, where 0 means no delay.
  * Hooks the session's rollback messages and becomes the tree's cw_rollback_of. */
 cw_rollback *cw_rollback_new(const cw_rollback_desc *desc);
 void cw_rollback_free(cw_rollback *rb); /* unhooks the session and tree; frees neither. NULL is a no-op */
+/* For a started network game with wait_for_reconnect on every peer.
+ * Pass NULL before freeing the old session to detach and freeze advancement.
+ * Pass a replacement session with the same protocol and assigned local slot
+ * to resume. Does not free either session. Call outside poll and advance.
+ * Requires the original rollback, tree and input history on every peer.
+ * False leaves the current binding unchanged. */
+bool cw_rollback_rebind(cw_rollback *rb, cw_net_session *session);
 /* The desc's no_rollback test control, set after creation (a gate's switch that arrives in play: cw_test_env).
  * NULL is a no-op. */
 void cw_rollback_set_no_rollback(cw_rollback *rb, bool on);

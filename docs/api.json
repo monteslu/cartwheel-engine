@@ -7824,6 +7824,12 @@
      "inline": false
     },
     {
+     "name": "cw_rollback_rebind",
+     "signature": "bool cw_rollback_rebind(cw_rollback *rb, cw_net_session *session)",
+     "doc": "For a started network game with wait_for_reconnect on every peer.\nPass NULL before freeing the old session to detach and freeze advancement.\nPass a replacement session with the same protocol and assigned local slot\nto resume. Does not free either session. Call outside poll and advance.\nRequires the original rollback, tree and input history on every peer.\nFalse leaves the current binding unchanged.",
+     "inline": false
+    },
+    {
      "name": "cw_rollback_set_no_rollback",
      "signature": "void cw_rollback_set_no_rollback(cw_rollback *rb, bool on)",
      "doc": "The desc's no_rollback test control, set after creation (a gate's switch that arrives in play: cw_test_env).\nNULL is a no-op.",
@@ -7993,7 +7999,7 @@
     {
      "name": "cw_rollback_desc",
      "doc": "",
-     "decl": "typedef struct cw_rollback_desc {\n  cw_net_session *session; /* NULL: every player is local (sample_input is asked for each) */\n  cw_tree *tree;\n  int players;          /* 1..CW_NET_MAX_PEERS, slots 0..players-1 */\n  int input_size;       /* bytes per player per tick, 1..CW_ROLLBACK_MAX_INPUT */\n  int input_delay;      /* ticks; 0 = none (every prediction can miss); 2 hides 2 ticks of latency */\n  int max_prediction;   /* ticks (8) */\n  int hash_interval;    /* ticks between desync checks (10) */\n  double dt;            /* fixed step seconds (1/60) */\n  /* the local player's input for the tick about to be scheduled */\n  void (*sample_input)(cw_rollback *rb, int player, void *out, void *user);\n  void *user;\n  bool no_rollback;     /* test control: wrong predictions are never corrected */\n} cw_rollback_desc;"
+     "decl": "typedef struct cw_rollback_desc {\n  cw_net_session *session; /* NULL: every player is local (sample_input is asked for each) */\n  cw_tree *tree;\n  int players;          /* 1..CW_NET_MAX_PEERS, slots 0..players-1 */\n  int input_size;       /* bytes per player per tick, 1..CW_ROLLBACK_MAX_INPUT */\n  int input_delay;      /* ticks; 0 = none (every prediction can miss); 2 hides 2 ticks of latency */\n  int max_prediction;   /* ticks (8) */\n  int hash_interval;    /* ticks between desync checks (10) */\n  double dt;            /* fixed step seconds (1/60) */\n  /* the local player's input for the tick about to be scheduled */\n  void (*sample_input)(cw_rollback *rb, int player, void *out, void *user);\n  void *user;\n  bool no_rollback;     /* test control: wrong predictions are never corrected */\n  bool wait_for_reconnect; /* keep missing input provisional and stall at max_prediction on disconnect */\n} cw_rollback_desc;"
     },
     {
      "name": "cw_rollback_stats",

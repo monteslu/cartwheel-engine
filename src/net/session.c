@@ -146,6 +146,13 @@ bool cw_net_connect(cw_net_session *s, const char *addr) {
   return true;
 }
 
+uint32_t cw__net_protocol(cw_net_session *s) { return s->protocol; }
+bool cw__net_rollback_available(cw_net_session *s) {
+  if (s->handlers[CW__NM_RB_INPUT].fn || s->handlers[CW__NM_RB_HASH].fn) return false;
+  for (int i = 0; i < 8; i++) if (!s->peer_fns[i].fn) return true;
+  return false;
+}
+
 double cw_net_now(cw_net_session *s) { return s->now; }
 int cw_net_local_player(cw_net_session *s) { return s->local; }
 bool cw_net_peer_connected(cw_net_session *s, int p) { return p >= 0 && p < CW_NET_MAX_PEERS && s->peers[p].connected; }

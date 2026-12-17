@@ -74,6 +74,8 @@ void cw__w_value(cw__wbuf *w, const cw_value *v, cw_node root);
 bool cw__r_value(cw__rbuf *r, cw_value *v, cw_node root);
 
 /* session internals the scene layer uses (replicate.c) */
+uint32_t cw__net_protocol(cw_net_session *s);
+bool cw__net_rollback_available(cw_net_session *s);
 cw_node cw__net_root(cw_net_session *s);
 cw_tree *cw__net_tree(cw_net_session *s);
 void cw__net_replicate_poll(cw_net_session *s);      /* synchronizers + spawners */
