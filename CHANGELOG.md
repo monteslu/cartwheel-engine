@@ -4,10 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.175.0 (2026-12-17)
 
-- Updated three.c to v0.187.77 for [WebGPU meshlet occlusion](docs/guides/rendering-3d.md#webgpu-meshlet-culling). Enable `meshlet_occlusion` with meshlet culling and the camera depth grid. Inspect `render.meshlets_hiz` to see how many clusters received depth data.
-
+- Updated three.c to v0.187.78. The visibility manager, glTF and three.c LOD objects now share the [screen-space error calculation](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors). WebGPU processes up to 512 tile counts per iteration when preparing indirect draws.
+- Added [WebGPU meshlet occlusion](docs/guides/rendering-3d.md#webgpu-meshlet-culling). Enable `meshlet_occlusion` with meshlet culling and the camera depth grid. Inspect `render.meshlets_hiz` to see how many clusters received depth data.
 - Added [WeatheredSurface3D](docs/guides/rendering-3d.md#weather-a-surface) for wear, dirt, rain, puddles and stochastic texture variation. The engine reserves the surface name `cwweather`.
 
 ## v0.174.0 (2026-12-17)

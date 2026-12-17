@@ -543,7 +543,7 @@ typedef struct cull_ctx {
   const vis_frustum *f;
   const float *sweep;
   uint8_t *in;
-  cw__lod_projection lens;
+  t3_lod_projection lens;
   float lod_budget;
   bool lod, use_rooms, shadows, keep_casters;
   /* shadow_lod: the mode, LIGHT's budget (texels) and the shadow maps' texels: a single sun map's (world units), a
@@ -614,9 +614,9 @@ static void classify_range(int begin, int end, int worker, void *u) {
     /* LOD: the coarsest level whose error stays within the budget */
     int lod = 0;
     if (c->lod && r->lod_levels > 1 && r->kind != CW__MESH_GLTF) {
-      float pixels = cw__lod_pixels(&c->lens, dx, dy, dz, r->radius, dist);
+      float pixels = t3_lod_pixels(&c->lens, (t3_vec3){dx, dy, dz}, r->radius, dist);
       float budget = c->lod_budget * r->vis->lod_bias;
-      for (int l = 1; l < r->lod_levels; l++) {
+      for (int l = 1; isfinite(pixels) && l < r->lod_levels; l++) {
         float px = (r->chunk >= 0 ? cw__mesh3d_chunk_lod_error(r->node, r->chunk, l) : cw__mesh3d_lod_error(r->node, l)) * r->scale * pixels;
         if (px <= budget) lod = l, r->lod_px = px;
         else break;
@@ -1064,7 +1064,7 @@ static void vis_exec(cw_pass_ctx *ctx, void *u) {
   if (s->have_prev_cam)
     moved = sqrtf((cp.x - s->prev_cam[0]) * (cp.x - s->prev_cam[0]) + (cp.y - s->prev_cam[1]) * (cp.y - s->prev_cam[1]) +
                   (cp.z - s->prev_cam[2]) * (cp.z - s->prev_cam[2]));
-  cw__lod_projection lens = cw__lod_lens(ctx->camera, (float)ctx->height);
+  t3_lod_projection lens = t3_lod_lens(ctx->camera, (float)ctx->height);
   float fwd[3] = { lens.forward.x, lens.forward.y, lens.forward.z };
   float turn = 0;
   if (s->have_prev_cam) {

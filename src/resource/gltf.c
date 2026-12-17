@@ -904,7 +904,7 @@ int cw_gltf_instance_set_lod(t3_object *instance, int level) {
   return c.tris;
 }
 
-typedef struct { t3_vec3 eye; cw__lod_projection lens; float max_px; int tris; float peak_px; int peak_level; } auto_ctx;
+typedef struct { t3_vec3 eye; t3_lod_projection lens; float max_px; int tris; float peak_px; int peak_level; } auto_ctx;
 static void auto_lod(t3_object *o, void *ctx) {
   auto_ctx *c = ctx;
   if (!is_mesh(o)) return;
@@ -919,11 +919,11 @@ static void auto_lod(t3_object *o, void *ctx) {
     t3_vec3 ctr = g0->has_bounding_sphere ? t3_vec3_apply_mat4(g0->bounding_sphere.center, &o->matrix_world)
                                           : t3_mat4_get_position(&o->matrix_world);
     float r = g0->has_bounding_sphere ? g0->bounding_sphere.radius * scale : 0;
-    pixels = cw__lod_pixels(&c->lens, ctr.x - c->eye.x, ctr.y - c->eye.y, ctr.z - c->eye.z, r, t3_vec3_distance(ctr, c->eye));
+    pixels = t3_lod_pixels(&c->lens, t3_vec3_sub(ctr, c->eye), r, t3_vec3_distance(ctr, c->eye));
   }
   int pick = 0;
   float selected_px = 0;
-  for (int l = 1; l < cm->lod_count; l++) {
+  for (int l = 1; isfinite(pixels) && l < cm->lod_count; l++) {
     float px = cm->lod_error[l] * cm->extent * scale * pixels;
     if (px <= c->max_px) {
       pick = l;
@@ -945,11 +945,11 @@ static void auto_lod(t3_object *o, void *ctx) {
 int cw_gltf_instance_auto_lod(t3_object *instance, const t3_camera *camera, float viewport_height, float max_error_px) {
   if (!instance || !camera) return 0;
   t3_object_update_world_matrix((void *)camera, true, false);
-  cw__lod_projection lens = cw__lod_lens(camera, viewport_height);
+  t3_lod_projection lens = t3_lod_lens(camera, viewport_height);
   return cw__gltf_lod_projected(instance, &lens, t3_mat4_get_position(&camera->base.matrix_world), max_error_px, NULL, NULL);
 }
 
-int cw__gltf_lod_projected(t3_object *instance, const cw__lod_projection *lens, t3_vec3 eye, float max_error_px,
+int cw__gltf_lod_projected(t3_object *instance, const t3_lod_projection *lens, t3_vec3 eye, float max_error_px,
                            float *peak_px, int *peak_level) {
   ensure_maps();
   /* the instance's world matrices up to date: its parents and itself, then its subtree by the scene update's rule (an

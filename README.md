@@ -102,7 +102,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 `./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N`.
 
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
-with `cw_visibility_get_stats`. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
+with `cw_visibility_get_stats`. The engine and three.c share the same per-view pixel scale. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.
 
 [Weather a surface](docs/guides/rendering-3d.md#weather-a-surface) with edge wear, dirt and rain. The [weathering sample](samples/weathering) blends grain across tile boundaries and fills low spots as rain builds.
 
