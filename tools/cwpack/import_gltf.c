@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include "three.h" /* before windows.h defines near and far */
 #ifdef _WIN32
 #include <windows.h> /* GetSystemInfo */
 #endif
@@ -31,7 +32,6 @@
 #include "cwpack.h"
 #include "gltf_doc.h"
 #include "meshoptimizer.h"
-#include "three.h"
 #include "xatlas_c.h"
 
 #define CW_MESH_MAX_LODS_IMPORT 7 /* cartwheel/resource.h CW_MESH_MAX_LODS - 1 */

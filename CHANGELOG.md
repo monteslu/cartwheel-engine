@@ -4,7 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.182.0 (2026-12-17)
+
+- Include `cwfit` in desktop SDKs so [ragdoll fitting](docs/sdk.md#fit-a-ragdoll-in-a-desktop-sdk)
+  works in a game checkout without a local engine build.
 
 - [Budget decoded geometry](docs/guides/resources.md#audit-a-game-pack)
   with `meshBytes`. Asset reports suggest repairs for missing UVs and rank

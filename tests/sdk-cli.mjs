@@ -31,7 +31,11 @@ assert(caps.capture.usage.includes('violations'));
 assert.ok(caps.configured && caps.sdk.version && caps.sdk.commit);
 assert.ok(!('new' in caps.commands) && !caps.plan.optional.includes('project'));
 assert.equal(call('docs', 'cw_node_new').items[0].name, 'cw_node_new');
-assert.ok(call('assets', 'game/roots.txt').totals.triangles > 0);
+const fitted=call('assets','game/roots.txt','--ragdoll','models/CesiumMan.glb','--parts','8');
+assert.ok(fitted.totals.triangles>0 && fitted.totals.meshBytes>0);
+assert.equal(fitted.ragdoll.count,8);
+assert.deepEqual(fitted.ragdoll.roots,['Skeleton_torso_joint_1']);
+for(const file of ['ragdoll.png','ragdoll.h']) assert(existsSync(join(fitted.dir,file)));
 if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const plan = { version: 1, app: 'hostcheck', frames: 30, input: [{ frame: 2, keys: ['f8'] }],
     assertions: [{ frame: 30, field: 'cw.tick', equals: 30 }] };

@@ -7,11 +7,11 @@ the audio codecs, SDL2 and the rest come prebuilt.
 
 | SDK | Built on | Contents beyond the static libraries |
 |---|---|---|
-| `cartwheel-sdk-<v>-linux-x64` | Ubuntu x64, clang + lld against the Debian bullseye sysroot | `bin/cwpack`, native-dawn (`libwebgpu_dawn.so`) |
-| `cartwheel-sdk-<v>-linux-arm64` | Ubuntu arm64, the same toolchain built for arm64 hosts | `bin/cwpack`, native-dawn |
-| `cartwheel-sdk-<v>-windows-x64` | Ubuntu x64, llvm-mingw (UCRT) | `bin/cwpack.exe`, native-dawn (`webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll`), ANGLE (D3D11) |
-| `cartwheel-sdk-<v>-macos-arm64` | macOS arm64, Xcode's clang | `bin/cwpack`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
-| `cartwheel-sdk-<v>-macos-x64` | macOS x64 (Intel), Xcode's clang | `bin/cwpack`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
+| `cartwheel-sdk-<v>-linux-x64` | Ubuntu x64, clang + lld against the Debian bullseye sysroot | `bin/cwpack`, `bin/cwfit`, native-dawn (`libwebgpu_dawn.so`) |
+| `cartwheel-sdk-<v>-linux-arm64` | Ubuntu arm64, the same toolchain built for arm64 hosts | `bin/cwpack`, `bin/cwfit`, native-dawn |
+| `cartwheel-sdk-<v>-windows-x64` | Ubuntu x64, llvm-mingw (UCRT) | `bin/cwpack.exe`, `bin/cwfit.exe`, native-dawn (`webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll`), ANGLE (D3D11) |
+| `cartwheel-sdk-<v>-macos-arm64` | macOS arm64, Xcode's clang | `bin/cwpack`, `bin/cwfit`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
+| `cartwheel-sdk-<v>-macos-x64` | macOS x64 (Intel), Xcode's clang | `bin/cwpack`, `bin/cwfit`, native-dawn (`libwebgpu_dawn.dylib`), ANGLE (Metal) |
 | `cartwheel-sdk-<v>-android-arm64` | Ubuntu x64, Android NDK 27.2 (API 24) | native-dawn (`libwebgpu_dawn.so`), SDL2's Java activity |
 | `cartwheel-sdk-<v>-cart-wgpu` | Ubuntu x64, wasi-sdk (wasm32-wasip1-threads) | carts (the dual GL + WebGPU cart): the emdawnwebgpu port, wasmcart-pack and the import checker |
 
@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.181.0
+version=0.182.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -165,6 +165,20 @@ In an export build (a toolchain file) each app gets the shared libraries it
 runs with copied beside it, and an rpath of `$ORIGIN` (Linux) or
 `@executable_path/../Frameworks` and `@executable_path` (macOS), so the build
 tree's binaries run as shipped.
+
+## Fit a ragdoll in a desktop SDK
+
+Desktop packages starting with v0.182.0 include the native fitter.
+For v0.181.0 and earlier, use the [source checkout](guides/animation.md#fit-capsules-from-a-skinned-model)
+for this command. From a game directory with `SDK` set to the installed
+desktop package, pass the packed resource path from your manifest.
+
+```sh
+node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --out out/hero-fit
+```
+
+The result includes a capsule preview, a JSON report and an editable
+`ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
 
 ## Playtest an SDK game
 

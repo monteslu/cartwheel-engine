@@ -570,7 +570,9 @@ A ragdoll lives in the [cw_world3d](guide:physics) it was made in and collides w
 ### Fit capsules from a skinned model
 
 Use the packed model to generate a starting rig without running a game.
-Build the native tools and request a part budget of 1–32 (default 32).
+Request a part budget of 1–32 (default 32). A desktop SDK with `bin/cwfit`
+can run `node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb`
+from your game directory. In a source checkout, build both native tools first.
 
 ```sh
 ninja -C build/native cwpack cwfit
