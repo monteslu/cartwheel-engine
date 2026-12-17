@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+### Added
+
+- `tools/bench-startup.mjs` compares scripted and neutral Chromium runs on GL and WebGPU. Measure cart download size, loading time, first frame and first gameplay response. Set byte and time limits for a regression check.
+
 ## v0.159.1 (2026-12-16)
 
 This is the first published desktop SDK with `cw`. The v0.159.0 tag failed the Windows host check before publication. This release includes its single-run `cw retest`, `--build-dir`, `cw explain --by-control` and split-screen reflection fixes, including `ssr_edge_fade`.

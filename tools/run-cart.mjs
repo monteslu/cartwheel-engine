@@ -29,6 +29,7 @@
 //             is filled in from /run/user/<uid> when the shell has none (it would wait on the display).
 //             CW_WORKERS gives its cart the job pool a native run gets (tools/lib/gpu-sandbox.mjs)
 //
+// --startup-field NAME: Chromium wall times and debug values for tools/bench-startup.mjs
 // --warmup-spread: the app's warm-up spread over frames under the loading screen, as a player
 // gets it (native, chromium, wcnative, and romdev, loaded with no seed; test runs otherwise do it all in frame 1).
 //
@@ -99,6 +100,10 @@ if (args.seed !== undefined && (host === 'native' || host === 'romdev')) {
     throw Error('--seed requires an unsigned 32-bit integer');
   args.seed = String(Number(args.seed)); // CW_SEED is parsed with base detection
 }
+const startupField=args['startup-field'];
+if (startupField!==undefined && (host!=='chromium' || typeof startupField!=='string' ||
+    !/^[\w.-]+$/.test(startupField) || !Number.isInteger(frames) || frames<1 || frames>600))
+  throw Error('--startup-field NAME requires Chromium and 1..600 frames');
 const simulate = !!args.simulate;
 if (simulate && (host !== 'native' || args.shot || args.gpu || args['warmup-spread']))
   throw Error('--simulate requires --host native without --shot, --gpu or --warmup-spread');
@@ -559,6 +564,9 @@ async function runChromium() {
 <script type=module>
 import { CartHostWeb } from '/wc/src/CartHostWeb.js';
 window.run = async (cfg) => {
+  // This clock starts after browser launch, page imports and GPU pinning.
+  const start = performance.now();
+  const startup = cfg.startupField ? { samples: [] } : undefined;
   let host = new CartHostWeb();
   const canvas = document.getElementById('c');
   // WebGPU: a core adapter where the browser offers one, else compatibility mode (cfg.featureLevel forces one); a
@@ -570,6 +578,7 @@ window.run = async (cfg) => {
     host = new CartHostWeb();
     await load('compatibility');
   }
+  if (startup) startup.loadMs = performance.now() - start;
   const adapter = host.getGpuAdapterInfo ? host.getGpuAdapterInfo() : null;
   if (cfg.gpu === 'webgpu' && !host.usesWgpu) throw new Error('the cart did not run on WebGPU (usesWgpu false)');
   // a browser may withhold the device name (privacy): then the bubblewrap pin and the DRM
@@ -629,6 +638,7 @@ window.run = async (cfg) => {
     if (k === 0 && cfg.firstCmd && host.instance.exports.wc_debug_state) postCmd(cfg.firstCmd);
     for (const [at, text] of cfg.startPlan) if (at === k) postCmd(text);
     while (si < cfg.script.length && cfg.script[si].frame - 1 <= k) {
+      if (startup && si===0) startup.inputMs = performance.now() - start;
       const s = cfg.script[si++];
       const nk = new Set(s.scancodes);
       for (const c of keys) if (!nk.has(c)) host.keyUp(c);
@@ -653,7 +663,14 @@ window.run = async (cfg) => {
       pads[0] = { connected: true, buttons: s.mask, leftX: st(ax.lx), leftY: st(ax.ly), rightX: st(ax.rx), rightY: st(ax.ry),
         leftTrigger: Math.round((ax.lt || 0) * 32767), rightTrigger: Math.round((ax.rt || 0) * 32767) };
     }
+    const beforeFrame = startup ? performance.now() : 0;
     await host.runFrame(pads);
+    if (startup) {
+      const ms = performance.now() - start;
+      const fields = readState(cfg.startupField);
+      startup.samples.push({ms,stepMs:ms-(beforeFrame-start),tick:fields?.['cw.tick'],
+        loading:fields?.['cw.loading'],value:fields?.[cfg.startupField]});
+    }
     /* a WebGPU frame is read in the task that drew it */
     if (cfg.gpu === 'webgpu' && k === cfg.frames - 1) gframe = await host.readGpuFrame();
     // WebGPU: wait until the GPU has finished the frame, then let the results of the
@@ -680,28 +697,38 @@ window.run = async (cfg) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
   }
-  let state = null;
-  const ex = host.instance.exports;
-  if (ex.wc_debug_state) {
-    state = {};
-    const mem = host.memory ? host.memory.buffer : ex.memory.buffer;
-    const dv = new DataView(mem);
-    let p = ex.wc_debug_state();
-    const str = (q) => { let s = ''; for (let b; (b = dv.getUint8(q)); q++) s += String.fromCharCode(b); return s; };
-    for (;; p += 16) {
-      const name = dv.getUint32(p, true); if (!name) break;
-      const vp = dv.getUint32(p + 4, true), type = dv.getUint8(p + 8), len = dv.getUint32(p + 12, true);
-      const rd = [(q) => dv.getUint8(q), (q) => dv.getInt8(q), (q) => dv.getUint16(q, true), (q) => dv.getInt16(q, true),
-        (q) => dv.getUint32(q, true), (q) => dv.getInt32(q, true), (q) => dv.getFloat32(q, true), (q) => dv.getFloat64(q, true)][type];
-      const size = [1, 1, 2, 2, 4, 4, 4, 8][type];
-      if (type === 8) { let hex = ''; for (let i = 0; i < len; i++) hex += dv.getUint8(vp + i).toString(16).padStart(2, '0'); state[str(name)] = hex; }
-      else state[str(name)] = len === 1 ? rd(vp) : Array.from({ length: len }, (_, i) => rd(vp + i * size));
+  function readState(only) {
+    let state = null;
+    const ex = host.instance.exports;
+    if (ex.wc_debug_state) {
+      state = {};
+      const mem = host.memory ? host.memory.buffer : ex.memory.buffer;
+      const dv = new DataView(mem);
+      let p = ex.wc_debug_state();
+      const str = (q) => { let s = ''; for (let b; (b = dv.getUint8(q)); q++) s += String.fromCharCode(b); return s; };
+      for (;; p += 16) {
+        const name = dv.getUint32(p, true); if (!name) break;
+        const key = str(name);
+        if (only && key!==only && key!=='cw.tick' && key!=='cw.loading') continue;
+        const vp = dv.getUint32(p + 4, true), type = dv.getUint8(p + 8), len = dv.getUint32(p + 12, true);
+        const rd = [(q) => dv.getUint8(q), (q) => dv.getInt8(q), (q) => dv.getUint16(q, true), (q) => dv.getInt16(q, true),
+          (q) => dv.getUint32(q, true), (q) => dv.getInt32(q, true), (q) => dv.getFloat32(q, true), (q) => dv.getFloat64(q, true)][type];
+        const size = [1, 1, 2, 2, 4, 4, 4, 8][type];
+        if (type === 8) { let hex = ''; for (let i = 0; i < len; i++) hex += dv.getUint8(vp + i).toString(16).padStart(2, '0'); state[key] = hex; }
+        else state[key] = len === 1 ? rd(vp) : Array.from({ length: len }, (_, i) => rd(vp + i * size));
+      }
     }
+    return state;
+  }
+  const state = readState();
+  if (startup) {
+    const resources = performance.getEntriesByName(new URL('/cart.wasc',location.href).href,'resource');
+    startup.downloads = resources.map(r=>({ms:r.duration,bytes:r.encodedBodySize}));
   }
   // the pixels as base64: a 1920x1080 frame as a JSON number array took seconds to cross
   let b = '';
   for (let i = 0; i < px.length; i += 0x8000) b += String.fromCharCode.apply(null, px.subarray(i, i + 0x8000));
-  return { w, h, px64: btoa(b), state, crossOriginIsolated, topDown: !!gframe, adapter };
+  return { w, h, px64: btoa(b), state, startup, crossOriginIsolated, topDown: !!gframe, adapter };
 };
 window.ready = true;
 </script></body></html>`;
@@ -737,7 +764,7 @@ window.ready = true;
     await page.waitForFunction('window.ready === true');
     const pinned = await verify(page);
     if (pinned && args.verbose) console.error(`chromium pinned to ${process.env.CW_CHROMIUM_GPU || process.env.CW_CHROMIUM_RENDER_NODE}: ${pinned}`);
-    const cfg = { gpu, spread, firstCmd, startPlan, match: pin ? pin.match : '', power: pin ? pin.power : '', featureLevel: cartFeatureLevel(), frames, frameHz, script: script.map((s) => ({ ...s, mask: mask(s.buttons, WC_BITS), masks: ['pad2', 'pad3', 'pad4'].map((k) => (s[k] ? mask(s[k].buttons, WC_BITS) : 0)), scancodes: scancodes(s.keys),
+    const cfg = { startupField, gpu, spread, firstCmd, startPlan, match: pin ? pin.match : '', power: pin ? pin.power : '', featureLevel: cartFeatureLevel(), frames, frameHz, script: script.map((s) => ({ ...s, mask: mask(s.buttons, WC_BITS), masks: ['pad2', 'pad3', 'pad4'].map((k) => (s[k] ? mask(s[k].buttons, WC_BITS) : 0)), scancodes: scancodes(s.keys),
       mouseMask: mouseMask(s.mouse), wheelXY: wheelOf(s.wheel) })) };
     const r = await page.evaluate((c) => window.run(c), cfg).catch((e) => { throw new Error(`${e.message}\n${logs.join('\n')}`); });
     if (!r.crossOriginIsolated) throw new Error('page is not cross-origin isolated: threads cannot run');
@@ -765,7 +792,7 @@ window.ready = true;
       if (typeof args['gl-audit'] === 'string') writeFileSync(resolve(args['gl-audit']), JSON.stringify(audit, null, 1) + '\n');
       console.error(`gl-audit: ${audit.draws} draws, ${audit.findings} findings ${JSON.stringify(audit.kinds)}`);
     }
-    result({ host, frames, shot: args.shot, state: args.state });
+    result({ host, frames, shot: args.shot, state: args.state, startup:r.startup });
   } finally {
     await browser.close();
     server.close();

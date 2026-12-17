@@ -380,6 +380,60 @@ The check looks for strong horizontal or vertical edge repetition at periods
 of 4 to 256 pixels with at least three cycles. Perspective and diagonal
 patterns can hide repeats. Review the frame when tuning the camera or water.
 
+## Measure browser startup and first gameplay response
+
+Use a debug field that responds to a held control. The Hello sample moves
+right when the right arrow is down. River Canyon accelerates with W.
+On a configured graphics host with the Chromium gate dependencies, build
+the carts and choose a new path for each report.
+
+```sh
+ninja -C build/cart-wgpu hello river_canyon
+mkdir -p out
+node tools/bench-startup.mjs --app hello --input tests/hello-startup.json --field x --out out/hello-start.json
+node tools/bench-startup.mjs --app river_canyon --input tests/canyon-startup.json --field canyon.speed --warmup-spread --frames 48 --out out/canyon-start.json
+```
+
+Each trial opens a fresh Chromium process twice, once with neutral controls
+and once with the recording. The order alternates. The default runs three
+pairs per backend. Use `--trials 2` through `--trials 20` and `--gpu gl` or
+`--gpu webgpu` for a single renderer. Use `--cart PATH` for an external cart.
+The runner checks the cart and input hashes throughout the measurement.
+
+By default the engine finishes warmup in the first frame. With
+`--warmup-spread`, use one input held from frame 1. Loading screens can
+last different numbers of frames, so the benchmark compares the numeric
+field at matching simulation ticks after loading. It rejects missing fields,
+unstable values, early divergence and inputs with no observed effect.
+Increase `--frames` up to 600 for a longer load. A field like `ticks` that
+advances identically with or without input should fail this test.
+
+The clock starts before constructing the cart host, after browser launch,
+page imports and adapter pinning. It includes the cart fetch from the
+loopback HTTP server. The report retains raw pairs and per-trial timings.
+
+| Measurement | Meaning |
+| --- | --- |
+| `cartBytes` | Packaged cart size checked against the HTTP response body for each download |
+| `downloadMs` | Total fetch duration from browser resource timings |
+| `loadMs` | Elapsed time when the host finishes loading the cart |
+| `firstFrameMs` | Elapsed time when the first frame returns, possibly a loading screen |
+| `responseMs` | Elapsed time at the first observed gameplay difference |
+| `afterInputMs` | Time from injecting input to that difference |
+
+The browser samples state when the frame function returns, before any
+screenshot readback. These measurements exclude display presentation and
+public network latency. Shader and OS caches can remain warm across trials.
+Set `--max-ms` to limit each backend's median `responseMs` and
+`--max-bytes` to limit the packaged cart size. A violation exits nonzero
+and leaves the raw observations in the report.
+
+For loading hitches, inspect each trial's `peakStep`. It names the longest
+frame call through the first response and the loading stage reported at
+its end. A stage may contain several kinds of work. Use the profiler to
+identify which operation took the time. Set `--max-step-ms` to fail if
+any scripted run exceeds that frame-call budget.
+
 ## Before the first run
 
 CPU simulation with `--simulate` needs no GPU configuration. The steps
