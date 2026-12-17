@@ -632,6 +632,18 @@ static void test_light_energy_range(void) {
   CHECK(cw_node_get_prop(other, "energy", &v) && v.f == 0);
   CHECK(range_warnings == 2);
   cw_log_remove_listener(id);
+  const char *kinds[] = { "DirectionalLight3D", "OmniLight3D", "SpotLight3D" };
+  for (int i = 0; i < 3; i++) {
+    cw_node light = cw_node_new(kinds[i], NULL);
+    cw_node_add_child(cw_tree_root(t), light);
+    CHECK(cw_node_get_prop(light, "shadow_radius", &v) && v.f == 1);
+    CHECK(cw_node_get_prop(light, "shadow_intensity", &v) && v.f == 1);
+    cw_node_set(light, "shadow_radius", cw_val_float(3.5f));
+    cw_node_set(light, "shadow_intensity", cw_val_float(0.25f));
+    cw_tree_pre_render(t, 0);
+    const t3_light *tl = (const t3_light *)cw_node3d_object(light);
+    CHECK(tl && tl->shadow && tl->shadow->radius == 3.5f && tl->shadow->intensity == 0.25f);
+  }
   cw_tree_free(t);
 }
 

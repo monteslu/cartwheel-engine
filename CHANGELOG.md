@@ -4,9 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.170.0 (2026-12-17)
 
 - [Verify generated worlds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `cw explore`. Detect repeated layouts, inconsistent generation and changes against saved recordings. Fixed setup inputs can enter a match before search begins. Added a Groundswell integration test covering four worlds.
+- [Tune shadows per light](docs/guides/rendering-3d.md#adjust-shadow-softness-and-strength) with `shadow_radius` and `shadow_intensity`. Cascades now refresh when the filter radius or normal bias changes. Inspect redraws through `cw.csm.rendered`. Reflected Light3D defaults now match newly created lights.
 
 ## v0.169.0 (2026-12-17)
 

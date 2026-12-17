@@ -6,7 +6,7 @@
  * quarters of one depth atlas, and the values the "csm" shading part reads
  * (src/render/extensions/csm_part.mjs).
  *
- * A cascade is re-rendered only when its light matrix or any shadow caster
+ * A cascade is re-rendered only when its light matrix, filter reach or a shadow caster
  * changed (r187 renders them every frame; the image is the same). */
 #include <math.h>
 #include <stdlib.h>
@@ -55,6 +55,7 @@ struct cw__csm {
 };
 
 static void cmd_csm_test(int argc, const char **argv, cw_reply *r);
+static int32_t rendered_dbg; /* cascades redrawn in the last fit, including zero on cache hits */
 static int32_t culled_dbg; /* the last frame's cascades drawn with their casters culled to the read box */
 static int32_t caster_draws_dbg; /* and the draws of their casters */
 static uint32_t caster_walks_dbg; /* (cw.csm.caster_walks: the frames the casters were walked for their key) */
@@ -73,6 +74,7 @@ cw__csm *cw__csm_new(void) {
   static bool cmd;
   if (!cmd) {
     cmd = true;
+    cw_debug_i32("cw.csm.rendered", &rendered_dbg);
     cw_debug_i32("cw.csm.box_culled", &culled_dbg);
     cw_debug_i32("cw.csm.caster_draws", &caster_draws_dbg);
     cw_debug_u32("cw.csm.caster_walks", &caster_walks_dbg);
@@ -337,7 +339,7 @@ static t3_vec3 lerp3(t3_vec3 a, t3_vec3 b, float t) { return t3_vec3_add(a, t3_v
 
 bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_cfg *cfg) {
   CW_PROFILE_SCOPE("lighting.csm");
-  c->rendered = 0;
+  rendered_dbg = c->rendered = 0;
   int boxes = 0;
   unsigned draws = 0;
   int n = CW_CLAMP(cfg->cascades, 1, 4);
@@ -479,6 +481,11 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     memcpy(c->mats[i], t.e, sizeof c->mats[i]);
     uint64_t key = 1469598103934665603ull;
     for (int k = 0; k < 16; k++) key = mixf(key, t.e[k]);
+    /* The caster volume extends beyond the receiver by the normal bias
+     * and PCF footprint. Widening either can bring omitted casters into
+     * range even when the camera, light and objects all stay still. */
+    key = mixf(key, nbias);
+    key = mixf(key, ls ? ls->radius : 1);
     if (round == 0) {
       bool same = c->valid[i] && c->key[i] == key;
       if (same && !ck_now) {
@@ -579,6 +586,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
     cw__render_shadow_depth_views(ctx->renderer, ctx->scene3d, vcam, vet, nv);
     draws += t3_renderer_info(ctx->renderer)->calls - calls0;
   }
+  rendered_dbg = c->rendered;
   if (c->rendered) culled_dbg = boxes, caster_draws_dbg = (int32_t)draws;
   if (!webgpu) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

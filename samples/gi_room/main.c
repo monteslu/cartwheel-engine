@@ -61,6 +61,7 @@
 static int32_t tick, probes, captures, bound, materials;
 static float ms_capture = -1, ms_ssr = -1, ms_ssgi = -1, ms_frame = -1, ms_gi_last = -1;
 static bool move_gold;
+static const char *filter_edit;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
 static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
@@ -286,6 +287,11 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(node("Room/Sun"), "shadow_cascades", cw_val_int(atoi(e)));
       cw_node_set(node("Room/Sun"), "shadow_distance", cw_val_float(30));
     }
+    filter_edit = cw_test_env("GI_FILTER_EDIT");
+    e = cw_test_env("GI_SUN_RADIUS");
+    if (e) cw_node_set(node("Room/Sun"), "shadow_radius", cw_val_float((float)atof(e)));
+    e = cw_test_env("GI_SUN_INTENSITY");
+    if (e) cw_node_set(node("Room/Sun"), "shadow_intensity", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SUN_FIT");
     if (e) { /* one shadow map up the sun's ray, covering the room */
       cw_node3d_set_position(node("Room/Sun"), (t3_vec3){ -0.396f * 20, 0.565f * 20, 0.724f * 20 });
@@ -358,6 +364,16 @@ static void fixed_update(void *u, double dt) {
       outside = cw_light_probe_grid_invalidate(grid, (t3_vec3){ 5, 5, 5 }, (t3_vec3){ 6, 6, 6 });
     }
     if (local_mode == 4 || local_mode == 5) cw_light_probe_grid_rebake(grid);
+  }
+  if (filter_edit) {
+    /* Freeze the casters, then change only a sampling property at tick 10. */
+    if (tick == 10) {
+      cw_node sun = node("Room/Sun");
+      if (!strcmp(filter_edit, "radius")) cw_node_set(sun, "shadow_radius", cw_val_float(4));
+      if (!strcmp(filter_edit, "normal")) cw_node_set(sun, "shadow_normal_bias", cw_val_float(0.1f));
+      if (!strcmp(filter_edit, "intensity")) cw_node_set(sun, "shadow_intensity", cw_val_float(0.5f));
+    }
+    return;
   }
   /* render-only motion: the angle comes from the tick count (cw_ trig) */
   float a = (float)tick * 0.03f;

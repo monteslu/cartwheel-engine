@@ -401,6 +401,15 @@ The grid is public ([cartwheel/froxel.h](header:froxel.h)): `cw_lighting_froxels
 
 The machine was shared while measuring (load average about 40), so the CPU side (the GL frame and the binning; binning alone takes about 0.4 ms on an idle machine) reads high. The lights are what costs: FORWARD draws the same street with 16 of its 218 lights (8 of a kind). A Vega 8 has roughly a third of the 890M's shader rate: expect 2.5 to 3 times the GPU column, so High is about 10 ms of GPU on WebGPU and over 20 ms on GL there; Medium and Low (24 and 32 lights a cluster, fewer pixels) are the presets for it.
 
+### Adjust shadow softness and strength
+
+On a DirectionalLight3D, OmniLight3D or SpotLight3D with shadows enabled, try `shadow_radius = 3` and `shadow_intensity = 0.75` for a softer edge that leaves some direct light in the shadow. Both properties default to 1.
+
+- `shadow_radius` sets the PCF filter radius in shadow-map texels, clamped to 0–8. A larger radius spreads the samples farther apart. The width on screen depends on the map resolution and the area each map covers. The radius stays fixed as the caster moves away from the receiver.
+- `shadow_intensity` runs from 0 (no darkening) to 1 (full shadow). Use `shadow = false` to skip the shadow map entirely.
+
+For a stationary sun and scene, inspect `cw.csm.rendered` to see how many cascades redrew in the last update. Changing strength alone reuses the maps. Changing radius or normal bias affects their fit and triggers a redraw.
+
 ### Shadows for many lamps: the shadow atlas
 
 In CLUSTERED mode a shadowed omni or spot light is clustered too (`shadow_atlas`, on by default): instead of three.c's own shadow map, it gets a tile of one depth atlas, a spot light one tile and an omni light a 3 x 2 block of cube faces. A tile is as big as the light is on screen (its bounding sphere's size in pixels), at most the light's `shadow_size`, and the tiles are packed largest first; when the atlas (`shadow_atlas_size`, 4096 a side) is full, the least important lights get smaller tiles, and then none. A tile is redrawn only when its light moved or a shadow caster inside the light's range changed, and at most `shadow_updates_per_frame` faces (24) are redrawn a frame, the biggest lights first: a street of static lamps costs its shadows once. The light loop filters each light's tile with r187's PCF and the light's `shadow_bias`, `shadow_normal_bias` and shadow intensity. Turn `shadow_atlas` off to keep shadowed lights on three.c's path, as r187 does (8 of a kind at most).

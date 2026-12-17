@@ -676,7 +676,7 @@
     {
      "name": "color",
      "type": "color",
-     "default": "color(0, 0, 0, 1)",
+     "default": "color(1, 1, 1, 1)",
      "stored": true,
      "readonly": false,
      "doc": "Light colour."
@@ -684,7 +684,7 @@
     {
      "name": "energy",
      "type": "float",
-     "default": "0",
+     "default": "1",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -702,15 +702,35 @@
     {
      "name": "shadow_size",
      "type": "int",
-     "default": "0",
+     "default": "1024",
      "stored": true,
      "readonly": false,
      "doc": "Shadow map resolution."
     },
     {
+     "name": "shadow_radius",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 8,
+     "doc": "PCF filter radius in shadow map texels (default 1). Larger values soften the edge."
+    },
+    {
+     "name": "shadow_intensity",
+     "type": "float",
+     "default": "1",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Strength of the shadow on direct light (default 1, 0 leaves the light unshadowed)."
+    },
+    {
      "name": "shadow_extent",
      "type": "float",
-     "default": "0",
+     "default": "5",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -720,7 +740,7 @@
     {
      "name": "shadow_far",
      "type": "float",
-     "default": "0",
+     "default": "500",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -760,7 +780,7 @@
     {
      "name": "decay",
      "type": "float",
-     "default": "0",
+     "default": "2",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -770,7 +790,7 @@
     {
      "name": "angle",
      "type": "float",
-     "default": "0",
+     "default": "0.7853982",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -780,7 +800,7 @@
     {
      "name": "penumbra",
      "type": "float",
-     "default": "0",
+     "default": "0.2",
      "stored": true,
      "readonly": false,
      "min": 0,
@@ -798,7 +818,7 @@
     {
      "name": "bake",
      "type": "bool",
-     "default": "false",
+     "default": "true",
      "stored": true,
      "readonly": false,
      "doc": "Contributes to baked lightmaps and ambient probes (LightmapGI)."
@@ -806,7 +826,7 @@
     {
      "name": "realtime",
      "type": "bool",
-     "default": "false",
+     "default": "true",
      "stored": true,
      "readonly": false,
      "doc": "Lights the scene in real time (default). Off: only the bake has it (with bake_direct, the lightmaps carry its light; moving objects can take it from cw_lightmap_irradiance_below); it costs nothing a frame."
@@ -842,7 +862,7 @@
     {
      "name": "cascade_fade",
      "type": "bool",
-     "default": "false",
+     "default": "true",
      "stored": true,
      "readonly": false,
      "doc": "Directional cascades: cross-fade between neighbours."
@@ -850,7 +870,7 @@
     {
      "name": "fog_energy",
      "type": "float",
-     "default": "0",
+     "default": "1",
      "stored": true,
      "readonly": false,
      "min": 0,

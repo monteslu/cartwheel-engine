@@ -1170,7 +1170,7 @@ typedef struct light3d {
   float energy, range, decay, angle, penumbra;
   bool shadow;
   int shadow_size;
-  float shadow_extent, shadow_far, shadow_bias, shadow_normal_bias;
+  float shadow_extent, shadow_far, shadow_bias, shadow_normal_bias, shadow_radius, shadow_intensity;
   t3_light *light;
   int kind; /* 0 directional, 1 omni, 2 spot */
   bool bake;                /* contributes to baked lightmaps (LightmapGI) */
@@ -1188,7 +1188,10 @@ typedef struct light3d {
 } light3d;
 static const cw_node_type *light3d_t;
 
-static void light_common_init(cw_node n, light3d *l, int kind) {
+/* The reflected Light3D defaults must match every concrete light. */
+static void light_defaults(cw_node n, void *data) {
+  (void)n;
+  light3d *l = data;
   l->color = (t3_color){ 1, 1, 1 };
   l->energy = 1;
   l->range = 0;
@@ -1196,13 +1199,17 @@ static void light_common_init(cw_node n, light3d *l, int kind) {
   l->angle = CW_PI / 4;
   l->penumbra = 0.2f;
   l->shadow_size = 1024;
+  l->shadow_radius = l->shadow_intensity = 1;
   l->shadow_extent = 5; /* three.js's DirectionalLightShadow camera: -5..5, near 0.5, far 500 */
   l->shadow_far = 500;
-  l->kind = kind;
   l->bake = true;
   l->realtime = true;
   l->cascade_fade = true;
   l->fog_energy = 1;
+}
+
+static void light_common_init(cw_node n, light3d *l, int kind) {
+  l->kind = kind;
   l->light = kind == 0 ? t3_directional_light_new(0xffffff, 1)
              : kind == 1 ? t3_point_light_new(0xffffff, 1, 0, 2)
                          : t3_spot_light_new(0xffffff, 1, 0, CW_PI / 4, 0.2f, 2);
@@ -1217,6 +1224,7 @@ static void light_enter(cw_node n, void *data) {
   light3d *l = data;
   /* directional and spot lights aim along their -Z: three.js aims at
    * light.target, which sits 1 unit down the light's local -Z here */
+  if (!l->light) return;
   if (l->light->target && l->kind != 1) {
     t3_object *tg = l->light->target;
     if (!tg->parent) t3_object_add(&l->light->base, tg);
@@ -1286,6 +1294,7 @@ static void light_destroy(cw_node n, void *data) {
 static void light_pre_render(cw_node n, void *data, double alpha) {
   (void)alpha;
   light3d *l = data;
+  if (!l->light) return;
   light_ies(n, l);
   l->light->color = l->color;
   l->light->intensity = l->realtime ? l->energy : 0; /* not real time: dark to three.c and the clusters, the bake still reads energy */
@@ -1310,6 +1319,8 @@ static void light_pre_render(cw_node n, void *data, double alpha) {
     sh->map_width = sh->map_height = cw__quality_shadow_size(l->shadow_size); /* cartwheel/quality.h */
     sh->bias = l->shadow_bias;
     sh->normal_bias = l->shadow_normal_bias;
+    sh->radius = CW_CLAMP(l->shadow_radius, 0, 8);
+    sh->intensity = CW_CLAMP(l->shadow_intensity, 0, 1);
     t3_camera *sc = sh->camera;
     float ext = l->shadow_extent > 0 ? l->shadow_extent : 5, far = l->shadow_far > 0 ? l->shadow_far : 500;
     if (l->kind == 0 && (sc->right != ext || sc->far != far)) {
@@ -1358,6 +1369,8 @@ static const cw_prop light_props[] = {
                       "clamped, with a warning)."),
   CW_PROP_FIELD(light3d, shadow, CW_T_BOOL, CW_PROP_DEFAULT, "Casts shadows."),
   CW_PROP_FIELD(light3d, shadow_size, CW_T_INT, CW_PROP_DEFAULT, "Shadow map resolution."),
+  CW_PROP_FIELD_RANGE(light3d, shadow_radius, CW_T_FLOAT, 0, 8, "PCF filter radius in shadow map texels (default 1). Larger values soften the edge."),
+  CW_PROP_FIELD_RANGE(light3d, shadow_intensity, CW_T_FLOAT, 0, 1, "Strength of the shadow on direct light (default 1, 0 leaves the light unshadowed)."),
   CW_PROP_FIELD_RANGE(light3d, shadow_extent, CW_T_FLOAT, 0, 1e5,
                       "Directional: half size of the square the shadow map covers, metres around the light's position "
                       "(move the light with the action to keep its shadows sharp); 0 = 5."),
@@ -1389,7 +1402,7 @@ static const cw_prop light_props[] = {
 
 static cw_node_type light3d_base = {
   .name = "Light3D", .parent = "Node3D", .data_size = sizeof(light3d), .props = light_props,
-  .doc = "Base of the light types.", .enter_tree = light_enter, .pre_render = light_pre_render, .destroy = light_destroy,
+  .doc = "Base of the light types.", .init = light_defaults, .enter_tree = light_enter, .pre_render = light_pre_render, .destroy = light_destroy,
 };
 
 static cw_node_type dir_type = { .name = "DirectionalLight3D", .parent = "Light3D", .init = NULL, .doc = "Sun-like light along -Z." };
