@@ -6,6 +6,14 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Test offline browser ports](docs/guides/testing.md#grade-a-web-port)
+  against native pickup games across 3,100 ticks, six captures and a
+  resource log.
+
+- [Verify swimming](docs/guides/testing.md#grade-a-swimming-course) over
+  2,100 ticks with an independent water-height check, forward and reverse
+  gate crossings, surface recovery and a dry-land control.
+
 - [Compare up to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark)
   under one protocol. Audit partial evidence with `progress`, recheck
   jump and race observations, and compare time, tokens and frame duration

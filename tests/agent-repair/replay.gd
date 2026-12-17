@@ -36,7 +36,7 @@ func _physics_process(_delta):
                 Input.action_press("ui_" + direction)
             else:
                 Input.action_release("ui_" + direction)
-        if plan.get("app") in ["relay_jump", "tabletop", "placement"]:
+        if plan.get("app") in ["relay_jump", "tabletop", "placement", "swim"]:
             if "south" in buttons:
                 Input.action_press("ui_accept")
             else:

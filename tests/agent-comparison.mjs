@@ -5,6 +5,8 @@ import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync,copyFileSync} fr
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {controlFixture} from './agent-control-fixture.mjs';
+import {reference} from '../tools/lib/agent-regression.mjs';
+import {surfaceAt} from '../tools/lib/agent-swim.mjs';
 import {orderFor} from '../tools/lib/agent-comparison.mjs';
 import {writePng} from '../tools/lib/png.mjs';
 
@@ -72,7 +74,47 @@ try {
       // Engines 0 and 1 pass three trials. Engine 6
       // matches 0 twice with unequal ratios. Two isolated trials test the shared jump and race controls.
       const control=trial===1 && (expected.task==='jump'&&side===3 || expected.task==='race'&&side===4);
-      const accepted=control || expected.task==='swim' && (side===0||side===1||side===6&&trial>1);
+      const accepted=control || expected.task==='web'&&side===2&&trial===1 || expected.task==='swim' && (side===0||side===1||side===6&&trial>1);
+      if(accepted&&expected.task==='swim') {
+        const target=join(path,'swim');
+        mkdirSync(target);
+        write(join(target,'trial.json'),{dive:40,release:120});
+        for(const name of ['route','repeat','reverse','surface','dry']) {
+          const forward=name==='route'||name==='repeat';
+          let depth=0;
+          const rows=Array.from({length:420},(_,i)=>{
+            const t=i+1;
+            const x=name==='dry'?-1000:-1000+50*(Math.min(i,170)-Math.min(Math.max(t-240,0),170));
+            const surface=surfaceAt(x,t);
+            const held=forward?t>=40&&t<120:name==='reverse'&&t>=230&&t<330;
+            depth=Math.min(1500,Math.max(0,depth+(held?50:-50)));
+            return [t,x,x<0?0:surface-depth,surface,Number(x>=0),Number(forward&&t>=101)];
+          });
+          write(join(target,name+'.trace.json'),rows);
+        }
+      }
+      if(accepted&&expected.task==='web') {
+        const target=join(path,'web');
+        mkdirSync(target);
+        const requests=['recording','reload','timeout'].map(run=>({
+          run,path:'/index.html',document:true,sha256:'a'.repeat(64),method:'GET'}));
+        write(join(target,'network.json'),{version:1,requests,errors:[]});
+        for(const key of ['native-recording','native-timeout','recording','reload','timeout'])
+          write(join(target,key+'.trace.json'),reference(key.endsWith('timeout')?'timeout':'recording'));
+        for(const tick of [1,310,620]) {
+          const pixels=Buffer.alloc(1920*1080*4,Buffer.from([16,32,56,255]));
+          const x=reference('recording')[tick-1][1]*3;
+          for(let y=492;y<597;y++) for(let i=0;i<1920;i++) {
+            const offset=(y*1920+i)*4;
+            if(y>=588) pixels.set([87,117,143],offset);
+            if([576,1344].some(p=>Math.hypot(i-p,y-540)<24)) pixels.set([255,205,54],offset);
+            if(y<588&&i>=x-48&&i<x+48) pixels.set([39,236,213],offset);
+          }
+          const file=join(target,'recording-'+tick+'.png');
+          writePng(file,1920,1080,pixels);
+          copyFileSync(file,join(target,'reload-'+tick+'.png'));
+        }
+      }
       if(control) {
         const target=join(path,expected.task);
         mkdirSync(target);
@@ -105,7 +147,7 @@ try {
   const report=JSON.parse(result.stdout);
   assert.equal(report.comparisons.length,21);
   assert.deepEqual(report.sides.map(s=>s.attempts),Array(7).fill(36));
-  assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,0,1,1,0,2]);
+  assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,1,1,1,0,2]);
   assert.equal(report.sides[6].tokens,7200);
   assert.equal(report.sides[6].score,2*(25+13.5+9+15+10+10+5)/36);
   assert.deepEqual(report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),{
@@ -127,6 +169,22 @@ try {
     assert.match(run('score',dir).stderr,/Incompatible grader report/);
     write(summary,data);
   }
+  const web=join(dir,report.attempts.find(a=>a.task==='web'&&a.accepted).id,'web');
+  const log=join(web,'network.json'),network=JSON.parse(readFileSync(log));
+  write(log,{...network,errors:['Unexpected request']});
+  assert.match(run('progress',dir).stderr,/Unexpected request/);
+  write(log,network);
+  copyFileSync(png,join(web,'reload-310.png'));
+  assert.match(run('score',dir).stderr,/Pickup layout changed/);
+  copyFileSync(join(web,'recording-310.png'),join(web,'reload-310.png'));
+  const swimmer=report.attempts.find(a=>a.task==='swim'&&a.accepted);
+  const reverse=join(dir,swimmer.id,'swim/reverse.trace.json');
+  const rows=JSON.parse(readFileSync(reverse));
+  rows[309][5]=1;
+  write(reverse,rows);
+  assert.match(run('progress',dir).stderr,/Swimming observations.*reverse.*310.*game.gate/);
+  rows[309][5]=0;
+  write(reverse,rows);
   rmSync(join(dir,attempts[0].expected.id,'failure.log'));
   assert.match(run('progress',dir).stderr,/failure.log/);
   console.log('ok   balanced schedules for 2–7 engines and all 21 paired reports');

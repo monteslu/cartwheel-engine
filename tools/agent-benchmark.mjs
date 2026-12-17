@@ -7,6 +7,8 @@ import {auditReport,evidenceFile,inside} from './lib/agent-evidence.mjs';
 import {compareEngines,orderFor} from './lib/agent-comparison.mjs';
 import {gradeOptimization} from './lib/agent-optimize.mjs';
 import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
+import {gradeWeb,checkLayout,ticks as webTicks} from './lib/agent-web.mjs';
+import {gradeSwim,names as swimRoutes} from './lib/agent-swim.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
@@ -107,6 +109,12 @@ async function score(root,plan,progress) {
         const result=gradeRegression(await load('replay/diagnosis.json'),observations);
         check(result.ok && isDeepStrictEqual(result.checks,grade.checks),'Replay observations do not support acceptance in '+dir);
       }
+      if(expected.task==='swim') {
+        const traces={};
+        for(const name of swimRoutes) traces[name]=await load('swim/'+name+'.trace.json');
+        const result=gradeSwim(await load('swim/trial.json'),traces);
+        check(result.ok,'Swimming observations do not support acceptance in '+dir+' '+JSON.stringify(result));
+      }
       if(expected.task==='tabletop') {
         const result=gradeTabletop({rules:await load('tabletop/rules.trace.json'),
           repeat:await load('tabletop/repeat.trace.json')});
@@ -155,6 +163,15 @@ async function score(root,plan,progress) {
         const img=decodeImage(await load(file),file,{maxPixels:1920*1080});
         check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
         return img;
+      }
+      if(expected.task==='web') {
+        const traces={};
+        for(const key of ['native-recording','native-timeout','recording','reload','timeout'])
+          traces[key]=await load('web/'+key+'.trace.json');
+        const result=gradeWeb(traces,await load('web/network.json'));
+        check(result.ok,'Browser observations do not support acceptance in '+dir+' '+JSON.stringify(result));
+        for(const run of ['recording','reload']) for(const tick of webTicks)
+          checkLayout(await readFrame('web/'+run+'-'+tick+'.png'),tick);
       }
       const captures={};
       for(const file of ['start.png','middle.png','end.png']) captures[file]=await readFrame(file);

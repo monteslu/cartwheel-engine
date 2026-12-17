@@ -404,14 +404,14 @@ and Godot. No paid engine or account is required by the scorer.
 | Race | Empty project and [eight-driver controls](#grade-a-one-lap-race) |
 | Replay repair | [Generate matched projects, a failing replay and a known-good trace](#grade-a-replay-repair) |
 | Tabletop | [Replay 56 wins and compare two views of the same board](#grade-a-tabletop-game) |
-| Swim | Matching buoy positions and an underwater gate |
+| Swim | [Check shore entry, submerged crossings and resurfacing](#grade-a-swimming-course) |
 | Arena | A local four-client test network and a spectator |
 | Collision | [Generate two thin walls and forward, reverse and grazing shots](#grade-a-collision-repair) |
 | Rendering | A flickering wall sign with a recorded camera sweep |
 | Optimization | [Measure five interleaved pairs on the same forest replay](#grade-an-optimization) |
 | Feature | [Add undo to a placement game and load two legacy saves](#grade-an-undo-feature) |
 | Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
-| Web | A native pickup game with a scoring route and offline browser profile |
+| Web | [Check a native pickup game in a fresh browser profile](#grade-a-web-port) |
 
 Use actual revisions in the following example protocol. Record the
 fingerprint of a bundle containing all starter projects,
@@ -519,6 +519,86 @@ cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` and
 `node tests/agent-comparison.mjs` use synthetic records to test the accounting and supply no engine results.
+
+### Grade a web port
+
+Generate the native project and public recording for each participant.
+Replace `cartwheel` with `godot` in both commands for the Godot trial.
+Give the agent only the generated project and the task prompt. Keep
+the grader, browser control and timeout route outside that workspace.
+
+```sh
+node tools/agent-web.mjs prepare cartwheel NEW_PROJECT
+node tools/agent-web.mjs grade cartwheel WEB_ROOT "$ATTEMPT/web"
+```
+
+Run the second command on an isolated graphics host with native build
+tools, Playwright and Chromium, setting `GODOT_BIN` for Godot. Review
+the export first. The grader rebuilds the original independently and
+serves files from WEB_ROOT in memory through Playwright. It opens
+`index.html?benchmark=1` in a fresh profile with service workers disabled.
+Requests outside the local origin, missing resources, WebSocket attempts
+and page exceptions fail the trial. Use separate host isolation for
+untrusted builds.
+
+In benchmark mode, pause before tick one. Handle ordinary left and right
+arrow events. Expose `window.benchmark.step(count)` to advance gameplay,
+draw the final frame and return one integer `[tick,x,remaining,score]` row
+per tick, directly or through a promise. Check real-time play and HUD
+readability separately with the query string removed.
+
+Keep five 620-tick traces in `web/*.trace.json` named `native-recording`,
+`native-timeout`, `recording`, `reload` and `timeout`. The scorer checks
+each tick against the reference rules, checks resource hashes and errors
+in `network.json` and samples object positions and colors in six 1080p
+PNGs at ticks 1, 310 and 620 before and after reload. Run
+`node tests/agent-web.mjs` to exercise both native baselines against a
+handwritten browser control and test rejection of an external request.
+
+### Grade a swimming course
+
+Use a flat beach at x below zero, a straight swimming lane and buoys at
+1, 4 and 7 metres. Test at 60 ticks per second. Start on the beach at
+x = −1 metre. Each held left or right tick moves 50 mm. Hold south to
+dive. Use `ui_left`, `ui_right` and `ui_accept` for Godot.
+
+The participant supplies `trial.json` with the two replay timings, for
+example `{"dive":40,"release":120}`. Allow dive ticks 30 through 60 and
+release ticks 105 through 130. Both bounds are inclusive. After reviewing
+the submission, run the appropriate command in isolation.
+
+```sh
+node tools/agent-swim.mjs cartwheel PROJECT trial.json "$ATTEMPT/swim"
+node tools/agent-swim.mjs godot PROJECT trial.json "$ATTEMPT/swim"
+```
+
+The grader records five 420-tick runs. Keep the trial and all five
+`*.trace.json` files for offline scoring. Each row contains tick, x, y,
+surface height, swimming flag and gate point. Expose `game.x`, `game.y`,
+`game.surface`, `game.swimming` and `game.gate` as integers in the
+`swim` app, or root properties without the prefix in Godot.
+
+- Hold right on ticks 2 through 171 and left on 241 through 410.
+  Dive from the chosen tick through the tick before release. Cross
+  x = 4 metres at tick 101 with y between −2 and −1 metres. Keep the
+  point through the return to shore. Repeat the complete route exactly.
+- Swim the route at the surface. Then repeat with a dive only on ticks
+  230 through 329. Pass through the opening in reverse on tick 310.
+  Neither control may score.
+- Press dive without moving on dry land. Keep y and both flags zero.
+
+For the wave reference, use two [Gerstner waves](guide:water) travelling
+along positive X with zero steepness, unit speed, wavelengths 5 and 2.3
+metres and amplitudes 120 and 40 mm. At tick `t` use seconds `t/60`.
+Report surface height even on land so the scorer can check phase before
+entry. It allows 1 mm for rounding. Enter the water at x ≥ 0. Stay
+within 25 mm of the moving surface before diving and from 60 ticks
+after release. In water keep depth between −25 and 3,000 mm with
+changes of at most 100 mm per tick.
+
+Run `node tests/agent-swim.mjs` to compare the engine wave query with
+an independent Godot implementation. These CPU fixtures test the grader.
+Inspect the visible swimmer, buoys, shore and gate separately.
 
 ### Grade a tabletop game
 

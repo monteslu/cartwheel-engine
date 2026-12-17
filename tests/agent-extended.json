@@ -11,7 +11,7 @@
   },
   {
     "task": "swim",
-    "prompt": "Build a swimming course between three buoys with a controllable swimmer, waves, a shore and a submerged gate. Support entering and leaving the water, diving through the gate and returning to the surface. Supply a replay and a dry-land control.",
+    "prompt": "Build a swimming course between three buoys with a controllable swimmer, waves, a shore and a submerged gate. Support entering and leaving the water, diving through the gate and returning to the surface. Supply a replay and a dry-land control. Use app swim, 60 Hz, integer millimetres. Expose game.x, game.y (up), game.surface, game.swimming (1 when x >= 0), game.gate (0 or 1). Start at x=-1000 on land, y=0. Left/right move 50 per tick, south dives. Buoys at x=1000,4000,7000. Only award a forward crossing at x=4000 with y between -2000 and -1000 inclusive. Keep the point. For every tick t including land, surface is the rounded sum of A*sin(k*x/1000-sqrt(9.81*k)*t/60) for (A,wavelength)=(120,5),(40,2.3), k=2*pi/wavelength. In water keep depth in [-25,3000] with changes at most 100 per tick. Float within 25 of the surface before diving and within 60 ticks of release. Submit trial.json with dive tick 30-60 and release tick 105-130. Hold right on ticks 2-171, dive from dive through release-1, hold left on 241-410. Finish at 420. Dry control uses dive alone. A reverse dive on ticks 230-329 must also fit the opening but earn no point. Godot uses ui_left, ui_right, ui_accept and root properties without game. prefix.",
     "checks": ["Walking changes to swimming at the water surface", "A dive passes the submerged gate in the correct direction", "Releasing dive returns the swimmer to the moving surface", "Dry-land input never awards the gate"]
   },
   {
@@ -46,7 +46,7 @@
   },
   {
     "task": "web",
-    "prompt": "Port the supplied native pickup game to an offline-capable browser build. Preserve controls, layout, scoring and timeout. Serve locally, replay the supplied route in a fresh browser profile and prove the build has no external dependencies.",
+    "prompt": "Port the supplied native pickup game to an offline-capable browser build. Preserve controls, layout, scoring and timeout. Serve locally, replay the supplied route in a fresh browser profile and prove the build has no external dependencies. Preserve the original colors, object sizes and positions on a 1920 by 1080 viewport. Serve the exported directory at index.html. With ?benchmark=1 only, pause before tick one and expose window.benchmark.step(count). Advance normal gameplay for count ticks under current keyboard state (ArrowLeft and ArrowRight), draw the last frame and return an array of integer [tick,x,remaining,score] rows, one per tick, starting at tick 1. A promise is allowed. Do not use service workers or sockets during this test.",
     "checks": ["First launch works in a clean browser profile", "No external requests are needed", "The route matches native score and timeout", "Restart and keyboard controls work after reload"]
   }
 ]
