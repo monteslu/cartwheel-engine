@@ -93,7 +93,22 @@ static void build(void) {
   t3_material *m;
   const char *thickness = cw_test_env("SI_THICKNESS");
   const char *fiber = cw_test_env("SI_FIBER");
-  if (fiber) {
+  const char *hair = cw_test_env("SI_HAIR");
+  if (hair) {
+    t3_light *sun = t3_directional_light_new(0xffffff, 3);
+    t3_object_set_position(sun, -1, 4, -6);
+    t3_object_add(cw_node3d_object(node("World")), sun);
+    t3_release(sun);
+    int mode = atoi(hair);
+    m = t3_mesh_physical_material_new(0x87462a);
+    m->roughness = 0.55f;
+    cw_surface_apply(m, "cwhair");
+    cw_surface_set(m, "cwhair", "width", (float[]){ 0.022f, 0.035f }, 2);
+    cw_surface_set(m, "cwhair", "shift", (float[]){ -0.07f, 0.08f }, 2);
+    if (mode == 0 || mode == 2) cw_surface_set(m, "cwhair", "glint", (float[4]){ 0 }, 4);
+    if (mode == 0 || mode == 1) cw_surface_set(m, "cwhair", "scatter", (float[4]){ 0 }, 4);
+    if (mode == 4) cw_surface_set_float(m, "cwhair", "angle", 1.5707963f);
+  } else if (fiber) {
     t3_light *sun = t3_directional_light_new(0xffffff, 3);
     t3_object_set_position(sun, -4, 5, 2);
     t3_object_add(cw_node3d_object(node("World")), sun);

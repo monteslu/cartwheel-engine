@@ -16208,7 +16208,7 @@
     {
      "name": "cw_shading_part_engine_owned",
      "signature": "bool cw_shading_part_engine_owned(const char *name)",
-     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, cwfiber, cwlayers, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,\nwaterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching\nwith one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its\nengine module: two parts of one name share one program state and one hook, so the engine's or the game's shading\nsilently replaced the other. Name the game's part something else.",
+     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, cwfiber, cwhair, cwlayers, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,\nwaterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching\nwith one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its\nengine module: two parts of one name share one program state and one hook, so the engine's or the game's shading\nsilently replaced the other. Name the game's part something else.",
      "inline": false
     },
     {
@@ -17731,7 +17731,7 @@
     {
      "name": "cw_surface_param",
      "doc": "",
-     "decl": "typedef struct cw_surface_param {\n  const char *name;     /* [a-zA-Z0-9]: the module's parameter name */\n  cw_surface_type type;\n  int count;            /* VEC4 only: elements of an array (0 or 1: one value), at most 32 */\n  float value[4];       /* the default (an array's every element; a MAT4's is the identity, a TEXTURE's or TEXTURE3D's white) */\n} cw_surface_param;"
+     "decl": "typedef struct cw_surface_param {\n  const char *name;     /* [a-zA-Z0-9]: the module's parameter name */\n  cw_surface_type type;\n  int count;            /* VEC4 only: elements of an array (0 or 1: one value), at most 32 */\n  float value[4];       /* the default (an array's every element; a MAT4's is the identity, a TEXTURE's or TEXTURE3D's white) */\n  bool direct_only;     /* only read by directSpecular, omitted in programs without direct lights */\n} cw_surface_param;"
     },
     {
      "name": "cw_surface_desc",

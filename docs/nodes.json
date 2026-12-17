@@ -12708,6 +12708,94 @@
    ]
   },
   {
+   "name": "HairSurface3D",
+   "parent": "Node",
+   "doc": "Anisotropic hair with two shifted highlights on the parent's Physical materials.",
+   "signals": [],
+   "properties": [
+    {
+     "name": "angle",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Strand angle in radians from the V axis."
+    },
+    {
+     "name": "stretch",
+     "type": "float",
+     "default": "0.85",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Physical anisotropic strength multiplier."
+    },
+    {
+     "name": "flow",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Influence of the strand direction map."
+    },
+    {
+     "name": "strands",
+     "type": "res",
+     "default": "res(0x0)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Linear RG direction, B highlight intensity and A shift."
+    },
+    {
+     "name": "glint",
+     "type": "color",
+     "default": "color(0.16, 0.16, 0.16, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Primary reflection colour."
+    },
+    {
+     "name": "scatter",
+     "type": "color",
+     "default": "color(0.45, 0.35, 0.25, 1)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Secondary reflection colour multiplied by the hair dye."
+    },
+    {
+     "name": "shift",
+     "type": "vec2",
+     "default": "vec2(-0.06, 0.14)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Primary and secondary tangent offsets."
+    },
+    {
+     "name": "width",
+     "type": "vec2",
+     "default": "vec2(0.045, 0.12)",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Primary and secondary highlight widths from 0.01 to 1."
+    }
+   ]
+  },
+  {
    "name": "Trigger",
    "parent": "Node",
    "doc": "A data-driven rule: when `source` emits `signal`, do `action` on `target` (cartwheel/triggers.h).",

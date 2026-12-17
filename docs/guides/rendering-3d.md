@@ -1407,6 +1407,33 @@ t3_material *m = cw_toon_material(src, 4);    /* one material; yours to release 
 A toon material keeps the surface's colour and colour map, emissive colour, map and intensity (a glow that ignores the light: fuses, eyes, signs), normal map, ambient occlusion, light map, alpha map and cutout, vertex colours, transparency and sides. It has no roughness, metalness, reflections or highlights. Every light lights it, with shadows: ambient and hemisphere light, three.c's lights, the clustered omni and spot lights and the cascaded sun. Each light is banded on its own, so two lights give two sets of bands, and a lamp's falloff with distance stays smooth inside a band. For a ramp of your own (uneven steps), set `gradient_map` on the material: a DataTexture with both filters nearest, as three.js asks; its red channel scales the light.
 
 It is cheaper than the physically based materials (no highlight, no environment lookup; one texture read per light). The plain lighting model of the Very Low preset, rim lights and skin shading are for the physically based materials and leave a toon one as it is. `samples/toon_shading` shows banded spheres, an emissive cylinder and two toon trees from one glTF beside their physically based twins; its gate is `toon-shading`.
+### Shade anisotropic hair
+
+Place a `HairSurface3D` child under hair cards or a groom mesh with Physical materials and UVs.
+Align the V axis with the strands or rotate `angle` in radians. The surface stretches the material’s
+specular reflection along the selected axis. Each direct light also produces a narrow primary
+highlight and a broader secondary reflection tinted by the base colour. Both follow the light’s
+colour and shadows. The material’s own alpha test still controls the outline of a card.
+
+```ini
+[node name="Highlights" parent="Hair" type="HairSurface3D"]
+stretch = 0.85
+glint = color(0.16, 0.16, 0.16, 1)
+scatter = color(0.45, 0.35, 0.25, 1)
+shift = vec2(-0.06, 0.14)
+width = vec2(0.045, 0.12)
+```
+
+The two entries of `shift` tilt the strand tangents toward or away from the surface normal.
+The matching `width` values control the spread of the highlights. Set either colour to black to remove that highlight.
+`stretch` scales the material’s anisotropy, or supplies it if absent.
+For a combed style, set `flow = 1` and assign a linear `strands` map. Red and green encode
+direction in the tangent plane, blue scales reflection strength and alpha shifts both highlights
+(0.5 is neutral). Leave `flow` at zero without a map. This shades an existing mesh and does not generate strands.
+
+In C use `cw_surface_apply(m, "cwhair")` after scene registration. The `surface_inputs` sample’s
+`SI_HAIR` modes isolate the base reflection (0), primary (1), dyed reflection (2), both (3) and a quarter turn (4).
+
 ### Brush fabric and velvet
 
 Use a Physical material with UVs. A `MeshInstance3D` with nonzero `sheen` selects Physical.
@@ -1522,6 +1549,7 @@ export function surface({ TSL, p, base, caster }) {
 | `normal` | the shading normal, view space | `normalNode` |
 | `sheen`, `sheenRoughness` | Physical sheen RGB and roughness | `sheenNode`, `sheenRoughnessNode` |
 | `anisotropy` | Physical tangent-space direction times strength, vec2 | `anisotropyNode` |
+| `directSpecular` | Function receiving the light data and returning an extra RGB response in view space | Multiplied by light colour and added to direct specular. Mark parameters used only here with `.direct_only = true` in C. |
 | `roughness`, `metalness` | float | `roughnessNode`, `metalnessNode` |
 | `emissive` | light the surface gives off, vec3 (above 1 blooms) | `emissiveNode` |
 | `ao` | ambient occlusion, float | `aoNode` |

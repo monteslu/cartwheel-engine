@@ -22,6 +22,7 @@ typedef struct sparam {
   char name[32];
   char uname[48]; /* "<surface>_<param>": the uniform or texture after "ext." (its address is three.c's lookup key) */
   cw_surface_type type;
+  bool direct_only;
   int n;   /* floats (0 for a texture) */
   int off; /* into a value block; a texture's index into the texture list */
   int count; /* elements of an array (1 otherwise) */
@@ -117,6 +118,8 @@ static void fill(t3_extension_ctx *c, void *u) {
   for (int i = 0; i < s->np; i++) {
     sparam *p = &s->p[i];
     bool own = r && (r->set >> i & 1);
+    bool saved = cw__ext_miss_direct_only;
+    if (p->direct_only) cw__ext_miss_direct_only = true;
     if (is_tex(p->type)) {
       t3_texture *t = r && r->tex[p->off] ? r->tex[p->off] : s->gtex[p->off] ? s->gtex[p->off]
                     : p->type == CW_SURFACE_TEXTURE3D ? white_volume() : white_texture();
@@ -129,6 +132,7 @@ static void fill(t3_extension_ctx *c, void *u) {
         cw_ext_uniform_at(c, &p->uslot, p->uname, v, p->n);
       }
     }
+    cw__ext_miss_direct_only = saved;
   }
   if (s->moves) {
     /* world to the mesh's own space, for a displacement given in metres (surface-part.mjs toLocal; an instanced
@@ -203,6 +207,7 @@ static bool register_surface(const cw_surface_desc *d, bool builtin) {
     snprintf(q->uname, sizeof q->uname, "%s_%s", s->name, p->name);
     q->uslot = 0;
     q->type = p->type;
+    q->direct_only = p->direct_only;
     static const int width[] = { 1, 2, 3, 4, 4, 16, 0, 0 };
     q->count = p->type == CW_SURFACE_VEC4 && p->count > 1 ? p->count : 1;
     q->n = width[p->type] * q->count;
@@ -268,6 +273,16 @@ void cw__register_builtin_surfaces(void) {
   };
   register_surface(&(cw_surface_desc){ .name = "cwfiber", .params = fiber,
     .param_count = sizeof fiber / sizeof fiber[0], .node_type = "FabricSurface3D" }, true);
+  static const cw_surface_param hair[] = {
+    { "angle", CW_SURFACE_FLOAT }, { "stretch", CW_SURFACE_FLOAT, .value = { 0.85f } },
+    { "flow", CW_SURFACE_FLOAT }, { "strands", CW_SURFACE_TEXTURE },
+    { "glint", CW_SURFACE_COLOR, .value = { 0.16f, 0.16f, 0.16f, 1 }, .direct_only = true },
+    { "scatter", CW_SURFACE_COLOR, .value = { 0.45f, 0.35f, 0.25f, 1 }, .direct_only = true },
+    { "shift", CW_SURFACE_VEC2, .value = { -0.06f, 0.14f }, .direct_only = true },
+    { "width", CW_SURFACE_VEC2, .value = { 0.045f, 0.12f }, .direct_only = true }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwhair", .params = hair,
+    .param_count = sizeof hair / sizeof hair[0], .node_type = "HairSurface3D" }, true);
 }
 
 bool cw_surface_known(const char *name) { return find_surface(name) != NULL; }
@@ -285,7 +300,7 @@ bool cw_surface_apply(t3_material *m, const char *name) {
     complain(s, "cw_surface_apply: surface %s: material '%s' is not a Standard, Physical, Lambert or Phong material", name, m->name);
     return false;
   }
-  if (!strcmp(name, "cwfiber") && m->type != T3_MESH_PHYSICAL_MATERIAL) {
+  if ((!strcmp(name, "cwfiber") || !strcmp(name, "cwhair")) && m->type != T3_MESH_PHYSICAL_MATERIAL) {
     complain(s, "cw_surface_apply: surface %s needs a Physical material on '%s'", name, m->name);
     return false;
   }
@@ -651,6 +666,15 @@ static void node_type_make(surface *s, const char *type_name) {
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Directional fabric and velvet on the parent's Physical materials.");
+  } else if (!strcmp(s->name, "cwhair")) {
+    static const char *const descriptions[] = {
+      "Strand angle in radians from the V axis.", "Physical anisotropic strength multiplier.",
+      "Influence of the strand direction map.", "Linear RG direction, B highlight intensity and A shift.",
+      "Primary reflection colour.", "Secondary reflection colour multiplied by the hair dye.",
+      "Primary and secondary tangent offsets.", "Primary and secondary highlight widths from 0.01 to 1."
+    };
+    for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
+    snprintf(doc, sizeof doc, "Anisotropic hair with two shifted highlights on the parent's Physical materials.");
   } else snprintf(doc, sizeof doc, "The game's '%s' surface on its parent's meshes (cartwheel/surface.h); the properties are its parameters.", s->name);
   *t = (cw_node_type){ .name = cw_intern(type_name), .parent = "Node", .data_size = sizeof(snode) + (size_t)s->np * 16, .props = props,
                        .doc = cw_intern(doc), .init = snode_init, .destroy = snode_destroy, .exit_tree = snode_exit,

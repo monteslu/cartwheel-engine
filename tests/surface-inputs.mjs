@@ -100,6 +100,25 @@ function fabric(host, gpu) {
     `${host} ${gpu} fabric: reverse ${change}, brushed ${a} / ${b}, physical ${native}`);
 }
 
+function hair(host, gpu) {
+  const shots = [0, 1, 2, 3, 4].map(i => run(host, gpu, 'hair' + i, { SI_HAIR: String(i) }));
+  const bad = shots.find(r => r.err || r.st['si.skipped'] || r.st['cw.gpu.errors'] || !r.st['si.draws']);
+  if (bad) { say(false, `${host} ${gpu} hair draw failed: ${bad.err || 'check state'}`); return; }
+  const [base, glint, dye, both, rotated] = shots.map(r => r.img);
+  // Each reflection must survive composition and peak in a different part of the card.
+  function peak(img) {
+    let count = 0, y = 0;
+    for (let i = 0; i < img.w * img.h; i++) {
+      if (img.rgba[4*i] - base.rgba[4*i] > 20) { count++; y += Math.floor(i / img.w); }
+    }
+    return { count, y: y / Math.max(1, count) };
+  }
+  const a = peak(glint), b = peak(dye), c = peak(both);
+  const turn = diffImages(both, rotated).gt16;
+  say(a.count > 500 && b.count > 500 && Math.abs(a.y - b.y) > 20 && c.count > 0.9 * (a.count + b.count) && turn > 0.02,
+    `${host} ${gpu} hair: ${[a,b,c].map(v => v.count + '@' + v.y.toFixed(1)).join(' ')}, rotation ${turn}`);
+}
+
 for (const host of hosts) {
   const pics = {};
   for (const gpu of gpus) {
@@ -108,6 +127,7 @@ for (const host of hosts) {
     const c = colours(r);
     say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
     pics[gpu] = r.img;
+    hair(host, gpu);
     fabric(host, gpu);
     scatter(host, gpu);
     relief(host, gpu);

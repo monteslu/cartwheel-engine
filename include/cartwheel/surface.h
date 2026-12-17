@@ -99,6 +99,7 @@ typedef struct cw_surface_param {
   cw_surface_type type;
   int count;            /* VEC4 only: elements of an array (0 or 1: one value), at most 32 */
   float value[4];       /* the default (an array's every element; a MAT4's is the identity, a TEXTURE's or TEXTURE3D's white) */
+  bool direct_only;     /* only read by directSpecular, omitted in programs without direct lights */
 } cw_surface_param;
 
 typedef struct cw_surface_desc {

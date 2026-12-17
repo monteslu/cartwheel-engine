@@ -7,3 +7,4 @@ standard+l1001+xcwlayers
 standard+l1001+xskinsss
 physical+l1001+xcwfiber
 physical+sheen+aniso+l1001+xcwfiber
+physical+l1001+xcwhair

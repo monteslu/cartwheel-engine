@@ -13,6 +13,7 @@
 //            normal     the shading normal, view space           -> material.normalNode
 //            roughness, metalness   float                        -> roughnessNode, metalnessNode
 //            sheen, sheenRoughness, anisotropy   Physical only: vec3, float and tangent-space vec2
+//            directSpecular(light)  additional RGB response per direct light, before light colour
 //            emissive   vec3                                     -> emissiveNode
 //            ao         float                                    -> aoNode
 //            opacity    float                                    -> opacityNode
@@ -37,7 +38,7 @@
 // src/render/surface.c fills for each draw from the values C set (cw_surface_set...).
 const LIT = new Set(['standard', 'physical', 'lambert', 'phong', 'toon']);
 const PHYSICAL = ['sheen', 'sheenRoughness', 'anisotropy'];
-const OUTPUTS = new Set([...PHYSICAL, 'color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
+const OUTPUTS = new Set([...PHYSICAL, 'directSpecular', 'color', 'normal', 'roughness', 'metalness', 'emissive', 'ao', 'opacity', 'mask', 'position', 'output']);
 const WIDTH = { float: 1, vec2: 2, vec3: 3, vec4: 4, color: 4, mat4: 16 };
 
 /** the declared parameter as { type, count }, { texture } or { texture, volume } (throws on anything else) */
@@ -150,6 +151,19 @@ export function surfaceApply(mod) {
       if (out.roughness && 'roughness' in mat) mat.roughnessNode = out.roughness;
       if (out.metalness && 'metalness' in mat) mat.metalnessNode = out.metalness;
       if (kind === 'physical') for (const key of PHYSICAL) if (out[key]) mat[key + 'Node'] = out[key];
+      if (out.directSpecular) {
+        const previous = mat.setupLightingModel;
+        mat.setupLightingModel = function (builder) {
+          const model = (previous ?? Object.getPrototypeOf(this).setupLightingModel).call(this, builder);
+          const direct = model.direct.bind(model);
+          model.direct = (data, b) => {
+            const specular = out.directSpecular(data);
+            data.reflectedLight.directSpecular.addAssign(specular.mul(data.lightColor));
+            direct(data, b);
+          };
+          return model;
+        };
+      }
       if (out.emissive) mat.emissiveNode = out.emissive;
       if (out.ao) mat.aoNode = out.ao;
       if (out.opacity) mat.opacityNode = out.opacity;
