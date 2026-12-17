@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.159.0
+version=0.159.1
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -169,7 +169,7 @@ tree's binaries run as shipped.
 
 ## Playtest an SDK game
 
-Desktop SDKs starting with v0.159.0 include `cw`. Set `SDK` to the absolute path
+Desktop SDKs starting with v0.159.1 include `cw`. Set `SDK` to the absolute path
 of the unpacked native SDK and use Node.js 24. From the game directory,
 configure CMake as above and replace `mygame` with your `cw_add_app` target.
 

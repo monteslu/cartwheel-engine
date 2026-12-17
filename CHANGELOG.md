@@ -4,7 +4,9 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.159.1 (2026-12-16)
+
+This is the first published desktop SDK with `cw`. The v0.159.0 tag failed the Windows host check before publication. This release includes its single-run `cw retest`, `--build-dir`, `cw explain --by-control` and split-screen reflection fixes, including `ssr_edge_fade`.
 
 ### Added
 
@@ -16,7 +18,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - Native CPU playtests launch the game directly, reusing the executable digest while the build stays unchanged. Each case still has its own process, save file and input script.
 
-## v0.159.0 (2026-12-16)
+### Fixed
+
+- Windows `cwpack` normalizes native path separators before resolving manifest-relative art and creating output directories. This fixes `cw assets` in external SDK games.
+
+## v0.159.0 (2026-12-16, tag only)
 
 ### Added
 

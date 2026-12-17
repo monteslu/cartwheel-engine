@@ -1061,6 +1061,16 @@ static int l10n_tool(int argc, char **argv) {
 const char *__lsan_default_options(void);
 const char *__lsan_default_options(void) { return "detect_leaks=0"; }
 
+/* CMake passes slash paths. Native Windows callers such as Node's
+ * path.resolve use backslashes. Normalize filesystem arguments before
+ * splitting the manifest directory or creating output directories. */
+static const char *path_arg(char *path) {
+#ifdef _WIN32
+  for (char *p = path; *p; p++) if (*p == '\\') *p = '/';
+#endif
+  return path;
+}
+
 int main(int argc, char **argv) {
   const char *manifest = NULL, *out = NULL, *pak = NULL, *cache = NULL, *name = "cart", *depfile = NULL,
              *dep_target = NULL, *stats = NULL, *raw_dir = NULL, *engine_root = NULL;
@@ -1070,16 +1080,16 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
     const char *a = argv[i];
     const char *v = i + 1 < argc ? argv[i + 1] : NULL;
-    if (!strcmp(a, "--manifest") && v) manifest = argv[++i];
-    else if (!strcmp(a, "--out") && v) out = argv[++i];
-    else if (!strcmp(a, "--pak") && v) pak = argv[++i];
-    else if (!strcmp(a, "--cache") && v) cache = argv[++i];
+    if (!strcmp(a, "--manifest") && v) manifest = path_arg(argv[++i]);
+    else if (!strcmp(a, "--out") && v) out = path_arg(argv[++i]);
+    else if (!strcmp(a, "--pak") && v) pak = path_arg(argv[++i]);
+    else if (!strcmp(a, "--cache") && v) cache = path_arg(argv[++i]);
     else if (!strcmp(a, "--name") && v) name = argv[++i];
-    else if (!strcmp(a, "--depfile") && v) depfile = argv[++i];
+    else if (!strcmp(a, "--depfile") && v) depfile = path_arg(argv[++i]);
     else if (!strcmp(a, "--dep-target") && v) dep_target = argv[++i];
-    else if (!strcmp(a, "--stats") && v) stats = argv[++i];
-    else if (!strcmp(a, "--raw-dir") && v) raw_dir = argv[++i];
-    else if (!strcmp(a, "--engine-root") && v) engine_root = argv[++i];
+    else if (!strcmp(a, "--stats") && v) stats = path_arg(argv[++i]);
+    else if (!strcmp(a, "--raw-dir") && v) raw_dir = path_arg(argv[++i]);
+    else if (!strcmp(a, "--engine-root") && v) engine_root = path_arg(argv[++i]);
     else if (!strcmp(a, "-q")) P.quiet = true;
     else if (!strcmp(a, "--set") && v) {
       char k[128];
