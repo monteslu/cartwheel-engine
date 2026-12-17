@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 // CPU-only controls with real game input and synthetic benchmark receipts.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
@@ -207,7 +207,7 @@ const left = { engine: 'A', revision: 'a', model: 'fixture', task: 'jump', trial
   accepted: true, inputTokens: 4, cachedInputTokens: 1, outputTokens: 5, costUSD: .01,
   tools: 2, interventions: 0, elapsedMs: 150, limitMs: 500, evidence: 'a.log',
   protocol: 'fixture', promptHash: 'a'.repeat(64), machine: 'test' };
-const right = { ...left, engine: 'B', evidence: 'b.log' };
+const right = { ...left, engine: 'B', revision:'b', evidence: 'b.log' };
 function score(rows, status) {
   const file = out + '/test.jsonl';
   writeFileSync(file, rows.map(a => JSON.stringify(a)).join('\n'));
@@ -293,6 +293,55 @@ function audit(status) {
   return run(status,'tools/agent-score.mjs',receipts,'--paired','--suite','--verify-evidence');
 }
 assert.equal(JSON.parse(audit(0).stdout).evidence.verifiedAttempts,24);
+// Simulate an evaluator importing client records. These are fixture
+// sessions only, never actual measurements of an agent or its cost.
+{
+  const cli='tools/agent-suite.mjs',root=resolve(out,'pilot'),config=resolve(out,'config.json');
+  writeFileSync(config,JSON.stringify({cartwheel:'a',godot:'b',machine:'test',model:'fixture',
+    toolAccess:'fixture',cachePolicy:'fixture',grading:'fixture'}));
+  const init=JSON.parse(run(0,cli,'init',root,config).stdout);
+  assert.equal(init.pending.length,24);
+  run(1,cli,'init',root,config);
+  const {attempts}=JSON.parse(readFileSync(resolve(root,'schedule.json')));
+  assert.equal(attempts.length,24);
+  assert.deepEqual(attempts.map(a=>a.expected.engine),Array(6).fill(['cartwheel','godot','godot','cartwheel']).flat());
+  for(const {evidence,expected} of attempts) {
+    const dir=resolve(root,evidence);
+    const a=all.find(r=>r.task===expected.task && r.engine===expected.engine && r.trial===expected.trial);
+    const text=readFileSync(resolve(dir,'prompt.txt'));
+    assert.equal(createHash('sha256').update(text).digest('hex'),expected.promptHash);
+    assert.equal(expected.revision,a.revision);
+    for(const name of Object.keys(a.sha256))
+      copyFileSync(resolve(out,a.evidence,name),resolve(dir,name));
+    writeFileSync(resolve(dir,'checks.json'),JSON.stringify(a.checks));
+  }
+  const target=resolve(root,'receipts.jsonl');
+  assert.match(run(1,cli,'collect',root).stderr,/Unexpected protocol/);
+  for(const {evidence} of attempts) {
+    const file=resolve(root,evidence,'usage.json');
+    const usage=JSON.parse(readFileSync(file));
+    writeFileSync(file,JSON.stringify({...usage,protocol:init.protocol}));
+  }
+  const first=resolve(root,attempts[0].evidence);
+  writeFileSync(resolve(first,'checks.json'),'[true]');
+  assert.match(run(1,cli,'collect',root).stderr,/boolean/);
+  writeFileSync(resolve(first,'checks.json'),JSON.stringify(all[0].checks));
+  writeFileSync(resolve(first,'prompt.txt'),'unexpected');
+  assert.match(run(1,cli,'collect',root).stderr,/Changed prompt/);
+  writeFileSync(resolve(first,'prompt.txt'),attempts[0].prompt);
+  assert(!existsSync(target));
+  assert.equal(JSON.parse(run(0,cli,'collect',root).stdout).verifiedAttempts,24);
+  const sealed=readFileSync(target,'utf8');
+  const rows=sealed.trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(rows.length,24);
+  assert.equal(rows[0].accepted,false);
+  assert(!Object.hasOwn(rows[0],'session'));
+  assert.equal(JSON.parse(run(0,cli,'status',root).stdout).sealed,true);
+  run(1,cli,'collect',root);
+  assert.equal(readFileSync(target,'utf8'),sealed);
+  writeFileSync(resolve(first,'checks.json'),'[]');
+  assert.match(run(1,'tools/agent-score.mjs',target,'--paired','--suite','--verify-evidence').stderr,/checksum mismatch/);
+}
 for(const task of suite) {
   const attempt=all.find(a=>a.task===task.task && a.accepted);
   const original=JSON.parse(readFileSync(resolve(out,attempt.evidence,'report.json')));

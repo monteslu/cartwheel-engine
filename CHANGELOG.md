@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- `tools/agent-suite.mjs` schedules 24 alternating Cartwheel Engine and Godot attempts, lists missing evidence and verifies the client records, grading decisions and submitted artifacts before writing receipts.
 - Playtest assertions can compare two fields at the same frame with `equalsField`. An optional numeric `tolerance` allows small differences. Failures include both field names and values.
 - `cw drift RUN LEFT RIGHT` measures the first and largest numeric gaps, longest disagreement and recovery frame in a saved run. Use `--tolerance` to ignore small differences.
 - `maxMismatchFrames` on an `equalsField` assertion limits consecutive frames outside tolerance. Rewinding a timeline restores the start of the disagreement.

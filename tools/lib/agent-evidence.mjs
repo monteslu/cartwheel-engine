@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-function inside(root, path) {
+export function inside(root, path) {
   if (typeof path !== 'string' || !path || isAbsolute(path)) throw Error('Expected relative evidence path');
   const file = realpathSync(resolve(root, path));
   const rel = relative(root, file);
@@ -55,6 +55,18 @@ export function passingReport(report) {
   return false;
 }
 
+export async function evidenceFile(dir,name,json=true) {
+  const file = inside(dir, name);
+  const stat = statSync(file);
+  if (!stat.isFile() || !stat.size || (json && stat.size > 16*1024*1024))
+    throw Error('Invalid evidence file '+file);
+  const digest = createHash('sha256');
+  const bytes = json ? readFileSync(file) : null;
+  if (json) digest.update(bytes);
+  else for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return {file,digest:digest.digest('hex'),value:json?JSON.parse(bytes):undefined};
+}
+
 export async function verifyEvidence(receipts, rows) {
   const root = realpathSync(dirname(receipts));
   const sessions = new Set();
@@ -63,17 +75,12 @@ export async function verifyEvidence(receipts, rows) {
     const hashes = a.sha256;
     if (!hashes || typeof hashes !== 'object') throw Error('Missing evidence hashes');
     async function artifact(name, json = true) {
-      const file = inside(dir, name);
-      const stat = statSync(file);
-      if (!stat.isFile() || !stat.size || (json && stat.size > 16*1024*1024))
-        throw Error('Invalid evidence file '+file);
-      const digest = createHash('sha256');
-      const bytes = json ? readFileSync(file) : null;
-      if (json) digest.update(bytes);
-      else for await (const chunk of createReadStream(file)) digest.update(chunk);
-      if (digest.digest('hex') !== hashes[name]) throw Error('Evidence checksum mismatch '+file);
-      if (json) return JSON.parse(bytes);
+      const {file,digest,value}=await evidenceFile(dir,name,json);
+      if (digest!==hashes[name]) throw Error('Evidence checksum mismatch '+file);
+      return value;
     }
+    if (Object.hasOwn(hashes,'checks.json') && !isDeepStrictEqual(await artifact('checks.json'),a.checks))
+      throw Error('Grading mismatch in '+dir);
     const usage = await artifact('usage.json');
     for (const k of ['engine','revision','model','task','trial','machine','protocol','promptHash',
                      'limitMs','elapsedMs','inputTokens','cachedInputTokens','outputTokens',

@@ -290,6 +290,58 @@ On Linux with mold installed and a compiler supporting it, compare
 The linker choice applies to that temporary native build. Keep both
 reports so the toolchain change remains visible.
 
+### Prepare a paired agent suite
+
+An evaluator can prepare all 24 attempts before giving any agent a task.
+Use a new directory outside the agents' workspaces. Save a config like
+the following as `protocol.json`, replacing the example identifiers and
+policies with the exact ones you intend to use.
+
+```json
+{
+  "cartwheel": "engine commit",
+  "godot": "Godot build identifier",
+  "model": "model and reasoning setting",
+  "machine": "test host identifier",
+  "toolAccess": "local shell and offline documentation",
+  "cachePolicy": "prepared dependencies and an empty project build directory",
+  "grading": "pinned task graders and independent playable build review"
+}
+```
+
+```sh
+node tools/agent-suite.mjs init ../pilot protocol.json
+node tools/agent-suite.mjs status ../pilot
+```
+
+Keep a separate copy of `schedule.json` and the protocol hash returned
+at setup. The schedule lists the four tasks, three paired repetitions
+apiece, with the first engine alternating between pairs. Each directory
+has a `prompt.txt` with the exact prompt bytes. Give each fresh session
+only its prompt, task instructions and applicable starter project.
+Use the schedule's `expected` fields as the metadata for that attempt's
+client usage record. Record the real session ID, tokens, cost, tool calls,
+interventions and elapsed time. Keep every timeout.
+
+For each attempt, save the [evidence files](#verify-trial-evidence) and
+`checks.json`, an array of boolean decisions in the scheduled rubric order.
+A pre-grading failure needs at least one failed check, its usage record
+and `failure.log`. For a graded submission save the report and build
+instead of a failure log. Save the original repair report as `starter.json`
+for accepted repairs. Status lists missing files. It does not grade them.
+
+```sh
+node tools/agent-suite.mjs collect ../pilot
+node tools/agent-score.mjs ../pilot/receipts.jsonl --paired --suite --verify-evidence
+```
+
+Collection copies the measured usage fields and hashes the evidence,
+including the check decisions. It verifies the completed suite before
+writing `receipts.jsonl` and refuses to overwrite existing receipts.
+Archive the receipts separately. The schedule cannot establish actual
+execution order, agent independence or the accuracy of reported usage.
+Maintain the original client logs for that review.
+
 ### Score agent trials
 
 `node tools/agent-score.mjs receipts.jsonl` aggregates client-supplied usage records by engine revision and model. Each line needs string fields engine, revision, model, task, trial and evidence, a boolean accepted, and numeric inputTokens, cachedInputTokens, outputTokens, costUSD, elapsedMs, limitMs, tools and interventions. Include cached input in inputTokens. Rejected attempts consume the full trial time limit in the score. Preserve failures and report acceptance alongside cost.
