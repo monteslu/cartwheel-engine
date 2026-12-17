@@ -1729,6 +1729,7 @@ image's `effect.hotspot` or open `gl-shadow_off-difference.png`.
 | `light_off` | Set the selected light's `energy` to zero |
 | `shadow_off` | Disable that light's `shadow` property and keep its energy |
 | `ssgi_off` | Disable the PostProcess node's SSGI pass, including its occlusion |
+| `caster_off` | Disable `cast_shadow` on the mesh named by `--caster PATH` and capture object IDs |
 
 Supply `--light PATH` when using either of the first two views. For
 `ssgi_off` use a preset that actually runs the pass, such as Ultra in
@@ -1745,6 +1746,78 @@ count and fraction of pixels with any channel changing by at least 12.
 Each comparison includes exposure, reflections, temporal history and
 post-processing. Effects can overlap. Do not add these differences to
 reconstruct linear lighting.
+
+## Check shadow contact
+
+An object can appear to float when its shadow separates from its feet.
+Use a mesh with a visible base on a matte receiver. This example places a
+gold ball on the floor under a point light. The replay keeps the ball
+visible while switching off just its shadow casting.
+
+```sh
+ninja -C build/native gi_room
+./cw capture tests/playtests/shadow-contact.json --gpu both --post Room/Post --caster Room/Gold --views caster_off --out out/contact
+```
+
+The caster path is relative to the tree root. For the visual audit, use
+the full paths from the object index. Save this as `out/contact-check.json`.
+
+```json
+{
+  "version": 1,
+  "regions": [{
+    "name": "ball",
+    "node": "/root/Room/Gold",
+    "shadowReceiver": "/root/Room/Floor",
+    "maxShadowGap": 3
+  }],
+  "frames": [{"frame": 5, "backend": "gl", "capture": "contact"}]
+}
+```
+
+Run `./cw visual out/contact-check.json`. Check the other renderer by
+changing `backend` to `webgpu`. Open the control image or use `cw probe`
+at `shadowContact.pixel` to inspect the receiver. The grounded ball
+should pass. Raise its centre from 0.7 to 1.35 metres in the plan and
+capture into a fresh directory to see a gap.
+
+The check starts at the lowest visible caster pixel in each column
+within the bottom quarter of the mesh box. It measures the smallest
+eight-direction pixel gap to a shadow on the receiver or its children.
+Touching pixels have gap zero. A shadow pixel must brighten by at least
+`minShadowDelta` displayed luma levels when the caster is disabled
+(default 8, range 1 to 255). At least five pixels in its 3 by 3
+neighbourhood including the centre must meet that test on the receiver.
+Missing contact evidence fails separately from an excessive gap.
+
+This is a screen-space check. A hidden base, a glossy floor, a weak
+shadow or a camera looking straight down can make the result misleading.
+Review the images before changing geometry or shadow bias. A mesh can
+cast shadows from multiple lights. Use `shadow_off` to isolate one light.
+
+Capture rejects scene commands scheduled past the final frame. Plain
+commands run in sequence starting at frame 2. Prefix several commands
+with `@2` to apply them together before the frame 3 control.
+
+### Detect unexpected self-shadowing
+
+On a flat surface, a shadow map can darken the very surface that wrote
+the depth. This can appear as stripes or speckles known as shadow acne.
+Repeat the capture above with `--caster Room/Floor` into `out/floor`.
+Set the capture path in the visual check to `floor` and use this region.
+
+```json
+{"name":"floor","node":"/root/Room/Floor","maxSelfShadow":0.01}
+```
+
+The report includes `selfShadow.pixels`, the visible mesh pixel count
+(`total`), the affected fraction, peak luma change and its coordinates.
+The check flags a fraction over 1% in this example. Only pixels of the
+named mesh brightening by at least `minShadowDelta` count. Check that the
+scene actually casts shadows before interpreting a zero. Self-shadowing
+is often intentional on concave meshes. Use a flat test surface and
+inspect the hotspot before adjusting `shadow_bias`. Recheck contact after
+changing bias because clearing acne can separate a shadow from its caster.
 
 ## Find opaque overdraw
 

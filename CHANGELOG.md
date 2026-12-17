@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.184.0 (2026-12-17)
+
+- [Check shadow contact](docs/guides/playtesting.md#check-shadow-contact)
+  with `cw capture --caster PATH --views caster_off` and a `maxShadowGap`
+  visual check. Use `maxSelfShadow` to flag possible shadow acne on flat
+  surfaces. Capture rejects scene commands scheduled beyond the replay.
 
 - [Alpine Lake](docs/guides/water.md#explore-alpine-lake) demonstrates
   procedural terrain, cutout spruce branches, granite normal maps and

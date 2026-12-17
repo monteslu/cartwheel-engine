@@ -48,9 +48,16 @@ writeFileSync(stale,'CW_SIMULATE');
 assert.equal(compiledDigest(stale,true).toString('hex'),createHash('sha256').update('CW_SIMULATE').digest('hex'));
 writeFileSync(stale,'stale again after rebuild');
 assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
-for(const options of [['--views','light_off'],['--views','shadow_off','--light','Room/Lamp;quit'],
+for(const options of [['--views','caster_off'],['--views','caster_off','--caster','Room/Box;quit'],
+    ['--views','color','--caster','Room/Box'],['--views','light_off'],['--views','shadow_off','--light','Room/Lamp;quit'],
     ['--views','ssgi_off','--light','Room/Lamp'],['--at','violations']])
   assert.equal(run(false,'capture',sample,'--gpu','gl','--post','Root/Post',...options).code,'USAGE');
+for (const commands of ['get a;get b;get c','@4 get a']) {
+  const late=save('late.json',{version:1,app:'gi_room',frames:3,fields:['cw.tick'],commands});
+  const error=run(false,'capture',late,'--gpu','gl','--post','Room/Post');
+  assert.equal(error.code,'INVALID_PLAN');
+  assert.equal(error.scheduled,4);
+}
 for (const at of ['2','3,3','9,4','3,','4.5','201']) {
   const result=run(false,'capture',sample,'--gpu','gl','--post','Root/Post','--at',at);
   assert.equal(result.code,'USAGE');

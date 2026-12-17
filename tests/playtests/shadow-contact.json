@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "app": "gi_room",
+  "frames": 5,
+  "commands": "quality ultra;@2 set Room/Floor roughness 0.92;@2 set Room/Floor metalness 0;@2 set Room/Floor color color(0.75, 0.75, 0.75, 1);@2 set Room/Lamp position vec3(0.9, 3.6, 4.2);@2 set Room/Gold position vec3(0, 0.7, 3.5)",
+  "fields": [
+    "cw.tick",
+    "gi.tick"
+  ],
+  "assertions": [
+    {
+      "frame": 5,
+      "field": "gi.tick",
+      "equals": 5
+    }
+  ]
+}

@@ -244,6 +244,79 @@ function auditLabels(image,labels,expected,frame,issues) {
   return rows;
 }
 
+function shadowDelta(a,b,i) {
+  return (54*(b[i]-a[i])+183*(b[i+1]-a[i+1])+19*(b[i+2]-a[i+2]))/256;
+}
+
+// Restrict this check to meshes expected to have no visible self-shadow,
+// such as flat slabs. Other objects in the bounding box are not evidence.
+function selfShadow({image,casterOff,mask,objects,w},region,[x,y,width,height]) {
+  const ids=new Set(objects.filter(o=>o.path===region.node).map(o=>o.id));
+  const delta=region.minShadowDelta??8;
+  let total=0,pixels=0,peak=0,hotspot=null;
+  for(let row=y;row<y+height;row++) for(let col=x;col<x+width;col++) {
+    const i=4*(row*w+col),m=mask.rgba;
+    if(!ids.has(decodeId(m[i],m[i+1],m[i+2]))) continue;
+    total++;
+    const increase=shadowDelta(image.rgba,casterOff.rgba,i);
+    if(increase>=delta) pixels++;
+    if(increase>peak) {peak=increase;hotspot=[col,row];}
+  }
+  return {pixels,total,delta,fraction:pixels/total,peak,hotspot};
+}
+
+// One replay suppresses only this mesh's cast_shadow. Search from the
+// bottom quarter of its visible silhouette in eight-connected pixel rings.
+// Restrict the destination to the receiver, without treating an intervening
+// foreground object as extra distance. Adjacent pixels have zero gap.
+function shadowContact(capture,region,box) {
+  const {mask,image,objects,casterOff,w,h}=capture;
+  const {node,shadowReceiver:receiver,minShadowDelta:delta=8}=region;
+  const sources=new Set(objects.filter(o=>o.path===node).map(o=>o.id));
+  const targets=new Set(objects.filter(o=>o.path===receiver || o.path?.startsWith(receiver+'/')).map(o=>o.id));
+  const status={receiver,delta,gap:null,pixel:null};
+  if(!targets.size) return {...status,reason:'receiver hidden'};
+  const [x,y,width,height]=box;
+  const seen=new Uint8Array(w*h), queue=new Uint32Array(w*h);
+  const ids=mask.rgba, a=image.rgba, b=casterOff.rgba;
+  const owner=k=>decodeId(ids[4*k],ids[4*k+1],ids[4*k+2]);
+  let tail=0;
+  for(let col=x;col<x+width;col++) {
+    for(let row=y+height-1;row>=y+Math.floor(.75*height);row--) {
+      const k=row*w+col;
+      if(!sources.has(owner(k))) continue;
+      seen[k]=1;
+      queue[tail++]=k;
+      break;
+    }
+  }
+  if(!tail) return {...status,reason:'caster hidden'};
+  function darker(k) {
+    if(!targets.has(owner(k))) return false;
+    return shadowDelta(a,b,4*k)>=delta;
+  }
+  for(let head=0,gap=0;head<tail;gap++) {
+    const end=tail;
+    while(head<end) {
+      const k=queue[head++], px=k%w,py=Math.floor(k/w);
+      for(let v=Math.max(0,py-1);v<=Math.min(h-1,py+1);v++)
+        for(let u=Math.max(0,px-1);u<=Math.min(w-1,px+1);u++) {
+          const j=v*w+u;
+          if(seen[j]) continue;
+          seen[j]=1;
+          queue[tail++]=j;
+          if(!darker(j)) continue;
+          // Reject isolated changes from post-processing and rounding.
+          let support=0;
+          for(let r=Math.max(0,v-1);r<=Math.min(h-1,v+1);r++)
+            for(let c=Math.max(0,u-1);c<=Math.min(w-1,u+1);c++) if(darker(r*w+c)) support++;
+          if(support>=5) return {...status,gap,pixel:[u,v],support};
+        }
+    }
+  }
+  return {...status,reason:'no supported shadow'};
+}
+
 function changedFraction(a,b,[x,y,w,h]) {
   let changed=0;
   for(let row=y;row<y+h;row++) for(let col=x;col<x+w;col++) {
@@ -328,6 +401,23 @@ export function auditPlan(plan,base,load=readImage) {
       }
       let pixels,surface;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
+      const contactCheck=region?.maxShadowGap!==undefined || region?.shadowReceiver!==undefined;
+      const selfCheck=region?.maxSelfShadow!==undefined;
+      const shadow=contactCheck || selfCheck || region?.minShadowDelta!==undefined;
+      if(shadow) {
+        const receiver=region.shadowReceiver,delta=region.minShadowDelta??8;
+        check((contactCheck || selfCheck) && !inspect && typeof region.node==='string' &&
+          Number.isSafeInteger(delta) && delta>=1 && delta<=255,
+          'Expected a mesh node, a shadow check and optional minShadowDelta in 1..255','INVALID_REGION',{frame,name});
+        if(contactCheck) check(typeof receiver==='string' && receiver.startsWith('/root/') &&
+          !receiver.endsWith('/') && receiver!==region.node && !region.node.startsWith(receiver+'/') &&
+          !receiver.startsWith(region.node+'/') && Number.isSafeInteger(region.maxShadowGap) && region.maxShadowGap>=0,
+          'Expected a separate shadowReceiver and maxShadowGap in pixels','INVALID_REGION',{frame,name});
+        if(selfCheck) check(Number.isFinite(region.maxSelfShadow) && region.maxSelfShadow>=0 && region.maxSelfShadow<=1,
+          'maxSelfShadow expects a fraction from 0 to 1','INVALID_REGION',{frame,name});
+        check(capture?.casterOff && capture.caster===region.node,
+          'Capture caster_off with --caster matching the node','INVALID_CAPTURE',{frame,name});
+      }
       if(region?.maxLodPop!==undefined) {
         check(!inspect && typeof region.node==='string' && Number.isFinite(region.maxLodPop) &&
           region.maxLodPop>=0 && region.maxLodPop<=1,'maxLodPop expects a node and a fraction from 0 to 1 without a material filter',
@@ -345,7 +435,7 @@ export function auditPlan(plan,base,load=readImage) {
         check(capture?.objects && typeof name==='string' && name.length && !names.has(name) && typeof node==='string' &&
           node.startsWith('/root/') && !node.endsWith('/') && box===undefined &&
           Number.isSafeInteger(min) && min>0,'Expected a captured node and a positive pixel count','INVALID_REGION',{frame,name});
-        const objects=capture.objects.filter(obj=>obj.path===node || obj.path?.startsWith(node+'/'));
+        const objects=capture.objects.filter(obj=>obj.path===node || (!shadow && obj.path?.startsWith(node+'/')));
         if(inspect) {
           surface=materialCoverage(capture,objects,region.material);
           ({pixels,box}=surface);
@@ -393,6 +483,17 @@ export function auditPlan(plan,base,load=readImage) {
         if(metric==='margin') actual.margin=Math.min(x,y,a.w-x-w,a.h-y-h);
         const observed=actual[metric];
         if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
+      }
+      if(selfCheck) {
+        const self=result.selfShadow=selfShadow(capture,region,box);
+        if(self.fraction>region.maxSelfShadow) issues.push({frame,name,node:region.node,issue:'possible shadow acne',
+          observed:self.fraction,limit:region.maxSelfShadow,hotspot:self.hotspot});
+      }
+      if(contactCheck) {
+        const contact=result.shadowContact=shadowContact(capture,region,box);
+        if(contact.gap===null || contact.gap>region.maxShadowGap)
+          issues.push({frame,name,node:region.node,issue:contact.gap===null?'no measurable shadow':'possible detached shadow',
+            observed:contact.gap,limit:region.maxShadowGap,...contact});
       }
       if(region.maxLodPop!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {

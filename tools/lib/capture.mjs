@@ -11,7 +11,7 @@ import { decodeImage, writePng } from './png.mjs';
 
 // Replay a single lighting change and measure its displayed effect. This
 // includes exposure and post-processing, so the deltas are not radiance.
-const lightingViews=['light_off','shadow_off','ssgi_off'];
+const lightingViews=['light_off','shadow_off','ssgi_off','caster_off'];
 function compareLight(dir,images,backend,control) {
   const base=images.find(i=>i.backend===backend && i.view==='color');
   const entry=images.find(i=>i.backend===backend && i.view===control.view);
@@ -20,6 +20,9 @@ function compareLight(dir,images,backend,control) {
   check(entry.trace===base?.trace && entry.frames===base.frames &&
     (control.value===false ? original===true : Number.isFinite(original) && original>0),
     'Expected an enabled lighting source in the color replay','VIEW_FAILED',{backend,control,original,frame:entry.frames});
+  if(control.view==='caster_off') {
+    base.caster=entry.caster='/root/'+control.target.split(' ')[0];
+  }
   const {w,h,rgba:a}=checkedImage(dir,base), b=checkedImage(dir,entry).rgba;
   const diff=new Uint8Array(a.length);
   let peak=0,hotspot=null,changed=0,total=0;
@@ -149,12 +152,19 @@ function inspectView(base,backend,view,mode,post,frame,settings) {
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
-export async function capture(p,dir,{gpu,post,light,limits,at,views:list='depth,world_normals,velocity'}) {
+export async function capture(p,dir,{gpu,post,light,caster,limits,at,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
   const modes=[...new Set(['color',...list.split(',')])];
-  check(!p.commands || p.commands.split(';').filter(Boolean).length<32 || modes.length===1,
+  if(modes.includes('caster_off') && !modes.includes('object_id')) modes.push('object_id');
+  const commands=p.commands?.split(';').filter(Boolean)??[];
+  for(const [i,command] of commands.entries()) {
+    const scheduled=command.startsWith('@')?parseInt(command.slice(1),10):i+2;
+    check(scheduled<=p.frames,'Scene command falls after the capture. Use @N to select an earlier frame.',
+      'INVALID_PLAN',{command,scheduled,frames:p.frames});
+  }
+  check(commands.length<32 || modes.length===1,
     'Reserve one command slot for diagnostic views','USAGE');
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
   check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
@@ -162,8 +172,10 @@ export async function capture(p,dir,{gpu,post,light,limits,at,views:list='depth,
   const needsLight=modes.includes('light_off') || modes.includes('shadow_off');
   check(needsLight ? typeof light==='string' && /^[\w./-]+$/.test(light) : light===undefined,
     'Use --light PATH with light_off or shadow_off','USAGE');
+  check(modes.includes('caster_off') ? typeof caster==='string' && /^(?:[\w-]+\/)*[\w-]+$/.test(caster) : caster===undefined,
+    'Use --caster PATH with caster_off (relative to the scene tree root)','USAGE');
   const controls=modes.filter(v=>lightingViews.includes(v)).map(view=>({
-    view,target:view==='ssgi_off'?post+' ssgi':light+(view==='light_off'?' energy':' shadow'),
+    view,target:view==='caster_off'?caster+' cast_shadow':view==='ssgi_off'?post+' ssgi':light+(view==='light_off'?' energy':' shadow'),
     value:view==='light_off'?0:false
   }));
   const automatic=at==='violations';
@@ -298,7 +310,18 @@ export function subjectCapture(dir,backend,frame) {
   }
   const entry=find('material_id'),materialMask=entry && matching(entry);
   const materials=entry && checkedMaterials(dir,entry,materialMask);
-  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  const off=find('caster_off');
+  let caster,casterOff;
+  if(off) {
+    const match=/^([\w/-]+) cast_shadow$/.exec(off.effect?.target);
+    check(match && color.caster==='/root/'+match[1] && off.caster===color.caster &&
+      color.settings?.caster_off===true && off.settings?.caster_off===false &&
+      off.effect.original===true && off.effect.disabled===false && off.sha256 && color.sha256 && ids?.sha256,
+      'Expected a verified caster control with object IDs','INVALID_CAPTURE',{frame,backend});
+    caster='/root/'+match[1];
+    casterOff=matching(off);
+  }
+  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,caster,casterOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside

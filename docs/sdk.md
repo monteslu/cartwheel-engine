@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.183.0
+version=0.184.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -185,6 +185,15 @@ node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --
 
 The result includes a capsule preview, a JSON report and an editable
 `ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
+
+## Inspect shadows in an SDK game
+
+Starting with v0.184.0, desktop SDKs can capture one mesh with its shadow
+casting disabled and compare the result against normal rendering.
+Use [shadow contact checks](guides/playtesting.md#check-shadow-contact)
+to test a gap on a receiver or [measure unexpected self-shadowing](guides/playtesting.md#detect-unexpected-self-shadowing)
+on a flat mesh. The examples use the engine checkout’s GI room. Substitute
+your game plan, post-process path, mesh and receiver when using the SDK.
 
 ## Playtest an SDK game
 
