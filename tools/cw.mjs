@@ -5,12 +5,13 @@ import { existsSync } from 'node:fs';
 import { artifact, build, check, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
+import { failure, protocol, version } from './lib/cli-protocol.mjs';
+
 const usage = {
   capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   inspect:'RUN FRAME', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
-const version = 1;
 function docs(term) {
   const key = term.toLowerCase();
   const headers = read(join(root,'docs/api.json')).headers;
@@ -18,7 +19,8 @@ function docs(term) {
     .map(({name,signature,doc})=>({name,signature,doc,header:h.header})));
   return {total:results.length,items:results.sort((a,b)=>a.name.length-b.name.length).slice(0,10)};
 }
-let command,dir;
+// parseArgs may reject options before it returns the command.
+let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','views','jobs','cases','out','plan'];
   const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
@@ -84,6 +86,7 @@ async function main() {
   check(command==='capture' || (values.at===undefined && (!values.gpu || values.turntable) && !values.post && values.light===undefined && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const capabilities={
+      protocol,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','limits'],optional:['seed','input','env','commands','build','exe','project']},
       backend:'native-cpu',
@@ -265,8 +268,8 @@ async function main() {
 }
 try {
   const data=await main();
-  if (data) console.log(JSON.stringify({version,command,ok:true,dir,...data}));
+  if (data) console.log(JSON.stringify({dir,...data,version,command,ok:true}));
 } catch (e) {
-  console.log(JSON.stringify({version,command,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));
+  console.log(JSON.stringify(failure(e,{command,dir})));
   process.exitCode=1;
 }

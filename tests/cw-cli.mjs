@@ -26,7 +26,16 @@ function save(file,value) {
   writeFileSync(path,JSON.stringify(value));
   return path;
 }
-assert(run(true,'capabilities').commands.branch);
+const caps=run(true,'capabilities');
+assert(caps.commands.branch);
+assert.equal(caps.protocol.version,1);
+assert.equal(caps.protocol.response.properties.version.const,1);
+for (const args of [['test','--bogus'],['unknown'],['--bogus']]) {
+  const error=run(false,...args);
+  assert.equal(error.command,args[0].startsWith('-')?'':args[0]);
+  assert.equal(error.category,'usage');
+  assert.deepEqual(error.next,{action:'run',argv:['capabilities']});
+}
 assert(run(true,'capabilities').predicates.includes('equalsField'));
 // A cached non-host digest must never bypass the CPU-only executable check.
 const stale=join(root,'stale');
@@ -134,6 +143,8 @@ assert.equal(run(true,'verify',good.dir).comparison.match,true);
 assert(run(true,'diagnose',good.dir).events.some(e=>e.detail==='ground jump'));
 const bad=run(false,'branch',good.dir,'167',save('tail.json',[]));
 assert.equal(bad.code,'ASSERTION_FAILED');
+assert.deepEqual(bad.next,{action:'run',argv:['diagnose',bad.dir,'--offline']});
+assert.equal(run(true,...bad.next.argv).observation.frame,168);
 assert.equal(bad.comparison.frames,167);
 assert.deepEqual(bad.failure,{field:'player.jumps',frame:168,tick:168,op:'equals',expected:1,actual:0});
 assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
@@ -386,7 +397,9 @@ assert.match(compilerDiagnostics("main.c:5:14: error: did you mean 'cw_tick'?")[
 writeFileSync(join(good.dir,'trace.jsonl'),'');
 assert.equal(run(false,'drift',good.dir,'player.jumps','level.ticks').code,'ARTIFACT_CHANGED');
 assert.equal(run(false,'replay',good.dir).code,'ARTIFACT_CHANGED');
-assert.equal(run(false,'run',sample,'--out',good.dir).code,'EEXIST');
+const conflict=run(false,'run',sample,'--out',good.dir);
+assert.equal(conflict.code,'EEXIST');
+assert.deepEqual(conflict.next,{action:'choose-path',path:good.dir});
 console.log('ok   cw build, playback, branching, input explanations, diagnostics, reduction, assertions and artifact checks');
 
 // One mesh with disconnected pixels surrounding another one. Its box

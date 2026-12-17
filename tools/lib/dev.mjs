@@ -1,3 +1,4 @@
+import { failure as cliFailure, version } from './cli-protocol.mjs';
 // Fast native replay. Only gameplay is linked into the module. Start a
 // clean host per test to reset static data, engine objects and input state.
 import { execFile } from 'node:child_process';
@@ -185,7 +186,8 @@ export async function session(source,base,tcc=false) {
     let id,dir;
     const started=performance.now();
     try {
-      const req=JSON.parse(line);
+      let req;
+      try { req=JSON.parse(line); } catch { check(false,'Expected a JSON request','USAGE'); }
       check(req && typeof req==='object' && !Array.isArray(req) && Object.keys(req).every(k=>['id','cases','jobs','retest'].includes(k)) &&
         (req.id===undefined || typeof req.id==='string' || Number.isSafeInteger(req.id)),
         'Expected an object with an optional string or integer id','USAGE');
@@ -207,9 +209,9 @@ export async function session(source,base,tcc=false) {
         dir=mkdtempSync(join(base,'run-'));
         data=await dev(p,dir,batch,tcc);
       }
-      console.log(JSON.stringify({command:'dev',id,ok:true,...data,totalMs:performance.now()-started}));
+      console.log(JSON.stringify({...data,version,command:'dev',id,ok:true,totalMs:performance.now()-started}));
     } catch(e) {
-      console.log(JSON.stringify({version:1,command:'dev',id,ok:false,dir,code:e.code??'INVALID_PLAN',message:e.message,...e.details}));
+      console.log(JSON.stringify(cliFailure(e,{command:'dev',id,dir})));
     }
   }
 }

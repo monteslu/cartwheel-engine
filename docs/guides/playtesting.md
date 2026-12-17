@@ -612,6 +612,36 @@ project, build and executable paths. Configure a native CMake tree with the
 same target first. Single-run `verify` accepts the same override. Native
 `replay` accepts it too and still requires the identical binary.
 
+## Failure recovery
+
+Read `protocol.response` from `cw capabilities`. This JSON Schema (draft
+2020-12) describes version 1 of the common response for each invocation
+and each line returned by `cw dev --stdio`. Allow extra command-specific
+fields. A parse error before a command is known has an empty `command`.
+The persistent driver keeps listening after a malformed request.
+
+On `ok: false`, use `category` for routing across platforms and `code`
+for the precise failure, including native filesystem and argument parser
+codes. The schema lists the categories. Use `message` for display.
+Read `next` only on failures.
+
+| Action | How to respond |
+| --- | --- |
+| `inspect` | Read the top-level property named by `field`, such as `diagnostics`, `repairs` or the first failing batch case in `first`. |
+| `choose-path` | The directory at `path` already exists. Pick a fresh destination and retain the original evidence. |
+| `run` | Pass `argv` as separate arguments to the same CLI, outside any persistent session. |
+
+For example, a failed jump recording can return the following `next` object.
+
+```json
+{"action":"run","argv":["diagnose","/game/out/jump/failed","--offline"]}
+```
+
+This reads the saved failure without launching the game. Check that the
+path belongs to the run you requested. Pass the argument array directly
+to a process API with shell expansion disabled. A `capabilities` suggestion
+asks the agent to check command availability and usage before retrying.
+
 ## Search after a gameplay edit
 
 On Linux, `cw explore --dev` builds the gameplay module

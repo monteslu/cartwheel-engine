@@ -18,6 +18,8 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.sdk.target, target);
+assert.equal(caps.protocol.version,1);
+assert.deepEqual(invoke(false,'test','--bogus').next.argv,['capabilities']);
 const modules=target==='linux-'+process.arch && process.platform==='linux';
 assert.equal(caps.retest.usage.includes('--dev'),modules);
 assert.equal(caps.explore.usage.includes('--dev'),modules);

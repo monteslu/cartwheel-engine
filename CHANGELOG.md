@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- `cw capabilities` exposes a JSON Schema for command responses.
+  [Failed commands](docs/guides/playtesting.md#failure-recovery) and
+  `dev --stdio` requests include a category and a machine-readable next
+  step, including offline diagnosis for recorded assertion failures.
+
 - Updated three.c to [v0.187.83](https://github.com/monteslu/three.c/releases/tag/v0.187.83)
   for asynchronous WebGPU timing. Model previews report support, measured
   view counts and the median of the available results.

@@ -239,6 +239,7 @@ try {
   assert.equal(run(true).totals.vertices,6);
   const budget = run(false,{missingNotices:0,triangles:1,packBytes:1});
   assert.equal(budget.code,'ASSET_BUDGET');
+  assert.deepEqual(budget.next,{action:'inspect',field:'repairs'});
   assert.equal(budget.violations.length,3);
   save('quad.LICENSE.md','Example notice');
   save('same.txt','Example notice');

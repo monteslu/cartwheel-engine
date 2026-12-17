@@ -28,7 +28,7 @@ export function createProject(path,template='empty_2d',app) {
   app??=basename(project).replace(/[^A-Za-z0-9_]/g,'_').replace(/^(?=\d)/,'_');
   check(/^[A-Za-z_][A-Za-z0-9_]*$/.test(app),'Use a C identifier for --app','USAGE');
   const src=join(root,'editor/templates',template);
-  check(!existsSync(project),'Choose a new directory','PROJECT_EXISTS');
+  check(!existsSync(project),'Choose a new directory','PROJECT_EXISTS',{project});
   check(!project.startsWith(join(root,'editor/templates')+sep),'Create projects outside the template directory','USAGE');
   mkdirSync(dirname(project),{recursive:true});
   mkdirSync(project);

@@ -41,6 +41,12 @@ function run(command,path,code,...args) {
   return result;
 }
 try {
+  for (const line of ['{','null']) {
+    driver.stdin.write(line+'\n');
+    const error=JSON.parse((await lines.next()).value);
+    assert.equal(error.category,'usage');
+    assert.deepEqual(error.next.argv,['capabilities']);
+  }
   const first=await request();
   assert.equal(first.mode,'module');
   assert.equal(first.compiler,tiny?'tcc':undefined);
@@ -179,6 +185,8 @@ endif()
   writeFileSync(cmake,unmodified);
   writeFileSync(source,original+'\n#error broken_edit\n');
   const bad=await request('BUILD_FAILED');
+  assert.equal(bad.category,'build');
+  assert.equal(bad.next.field,'diagnostics');
   assert(bad.diagnostics.some(d=>d.message.includes('broken_edit')));
   writeFileSync(source,original.replace('x = 64','x = 80'));
   const mismatch=await request('ASSERTION_FAILED');

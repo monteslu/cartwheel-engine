@@ -1,0 +1,63 @@
+// Shared stdout contract. Command payloads may add fields to this envelope.
+export const version=1;
+const categories=['usage','missing','conflict','build','gameplay','integrity','budget','unsupported','invalid','execution'];
+const string={type:'string'};
+export const protocol={
+  version,
+  response:{
+    $schema:'https://json-schema.org/draft/2020-12/schema',
+    type:'object',required:['version','command','ok'],
+    properties:{
+      version:{const:version},command:string,ok:{type:'boolean'},id:{type:['string','integer']}
+    },
+    if:{properties:{ok:{const:false}}},
+    then:{
+      required:['code','category','message','next'],
+      properties:{
+        code:string,category:{enum:categories},message:string,
+        next:{type:'object',required:['action'],oneOf:[
+          {properties:{action:{const:'inspect'},field:string},required:['field']},
+          {properties:{action:{const:'run'},argv:{type:'array',minItems:1,items:string}},required:['argv']},
+          {properties:{action:{const:'choose-path'},path:string},required:['path']}
+        ]}
+      }
+    }
+  }
+};
+
+function category(code) {
+  if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
+  if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
+  if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
+  if (code==='BUILD_FAILED') return 'build';
+  if (['ASSERTION_FAILED','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
+  if (['ARTIFACT_CHANGED','BINARY_CHANGED'].includes(code)) return 'integrity';
+  if (code.includes('BUDGET')||code==='BALANCE_REGRESSION') return 'budget';
+  if (code==='UNSUPPORTED') return 'unsupported';
+  if (code.startsWith('INVALID_')||code.endsWith('_INVALID')) return 'invalid';
+  return 'execution';
+}
+
+function suggestion(result,error) {
+  if (result.category==='usage'||result.category==='unsupported')
+    return {action:'run',argv:['capabilities']};
+  if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
+  if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
+    return {action:'choose-path',path:error.path};
+  if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])
+    return {action:'run',argv:['diagnose',result.dir,'--offline']};
+  if (result.category==='missing' && result.path) return {action:'inspect',field:'path'};
+  for (const field of ['first','repairs','diagnostics','violations','errors','failure','comparison','log']) {
+    const value=result[field];
+    if (Array.isArray(value)?value.length:value) return {action:'inspect',field};
+  }
+  return {action:'inspect',field:'message'};
+}
+
+export function failure(error,{command,dir,id}) {
+  const code=String(error.code??'INVALID_PLAN');
+  const result={dir,...error.details,version,command,id,ok:false,code,category:category(code),message:String(error.message)};
+  if (typeof error.path==='string') result.path=error.path;
+  result.next=suggestion(result,error);
+  return result;
+}

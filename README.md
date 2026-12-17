@@ -50,6 +50,9 @@ Run `"$SDK/cw" capabilities` from your game directory to discover commands and t
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
+Agents can validate replies against `protocol.response` and use the
+[failure recovery guide](docs/guides/playtesting.md#failure-recovery)
+to select a diagnostic command or inspect the relevant evidence.
 [Record and replay live edits](docs/guides/playtesting.md#record-and-replay-live-edits)
 in a Linux source checkout. Save gameplay modules and scene edits, then
 check the same commands and observations without rebuilding the game.
