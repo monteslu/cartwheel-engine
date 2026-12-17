@@ -972,10 +972,42 @@ If the search runs out of routes or budget, `GOAL_NOT_REACHED` can include
 a `partial` recording. Try the landing plan with `budget` set to 5 and
 the second stage extended to 50 frames. The search reaches 26 grounded
 frames by frame 139. Inspect `partial.next` for the remaining requirement
-and run `./cw replay out/landing/partial` to reproduce the progress. Only
-the completed stages and observed streak are asserted. The overall search
-still fails. A violation, no matching frames or only terminal routes may
-leave no partial recording.
+and run `./cw replay out/landing/partial` to reproduce the progress.
+The search still fails. A violation, no evidence of progress or only
+terminal routes may leave no partial recording.
+
+### Inspect a missed stage
+
+`partial.progress` describes the next stage at the saved frame. In the
+landing example both conditions hold, but the player needs another 24
+consecutive frames on the ground.
+
+```json
+{"matched":2,"unmet":[],"remainingFrames":24}
+```
+
+Each unmet condition includes its field, operator, actual value and
+expected value. For `equals`, `atLeast` and `atMost`, `gap` gives the
+absolute difference in the field's units. A failed `differs` test has no
+numeric gap. A stage starts counting on the frame after its predecessor
+completes, even if its conditions already hold on that frame.
+
+The search compares every frame from the start of gameplay, including
+frames between actions. It prefers more completed stages, then a longer
+unbroken streak. For equal progress it uses the smallest nonnegative
+stage distance (falling back to `navigation.distance` when the stage
+omits a field), then more matching conditions. For a single numeric
+condition it also compares the gap. The earliest frame wins a tie.
+`distanceField` and `distance` name the navigation measurement when
+configured. A negative value means that the path was unavailable.
+
+The replay checks completed stages and any streak. Without a streak it
+asserts the observed fields of the next stage. It also checks the
+navigation distance when available. A fresh run must reproduce the
+selected frame and its state. For a missed seed with a recording, use
+`next.argv` to inspect that seed's frame. A missed sequence also reports
+`firstFailure.progress`. These observations describe what happened on
+the best sampled route. They cannot prove the objective is impossible.
 
 ## Check a game economy
 

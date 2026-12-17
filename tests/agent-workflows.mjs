@@ -74,7 +74,17 @@ if (process.platform==='linux') {
   run(0,'tools/cw.mjs','replay',out+'/tour/replay');
   delete tour.goal.sequence[1].distance;
   const missed=search('tour-fixed',{...tour,rewards:{},navigation:{distance:'nav.post_distance'}},1,'--timeline');
-  assert.deepEqual(missed.partial.milestones,trip.success.milestones.slice(0,1));
+  const {progress,frame,milestones}=missed.partial;
+  assert.equal(milestones.length,1);
+  assert(milestones[0]<frame);
+  assert.equal(progress.distanceField,'nav.post_distance');
+  assert(progress.distance>=0 && progress.distance<Math.min(...missed.attempts.filter(a=>a.milestones).map(a=>a.distance)));
+  assert.equal(progress.matched,1);
+  const [west]=progress.unmet;
+  assert.deepEqual(west,{field:'nav.west_distance',op:'atMost',actual:west.actual,expected:50,gap:west.actual-50});
+  const saved=JSON.parse(readFileSync(out+'/tour-fixed/partial/plan.json'));
+  assert(saved.assertions.some(a=>a.frame===frame && a.field===progress.distanceField && a.equals===progress.distance));
+  run(0,'tools/cw.mjs','replay',out+'/tour-fixed/partial');
 }
 // Start swaps out the room and marks its path unavailable. Rank a real
 // path first, then still try the missing path when no other branch remains.
@@ -89,6 +99,10 @@ function layoutStudy(name,patch,code,...flags) {
   writeFileSync(file,JSON.stringify({...pickups,...patch}));
   const result=JSON.parse(run(code?1:0,'tools/cw.mjs','explore',file,'--out',out+'/'+name,...flags).stdout);
   assert.equal(result.code,code);
+  if (result.firstFailure?.status==='missed' && result.firstFailure.recording && code==='SEED_SEARCH_FAILED') {
+    assert.equal(result.next.argv[0],'inspect');
+    assert.equal(JSON.parse(run(0,'tools/cw.mjs',...result.next.argv).stdout).frame,result.firstFailure.frame);
+  }
   if (result.report) return JSON.parse(readFileSync(result.report));
 }
 const layouts=layoutStudy('layouts',{},undefined,'--jobs','2');
@@ -138,6 +152,12 @@ const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_S
 assert.deepEqual(mixedLayouts.results.map(r=>r.status),['missed','reached','missed']);
 assert.equal(mixedLayouts.firstFailure.seed,5);
 assert.equal(mixedLayouts.firstFailure.recording,'nearest');
+const missedSequence=layoutStudy('missed-sequence',{seeds:[5,4],budget:2,goal:{
+  sequence:[{all:[{field:'score',atLeast:30}]}]}},'SEED_SEARCH_FAILED','--jobs','2');
+assert.equal(missedSequence.firstFailure.recording,'partial');
+assert.equal(missedSequence.firstFailure.progress.distanceField,'nearest_coin_sq');
+assert.equal(missedSequence.firstFailure.progress.unmet[0].field,'score');
+assert.equal(missedSequence.firstFailure.progress.unmet[0].expected,30);
 const unsafe=layoutStudy('unsafe-layouts',{seeds:[2,3],budget:1,limits:[{field:'cw.tick',max:3}]},
   'SEED_SEARCH_FAILED','--jobs','2');
 assert.equal(unsafe.violation,2);
@@ -192,6 +212,17 @@ for (const goal of [{sequence:[]},{sequence:[{}]},{sequence:[{all:[]}]},
   {sequence:[{...stage,frames:0}]},{sequence:[{...stage,frame:2}]},
   {sequence:[stage],...high},{...high,equals:1},{field:'x',atMost:'3'}])
   assert.throws(()=>searchGoal(goal,1));
+const seek=searchGoal({sequence:[{distance:'path',all:[{field:'key',equals:1}]}]},2);
+const journey={};
+for (const [i,path] of [0,-1,8,2,7,2,-1].entries()) seek.observe(journey,{frame:i+1,state:{path,key:0}});
+assert.equal(journey.partial.row.frame,4);
+assert.deepEqual(seek.describe(journey.partial),{matched:0,unmet:[{field:'key',op:'equals',actual:0,expected:1,gap:1}],
+  remainingFrames:1,distanceField:'path',distance:2});
+const threshold=searchGoal({sequence:[{all:[{field:'speed',atLeast:12}]}]},1);
+const coast={};
+for (const [i,speed] of [5,10.25,9,10.25].entries()) threshold.observe(coast,{frame:i+1,state:{speed}});
+assert.equal(coast.partial.row.frame,2);
+assert.equal(threshold.describe(coast.partial).unmet[0].gap,1.75);
 const objective=searchGoal({sequence:[stage,{all:[high]}]},2);
 const before={};
 const step=(r,frame,x=1,ready=1)=>objective.observe(r,{frame,state:{x,ready}});
@@ -255,7 +286,7 @@ const airborne={...landing.goal.sequence[0],frames:50};
 const partialPlan={...landing,budget:5,goal:{sequence:[airborne]}};
 const partial=search('airborne',partialPlan,1);
 assert(!partial.success);
-assert.deepEqual(partial.partial,{recording:'partial',frame:113,milestones:[],streak:24,next:airborne});
+assert.deepEqual(partial.partial,{recording:'partial',frame:113,milestones:[],streak:24,next:airborne,progress:{matched:2,unmet:[],remainingFrames:26}});
 assert.equal(partial.attempts.at(-1).streak,0);
 run(0,'tools/cw.mjs','replay',out+'/airborne/partial');
 if (process.platform==='linux') {
@@ -272,7 +303,7 @@ if (process.platform==='linux') {
   assert(recorded.comparison.match);
   const long={...landing.goal.sequence[1],frames:50};
   const incomplete=search('short-landing',{...partialPlan,goal:{sequence:[landing.goal.sequence[0],long]}},1,'--timeline');
-  assert.deepEqual(incomplete.partial,{recording:'partial',frame:139,milestones:[90],streak:26,next:long});
+  assert.deepEqual(incomplete.partial,{recording:'partial',frame:139,milestones:[90],streak:26,next:long,progress:{matched:2,unmet:[],remainingFrames:24}});
   const plan=JSON.parse(readFileSync(out+'/short-landing/partial/plan.json'));
   assert.deepEqual(plan.assertions.map(a=>[a.frame,a.through]),[[90,90],[90,90],[114,139],[114,139]]);
 }

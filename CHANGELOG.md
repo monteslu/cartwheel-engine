@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Missed stages](docs/guides/playtesting.md#inspect-a-missed-stage)
+  in `cw explore` now report unmet conditions, numeric gaps and remaining
+  frames. Replays capture the closest observed approach between actions
+  and check the measured distance. A missed seed with a recording
+  supplies an inspection command.
+
 ## v0.192.0 (2026-12-17)
 
 - Core WebGPU uses BC7 for eligible KTX2 textures with

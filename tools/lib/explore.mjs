@@ -49,7 +49,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   if (navigation!==undefined && (typeof navigation?.distance!=='string' ||
       Object.keys(navigation).length!==1))
     throw Error('Expected navigation with a distance field');
-  const objective=searchGoal(goal,start);
+  const objective=searchGoal(goal,start,navigation);
   const recovery=recoveryOptions(plan);
   const maxFrames=start-1+(depth+(recovery?.depth??0))*Math.max(...actions.map(a=>a.frames));
   if (!Number.isSafeInteger(maxFrames) || maxFrames>=2147483647) throw Error('Search exceeds the replay frame range');
@@ -100,10 +100,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
           const r=await runSearch({...single,seed},{...target,seed},dir,context);
           const status=r.failure?'violation':r.recovery?.required && (r.recovery.exhausted || r.recovery.incomplete)
             ?'recoveryFailed':r.success?'reached':'missed';
+          const point=r.failure??r.success??r.partial??r.nearest;
           results[index]={seed,status,layout,report:r.report,attempts:r.attempts,
             runs:r.runs+(generation?2:0),ticks:r.ticks+2*(generation?.frame??0),
-            frame:r.failure?.frame??r.success?.frame,recording:r.failure?.recording??r.success?.recording??
-              r.partial?.recording??r.nearest?.recording};
+            frame:point?.frame,recording:point?.recording,progress:r.partial?.progress};
         } catch(e) { error??=e; }
       }
     }
@@ -352,12 +352,19 @@ async function runSearch(plan,target,out,context) {
       nearest={recording:'nearest',field:goal.field,frame,value,target:threshold,distance};
     }
     if (!solution && !bug && closest) {
-      const {row,milestones,streak,route}=closest;
+      const {route,...point}=closest;
+      const {row,milestones,streak}=point;
+      const progress=objective.describe(point);
       const input=script(route).input.filter(e=>e.frame<=row.frame);
       const assertions=objective.assertions(row,milestones);
       const next=goal.sequence[milestones.length];
       if (streak) for (const c of next.all)
         assertions.push({...c,frame:row.frame-streak+1,through:row.frame});
+      // Pin the observed values, including a distance reached between
+      // action boundaries. Never assert the requested goal on a miss.
+      const observed=new Set(streak?[]:next.all.map(c=>c.field));
+      if (progress.distanceField) observed.add(progress.distanceField);
+      for (const field of observed) assertions.push({field,equals:row.state[field],frame:row.frame});
       const dir=path('partial');
       mkdirSync(dir);
       const confirmed=await capture(parsePlan({...target,frames:row.frame,input,assertions},out),dir);
@@ -365,9 +372,9 @@ async function runSearch(plan,target,out,context) {
       ticks+=row.frame;
       const replay={};
       for await (const frame of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,frame);
-      if (confirmed.failure || replay.hit || !isDeepStrictEqual(replay.partial,{row,milestones,streak}))
+      if (confirmed.failure || replay.hit || !isDeepStrictEqual(replay.partial,point))
         throw Error('Replay diverged for partial goal');
-      partial={recording:'partial',frame:row.frame,milestones,streak,next};
+      partial={recording:'partial',frame:row.frame,milestones,streak,next,progress};
     }
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};

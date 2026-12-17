@@ -59,7 +59,12 @@ function suggestion(result,error) {
     return {action:'run',argv:['inspect',result.run,String(result.first.frame)]};
   if (result.command==='explore' && result.dir) {
     if (result.code==='GENERATION_FAILED') return {action:'inspect',field:'generation'};
-    if (result.code==='SEED_SEARCH_FAILED') return {action:'inspect',field:'firstFailure'};
+    if (result.code==='SEED_SEARCH_FAILED') {
+      const point=result.firstFailure;
+      if (point?.status==='missed' && point.recording && point.frame)
+        return {action:'run',argv:['inspect',join(result.dir,'seed-'+point.seed,point.recording),String(point.frame)]};
+      return {action:'inspect',field:'firstFailure'};
+    }
     if (result.code.startsWith('RECOVERY_')) return {action:'inspect',field:'recovery'};
     const point=result.failure??result.partial??result.nearest;
     if (point?.recording && point.frame)
