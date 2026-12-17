@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Merge duplicate glTF materials](docs/guides/resources.md#merge-duplicate-materials)
+  while preserving independent animation targets and material variants.
+  Use the `materials` limit in `./cw assets` to catch regressions.
+
 - [Fit static glTF models to scene units](docs/guides/resources.md#fit-a-static-model-to-scene-units)
   with optional height and ground alignment. The same transform applies to
   baked collision meshes.

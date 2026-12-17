@@ -11,7 +11,7 @@ import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs'
 import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
+const keys = ['packBytes','assetBytes','triangles','vertices','materials','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
 
 async function geometry(bytes, path, errors, audit, select) {
   check(bytes.length >= 20 && bytes.toString('ascii',0,4)==='glTF' && bytes.readUInt32LE(4)===2 &&
@@ -107,7 +107,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const audit=textureAudit();
   let bake;
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -120,7 +120,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
         bake=()=>bakeCollision(g,measure,path,lod,dir);
       } : undefined);
-      for (const key of ['vertices','triangles','missingLods',...meshLimits]) totals[key] += item.geometry[key];
+      for (const key of ['vertices','triangles','materials','missingLods',...meshLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;

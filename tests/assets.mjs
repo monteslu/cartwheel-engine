@@ -77,6 +77,45 @@ try {
   fixture();
   save('roots.txt','quad.gltf\n');
   const original = run(true);
+  {
+    const g=structuredClone(model);
+    const a={name:'glass',pbrMetallicRoughness:{roughnessFactor:0.2,metallicFactor:0}};
+    const b={pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:0.2},name:'glass'};
+    g.materials=[a,b,{...a,name:'window'},b,{...a,extras:{paint:1}},a];
+    const primitive=g.meshes[0].primitives[0];
+    primitive.material=5;
+    const mappings=[1,2,3,4].map((material,index)=>({material,variants:[index]}));
+    primitive.extensions={KHR_materials_variants:{mappings}};
+    g.extensionsUsed=['KHR_materials_variants','KHR_animation_pointer'];
+    g.extensions={KHR_materials_variants:{variants:mappings.map((_,i)=>({name:'v'+i}))}};
+    const pointer='/pbrMetallicRoughness/roughnessFactor';
+    const target={path:'pointer',extensions:{KHR_animation_pointer:{pointer:'/materials/3'+pointer}}};
+    const time=g.accessors.length;
+    for(const offset of [0,4]) g.accessors.push({bufferView:0,byteOffset:offset,count:1,
+      componentType:5126,type:'SCALAR',min:[0],max:[0]});
+    g.animations=[{samplers:[{input:time,output:time+1}],channels:[{sampler:0,target}]}];
+    save('quad.gltf',JSON.stringify(g));
+    assert.equal(run(false,{materials:4}).totals.materials,6);
+    save('roots.txt','set mesh.merge_materials true\nquad.gltf\n');
+    const merged=run(true,{materials:4});
+    assert.equal(merged.totals.materials,4);
+    const packed=readFileSync(join(merged.dir,'assets/quad.gltf'));
+    const doc=JSON.parse(packed.toString('utf8',20,20+packed.readUInt32LE(12)));
+    assert.deepEqual(doc.materials,[a,g.materials[2],b,g.materials[4]]);
+    const p=doc.meshes[0].primitives[0];
+    assert.equal(p.material,0);
+    assert.deepEqual(p.extensions.KHR_materials_variants.mappings.map(m=>m.material),[0,1,2,3]);
+    assert.equal(doc.animations[0].channels[0].target.extensions.KHR_animation_pointer.pointer,'/materials/2'+pointer);
+    mappings[1].material=60;
+    save('quad.gltf',JSON.stringify(g));
+    run(false);
+    mappings[1].material=2;
+    target.extensions.KHR_animation_pointer.pointer='/materials/99'+pointer;
+    save('quad.gltf',JSON.stringify(g));
+    run(false);
+    fixture();
+    console.log('ok   material budgets, names, metadata, variants and independent animated materials');
+  }
   assert.equal(original.totals.vertices,6);
   save('roots.txt','set mesh.deduplicate true\nquad.gltf\n');
   const welded = run(true);

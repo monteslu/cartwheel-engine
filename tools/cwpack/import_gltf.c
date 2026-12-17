@@ -790,7 +790,8 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
   if (asset) {
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
-  if (!fit_scene(&d, set, name)) {
+  if (!fit_scene(&d, set, name) ||
+      (cwp_settings_bool(set, "mesh.merge_materials", false) && !cwp_merge_materials(d.root, name, &st->merged_materials))) {
     cw_gltf_doc_free(&d);
     return NULL;
   }

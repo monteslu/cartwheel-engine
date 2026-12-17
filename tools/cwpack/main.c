@@ -499,9 +499,9 @@ static bool process(const char *res, const char *src, const char *referrer, str_
         else {
           cache_put(key, imp, e->data, e->len);
           char note[256];
-          snprintf(note, sizeof note, "%d/%d prims optimized, verts %d->%d, %d LODs (%d tris -> %d), %d compressed views, %d KTX2, %d retargeted clips",
+          snprintf(note, sizeof note, "%d/%d prims optimized, verts %d->%d, %d LODs (%d tris -> %d), %d compressed views, %d KTX2, %d retargeted clips, %d merged materials",
                    st.prims_optimized, st.prims, st.vertices_in, st.vertices_out, st.lods, st.triangles, st.lod_triangles,
-                   st.compressed_views, st.images_ktx2, st.retargeted_clips);
+                   st.compressed_views, st.images_ktx2, st.retargeted_clips, st.merged_materials);
           e->note = cw_strdup(note, CW_MEM_GENERAL);
         }
       }

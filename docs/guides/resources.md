@@ -125,6 +125,7 @@ Every limit is an optional nonnegative integer maximum.
 | `textureTransferConflicts` | Images with conflicting color and data roles or an incompatible KTX2 transfer function |
 | `assetBytes` | Sum of unpacked files including the resource index |
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
+| `materials` | Material definitions across all packed glTF models |
 | `triangles` | Base geometry across packed models, before scene instancing |
 | `vertices` | Elements of distinct position accessors within each model |
 | `degenerateTriangles` | Base triangles with zero geometric area |
@@ -231,6 +232,24 @@ requires `mesh.optimize`, explicit normals and at most 16 vertex streams.
 It compares every attribute and morph delta byte for byte, keeping seams
 and different skin weights separate. Leave it disabled when vertex identity
 or disconnected topology matters.
+
+### Merge duplicate materials
+
+Put `mesh.merge_materials = true` in a model's `.cwimport` sidecar to
+share identical materials within that file. Compare `totals.materials`
+before and after packing. A limit such as `{"materials":24}` checks the
+packed count. Fewer definitions can reduce material allocations. The
+primitive count and draw count may stay the same.
+
+The first definition wins. Object key order can differ, but names, metadata,
+numeric spelling, texture indices and array order must match. Materials
+targeted by `KHR_animation_pointer` stay independent. The importer updates
+animation pointers, primitive material indices and `KHR_materials_variants`
+mappings. It rejects material-level `MSFT_lod`.
+
+Leave this off if your game relies on original numeric indices, modifies
+identical materials independently at runtime or stores material references
+in custom extensions or metadata.
 
 ### Fit a static model to scene units
 

@@ -56,8 +56,10 @@ void cwp_set_reporter(void (*fn)(const char *msg, void *user), void *user);
 typedef void *(*cwp_read_fn)(void *ctx, const char *uri, size_t *len);
 typedef struct cwp_gltf_stats {
   int prims, prims_optimized, lods, vertices_in, vertices_out, triangles, lod_triangles, compressed_views, images_ktx2;
-  int retargeted_clips;
+  int retargeted_clips, merged_materials;
 } cwp_gltf_stats;
+struct cwj;
+bool cwp_merge_materials(struct cwj *root, const char *name, int *merged);
 uint8_t *cwp_import_gltf(const char *name, const uint8_t *src, size_t len, cwp_read_fn read, void *ctx,
                          const cwp_settings *set, size_t *out_len, cwp_gltf_stats *st);
 /* The same, with clips of another model baked onto this one's skeleton (import_retarget.c: the
