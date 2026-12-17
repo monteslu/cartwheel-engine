@@ -16,9 +16,9 @@ export function inside(root, path) {
 
 // Acceptance requires every positive and negative control, even if a
 // submitted summary claims success. Never launch games while scoring.
-export function passingReport(report) {
+export function passingReport(report,engines=['godot','cartwheel']) {
   const {task,results:r,errors}=report;
-  if(report.version!==1 || !['godot','cartwheel'].includes(report.engine) || report.ok!==true || !Array.isArray(r) || !r.length ||
+  if(report.version!==1 || !engines.includes(report.engine) || report.ok!==true || !Array.isArray(r) || !r.length ||
      r.some(row=>!row || typeof row.name!=='string' || typeof row.sha256!=='string' || !/^[a-f0-9]{64}$/.test(row.sha256)) ||
      (task!=='repair' && (!Array.isArray(errors) || errors.length))) return false;
   const names=expected=>isDeepStrictEqual(r.map(row=>row.name),expected);
@@ -58,9 +58,9 @@ export function passingReport(report) {
 
 // Only derive filenames after validating the complete, ordered control list.
 // The filenames in a submitted report never choose arbitrary files to read.
-export function observationNames(report) {
+export function observationNames(report,engines) {
   if (!report.ok || !['jump','race'].includes(report.task)) return [];
-  if (!passingReport(report)) throw Error('Incompatible grader report');
+  if (!passingReport(report,engines)) throw Error('Incompatible grader report');
   const files=[];
   for (const {name} of report.results) {
     files.push(name+'.json',name+'.trace.json');
@@ -108,14 +108,16 @@ export async function evidenceFile(dir,name,json=true) {
 
 // The single-report check is useful before a session has usage records.
 // A sealed suite also pins each input, trace, image and checker output.
-export async function auditReport(dir,report,hashes) {
-  if (!passingReport(report)) throw Error('Incompatible grader report in '+dir);
+export async function auditReport(dir,report,hashes,{engine,record}={}) {
+  const engines=engine===undefined?undefined:[engine];
+  if (!passingReport(report,engines)) throw Error('Incompatible grader report in '+dir);
   const observations=new Map();
   const traces=new Map(report.results.map(r=>[r.name+'.trace.json',r.sha256]));
-  for (const name of observationNames(report)) {
+  for (const name of observationNames(report,engines)) {
     const {digest,value}=await evidenceFile(dir,name,name.endsWith('.json'));
     if (hashes && hashes[name]!==digest) throw Error('Evidence checksum mismatch '+name+' in '+dir);
     if (traces.has(name) && traces.get(name)!==digest) throw Error('Trace checksum mismatch '+name+' in '+dir);
+    record?.(name,digest);
     observations.set(name,value);
   }
   if (observations.size) auditControls(report,observations);

@@ -1,9 +1,10 @@
 // Prepare or audit a reviewer-graded benchmark. Never execute submissions.
 import {createHash,randomInt} from 'node:crypto';
-import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {auditReport,evidenceFile,inside} from './lib/agent-evidence.mjs';
+import {compareEngines,orderFor} from './lib/agent-comparison.mjs';
 import {gradeOptimization} from './lib/agent-optimize.mjs';
 import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
@@ -16,6 +17,7 @@ const read=file=>JSON.parse(readFileSync(file));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const tasks=[...read(new URL('../tests/agent-tasks.json',import.meta.url)).filter(t=>['jump','race'].includes(t.task)),
   ...read(new URL('../tests/agent-extended.json',import.meta.url))];
+const version=2;
 const weights={completion:25,time:15,tokens:15,visual:15,verification:10,runtime:10,interventions:5,deployment:5};
 const visual=['Legible targets and text','Material and lighting quality','Stable motion without distracting repeats or flicker'];
 const verification=['Agent supplied a repeatable success check','Agent demonstrated a failing control'];
@@ -27,27 +29,29 @@ function schedule(config) {
   check(['model','machine','tools','cache','grading','fixtures'].every(k=>label(config[k])) &&
     [limitMs,tokenLimit,toolLimit].every(positive) && Number.isFinite(frameBudgetMs) && frameBudgetMs>0,
     'Missing protocol, fixture revision or budgets');
-  check(Array.isArray(engines) && engines.length===2 && engines.every(e=>label(e?.name) && label(e.revision)) &&
-    engines[0].name!==engines[1].name,'Specify two distinct engines and revisions');
+  check(Array.isArray(engines) && engines.length>=2 && engines.length<=7 &&
+    engines.every(e=>label(e?.name) && label(e.revision)) &&
+    new Set(engines.map(e=>e.name.trim().toLowerCase())).size===engines.length,
+    'Specify two to seven distinct engines and their revisions');
   check(Array.isArray(config.dungeonSeeds) && config.dungeonSeeds.length===3 &&
     config.dungeonSeeds.every(validSeeds) && new Set(config.dungeonSeeds.flat()).size===9,
     'Expected three sets of three distinct dungeon seeds');
-  const protocol=digest(JSON.stringify({config,tasks,weights,visual,verification}));
+  const protocol=digest(JSON.stringify({version,config,tasks,weights,visual,verification}));
   const attempts=[];
   for(const task of tasks) for(let trial=1;trial<=3;trial++) {
-    const order=attempts.length%4?[1,0]:[0,1];
+    const order=orderFor(engines.length,attempts.length/engines.length);
     for(const side of order) {
-      const id=String(attempts.length+1).padStart(2,'0')+'-'+task.task+'-'+trial;
+      const id=String(attempts.length+1).padStart(String(tasks.length*3*engines.length).length,'0')+'-'+task.task+'-'+trial;
       const expected={id,protocol,engine:engines[side].name,revision:engines[side].revision,task:task.task,trial,promptHash:digest(task.prompt)};
       attempts.push({expected,side,prompt:task.prompt,checks:task.checks});
     }
   }
-  return {version:1,config,weights,visual,verification,protocol,attempts};
+  return {version,config,weights,visual,verification,protocol,attempts};
 }
 
-async function score(root,plan) {
+async function score(root,plan,progress) {
   const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
-  const sessions=new Set(),attempts=[];
+  const sessions=new Set(),attempts=[],pending=[];
   const sides=engines.map(({name,revision})=>({name,revision,accepted:0,elapsedMs:0,tokens:0,interventions:0,
     points:Object.fromEntries(Object.keys(weights).map(k=>[k,0]))}));
   for(const {expected,side,checks} of plan.attempts) {
@@ -60,13 +64,21 @@ async function score(root,plan) {
     }
     await load('prompt.txt');
     check(hashes['prompt.txt']===expected.promptHash,'Prompt changed in '+dir);
-    const usage=await load('usage.json'),grade=await load('grade.json');
+    const waiting=progress && !existsSync(join(dir,'grade.json'));
+    if(waiting) {
+      const usageRecorded=existsSync(join(dir,'usage.json'));
+      pending.push({id:expected.id,engine:expected.engine,task:expected.task,trial:expected.trial,usageRecorded});
+      if(!usageRecorded) continue;
+    }
+    const usage=await load('usage.json');
     const {session,inputTokens,outputTokens,elapsedMs,tools,interventions}=usage;
     const tokens=inputTokens+outputTokens;
     check(isDeepStrictEqual(usage.expected,expected) && label(session) && !sessions.has(session) &&
       [tools,interventions,inputTokens,outputTokens].every(v=>Number.isSafeInteger(v) && v>=0) &&
       Number.isSafeInteger(tokens) && positive(elapsedMs),'Invalid usage or reused session in '+dir);
     sessions.add(session);
+    if(waiting) continue;
+    const grade=await load('grade.json');
     check(Array.isArray(grade.checks) && grade.checks.length===checks.length &&
       grade.checks.every(c=>typeof c==='boolean'),'Invalid rubric in '+dir);
     const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
@@ -79,6 +91,13 @@ async function score(root,plan) {
         check(Array.isArray(grade[key]) && grade[key].length===list.length && grade[key].every(v=>typeof v==='boolean'),
           'Invalid '+key+' ratings in '+dir);
       check(typeof grade.deployed==='boolean','Missing deployment result in '+dir);
+      if(expected.task==='jump' || expected.task==='race') {
+        const task=expected.task,report=await load(task+'/report.json');
+        check(report?.task===task,'Wrong control report in '+dir);
+        await auditReport(inside(dir,task),report,undefined,{
+          engine:expected.engine,record:(name,hash)=>{hashes[task+'/'+name]=hash;}
+        });
+      }
       if(expected.task==='replay') {
         const observations={};
         for(const name of ['starter',...Object.keys(routes)]) for(const suffix of ['','-repeat']) {
@@ -164,17 +183,19 @@ async function score(root,plan) {
     for(const key of Object.keys(weights)) s.points[key]+=points[key];
     attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,points,hashes});
   }
+  if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
+    audited:attempts.length,remaining:pending.length,next:pending[0]??null,pending};
   for(const s of sides) {
-    s.attempts=attempts.length/2;
+    s.attempts=attempts.length/engines.length;
     for(const k of Object.keys(s.points)) s.points[k]/=s.attempts;
     s.score=Object.values(s.points).reduce((sum,n)=>sum+n,0);
   }
-  return {version:1,protocol:plan.protocol,config:plan.config,weights,sides,attempts};
+  return {version,protocol:plan.protocol,config:plan.config,weights,sides,comparisons:compareEngines(engines,attempts),attempts};
 }
 
 const [action,path,config,...extra]=process.argv.slice(2);
-check(['init','score'].includes(action) && path && !extra.length && (action==='init')===!!config,
-  'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | score DIR');
+check(['init','progress','score'].includes(action) && path && !extra.length && (action!=='init'||config),
+  'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST]');
 if(action==='init') {
   const settings=read(config);
   if (settings.dungeonSeeds===undefined) {
@@ -193,6 +214,8 @@ if(action==='init') {
   console.log(JSON.stringify({protocol:plan.protocol,attempts:plan.attempts.length}));
 } else {
   const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
+  check(plan.version===version,'Use the original scorer revision for this schedule version');
+  check(!config || config===plan.protocol,'Protocol digest changed');
   check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
-  console.log(JSON.stringify(await score(root,plan)));
+  console.log(JSON.stringify(await score(root,plan,action==='progress')));
 }

@@ -1,0 +1,133 @@
+// Synthetic usage and decisions test arithmetic only. No engine is executed.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync,copyFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {controlFixture} from './agent-control-fixture.mjs';
+import {orderFor} from '../tools/lib/agent-comparison.mjs';
+import {writePng} from '../tools/lib/png.mjs';
+
+for(let n=2;n<=7;n++) {
+  const grid=()=>Array.from({length:n},()=>Array(n).fill(0));
+  const positions=grid(),pairs=grid(),neighbors=grid();
+  for(let block=0;block<36;block++) {
+    const row=orderFor(n,block);
+    assert.deepEqual([...row].sort(),Array.from({length:n},(_,i)=>i));
+    for(const [i,side] of row.entries()) {
+      positions[side][i]++;
+      for(const other of row.slice(i+1)) pairs[side][other]++;
+      if(i>0) neighbors[row[i-1]][side]++;
+    }
+  }
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++) {
+    assert(Math.max(...positions[i])-Math.min(...positions[i])<=2);
+    if(i===j) continue;
+    assert.equal(pairs[i][j],18);
+    assert(Math.abs(neighbors[i][j]-36/n)<1);
+  }
+}
+
+const tmp=mkdtempSync(join(tmpdir(),'cw-many-'));
+const dir=join(tmp,'study'),protocol=join(tmp,'protocol.json');
+const write=(file,value)=>writeFileSync(file,JSON.stringify(value));
+const run=(...args)=>spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],{
+  encoding:'utf8',maxBuffer:8<<20,timeout:30000,killSignal:'SIGKILL'});
+try {
+  const engines=Array.from({length:7},(_,i)=>({name:'fixture'+i,revision:String(i)}));
+  const base={machine:'lab',model:'example',tools:'fixed',cache:'warm',grading:'test',fixtures:'fixture',
+    limitMs:1000,tokenLimit:500,toolLimit:5,frameBudgetMs:16};
+  for(const invalid of [engines.slice(0,1),[...engines,{name:'extra',revision:'8'}],
+    [...engines.slice(0,6),{name:' FIXTURE2 ',revision:'other'}]]) {
+    write(protocol,{...base,engines:invalid});
+    assert.match(run('init',dir,protocol).stderr,/distinct engines/);
+  }
+  write(protocol,{...base,engines});
+  const res=run('init',dir,protocol);
+  assert.equal(res.status,0,res.stderr);
+  const {attempts,protocol:digest}=JSON.parse(readFileSync(join(dir,'schedule.json')));
+  assert.equal(attempts.length,252);
+  const progress=()=>{
+    const result=run('progress',dir,digest);
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.match(run('score',dir,'wrong').stderr,/Protocol digest changed/);
+  const initial=progress();
+  assert.equal(initial.remaining,252);
+  assert.equal(initial.next.id,attempts[0].expected.id);
+  assert.equal(initial.next.usageRecorded,false);
+  assert(!('sides' in initial));
+  assert.notEqual(run('score',dir).status,0);
+  const png=join(tmp,'test.png');
+  writePng(png,1920,1080,new Uint8Array(1920*1080*4));
+  for(let i=0;i<attempts.length;i+=7) {
+    const group=attempts.slice(i,i+7);
+    assert.equal(new Set(group.map(a=>a.expected.engine)).size,7);
+    assert.equal(new Set(group.map(a=>a.expected.promptHash)).size,1);
+    assert.equal(new Set(group.map(a=>a.expected.trial)).size,1);
+    for(const {expected,side,checks} of group) {
+      const path=join(dir,expected.id),trial=expected.trial;
+      assert.equal(expected.engine,engines[side].name);
+      // Engines 0 and 1 pass three trials. Engine 6
+      // matches 0 twice with unequal ratios. Two isolated trials test the shared jump and race controls.
+      const control=trial===1 && (expected.task==='jump'&&side===3 || expected.task==='race'&&side===4);
+      const accepted=control || expected.task==='swim' && (side===0||side===1||side===6&&trial>1);
+      if(control) {
+        const target=join(path,expected.task);
+        mkdirSync(target);
+        write(join(target,'report.json'),controlFixture(target,expected.task,expected.engine));
+      }
+      write(join(path,'usage.json'),{expected,session:expected.id,inputTokens:50,outputTokens:side===6?150:50,
+        elapsedMs:side===6?100:100*trial,tools:1,interventions:0});
+      if(i===7 && expected.id===group[0].expected.id) {
+        const partial=progress();
+        assert.equal(partial.audited,7);
+        assert.equal(partial.next.id,expected.id);
+        assert.equal(partial.next.usageRecorded,true);
+      }
+      const grade={checks:checks.map(()=>accepted)};
+      if(accepted) {
+        Object.assign(grade,{visual:[true,true,true],verification:[true,true],deployed:false});
+        for(const f of ['build','review.log','verification.log']) writeFileSync(join(path,f),'example');
+        for(const f of ['start','middle','end']) copyFileSync(png,join(path,f+'.png'));
+        write(join(path,'frames.json'),Array(300).fill(side===6?12:6));
+      } else {
+        grade.reason='fixture failure';
+        writeFileSync(join(path,'failure.log'),grade.reason);
+      }
+      write(join(path,'grade.json'),grade);
+    }
+  }
+  assert.equal(progress().next,null);
+  const result=run('score',dir,digest);
+  assert.equal(result.status,0,result.stderr);
+  const report=JSON.parse(result.stdout);
+  assert.equal(report.comparisons.length,21);
+  assert.deepEqual(report.sides.map(s=>s.attempts),Array(7).fill(36));
+  assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,0,1,1,0,2]);
+  assert.equal(report.sides[6].tokens,7200);
+  assert.equal(report.sides[6].score,2*(25+13.5+9+15+10+10+5)/36);
+  assert.deepEqual(report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),{
+    left:'fixture0',right:'fixture6',both:2,leftOnly:1,rightOnly:0,neither:33,
+    medianLeftOverRight:{elapsedMs:2.5,tokens:.5,p95Ms:.5}});
+  const disjoint=report.comparisons.find(p=>p.left==='fixture5'&&p.right==='fixture6');
+  assert.equal(disjoint.rightOnly,2);
+  assert.equal(disjoint.medianLeftOverRight.elapsedMs,null);
+  for(const [task,name] of [['jump','route.trace.json'],['race','hold-7.trace.json']]) {
+    const attempt=report.attempts.find(a=>a.task===task&&a.accepted);
+    assert.equal(attempt.hashes[task+'/'+name].length,64);
+    const target=join(dir,attempt.id,task);
+    const file=join(target,name),original=readFileSync(file);
+    write(file,[]);
+    assert.match(run('progress',dir).stderr,/Trace checksum mismatch/);
+    writeFileSync(file,original);
+    const summary=join(target,'report.json'),data=JSON.parse(readFileSync(summary));
+    write(summary,{...data,engine:'fixture5'});
+    assert.match(run('score',dir).stderr,/Incompatible grader report/);
+    write(summary,data);
+  }
+  rmSync(join(dir,attempts[0].expected.id,'failure.log'));
+  assert.match(run('progress',dir).stderr,/failure.log/);
+  console.log('ok   balanced schedules for 2–7 engines and all 21 paired reports');
+} finally {rmSync(tmp,{recursive:true,force:true});}

@@ -1,0 +1,48 @@
+// Reverse each permutation once. Every pair then runs in both orders,
+// even when 36 trials cannot divide evenly across all starting positions.
+export function orderFor(count,block) {
+  if(count===2) return block%2?[1,0]:[0,1]; // preserve existing schedule IDs
+  const task=Math.floor(block/3),trial=block%3;
+  const shift=(Math.floor(task/2)*3+trial)%count;
+  const order=Array.from({length:count},(_,slot)=>{
+    // Williams design. Alternate forward and backward from the start.
+    const index=slot%2?(slot+1)/2:count-slot/2;
+    return (index+shift)%count;
+  });
+  return task%2?order.reverse():order;
+}
+
+function median(values) {
+  if(!values.length) return null;
+  values.sort((a,b)=>a-b);
+  const i=Math.floor(values.length/2);
+  return values.length%2?values[i]:(values[i-1]+values[i])/2;
+}
+
+// Each trial is one paired observation. Never pair a best run with an
+// unrelated trial, and never treat a fast rejection as a speedup.
+export function compareEngines(engines,attempts) {
+  const byEngine=engines.map(({name})=>new Map(attempts
+    .filter(a=>a.engine===name).map(a=>[a.task+'/'+a.trial,a])));
+  const comparisons=[];
+  for(let i=0;i<engines.length;i++) for(let j=i+1;j<engines.length;j++) {
+    const left=byEngine[i],right=byEngine[j];
+    const elapsed=[],tokens=[],frame=[];
+    let leftOnly=0,rightOnly=0,neither=0;
+    for(const [id,a] of left) {
+      const b=right.get(id);
+      if(!b || b.promptHash!==a.promptHash) throw Error('Unmatched observation '+id);
+      if(a.accepted && b.accepted) {
+        elapsed.push(a.elapsedMs/b.elapsedMs);
+        tokens.push((a.inputTokens+a.outputTokens)/(b.inputTokens+b.outputTokens));
+        frame.push(a.p95Ms/b.p95Ms);
+      } else if(a.accepted) leftOnly++;
+      else if(b.accepted) rightOnly++;
+      else neither++;
+    }
+    comparisons.push({left:engines[i].name,right:engines[j].name,
+      both:elapsed.length,leftOnly,rightOnly,neither,
+      medianLeftOverRight:{elapsedMs:median(elapsed),tokens:median(tokens),p95Ms:median(frame)}});
+  }
+  return comparisons;
+}

@@ -385,7 +385,7 @@ Maintain the original client logs for that review.
 
 ### Run the extended agent benchmark
 
-Use the extended benchmark to compare two engines on the same machine
+Use the extended benchmark to compare two to seven engines on the same machine
 with the same model and tools. The evaluator reviews the games and logs.
 The scorer checks the recorded decisions and measurements offline.
 Use the [four-task suite](#prepare-a-paired-agent-suite) for automated
@@ -400,8 +400,8 @@ and Godot. No paid engine or account is required by the scorer.
 
 | Task | What to prepare |
 | --- | --- |
-| Jump | Empty project and the double-jump controls above |
-| Race | Empty project and the eight-driver controls above |
+| Jump | Empty project and [double-jump controls](#grade-a-double-jump) |
+| Race | Empty project and [eight-driver controls](#grade-a-one-lap-race) |
 | Replay repair | [Generate matched projects, a failing replay and a known-good trace](#grade-a-replay-repair) |
 | Tabletop | [Replay 56 wins and compare two views of the same board](#grade-a-tabletop-game) |
 | Swim | Matching buoy positions and an underwater gate |
@@ -414,7 +414,7 @@ and Godot. No paid engine or account is required by the scorer.
 | Web | A native pickup game with a scoring route and offline browser profile |
 
 Use actual revisions in the following example protocol. Record the
-fingerprint of a bundle containing both sets of starter projects,
+fingerprint of a bundle containing all starter projects,
 evaluator scripts and matching reference data in `fixtures`. Archive
 that bundle separately. Set the limits before seeing any submissions.
 
@@ -438,13 +438,29 @@ that bundle separately. Set the limits before seeing any submissions.
 ```sh
 node tools/agent-benchmark.mjs init ../extended protocol.json
 # Run and review each fresh session in schedule order.
+node tools/agent-benchmark.mjs progress ../extended
 node tools/agent-benchmark.mjs score ../extended > report.json
 ```
 
 Keep the original schedule and protocol digest outside the trial tree.
-The schedule alternates engine order and gives each of the 12 tasks
-three trials per engine, for 72 independent sessions. Give each agent
-its exact prompt and project. Keep grading data outside its workspace.
+Pass the saved digest after the directory in either `progress` or `score`
+to reject a replacement protocol. Version 2 requires jump and race
+observations. Use the original scorer revision for older schedules.
+Each engine gets three trials on each of 12 tasks. Two engines take
+72 sessions and use alternating order. For larger comparisons add
+entries to `engines`. A study of {{name}}, Godot, Bevy, direct three.js,
+Talos, Unity and Unreal takes 252 fresh sessions. Use only engines you
+can actually run. The scheduler rotates the order across trials and
+reverses it for the next task. Each engine runs before each other
+engine exactly 18 times. Give each agent its exact prompt and project.
+Keep grading data outside its workspace.
+
+The `progress` command audits every attempt with a `grade.json` and
+lists unfinished attempts in schedule order. Its `next` field gives the
+first pending attempt or `null` when all are graded. If `usageRecorded`
+is true, check the existing session before starting another. Write the
+grade last so missing evidence in a graded attempt fails immediately.
+Only `score` computes the rankings and it requires every attempt.
 Use identical time, token and tool limits. Save these files in each
 attempt directory next to the original `prompt.txt`.
 
@@ -466,6 +482,15 @@ attempt directory next to the original `prompt.txt`.
   Use the same camera route and no frame cap. Review motion as well as
   stills, with engine labels hidden when possible.
 
+For accepted jump and race attempts, run the corresponding grader above
+with `NEW_DIR` set to `$ATTEMPT/jump` or `$ATTEMPT/race`. Keep its report
+and all observations. The scorer repeats the gameplay checks offline,
+including the blocked extra jump, eight stuck drivers, rendered race
+and headless comparison. Use the exact engine name in the protocol
+and report. The included live adapters use `cartwheel` and `godot`.
+For other engines supply a trusted adapter that records equivalent plans,
+traces, checker results and images using the same field names and units.
+
 | Metric | Points | Fraction earned on accepted attempts |
 | --- | ---: | --- |
 | Completion | 25 | All task checks passed within the limits |
@@ -477,14 +502,23 @@ attempt directory next to the original `prompt.txt`.
 | Human interventions | 5 | One divided by one plus intervention count |
 | Deployment | 5 | Clean-target launch verified |
 
-Each engine's score averages all 36 attempts. The report includes
+Each engine's score averages all 36 attempts. The `comparisons` array
+has one entry per pair of engines. It counts identical task and trial
+pairs accepted by both, by the left or right engine alone, or by neither.
+For pairs accepted by both, `medianLeftOverRight` reports the median
+of the individual ratios for elapsed time, total tokens and p95 frame
+duration. A ratio of 0.75 means the left side used 25 percent less on
+the median matched trial. No shared successes yields `null`. Always
+publish the counts with the ratios so failed tasks remain visible.
+
+The report includes
 individual decisions, raw usage, failed attempts and file hashes.
 Keep it with the original evidence. Recompute and compare the report
 before publishing. A digest establishes which files were scored. It
 cannot establish whether the evaluator ran a build, timed a real
 session or assigned an appropriate visual grade. Review logs and
-publish failures with successes. `node tests/agent-benchmark.mjs` uses
-synthetic records to test the accounting and supplies no engine results.
+publish failures with successes. `node tests/agent-benchmark.mjs` and
+`node tests/agent-comparison.mjs` use synthetic records to test the accounting and supply no engine results.
 
 ### Grade a tabletop game
 

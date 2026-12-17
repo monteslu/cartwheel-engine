@@ -82,7 +82,9 @@ jobs:
         run: node tests/agent-workflows.mjs
       - name: Agent benchmark scoring
         timeout-minutes: 3
-        run: node tests/agent-benchmark.mjs
+        run: |
+          node tests/agent-benchmark.mjs
+          node tests/agent-comparison.mjs
       - name: Startup, networking and iteration controls
         timeout-minutes: 8
         run: |

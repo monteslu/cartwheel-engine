@@ -1,4 +1,4 @@
-import { writePng } from '../tools/lib/png.mjs';
+import { controlFixture } from './agent-control-fixture.mjs';
 import { createHash } from "node:crypto";
 // CPU-only controls with real game input and synthetic benchmark receipts.
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { rewardFailure, rewardFields } from '../tools/lib/progress.mjs';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
-import { gradeJump, gradeRace, raceCapture } from '../tools/lib/agent-controls.mjs';
+import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
 import { recover } from '../tools/lib/recovery.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
@@ -567,44 +567,8 @@ for (const [i,a] of all.entries()) {
   save(a,'usage.json',{...a,session:String(i)});
   if (!a.accepted) { save(a,'failure.log','timeout'); continue; }
   const report = {version:1,task:a.task,engine:a.engine,ok:true,errors:[]};
-  function trace(name,rows) {
-    const file=name+'.trace.json';
-    save(a,file,JSON.stringify(rows)+'\n');
-    return {name,sha256:a.sha256[file]};
-  }
-  if(a.task==='jump') {
-    Object.assign(report,{takeoff:2,second:4,blocked:6,landing:9});
-    report.spec={frames:11,takeoff:2,second:4,blocked:6,landing:9,edge:2,far:8,finish:11,
-      input:Array.from({length:7},(_,i)=>({frame:i+1,buttons:i%2?['right','south']:['right']}))};
-    report.results=['route','repeat','without-third','without-first','without-second','retry-6','retry-7','reset']
-      .map((name,i)=>{
-        const rows=Array.from({length:[11,11,11,2,4,9,9,10][i]},(_,t)=>{
-          const tick=t+1;
-          const air=i!==3 && tick>=2 && (tick<9 || (i===7 && tick===10));
-          return [tick,tick,air?(tick===4 && i!==4?2:1):0,Number(!air),Number(tick===11)];
-        });
-        return {...trace(name,rows),goal:i<3?11:null};
-      });
-  } else if(a.task==='race') {
-    const ids=Array.from({length:8},(_,i)=>i);
-    report.spec={frames:13,countdown:4,lap:4,finish:ids.map(i=>6+i)};
-    report.results=['headless','rendered','grid','racing',...ids.map(i=>'hold-'+i)].map((name,index)=>{
-      const frames=index===2?2:index===3?5:13;
-      const rows=Array.from({length:frames},(_,i)=>{
-        const tick=i+1;
-        const done=ids.map(id=>id===index-4 || tick<6+id?0:6+id);
-        const progress=ids.map(id=>tick<=4 || id===index-4?0:done[id]?4:1);
-        return [tick,Math.max(0,4-tick),...progress,...done];
-      });
-      if (frames===13) save(a,name+'.check.json',{status:Number(index>=4),stdout:index<4?'[]':'['+(index-4)+']'});
-      if (index>=1 && index<=3) {
-        const file=name+'.png',path=resolve(out,a.evidence,file);
-        writePng(path,2,1,new Uint8Array([0,0,0,255,index,50,60,255]));
-        a.sha256[file]=createHash('sha256').update(readFileSync(path)).digest('hex');
-      }
-      const ticks=rows.at(-1).slice(10);
-      return {...trace(name,rows),ticks,order:ids.filter(i=>ticks[i])};
-    });
+  if(a.task==='jump'||a.task==='race') {
+    Object.assign(report,controlFixture(resolve(out,a.evidence),a.task,a.engine,a.sha256));
   } else if(a.task==='pickups') {
     Object.assign(report,{seeds:[0,1],input:[{frame:1,buttons:['right']},{frame:33,buttons:[]}],
       results:[{pickup:192},{pickup:448}]});
@@ -616,18 +580,6 @@ for (const [i,a] of all.entries()) {
     save(a,'starter.json',report);
     report.mode='fixed';
     report.results=pickupResults(report);
-  }
-  if (report.spec) {
-    const grade=a.task==='jump'?gradeJump:gradeRace;
-    const load=file=>JSON.parse(readFileSync(resolve(out,a.evidence,file)));
-    grade(report.spec,{
-      replay(name,plan) {
-        save(a,name+'.json',{...plan,project:'/offline/fixture'});
-        return load(name+'.trace.json');
-      },
-      checkDriver:name=>load(name+'.check.json'),
-      capture:name=>raceCapture(readFileSync(resolve(out,a.evidence,name+'.png')),name+'.png')
-    });
   }
   save(a,'report.json',report);
   save(a,'build','fixture');

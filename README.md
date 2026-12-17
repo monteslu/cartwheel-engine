@@ -36,7 +36,7 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Verify an autonomous dungeon run](docs/guides/testing.md#grade-an-autonomous-dungeon-run) by playing back the bot’s moves with normal controls and trying the same exit without its key.
 
-[Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) between two engines. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
+[Schedule a 12-task comparison](docs/guides/testing.md#run-the-extended-agent-benchmark) across two to seven engines. Check partial results and compare matched trials. Score time, tokens, visual quality, verification, runtime, interventions and deployment alongside completion. Every failed attempt stays in the report.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) include a prebuilt replay host, so only your game compiles. Add `--stdio` to test successive edits

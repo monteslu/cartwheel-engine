@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Compare up to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark)
+  under one protocol. Audit partial evidence with `progress`, recheck
+  jump and race observations, and compare time, tokens and frame duration
+  for matched successes alongside all failure counts.
+
 - [Record frame intervals](docs/guides/debug-channel.md#record-frame-intervals)
   with `perf samples N`. The [optimization benchmark](docs/guides/testing.md#grade-an-optimization)
   recalculates paired gains and checks replay, build, resolution, device
