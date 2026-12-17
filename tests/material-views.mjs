@@ -48,3 +48,22 @@ for (const [x,y,r,m,d,name] of [
   }
 }
 console.log('ok   GL and WebGPU roughness, metalness, linear diffuse contribution and object IDs match scene materials');
+
+// River Canyon uses textured and vertex-colored unlit meshes without
+// normals. A G-buffer shader requiring normals gave an empty WebGPU mask.
+const canyon=mkdtempSync('out/gate/canyon-objects-')+'/frame';
+const result=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
+  'tests/playtests/canyon.json','--gpu','both','--post','Root/Post',
+  '--views','object_id','--out',canyon],{encoding:'utf8'}));
+const counts=[];
+for (const backend of ['gl','webgpu']) {
+  const mask=result.images.find(i=>i.view==='object_id' && i.backend===backend);
+  assert(mask.objects.every(o=>o.path?.startsWith('/root/Root/')));
+  const check=auditPlan({version:1,frames:[{frame:24,capture:'.',backend}],
+    regions:['Gorge','West','East','Driftwood0'].map(name=>({
+      name,node:'/root/Root/'+name,minPixels:name==='Driftwood0'?500:50000
+    }))},canyon);
+  counts.push(check.frames[0].regions.map(r=>r.pixels));
+}
+for(const [i,n] of counts[0].entries()) assert(Math.abs(counts[1][i]-n)<n*.02,JSON.stringify(counts));
+console.log('ok   River Canyon unlit cliffs, textured banks and driftwood coverage match across GL and WebGPU');

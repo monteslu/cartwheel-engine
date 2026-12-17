@@ -69,6 +69,8 @@ export async function capture(p,dir,{gpu,post,limits,views:list='depth,world_nor
       const state=read(base+'.json');
       if (['roughness','metalness','diffuse','object_id'].includes(view))
         check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key});
+      check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
+        {key,undrawn:state['cw.three.undrawn'],log:key+'.log'});
       check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
         state['cw.frame']===p.frames,'Unexpected graphics state','RENDER_FAILED',{key});
       const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;

@@ -892,7 +892,15 @@ then uses their combined box for the framing and color checks. It fails
 if the node disappears. Color statistics cover the rectangle, including
 any background between the visible parts.
 
-The `OBJECT_ID` diagnostic draws G-buffer surfaces at render resolution
+For unlit meshes, try the River Canyon replay with
+`./cw capture tests/playtests/canyon.json --post Root/Post --gpu both --views object_id --out out/gorge`.
+Check `/root/Root/Driftwood0` at frame 24. The capture includes unlit
+vertex colors and mapped surfaces even when their geometry has no normals.
+If a draw has no matching shader program, the capture fails with
+`VIEW_FAILED`. Inspect the named log for the missing state.
+
+The `OBJECT_ID` diagnostic draws opaque Basic, Lambert, Standard and
+Physical meshes with compatible surface extensions at render resolution
 with the depth test enabled. Use a single camera at native resolution.
 The mask excludes overlays and surfaces outside that pass, including
 transparent effects. An instanced mesh shares one ID. Black is the

@@ -250,7 +250,7 @@ static bool mark_root(cw_node n, void *user) {
 }
 
 static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
-  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH) {
+  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH) {
     char path[1024];
     int len = cw_node_path(owner, (cw_node){ 0 }, path, sizeof path);
     cw_reply_printf(index->reply, "%s{\"id\":%u,\"uid\":\"%llu\",\"path\":", index->comma ? "," : "",

@@ -585,3 +585,5 @@ standard+vcol+instbig+shadow+senv+l1001+xclusterns_plain_gi_gimrt
 standard+vcol+instbig+shadow+senv+l1001+xclusterns_plain_gi_gimrta
 toon+gmap+l0001+xclusterns_csm
 toon+l0001+xclusterns_csm
+basic+vcol+xgibuf
+basic+map+xgibuf

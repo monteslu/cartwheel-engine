@@ -18,6 +18,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Fixed
 
+- Unlit meshes without normals participate in the object ID pass. Captures now reject missing shader programs before interpreting the frame.
+
 - Godot benchmark replays isolate recorded actions from physical input. A connected controller could move a player during a headless run.
 
 ## v0.156.0 (2026-12-16)

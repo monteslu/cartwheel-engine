@@ -19,6 +19,12 @@ export async function apply({ TSL, THREE, mat, props, sentinel, kind }) {
   const s = [sentinel(), sentinel(), sentinel(), sentinel()];
   const mode = uniform(new THREE.Vector4(...s)).setName('giMode');
   props['ext.giMode'] = { kind: 'vec4', value: s };
+  // Unlit meshes can omit normals. Their only use of this program is
+  // the ID pass, so do not request normalView in the vertex layout.
+  if (kind === "basic") {
+    mat.outputNode = vec4(mode.yzw, 1);
+    return;
+  }
   mat.outputNode = Fn(() => {
     const o = vec4(0).toVar();
     If(mode.x.lessThan(1.5), () => {
