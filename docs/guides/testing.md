@@ -589,18 +589,44 @@ standard input and output. Send diagnostics to standard error.
   over the socket and return `{"round":0,"scores":[0,0,0,0]}` with the
   observed scores in player order. Use your game's wire protocol.
 - Resolve claims together by round. Round 0 initializes the match.
-  Ignore the spectator's claim in round 1. Award one point among four
+  Reject the spectator's claim in round 1. If rejection closes the
+  connection, resume the same spectator during that round. The grader
+  permits one replacement connection then checks continuity for the
+  rest of the match. Award one point among four
   simultaneous claimants in round 2. The grader drops player 4's socket
   and sends that client `{"disconnect":true}`. Return `{"offline":true}`
   on disconnect. Players 2 and 3 contest round 3. Player 4 reconnects
-  on `resume:true` in round 4 and claims alone in round 5.
+  on `resume:true` in round 4. Read the scoreboard from the recovery
+  snapshot before sending input. Include this four-number array as
+  `restored` alongside `scores` in the round 4 reply from player 4. The
+  scorer compares it with the server's round 3 state. Player 4 claims
+  alone in round 5.
 
 Each bridge adds 50 ms in each direction. Keep `arena/rounds.json`.
 The scorer checks connection counts, timings, traffic, score changes,
 online players and agreement with the spectator. Review the adapter
-to confirm it exercises the actual game. The bundled control only
-tests the grader. Run `node tests/agent-arena.mjs` to check it and
-a server that awards duplicate points.
+to confirm it exercises the actual game. Run `node tests/agent-arena.mjs` to
+exercise the transport control and a server that awards duplicate points.
+
+For a live match, build the native peer and run the WebSocket controls
+from the repository root. The second test command also requires Godot
+4.4 on PATH as `godot`.
+
+```sh
+cmake --build build/native --target arena_peer
+node tests/agent-arena.mjs --native
+node tests/agent-arena.mjs --godot --mixed
+node tools/agent-arena.mjs tests/agent-arena/native/mixed.json NEW_DIR
+```
+
+The manifest's optional `clients` object overrides the default `client`
+command by ID. In the mixed match, Godot plays slots 2 and 4 and native
+{{name}} clients handle 1, 3 and the spectator. All three configurations
+use the same [authoritative relay](networking.md#server-authoritative-worlds).
+The control awards ties to the highest player number, so the returning
+player must retain a point and see player 3's new point. The negative
+control deliberately leaves the offline snapshot one round behind.
+Use these runs to verify the transport. Keep them out of agent scores.
 
 ### Grade a web port
 

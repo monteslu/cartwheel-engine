@@ -1,0 +1,4 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["../../../build/native/tests/unit/arena_peer"]
+}

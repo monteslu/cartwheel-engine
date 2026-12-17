@@ -12,7 +12,7 @@ export const stages=[
 export function gradeArena(data) {
   if(data?.version!==1||data.delayMs!==50||!Array.isArray(data.rounds)||data.rounds.length!==stages.length)
     return {ok:false,error:'Missing arena rounds or incorrect one-way delay'};
-  let prior=[0,0,0,0];
+  let prior=[0,0,0,0],camera=1;
   for(const [round,{players,claims}] of stages.entries()) {
     const item=data.rounds[round],scores=item?.server;
     const fail=error=>({ok:false,round,error});
@@ -27,8 +27,13 @@ export function gradeArena(data) {
       return fail('Missing player or spectator');
     for(const c of clients) {
       if(!same(c.scores,scores)||c.claim!==claims.includes(c.id)) return fail('Client disagrees with server or input');
+      if(round===4&&c.id===4&&!same(c.restored,prior)) return fail('Incorrect score at reconnect');
+      // A rejected claim can close the spectator socket. Only permit
+      // one replacement during that round, then require continuity.
+      if(round===1&&c.id===5&&c.connection===2) camera=2;
+      const connection=c.id===5?camera:round>=4&&c.id===4?2:1;
       if(![c.sent,c.received].every(n=>Number.isSafeInteger(n)&&n>0)||
-         !Number.isFinite(c.ms)||c.ms<98||c.ms>30000||c.connection!==(round>=4&&c.id===4?2:1))
+         !Number.isFinite(c.ms)||c.ms<98||c.ms>30000||c.connection!==connection)
         return fail('Missing delayed exchange or incorrect connection');
     }
     prior=scores;

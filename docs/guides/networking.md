@@ -585,6 +585,12 @@ and can add payload bytes.
 ### Server-authoritative worlds
 
 When players compete for a pickup, the server should decide who gets it.
+The [four-player arena test](testing.md#grade-a-multiplayer-arena)
+runs a shared match with native C and Godot clients. Its
+[native peer](repo:tests/agent-arena/native/peer.c) demonstrates ticket
+rotation, server acknowledgments and reading the recovered scoreboard
+before submitting another input.
+
 Try a two-direction race on a trusted network from the engine checkout.
 
 ```sh

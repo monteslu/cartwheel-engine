@@ -26,7 +26,7 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 
 [Check a rendering repair](docs/guides/testing.md#grade-a-rendering-repair) against matched near and far camera sweeps.
 
-[Grade a multiplayer arena](docs/guides/testing.md#grade-a-multiplayer-arena) with four clients, a spectator and a forced reconnect.
+[Grade a multiplayer arena](docs/guides/testing.md#grade-a-multiplayer-arena) with four players, a spectator and a forced reconnect. Run native C and Godot clients in the same match.
 
 [Grade a browser port](docs/guides/testing.md#grade-a-web-port) against native gameplay, keyboard input, layout and reload behavior.
 

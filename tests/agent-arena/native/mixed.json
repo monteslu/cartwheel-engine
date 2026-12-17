@@ -1,0 +1,8 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["../../../build/native/tests/unit/arena_peer"],
+  "clients": {
+    "2": ["godot", "--headless", "--no-header", "--script", "peer.gd", "--"],
+    "4": ["godot", "--headless", "--no-header", "--script", "peer.gd", "--"]
+  }
+}

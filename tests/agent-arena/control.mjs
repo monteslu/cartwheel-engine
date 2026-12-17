@@ -8,7 +8,8 @@ const reply=value=>send(process.stdout,value);
 if(role==='server') {
   const scores=[0,0,0,0],responses=new Map();
   let awarded=false,online=[];
-  const server=createServer(socket=>read(socket,({id,round,claim})=>{
+  const server=createServer(socket=>read(socket,({id,round,claim,resume})=>{
+    if(resume) return send(socket,{restored:scores});
     responses.set(id,socket);
     if(claim&&id<=4&&(!awarded||process.env.CW_TEST_DOUBLE==='1')) {
       scores[id-1]++;
@@ -24,7 +25,7 @@ if(role==='server') {
   server.listen(0,'127.0.0.1',()=>reply({port:server.address().port}));
   read(process.stdin,({round})=>reply({round,scores,online}));
 } else {
-  let socket;
+  let socket,pending,restored;
   read(process.stdin,cmd=>{
     if(cmd.disconnect) {
       socket.destroy();
@@ -32,8 +33,17 @@ if(role==='server') {
     }
     if(!socket||cmd.resume) {
       socket=createConnection({host:'127.0.0.1',port:Number(port)});
-      read(socket,reply);
+      read(socket,message=>{
+        if(message.restored) {
+          restored=message.restored;
+          send(socket,{...pending,id:Number(id),resume:false});
+        } else {
+          reply({...message,restored});
+          restored=undefined;
+        }
+      });
     }
+    pending=cmd;
     send(socket,{...cmd,id:Number(id)});
   });
 }

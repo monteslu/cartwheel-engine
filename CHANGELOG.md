@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.186.0 (2026-12-17)
 
 - [Check a flicker repair](docs/guides/testing.md#grade-a-rendering-repair)
   across 18 matched captures. All 12 extended benchmark tasks now
@@ -12,7 +12,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - [Verify multiplayer scores](docs/guides/testing.md#grade-a-multiplayer-arena)
   through simultaneous claims, spectator input and reconnects over a
-  loopback network with 100 ms of added round-trip delay.
+  loopback network with 100 ms of added round-trip delay. Run native
+  C and Godot clients together and check the recovered scoreboard
+  before accepting new input.
 
 - [Test offline browser ports](docs/guides/testing.md#grade-a-web-port)
   against native pickup games across 3,100 ticks, six captures and a

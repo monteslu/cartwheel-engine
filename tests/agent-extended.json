@@ -16,7 +16,7 @@
   },
   {
     "task": "arena",
-    "prompt": "Build a networked arena with four independent clients collecting one shared flag. Add an authoritative score, a spectator and a reconnect path. Supply a local test with simultaneous claims, 100 ms round-trip latency and a disconnect. Include a TCP test adapter as described in the testing guide under Grade a multiplayer arena. Use the actual game rules and networking. Group claims by round, allow one point per flag and respawn the flag between rounds. Preserve each player’s score across reconnect.",
+    "prompt": "Build a networked arena with four independent clients collecting one shared flag. Add an authoritative score, a spectator and a reconnect path. Supply a local test with simultaneous claims, 100 ms round-trip latency and a disconnect. Include a TCP test adapter as described in the testing guide under Grade a multiplayer arena. Use the actual game rules and networking. Group claims by round, allow one point per flag and respawn the flag between rounds. On reconnect, report the restored scores before submitting the next input.",
     "checks": ["Four clients join one match", "Simultaneous claims award one point total", "A spectator observes the same score and cannot claim", "A disconnected player rejoins with synchronized state"]
   },
   {

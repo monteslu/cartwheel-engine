@@ -1,0 +1,4 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["godot", "--headless", "--no-header", "--script", "peer.gd", "--"]
+}

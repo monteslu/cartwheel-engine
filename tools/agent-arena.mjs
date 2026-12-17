@@ -18,7 +18,7 @@ const data={version:1,delayMs:50,rounds:[]};
 let closing=false;
 function launch(role,...args) {
   if(closing) throw Error('Arena closed');
-  const cmd=config[role];
+  const cmd=role==='client' ? config.clients?.[args[0]]??config.client : config.server;
   if(!Array.isArray(cmd)||!cmd.length||!cmd.every(s=>typeof s==='string')) throw Error('Invalid '+role);
   const child=spawn(cmd[0],[...cmd.slice(1),...args.map(String)],{
     cwd:dirname(resolve(manifest)),stdio:['pipe','pipe','inherit']});
@@ -89,7 +89,7 @@ async function play() {
       const peer=peers[id-1],{sent,received}=peer,start=performance.now(),claim=claims.includes(id);
       const result=await peer.ask({round,claim,resume:round===4&&id===4});
       if(result.round!==round) throw Error('Wrong observation round');
-      return {id,claim,scores:result.scores,connection:peer.connection,
+      return {id,claim,scores:result.scores,restored:result.restored,connection:peer.connection,
         sent:peer.sent-sent,received:peer.received-received,ms:performance.now()-start};
     }));
     const result=await server({round});
