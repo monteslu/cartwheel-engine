@@ -1,6 +1,6 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
 import { dirname, resolve } from 'node:path';
-import { coverage, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
+import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
@@ -79,6 +79,48 @@ function shimmer(history,prev,a,b,box,frame,cut) {
   history.checked=true;
   return {from:frame-3,pixels:count,fraction:count/(w*h),samples,
     box:count ? [x+left,y+top,right-left+1,bottom-top+1] : null};
+}
+
+// Detect A-B-A-B ownership of the same pixel. Exclude background and
+// require two distinct surfaces. A moving edge can also alternate, so
+// report the actual pair rather than assuming a depth-buffer fault.
+function alternatingObjects(history,capture,box,frame,cut) {
+  const [x,y,w,h]=box;
+  const {mask,backend,trace,objects}=capture;
+  const connected=!cut && history.last===frame-1 && history.backend===backend &&
+    history.trace===trace && history.width===mask.w && history.height===mask.h &&
+    history.box.every((v,i)=>v===box[i]);
+  if(!connected) {
+    history.ids=[new Uint32Array(w*h),new Uint32Array(w*h)];
+    history.returned=new Uint8Array(w*h);
+    history.steps=0;
+  }
+  const lookup=new Map(objects.map(o=>[o.id,o.path??null]));
+  const slot=history.steps%2,older=history.ids[slot],prev=history.ids[1-slot];
+  const samples=[];
+  let pixels=0,left=w,top=h,right=-1,bottom=-1;
+  for(let row=0,k=0;row<h;row++) {
+    let i=4*((y+row)*mask.w+x);
+    for(let col=0;col<w;col++,i+=4,k++) {
+      const id=decodeId(mask.rgba[i],mask.rgba[i+1],mask.rgba[i+2]);
+      const other=prev[k];
+      const returned=id && other && id!==other && id===older[k];
+      if(returned && history.returned[k]) {
+        pixels++;
+        left=Math.min(left,col); right=Math.max(right,col);
+        top=Math.min(top,row); bottom=Math.max(bottom,row);
+        if(samples.length<8) samples.push({x:x+col,y:y+row,
+          ids:[other,id],paths:[history.lookup.get(other),lookup.get(id)]});
+      }
+      older[k]=id;
+      history.returned[k]=returned;
+    }
+  }
+  Object.assign(history,{last:frame,backend,trace,box,width:mask.w,height:mask.h,lookup});
+  if(++history.steps<4) return;
+  history.checked=true;
+  return {from:frame-3,pixels,fraction:pixels/(w*h),samples,
+    box:pixels?[x+left,y+top,right-left+1,bottom-top+1]:null};
 }
 
 function temporal(prev,a,b,box) {
@@ -198,7 +240,7 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
-  const histories=new Map();
+  const histories=new Map(),alternations=new Map();
   let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
@@ -232,6 +274,12 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isFinite(region.maxShimmer) && region.maxShimmer>=0 && region.maxShimmer<=1,
           'maxShimmer expects a fraction from 0 to 1','INVALID_REGION',{frame,name});
         if(!histories.has(name)) histories.set(name,{});
+      }
+      if(region?.maxObjectFlicker!==undefined) {
+        check(Number.isFinite(region.maxObjectFlicker) && region.maxObjectFlicker>=0 && region.maxObjectFlicker<=1,
+          'maxObjectFlicker expects a fraction from 0 to 1','INVALID_REGION',{frame,name});
+        check(capture?.mask,'Capture --views object_id to check maxObjectFlicker','INVALID_CAPTURE',{frame,name});
+        if(!alternations.has(name)) alternations.set(name,{});
       }
       let box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
       const checks=maps.filter(([key])=>region?.[key]!==undefined);
@@ -282,7 +330,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || tiling || motion || histories.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(pixels) Object.assign(result,{node:region.node,pixels});
       if(surface) Object.assign(result,{material:region.material,missingMap:surface.missingMap,missingNormalMap:surface.missingNormalMap});
@@ -301,6 +349,14 @@ export function auditPlan(plan,base,load=readImage) {
         if(metric==='margin') actual.margin=Math.min(x,y,a.w-x-w,a.h-y-h);
         const observed=actual[metric];
         if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
+      }
+      if(region.maxObjectFlicker!==undefined) {
+        const flicker=alternatingObjects(alternations.get(name),capture,box,frame,pair.cut);
+        if(flicker) {
+          result.objectFlicker=flicker;
+          if(flicker.fraction>region.maxObjectFlicker) issues.push({frame,name,issue:'alternating visible objects',
+            observed:flicker.fraction,limit:region.maxObjectFlicker,from:flicker.from,box:flicker.box,samples:flicker.samples});
+        }
       }
       if(region.maxShimmer!==undefined) {
         const flicker=shimmer(histories.get(name),prev,a,b,box,frame,pair.cut);
@@ -350,6 +406,9 @@ export function auditPlan(plan,base,load=readImage) {
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
   }
+  for(const [name,h] of alternations)
+    check(h.checked,'Object flicker needs four consecutive frames from the same replay, backend and fixed box without a cut',
+      'MISSING_OBJECT_WINDOW',{name});
   for(const [name,h] of histories)
     check(h.checked,'Shimmer needs four consecutive matching frames without a cut','MISSING_SHIMMER_WINDOW',{name});
   check(!needsMotion || checkedMotion,'Motion tiling needs two frames without a cut between them','MISSING_MOTION_PAIR');

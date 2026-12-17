@@ -1865,6 +1865,39 @@ scale. `maxHighlights` limits the fraction at or above 254. Use
 `maxClipped` to bound their sum. These are measurements of the displayed
 image. Use a region that excludes intentionally black bars or white UI.
 
+### Find alternating surfaces
+
+When two meshes nearly share a plane, the depth test can alternate
+between them. To investigate possible z-fighting, hold the camera and
+geometry still and capture four consecutive frames with `--views object_id`.
+For example, use `--at 5,6,7,8` on an eight-frame plan with `--out out/wall`.
+Save this check next to the capture as `out/wall-check.json`.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "wall", "box": [1490, 665, 20, 20], "maxObjectFlicker": 0}],
+  "frames": [
+    {"frame": 5, "backend": "gl", "capture": "wall/frame-5"},
+    {"frame": 6, "backend": "gl", "capture": "wall/frame-6"},
+    {"frame": 7, "backend": "gl", "capture": "wall/frame-7"},
+    {"frame": 8, "backend": "gl", "capture": "wall"}
+  ]
+}
+```
+
+Run `./cw visual out/wall-check.json`. The limit is the fraction of
+pixels in the box where two distinct opaque object IDs alternate A-B-A-B.
+Background pixels are excluded from the count. The report includes up to
+eight pixel coordinates, both IDs and the scene paths when available.
+This also works for identical surface colors. Use `maxShimmer` alongside
+it to check whether color changes are visible.
+
+A cut, gap, different backend or trace, or a change in resolution or box
+resets the window. A moving edge can trigger this check. Inspect the two
+meshes before adjusting depth or moving geometry. A steady overlap or
+two triangles in the same mesh can escape this test.
+
 ### Check labels and map markers
 
 Supply tight text boxes and optional marker centres in screenshot pixels.

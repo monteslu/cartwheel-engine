@@ -10,7 +10,7 @@ import { compare } from '../state-trace.mjs';
 import { decodeImage } from './png.mjs';
 
 export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count'];
-function decodeId(r,g,b) {
+export function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
 
@@ -241,7 +241,7 @@ export function subjectCapture(dir,backend,frame) {
   }
   const entry=find('material_id'),materialMask=entry && matching(entry);
   const materials=entry && checkedMaterials(dir,entry,materialMask);
-  return {image,objects,mask,materials,materialMask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside

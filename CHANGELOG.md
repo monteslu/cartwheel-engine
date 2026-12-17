@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces)
+  with `cw visual` and `maxObjectFlicker`. Inspect the pixel coordinates
+  and both scene paths when investigating possible z-fighting.
+
 ## v0.180.0 (2026-12-17)
 
 - Capture [`material_id`](docs/guides/playtesting.md#identify-the-material-at-a-pixel)

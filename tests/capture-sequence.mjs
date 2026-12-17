@@ -56,3 +56,25 @@ for (const backend of ['gl','webgpu']) {
   }
 }
 console.log('ok   moving camera, first-frame visibility and substituted image rejection');
+
+// Force two opaque surfaces to alternate at a known pixel. The apparent
+// ownership changes even if a color-only comparison cannot separate them.
+const blink=run({...room,frames:8,commands:[5,6,7,8].map(t=>
+  '@'+t+' set Room/Gold position '+(t%2?'vec3(0, 2, -6)':'vec3(2.4, 0.7, 4.3)')).join(';')},
+  'Room/Post','blink','3,4,5,6,7');
+for(const backend of ['gl','webgpu']) {
+  const series=frames(blink,backend);
+  const regions=[{name:'ball',box:[1490,665,20,20],maxObjectFlicker:0}];
+  const audit=frames=>auditPlan({version:1,frames,regions},blink.dir);
+  assert.equal(audit(series.slice(0,4)).frames[3].regions[0].objectFlicker.pixels,0);
+  assert.throws(()=>audit(series),e=>{
+    assert.equal(e.code,'VISUAL_REGRESSION');
+    const hit=e.details.issues[0];
+    console.log(backend,hit.frame,hit.observed,hit.samples[0]);
+    assert.equal(hit.frame,7);
+    assert.ok(hit.samples[0].paths.includes('/root/Room/Gold'));
+    assert.ok(hit.samples[0].ids.every(Boolean));
+    return true;
+  });
+  assert.throws(()=>audit(series.slice(-4).map((p,i)=>({...p,cut:i===2}))),{code:'MISSING_OBJECT_WINDOW'});
+}
