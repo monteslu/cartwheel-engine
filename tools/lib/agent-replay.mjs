@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './playtest.mjs';
 
@@ -10,15 +10,31 @@ const digest=body=>createHash('sha256').update(body).digest('hex');
 export function createReplay(engine,project,out) {
   const save=(name,body)=>writeFileSync(join(out,name),body);
   let built=false;
-  return function replay(name,plan) {
+  return function replay(name,plan,render=false) {
     const file=join(out,name+'.json');
     save(name+'.json',JSON.stringify(plan,null,2)+'\n');
     const cw=engine==='cartwheel';
     const dir=join(out,name);
     const exe=cw?process.execPath:process.env.GODOT_BIN||'godot';
-    const args=cw?[join(root,'tools/cw.mjs'),built?'run':'test',file,'--out',dir]:
-      ['--headless','--disable-render-loop','--fixed-fps','60','--path',project,'--script',join(root,'tests/agent-repair/replay.gd'),'--',file];
-    const r=spawnSync(exe,args,{env:plan.seed!==undefined?{...process.env,CW_SEED:String(plan.seed)}:process.env,encoding:'utf8',timeout:built?30000:600000,maxBuffer:8<<20});
+    const env={...process.env,...plan.env};
+    if (plan.seed!==undefined) env.CW_SEED=String(plan.seed);
+    let args;
+    if (!cw) {
+      if (render) env.RACE_SCREENSHOT=dir+'.png';
+      else delete env.RACE_SCREENSHOT;
+      args=[...(render?[]:['--headless','--disable-render-loop']),'--fixed-fps','60','--path',project,
+        '--script',join(root,'tests/agent-repair/replay.gd'),'--',file];
+    } else if (render) {
+      if (!built || plan.input.length) throw Error('Render requires a built autonomous race');
+      mkdirSync(dir);
+      delete env.CW_SIMULATE;
+      Object.assign(env,{CW_STATE_TRACE:join(dir,'trace.jsonl'),CW_TRACE_FIELDS:plan.fields.join(' '),
+        CW_WORKERS:'0',CW_SAVE_FILE:join(dir,'save.bin')});
+      args=[join(root,'tools/run-cart.mjs'),'--host','native','--app',plan.app,
+        '--exe',join(project,'.cwbuild/native/project',plan.app),'--frames',String(plan.frames),
+        '--seed',String(plan.seed),'--shot',dir+'.png'];
+    } else args=[join(root,'tools/cw.mjs'),built?'run':'test',file,'--out',dir];
+    const r=spawnSync(exe,args,{env,encoding:'utf8',timeout:render?150000:built?30000:600000,maxBuffer:8<<20});
     save(name+'.log',(r.stdout||'')+(r.stderr||''));
     if (r.error || r.status!==0 || (!cw && /SCRIPT ERROR:|ERROR:/.test(r.stderr)))
       throw Error(r.error?.message||'Replay failed. See '+join(out,name+'.log'));

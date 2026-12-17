@@ -17,6 +17,8 @@ func _physics_process(_delta):
             row.append(game.get(field.trim_prefix("game.")))
         print("TRACE ", JSON.stringify(row))
     if tick == plan.frames:
+        if OS.has_environment("RACE_SCREENSHOT"):
+            root.get_texture().get_image().save_png(OS.get_environment("RACE_SCREENSHOT"))
         game.set_physics_process(false)
         game.queue_free()
         quit()

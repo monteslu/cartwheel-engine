@@ -3,6 +3,7 @@
 #include "cartwheel/project.h"
 #include "cartwheel/render2d.h"
 #include "cartwheel/scene_file.h"
+#include "cartwheel/ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -43,8 +44,8 @@ static void render(void *user, double alpha) {
   char text[96];
   snprintf(text, sizeof text, "Score %d     Time %d", score, (remaining + 59) / 60);
   cw_text_style style = { .size = 24 };
-  cw_r2d_text((cw_font){0}, text, cw_v2(24, 32), &style);
-  cw_r2d_text((cw_font){0}, "Left / Right    Collect both lights", cw_v2(24, 290), &style);
+  cw_r2d_text(cw_ui_font_sans(), text, cw_v2(24, 32), &style);
+  cw_r2d_text(cw_ui_font_sans(), "Left / Right    Collect both lights", cw_v2(24, 290), &style);
   cw_r2d_end();
 }
 

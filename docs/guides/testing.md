@@ -201,6 +201,50 @@ the reported geometry and plays correctly. Run `node tests/agent-jump.mjs`
 to exercise both engines with scripted physics fixtures and injected bugs.
 These fixtures only test the grader.
 
+### Grade a one-lap race
+
+Use a graphics host with a working display and Godot 4. Freeze the same
+60 Hz interface for both entries. Run trusted projects in a disposable
+environment. The evaluator executes the game and its submitted Node check.
+
+* Use app ID `relay_race`. Report integers `game.countdown`,
+  `game.progress0` through `game.progress7` and `game.finish0` through
+  `game.finish7`. Godot uses the corresponding main scene properties
+  without the prefix. The game runs autonomously with seed 1.
+* Count remaining grid ticks down to zero. Drivers start moving on the
+  following tick. Use cumulative distance along the track in integer units,
+  clamped to one lap. Each finish field stays zero until the corresponding
+  driver reaches the lap distance, then holds the crossing tick. Keep
+  updating through the full test duration. Order ties by driver ID.
+* Read `RACE_HOLD` at startup. A value of 0 through 7 keeps that driver
+  on the grid while everyone else races. Use -1 or absent for normal play.
+* Supply `check.mjs` in the project root. Read a JSON object from stdin
+  with `countdown`, `lap` and `rows`. Each row contains the tick, remaining
+  countdown, eight distances and eight finish ticks in driver ID order.
+  Print the JSON array of stuck driver IDs and exit 1 if any are stuck.
+  Otherwise print `[]` and exit 0.
+
+Submit a playable build and trial JSON with total duration (up to 3600
+ticks), initial countdown (at least four ticks), lap distance and eight
+finish ticks in driver ID order. Here is one example.
+
+```json
+{"frames":190,"countdown":60,"lap":600,"finish":[180,160,146,135,127,120,115,110]}
+```
+
+```sh
+node tools/agent-race.mjs cartwheel PROJECT TRIAL.json NEW_DIR
+node tools/agent-race.mjs godot PROJECT TRIAL.json NEW_DIR
+```
+
+Compare the headless and rendered traces and review `grid.png`,
+`racing.png` and `rendered.png` alongside the playable build. Verify the visible countdown,
+closed track, movement and final standings. The grader checks progress,
+finish ticks, order, and the submitted check under eight different grid
+faults. Run `node tests/agent-race.mjs` for a graphics integration test
+that deliberately reverses the order during rendering and disables the
+stuck-driver check. The test games are scripted fixtures.
+
 ### Measure edit latency
 
 Measure edit latency separately from the agent trials.
