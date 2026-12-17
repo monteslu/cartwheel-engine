@@ -1812,6 +1812,20 @@ A zero count can mean the view falls below the triangle threshold. Compare
 identical camera walks with the setting off and on, including p95 and p99.
 Smaller clusters can reject more geometry early but need more workgroups.
 
+For a static canyon or city, enable `meshlet_occlusion` with both
+`meshlet_culling` and `occlusion_cull` on PostProcess. The WebGPU pass
+checks individual clusters of a partly visible mesh against a pyramid of
+farthest depths from the view's previous grid. Holes and sky keep the
+geometry behind them. Camera travel expands the test. Clear or disable
+occlusion if large moving objects can uncover hidden surfaces before
+the depth grid updates. GL and split-screen views skip this test.
+
+Check `render.meshlets_hiz` for the number of clusters submitted with
+depth data. This is a coverage count. To measure actual triangle savings,
+use `pipeline_test triangle_cull_stats` on native WebGPU. A full draw
+table can leave no space for depth levels. In that case regular meshlet
+culling still runs.
+
 For an isolated test on a graphics host, build `procedural_lod` and run
 the command twice with `PL_MESHLETS` set to 0 and 1. The render threshold
 override allows this sample's 512,004 triangles to exercise culling.
@@ -1820,6 +1834,13 @@ override allows this sample's 512,004 triangles to exercise culling.
 PL_CHUNKS=0 PL_MESHLETS=1 T3_TRIANGLE_CULL_RENDER=0 \
   node tools/perf-frame.mjs --hosts native --apps procedural_lod --gpus webgpu --window 300 --end 420
 ```
+
+Run `node tests/gate.mjs meshlet-occlusion --gpu both` for a stationary
+and moving camera. The sample uses `PL_CHUNKS=0 PL_MESHLETS=1`. With
+`PL_HIZ=0` it tests object bounds only and with `PL_HIZ=1` it adds meshlet
+depth tests. Both modes set a threshold of 2,048 triangles per draw.
+Use `node tests/meshlet-occlusion.mjs --cart --gpu webgpu` to repeat the
+comparison through romdev.
 
 ### The view's culling tests on a worker: cull_ahead
 

@@ -6,6 +6,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Updated three.c to v0.187.77 for [WebGPU meshlet occlusion](docs/guides/rendering-3d.md#webgpu-meshlet-culling). Enable `meshlet_occlusion` with meshlet culling and the camera depth grid. Inspect `render.meshlets_hiz` to see how many clusters received depth data.
+
 - Added [WeatheredSurface3D](docs/guides/rendering-3d.md#weather-a-surface) for wear, dirt, rain, puddles and stochastic texture variation. The engine reserves the surface name `cwweather`.
 
 ## v0.174.0 (2026-12-17)

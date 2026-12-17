@@ -1140,6 +1140,14 @@
      "doc": "WebGPU triangle culling uses ordered clusters of up to 64 vertices and 128 triangles on eligible full draws. Inspect render.meshlets_tested. Off by default."
     },
     {
+     "name": "meshlet_occlusion",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "WebGPU hierarchical depth tests inside partly visible meshes. Requires meshlet_culling and occlusion_cull. Inspect render.meshlets_hiz."
+    },
+    {
      "name": "occlusion_cull",
      "type": "bool",
      "default": "false",

@@ -260,6 +260,7 @@ static int32_t prepass_equal_draws; /* render.prepass_equal: of those, the draws
 #ifdef T3_TRIANGLE_CULL
 extern int cw__test_tricull; /* pipeline.c: pipeline_test triangle_cull */
 static int32_t meshlets_tested;
+static int32_t meshlets_hiz;
 static int32_t tricull_draws; /* render.triangle_cull_draws: the last scene render's draws from three.c's culled triangle lists */
 static int32_t tricull_tested; /* render.triangle_cull_tested: the triangles its culling pass tested */
 #endif
@@ -269,6 +270,9 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
 #ifdef T3_TRIANGLE_CULL
 #ifdef T3_HAS_MESHLETS
   t3_renderer_set_meshlet_culling(r, ctx->settings->meshlet_culling);
+#ifdef T3_HAS_MESHLET_OCCLUSION
+  t3_renderer_set_meshlet_occlusion(r, ctx->settings->meshlet_occlusion && ctx->settings->occlusion_cull);
+#endif
 #endif
   static int tricull_set = -2;
   if (cw__test_tricull != tricull_set) {
@@ -316,9 +320,13 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
     cw_debug_i32("render.triangle_cull_draws", &tricull_draws);
     cw_debug_i32("render.triangle_cull_tested", &tricull_tested);
     cw_debug_i32("render.meshlets_tested", &meshlets_tested);
+    cw_debug_i32("render.meshlets_hiz", &meshlets_hiz);
   }
 #ifdef T3_HAS_MESHLETS
   meshlets_tested = (int32_t)t3_renderer_info(r)->meshlets_tested;
+#ifdef T3_HAS_MESHLET_OCCLUSION
+  meshlets_hiz = (int32_t)t3_renderer_info(r)->meshlets_hiz;
+#endif
 #endif
   tricull_draws = (int32_t)t3_renderer_info(r)->triangle_cull_draws;
   tricull_tested = (int32_t)t3_renderer_info(r)->triangle_cull_tested;

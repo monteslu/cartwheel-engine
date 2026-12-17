@@ -141,7 +141,9 @@ Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-moti
 Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets. [Require matching visuals and a repeatable speedup](docs/guides/playtesting.md#require-a-visible-match-and-a-repeatable-speedup) with `--visual` and `--min-gain`. Use `--visual-at` and `--match-state` in the native profiler to check gameplay state at key frames.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and
 compare [WebGPU meshlet culling](docs/guides/rendering-3d.md#webgpu-meshlet-culling)
-with the default on the same recording.
+with the default on the same recording. In static scenes, enable
+`meshlet_occlusion` with `meshlet_culling` and `occlusion_cull` to test
+hidden sections of large meshes against the depth pyramid.
 
 The stack:
 

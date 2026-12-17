@@ -8,6 +8,7 @@
  *
  * Switches (cw_test_env, read at the build on tick 2; the scene is built then):
  *   PL_MESHLETS 1: use variable meshlets in WebGPU triangle culling
+ *   PL_HIZ     0: depth grid for objects only, 1: also test meshlets, unset: neither
  *   PL_CHUNKS  0: the walls as plain procedural meshes (the reference); 1 (default): chunked (cw_mesh3d_set_procedural_lod)
  *   PL_CHUNK   triangles a chunk (default 8192)
  *   PL_VIS     0: no VisibilityManager (default 1)
@@ -139,6 +140,8 @@ static t3_geometry *wall_geometry(int side) {
 static void hold_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   proj_scale = 0.5f * (float)ctx->height * fabsf(ctx->proj.e[5]);
+  /* The reference walls are just below the normal scene threshold. */
+  if (ctx->renderer && env_i("PL_HIZ", -1) >= 0) t3_renderer_set_triangle_culling(ctx->renderer, 2048);
   if (!ctx->renderer || !env_i("PL_HOLD", 1) || flat) return;
   int at = env_i("PL_HOLD_AT", -1);
   if (at >= 0) {
@@ -161,6 +164,9 @@ static void drop_exec(cw_pass_ctx *ctx, void *u) {
 
 static void build(void) {
   cw_pipeline_settings(cw_pipeline_of(tree))->meshlet_culling = env_i("PL_MESHLETS", 0) != 0;
+  int hiz = env_i("PL_HIZ", -1);
+  cw_pipeline_settings(cw_pipeline_of(tree))->occlusion_cull = hiz >= 0;
+  cw_pipeline_settings(cw_pipeline_of(tree))->meshlet_occlusion = hiz > 0;
   flat = cw_test_env("PL_SHADE") && !strcmp(cw_test_env("PL_SHADE"), "flat");
   cw_node root = cw_tree_root(tree);
   world = cw_node_new("Node3D", "World");
