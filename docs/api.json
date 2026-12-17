@@ -16208,7 +16208,7 @@
     {
      "name": "cw_shading_part_engine_owned",
      "signature": "bool cw_shading_part_engine_owned(const char *name)",
-     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, cwfiber, cwhair, cwlayers, cwoptics, cwweather, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,\nwaterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching\nwith one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its\nengine module: two parts of one name share one program state and one hook, so the engine's or the game's shading\nsilently replaced the other. Name the game's part something else.",
+     "doc": "The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,\nhfog, gi, gibuf, giproj, foliage, folalpha, rim, cwfiber, cwhair, cwlayers, cwoptics, cwweather, cwvirtual, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,\nterrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,\nwaterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching\nwith one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its\nengine module: two parts of one name share one program state and one hook, so the engine's or the game's shading\nsilently replaced the other. Name the game's part something else.",
      "inline": false
     },
     {
@@ -17553,6 +17553,24 @@
      "signature": "void cw_geometry_stream_close(cw_geometry_stream *s)",
      "doc": "Drop pending requests, detach the group and release all owned geometry.",
      "inline": false
+    },
+    {
+     "name": "cw_virtual_texture_open",
+     "signature": "cw_virtual_texture *cw_virtual_texture_open(const char *path, t3_material *material, int side, int max_pending)",
+     "doc": "Apply cwvirtual to a lit material until close. Use 1..32 slots per\natlas side (maximum width 4096 texels) and 1..16 concurrent reads.",
+     "inline": false
+    },
+    {
+     "name": "cw_virtual_texture_update",
+     "signature": "cw_virtual_texture_stats cw_virtual_texture_update(cw_virtual_texture *vt, float u0, float v0, float u1, float v1, int width, int height)",
+     "doc": "Call before drawing. Pass the visible UV rectangle in [0,1] and its\npixel dimensions. Level zero is finest. Invalid input returns zeros.",
+     "inline": false
+    },
+    {
+     "name": "cw_virtual_texture_close",
+     "signature": "void cw_virtual_texture_close(cw_virtual_texture *vt)",
+     "doc": "Release requests and remove the surface from the material.",
+     "inline": false
     }
    ],
    "types": [
@@ -17595,6 +17613,16 @@
      "name": "cw_geometry_stream_stats",
      "doc": "",
      "decl": "typedef struct cw_geometry_stream_stats {\n  int regions, visible, refined, pending, limited;\n  size_t root_bytes, detail_bytes, pending_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  float peak_error_px;\n} cw_geometry_stream_stats;"
+    },
+    {
+     "name": "cw_virtual_texture",
+     "doc": "An opaque sRGB texture from tools/texture-pages.mjs. A fixed square\natlas reserves slot zero for a complete low-resolution image.",
+     "decl": "typedef struct cw_virtual_texture cw_virtual_texture;"
+    },
+    {
+     "name": "cw_virtual_texture_stats",
+     "doc": "",
+     "decl": "typedef struct cw_virtual_texture_stats {\n  int level, wanted, ready, pending;\n  size_t atlas_bytes, table_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n} cw_virtual_texture_stats;"
     }
    ],
    "macros": []

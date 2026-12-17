@@ -360,6 +360,7 @@ cw_add_app(physical_materials SOURCES physical_materials/main.c ASSETS ${CMAKE_C
 cw_add_app(optics SOURCES optics/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/optics/assets PROGRAMS optics/programs/optics.txt)
 cw_add_app(weathering SOURCES weathering/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/weathering/assets PROGRAMS weathering/programs/weathering.txt)
 cw_add_app(geometry_stream SOURCES geometry_stream/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/geometry_stream/assets PROGRAMS geometry_stream/programs/geometry_stream.txt)
+cw_add_app(virtual_texture SOURCES virtual_texture/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/virtual_texture/assets PROGRAMS virtual_texture/programs/virtual_texture.txt)
 # height fog: analytic, with the sun lobe; dense ground fog.
 cw_add_app(fog_valley SOURCES fog_valley/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/fog_valley/assets)
 cw_add_app(fog_transparents SOURCES fog_transparents/main.c ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/fog_transparents/assets)

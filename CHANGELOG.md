@@ -6,6 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [virtual textures](docs/guides/streaming.md#stream-a-color-texture) for opaque sRGB maps. The desktop packer builds bordered tiles and the `cwvirtual` surface samples a fixed atlas. Updated three.c to v0.187.80 for rectangular uploads on GL and WebGPU.
 - Added [static mesh streaming](docs/guides/streaming.md#stream-a-static-mesh) with three.c v0.187.79, a desktop GLB packer and the `geometry_stream` sample. Set a pixel error target, a byte budget for detail and a limit on parallel reads. Coarse meshes stay visible when reads fail.
 
 ## v0.175.0 (2026-12-17)

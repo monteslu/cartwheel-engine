@@ -274,6 +274,10 @@ void cw__register_builtin_surfaces(void) {
   };
   register_surface(&(cw_surface_desc){ .name = "cwfiber", .params = fiber,
     .param_count = sizeof fiber / sizeof fiber[0], .node_type = "FabricSurface3D" }, true);
+  static const cw_surface_param virtual_params[] = {
+    { "atlas", CW_SURFACE_TEXTURE }, { "pages", CW_SURFACE_TEXTURE }, { "layout", CW_SURFACE_VEC3 }
+  };
+  register_surface(&(cw_surface_desc){ .name = "cwvirtual", .params = virtual_params, .param_count = 3 }, true);
   static const cw_surface_param weather[] = {
     { "mask", CW_SURFACE_TEXTURE }, { "grain", CW_SURFACE_TEXTURE },
     { "scale", CW_SURFACE_VEC2, .value = { 1, 1 } }, { "variation", CW_SURFACE_FLOAT },

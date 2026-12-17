@@ -203,6 +203,23 @@ cw_geometry_stream_stats cw_geometry_stream_update(cw_geometry_stream *s, t3_cam
 /* Drop pending requests, detach the group and release all owned geometry. */
 void cw_geometry_stream_close(cw_geometry_stream *s);
 
+/* An opaque sRGB texture from tools/texture-pages.mjs. A fixed square
+ * atlas reserves slot zero for a complete low-resolution image. */
+typedef struct cw_virtual_texture cw_virtual_texture;
+typedef struct cw_virtual_texture_stats {
+  int level, wanted, ready, pending;
+  size_t atlas_bytes, table_bytes;
+  uint64_t requests, installs, evictions, cancelled, failures;
+} cw_virtual_texture_stats;
+/* Apply cwvirtual to a lit material until close. Use 1..32 slots per
+ * atlas side (maximum width 4096 texels) and 1..16 concurrent reads. */
+cw_virtual_texture *cw_virtual_texture_open(const char *path, t3_material *material, int side, int max_pending);
+/* Call before drawing. Pass the visible UV rectangle in [0,1] and its
+ * pixel dimensions. Level zero is finest. Invalid input returns zeros. */
+cw_virtual_texture_stats cw_virtual_texture_update(cw_virtual_texture *vt, float u0, float v0, float u1, float v1, int width, int height);
+/* Release requests and remove the surface from the material. */
+void cw_virtual_texture_close(cw_virtual_texture *vt);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3394,6 +3394,20 @@
     "webgpu": false,
     "note": "Rebuild the two test relief meshes from GLB and compare every generated region, level and fallback byte."
   },
+  { "name": "texture-pages", "script": "tests/texture-pages.mjs", "webgpu": false, "note": "Check sRGB mip generation and neighboring texels in every tile gutter." },
+  { "name": "virtual-texture-pan", "gpuArg": "--gpu", "script": "tests/virtual-texture.mjs", "note": "Verify page boundaries and pan across disjoint tile sets against a single resident image." },
+  {
+    "name": "virtual-texture",
+    "app": "virtual_texture",
+    "frames": 24,
+    "controlFrames": 24,
+    "webgpu": true,
+    "fields": ["vt.ready","vt.level","vt.pending","vt.installs","vt.evictions","vt.bytes","vt.failures"],
+    "expect": { "vt.ready": 16, "vt.pending": 0, "vt.level": 0, "vt.installs": 16, "vt.evictions": 0, "vt.bytes": 115600, "vt.failures": 0 },
+    "controlEnv": { "VT_SIDE": "1" },
+    "maxGt16": 0.003,
+    "note": "A 5 by 5 atlas streams sixteen tiles. One slot keeps only the root."
+  },
   { "name": "geometry-motion", "gpuArg": "--gpu", "script": "tests/geometry-motion.mjs", "note": "Check geometry budgets while moving between wide and close views." },
   {
     "name": "geometry-stream",

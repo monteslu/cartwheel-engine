@@ -143,3 +143,53 @@ read timing. Keep collision and gameplay independent of visual refinement.
 Run `geometry-pages` for reproducible packing, `unit-stream` for cancellation
 and damaged files, and `geometry-stream` and `geometry-motion` for rendering
 and budget checks.
+
+## Stream a color texture
+
+Use `cw_virtual_texture` when the camera sees a known part of a large
+opaque color image, such as a map. The game supplies the visible UV rectangle
+and its on-screen size each frame. The loader chooses one mip level that fits
+the view and the available slots. The shader looks up each tile in a page
+table. A permanent low-resolution tile covers any missing detail.
+
+Pack an opaque square sRGB PNG with the engine or desktop SDK.
+
+```sh
+node tools/texture-pages.mjs map.png assets/map 128
+```
+
+Choose 32, 64, 128 or 256 pixels per tile. The number of tiles per side
+must be a power of two from 1 through 256. The packer averages colors in
+linear light and copies a one-texel border from neighboring tiles for
+bilinear filtering. Ship the entire output directory.
+
+```c
+// During setup, using a lit material with UVs
+cw_virtual_texture *map = cw_virtual_texture_open(
+    "map/texture.bin", material, 8, 4);
+
+// Before drawing, for the top-left quarter of the image
+cw_virtual_texture_stats s = cw_virtual_texture_update(
+    map, 0, 0, 0.5f, 0.5f, 1280, 720);
+
+// Before releasing the material
+cw_virtual_texture_close(map);
+```
+
+The example uses an 8 by 8 atlas with 63 detail slots and up to four
+concurrent reads. The default tile size gives a 1040 by 1040 RGBA atlas.
+Inspect `atlas_bytes` and `table_bytes` for the image sizes. CPU copies,
+GPU storage and resource caching each use memory. The material retains
+the `cwvirtual` surface until close. Include its shader variant in your
+program table as in `samples/virtual_texture`.
+
+Use the image's UV convention, with (0, 0) at the first pixel row.
+The shader clamps the UVs. A level of zero is full detail. A single atlas
+slot forces the root, with zero wanted detail tiles. Moving the view
+evicts tiles outside it and cancels their reads. A failed tile stays on
+the fallback until it leaves and reenters the view. This interface uses
+one rectangular view per material and accepts opaque color data only.
+
+The `virtual-texture-pan` gate compares a tiled image against a single
+resident tile on both sides of a pan. The `texture-pages` gate checks
+every edge and corner in the source tiles.
