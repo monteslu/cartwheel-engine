@@ -779,6 +779,28 @@ static void test_rollback_delay(void) {
   CHECK_EQ_INT(first_input_tick(-1), 0);
 }
 
+static bool watch_packet(cw_net_transport *t, int link, const void *data, int len) {
+  const uint8_t expected[] = {0, 128, 255, 127};
+  return t != NULL && link == 42 && len == 4 && !memcmp(data, expected, sizeof expected);
+}
+
+static void test_spectator(void) {
+  cw_net_transport transport = {.send = watch_packet};
+  CHECK(cw_net_world_watch(&transport, 42, -32768, 32767));
+  CHECK(!cw_net_world_watch(&transport, -1, 0, 0));
+  uint8_t packet[5 + CW_WORLD_TICKET_BYTES] = {CW_WORLD_SPECTATOR, 42};
+  cw_net_event event = {.type = CW_NET_EV_MESSAGE, .data = packet, .len = sizeof packet};
+  cw_world_event w;
+  CHECK(cw_net_world_decode(&event, &w) && w.kind == CW_WORLD_SPECTATOR && w.id == 42 &&
+        w.len == CW_WORLD_TICKET_BYTES && w.data == packet + 5);
+  event.len--;
+  CHECK(!cw_net_world_decode(&event, &w));
+  event.len = 5;
+  CHECK(cw_net_world_decode(&event, &w) && w.kind == CW_WORLD_SPECTATOR && !w.len && !w.data);
+  packet[1] = 0;
+  CHECK(!cw_net_world_decode(&event, &w));
+}
+
 #if !CW_CART
 #include "net/net_internal.h"
 /* Enabled only by tests/websocket.mjs, which owns an ephemeral loopback relay. */
@@ -841,6 +863,49 @@ end:
 static bool world_read(cw_net_transport *t, cw_world_event *w, cw_world_kind kind) {
   cw_net_event e;
   return next_ws(t, &e) && cw_net_world_decode(&e, w) && w->kind == kind;
+}
+
+static void test_world_watch(void) {
+  const char *addr = getenv("CW_TEST_WATCH");
+  if (!addr) return;
+  cw_net_transport *cam = cw_net_websocket_new(), *a = cw_net_websocket_new();
+  cw_net_event e;
+  cw_world_event w = {0};
+  char url[128];
+  snprintf(url, sizeof url, "%s?spectate=1", addr);
+  CHECK(cam && a);
+  if (!cam || !a) goto end;
+  CHECK(a->open(a, addr) == 0 && next_ws(a, &e) && e.type == CW_NET_EV_CONNECT);
+  CHECK(world_read(a, &w, CW_WORLD_WELCOME));
+  uint32_t player = w.id;
+  CHECK(cam->open(cam, url) == 0 && next_ws(cam, &e) && e.type == CW_NET_EV_CONNECT);
+  bool ok = world_read(cam, &w, CW_WORLD_SPECTATOR);
+  CHECK(ok && w.id != player && !w.len);
+  if (!ok) goto end;
+  uint32_t viewer = w.id;
+  CHECK(!cw_net_world_watch(NULL, 0, 0, 0));
+  CHECK(cw_net_world_watch(cam, 0, -32768, 32767));
+  CHECK(world_read(cam, &w, CW_WORLD_SYNCED) && w.id == viewer);
+  CHECK(cw_net_world_send(a, 0, -32767, 32766, "ABC", 3));
+  CHECK(world_read(cam, &w, CW_WORLD_UPDATE) && w.id == player && w.len == 3);
+  cw_world_snapshot state = {0};
+  CHECK(cw_net_world_apply(&state, &w));
+  CHECK(cw_net_world_send(a, 0, -32767, 32766, "AXC", 3));
+  CHECK(world_read(cam, &w, CW_WORLD_DELTA) && cw_net_world_apply(&state, &w));
+  CHECK(state.len == 3 && !memcmp(state.data, "AXC", 3));
+  CHECK(cw_net_world_watch(cam, 0, 0, 0));
+  CHECK(world_read(cam, &w, CW_WORLD_LEAVE) && w.id == player);
+  CHECK(world_read(cam, &w, CW_WORLD_SYNCED) && w.id == viewer);
+  CHECK(cw_net_world_watch(cam, 0, -32768, 32767));
+  CHECK(world_read(cam, &w, CW_WORLD_UPDATE) && w.id == player && w.len == 3 && !memcmp(w.data, "AXC", 3));
+  CHECK(world_read(cam, &w, CW_WORLD_SYNCED) && w.id == viewer);
+  CHECK(!a->poll(a, 0, &e)); /* no camera updates or leaves */
+  cw_net_transport_destroy(a);
+  a = NULL;
+  CHECK(world_read(cam, &w, CW_WORLD_LEAVE) && w.id == player);
+end:
+  cw_net_transport_destroy(cam);
+  cw_net_transport_destroy(a);
 }
 
 static bool world_connect(cw_net_transport *t, const char *addr, const uint8_t *ticket, cw_world_event *w) {
@@ -928,6 +993,7 @@ end:
 static void test_websocket(void) {
   test_world();
   test_world_resume();
+  test_world_watch();
   const char *addr = getenv("CW_TEST_WS_ROOM");
   if (!addr) return;
   cw_net_transport *a = cw_net_relay_new(cw_net_websocket_new());
@@ -978,7 +1044,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
+CW_TEST_SUITE("net", WS_TEST { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

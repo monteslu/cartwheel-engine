@@ -27,23 +27,30 @@ function difference(previous, current) {
 }
 
 export function spatialWorld(stats, delta = false) {
-  const cells = new Map();
-  function neighbors(player, packet) {
-    const result = packet ? null : new Set();
+  // Index cameras separately. They subscribe to players but never observe
+  // other cameras or appear in the snapshots delivered on a resume.
+  const cells = new Map(), cameras = new Map();
+  function nearby(index, player, packet, result) {
     for (let y = player.y - 1; y <= player.y + 1; ++y)
       for (let x = player.x - 1; x <= player.x + 1; ++x) {
-        const cell = cells.get(x + ',' + y);
+        const cell = index.get(x + ',' + y);
         if (cell) for (const other of cell) if (other !== player) {
           if (packet) deliver(other, packet);
           else result.add(other);
         }
       }
+  }
+  function neighbors(player, packet, includeCameras = false) {
+    const result = packet ? null : new Set();
+    nearby(cells, player, packet, result);
+    if (includeCameras && cameras.size) nearby(cameras, player, packet, result);
     return result;
   }
   function remove(player) {
-    const cell = cells.get(player.key);
+    const index = player.spectator ? cameras : cells;
+    const cell = index.get(player.key);
     cell.delete(player);
-    if (!cell.size) cells.delete(player.key);
+    if (!cell.size) index.delete(player.key);
   }
   function deliver(player, packet) {
     if (!player.send) return;
@@ -54,7 +61,7 @@ export function spatialWorld(stats, delta = false) {
   return {
     join(player, returning) {
       player.gone = message(2, player.slot);
-      player.send(message(returning ? 4 : 0, player.slot, player.ticket));
+      player.send(message(returning ? 4 : player.spectator ? 8 : 0, player.slot, player.ticket));
       if (!returning) return;
       if (player.state) {
         player.send(message(5, player.slot, player.state.subarray(5)));
@@ -63,34 +70,39 @@ export function spatialWorld(stats, delta = false) {
       player.send(message(6, player.slot));
     },
     update(player, data) {
-      if (data.length < 4 || data.length > 1195) return player.socket.destroy();
+      if (data.length < 4 || data.length > 1195 || (player.spectator && data.length !== 4)) return player.socket.destroy();
       const x = data.readInt16LE(0), y = data.readInt16LE(2);
       const key = x + ',' + y;
       const previous = player.state;
       player.state = message(1, player.slot, data);
       // A stationary sender needs no before/after sets.
-      if (key === player.key) return neighbors(player, delta ? difference(previous, player.state) : player.state);
-      const before = player.key ? neighbors(player) : new Set();
+      if (key === player.key) {
+        if (player.spectator) return player.send(message(6, player.slot));
+        return neighbors(player, delta ? difference(previous, player.state) : player.state, true);
+      }
+      const before = player.key ? neighbors(player, null, !player.spectator) : new Set();
       if (player.key) remove(player);
       player.x = x;
       player.y = y;
       player.key = key;
-      if (!cells.has(key)) cells.set(key, new Set());
-      cells.get(key).add(player);
-      const after = neighbors(player);
+      const index = player.spectator ? cameras : cells;
+      if (!index.has(key)) index.set(key, new Set());
+      index.get(key).add(player);
+      const after = neighbors(player, null, !player.spectator);
       for (const other of before) if (!after.has(other)) {
-        deliver(other, player.gone);
-        deliver(player, other.gone);
+        if (!player.spectator) deliver(other, player.gone);
+        if (!other.spectator) deliver(player, other.gone);
       }
       for (const other of after) {
-        if (!before.has(other)) deliver(player, other.state);
-        deliver(other, player.state);
+        if (!other.spectator && !before.has(other)) deliver(player, other.state);
+        if (!player.spectator) deliver(other, player.state);
       }
+      if (player.spectator) player.send(message(6, player.slot));
     },
     leave(player) {
       if (!player.key) return;
       remove(player);
-      neighbors(player, player.gone);
+      if (!player.spectator) neighbors(player, player.gone, true);
     },
   };
 }

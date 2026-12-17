@@ -7532,7 +7532,13 @@
     {
      "name": "cw_net_world_join",
      "signature": "bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int len)",
-     "doc": "Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the\nCW_WORLD_TICKET_BYTES copied from the most recent WELCOME or RESUMED.\nAfter RESUMED restore your own snapshot on RESTORE, rebuild neighbors\nfrom UPDATE events, and wait for SYNCED before publishing again.",
+     "doc": "Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the\nCW_WORLD_TICKET_BYTES copied from the most recent WELCOME, SPECTATOR or RESUMED.\nAfter RESUMED restore your own snapshot on RESTORE, rebuild neighbors\nfrom UPDATE events, and wait for SYNCED before publishing again.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_world_watch",
+     "signature": "bool cw_net_world_watch(cw_net_transport *t, int link, int16_t x, int16_t y)",
+     "doc": "Move a read-only camera after CW_WORLD_SPECTATOR on a ?spectate=1 link.\nApply neighbor updates and leaves until CW_WORLD_SYNCED confirms the view.\nWith recovery, resume on the same spectator URL and restore the camera cell.",
      "inline": false
     },
     {
@@ -7878,7 +7884,7 @@
     {
      "name": "cw_world_kind",
      "doc": "Spatial relay (cwrelay --world), directly over a WebSocket link.\nThe relay assigns a nonzero 32-bit id. Track neighbors by id, replacing\ntheir entire state on each UPDATE and removing them on LEAVE.",
-     "decl": "typedef enum {\n  CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,\n  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA\n} cw_world_kind;"
+     "decl": "typedef enum {\n  CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,\n  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA,\n  CW_WORLD_SPECTATOR\n} cw_world_kind;"
     },
     {
      "name": "cw_world_event",

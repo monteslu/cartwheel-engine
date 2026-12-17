@@ -79,6 +79,7 @@ jobs:
           node tools/bench-relay.mjs 2 8
           node tests/websocket.mjs
           node tools/bench-world.mjs 128 5 --recover
+          node tools/bench-world.mjs 64 4 --spectators 16 --recover --delta
           node tests/world-delta.mjs
           node tools/bench-world.mjs 96 4 --dense --delta --recover
           node tests/canyon-playtest.mjs

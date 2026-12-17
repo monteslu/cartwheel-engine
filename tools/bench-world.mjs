@@ -11,16 +11,21 @@ const dense = process.argv.includes('--dense');
 const recover = process.argv.includes('--recover');
 const count = Number(process.argv[2] || 128);
 const rounds = Number(process.argv[3] || 10);
+const at = process.argv.indexOf('--spectators');
+const spectators = at < 0 ? 0 : Number(process.argv[at + 1]);
+const total = count + spectators;
+assert(Number.isInteger(spectators) && spectators >= 0 && total <= 5000);
 assert(Number.isInteger(count) && count >= 2 && count <= 5000);
 assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 100);
 if (process.argv[4] === 'relay' && process.send) {
-  const relay = await startRelay({ port: 0, world: true, delta, slots: count, resumeMs: recover ? 30000 : 0 });
+  const relay = await startRelay({ port: 0, world: true, delta, spectators, slots: count, resumeMs: recover ? 30000 : 0 });
   process.send(relay.port);
   let cpu, start, forwarded, bytes;
   process.on('message', cmd => {
     if (cmd === 'begin') {
       assert.equal(relay.rooms.size, 1);
-      assert.equal(relay.rooms.get('/world').size, count);
+      assert.equal(relay.rooms.get('/world').size, total);
+      assert.equal(relay.rooms.get('/world').spectators, spectators);
       forwarded = relay.stats.forwarded;
       bytes = relay.stats.bytes;
       cpu = process.cpuUsage();
@@ -36,11 +41,11 @@ if (process.argv[4] === 'relay' && process.send) {
   });
   process.on('disconnect', () => relay.close());
 } else {
-  assert(!dense || count <= 512, 'dense runs keep a per-client map of every sender, limit 512');
+  assert(!dense || total <= 512, 'dense runs keep a per-client map of every sender, limit 512');
   const rate = Number(process.argv[4]?.startsWith('--') ? 0 : process.argv[4] || 0);
   assert(Number.isInteger(rate) && rate >= 0 && (!rate || count * rounds / rate < 65));
   let epoch;
-  const server = fork(new URL(import.meta.url), [count, rounds, 'relay', ...process.argv.slice(4).filter(s => s.startsWith('--'))]);
+  const server = fork(new URL(import.meta.url), [count, rounds, 'relay', ...process.argv.slice(4).filter(s => s.startsWith('--') && s !== '--spectators'), '--spectators', spectators]);
   const signal = AbortSignal.timeout(90000);
   const clients = [], ids = new Map(), width = Math.ceil(Math.sqrt(count));
   const response = async () => (await once(server, 'message', { signal }))[0];
@@ -50,15 +55,16 @@ if (process.argv[4] === 'relay' && process.send) {
   let pending, received = 0, edges = 0;
   try {
     const port = await response();
-    for (let i = 0; i < count; i++) {
-      const ws = new WebSocket('ws://127.0.0.1:' + port + '/world');
+    for (let i = 0; i < total; i++) {
+      const camera = i >= count;
+      const ws = new WebSocket('ws://127.0.0.1:' + port + '/world' + (camera ? '?spectate=1' : ''));
       ws.binaryType = 'arraybuffer';
-      const x = dense ? 0 : i % width, y = dense ? 0 : Math.floor(i / width);
+      const x = dense ? 0 : (i % count) % width, y = dense ? 0 : Math.floor((i % count) / width);
       const peer = { ws, x, y, ready: Promise.withResolvers(), next: new Map() };
       clients.push(peer);
       if (dense) {
         for (let j = 0; j < count; j++) if (j !== i) peer.next.set(j, 0);
-        edges += count - 1;
+        edges += peer.next.size;
       } else for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const j = (y + dy) * width + x + dx;
         if (x + dx >= 0 && x + dx < width && j >= 0 && j < count && i !== j) {
@@ -90,8 +96,9 @@ if (process.argv[4] === 'relay' && process.send) {
               sync.resolve();
             } else {
               assert(sync.accepted);
-              assert.equal(packet.length, 37);
-              const j = packet.readUInt32LE(9);
+              const ownCamera = camera && packet[0] === 5;
+              assert.equal(packet.length, ownCamera ? 9 : 37);
+              const j = ownCamera ? i : packet.readUInt32LE(9);
               if (packet[0] === 5) {
                 assert.equal(j, i);
                 assert(!sync.restored);
@@ -103,17 +110,28 @@ if (process.argv[4] === 'relay' && process.send) {
               assert.equal(id, clients[j].id);
               assert.equal(packet.readInt16LE(5), clients[j].x);
               assert.equal(packet.readInt16LE(7), clients[j].y);
-              assert.equal(packet.readUInt32LE(13), rounds);
+              if (!ownCamera) assert.equal(packet.readUInt32LE(13), rounds);
             }
             return;
           }
-          if (packet[0] === 0) {
+          if (camera && packet[0] === 6) {
+            assert.equal(id, peer.id);
+            assert.equal(packet.length, 5);
+            peer.ready.resolve();
+            return;
+          }
+          if (packet[0] === (camera ? 8 : 0)) {
             assert.equal(packet.length, recover ? 21 : 5);
             if (recover) peer.ticket = packet.subarray(5);
             assert(id && !ids.has(id));
             ids.set(id, i);
             peer.id = id;
-            peer.ready.resolve();
+            if (camera) {
+              const view = Buffer.alloc(4);
+              view.writeInt16LE(x);
+              view.writeInt16LE(y, 2);
+              peer.ws.send(view);
+            } else peer.ready.resolve();
             return;
           }
           const j = ids.get(id);
@@ -138,10 +156,11 @@ if (process.argv[4] === 'relay' && process.send) {
           if (++received === pending.target) pending.resolve();
         } catch (e) { aborted.reject(e); }
       };
-      if (clients.length % 100 === 0 || clients.length === count)
+      if (clients.length % 100 === 0 || clients.length === total)
         await Promise.race([aborted.promise, Promise.all(clients.slice(-100).map(c => c.ready.promise))]);
     }
     function publish(i, c, tick) {
+      if (i >= count) return;
       const data = Buffer.alloc(32);
       data.writeInt16LE(c.x);
       data.writeInt16LE(c.y, 2);
@@ -158,7 +177,7 @@ if (process.argv[4] === 'relay' && process.send) {
       pending = Promise.withResolvers();
       pending.target = edges * (tick + 1);
       for (const [i, c] of clients.entries()) {
-        if (tick && rate && i % 32 === 0) {
+        if (tick && rate && i < count && i % 32 === 0) {
           const due = epoch + 1000 * ((tick - 1) * count + i) / rate;
           const remaining = due - performance.now();
           if (remaining > 0) await sleep(remaining);
@@ -174,7 +193,7 @@ if (process.argv[4] === 'relay' && process.send) {
     for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 1);
     if (recover) {
       // Time the outage separately from steady-state delivery.
-      const affected = clients.filter((_, i) => i % 4 === 0);
+      const affected = clients.filter((_, i) => (i >= count ? i - count : i) % 4 === 0);
       const start = performance.now();
       await Promise.all(affected.map(c => {
         const closed = once(c.ws, 'close', { signal });
@@ -203,7 +222,7 @@ if (process.argv[4] === 'relay' && process.send) {
       await Promise.race([aborted.promise, pending.promise]);
       for (const c of clients) for (const n of c.next.values()) assert.equal(n, rounds + 2);
     }
-    console.log(JSON.stringify({ clients: count, worlds: 1, dense, delta, rounds, targetRate: rate, bytes: 32, ...result,
+    console.log(JSON.stringify({ clients: total, players: count, spectators, worlds: 1, dense, delta, rounds, targetRate: rate, bytes: 32, ...result,
       inputsPerSecond: Math.round(count * rounds * 1000 / result.ms) }));
   } finally {
     for (const c of clients) c.ws.close();

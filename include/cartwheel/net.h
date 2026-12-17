@@ -115,7 +115,8 @@ cw_net_transport *cw_net_websocket_new(void);
  * their entire state on each UPDATE and removing them on LEAVE. */
 typedef enum {
   CW_WORLD_WELCOME, CW_WORLD_UPDATE, CW_WORLD_LEAVE,
-  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA
+  CW_WORLD_READY, CW_WORLD_RESUMED, CW_WORLD_RESTORE, CW_WORLD_SYNCED, CW_WORLD_DELTA,
+  CW_WORLD_SPECTATOR
 } cw_world_kind;
 typedef struct cw_world_event {
   cw_world_kind kind;
@@ -139,10 +140,15 @@ typedef struct cw_world_snapshot {
 bool cw_net_world_apply(cw_world_snapshot *snapshot, const cw_world_event *event);
 
 /* Reply only to CW_WORLD_READY. Use NULL, 0 for a new player, or the
- * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME or RESUMED.
+ * CW_WORLD_TICKET_BYTES copied from the most recent WELCOME, SPECTATOR or RESUMED.
  * After RESUMED restore your own snapshot on RESTORE, rebuild neighbors
  * from UPDATE events, and wait for SYNCED before publishing again. */
 bool cw_net_world_join(cw_net_transport *t, int link, const void *ticket, int len);
+
+/* Move a read-only camera after CW_WORLD_SPECTATOR on a ?spectate=1 link.
+ * Apply neighbor updates and leaves until CW_WORLD_SYNCED confirms the view.
+ * With recovery, resume on the same spectator URL and restore the camera cell. */
+bool cw_net_world_watch(cw_net_transport *t, int link, int16_t x, int16_t y);
 
 /* Publish a complete snapshot (0..1191 bytes) to players within one cell
  * on both axes. Moving into range exchanges the latest snapshots. */

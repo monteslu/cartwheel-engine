@@ -6,6 +6,18 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.149.0 (2026-12-16)
+
+### Added
+
+- Spatial worlds support independent spectator slots. Start `cwrelay`
+  with `--world --spectators N`, connect with `?spectate=1` and move the
+  camera with `cw_net_world_watch` after `CW_WORLD_SPECTATOR`. Cameras
+  receive nearby updates without publishing state. Reconnect tickets
+  keep the role and restore the camera's previous cell.
+- `tools/bench-world.mjs` measures mixed player and spectator rooms,
+  checks every timed delivery and verifies both roles after an outage.
+
 ## v0.148.0 (2026-12-16)
 
 ### Added

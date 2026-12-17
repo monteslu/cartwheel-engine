@@ -237,6 +237,51 @@ requiring authoritative movement or ownership checks need a game server.
 Delivery cost grows with local density and becomes quadratic if everyone
 occupies one cell.
 
+### Watch a spatial world
+
+Spectators have read-only cameras in the same world. To reserve up to 32
+cameras in addition to 128 player slots per room, run
+
+```sh
+node tools/cwrelay.mjs --world --slots 128 --spectators 32 --delta --resume-ms 10000
+```
+
+Connect a camera to `ws://127.0.0.1:47731/race?spectate=1` and players
+to `ws://127.0.0.1:47731/race`. Use only the path to identify the room.
+The default spectator limit is zero. As with players, if the server sends
+`CW_WORLD_READY`, reply with [cw_net_world_join](api:cw_net_world_join).
+For a new camera, wait for `CW_WORLD_SPECTATOR`. If a relay instead sends
+`CW_WORLD_WELCOME`, close the player link before sending any coordinates.
+
+```c
+if (e.kind == CW_WORLD_SPECTATOR) {
+  // Copy e.data before the next poll if e.len == CW_WORLD_TICKET_BYTES.
+  bool queued = cw_net_world_watch(socket, link, camera_x, camera_y);
+  if (!queued) reconnect_world();
+}
+```
+
+Call [cw_net_world_watch](api:cw_net_world_watch) again when the camera
+crosses a cell boundary. Each request sends two signed 16-bit cell
+coordinates. Process `UPDATE`, `DELTA` and `LEAVE` like a player, then
+use `CW_WORLD_SYNCED` with the camera ID to confirm each view in order.
+The relay keeps streaming changes from the nine visible cells. Moving
+the camera keeps snapshots for players still in range. Newly visible
+players arrive as complete snapshots.
+
+Players and other cameras never see a camera join, move or leave.
+A camera that sends gameplay bytes loses its connection. The server
+trusts client-selected views, so limit this relay to games where
+spectators may see any part of the world.
+
+With recovery enabled, use the same spectator URL and the latest
+ticket. Tickets are bound to the role and room. After `CW_WORLD_RESUMED`
+copy the new ticket and clear the old view. `CW_WORLD_RESTORE` supplies
+the previous camera cell with no gameplay bytes. The relay then sends
+the current player snapshots and `CW_WORLD_SYNCED`. If the camera had
+no previous cell, select one after sync. A disconnected camera reserves
+one spectator slot until its ticket expires.
+
 ### Reduce snapshot traffic
 
 Run `node tools/cwrelay.mjs --world --delta` when all clients handle
@@ -309,9 +354,14 @@ node tools/bench-world.mjs 256 8 --dense --recover
 node tools/bench-world.mjs 256 8 --dense --recover --delta
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000)
 (ulimit -Sn 16384 && node tools/bench-world.mjs 5000 54 9000 --recover)
+(ulimit -Sn 16384 && node tools/bench-world.mjs 4000 68 9000 --spectators 1000 --recover --delta)
 ```
 
-The arguments are clients, rounds and optional target updates per second.
+The arguments are players, rounds and optional target updates per second.
+`--spectators N` adds N read-only clients centered on player cells. Each
+camera checks the same delivery sequence, including the player in its own
+cell. Recovery disconnects one in four of each role. The combined limit is
+5,000 connections, or 512 for a dense run.
 After one warmup round, scripted clients send 32-byte updates in a fixed
 grid with one client per cell. The receiver checks the ID, position and
 sequence of every neighbor. The relay runs in a separate process.
@@ -336,7 +386,14 @@ rotated tickets, own snapshots and every neighbor before accepting the
 sync marker. The separate `recoveryMs` includes disconnect and resync.
 A final untimed round checks delivery across all players after recovery.
 
-A 30-second loopback run with 5,000 connections in one world accepted
+In one 30.22-second Linux loopback run, 4,000 players and 1,000 cameras
+shared a sparse world with deltas. The relay accepted 272,000 player
+updates (9,001 per second) and forwarded 2,717,348 messages. Clients
+verified every delivery. The relay process used 8.07 CPU seconds and
+233.7 MiB resident memory at the end of the timed rounds. The recovery
+round restored 1,000 players and 250 cameras in 222 ms.
+
+A 30-second loopback run with 5,000 players in one world accepted
 270,000 updates at 9,000 per second and delivered 2,114,316 neighbor
 updates. The relay used 8.76 CPU seconds (0.29 cores on average) and
 205.5 MiB resident memory at the end. With recovery enabled, a separate
