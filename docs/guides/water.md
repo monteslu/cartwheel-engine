@@ -30,6 +30,25 @@ The [scene](repo:samples/alpine_lake/assets/main.cwscene) sets the wave
 directions, sky and fog. Change `roughness` to adjust how broad the sun
 reflection is, or `clarity` to expose more of the submerged shelf.
 
+Closer spruces have individual drooping shoots. Low shrubs follow
+patches of exposed ground just above the waterline. Their generator
+saves and restores the random state so edits to the shoots leave the
+granite and sedges in place.
+
+To record the six-second flight, start at the shoreline. Press Space on
+tick 105 and release it on tick 110. Capture every other frame at 60 Hz
+and play the resulting 180 frames at 30 fps. Allow 700 MB for the PNGs.
+
+```sh
+mkdir -p out/ascent
+echo '[{"frame":105,"keys":["space"]},{"frame":110,"keys":[]}]' > out/ascent/input.json
+CW_CAPTURE_AT=$(seq -s, 6 2 362) node tools/run-cart.mjs --app alpine_lake --host native --gpu webgpu --frames 364 --input out/ascent/input.json --shot out/ascent/lake.png --state out/ascent/lake.json
+```
+
+Frames 6 through 362 have names like `lake.png.6.png`. The last frame
+is `lake.png`. Inspect the branches against the sky at both ends of the
+flight and watch the reflections as the camera moves.
+
 Check `lake.depth` for successful grid installation, `lake.trees` for the
 number of spruces and `lake.lift` for the camera transition from 0 to 1.
 The `alpine-lake` gate compares hosts at the shoreline and uses the raised

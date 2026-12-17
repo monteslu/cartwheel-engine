@@ -7,7 +7,7 @@ native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
 
-[Explore Alpine Lake](docs/guides/water.md#explore-alpine-lake). Press Space to rise above the forest and see how the shoreline changes the water. [Read the sample](samples/alpine_lake/main.c).
+[Explore Alpine Lake](docs/guides/water.md#explore-alpine-lake). Press Space to rise from the water and see the forest reflected across the lake. Follow the guide to capture the six-second flight. [Read the sample](samples/alpine_lake/main.c).
 
 [Compare metal finishes in Ribbon](docs/guides/rendering-3d.md#compare-metal-finishes), a rotating sculpture under procedural HDR lighting. [Read the sample](samples/ribbon/main.c) or run it with GL and WebGPU.
 

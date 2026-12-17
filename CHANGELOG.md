@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Alpine Lake](docs/guides/water.md#explore-alpine-lake) adds drooping
+  spruce shoots, shoreline shrubs and a reproducible six-second flight.
+
 - [Grade tabletop submissions](docs/guides/testing.md#grade-a-tabletop-game)
   with repeated input traces on Cartwheel Engine and Godot. The scorer
   checks 56 wins, occupied cells and resets and requires two distinct

@@ -190,7 +190,7 @@ static void submit(Batch b,const char *name,enum Surface surface) {
     t3_texture *tx=spruce();
     t3_material_set_map(m,tx);
     t3_release(tx);
-    m->alpha_test=.265f;
+    m->alpha_test=.245f;
     m->side=T3_DOUBLE_SIDE;
   }
 
@@ -299,9 +299,19 @@ static void reeds(void) {
   submit(b,"Sedge",PLAIN);
 }
 
+static void spray(Batch *b,V base,V tip,V span,V c) {
+  int k=vertex(b,t3_vec3_sub(base,span),tint(c,.44f));
+  vertex(b,t3_vec3_add(base,span),tint(c,.44f));
+  vertex(b,t3_vec3_sub(tip,span),tint(c,1.48f));
+  vertex(b,t3_vec3_add(tip,span),tint(c,1.48f));
+  tri(b,k,k+1,k+3); tri(b,k,k+3,k+2);
+}
+
 static void forest(void) {
   enum { LIMIT=1700, BRANCHES=70 };
   Batch b=batch(LIMIT*BRANCHES*4,LIMIT*BRANCHES*2);
+  enum { SPRAYS=72000, SHRUBS=2600, STEMS=13 };
+  Batch tips=batch((SPRAYS+SHRUBS*STEMS)*4,(SPRAYS+SHRUBS*STEMS)*2);
   Batch stems=batch(LIMIT*12,LIMIT*12);
   for(int i=0;i<8000 && trees<LIMIT;i++) {
     float x=rand01()*200-100,z=rand01()*148-102;
@@ -319,6 +329,7 @@ static void forest(void) {
       int next=j==5?k-10:k+2;
       tri(&stems,k,k+1,next); tri(&stems,k+1,next+1,next);
     }
+    bool nearby=hypotf(x,z-40)<74;
     float skirt=.06f+.13f*rand01();
     for(int j=0;j<BRANCHES;j++) {
       float f=(j+rand01())/BRANCHES;
@@ -326,19 +337,54 @@ static void forest(void) {
       a+=2.16f+rand01()*.45f;
       float dx=cosf(a)*r,dz=sinf(a)*r;
       V base=P(x,y+(skirt+(1-skirt)*f)*h,z);
-      V tip=P(x+dx,base.y+r*(f-.64f),z+dz);
+      V tip=P(x+dx,base.y+r*(.82f*f-.69f+.32f*(r/width-.5f)),z+dz);
       V c=tint(green,(.92f+.89f*f)*(.85f+.7f*rand01()));
-      V span=P(-dz*.58f,r*(rand01()-.5f)*.34f,dx*.58f);
-      int k=vertex(&b,t3_vec3_sub(base,span),tint(c,.44f));
-      vertex(&b,t3_vec3_add(base,span),tint(c,.44f));
-      vertex(&b,t3_vec3_sub(tip,span),tint(c,1.48f));
-      vertex(&b,t3_vec3_add(tip,span),tint(c,1.48f));
-      tri(&b,k,k+1,k+3); tri(&b,k,k+3,k+2);
+      V span=P(-dz*.58f,r*(rand01()-.5f)*.83f,dx*.58f);
+      bool close=nearby && r>.22f && tips.n+12<=SPRAYS*4;
+      spray(&b,base,tip,close?tint(span,.59f):span,c);
+      if(close) {
+        /* Drooping side shoots break the flat outline of long boughs.
+         * Preserve the random stream for the surrounding trees. */
+        uint32_t state=seed;
+        for(int k=0;k<3;k++) {
+          float side=(j+k)%2?1:-1;
+          float f0=.12f+.15f*k+.14f*rand01();
+          V from=mix(base,tip,f0);
+          /* Sequence the draws explicitly across native and Wasm compilers. */
+          float across=side*(.57f+.41f*rand01())*(1-.6f*f0);
+          float along=f0+.19f+.27f*rand01();
+          V to=t3_vec3_add(mix(base,tip,along),tint(span,across));
+          to.y-=r*(.04f+.28f*rand01());
+          V spread=P(-side*dx*.13f-dz*.09f,r*(.1f+.18f*rand01()),-side*dz*.13f+dx*.09f);
+          spray(&tips,from,to,spread,tint(c,.82f+.72f*rand01()));
+        }
+        seed=state;
+      }
     }
     trees++;
   }
   submit(stems,"Trunks",PLAIN);
   submit(b,"Spruce",LEAVES);
+  uint32_t state=seed;
+  /* Low, sunlit clusters follow the contour above the wet margin. */
+  int shrubs=0;
+  for(int i=0;i<48000 && shrubs<SHRUBS;i++) {
+    float x=rand01()*144-68,z=rand01()*138-84;
+    float y=land(x,z);
+    if(y<.14f || y>3.7f || grain(x*.28f,z*.28f)<-.16f) continue;
+    float h=.28f+1.16f*rand01();
+    V c=mix(P(.048f,.14f,.013f),P(.24f,.35f,.042f),rand01());
+    V base=P(x,y-.17f,z);
+    for(int j=0;j<STEMS;j++) {
+      float a=TAU*rand01(),r=.18f+.85f*rand01();
+      float dx=cosf(a)*h,dz=sinf(a)*h;
+      V tip=P(x+dx*r,y+h*(1.23f-r)*(.49f+.54f*rand01()),z+dz*r);
+      spray(&tips,base,tip,P(-.35f*dz,h*.21f,.35f*dx),tint(c,.88f+.63f*rand01()));
+    }
+    shrubs++;
+  }
+  submit(tips,"Shoots",LEAVES);
+  seed=state;
 }
 
 static void init(void *user) {
