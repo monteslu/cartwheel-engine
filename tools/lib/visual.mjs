@@ -244,6 +244,41 @@ function auditLabels(image,labels,expected,frame,issues) {
   return rows;
 }
 
+// Compare the displayed image with a matched render that bypasses bloom.
+// Count positive lift separately from loss or reversal of existing edges.
+function bloomImpact({image,bloomOff,mask,w},objects,[x,y,width,height]) {
+  const a=image.rgba,b=bloomOff.rgba;
+  const ids=objects && new Set(objects.map(o=>o.id));
+  const m=mask?.rgba;
+  const inside=i=>!ids || ids.has(decodeId(m[i],m[i+1],m[i+2]));
+  const luma=(v,i)=>(54*v[i]+183*v[i+1]+19*v[i+2]+128)>>8;
+  const point=i=>[i/4%w,Math.floor(i/4/w)];
+  let pixels=0,lifted=0,peak=0,hotspot=null,edges=0,lost=0,worst=null;
+  function edge(i,j) {
+    if(!inside(j)) return;
+    const contrast=luma(b,i)-luma(b,j);
+    const before=Math.abs(contrast);
+    if(before<24) return;
+    edges++;
+    const after=(luma(a,i)-luma(a,j))*Math.sign(contrast);
+    if(after*2>before) return;
+    lost++;
+    if(!worst || before-after>worst.before-worst.after)
+      worst={pixel:point(i),neighbor:point(j),before,after};
+  }
+  for(let row=y;row<y+height;row++) for(let col=x;col<x+width;col++) {
+    const i=4*(row*w+col);
+    if(!inside(i)) continue;
+    pixels++;
+    const lift=luma(a,i)-luma(b,i);
+    if(lift>=16) lifted++;
+    if(lift>peak) { peak=lift; hotspot=[col,row]; }
+    if(col>x) edge(i,i-4);
+    if(row>y) edge(i,i-4*w);
+  }
+  return {pixels,lifted,spread:lifted/pixels,peak,hotspot,edges,lost,washout:edges?lost/edges:null,worst};
+}
+
 function shadowDelta(a,b,i) {
   return (54*(b[i]-a[i])+183*(b[i+1]-a[i+1])+19*(b[i+2]-a[i+2]))/256;
 }
@@ -399,8 +434,15 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
           'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
-      let pixels,surface;
+      let pixels,surface,objects;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
+      const bloom=region?.maxBloomSpread!==undefined || region?.maxBloomWashout!==undefined;
+      if(bloom) {
+        check(capture?.bloomOff,'Capture --views bloom_off to check bloom','INVALID_CAPTURE',{frame,name});
+        check(!inspect && [region.maxBloomSpread,region.maxBloomWashout].every(limit=>
+          limit===undefined || (Number.isFinite(limit) && limit>=0 && limit<=1)),
+          'Bloom checks expect fractions from 0 to 1 without a material filter','INVALID_REGION',{frame,name});
+      }
       const contactCheck=region?.maxShadowGap!==undefined || region?.shadowReceiver!==undefined;
       const selfCheck=region?.maxSelfShadow!==undefined;
       const shadow=contactCheck || selfCheck || region?.minShadowDelta!==undefined;
@@ -435,7 +477,7 @@ export function auditPlan(plan,base,load=readImage) {
         check(capture?.objects && typeof name==='string' && name.length && !names.has(name) && typeof node==='string' &&
           node.startsWith('/root/') && !node.endsWith('/') && box===undefined &&
           Number.isSafeInteger(min) && min>0,'Expected a captured node and a positive pixel count','INVALID_REGION',{frame,name});
-        const objects=capture.objects.filter(obj=>obj.path===node || (!shadow && obj.path?.startsWith(node+'/')));
+        objects=capture.objects.filter(obj=>obj.path===node || (!shadow && obj.path?.startsWith(node+'/')));
         if(inspect) {
           surface=materialCoverage(capture,objects,region.material);
           ({pixels,box}=surface);
@@ -464,7 +506,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || bloom || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(pixels) Object.assign(result,{node:region.node,pixels});
       if(surface) Object.assign(result,{material:region.material,missingMap:surface.missingMap,missingNormalMap:surface.missingNormalMap});
@@ -483,6 +525,18 @@ export function auditPlan(plan,base,load=readImage) {
         if(metric==='margin') actual.margin=Math.min(x,y,a.w-x-w,a.h-y-h);
         const observed=actual[metric];
         if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
+      }
+      if(bloom) {
+        const effect=result.bloom=bloomImpact(capture,objects,box);
+        if(effect.spread>region.maxBloomSpread)
+          issues.push({frame,name,issue:'excessive bloom spread',observed:effect.spread,
+            limit:region.maxBloomSpread,hotspot:effect.hotspot});
+        if(region.maxBloomWashout!==undefined) {
+          check(effect.edges,'No control edges for bloom washout','INVALID_REGION',{frame,name});
+          if(effect.washout>region.maxBloomWashout)
+            issues.push({frame,name,issue:'bloom contrast loss',observed:effect.washout,
+              limit:region.maxBloomWashout,hotspot:effect.worst.pixel,neighbor:effect.worst.neighbor});
+        }
       }
       if(selfCheck) {
         const self=result.selfShadow=selfShadow(capture,region,box);

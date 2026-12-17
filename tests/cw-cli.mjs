@@ -443,6 +443,32 @@ console.log('ok   cw build, playback, branching, input explanations, diagnostics
   images[1].objects[0].path='/different';
   save('rank/capture.json',manifest);
   assert.equal(run(false,'hotspots',dir).code,'ARTIFACT_CHANGED');
+  // Only the inner pixel brightens. It must not affect the outer node.
+  meshes[0].path=objects[0].path='/root/outer';
+  meshes[1].path=objects[1].path='/root/middle';
+  writeFileSync(join(dir,'gl-object_id.passes.jsonl'),JSON.stringify({meshes}));
+  images.length=0;
+  pass('color',[0,0xffffff,0]);
+  pass('object_id',[1,2,1].map(n=>n*0x3779b1));
+  const bloom=(node,checks={maxBloomSpread:0})=>save('glow.json',{version:1,
+    frames:[{capture:'rank',frame:1,backend:'gl'}],regions:[{name:'glow',node,...checks}]});
+  save('rank/capture.json',manifest);
+  assert.equal(run(false,'visual',bloom('/root/outer')).code,'INVALID_CAPTURE');
+  pass('bloom_off',[0,0,0]);
+  images[0].settings={bloom_off:true};
+  images[2].settings={bloom_off:false};
+  images[2].effect={target:'Street/Post bloom',original:true,disabled:false};
+  save('rank/capture.json',manifest);
+  const outer=run(true,'visual',bloom('/root/outer')).frames[0].regions[0].bloom;
+  assert.equal(outer.spread,0);
+  assert.equal(outer.pixels,2);
+  const inner=run(false,'visual',bloom('/root/middle'));
+  assert.deepEqual(inner.issues[0].hotspot,[1,0]);
+  assert.equal(inner.issues[0].observed,1);
+  assert.equal(run(false,'visual',bloom('/root/outer',{maxBloomWashout:0})).code,'INVALID_REGION');
+  images[2].settings.bloom_off=true;
+  save('rank/capture.json',manifest);
+  assert.equal(run(false,'visual',bloom('/root/outer')).code,'INVALID_CAPTURE');
   console.log('ok   masked overdraw and light rankings, saturation, trace and mesh identity');
 }
 

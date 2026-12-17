@@ -186,6 +186,12 @@ node "$SDK/tools/cw.mjs" assets roots.txt --ragdoll models/Hero.glb --parts 8 --
 The result includes a capsule preview, a JSON report and an editable
 `ragdoll.h`. Keep the SDK's runtime libraries in their original directories.
 
+## Inspect bloom in an SDK game
+
+Use `"$SDK/cw" capture PLAN --post PATH --gpu both --views bloom_off --out out/glow`
+with an active bloom pass. [Check the displayed image](guides/playtesting.md#measure-bloom-spread-and-lost-detail)
+with `"$SDK/cw" visual MANIFEST` on the captured machine or offline.
+
 ## Inspect shadows in an SDK game
 
 Starting with v0.184.0, desktop SDKs can capture one mesh with its shadow

@@ -11,7 +11,7 @@ import { decodeImage, writePng } from './png.mjs';
 
 // Replay a single lighting change and measure its displayed effect. This
 // includes exposure and post-processing, so the deltas are not radiance.
-const lightingViews=['light_off','shadow_off','ssgi_off','caster_off'];
+const lightingViews=['light_off','shadow_off','ssgi_off','caster_off','bloom_off'];
 function compareLight(dir,images,backend,control) {
   const base=images.find(i=>i.backend===backend && i.view==='color');
   const entry=images.find(i=>i.backend===backend && i.view===control.view);
@@ -126,8 +126,9 @@ function inspectView(base,backend,view,mode,post,frame,settings) {
     'Lighting override did not hold','VIEW_FAILED',{key,frame,settings,values});
   check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,frame,property});
   const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
-  if(settings.some(s=>s.view==='ssgi_off')) check(pass('ssgi')===(view==='color'),
-    'SSGI must run in the original image and stop in the control. Check the quality preset.','VIEW_FAILED',{key,frame});
+  for(const source of ['ssgi','bloom']) if(settings.some(s=>s.view===source+'_off'))
+    check(pass(source)===(view==='color'),source.toUpperCase()+
+      ' must run in the original image and stop in the control. Check the quality preset.','VIEW_FAILED',{key,frame});
   check(mode==='NONE' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key,frame});
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
@@ -175,7 +176,7 @@ export async function capture(p,dir,{gpu,post,light,caster,limits,at,views:list=
   check(modes.includes('caster_off') ? typeof caster==='string' && /^(?:[\w-]+\/)*[\w-]+$/.test(caster) : caster===undefined,
     'Use --caster PATH with caster_off (relative to the scene tree root)','USAGE');
   const controls=modes.filter(v=>lightingViews.includes(v)).map(view=>({
-    view,target:view==='caster_off'?caster+' cast_shadow':view==='ssgi_off'?post+' ssgi':light+(view==='light_off'?' energy':' shadow'),
+    view,target:view==='caster_off'?caster+' cast_shadow':view==='ssgi_off'?post+' ssgi':view==='bloom_off'?post+' bloom':light+(view==='light_off'?' energy':' shadow'),
     value:view==='light_off'?0:false
   }));
   const automatic=at==='violations';
@@ -288,10 +289,11 @@ function checkedMaterials(dir,{backend,materials:expected},img) {
 export function subjectCapture(dir,backend,frame) {
   const manifest=read(join(dir,'capture.json'));
   const find=view=>manifest.images?.find(i=>i.backend===backend && i.view===view);
+  const bloom=find('bloom_off');
   const color=find('color'), ids=find('object_id'), layers=find('overdraw'), lights=find('light_count');
   check(['gl','webgpu'].includes(backend) && manifest.version===1 && manifest.frames===frame &&
-    color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers || lights),
-    'Expected color with an object ID, overdraw or light count capture','INVALID_CAPTURE',{frame,backend});
+    color?.shot===backend+'-color.png' && color.frames===frame && color.trace && (ids || layers || lights || bloom),
+    'Expected color with an object ID, overdraw, light count or bloom control capture','INVALID_CAPTURE',{frame,backend});
   const image=checkedImage(dir,color);
   check(image.w===manifest.size?.w && image.h===manifest.size?.h,'Color resolution differs','RESOLUTION',{frame,backend});
   function matching(entry) {
@@ -321,7 +323,15 @@ export function subjectCapture(dir,backend,frame) {
     caster='/root/'+match[1];
     casterOff=matching(off);
   }
-  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,caster,casterOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  let bloomOff;
+  if(bloom) {
+    check(/^[\w./-]+ bloom$/.test(bloom.effect?.target) &&
+      color.settings?.bloom_off===true && bloom.settings?.bloom_off===false &&
+      bloom.effect.original===true && bloom.effect.disabled===false && bloom.sha256 && color.sha256,
+      'Expected a verified bloom control','INVALID_CAPTURE',{frame,backend});
+    bloomOff=matching(bloom);
+  }
+  return {image,backend,trace:color.trace,objects,mask,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside

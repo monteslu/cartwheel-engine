@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check bloom in the final image](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail)
+  with `cw capture --views bloom_off`. Limit the area brightened and
+  the fraction of edges washed out in a rectangle or on a visible mesh.
+
 - [Measure foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording)
   with `cw stance RUN CONFIG`. Check planted travel on fixed or moving
   surfaces and inspect the first frame over budget without running the game.

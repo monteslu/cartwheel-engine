@@ -1729,12 +1729,13 @@ image's `effect.hotspot` or open `gl-shadow_off-difference.png`.
 | `light_off` | Set the selected light's `energy` to zero |
 | `shadow_off` | Disable that light's `shadow` property and keep its energy |
 | `ssgi_off` | Disable the PostProcess node's SSGI pass, including its occlusion |
+| `bloom_off` | Disable the PostProcess node’s bloom pass |
 | `caster_off` | Disable `cast_shadow` on the mesh named by `--caster PATH` and capture object IDs |
 
 Supply `--light PATH` when using either of the first two views. For
 `ssgi_off` use a preset that actually runs the pass, such as Ultra in
 this plan. Capture verifies the original and changed properties at each
-sample, checks whether SSGI ran when requested and compares the gameplay
+sample, checks whether SSGI and bloom ran when requested and compares the gameplay
 trace with the CPU recording. A game that resets the setting before
 capture can cause `VIEW_FAILED`.
 
@@ -1746,6 +1747,55 @@ count and fraction of pixels with any channel changing by at least 12.
 Each comparison includes exposure, reflections, temporal history and
 post-processing. Effects can overlap. Do not add these differences to
 reconstruct linear lighting.
+
+## Measure bloom spread and lost detail
+
+The `bloom` view shows the intermediate glow buffer. To measure what
+reaches the player, capture final color and replay with bloom disabled.
+The sampler checks that the pass ran on the original frame and stopped
+on the control frame. Keep the same camera, exposure and input.
+
+```sh
+ninja -C build/native night_street
+./cw capture tests/playtests/street.json --gpu both --post Street/Post --views bloom_off --out out/street-glow
+./cw probe out/street-glow 1667 257
+```
+
+Save this as `out/glow.json` and run `./cw visual out/glow.json`.
+The capture path is relative to the JSON file. Use `"backend":"gl"`
+to check the other renderer.
+
+```json
+{
+  "version": 1,
+  "frames": [{"capture":"street-glow","backend":"webgpu","frame":8}],
+  "regions": [
+    {"name":"street","box":[0,0,1920,1080],"maxBloomSpread":0.05,"maxBloomWashout":0.05}
+  ]
+}
+```
+
+- `maxBloomSpread` limits the fraction of pixels brightened by at least
+  16 displayed luma levels out of 255. Inspect `bloom.hotspot` for the
+  largest positive lift.
+- `maxBloomWashout` limits the fraction of horizontal and vertical neighbor
+  pairs that lose at least half their signed contrast. Only pairs with
+  at least 24 levels of contrast in the control count. Reversed edges
+  count as lost. A region without qualifying edges cannot support this
+  check. Inspect `bloom.worst.pixel` and `neighbor` with `cw probe`.
+  `before` is the control contrast and `after` is negative for a reversal.
+
+Use either limit independently. A glowing sign can light the pavement
+while retaining sharp lettering. Use a box for the surrounding halo.
+For a mesh, include `object_id` in the capture and replace `box` with
+`node` and an absolute scene path. Both ends of each edge must be on
+that node or its descendants. Material filters are unsupported here.
+
+Try `"commands":"@2 set Street/Post bloom_intensity 1"` in a copy
+of the plan. On the test street at frame 8 this washes out almost every
+qualifying edge. The authored intensity of 0.05 retains over 99% of
+them. Choose limits for the intended art direction. These measurements
+include tone mapping and other effects that follow bloom.
 
 ## Check shadow contact
 
