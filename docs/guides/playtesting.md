@@ -992,6 +992,34 @@ each maximum and its first frame and tick. A budget failure returns
 Diagnostic passes can add work, so only color runs determine violations.
 These are work counts and pixel errors. GPU timings require separate profiling.
 
+### Save the frames that exceed a budget
+
+When the failure frame is unknown, pass `--at violations` with
+`--limits FILE`. This example deliberately restricts the lights in
+Night Street for three frames. Run on a graphics test host from the
+engine checkout. The capture should exit with `RENDER_BUDGET`.
+
+```sh
+ninja -C build/native night_street
+mkdir -p out
+echo '{"lights_dropped":0,"cluster_dropped":0}' > out/lights.json
+./cw capture tests/playtests/street-overflow.json --gpu both --post Street/Post --views light_count,object_id --limits out/lights.json --at violations --out out/overflow
+./cw hotspots out/overflow/frame-4
+```
+
+Read `violationFrames` in `out/overflow/capture.json`. The first cluster
+overflow occurs on frame 3, the largest on frame 4. Frame 6 loses whole
+lights. By the final frame both counters are back to zero.
+
+The command collects the first breach and earliest maximum for each
+violated metric on each backend. It saves the union once per requested
+view and backend. Frames 1 and 2 have color evidence only because debug
+views start on frame 3. The final frame always lives at the capture root.
+If an earlier frame needs saving, each backend repeats its color run with
+the selected frames. A change to the gameplay trace or the digest of
+rendering work fails the capture with `DIVERGED`. With no violations the
+list is empty and no extra color run is needed.
+
 ### Catch a dropped light between screenshots
 
 Set `{"lights_dropped":0,"cluster_dropped":0}` in `limits.json` and run
@@ -1038,6 +1066,24 @@ For each violation, `first` gives the first offending frame, tick and
 value, `over` counts affected frames, and the top-level frame, tick and
 value identify the earliest maximum in that window. For projected error,
 both samples include the mesh, chunk and level when available.
+
+To discover changes before choosing a limit, compare two captures directly.
+
+```sh
+./cw budget out/current --against out/previous
+```
+
+`differences.gl` and `differences.webgpu` list the counters available
+in both runs and the ones that changed. For each metric, `increase` and
+`decrease` summarize frames and uninterrupted intervals in that direction.
+`first` and `peak` include both values and the signed change. Ties keep
+the earliest frame. `longest.endedAt` is the first frame outside that
+interval, or null if it lasted through the end. A change of direction
+ends the interval. Frames count separately even if they share a tick.
+
+This mode reports changes without assigning a pass or fail to their size.
+For example, more culled meshes can lower draw calls. Both runs must still
+pass the evidence and pairing checks below.
 
 To check the change on each frame against an earlier capture, run the
 following with `{"grid_updates":{"maxIncrease":0},"triangles":500000}`

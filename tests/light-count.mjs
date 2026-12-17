@@ -62,20 +62,32 @@ for(const sub of ['','frame-3/']) {
   }
 }
 
-// Both failures happen between saved frames. Recheck only the last two
+// Find both failures automatically. Recheck only the last two
 // frames offline to confirm that a restored light list costs no drops.
 const costs={cluster_dropped:0,lights_dropped:0};
-const limits=root+'/limits.json', spike=root+'/spike.json';
+const limits=root+'/limits.json', spike='tests/playtests/street-overflow.json';
 writeFileSync(limits,JSON.stringify(costs));
-writeFileSync(spike,JSON.stringify({...plan,commands:[
-  '@4 set Street/Lighting max_per_cluster 1','@5 set Street/Lighting max_per_cluster 64',
-  '@6 set Street/Lighting max_lights 100','@7 set Street/Lighting max_lights 1024'
-].join(';')}));
-const r=spawnSync(process.execPath,['tools/cw.mjs','capture',spike,'--gpu','both','--views','color',
+const r=spawnSync(process.execPath,['tools/cw.mjs','capture',spike,'--gpu','both','--views','light_count,object_id','--at','violations',
   '--post','Street/Post','--limits',limits,'--out',root+'/spikes'],{encoding:'utf8'});
 const failed=JSON.parse(r.stdout);
 assert.equal(failed.code,'RENDER_BUDGET',r.stdout.slice(0,600));
 assert.equal(failed.violations.length,4);
+assert.deepEqual(failed.violationFrames,[3,4,6]);
+assert.deepEqual(failed.samples.map(s=>s.frame),[3,4,6]);
+for (const {frame,path} of failed.samples) {
+  const dir=root+'/spikes/'+path;
+  const {images}=JSON.parse(readFileSync(dir+'/capture.json'));
+  assert.equal(images.length,6);
+  for (const backend of ['gl','webgpu']) {
+    const work=images.find(i=>i.backend===backend && i.view==='color').work;
+    assert.equal(work.frame,frame);
+    assert.equal(work.cluster_dropped>0,frame<=4);
+    assert.equal(work.lights_dropped>0,frame===6);
+    const map=images.find(i=>i.backend===backend && i.view==='light_count');
+    if (frame<=4) assert.equal(map.lightCount.peak,frame===4?1:8);
+  }
+  hotspots(dir);
+}
 for(const backend of ['gl','webgpu']) {
   const {work,peaks}=failed.images.find(i=>i.backend===backend);
   assert.equal(work.lights_dropped,0);
@@ -84,7 +96,7 @@ for(const backend of ['gl','webgpu']) {
   assert(work.clustered_lights>200 && work.cluster_references>100000 && work.cluster_peak>20);
   const issues=failed.violations.filter(i=>i.backend===backend);
   assert.deepEqual(issues.map(i=>[i.metric,i.first.frame,i.frame,i.over]),[
-    ['cluster_dropped',4,4,1],['lights_dropped',6,6,1]]);
+    ['cluster_dropped',3,4,2],['lights_dropped',6,6,1]]);
 }
 writeFileSync(limits,JSON.stringify({cluster_dropped:{max:0,from:7},lights_dropped:{max:0,from:7}}));
 const replay=spawnSync(process.execPath,['tools/cw.mjs','budget',root+'/spikes','--limits',limits],{encoding:'utf8'});

@@ -39,6 +39,7 @@ writeFileSync(stale,'CW_SIMULATE');
 assert.equal(compiledDigest(stale,true).toString('hex'),createHash('sha256').update('CW_SIMULATE').digest('hex'));
 writeFileSync(stale,'stale again after rebuild');
 assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
+assert.equal(run(false,'capture',sample,'--gpu','gl','--post','Root/Post','--at','violations').code,'USAGE');
 for (const at of ['2','3,3','9,4','3,','4.5','201']) {
   const result=run(false,'capture',sample,'--gpu','gl','--post','Root/Post','--at',at);
   assert.equal(result.code,'USAGE');
@@ -592,7 +593,7 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   const image={backend:'gl',view:'color',frames,peaks:{rendered_frames:frames,last_frame:frames,
     metrics:{triangles:{value:200,frame:2051,tick:1026}}}};
   const {comparison,digest}=await measure(dir,image,{});
-  save('render/capture.json',{version:1,backends:['gl'],frames,
+  save('render/capture.json',{version:1,backends:['gl'],frames,size:{w:640,h:480},
     images:[{...image,trace:comparison.sha256,workSha256:digest}]});
   const budget=(ok,spec)=>run(ok,'budget',dir,'--limits',save('work.json',{triangles:spec}));
   const failure=budget(false,100);
@@ -602,6 +603,44 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   assert(budget(true,{max:100,from:3,to:2050}).ok);
   for (const spec of [null,-1,{},[],{max:1,from:null},{max:1,to:2053},{max:1,to:2,from:3},{max:1,start:5}])
     assert.equal(budget(false,spec).code,'INVALID_LIMITS');
+  // Same peaks, opposite movements, a direction reversal and a final increase.
+  const ref=join(root,'baseline');
+  mkdirSync(join(ref,'cpu'),{recursive:true});
+  const reference=color.map((line,i)=>{
+    const row=JSON.parse(line);
+    row.work.triangles=({1:100,2:160,3:110,4:90,5:80,6:120,2052:140})[i+1]??row.work.triangles;
+    return JSON.stringify(row);
+  });
+  writeFileSync(join(ref,'cpu/trace.jsonl'),cpu.join('\n'));
+  writeFileSync(join(ref,'gl-color.jsonl'),reference.join('\n'));
+  for (const name of ['baseline','render']) {
+    save(name+'/cpu/plan.json',{app:'test',seed:1,frames,input:[]});
+    save(name+'/cpu/input.json',[]);
+  }
+  const prior=await measure(ref,image,{});
+  save('baseline/capture.json',{version:1,backends:['gl'],frames,size:{w:640,h:480},
+    images:[{...image,trace:prior.comparison.sha256,workSha256:prior.digest}]});
+  const diff=()=>run(true,'budget',dir,'--against',ref).differences.gl;
+  const {metrics,changes}=diff();
+  assert.deepEqual(metrics,renderMetrics);
+  assert.equal(changes.length,1);
+  const [{metric,increase,decrease}]=changes;
+  assert.equal(metric,'triangles');
+  assert.equal(increase.frames,3);
+  assert.equal(increase.intervals,2);
+  assert.deepEqual(increase.first,{frame:4,tick:2,baseline:90,candidate:100,delta:10});
+  assert.deepEqual(increase.peak,{frame:2052,tick:1026,baseline:140,candidate:200,delta:60});
+  assert.deepEqual(increase.longest,{from:4,through:5,frames:2,endedAt:6});
+  assert.deepEqual(decrease.longest,{from:2,through:3,frames:2,endedAt:4});
+  assert.equal(decrease.peak.frame,6);
+  assert.equal(decrease.peak.delta,-20);
+  assert.deepEqual(run(true,'budget',dir,'--against',dir).differences.gl.changes,[]);
+  assert.equal(run(false,'budget',dir).code,'USAGE');
+  save('baseline/cpu/input.json',[{frame:2}]);
+  assert.equal(run(false,'budget',dir,'--against',ref).code,'UNPAIRED');
+  save('baseline/cpu/input.json',[]);
+  writeFileSync(join(ref,'gl-color.jsonl'),color.join('\n'));
+  assert.equal(run(false,'budget',dir,'--against',ref).code,'INVALID_CAPTURE');
   const legacy=color.map(line=>{
     const row=JSON.parse(line);
     for(const field of ['clustered_lights','lights_dropped','cluster_references','cluster_peak',
@@ -609,7 +648,12 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
     return JSON.stringify(row);
   });
   writeFileSync(join(dir,'gl-color.jsonl'),legacy.join('\n'));
-  assert((await measure(dir,image,{triangles:200})).digest);
+  const oldWork=await measure(dir,image,{triangles:200});
+  assert(oldWork.digest);
+  assert(!oldWork.metrics.includes('lights_dropped'));
+  writeFileSync(join(dir,'gl-color.jsonl'),[legacy[0],...color.slice(1)].join('\n'));
+  await assert.rejects(measure(dir,image,{triangles:200}),{code:'INCOMPLETE_REPORT'});
+  writeFileSync(join(dir,'gl-color.jsonl'),legacy.join('\n'));
   await assert.rejects(measure(dir,image,{cluster_dropped:0}),{code:'INCOMPLETE_REPORT'});
   writeFileSync(join(dir,'gl-color.jsonl'),color.slice(1).join('\n'));
   assert.equal(budget(false,200).code,'INVALID_CAPTURE');

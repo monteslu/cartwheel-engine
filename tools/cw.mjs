@@ -88,8 +88,8 @@ async function main() {
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
-      budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
-      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
+      budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
+      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };

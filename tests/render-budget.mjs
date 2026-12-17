@@ -11,7 +11,7 @@ function capture(name,budget,commands) {
   writeFileSync(dir+'/plan.json',JSON.stringify({...plan,commands}));
   writeFileSync(dir+'/limits.json',JSON.stringify(budget));
   const r=spawnSync(process.execPath,['tools/cw.mjs','capture',dir+'/plan.json','--gpu','both',
-    '--post','Room/Post','--views','color','--limits',dir+'/limits.json','--out',dir+'/'+name],{encoding:'utf8'});
+    '--post','Room/Post','--views','color','--at','violations','--limits',dir+'/limits.json','--out',dir+'/'+name],{encoding:'utf8'});
   console.log(name,r.stdout.slice(-1100),r.stderr.slice(-300));
   const result=JSON.parse(r.stdout);
   assert.equal(r.status,result.ok?0:1);
@@ -37,6 +37,10 @@ function offline(budget,...options) {
   assert.equal(r.status,result.ok?0:1);
   return result;
 }
+assert.deepEqual(fail.violationFrames,[1]);
+assert.deepEqual(fail.samples,[{frame:1,path:'frame-1'}]);
+const first=JSON.parse(readFileSync(dir+'/fail/frame-1/capture.json'));
+assert.deepEqual(first.images.map(i=>[i.backend,i.work.grid_updates]),[['gl',75],['webgpu',75]]);
 assert.deepEqual(offline({grid_updates:74}).violations,fail.violations);
 assert(offline({grid_updates:{max:1,from:3}}).ok);
 assert(offline({grid_deferred:{max:0,to:7}}).ok);
@@ -48,6 +52,15 @@ for (const violation of later.violations) assert.equal(violation.first.frame,8);
 plan.env.GI_DIRTY='1';
 assert(capture('baseline',{grid_updates:75}).ok);
 plan.env.GI_DIRTY='8';
+const inspect=spawnSync(process.execPath,['tools/cw.mjs','budget',dir+'/fail','--against',dir+'/baseline'],{encoding:'utf8'});
+assert.equal(inspect.status,0,inspect.stdout+inspect.stderr);
+const differences=JSON.parse(inspect.stdout).differences;
+for (const backend of ['gl','webgpu']) {
+  const {increase}=differences[backend].changes.find(c=>c.metric==='grid_updates');
+  assert.equal(increase.frames,1);
+  assert.deepEqual(increase.peak,{frame:8,tick:8,baseline:0,candidate:1,delta:1});
+  assert.deepEqual(increase.longest,{from:8,through:8,frames:1,endedAt:null});
+}
 const paired=offline({grid_updates:{maxIncrease:0}},'--against',dir+'/baseline');
 assert.equal(paired.code,'RENDER_BUDGET',JSON.stringify(paired));
 assert.deepEqual(paired.violations.map(v=>[v.backend,v.frame,v.value,v.baseline,v.candidate,v.over]),
@@ -62,7 +75,13 @@ const lines=readFileSync(trace,'utf8').trim().split('\n').map(JSON.parse);
 lines[3].work.grid_updates=2;
 writeFileSync(trace,lines.map(row=>JSON.stringify(row)).join('\n')+'\n');
 assert.equal(offline({grid_updates:75}).code,'INVALID_CAPTURE');
-assert(capture('pass',{grid_updates:75,grid_deferred:1}).ok);
+const pass=capture('pass',{grid_updates:75,grid_deferred:1});
+assert(pass.ok && !pass.samples);
+assert.deepEqual(pass.violationFrames,[]);
+const last=capture('last',{grid_deferred:0});
+assert.equal(last.code,'RENDER_BUDGET');
+assert.deepEqual(last.violationFrames,[8]);
+assert(!last.samples);
 assert.equal(capture('reset',{grid_updates:75},'@5 perf reset').code,'INCOMPLETE_REPORT');
 assert.equal(capture('invalid',{grid_update:0}).code,'INVALID_LIMITS');
 

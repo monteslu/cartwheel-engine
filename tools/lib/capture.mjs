@@ -99,57 +99,85 @@ export async function capture(p,dir,{gpu,post,limits,at,views:list='depth,world_
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
   check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
     'Use at least three frames and --post PATH to a PostProcess node','USAGE');
-  const requested=at===undefined?[]:at.split(',').map(Number);
-  check(at===undefined || (/^[1-9]\d*(,[1-9]\d*)*$/.test(at) &&
+  const automatic=at==='violations';
+  check(!automatic || limits!==undefined,'--at violations requires --limits FILE','USAGE');
+  const requested=at===undefined || automatic?[]:at.split(',').map(Number);
+  check(at===undefined || automatic || (/^[1-9]\d*(,[1-9]\d*)*$/.test(at) &&
     requested.every((n,i)=>n>=3 && n<=p.frames && (!i || n>requested[i-1]))),
-    '--at requires increasing frame numbers from 3 through the end of the plan','USAGE');
-  const samples=requested.filter(n=>n<p.frames).map(frame=>({frame,path:'frame-'+frame,images:[]}));
-  for (const sample of samples) mkdirSync(join(dir,sample.path));
+    '--at requires increasing frame numbers from 3 through the end of the plan or violations','USAGE');
   const cpu=join(dir,'cpu');
   mkdirSync(cpu);
   const reference=await record(p,cpu);
   check(!reference.failure,'CPU assertion failed','ASSERTION_FAILED',{failure:reference.failure});
   const images=[];
   let size;
+  async function render(backend,view,samples,repeat=false) {
+    const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
+    const mode=view==='color'?'NONE':view.toUpperCase();
+    const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+(repeat?'.repeat.save':'.save'),
+      CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
+    const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
+      '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
+      '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
+      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
+      '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
+    check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
+    const selected=[];
+    for (const sample of samples) {
+      const dest=join(dir,sample.path,key);
+      for(const ext of ['.passes.jsonl','.json','.png']) {
+        const source=shot+'.'+sample.frame+ext;
+        check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
+        renameSync(source,dest+ext);
+      }
+      selected.push(inspectView(dest,backend,view,mode,post,sample.frame));
+    }
+    const final=inspectView(base,backend,view,mode,post,p.frames);
+    const {peaks}=final;
+    const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
+    const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
+    check(comparison.match,'Gameplay changed during diagnostic capture','DIVERGED',{key,comparison});
+    function describe({w,h,...image}) {
+      size??={w,h};
+      check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key,frame:image.frames});
+      return {...image,trace:comparison.sha256};
+    }
+    selected.forEach((item,i)=>samples[i].images.push(describe(item)));
+    return {image:{...describe(final),workSha256:measured?.digest},measured};
+  }
+
+  // Discover the union across renderers before scheduling any diagnostic
+  // pass. Reuse the color run when only the final frame is needed.
+  const scans=new Map();
+  if (automatic) {
+    const frames=new Set();
+    for (const backend of backends) {
+      const scan=await render(backend,'color',[]);
+      scans.set(backend,scan);
+      for (const issue of scan.measured.violations) {
+        frames.add(issue.first.frame);
+        frames.add(issue.frame);
+      }
+    }
+    requested.push(...[...frames].sort((a,b)=>a-b));
+  }
+  const samples=requested.filter(n=>n<p.frames).map(frame=>({frame,path:'frame-'+frame,images:[]}));
+  for (const sample of samples) mkdirSync(join(dir,sample.path));
+  // Debug views are activated at frame 3. Startup evidence is color only.
+  const diagnostic=samples.filter(s=>s.frame>=3);
   for (const backend of backends) {
     for (const view of modes) {
-      const key=backend+'-'+view, base=join(dir,key), shot=base+'.png';
-      const mode=view==='color'?'NONE':view.toUpperCase();
-      const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+'.save',
-        CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
-      const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
-        '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
-        '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,view==='color'?'':'@3 set '+post+' debug_view '+mode].filter(Boolean).join(';'),
-        '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(view==='object_id'?';mesh_ids':view==='light_count'?';lighting':''),'--end-out',base+'.passes.jsonl',
-        '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
-      check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
-      const selected=[];
-      for (const sample of samples) {
-        const dest=join(dir,sample.path,key);
-        for(const ext of ['.passes.jsonl','.json','.png']) {
-          const source=shot+'.'+sample.frame+ext;
-          check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
-          renameSync(source,dest+ext);
-        }
-        selected.push(inspectView(dest,backend,view,mode,post,sample.frame));
-      }
-      const final=inspectView(base,backend,view,mode,post,p.frames);
-      const {peaks}=final;
-      const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
-      const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
-      check(comparison.match,'Gameplay changed during diagnostic capture','DIVERGED',{key,comparison});
-      if (measured) violations.push(...measured.violations);
-      for (const [i,item] of [...selected,final].entries()) {
-        const {w,h,...image}=item;
-        size??={w,h};
-        check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key,frame:item.frames});
-        image.trace=comparison.sha256;
-        if(i<samples.length) samples[i].images.push(image);
-        else images.push({...image,workSha256:measured?.digest});
-      }
+      const scan=view==='color' && scans.get(backend);
+      const pass=scan && !samples.length ? scan :
+        await render(backend,view,view==='color'?samples:diagnostic,!!scan);
+      if (scan) check(scan.measured.digest===pass.measured.digest,
+        'Rendering work changed while recapturing budget violations','DIVERGED',{backend});
+      if (pass.measured) violations.push(...pass.measured.violations);
+      images.push(pass.image);
     }
   }
   const result={version:1,binary:reference.binary,size,images,budget,violations,backends,frames:p.frames};
+  if (automatic) result.violationFrames=requested;
   if (samples.length) {
     result.samples=samples.map(({frame,path})=>({frame,path}));
     for(const {frame,path,images} of samples)

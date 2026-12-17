@@ -171,6 +171,8 @@ set `CW_TRACE_RENDER=1` to include a `work` object beside each record's
 `state`. This preserves spikes beyond the ring. Gameplay comparison
 still uses the selected state and tick. `cw capture` enables this on
 color runs and saves a separate rendering digest for `cw budget`.
+[Automatic capture](guide:playtesting#save-the-frames-that-exceed-a-budget)
+uses that digest to check the repeat run when a breach needs an earlier screenshot.
 
 After the input system initializes, `history start 600` retains the last 600 ticks, up to 4096. `history freeze` encodes them as a separate CWIR clip while collection continues. Use `history fetch OFFSET` starting at zero, concatenate decoded base64 chunks, advance by bytes and stop when more is false. `history clear` releases both buffers. Action schema or pointer-channel changes reset the window. A suffix needs its matching starting state for meaningful playback. Use `record start` for a full session.
 

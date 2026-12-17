@@ -30,19 +30,57 @@ export function readBudget(file,frames,paired=false) {
   return budget;
 }
 
-export async function measure(dir,image,budget,baseline) {
+// Report movement in both directions. More culling or a smaller list
+// of lights need interpretation, so neither sign is a failure by itself.
+function difference(metric) {
+  const summary={metric};
+  let run;
+  function observe(frame,tick,work,prior) {
+    const candidate=work[metric],baseline=prior[metric],delta=candidate-baseline;
+    const direction=delta>0?'increase':delta<0?'decrease':null;
+    if (run && direction!==run.direction) {
+      run.interval.endedAt=frame;
+      run=undefined;
+    }
+    if (!direction) return;
+    const side=summary[direction]??={frames:0,intervals:0};
+    if (!run) {
+      run={direction,interval:{from:frame,through:frame,frames:0,endedAt:null}};
+      side.intervals++;
+    }
+    const {interval}=run;
+    interval.frames++;
+    interval.through=frame;
+    side.frames++;
+    if (!side.longest || interval.frames>side.longest.frames) side.longest=interval;
+    if (side.peak && Math.abs(delta)<=Math.abs(side.peak.delta)) return;
+    side.peak={frame,tick,baseline,candidate,delta};
+    side.first??=side.peak;
+  }
+  return {summary,observe};
+}
+
+export async function measure(dir,image,budget,baseline,inspect=[]) {
   const {backend,frames,peaks}=image;
   const counters=Object.entries(budget).map(([metric,spec])=>({
     metric,delta:spec.maxIncrease!==undefined,limit:spec.maxIncrease??spec.max??spec,from:spec.from??1,to:spec.to??frames,over:0,first:null,peak:null
   }));
   const hash=createHash('sha256');
+  const differences=inspect.map(difference);
+  const baseHash=baseline && createHash('sha256');
   // Older captures remain usable for their original counters. A new
   // limit always requires that counter in every compared frame.
-  const metrics=lightingMetrics.some(k=>Object.hasOwn(peaks?.metrics??{},k) || Object.hasOwn(budget,k))
+  let metrics=lightingMetrics.some(k=>Object.hasOwn(peaks?.metrics??{},k) || Object.hasOwn(budget,k))
     ? renderMetrics : originalMetrics;
   let complete=peaks?.rendered_frames===frames && peaks.last_frame===frames;
   function sample({frame,tick,work},reference) {
     if (!complete) return;
+    // A partial peak table can still accompany a modern trace. A change
+    // of counter schema halfway through is never a valid legacy recording.
+    if (metrics===originalMetrics && lightingMetrics.some(k=>Object.hasOwn(work??{},k))) {
+      if (frame!==1) { complete=false; return; }
+      metrics=renderMetrics;
+    }
     if (work?.rendered!==true || work.frame!==frame || work.tick!==tick ||
         !metrics.every(k=>maximum(work[k])) ||
         counters.some(row=>row.delta && !maximum(reference?.work?.[row.metric]))) {
@@ -50,6 +88,10 @@ export async function measure(dir,image,budget,baseline) {
       return;
     }
     hash.update(JSON.stringify(work)+'\n');
+    if (baseHash) {
+      baseHash.update(JSON.stringify(reference.work)+'\n');
+      for (const d of differences) d.observe(frame,tick,work,reference.work);
+    }
     for (const row of counters) {
       const {metric,limit,from,to}=row;
       if (frame<from || frame>to) continue;
@@ -82,7 +124,8 @@ export async function measure(dir,image,budget,baseline) {
     }
     if (first) violations.push({backend,metric,limit,...peak,first,over});
   }
-  return {comparison,digest,violations};
+  return {comparison,digest,violations,metrics,baselineDigest:baseHash?.digest('hex'),
+    changes:differences.map(d=>d.summary).filter(d=>d.increase || d.decrease)};
 }
 
 function manifest(dir) {
@@ -102,22 +145,27 @@ async function verified(dir,data,backend,budget) {
   const result=await measure(dir,image,budget);
   check(result.comparison.sha256===image.trace && result.digest===image.workSha256,
     'Capture trace changed','INVALID_CAPTURE',{backend});
-  return {image,violations:result.violations};
+  return {image,violations:result.violations,metrics:result.metrics};
 }
 
 export async function rebudget(dir,limits,against) {
-  check(limits && against!=='','Supply --limits FILE and optionally --against CAPTURE','USAGE');
+  check((limits || against) && limits!=='' && against!=='','Supply --limits FILE or --against CAPTURE','USAGE');
   const data=manifest(dir), {backends,frames}=data;
-  const budget=readBudget(limits,frames,!!against), violations=[];
+  const budget=limits?readBudget(limits,frames,!!against):{}, violations=[];
+  const differences=limits?undefined:{};
   const base=against && manifest(against);
   if (base) {
-    check(Object.values(budget).some(s=>s.maxIncrease!==undefined),
+    check(!limits || Object.values(budget).some(s=>s.maxIncrease!==undefined),
       'Use at least one maxIncrease limit with --against','INVALID_LIMITS');
     const settings=path=>{
-      const {app,seed,commands}=read(join(path,'cpu','plan.json'));
-      return {app,seed,commands,input:read(join(path,'cpu','input.json'))};
+      const {app,seed,commands,input,frames:planned}=read(join(path,'cpu','plan.json'));
+      check(typeof app==='string' && app && Number.isSafeInteger(seed) && planned===frames &&
+        Array.isArray(input) && isDeepStrictEqual(input,read(join(path,'cpu','input.json'))),
+        'Missing or inconsistent replay settings','UNPAIRED');
+      return {app,seed,commands,input};
     };
-    check(base.frames===frames && isDeepStrictEqual(base.size,data.size) &&
+    check(base.frames===frames && [data.size?.w,data.size?.h].every(n=>Number.isSafeInteger(n) && n>0) &&
+      isDeepStrictEqual(base.size,data.size) &&
       isDeepStrictEqual(base.backends,backends) && isDeepStrictEqual(settings(dir),settings(against)),
       'Expected matching game, seed, commands, input, dimensions, backends and frame count','UNPAIRED');
   }
@@ -126,11 +174,15 @@ export async function rebudget(dir,limits,against) {
     if (base) {
       const prior=await verified(against,base,backend,{});
       check(prior.image.trace===current.image.trace,'Selected gameplay traces differ','DIVERGED',{backend});
-      const paired=await measure(dir,current.image,budget,against);
+      const common=current.metrics.filter(k=>prior.metrics.includes(k));
+      const paired=await measure(dir,current.image,budget,against,differences?common:[]);
+      check(paired.digest===current.image.workSha256 && paired.baselineDigest===prior.image.workSha256 &&
+        paired.comparison.sha256===current.image.trace,'Capture changed during comparison','INVALID_CAPTURE',{backend});
+      if (differences) differences[backend]={metrics:common,changes:paired.changes};
       violations.push(...paired.violations);
     } else violations.push(...current.violations);
   }
-  const report={budget,backends,frames,against,violations};
+  const report={budget,backends,frames,against,violations,differences};
   check(!violations.length,'Replay exceeded render limits','RENDER_BUDGET',report);
   return report;
 }

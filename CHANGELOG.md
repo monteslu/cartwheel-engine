@@ -4,14 +4,20 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.162.0 (2026-12-16)
 
+- `cw capture --at violations --limits FILE` saves the first and worst
+  frames for each budget breach. The Night Street example catches two
+  different light limits before they recover in the final frame.
+- `cw budget CURRENT --against BASELINE` compares recorded work offline
+  without a limits file. It reports the first, largest and longest changes
+  in each direction and checks that replay inputs match the plans.
 - `cw explore` can search for ordered goals with simultaneous conditions
   held over consecutive frames. Reduced replays and recovery plans check
   each stage. An unfinished sequence can save a verified partial replay
   while still reporting `GOAL_NOT_REACHED`. The rendered exploration verifier
-  now compares every frame against the CPU recording on GL and WebGPU.
-
+  now ships in desktop SDKs and compares every frame against the CPU
+  recording on GL and WebGPU.
 - `cw explain` preserves events at the first retained input change on both
   runs. It recovers missing focus and input decisions by replaying a
   verified prefix, including when later activity fills the 64-event snapshot

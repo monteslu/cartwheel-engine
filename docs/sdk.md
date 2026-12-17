@@ -97,15 +97,15 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.161.0
+version=0.162.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
 ```
 
 Check the commit in `manifest.json` when reproducing a problem from an
-installed SDK. For source-only tools such as the playtest explorer and
-live C iteration driver, use the matching tag of the engine repository.
+installed SDK. Use the matching engine tag for source-only tools such as the live C
+iteration driver. Desktop SDKs include the playtest explorer.
 See [Playtesting and replay](guide:playtesting) for a native example.
 
 ## Versions
@@ -192,6 +192,11 @@ the plan. Use `"$SDK/cw" test smoke.json --cases cases.json --jobs 2` for a batc
 where `cases.json` contains overrides such as `[{}, {"seed": 2}]`.
 Pass the returned directory to `verify` for exact trace comparison or
 `retest` to check failed scenarios and guard passing ones.
+With v0.162.0 or later, use `"$SDK/cw" explore search.json` to
+[find an ordered sequence](guide:playtesting#search-for-an-ordered-sequence)
+in the built game. Run `node "$SDK/tools/verify-exploration.mjs" DIR` on
+a GL and WebGPU test host with the returned search directory and the
+same executable and assets. It compares gameplay fields on every frame.
 On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
 Project creation, live editing, packaging, publishing, `verify --all` and
 plans with a `project` field still require the engine source tree.

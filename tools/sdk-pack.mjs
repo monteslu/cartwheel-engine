@@ -224,7 +224,7 @@ if (CART) {
   // Desktop playtests use the game's configured CMake tree and the
   // shipped packer. No engine checkout or package installation needed.
   if (TARGET !== 'android-arm64') {
-    for (const f of ['cw','tools/cw.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
+    for (const f of ['cw','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
       'deps/meshoptimizer/js/meshopt_decoder.mjs','deps/meshoptimizer/LICENSE.md']) engineFile(f);
   }
   engineTree('tools/lib');

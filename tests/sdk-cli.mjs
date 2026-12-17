@@ -18,6 +18,8 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.sdk.target, target);
+assert.ok(existsSync(join(sdk,'tools/verify-exploration.mjs')));
+assert(caps.capture.usage.includes('violations'));
 assert.ok(caps.configured && caps.sdk.version && caps.sdk.commit);
 assert.ok(!('new' in caps.commands) && !caps.plan.optional.includes('project'));
 assert.equal(call('docs', 'cw_node_new').items[0].name, 'cw_node_new');
@@ -29,6 +31,14 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const run = call('test', 'sdk-check.json');
   assert.equal(run.last.tick, 30);
   call('replay', run.dir, '--build-dir', 'build/native');
+  const search={app:'hostcheck',actions:[{frames:10}],depth:2,budget:2,goal:{sequence:[
+    {all:[{field:'cw.tick',equals:8}]},
+    {all:[{field:'ticks',atLeast:9}],frames:5}
+  ]}};
+  writeFileSync(join(cwd,'ordered.json'),JSON.stringify(search));
+  const route=call('explore','ordered.json');
+  assert.deepEqual(route.success.milestones,[8,13]);
+  assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);
   if (target === 'linux-x64') {
     // In the disposable host-check game, skip one tick. Restore the source
     // before rebuilding the release cart and exercising the graphics host.

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "app": "night_street",
+  "frames": 8,
+  "fields": [
+    "cw.tick",
+    "ns.tick"
+  ],
+  "assertions": [
+    {
+      "frame": 8,
+      "field": "ns.tick",
+      "equals": 8
+    }
+  ],
+  "commands": "@3 set Street/Lighting max_per_cluster 8;@4 set Street/Lighting max_per_cluster 1;@5 set Street/Lighting max_per_cluster 64;@6 set Street/Lighting max_lights 100;@7 set Street/Lighting max_lights 1024"
+}
