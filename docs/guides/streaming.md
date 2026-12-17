@@ -86,3 +86,60 @@ What keeps frames flat:
 - moving the origin shifts what exists (bodies, terrain, scatter) instead of rebuilding it.
 
 `tests/stream-perf.mjs` fails on any stall or on memory still growing over the last third; its controls (a 620 m load radius must stall, a cache that never evicts must grow) prove both checks can fail.
+
+## Stream a static mesh
+
+Use geometry pages when a single cliff, building or scanned model needs more
+detail than you want to keep loaded across the whole object. The
+`geometry_stream` sample moves across a relief map. Each region always has
+a coarse mesh, so the renderer can draw it while detail loads.
+
+Pack one triangle primitive into a new directory with the desktop SDK or
+engine checkout. Mesh and primitive indices start at zero.
+
+```sh
+node tools/geometry-pages.mjs cliff.glb assets/cliff --mesh 0 --primitive 0 --triangles 8192 --levels 4
+```
+
+Ship the entire directory. The root file contains the region bounds, error
+estimates and coarse meshes. Each finer level has a separate checksummed
+file. The packer locks region borders during simplification. Smaller regions
+give finer control over residency at the cost of more draws and more locked
+vertices. The maximum is 21,845 triangles per region and eight levels.
+
+The packer works in mesh-local coordinates. Supply a material and apply the
+model transform to the group. You can include normals, tangents, vertex
+colors and two UV sets. Bake poses and morphs before packing.
+
+```c
+// During setup, with the engine resource loader available
+cw_geometry_stream *cliff = cw_geometry_stream_open(
+    "cliff/geometry.bin", material, 16 * 1024 * 1024, 4);
+if (cliff) t3_object_add(&scene->base, cw_geometry_stream_group(cliff));
+
+// On the main thread before drawing, after moving the camera
+cw_geometry_stream_stats stats = cw_geometry_stream_update(
+    cliff, camera, drawable_height, 1.5f);
+
+// At shutdown
+cw_geometry_stream_close(cliff);
+```
+
+An invalid root returns NULL. The stream owns its group and retains the
+material. Closing cancels reads and detaches the group. Use one camera per
+stream. The last argument to update sets the target error in pixels. Zero
+requests maximum useful detail. Regions with the largest projected coarse
+error get first pick. The loader keeps the old detail during a change if
+there is room for both levels. It skips missing or corrupt pages until you
+reopen the stream.
+
+Inspect `detail_bytes + pending_bytes` against the encoded detail budget
+and `pending` against the read limit. A zero budget keeps only the root.
+Account separately for `root_bytes`, decoded objects, the resource cache
+and GPU allocations. Use `limited`, `peak_error_px` and `failures` to
+diagnose visible loss of detail. These values depend on the camera and
+read timing. Keep collision and gameplay independent of visual refinement.
+
+Run `geometry-pages` for reproducible packing, `unit-stream` for cancellation
+and damaged files, and `geometry-stream` and `geometry-motion` for rendering
+and budget checks.

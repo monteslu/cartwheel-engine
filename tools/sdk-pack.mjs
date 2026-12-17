@@ -229,6 +229,7 @@ if (CART) {
   // shipped packer. No engine checkout or package installation needed.
   if (TARGET !== 'android-arm64') {
     for (const f of ['cw','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
+      'tools/geometry-pages.mjs','deps/meshoptimizer/js/meshopt_simplifier.js','deps/meshoptimizer/js/package.json',
       'deps/meshoptimizer/js/meshopt_decoder.mjs','deps/meshoptimizer/LICENSE.md']) engineFile(f);
   }
   engineTree('tools/lib');

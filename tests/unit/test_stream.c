@@ -290,12 +290,62 @@ static void setup(void) {
   cw_res_set_residency_budget(64 * 1024); /* file bytes in deterministic runs: these cells stay cached */
 }
 
+static void test_geometry_pages(void) {
+  t3_material *m = t3_mesh_standard_material_new(0xffffff);
+  t3_camera *cam = t3_perspective_camera_new(60, 2, 0.1f, 100);
+  t3_object_set_position(cam,0,0,14);
+  t3_object *parent = t3_group_new();
+  CHECK(!cw_geometry_stream_open("bad.bin",m,6000,1));
+  CHECK(!cw_geometry_stream_open("geometry.bin",m,6000,0));
+  cw_geometry_stream *s = cw_geometry_stream_open("geometry.bin",m,2960,1);
+  CHECK(s);
+  if (s) {
+    t3_object *group = cw_geometry_stream_group(s);
+    t3_object_add(parent,group);
+    CHECK(group->child_count == 4);
+    cw_geometry_stream_stats st = cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.regions==4 && st.visible==4 && st.limited==2 && st.pending==1 && st.pending_bytes==1480);
+    t3_object_set_position(group,0,0,50);
+    st = cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.visible==0 && st.cancelled==1 && st.pending==0);
+    t3_object_set_position(group,0,0,0);
+    for (int i=0; i<3; i++) {
+      st = cw_geometry_stream_update(s,cam,720,0);
+      CHECK(st.pending<=1 && st.detail_bytes+st.pending_bytes<=2960);
+      cw_res_wait_all();
+    }
+    CHECK(st.refined==2 && st.detail_bytes==2960 && !st.pending && st.installs==2);
+    uint32_t bytes = (uint32_t)st.detail_bytes;
+    FOLD(bytes);
+    st = cw_geometry_stream_update(s,cam,720,100000);
+    CHECK(!st.refined && !st.detail_bytes && st.evictions==2 && !st.pending);
+    cw_geometry_stream_close(s);
+    CHECK(parent->child_count==0);
+  }
+  s = cw_geometry_stream_open("corrupt.bin",m,6000,4);
+  CHECK(s);
+  if (s) {
+    cw_geometry_stream_stats st = cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.pending==4);
+    cw_res_wait_all();
+    st = cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.failures==4 && st.refined==0 && st.detail_bytes==0);
+    st = cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.limited==4 && st.requests==4 && !st.pending);
+    cw_geometry_stream_close(s);
+  }
+  t3_release(parent);
+  t3_release(m);
+  t3_release(cam);
+}
+
 static void test_all(void) {
   setup();
   test_path();
   test_hysteresis();
   test_origin();
   test_physics_shift();
+  test_geometry_pages();
 }
 
 CW_TEST_SUITE("stream", { "stream", test_all })

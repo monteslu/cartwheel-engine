@@ -3389,6 +3389,25 @@
     "note": "resource registry: types, paths, UIDs, refcounts, deferred free, async order, sub-resources, glTF instancing, camera projection and LODs, texture upload ownership, reloads; assets packed by cwpack"
   },
   {
+    "name": "geometry-pages",
+    "script": "tests/geometry-pages.mjs",
+    "webgpu": false,
+    "note": "Rebuild the two test relief meshes from GLB and compare every generated region, level and fallback byte."
+  },
+  { "name": "geometry-motion", "gpuArg": "--gpu", "script": "tests/geometry-motion.mjs", "note": "Check geometry budgets while moving between wide and close views." },
+  {
+    "name": "geometry-stream",
+    "app": "geometry_stream",
+    "frames": 18,
+    "webgpu": true,
+    "fields": ["pages.tick","pages.refined","pages.pending","pages.installed","pages.bytes","pages.failures","pages.triangles"],
+    "expect": { "pages.refined": 4, "pages.pending": 0, "pages.installed": 4, "pages.bytes": 172960, "pages.failures": 0, "pages.triangles": 9216 },
+    "controlFrames": 18,
+    "controlEnv": { "PAGE_BYTES": "0" },
+    "maxGt16": 0.003,
+    "note": "A root relief mesh refines two pages per frame, while a zero budget keeps only the coarse fallback."
+  },
+  {
     "name": "unit-stream",
     "app": "unit_stream",
     "frames": 2,

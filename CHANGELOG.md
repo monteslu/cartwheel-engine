@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [static mesh streaming](docs/guides/streaming.md#stream-a-static-mesh) with three.c v0.187.79, a desktop GLB packer and the `geometry_stream` sample. Set a pixel error target, a byte budget for detail and a limit on parallel reads. Coarse meshes stay visible when reads fail.
+
 ## v0.175.0 (2026-12-17)
 
 - Updated three.c to v0.187.78. The visibility manager, glTF and three.c LOD objects now share the [screen-space error calculation](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors). WebGPU processes up to 512 tile counts per iteration when preparing indirect draws.

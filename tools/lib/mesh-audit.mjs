@@ -14,7 +14,7 @@ function requireData(ok,message) {
 }
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
 
-export async function meshReader(g,bytes) {
+export async function meshAccessors(g,bytes) {
   const start=28+bytes.readUInt32LE(12);
   const bin=bytes.subarray(start);
   const views=new Map(),accessors=new Map();
@@ -78,6 +78,11 @@ export async function meshReader(g,bytes) {
     accessors.set(i,get);
     return get;
   }
+  return attribute;
+}
+
+export async function meshReader(g,bytes) {
+  const attribute=await meshAccessors(g,bytes);
   return (p,uvSets,vertices,count,triangles,lod=false,emit)=>{
     const counts={degenerateTriangles:0,collapsedUvTriangles:0,unmeasuredPrimitives:0},first={};
     counts.mixedTangentTriangles=0;

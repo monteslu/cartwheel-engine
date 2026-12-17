@@ -176,6 +176,33 @@ typedef struct cw_stream_stats {
 /* The counters now (zero for NULL). Cost: O(live cells). */
 void cw_stream_get_stats(const cw_stream *s, cw_stream_stats *out);
 
+
+/* Paged static meshes produced by tools/geometry-pages.mjs. The root has
+ * a coarse fallback per region. Refinements use lane 1 of the resource
+ * loader. One active camera, main thread, before drawing. */
+typedef struct cw_geometry_stream cw_geometry_stream;
+typedef struct cw_geometry_stream_stats {
+  int regions, visible, refined, pending, limited;
+  size_t root_bytes, detail_bytes, pending_bytes;
+  uint64_t requests, installs, evictions, cancelled, failures;
+  float peak_error_px;
+} cw_geometry_stream_stats;
+
+/* Synchronously open the root and retain the material. NULL on an invalid
+ * root. detail_budget counts encoded bytes for both resident and pending
+ * detail pages, separate from roots, resource cache and GPU driver overhead.
+ * Zero keeps only the roots. max_pending bounds parallel reads (1..256). */
+cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *material, size_t detail_budget, int max_pending);
+/* Borrowed scene group. Attach it once and apply transforms to the group.
+ * The stream owns its children and detaches the group at destruction. */
+t3_object *cw_geometry_stream_group(cw_geometry_stream *s);
+/* Request detail for visible regions in projected error order. A miss draws
+ * a resident fallback. Failed pages are skipped until the stream reopens.
+ * Returns the latest snapshot, or zeros on invalid arguments. */
+cw_geometry_stream_stats cw_geometry_stream_update(cw_geometry_stream *s, t3_camera *camera, int viewport_height, float error_px);
+/* Drop pending requests, detach the group and release all owned geometry. */
+void cw_geometry_stream_close(cw_geometry_stream *s);
+
 #ifdef __cplusplus
 }
 #endif
