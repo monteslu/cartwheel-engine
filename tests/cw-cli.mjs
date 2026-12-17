@@ -268,6 +268,26 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
       ['focus','ui'].map(kind=>[2,kind,'/root/Root/'+widget]));
   }
   const earlyHit=run(true,'run',pointer(80,5)),earlyMiss=run(false,'run',pointer(180,5));
+  // Releasing a mouse button over a widget commits the click. A
+  // frame deletion holds the button down and cannot reproduce it.
+  const clicked=run(false,'run',save('click.json',{
+    version:1,app:'ui_interact',frames:5,fields:['pressed'],
+    input:[{frame:3,mouse:{x:80,y:37,buttons:['left','middle']}},
+           {frame:4,mouse:{x:80,y:37},keys:['g']}],
+    assertions:[{frame:5,field:'pressed',equals:0}]
+  }));
+  const click=run(true,'minimize',clicked.dir,'--by-control');
+  assert(click.complete);
+  const gesture=JSON.parse(readFileSync(click.plan)).input;
+  assert.equal(gesture.length,2);
+  assert.deepEqual(gesture[0].mouse.buttons,['left']);
+  assert(!gesture[1].keys && !gesture[1].mouse?.buttons);
+  assert.deepEqual(run(false,'run',click.plan).failure,clicked.failure);
+  const originalReport=join(clicked.dir,'report.json');
+  const edited=JSON.parse(readFileSync(originalReport));
+  edited.failure.frame--;
+  writeFileSync(originalReport,JSON.stringify(edited));
+  assert.equal(run(false,'minimize',clicked.dir).code,'ARTIFACT_CHANGED');
   const saved=offline(earlyMiss.dir,'--against',earlyHit.dir);
   assert.equal(saved.comparison.firstDifference.frame,4);
   assert(saved.comparison.decisions.complete);
@@ -336,6 +356,26 @@ const reduced=run(true,'minimize',bad.dir);
 assert(reduced.retained>0 && reduced.retained<reduced.initial);
 assert.deepEqual(run(false,'run',reduced.plan).failure,bad.failure);
 assert.equal(run(true,'inspect',reduced.dir,168).state['level.ticks'],128);
+// Isolate inputs from just a failing run, without a passing reference.
+assert.equal(caps.minimize.maxTrials,128);
+const clutter=JSON.parse(readFileSync(join(noisy.dir,'plan.json')));
+clutter.assertions.at(-1).equals=0;
+const jumping=run(false,'run',save('clutter.json',clutter));
+assert.equal(jumping.failure.frame,168);
+const small=run(true,'minimize',jumping.dir,'--by-control');
+assert(small.complete);
+assert.deepEqual(small.failure,jumping.failure);
+assert.deepEqual(JSON.parse(readFileSync(small.plan)).input,[
+  {frame:40,buttons:['start']},{frame:168,buttons:['south']}
+]);
+assert(small.removedControls.some(e=>e.control==='keys.b'));
+assert.deepEqual(run(false,'run',small.plan).failure,jumping.failure);
+const limited=run(true,'minimize',jumping.dir,'--by-control','--trials','1');
+assert(!limited.complete);
+assert.equal(limited.trials,1);
+assert.deepEqual(run(false,'run',limited.plan).failure,jumping.failure);
+for(const n of ['0','129','1.5'])
+  assert.equal(run(false,'minimize',jumping.dir,'--trials',n).code,'USAGE');
 const repaired=run(true,'branch',bad.dir,'167',save('fix.json',[{frame:168,buttons:['south']}]));
 assert.equal(repaired.last.state['player.jumps'],1);
 assert.equal(run(false,'branch',bad.dir,'169','fix.json').code,'INVALID_PLAN');

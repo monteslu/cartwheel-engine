@@ -410,11 +410,10 @@ export async function repairCase(original,dir,previousFailure,options={}) {
 }
 
 // Keep earlier assertions as guards. A similar value at another tick is not a reproduction.
-export async function minimize(original,dir,budget=128) {
-  const {failure} = original.report;
+export async function minimize(original,dir,budget=128,byControl=false) {
+  const {failure,observation:target}=await confirmedTrace(original);
   check(failure,'Expected a run with a failed assertion','NO_FAILURE');
   const p=trimPlan(original.plan,failure.frame);
-  const target=await inspect(original.dir,failure.frame);
   const initial=p.input.length;
   let trials=0;
   async function test(input) {
@@ -425,18 +424,47 @@ export async function minimize(original,dir,budget=128) {
       return isDeepStrictEqual(r.failure,failure) && isDeepStrictEqual(r.last,target);
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
-  for (let width=Math.max(1,Math.ceil(initial/2)); trials<budget; width=Math.ceil(width/2)) {
+  const removed=[];
+  let complete=false;
+  // Cheap coarse pass first. Finish with a full, unchanged sweep so a
+  // later simplification cannot leave an earlier redundant input behind.
+  for (let width=Math.ceil(initial/2); width>1 && trials<budget; width=Math.ceil(width/2)) {
     for (let i=0;i<p.input.length && trials<budget;) {
       const smaller=p.input.slice(0,i).concat(p.input.slice(i+width));
-      if (await test(smaller)) {
-        p.input=smaller;
-        if (width===1) i=0;
-      } else i+=width;
+      if (await test(smaller)) p.input=smaller;
+      else i+=width;
     }
-    if (width===1) break;
   }
+  const simplify=byControl && (await import('./control-edits.mjs')).simplerInputs;
+  sweep: for (;;) {
+    let changed=false;
+    for(let i=0;i<p.input.length;) {
+      if(trials>=budget) break sweep;
+      const smaller=p.input.slice();
+      const [event]=smaller.splice(i,1);
+      if(await test(smaller)) {
+        p.input=smaller;
+        changed=true;
+        continue;
+      }
+      if(simplify) for(const {control,after} of simplify(event)) {
+        if(trials>=budget) break sweep;
+        const candidate=p.input.slice();
+        candidate[i]=after;
+        if(await test(candidate)) {
+          p.input=candidate;
+          removed.push({frame:event.frame,control});
+          changed=true;
+          break;
+        }
+      }
+      i++;
+    }
+    if(!changed || !p.input.length) { complete=true; break; }
+  }
+  const attempts=trials;
   const result=await record(p,dir,{reference:original,prefix:0});
   check(isDeepStrictEqual(result.failure,failure) && isDeepStrictEqual(result.last,target) && await test(p.input),
     'Failed to confirm the reduced reproduction','DIVERGED');
-  return {failure,initial,retained:p.input.length,trials,plan:join(dir,'plan.json')};
+  return {failure,initial,retained:p.input.length,trials:attempts,complete,removedControls:byControl?removed:undefined,plan:join(dir,'plan.json')};
 }

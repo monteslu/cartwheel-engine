@@ -84,9 +84,10 @@ async function main() {
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
     '--against requires explore generation, diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
-  check(!values['by-control'] || command==='explain','--by-control requires explain','USAGE');
-  check(values.trials===undefined || (command==='explain' && /^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(values.trials)),
-    'Use --trials 1..64 with explain','USAGE');
+  check(!values['by-control'] || ['explain','minimize'].includes(command),'--by-control requires explain or minimize','USAGE');
+  const maxTrials=command==='minimize'?128:command==='explain'?64:0;
+  check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
+    'Use --trials 1..64 with explain or 1..128 with minimize','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
@@ -106,6 +107,7 @@ async function main() {
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
       retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]'},
+      minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -257,7 +259,7 @@ async function main() {
   }
   if (command==='minimize') {
     dir=artifact(values.out);
-    return await minimize(original,dir);
+    return await minimize(original,dir,Number(values.trials??128),values['by-control']);
   }
   if (command==='diagnose') {
     const {failure,comparison}=original.report;

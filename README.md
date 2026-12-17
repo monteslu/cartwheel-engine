@@ -60,6 +60,10 @@ for the spinner and Platformer3D, including the swap and gameplay check.
 with `./cw diagnose FAILED_RUN --offline --against PASSING_RUN`. Find the first
 different input, decision and gameplay field even after the original build is gone.
 
+[Reduce one failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
+with `./cw minimize FAILED_RUN --by-control`. Keep a reproducible failure
+while removing unnecessary frames, buttons and axes from the input script.
+
 [Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
 with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a
 replayable plan and the first frame each observed field changed. Compare

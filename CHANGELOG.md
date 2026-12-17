@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Isolate controls in a failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
+  with `cw minimize --by-control`. Set a trial budget and replay the
+  reduced plan even if the search runs out of attempts. The reducer
+  now checks the failure against the saved trace before testing edits.
+
 ## v0.190.0 (2026-12-17)
 
 - Combine [moving hulls](docs/guides/water.md#moving-river-obstacles)

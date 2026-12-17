@@ -93,3 +93,23 @@ export function records(parts) {
   }
   return edits;
 }
+
+// Unlike deleting a frame (keep holding), removing the last active control
+// leaves a release. Try disconnecting a device before editing its contents.
+export function* simplerInputs(event) {
+  const {frame}=event;
+  const before={frame};
+  for(const device of ['pad2','pad3','pad4','mouse']) if(event[device]) {
+    const after={...event};
+    delete after[device];
+    yield {control:device,after};
+    before[device]=device==='mouse'?{x:0,y:0}:{};
+  }
+  const parts=split({frame,before,after:event},{});
+  for(const part of parts) {
+    if(part.control==='record') continue;
+    const after=structuredClone(before);
+    for(const other of parts) if(other!==part) other.set(after);
+    yield {control:part.control,after};
+  }
+}

@@ -337,6 +337,38 @@ Minimization tries up to 128 deletions or groups of deletions, preserving
 the first failure, frame, tick and all selected state at that frame.
 Include progress fields to avoid finding an unrelated failure in a menu.
 
+### Isolate controls in a failed recording
+
+When a tester sends a single failed run, use its original executable
+and reduce the inputs before changing gameplay code.
+
+```sh
+./cw minimize out/jump/miss --by-control --trials 64 --out out/jump/small
+./cw run out/jump/small/plan.json
+```
+
+The second command should reproduce the failure. The reducer checks
+the report against the saved trace, drops groups of records, then tries
+individual frames and controls. Deleting a frame keeps earlier input held.
+Removing the last button from a frame can instead leave a release.
+The reducer can remove a device, individual buttons, keys, stick or
+trigger axes, mouse coordinates (reset to zero), wheel axes, touches by ID
+and whole text entries. It keeps the original frame numbers.
+
+`initial` and `retained` count input records through the failure.
+`removedControls` lists accepted control edits in order. Read the saved
+plan for the final inputs, since a later pass can drop an edited frame.
+`trials` counts attempted reductions. The budget accepts 1 through 128
+and defaults to 128. Two final runs confirm the result outside this budget.
+
+`complete` means a full pass found no further individual deletion or
+enabled control simplification. Multiple changes together may still work.
+If the budget runs out, the confirmed plan remains usable. Retry
+on its output directory with a larger budget if available. Each run starts
+a new search. The comparison only covers recorded
+state at the failure and the first failed check. Include inventory,
+position or other relevant fields if the route matters.
+
 ### Diagnose a recording offline
 
 Copy a run directory from CI or another agent. No executable, source tree,
