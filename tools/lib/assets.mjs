@@ -8,7 +8,7 @@ import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
-import { check, read, root } from './playtest.mjs';
+import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const keys = ['packBytes','assetBytes','triangles','vertices','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
@@ -95,11 +95,11 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
     check(keys.includes(key) && Number.isSafeInteger(value) && value>=0,'Invalid asset limit '+key);
-  const tool = join(nativeBuild,'tools/cwpack/cwpack'+(process.platform==='win32'?'.exe':''));
+  const tool = join(sdk?root:nativeBuild,(sdk?'bin/cwpack':'tools/cwpack/cwpack')+(process.platform==='win32'?'.exe':''));
   check(existsSync(tool),'Build cwpack with ninja -C build/native cwpack','MISSING_TOOL');
   const pak = join(dir,'game.cwpak');
   const run = spawnSync(tool,['--manifest',resolve(manifest),'--engine-root',root,'--out',dir,
-    '--pak',pak,'--stats',join(dir,'imports.json'),'--cache',join(root,'out/asset-cache'),'-q'],
+    '--pak',pak,'--stats',join(dir,'imports.json'),'--cache',join(workspace,'out/asset-cache'),'-q'],
     {encoding:'utf8',maxBuffer:8*1024*1024});
   writeFileSync(join(dir,'pack.log'),(run.stdout??'')+(run.stderr??''));
   check(run.status===0,run.error?.message||run.stderr.trim().slice(-2048)||'cwpack failed','PACK_FAILED');

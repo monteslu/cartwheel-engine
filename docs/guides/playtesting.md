@@ -11,6 +11,11 @@ Use the [Linux development requirements](guide:getting-started) and Node.js
 24. Run these commands from the engine checkout. The trace, replay reduction
 and live editing tools here are in the source repository.
 
+For your own CMake game, desktop SDKs built after v0.158.0 also include
+the replay CLI. Run `"$SDK/cw" capabilities` from the game directory and use
+a plan with your target name in `app`. The SDK reads the configured build
+from `build/native` unless you specify `build` in the plan.
+
 ```sh
 scripts/fetch-deps.sh
 cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release

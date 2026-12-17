@@ -158,7 +158,8 @@ const dualGl = ['romdev', 'chromium'].includes(host) && gpu === 'gl';
 if (args['dual-gl'] && !dualGl) { console.error('--dual-gl is a romdev or chromium --gpu gl run'); process.exit(2); }
 const cart = args.cart ? resolve(args.cart) : join(PROJ, 'build/cart-wgpu/carts', `${app}.wasc`);
 const script = args.input ? JSON.parse(readFileSync(args.input, 'utf8')) : [];
-const OUT = join(PROJ, 'out');
+const installed = existsSync(join(ROOT, 'lib/cmake/cartwheel/cartwheel-sdk-info.cmake'));
+const OUT = join(installed && !process.env.CW_PROJECT_ROOT ? process.cwd() : PROJ, 'out');
 
 import { validateInput, nativeInput, mask, WC_BITS, scancodes, mouseMask, wheelOf } from './lib/input-script.mjs';
 validateInput(script);

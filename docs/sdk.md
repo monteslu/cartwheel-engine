@@ -167,6 +167,26 @@ runs with copied beside it, and an rpath of `$ORIGIN` (Linux) or
 `@executable_path/../Frameworks` and `@executable_path` (macOS), so the build
 tree's binaries run as shipped.
 
+## Playtest an SDK game
+
+Desktop SDKs built after v0.158.0 include `cw`. Set `SDK` to the absolute path
+of the unpacked native SDK and use Node.js 24. From the game directory,
+configure CMake as above and replace `mygame` with your `cw_add_app` target.
+
+```sh
+"$SDK/cw" capabilities
+"$SDK/cw" docs cw_node_new
+echo '{"version":1,"app":"mygame","frames":30,"assertions":[{"frame":30,"field":"cw.tick","equals":30}]}' > smoke.json
+"$SDK/cw" test smoke.json
+```
+
+Pass the returned `dir` to `"$SDK/cw" replay DIR`. The CLI defaults to
+`build/native` and writes recordings under `out/playtests` in the current
+directory. For other layouts, set `build` and optionally `exe` relative to
+the plan. On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
+Project creation, live editing, packaging, publishing, `verify --all` and
+plans with a `project` field still require the engine source tree.
+
 ## Packaging
 
 `node <host sdk>/tools/cwexport.mjs --project <dir> --preset <name>` exports a

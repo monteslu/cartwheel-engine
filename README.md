@@ -34,6 +34,9 @@ Use `./cw verify --all ../launch-pad` for the suite and `./cw package ../launch-
 to build the configured exports. [Compare two builds](docs/guides/playtesting.md#package-and-check-a-build)
 with `./cw verify out/second --against out/first` before publishing.
 
+Using a [desktop SDK with the CLI](docs/sdk.md#playtest-an-sdk-game)?
+Run `"$SDK/cw" capabilities` from your game directory to discover commands and the exact SDK revision.
+
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.

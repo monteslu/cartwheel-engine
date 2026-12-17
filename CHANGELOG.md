@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- Desktop SDKs now include `cw` for configured CMake games. Agents can discover commands and SDK identity, search API docs, audit assets, run assertions and replay games without an engine checkout.
+
 - `cw explain --by-control` isolates the necessary inputs within a frame and reports the failure when each retained change is removed. It works with fresh processes and Linux timeline checkpoints.
 
 - Set `PostProcess.ssr_edge_fade` to soften screen-space reflections as their hits leave a camera's view. The fade is relative to each view's shorter side and defaults to zero.

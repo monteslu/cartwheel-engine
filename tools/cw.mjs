@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
@@ -27,6 +27,9 @@ async function main() {
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  const sourceOnly=['new','dev','package','publish'];
+  check(!sdk || (!sourceOnly.includes(command) && !values.all),
+    'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
   check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
     '--min-gain PERCENT requires optimize','USAGE');
   check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
@@ -63,24 +66,37 @@ async function main() {
   const batchCheck=command==='verify' && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify BATCH or dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
-  if (command==='capabilities') return {
-    commands:usage,templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
-    plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
-    backend:'native-cpu',
-    dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
-    explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
-    optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
-    new:{usage:'DIR [--template NAME] [--app NAME]'},
-    publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
-    verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
-    package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
-    assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
-    actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
-    budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
-    capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
-    timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
-    configured:existsSync(join(root,'build/native/CMakeCache.txt'))
-  };
+  if (command==='capabilities') {
+    const capabilities={
+      commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates,
+      plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
+      backend:'native-cpu',
+      dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
+      explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
+      optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
+      new:{usage:'DIR [--template NAME] [--app NAME]'},
+      publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
+      verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
+      package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
+      assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--against balance.json]'},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--timeline]',recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      budget:{usage:'CAPTURE --limits FILE [--against CAPTURE]'},
+      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},
+      timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
+      configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
+    };
+    if(sdk) {
+      const {version,commit,target}=read(join(root,'manifest.json'));
+      capabilities.sdk={version,commit,target};
+      capabilities.plan.optional=capabilities.plan.optional.filter(k=>k!=='project');
+      for(const name of sourceOnly) {
+        delete capabilities.commands[name];
+        delete capabilities[name];
+      }
+      capabilities.verify.usage='RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
+    }
+    return capabilities;
+  }
   if (command==='publish') return await (await import('./lib/project.mjs')).publish(source,values);
   if (projectCheck) {
     dir=artifact(values.out);

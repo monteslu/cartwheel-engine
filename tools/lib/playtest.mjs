@@ -13,6 +13,8 @@ import { progressFields, progressFailure } from './progress.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
 
 export const root = resolve(import.meta.dirname, '../..');
+export const sdk = !!statSync(join(root,'lib/cmake/cartwheel/cartwheel-sdk-info.cmake'),{throwIfNoEntry:false});
+export const workspace = sdk ? process.cwd() : root;
 export const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const write = (path, obj) => writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
 const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -36,6 +38,7 @@ export function parsePlan(p,base) {
   const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
+    check(!sdk,'SDK plans use build and exe in a configured CMake game. Project plans require an engine checkout.','UNSUPPORTED');
     check(typeof p.project==='string' && p.project.length && /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.app),'Invalid project plan');
     p.project=resolve(base,p.project);
     const build=join(p.project,'.cwbuild/native'), exe=join(build,'project',p.app);
@@ -44,7 +47,7 @@ export function parsePlan(p,base) {
     p.build=build;
     p.exe=exe;
   }
-  p.build = p.build ? resolve(base,p.build) : join(root,'build/native');
+  p.build = p.build ? resolve(base,p.build) : join(workspace,'build/native');
   if (p.exe) p.exe = resolve(base,p.exe);
   p.seed ??= 1;
   check(positive(p.frames) && p.frames <= 2147483647 && Number.isInteger(p.seed) && p.seed >= 0 && p.seed <= 0xffffffff,
@@ -93,7 +96,7 @@ export function artifact(out) {
     mkdirSync(dir);
     return dir;
   }
-  const parent = join(root,'out/playtests');
+  const parent = join(workspace,'out/playtests');
   mkdirSync(parent,{recursive:true});
   return mkdtempSync(join(parent,'run-'));
 }
@@ -113,7 +116,10 @@ export function build(p,dir) {
 }
 export function executable(p) {
   const isFile = f=>statSync(f,{throwIfNoEntry:false})?.isFile();
-  const exe = p.exe ?? ['games','samples','tests/unit','editor','samples/'+p.app,''].map(d=>join(p.build,d,p.app)).find(isFile);
+  const name=p.app+(process.platform==='win32'?'.exe':'');
+  const info=join(p.build,'apps',p.app+'.json');
+  const binary=sdk && !p.exe && isFile(info)?read(info).binary:undefined;
+  const exe = p.exe ?? (binary && isFile(binary)?binary:undefined) ?? ['games','samples','tests/unit','editor','samples/'+p.app,''].map(d=>join(p.build,d,name)).find(isFile);
   check(exe && isFile(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
   return exe;
 }

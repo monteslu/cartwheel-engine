@@ -221,6 +221,12 @@ if (CART) {
   // the gate runner a game's tests/gates.json runs with (CW_PROJECT_ROOT=<game> node <sdk>/tests/gate.mjs); it reads
   // tools/lib and tools/run-cart.mjs beside it
   engineFile('tests/gate.mjs');
+  // Desktop playtests use the game's configured CMake tree and the
+  // shipped packer. No engine checkout or package installation needed.
+  if (TARGET !== 'android-arm64') {
+    for (const f of ['cw','tools/cw.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
+      'deps/meshoptimizer/js/meshopt_decoder.mjs','deps/meshoptimizer/LICENSE.md']) engineFile(f);
+  }
   engineTree('tools/lib');
   engineTree('tools/cwexport');
   // the engine's own three.c generator extensions (terrain, clustered lights, gi, mesh decals, water, ...): a
