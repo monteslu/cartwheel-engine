@@ -33,8 +33,10 @@ function join(path = '/arena', server = relay) {
       const timer = setTimeout(() => next.reject(Error('timeout waiting for '+expected)),3000);
       try { await next.promise; } finally { clearTimeout(timer); }
     }
-    assert.deepEqual(messages.shift(),expected);
+    const packet = messages.shift();
+    if (expected !== undefined) assert.deepEqual(packet,expected);
     if (!messages.length) next = Promise.withResolvers();
+    return packet;
   }
   const send = bytes => ws.send(Uint8Array.from(bytes));
   return {
@@ -116,3 +118,63 @@ try {
   }
   console.log('ok   lobby capacity and timeout release waiting slots');
 } finally { await expiring.close(); }
+
+const recovery = await startRelay({port:0,match:2,resumeMs:1000});
+async function request(ticket = [], pool = '/arena') {
+  const peer = join(pool,recovery);
+  await peer.read([255,84]);
+  peer.send([255,84,...ticket]);
+  return peer;
+}
+async function welcome(peer, slot, count, returning = false) {
+  const packet = await peer.read();
+  assert.deepEqual(packet.slice(0,4),[255,returning ? 82 : 87,slot,count]);
+  assert.equal(packet.length,20);
+  return packet.slice(4);
+}
+try {
+  await (await request([1])).read(null);
+  const a = await request([], '/arena?ready=0');
+  await a.queue(1,0,false);
+  a.ready(true);
+  await a.queue(1,1,true);
+  const b = await request();
+  const first = await welcome(a,0,1);
+  const second = await welcome(b,1,2);
+  await a.read([255,74,1]);
+  await b.read([255,74,0]);
+  await (await request(first)).read(null);
+  await a.close();
+  await b.read([255,76,0]);
+  b.send([254,42]);
+  await (await request(first,'/other')).read(null);
+  const waiting = await request();
+  await waiting.queue(1,1,true);
+  const returning = await request(first);
+  const rotated = await welcome(returning,0,2,true);
+  assert.notDeepEqual(first,rotated);
+  await returning.read([255,74,1]);
+  await b.read([255,74,0]);
+  returning.send([1,99]);
+  await b.read([0,99]);
+  await returning.close();
+  await b.read([255,76,0]);
+  await b.close();
+  await (await request(first)).read(null);
+  const solo = await request(second);
+  await welcome(solo,1,1,true);
+  const back = await request(rotated);
+  const final = await welcome(back,0,2,true);
+  await solo.read([255,74,0]);
+  await back.read([255,74,1]);
+  await back.close();
+  await solo.read([255,76,0]);
+  await new Promise(resolve => setTimeout(resolve,1100));
+  await (await request(final)).read(null);
+  assert.equal(recovery.stats.left,1);
+  assert.equal(recovery.stats.joined,2);
+  assert.equal(recovery.stats.resumed,3);
+  await solo.close(); // no duplicate leave on expiry
+  await waiting.close();
+  console.log('ok   match recovery, rotation, pool binding, empty rooms, expiry and queue isolation');
+} finally { await recovery.close(); }

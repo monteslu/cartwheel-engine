@@ -7584,6 +7584,18 @@
      "inline": false
     },
     {
+     "name": "cw_net_relay_ticket",
+     "signature": "bool cw_net_relay_ticket(cw_net_transport *relay, cw_net_match_ticket *out)",
+     "doc": "Copy the private ticket after assignment on a --match --resume-ms relay.\nAvailable until transport destruction. Refresh after every successful return.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_relay_resume",
+     "signature": "bool cw_net_relay_resume(cw_net_transport *relay, const cw_net_match_ticket *ticket)",
+     "doc": "Before connecting a replacement relay to the same pool, request only\nthe original match. Success here stages the request, not admission.",
+     "inline": false
+    },
+    {
      "name": "cw_net_sim_new",
      "signature": "cw_net_transport *cw_net_sim_new(cw_net_transport *base, const cw_net_sim_desc *desc)",
      "doc": "Copies desc; NULL when base is NULL.",
@@ -7932,6 +7944,11 @@
      "decl": "typedef struct cw_net_lobby {\n  int waiting, ready, required;\n  bool self_ready;\n} cw_net_lobby;"
     },
     {
+     "name": "cw_net_match_ticket",
+     "doc": "",
+     "decl": "typedef struct cw_net_match_ticket {\n  uint8_t bytes[CW_MATCH_TICKET_BYTES];\n} cw_net_match_ticket;"
+    },
+    {
      "name": "cw_net_sim_desc",
      "doc": "Deterministic network simulator around `base` (owned): every outgoing\ndatagram is dropped with probability `loss`, duplicated with `dup`, and\notherwise handed to `base` after latency + uniform(0, jitter) seconds (so\njitter reorders). The random stream is seeded, and time is whatever the\nowner passes to poll, so the same calls give the same network.",
      "decl": "typedef struct cw_net_sim_desc {\n  double latency; /* seconds, one way */\n  double jitter;  /* seconds, uniform 0..jitter added per datagram */\n  float loss;     /* 0..1 */\n  float dup;      /* 0..1 */\n  uint64_t seed;\n} cw_net_sim_desc;"
@@ -8027,6 +8044,10 @@
     {
      "name": "CW_WORLD_BATCH_MAX",
      "doc": "Maximum events in one 1200-byte spatial packet (one tag and at least\ntwo length bytes plus a five-byte header per event)."
+    },
+    {
+     "name": "CW_MATCH_TICKET_BYTES",
+     "doc": ""
     },
     {
      "name": "CW_NET_MSG_GAME",

@@ -6,9 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
-## v0.155.0 (2026-12-16)
+## v0.156.0 (2026-12-16)
 
 ### Added
+
+- **Match recovery.** Run `cwrelay --match 2 --resume-ms 10000` to reserve disconnected slots. Save a private ticket with `cw_net_relay_ticket` and use `cw_net_relay_resume` on a replacement transport to rejoin the original match. Each successful return rotates the ticket.
 
 - **Rollback recovery.** Set `wait_for_reconnect` on every peer to keep missing inputs provisional. Use `cw_rollback_rebind` to detach and resume a running game on a new session with the same slot and protocol. Peers stall at `max_prediction` and correct their predictions when input returns.
 
@@ -18,18 +20,6 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - **Double jump trials.** Compare Cartwheel Engine and Godot movement with individual jump inputs removed, retry while airborne and check the first jump after landing with `tools/agent-jump.mjs`.
 - **Seeded pickup trials.** Grade Cartwheel Engine and Godot submissions with `tools/agent-pickups.mjs`. Replay both seeds twice, verify movement and scoring every tick, and test the last active tick and first expired tick independently.
 
-### Changed
-
-- **Faster TinyCC edits.** On Linux x64 with GCC, `cw dev --tcc` reuses the replay host’s C and math libraries when linking ordinary gameplay modules. The standalone verification build keeps its normal link settings.
-
-### Fixed
-
-- The pickup repair starter now uses the built-in sans font for its score, timer and controls.
-
-## v0.154.0 (2026-12-16)
-
-### Added
-
 - `cw assets ROOTS --ragdoll MODEL --parts N` generates an editable C
   header, a capsule thumbnail and measurements from a packed skinned
   model. Build the native `cwfit` tool alongside `cwpack`.
@@ -37,26 +27,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   It combines bones along chains to preserve separate limbs under a
   smaller part budget. Generated ball joint limits are starting values.
 
-### Fixed
-
-- The animation sampler test generates its keys with `cw_sincos` so
-  native and wasmcart compare identical inputs. It also releases the
-  skinned glTF fixture after the test.
-
-## v0.153.0 (2026-12-16)
-
-### Added
-
 - `cw assets ROOTS --collision MODEL --lod N` bakes the packed glTF
   scene into a welded static collision mesh and a `collision.png` thumbnail.
   The report records bounds, actual levels, triangle ranges and a checksum.
 - `cw_mesh3d_load` reads the result from the game's assets. Use
   `cw_mesh3d_decode` for in-memory data. Both build a reusable Box3D
   collision mesh for static bodies.
-
-## v0.152.0 (2026-12-16)
-
-### Added
 
 - `cwrelay --match N` forms isolated mesh matches for 2–8 players per
   URL path. Players join automatically or use `?ready=0` for explicit
@@ -66,20 +42,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - `tests/net.mjs --match` runs WebSocket rollback checks through the
   matchmaker, including the deliberate desync controls.
 
-## v0.151.0 (2026-12-16)
-
-### Added
-
 - Spatial players and spectators can request `?batch=1` to receive ordered
   groups of updates in one WebSocket message. Use `cw_net_world_unpack`
   with `CW_WORLD_BATCH_MAX` slots for both grouped and single packets.
   Existing connections keep the original protocol by default.
 - `tools/bench-authority.mjs --batch` reports WebSocket message counts and
   checks all neighbor states and acknowledgements in dense rooms.
-
-## v0.150.0 (2026-12-16)
-
-### Added
 
 - Run fixed-step server rules with `cwrelay --world --authority tools/arena-rules.mjs`.
   The sample resolves contested pickups, limits movement and keeps scores on the server.
@@ -89,15 +57,6 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - `tools/bench-authority.mjs` measures dense rooms and checks every player's
   acknowledgement and reconstructed neighbor state after each round.
 
-### Changed
-
-- Rebuild clients against the new SDK. `cw_world_event` now includes
-  `tick` and `sequence` for authoritative snapshots.
-
-## v0.149.0 (2026-12-16)
-
-### Added
-
 - Spatial worlds support independent spectator slots. Start `cwrelay`
   with `--world --spectators N`, connect with `?spectate=1` and move the
   camera with `cw_net_world_watch` after `CW_WORLD_SPECTATOR`. Cameras
@@ -105,10 +64,6 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   keep the role and restore the camera's previous cell.
 - `tools/bench-world.mjs` measures mixed player and spectator rooms,
   checks every timed delivery and verifies both roles after an outage.
-
-## v0.148.0 (2026-12-16)
-
-### Added
 
 - `cw explore` can test longer action sequences after a suspected stall.
   The optional `recovery` search saves a plan for each stalled prefix,
@@ -129,18 +84,6 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   with independent saves and replay artifacts. Results stay in request order,
   including failures. Missing debug fields now identify their first frame.
 
-### Fixed
-
-- When gameplay requests Quit, Linux timelines retain the parent
-  checkpoint. Exploration records the terminal frame and can continue
-  on another route. Short replays report `EARLY_EXIT`.
-- macOS SDK packaging uses Python 3 to avoid a GNU tar source download.
-  Linux packaging now checks the archive process directly.
-
-## v0.147.0 (2026-12-16)
-
-### Added
-
 - Water3D can layer a deterministic three-band FFT ocean over authored waves.
   Set `ocean_height`, `ocean_wavelength`, `ocean_heading` and `ocean_seed` to
   reproduce a sea state. Buoyancy, `cw_water_sample_at`, the surface and the
@@ -148,31 +91,38 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - The `water-ocean-surface` gate compares rendered heights with gameplay
   probes and checks that removing or mistiming the ocean breaks agreement.
 
-### Fixed
-
-- Underwater light shafts use a per-pixel integer hash on GL and WebGPU to remove diagonal sampling patterns.
-
-## v0.146.0 (2026-12-16)
-
-### Added
-
 - Attach `LightProbeRegion3D` to moving props to refresh old and new influence boxes in overlapping DIRTY lighting grids. The region follows parent transforms, visibility and removal. Use `padding` to extend its reach and `invalidate` for stationary material changes. Updates share existing probe budgets.
-
-## v0.145.0 (2026-12-16)
-
-### Added
 
 - `cw budget CAPTURE --limits FILE` evaluates saved color traces offline. Both budget commands report the first breach, earliest peak and number of frames over each maximum. Use inclusive `from` and `to` windows to separate startup from steady gameplay.
 - `cw budget --against` checks `maxIncrease` per frame against a matched capture and rejects mismatched input or gameplay.
 - Native `CW_TRACE_RENDER=1` includes per-frame work in state traces. `cw capture` stores a separate rendering digest alongside gameplay evidence.
 
-## v0.144.0 (2026-12-16)
-
-### Added
-
 - `perf render [FRAME]` reports historical 3D submissions, visibility, projected LOD error and lighting updates. `perf slow` includes the work performed on the slowest frame.
 - `perf peaks` records the first frame and tick of each maximum since reset, including the last render and spikes older than the timing ring.
 - `cw capture --limits FILE` checks color replay peaks on each backend. A `RENDER_BUDGET` failure keeps the images, traces and offending metrics in the capture directory.
+
+### Changed
+
+- **Faster TinyCC edits.** On Linux x64 with GCC, `cw dev --tcc` reuses the replay host’s C and math libraries when linking ordinary gameplay modules. The standalone verification build keeps its normal link settings.
+
+- Rebuild clients against the new SDK. `cw_world_event` now includes
+  `tick` and `sequence` for authoritative snapshots.
+
+### Fixed
+
+- The pickup repair starter now uses the built-in sans font for its score, timer and controls.
+
+- The animation sampler test generates its keys with `cw_sincos` so
+  native and wasmcart compare identical inputs. It also releases the
+  skinned glTF fixture after the test.
+
+- When gameplay requests Quit, Linux timelines retain the parent
+  checkpoint. Exploration records the terminal frame and can continue
+  on another route. Short replays report `EARLY_EXIT`.
+- macOS SDK packaging uses Python 3 to avoid a GNU tar source download.
+  Linux packaging now checks the archive process directly.
+
+- Underwater light shafts use a per-pixel integer hash on GL and WebGPU to remove diagonal sampling patterns.
 
 ## v0.143.0 (2026-12-16)
 

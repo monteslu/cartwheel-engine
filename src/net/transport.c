@@ -248,6 +248,8 @@ typedef struct relay_t {
   int slot;
   bool member[256];
   cw_net_lobby lobby;
+  cw_net_match_ticket ticket;
+  bool have_ticket, resume_requested, challenged;
   evq q;
   uint8_t buf[CW_NET_MAX_PACKET + 1];
 } relay_t;
@@ -255,6 +257,7 @@ typedef struct relay_t {
 static int relay_open(cw_net_transport *t, const char *addr) {
   relay_t *r = (relay_t *)t;
   if (r->base_link >= 0) return -1; /* one relay per transport */
+  r->challenged = false;
   r->base_link = r->base->open(r->base, addr);
   return r->base_link >= 0 ? 0x7fff : -1; /* the members appear as their own links */
 }
@@ -282,9 +285,25 @@ static bool relay_poll(cw_net_transport *t, double now, cw_net_event *out) {
     }
     if (e.type != CW_NET_EV_MESSAGE || e.len < 2) continue;
     uint8_t h = e.data[0];
+    if (r->slot < 0 && h == 0xff && e.data[1] == 'T' && e.len == 2 && !r->challenged && !r->lobby.required) {
+      uint8_t response[2 + CW_MATCH_TICKET_BYTES] = {0xff, 'T'};
+      if (r->resume_requested) memcpy(response + 2, r->ticket.bytes, CW_MATCH_TICKET_BYTES);
+      if (!r->base->send(r->base, r->base_link, response, r->resume_requested ? sizeof response : 2))
+        goto reject;
+      r->challenged = true;
+      continue;
+    }
+    /* A replacement must never enter the queue or accept a fresh slot. */
+    if (r->resume_requested && !(r->challenged && h == 0xff && e.data[1] == 'R')) goto reject;
     if (h == 0xff) {
       int slot = e.data[2 < e.len ? 2 : 1];
-      if (e.data[1] == 'W' && e.len >= 3) {
+      if (e.data[1] == 'W' || e.data[1] == 'R') {
+        if (r->slot >= 0 || (e.data[1] == 'R') != r->resume_requested ||
+            (r->challenged ? e.len != 4 + CW_MATCH_TICKET_BYTES : e.len < 3 || e.len > 4))
+          goto reject;
+        r->have_ticket = r->challenged;
+        if (r->have_ticket) memcpy(r->ticket.bytes, e.data + 4, CW_MATCH_TICKET_BYTES);
+        r->resume_requested = false;
         r->slot = e.data[2];
         r->lobby = (cw_net_lobby){0};
       } else if (e.data[1] == 'Q' && e.len == 6 && r->slot < 0 &&
@@ -305,6 +324,11 @@ static bool relay_poll(cw_net_transport *t, double now, cw_net_event *out) {
       evq_push(&r->q, CW_NET_EV_CONNECT, h, NULL, 0);
     }
     evq_push(&r->q, CW_NET_EV_MESSAGE, h, e.data + 1, e.len - 1);
+    continue;
+  reject:
+    r->base->close(r->base, r->base_link);
+    r->base_link = r->slot = -1;
+    r->lobby = (cw_net_lobby){0};
   }
   return evq_pop(&r->q, out);
 }
@@ -321,6 +345,22 @@ bool cw_net_relay_ready(cw_net_transport *t, bool ready) {
   relay_t *r = (relay_t *)t;
   const uint8_t command[] = {0xff, 'R', ready ? 1 : 0};
   return r->base->send(r->base, r->base_link, command, sizeof command);
+}
+
+bool cw_net_relay_ticket(cw_net_transport *t, cw_net_match_ticket *out) {
+  if (!t || t->poll != relay_poll || !out || !((relay_t *)t)->have_ticket) return false;
+  *out = ((relay_t *)t)->ticket;
+  return true;
+}
+
+bool cw_net_relay_resume(cw_net_transport *t, const cw_net_match_ticket *ticket) {
+  if (!t || t->poll != relay_poll || !ticket) return false;
+  relay_t *r = (relay_t *)t;
+  if (r->base_link >= 0) return false;
+  r->ticket = *ticket;
+  r->have_ticket = false;
+  r->resume_requested = true;
+  return true;
 }
 
 static int relay_slot(cw_net_transport *t) { return ((relay_t *)t)->slot; }

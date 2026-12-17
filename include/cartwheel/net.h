@@ -192,6 +192,19 @@ cw_net_lobby cw_net_relay_lobby(cw_net_transport *relay);
  * The next lobby update or slot assignment confirms the server decision. */
 bool cw_net_relay_ready(cw_net_transport *relay, bool ready);
 
+#define CW_MATCH_TICKET_BYTES 16
+typedef struct cw_net_match_ticket {
+  uint8_t bytes[CW_MATCH_TICKET_BYTES];
+} cw_net_match_ticket;
+
+/* Copy the private ticket after assignment on a --match --resume-ms relay.
+ * Available until transport destruction. Refresh after every successful return. */
+bool cw_net_relay_ticket(cw_net_transport *relay, cw_net_match_ticket *out);
+
+/* Before connecting a replacement relay to the same pool, request only
+ * the original match. Success here stages the request, not admission. */
+bool cw_net_relay_resume(cw_net_transport *relay, const cw_net_match_ticket *ticket);
+
 /* Deterministic network simulator around `base` (owned): every outgoing
  * datagram is dropped with probability `loss`, duplicated with `dup`, and
  * otherwise handed to `base` after latency + uniform(0, jitter) seconds (so

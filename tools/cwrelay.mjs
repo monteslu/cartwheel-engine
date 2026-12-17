@@ -12,6 +12,10 @@
 //   client -> server  [dst_slot ...payload]  to one member (0xFE = every other member)
 //
 //   node tools/cwrelay.mjs [--port 47731] [--host 127.0.0.1] [--slots 8] [--verbose]
+//   --match with --resume-ms starts with [0xFF 'T'] in both directions.
+//   A returning client appends its 16-byte ticket. W (new) and R (resumed)
+//   welcomes append a fresh ticket. Tickets never enter peer datagrams.
+//   node tools/cwrelay.mjs --match 2 --resume-ms 10000
 //   node tools/cwrelay.mjs --world [--slots 5000]   (spatial snapshots, see spatial-world.mjs)
 //   import { startRelay } from './cwrelay.mjs'; const r = await startRelay({ port: 0 }); r.port; await r.close();
 import { matchmaker } from './matchmaker.mjs';
@@ -35,13 +39,13 @@ function frame(opcode, payload) {
 export function startRelay({ port = 47731, host = '127.0.0.1', world = false, match = 0, waitMs = 120000, authority, hz = 30, delta = false, resumeMs = 0, spectators = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
   if (!Number.isInteger(slots) || slots < 1 || slots > (world ? 65535 : 254))
     throw RangeError('invalid slot count');
-  if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world))
-    throw RangeError('resumeMs requires --world and a nonnegative 32-bit duration');
+  if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world && !match))
+    throw RangeError('resumeMs requires --world or --match and a nonnegative 32-bit duration');
   if (!Number.isInteger(spectators) || spectators < 0 || spectators > 65535 || (spectators && !world))
     throw RangeError('spectators requires --world and 0..65535 camera slots');
   if (delta && !world) throw RangeError('delta requires --world');
   if (authority !== undefined && (!world || typeof authority !== 'function'))
-    throw TypeError('authority requires --world and a game factory');
+    throw TypeError('authority requires --world or --match and a game factory');
   if (!Number.isInteger(hz) || hz < 1 || hz > 120) throw RangeError('hz must be 1..120');
   if (match !== 0 && (world || !Number.isInteger(match) || match < 2 || match > Math.min(slots, 8)))
     throw RangeError('match requires a mesh relay and 2..8 players within slot capacity');
@@ -58,15 +62,21 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
     corked.clear();
   }
   const ticketBytes = 16; // CW_WORLD_TICKET_BYTES
+  const matches = new Map(); // private ticket -> pool and started room
+  function notifyLeave(room, slot) {
+    for (const other of room.values())
+      if (other.slot !== slot) other.send?.(Buffer.from([0xff, 0x4c, slot]));
+  }
   function expire(path, room, player) {
     clearTimeout(player.timer);
     room.delete(player.slot);
     if (player.spectator) room.spectators--;
     else room.authority?.leave(player);
     if (player.ticket) room.tickets.delete(player.ticket.toString('hex'));
+    if (match && player.ticket) matches.delete(player.ticket.toString('hex'));
     stats.left++;
     if (world) room.spatial.leave(player);
-    else for (const other of room.values()) other.send(Buffer.from([0xff, 0x4c, player.slot]));
+    else if (player.socket) notifyLeave(room, player.slot);
     if (!room.size) rooms.delete(path);
     log(`${path}: slot ${player.slot} left`);
   }
@@ -180,6 +190,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
         clearTimeout(saved.timer);
         saved.timer = null;
         room.tickets.delete(key);
+        if (match) matches.delete(key);
         client = saved;
         slot = client.slot;
         stats.resumed++;
@@ -206,7 +217,9 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       client.send = send;
       if (resumeMs) {
         client.ticket = randomBytes(ticketBytes);
-        room.tickets.set(client.ticket.toString('hex'), client);
+        const key = client.ticket.toString('hex');
+        room.tickets.set(key, client);
+        if (match) matches.set(key, {pool, path});
       }
       if (world) {
         room.set(slot, client);
@@ -215,20 +228,21 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
           if (authority && !spectator && !returning) room.authority.join(client);
         } catch (error) { return failRoom(path, room, error); }
       } else {
-        send(Buffer.from([0xff, 0x57, slot, room.size + 1]));
+        room.set(slot, client);
+        let active = 0;
+        for (const peer of room.values()) if (peer.socket) active++;
+        const welcome = Buffer.from([0xff, returning ? 0x52 : 0x57, slot, active]);
+        send(resumeMs ? Buffer.concat([welcome, client.ticket]) : welcome);
         for (const [s, other] of room) {
+          if (s === slot || !other.socket) continue;
           send(Buffer.from([0xff, 0x4a, s]));
           other.send(Buffer.from([0xff, 0x4a, slot]));
         }
-        room.set(slot, client);
       }
       log(`${path}: slot ${slot} connected (${room.size} in the room)`);
     }
-    if (resumeMs) {
-      pending.add(socket);
-      deadline = setTimeout(() => socket.destroy(), 5000);
-      send(Buffer.from([3, 0, 0, 0, 0]));
-    } else if (match) {
+    function queue() {
+      clearTimeout(deadline);
       pending.add(socket);
       deadline = setTimeout(() => {
         lobby.cancel();
@@ -239,7 +253,13 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
         admit();
       }, params?.get('ready') !== '0');
       if (!lobby) socket.destroy();
-    } else admit();
+    }
+    if (resumeMs) {
+      pending.add(socket);
+      deadline = setTimeout(() => socket.destroy(), 5000);
+      send(Buffer.from(match ? [0xff, 0x54] : [3, 0, 0, 0, 0]));
+    } else if (match) queue();
+    else admit();
 
     let buf = Buffer.alloc(0), parts = [], size = 0;
     const leave = () => {
@@ -247,6 +267,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       finishHandshake();
       if (!client || client.socket !== socket || room.get(slot) !== client) return;
       if (!resumeMs || closing) return expire(path, room, client);
+      if (match) notifyLeave(room, slot);
       // Keep the same object in the cell index, without retaining the old transport.
       if (!spectator) room.authority?.disconnect(client);
       client.socket = client.send = null;
@@ -290,6 +311,20 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
           if (socket.destroyed) return;
           continue;
         }
+        if (!client && !lobby && match && resumeMs) {
+          if (msg[0] !== 0xff || msg[1] !== 0x54) return socket.destroy();
+          if (msg.length === 2) queue();
+          else {
+            if (msg.length !== 2 + ticketBytes) return socket.destroy();
+            const ticket = msg.subarray(2);
+            const saved = matches.get(ticket.toString('hex'));
+            if (!saved || saved.pool !== pool) return socket.destroy();
+            path = saved.path;
+            admit(ticket);
+          }
+          if (socket.destroyed) return;
+          continue;
+        }
         if (!client) {
           if (msg.length !== 3 || msg[0] !== 0xff || msg[1] !== 0x52 || msg[2] > 1) {
             lobby.cancel();
@@ -301,7 +336,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
         if (msg.length < 1) continue;
         const dst = msg[0], out = Buffer.concat([Buffer.from([slot]), msg.subarray(1)]);
         for (const [s, other] of room) {
-          if (s === slot || (dst !== 0xfe && dst !== s)) continue;
+          if (s === slot || !other.socket || (dst !== 0xfe && dst !== s)) continue;
           other.send(out);
           stats.forwarded++;
           stats.bytes += out.length;

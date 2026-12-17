@@ -858,14 +858,17 @@ static void test_spectator(void) {
 
 /* Disconnect after wrapping the input ring. Preserve both games but
  * replace one session, then compare every recovered hash to local play. */
-static cw_net_session *rejoin_session(cw_net_loopback *hub, int i, const char *url, uint32_t protocol) {
+static cw_net_session *rejoin_session(cw_net_loopback *hub, int i, const char *url, cw_net_transport **borrowed,
+                                     const cw_net_match_ticket *ticket) {
   cw_net_transport *tr;
 #if !CW_CART
   if (url) tr = cw_net_relay_new(cw_net_websocket_new());
   else
 #endif
     tr = lossy(hub, i ? "returning" : "host", (uint64_t)i + 12, 0.08f);
-  cw_net_session *s = cw_net_session_new(&(cw_net_session_desc){ tr, url ? -1 : i, protocol, 5 });
+  *borrowed = tr;
+  if (ticket) CHECK(cw_net_relay_resume(tr, ticket));
+  cw_net_session *s = cw_net_session_new(&(cw_net_session_desc){ tr, url ? -1 : i, 42, 5 });
   if (url || i) CHECK(cw_net_connect(s, url ? url : "loop:host"));
   return s;
 }
@@ -876,10 +879,12 @@ static void rejoin_game(const char *url, bool recover) {
   cw_net_session *s[3] = {0};
   cw_tree *tree[3];
   cw_rollback *rb[3];
+  cw_net_transport *relay[2];
+  cw_net_match_ticket ticket = {0}, rotated;
   const int depth = 48;
   double now = 0;
   for (int i = 0; i < 3; i++) {
-    if (i < 2) s[i] = rejoin_session(hub, i, url, 42);
+    if (i < 2) s[i] = rejoin_session(hub, i, url, &relay[i], NULL);
     tree[i] = cw_tree_new();
     cw_tree_seed(tree[i], 99);
     for (int p = 0; p < 2; p++) {
@@ -902,6 +907,7 @@ static void rejoin_game(const char *url, bool recover) {
   CHECK(cw_rollback_tick(rb[1]) == 300);
   if (cw_rollback_tick(rb[1]) != 300) goto end;
   int slot = cw_net_local_player(s[1]);
+  if (url) CHECK(cw_net_relay_ticket(relay[1], &ticket));
   if (recover) {
     CHECK(!cw_rollback_rebind(rb[1], s[0]));
     CHECK(cw_rollback_rebind(rb[1], NULL));
@@ -933,7 +939,11 @@ static void rejoin_game(const char *url, bool recover) {
       cw_net_loopback_endpoint(hub, "wrong"), slot, 43, 0 });
   CHECK(!cw_rollback_rebind(rb[1], wrong));
   cw_net_session_free(wrong);
-  s[1] = rejoin_session(hub, 1, url, 42);
+  s[1] = rejoin_session(hub, 1, url, &relay[1], url ? &ticket : NULL);
+  if (url) {
+    CHECK(!cw_net_relay_ticket(relay[1], &rotated));
+    CHECK(!cw_net_relay_resume(relay[1], &ticket));
+  }
 #if !CW_CART
   if (url) {
     CHECK(!cw_rollback_rebind(rb[1], s[1])); /* awaiting assignment */
@@ -944,6 +954,10 @@ static void rejoin_game(const char *url, bool recover) {
   }
 #endif
   CHECK(cw_net_local_player(s[1]) == slot);
+  if (url) {
+    CHECK(cw_net_relay_ticket(relay[1], &rotated));
+    CHECK(memcmp(ticket.bytes, rotated.bytes, CW_MATCH_TICKET_BYTES) != 0);
+  }
   CHECK(cw_rollback_rebind(rb[1], s[1]));
   for (int step = 0; step < 5000; step++) {
 #if !CW_CART

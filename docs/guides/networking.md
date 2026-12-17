@@ -219,8 +219,36 @@ This handles a transport interruption in a running game. Restarting a
 process loses the required history. Use a trusted direct connection or
 a private room that can restore the same slot. A plain relay gives out
 the lowest free slot and does not authenticate a returning player.
-`--match` forms new isolated rooms, so reconnecting to the waiting pool
-cannot recover an old match. Spatial worlds have a separate
+
+#### Reserve a match slot
+
+Start the relay with `node tools/cwrelay.mjs --match 2 --resume-ms 10000`
+to reserve a disconnected slot for ten seconds. Use updated clients for
+this mode. Without the timeout, a new connection enters the waiting pool.
+
+Keep a borrowed pointer to the relay transport owned by the session.
+After assignment, copy the ticket before freeing that session. On a new
+transport, stage the request **before** connecting to the same pool.
+
+```c
+cw_net_match_ticket ticket;
+if (!cw_net_relay_ticket(relay, &ticket)) return false;
+// Detach and free the old session as above.
+cw_net_transport *next = cw_net_relay_new(cw_net_websocket_new());
+if (!cw_net_relay_resume(next, &ticket)) {
+    cw_net_transport_destroy(next);
+    return false;
+}
+// Give next to the replacement session, connect and poll for assignment.
+```
+
+The request bypasses the lobby. A ticket for a connected player, another
+pool or an expired reservation causes the relay to close the connection.
+Use an application timeout while waiting for assignment. After every
+successful return, copy the new ticket from the replacement transport.
+Keep these bearer tickets private, use encrypted WebSockets in production
+and avoid logging them. Tickets travel in binary messages and are lost
+when the relay restarts. Spatial worlds have a separate
 [ticket-based recovery flow](#recover-a-disconnected-player).
 
 ### Cost

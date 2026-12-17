@@ -9,7 +9,7 @@ import arena from '../tools/arena-rules.mjs';
 import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
-const rejoin=await startRelay({port:0,slots:2});
+const rejoin=await startRelay({port:0,slots:2,match:2,resumeMs:10000});
 const world=await startRelay({port:0,world:true});
 const sessions=await startRelay({port:0,match:8});
 const match=await startRelay({port:0,match:2});
@@ -40,7 +40,8 @@ try {
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
   assert.equal(world.stats.forwarded,7 + 320);
-  assert.equal(rejoin.stats.joined,3);
+  assert.equal(rejoin.stats.joined,2);
+  assert.equal(rejoin.stats.resumed,1);
   assert.equal(relay.stats.joined,3);
   assert.equal(relay.stats.forwarded,4);
   // Force a TCP EOF without sending a WebSocket close frame.
