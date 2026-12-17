@@ -310,6 +310,7 @@ typedef struct cw_post_settings {
    * Physical material of a tree with SSR, a probe or a grid); off on the Low
    * effects preset */
   bool ssr;
+  bool ssr_roughness_filter; /* false: when enabled, keep reflection taps on similar finishes */
   bool ssr_hierarchical;    /* false: add a 32x32 depth grid to skip groups of twelve reflection samples when enabled */
   float ssr_max_distance;   /* 1: how far a reflection reaches (view units, r187's maxDistance) */
   float ssr_thickness;      /* 0.1: how deep a surface counts as hit behind the depth */

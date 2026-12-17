@@ -234,6 +234,20 @@ static void fixed_update(void *u, double dt) {
       cw_pipeline_split(pipeline, cams, 2);
       cw_pipeline_set_views_shared_post(pipeline, true);
     }
+    if (cw_test_env("GI_ROUGH_FILTER")) cw_node_set(node("Room/Post"), "ssr_roughness_filter", cw_val_bool(true));
+    e = cw_test_env("GI_ROUGH_SEAM");
+    if (e) {
+      /* Two flush panels, with the seam at the centre of the screen. */
+      cw_node left = node("Room/Floor");
+      cw_node right = cw_node_new("MeshInstance3D", "RightFloor");
+      cw_node_add_child(node("Room"), right);
+      cw_node_set(left, "size", cw_val_vec3(4.5f, 0.2f, 13));
+      cw_node_set(right, "size", cw_val_vec3(4.5f, 0.2f, 13));
+      cw_node3d_set_position(left, (t3_vec3){-2.25f, -0.1f, 2});
+      cw_node3d_set_position(right, (t3_vec3){2.25f, -0.1f, 2});
+      cw_node_set(right, "roughness", cw_val_float((float)atof(e)));
+      cw_node_set(right, "metalness", cw_val_float(0.6f));
+    }
     e = cw_test_env("GI_HISTORY");
     if (e) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float((float)atof(e)));
     if (cw_test_env("GI_HIZ")) cw_node_set(node("Room/Post"), "ssr_hierarchical", cw_val_bool(true));

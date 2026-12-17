@@ -192,6 +192,8 @@ static const char *COMP_GLSL_MAIN = S(
     vec2 base = floor(hp), fr = hp - base;
     vec3 sum = vec3(0.0);
     float wsum = 0.0, rough = 0.0;
+    float center = 0.0;
+    if (u_cam.w > 0.5) center = texelFetch(u_raw, min(fp/2, ivec2(u_size.zw)-1), 0).a;
     for (int j = 0; j < 2; j++)
       for (int i = 0; i < 2; i++) {
         ivec2 t = clamp(ivec2(base) + ivec2(i, j), ivec2(0), ivec2(u_size.zw) - 1);
@@ -200,9 +202,11 @@ static const char *COMP_GLSL_MAIN = S(
         float wb = (i == 0 ? 1.0 - fr.x : fr.x) * (j == 0 ? 1.0 - fr.y : fr.y);
         float dz = (zt - z0) / (0.03 * z0 + 1e-3);
         float w = wb * exp(-dz * dz) + 1e-5 * wb;
+        float r = u_cam.z > 0.5 ? texelFetch(u_raw,t,0).a : m.a;
+        if (u_cam.w > 0.5) w *= 1.0 - smoothstep(0.04, 0.2, abs(r-center));
         sum += m.rgb * w;
         wsum += w;
-        rough += (u_cam.z > 0.5 ? texelFetch(u_raw,t,0).a : m.a) * w;
+        rough += r * w;
       }
     rough /= max(wsum, 1e-6);
     float rad = rough * rough * 8.0;
@@ -212,6 +216,7 @@ static const char *COMP_GLSL_MAIN = S(
         ivec2 t = clamp(ivec2(floor(hp + vec2(cos(a), sin(a)) * rad + 0.5)), ivec2(0), ivec2(u_size.zw) - 1);
         float dz = (lin_at(t * 2) - z0) / (0.03 * z0 + 1e-3);
         float w = exp(-dz * dz) * 0.5;
+        if (u_cam.w > 0.5) w *= 1.0 - smoothstep(0.04, 0.2, abs(texelFetch(u_raw,t,0).a-center));
         sum += texelFetch(u_ssr, t, 0).rgb * w;
         wsum += w;
       }
@@ -383,6 +388,8 @@ static const char *COMP_WGSL = S(
     var sum = vec3f(0.0);
     var wsum = 0.0;
     var rough = 0.0;
+    var center = 0.0;
+    if (u.u_cam.w > 0.5) { center = textureLoad(u_raw,min(fp/2,vec2i(u.u_size.zw)-1),0).a; }
     for (var j = 0; j < 2; j++) {
       for (var i = 0; i < 2; i++) {
         let t = clamp(vec2i(base) + vec2i(i, j), vec2i(0), vec2i(u.u_size.zw) - 1);
@@ -390,11 +397,12 @@ static const char *COMP_WGSL = S(
         let zt = lin_at(t * 2);
         let wb = select(fr.x, 1.0 - fr.x, i == 0) * select(fr.y, 1.0 - fr.y, j == 0);
         let dz = (zt - z0) / (0.03 * z0 + 1e-3);
-        let w = wb * exp(-dz * dz) + 1e-5 * wb;
-        sum += m.rgb * w;
-        wsum += w;
+        var w = wb * exp(-dz * dz) + 1e-5 * wb;
         var r = m.a;
         if (u.u_cam.z > 0.5) { r = textureLoad(u_raw,t,0).a; }
+        if (u.u_cam.w > 0.5) { w *= 1.0 - smoothstep(0.04, 0.2, abs(r-center)); }
+        sum += m.rgb * w;
+        wsum += w;
         rough += r * w;
       }
     }
@@ -405,7 +413,8 @@ static const char *COMP_WGSL = S(
         let a = f32(k) * 0.785398;
         let t = clamp(vec2i(floor(hp + vec2f(cos(a), sin(a)) * rad + 0.5)), vec2i(0), vec2i(u.u_size.zw) - 1);
         let dz = (lin_at(t * 2) - z0) / (0.03 * z0 + 1e-3);
-        let w = exp(-dz * dz) * 0.5;
+        var w = exp(-dz * dz) * 0.5;
+        if (u.u_cam.w > 0.5) { w *= 1.0 - smoothstep(0.04, 0.2, abs(textureLoad(u_raw,t,0).a-center)); }
         sum += textureLoad(u_ssr, t, 0).rgb * w;
         wsum += w;
       }
@@ -1562,7 +1571,7 @@ static void ssr_exec(cw_pass_ctx *ctx, void *u) {
     cw_pass_uniform1i(cp, "u_depth", 2);
   }
   cw_pass_uniform4f(cp, "u_size", (float)v.rect[2], (float)v.rect[3], (float)hw, (float)hh);
-  cw_pass_uniform4f(cp, "u_cam", cam->near, cam->far, filtered != tr ? 1 : 0, 0);
+  cw_pass_uniform4f(cp, "u_cam", cam->near, cam->far, filtered != tr ? 1 : 0, s->ssr_roughness_filter ? 1 : 0);
   cw_pass_uniform4f(cp, "u_vr", vr[0], vr[1], vr[2], vr[3]);
   cw_pass_uniform4f(cp, "u_view", vu[0], vu[1], vu[2], vu[3]);
   if (cp == comp_ao_prog) {

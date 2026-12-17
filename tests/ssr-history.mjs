@@ -1,26 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { readImage } from '../tools/lib/png.mjs';
-import { enterGpuSandbox } from '../tools/lib/gpu-sandbox.mjs';
-import { testEnv } from '../tools/lib/wgpu-pin.mjs';
+import { capture, gpu, host } from './lib/gi-room.mjs';
 
-await enterGpuSandbox();
-testEnv(process.env);
-mkdirSync('out/gate', { recursive: true });
-const gpu = process.argv.includes('--gpu') ? process.argv[process.argv.indexOf('--gpu') + 1] : 'gl';
-const host = process.argv.includes('--cart') ? 'romdev' : 'native';
-if (gpu === 'gl') process.env.AMD_DEBUG = [process.env.AMD_DEBUG,'nooptvariant'].filter(Boolean).join(',');
 function run(name, extra={}, frame=25) {
-  const file = resolve('out/gate/history-' + host + '-' + gpu + '-' + name);
-  const env = { GI_AA:'0', GI_HISTORY:'0.8', GI_HIZ:'1', GI_CAMERA_DRIFT:'0.002', GI_FILTER_EDIT:'idle', GI_SSGI:'0', ...extra };
-  execFileSync(process.execPath, ['tools/run-cart.mjs', '--host', host, '--gpu', gpu, '--app', 'gi_room',
-    '--frames', String(frame), '--shot', file+'.png', '--state', file+'.json', '--env', JSON.stringify(env)], { timeout:90000 });
-  const state = JSON.parse(readFileSync(file+'.json'));
-  assert.equal(state['cw.gpu.errors'], 0);
-  assert.equal(state['cw.three.missing'], 0);
-  return readImage(file+'.png');
+  return capture('history', name, { GI_AA:'0', GI_HISTORY:'0.8', GI_HIZ:'1', GI_CAMERA_DRIFT:'0.002', GI_FILTER_EDIT:'idle', GI_SSGI:'0', ...extra }, frame);
 }
 // Measure temporal variation on the polished floor, excluding wall edges.
 function variation(a,b) {

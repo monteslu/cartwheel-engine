@@ -1377,6 +1377,14 @@
      "doc": "Screen-space reflections (half resolution) of surfaces with the GI shading part (gi.h)."
     },
     {
+     "name": "ssr_roughness_filter",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Reject reflection samples across roughness boundaries, including flush surfaces."
+    },
+    {
      "name": "ssr_hierarchical",
      "type": "bool",
      "default": "false",

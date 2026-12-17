@@ -1006,6 +1006,30 @@ timings at 1920×1080, using the last 16 frames of a 96-frame run with
 compares against a full march and checks split views, AO, G-buffer copies
 and allocation fallback.
 
+### Keep reflections on the same finish
+
+When polished and matte materials meet on a flat floor, depth alone cannot
+tell them apart. Enable `PostProcess.ssr_roughness_filter` to stop reflections
+from spreading across that seam. Leave it off for the default depth-only
+filter or when adjacent surfaces should blend.
+
+```ini
+ssr = true
+ssr_roughness_filter = true
+```
+
+The filter compares each sample with the roughness at the current
+half-resolution trace pixel. It preserves weights through a roughness
+difference of 0.04 and fades them to zero at 0.20. This affects both
+upsampling and the wider blur on rough materials. It uses the current
+frame's roughness even when temporal accumulation is on. It cannot
+separate materials with identical roughness or resolve details smaller
+than a trace pixel.
+
+The `ssr-finish` gate places two floor panels side by side, masks the
+rough panel out of the trace and checks for spill against an SSR-off
+reference while preserving the polished side's reflection.
+
 ### Stabilize reflections during camera motion
 
 Set `ssr_history` on PostProcess to reduce shimmer on polished floors during
