@@ -77,6 +77,10 @@ try {
   fixture();
   save('roots.txt','quad.gltf\n');
   const original = run(true);
+  assert.equal(original.turntable,undefined);
+  assert.equal(run(false,{},undefined,['--turntable','../quad.gltf']).code,'PREVIEW_INVALID');
+  assert.equal(run(false,{},undefined,['--turntable','quad.gltf','--gpu','both']).code,'USAGE');
+  assert.equal(run(false,{triangles:0},undefined,['--turntable','quad.gltf']).code,'ASSET_BUDGET');
   {
     const g=structuredClone(model);
     const a={name:'glass',pbrMetallicRoughness:{roughnessFactor:0.2,metallicFactor:0}};

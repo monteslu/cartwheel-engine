@@ -248,6 +248,39 @@ It compares every attribute and morph delta byte for byte, keeping seams
 and different skin weights separate. Leave it disabled when vertex identity
 or disconnected topology matters.
 
+### Inspect a model from every side
+
+Use `--turntable` with a packed resource path. This step opens a graphics
+device. The ordinary audit stays on the CPU. In a source checkout run
+
+```sh
+ninja -C build/native cwpack cwpreview
+./cw assets samples/gltf_scene/project/roots.txt --turntable models/WaterBottle.glb --gpu gl --out out/bottle
+```
+
+For a desktop SDK that includes `bin/cwpreview`, invoke the SDK's `cw` from
+your project. Choose either `gl` (default) or `webgpu`. The command runs
+only after validation and budget checks pass.
+
+Open `turntable.png` for a contact sheet, then inspect the 12 individual
+1080 × 1080 PNGs in `turntable/` at full size. Each step moves the camera
+30 degrees around the loaded model with a camera-relative key light.
+The thumbnail points to the 30-degree view. The model stays at its initial
+pose. Draws use the sample shader table. Unsupported material combinations
+that skip draws fail the run. Check `turntable/render.log` for details.
+
+The `turntable` report in `assets.json` lists the draw calls and submitted
+triangles at each angle. `visible` counts pixels differing from the corner
+background. `clipped` flags any such pixels in the outer three rows or
+columns. Review those views for framing problems, especially with skinned
+models whose rest bounds differ from the initial pose.
+
+When a GPU query returns, `gpuMs` records its result on the original
+render frame. Missing samples, including untimed WebGPU views, remain
+`null`. `timedViews` and `medianGpuMs` describe the measured subset.
+These measurements cover the preview draw on that device. Profile the
+actual game separately for scene lighting, shadows and post-processing.
+
 ### Generate missing UVs
 
 If `./cw assets` reports `MISSING_UV` for `TEXCOORD_0`, try

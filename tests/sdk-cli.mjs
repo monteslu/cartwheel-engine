@@ -31,6 +31,8 @@ assert(caps.capture.usage.includes('violations'));
 assert.ok(caps.configured && caps.sdk.version && caps.sdk.commit);
 assert.ok(!('new' in caps.commands) && !caps.plan.optional.includes('project'));
 assert.equal(call('docs', 'cw_node_new').items[0].name, 'cw_node_new');
+assert.ok(existsSync(join(sdk,'bin',target==='windows-x64'?'cwpreview.exe':'cwpreview')));
+assert.match(caps.assets.usage,/--turntable/);
 const fitted=call('assets','game/roots.txt','--ragdoll','models/CesiumMan.glb','--parts','8');
 assert.ok(fitted.totals.triangles>0 && fitted.totals.meshBytes>0);
 assert.equal(fitted.ragdoll.count,8);

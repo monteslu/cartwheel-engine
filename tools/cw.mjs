@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','views','jobs','cases','out','plan'];
+  const strings=['turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','views','jobs','cases','out','plan'];
   const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -36,6 +36,8 @@ async function main() {
   check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
     '--min-gain PERCENT requires optimize','USAGE');
   check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
+  check(values.turntable===undefined || (command==='assets' && values.turntable && ['gl','webgpu'].includes(values.gpu??'gl')),
+    '--turntable MODEL [--gpu gl|webgpu] requires assets','USAGE');
   check(values.ragdoll===undefined || (command==='assets' && values.ragdoll),'--ragdoll MODEL requires assets','USAGE');
   check(values.parts===undefined || (values.ragdoll && /^(?:[1-9]|[12][0-9]|3[0-2])$/.test(values.parts)),
     '--parts 1..32 requires --ragdoll','USAGE');
@@ -79,7 +81,7 @@ async function main() {
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
   check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
-  check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && values.light===undefined && !values.views),'Graphics flags require capture','USAGE');
+  check(command==='capture' || (values.at===undefined && (!values.gpu || values.turntable) && !values.post && values.light===undefined && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const capabilities={
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
@@ -95,7 +97,7 @@ async function main() {
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
-      assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
+      assets:{usage:'[--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT] [--timeline]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,setup:'inputs before start',generation:{fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
@@ -137,7 +139,7 @@ async function main() {
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{
-      collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
+      preview:values.turntable,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
     });
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
     check(!summary.violations.length,'Asset budget exceeded','ASSET_BUDGET',summary);

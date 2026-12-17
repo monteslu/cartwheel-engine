@@ -166,6 +166,12 @@ runs with copied beside it, and an rpath of `$ORIGIN` (Linux) or
 `@executable_path/../Frameworks` and `@executable_path` (macOS), so the build
 tree's binaries run as shipped.
 
+## Preview a packed model
+
+Desktop builds after v0.182.0 include `bin/cwpreview`. Use
+[`--turntable`](guides/resources.md#inspect-a-model-from-every-side) to
+render the packed model on GL or WebGPU with the SDK's bundled runtime.
+
 ## Fit a ragdoll in a desktop SDK
 
 Desktop packages starting with v0.182.0 include the native fitter.

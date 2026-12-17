@@ -214,6 +214,7 @@ if (CART) {
   engineFile('src/platform/native_entry.c'); // Android: the game library carries main itself
   engineTree('cmake/export');
   // the host tools: cwpack, program-table regeneration, exports
+  if (T.cwpreview) copyFile(T.cwpreview, join(OUT, 'bin', basename(T.cwpreview)));
   if (T.cwfit) copyFile(T.cwfit, join(OUT, 'bin', basename(T.cwfit)));
   if (T.cwpack && existsSync(T.cwpack)) copyFile(T.cwpack, join(OUT, 'bin', basename(T.cwpack)));
   if (T.cwhot) {

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Inspect packed models](docs/guides/resources.md#inspect-a-model-from-every-side)
+  with `cw assets --turntable MODEL` on GL or WebGPU. Review a contact
+  sheet, 12 full-size views, draw counts and available GPU timings.
+
 ## v0.182.0 (2026-12-17)
 
 - Include `cwfit` in desktop SDKs so [ragdoll fitting](docs/sdk.md#fit-a-ragdoll-in-a-desktop-sdk)

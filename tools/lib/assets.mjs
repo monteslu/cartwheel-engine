@@ -174,7 +174,7 @@ function repairs(inventory,textures,errors,violations) {
   return advice;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{preview,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits))
@@ -224,6 +224,10 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   if(ragdoll!==undefined && !errors.length && !violations.length) {
     check(inventory.some(i=>i.path===ragdoll && i.geometry),'Expected a packed model path','RIG_INVALID');
     summary.ragdoll=fitRig(dir,nativeBuild,ragdoll,parts);
+  }
+  if(preview!==undefined && !errors.length && !violations.length) {
+    check(inventory.some(i=>i.path===preview && i.geometry),'Expected a packed model path','PREVIEW_INVALID');
+    summary.turntable=(await import('./turntable.mjs')).turntable(dir,nativeBuild,preview,gpu);
   }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;

@@ -1,8 +1,9 @@
 // Keep the native fitter and game on the same glTF decoder and pose math.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
-import { check, read, root, sdk } from './playtest.mjs';
+import { join } from 'node:path';
+import { check, root, sdk } from './playtest.mjs';
+import { assetHostEnv } from './asset-host.mjs';
 import { collisionPreview } from './collision-preview.mjs';
 
 function preview(path,parts) {
@@ -44,14 +45,7 @@ function number(value) {
 export function fitRig(dir,build,model,capacity) {
   const tool=join(sdk?join(root,'bin'):build,process.platform==='win32'?'cwfit.exe':'cwfit');
   check(existsSync(tool),sdk?'Install a desktop SDK that includes cwfit':'Build cwfit with ninja -C build/native cwfit','MISSING_TOOL');
-  const env={...process.env};
-  if(sdk && ['win32','darwin'].includes(process.platform)) {
-    const dirs=new Set(read(join(root,'manifest.json')).runtime.map(path=>join(root,dirname(path))));
-    const key=process.platform==='darwin'?'DYLD_LIBRARY_PATH':
-      Object.keys(env).find(k=>k.toUpperCase()==='PATH')??'PATH';
-    env[key]=[...dirs,env[key]].filter(Boolean).join(delimiter);
-  }
-  const run=spawnSync(tool,[join(dir,'assets',model),String(capacity)],{env,encoding:'utf8',timeout:60000});
+  const run=spawnSync(tool,[join(dir,'assets',model),String(capacity)],{env:assetHostEnv(),encoding:'utf8',timeout:60000});
   check(run.status===0,run.error?.message || run.stderr.trim().slice(-500) ||
     'Expected a skinned model with named bones and valid weights','RIG_INVALID');
   const parts=JSON.parse(run.stdout);
