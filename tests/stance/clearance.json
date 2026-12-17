@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "maxSlide": 0.005,
+  "minStances": 6,
+  "feet": [
+    {"name":"left", "x":"left.x", "z":"left.z", "segment":"runner.lap",
+     "clearance":"left.clearance", "plantBelow":0, "releaseAbove":0},
+    {"name":"right", "x":"right.x", "z":"right.z", "segment":"runner.lap",
+     "clearance":"right.clearance", "plantBelow":0, "releaseAbove":0}
+  ]
+}

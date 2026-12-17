@@ -71,6 +71,7 @@ jobs:
           node tests/assets.mjs
           node tests/balance.mjs
           node tests/cw-cli.mjs
+          node tests/stance.mjs
           node tests/visual-windows.mjs
           node tests/cw-project.mjs
           node tests/timeline.mjs

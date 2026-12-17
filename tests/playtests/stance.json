@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "app": "anim_retarget",
+  "frames": 420,
+  "fields": ["runner.lap", "left.clearance", "right.clearance",
+             "left.contact", "left.x", "left.z", "right.contact", "right.x", "right.z", "feet_ok"]
+}

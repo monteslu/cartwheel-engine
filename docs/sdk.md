@@ -228,6 +228,8 @@ Use `"$SDK/cw" diagnose FAILED_RUN --offline --against PASSING_RUN` to
 compare saved inputs, decisions and game state across builds. Omit
 `--against PASSING_RUN` to inspect the failure alone. Desktop SDKs can
 also read source-project recordings with `inspect` and `drift`.
+Use [`"$SDK/cw" stance RUN CONFIG`](guides/animation.md#measure-foot-sliding-in-a-recording)
+to check planted feet from a recording and a JSON travel budget.
 On Linux, use `"$SDK/cw" retest FAILED_RUN --build-dir build/native --dev`
 to test a repair against your own configured Ninja build.
 

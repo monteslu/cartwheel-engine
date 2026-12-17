@@ -32,6 +32,7 @@ function category(code) {
   if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
   if (['GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
+  if (code==='INSUFFICIENT_STANCES') return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
   if (['ASSERTION_FAILED','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
   if (['ARTIFACT_CHANGED','BINARY_CHANGED'].includes(code)) return 'integrity';
@@ -47,6 +48,9 @@ function suggestion(result,error) {
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
+  if (result.code==='INSUFFICIENT_STANCES') return {action:'inspect',field:'insufficient'};
+  if (result.command==='stance' && result.first?.frame && result.run)
+    return {action:'run',argv:['inspect',result.run,String(result.first.frame)]};
   if (result.command==='explore' && result.dir) {
     if (result.code==='GENERATION_FAILED') return {action:'inspect',field:'generation'};
     if (result.code==='SEED_SEARCH_FAILED') return {action:'inspect',field:'firstFailure'};

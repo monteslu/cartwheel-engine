@@ -246,6 +246,66 @@ node tests/gate.mjs anim-retarget unit-anim
 
 Everything here uses only arithmetic, `sqrt` and the `cartwheel/math.h` functions, so the same clip retargets to the same bits on every host; the gate compares the people's pose hashes across hosts.
 
+### Measure foot sliding in a recording
+
+Run the runner through seven seconds of walking and punches. Check that
+each foot stays within a 5 mm travel budget during each planted step.
+
+```sh
+./cw test tests/playtests/stance.json --out out/walk
+./cw stance out/walk tests/stance/runner.json
+./cw stance out/walk tests/stance/clearance.json
+```
+
+The [plan](repo:tests/playtests/stance.json) records both ankles.
+The [budget](repo:tests/stance/runner.json) requires six or more
+multi-frame contacts per foot. To see a failure, copy the plan, add
+`"env": {"RETARGET_NO_PLANT": "1"}` to the top-level object and run
+it into another directory. With planting disabled the right foot first
+crosses the limit on frame 7. Run the returned `next.argv` with `./cw`
+to inspect that frame. Change the budget and rerun `stance` on either
+recording without building or executing the game.
+
+The [clearance check](repo:tests/stance/clearance.json) infers the same
+steps from ankle height. The sample subtracts the clip's plant height
+from each ankle's Y position. Both thresholds are zero to match the clip.
+For a noisy sole-height measurement in metres, try `plantBelow: 0.005`
+and `releaseAbove: 0.015`. Contact begins at or below 5 mm and lasts
+until the sole exceeds 15 mm. Use a numeric `segment` field that changes
+on teleports to prevent measuring across a discontinuity.
+
+For your own rig, record numeric fields for each foot. Use positions after
+animation and IK, in the same units as `maxSlide`. Set `contact` to zero
+in the air and a positive integer on the ground. Change the ID when a
+teleport or support change should begin a fresh stance. Use this budget
+for a foot on a moving platform with yaw in radians about positive Y.
+
+```json
+{
+  "version": 1,
+  "maxSlide": 0.005,
+  "minStances": 2,
+  "feet": [{
+    "name": "left", "contact": "ankle.planted",
+    "x": "ankle.x", "z": "ankle.z",
+    "supportX": "deck.x", "supportZ": "deck.z", "yaw": "deck.yaw"
+  }]
+}
+```
+
+Omit `yaw` for a translating platform. Omit all three support fields
+for fixed ground. For a tilting platform, record coordinates in its
+local contact plane directly. The check uses the selected contact
+rule and sums horizontal distances between consecutive samples,
+including any backtracking. A one-frame contact cannot show motion and
+does not count toward `minStances` (default 1 per foot). A recording can
+begin or end during contact, so only the observed travel is measured.
+
+`STANCE_BUDGET` reports the first frame over budget and each foot's
+worst interval. `INSUFFICIENT_STANCES` lists the feet with too few
+measurable steps. Record more steps or inspect the contact signal.
+Vertical separation and ground penetration need their own checks.
+
 ## Root motion
 
 Set `root_motion_track` to a bone or Node3D position track and `root_motion_target` to a Node3D. Each tick the track's motion along the axes in `root_motion_lock` (bit 0 x, 1 y, 2 z, in the track's parent space) is taken off the bone and added to the target's position, so a walk cycle moves the character instead of sliding the hips away from it. [cw_animtree_root_motion](api:cw_animtree_root_motion) and [cw_anim_player_root_motion](api:cw_anim_player_root_motion) return the last tick's motion if you want to feed a character controller instead. In `anim_skinned` the tree's root motion moves `Mover` and the left stick turns it; locking x and y (`root_motion_lock = 3`) keeps the torso's bob on the bone.

@@ -81,6 +81,10 @@ static int tree_n;
 /* debug state */
 static float scale[PEOPLE], speed[PEOPLE + 1], slide_mm[PEOPLE + 1], bake_diff, tree_us, tree_us_min = 1e9f;
 static int32_t feet_ok, punches, stances;
+/* The offline stance check uses raw ankle positions, independent of slide_mm.
+ * Give a new contact an ID even when the runner wraps while planted. */
+static int32_t contact[2], serial[2], lap;
+static float clearance[2] = { 1, 1 }; /* airborne until the first pose */
 static uint32_t hash_win[8];
 
 static void set_shadows(t3_object *o) {
@@ -305,6 +309,15 @@ static void init(void *u) {
   cw_debug_f32_array("slide_mm", slide_mm, PEOPLE + 1);
   cw_debug_f32("bake_diff", &bake_diff);
   cw_debug_i32("feet_ok", &feet_ok);
+  cw_debug_i32("runner.lap", &lap);
+  cw_debug_f32("left.clearance", &clearance[0]);
+  cw_debug_f32("right.clearance", &clearance[1]);
+  cw_debug_i32("left.contact", &contact[0]);
+  cw_debug_i32("right.contact", &contact[1]);
+  cw_debug_f32("left.x", &P[0].last[0].x);
+  cw_debug_f32("left.z", &P[0].last[0].z);
+  cw_debug_f32("right.x", &P[0].last[1].x);
+  cw_debug_f32("right.z", &P[0].last[1].z);
   cw_debug_i32("stances", &stances);
   cw_debug_i32("punches", &punches);
   cw_debug_i32("crowd", &crowd);
@@ -322,6 +335,11 @@ static void probe(person *q, int i, float x, float draw_scale) {
     /* the model faces +x (yaw 90 degrees): model z runs along world x */
     t3_vec3 w = { x + m.z * draw_scale, m.y * draw_scale, cw_node3d_position(q->mover).z - m.x * draw_scale };
     bool planted = m.y <= q->plant_y[f];
+    if (i == 0) {
+      clearance[f] = m.y - q->plant_y[f];
+      if (planted && !q->planted[f]) serial[f]++;
+      contact[f] = planted ? serial[f] : 0;
+    }
     if (planted && q->planted[f]) {
       q->run[f] += sqrtf((w.x - q->last[f].x) * (w.x - q->last[f].x) + (w.z - q->last[f].z) * (w.z - q->last[f].z));
       if (q->run[f] * 1000 > slide_mm[i]) slide_mm[i] = q->run[f] * 1000;
@@ -355,6 +373,7 @@ static void fixed_update(void *u, double dt) {
     if (q->x > X_MAX) { q->x = X_MIN; z = q->z0; wrapped = true; }
     cw_node3d_set_position(q->mover, (t3_vec3){ q->x, 0, z });
     cw_node3d_set_rotation(q->mover, (t3_vec3){ 0, 1.5707963f, 0 });
+    if (wrapped && i == 0) lap++;
     if (wrapped) cw_node3d_snapshot(q->mover), q->planted[0] = q->planted[1] = false;
     /* #region punch */
     /* one set of the parameter is one punch, layered over the walk on the spine and above */

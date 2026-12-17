@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording)
+  with `cw stance RUN CONFIG`. Check planted travel on fixed or moving
+  surfaces and inspect the first frame over budget without running the game.
+
 - [Alpine Lake](docs/guides/water.md#explore-alpine-lake) adds drooping
   spruce shoots, shoreline shrubs and a reproducible six-second flight.
 
