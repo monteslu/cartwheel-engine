@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Supply procedural lake depths](docs/guides/water.md#supply-a-lakebed-from-terrain-heights)
+  with `cw_water_set_floor_depth`. Render and query a shoreline without
+  building collision shapes. The water_shore sample adds a sandbar control.
+
 - [Ribbon](docs/guides/rendering-3d.md#compare-metal-finishes) compares polished,
   satin and matte finishes on a rotating metal sculpture in a procedural HDR studio.
 - [Grade dungeon runs](docs/guides/testing.md#grade-an-autonomous-dungeon-run)

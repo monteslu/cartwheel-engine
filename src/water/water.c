@@ -426,6 +426,40 @@ static bool floor_dims(const water3d *d, int *nx, int *nz) {
   return true;
 }
 
+static void install_floor(water3d *d, int nx, int nz, float *depth, uint16_t *tex) {
+  if (d->floor_tex) t3_release(d->floor_tex);
+  d->floor_tex = t3_data_texture_new_typed(nx, nz, tex, T3_HALF_FLOAT_TYPE);
+  d->floor_tex->mag_filter = T3_LINEAR;
+  d->floor_tex->min_filter = T3_LINEAR;
+  d->floor_tex->wrap_s = d->floor_tex->wrap_t = T3_CLAMP_TO_EDGE;
+  d->floor_tex->version++;
+  cw_free(tex);
+  cw_free(d->floor_depth);
+  d->floor_depth = depth;
+  d->floor_n = nx;
+  d->floor_nz = nz;
+  d->floor_done = true;
+  d->floor_dirty = false;
+}
+
+bool cw_water_set_floor_depth(cw_node water, const float *metres, int nx, int nz) {
+  water3d *d = cw_node_data_t(water, water_t);
+  int width, height;
+  if (!d || !metres || d->river || !floor_dims(d, &width, &height) || nx != width || nz != height) return false;
+  size_t count = (size_t)nx * (size_t)nz;
+  for (size_t i = 0; i < count; i++)
+    if (!(metres[i] >= 0 && metres[i] <= 65504.0f)) return false;
+  float *depth = cw_alloc(count * sizeof(float), CW_MEM_RENDER);
+  uint16_t *tex = cw_alloc(count * 4 * sizeof(uint16_t), CW_MEM_RENDER);
+  for (size_t i = 0; i < count; i++) {
+    depth[i] = metres[i];
+    tex[4*i] = tex[4*i+1] = tex[4*i+2] = cw__water_half(metres[i]);
+    tex[4*i+3] = 0x3c00;
+  }
+  install_floor(d, nx, nz, depth, tex);
+  return true;
+}
+
 /* Bake the water depth under every cell: a ray down from 20 m over the rest
  * level through the tree's static shapes. The highest static hit under the
  * rest level is the floor; only hits above it mean land; none means deep. */
@@ -472,19 +506,7 @@ static void bake_floor(cw_node n, water3d *d) {
       tex[(j * nx + i) * 4 + 2] = h;
       tex[(j * nx + i) * 4 + 3] = 0x3c00;
     }
-  if (d->floor_tex) t3_release(d->floor_tex);
-  d->floor_tex = t3_data_texture_new_typed(nx, nz, tex, T3_HALF_FLOAT_TYPE);
-  d->floor_tex->mag_filter = T3_LINEAR;
-  d->floor_tex->min_filter = T3_LINEAR;
-  d->floor_tex->wrap_s = d->floor_tex->wrap_t = T3_CLAMP_TO_EDGE;
-  d->floor_tex->version++;
-  cw_free(tex);
-  cw_free(d->floor_depth);
-  d->floor_depth = depth;
-  d->floor_n = nx;
-  d->floor_nz = nz;
-  d->floor_done = true;
-  d->floor_dirty = false;
+  install_floor(d, nx, nz, depth, tex);
 }
 
 float cw_water_floor_depth_at(cw_node water, float x, float z) {

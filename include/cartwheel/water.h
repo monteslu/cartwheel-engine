@@ -330,6 +330,14 @@ void cw_water_set_wave_mask(cw_node water, const float *mask, int nx, int nz);
  * it), and hiding them cuts them off at the line. The reflection still has them. */
 void cw_water_refraction_hide(cw_node water, cw_node n);
 
+/* Supply a procedural lakebed instead of baking static shapes. Copies metres
+ * below rest level (0 for land, maximum 65504), +X fastest from the -X,-Z
+ * corner, sampled at cell centres. The longer axis has floor_map_size cells
+ * (2..512), the other ceil(size ratio times that), minimum two. Invalid
+ * dimensions, depths or a river leave the floor unchanged and return false.
+ * cw_water_rebake_floor replaces this map with the next physics bake. */
+bool cw_water_set_floor_depth(cw_node water, const float *metres, int nx, int nz);
+
 /* The water's baked floor: metres of water over the floor at world (x, z)
  * at rest (0 where the floor is land or above the rest level; a large value
  * where the map has no floor or the point is outside it). Deterministic: it

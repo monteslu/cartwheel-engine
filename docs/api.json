@@ -20334,6 +20334,12 @@
      "inline": false
     },
     {
+     "name": "cw_water_set_floor_depth",
+     "signature": "bool cw_water_set_floor_depth(cw_node water, const float *metres, int nx, int nz)",
+     "doc": "Supply a procedural lakebed instead of baking static shapes. Copies metres\nbelow rest level (0 for land, maximum 65504), +X fastest from the -X,-Z\ncorner, sampled at cell centres. The longer axis has floor_map_size cells\n(2..512), the other ceil(size ratio times that), minimum two. Invalid\ndimensions, depths or a river leave the floor unchanged and return false.\ncw_water_rebake_floor replaces this map with the next physics bake.",
+     "inline": false
+    },
+    {
      "name": "cw_water_floor_depth_at",
      "signature": "float cw_water_floor_depth_at(cw_node water, float x, float z)",
      "doc": "The water's baked floor: metres of water over the floor at world (x, z)\nat rest (0 where the floor is land or above the rest level; a large value\nwhere the map has no floor or the point is outside it). Deterministic: it\ncomes from physics ray casts, never from the GPU. 1e6 for a null or\nunbaked water.",

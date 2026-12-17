@@ -87,7 +87,34 @@ Water that is the same colour everywhere looks like a sheet of glass. Give it a 
 
 @include samples/water_shore/assets/main.cwscene#Water
 
-The depth comes from a floor map the water bakes once, from the tree's static physics shapes: for each cell of a grid over the rectangle (`floor_map_size` cells along the longer side, 128 by default, 0 turns the whole feature off) it asks the physics world what is there. A static shape holding the point at the rest level is land (depth 0, also where a pier post stands in the water); otherwise the highest static shape under the rest level is the floor, and no shape within `floor_range` metres means deep. Nothing is read back from the GPU, so the map, [cw_water_floor_depth_at](api:cw_water_floor_depth_at) (a wading character, a fishing spot) and the picture all agree on every host. Call [cw_water_rebake_floor](api:cw_water_rebake_floor) after moving static shapes. Floors that are only meshes, with no static shape, have no depth: give them a collision shape.
+The depth comes from a floor map the water bakes once, from the tree's static physics shapes: for each cell of a grid over the rectangle (`floor_map_size` cells along the longer side, 128 by default, 0 turns the whole feature off) it asks the physics world what is there. A static shape holding the point at the rest level is land (depth 0, also where a pier post stands in the water); otherwise the highest static shape under the rest level is the floor, and no shape within `floor_range` metres means deep. Nothing is read back from the GPU, so the map, [cw_water_floor_depth_at](api:cw_water_floor_depth_at) (a wading character, a fishing spot) and the picture all agree on every host. Call [cw_water_rebake_floor](api:cw_water_rebake_floor) after moving static shapes. The physics bake ignores meshes without collision shapes.
+
+## Supply a lakebed from terrain heights
+
+Use [cw_water_set_floor_depth](api:cw_water_set_floor_depth) when a terrain
+generator knows the lakebed height. Sample the centre of each cell across
+the local water rectangle, starting at the negative X and Z corner. For a
+120 by 60 metre plane with `floor_map_size = 256`, supply 256 by 128 cells.
+For other aspect ratios round the shorter side up, with a minimum of two.
+
+```c
+float *depth = malloc(256 * 128 * sizeof(float));
+for (int j = 0; j < 128; j++) for (int i = 0; i < 256; i++) {
+  float x = (i + 0.5f) * 120 / 256 - 60;
+  float z = (j + 0.5f) * 60 / 128 - 30;
+  depth[j*256+i] = fmaxf(0, water_level - terrain_height(x, z));
+}
+bool installed = cw_water_set_floor_depth(water, depth, 256, 128);
+free(depth);
+```
+
+Here the water and terrain share an XZ origin and orientation. The call
+copies the grid. Zero is dry ground. A river, invalid dimensions or any
+depth outside 0 to 65504 metres rejects the entire update. The renderer,
+shallow ripples and CPU depth queries use the installed map. Collision
+geometry stays unchanged. Call `cw_water_rebake_floor` to restore static
+shape sampling. Try `sandbar` and `sandbar restore` in
+[water_shore](repo:samples/water_shore/main.c) to compare the two sources.
 
 - `shallow_color` is the water over a shallow floor; it turns into `deep_color` as the depth grows, over `clarity` metres (a Beer-Lambert style falloff, so the first metres change fastest). With the refraction drawn, `murk` only acts as the water deepens, so the floor shows through the shallows.
 - `shore_foam` is the width in metres of the foam band where the water meets the floor. It ebbs and flows and is broken up by the same noise as the ripples.

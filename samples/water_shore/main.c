@@ -45,12 +45,30 @@ static void breakers(int argc, const char **argv, cw_reply *reply) {
   cw_reply_printf(reply, "ok");
 }
 
+/* A shallow sandbar with no collision geometry. Use the physics bake as
+ * the control at the same tick, with identical waves and floating bodies. */
+static void sandbar(int argc, const char **argv, cw_reply *reply) {
+  cw_node water = node("Water");
+  enum { N = 256 };
+  float *depth = malloc(N * N * sizeof(float));
+  for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+    float x = (i + 0.5f) * 120 / N - 60, z = (j + 0.5f) * 120 / N - 60;
+    depth[j*N+i] = fabsf(z - 4 + 2*sinf(x*0.3f)) < 3 ? 0.125f : 3;
+  }
+  bool ok = cw_water_set_floor_depth(water, depth, N, N);
+  free(depth);
+  if (argc > 1 && !strcmp(argv[1], "restore")) cw_water_rebake_floor(water);
+  cw_reply_printf(reply, "%s", ok ? "ok" : "failed");
+}
+
 static void init(void *u) {
+  cw_debug_command("sandbar", "sandbar [restore]: supply depths or switch back to static shapes", sandbar);
   cw_debug_command("breakers", "breakers [flat]: send a wave into the beach, optionally at uniform speed", breakers);
   (void)u;
   cw_debug_u32("water.ripples", &ripple_hash);
   cw_debug_u32("water.tick", &tick);
   cw_debug_u32("bodies.hash", &bodies_hash);
+  cw_debug_f32("floor.bar", &floor_depth[1]);
   cw_debug_f32_array("floor.depth", floor_depth, 4);
   cw_debug_f32("water.gpu_ms", &frame_ms);
   cw_debug_u32("water.under", &under);

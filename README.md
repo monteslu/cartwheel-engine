@@ -7,6 +7,8 @@ native executable and as a [wasmcart](https://github.com/wasmcart/wasmcart)
 cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
 
+[Supply lake depths from procedural terrain](docs/guides/water.md#supply-a-lakebed-from-terrain-heights) for refraction, shoreline foam and shallow ripples.
+
 [Compare metal finishes in Ribbon](docs/guides/rendering-3d.md#compare-metal-finishes), a rotating sculpture under procedural HDR lighting. [Read the sample](samples/ribbon/main.c) or run it with GL and WebGPU.
 
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
