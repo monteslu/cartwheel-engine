@@ -1027,7 +1027,7 @@ static void gpu_time_add(pass_rec *r, uint64_t frame, float ms) {
  * views (CW__QUERY_RING). */
 #define TIMER_LAG 3
 #define TIMER_EVERY 8
-static void timer_poll(pass_rec *r, bool disjoint, uint64_t frame) {
+static void timer_poll(cw_pipeline *p, pass_rec *r, bool disjoint, uint64_t frame) {
   for (;;) {
     int best = -1;
     for (int i = 0; i < CW__QUERY_RING; i++)
@@ -1040,6 +1040,7 @@ static void timer_poll(pass_rec *r, bool disjoint, uint64_t frame) {
     glGetQueryObjectuiv(r->q[best], GL_QUERY_RESULT, &ns);
     r->q_busy[best] = false;
     if (!disjoint) {
+      p->gpu_updated = true;
       gpu_time_add(r, r->q_frame[best], (float)ns / 1e6f);
       if (CW_PROFILE_ON()) cw__profile_gpu(r->q_pname[best] ? r->q_pname[best] : r->name, r->q_eframe[best], (float)ns / 1e6f);
     }
@@ -1094,6 +1095,7 @@ float cw_pipeline_gpu_ms(cw_pipeline *p) { return p->gpu_total_ms; }
 void cw__pipeline_gpu_time(cw_pipeline *p, const char *name, float ms) {
   pass_rec *r = find_pass(p, name);
   if (!r) return;
+  p->gpu_updated = true;
   r->stat.gpu_ms = ms;
   r->stat.gpu_ms_avg = r->stat.gpu_ms_avg < 0 ? ms : r->stat.gpu_ms_avg + (ms - r->stat.gpu_ms_avg) / 16.0f;
 }
@@ -1110,6 +1112,8 @@ static void frame_stats(cw_pipeline *p) {
   }
   p->msaa_resolves_frame = resolves = p->msaa_resolves;
   cw_array_clear(&p->stats);
+  p->gpu_unread = p->gpu_updated;
+  p->gpu_updated = false;
   p->gpu_total_ms = 0;
   for (int i = 0; i < p->passes.count; i++) {
     pass_rec *r = p->passes.data[i];
@@ -2127,8 +2131,8 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     CW_PROFILE_SCOPE("pipeline.gpu_timers");
     GLint dj = 0;
     glGetIntegerv(GL_GPU_DISJOINT_EXT, &dj);
-    for (int i = 0; i < p->passes.count; i++) timer_poll(p->passes.data[i], dj != 0, p->frame);
-    for (int i = 0; i < p->steps.count; i++) timer_poll(p->steps.data[i], dj != 0, p->frame);
+    for (int i = 0; i < p->passes.count; i++) timer_poll(p, p->passes.data[i], dj != 0, p->frame);
+    for (int i = 0; i < p->steps.count; i++) timer_poll(p, p->steps.data[i], dj != 0, p->frame);
   }
 
   /* POST chain: the writers, so the last one can target the output */

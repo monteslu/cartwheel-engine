@@ -171,11 +171,21 @@ static bool old_default;
 enum { HOST_CTL_NONE, HOST_CTL_IGNORE, HOST_CTL_OVER_SAVE, HOST_CTL_DET };
 static int host_ctl;
 /* a setting as drawn: the player's value, lowered by every scope that caps it */
-static int ev(int s) {
+static struct {
+  float budget, prediction, trend;
+  int minimum, cap, last, samples, over, under;
+} dynamic_res;
+static int bounded_setting(int s) {
   int v = Q.v[s];
   if (flat && s != CW_GFX_RESOLUTION && s != CW_GFX_UPSCALER) v = s == CW_GFX_SSAO ? 1 : s == CW_GFX_SHADOWS ? SH_HIGH : s == CW_GFX_AA ? AA_FULL : CW_QUALITY_HIGH;
   for (int i = 0; i < n_scopes; i++)
     if (SCOPES[i].cap[s] >= 0 && v > SCOPES[i].cap[s]) v = SCOPES[i].cap[s];
+  return v;
+}
+
+static int ev(int s) {
+  int v = bounded_setting(s);
+  if (s == CW_GFX_RESOLUTION && dynamic_res.budget > 0) v = CW_MIN(v, dynamic_res.cap);
   return v;
 }
 
@@ -276,6 +286,7 @@ static void init_once(void) {
   cw_debug_field("cw.quality_mode", &Q.mode, CW_DBG_I32, 1);
   cw_debug_field("cw.quality_rung", &Q.rung, CW_DBG_I32, 1);
   cw_debug_field("cw.quality_scopes", &n_scopes, CW_DBG_I32, 1);
+  cw_debug_f32("cw.quality_predicted_ms", &dynamic_res.prediction);
   cw_debug_field("cw.quality_host", &host_q, CW_DBG_I32, 1);
   cw_debug_command("quality",
                    "quality [verylow|low|medium|high|ultra|auto|lock | rung <0-6> | set <setting> <value> | scope push <setting>=<cap>... | scope pop]: "
@@ -314,8 +325,58 @@ static void changed(void);
 static float scene_scale;
 /* the scene's share of the output into the platform: the game's, else the Resolution setting's */
 static void scale_apply(void) { cw__render_scale_apply(scene_scale > 0 ? scene_scale : RES[ev(CW_GFX_RESOLUTION)]); }
+static void reset_prediction(void) {
+  dynamic_res.samples = dynamic_res.over = dynamic_res.under = 0;
+  dynamic_res.prediction = dynamic_res.trend = 0;
+  dynamic_res.last = ev(CW_GFX_RESOLUTION);
+}
+
+void cw_quality_dynamic_resolution(float budget_ms, int minimum) {
+  init_once();
+  dynamic_res.budget = !locked() && isfinite(budget_ms) && budget_ms > 0 ? budget_ms : 0;
+  dynamic_res.minimum = CW_CLAMP(minimum, CW_GFX_RES_50, CW_GFX_RES_100);
+  dynamic_res.cap = CW_GFX_RES_100;
+  reset_prediction();
+  scale_apply();
+}
+
+float cw_quality_dynamic_prediction(void) { return dynamic_res.prediction; }
+
+int cw_quality_dynamic_sample(float ms) {
+  int r = ev(CW_GFX_RESOLUTION);
+  if (!dynamic_res.budget || scene_scale > 0 || locked() || !isfinite(ms) || ms <= 0 || ms > 250) return r;
+  if (r != dynamic_res.last) reset_prediction();
+  float budget = dynamic_res.budget;
+  /* Limit an isolated spike's influence and extrapolate the smoothed
+   * trend one frame. Sustained pressure must survive the dwell period. */
+  if (!dynamic_res.samples) dynamic_res.prediction = ms;
+  float delta = CW_CLAMP(ms - dynamic_res.prediction, -budget, budget);
+  dynamic_res.trend = 0.65f * dynamic_res.trend + 0.07f * delta;
+  dynamic_res.prediction = CW_CLAMP(dynamic_res.prediction + 0.32f * delta + dynamic_res.trend, 0.01f, 250.0f);
+  float estimate = dynamic_res.prediction;
+  if (dynamic_res.samples < 120) dynamic_res.samples++;
+  dynamic_res.over = estimate > 1.05f * budget && ms > budget ? CW_MIN(12, dynamic_res.over + 1) : 0;
+  dynamic_res.under = estimate < 0.72f * budget && ms < budget ? CW_MIN(90, dynamic_res.under + 1) : 0;
+  int next = r;
+  if (dynamic_res.samples >= 30 && dynamic_res.over >= 12 && r > dynamic_res.minimum) next--;
+  if (dynamic_res.under >= 90 && r < bounded_setting(CW_GFX_RESOLUTION)) {
+    float ratio = RES[r + 1] / RES[r];
+    if (estimate * ratio * ratio < budget * 0.95f) next++;
+  }
+  if (next != r) {
+    dynamic_res.cap = next;
+    reset_prediction();
+    float ratio = RES[next] / RES[r];
+    dynamic_res.prediction = estimate * ratio * ratio;
+    scale_apply();
+  }
+  return next;
+}
+
 void cw_quality_scene_scale(float s) {
-  scene_scale = s > 0 ? CW_CLAMP(s, 0.1f, 1.0f) : 0;
+  float next = s > 0 ? CW_CLAMP(s, 0.1f, 1.0f) : 0;
+  if (next != scene_scale) reset_prediction();
+  scene_scale = next;
   scale_apply();
 }
 float cw_quality_scene_scale_get(void) { return scene_scale; }
@@ -336,6 +397,7 @@ float cw_quality_fsr_sharpness_get(void) { return FSR.sharpness; }
 void cw__quality_lock(void) {
   init_once();
   test_lock = true;
+  if (dynamic_res.budget > 0) cw_quality_dynamic_resolution(0, 0);
   if (Q.mode == MODE_AUTO || (host_start && !Q.chosen)) { /* a test draws High, whatever the host prefers */
     Q.mode = MODE_PRESET;
     cw_quality_set(CW_QUALITY_HIGH, false);
@@ -345,6 +407,7 @@ void cw__quality_lock(void) {
 
 /* the settings took effect: the platform's scene size, the game's callback */
 static void changed(void) {
+  reset_prediction();
   scale_apply();
   Q.frames = 0;
   Q.avg = 0;
@@ -718,6 +781,19 @@ static float gpu_frame_ms(void) {
   cw_tree *t = cw_current_tree();
   cw_pipeline *p = t ? cw_tree_slot(t, "pipeline") : NULL;
   return p ? cw_pipeline_gpu_ms(p) : 0;
+}
+
+int cw_quality_dynamic_poll(void) {
+  if (dynamic_res.budget > 0 && !locked() && scene_scale == 0) {
+    cw__gpu_timing_request();
+    cw_tree *t = cw_current_tree();
+    cw_pipeline *p = t ? cw_tree_slot(t, "pipeline") : NULL;
+    if (p && p->gpu_unread) {
+      p->gpu_unread = false;
+      return cw_quality_dynamic_sample(cw_pipeline_gpu_ms(p));
+    }
+  }
+  return ev(CW_GFX_RESOLUTION);
 }
 
 /* a rung's expected cost: what it measured in this run, else the cost now scaled by the ladder's ratios */

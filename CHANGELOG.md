@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Dynamic resolution](docs/guides/rendering-3d.md#dynamic-resolution)
+  predicts GPU cost and adjusts scene size within player settings. Games
+  can poll native timers or supply measurements directly.
+
 - [Reactive masks](docs/guides/rendering-3d.md#reduce-transparent-trails)
   let TAA follow changes in blended surfaces and particles. The optional
   `taa_reactive` setting controls the contrast gain on GL and WebGPU.

@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/quality.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/pipeline.h"
 #include "cartwheel/platform.h"
@@ -139,6 +140,17 @@ static void update(void *u, double dt) {
   (void)u;
   (void)dt;
   frame_no++;
+  if (cw_test_env("POST_DYNAMIC")) {
+    /* Drive the real timer reads against a deliberately tiny budget. */
+    if (frame_no == 2) cw_quality_dynamic_resolution(0.01f, CW_GFX_RES_75);
+    cw_quality_dynamic_poll();
+    if (frame_no == 600) {
+      int w, h;
+      cw_render_size(&w, &h);
+      cw_info("dynamic: prediction %.3f scale %.2f size %dx%d", (double)cw_quality_dynamic_prediction(),
+              (double)cw_gfx_render_scale(), w, h);
+    }
+  }
   int k = 0;
   if (POST_PERF) k = 13;
   else {

@@ -43,6 +43,25 @@ static void test_resolution(void) {
   if (!timed() || phase()) return;
   cw_quality_set(CW_QUALITY_HIGH, true);
   cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_75);
+  uint32_t saved = cw_quality_saved();
+  cw_quality_dynamic_resolution(16, CW_GFX_RES_60);
+  for (int i = 0; i < 30; i++) cw_quality_dynamic_sample(12);
+  CHECK(cw_quality_dynamic_prediction() == 12);
+  cw_quality_dynamic_sample(200);
+  for (int i = 0; i < 12; i++) cw_quality_dynamic_sample(12);
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_RESOLUTION), CW_GFX_RES_75);
+  for (int i = 0; i < 120; i++) cw_quality_dynamic_sample(25);
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_RESOLUTION), CW_GFX_RES_60);
+  CHECK_EQ_INT(cw_quality_saved(), saved);
+  CHECK_EQ_INT(cw_gfx_get(CW_GFX_RESOLUTION), CW_GFX_RES_75);
+  for (int i = 0; i < 120; i++) cw_quality_dynamic_sample(0);
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_RESOLUTION), CW_GFX_RES_60);
+  for (int i = 0; i < 330; i++) cw_quality_dynamic_sample(7);
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_RESOLUTION), CW_GFX_RES_75);
+  for (int i = 0; i < 80; i++) cw_quality_dynamic_sample(32);
+  cw_quality_dynamic_resolution(0, 0);
+  CHECK_EQ_INT(cw_gfx_effective(CW_GFX_RESOLUTION), CW_GFX_RES_75);
+  CHECK(cw_quality_dynamic_prediction() == 0);
   CHECK(label_is("High")); /* Resolution alone is no Custom */
   for (int q = 0; q < CW_QUALITY_COUNT; q++) {
     cw_quality_set((cw_quality)q, true);

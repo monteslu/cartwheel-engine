@@ -153,6 +153,7 @@ struct cw_pipeline {
   /* stats for cw_pipeline_pass_stats, in run order */
   CW_ARRAY(cw_pass_stat) stats;
   float gpu_total_ms;
+  bool gpu_updated, gpu_unread; /* new timer results, then a fresh total for dynamic resolution */
   /* the jittered inverse view-projection, for the velocity pass */
   t3_mat4 inv_view_proj_jittered, inv_proj_jittered;
   unsigned bound_fbo; /* the FBO the current pass was handed */

@@ -12202,6 +12202,30 @@
      "inline": false
     },
     {
+     "name": "cw_quality_dynamic_resolution",
+     "signature": "void cw_quality_dynamic_resolution(float budget_ms, int minimum)",
+     "doc": "A game offering dynamic resolution can opt in with a GPU time budget\nin ms and a minimum CW_GFX_RES_* value. The player's choice and active\nscopes remain upper bounds. A zero budget removes the temporary cap.\nDisabled during deterministic runs. Independent of preset Auto.",
+     "inline": false
+    },
+    {
+     "name": "cw_quality_dynamic_poll",
+     "signature": "int cw_quality_dynamic_poll(void)",
+     "doc": "Call once per frame during play to request GPU timing and feed a new\npipeline measurement when available. Returns the effective resolution\nsetting. Without GPU timers it leaves the resolution alone.",
+     "inline": false
+    },
+    {
+     "name": "cw_quality_dynamic_sample",
+     "signature": "int cw_quality_dynamic_sample(float gpu_ms)",
+     "doc": "Instead of polling, submit one measured gameplay GPU duration per rendered frame. Ignore\nmissing/invalid samples and loading hitches. Returns the effective\nresolution setting after this sample. Skips a fixed game scene scale.",
+     "inline": false
+    },
+    {
+     "name": "cw_quality_dynamic_prediction",
+     "signature": "float cw_quality_dynamic_prediction(void)",
+     "doc": "Estimated cost in ms of the next frame at the current resolution,\nor zero until a valid sample arrives.",
+     "inline": false
+    },
+    {
      "name": "cw_quality_scene_scale",
      "signature": "void cw_quality_scene_scale(float s)",
      "doc": "The game's own share of the output for the 3D scene, for a look that wants\na small scene on purpose (a stylized post effect that pixelates, posterizes\nor redraws the picture, a retro look): s in 0.1 .. 1 (clamped) replaces the\nResolution setting while it is set, below its 50% floor too; 0 gives the\nscene back to the setting. The scene and its post render at that share\n(cw_render_size reports it) and are scaled up with the same filter as the\nResolution setting's; the overlays (the 2D window passes and every\nCW_PHASE_OVERLAY pass, cartwheel/pipeline.h) draw at the output's full\nsize over it. The player's Resolution choice is kept (cw_gfx_get, the\nsave) and applies again at 0. Not in the save; an app with pixel_scale\nignores it as it does the setting. Takes effect from the next frame.",

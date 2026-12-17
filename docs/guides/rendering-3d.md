@@ -690,6 +690,40 @@ Auto holds the frame's cost under a budget. The engine measures at the end of ev
 
 A deterministic run starts at High whatever the save holds, with Auto off, so every host draws the same frame; a choice made in it from the menus (input every host replays alike) applies. `CW_QUALITY=verylow` (native; also `low`, `medium`, `high`, `ultra`) fixes a preset to compare them; the debug command `quality [verylow|low|medium|high|ultra|auto]` switches one live and `quality set <setting> <value>` one setting, the value by name or number (`resolution 50|60|67|75|85|100`, `ssao off|on`, `shadows minimal|low|medium|high|ultra`, `aa off|fxaa|smaa|full`, `effects verylow|low|medium|high|ultra`, `upscaler bicubic|fsr1`, or a game setting's name and its value's label); `quality_menu 1` opens the graphics page. `tools/quality-range.mjs` measures each app's GPU time at every preset (see [profiling](profiling.md)).
 
+### Dynamic resolution
+
+Offer a separate option for players who prefer a steadier frame time.
+The GPU budget below leaves 2.7 ms of a 60 Hz frame for other work.
+
+```c
+/* When enabled. Keep the scene at or above 67% if player settings allow. */
+cw_quality_dynamic_resolution(14.0f, CW_GFX_RES_67);
+
+/* Once per rendered frame during play. */
+cw_quality_dynamic_poll();
+
+/* When disabled. */
+cw_quality_dynamic_resolution(0, 0);
+```
+
+Polling requests GPU timers and consumes each new pipeline total once.
+Timer results arrive late and can cover several frames, especially on GL.
+If the host supplies its own GPU measurements, call
+`cw_quality_dynamic_sample(ms)` instead. Skip loading and paused frames.
+Without measurements, the scale stays put. Deterministic runs disable the
+controller. A fixed game scene scale takes precedence.
+
+Inspect `cw.quality_predicted_ms` or call `cw_quality_dynamic_prediction()`
+for the next estimate. It follows the recent cost and trend, limiting
+the effect of spikes. Twelve consecutive over-budget samples after
+a minimum of 30 measurements at a scale can lower it one step. Raising
+it takes 90 samples with headroom and a check that the higher pixel
+count fits. The player's resolution and active scene caps bound recovery.
+The selected upscaler, saved settings and output-size UI stay intact.
+Repeated size changes reset temporal history, so check the result in motion.
+On native hardware with GPU timing, `node tests/dynamic-resolution.mjs`
+checks that both renderers reach a 75% floor under forced pressure.
+
 ## Sky and fog
 
 [environment.h](header:environment.h) adds these node types (FogVolume3D under "Volumetric fog" below):

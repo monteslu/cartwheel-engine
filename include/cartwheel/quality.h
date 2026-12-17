@@ -293,6 +293,23 @@ void cw_gfx_step(int s, int dir);
 /* The resolution setting's share of the output (0.5 .. 1), as drawn now (a scope may lower it). */
 float cw_gfx_render_scale(void);
 
+/* A game offering dynamic resolution can opt in with a GPU time budget
+ * in ms and a minimum CW_GFX_RES_* value. The player's choice and active
+ * scopes remain upper bounds. A zero budget removes the temporary cap.
+ * Disabled during deterministic runs. Independent of preset Auto. */
+void cw_quality_dynamic_resolution(float budget_ms, int minimum);
+/* Call once per frame during play to request GPU timing and feed a new
+ * pipeline measurement when available. Returns the effective resolution
+ * setting. Without GPU timers it leaves the resolution alone. */
+int cw_quality_dynamic_poll(void);
+/* Instead of polling, submit one measured gameplay GPU duration per rendered frame. Ignore
+ * missing/invalid samples and loading hitches. Returns the effective
+ * resolution setting after this sample. Skips a fixed game scene scale. */
+int cw_quality_dynamic_sample(float gpu_ms);
+/* Estimated cost in ms of the next frame at the current resolution,
+ * or zero until a valid sample arrives. */
+float cw_quality_dynamic_prediction(void);
+
 /* The game's own share of the output for the 3D scene, for a look that wants
  * a small scene on purpose (a stylized post effect that pixelates, posterizes
  * or redraws the picture, a retro look): s in 0.1 .. 1 (clamped) replaces the
