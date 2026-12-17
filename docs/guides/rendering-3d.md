@@ -306,6 +306,26 @@ the usual color clipping may already be sufficient.
 in front of a contrasting edge and compares the exposed pixels against
 the same scene drawn without the post from the start.
 
+#### Reduce transparent trails
+
+Glass can move without changing the depth or velocity buffer. With
+`taa = true`, try `taa_reactive = 4` on PostProcess. The renderer saves
+the scene just before drawing the transparent queue and measures the
+largest RGB change per pixel after effects, relative to brightness.
+Multiply that contrast by the gain and clamp to 0–1 to get the mask.
+Both the current mask and the previous mask at the reprojected position
+reduce history weight. At full strength the pixel uses only the current
+frame, corrected for jitter.
+
+Higher gains catch subtler changes and can reveal shimmer. Zero disables
+the feature. Enabling it moves transparents to the resolved effects pass
+after fog, so check MSAA edges and ordering against custom effects.
+Later effects such as particles contribute to the mask too. The cost is
+one temporary copy in the scene format, two persistent R8 masks, a copy
+pass and a mask pass. Use individual views for this feature.
+The glass case in `taa-reveal` checks the previous mask by removing a
+panel that never wrote depth.
+
 What keeps the camera's motion: blended materials (they write no depth), sprites, points and lines, and a morph target's change of shape (a morphed mesh still moves with its node and bones). A first person viewmodel is treated as still on the screen. A mesh seen for the first time, or again after being hidden, has no previous pose for one frame.
 
 The pass runs only when something reads the velocity target (TAA, the VELOCITY debug view, a pass of your own that declares `CW_RES_VELOCITY`), so the Very Low and Low presets, which draw without TAA, never pay for it. `samples/motion_vectors` shows the three kinds of mover under TAA and then the velocity buffer itself (`debug_view = VELOCITY`: grey is still).

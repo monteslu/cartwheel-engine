@@ -183,6 +183,7 @@ static const cw_prop post_props[] = {
   FI(ssgi_slices, 1, 8, "Directions per pixel."),
   FI(ssgi_steps, 1, 64, "Steps per direction side."),
   FB(taa, "Temporal antialiasing (camera jitter, reprojection, history clipping)."),
+  FR(taa_reactive, 0, 32, "Reduce TAA history where transparents change scene color (contrast gain, 0 disables)."),
   FR(taa_depth_rejection, 0, 1, "Reject reprojected history beyond this relative depth difference (0 disables)."),
   FR(taa_feedback, 0, 0.98, "History weight."),
   FI(taa_samples, 1, 64, "Jitter positions (Halton 2,3)."),

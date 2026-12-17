@@ -477,6 +477,18 @@ WGSL_DECL WGSL_EXP_ADAPT = S(
     return vec4f(hi, (ev - hi) * 1024.0, 0.0, 1.0);
   });
 
+WGSL_DECL WGSL_TAA_MASK = S(
+  struct U { u_gain: f32 };
+  @group(0) @binding(0) var<uniform> u: U;
+  @group(0) @binding(1) var u_base: texture_2d<f32>;
+  @group(0) @binding(2) var u_all: texture_2d<f32>;
+  @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+    let a = textureLoad(u_base, vec2i(pos.xy), 0).rgb;
+    let b = textureLoad(u_all, vec2i(pos.xy), 0).rgb;
+    let d = abs(a - b) / (1.0 + max(abs(a), abs(b)));
+    return vec4f(clamp(u.u_gain * max(max(d.x, d.y), d.z), 0.0, 1.0), 0.0, 0.0, 1.0);
+  });
+
 WGSL_DECL WGSL_TAA_DEPTH = S(
   @group(0) @binding(1) var u_depth: texture_2d<f32>;
   @fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
@@ -486,7 +498,9 @@ WGSL_DECL WGSL_TAA_DEPTH = S(
 
 WGSL_DECL WGSL_TAA = S(
   struct U { u_size: vec2f, u_jit: vec2f, u_motion: vec4f, u_feedback: f32, u_fresh: i32, u_has_prev: i32, u_ao_on: i32, u_ao_size: vec2f,
-             u_ao_k: f32, u_tol: f32, u_to_old: mat4x4f, u_pz: vec4f };
+             u_ao_k: f32, u_tol: f32, u_to_old: mat4x4f, u_pz: vec4f, u_masks: i32 };
+  @group(0) @binding(8) var u_mask_now: texture_2d<f32>;
+  @group(0) @binding(9) var u_mask_prev: texture_2d<f32>;
   @group(0) @binding(7) var u_old_z: texture_2d<f32>;
   @group(0) @binding(0) var<uniform> u: U;
   @group(0) @binding(1) var u_src: texture_2d<f32>;
@@ -610,6 +624,12 @@ WGSL_DECL WGSL_TAA = S(
     }
     var moving = clamp(speed * u.u_motion.z, 0.0, 1.0);
     if (u.u_motion.z < 0.0) { moving = 1.0; }
+    var mask = 0.0;
+    if (u.u_masks > 0) {
+      mask = textureLoad(u_mask_now, px0, 0).r;
+      if (u.u_masks == 2) { mask = max(mask, textureSampleLevel(u_mask_prev, cw_linear, prev, 0.0).r); }
+      moving = max(moving, mask);
+    }
     var now = cur.rgb;
     if (moving > 0.0 || gone) {
       var k = moving;
@@ -630,7 +650,7 @@ WGSL_DECL WGSL_TAA = S(
     }
     var slow = clamp(speed * u.u_motion.x, 0.0, 1.0);
     if (u.u_motion.x < 0.0) { slow = 1.0; }
-    let fb = mix(u.u_feedback, min(u.u_feedback, u.u_motion.y), slow);
+    let fb = mix(u.u_feedback, min(u.u_feedback, u.u_motion.y), slow) * (1.0 - mask);
     let wc = (1.0 - fb) / (1.0 + c0.x);
     let wh = fb / (1.0 + h.x);
     let r = (c0 * wc + h * wh) / (wc + wh);

@@ -153,6 +153,21 @@ static void update(void *u, double dt) {
       cw_node_set(cw_node_get(yard, "PostB"), "color", cw_val_color(0.01f, 0.01f, 0.01f, 1));
       cw_node_set(cw_node_get(yard, "PostA"), "color", cw_val_color(0.18f, 0.18f, 0.18f, 1));
     }
+    if (atoi(reveal) >= 3) {
+      if (frame_no == 3) {
+        t3_object *g = cw_node3d_object(cw_node_get(yard, "PostA"));
+        if (g && g->child_count && g->children[0]->type == T3_MESH) {
+          t3_mesh *m = (t3_mesh *)g->children[0];
+          t3_material *glass = t3_material_clone(m->materials[0]);
+          glass->transparent = true;
+          glass->opacity = 0.65f;
+          glass->depth_write = false;
+          t3_release(m->materials[0]);
+          m->materials[0] = glass;
+        }
+      }
+      cw_node_set(post, "taa_reactive", cw_val_float(atoi(reveal) == 4 ? 12 : 0));
+    }
     cw_node_set(post, "taa_depth_rejection", cw_val_float(atoi(reveal) == 1 ? 0.04f : 0));
     cw_node_set(cw_node_get(yard, "PostA"), "visible", cw_val_bool(frame_no < 25 && atoi(reveal) != 2));
   }

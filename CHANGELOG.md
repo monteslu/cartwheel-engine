@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Reactive masks](docs/guides/rendering-3d.md#reduce-transparent-trails)
+  let TAA follow changes in blended surfaces and particles. The optional
+  `taa_reactive` setting controls the contrast gain on GL and WebGPU.
+
 - [Depth rejection](docs/guides/rendering-3d.md#reject-stale-depth-history)
   gives TAA an optional check for newly exposed surfaces on GL and WebGPU.
   Set `taa_depth_rejection` to a relative distance tolerance to enable it.

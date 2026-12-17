@@ -1948,6 +1948,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     if (r->d.phase == CW_PHASE_PREPASS) any_prepass = true;
   }
   if (s->debug_view == CW_VIEW_VELOCITY) reads |= CW_RES_VELOCITY;
+  p->taa_opaque = NULL;
   p->defer_trans = active_index(p, "transparents") >= 0; /* (the scene pass draws the opaque queue alone) */
   p->trans_by_water = !p->defer_trans && active_index(p, "water_screen") >= 0;
   if (p->trans_by_water) p->defer_trans = true;

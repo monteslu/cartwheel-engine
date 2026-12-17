@@ -101,7 +101,7 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
 `./cw assets samples/gltf_scene/project/roots.txt`. Check collapsed UVs, zero-area triangles and mixed tangent signs at each LOD, plus normals, notices, texture dimensions, color space and size budgets. [Repair skewed tangents](docs/guides/resources.md#check-tangent-frames-for-normal-maps) during packing. [Bake static collision meshes](docs/guides/resources.md#bake-a-static-collision-mesh) from packed glTF levels and inspect their wireframe thumbnails. [Fit editable ragdolls](docs/guides/animation.md#fit-capsules-from-a-skinned-model) to skinned characters with `--ragdoll MODEL --parts N`.
 
-[Reject stale depth history](docs/guides/rendering-3d.md#reject-stale-depth-history) when a stationary object disappears between frames.
+[Reject stale depth history](docs/guides/rendering-3d.md#reject-stale-depth-history) when a stationary object disappears between frames. [Reduce trails behind glass](docs/guides/rendering-3d.md#reduce-transparent-trails) with reactive masks.
 
 [Inspect geometry detail](docs/guides/rendering-3d.md#visibility-culling-lod-and-impostors)
 with `cw_visibility_get_stats`. The engine and three.c share the same per-view pixel scale. Find the mesh, chunk and level with the largest projected error in pixels. Pin silhouette edges and attachment points with `cw_procedural_lod_desc.vertex_locks`.

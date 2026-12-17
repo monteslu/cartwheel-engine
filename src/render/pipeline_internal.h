@@ -201,6 +201,8 @@ struct cw_pipeline {
     uint32_t camera;
     int w, h, count;
   } ssr_prev[CW_MAX_VIEWS];
+  const cw_rt *taa_opaque;
+  uint64_t taa_mask_next;
   t3_mat4 taa_depth_view;
   uint64_t taa_depth_next;
   int taa_frames;     /* frames accumulated in the TAA history */

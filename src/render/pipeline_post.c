@@ -532,12 +532,22 @@ static void scene_exec(cw_pass_ctx *ctx, void *u) {
 
 static bool trans_active(const cw_pass_ctx *ctx, void *u) {
   (void)u;
-  return ctx->camera && ctx->scene3d && ctx->renderer && cw__fog_transparents_wanted(ctx);
+  return ctx->camera && ctx->scene3d && ctx->renderer &&
+         (cw__fog_transparents_wanted(ctx) || (ctx->view_count == 0 && ctx->settings->taa && ctx->settings->taa_reactive > 0));
+
 }
 
 static void trans_exec(cw_pass_ctx *ctx, void *u) {
   (void)u;
   t3_renderer *r = ctx->renderer;
+  cw_pipeline *p = ctx->pipeline;
+  if (ctx->view_count == 0 && ctx->settings->taa && ctx->settings->taa_reactive > 0 && p->scene_rt) {
+    p->taa_opaque = cw_pass_rt(ctx, ctx->width, ctx->height, p->scene_rt->format, false);
+    if (p->taa_opaque) {
+      cw__pass_copy(ctx, p->scene_rt->tex, p->taa_opaque);
+      cw_pass_bind_target(ctx, p->scene_rt);
+    }
+  }
   cw__fog_transparents_begin(ctx);
 #if CW_WGPU
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
@@ -1192,7 +1202,18 @@ void cw__ssao_composite(cw_pass_ctx *ctx, const cw_rt *ao) {
  * history. Still pixels are as before: the jittered frame into a full-weight history. */
 /* One depth history, read before replacement. Log distance in R16F keeps
  * the relative precision useful at both ends of a large camera range. */
-static unsigned taa_prog, taa_depth_prog;
+static unsigned taa_prog, taa_depth_prog, taa_mask_prog;
+static const char *TAA_MASK_FS = S(
+  uniform sampler2D u_base;
+  uniform sampler2D u_all;
+  uniform float u_gain;
+  out vec4 o;
+  void main() {
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    vec3 a = texelFetch(u_base, px, 0).rgb, b = texelFetch(u_all, px, 0).rgb;
+    vec3 d = abs(a - b) / (1.0 + max(abs(a), abs(b)));
+    o = vec4(clamp(u_gain * max(max(d.x, d.y), d.z), 0.0, 1.0), 0.0, 0.0, 1.0);
+  });
 static const char *TAA_DEPTH_FS = S(
   uniform sampler2D u_depth;
   uniform mat4 u_inv_proj;
@@ -1208,6 +1229,9 @@ static const char *TAA_FS = S(
   uniform sampler2D u_vel;
   uniform sampler2D u_depth;
   uniform sampler2D u_vel_prev;
+  uniform sampler2D u_mask_now;
+  uniform sampler2D u_mask_prev;
+  uniform int u_masks;
   uniform sampler2D u_old_z;
   uniform mat4 u_to_old;
   uniform float u_tol;
@@ -1333,6 +1357,12 @@ static const char *TAA_FS = S(
       gone = abs(old - z) > u_tol * max(z, 1e-6);
     }
     float moving = u_motion.z < 0.0 ? 1.0 : clamp(speed * u_motion.z, 0.0, 1.0);
+    float mask = 0.0;
+    if (u_masks > 0) {
+      mask = texelFetch(u_mask_now, px0, 0).r;
+      if (u_masks == 2) mask = max(mask, texture(u_mask_prev, prev).r);
+      moving = max(moving, mask);
+    }
     vec3 now = cur.rgb;
     if (moving > 0.0 || gone) now = mix(cur.rgb, unjittered(), gone ? 1.0 : moving);
     vec3 c0 = to_ycocg(now);
@@ -1348,6 +1378,7 @@ static const char *TAA_FS = S(
       if (m > 1.0) h = ctr + v / m;
     }
     float fb = mix(u_feedback, min(u_feedback, u_motion.y), u_motion.x < 0.0 ? 1.0 : clamp(speed * u_motion.x, 0.0, 1.0));
+    fb *= 1.0 - mask;
     float wc = (1.0 - fb) / (1.0 + c0.x), wh = fb / (1.0 + h.x);
     vec3 r = (c0 * wc + h * wh) / (wc + wh);
     o = vec4(from_ycocg(r), cur.a);
@@ -1439,6 +1470,31 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
     if (!taa_depth_prog) taa_depth_prog = prog_of("taa.depth", TAA_DEPTH_FS, NULL, NULL, WGSL_TAA_DEPTH, NULL, NULL);
     if (taa_depth_prog) depth = cw_pipeline_rt_persistent(pl, "taa.depth", ctx->width, ctx->height, CW_RT_R16F, &new_depth);
   }
+  /* Measure only what changed after opaque shading and fog. The previous
+   * mask covers pixels vacated by a transparent object on this frame. */
+  const cw_rt *mask = NULL, *old_mask = NULL;
+  if (pl->taa_opaque && ctx->settings->taa_reactive > 0) {
+    if (!taa_mask_prog) taa_mask_prog = prog_of("taa.mask", TAA_MASK_FS, NULL, NULL, WGSL_TAA_MASK, NULL, NULL);
+    if (taa_mask_prog) {
+      bool empty = false;
+      mask = cw_pipeline_rt_persistent(pl, odd ? "taa.mask.a" : "taa.mask.b", ctx->width, ctx->height, CW_RT_R8, NULL);
+      old_mask = cw_pipeline_rt_persistent(pl, odd ? "taa.mask.b" : "taa.mask.a", ctx->width, ctx->height, CW_RT_R8, &empty);
+      if (empty || fresh || pl->taa_mask_next != ctx->frame) old_mask = NULL;
+      if (mask) {
+        cw_pass_bind_target(ctx, mask);
+        cw_pass_use(taa_mask_prog);
+        cw_pass_bind_texture(0, pl->taa_opaque->tex);
+        cw_pass_bind_texture(1, pl->scene_rt->tex);
+        cw_pass_uniform1i(taa_mask_prog, "u_base", 0);
+        cw_pass_uniform1i(taa_mask_prog, "u_all", 1);
+        cw_pass_uniform1f(taa_mask_prog, "u_gain", ctx->settings->taa_reactive);
+        cw_pass_fullscreen();
+        pl->taa_mask_next = ctx->frame + 1;
+      }
+    }
+    cw_pass_rt_release(ctx, pl->taa_opaque);
+    pl->taa_opaque = NULL;
+  }
   const cw_rt *vprev = ctx->pipeline->velocity_prev;
   float m[4];
   taa_motion(m);
@@ -1454,6 +1510,11 @@ static void taa_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_uniform1i(taa_prog, "u_depth", 3);
   cw_pass_bind_texture(4, vprev ? vprev->tex : ctx->velocity->tex);
   cw_pass_uniform1i(taa_prog, "u_vel_prev", 4);
+  cw_pass_bind_texture(7, mask ? mask->tex : ctx->velocity->tex);
+  cw_pass_bind_texture(8, old_mask ? old_mask->tex : ctx->velocity->tex);
+  cw_pass_uniform1i(taa_prog, "u_mask_now", 7);
+  cw_pass_uniform1i(taa_prog, "u_mask_prev", 8);
+  cw_pass_uniform1i(taa_prog, "u_masks", mask ? (old_mask ? 2 : 1) : 0);
   cw_pass_bind_texture(6, depth ? depth->tex : ctx->velocity->tex);
   cw_pass_uniform1i(taa_prog, "u_old_z", 6);
   bool compare = depth && !fresh && !new_depth && pl->taa_depth_next == ctx->frame;
