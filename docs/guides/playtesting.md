@@ -63,6 +63,17 @@ each distinct project once before starting its workers. The search
 report links the build log under `compilation`, and the balance report
 lists the logs under `builds`.
 
+Both commands hold each standalone project's native build lock until the last
+simulation exits. A concurrent rebuild waits, so a single study uses one build
+per project. For an external executable, wait until the search or study ends
+before replacing the file. A different executable digest at the end causes
+`BINARY_CHANGED`.
+
+Search validates every action before trying the first candidate. In fresh
+mode each candidate starts a separate game process with a clean save and trace.
+The CLI launches the game directly and records a full replay for the selected
+route.
+
 For a suite, add plans under `tests/playtests/*.json` in the project.
 Every JSON file there must be a plan for that app. Omit `project` there
 to inherit the project root during suite verification, or specify

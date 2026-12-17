@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { existsSync, appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -198,6 +198,29 @@ endif()
   const lockedBatch=run('test',plan,undefined,'--cases',copies,'--jobs','2');
   assert.equal(lockedBatch.failed,0);
   assert.equal(run('verify',lockedBatch.dir,undefined,'--jobs','2').failed,0);
+  assert(!existsSync(lock));
+  const search=join(dir,'search.json'),study=join(dir,'study.json');
+  const {app,project:game,env}=config,goal={field:'game.remaining',atMost:598};
+  writeFileSync(search,JSON.stringify({app,project:game,env,goal,actions:[{frames:3}]}));
+  assert.equal(run('explore',search).success.frame,2);
+  assert(!existsSync(lock));
+  writeFileSync(search,JSON.stringify({app,project:game,env,goal,budget:1,
+    actions:[{frames:3},{frames:3,typo:true}]}));
+  run('explore',search,'INVALID_PLAN');
+  assert(!existsSync(lock));
+  symlinkSync(project,join(dir,'alias'));
+  writeFileSync(study,JSON.stringify({version:1,seeds:[1,2],variants:[game,'alias'].map(name=>({
+    name,plan:{version:1,app,project:name,env,frames:3},win:goal
+  }))}));
+  const result=run('balance',study,undefined,'--jobs','2');
+  assert.equal(result.builds.length,1);
+  assert.equal(result.count,4);
+  assert.equal(result.failed,0);
+  assert(!existsSync(lock));
+  const invalid=JSON.parse(readFileSync(study));
+  invalid.variants[0].plan.fields=['game.absent'];
+  writeFileSync(study,JSON.stringify(invalid));
+  run('balance',study,'MISSING_FIELD','--jobs','2');
   assert(!existsSync(lock));
   appendFileSync(source,'\n#error lock_failure_control\n');
   const broken=run('test',plan,'BUILD_FAILED');

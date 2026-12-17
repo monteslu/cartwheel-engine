@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- `cw explore` starts the game directly for each fresh candidate and checks
+  every action before the search begins, including actions beyond the budget.
+- `cw explore` and `cw balance` keep standalone project builds locked through
+  the last simulation. Studies build each project once, even through symlinks.
+  Both commands reject results if the executable changes during the run.
+
 ## v0.162.0 (2026-12-16)
 
 - `cw capture --at violations --limits FILE` saves the first and worst

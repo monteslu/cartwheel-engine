@@ -2,12 +2,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
-import { build, check, executable, failureAt, replayFailure, parsePlan, predicates, read, root } from './playtest.mjs';
+import { build, check, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, root } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
 function keys(obj,allowed) {
@@ -24,6 +24,7 @@ function condition(c) {
 
 async function play(p,variant) {
   const exe=executable(p);
+  check(compiledDigest(exe,true).toString('hex')===variant.binary,'Executable changed during study','BINARY_CHANGED');
   const dir=mkdtempSync(join(tmpdir(),'cw-balance-'));
   try {
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
@@ -103,16 +104,32 @@ export async function study(file,jobs,dir,against) {
           });
       }), 'Expected the same seeds, plans and objectives with valid baseline trials','INCOMPATIBLE_BASELINE');
   }
-  const builds=new Map();
-  for (const group of groups) {
-    const p=group.plan;
-    if (p.project && !builds.has(p.exe)) {
-      const logDir=join(dir,'build-'+builds.size);
-      mkdirSync(logDir);
-      builds.set(p.exe,{project:p.project,...await build(p,logDir)});
-    }
-    group.binary=createHash('sha256').update(readFileSync(executable(p))).digest('hex');
+  // Hold one lock per real project until every lane drains. Consistent
+  // acquisition order prevents two studies locking A/B and B/A from cycling.
+  const projects=new Map(),builds=[];
+  for (const {plan} of groups) if (plan.project) {
+    const path=realpathSync(plan.project);
+    check(!projects.has(path) || projects.get(path).app===plan.app,
+      'Variants of one project must use the same app','PROJECT_MISMATCH');
+    if (!projects.has(path)) projects.set(path,plan);
   }
+  const paths=[...projects.keys()].sort();
+  function acquire(i) {
+    if(i===paths.length) return runTrials({spec,groups,builds,jobs,dir,previous});
+    const p=projects.get(paths[i]),logDir=join(dir,'build-'+i);
+    mkdirSync(logDir);
+    return build(p,logDir,compiled=>{
+      builds.push({project:p.project,...compiled});
+      return acquire(i+1);
+    });
+  }
+  return acquire(0);
+}
+
+async function runTrials({spec,groups,builds,jobs,dir,previous}) {
+  const {variants,seeds,seedKey}=spec;
+  const digest=g=>compiledDigest(executable(g.plan),true).toString('hex');
+  for(const g of groups) g.binary=digest(g);
   const count=groups.length*seeds.length,lanes=Math.min(count,jobs);
   let next=0,abort=false;
   const trial=(g,seed)=>({...g.plan,seed,env:{...g.plan.env,...(seedKey?{[seedKey]:String(seed)}:{})}});
@@ -131,6 +148,7 @@ export async function study(file,jobs,dir,against) {
   const done=await Promise.allSettled(Array.from({length:lanes},lane));
   const error=done.find(r=>r.status==='rejected');
   if(error) throw error.reason;
+  for(const g of groups) check(g.binary===digest(g),'Executable changed during study','BINARY_CHANGED');
   const violations=[];
   let failed=0;
   const summaries=groups.map(({name,results},i)=>{
@@ -171,7 +189,7 @@ export async function study(file,jobs,dir,against) {
       medianFinish:times.length?(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2:null,
       vsFirst:i?paired:undefined};
   });
-  const summary={count,builds:[...builds.values()],jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
+  const summary={count,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
   save(summary.report,{version:1,...summary,spec,groups});
   return summary;
 }

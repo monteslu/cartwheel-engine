@@ -19,6 +19,13 @@ function run(expected,...args) {
 const pickup=read('tests/playtests/pickups.json');
 const file=join(out,'study.json');
 const save=s=>writeFileSync(file,JSON.stringify(s));
+// Reject a stale host before starting any game process.
+const stale=join(out,'stale');
+writeFileSync(stale,'stale host',{mode:0o755});
+save({...pickup,variants:pickup.variants.map(v=>({...v,plan:{...v.plan,exe:stale}}))});
+run('UNSUPPORTED','balance',file);
+save({app:'stale',exe:stale,goal:{field:'x',equals:1},actions:[{frames:1}]});
+run('UNSUPPORTED','explore',file);
 save(pickup);
 const one=run(null,'balance',file);
 const many=run(null,'balance',file,'--jobs','3','--against',one.report);

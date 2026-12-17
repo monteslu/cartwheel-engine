@@ -1,11 +1,8 @@
 // Bounded search over input sequences. Use --timeline to reuse a single-threaded Linux simulation.
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { build, executable, parsePlan, record } from './playtest.mjs';
+import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
 import { further, searchGoal } from './search-goal.mjs';
 import { coverageTracker } from './search-coverage.mjs';
@@ -51,21 +48,16 @@ export async function explore(config,directory,useTimeline) {
   const out = resolve(directory);
   const path = name => resolve(out, name);
   const save = (name, value) => writeFileSync(path(name), JSON.stringify(value, null, 2) + '\n');
-  const runner = fileURLToPath(new URL('../run-cart.mjs', import.meta.url));
   const target=parsePlan({
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
     build:plan.project?plan.build:plan.build && resolve(plan.build),
     fields,frames:1,seed,env:plan.env,commands:plan.commands,limits:guards,
     progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
   },dirname(resolve(config)));
-  const compilation=target.project && await build(target,out);
-  const exe = executable(target);
-  const time = performance.now();
-  let runs = 0, ticks = 0;
-  const attempts = [];
-  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-  Object.assign(env,{CW_WORKERS:'0',CW_SEED:String(seed),CW_TRACE_EVENTS:'1',
-    CW_SAVE_FILE:path('trial.save'),CW_STATE_TRACE:path('trial.jsonl'),CW_TRACE_FIELDS:fields.join(' ')});
+  // Validate every candidate up front, including actions the budget may never reach.
+  parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
+  let runs=0,ticks=0,exe,time,binary;
+  const attempts=[];
   function script(route) {
     const input = [];
     let frame = start;
@@ -118,24 +110,20 @@ export async function explore(config,directory,useTimeline) {
       }
       catch(e) { save('interrupted.json',{plan,input,frames,error:e.message}); throw e; }
     }
-    rmSync(env.CW_SAVE_FILE,{force:true});
-    const trace = env.CW_STATE_TRACE;
-    writeFileSync(trace, '');
-    const r = spawnSync(process.execPath, [runner, '--host', 'native', '--simulate', '--app', app,
-      '--exe', exe, '--frames', String(frames), '--input', path('trial.json'), '--env', JSON.stringify(plan.env ?? {}),
-      ...(plan.commands ? ['--start-cmds', plan.commands] : [])], { timeout: 60000,
-      env });
-    if (r.error || r.status !== 0) save('interrupted.json', { plan, input, frames, status: r.status,
-      error: r.error?.message || r.stderr.toString().slice(-1500) });
-    if (r.error) throw r.error;
-    if (r.status !== 0) throw Error(r.stderr.toString().slice(-1500));
+    const trace=path('trial.jsonl');
+    const r=await simulateTrial({...target,input,frames},out,exe,binary);
+    if (r.error || r.status!==0) {
+      const error=r.stderr?.slice(-1500) || r.error?.message || 'Simulation failed';
+      save('interrupted.json',{plan,input,frames,status:r.status,error});
+      check(false,error,'RUN_FAILED',{frames});
+    }
     const result = {};
     for await (const row of snapshots(trace)) observe(result,row);
     if (result.last.frame !== frames && !result.quit) throw Error('Incomplete run');
     ticks-=frames-result.last.frame;
     return result;
   }
-  async function search() {
+  async function search(compilation) {
     const queue = [{ route: [], score: 0 }];
     let solution, bug, closest;
     function considerPartial(result,route) {
@@ -267,7 +255,8 @@ export async function explore(config,directory,useTimeline) {
         throw Error('Replay diverged for partial goal');
       partial={recording:'partial',frame:row.frame,milestones,streak,next};
     }
-    const report = { plan, executable:exe, compilation, binary: createHash('sha256').update(readFileSync(exe)).digest('hex'),
+    check(compiledDigest(exe,true).toString('hex')===binary,'Executable changed during search','BINARY_CHANGED');
+    const report = { plan, executable:exe, compilation, binary,
       success, failure, partial, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
@@ -276,16 +265,22 @@ export async function explore(config,directory,useTimeline) {
         states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
       } };
   }
-  try {
-    if (useTimeline) {
-      const { timeline } = await import('./timeline.mjs');
-      worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
-        env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true});
-      if (start>1) {
-        await branch([],start-1);
-        reusedFrames-=start-1;
+  async function launch(compilation) {
+    exe=executable(target);
+    binary=compiledDigest(exe,true).toString('hex');
+    time=performance.now();
+    try {
+      if (useTimeline) {
+        const { timeline } = await import('./timeline.mjs');
+        worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
+          env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true});
+        if (start>1) {
+          await branch([],start-1);
+          reusedFrames-=start-1;
+        }
       }
-    }
-    return await search();
-  } finally { await worker?.close(); }
+      return await search(compilation);
+    } finally { await worker?.close(); }
+  }
+  return target.project ? build(target,out,launch) : launch();
 }

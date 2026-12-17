@@ -254,26 +254,25 @@ function simulationProcess(command,args,env,timeout) {
   });
 }
 
-export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
-  const start=performance.now();
-  const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
-  const files=dev?.moduleFiles(p,tcc);
-  const exe=files?.host??executable(p), binary=files?.binary??compiledDigest(exe,true).toString('hex');
-  if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
-  const file = name=>join(dir,name);
-  write(file('plan.json'),p);
-  write(file('input.json'),p.input);
+function simulate(p,dir,exe,{files,seat,trial=false}) {
+  const file=name=>join(dir,name);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
-  Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file('trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
-    CW_SAVE_FILE:file('save.bin')});
+  Object.assign(env,p.env,{CW_WORKERS:'0',CW_START_CMDS:p.commands??'',CW_TRACE_EVENTS:'1',CW_STATE_TRACE:file(trial?'trial.jsonl':'trace.jsonl'),CW_TRACE_FIELDS:p.fields.join(' '),
+    CW_SAVE_FILE:file(trial?'trial.save':'save.bin')});
   // Launch the game directly. Keep each scenario in its own process without
   // starting a second Node runtime or probing a graphics adapter per case.
   scrubDisplay(env);
   Object.assign(env,{CW_SIMULATE:'1',CW_FRAMES:String(p.frames),CW_SEED:String(p.seed),
-    CW_DEBUG_CMDS:seat===undefined?'why recent 64':'why recent 64;actions '+seat,
-    CW_DEBUG_DUMP:file('state.json'),SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'dummy'});
+    SDL_AUDIODRIVER:'dummy',SDL_VIDEODRIVER:'dummy'});
+  if (trial) {
+    rmSync(env.CW_SAVE_FILE,{force:true});
+    writeFileSync(env.CW_STATE_TRACE,'');
+  } else {
+    env.CW_DEBUG_CMDS=seat===undefined?'why recent 64':'why recent 64;actions '+seat;
+    env.CW_DEBUG_DUMP=file('state.json');
+  }
   if (p.input.length) {
-    env.CW_INPUT=file('input.txt');
+    env.CW_INPUT=file(trial?'trial.txt':'input.txt');
     writeFileSync(env.CW_INPUT,nativeInput(p.input));
   }
   if (files) {
@@ -285,7 +284,26 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
     env.CW_WARMUP_SPREAD='0';
     env.CW_ASSETS=statSync(exe+'.assets',{throwIfNoEntry:false}) ? exe+'.assets' : join(root,'samples',p.app,'assets');
   }
-  const r=await simulationProcess(exe,files?[files.game]:[],env,120000);
+  return simulationProcess(exe,files?[files.game]:[],env,trial?60000:120000);
+}
+
+// Keep exploratory trials isolated without a second JS driver per branch.
+// A trial needs only its trace. The selected replay still gets a full record.
+export function simulateTrial(p,dir,exe,binary) {
+  check(compiledDigest(exe,true).toString('hex')===binary,'Executable changed during search','BINARY_CHANGED');
+  return simulate(p,dir,exe,{trial:true});
+}
+
+export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
+  const start=performance.now();
+  const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
+  const files=dev?.moduleFiles(p,tcc);
+  const exe=files?.host??executable(p), binary=files?.binary??compiledDigest(exe,true).toString('hex');
+  if (reference && !allowChange) check(reference.report.binary===binary,'Executable changed. Use verify for a new build.','BINARY_CHANGED');
+  const file = name=>join(dir,name);
+  write(file('plan.json'),p);
+  write(file('input.json'),p.input);
+  const r=await simulate(p,dir,exe,{files,seat});
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
   if (p.commands) writeFileSync(file('native.log'),r.stderr);
