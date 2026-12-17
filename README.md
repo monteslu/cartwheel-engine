@@ -77,6 +77,7 @@ requests for frame checkpoints and rewind. Run a batch with
 with `./cw actions` and `./cw explore`. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage.
+[Guide a search around a closed door](docs/guides/playtesting.md#guide-search-around-a-closed-door) with a navigation distance.
 For a missed numeric target, [replay the closest observed value](docs/guides/playtesting.md#replay-the-closest-observed-value).
 On Linux, combine `--dev --timeline` to search with the gameplay module and
 reuse checkpoints. [Verify the route in the standalone game](docs/guides/playtesting.md#search-after-a-gameplay-edit)

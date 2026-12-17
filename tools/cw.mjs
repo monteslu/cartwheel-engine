@@ -96,7 +96,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:!canDev?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:!canDev?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## v0.167.0 (2026-12-17)
+## v0.168.0 (2026-12-17)
+
+- Fixed Android compilation of the TCP debugger by including the protocol definitions explicitly. The v0.167.0 tag failed the Android SDK build. This release includes its changes below.
+
+- [Guide gameplay searches around obstacles](docs/guides/playtesting.md#guide-search-around-a-closed-door) with a navigation distance. The `tiles2d` example uses its current grid to find a detour after a door closes.
 
 - [Replay the closest observed value](docs/guides/playtesting.md#replay-the-closest-observed-value) when a numeric goal falls short in `cw explore`. The recording checks the observed value, and the search still reports the unmet goal.
 

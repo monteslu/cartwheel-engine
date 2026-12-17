@@ -1,0 +1,15 @@
+{
+  "app": "tiles2d",
+  "env": {"TILES2D_SCENE": "room"},
+  "start": 310,
+  "depth": 10,
+  "budget": 32,
+  "navigation": {"distance": "nav.post_distance"},
+  "goal": {"field": "room.east", "equals": 1},
+  "actions": [
+    {"buttons": ["right"], "frames": 40},
+    {"buttons": ["up"], "frames": 40},
+    {"buttons": ["down"], "frames": 40},
+    {"buttons": ["right", "down"], "frames": 40}
+  ]
+}

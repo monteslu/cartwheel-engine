@@ -695,6 +695,32 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+## Guide search around a closed door
+
+The `tiles2d` sample closes its upper doorway at room tick 300. Let the
+agent try to cross the wall after it closes. In a configured checkout, run
+
+```sh
+ninja -C build/native tiles2d
+./cw explore tests/explore/door.json --out out/door
+./cw replay out/door/replay
+```
+
+The goal checks `room.east`. The optional setting
+`"navigation": {"distance": "nav.post_distance"}` helps the agent choose which
+inputs to extend. The sample finds a path through the current navigation grid
+to the east patrol post and publishes its length. It reports -1 if the room
+is inactive or the path is missing or partial. In your game, expose a finite
+scalar distance to a destination useful for the current objective.
+
+The search ranks completed stages and consecutive matching frames first.
+It then prefers smaller nonnegative distances at the end of an action,
+followed by new coverage, reward score and shorter routes. Negative values
+rank behind available paths but stay eligible in case a later input opens
+a passage. Inspect `attempts[].distance` in `report.json`. Only the goal
+can establish success. To compare, remove `navigation` from a copy of the
+plan and run with the same budget and a fresh output directory.
+
 ## Replay the closest observed value
 
 If a numeric goal using `equals`, `atLeast` or `atMost` falls short,

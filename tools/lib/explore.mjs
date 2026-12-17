@@ -37,6 +37,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
       (avoid && (!avoid.field || !Number.isFinite(avoid.atLeast))) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
+  const navigation=plan.navigation;
+  if (navigation!==undefined && (typeof navigation?.distance!=='string' ||
+      Object.keys(navigation).length!==1))
+    throw Error('Expected navigation with a distance field');
   const objective=searchGoal(goal,start);
   const recovery=recoveryOptions(plan);
   const maxFrames=start-1+(depth+(recovery?.depth??0))*Math.max(...actions.map(a=>a.frames));
@@ -45,7 +49,8 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   if (!Array.isArray(limits)) throw Error('Invalid limits');
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
   const tracker=coverageTracker({...plan,limits:guards});
-  const fields = [...new Set([...tracker.fields, ...objective.fields, ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
+  const fields = [...new Set([...tracker.fields, ...objective.fields,
+    ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
   const out = resolve(directory);
   const path = name => resolve(out, name);
@@ -154,7 +159,11 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
         const sample=tracker.sample(next,result,frames-actions[index].frames+1);
         children.push({...sample,quit:result.quit,hit:hit?.frame,failure:failure?.frame});
         const score = Object.entries(rewards).reduce((n,[k,w]) => n + last.state[k]*w, objective.score(last.state));
-        attempts.push({ route: next, frames, quit:result.quit, score, state: last.state,
+        // Negative distances mark missing paths. Keep these candidates in
+        // the queue because future inputs may open a door or move a platform.
+        const distance=navigation ? last.state[navigation.distance] : undefined;
+        const cost=distance<0 ? Infinity : distance??0;
+        attempts.push({ route: next, distance, frames, quit:result.quit, score, state: last.state,
           failure:failure?.frame, hit:hit?.frame, milestones:result.milestones, streak:result.streak, ...sample });
         if (failure) {
           if (!bug || failure.frame < bug.row.frame) bug = { input, row: failure };
@@ -164,12 +173,12 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
           if (!solution || hit.frame<solution.row.frame) solution = { input, row: hit, milestones:result.milestones };
           if (plan.sweep!==true) break;
         }
-        if (!result.quit && next.length < depth) queue.push({ route: next, score, stages:result.milestones?.length??0, streak:result.streak??0,
+        if (!result.quit && next.length < depth) queue.push({ route: next, cost, score, stages:result.milestones?.length??0, streak:result.streak??0,
           novelty:(sample.newStates??0)+(sample.newTransitions??0) });
       }
       tracker.expanded(route,children);
       queue.sort((a,b) => b.stages-a.stages || b.streak-a.streak ||
-        b.novelty-a.novelty || b.score-a.score || a.route.length-b.route.length);
+        (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score || a.route.length-b.route.length);
     }
     let recoveryReport;
     if (recovery) {

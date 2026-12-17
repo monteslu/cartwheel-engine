@@ -3088,6 +3088,7 @@
       "room.wall_tile",
       "room.painted",
       "room.east",
+      "nav.post_distance",
       "room.moss_ticks",
       "room.variants",
       "room.map_hash",

@@ -36,6 +36,7 @@ bool cw__wgpu_readback(unsigned char **px, int *w, int *h); /* platform/gpu.c */
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>

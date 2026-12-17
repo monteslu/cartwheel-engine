@@ -36,7 +36,7 @@
 #include "cartwheel/scene_file.h"
 
 static struct {
-  float pos[2];
+  float pos[2], post_distance;
   int32_t door_tile, wall_tile, painted, moss_ticks, variants, east, tick;
   uint32_t map_hash;
   int32_t walkable, reached, path_changes, near_hero, hero_cell[2];
@@ -173,6 +173,12 @@ static void room_fixed(cw_tree *t, cw_node room) {
   R.walkable = cw_navgrid_get_stats(cw_nav_region2d_grid(nav)).walkable;
   R.crowd_hash = (uint32_t)cw_crowd2d_hash(cw_nav_region2d_crowd(nav));
   R.flow_hash = (uint32_t)cw_flowfield_hash(cw_nav_region2d_flow(nav));
+  /* Give search tools a walkable distance to the east post. A partial
+   * route can end at the wall, so its length would be misleading. */
+  cw_vec2 path[64];
+  bool partial;
+  int count = cw_navgrid_find_path(cw_nav_region2d_grid(nav), p, POST[1], NULL, path, 64, &partial);
+  R.post_distance = count && !partial ? cw_navgrid_path_length(path, count) : -1.0f;
   R.east = p.x > 256; /* in the east chamber, past the wall between them */
   R.door_tile = cw_tilemap2d_get_cell(map, 2, 14, 3);
   R.wall_tile = cw_tilemap2d_get_cell(map, 2, 14, 2);
@@ -230,6 +236,8 @@ static void init(void *u) {
   cw_debug_i32("room.door_tile", &R.door_tile);
   cw_debug_i32("room.wall_tile", &R.wall_tile);
   cw_debug_i32("room.painted", &R.painted);
+  R.post_distance = -1.0f;
+  cw_debug_f32("nav.post_distance", &R.post_distance);
   cw_debug_i32("room.east", &R.east);
   cw_debug_i32("room.moss_ticks", &R.moss_ticks);
   cw_debug_i32("room.variants", &R.variants);
@@ -251,6 +259,7 @@ static void fixed(void *u, double dt) {
   cw_node room = cw_node_get(cw_tree_root(t), "Room");
   if (to_room || cw_action_just_pressed(0, G.swap)) {
     cw_scene_app_change_scene(cw_node_valid(room) && !to_room ? "strip.cwscene" : "room.cwscene", false);
+    R.post_distance = -1.0f;
     R.tick = 0, G.tick = 0;
     R.reached = R.path_changes = 0;
     return;

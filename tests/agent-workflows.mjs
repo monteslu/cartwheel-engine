@@ -43,6 +43,27 @@ function search(name, options, status, ...flags) {
   run(status, 'tools/explore.mjs', config, out + '/' + name, ...flags);
   return JSON.parse(readFileSync(out + '/' + name + '/report.json'));
 }
+const door=JSON.parse(readFileSync('tests/explore/door.json'));
+const crossing=search('door',{...door,rewards:{}},0);
+assert.equal(crossing.success.state['room.east'],1);
+assert.equal(crossing.attempts[4].route[0],3);
+assert.ok(crossing.attempts[3].distance<crossing.attempts[0].distance);
+run(0,'tools/cw.mjs','replay',out+'/door/replay');
+const unguided=search('door-control',{...door,rewards:{},navigation:undefined},1);
+assert(!unguided.success);
+assert.equal(unguided.attempts.length,door.budget);
+if (process.platform==='linux') {
+  const fast=search('door-fast',{...door,rewards:{}},0,'--timeline');
+  assert.deepEqual(fast.attempts,crossing.attempts);
+  assert.deepEqual(fast.success,crossing.success);
+}
+// Start swaps out the room and marks its path unavailable. Rank a real
+// path first, then still try the missing path when no other branch remains.
+const swap=search('door-swap',{...door,rewards:{},depth:2,budget:6,actions:[
+  {buttons:['start'],frames:5,hold:1},{frames:5}
+]},1);
+assert.equal(swap.attempts[0].distance,-1);
+assert.deepEqual(swap.attempts.map(a=>a.route),[[0],[1],[1,0],[1,1],[0,0],[0,1]]);
 const nearPlan={goal:{field:'cw.tick',equals:61.5},depth:1,budget:2};
 const near=search('near',nearPlan,1);
 assert(!near.success);
