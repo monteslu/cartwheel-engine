@@ -118,7 +118,7 @@ export function executable(p) {
   const isFile = f=>statSync(f,{throwIfNoEntry:false})?.isFile();
   const name=p.app+(process.platform==='win32'?'.exe':'');
   const info=join(p.build,'apps',p.app+'.json');
-  const binary=sdk && !p.exe && isFile(info)?read(info).binary:undefined;
+  const binary=!p.exe && isFile(info)?read(info).binary:undefined;
   const exe = p.exe ?? (binary && isFile(binary)?binary:undefined) ?? ['games','samples','tests/unit','editor','samples/'+p.app,''].map(d=>join(p.build,d,name)).find(isFile);
   check(exe && isFile(exe),'Build the app or supply exe in the plan','NO_EXECUTABLE');
   return exe;
@@ -140,11 +140,18 @@ export function replayFailure(row,p,windows,previous) {
   }
   return progressFailure(row,p.progress,windows);
 }
-export function openRun(dir) {
+export function openRun(dir,buildDir) {
   const r = read(join(dir,'report.json'));
   check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json',...(r.controls?['actions.json']:[])].every(
     name=>sha(join(dir,name))===r.hashes[name]), 'Recorded run changed','ARTIFACT_CHANGED');
-  return {dir,report:r,plan:loadPlan(join(dir,'plan.json')),trace:join(dir,'trace.jsonl')};
+  const plan=read(join(dir,'plan.json'));
+  if (buildDir) {
+    // Paths recorded on the producer's machine must not select its executable.
+    delete plan.project;
+    delete plan.exe;
+    plan.build=resolve(buildDir);
+  }
+  return {dir,report:r,plan:parsePlan(plan,dir),trace:join(dir,'trace.jsonl')};
 }
 export async function inspect(dir,frame) {
   const run = openRun(dir);
@@ -200,20 +207,49 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history. Rebuild the executable with CW_TRACE_EVENTS support.','TRACE_FAILED');
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');
-  const windows=[];
-  let failure,last;
-  for await (const row of snapshots(file('trace.jsonl'))) {
-    for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
-    failure ??= replayFailure(row,p,windows,last?.state);
-    last=row;
-  }
-  check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
+  const {failure,last}=await evaluateTrace(p,file('trace.jsonl'));
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
   const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
   write(file('report.json'),result);
   return result;
+}
+
+async function evaluateTrace(p,trace) {
+  const windows=[];
+  let failure,last;
+  for await (const row of snapshots(trace)) {
+    for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
+    failure ??= replayFailure(row,p,windows,last?.state);
+    last=row;
+  }
+  check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
+  return {failure,last};
+}
+
+// Confirm the original failure from its hashed trace before building a candidate.
+// A repair can intentionally diverge. All of the original checks must now pass.
+export async function retest(original,dir) {
+  const p=original.plan;
+  const {failure:previousFailure}=await evaluateTrace(p,original.trace);
+  check(isDeepStrictEqual(previousFailure,original.report.failure),
+    'Reported failure does not match the recorded trace','ARTIFACT_CHANGED');
+  check(previousFailure,'Expected a failed recording. Use verify for trace parity.','NO_FAILURE');
+  const compilation=build(p,dir);
+  const result=await record(p,dir,{reference:original,allowChange:true});
+  const repair={previousFailure,previousBinary:original.report.binary,
+    previousTrace:original.report.hashes['trace.jsonl'],fixed:false};
+  if (!result.failure) {
+    const repeat=await record(p,artifact(join(dir,'repeat')),{reference:openRun(dir)});
+    repair.repeat=repeat.comparison;
+    repair.fixed=repeat.comparison.match && !repeat.failure;
+  }
+  write(join(dir,'report.json'),{...result,repair});
+  const summary={...result,repair,compilation};
+  check(!repair.repeat || repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
+  check(repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
+  return summary;
 }
 
 // Keep earlier assertions as guards. A similar value at another tick is not a reproduction.

@@ -11,7 +11,7 @@ Use the [Linux development requirements](guide:getting-started) and Node.js
 24. Run these commands from the engine checkout. The trace, replay reduction
 and live editing tools here are in the source repository.
 
-For your own CMake game, desktop SDKs built after v0.158.0 also include
+For your own CMake game, desktop SDKs starting with v0.159.0 also include
 the replay CLI. Run `"$SDK/cw" capabilities` from the game directory and use
 a plan with your target name in `app`. The SDK reads the configured build
 from `build/native` unless you specify `build` in the plan.
@@ -382,9 +382,40 @@ its output. Keep credentials out of plans.
 `build` only compiles. `run` uses an existing build. `test` does both.
 `replay RUN` checks the executable digest and compares the whole trace.
 `verify RUN` rebuilds and allows a different binary, reporting the first
-divergence. To verify an intentional change run `test` on the updated plan.
+divergence. To check a repair against an existing failure, use `retest`.
+If the intended behavior itself changed, run `test` on the updated plan.
 These runs start with isolated save files. Keep external assets and game
 settings fixed when comparing builds. The trace covers only selected fields.
+
+### Retest a repair
+
+Suppose an agent records a missed jump, patches the input handler and wants
+to prove the player now jumps. Keep the original input and assertions. After
+editing the source, run one of the following commands.
+
+```sh
+./cw retest out/failed-jump
+./cw retest ../other-workspace/out/failed-jump --build-dir build/native
+```
+
+The command checks the recording hashes and recomputes the first failure from
+the saved gameplay trace. It rejects a passing recording with `NO_FAILURE`.
+It then rebuilds the target, runs the entire plan and reports the first
+changed frame in `comparison`. A changed trace is expected after a fix.
+
+Check `repair.previousFailure` for the original failure and `failure` for any
+remaining or new violation. A later failure also returns `ASSERTION_FAILED`.
+A passing run starts again with a fresh save file. The second run must match
+the first across every recorded frame and field. A mismatch returns
+`DIVERGED`. On success, `repair.fixed` is true and `repair.repeat` includes
+the frame count and trace digest. The new recording contains the second run
+under `repeat/`. Only the checks and fields in the plan are covered.
+
+When moving a trusted recording, copy the whole run directory. The optional
+`--build-dir` resolves from the current directory and replaces the saved
+project, build and executable paths. Configure a native CMake tree with the
+same target first. Single-run `verify` accepts the same override. Native
+`replay` accepts it too and still requires the identical binary.
 
 ## Discover inputs and search for new gameplay states
 

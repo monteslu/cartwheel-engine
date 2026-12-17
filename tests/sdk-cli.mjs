@@ -1,17 +1,18 @@
 // Run against the external glTF game configured by scripts/sdk-host-check.sh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 
 const [install, work, target] = process.argv.slice(2);
 const sdk = resolve(install), cwd = resolve(work);
-function call(...args) {
+const call=(...args)=>invoke(true,...args);
+function invoke(ok,...args) {
   const r = spawnSync(process.execPath, [join(sdk, 'tools/cw.mjs'), ...args],
     { cwd, encoding: 'utf8', timeout: 90000 });
-  assert.equal(r.status, 0, r.error?.message || r.stderr || r.stdout);
+  assert.equal(r.status, ok ? 0 : 1, r.error?.message || r.stderr || r.stdout);
   const result = JSON.parse(r.stdout);
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, ok);
   if (result.dir) assert.equal(dirname(result.dir), join(cwd, 'out/playtests'));
   return result;
 }
@@ -27,7 +28,41 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   writeFileSync(join(cwd, 'sdk-check.json'), JSON.stringify(plan));
   const run = call('test', 'sdk-check.json');
   assert.equal(run.last.tick, 30);
-  call('replay', run.dir);
+  call('replay', run.dir, '--build-dir', 'build/native');
+  if (target === 'linux-x64') {
+    // In the disposable host-check game, skip one tick. Restore the source
+    // before rebuilding the release cart and exercising the graphics host.
+    const source = join(cwd, 'game/main.c'), clean = readFileSync(source, 'utf8');
+    const broken = clean.replace('a->ticks++;', 'a->ticks += a->ticks == 7 ? 2 : 1;');
+    assert.notEqual(broken, clean);
+    plan.assertions = [{frame: 8, field: 'ticks', equals: 8}, {frame: 30, field: 'ticks', equals: 30}];
+    const save = () => writeFileSync(join(cwd, 'bug.json'), JSON.stringify(plan));
+    let bad, late;
+    try {
+      writeFileSync(source, broken);
+      save();
+      bad = invoke(false, 'test', 'bug.json');
+      assert.equal(bad.failure.frame, 8);
+      plan.assertions[1].equals = 31;
+      save();
+      late = invoke(false, 'run', 'bug.json');
+    } finally {
+      writeFileSync(source, clean);
+    }
+    const fixed = call('retest', bad.dir, '--build-dir', 'build/native');
+    assert.equal(fixed.repair.fixed, true);
+    assert.equal(fixed.repair.previousBinary, bad.binary);
+    assert.notEqual(fixed.binary, bad.binary);
+    assert.deepEqual(fixed.comparison.fields.ticks, [9, 8]);
+    assert.equal(fixed.comparison.frame, 8);
+    assert.equal(fixed.repair.repeat.frames, 30);
+    assert.equal(invoke(false, 'replay', bad.dir).code, 'BINARY_CHANGED');
+    assert.equal(invoke(false, 'verify', bad.dir).code, 'DIVERGED');
+    const regression = invoke(false, 'retest', late.dir);
+    assert.equal(regression.failure.frame, 30);
+    assert.equal(regression.repair.fixed, false);
+    call('replay', fixed.dir);
+  }
 }
 assert.ok(!existsSync(join(sdk, 'out')));
 console.log('SDK command checks passed on', target);

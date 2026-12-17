@@ -4,9 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.159.0 (2026-12-16)
 
 ### Added
+
+- `cw retest FAILED_RUN` rebuilds a game, checks the original failure against its trace and repeats a passing repair to confirm matching gameplay. Use `--build-dir DIR` with retest, verify or replay to run a recording in a different CMake tree.
 
 - Desktop SDKs now include `cw` for configured CMake games. Agents can discover commands and SDK identity, search API docs, audit assets, run assertions and replay games without an engine checkout.
 

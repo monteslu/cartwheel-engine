@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.158.0
+version=0.159.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -169,7 +169,7 @@ tree's binaries run as shipped.
 
 ## Playtest an SDK game
 
-Desktop SDKs built after v0.158.0 include `cw`. Set `SDK` to the absolute path
+Desktop SDKs starting with v0.159.0 include `cw`. Set `SDK` to the absolute path
 of the unpacked native SDK and use Node.js 24. From the game directory,
 configure CMake as above and replace `mygame` with your `cw_add_app` target.
 
@@ -182,7 +182,10 @@ echo '{"version":1,"app":"mygame","frames":30,"assertions":[{"frame":30,"field":
 
 Pass the returned `dir` to `"$SDK/cw" replay DIR`. The CLI defaults to
 `build/native` and writes recordings under `out/playtests` in the current
-directory. For other layouts, set `build` and optionally `exe` relative to
+directory. To check a recorded failure from another workspace after a fix,
+run `"$SDK/cw" retest FAILED_RUN --build-dir build/native`. The CLI rebuilds
+the same target using this CMake tree and runs the original checks twice
+if the first pass succeeds. For other layouts, set `build` and optionally `exe` relative to
 the plan. On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
 Project creation, live editing, packaging, publishing, `verify --all` and
 plans with a `project` field still require the engine source tree.

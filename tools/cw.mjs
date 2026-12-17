@@ -2,12 +2,12 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, inspect, loadPlan, openRun, predicates, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  inspect:'RUN FRAME', replay:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  inspect:'RUN FRAME', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 const version = 1;
@@ -20,7 +20,7 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -64,6 +64,8 @@ async function main() {
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=command==='verify' && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
+  check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
+    !projectCheck && !packageCheck && !batchCheck),'--build-dir DIR requires retest, verify or replay of one recording','USAGE');
   check(command==='simulate' || (command==='dev' && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || batchCheck || values.jobs===undefined)),'Use --jobs with balance, simulate, verify BATCH or dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && !values.gpu && !values.post && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
@@ -72,6 +74,7 @@ async function main() {
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','limits'],optional:['seed','input','env','commands','build','exe','project']},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
+      retest:{usage:'RUN [--build-dir DIR]',requires:'failed recording'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -159,8 +162,15 @@ async function main() {
     dir=artifact(values.out);
     return await dev(batch.plans[0],dir,batch,values.tcc);
   }
-  const original = needsPlan ? undefined : openRun(resolve(source));
+  const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
   const p = original?.plan ?? loadPlan(source);
+  if (values['build-dir']) {
+    check(command!=='replay' || original.report.mode!=='module','Use verify or retest to move a module run to a native build','USAGE');
+  }
+  if (command==='retest') {
+    dir=artifact(values.out);
+    return await retest(original,dir);
+  }
   if (command==='dev') {
     dir=artifact(values.out);
     return await (await import('./lib/dev.mjs')).dev(p,dir,null,values.tcc);
