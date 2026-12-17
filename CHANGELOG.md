@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
+  with `cw visibility`. Measure coverage and outline contrast against
+  obstacle and lighting controls. Check a minimum gap with `cw visual`.
+
 ## v0.189.0 (2026-12-17)
 
 - [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)

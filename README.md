@@ -110,6 +110,10 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 
 ## Inspect graphics and assets
 
+[Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
+with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
+obstruction, framing and outline contrast under different lighting.
+
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 
 [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)

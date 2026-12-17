@@ -295,7 +295,7 @@ function checkedMaterials(dir,{backend,materials:expected},img) {
 }
 
 // Derive visible pixels from the mask itself, never from caller-supplied boxes.
-export function subjectCapture(dir,backend,frame) {
+export function subjectCapture(dir,backend,frame,includeLighting=false) {
   const manifest=read(join(dir,'capture.json'));
   const entries=manifest.images?.filter(i=>i.backend===backend);
   check(entries && new Set(entries.map(i=>i.view)).size===entries.length,
@@ -354,7 +354,20 @@ export function subjectCapture(dir,backend,frame) {
       'Expected a verified bloom control','INVALID_CAPTURE',{frame,backend});
     bloomOff=matching(bloom);
   }
-  return {image,backend,trace:color.trace,objects,mask,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  const controls=[];
+  if(includeLighting) {
+    for(const entry of entries) if(lightingViews.includes(entry.view)) {
+      const {view,effect}=entry;
+      const property={light_off:'energy',shadow_off:'shadow',ssgi_off:'ssgi',caster_off:'cast_shadow',bloom_off:'bloom'}[view];
+      const original=color.settings?.[view],disabled=view==='light_off'?0:false;
+      check(effect && /^[\w./-]+ \w+$/.test(effect.target) && effect.target.endsWith(' '+property) &&
+        (view==='light_off'?Number.isFinite(original) && original>0:original===true) &&
+        entry.settings?.[view]===disabled && effect.original===original && effect.disabled===disabled,
+        'Expected a verified lighting control','INVALID_CAPTURE',{frame,backend,view});
+      controls.push({view,target:effect.target,image:view==='bloom_off'?bloomOff:view==='caster_off'?casterOff:matching(entry)});
+    }
+  }
+  return {image,backend,trace:color.trace,controls,objects,mask,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside

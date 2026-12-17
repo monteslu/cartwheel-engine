@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
+import {writePng} from '../tools/lib/png.mjs';
+
+const dir=mkdtempSync(join(tmpdir(),'cw-sight-'));
+const file=name=>join(dir,name);
+function run(ok,...args) {
+  const r=spawnSync(process.execPath,['tools/cw.mjs',...args],{encoding:'utf8',timeout:20000});
+  assert.equal(r.status,ok?0:1,r.stdout+r.stderr);
+  return JSON.parse(r.stdout);
+}
+try {
+  const images=[],node='/root/Pilot';
+  function add(view,row) {
+    const shot='gl-'+view+'.png';
+    const bytes=Uint8Array.from([...row,...row].flatMap(n=>[n&255,n>>8&255,n>>16&255,255]));
+    writePng(file(shot),5,2,bytes);
+    const entry={view,shot,backend:'gl',frames:5,trace:'e'.repeat(64),
+      sha256:createHash('sha256').update(readFileSync(file(shot))).digest('hex')};
+    images.push(entry);
+    return entry;
+  }
+  const mask=add('object_id',[0,1,2,3,0].map(i=>i*0x3779b1));
+  // Adjacent parts of one subject. The internal 180-level jump must
+  // not hide the low contrast on either side. Pilot2 is a separate mesh.
+  const meshes=[node+'/Body',node+'/Wing',node+'2'].map((path,i)=>({id:i+1,path}));
+  mask.objects=meshes.map((o,i)=>({...o,pixels:2,box:[i+1,0,1,2]}));
+  writeFileSync(file('gl-object_id.passes.jsonl'),JSON.stringify({meshes}));
+  const gray=values=>values.map(v=>v*0x010101);
+  const color=add('color',gray([10,20,200,230,0]));
+  color.settings={light_off:5};
+  const light=add('light_off',gray([10,10,210,230,0]));
+  light.settings={light_off:0};
+  light.effect={target:'Key energy',original:5,disabled:0};
+  function save() {
+    writeFileSync(file('capture.json'),JSON.stringify({version:1,frames:5,size:{w:5,h:2},images,backends:['gl']}));
+  }
+  save();
+  const subject=run(true,'visibility',dir,node).backends.gl;
+  assert.equal(subject.state,'visible');
+  assert.equal(subject.screenFraction,.4);
+  assert.deepEqual(subject.box,[1,0,2,2]);
+  const s=subject.silhouette;
+  assert.equal(s.pixels,4);
+  assert.equal(s.edges,4);
+  assert.equal(s.borderPixels,4);
+  assert.equal(s.meanLumaGap,20);
+  assert.equal(s.meanMaxChannelGap,20);
+  assert.equal(s.meanLuma,110);
+  assert.equal(s.controls[0].gapChangeWhenDisabled,-10);
+  assert.deepEqual(s.weakest,{inside:[1,0],outside:[0,0],gap:10});
+  assert.equal(run(true,...subject.probe).backends.gl.objectId,1);
+  const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
+  assert.equal(missing.state,'unobserved');
+  assert.equal(missing.silhouette.meanLumaGap,null);
+  const audit=(ok,minEdgeGap)=>{
+    writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
+      regions:[{name:'ship',node,minEdgeGap}]}));
+    return run(ok,'visual',file('plan.json'));
+  };
+  assert.equal(audit(true,20).frames[0].regions[0].silhouette.meanLumaGap,20);
+  const failed=audit(false,21);
+  assert.equal(failed.issues[0].issue,'weak silhouette');
+  assert.deepEqual(failed.next.argv,subject.probe);
+  assert.equal(audit(false,-1).code,'INVALID_REGION');
+  light.effect.original=9;
+  save();
+  assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');
+  light.effect.original=5;
+  light.trace='a'.repeat(64);
+  save();
+  assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');
+  light.trace=color.trace;
+  save();
+  writeFileSync(file(light.shot),'changed');
+  assert.equal(run(false,'visibility',dir,node).code,'ARTIFACT_CHANGED');
+  console.log('ok   silhouette edges, subtree separation, controls, probe, budget and tamper checks');
+} finally {rmSync(dir,{recursive:true,force:true});}

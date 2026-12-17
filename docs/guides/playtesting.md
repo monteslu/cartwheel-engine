@@ -1708,6 +1708,54 @@ binding. Omit `material` to check every visible surface on the subtree.
 These checks verify bindings. Use a reference image to detect wrong texture
 content or UVs.
 
+## Explain subject visibility
+
+Use `cw visibility CAPTURE NODE` to separate camera obstruction from
+weak contrast at a subject's outline. Start with an object ID capture.
+To test a particular obstacle or lighting effect, add a control view.
+
+```sh
+./cw capture tests/playtests/obstruction.json --gpu both --post Room/Post \
+  --views object_id,occluder_off,light_off,shadow_off,ssgi_off \
+  --occluder Room/Gold --light Room/Lamp --at 4 --out out/sight
+./cw visibility out/sight /root/Room/Chrome
+./cw visibility out/sight/frame-4 /root/Room/Chrome
+```
+
+In one GL and WebGPU run, the gold sphere covered 47.24% of the chrome
+sphere at frame 5. Disabling the lamp changed the mean luma gap along
+the visible outline by less than one display level. Check the camera
+position first. Moving the camera also changes the background behind
+the subject, so repeat the measurement after the edit.
+
+For each backend, inspect the following fields.
+
+- `state` is `visible` when at least one opaque pixel belongs to the
+  subtree. A completely hidden subject revealed by the control is
+  `obstructed`. Otherwise an absent subject is `unobserved`. Check the
+  path, framing and transparency before drawing conclusions.
+- `box` and `screenFraction` describe visible coverage. The fraction
+  uses actual mask pixels. `silhouette.borderPixels` counts pixels
+  touching the frame boundary.
+- `silhouette.meanLumaGap` averages absolute differences between
+  adjacent pixels across the outline in displayed levels from 0 to 255.
+  Horizontal and vertical pairs count once each. The calculation excludes
+  edges between parts of the subtree and ignores off-screen neighbors.
+  `meanMaxChannelGap` uses the largest RGB channel difference for each
+  pair. It can reveal color separation at similar brightness.
+- Each lighting control compares the same pixel pairs. A positive
+  `gapChangeWhenDisabled` means removing that effect increased separation.
+  Values include postprocessing. Without a measurable boundary the gap is
+  null. `obstruction` is null without a separate measurable blocker control.
+- Pass `probe` to `cw` as an argument array for the first blocked pixel,
+  or a weakest boundary pixel when the subject is unobstructed.
+
+To guard against regressions, set `minEdgeGap` on an object region in
+a `cw visual` plan. Choose the floor from approved frames at the same
+resolution. Combine it with `minPixels` and `maxObstruction` to guard
+coverage too. An entirely filled screen has no boundary and fails an
+edge requirement. Material and shadow filters require separate regions.
+
 ## Measure lighting at a pixel
 
 To find out why a surface looks dark, replay the same inputs with one

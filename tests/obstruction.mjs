@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {auditPlan} from '../tools/lib/visual.mjs';
+import {explainVisibility} from '../tools/lib/visibility.mjs';
 import {probe} from '../tools/lib/capture.mjs';
 
 mkdirSync('out/gate',{recursive:true});
@@ -13,10 +14,11 @@ const args=(name,commands)=>{
   const file=dir+'/'+name+'.json';
   writeFileSync(file,JSON.stringify({...plan,commands}));
   return ['tools/cw.mjs','capture',file,'--gpu','both','--post','Room/Post','--at','4',
-    '--views','occluder_off','--occluder','Room/Gold','--out',dir+'/'+name];
+    ...(name==='part'?['--light','Room/Lamp','--views','occluder_off,light_off,shadow_off,ssgi_off']:['--views','occluder_off']),'--occluder','Room/Gold','--out',dir+'/'+name];
 };
 for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
   const result=JSON.parse(execFileSync(process.execPath,args(name,plan.commands.replace('0.65',String(x))),{encoding:'utf8'}));
+  const reports=[explainVisibility(result.dir+'/frame-4',rule.node),explainVisibility(result.dir,rule.node)];
   for(const backend of ['gl','webgpu']) for(const frame of [4,5]) {
     const capture=name+(frame===5?'':'/frame-4');
     const audit=(region=rule)=>auditPlan({version:1,frames:[{frame,capture,backend}],regions:[region]},dir);
@@ -42,6 +44,18 @@ for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
     assert.ok(total>48000 && total<51000);
     if(name==='part') assert.ok(fraction>.45 && fraction<.5);
     else assert.equal(fraction,name==='clear'?0:1);
+    const report=reports[frame-4].backends[backend];
+    assert.equal(report.state,name==='full'?'obstructed':'visible');
+    assert.deepEqual(report.obstruction,row.obstruction);
+    assert.equal(report.silhouette.pixels,row.pixels);
+    if(name==='full') assert.equal(report.silhouette.meanLumaGap,null);
+    if(name==='part') {
+      const {meanLumaGap,controls}=report.silhouette;
+      assert(meanLumaGap>0 && meanLumaGap<255);
+      assert.deepEqual(controls.map(c=>c.view),['light_off','shadow_off','ssgi_off']);
+      for(const c of controls) assert(Math.abs(c.meanLumaGap-meanLumaGap-c.gapChangeWhenDisabled)<1e-10);
+      assert.equal(audit({...rule,maxObstruction:1,minEdgeGap:meanLumaGap}).frames[0].regions[0].silhouette.meanLumaGap,meanLumaGap);
+    }
     if(frame===5 && name==='clear') {
       assert.throws(()=>audit({...rule,node:rule.occluder}),{code:'INVALID_REGION'});
       assert.throws(()=>audit({...rule,occluder:'/root/Room/Plinth'}),{code:'INVALID_CAPTURE'});

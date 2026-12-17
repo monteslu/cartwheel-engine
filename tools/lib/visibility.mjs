@@ -1,0 +1,103 @@
+import {join} from 'node:path';
+import {check,read} from './playtest.mjs';
+import {decodeId,subjectCapture} from './capture.mjs';
+
+const under=(path,root)=>path===root || path?.startsWith(root+'/');
+
+export function obstruction(capture,region,frame) {
+  const {node,occluder,name,maxObstruction}=region;
+  check(typeof occluder==='string' && !under(node,occluder) && !under(occluder,node) &&
+    Number.isFinite(maxObstruction) && maxObstruction>=0 && maxObstruction<=1,
+    'Use separate subject and occluder paths and maxObstruction from 0 to 1','INVALID_REGION',{frame,name});
+  check(capture.unblocked?.blocker===occluder,'Capture occluder_off with the named occluder',
+    'INVALID_CAPTURE',{frame,name});
+  const {mask,objects,unblocked,w}=capture;
+  const ids=(items,path)=>new Set(items.filter(o=>under(o.path,path)).map(o=>o.id));
+  const subject=ids(objects,node),revealed=ids(unblocked.objects,node),blocking=ids(objects,occluder);
+  check(revealed.size && !ids(unblocked.objects,occluder).size,
+    'Control must show the subject and hide the occluder','INVALID_CAPTURE',{frame,name});
+  const id=(bytes,i)=>decodeId(bytes[i],bytes[i+1],bytes[i+2]);
+  let total=0,blocked=0,pixel=null;
+  for(let i=0;i<mask.rgba.length;i+=4) {
+    const original=id(mask.rgba,i);
+    if(revealed.has(id(unblocked.mask.rgba,i))) {
+      total++;
+      if(subject.has(original)) continue;
+      check(blocking.has(original),'Revealed pixel was outside the occluder','INVALID_CAPTURE',{frame,name});
+      blocked++;
+      pixel??=[i/4%w,Math.floor(i/4/w)];
+    } else if(subject.has(original)) {
+      check(false,'Subject moved between object masks','INVALID_CAPTURE',{frame,name});
+    }
+  }
+  return {occluder,total,blocked,fraction:blocked/total,pixel};
+}
+
+// Compare each four-connected boundary pair once. Exclude both internal
+// boundaries between child meshes and edges outside the picture.
+export function silhouette({mask,w,h,image,controls=[]},objects) {
+  const member=new Set(objects.map(o=>o.id)),inside=new Uint8Array(w*h);
+  const ids=mask.rgba;
+  for(let i=0;i<inside.length;i++)
+    inside[i]=+member.has(decodeId(ids[4*i],ids[4*i+1],ids[4*i+2]));
+  const rows=[{image},...controls].map(({image,view,target})=>({view,target,rgba:image.rgba,sum:0,rgb:0,luma:0}));
+  let pixels=0,edges=0,weakest=null,borderPixels=0;
+  const point=i=>[i%w,Math.floor(i/w)];
+  const luma=(b,i)=>(54*b[i]+183*b[i+1]+19*b[i+2]+128)>>8;
+  function edge(i,j) {
+    if(inside[j]) return;
+    edges++;
+    const a=4*i,b=4*j;
+    for(const row of rows) {
+      const c=row.rgba;
+      const gap=Math.abs(luma(c,a)-luma(c,b));
+      row.sum+=gap;
+      row.rgb+=Math.max(Math.abs(c[a]-c[b]),Math.abs(c[a+1]-c[b+1]),Math.abs(c[a+2]-c[b+2]));
+      if(row===rows[0] && (!weakest || gap<weakest.gap))
+        weakest={gap,inside:point(i),outside:point(j)};
+    }
+  }
+  for(let i=0;i<inside.length;i++) if(inside[i]) {
+    pixels++;
+    const x=i%w;
+    if(!x || x===w-1 || i<w || i>=inside.length-w) borderPixels++;
+    for(const row of rows) row.luma+=luma(row.rgba,4*i);
+    if(x) edge(i,i-1);
+    if(x<w-1) edge(i,i+1);
+    if(i>=w) edge(i,i-w);
+    if(i<inside.length-w) edge(i,i+w);
+  }
+  const measure=row=>({meanLuma:pixels?row.luma/pixels:null,meanLumaGap:edges?row.sum/edges:null,
+    meanMaxChannelGap:edges?row.rgb/edges:null});
+  return {pixels,borderPixels,edges,weakest,...measure(rows[0]),
+    controls:rows.slice(1).map(row=>({view:row.view,target:row.target,...measure(row),
+      gapChangeWhenDisabled:edges?(row.sum-rows[0].sum)/edges:null}))};
+}
+
+export function explainVisibility(dir,node) {
+  const {frames,backends,images}=read(join(dir,'capture.json'));
+  check(typeof node==='string' && node.startsWith('/root/') && !node.endsWith('/'),
+    'Use an absolute scene node path, such as /root/Room/Chrome','USAGE');
+  check(Number.isSafeInteger(frames) && frames>0 && Array.isArray(backends) && backends.length &&
+    new Set(backends).size===backends.length && Array.isArray(images) && images.every(i=>backends.includes(i?.backend) &&
+    /^[a-f0-9]{64}$/.test(i?.sha256)),'Expected a hashed diagnostic capture','INVALID_CAPTURE');
+  const result={};
+  for(const backend of backends) {
+    const capture=subjectCapture(dir,backend,frames,true);
+    check(capture.mask,'Capture object_id with the color pass','INVALID_CAPTURE',{backend});
+    const objects=capture.objects.filter(o=>under(o.path,node));
+    const revealed=capture.unblocked?.objects.some(o=>under(o.path,node));
+    const blocker=capture.unblocked?.blocker;
+    const blocked=blocker && !under(blocker,node) && !under(node,blocker) && (objects.length || revealed)?
+      obstruction(capture,{node,occluder:blocker,name:node,maxObstruction:1},frames):null;
+    const outline=silhouette(capture,objects);
+    const box=objects.reduce((a,{box:[x,y,w,h]})=>[Math.min(a[0],x),Math.min(a[1],y),
+      Math.max(a[2],x+w),Math.max(a[3],y+h)],[capture.w,capture.h,0,0]);
+    box[2]-=box[0]; box[3]-=box[1];
+    const point=blocked?.pixel??outline.weakest?.inside;
+    result[backend]={state:objects.length?'visible':blocked?'obstructed':'unobserved',
+      box:objects.length?box:null,screenFraction:outline.pixels/(capture.w*capture.h),
+      silhouette:outline,obstruction:blocked,probe:point?['probe',dir,...point.map(String)]:null};
+  }
+  return {node,frames,backends:result};
+}

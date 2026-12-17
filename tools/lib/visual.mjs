@@ -1,4 +1,5 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
+import { obstruction, silhouette } from './visibility.mjs';
 import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
@@ -281,36 +282,6 @@ function bloomImpact({image,bloomOff,mask,w},objects,[x,y,width,height]) {
 
 // Removing the named subtree must expose the same subject silhouette plus
 // pixels previously occupied by that subtree. Reject unrelated changes.
-function obstruction(capture,region,frame) {
-  const {node,occluder,name,maxObstruction}=region;
-  const under=(path,root)=>path===root || path?.startsWith(root+'/');
-  check(typeof occluder==='string' && !under(node,occluder) && !under(occluder,node) &&
-    Number.isFinite(maxObstruction) && maxObstruction>=0 && maxObstruction<=1,
-    'Use separate subject and occluder paths and maxObstruction from 0 to 1','INVALID_REGION',{frame,name});
-  check(capture.unblocked?.blocker===occluder,'Capture occluder_off with the named occluder',
-    'INVALID_CAPTURE',{frame,name});
-  const {mask,objects,unblocked,w}=capture;
-  const ids=(items,path)=>new Set(items.filter(o=>under(o.path,path)).map(o=>o.id));
-  const subject=ids(objects,node),revealed=ids(unblocked.objects,node),blocking=ids(objects,occluder);
-  check(revealed.size && !ids(unblocked.objects,occluder).size,
-    'Control must show the subject and hide the occluder','INVALID_CAPTURE',{frame,name});
-  const id=(bytes,i)=>decodeId(bytes[i],bytes[i+1],bytes[i+2]);
-  let total=0,blocked=0,pixel=null;
-  for(let i=0;i<mask.rgba.length;i+=4) {
-    const original=id(mask.rgba,i);
-    if(revealed.has(id(unblocked.mask.rgba,i))) {
-      total++;
-      if(subject.has(original)) continue;
-      check(blocking.has(original),'Revealed pixel was outside the occluder','INVALID_CAPTURE',{frame,name});
-      blocked++;
-      pixel??=[i/4%w,Math.floor(i/4/w)];
-    } else if(subject.has(original)) {
-      check(false,'Subject moved between object masks','INVALID_CAPTURE',{frame,name});
-    }
-  }
-  return {occluder,total,blocked,fraction:blocked/total,pixel};
-}
-
 function shadowDelta(a,b,i) {
   return (54*(b[i]-a[i])+183*(b[i+1]-a[i+1])+19*(b[i+2]-a[i+2]))/256;
 }
@@ -466,7 +437,7 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
           'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
-      let pixels,surface,objects,blocked;
+      let pixels,surface,objects,blocked,outline;
       const obstructionCheck=region?.maxObstruction!==undefined || region?.occluder!==undefined;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
       const bloom=region?.maxBloomSpread!==undefined || region?.maxBloomWashout!==undefined;
@@ -505,6 +476,9 @@ export function auditPlan(plan,base,load=readImage) {
           'Expected a material name and boolean texture requirements','INVALID_REGION',{frame,name});
         check(capture?.mask && capture.materialMask,'Capture --views object_id,material_id for material checks','INVALID_CAPTURE',{frame,name});
       }
+      if(region?.minEdgeGap!==undefined) check(!inspect && !shadow && typeof region.node==='string' &&
+        Number.isFinite(region.minEdgeGap) && region.minEdgeGap>=0 && region.minEdgeGap<=255,
+        'minEdgeGap expects an object subtree and a displayed luma gap from 0 to 255','INVALID_REGION',{frame,name});
       if(obstructionCheck) check(!inspect && !shadow && typeof region.node==='string',
         'Obstruction requires a node without a material or shadow filter','INVALID_REGION',{frame,name});
       if(inspect || region?.node!==undefined || region?.minPixels!==undefined) {
@@ -529,6 +503,12 @@ export function auditPlan(plan,base,load=readImage) {
           }
           box=[left,top,right-left,bottom-top];
         }
+        if(region.minEdgeGap!==undefined && pixels) {
+          outline=silhouette(capture,objects);
+          if(!outline.edges || outline.meanLumaGap<region.minEdgeGap)
+            issues.push({frame,name,node,issue:outline.edges?'weak silhouette':'no visible boundary',
+              observed:outline.meanLumaGap,limit:region.minEdgeGap,hotspot:outline.weakest?.inside});
+        }
         if(obstructionCheck) {
           blocked=obstruction(capture,region,frame);
           if(blocked.fraction>region.maxObstruction) issues.push({frame,name,node,occluder:region.occluder,
@@ -549,6 +529,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(b || pixels || bloom || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(blocked) result.obstruction=blocked;
+      if(outline) result.silhouette=outline;
       if(pixels) Object.assign(result,{node:region.node,pixels});
       if(surface) Object.assign(result,{material:region.material,missingMap:surface.missingMap,missingNormalMap:surface.missingNormalMap});
       for(const [key,field,,,summarize,issue] of checks) {
