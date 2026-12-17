@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "cartwheel/net.h"
+#include "net/net_internal.h"
 #include "cartwheel/physics_nodes.h"
 #include "cartwheel/scene_file.h"
 #include "scene/scene_internal.h"
@@ -269,6 +270,9 @@ static void test_replication(void) {
   /* A late observer receives the current owner in the spawn. Each owner has
    * a different sequence counter, including when control switches back. */
   cw_node sp = cw_node_get(hworld, "Spawner"), remote = cw_node_get(cworld, "Spawner");
+  CHECK(!cw_net_assign_authority(sp, 1));
+  CHECK(!cw_net_assign_authority(hworld, 1));
+  CHECK(!cw_net_assign_authority(hm0, 1));
   CHECK(!cw_net_transfer_authority(sp, sp, 1));
   CHECK(!cw_net_transfer_authority(sp, hm0, 7));
   CHECK(!cw_net_transfer_authority(sp, cm0, 1));
@@ -304,6 +308,104 @@ static void test_replication(void) {
   cw_net_session_free(cs);
   cw_tree_free(ht);
   cw_tree_free(ct);
+  cw_net_loopback_free(hub);
+}
+
+/* A static controller, a driver and a late observer. Superseded traffic
+ * from the same slot must not become current after an A-B-A handoff. */
+static void test_static_authority(void) {
+  cw_net_register_types();
+  cw_node_type_add_method("Node2D", "signal_driver", "", m_hit, NULL, "driver signal");
+  cw_net_rpc_config("Node2D", "signal_driver", CW_RPC_AUTHORITY, CW_NET_RELIABLE, false);
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *s[3];
+  cw_tree *trees[3];
+  cw_node rigs[3], cars[3];
+  const char *names[] = { "host", "driver", "observer" };
+  for (int i = 0; i < 3; i++) {
+    s[i] = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, names[i], 18 + i, 0.15f), i, 0xCA71, 0 });
+    trees[i] = cw_tree_new();
+    cw_node base = cw_node_new("Node", "Static");
+    cw_node_add_child(cw_tree_root(trees[i]), base);
+    rigs[i] = cw_node_new("Node2D", "Rig");
+    cars[i] = cw_node_new("Node2D", "Car");
+    cw_node_add_child(base, rigs[i]);
+    cw_node_add_child(rigs[i], cars[i]);
+    cw_node_add_child(cars[i], cw_node_new("NetSynchronizer", "Sync"));
+    cw_net_attach(s[i], trees[i], base);
+  }
+  CHECK(!cw_net_assign_authority(cw_tree_root(trees[0]), 0));
+  CHECK(!cw_net_assign_authority(cw_node_parent(rigs[0]), 0));
+  CHECK(!cw_net_assign_authority(rigs[0], 1));
+  CHECK(!cw_net_assign_authority(rigs[0], -1));
+  CHECK(!cw_net_assign_authority((cw_node){ 0 }, 0));
+  CHECK(cw_net_connect(s[1], "loop:host"));
+  int tick = 0;
+  hits = 0;
+  for (int phase = 0; phase < 6; phase++) {
+    if (phase == 1) {
+      CHECK(!cw_net_assign_authority(rigs[1], 1));
+      CHECK(cw_net_assign_authority(rigs[0], 1));
+    }
+    if (phase == 2) {
+      CHECK(cw_net_connect(s[2], "loop:host"));
+      CHECK(cw_net_connect(s[2], "loop:driver"));
+      CHECK(!cw_net_rpc(cars[0], "signal_driver", NULL, 0));
+      CHECK(cw_net_rpc_to(cars[1], 0, "signal_driver", NULL, 0));
+    }
+    if (phase == 3) {
+      CHECK_EQ_INT(hits, 1);
+      CHECK_EQ_INT(hit_sender, 1);
+      CHECK(cw_net_assign_authority(rigs[0], 0));
+      CHECK(cw_net_assign_authority(rigs[0], 1));
+    }
+    if (phase == 4) {
+      uint8_t buf[128];
+      cw__wbuf w = { buf, 0, sizeof buf, false };
+      cw__w_u32(&w, 1); /* old grant, same owner */
+      cw__w_str(&w, "Rig/Car");
+      cw__w_str(&w, "signal_driver");
+      cw__w_u8(&w, 0);
+      CHECK(cw_net_send(s[1], 0, CW_NET_RELIABLE, CW__NM_OWNED_RPC, buf, w.len));
+      w.len = 0;
+      cw__w_u32(&w, 1);
+      cw__w_str(&w, "Rig/Car/Sync");
+      cw__w_u32(&w, 100000);
+      cw__w_u8(&w, 1);
+      cw__w_str(&w, "position");
+      cw_value pos = cw_val_vec2(-9, -9);
+      cw__w_value(&w, &pos, rigs[1]);
+      CHECK(cw_net_send(s[1], 0, CW_NET_RELIABLE, CW__NM_OWNED_SYNC, buf, w.len));
+      w.len = 0;
+      cw__w_str(&w, "Rig");
+      cw__w_u8(&w, 2);
+      cw__w_u32(&w, 42);
+      CHECK(cw_net_send(s[1], 2, CW_NET_RELIABLE, CW__NM_ASSIGN, buf, w.len));
+    }
+    if (phase == 5) {
+      CHECK_EQ_INT(hits, 1);
+      cw_net_session_free(s[1]);
+      s[1] = NULL;
+    }
+    for (int step = 0; step < 600; step++, tick++) {
+      for (int i = 0; i < 3; i++) {
+        if (!s[i] || (i == 2 && phase < 2)) continue;
+        if (cw_net_is_authority(cars[i])) cw_node2d_set_position(cars[i], cw_v2(10 + phase, i));
+        cw_net_poll(s[i], tick * DT);
+      }
+    }
+    for (int i = 0; i < 3; i++) {
+      if (!s[i] || (i == 2 && phase < 2)) continue;
+      int owner = phase == 0 || phase == 5 ? 0 : 1;
+      CHECK_EQ_INT(cw_net_authority(rigs[i]), owner);
+      CHECK_EQ_INT(cw_net_authority(cars[i]), owner);
+      CHECK(cw_node2d_position(cars[i]).x == 10 + phase && cw_node2d_position(cars[i]).y == owner);
+    }
+  }
+  for (int i = 0; i < 3; i++) {
+    cw_net_session_free(s[i]);
+    cw_tree_free(trees[i]);
+  }
   cw_net_loopback_free(hub);
 }
 
@@ -993,7 +1095,6 @@ static void test_rollback_rejoin(void) {
 }
 
 #if !CW_CART
-#include "net/net_internal.h"
 /* Enabled only by tests/websocket.mjs, which owns an ephemeral loopback relay. */
 static bool next_ws(cw_net_transport *t, cw_net_event *event) {
   double end = cw__net_wall_ms() + 3000;
@@ -1340,7 +1441,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication },
+CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

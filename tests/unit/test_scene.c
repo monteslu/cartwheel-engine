@@ -61,6 +61,9 @@ static void test_lifecycle_and_paths(void) {
   CHECK(strcmp(path, "/root/A/B/C") == 0);
   cw_node_path(c, a, path, sizeof path);
   CHECK(strcmp(path, "B/C") == 0);
+  CHECK_EQ_INT(cw_node_path(c, (cw_node){ 0 }, NULL, 0), 11);
+  CHECK_EQ_INT(cw_node_path(c, (cw_node){ 0 }, path, 4), 11);
+  CHECK(strcmp(path, "/ro") == 0);
   /* unique sibling names */
   cw_node b2 = cw_node_new("Probe", "B");
   cw_node_add_child(a, b2);

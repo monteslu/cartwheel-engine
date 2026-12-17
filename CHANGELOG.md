@@ -4,10 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.160.0 (2026-12-16)
 
 ### Added
 
+- The host can hand a static scene node to a player with `cw_net_assign_authority`. Late joiners receive the owner, disconnects return control to the host and stale updates from earlier assignments are ignored.
+- Orbital Dispatch shows two peers exchanging RPCs, synchronizing a courier and spawning deliveries. The GPU-free `tests/playtests/dispatch.json` replay checks two trips over a lossy link.
 - Chromium captures with `tools/run-cart.mjs --until-tick N --frames LIMIT` stop at the exact gameplay tick even when the number of loading frames varies. Missing or skipped ticks fail the run.
 - `tools/bench-startup.mjs` compares scripted and neutral Chromium runs on GL and WebGPU. Measure cart download size, loading time, first frame and first gameplay response. Set byte and time limits for a regression check. Use `--profile-calls` to rank synchronous browser graphics calls by frame and inspect the shader uniforms behind slow GL queries.
 

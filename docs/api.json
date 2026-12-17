@@ -7728,6 +7728,12 @@
      "inline": false
     },
     {
+     "name": "cw_net_assign_authority",
+     "signature": "bool cw_net_assign_authority(cw_node n, int player)",
+     "doc": "Slot 0 reliably assigns a static scene node below the session root to\nitself or a connected player. Keep the path stable and identical on all\npeers. Late joiners receive the current owner. The host takes control\nback on disconnect. For NetSpawner children use cw_net_transfer_authority.\nReturns false for an invalid request without changing ownership.",
+     "inline": false
+    },
+    {
      "name": "cw_net_transfer_authority",
      "signature": "bool cw_net_transfer_authority(cw_node spawner, cw_node child, int player)",
      "doc": "Reliably assign an already announced NetSpawner child to a connected\nplayer (or the local slot). Only the spawner authority may do this.\nReturns false without changing the owner if the transfer cannot be sent.\nPoll the session after spawning before transferring.",

@@ -296,6 +296,13 @@ void cw_net_set_authority(cw_node n, int player);
 int cw_net_authority(cw_node n); /* nearest set authority up the parents; 0 when none or no session */
 bool cw_net_is_authority(cw_node n); /* authority == the local player */
 
+/* Slot 0 reliably assigns a static scene node below the session root to
+ * itself or a connected player. Keep the path stable and identical on all
+ * peers. Late joiners receive the current owner. The host takes control
+ * back on disconnect. For NetSpawner children use cw_net_transfer_authority.
+ * Returns false for an invalid request without changing ownership. */
+bool cw_net_assign_authority(cw_node n, int player);
+
 /* Reliably assign an already announced NetSpawner child to a connected
  * player (or the local slot). Only the spawner authority may do this.
  * Returns false without changing the owner if the transfer cannot be sent.

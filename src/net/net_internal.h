@@ -16,6 +16,9 @@ enum {
   CW__NM_RB_INPUT = 7,
   CW__NM_RB_HASH = 8,
   CW__NM_TRANSFER = 9,
+  CW__NM_ASSIGN = 10,
+  CW__NM_OWNED_RPC = 11,
+  CW__NM_OWNED_SYNC = 12,
 };
 
 /* ── little-endian byte writer / reader ─────────────────────────────── */
@@ -79,6 +82,7 @@ bool cw__net_rollback_available(cw_net_session *s);
 cw_node cw__net_root(cw_net_session *s);
 cw_tree *cw__net_tree(cw_net_session *s);
 void cw__net_replicate_poll(cw_net_session *s);      /* synchronizers + spawners */
+void cw__net_replicate_peer_left(cw_net_session *s, int player);
 void cw__net_replicate_peer_joined(cw_net_session *s, int player);
 void cw__net_replicate_init(cw_net_session *s);      /* message handlers */
 void cw__net_replicate_free(cw_net_session *s);

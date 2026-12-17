@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "app": "net_dispatch",
+  "frames": 600,
+  "input": "../net-dispatch.json",
+  "fields": ["dispatch.connected", "dispatch.requests", "dispatch.grants", "dispatch.arrivals", "dispatch.ready", "dispatch.dropped", "dispatch.retries", "host.owner", "pilot.owner", "host.cargo", "pilot.cargo", "host.x", "pilot.x"],
+  "assertions": [
+    {"frame":35,"field":"dispatch.ready","equals":1},
+    {"frame":110,"field":"host.owner","equals":1},
+    {"frame":110,"field":"pilot.owner","equals":1},
+    {"frame":360,"field":"host.cargo","equals":1},
+    {"frame":360,"field":"pilot.cargo","equals":1},
+    {"frame":360,"field":"dispatch.grants","equals":2},
+    {"frame":600,"field":"dispatch.arrivals","equals":2},
+    {"frame":600,"field":"host.cargo","equals":2},
+    {"frame":600,"field":"pilot.cargo","equals":2},
+    {"frame":600,"field":"host.owner","equals":0},
+    {"frame":600,"field":"pilot.owner","equals":0},
+    {"frame":600,"field":"dispatch.ready","equals":1}
+  ]
+}

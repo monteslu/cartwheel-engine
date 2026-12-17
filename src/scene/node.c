@@ -616,16 +616,16 @@ int cw_node_path(cw_node n, cw_node from, char *buf, int cap) {
     cur = cw_node_parent(cur);
   }
   int len = 0;
-  buf[0] = 0;
+  if (cap > 0) buf[0] = 0;
   bool absolute = CW_HANDLE_IS_NULL(from);
   if (absolute) {
-    len += snprintf(buf + len, (size_t)(cap > len ? cap - len : 0), "/root");
+    len += snprintf(len < cap ? buf + len : NULL, (size_t)(cap > len ? cap - len : 0), "/root");
     depth--; /* the last collected node is the root itself */
   } else if (cur.id != from.id) {
     return -1; /* n is not under from */
   }
   for (int i = depth - 1; i >= 0; i--)
-    len += snprintf(buf + len, (size_t)(cap > len ? cap - len : 0), "%s%s", (len || absolute) ? "/" : "", cw_node_name(chain[i]));
+    len += snprintf(len < cap ? buf + len : NULL, (size_t)(cap > len ? cap - len : 0), "%s%s", (len || absolute) ? "/" : "", cw_node_name(chain[i]));
   return len;
 }
 

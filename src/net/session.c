@@ -322,6 +322,7 @@ static void peer_disconnect(cw_net_session *s, int slot, const char *why) {
   cw_info("net: player %d left (%s)", slot, why);
   if (p->link >= 0 && p->link < MAX_LINKS) s->links[p->link].slot = -1;
   peer_reset(p);
+  cw__net_replicate_peer_left(s, slot);
   peer_event(s, slot, false);
 }
 

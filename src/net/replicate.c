@@ -5,6 +5,8 @@
  * SPAWN   [path of the spawner][u8 entry][name][i8 authority][u8 count][(name, value)...]
  * DESPAWN [path of the spawner][name]
  * TRANSFER [path of the spawner][name][u8 authority]
+ * ASSIGN [path][u8 authority][u32 generation]
+ * OWNED_RPC, OWNED_SYNC prefix RPC or SYNC with a u32 generation.
  * Paths are relative to the session root. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,8 +45,8 @@ static bool rel_path(cw_net_session *s, cw_node n, char *buf, int cap) {
   if (!cw_node_valid(root) || !cw_node_valid(n)) return false;
   for (cw_node c = n; cw_node_valid(c); c = cw_node_parent(c))
     if (c.id == root.id) {
-      cw_node_path(n, root, buf, cap);
-      return true;
+      int len = cw_node_path(n, root, buf, cap);
+      return len >= 0 && len < cap;
     }
   return false;
 }
@@ -53,6 +55,101 @@ static cw_node by_path(cw_net_session *s, const char *path) {
   if (!cw_node_valid(root) || !path) return (cw_node){ 0 };
   return path[0] ? cw_node_get(root, path) : root;
 }
+
+/* Static scene assignments belong to slot zero. An ownership change is
+ * reliable, but a former owner's last unreliable update can arrive after
+ * control has moved away and back again. Tag the owner's traffic with the
+ * assignment generation, including nodes inheriting that assignment. */
+typedef struct grants {
+  cw_map epochs; /* local uid -> host-issued generation */
+  uint32_t next;
+} grants;
+
+static uint32_t generation(cw_net_session *s, cw_node n) {
+  grants *g = cw__net_replicate_state(s);
+  if (!g) return 0;
+  for (cw_node c = n; cw_node_valid(c); c = cw_node_parent(c)) {
+    uint64_t uid = cw_node_uid(c), epoch;
+    bool found;
+    if (cw_map_get(&g->epochs, uid, &epoch)) return (uint32_t)epoch;
+    cw__net_authority_get(s, uid, &found);
+    if (found) break;
+  }
+  return 0;
+}
+
+static void assign(cw_net_session *s, cw_node n, int owner, uint32_t epoch) {
+  grants *g = cw__net_replicate_state(s);
+  if (!g) {
+    g = cw_calloc(1, sizeof *g, CW_MEM_CORE);
+    cw_map_init(&g->epochs, CW_MEM_CORE);
+    cw__net_set_replicate_state(s, g);
+  }
+  cw_map_set(&g->epochs, cw_node_uid(n), epoch);
+  cw__net_authority_set(s, cw_node_uid(n), owner);
+  if (epoch > g->next) g->next = epoch;
+}
+
+static bool static_target(cw_node n);
+
+static bool send_assignment(cw_net_session *s, cw_node n, int to, int owner, uint32_t epoch) {
+  char path[512];
+  if (!rel_path(s, n, path, sizeof path) || !*path || by_path(s, path).id != n.id) return false;
+  uint8_t buf[CW_NET_MAX_MESSAGE];
+  cw__wbuf w = { buf, 0, sizeof buf, false };
+  cw__w_str(&w, path);
+  cw__w_u8(&w, (uint8_t)owner);
+  cw__w_u32(&w, epoch);
+  return !w.overflow && (!cw_net_peer_count(s) || cw_net_send(s, to, CW_NET_RELIABLE, CW__NM_ASSIGN, buf, w.len));
+}
+
+bool cw_net_assign_authority(cw_node n, int player) {
+  if (!cw_node_valid(n) || player < 0 || player >= CW_NET_MAX_PEERS) return false;
+  cw_net_session *s = cw_net_session_of(cw_node_tree(n));
+  if (!s || cw_net_local_player(s) != 0 || (player && !cw_net_peer_connected(s, player)) || !static_target(n)) return false;
+  grants *g = cw__net_replicate_state(s);
+  uint32_t epoch = g ? g->next + 1u : 1;
+  if (!epoch || !send_assignment(s, n, CW_NET_ALL, player, epoch)) return false;
+  assign(s, n, player, epoch);
+  return true;
+}
+
+static void on_assignment(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  (void)user;
+  if (from != 0) return;
+  cw__rbuf r = { data, len, 0, false };
+  const char *path = cw__r_str(&r);
+  int owner = cw__r_u8(&r);
+  uint32_t epoch = cw__r_u32(&r);
+  if (r.bad || r.pos != len || !path || !*path || strlen(path) + 7 != (size_t)len || owner >= CW_NET_MAX_PEERS || !epoch) return;
+  cw_node n = by_path(s, path);
+  char canonical[512];
+  if (!rel_path(s, n, canonical, sizeof canonical) || strcmp(path, canonical) || !static_target(n)) return;
+  grants *g = cw__net_replicate_state(s);
+  uint64_t prev;
+  if (g && cw_map_get(&g->epochs, cw_node_uid(n), &prev) && epoch <= prev) return;
+  assign(s, n, owner, epoch);
+}
+
+/* A late join receives the current assignment for every live node. A
+ * departing driver's nodes return to the host before slot reuse. */
+static void update_grants(cw_net_session *s, int slot, bool joined) {
+  grants *g = cw__net_replicate_state(s);
+  if (!g || cw_net_local_player(s) != 0) return;
+  for (int i = 0; i < g->epochs.count; i++) {
+    if (!cw_map_live(&g->epochs, i)) continue;
+    cw_node n = cw_node_by_uid(cw__net_tree(s), g->epochs.keys[i]);
+    if (!cw_node_valid(n)) continue;
+    int owner = cw_net_authority(n);
+    if (joined) send_assignment(s, n, slot, owner, (uint32_t)g->epochs.vals[i]);
+    else if (owner == slot && g->next != UINT32_MAX) {
+      uint32_t epoch = g->next + 1u;
+      if (send_assignment(s, n, CW_NET_ALL, 0, epoch)) assign(s, n, 0, epoch);
+    }
+  }
+}
+
+void cw__net_replicate_peer_left(cw_net_session *s, int player) { update_grants(s, player, false); }
 
 /* ── RPC ───────────────────────────────────────────────────────────── */
 
@@ -110,6 +207,8 @@ static bool rpc_send(cw_node n, int player, const char *method, const cw_value *
   }
   uint8_t buf[CW_NET_MAX_MESSAGE];
   cw__wbuf w = { buf, 0, sizeof buf, false };
+  uint32_t epoch = cfg.mode == CW_RPC_AUTHORITY ? generation(s, n) : 0;
+  if (epoch) cw__w_u32(&w, epoch);
   cw__w_str(&w, path);
   cw__w_str(&w, method);
   cw__w_u8(&w, (uint8_t)argc);
@@ -118,7 +217,7 @@ static bool rpc_send(cw_node n, int player, const char *method, const cw_value *
     cw_error("cw_net_rpc: %s.%s arguments exceed one message (%d bytes)", cw_node_get_type(n)->name, method, CW_NET_MAX_MESSAGE);
     return false;
   }
-  bool sent = cw_net_send(s, player, cfg.ch, CW__NM_RPC, buf, w.len);
+  bool sent = cw_net_send(s, player, cfg.ch, epoch ? CW__NM_OWNED_RPC : CW__NM_RPC, buf, w.len);
   if (!sent && player != CW_NET_ALL) {
     cw_warn("cw_net_rpc_to: player %d is not connected (%s.%s not sent)", player, cw_node_get_type(n)->name, method);
     return false;
@@ -137,8 +236,9 @@ bool cw_net_rpc_to(cw_node n, int player, const char *method, const cw_value *ar
 }
 
 static void on_rpc(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
-  (void)user;
   cw__rbuf r = { data, len, 0, false };
+  uint32_t epoch = user ? cw__r_u32(&r) : 0;
+  if (user && !epoch) return;
   const char *path = cw__r_str(&r), *method = cw__r_str(&r);
   int argc = cw__r_u8(&r);
   cw_value args[16];
@@ -152,6 +252,7 @@ static void on_rpc(cw_net_session *s, int from, const uint8_t *data, int len, vo
     cw_warn("net: player %d called %s on '%s', which is not an RPC: refused", from, method, path);
     return;
   }
+  if (epoch != (cfg.mode == CW_RPC_AUTHORITY ? generation(s, n) : 0)) return;
   if (cfg.mode == CW_RPC_AUTHORITY && cw_net_authority(n) != from) {
     cw_warn("net: player %d called authority-only %s on '%s' (authority %d): refused", from, method, path, cw_net_authority(n));
     return;
@@ -169,7 +270,7 @@ typedef struct netsync {
   float interval;
   bool reliable;
   double last_sent;
-  uint32_t seq_out, seq_in[CW_NET_MAX_PEERS];
+  uint32_t seq_out, seq_in[CW_NET_MAX_PEERS], epoch_in;
   bool any_in[CW_NET_MAX_PEERS];
 } netsync;
 static const cw_prop netsync_props[] = {
@@ -294,6 +395,8 @@ static void sync_poll(cw_net_session *s, cw_tree *t) {
     if (!rel_path(s, nodes[i], path, sizeof path)) continue;
     uint8_t buf[CW_NET_MAX_MESSAGE];
     cw__wbuf w = { buf, 0, sizeof buf, false };
+    uint32_t epoch = generation(s, root);
+    if (epoch) cw__w_u32(&w, epoch);
     cw__w_str(&w, path);
     cw__w_u32(&w, ++d->seq_out);
     write_props(&w, s, root, d->properties);
@@ -301,19 +404,25 @@ static void sync_poll(cw_net_session *s, cw_tree *t) {
       cw_error("NetSynchronizer '%s': its properties exceed one message", path);
       continue;
     }
-    cw_net_send(s, CW_NET_ALL, d->reliable ? CW_NET_RELIABLE : CW_NET_UNRELIABLE, CW__NM_SYNC, buf, w.len);
+    cw_net_send(s, CW_NET_ALL, d->reliable ? CW_NET_RELIABLE : CW_NET_UNRELIABLE, epoch ? CW__NM_OWNED_SYNC : CW__NM_SYNC, buf, w.len);
     d->last_sent = cw_net_now(s);
   }
 }
 static void on_sync(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
-  (void)user;
   cw__rbuf r = { data, len, 0, false };
+  uint32_t epoch = user ? cw__r_u32(&r) : 0;
+  if (user && !epoch) return;
   cw_node n = by_path(s, cw__r_str(&r));
   uint32_t seq = cw__r_u32(&r);
   if (r.bad || !cw_node_valid(n) || !cw_node_is(n, "NetSynchronizer")) return;
   netsync *d = cw_node_data_t(n, &netsync_type);
   cw_node root = cw_node_get(n, d->root_path);
   if (!cw_node_valid(root) || cw_net_authority(root) != from) return; /* only the authority writes */
+  if (epoch != generation(s, root)) return;
+  if (epoch != d->epoch_in) {
+    memset(d->any_in, 0, sizeof d->any_in);
+    d->epoch_in = epoch;
+  }
   if (d->any_in[from] && (int32_t)(seq - d->seq_in[from]) <= 0) return;       /* older than what we applied */
   d->any_in[from] = true;
   d->seq_in[from] = seq;
@@ -332,6 +441,24 @@ static int spawn_entry(const netspawn *d, cw_node child) {
   }
   return -1;
 }
+/* Static grants must not change who controls a spawner, or compete with
+ * its spawn and transfer messages for the same dynamic subtree. */
+static bool static_target(cw_node n) {
+  cw_node *nodes;
+  int count = cw_tree_group(cw_node_tree(n), "cw.net.spawn", &nodes);
+  for (int i = 0; i < count; i++) {
+    netspawn *d = cw_node_data_t(nodes[i], &netspawn_type);
+    if (!d) continue;
+    for (cw_node c = nodes[i]; cw_node_valid(c); c = cw_node_parent(c))
+      if (c.id == n.id) return false;
+    cw_node parent = cw_node_get(nodes[i], d->spawn_path);
+    if (!cw_node_valid(parent)) continue;
+    for (cw_node c = n; cw_node_valid(c); c = cw_node_parent(c))
+      if (cw_node_parent(c).id == parent.id && spawn_entry(d, c) >= 0) return false;
+  }
+  return true;
+}
+
 static bool send_spawn(cw_net_session *s, int player, cw_node spawner, const netspawn *d, cw_node child, int entry) {
   char path[512];
   if (entry < 0 || entry > 255 || !rel_path(s, spawner, path, sizeof path)) return false;
@@ -475,13 +602,22 @@ static void on_transfer(cw_net_session *s, int from, const uint8_t *data, int le
 }
 
 void cw__net_replicate_init(cw_net_session *s) {
+  cw_net_on_message(s, CW__NM_ASSIGN, on_assignment, NULL);
+  cw_net_on_message(s, CW__NM_OWNED_RPC, on_rpc, s);
+  cw_net_on_message(s, CW__NM_OWNED_SYNC, on_sync, s);
   cw_net_on_message(s, CW__NM_RPC, on_rpc, NULL);
   cw_net_on_message(s, CW__NM_SYNC, on_sync, NULL);
   cw_net_on_message(s, CW__NM_SPAWN, on_spawn, NULL);
   cw_net_on_message(s, CW__NM_DESPAWN, on_despawn, NULL);
   cw_net_on_message(s, CW__NM_TRANSFER, on_transfer, NULL);
 }
-void cw__net_replicate_free(cw_net_session *s) { (void)s; }
+void cw__net_replicate_free(cw_net_session *s) {
+  grants *g = cw__net_replicate_state(s);
+  if (g) {
+    cw_map_free(&g->epochs);
+    cw_free(g);
+  }
+}
 void cw__net_replicate_poll(cw_net_session *s) {
   cw_tree *t = cw__net_tree(s);
   if (!t || !cw_node_valid(cw__net_root(s))) return;
@@ -489,6 +625,7 @@ void cw__net_replicate_poll(cw_net_session *s) {
   sync_poll(s, t);
 }
 void cw__net_replicate_peer_joined(cw_net_session *s, int player) {
+  update_grants(s, player, true);
   cw_tree *t = cw__net_tree(s);
   if (!t || !cw_node_valid(cw__net_root(s))) return;
   cw_node *nodes;

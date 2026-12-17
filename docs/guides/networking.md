@@ -136,7 +136,57 @@ Updates may pause while the transfer travels between peers. Each synchronizer
 orders incoming updates separately by sender. Use matching engine versions
 on all peers. Ownership of the spawner itself stays fixed.
 
-No sample uses it yet; [tests/unit/test_net.c](repo:tests/unit/test_net.c) builds a host and a client over a lossy loopback, spawns scenes with a synchronizer inside, hands one of them to the client, calls an any-peer RPC, checks that an authority-only one is refused, and despawns a node everywhere.
+### Hand off a static node
+
+For a vehicle already in the same scene on every peer, slot 0 can grant
+control with [cw_net_assign_authority](api:cw_net_assign_authority).
+Unlike the local setter, this call announces the change to all connected
+peers and sends the current assignment to late joiners.
+
+```c
+// The host receives a request from a connected driver.
+bool granted = cw_net_assign_authority(vehicle, driver_slot);
+// Each peer runs this check before simulating the vehicle.
+if (cw_net_is_authority(vehicle)) drive(vehicle);
+```
+
+Use a stable path below the session root. Keep the root, spawners and
+their ancestors fixed. For a spawned child use the spawner transfer API
+above. Descendants inherit a grant until they have their own explicit
+owner. Avoid mixing the local setter and network assignments on one node.
+The host reclaims the node when its session detects the driver's departure.
+
+Ownership changes travel reliably. The host updates immediately and other
+peers switch when the message arrives. A synchronizer update or authority-only
+RPC reaching a third peer ahead of the grant can be discarded. Coordinate
+one-shot actions through the host, which already knows the assignment.
+After a handoff the receiver checks the assignment generation as well as
+the sender, so an old packet cannot regain validity if the same player
+gets control again. The generation costs four bytes inside the message
+limit. Use matching builds and a distinct game protocol identifier when
+introducing this feature.
+
+### Orbital Dispatch
+
+[Orbital Dispatch](repo:samples/net_dispatch/main.c) runs a station and
+pilot in one process. Send a launch request, observe the two copies of
+the courier as its position replicates and watch a parcel appear through
+`NetSpawner` when the pilot reports arrival. Both sessions use a simulated
+lossy link. No relay or graphics device is needed for the recorded test.
+
+```sh
+ninja -C build/native net_dispatch
+./cw test tests/playtests/dispatch.json --out out/dispatch
+./cw inspect out/dispatch 360
+./cw verify out/dispatch
+```
+
+At frame 360 the pilot owns the second flight and both cargo counts are
+one. At frame 600 the station owns the courier and each peer has two
+parcels. Inspect `host.x` and `pilot.x` for the effect of latency. The
+`dispatch.dropped` and `dispatch.retries` counters distinguish packet
+loss from reliable retransmission. See the
+[sample instructions](repo:samples/net_dispatch/README.md) for controls.
 
 ## Tree snapshots
 
@@ -667,5 +717,4 @@ tests in `node tests/websocket.mjs` cover cell changes and disconnects.
 - **Native WebSocket scope** is IPv4 and plain `ws://` for trusted test networks. Native `wss://` URLs are rejected. The sample relay does not authenticate players.
 - **No fragmentation**: one message is at most 1100 bytes. Large state (a level, a join-in-progress snapshot) is split by the game.
 - **IPv4 only** on the UDP transport; no NAT traversal, encryption or authentication. Use a relay to reach peers behind NAT.
-- **Authority outside a spawner** stays local. Games must coordinate changes to static scene nodes across peers.
-- **No sample for RPC and replication** beyond the unit suite.
+- **Static ownership** assumes a stable host in slot 0 and the same scene paths on every peer. Host migration is up to the game.

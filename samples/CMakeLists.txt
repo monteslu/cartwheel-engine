@@ -437,6 +437,8 @@ cw_add_app(showcase SOURCES showcase/main.c showcase/world.c ASSETS ${CW_SHOWCAS
 cw_add_app(showcase_perf SOURCES showcase/main.c showcase/world.c ASSETS ${CW_SHOWCASE_ASSETS})
 target_compile_definitions(showcase_perf PRIVATE SC_PERF=1)
 # networking: a two-player arena on rollback netcode (cartwheel/net.h).
+# net_dispatch shows scene authority, RPCs, spawns and property updates over loopback.
+cw_add_app(net_dispatch SOURCES net_dispatch/main.c ASSETS ${R2D_ASSETS})
 # net_arena runs both peers in one process over the simulated network (every
 # host); net_arena_peer joins a tools/cwrelay.mjs room over WebSocket
 # on native and cart (its manifest grants localhost: a test build, never shipped).
