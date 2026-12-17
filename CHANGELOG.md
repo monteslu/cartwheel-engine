@@ -8,6 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- Add `flows` to a playtest limit to check every balance change against earning and spending counters. Search, replay and seed comparisons report the first incorrect payout and its contributing counters.
+
 - `agent-score.mjs --paired --suite --verify-evidence` checks each trial's build, grader output and usage record before scoring a comparison. All four graders identify the task in their reports.
 
 ### Fixed

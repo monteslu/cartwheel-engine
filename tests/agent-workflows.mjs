@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
 
 // Alternating order must not invert the timing ratio. There is no
@@ -57,6 +58,35 @@ if (process.platform === 'linux') {
     for (const key of ['attempts','success','failure']) assert.deepEqual(fast[key], original[key]);
     assert(fast.reusedFrames > 0);
   }
+}
+// A wallet can gain and spend in the same tick. An extra payout still
+// violates conservation even when it falls below the ordinary gain cap.
+const wallet=[{field:'gold',maxGain:100,flows:{quests:10,spent:-1}}];
+assert.deepEqual(limitFields(wallet),['gold','quests','spent']);
+const initial={gold:70,quests:4,spent:3};
+const transfer={frame:2,state:{gold:73,quests:5,spent:10}};
+assert.equal(limitViolation(wallet,{frame:1,state:initial}),undefined);
+assert.equal(limitViolation(wallet,transfer,initial),undefined);
+const duplicate=limitViolation(wallet,{frame:2,state:{...transfer.state,gold:83}},initial);
+assert.equal(duplicate.limit,73);
+assert.deepEqual(duplicate.changes.map(c=>c.amount),[10,-7]);
+assert.throws(()=>limitViolation(wallet,{frame:1,state:{gold:0}}),/quests/);
+assert.throws(()=>limitViolation(wallet,{frame:2,state:{...initial,quests:Number.MAX_SAFE_INTEGER}},initial),/safe integer/);
+for (const flows of [{},{gold:1},{x:0},{x:1.2},null,[]]) assert.throws(()=>limitFields([{field:'gold',flows}]));
+const scored=JSON.parse(run(0,'tools/cw.mjs','run','tests/playtests/score.json','--out',out+'/score').stdout);
+assert.deepEqual(scored.last.state,{score:350,coins:20,gems:3});
+// Deliberately price coins at five points. Find the first overpayment
+// through fresh search, checkpoint search and the reduced replay.
+const payment={seed:3,goal:{field:'coins',atLeast:1},rewards:{},depth:2,
+  actions:[{buttons:['start'],frames:20,hold:6},{axes:{ly:-1},frames:60}],
+  limits:[{field:'score',flows:{coins:5,gems:50}}]};
+const overpaid=search('overpaid',payment,1);
+assert.equal(overpaid.failure.frame,83);
+assert.deepEqual(overpaid.failure.violation,{field:'score',reason:'balance',before:0,actual:10,limit:5,
+  changes:[{field:'coins',before:0,actual:1,rate:5,amount:5}]});
+if (process.platform==='linux') {
+  const fast=search('overpaid-fast',payment,1,'--timeline');
+  assert.deepEqual(fast.failure,overpaid.failure);
 }
 const sweep = { sweep:true,coverage:{'player.jumps':1},limits:[{field:'player.jumps',maxGain:0}] };
 const coverage = search('coverage', sweep, 1);
@@ -138,7 +168,7 @@ if (process.platform==='linux') {
   for(const key of ['attempts','failure','success']) assert.deepEqual(fast[key],stalled[key]);
 }
 // The generated plan keeps the original safety rules and is independently runnable.
-for (const [name,expected] of [['coverage','maxGain'],['forbidden','below'],['progress','progress']]) {
+for (const [name,expected] of [['overpaid','balance'],['coverage','maxGain'],['forbidden','below'],['progress','progress']]) {
   const recording=out+'/'+name+'/failure';
   const replay=JSON.parse(run(1,'tools/cw.mjs','run',recording+'/plan.json').stdout);
   assert.equal(replay.code,'ASSERTION_FAILED');

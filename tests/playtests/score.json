@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "app": "platformer3d",
+  "frames": 1800,
+  "seed": 3,
+  "input": "../platformer3d-input.json",
+  "fields": ["score"],
+  "assertions": [{"frame": 1800, "field": "score", "equals": 350}],
+  "limits": [{"field": "score", "min": 0, "flows": {"coins": 10, "gems": 50}}]
+}

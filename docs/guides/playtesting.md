@@ -419,6 +419,37 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `exe` relative to the working directory. For standalone projects, use
 `project` relative to the search file.
 
+## Check a game economy
+
+Run `./cw test tests/playtests/score.json` to check 1,800 ticks of the 3D
+platformer. Every coin must add 10 points and every gem must add 50.
+The replay finishes with 20 coins, 3 gems and 350 points. A duplicate
+award fails on the first bad frame, even if the score later recovers.
+
+Use `flows` on a limit to check where a balance change came from.
+For example, a game awards 10 gold per quest and records cumulative gold
+spent in the shop.
+
+```json
+{
+  "limits": [
+    {"field": "gold", "min": 0, "flows": {"quests.completed": 10, "shop.spent": -1}}
+  ]
+}
+```
+
+The first frame establishes the balance and counter values. After that,
+each change in a counter contributes its change times its signed rate.
+If one quest finishes and the player spends seven gold on the same frame,
+the balance must rise by three. Record all sources and sinks, including
+refunds or resets. Use safe integers for balances, counters, nonzero rates
+and their arithmetic. For fractional prices, count the smallest currency unit.
+
+The planner adds the counter fields to the trace automatically.
+A `balance` failure reports the previous balance, expected and observed
+totals and each changed counter's contribution. The same limits work in
+search plans, saved replays and the variant plans used by `cw balance`.
+
 ## Retest a search result
 
 The following example deliberately forbids any increase in the jump
