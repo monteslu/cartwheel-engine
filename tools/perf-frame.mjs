@@ -4,7 +4,7 @@
 //
 //   node tools/perf-frame.mjs [--apps platformer3d_auto,action2d_auto] [--hosts native,chromium]
 //        [--gpus gl,webgpu] [--window 600] [--end N] [--runs 1]
-//        [--gpu-timers] [--profile] [--count] [--trace] [--build build] [--json out/perf-frame/report.json]
+//        [--visual-dir NEW_DIR] [--gpu-timers] [--profile] [--count] [--trace] [--build build] [--json out/perf-frame/report.json]
 //
 // Every run plays the game's own autopilot (<game>_auto) on the fixed 1/60 s
 // clock, one simulation tick per rendered frame, and measures the last
@@ -48,6 +48,7 @@
 //
 // Holds the GPU suite lock and runs inside the GPU sandbox like every GPU
 // test; Chromium runs on the machine's test GPU (tools/lib/chromium.mjs).
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, cpSync, statSync } from 'node:fs';
@@ -97,6 +98,14 @@ const gates = (() => {
 })();
 const endOf = (app) => +opt('end', 0) || Math.max(gates[app] || 0, WINDOW + 120);
 
+const visualDir=opt('visual-dir');
+if (flag('visual-dir')) {
+  const names=BUILDS.map(b=>b.split('/').pop());
+  if (!visualDir || HOSTS.join()!=='native' || new Set(names).size!==BUILDS.length ||
+      BUILDS.length<2 || RUNS<3 || APPS.some(app=>!Number.isSafeInteger(endOf(app)) || endOf(app)<3))
+    throw Error('--visual-dir NEW_DIR requires --hosts native, distinct build names, at least three runs and three frames');
+  mkdirSync(visualDir);
+}
 await takeSuiteLock('perf-frame');
 
 const log = (...a) => console.error(...a);
@@ -115,10 +124,15 @@ function nativeExe(app, BUILD) {
   throw new Error(`no native build of ${app} (scripts/build.sh)`);
 }
 
-function runNative(app, gpu, BUILD) {
-  const exe = nativeExe(app, BUILD), end = endOf(app);
+function runNative(app, gpu, BUILD, capture) {
+  const exe = nativeExe(app, BUILD), end = capture?.frame ?? endOf(app);
   const env = { ...process.env, CW_FRAMES: String(end), SDL_AUDIODRIVER: 'dummy',
     CW_DEBUG_CMDS: `perf ${WINDOW};pipeline`, CW_WGPU_VALIDATION: '0' };
+  if (capture) {
+    env.CW_SCREENSHOT=resolve(capture.shot);
+    env.CW_DEBUG_DUMP=resolve(capture.shot+'.json');
+    delete env.CW_DEBUG_CMDS;
+  }
   if (flag('gpu-timers')) env.CW_GPU_TIMERS = '1';
   const pin = gpu === 'webgpu' ? wgpuPin() : null, gl = pin ? null : glPin();
   if (pin) Object.assign(env, pin.env, { CW_GPU: 'webgpu' });
@@ -131,6 +145,13 @@ function runNative(app, gpu, BUILD) {
   if (r.status !== 0) throw new Error(`native ${app} ${gpu} exited ${r.status}: ${(r.stderr || '').slice(-2000)}`);
   if (pin) pin.check('native', (/WebGPU adapter: (.*)/.exec(r.stderr) || [])[1]);
   else if (gl) gl.check('native', r.stderr);
+  if (capture) {
+    const state=JSON.parse(readFileSync(env.CW_DEBUG_DUMP));
+    if (state['cw.frame']!==end || state['cw.gpu.api']!==(gpu==='gl'?1:2) ||
+        state['cw.gpu.errors']!==0 || state['render.skipped'] || state['cw.simulation']!==0)
+      throw Error('Invalid graphics state at '+capture.shot);
+    return createHash('sha256').update(readFileSync(capture.shot)).digest('hex');
+  }
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('{'));
   const perf = JSON.parse(lines.find((l) => l.includes('"frames"')));
   const pipe = lines.find((l) => l.includes('"passes"'));
@@ -492,6 +513,27 @@ console.log(cols.join('\t'));
 for (const r of rows) console.log(cols.map((c) => r[c] ?? '-').join('\t'));
 const load = readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' ');
 const jsonOut = opt('json', join(OUT, 'report.json'));
-writeFileSync(jsonOut, JSON.stringify({ when: new Date().toISOString(), load, window: WINDOW, rows, results }, null, 1));
+// Keep all capture and readback work outside the interleaved timing runs.
+let visual;
+if (visualDir && !results.some(r=>r.error)) {
+  const cases=[];
+  visual=[];
+  for (const app of APPS) for (const gpu of GPUS) {
+    const entry={app:app.replace(/_auto$/, ''),host:'native',gpu,frames:[]};
+    cases.push(entry);
+    for (const frame of [endOf(app)-1,endOf(app)]) {
+      const shots=Object.create(null);
+      for (const buildDir of BUILDS) {
+        const build=buildDir.split('/').pop(), name='shot-'+visual.length+'.png';
+        const sha256=runNative(app,gpu,buildDir,{frame,shot:join(visualDir,name)});
+        shots[build]=name;
+        visual.push({app:entry.app,host:'native',gpu,build,frame,sha256});
+      }
+      entry.frames.push({frame,shots});
+    }
+  }
+  writeFileSync(join(visualDir,'visual.json'),JSON.stringify({version:1,cases},null,2)+'\n');
+}
+writeFileSync(jsonOut, JSON.stringify({ when: new Date().toISOString(), load, window: WINDOW, rows, results, visual }, null, 1));
 log(`load ${load}; full results: ${jsonOut}`);
 process.exit(results.some((r) => r.error) ? 1 : 0);

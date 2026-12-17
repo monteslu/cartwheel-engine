@@ -1,5 +1,10 @@
 // Compare the clean, interleaved runs produced by tools/perf-frame.mjs.
 // Never pool different scenes, hosts or backends into one score.
+import { dirname, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { decodeImage } from './png.mjs';
+import { auditPlan } from './visual.mjs';
 import { check, read } from './playtest.mjs';
 
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
@@ -8,7 +13,71 @@ function median(values) {
   return (v[Math.floor((v.length-1)/2)]+v[Math.floor(v.length/2)])/2;
 }
 const round=x=>Math.round(x*10000)/10000;
-export function optimize(file,against,limitsFile) {
+const caseKey=({app,host,gpu})=>JSON.stringify([app,host,gpu]);
+const object=v=>v && typeof v==='object' && !Array.isArray(v);
+function prepareVisual(file,groups,builds,against,recorded) {
+  const plan=read(file), base=dirname(file), cases=new Map(), hashes=new Map();
+  check(plan?.version===1 && Array.isArray(plan.cases) && plan.cases.length===groups.size,
+    'Provide visual evidence for each performance case','INCOMPLETE_VISUAL');
+  const id=(key,build,frame)=>JSON.stringify([key,build,frame]);
+  if (recorded!==undefined) {
+    check(Array.isArray(recorded) && recorded.length,'Invalid visual record','INCOMPLETE_VISUAL');
+    for(const shot of recorded) {
+      const key=shot && id(caseKey(shot),shot.build,shot.frame);
+      check(key && !hashes.has(key) && /^[a-f0-9]{64}$/.test(shot.sha256),'Invalid or duplicate screenshot hash','INCOMPLETE_VISUAL');
+      hashes.set(key,shot.sha256);
+    }
+  }
+  let count=0;
+  for(const entry of plan.cases) {
+    const key=object(entry) && caseKey(entry);
+    check(groups.has(key) && !cases.has(key) && Array.isArray(entry.frames) && entry.frames.length,
+      'Unknown, duplicate or empty visual case','INCOMPLETE_VISUAL',{key});
+    const evidence=new Map();
+    for(const pair of entry.frames) {
+      const {frame,shots}=pair??{};
+      check(Number.isSafeInteger(frame) && !evidence.has(frame) && object(shots) &&
+        Object.keys(shots).length===builds.length && builds.every(b=>Object.hasOwn(shots,b) &&
+          typeof shots[b]==='string' && shots[b].length),'Provide a screenshot for every build at each frame',
+        'INCOMPLETE_VISUAL',{key,frame});
+      const paths=new Map();
+      for(const build of builds) {
+        const path=resolve(base,shots[build]), hash=hashes.get(id(key,build,frame));
+        check(!paths.has(path) && (!recorded || hash),'Missing or reused screenshot','INCOMPLETE_VISUAL',{key,build,frame});
+        paths.set(path,{build,frame,path:shots[build],sha256:hash});
+        count++;
+      }
+      evidence.set(frame,paths);
+    }
+    function load(path,frame) {
+      const shot=evidence.get(frame).get(path);
+      let bytes;
+      try { bytes=readFileSync(path); }
+      catch { check(false,'Cannot read screenshot','INCOMPLETE_VISUAL',{key,frame,path}); }
+      const sha256=createHash('sha256').update(bytes).digest('hex');
+      check(!shot.sha256 || shot.sha256===sha256,'Screenshot changed','ARTIFACT_CHANGED',{key,frame,path});
+      shot.sha256=sha256;
+      return decodeImage(bytes,path);
+    }
+    cases.set(key,build=>{
+      const frames=entry.frames.map(({shots,...pair})=>({...pair,actual:shots[build],reference:shots[against]}));
+      let issues=[];
+      try { auditPlan({...entry,version:1,frames},base,load); }
+      catch(error) {
+        if(error.code!=='VISUAL_REGRESSION') throw error;
+        issues=error.details.issues;
+      }
+      const shots=frames.map(f=>evidence.get(f.frame).get(resolve(base,f.actual)));
+      return {shots,issues};
+    });
+  }
+  check(!recorded || count===hashes.size,'Incomplete screenshot coverage','INCOMPLETE_VISUAL');
+  return cases;
+}
+
+export function optimize(file,against,limitsFile,visualFile,gain) {
+  const minGain=gain===undefined?undefined:Number(gain);
+  check(minGain===undefined || (minGain>0 && minGain<=100),'Expected --min-gain above 0 and at most 100','USAGE');
   const report=read(file),limits=limitsFile?read(limitsFile):{};
   check(typeof against==='string' && against.length,'Choose the reference build with --against','USAGE');
   check(Array.isArray(report?.rows) && report.rows.length && Number.isSafeInteger(report.window) && report.window>0,
@@ -20,12 +89,14 @@ export function optimize(file,against,limitsFile) {
   const groups=new Map(), builds=[];
   for (const row of report.rows) {
     check(row && ['app','host','gpu','build'].every(k=>typeof row[k]==='string' && row[k].length),'Invalid measurement labels');
-    const key=JSON.stringify([row.app,row.host,row.gpu]);
+    const key=caseKey(row);
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(row);
     if (!builds.includes(row.build)) builds.push(row.build);
   }
   check(builds.length>=2 && builds.includes(against),'Expected the reference build and at least one alternative');
+  check(report.visual===undefined || visualFile,'This report requires --visual FILE','INCOMPLETE_VISUAL');
+  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual);
   const cases=[];
   for (const rows of groups.values()) {
     const {app,host,gpu}=rows[0],runs=rows.length/builds.length;
@@ -46,14 +117,27 @@ export function optimize(file,against,limitsFile) {
         stats[key]={median:value,pairedDelta:round(median(deltas)),fasterRuns:deltas.filter(v=>v<0).length};
         if (value>limits[key]) violations.push({key,value,limit:limits[key]});
       }
-      return {build:series[0].build,stats,violations};
+      const build=series[0].build;
+      const quality=visual?.get(caseKey(series[0]))(build);
+      if(quality?.issues.length) violations.push({key:'visual',count:quality.issues.length});
+      return {build,stats,violations,visual:quality};
     });
+    // Only guard a switch if keeping the reference is itself feasible.
+    const reference=measurements[builds.indexOf(against)];
+    if(minGain!==undefined && !reference.violations.length) {
+      const meets=(a,b)=>b>0 && a*100<=b*(100-minGain);
+      for(const [i,m] of measurements.entries()) if(m!==reference) {
+        const wins=perBuild[i].filter((r,j)=>meets(r.p95,base[j].p95)).length;
+        if(wins*2<=runs || !meets(m.stats.p95.median,reference.stats.p95.median))
+          m.violations.push({key:'minGain',percent:minGain,wins,required:Math.floor(runs/2)+1});
+      }
+    }
     const eligible=measurements.filter(m=>!m.violations.length);
     eligible.sort((a,b)=>a.stats.p95.median-b.stats.p95.median || a.stats.p99.median-b.stats.p99.median ||
       Number(b.build===against)-Number(a.build===against));
     cases.push({app,host,gpu,runs,measurements,selected:eligible[0]?.build??null});
   }
-  const summary={against,window:report.window,limits,cases};
-  check(cases.every(c=>c.selected),'No eligible build in one or more cases','PERFORMANCE_BUDGET',summary);
+  const summary={against,window:report.window,limits,minGain,cases};
+  check(cases.every(c=>c.selected),'No eligible build in one or more cases',visual?'OPTIMIZATION_FAILED':'PERFORMANCE_BUDGET',summary);
   return summary;
 }

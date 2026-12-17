@@ -8,6 +8,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ### Added
 
+- **Visual checks for build selection.** `perf-frame.mjs --visual-dir` captures native screenshots after timing. `cw optimize --visual` checks their hashes and excludes visual regressions. Use `maxChanged` on a subject region and `--min-gain` to require a repeatable p95 improvement.
 - **Moving texture checks.** `cw visual` can scan changes between captures for repeating effects with `motionTiling`. It reports both ticks, the affected pixel box and the offset between repeats. Mark camera cuts to keep sequences separate.
 - **Race trials.** Check headless and rendered finish orders, compare all eight drivers tick by tick and test a submitted regression check by holding each driver on the grid with `tools/agent-race.mjs`.
 - **Double jump trials.** Compare Cartwheel Engine and Godot movement with individual jump inputs removed, retry while airborne and check the first jump after landing with `tools/agent-jump.mjs`.

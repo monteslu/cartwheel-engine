@@ -237,6 +237,51 @@ assert.equal(optimize(false,rows,{p99:12}).code,'PERFORMANCE_BUDGET');
 assert.equal(optimize(false,rows,{gpu_ms:10}).code,'INCOMPLETE_REPORT');
 assert.equal(optimize(false,rows.slice(1),{}).code,'INCOMPLETE_REPORT');
 assert.equal(optimize(false,rows,{unknown:1}).code,'INVALID_PLAN');
+// Faster candidates must also preserve the reference scene.
+const copy=pattern('copy.png',x=>x>=32?[210,170,120]:[30,50,80]);
+const view={app:'arena',host:'native',gpu:'gl',labels:[city],expectedLabels:['City'],
+  frames:[{frame:2,shots:{base:next,fast:copy}}]};
+const timed={window:180,rows,results:rows.map(()=>({mode:'clean'}))};
+function choose(ok,entry,report=timed,limits={}) {
+  return run(ok,'optimize',save('times.json',report),'--against','base',
+    '--visual',save('views.json',{version:1,cases:[entry]}),'--limits',save('max.json',limits));
+}
+const gain=(series,pct,limits={},ok=true)=>run(ok,'optimize',save('gain.json',{...timed,rows:series}),
+  '--against','base','--min-gain',String(pct),'--limits',save('max.json',limits));
+assert.equal(gain(rows,20).cases[0].selected,'fast');
+assert.equal(gain(rows,26).cases[0].selected,'base');
+assert.equal(gain(rows,50,{p95:10}).cases[0].selected,'fast');
+const unreliable=rows.map((r,i)=>({...r,p95:[10,11,13,1,14,15][i]}));
+assert.equal(gain(unreliable,5).cases[0].selected,'base');
+for(const pct of [0,101,'bogus']) assert.equal(gain(rows,pct,{},false).code,'USAGE');
+const matched=choose(true,view).cases[0];
+assert.equal(matched.selected,'fast');
+const visualHashes=matched.measurements.flatMap(m=>m.visual.shots.map(s=>({...s,app:'arena',host:'native',gpu:'gl'})));
+const recorded={...timed,visual:visualHashes};
+assert.equal(choose(true,view,recorded).cases[0].selected,'fast');
+assert.equal(run(false,'optimize',save('linked.json',recorded),'--against','base').code,'INCOMPLETE_VISUAL');
+const soft={...view,frames:[{frame:2,shots:{base:next,fast:blur}}]};
+assert.equal(choose(false,soft,recorded).code,'ARTIFACT_CHANGED');
+const quality=choose(true,soft).cases[0];
+assert.equal(quality.selected,'base');
+assert(quality.measurements[1].visual.issues.some(i=>i.issue==='soft label'));
+assert.equal(choose(false,soft,timed,{p95:10}).code,'OPTIMIZATION_FAILED');
+const swapped={...view,regions:[{name:'player',box:[0,0,64,32],maxChanged:.01}],
+  frames:[{frame:2,shots:{base:next,fast:old}}]};
+const changed=choose(true,swapped).cases[0];
+assert.equal(changed.selected,'base');
+assert(changed.measurements[1].visual.issues.some(i=>i.issue==='changed pixels' && i.observed===1));
+for(const bad of [{...view,gpu:'webgpu'}, {...view,frames:[]},
+  {...view,frames:[{frame:1,shots:{base:next}}]}, {...view,frames:[{frame:1,shots:{base:next,fast:next}}]}])
+  assert.equal(choose(false,bad).code,'INCOMPLETE_VISUAL');
+assert.equal(choose(false,{...view,regions:[{name:'player',box:[0,0,64,32],maxChanged:2}]}).code,'INVALID_REGION');
+const scenery={app:'arena',host:'native',gpu:'gl',regions:terrain,
+  frames:[{frame:1,shots:{base:noise,fast:diagonal}}]};
+const repeat=choose(true,scenery).cases[0];
+assert.equal(repeat.selected,'base');
+assert(repeat.measurements[1].visual.issues.some(i=>i.issue==='possible tiling'));
+assert.equal(run(false,'visual','views.json','--visual','views.json').code,'USAGE');
+console.log('ok   visual eligibility, screenshot integrity, region changes, text and tiling');
 console.log('ok   paired performance comparisons, missing runs and budget limits');
 
 // Check the first breach, a larger peak with ties, and multiple frames per

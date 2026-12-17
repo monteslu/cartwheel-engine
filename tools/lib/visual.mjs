@@ -113,8 +113,23 @@ function auditLabels(image,labels,expected,frame,issues) {
   return rows;
 }
 
+function changedFraction(a,b,[x,y,w,h]) {
+  let changed=0;
+  for(let row=y;row<y+h;row++) for(let col=x;col<x+w;col++) {
+    const i=4*(row*a.w+col);
+    for(let k=i;k<i+3;k++) if(Math.abs(a.rgba[k]-b.rgba[k])>16) {
+      changed++;
+      break;
+    }
+  }
+  return changed/(w*h);
+}
+
 export function audit(file) {
-  const plan=read(file);
+  return auditPlan(read(file),dirname(file));
+}
+
+export function auditPlan(plan,base,load=readImage) {
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
@@ -125,7 +140,7 @@ export function audit(file) {
     const frame=pair?.frame;
     check(Number.isSafeInteger(frame) && frame>=0 && (!prev || prev.frame<frame) &&
       typeof pair.actual==='string' && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
-    const [a,b]=[pair.actual,pair.reference].map(f=>f===undefined?null:readImage(resolve(dirname(file),f)));
+    const [a,b]=[pair.actual,pair.reference].map(f=>f===undefined?null:load(resolve(base,f),frame));
     check(!b || (a.w===b.w && a.h===b.h),'Reference resolution differs','RESOLUTION',{frame});
     const labels=pair.labels===undefined ? plan.labels : pair.labels;
     const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
@@ -149,6 +164,13 @@ export function audit(file) {
       const actual=measure(a,box),result={name,box,actual};
       results.push(result);
       const flag=(issue,observed,limit)=>issues.push({frame,name,issue,observed,limit});
+      if(region.maxChanged!==undefined) {
+        const limit=region.maxChanged;
+        check(b && Number.isFinite(limit) && limit>=0 && limit<=1,
+          'maxChanged requires a reference and a fraction from 0 to 1','INVALID_REGION',{frame,name});
+        result.changed=changedFraction(a,b,box);
+        if(result.changed>limit) flag('changed pixels',result.changed,limit);
+      }
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);
         if(peak?.score>=.4) flag('possible tiling',peak.score,.4);

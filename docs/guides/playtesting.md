@@ -978,7 +978,73 @@ Limits are optional upper bounds on medians. Times use milliseconds
 Counts are `draws` and `tris`. Missing required metrics and incomplete
 runs fail the comparison. If every build misses a budget in any case,
 the command returns `PERFORMANCE_BUDGET` with per-build violations.
-Verify gameplay and visual quality separately before adopting a change.
+
+### Require a visible match and a repeatable speedup
+
+Use a new directory for visual evidence. For native runs, the profiler
+can replay the last two ticks in separate processes after all timed
+rounds. It saves full-resolution screenshots and debug state for each
+build, app and backend. Screenshot readback stays outside the timers.
+
+```sh
+node tools/perf-frame.mjs --apps terrain_detail --hosts native --gpus gl,webgpu \
+  --builds baseline,build --runs 5 --window 180 --visual-dir views --json perf.json
+./cw optimize perf.json --against baseline --visual views/visual.json --min-gain 5
+```
+
+Reports recorded with `--visual-dir` require `--visual`. Each shot's
+SHA-256 in the report must match the file for that exact build, app,
+host, backend and tick. A missing case or frame stops the comparison.
+Keep builds and assets unchanged throughout profiling. Use deterministic
+inputs, including any game-specific environment settings.
+
+The generated manifest compares the full frame against the same tick of
+the reference build. To check specific regions, add `regions`, `labels`
+or `expectedLabels` to each case as in [the visual audit](#find-repeating-scenery).
+Supplying regions replaces the default full-frame region. Include a
+screen-sized box too if you want both. The same boxes apply to each build.
+
+For existing reports or Chromium runs, supply a version 1 manifest with
+one case per measured app, host and backend. Use paths relative to the
+manifest. The example shows one case with an aligned player region and
+a separate patch of water.
+
+```json
+{
+  "version": 1,
+  "cases": [{
+    "app": "arena", "host": "native", "gpu": "gl",
+    "regions": [
+      {"name": "player", "box": [240, 110, 64, 96], "maxChanged": 0.03},
+      {"name": "water", "box": [40, 250, 400, 96], "tiling": true, "motionTiling": true}
+    ],
+    "frames": [
+      {"frame": 59, "shots": {"baseline": "a59.png", "build": "b59.png"}},
+      {"frame": 60, "shots": {"baseline": "a60.png", "build": "b60.png"}}
+    ]
+  }]
+}
+```
+
+`maxChanged` also works with `cw visual` and a reference. It limits the
+fraction of pixels where any RGB channel differs by more than 16 out
+of 255. Use a tight box around a required subject. This check detects
+changes at a fixed location and does not identify objects. When providing
+external shots, verify their origin yourself. The optimizer records their
+hashes but cannot link them to earlier timings.
+
+Inspect `cases[].measurements[].visual.issues` before accepting a change.
+Builds with any visual issues are ineligible. Absolute checks such as
+label contrast and repetition apply to the baseline too. If no build
+qualifies with visual checks enabled, the command returns
+`OPTIMIZATION_FAILED`. Verify gameplay separately.
+
+The optional `--min-gain 5` keeps a qualifying baseline unless another
+build lowers median p95 by at least 5% and achieves that reduction in a
+strict majority of paired rounds. Set the percentage above zero and at
+most 100. When the baseline itself fails a budget or visual check, the
+optimizer still ranks eligible alternatives. Choose the percentage based on observed
+run-to-run variation.
 
 ## Choose the next check
 

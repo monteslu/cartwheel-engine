@@ -4,7 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { inflateSync, deflateSync, crc32 } from 'node:zlib';
 
 export function readImage(path) {
-  const buf = readFileSync(path);
+  return decodeImage(readFileSync(path),path);
+}
+
+export function decodeImage(buf,path) {
   if (buf[0] === 0x50 && buf[1] === 0x36) return readPpm(buf, path);
   return readPng(buf, path);
 }

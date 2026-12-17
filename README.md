@@ -69,7 +69,7 @@ Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find th
 Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.
 Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges. Add `motionTiling` to check moving effects against a detailed background without a reference image.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
-Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets.
+Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets. [Require matching visuals and a repeatable speedup](docs/guides/playtesting.md#require-a-visible-match-and-a-repeatable-speedup) with `--visual` and `--min-gain`.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and
 compare [WebGPU meshlet culling](docs/guides/rendering-3d.md#webgpu-meshlet-culling)
 with the default on the same recording.

@@ -20,13 +20,16 @@ function docs(term) {
 }
 let command,dir;
 async function main() {
-  const strings=['ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
+  const strings=['min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','views','jobs','cases','out','plan'];
   const flags=['tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
+    '--min-gain PERCENT requires optimize','USAGE');
+  check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
   check(values.ragdoll===undefined || (command==='assets' && values.ragdoll),'--ragdoll MODEL requires assets','USAGE');
   check(values.parts===undefined || (values.ragdoll && /^(?:[1-9]|[12][0-9]|3[0-2])$/.test(values.parts)),
     '--parts 1..32 requires --ragdoll','USAGE');
@@ -65,7 +68,7 @@ async function main() {
     backend:'native-cpu',
     dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh'},
     explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline]',maxTrials:64},
-    optimize:{usage:'--against BUILD [--limits FILE]'},
+    optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
     new:{usage:'DIR [--template NAME] [--app NAME]'},
     publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
     verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
@@ -122,7 +125,7 @@ async function main() {
     check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
     return summary;
   }
-  if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits);
+  if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain']);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return docs(source);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
