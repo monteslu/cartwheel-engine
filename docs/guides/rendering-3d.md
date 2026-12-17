@@ -1400,7 +1400,7 @@ Opacity and the shadow silhouette stay unchanged. Three optional textures contro
 
 | Property | Texture | Coordinates |
 | --- | --- | --- |
-| `mask` | Linear RGB. Red multiplies coverage, green multiplies roughness and blue multiplies metalness. Use white for channels you want to leave at full strength. | Original mesh UVs |
+| `mask` | Linear RGBA. Red multiplies coverage, green multiplies roughness, blue multiplies metalness and alpha stores height. Use white for channels you want to leave at full strength. | Original mesh UVs |
 | `albedo` | sRGB color multiplied by the linear `tint` | UVs multiplied by `scale` |
 | `detail` | Linear tangent normal in red and green with positive Z reconstructed | UVs multiplied by `detailScale` |
 
@@ -1414,6 +1414,21 @@ with `cw_surface_set_float`, `cw_surface_set` and `cw_surface_set_texture` from 
 The engine supplies the shader. Survey the new program states with `node tools/programs.mjs <app>`.
 The [surface_inputs sample](repo:samples/surface_inputs/main.c) shows the blue base, masked red coat,
 detail lighting and missing texture control with `SI_LAYER` set to 0, 1, 2 and 3 respectively.
+
+#### Recess details with parallax occlusion
+
+For grooves or tile joints on a mesh, store height in the mask alpha. White is flush with the mesh and black sits at the full `depth` below it.
+Try `depth = 0.015` for a 15 mm recess. The camera ray follows the UV chart in metres until its first intersection,
+then reads the coat, mask and detail normal there. A nearer ridge can hide a lower patch when viewed sideways.
+The base layer stays in its original coordinates. Geometry, collision, silhouettes and shadow maps stay unchanged.
+
+The default `depth = 0` skips the march. `steps` defaults to 12 and clamps to 1–32, with one extra sample at the top.
+Increase the count if thin ridges disappear at shallow angles. The effect fades over the last 30% of
+`fadeDistance` (30 metres by default). Set that distance to zero for close-up inspections without fading.
+The mask repeats at UV boundaries, so give atlas islands enough padding for the largest shift.
+
+In `surface_inputs`, compare `SI_LAYER=4` (flat), 5 (recess), 6 (raised lip), 7 (beyond fade distance)
+and 8 (half height with a single interval). Move `SI_CAMERA_X` between 4 and -4 to see behind the lip.
 
 ### Writing your own surface
 

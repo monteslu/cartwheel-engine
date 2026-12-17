@@ -12585,7 +12585,7 @@
      "readonly": false,
      "min": -1000000000,
      "max": 1000000000,
-     "doc": "Linear RGB texture for coverage, roughness and metalness."
+     "doc": "Linear RGBA coverage, roughness, metalness and height."
     },
     {
      "name": "detail",
@@ -12596,6 +12596,36 @@
      "min": -1000000000,
      "max": 1000000000,
      "doc": "Linear tangent normal map (RG, positive Z)."
+    },
+    {
+     "name": "depth",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Relief depth in metres. Zero disables the ray march."
+    },
+    {
+     "name": "steps",
+     "type": "float",
+     "default": "12",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Parallax ray steps from 1 to 32."
+    },
+    {
+     "name": "fadeDistance",
+     "type": "float",
+     "default": "30",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Distance in metres where parallax fades out. Zero keeps it at all distances."
     }
    ]
   },

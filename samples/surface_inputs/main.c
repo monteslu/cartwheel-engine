@@ -39,6 +39,24 @@ static t3_material *layered(int mode) {
   cw_surface_set_float(m, "cwlayers", "amount", mode ? 1 : 0);
   cw_surface_set_float(m, "cwlayers", "strength", mode >= 2 ? 1 : 0);
   cw_surface_set(m, "cwlayers", "tint", (float[]){ 0.9f, 0.04f, 0.02f, 1 }, 4);
+  if (mode >= 4) {
+    /* A red square recessed behind a raised lip on its +X side. At +X
+     * only the nearer wall should be seen. From -X the square is visible. */
+    static uint8_t pixels[128 * 128 * 4];
+    for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
+      uint8_t *pixel = &pixels[(y * 128 + x) * 4];
+      pixel[0] = x >= 60 && x < 68 && y >= 60 && y < 68 ? 255 : 0;
+      pixel[1] = pixel[2] = 255;
+      pixel[3] = mode == 8 ? 128 : mode == 6 && x >= 70 && x < 76 ? 255 : 0;
+    }
+    t3_texture *height = t3_data_texture_new(128, 128, pixels);
+    cw_surface_set_texture(m, "cwlayers", "mask", height);
+    cw_surface_set_float(m, "cwlayers", "depth", mode == 4 ? 0 : 0.8f);
+    if (mode == 8) cw_surface_set_float(m, "cwlayers", "steps", 1);
+    if (mode == 7) cw_surface_set_float(m, "cwlayers", "fadeDistance", 2);
+    t3_release(height);
+    return m;
+  }
   static const uint8_t ramp[] = { 0,255,255,255, 0,255,255,255, 255,255,255,255, 255,255,255,255 };
   static const uint8_t slope[] = { 185,128,241,255 };
   t3_texture *mask = t3_data_texture_new(4, 1, ramp), *detail = t3_data_texture_new(1, 1, slope);

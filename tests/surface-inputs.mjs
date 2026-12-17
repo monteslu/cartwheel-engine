@@ -54,6 +54,29 @@ function colours(r) {
   return { ok, L, R };
 }
 
+// Detect the red square independently of its pixel position. Depth moves
+// it down the screen. A ridge must hide it only from the side facing it.
+function relief(host, gpu) {
+  const cases = [[4,4], [5,4], [6,4], [6,-4], [7,4], [8,4]];
+  const shots = cases.map(([mode, x]) => run(host, gpu, 'relief' + mode + '_' + x,
+    { SI_LAYER: String(mode), SI_CAMERA_X: String(x) }));
+  const bad = shots.find(r => r.err || r.st['si.skipped'] || r.st['cw.gpu.errors'] || !r.st['si.draws']);
+  if (bad) { say(false, `${host} ${gpu} relief draw failed: ${bad.err || 'check state'}`); return; }
+  const marks = shots.map(({ img }) => {
+    let count = 0, sum = 0;
+    for (let i = 0; i < img.w * img.h; i++) {
+      if (img.rgba[4*i] > img.rgba[4*i+2] + 50) { count++; sum += Math.floor(i / img.w); }
+    }
+    return { count, y: sum / Math.max(count, 1) };
+  });
+  const [flat, deep, hidden, exposed, distant, half] = marks;
+  say(flat.count > 30 && deep.count > 30 && deep.y > flat.y + 10 &&
+    hidden.count < deep.count * 0.05 && exposed.count > deep.count * 0.8 &&
+    half.count > 30 && Math.abs(half.y - (flat.y + deep.y) / 2) < 3 && distant.count === flat.count &&
+    Math.abs(exposed.y - deep.y) < 2 && diffImages(shots[0].img, shots[4].img).gt16 === 0,
+    `${host} ${gpu} relief: flat, recessed, occluded, reverse, distant, half ${marks.map(m => m.count + '@' + m.y.toFixed(1)).join(' ')}`);
+}
+
 for (const host of hosts) {
   const pics = {};
   for (const gpu of gpus) {
@@ -62,6 +85,7 @@ for (const host of hosts) {
     const c = colours(r);
     say(c.ok, `${host} ${gpu}: left ${c.L} blue, right ${c.R} red, ${r.st['si.skipped']} skipped, ${r.st['cw.gpu.errors'] ?? 0} WebGPU errors`);
     pics[gpu] = r.img;
+    relief(host, gpu);
     const layers = [0, 1, 2, 3].map(i => run(host, gpu, 'layer' + i, { SI_LAYER: String(i) }));
     for (const [i, layer] of layers.entries()) {
       if (layer.err) { say(false, host + ' ' + gpu + ' layer ' + i + ': ' + layer.err); continue; }

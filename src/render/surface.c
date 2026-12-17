@@ -255,7 +255,9 @@ void cw__register_layered_surface(void) {
     { "rough", CW_SURFACE_FLOAT, .value = { 0.6f } }, { "metal", CW_SURFACE_FLOAT },
     { "scale", CW_SURFACE_VEC2, .value = { 1, 1 } }, { "detailScale", CW_SURFACE_VEC2, .value = { 1, 1 } },
     { "strength", CW_SURFACE_FLOAT }, { "albedo", CW_SURFACE_TEXTURE },
-    { "mask", CW_SURFACE_TEXTURE }, { "detail", CW_SURFACE_TEXTURE }
+    { "mask", CW_SURFACE_TEXTURE }, { "detail", CW_SURFACE_TEXTURE },
+    { "depth", CW_SURFACE_FLOAT }, { "steps", CW_SURFACE_FLOAT, .value = { 12 } },
+    { "fadeDistance", CW_SURFACE_FLOAT, .value = { 30 } }
   };
   register_surface(&(cw_surface_desc){ .name = "cwlayers", .params = params,
     .param_count = sizeof params / sizeof params[0], .node_type = "LayeredSurface3D" }, true);
@@ -624,7 +626,9 @@ static void node_type_make(surface *s, const char *type_name) {
       "Linear RGB multiplier for the coat albedo.", "Coat roughness multiplied by mask green.",
       "Coat metalness multiplied by mask blue.", "Coat UV scale.", "Tangent detail UV scale.",
       "Detail normal strength. Zero keeps the base normal.", "Coat color texture (sRGB).",
-      "Linear RGB texture for coverage, roughness and metalness.", "Linear tangent normal map (RG, positive Z)."
+      "Linear RGBA coverage, roughness, metalness and height.", "Linear tangent normal map (RG, positive Z).",
+      "Relief depth in metres. Zero disables the ray march.", "Parallax ray steps from 1 to 32.",
+      "Distance in metres where parallax fades out. Zero keeps it at all distances."
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Blends a masked coat and tangent detail normals over the parent meshes' materials.");
