@@ -251,6 +251,8 @@ Measure edit latency separately from the agent trials.
 
 ```sh
 node tools/agent-edit.mjs "$trial/edits" 20
+# Optional separate trial with a matching installed Linux SDK.
+# node tools/agent-edit.mjs "$trial/sdk" 20 --dev --sdk "$SDK"
 ```
 
 Each engine gets one unscored warmup and a temporary project. The driver

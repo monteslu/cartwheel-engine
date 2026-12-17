@@ -97,15 +97,14 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.164.0
+version=0.165.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
 ```
 
 Check the commit in `manifest.json` when reproducing a problem from an
-installed SDK. Use the matching engine tag for source-only tools such as the live C
-iteration driver. Desktop SDKs include the playtest explorer.
+installed SDK. Use the matching engine tag for source-only tools such as the project generator. Desktop SDKs include the playtest explorer.
 See [Playtesting and replay](guide:playtesting) for a native example.
 
 ## Versions
@@ -179,6 +178,22 @@ configure CMake as above and replace `mygame` with your `cw_add_app` target.
 echo '{"version":1,"app":"mygame","frames":30,"assertions":[{"frame":30,"field":"cw.tick","equals":30}]}' > smoke.json
 "$SDK/cw" test smoke.json
 ```
+
+Linux SDKs from v0.165.0 include the prebuilt `bin/cwhot` host. Configure
+with Ninja on the matching Linux architecture. For a game without plugins,
+run these commands from the same directory as the smoke test.
+
+```sh
+"$SDK/cw" dev smoke.json --out out/first-edit
+"$SDK/cw" verify out/first-edit
+```
+
+The first command builds a gameplay module and any changed packed assets.
+The second builds the executable and checks the recording against it.
+Use the same SDK for CMake configuration and playback. Keep the CLI open
+with `dev smoke.json --stdio` for repeated edits, or pass `--dev` to
+`explore` and `retest`. Linux x64 supports `--tcc` for gameplay C when
+TinyCC is on PATH. Use `test` for plugins or other desktop SDKs.
 
 Pass the returned `dir` to `"$SDK/cw" replay DIR`. Use
 `"$SDK/cw" drift DIR LEFT RIGHT` to compare two recorded numeric fields.

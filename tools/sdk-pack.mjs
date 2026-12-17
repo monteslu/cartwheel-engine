@@ -215,6 +215,10 @@ if (CART) {
   engineTree('cmake/export');
   // the host tools: cwpack, program-table regeneration, exports
   if (T.cwpack && existsSync(T.cwpack)) copyFile(T.cwpack, join(OUT, 'bin', basename(T.cwpack)));
+  if (T.cwhot) {
+    copyFile(T.cwhot, join(OUT, 'bin', 'cwhot'));
+    engineFile('cmake/tiny-compile.sh');
+  }
   // check-text.mjs: the text size check a game runs over its own screens (node <sdk>/tools/check-text.mjs tests/<game>-text.json)
   // flash-check.mjs: the strobe check a game runs over its own effects (node <sdk>/tools/flash-check.mjs --app <app> --frames N)
   for (const f of ['tools/programs.mjs', 'tools/run-cart.mjs', 'tools/cwexport.mjs', 'tools/check-text.mjs', 'tools/flash-check.mjs']) engineFile(f);

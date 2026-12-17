@@ -17,7 +17,7 @@ using the same gameplay checks for bug repairs, seeded pickup games, double jump
 [Verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing comparisons. The scorer grades saved jump and race traces and recomputes expected pickup and repair trace hashes offline.
 
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
-on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
+on Linux with `./cw dev cw.json`. [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) include a prebuilt replay host, so only your game compiles. Add `--stdio` to test successive edits
 through one driver. Standalone Linux x64 projects can also use
 [`--tcc` for fast C edits](docs/guides/playtesting.md#try-tinycc-for-gameplay-edits).
 On Linux x64 with GCC, both C replay modules can reuse the host’s C and math libraries to shorten each link.

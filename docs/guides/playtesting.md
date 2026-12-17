@@ -90,8 +90,10 @@ export dependencies. Use `cw test` for the shorter development loop.
 
 ## Test a gameplay edit quickly
 
-On Linux, use `cw dev` in a source checkout to build and run a CPU replay.
-It loads the game as a module in `cwhot`. The first run builds the host.
+On Linux, `cw dev` runs a CPU replay by loading the game as a module in
+`cwhot`. The [Linux SDK](../sdk.md#playtest-an-sdk-game) includes this
+host for native Ninja projects without plugins. A source checkout builds
+the host on the first run.
 A gameplay edit normally compiles the changed file and links a small
 module. Each test starts a fresh game process with the plan's seed and
 input. Globals, timers and saved state start clean.
@@ -147,10 +149,10 @@ Correct the error and send the next line. Close stdin to end the session.
 
 ### Try TinyCC for gameplay edits
 
-In a Linux x64 source checkout, put TinyCC (`tcc`) on your PATH and add
+On Linux x64, put TinyCC (`tcc`) on your PATH and add
 `--tcc` to `cw dev` for a standalone C project. This also works with
-`--stdio` and parallel cases. The first run still builds the engine and
-host with the normal compiler. Subsequent edits compile gameplay C files
+`--stdio` and parallel cases. The engine and host use the normal compiler.
+Edits compile gameplay C files
 with TinyCC and link a separate `_tiny.so` module with the system toolchain.
 
 ```sh
@@ -527,7 +529,7 @@ the first across every recorded frame and field. A mismatch returns
 the frame count and trace digest. The new recording contains the second run
 under `repeat/`. Only the checks and fields in the plan are covered.
 
-On Linux, a source checkout can run the same checks in the gameplay
+On Linux, the SDK or a source checkout can run the same checks in the gameplay
 module. Start with a failed recording from either the standalone game
 or the module. For a batch, add `--jobs 2` to check two cases at once.
 Previously passing cases must match every recorded frame. A fixed case
@@ -565,7 +567,7 @@ same target first. Single-run `verify` accepts the same override. Native
 
 ## Search after a gameplay edit
 
-In a Linux source checkout, `cw explore --dev` builds the gameplay module
+On Linux, `cw explore --dev` builds the gameplay module
 and runs the search in the same host as `cw dev`. Use a fresh directory.
 For example, search for a takeoff followed by eight grounded frames,
 then check the resulting replay in the standalone game.

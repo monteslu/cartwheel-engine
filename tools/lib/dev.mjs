@@ -2,18 +2,28 @@
 // clean host per test to reset static data, engine objects and input state.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { realpathSync, existsSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { createInterface } from 'node:readline';
 import { dirname, resolve, join } from 'node:path';
 import { withBuildLock } from './build-lock.mjs';
 import { configureProject, onPath } from './project-config.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
-import { build, check, confirmedFailure, repairCase, retest as retestRun, loadPlan, openRun, parsePlan, read, record, root, compiledDigest } from './playtest.mjs';
+import { build, check, confirmedFailure, repairCase, retest as retestRun, loadPlan, openRun, parsePlan, read, record, root, sdk, compiledDigest } from './playtest.mjs';
 import { readProject } from '../cwexport/util.mjs';
+function moduleHost(p) {
+  return sdk ? join(root,'bin/cwhot') : join(p.build,'cwhot');
+}
+function suffix(p,tcc) {
+  return tcc?'_tiny':sdk || p.project?'_dev':'_hot';
+}
 export function moduleFiles(p,tcc=false) {
   const app=read(join(p.build,'apps',p.app+'.json'));
-  const host=join(p.build,'cwhot'), game=app.binary+(tcc?'_tiny.so':p.project?'_dev.so':'_hot.so');
+  const host=moduleHost(p), game=sdk ? (tcc?app.tiny:app.dev) : app.binary+suffix(p,tcc)+'.so';
+  if (sdk) {
+    check(game && app.host && existsSync(app.host) && realpathSync(app.host)===realpathSync(host),
+      'Configure the game with Ninja and this SDK before module playback','PROJECT_MISMATCH');
+  }
   check(!p.exe || p.exe===app.binary,'Module playback requires the project executable path','USAGE');
   const hash=createHash('sha256');
   for(const file of [host,game,app.pak].filter(Boolean)) {
@@ -118,7 +128,7 @@ async function runCases({plans,jobs,references,native,failures:previous},dir,com
 
 export function buildModule(p,dir,tcc,after) {
   if (tcc) {
-    check(p.project && process.arch==='x64','--tcc requires a standalone Linux x64 project','UNSUPPORTED');
+    check((sdk || p.project) && process.arch==='x64','--tcc requires a standalone Linux x64 project','UNSUPPORTED');
     check(onPath('tcc'),'Install TinyCC on PATH or omit --tcc','UNSUPPORTED');
   }
   check(process.platform==='linux','cw dev needs the Linux native module host','UNSUPPORTED');
@@ -138,11 +148,11 @@ export function buildModule(p,dir,tcc,after) {
     const configured=!p.project || await configureProject(root,p.project,p.build,'native',true,run,s=>{output+=s+'\n';});
     let ok=false;
     if (configured) {
-      const building=run('ninja',['-C',p.build,'cwhot',p.app+(tcc?'_tiny':p.project?'_dev':'_hot')]);
+      const building=run('ninja',['-C',p.build,...(sdk?[]:['cwhot']),p.app+suffix(p,tcc)]);
       // Hash the resident host while Ninja compiles gameplay. It may be
       // absent or mid-link. moduleFiles checks its identity again after
       // Ninja succeeds and reads any replacement before starting replay.
-      try { compiledDigest(join(p.build,'cwhot'),true); } catch { /* speculative read only */ }
+      try { compiledDigest(moduleHost(p),true); } catch { /* speculative read only */ }
       ok=await building===0;
     }
     writeFileSync(log,output);

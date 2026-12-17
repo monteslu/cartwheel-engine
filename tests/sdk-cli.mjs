@@ -18,10 +18,14 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.sdk.target, target);
-assert(!caps.retest.usage.includes('--dev'));
-assert(!caps.explore.usage.includes('--dev'));
-assert.equal(invoke(false,'explore','search.json','--dev').code,'UNSUPPORTED');
-assert.equal(invoke(false,'retest','run','--dev').code,'UNSUPPORTED');
+const modules=target==='linux-'+process.arch && process.platform==='linux';
+assert.equal(caps.retest.usage.includes('--dev'),modules);
+assert.equal(caps.explore.usage.includes('--dev'),modules);
+assert.equal('dev' in caps.commands,modules);
+if (!modules) {
+  assert.equal(invoke(false,'explore','search.json','--dev').code,'UNSUPPORTED');
+  assert.equal(invoke(false,'retest','run','--dev').code,'UNSUPPORTED');
+}
 assert.ok(existsSync(join(sdk,'tools/verify-exploration.mjs')));
 assert(caps.capture.usage.includes('violations'));
 assert.ok(caps.configured && caps.sdk.version && caps.sdk.commit);
@@ -43,6 +47,13 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const route=call('explore','ordered.json');
   assert.deepEqual(route.success.milestones,[8,13]);
   assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);
+  if (modules) {
+    const fast=call('dev','sdk-check.json');
+    assert.equal(fast.mode,'module');
+    assert.equal(fast.last.tick,30);
+    call('verify',fast.dir);
+    assert.deepEqual(call('explore','ordered.json','--dev').success.milestones,[8,13]);
+  }
   const study={version:1,seeds:[3,9],variants:[{
     name:'clock',plan:{version:1,app:'hostcheck',frames:30,fields:['ticks']},
     win:{field:'cw.tick',equals:30}
@@ -88,6 +99,11 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
       late = invoke(false, 'run', 'bug.json');
     } finally {
       writeFileSync(source, clean);
+    }
+    if (modules) {
+      const repaired=call('retest',bad.dir,'--dev');
+      assert.equal(repaired.repair.fixed,true);
+      call('verify',repaired.dir);
     }
     const fixed = call('retest', bad.dir, '--build-dir', 'build/native');
     assert.equal(fixed.repair.fixed, true);

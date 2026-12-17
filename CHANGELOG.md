@@ -4,7 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.165.0 (2026-12-17)
+
+- [Linux SDKs](docs/sdk.md#playtest-an-sdk-game) ship a prebuilt `cwhot` CPU replay host. Configure a native game with Ninja, then run `cw dev`, `cw explore --dev` or `cw retest --dev` without compiling the engine. Use `cw verify` to check the full executable. Linux x64 also supports optional TinyCC gameplay builds.
+- Measure the installed edit loop with `node tools/agent-edit.mjs NEW_DIR 30 --dev --sdk DIR`. Reports identify the SDK commit and separate CMake configuration time from the timed edits.
 
 - [Audit a single benchmark attempt](docs/guides/testing.md#audit-one-attempt) with `node tools/agent-suite.mjs audit GRADER_DIR`. The offline scorer now rechecks jump and race plans, every recorded tick, race captures and stuck-driver checker results. Passing jump and race reports from earlier graders need fresh grading to supply the new evidence.
 

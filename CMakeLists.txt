@@ -141,17 +141,21 @@ if(NOT CW_CART)
   endif()
   target_link_libraries(cartwheel_main PUBLIC cartwheel)
 endif()
-if(NOT CW_CART AND NOT CMAKE_CROSSCOMPILING)
-
+if(NOT CW_CART AND (NOT CMAKE_CROSSCOMPILING OR (CW_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")))
   # cwhot: runs an app built as a module and swaps in rebuilt code. It links
   # every engine archive whole and exports its symbols, so modules link
   # against the one engine in the host.
   add_executable(cwhot tools/cwhot/main.c)
   set_target_properties(cwhot PROPERTIES ENABLE_EXPORTS ON)
   target_link_libraries(cwhot PRIVATE "-Wl,--whole-archive" cartwheel three box2d box3d cw_miniaudio "-Wl,--no-whole-archive"
-    cw_sdl2 GLESv2 m pthread dl)
+    cw_sdl2 m pthread dl)
   target_include_directories(cwhot PRIVATE ${CW_THREE_DIR}/src) # gen/programs.h: a module's program tables
   target_link_libraries(cwhot PRIVATE cw_gles) # (three.c's backend.h includes the GLES headers)
+  if(CW_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(cwhot PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../deps/native-dawn/lib")
+  endif()
+endif()
+if(NOT CW_CART AND NOT CMAKE_CROSSCOMPILING)
   # cwbake: bakes a scene's lightmaps and probe grid offline (cartwheel/lightmap.h)
   add_executable(cwfit tools/cwfit.c)
   target_link_libraries(cwfit PRIVATE cartwheel)

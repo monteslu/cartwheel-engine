@@ -27,8 +27,11 @@ async function main() {
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
-  const sourceOnly=['new','dev','package','publish'];
-  check(!sdk || (!sourceOnly.includes(command) && !values.all && !values.dev),
+  const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
+    read(join(root,'manifest.json')).target==='linux-'+process.arch);
+  const sourceOnly=['new','package','publish'];
+  if (!canDev) sourceOnly.push('dev');
+  check(!sdk || (!sourceOnly.includes(command) && !values.all && (canDev || !values.dev)),
     'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
   check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
     '--min-gain PERCENT requires optimize','USAGE');
@@ -81,7 +84,7 @@ async function main() {
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
-      retest:{usage:'RUN | BATCH [--jobs N] '+(sdk?'[--build-dir DIR]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
+      retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
       optimize:{usage:'--against BUILD [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
@@ -89,7 +92,7 @@ async function main() {
       verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       assets:{usage:'[--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]'},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:sdk?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{usage:!canDev?'[--timeline]':'[--timeline] [--dev [--tcc]]',goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1}]},recovery:{maxDepth:64,maxBudget:10000,requires:'coverage'}},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views:(await import('./lib/capture.mjs')).views},

@@ -14,10 +14,14 @@ import { createHash } from 'node:crypto';
 const tiny=process.argv.includes('--tcc');
 const session=process.argv.includes('--session');
 const driver=session?'session':process.argv.includes('--dev')?'dev':'test';
-const [dest,count='20',...extra]=process.argv.slice(2).filter(k=>k!=='--tcc' && k!=='--dev' && k!=='--session');
+const argv=process.argv.slice(2);
+const flag=argv.indexOf('--sdk');
+const sdk=flag<0?null:resolve(argv.splice(flag,2)[1] || '');
+const cli=join(sdk??root,'tools/cw.mjs');
+const [dest,count='20',...extra]=argv.filter(k=>k!=='--tcc' && k!=='--dev' && k!=='--session');
 const runs=Number(count);
 if ((tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && process.argv.includes('--dev')))
-  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--tcc]');
+  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--tcc] [--sdk DIR]');
 const compiler=tiny ? spawnSync('tcc',['-v'],{encoding:'utf8'}):null;
 const versionLine=tiny?(compiler.stdout+compiler.stderr).split('\n').find(line=>line.startsWith('tcc version')):undefined;
 if (tiny && !versionLine) throw Error('Set PATH to a TinyCC installation');
@@ -53,7 +57,7 @@ async function measure(engine,i) {
     throw Error(engine+' '+reason+' in round '+i+' (see '+join(out,log)+')');
   }
   const run=join(out,'run-'+i);
-  const args=cw?[join(root,'tools/cw.mjs'),driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
+  const args=cw?[cli,driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
     ['--headless','--disable-render-loop','--fixed-fps','60','--path',gd,'--script',join(starters,'replay.gd'),'--',plan];
   const env={...process.env};
   delete env.RACE_SCREENSHOT;
@@ -126,10 +130,20 @@ async function measure(engine,i) {
 try {
   cpSync(join(starters,'cartwheel'),cp,{recursive:true});
   cpSync(join(starters,'godot'),gd,{recursive:true});
-  writeFileSync(plan,JSON.stringify({version:1,project:cp,app:'relay_pickups',frames:1,
+  if (sdk) {
+    const {target,version,commit}=JSON.parse(readFileSync(join(sdk,'manifest.json'),'utf8'));
+    const cmake=join(cp,'CMakeLists.txt');
+    writeFileSync(cmake,'cmake_minimum_required(VERSION 3.20)\nproject(relay C CXX)\nfind_package(cartwheel REQUIRED CONFIG)\n'+readFileSync(cmake,'utf8'));
+    const start=performance.now();
+    const setup=spawnSync('cmake',['-S',cp,'-B',join(cp,'build/native'),'-G','Ninja','-DCMAKE_BUILD_TYPE=Release',
+      '-Dcartwheel_DIR='+join(sdk,'lib/cmake/cartwheel')],{encoding:'utf8'});
+    if (setup.status!==0) throw Error(setup.stderr || setup.error);
+    report.sdk={target,version,commit,configureMs:performance.now()-start};
+  }
+  writeFileSync(plan,JSON.stringify({version:1,...(sdk?{build:join(cp,'build/native')}:{project:cp}),app:'relay_pickups',frames:1,
     fields:['game.x','game.remaining','game.score'],input:[{frame:1,buttons:['right']}]}));
   if (session) {
-    worker=spawn(process.execPath,[join(root,'tools/cw.mjs'),'dev',plan,...(tiny?['--tcc']:[]),'--stdio','--out',join(out,'runs')],
+    worker=spawn(process.execPath,[cli,'dev',plan,...(tiny?['--tcc']:[]),'--stdio','--out',join(out,'runs')],
       {stdio:['pipe','pipe','inherit'],env:{...process.env,CCACHE_DISABLE:'1'},timeout:900000});
     closed=once(worker,'close');
     lines=createInterface({input:worker.stdout})[Symbol.asyncIterator]();
