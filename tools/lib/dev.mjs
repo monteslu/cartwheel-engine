@@ -38,9 +38,8 @@ export function scenarios(source,cases,jobs=1) {
 
 export async function testBatch(batch,dir) {
   const first=batch.plans[0];
-  // cwproject takes this same lock inside its build subprocess.
-  const compiled=first.project ? build(first,dir) : undefined;
-  return withBuildLock(first.build,()=>runCases({...batch,native:true},dir,compiled ?? build(first,dir)),console.error);
+  const test=()=>build(first,dir,compiled=>runCases({...batch,native:true},dir,compiled));
+  return first.project ? test() : withBuildLock(first.build,test,console.error);
 }
 
 // Use case indices because copied batches can contain obsolete absolute paths.

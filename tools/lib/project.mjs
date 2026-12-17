@@ -146,15 +146,17 @@ export async function verifyProject(path,dir,limits) {
     check(p.project===project && p.app===keys.app,'Expected '+keys.app+' in '+file,'PROJECT_MISMATCH');
     return p;
   });
-  const compilation=build(cases[0],dir);
   const trials=[];
-  for (const [i,p] of cases.entries()) {
-    const first=artifact(join(dir,'trial-'+i));
-    const result=await record(p,first);
-    const repeat=await record(p,artifact(first+'-repeat'),{reference:openRun(first)});
-    trials.push({plan:relative(project,plans[i]),frames:p.frames,failure:result.failure??repeat.failure,
-      match:repeat.comparison.match,trace:result.hashes['trace.jsonl']});
-  }
+  const compilation=await build(cases[0],dir,async compiled=>{
+    for (const [i,p] of cases.entries()) {
+      const first=artifact(join(dir,'trial-'+i));
+      const result=await record(p,first);
+      const repeat=await record(p,artifact(first+'-repeat'),{reference:openRun(first)});
+      trials.push({plan:relative(project,plans[i]),frames:p.frames,failure:result.failure??repeat.failure,
+        match:repeat.comparison.match,trace:result.hashes['trace.jsonl']});
+    }
+    return compiled;
+  });
   const roots=join(project,'roots.txt');
   let audit;
   if (existsSync(roots) || limits!==undefined) {

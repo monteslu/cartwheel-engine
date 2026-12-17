@@ -228,13 +228,15 @@ function(cw_add_app name)
       target_compile_definitions(${name}_tiny PRIVATE $<TARGET_PROPERTY:${name}_dev,COMPILE_DEFINITIONS>)
       target_compile_options(${name}_tiny PRIVATE $<TARGET_PROPERTY:${name},COMPILE_OPTIONS> -O0)
       target_link_options(${name}_tiny PRIVATE -Wl,-z,noexecstack)
-      # The TinyCC module is loaded only inside cwhot, which already
+      # Both replay modules load only inside cwhot, which already
       # supplies libc and libm. Keep startup objects and compiler helpers,
       # but avoid scanning the system libraries again on each small edit.
       if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
          AND NOT CW_SANITIZE AND NOT _pgen)
-        target_link_options(${name}_tiny PRIVATE -nodefaultlibs)
-        target_link_libraries(${name}_tiny PRIVATE gcc)
+        foreach(_module IN ITEMS ${name}_dev ${name}_tiny)
+          target_link_options(${_module} PRIVATE $<$<LINK_LANGUAGE:C>:-nodefaultlibs>)
+          target_link_libraries(${_module} PRIVATE $<$<LINK_LANGUAGE:C>:gcc>)
+        endforeach()
       endif()
       if(_pgen)
         target_sources(${name}_tiny PRIVATE ${_pgen})

@@ -123,19 +123,35 @@ export function artifact(out) {
   mkdirSync(parent,{recursive:true});
   return mkdtempSync(join(parent,'run-'));
 }
-export function build(p,dir) {
-  const start = performance.now();
-  if (p.project) check(readProject(p.project).keys.app===p.app,
-    'Plan app differs from project.cwproj','PROJECT_MISMATCH');
-  const args = p.project ? [process.execPath,join(root,'tools/cwproject.mjs'),'build',p.project,'native','--no-write','--incremental']
-    : ['cmake','--build',p.build,'--target',p.app];
-  const r = spawnSync(args[0],args.slice(1),{
-    env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32*1024*1024
-  });
-  const log = join(dir,'build.log'), output = [r.stdout,r.stderr,r.error?.message].filter(Boolean).join('\n');
-  writeFileSync(log,output);
-  check(r.status === 0,'Could not build '+p.app,'BUILD_FAILED',{log, diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
-  return {log,ms:performance.now()-start};
+// A standalone project's lock covers the replay as well as the build.
+// Otherwise another driver can replace the executable or pack between them.
+export async function build(p,dir,after=compilation=>compilation) {
+  const start=performance.now();
+  const log=join(dir,'build.log');
+  let output='';
+  function run(command,args) {
+    const r=spawnSync(command,args,{
+      env:{...process.env,LC_ALL:'C',GCC_COLORS:''},encoding:'utf8',maxBuffer:32*1024*1024
+    });
+    output+=[r.stdout,r.stderr,r.error?.message].filter(Boolean).join('\n');
+    return r.status??1;
+  }
+  function finish(ok) {
+    writeFileSync(log,output);
+    check(ok,'Could not build '+p.app,'BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
+    return after({log,ms:performance.now()-start});
+  }
+  if (!p.project) return finish(run('cmake',['--build',p.build,'--target',p.app])===0);
+  const {withBuildLock}=await import('./build-lock.mjs');
+  const {configureProject}=await import('./project-config.mjs');
+  return withBuildLock(p.build,async()=>{
+    check(readProject(p.project).keys.app===p.app,'Plan app differs from project.cwproj','PROJECT_MISMATCH');
+    const configured=await configureProject(root,p.project,p.build,'native',true,run,line=>{output+=line+'\n';});
+    if (!configured || run('ninja',['-C',p.build,p.app])) return finish(false);
+    const exists=statSync(p.exe,{throwIfNoEntry:false})?.isFile();
+    if (!exists) output+='Missing project executable '+p.exe+'\n';
+    return finish(exists);
+  },console.error);
 }
 export function executable(p) {
   const isFile = f=>statSync(f,{throwIfNoEntry:false})?.isFile();
@@ -326,11 +342,11 @@ export async function confirmedFailure(original) {
 export async function retest(original,dir) {
   const previousFailure=await confirmedFailure(original);
   check(previousFailure,'Expected a failed recording. Use verify for trace parity.','NO_FAILURE');
-  const compilation=build(original.plan,dir);
-  const result=await repairCase(original,dir,previousFailure);
-  const summary={...result,compilation};
-  check(!result.repair.repeat || result.repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
-  check(result.repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
+  const summary=await build(original.plan,dir,async compilation=>({
+    ...await repairCase(original,dir,previousFailure),compilation
+  }));
+  check(!summary.repair.repeat || summary.repair.repeat.match,'Retest diverged on repeat','DIVERGED',summary);
+  check(summary.repair.fixed,'Gameplay assertion failed during retest','ASSERTION_FAILED',summary);
   return summary;
 }
 

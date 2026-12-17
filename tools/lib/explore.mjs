@@ -56,7 +56,7 @@ export async function explore(config,directory,useTimeline) {
     fields,frames:1,seed,env:plan.env,commands:plan.commands,limits:guards,
     progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
   },dirname(resolve(config)));
-  const compilation=target.project && build(target,out);
+  const compilation=target.project && await build(target,out);
   const exe = executable(target);
   const time = performance.now();
   let runs = 0, ticks = 0;

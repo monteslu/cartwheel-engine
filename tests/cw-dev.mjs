@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -95,13 +95,20 @@ try {
   await request('USAGE',{cases:[{}],jobs:33});
   await request('USAGE',{jobs:2});
   // A new translation unit, atomic editor save and removal must all be
-  // visible to the running driver. Exercise libc and libm in the module.
+  // visible to the running driver. Exercise libc, libm and compiler
+  // runtime helpers (wide integer division on GCC x86-64).
   const helper=join(project,'src','helper.c');
   const definition=n=>`#include <math.h>
 #include <stdlib.h>
 int game_start(void) {
   volatile double arg = atof("${n}");
-  return (int)sqrt(arg);
+  int start = (int)sqrt(arg);
+#if defined(__SIZEOF_INT128__) && !defined(__TINYC__)
+  volatile __int128 divisor = 3;
+  return (int)(((__int128)start * 3) / divisor);
+#else
+  return start;
+#endif
 }
 `;
   writeFileSync(helper,definition(4096));
@@ -171,6 +178,31 @@ endif()
   const fixed=await request();
   assert.equal(fixed.last.state['game.x'],128);
   assert(run('verify',fixed.dir).comparison.match);
+  // The same CLI process must own the build lock while its game runs.
+  // Observe it from the child to detect a gap between build and replay.
+  const lock=join(project,'.cwbuild/native.lock');
+  config.env={EXPECT_LOCK:join(lock,'pid')};
+  save();
+  writeFileSync(source,'#include <unistd.h>\n'+original.replace('cw_project_load_input();',`
+    FILE *lock=fopen(getenv("EXPECT_LOCK"),"r");
+    int owner=0;
+    if (!lock || fscanf(lock,"%d",&owner)!=1 || owner!=getppid()) abort();
+    fclose(lock);
+    cw_project_load_input();
+    x=80;`));
+  const locked=run('test',plan);
+  assert(!existsSync(lock));
+  assert(run('verify',locked.dir).comparison.match);
+  const copies=join(dir,'locked-cases.json');
+  writeFileSync(copies,'[{},{}]');
+  const lockedBatch=run('test',plan,undefined,'--cases',copies,'--jobs','2');
+  assert.equal(lockedBatch.failed,0);
+  assert.equal(run('verify',lockedBatch.dir,undefined,'--jobs','2').failed,0);
+  assert(!existsSync(lock));
+  appendFileSync(source,'\n#error lock_failure_control\n');
+  const broken=run('test',plan,'BUILD_FAILED');
+  assert.match(readFileSync(broken.log,'utf8'),/lock_failure_control/);
+  assert(!existsSync(lock));
   console.log('ok   module build, compiler recovery, plan reload, source and asset changes, standalone parity');
 } finally {
   driver.stdin.end();

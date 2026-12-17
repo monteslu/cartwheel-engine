@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.161.0 (2026-12-16)
 
 ### Added
 
@@ -16,6 +16,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - Orbital Dispatch checks the position gap throughout each flight and requires the two peers to agree on position, cargo and ownership for the final 41 frames.
 - The Orbital Dispatch endurance test follows 200 parcel serials and 400 ownership transfers over 72,000 frames. It detects stale deliveries even when both cargo bays are full.
 - Replay verification hashes recordings in chunks to avoid loading a full trace into memory.
+
+### Changed
+
+- Standalone projects build directly in the playtest driver. `cw test`, `cw verify` and `cw retest` keep the native project build lock through the gameplay checks, including parallel cases.
+- Standard `cw dev` C edits on Linux x64 with GCC reuse the replay host’s C and math libraries, as TinyCC edits already do. Standalone executables and exports keep their normal link settings.
 
 ## v0.160.0 (2026-12-16)
 

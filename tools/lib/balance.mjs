@@ -109,7 +109,7 @@ export async function study(file,jobs,dir,against) {
     if (p.project && !builds.has(p.exe)) {
       const logDir=join(dir,'build-'+builds.size);
       mkdirSync(logDir);
-      builds.set(p.exe,{project:p.project,...build(p,logDir)});
+      builds.set(p.exe,{project:p.project,...await build(p,logDir)});
     }
     group.binary=createHash('sha256').update(readFileSync(executable(p))).digest('hex');
   }

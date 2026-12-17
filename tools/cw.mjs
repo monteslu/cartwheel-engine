@@ -231,13 +231,14 @@ async function main() {
     p.input=p.input.filter(e=>e.frame<=prefix).concat(tail);
   }
   dir = artifact(values.out);
-  let compilation;
-  if (['build','test','verify'].includes(command)) compilation=build(p,dir);
-  if (command==='build') return {compilation};
-  const result=await record(p,dir,{reference:original,prefix,allowChange:command==='verify',seat:command==='actions'?Number(values.seat??0):undefined});
-  check(!result.comparison || result.comparison.match,'Trace diverged','DIVERGED',{...result,compilation});
-  check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
-  return { ...result,compilation };
+  async function execute(compilation) {
+    if (command==='build') return {compilation};
+    const result=await record(p,dir,{reference:original,prefix,allowChange:command==='verify',seat:command==='actions'?Number(values.seat??0):undefined});
+    check(!result.comparison || result.comparison.match,'Trace diverged','DIVERGED',{...result,compilation});
+    check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
+    return { ...result,compilation };
+  }
+  return ['build','test','verify'].includes(command) ? build(p,dir,execute) : execute();
 }
 try {
   const data=await main();

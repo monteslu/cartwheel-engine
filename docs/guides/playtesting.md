@@ -85,6 +85,14 @@ A gameplay edit normally compiles the changed file and links a small
 module. Each test starts a fresh game process with the plan's seed and
 input. Globals, timers and saved state start clean.
 
+For standalone projects with GCC on Linux x64, both the default C replay
+module and the optional TinyCC module resolve C and math functions from
+libraries already loaded by the host. The linker keeps startup objects and
+GCC runtime helpers, including wide integer division. C++ links, builds
+using `CW_SANITIZE` and projects with generated program tables keep their
+usual link settings. Ninja still checks for added and removed source files,
+header edits and packed asset changes on each request.
+
 `cw dev` fingerprints the existing host while Ninja compiles the
 edit. After the build the driver checks the file identity again and hashes
 any replacement. A replay checks the resulting host, gameplay module and
@@ -130,12 +138,6 @@ In a Linux x64 source checkout, put TinyCC (`tcc`) on your PATH and add
 `--stdio` and parallel cases. The first run still builds the engine and
 host with the normal compiler. Subsequent edits compile gameplay C files
 with TinyCC and link a separate `_tiny.so` module with the system toolchain.
-
-With GCC on Linux x64, the module can resolve standard C and math calls
-from libraries already loaded by the replay host. This saves linker work
-on each edit. Sanitizer builds and projects with generated program tables
-keep their usual link settings. Ninja still checks for added and removed
-source files, header edits and packed asset changes on each request.
 
 ```sh
 ./cw dev ../launch-pad/cw.json --tcc --out out/quick-jump
@@ -200,6 +202,12 @@ resolve beside the base plan. Each resulting plan needs at least one field
 to observe. Keep the app, project and build settings in the base plan.
 Use 1–256 cases and 1–32 workers (default one). For large games start with
 a few workers and measure memory use.
+
+For standalone source projects, `cw test`, `cw verify` and `cw retest`
+run the native build in the calling driver and hold the project build lock
+until the replay or batch finishes. Other builds using the same lock wait.
+Separate build trees can run concurrently. The lock protects build outputs.
+Keep source files and loose assets stable while recording.
 
 The driver validates the cases before building. Native CPU replays start the
 executable directly and check for simulation support before launch. Within
