@@ -10,6 +10,9 @@ in a native player and in RetroArch.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
+[Compare agent workflows with Godot](docs/guides/testing.md#compare-free-engine-workflows)
+using the same gameplay checks for bug repairs and seeded pickup games.
+
 [Run a quick CPU playtest](docs/guides/playtesting.md#test-a-gameplay-edit-quickly)
 on Linux with `./cw dev cw.json`. Add `--stdio` to test successive edits
 through one driver. Standalone Linux x64 projects can also use

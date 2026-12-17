@@ -106,6 +106,51 @@ original projects and temporary repairs produce identical traces across
 engines, and that both the scoring bug and an unrelated timer regression
 fail grading. This self-test does not produce agent trial receipts.
 
+### Grade seeded pickup games
+
+For a matched version of the pickups prompt, supply the following interface
+to both agents as part of the same frozen trial environment. Leave the
+placement algorithm up to each agent. Keep the grader outside the workspace.
+
+* Use a 60 Hz game with one fixed pickup. Start at x = 64 with zero points
+  and 600 ticks left. Move four pixels per tick with left or right, cancel
+  opposite directions, then clamp x to [16, 624]. After moving, award one
+  point once when the horizontal distance to the center is at most 24 pixels.
+  Decrement time last. Freeze position and score when time runs out.
+* Read the decimal unsigned 32-bit seed from `CW_SEED` at startup. Place
+  the pickup at an integer x in [16, 624] outside initial contact. Keep
+  its position observable after collection. Display score and time.
+* Use app ID `relay_pickups` and pad left/right in {{name}}. Expose integer
+  debug fields `game.x`, `game.remaining`, `game.score` and `game.pickup`.
+  In Godot 4 use `ui_left` and `ui_right` in the physics tick and expose
+  the same properties without the prefix on the main scene root.
+* Submit a playable build and a trial JSON file containing two distinct
+  seeds and one route. Specify button changes on increasing ticks 1 through
+  600. Buttons remain pressed until the next change. For example, this
+  route moves right for 32 ticks and then waits.
+
+```json
+{"seeds":[0,4294967295],"input":[{"frame":1,"buttons":["right"]},{"frame":33,"buttons":[]}]}
+```
+
+Grade each trusted submission in a fresh output directory.
+
+```sh
+node tools/agent-pickups.mjs cartwheel PROJECT TRIAL.json NEW_DIR
+node tools/agent-pickups.mjs godot PROJECT TRIAL.json NEW_DIR
+```
+
+The grader requires different positions and exactly one successful route.
+For each seed it also times movement to reach the pickup on tick 600
+and then, in a separate run, to arrive one tick too late. Each case runs
+twice for 620 ticks. Inspect `report.json` for first mismatches, collection
+ticks and trace hashes. Review the playable build, visible HUD and actual
+placement against the reported positions before awarding credit. Run
+`node tests/agent-pickups.mjs` for a scripted cross-engine self-test with
+deliberate placement and timeout errors. Exclude these runs from agent scores.
+
+### Measure edit latency
+
 Measure edit latency separately from the agent trials.
 
 ```sh

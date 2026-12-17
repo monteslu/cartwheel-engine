@@ -12,7 +12,10 @@ func _initialize():
 
 func _physics_process(_delta):
     if tick > 0:
-        print("TRACE ", JSON.stringify([tick, game.x, game.remaining, game.score]))
+        var row := [tick, game.x, game.remaining, game.score]
+        if "game.pickup" in plan.get("fields", []):
+            row.append(game.pickup)
+        print("TRACE ", JSON.stringify(row))
     if tick == plan.frames:
         game.set_physics_process(false)
         game.queue_free()
