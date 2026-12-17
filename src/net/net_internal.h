@@ -19,6 +19,7 @@ enum {
   CW__NM_ASSIGN = 10,
   CW__NM_OWNED_RPC = 11,
   CW__NM_OWNED_SYNC = 12,
+  CW__NM_FRAGMENT = 13,
 };
 
 /* ── little-endian byte writer / reader ─────────────────────────────── */

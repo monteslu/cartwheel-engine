@@ -4,6 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Fixed reliable bursts that could stall after 256 messages on lossy links. The sender now stays inside the receiver’s sequence window even when acknowledgements arrive out of order.
+- Added [large game messages](docs/guides/networking.md#large-game-messages) with ordered delivery up to 1 MiB, separate opt-in handlers and per-peer progress. Reliable sends now return false when a peer’s 4,096-slot queue is full. A broadcast that cannot fit queues nothing. Scene replication retries blocked removals so deleted objects disappear on every peer.
+
 ## v0.163.0 (2026-12-16)
 
 - `cw balance --traces` saves a compressed gameplay trace per variant and

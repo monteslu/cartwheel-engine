@@ -7676,13 +7676,25 @@
     {
      "name": "cw_net_send",
      "signature": "bool cw_net_send(cw_net_session *s, int player, cw_net_channel ch, uint8_t type, const void *data, int len)",
-     "doc": "player = CW_NET_ALL for every connected peer. false when the payload is\ntoo big or no such peer is connected.",
+     "doc": "player = CW_NET_ALL for every connected peer. false when the payload is\ntoo big, the reliable queue is full or no such peer is connected.",
      "inline": false
     },
     {
      "name": "cw_net_on_message",
      "signature": "void cw_net_on_message(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user)",
      "doc": "Handler for one message type (see above). Types below CW_NET_MSG_GAME belong to the engine: replacing\none (rollback uses some) breaks that feature.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_send_large",
+     "signature": "bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *data, int len)",
+     "doc": "Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes of game data (type 32..255)\nin reliable order. Copies the bytes before returning. False on invalid\ninput, no recipient or insufficient queue space at any destination.\nCW_NET_ALL queues for every connected peer or none. Both ends must\nsupport large messages and agree on a game protocol version.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_on_large",
+     "signature": "void cw_net_on_large(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user)",
+     "doc": "Register a separate handler for large messages of this game type.\nReceives complete messages only. Data is valid during the call.\nReplacing or removing the handler discards partial data for this type.",
      "inline": false
     },
     {
@@ -7982,7 +7994,7 @@
     {
      "name": "cw_net_peer_stats",
      "doc": "",
-     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n} cw_net_peer_stats;"
+     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */\n  uint32_t assembling_bytes;     /* bytes of a large message received in order */\n  uint32_t large_delivered;      /* complete messages handed to a large-message handler */\n} cw_net_peer_stats;"
     },
     {
      "name": "cw_net_msg_fn",
@@ -8041,6 +8053,10 @@
     },
     {
      "name": "CW_NET_MAX_MESSAGE",
+     "doc": ""
+    },
+    {
+     "name": "CW_NET_MAX_LARGE_MESSAGE",
      "doc": ""
     },
     {

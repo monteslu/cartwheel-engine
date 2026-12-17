@@ -46,7 +46,8 @@ extern "C" {
 
 #define CW_NET_MAX_PEERS 8       /* player slots per session */
 #define CW_NET_MAX_PACKET 1200   /* bytes per datagram (fits every MTU) */
-#define CW_NET_MAX_MESSAGE 1100  /* bytes per message payload */
+#define CW_NET_MAX_MESSAGE 1100  /* bytes per ordinary message payload */
+#define CW_NET_MAX_LARGE_MESSAGE 1048576 /* bytes per large reliable game message */
 
 /* ── transports ──────────────────────────────────────────────────────────
  * A transport moves whole datagrams between LINKS (small non-negative
@@ -263,11 +264,14 @@ typedef struct cw_net_peer_stats {
   uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */
   uint32_t resends;              /* reliable messages sent again */
   uint32_t bytes_sent, bytes_received;
+  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */
+  uint32_t assembling_bytes;     /* bytes of a large message received in order */
+  uint32_t large_delivered;      /* complete messages handed to a large-message handler */
 } cw_net_peer_stats;
 cw_net_peer_stats cw_net_get_peer_stats(cw_net_session *s, int player); /* zeros for an out-of-range player */
 
 /* player = CW_NET_ALL for every connected peer. false when the payload is
- * too big or no such peer is connected. */
+ * too big, the reliable queue is full or no such peer is connected. */
 bool cw_net_send(cw_net_session *s, int player, cw_net_channel ch, uint8_t type, const void *data, int len);
 /* One handler per message type (a later call replaces it; NULL removes it).
  * data is valid during the call only. */
@@ -275,6 +279,16 @@ typedef void (*cw_net_msg_fn)(cw_net_session *s, int from, const uint8_t *data, 
 /* Handler for one message type (see above). Types below CW_NET_MSG_GAME belong to the engine: replacing
  * one (rollback uses some) breaks that feature. */
 void cw_net_on_message(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
+/* Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes of game data (type 32..255)
+ * in reliable order. Copies the bytes before returning. False on invalid
+ * input, no recipient or insufficient queue space at any destination.
+ * CW_NET_ALL queues for every connected peer or none. Both ends must
+ * support large messages and agree on a game protocol version. */
+bool cw_net_send_large(cw_net_session *s, int player, uint8_t type, const void *data, int len);
+/* Register a separate handler for large messages of this game type.
+ * Receives complete messages only. Data is valid during the call.
+ * Replacing or removing the handler discards partial data for this type. */
+void cw_net_on_large(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *user);
 /* Peer joined / left listeners (up to 8; adding the same fn + user twice is one). */
 typedef void (*cw_net_peer_fn)(cw_net_session *s, int player, bool connected, void *user);
 void cw_net_on_peer(cw_net_session *s, cw_net_peer_fn fn, void *user); /* see above; logs when all 8 are taken */

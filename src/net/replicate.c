@@ -404,7 +404,7 @@ static void sync_poll(cw_net_session *s, cw_tree *t) {
       cw_error("NetSynchronizer '%s': its properties exceed one message", path);
       continue;
     }
-    cw_net_send(s, CW_NET_ALL, d->reliable ? CW_NET_RELIABLE : CW_NET_UNRELIABLE, epoch ? CW__NM_OWNED_SYNC : CW__NM_SYNC, buf, w.len);
+    if (!cw_net_send(s, CW_NET_ALL, d->reliable ? CW_NET_RELIABLE : CW_NET_UNRELIABLE, epoch ? CW__NM_OWNED_SYNC : CW__NM_SYNC, buf, w.len)) continue;
     d->last_sent = cw_net_now(s);
   }
 }
@@ -505,7 +505,9 @@ static void spawn_poll(cw_net_session *s, cw_tree *t) {
         cw__wbuf w = { buf, 0, sizeof buf, false };
         cw__w_str(&w, path);
         cw__w_str(&w, name);
-        if (!w.overflow) cw_net_send(s, CW_NET_ALL, CW_NET_RELIABLE, CW__NM_DESPAWN, buf, w.len);
+        /* Keep the name until every connected peer can queue the removal. */
+        if (!w.overflow && cw_net_peer_count(s) &&
+            !cw_net_send(s, CW_NET_ALL, CW_NET_RELIABLE, CW__NM_DESPAWN, buf, w.len)) continue;
       }
       cw_array_push(&gone, d->known.keys[k]);
     }

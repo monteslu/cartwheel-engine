@@ -78,7 +78,164 @@ static void test_channels(void) {
           sent_unrel, st.resends, st.rtt * 1000);
   FOLD(rx);
   FOLD(st.resends);
+  /* One burst larger than the ordered receive window, on the same lossy link. */
+  for (int k = 0; k < 1200; k++, sent_rel++)
+    cw_net_send(a, 1, CW_NET_RELIABLE, 40, &sent_rel, 4);
+  for (int step = 0; step < 1800 && rx.rel_next < sent_rel; step++, now += DT) {
+    cw_net_poll(a, now);
+    cw_net_poll(b, now);
+  }
+  cw_info("net burst: %d of 1200 reliable messages", rx.rel_next - (sent_rel - 1200));
+  CHECK_EQ_INT(rx.rel_next, sent_rel);
+  CHECK_EQ_INT(rx.rel_bad, 0);
+  FOLD(rx.rel_next);
   cw_net_session_free(x);
+  cw_net_session_free(a);
+  cw_net_session_free(b);
+  cw_net_loopback_free(hub);
+}
+
+/* Large game messages must retain their place between ordinary messages
+ * even with a full receive window, lost packets and concurrent senders. */
+static void count_large(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  (void)from;
+  CHECK(len == 20000 && data[0] == 81 && data[len - 1] == 7);
+  (*(int *)user)++;
+  cw_net_on_large(s, 66, NULL, NULL);
+}
+static void test_large_limits(void) {
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *ends[3];
+  const char *names[] = { "a", "b", "c" };
+  int seen[3] = { 0 };
+  for (int i = 0; i < 3; i++) {
+    ends[i] = cw_net_session_new(&(cw_net_session_desc){ cw_net_loopback_endpoint(hub, names[i]), i, 502, 0 });
+    if (i) CHECK(cw_net_connect(ends[i], "loop:a"));
+    cw_net_on_large(ends[i], 66, count_large, &seen[i]);
+  }
+  cw_net_session *a = ends[0], *b = ends[1], *c = ends[2];
+  for (int j = 0; j < 20; j++)
+    for (int i = 0; i < 3; i++) cw_net_poll(ends[i], j * DT);
+  static const uint8_t data[20000] = { 81, [19999] = 7 };
+  CHECK(cw_net_send_large(a, CW_NET_ALL, 66, data, sizeof data));
+  for (int i = 0; i < 3; i++) cw_net_poll(ends[i], 20 * DT);
+  CHECK(cw_net_get_peer_stats(b, 0).assembling_bytes > 0);
+  CHECK(cw_net_get_peer_stats(c, 0).assembling_bytes > 0);
+  cw_net_on_large(b, 66, NULL, NULL);
+  CHECK_EQ_INT(cw_net_get_peer_stats(b, 0).assembling_bytes, 0);
+  cw_net_on_large(b, 66, count_large, &seen[1]);
+  for (int j = 21; j < 40; j++)
+    for (int i = 0; i < 3; i++) cw_net_poll(ends[i], j * DT);
+  CHECK_EQ_INT(seen[1], 0);
+  CHECK_EQ_INT(seen[2], 1);
+  /* Start a partial transfer, skip one byte, then send a truncated header. */
+  uint8_t buf[CW_NET_MAX_MESSAGE] = { 0 };
+  cw__wbuf w = { buf, 0, sizeof buf, false };
+  cw__w_u8(&w, 66);
+  cw__w_u32(&w, 20000);
+  cw__w_u32(&w, 0);
+  CHECK(cw_net_send(a, CW_NET_ALL, CW_NET_RELIABLE, CW__NM_FRAGMENT, buf, sizeof buf));
+  for (int i = 0; i < 3; i++) cw_net_poll(ends[i], 40 * DT);
+  CHECK_EQ_INT(cw_net_get_peer_stats(b, 0).assembling_bytes, sizeof buf - w.len);
+  CHECK_EQ_INT(cw_net_get_peer_stats(c, 0).assembling_bytes, 0);
+  w.len -= 4;
+  cw__w_u32(&w, sizeof buf - 8);
+  CHECK(cw_net_send(a, 1, CW_NET_RELIABLE, CW__NM_FRAGMENT, buf, sizeof buf));
+  CHECK(cw_net_send(a, 1, CW_NET_RELIABLE, CW__NM_FRAGMENT, buf, 2));
+  for (int j = 41; j < 60; j++)
+    for (int i = 0; i < 3; i++) cw_net_poll(ends[i], j * DT);
+  CHECK_EQ_INT(cw_net_get_peer_stats(b, 0).assembling_bytes, 0);
+  CHECK_EQ_INT(seen[1], 0);
+  CHECK(cw_net_send_large(a, 1, 66, data, sizeof data));
+  cw_net_poll(a, 60 * DT);
+  cw_net_poll(b, 60 * DT);
+  CHECK(cw_net_get_peer_stats(b, 0).assembling_bytes > 0);
+  int queued = 0;
+  while (queued < 4100 && cw_net_send(a, 2, CW_NET_RELIABLE, 67, NULL, 0)) queued++;
+  CHECK_EQ_INT(queued, 4096);
+  uint32_t before = cw_net_get_peer_stats(a, 1).pending_reliable;
+  CHECK(!cw_net_send_large(a, CW_NET_ALL, 66, data, sizeof data));
+  CHECK(!cw_net_send(a, CW_NET_ALL, CW_NET_RELIABLE, 67, NULL, 0));
+  CHECK_EQ_INT(cw_net_get_peer_stats(a, 1).pending_reliable, before);
+  cw_net_session_free(a);
+  cw_net_poll(b, 61 * DT);
+  CHECK(!cw_net_peer_connected(b, 0));
+  CHECK_EQ_INT(cw_net_get_peer_stats(b, 0).assembling_bytes, 0);
+  CHECK_EQ_INT(seen[1], 0);
+  cw_net_session_free(b);
+  cw_net_session_free(c);
+  cw_net_loopback_free(hub);
+}
+
+typedef struct large_rx {
+  int messages, marker, bad;
+  uint32_t hash;
+} large_rx;
+static void on_large(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  large_rx *rx = user;
+  if (cw_net_get_peer_stats(s, from).assembling_bytes) rx->bad++;
+  if (rx->messages == 0 && len != CW_NET_MAX_LARGE_MESSAGE) rx->bad++;
+  if (rx->messages == 1 && (len != 1 || data[0] != 73 || rx->marker != 1)) rx->bad++;
+  rx->hash = cw_hash32(data, (size_t)len, rx->hash);
+  rx->messages++;
+}
+static void on_marker(cw_net_session *s, int from, const uint8_t *data, int len, void *user) {
+  (void)s; (void)from;
+  large_rx *rx = user;
+  if (len != 1 || data[0] != 73 || rx->messages != 1) rx->bad++;
+  rx->marker++;
+}
+static void test_large(void) {
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *a = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "a", 17, 0.18f), 0, 501, 0 });
+  cw_net_session *b = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "b", 19, 0.18f), 1, 501, 0 });
+  cw_net_session *ends[] = { a, b };
+  large_rx received[2] = { { .hash = CW_HASH32_INIT }, { .hash = CW_HASH32_INIT } };
+  const uint8_t marker = 73;
+  CHECK(!cw_net_send_large(a, CW_NET_ALL, 66, &marker, 1));
+  CHECK(cw_net_connect(b, "loop:a"));
+  int step = 0;
+  for (; step < 180; step++) {
+    cw_net_poll(a, step * DT);
+    cw_net_poll(b, step * DT);
+  }
+  uint8_t *payload = cw_alloc(CW_NET_MAX_LARGE_MESSAGE, CW_MEM_CORE);
+  for (int j = 0; j < CW_NET_MAX_LARGE_MESSAGE; j++) payload[j] = (uint8_t)(j ^ (j >> 9) ^ (j >> 17));
+  uint32_t expected = cw_hash32(payload, CW_NET_MAX_LARGE_MESSAGE, CW_HASH32_INIT);
+  expected = cw_hash32(&marker, 1, expected);
+  for (int i = 0; i < 2; i++) {
+    cw_net_session *s = ends[i];
+    cw_net_on_large(s, 66, on_large, &received[i]);
+    cw_net_on_message(s, 66, on_marker, &received[i]);
+    CHECK(!cw_net_send_large(s, 1-i, 31, &marker, 1));
+    CHECK(!cw_net_send_large(s, 1-i, 66, NULL, 1));
+    CHECK(!cw_net_send_large(s, 1-i, 66, &marker, 0));
+    CHECK(!cw_net_send_large(s, 1-i, 66, payload, CW_NET_MAX_LARGE_MESSAGE + 1));
+    CHECK(cw_net_send_large(s, CW_NET_ALL, 66, payload, CW_NET_MAX_LARGE_MESSAGE));
+    CHECK(cw_net_send(s, 1-i, CW_NET_RELIABLE, 66, &marker, 1));
+    CHECK(cw_net_send_large(s, 1-i, 66, &marker, 1));
+    CHECK(cw_net_get_peer_stats(s, 1-i).pending_reliable > 256);
+  }
+  memset(payload, 0, CW_NET_MAX_LARGE_MESSAGE);
+  cw_free(payload);
+  for (; step < 3600; step++) {
+    cw_net_poll(a, step * DT);
+    cw_net_poll(b, step * DT);
+    if (!cw_net_get_peer_stats(a, 1).pending_reliable && !cw_net_get_peer_stats(b, 0).pending_reliable) break;
+  }
+  for (int i = 0; i < 2; i++) {
+    cw_net_peer_stats st = cw_net_get_peer_stats(ends[i], 1-i);
+    cw_info("net large: peer %d delivered %u, %u resends, %u pending at step %d", i, st.large_delivered, st.resends, st.pending_reliable, step);
+    CHECK_EQ_INT(st.pending_reliable, 0);
+    CHECK_EQ_INT(st.assembling_bytes, 0);
+    CHECK_EQ_INT(st.large_delivered, 2);
+    CHECK(st.resends > 0);
+    CHECK_EQ_INT(received[i].messages, 2);
+    CHECK_EQ_INT(received[i].marker, 1);
+    CHECK_EQ_INT(received[i].bad, 0);
+    CHECK_EQ_INT(received[i].hash, expected);
+    FOLD(received[i].hash);
+  }
   cw_net_session_free(a);
   cw_net_session_free(b);
   cw_net_loopback_free(hub);
@@ -242,6 +399,10 @@ static void test_replication(void) {
       paint_refused = !cw_net_rpc(cm0, "paint", NULL, 0); /* the client is not M0's authority */
       /* a call to a player that is not connected is not "sent" */
       CHECK(!cw_net_rpc_to(cm0, 3, "hit", &(cw_value){ .type = CW_T_INT, .i = 1 }, 1));
+      /* The despawn must be retried after the reliable queue drains. */
+      int queued = 0;
+      while (queued < 4100 && cw_net_send(hs, 1, CW_NET_RELIABLE, 67, NULL, 0)) queued++;
+      CHECK_EQ_INT(queued, 4096);
       cw_node_free(cw_node_get(hworld, "M1"));
     }
     cw_net_poll(hs, now);
@@ -1441,7 +1602,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
+CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

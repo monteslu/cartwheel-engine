@@ -144,12 +144,13 @@ async function mixedPair(control) {
       if(i%5===0) {
         const state=await romdevCall('wasm',{op:'debugState'},session);
         cart=Object.fromEntries(state.fields.map(f=>[f.name,f.values??f.value]));
-        if(cart['net.done']===1) break;
+        // Keep stepping until native exits. The cart may have received
+        // the last hash while native still needs a retry from the cart.
       }
       await sleep(Math.max(1,start+i*4000/60-performance.now()));
     }
     if(!cart?.['net.done']) throw Error('Mixed session stalled '+JSON.stringify(cart)+' '+log);
-    if(await exited!==0 || !existsSync(dump)) throw Error('Native WebSocket failed '+log);
+    if(await exited!==0 || child.signalCode || !existsSync(dump)) throw Error('Native WebSocket failed '+log);
     const native=JSON.parse(readFileSync(dump,'utf8'));
     console.log('     native '+short(native)+' cart '+short(cart));
     const peers=[native,cart];
