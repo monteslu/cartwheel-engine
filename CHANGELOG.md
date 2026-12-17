@@ -6,6 +6,18 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.152.0 (2026-12-16)
+
+### Added
+
+- `cwrelay --match N` forms isolated mesh matches for 2–8 players per
+  URL path. Players join automatically or use `?ready=0` for explicit
+  ready checks. Inspect waiting counts with `cw_net_relay_lobby` and
+  change readiness with `cw_net_relay_ready`. New arrivals never fill
+  slots in a running match.
+- `tests/net.mjs --match` runs WebSocket rollback checks through the
+  matchmaker, including the deliberate desync controls.
+
 ## v0.151.0 (2026-12-16)
 
 ### Added

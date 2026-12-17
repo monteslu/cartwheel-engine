@@ -178,6 +178,20 @@ int cw_net_world_unpack(const cw_net_event *event, cw_world_event *out, int capa
  * `base`. */
 cw_net_transport *cw_net_relay_new(cw_net_transport *base);
 
+/* Waiting pool counts from cwrelay --match. A matched or disconnected
+ * relay reports zeroes. Poll the relay (or owning session) to refresh. */
+typedef struct cw_net_lobby {
+  int waiting, ready, required;
+  bool self_ready;
+} cw_net_lobby;
+
+/* Inspect a direct relay transport while waiting for a match. */
+cw_net_lobby cw_net_relay_lobby(cw_net_transport *relay);
+
+/* Set readiness while queued. Returns true if the request was sent.
+ * The next lobby update or slot assignment confirms the server decision. */
+bool cw_net_relay_ready(cw_net_transport *relay, bool ready);
+
 /* Deterministic network simulator around `base` (owned): every outgoing
  * datagram is dropped with probability `loss`, duplicated with `dup`, and
  * otherwise handed to `base` after latency + uniform(0, jitter) seconds (so

@@ -247,6 +247,7 @@ typedef struct relay_t {
   int base_link;
   int slot;
   bool member[256];
+  cw_net_lobby lobby;
   evq q;
   uint8_t buf[CW_NET_MAX_PACKET + 1];
 } relay_t;
@@ -276,14 +277,21 @@ static bool relay_poll(cw_net_transport *t, double now, cw_net_event *out) {
           evq_push(&r->q, CW_NET_EV_DISCONNECT, i, NULL, 0);
         }
       r->base_link = r->slot = -1;
+      r->lobby = (cw_net_lobby){0};
       continue;
     }
     if (e.type != CW_NET_EV_MESSAGE || e.len < 2) continue;
     uint8_t h = e.data[0];
     if (h == 0xff) {
       int slot = e.data[2 < e.len ? 2 : 1];
-      if (e.data[1] == 'W' && e.len >= 3) r->slot = e.data[2];
-      else if (e.data[1] == 'J' && e.len >= 3 && slot != r->slot && !r->member[slot]) {
+      if (e.data[1] == 'W' && e.len >= 3) {
+        r->slot = e.data[2];
+        r->lobby = (cw_net_lobby){0};
+      } else if (e.data[1] == 'Q' && e.len == 6 && r->slot < 0 &&
+                 e.data[2] && e.data[3] <= e.data[2] && e.data[3] < e.data[4] &&
+                 e.data[4] >= 2 && e.data[4] <= CW_NET_MAX_PEERS && e.data[5] <= 1) {
+        r->lobby = (cw_net_lobby){ e.data[2], e.data[3], e.data[4], e.data[5] != 0 };
+      } else if (e.data[1] == 'J' && e.len >= 3 && slot != r->slot && !r->member[slot]) {
         r->member[slot] = true;
         evq_push(&r->q, CW_NET_EV_CONNECT, slot, NULL, 0);
       } else if (e.data[1] == 'L' && e.len >= 3 && r->member[slot]) {
@@ -304,6 +312,17 @@ static void relay_close(cw_net_transport *t, int link) {
   relay_t *r = (relay_t *)t;
   if (link >= 0 && link < 256) r->member[link] = false;
 }
+cw_net_lobby cw_net_relay_lobby(cw_net_transport *t) {
+  return t && t->poll == relay_poll ? ((relay_t *)t)->lobby : (cw_net_lobby){0};
+}
+
+bool cw_net_relay_ready(cw_net_transport *t, bool ready) {
+  if (!cw_net_relay_lobby(t).required) return false;
+  relay_t *r = (relay_t *)t;
+  const uint8_t command[] = {0xff, 'R', ready ? 1 : 0};
+  return r->base->send(r->base, r->base_link, command, sizeof command);
+}
+
 static int relay_slot(cw_net_transport *t) { return ((relay_t *)t)->slot; }
 static void relay_destroy(cw_net_transport *t) {
   relay_t *r = (relay_t *)t;

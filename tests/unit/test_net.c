@@ -1075,7 +1075,77 @@ end:
   cw_net_transport_destroy(b);
 }
 
+static void test_match_sessions(void) {
+  const char *addr = getenv("CW_TEST_MATCH_SESSIONS");
+  if (!addr) return;
+  cw_net_session *sessions[CW_NET_MAX_PEERS] = {0};
+  for (int i = 0; i < CW_NET_MAX_PEERS; ++i) {
+    cw_net_transport *room = cw_net_relay_new(cw_net_websocket_new());
+    sessions[i] = cw_net_session_new(&(cw_net_session_desc){ room, -1, 42, 3.0 });
+    CHECK(sessions[i] && cw_net_connect(sessions[i], addr));
+    if (!sessions[i]) goto end;
+  }
+  double start = cw__net_wall_ms();
+  int connected;
+  do {
+    connected = 0;
+    for (int i = 0; i < CW_NET_MAX_PEERS; ++i) {
+      cw_net_poll(sessions[i], (cw__net_wall_ms() - start) / 1000.0);
+      if (cw_net_peer_count(sessions[i]) == CW_NET_MAX_PEERS - 1) connected++;
+    }
+  } while (connected < CW_NET_MAX_PEERS && cw__net_wall_ms() - start < 5000);
+  CHECK(connected == CW_NET_MAX_PEERS);
+  int mask = 0;
+  for (int i = 0; i < CW_NET_MAX_PEERS; ++i) {
+    int slot = cw_net_local_player(sessions[i]);
+    if (slot >= 0 && slot < CW_NET_MAX_PEERS) mask |= 1 << slot;
+  }
+  CHECK(mask == (1 << CW_NET_MAX_PEERS) - 1);
+end:
+  for (int i = 0; i < CW_NET_MAX_PEERS; ++i)
+    if (sessions[i]) cw_net_session_free(sessions[i]);
+}
+
+static void test_match_ws(void) {
+  const char *addr = getenv("CW_TEST_MATCH");
+  if (!addr) return;
+  cw_net_transport *a = cw_net_relay_new(cw_net_websocket_new());
+  cw_net_transport *b = cw_net_relay_new(cw_net_websocket_new());
+  cw_net_event e;
+  CHECK(a && b);
+  if (!a || !b) goto end;
+  CHECK(!cw_net_relay_ready(a, true) && !cw_net_relay_lobby(NULL).required);
+  CHECK(a->open(a, addr) >= 0 && b->open(b, addr) >= 0);
+  double deadline = cw__net_wall_ms() + 3000;
+  while ((cw_net_relay_lobby(a).waiting != 2 || cw_net_relay_lobby(b).waiting != 2) &&
+         cw__net_wall_ms() < deadline) {
+    a->poll(a, 0, &e);
+    b->poll(b, 0, &e);
+  }
+  cw_net_lobby lobby = cw_net_relay_lobby(a);
+  CHECK(lobby.waiting == 2 && lobby.ready == 0 && lobby.required == 2 && !lobby.self_ready);
+  CHECK(a->assigned_slot(a) == -1 && cw_net_relay_ready(b, true));
+  while ((!cw_net_relay_lobby(b).self_ready || !cw_net_relay_lobby(a).ready) &&
+         cw__net_wall_ms() < deadline) {
+    a->poll(a, 0, &e);
+    b->poll(b, 0, &e);
+  }
+  CHECK(cw_net_relay_lobby(b).self_ready && cw_net_relay_lobby(a).ready == 1);
+  CHECK(cw_net_relay_ready(a, true));
+  CHECK(next_ws(a, &e) && e.type == CW_NET_EV_CONNECT && e.link == 0);
+  CHECK(next_ws(b, &e) && e.type == CW_NET_EV_CONNECT && e.link == 1);
+  CHECK(a->assigned_slot(a) == 1 && b->assigned_slot(b) == 0);
+  CHECK(!cw_net_relay_lobby(a).required && !cw_net_relay_ready(b, false));
+  CHECK(b->send(b, 1, "ok", 2));
+  CHECK(next_ws(a, &e) && e.type == CW_NET_EV_MESSAGE && e.len == 2 && !memcmp(e.data, "ok", 2));
+end:
+  cw_net_transport_destroy(a);
+  cw_net_transport_destroy(b);
+}
+
 static void test_websocket(void) {
+  test_match_ws();
+  test_match_sessions();
   test_world();
   test_world_resume();
   test_authority_ws();

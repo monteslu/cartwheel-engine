@@ -14,7 +14,7 @@
 //      Control: one of the two carts is net_arena_peer_desync.
 //   4. rollback cost per frame (printed, never a pass/fail: the machine is shared).
 //
-//   node tests/net.mjs [--only pair,udp,mixed,romdev,wcnative,chromium,perf]
+//   node tests/net.mjs [--match] [--only pair,udp,mixed,romdev,wcnative,chromium,perf]
 import { ROMDEV_URL } from '../tools/lib/romdev-url.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -125,7 +125,7 @@ async function romdevCall(tool, a, session) {
 // A native WebSocket peer and a wasmcart peer in one rollback session.
 // Pace the cart close to the native player's real clock.
 async function mixedPair(control) {
-  const relay = await startRelay({ port: 47731 });
+  const relay = await startRelay({ port: 47731, match: argv.includes('--match') ? 2 : 0 });
   const session = 'cartwheel-net-mixed-' + process.pid;
   const dump = join(OUT, 'mixed-' + process.pid + '.json');
   rmSync(dump,{force:true});
@@ -171,7 +171,7 @@ if(want('mixed')) {
 }
 
 async function romdevPair(tag, carts) {
-  const relay = await startRelay({ port: 47731 });
+  const relay = await startRelay({ port: 47731, match: argv.includes('--match') ? 2 : 0 });
   const sessions = carts.map((_, i) => `cartwheel-net-${tag}-${i}-${process.pid}`);
   const state = async (s) => {
     const st = await romdevCall('wasm', { op: 'debugState' }, s);
@@ -213,7 +213,7 @@ function wcnativeExe() {
 }
 async function wcnativePair(tag, carts) {
   const exe = wcnativeExe();
-  const relay = await startRelay({ port: 47731 });
+  const relay = await startRelay({ port: 47731, match: argv.includes('--match') ? 2 : 0 });
   const procs = [];
   try {
     for (let i = 0; i < carts.length; i++) {
@@ -316,7 +316,7 @@ window.ready = true;
     res.end(readFileSync(file));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const relay = await startRelay({ port: 47731 });
+  const relay = await startRelay({ port: 47731, match: argv.includes('--match') ? 2 : 0 });
   const { chromium } = await import(join(WC, 'node_modules', 'playwright', 'index.mjs'));
   const { browser, verify } = await launchChromium(chromium, OUT);
   try {

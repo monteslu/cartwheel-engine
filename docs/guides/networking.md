@@ -35,6 +35,61 @@ The relay is a dependency-free Node script:
 node tools/cwrelay.mjs --port 47731 --verbose
 ```
 
+## Matchmaking and ready checks
+
+Start a relay that pairs players in ready order. For example, to run
+two-player matches on a trusted test network
+
+```sh
+node tools/cwrelay.mjs --match 2 --port 47731
+```
+
+Each URL path names a waiting pool. Use a distinct path per game version,
+mode and region so compatible players can find one another. Each group
+starts in an isolated mesh room. Further arrivals on the same path form
+a new match, even if someone leaves an existing game. Games can use
+2–8 players, up to the relay's slot limit. For automatic pairing, connect
+both Net Arena peers to the same `/arena` path as usual.
+
+For a lobby with a Ready button, add `?ready=0`. Retain a borrowed pointer
+to the relay transport when creating the session.
+
+```c
+cw_net_transport *relay = cw_net_relay_new(cw_net_websocket_new());
+cw_net_session *session = cw_net_session_new(&(cw_net_session_desc){ relay, -1, 42, 3.0 });
+if (session) cw_net_connect(session, "ws://127.0.0.1:47731/race-v42?ready=0");
+```
+
+Each frame, poll the session and read [cw_net_relay_lobby](api:cw_net_relay_lobby).
+On a button press use [cw_net_relay_ready](api:cw_net_relay_ready) to join
+or leave the ready queue. Leaving that queue keeps the player in the lobby.
+
+```c
+cw_net_poll(session, now);
+cw_net_lobby lobby = cw_net_relay_lobby(relay);
+if (lobby.required && ready_pressed)
+    cw_net_relay_ready(relay, !lobby.self_ready);
+```
+
+Display `lobby.ready` of `lobby.required` and the total `lobby.waiting`,
+which includes ready players. A successful send means the request was
+sent. The server confirms a change through the next lobby update or
+starts the match immediately. Unready players can stay in the pool while
+other groups start. A player who toggles back to ready goes to the end
+of the queue. Once assigned, lobby counts clear. Wait for a local slot
+and the expected remote peer count before running gameplay.
+
+Free the session to leave. Each pool allows 64 waiting connections and
+each connection has two minutes to match by default. Set the duration
+with `--wait-ms N` in milliseconds. After timeout, reconnect with
+a fresh session. Pools are in memory and use ready order only. There
+are no accounts, persistent rankings or skill ratings. This mode is
+separate from spatial worlds.
+
+`node tests/matchmaker.mjs` checks pool and match isolation. The native
+WebSocket tests also connect eight sessions in one match. Pass `--match`
+to `tests/net.mjs` to run its WebSocket rollback checks through matchmaking.
+
 ## Sessions
 
 A session ([cw_net_session_new](api:cw_net_session_new)) owns its transport. Each peer announces its slot and the game's `protocol` id (put a version in it) in a handshake; a peer with another protocol, or a slot that is already taken, is refused and the refusal is logged. Pass `local_player = -1` to take the slot a relay assigns.

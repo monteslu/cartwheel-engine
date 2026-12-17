@@ -10,6 +10,8 @@ import { startRelay } from '../tools/cwrelay.mjs';
 
 const relay=await startRelay({port:0,slots:2});
 const world=await startRelay({port:0,world:true});
+const sessions=await startRelay({port:0,match:8});
+const match=await startRelay({port:0,match:2});
 const auth=await startRelay({port:0,world:true,authority:arena});
 const watch=await startRelay({port:0,world:true,slots:1,spectators:1,delta:true});
 const resume=await startRelay({port:0,world:true,slots:2,resumeMs:10000,delta:true});
@@ -18,6 +20,8 @@ try {
   const dump=join(dir,'result.json');
   const child=spawn('build/native/tests/unit/unit_net',[],{stdio:['ignore','ignore','pipe'],timeout:30000,
     env:{...process.env,CW_SIMULATE:'1',CW_FRAMES:'3',CW_WORKERS:'0',CW_DEBUG_DUMP:dump,
+      CW_TEST_MATCH_SESSIONS:'ws://127.0.0.1:'+sessions.port+'/eight',
+      CW_TEST_MATCH:'ws://127.0.0.1:'+match.port+'/duel?ready=0',
       CW_TEST_AUTHORITY:'ws://127.0.0.1:'+auth.port+'/arena',
       CW_TEST_WATCH:'ws://127.0.0.1:'+watch.port+'/camera',
       CW_TEST_RESUME:'ws://127.0.0.1:'+resume.port+'/resume',
@@ -28,6 +32,8 @@ try {
   assert.equal(code,0,log);
   assert.equal(JSON.parse(readFileSync(dump))['unit.failed'],0,log);
   assert.equal(auth.stats.joined,2);
+  assert.equal(match.stats.forwarded,1);
+  assert.equal(sessions.stats.joined,8);
   assert.equal(resume.stats.resumed,1);
   assert.equal(resume.stats.joined,2);
   assert.equal(world.stats.joined,2);
@@ -49,6 +55,8 @@ try {
   } finally { peer.destroy(); }
   console.log('ok   native WebSocket clients, full room refusal, packet limits, disconnect and slot reuse');
 } finally {
+  await sessions.close();
+  await match.close();
   await auth.close();
   await watch.close();
   await resume.close();

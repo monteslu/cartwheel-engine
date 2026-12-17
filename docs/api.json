@@ -7572,6 +7572,18 @@
      "inline": false
     },
     {
+     "name": "cw_net_relay_lobby",
+     "signature": "cw_net_lobby cw_net_relay_lobby(cw_net_transport *relay)",
+     "doc": "Inspect a direct relay transport while waiting for a match.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_relay_ready",
+     "signature": "bool cw_net_relay_ready(cw_net_transport *relay, bool ready)",
+     "doc": "Set readiness while queued. Returns true if the request was sent.\nThe next lobby update or slot assignment confirms the server decision.",
+     "inline": false
+    },
+    {
      "name": "cw_net_sim_new",
      "signature": "cw_net_transport *cw_net_sim_new(cw_net_transport *base, const cw_net_sim_desc *desc)",
      "doc": "Copies desc; NULL when base is NULL.",
@@ -7907,6 +7919,11 @@
      "name": "cw_world_snapshot",
      "doc": "One complete snapshot per visible ID for spatial worlds with --delta.",
      "decl": "typedef struct cw_world_snapshot {\n  uint32_t id;\n  int16_t x, y;\n  int len;\n  uint8_t data[CW_NET_MAX_PACKET - 9];\n} cw_world_snapshot;"
+    },
+    {
+     "name": "cw_net_lobby",
+     "doc": "Waiting pool counts from cwrelay --match. A matched or disconnected\nrelay reports zeroes. Poll the relay (or owning session) to refresh.",
+     "decl": "typedef struct cw_net_lobby {\n  int waiting, ready, required;\n  bool self_ready;\n} cw_net_lobby;"
     },
     {
      "name": "cw_net_sim_desc",
