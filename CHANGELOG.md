@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Contact-hardening sun shadows](docs/guides/rendering-3d.md#contact-hardening-sun-shadows) on OpenGL and WebGPU. Set `shadow_light_slope` on a cascaded DirectionalLight3D to soften shadows with distance from the caster. The default keeps fixed PCF. Regenerate project program tables that use `src/render/extensions` when upgrading.
+
 ## v0.170.0 (2026-12-17)
 
 - [Verify generated worlds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `cw explore`. Detect repeated layouts, inconsistent generation and changes against saved recordings. Fixed setup inputs can enter a match before search begins. Added a Groundswell integration test covering four worlds.

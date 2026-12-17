@@ -29,7 +29,7 @@
 //   ext.csmDir      xyz: view-space direction to the sun; w: shadow intensity
 //   ext.csmColor    rgb: colour x intensity; w: cascades in use (1..4)
 //   ext.csmBias     x: bias, y: normal bias (world units), z: 1 / atlas size, w: PCF radius (texels)
-//   ext.csmDepth    x: camera near, y: shadow far, z: fade (1 on), w: 0
+//   ext.csmDepth    x: camera near, y: shadow far, z: fade (1 on), w: light slope times orthographic depth span
 //   ext.csmRanges0  cascades 0 and 1 as (start, end) of linear depth (0 at near, 1 at shadow far)
 //   ext.csmRanges1  cascades 2 and 3
 //   ext.csmReceive  (per object) 1 when the mesh receives shadows, else 0
@@ -80,10 +80,31 @@ export async function apply(ctx, next) {
 
   // r187 PCFShadowFilter on coord (xy uv, z depth; a vec4 read once, no swizzle of a swizzle,
   // which Dawn's Tint rejects), the taps clamped into the cascade's quarter (lo, hi) so none reads a neighbour
-  const pcf = (coord, lo, hi) => {
-    const texel = bias.z, radius = bias.w.mul(texel);
+  const pcf = (coord, lo, hi, index) => {
+    const texel = bias.z, limit = bias.w.mul(texel);
     const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718);
-    const pad = radius.add(texel);
+    const pad = limit.add(texel);
+    const radius = limit.toVar();
+    // Approximate blocker distance with the same comparison sampler on GL and WebGPU.
+    // For each covered sample, integrate the fraction still blocked as the reference
+    // moves toward the sun. Stagger four slices per tap to sample 16 gap levels across
+    // a flat blocker without another texture read.
+    If(depth.w.greaterThan(0).and(bias.w.greaterThan(0)), () => {
+      // Length of the first row gives atlas UV per world unit for this cascade.
+      const scale = pick(mats.map(m => TSL.length(TSL.vec3(m.element(0).x, m.element(1).x, m.element(2).x))), index);
+      const span = limit.div(max(depth.w.mul(scale), 1e-8)).toVar();
+      let coverage = float(0), integral = float(0);
+      for (let k = 0; k < 4; k++) {
+        const offset = vogelDiskSample(int(k), int(4), phi).mul(limit);
+        const uv = clamp(coord.xy.add(offset), lo.add(pad), hi.sub(pad)).toVar();
+        coverage = coverage.add(texture(map, uv).compare(coord.z).oneMinus());
+        for (let j = 0; j < 4; j++) {
+          const z = coord.z.sub(span.mul((4 * j + [1, 3, 0, 2][k] + 0.5) / 16));
+          integral = integral.add(texture(map, uv).compare(z).oneMinus());
+        }
+      }
+      radius.assign(limit.mul(clamp(integral.div(max(coverage.mul(4), 1e-5)), 0, 1)));
+    });
     let sum = float(0);
     for (let k = 0; k < 5; k++) {
       const uv = clamp(coord.xy.add(vogelDiskSample(int(k), int(5), phi).mul(radius)), lo.add(pad), hi.sub(pad));
@@ -163,11 +184,11 @@ export async function apply(ctx, next) {
             const ca = pick(coords, a).toVar(), cb = pick(coords, b).toVar();
             const qa = pick(quarters, a), qb = pick(quarters, b);
             // (filtered into variables first: TSL turns a select around a call into a branch)
-            const fa = pcf(ca, qa, qa.add(0.5)).toVar();
+            const fa = pcf(ca, qa, qa.add(0.5), a).toVar();
             sa.assign(select(ca.w.greaterThan(0.5), fa, float(1)));
             // the fade partner's filter only across the band where it fades in (elsewhere its weight is 0)
             If(wb.greaterThan(0), () => {
-              const fb = pcf(cb, qb, qb.add(0.5)).toVar();
+              const fb = pcf(cb, qb, qb.add(0.5), b).toVar();
               sb.assign(select(cb.w.greaterThan(0.5), fb, float(1)));
             });
           });

@@ -5285,7 +5285,7 @@
   {
     "name": "shadow-filter",
     "script": "tests/shadow-filter.mjs",
-    "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity alone reuses them."
+    "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity and light slope reuse them. A plate lifted along the sun ray must soften its shadow according to light size."
   },
   {
     "name": "csm-key",

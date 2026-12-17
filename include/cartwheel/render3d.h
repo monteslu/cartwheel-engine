@@ -26,7 +26,8 @@
  *                     a directional shadow covers shadow_extent metres around
  *                     the light (move the light with the player for sharp
  *                     shadows over a big level), shadow_bias / shadow_normal_bias,
- *                     shadow_radius (PCF texels), shadow_intensity (0..1)
+ *                     shadow_radius (PCF texels), shadow_intensity (0..1),
+ *                     shadow_light_slope (cascades only, 0 for fixed PCF)
  *   WorldEnvironment  background, ambient color/energy, fog (linear colours;
  *                     tone curve + exposure live in PostProcess)
  *   PostProcess       the render pipeline's settings (pipeline.h): HDR,

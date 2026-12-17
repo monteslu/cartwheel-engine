@@ -138,7 +138,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 (each in a guide under `docs/guides/`):
 
 - 3D lighting: hundreds of clustered omni and spot lights, a shadow atlas,
-  cascaded sun shadows, adjustable shadow softness and strength, lightmaps.
+  cascaded sun shadows, contact-hardening shadows with adjustable softness and strength, lightmaps.
 - Global illumination with reflection probes,
   [room-sized bounce light grids](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
   and screen-space reflections and bounce light.

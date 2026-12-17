@@ -1178,6 +1178,7 @@ typedef struct light3d {
   bool realtime;            /* lights the scene in real time (false: only the bake has it) */
   int shadow_cascades;      /* directional: 0 = one shadow map (three.c), 1-4 = cascades (r187 CSMShadowNode) */
   float shadow_distance;    /* directional cascades: where the last ends (r187 maxFar; 0 = the camera's far) */
+  float shadow_light_slope;
   bool cascade_fade;        /* directional cascades: cross-fade between them (r187 CSMShadowNode.fade) */
   float fog_energy;         /* strength in volumetric fog (src/render/volumetric_fog.c) */
   uint64_t ies_profile;     /* omni / spot: an .ies resource (uid), the light's shape; 0 = none */
@@ -1338,7 +1339,7 @@ static void light_pre_render(cw_node n, void *data, double alpha) {
     if (t && l->kind == 0 && l->shadow_cascades > 0) {
       /* (each cascade at most 2048: the four share one map twice that wide) */
       cw__csm_cfg cfg = { cw__quality_cascades(CW_CLAMP(l->shadow_cascades, 1, 4)), l->shadow_distance * cw__quality_shadow_distance(),
-                          l->cascade_fade, CW_MIN(cw__quality_shadow_size(l->shadow_size), 2048) };
+                          l->cascade_fade, CW_MIN(cw__quality_shadow_size(l->shadow_size), 2048), CW_CLAMP(l->shadow_light_slope, 0, 1) };
       cw__lighting_csm_light(t, l->light, &cfg);
     }
   }
@@ -1394,6 +1395,7 @@ static const cw_prop light_props[] = {
                       "Directional: 0 = one shadow map around the light; 1-4 = cascaded shadow maps that follow the camera "
                       "(r187 CSMShadowNode; shadow_size is each cascade's; cartwheel/lighting.h)."),
   CW_PROP_FIELD_RANGE(light3d, shadow_distance, CW_T_FLOAT, 0, 1e6, "Directional cascades: where the last ends (0 = the camera's far)."),
+  CW_PROP_FIELD_RANGE(light3d, shadow_light_slope, CW_T_FLOAT, 0, 1, "Directional cascades only. Soft shadow radius per unit of blocker distance, capped by shadow_radius in texels. Zero uses fixed PCF."),
   CW_PROP_FIELD(light3d, cascade_fade, CW_T_BOOL, CW_PROP_DEFAULT, "Directional cascades: cross-fade between neighbours."),
   CW_PROP_FIELD_RANGE(light3d, fog_energy, CW_T_FLOAT, 0, 100,
                       "Strength of this light in volumetric fog (HeightFog volumetric, FogVolume3D): its shafts and glow; 0 = none."),

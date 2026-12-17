@@ -860,6 +860,16 @@
      "doc": "Directional cascades: where the last ends (0 = the camera's far)."
     },
     {
+     "name": "shadow_light_slope",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 1,
+     "doc": "Directional cascades only. Soft shadow radius per unit of blocker distance, capped by shadow_radius in texels. Zero uses fixed PCF."
+    },
+    {
      "name": "cascade_fade",
      "type": "bool",
      "default": "true",

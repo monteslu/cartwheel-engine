@@ -40,7 +40,7 @@ struct cw__csm {
   t3_camera *cams[4];         /* each cascade's own (their maps drawn in one call: t3_renderer_render_depth_views) */
   float mats[4][16];          /* world -> atlas uv (before r187's y flip) and depth */
   float ranges[8];
-  float near, far;
+  float near, far, penumbra;
   bool fitted;                /* texel[] holds a fit */
   float texel[4];             /* each cascade's texel, world units (the VisibilityManager's shadow_lod LIGHT) */
   float dir[4], color[4], bias[4];
@@ -602,6 +602,7 @@ bool cw__csm_update(cw__csm *c, cw_pass_ctx *ctx, t3_light *sun, const cw__csm_c
   }
   c->color[0] = sun->color.r * sun->intensity, c->color[1] = sun->color.g * sun->intensity;
   c->color[2] = sun->color.b * sun->intensity, c->color[3] = (float)n;
+  c->penumbra = cfg->light_slope * CW_MAX(0, sfar - snear);
   float radius = ls ? ls->radius : 1;
   c->bias[0] = 0, c->bias[1] = nbias, c->bias[2] = 1.0f / (float)(size * 2), c->bias[3] = radius;
   return true;
@@ -629,7 +630,7 @@ void cw__csm_fill_render(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam) 
     t3_vec3 d = t3_vec3_normalize(t3_vec3_transform_direction(t3_v3(c->wdir[0], c->wdir[1], c->wdir[2]), &cam->matrix_world_inverse));
     float dir[4] = { d.x, d.y, d.z, c->dir[3] };
     cw_ext_uniform(x, "csmDir", dir, 4);
-    float depth[4] = { 0, 1, 0, 0 }, ranges[8];
+    float depth[4] = { 0, 1, 0, c->penumbra }, ranges[8];
     for (int i = 0; i < 4; i++) {
       bool widest = i == CW_MAX(c->count, 1) - 1;
       ranges[2 * i] = widest ? -1e30f : 1e30f, ranges[2 * i + 1] = 1e30f;
@@ -639,7 +640,7 @@ void cw__csm_fill_render(cw__csm *c, t3_extension_ctx *x, const t3_camera *cam) 
     cw_ext_uniform(x, "csmRanges1", ranges + 4, 4);
   } else {
     cw_ext_uniform(x, "csmDir", c->dir, 4);
-    float depth[4] = { c->near, c->far, c->fade ? 1.0f : 0.0f, 0 };
+    float depth[4] = { c->near, c->far, c->fade ? 1.0f : 0.0f, c->penumbra };
     cw_ext_uniform(x, "csmDepth", depth, 4);
     cw_ext_uniform(x, "csmRanges0", c->ranges, 4);
     cw_ext_uniform(x, "csmRanges1", c->ranges + 4, 4);

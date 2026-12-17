@@ -15,6 +15,7 @@ typedef struct cw__csm_cfg {
   float distance;      /* r187 maxFar: where the last cascade ends (0 = the camera's far) */
   bool fade;           /* r187 CSMShadowNode.fade */
   int size;            /* one cascade's map, texels (quality-adjusted) */
+  float light_slope;   /* penumbra growth per unit of blocker distance, 0 for fixed PCF */
 } cw__csm_cfg;
 
 /* render3d.c, each frame from the light's pre_render: the tree's cascaded sun

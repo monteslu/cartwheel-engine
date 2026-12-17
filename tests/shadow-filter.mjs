@@ -48,7 +48,32 @@ for(const mode of ['cascades','map']) {
   assert.ok(brighter>100 && between>brighter*0.95);
 }
 
-const redraws=['idle','intensity','radius','normal'].map(edit=>
+const redraws=['idle','intensity','slope','radius','normal'].map(edit=>
   shot(gpu,'cascades','edit-'+edit,{GI_FILTER_EDIT:edit}));
-console.log(gpu,'cascade redraws after idle, intensity, radius and normal bias',redraws);
-assert.deepEqual(redraws,[0,0,3,3]);
+console.log(gpu,'cascade redraws after idle, intensity, slope, radius and normal bias',redraws);
+assert.deepEqual(redraws,[0,0,0,3,3]);
+
+// Translate a single plate along the sun ray. Compare each result with
+// the same scene under a hard and a maximum-width filter.
+for (const h of ['0.12','1.6']) {
+  const plate=(name,radius,slope)=>shot(gpu,'cascades',h+'-'+name,{
+    GI_BLOCKER_HEIGHT:h,GI_SUN_RADIUS:radius,GI_SUN_SLOPE:slope,GI_GRID:'0'
+  });
+  const hard=plate('hard','0','0'), wide=plate('wide','8','0');
+  const small=plate('small','8','0.005'), large=plate('large','8','0.05');
+  function distance(a,b) {
+    let sum=0;
+    for(let i=0;i<a.length;i++) sum+=Math.abs(a[i]-b[i]);
+    return sum;
+  }
+  const span=distance(hard,wide);
+  assert.ok(span>10000,'the fixed wide filter must visibly change the footprint');
+  const narrow=distance(hard,small)/span, broad=distance(hard,large)/span;
+  console.log(gpu,'plate height',h,{narrow,broad,span});
+  if (h==='0.12') {
+    assert.ok(broad<0.25 && narrow<0.15,'contact must stay sharp');
+  } else {
+    assert.ok(broad>0.45 && broad<1.15,'the lifted plate must soften');
+    assert.ok(narrow<0.35 && broad>narrow*2,'a larger light must widen the penumbra');
+  }
+}

@@ -288,6 +288,8 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(node("Room/Sun"), "shadow_distance", cw_val_float(30));
     }
     filter_edit = cw_test_env("GI_FILTER_EDIT");
+    e = cw_test_env("GI_SUN_SLOPE");
+    if (e) cw_node_set(node("Room/Sun"), "shadow_light_slope", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SUN_RADIUS");
     if (e) cw_node_set(node("Room/Sun"), "shadow_radius", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SUN_INTENSITY");
@@ -300,6 +302,20 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_NO_CEILING");
     if (e) cw_node_free(node("Room/Ceiling"));
+    e = cw_test_env("GI_BLOCKER_HEIGHT");
+    if (e) {
+      /* Slide a thin plate up the 45 degree sun ray. Its footprint on the
+       * receiver stays fixed, so changes in edge width measure the gap. */
+      float h = (float)atof(e);
+      cw_node_free(node("Room/Sky")); /* otherwise the sky steers the sun every frame */
+      cw_node3d_look_at(node("Room/Sun"), (t3_vec3){ 0, -1, 1 }, (t3_vec3){ 0, 1, 0 });
+      cw_node3d_set_scale(node("Room/Plinth"), (t3_vec3){ 1, 0.05f, 1 });
+      cw_node3d_set_position(node("Room/Plinth"), (t3_vec3){ 0, h, 2 - h });
+      const char *hide[] = { "Room/Gold", "Room/Chrome", "Room/Spinner", "Room/Left", "Room/Right", "Room/Back" };
+      for (int i = 0; i < (int)(sizeof hide / sizeof *hide); i++) cw_node_set(node(hide[i]), "visible", cw_val_bool(false));
+      cw_node_set(node("Room/Floor"), "cast_shadow", cw_val_bool(false));
+      cw_node_set(node("Room/Lamp"), "energy", cw_val_float(0));
+    }
     e = cw_test_env("GI_SIGN");
     if (e) {
       t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
@@ -370,6 +386,7 @@ static void fixed_update(void *u, double dt) {
     if (tick == 10) {
       cw_node sun = node("Room/Sun");
       if (!strcmp(filter_edit, "radius")) cw_node_set(sun, "shadow_radius", cw_val_float(4));
+      if (!strcmp(filter_edit, "slope")) cw_node_set(sun, "shadow_light_slope", cw_val_float(0.05f));
       if (!strcmp(filter_edit, "normal")) cw_node_set(sun, "shadow_normal_bias", cw_val_float(0.1f));
       if (!strcmp(filter_edit, "intensity")) cw_node_set(sun, "shadow_intensity", cw_val_float(0.5f));
     }
