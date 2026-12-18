@@ -19,10 +19,12 @@ export function validState(state,gpu,frame,fields) {
 
 // Keep variants separate even when the driver reports the same PCI device.
 export const targets={
+  '610m':{model:'Radeon 610M',width:1280,height:720,ms:33.3},
   '780m':{model:'Radeon 780M',width:1600,height:900,ms:16.7},
   '890m':{model:'Radeon 890M',width:1920,height:1080,ms:16.7},
   steammachine:{model:'AMD Steam Machine',width:1920,height:1080,preset:4,ms:16.7},
   rx7600:{model:'Radeon RX 7600',width:1920,height:1080,preset:4,ms:16.7},
+  rx7900xtx:{model:'Radeon RX 7900 XTX',width:2560,height:1440,preset:4,ms:16.7},
   rx7600mxt:{model:'Radeon RX 7600M XT',width:1920,height:1080,preset:4,ms:16.7}
 };
 

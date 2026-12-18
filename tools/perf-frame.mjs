@@ -557,6 +557,18 @@ async function runChromium(app, gpu, BUILD, mode) {
 }
 
 // ── report ─────────────────────────────────────────────────────────────
+// Hash before launching, outside timed frames. A directory name alone
+// cannot establish that two devices tested the same build.
+const binaries=new Map();
+function identify(app,host,build) {
+  if(!target) return;
+  const file=host==='native'?nativeExe(app,build):join(build,'cart-wgpu/carts',app+'.wasc');
+  const hash=createHash('sha256').update(readFileSync(file)).digest('hex');
+  const key=JSON.stringify([app,host,build]);
+  if(binaries.has(key) && binaries.get(key)!==hash) throw Error('Build changed during profiling: '+file);
+  binaries.set(key,hash);
+  return hash;
+}
 const results = [];
 for (const app of APPS)
   for (const gpu of GPUS)
@@ -568,9 +580,11 @@ for (const app of APPS)
             const b = BUILD.split('/').pop();
             log(`${app} ${host} ${gpu} ${b}${mode !== 'clean' ? ' ' + mode : ''}${RUNS > 1 ? ' run ' + (k + 1) : ''}...`);
             try {
+              const binarySha256=identify(app,host,BUILD);
               const r = host === 'native' ? runNative(app, gpu, BUILD) : await runChromium(app, gpu, BUILD, mode);
               if(renderIssue(gpu,r.display))
                 throw Error('Invalid rendering run: '+JSON.stringify(r.gpuError??r.display));
+              if(target) r.binarySha256=binarySha256;
               if(quality&&(r.display.mode!==0||r.display.preset!==presets.indexOf(quality)))
                 throw Error('Requested preset was not active: '+JSON.stringify(r.display));
               const field=target&&mismatch(target,gpu,r.display);
@@ -601,6 +615,7 @@ if (visualDir && !results.some(r=>r.error)) {
       const shots=Object.create(null);
       for (const buildDir of BUILDS) {
         const build=buildDir.split('/').pop(), name='shot-'+visual.length+'.png';
+        identify(app,'native',buildDir);
         const hashes=runNative(app,gpu,buildDir,{frame,shot:join(visualDir,name)});
         shots[build]=name;
         visual.push({app:entry.app,host:'native',gpu,build,frame,...hashes});

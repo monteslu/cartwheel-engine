@@ -3894,15 +3894,18 @@ node tools/perf-frame.mjs --apps water_open_sea --hosts native --gpus gl,webgpu 
 
 | Target | Reported device | Output | Preset |
 | --- | --- | --- | --- |
+| `610m` | Radeon 610M | 1280 × 720 | High by default |
 | `780m` | Radeon 780M | 1600 × 900 | High by default |
 | `890m` | Radeon 890M | 1920 × 1080 | High by default |
 | `rx7600` | Radeon RX 7600 | 1920 × 1080 | Ultra |
 | `rx7600mxt` | Radeon RX 7600M XT | 1920 × 1080 | Ultra |
+| `rx7900xtx` | Radeon RX 7900 XTX | 2560 × 1440 | Ultra |
 | `steammachine` | AMD Steam Machine | 1920 × 1080 | Ultra |
 
 On integrated GPUs, use `--quality verylow|low|medium|high|ultra` on
 the profiler to choose a fixed preset. Each target caps the median
-of run means and the median of run p95 times at 16.7 ms. A limits file
+of run means and the median of run p95 times at 16.7 ms, except for the
+610M where both caps are 33.3 ms. A limits file
 can tighten either cap and add a p99 limit. For Chromium omit the visual
 arguments and allow at least three warmup frames. Give shaders and
 assets time to settle before drawing conclusions from a short run.
@@ -3914,6 +3917,54 @@ capture against that case's display. `TARGET_MISMATCH` includes the
 row, expected target, failed field and observed display. Collect fresh
 reports for older runs missing these fields. Measurements with recorded
 GPU errors, skipped draws or simulation mode fail even without a target.
+
+### Choose one build across GPUs
+
+Run the profiler command above on each device with its own `--target`.
+Use identical native executables or carts and the same build directory
+names. Transfer each report and its capture directory together. For
+example, save this as `matrix.json` beside two directories named after
+the targets.
+
+```json
+{
+  "version": 1,
+  "targets": [
+    {"target":"780m","report":"780m/timings.json","visual":"780m/views/visual.json"},
+    {"target":"rx7600","report":"rx7600/timings.json","visual":"rx7600/views/visual.json"}
+  ]
+}
+```
+
+```sh
+./cw capabilities optimize
+./cw optimize matrix.json --matrix --against baseline --min-gain 5
+```
+
+Each entry accepts an optional `limits` file. Paths resolve relative to
+the matrix. Use two or more distinct targets. For timing alone, omit
+`visual` and collect every report without `--visual-dir`. Match apps,
+hosts, backends, frame windows, run counts, build order, capture frames
+and state fields across targets. Each target checks its images against
+its own reference at that device's resolution and quality. Screenshots must
+match the output dimensions. Reference ticks and explicit `--match-state`
+fields must agree across devices. Pick gameplay fields independent of
+resolution and preset.
+
+The profiler hashes each target executable or cart before launch, outside
+the timed window. The matrix rejects missing hashes and reports
+`BINARY_CHANGED` if the same app, host and build differ between runs or
+machines. Keep external assets, drivers and settings recorded separately.
+Use a separate matrix for each binary platform.
+
+Only builds that pass every case on every target qualify. For each build,
+`candidates[].worst` identifies the case with the largest median p95
+divided by the device frame budget. The smallest such ratio wins, with
+ties favoring the baseline. A tighter limits file can exclude a build
+without changing the denominator. Inspect `reports` for individual
+measurements. If different machines require mutually exclusive choices,
+`selected` is null and `PERFORMANCE_BUDGET` lists the violations by
+build, device and case. Use `--min-gain` to avoid switching on timing noise.
 
 ### Require a visible match and a repeatable speedup
 

@@ -196,6 +196,9 @@ to check the same frame after an edit. [Compare stalls over the whole replay](do
 with `./cw timing trace.json stalls --against after.json`.
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
+[Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus)
+with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
+binaries at each device's resolution and identify the tightest frame budget.
 
 [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)
 with `./cw scan model.ply --out out/scan`. Preserve vertex colors or an

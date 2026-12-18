@@ -931,6 +931,106 @@ for(const [target,renderer,w,h] of [['rx7600mxt','AMD Radeon RX 7600M XT (RADV N
   assert.equal(targetRun(true,report,target).cases[0].selected,'fast');
 }
 const invalidGPU=structuredClone(measured);
+// One choice must work on every GPU. Timing fixtures exercise selection,
+// not hardware speed. Use relative paths from the manifest's own directory.
+{
+  const matrixDir=join(root,'hardware');
+  mkdirSync(matrixDir);
+  function report(name,renderer,w,h,preset,base,fast) {
+    const data=timings(rows.map(r=>{
+      const p95=r.build==='base'?base:fast;
+      return {...r,p95,p99:p95+1};
+    }));
+    for(const r of data.results) r.display={...measured.results[0].display,renderer,view:[960,540,w,h,0,0],preset};
+    for(const r of data.results) r.binarySha256=(r.build==='base'?'a':'b').repeat(64);
+    save('hardware/'+name+'.json',data);
+    return data;
+  }
+  const low=(a,b)=>report('low','AMD Radeon(TM) 610M Graphics (RADV)',1280,720,1,a,b);
+  const high=(a,b)=>report('high','AMD Radeon RX 7900 XTX (RADV NAVI31)',2560,1440,4,a,b);
+  const devices=[{target:'610m',report:'low.json'},{target:'rx7900xtx',report:'high.json'}];
+  const matrix=(ok,targets=devices,...args)=>run(ok,'optimize',save('hardware/plan.json',{version:1,targets}),
+    '--against','base','--matrix',...args);
+  low(30,32);
+  high(16.7,14);
+  const winner=matrix(true);
+  assert.equal(winner.selected,'fast');
+  assert.equal(winner.candidates[1].worst.target,'610m');
+  assert.equal(winner.candidates[1].worst.ratio,32/33.3);
+  assert.deepEqual(winner.reports.map(r=>r.cases[0].selected),['base','fast']);
+  assert.equal(matrix(true,devices,'--min-gain','5').selected,'base');
+  assert.equal(matrix(false,devices,'--target','610m').code,'USAGE');
+  assert.equal(matrix(false,[devices[0],devices[0]]).code,'INVALID_PLAN');
+  assert.equal(matrix(false,[devices[0]]).code,'INVALID_PLAN');
+  save('hardware/limits.json',{p99:32});
+  assert.equal(matrix(true,[{...devices[0],limits:'limits.json'},devices[1]]).selected,'base');
+  low(30,34);
+  high(17,14);
+  const disjoint=matrix(false);
+  assert.equal(disjoint.code,'PERFORMANCE_BUDGET');
+  assert.equal(disjoint.selected,null);
+  assert.deepEqual(disjoint.violations.map(v=>[v.target,v.build,v.key]),[['rx7900xtx','base','p95'],['610m','fast','p95']]);
+  low(40,39);
+  assert.equal(matrix(false).reports[0].cases[0].selected,null);
+  const changed=low(30,32);
+  delete changed.results[0].binarySha256;
+  save('hardware/low.json',changed);
+  assert.equal(matrix(false).code,'INCOMPLETE_REPORT');
+  changed.results[0].binarySha256='c'.repeat(64);
+  save('hardware/low.json',changed);
+  assert.equal(matrix(false).code,'BINARY_CHANGED');
+  for(const r of changed.results) if(r.build==='base') r.binarySha256='c'.repeat(64);
+  save('hardware/low.json',changed);
+  assert.equal(matrix(false).code,'BINARY_CHANGED');
+  const shifted=low(30,32);
+  for(const r of shifted.results) { r.end++; r.first++; r.last++; }
+  save('hardware/low.json',shifted);
+  assert.equal(matrix(false).code,'INCOMPLETE_REPORT');
+  low(30,32);
+  report('high','AMD Radeon RX 7900 XT',2560,1440,4,16,14);
+  assert.equal(matrix(false).matrixTarget,'rx7900xtx');
+  report('high','AMD Radeon RX 7900 XTX',2560,1440,3,16,14);
+  assert.equal(matrix(false).field,'preset');
+  high(16,16);
+  low(30,30);
+  assert.equal(matrix(true).selected,'base');
+  assert.equal(run(true,'capabilities','optimize').options.matrix,'boolean');
+  const visualTargets=devices.map(d=>({...d,visual:d.target+'.json'}));
+  function addViews(index,tick,small=false) {
+    const {target,report,visual}=visualTargets[index];
+    const data=JSON.parse(readFileSync(join(matrixDir,report)));
+    const {renderer,view,preset}=data.results[0].display;
+    const w=small?64:view[2],h=small?32:view[3];
+    const frames=[];
+    data.visual=[];
+    data.stateFields=['cw.tick','cw.view','cw.quality','cw.quality_mode','cw.quality_rung','game.keys'];
+    for(const frame of [299,300]) {
+      const shots={};
+      for(const build of ['base','fast']) {
+        const name=shots[build]=target+'-'+frame+'-'+build+'.png';
+        const path=join(matrixDir,name);
+        writePng(path,w,h,new Uint8Array(w*h*4).fill(255));
+        const state={'render.skipped':0,'cw.tick':frame,'cw.frame':frame,'cw.gpu.api':1,'cw.gpu.errors':0,'cw.simulation':0,
+          'cw.view':view,'cw.quality':preset,'cw.quality_mode':0,'cw.quality_rung':0,'game.keys':tick};
+        writeFileSync(path+'.json',JSON.stringify(state));
+        const hash=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
+        data.visual.push({app:'arena',host:'native',gpu:'gl',build,frame,renderer,
+          sha256:hash(path),stateSha256:hash(path+'.json')});
+      }
+      frames.push({frame,shots});
+    }
+    save('hardware/'+report,data);
+    save('hardware/'+visual,{version:1,cases:[{app:'arena',host:'native',gpu:'gl',frames}]});
+  }
+  addViews(0,2);
+  addViews(1,2);
+  assert.equal(matrix(true,visualTargets).selected,'base');
+  addViews(0,3);
+  assert.equal(matrix(false,visualTargets).field,'game.keys');
+  addViews(0,2,true);
+  assert.match(matrix(false,visualTargets).message,/Screenshot size/);
+  console.log('ok   hardware matrix, worst relative p95, mismatched evidence and disjoint winners');
+}
 invalidGPU.results[2].display.errors=1;
 assert.equal(run(false,'optimize',save('gpu-errors.json',invalidGPU),'--against','base').code,'INCOMPLETE_REPORT');
 const fastest=optimize(true,rows,{}).cases[0];

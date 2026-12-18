@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus).
+  `cw optimize --matrix` checks binary hashes and requires every target to
+  pass. Added Radeon 610M at 720p and RX 7900 XTX at 1440p Ultra.
+
 - [Check benchmark sensitivity](docs/guides/testing.md#check-whether-one-task-decides-the-result).
   The scorer shows which engine pairs change order when a single task is
   omitted, including ties and failed attempts.

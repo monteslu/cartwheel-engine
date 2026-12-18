@@ -48,7 +48,7 @@ function verifyRows(report,target,displays) {
   return ends;
 }
 
-function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,displays) {
+function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,displays,baseline) {
   const plan=read(file), base=dirname(file), cases=new Map(), hashes=new Map();
   check(plan?.version===1 && Array.isArray(plan.cases) && plan.cases.length===groups.size,
     'Provide visual evidence for each performance case','INCOMPLETE_VISUAL');
@@ -98,6 +98,12 @@ function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,disp
             'Invalid screenshot state','INCOMPLETE_VISUAL',details);
           if(displays.has(key)) check(isDeepStrictEqual(display(hash.renderer,state),displays.get(key)),
             'Screenshot display differs from timing run','INCOMPLETE_VISUAL',details);
+          if(baseline && build===against) {
+            // Output size and preset vary across targets. Tick and explicit
+            // gameplay channels must still identify the same workload.
+            const fields=stateFields.filter(k=>k==='cw.tick'||!stateKeys.includes(k));
+            baseline[JSON.stringify([entry.app,entry.host,entry.gpu,frame])]=Object.fromEntries(fields.map(k=>[k,state[k]]));
+          }
           states.set(id(key,build,frame),state);
         }
         paths.set(path,{build,frame,path:shots[build],sha256:hash?.sha256,stateSha256:hash?.stateSha256});
@@ -113,7 +119,11 @@ function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,disp
       const sha256=createHash('sha256').update(bytes).digest('hex');
       check(!shot.sha256 || shot.sha256===sha256,'Screenshot changed','ARTIFACT_CHANGED',{key,frame,path});
       shot.sha256=sha256;
-      return decodeImage(bytes,path);
+      const image=decodeImage(bytes,path);
+      const view=displays.get(key)?.view;
+      check(!view || (image.w===view[2] && image.h===view[3]),
+        'Screenshot size differs from timing run','INCOMPLETE_VISUAL',{key,frame,path});
+      return image;
     }
     cases.set(key,build=>{
       const frames=entry.frames.map(({shots,...pair})=>({...pair,actual:shots[build],reference:shots[against]}));
@@ -136,7 +146,7 @@ function prepareVisual(file,groups,builds,against,recorded,stateFields,ends,disp
   return cases;
 }
 
-export function optimize(file,against,limitsFile,visualFile,gain,targetName) {
+export function optimize(file,against,limitsFile,visualFile,gain,targetName,matrix=false) {
   check(targetName===undefined||Object.hasOwn(targets,targetName),'Unknown hardware target','USAGE');
   const target=targetName===undefined?undefined:{name:targetName,...targets[targetName]};
   const displays=new Map();
@@ -155,6 +165,15 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName) {
     check(!visualFile||report.stateFields,'Target comparisons require measured screenshot states','INCOMPLETE_VISUAL');
   }
   const ends=verifyRows(report,target,displays);
+  const binaries=new Map();
+  if(matrix) for(const run of report.results) if(run.mode==='clean') {
+    const key=JSON.stringify([run.app,run.host,run.build]);
+    check(typeof run.binarySha256==='string' && /^[0-9a-f]{64}$/.test(run.binarySha256),
+      'Collect matrix reports with perf-frame --target to record binary hashes','INCOMPLETE_REPORT',{key});
+    check(!binaries.has(key) || binaries.get(key)===run.binarySha256,
+      'Build changed between measurements','BINARY_CHANGED',{key});
+    binaries.set(key,run.binarySha256);
+  }
   const groups=new Map(), builds=[];
   for (const row of report.rows) {
     check(row && ['app','host','gpu','build'].every(k=>typeof row[k]==='string' && row[k].length),'Invalid measurement labels');
@@ -165,7 +184,8 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName) {
   }
   check(builds.length>=2 && builds.includes(against),'Expected the reference build and at least one alternative');
   check((report.visual===undefined && report.stateFields===undefined) || visualFile,'This report requires --visual FILE','INCOMPLETE_VISUAL');
-  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual,report.stateFields,ends,displays);
+  const baseline=matrix && visualFile ? {} : undefined;
+  const visual=visualFile && prepareVisual(visualFile,groups,builds,against,report.visual,report.stateFields,ends,displays,baseline);
   const cases=[];
   for (const rows of groups.values()) {
     const {app,host,gpu}=rows[0],runs=rows.length/builds.length;
@@ -207,7 +227,73 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName) {
     const end=ends.get(caseKey(rows[0]));
     cases.push({app,host,gpu,display:displays.get(caseKey(rows[0])),runs,first:end-report.window,last:end-1,measurements,selected:eligible[0]?.build??null});
   }
-  const summary={against,target,window:report.window,limits,minGain,stateFields:report.stateFields,cases};
+  const summary={against,target,baseline,binaries:matrix?Object.fromEntries(binaries):undefined,window:report.window,limits,minGain,stateFields:report.stateFields,cases};
   check(cases.every(c=>c.selected),'No eligible build in one or more cases',visual?'OPTIMIZATION_FAILED':'PERFORMANCE_BUDGET',summary);
+  return summary;
+}
+
+// Compare the same workloads on every device. A fast run on a desktop
+// must never cancel out a missed budget on an integrated GPU.
+export function optimizeMatrix(file,against,gain) {
+  const plan=read(file), seen=new Set(), reports=[];
+  const path=value=>value===undefined?undefined:resolve(dirname(file),value);
+  check(object(plan) && plan.version===1 && Object.keys(plan).length===2 &&
+    Array.isArray(plan.targets) && plan.targets.length>=2,'Expected version 1 and at least two hardware targets');
+  for(const entry of plan.targets) {
+    check(object(entry) && Object.entries(entry).every(([k,v])=>
+      ['target','report','limits','visual'].includes(k) && typeof v==='string' && v.trim()) &&
+      entry.report && Object.hasOwn(targets,entry.target) && !seen.has(entry.target),
+      'Expected distinct hardware targets with a report and optional limits and visual files');
+    seen.add(entry.target);
+    try {
+      reports.push(optimize(path(entry.report),against,path(entry.limits),path(entry.visual),gain,entry.target,true));
+    } catch(error) {
+      // Still show the other machines when every build failed on this one.
+      if(['PERFORMANCE_BUDGET','OPTIMIZATION_FAILED'].includes(error.code)) reports.push(error.details);
+      else {
+        error.details={...error.details,matrixTarget:entry.target};
+        throw error;
+      }
+    }
+  }
+  const [first]=reports;
+  const builds=first.cases[0].measurements.map(m=>m.build);
+  const coverage=report=>new Map(report.cases.map(c=>[caseKey(c),{
+    first:c.first,last:c.last,runs:c.runs,builds:c.measurements.map(m=>m.build),
+    frames:c.measurements[0].visual?.shots.map(s=>s.frame).sort((a,b)=>a-b)
+  }]));
+  const expected=coverage(first);
+  for(const report of reports.slice(1)) {
+    check(isDeepStrictEqual(coverage(report),expected) && isDeepStrictEqual(report.stateFields,first.stateFields),
+      'Match cases, windows, repetitions, build order and visual coverage on every device',
+      'INCOMPLETE_REPORT',{matrixTarget:report.target.name});
+    if(first.baseline) for(const [key,state] of Object.entries(first.baseline)) {
+      const observed=report.baseline[key];
+      for(const [field,expected] of Object.entries(state)) check(isDeepStrictEqual(expected,observed?.[field]),
+        'Reference gameplay state differs across devices','INCOMPLETE_VISUAL',
+        {matrixTarget:report.target.name,caseFrame:JSON.parse(key),field,expected,observed:observed?.[field]});
+    }
+    for(const [key,hash] of Object.entries(first.binaries))
+      check(report.binaries[key]===hash,'Devices measured different builds','BINARY_CHANGED',
+        {matrixTarget:report.target.name,key,expected:hash,observed:report.binaries[key]});
+  }
+  const candidates=builds.map(build=>{
+    let worst;
+    const violations=[];
+    for(const {target,cases} of reports) for(const c of cases) {
+      const measured=c.measurements.find(m=>m.build===build);
+      const location={target:target.name,app:c.app,host:c.host,gpu:c.gpu};
+      const p95=measured.stats.p95.median, ratio=p95/target.ms;
+      if(!worst || ratio>worst.ratio) worst={...location,p95,ratio};
+      for(const violation of measured.violations) violations.push({...location,...violation});
+    }
+    return {build,worst,violations};
+  });
+  const eligible=candidates.filter(c=>!c.violations.length);
+  eligible.sort((a,b)=>a.worst.ratio-b.worst.ratio || Number(b.build===against)-Number(a.build===against));
+  const selected=eligible[0]?.build??null;
+  const summary={against,selected,candidates,reports};
+  check(selected,'No single build meets every hardware target','PERFORMANCE_BUDGET',
+    {...summary,violations:candidates.flatMap(c=>c.violations.map(v=>({build:c.build,...v})))});
   return summary;
 }

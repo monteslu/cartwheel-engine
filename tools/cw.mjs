@@ -37,9 +37,10 @@ const optionGroups={
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo dry-run':['publish'],
+  'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
-const flags=new Set(['repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const flags=new Set(['matrix','repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
 const options={};
 for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
@@ -156,7 +157,7 @@ async function main() {
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       timing:{maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:usage.timing+' [--budget-ms N] [--against AFTER_TRACE]',offline:true,defaultBudgetMs:1000/60},
-      optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
+      optimize:{targets,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
@@ -291,6 +292,10 @@ async function main() {
       if (error instanceof SyntaxError) error.code='INVALID_TRACE';
       throw error;
     }
+  }
+  if (command==='optimize' && values.matrix) {
+    check(!values.target && !values.visual && !values.limits,'Specify target, visual and limits per matrix entry','USAGE');
+    return (await import('./lib/optimize.mjs')).optimizeMatrix(source,values.against,values['min-gain']);
   }
   if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain'],values.target);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
