@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find repeated scenery](docs/guides/playtesting.md#find-repeating-scenery)
+  with `cw visual` and `motifs`. Locate three matching patches at irregular
+  intervals and inspect their scene and material evidence.
+
 ## v0.217.0 (2026-12-18)
 
 - [Search multiplayer inputs](docs/guides/networking.md#search-alternative-multiplayer-inputs)

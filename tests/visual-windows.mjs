@@ -1,5 +1,6 @@
 // CPU-only controls for large captures. No game or GPU is required.
 import assert from 'node:assert/strict';
+import { repeatedMotif } from '../tools/lib/motifs.mjs';
 import { localizedRepetition, repetition } from '../tools/lib/repetition.mjs';
 import { writePng } from '../tools/lib/png.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -69,6 +70,46 @@ try {
     return {w:256,h:256,rgba};
   }
   assert.equal(localizedRepetition(slope(4),[0,0,256,256],slope(0)),null);
+  // Three copies with irregular offsets and varying brightness. The global
+  // translation detector cannot find a common period in this frame.
+  const spots=[[35,31],[931,831],[1831,514]];
+  const copies=Buffer.from(rgba);
+  for(const [j,[left,top]] of spots.entries()) {
+    for(let y=0;y<56;y++) for(let x=0;x<56;x++) for(let c=0;c<3;c++) {
+      const value=rgba[4*(y*w+x)+c]>>1;
+      copies[4*((top+y)*w+left+x)+c]=value+j*29;
+    }
+    if(j===1) assert.equal(repeatedMotif({w,h,rgba:copies},box),null);
+  }
+  const actual='motifs.png';
+  writePng(join(dir,actual),w,h,copies);
+  const motifs=scan([{frame:22,actual}],{motifs:true,regions:[{name:'rocks',box}],motionTiling:false});
+  assert.equal(motifs.code,'VISUAL_REGRESSION');
+  assert.deepEqual(motifs.issues.map(i=>i.issue),['possible repeated motif']);
+  const hit=motifs.issues[0];
+  assert.equal(hit.observed,1);
+  const local=hit.points.map(([x,y],i)=>{
+    const [left,top]=spots.find(([a,b])=>x>=a&&x<a+56&&y>=b&&y<b+56);
+    assert.deepEqual(hit.boxes[i],[x-12,y-12,25,25]);
+    assert.deepEqual([hit.evidence[i].x,hit.evidence[i].y],[x,y]);
+    return [x-left,y-top];
+  });
+  assert.deepEqual(local,[local[0],local[0],local[0]]);
+  assert.equal(scan([{frame:22,actual}],{motifs:'yes'}).code,'INVALID_PLAN');
+  assert.equal(scan([{frame:22,actual}],{regions:[{name:'tiny',box:[0,0,24,64],motifs:true}]}).code,'INVALID_REGION');
+  assert.equal(repeatedMotif(slope(0),[0,0,256,256]),null);
+  // A faint copy should still match when all three patches agree, even
+  // with a different base color in each patch.
+  const faint={w:256,h:128,rgba:Buffer.alloc(256*128*4)};
+  for(const [n,[u,v]] of [[0,0],[101,60],[191,12]].entries()) {
+    for(let y=0;y<60;y++) for(let x=0;x<60;x++) for(let c=0;c<3;c++) {
+      const grain=rgba[4*(Math.floor(y/3)*w+Math.floor(x/3))+c]>>5;
+      faint.rgba[4*((v+y)*256+u+x)+c]=80+12*n+grain;
+    }
+  }
+  assert.equal(repeatedMotif(faint,[0,0,256,128]).score,1);
+  assert.equal(repeatedMotif(faint,[0,0,180,128]),null);
+  console.log('ok   irregular repeated scenery, exposure offsets, two-copy and single-edge controls');
   const frames=[];
   for(let frame=0;frame<2;frame++) {
     const left=1632,top=800;

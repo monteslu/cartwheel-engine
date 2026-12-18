@@ -113,6 +113,7 @@ async function main() {
       protocol,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
+      visual:{usage:usage.visual,version:1,offline:true,scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motifs:{minSide:25,copies:3},seams:{minSide:32}}},
       check:{usage:usage.check,offline:true,groups:checkGroups},
       rewardLoops:{returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',

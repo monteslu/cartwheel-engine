@@ -3016,13 +3016,30 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 ```json
 {
   "version": 1,
-  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true}],
+  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true, "motifs": true}],
   "frames": [
     {"frame": 60, "actual": "river-60.png"},
     {"frame": 61, "actual": "river-61.png"}
   ]
 }
 ```
+
+Set `motifs` on the manifest or a region to find repeated details even
+when their spacing varies. This check needs only the actual image. It
+looks for three non-overlapping 25 × 25 patches inside the same region.
+For example, try it on a bank of rocks or a field of grass with a few
+distinctive tufts. Leave room around the details in your selection.
+
+The first match reports `possible repeated motif`. Check `boxes` for
+the three patch bounds and `evidence` for their center pixels. A capture
+with ID maps can identify the objects and material slots at those pixels.
+The score is the lowest RGB gradient correlation among the three pairs,
+measured at both one and two pixels. Each must reach 0.94. The check
+allows brightness shifts and discounts isolated straight edges.
+Repeated icons and deliberate architectural features can also match.
+Weak texture, rotation, scale changes, partial occlusion and differences
+in perspective can hide copies. Inspect the scene in motion and at
+multiple zoom levels even when the scan passes.
 
 Set `tiling` on the manifest for a whole-screen scan or on individual
 regions at least 24 pixels per side. You can omit the reference when all
