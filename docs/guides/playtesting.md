@@ -3169,6 +3169,13 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 }
 ```
 
+Pass the full sequence in one manifest so the static and moving scans
+can reuse FFT plans across frames. The scans work at original pixel
+resolution. On one Linux host, four 1080p forest frames with two
+960 × 920 regions each took a median 2.68 seconds for the static and
+moving repetition checks, down from 3.39 seconds over five paired runs.
+These times exclude PNG decoding, motif matching and startup.
+
 Set `motifs` on the manifest or a region to find repeated details even
 when their spacing varies. This check needs only the actual image. It
 looks for three non-overlapping 25 × 25 patches inside the same region.

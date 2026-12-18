@@ -1,5 +1,6 @@
 // CPU-only controls for large captures. No game or GPU is required.
 import assert from 'node:assert/strict';
+import { fft } from '../tools/lib/fft.mjs';
 import { repeatedMotif } from '../tools/lib/motifs.mjs';
 import { localizedRepetition, repetition } from '../tools/lib/repetition.mjs';
 import { writePng } from '../tools/lib/png.mjs';
@@ -8,6 +9,24 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// Interleave transform lengths and directions so a stale cached plan
+// cannot pass a forward/inverse round trip by cancelling its own error.
+for (const size of [32, 128, 64, 32, 2048, 128, 4096]) {
+  for (const inverse of [true, false]) {
+    const re=new Float64Array(size), im=new Float64Array(size);
+    re[3]=1;
+    im[3]=2;
+    fft(re,im,inverse);
+    for (let i=0;i<size;i++) {
+      const phase=(inverse?1:-1)*6*Math.PI*i/size;
+      const scale=inverse?size:1;
+      assert(Math.abs(re[i]*scale-(Math.cos(phase)-2*Math.sin(phase)))<1e-10);
+      assert(Math.abs(im[i]*scale-(Math.sin(phase)+2*Math.cos(phase)))<1e-10);
+    }
+  }
+}
+const flat={w:95,h:63,rgba:Buffer.alloc(95*63*4,110)};
+assert.equal(repetition(flat,[0,0,95,63]),null);
 const w=1920,h=1080,rgba=Buffer.alloc(w*h*4),image={w,h,rgba};
 const box=[32,24,1856,1032];
 let seed=10417;
@@ -16,6 +35,7 @@ for(let i=0;i<rgba.length;i+=4) {
   rgba.writeUInt32LE((seed|0xff000000)>>>0,i);
 }
 assert.equal(localizedRepetition(image,box),null);
+assert.equal(localizedRepetition(image,box,image),null);
 const dir=mkdtempSync(join(tmpdir(),'cw-windows-'));
 try {
   // Put a weak drifting overlay on high-contrast stationary texture.

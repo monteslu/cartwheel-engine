@@ -155,7 +155,7 @@ and replay the start of the longest mismatch in each field.
 
 For standalone games, set `"project": "."` in a search plan or each balance variant plan beside `project.cwproj`. Both commands build the current game before testing.
 
-[Check foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording) relative to the floor or a moving platform with `./cw stance RUN CONFIG`.
+[Check foot sliding](docs/guides/animation.md#measure-foot-sliding-in-a-recording) with `./cw stance RUN CONFIG`. [Measure lift and penetration](docs/guides/animation.md#check-feet-on-a-tilting-surface) relative to a tilting deck, even as it turns and moves.
 
 ## Inspect graphics and assets
 
@@ -253,7 +253,7 @@ Use `./cw probe` to inspect a pixel offline, including roughness, metalness and 
 with `./cw capture PLAN --gpu both --labels FILE`. Check the actual lettering
 even when the map underneath has sharp edges.
 
-Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails, [shimmer and clipped highlights](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges. [Follow a moving subject](docs/guides/playtesting.md#check-a-moving-subject) to check framing, contrast, saturation and sharpness. [Trace findings to scene pixels](docs/guides/playtesting.md#trace-a-visual-issue-to-scene-pixels) with object and material IDs. Use `seams` to [locate texture cracks at different angles](docs/guides/playtesting.md#locate-texture-seams). Use `motifs` to find copies of a detailed patch at irregular intervals, including mirrored and quarter-turned copies. Add `motionTiling` to check moving effects against a detailed background without a reference image.
+Use [`./cw visual`](docs/guides/playtesting.md#check-screenshot-quality-and-motion) to catch [softened labels and covered markers](docs/guides/playtesting.md#check-labels-and-map-markers), motion trails, [shimmer and clipped highlights](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) and [repeating scenery](docs/guides/playtesting.md#find-repeating-scenery) across the frame, including near the edges. Scan a sequence in one invocation to reuse the FFT plans. [Follow a moving subject](docs/guides/playtesting.md#check-a-moving-subject) to check framing, contrast, saturation and sharpness. [Trace findings to scene pixels](docs/guides/playtesting.md#trace-a-visual-issue-to-scene-pixels) with object and material IDs. Use `seams` to [locate texture cracks at different angles](docs/guides/playtesting.md#locate-texture-seams). Use `motifs` to find copies of a detailed patch at irregular intervals, including mirrored and quarter-turned copies. Add `motionTiling` to check moving effects against a detailed background without a reference image.
 [Very Low terrain](docs/guides/terrain.md) now varies ground detail without extra texture reads.
 Compare [interleaved performance runs](docs/guides/playtesting.md#compare-build-performance) with `./cw optimize` and optional frame budgets. [Require matching visuals and a repeatable speedup](docs/guides/playtesting.md#require-a-visible-match-and-a-repeatable-speedup) with `--visual` and `--min-gain`. Use `--visual-at` and `--match-state` in the native profiler to check gameplay state at key frames.
 Check [frame spikes](docs/guides/debug-channel.md) with `perf slow 120` and

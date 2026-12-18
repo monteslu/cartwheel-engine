@@ -6,6 +6,15 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure foot contact on a tilting platform](docs/guides/animation.md#check-feet-on-a-tilting-surface).
+  `cw stance` can remove the full rotation and translation of the
+  support and flag the first frame above or below a height budget.
+
+- [Scan repeating scenery faster](docs/guides/playtesting.md#find-repeating-scenery).
+  Reuse FFT plans, process adjacent columns together and skip the
+  transform when no pixel can meet the detail threshold. The 25-frame
+  forest scan produced byte-identical JSON before and after the change.
+
 - [Run seven more benchmark tasks in Three.js](docs/guides/testing.md#compare-direct-threejs).
   Replay the same thin-wall collision, scoring regression and per-player
   undo scenarios in Cartwheel Engine, Godot 4 and Three.js. Prepared projects

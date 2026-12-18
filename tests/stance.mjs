@@ -26,6 +26,17 @@ try {
   assert.equal(grade.traceSha256,clean.hashes['trace.jsonl']);
   assert.deepEqual(grade.feet.map(f=>f.stances),[7,8]);
   assert.ok(grade.feet.every(f=>f.worst.slide<0.005 && !f.failed));
+  const vertical='tests/stance/vertical.json';
+  const measured=cw(true,'stance',clean.dir,vertical);
+  assert(measured.feet.every(f=>f.height.min.clearance<-.01 && !f.height.violations));
+  const strict=JSON.parse(readFileSync(vertical));
+  strict.feet.forEach(f=>f.maxPenetration=.005);
+  const budget=join(root,'budget.json');
+  writeFileSync(budget,JSON.stringify(strict));
+  const sunk=cw(false,'stance',clean.dir,budget);
+  assert.equal(sunk.first.field,'maxPenetration');
+  assert.equal(sunk.first.frame,6);
+  assert.equal(cw(true,...sunk.next.argv).frame,6);
   const bad=cw(false,'stance',broken.dir,config);
   const inferred='tests/stance/clearance.json';
   assert.deepEqual(cw(true,'stance',clean.dir,inferred).feet,grade.feet);
@@ -58,6 +69,31 @@ try {
   const ride=[[1,2,0,0,0,0],[1,5,5,5,7,Math.PI/2],[1,1,4,3,4,Math.PI]];
   await measure(ride,deck,1e-9);
   await assert.rejects(measure(ride),{code:'STANCE_BUDGET'});
+  const tilted={...foot,y:'y',supportX:'a',supportY:'b',supportZ:'c',rotation:['qx','qy','qz','qw'],
+    planeY:.5,maxLift:.02,maxPenetration:.01};
+  const start={plant:1,x:2,y:.5,z:3,a:0,b:0,c:0,qx:0,qy:0,qz:0,qw:1};
+  // Right-handed 90-degree roll around Z, then a rotation about (1,1,1)
+  // cycling local components (x,y,z) into world (z,x,y).
+  const roll={...start,x:9.5,y:22,z:33,a:10,b:20,c:30,qz:-.7,qw:-.7};
+  const cycle={...start,x:3,y:2,z:.5,qx:.5,qy:.5,qz:.5,qw:.5};
+  async function ride3d(states,spec=tilted) {
+    const trace=join(root,'deck.jsonl');
+    writeFileSync(trace,states.map((state,i)=>JSON.stringify({frame:i+1,tick:i+1,state})).join('\n'));
+    return stance({trace,dir:root,plan:{frames:states.length,fields:Object.keys(start)},report:{hashes:{}}},
+      {version:1,maxSlide:.001,feet:[spec]});
+  }
+  const good=await ride3d([start,roll,cycle]);
+  assert(good.feet[0].worst.slide<1e-12);
+  await assert.rejects(ride3d([start,{...roll,x:9.46},{...cycle,y:2.2}]),
+    e=>e.details.first.frame===2 && e.details.first.field==='maxLift' && e.details.feet[0].failed===1);
+  await assert.rejects(ride3d([start,{...roll,y:22.1}]),
+    e=>e.details.first.slide>.099 && e.details.first.frame===2);
+  await assert.rejects(ride3d([start,{...cycle,z:.48}]),
+    e=>e.details.first.field==='maxPenetration' && e.details.first.frame===2);
+  await assert.rejects(ride3d([{...start,qw:0},roll]),{code:'INVALID_TRACE'});
+  for (const patch of [{yaw:'qx'},{rotation:['qx']},{rotation:['qx','qy','qz','qx']},
+    {maxLift:-1},{planeY:null},{supportY:undefined}])
+    await assert.rejects(ride3d([start,roll],{...tilted,...patch}),{code:'INVALID_PLAN'});
   // A switch in support ID, airborne motion and a teleport each start a new interval.
   const hops=await measure([[1,0,0],[1,0,0],[2,9,9],[2,9,9],[0,5,2],[1,1,1],[1,1,1]]);
   assert.equal(hops.feet[0].stances,3);

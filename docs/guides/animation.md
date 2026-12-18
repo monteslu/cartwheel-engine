@@ -255,6 +255,7 @@ each foot stays within a 5 mm travel budget during each planted step.
 ./cw test tests/playtests/stance.json --out out/walk
 ./cw stance out/walk tests/stance/runner.json
 ./cw stance out/walk tests/stance/clearance.json
+./cw stance out/walk tests/stance/vertical.json
 ```
 
 The [plan](repo:tests/playtests/stance.json) records both ankles.
@@ -294,9 +295,8 @@ for a foot on a moving platform with yaw in radians about positive Y.
 ```
 
 Omit `yaw` for a translating platform. Omit all three support fields
-for fixed ground. For a tilting platform, record coordinates in its
-local contact plane directly. The check uses the selected contact
-rule and sums horizontal distances between consecutive samples,
+for fixed ground. The check uses the selected contact rule and sums
+distances in the local XZ plane between consecutive samples,
 including any backtracking. A one-frame contact cannot show motion and
 does not count toward `minStances` (default 1 per foot). A recording can
 begin or end during contact, so only the observed travel is measured.
@@ -304,7 +304,43 @@ begin or end during contact, so only the observed travel is measured.
 `STANCE_BUDGET` reports the first frame over budget and each foot's
 worst interval. `INSUFFICIENT_STANCES` lists the feet with too few
 measurable steps. Record more steps or inspect the contact signal.
-Vertical separation and ground penetration need their own checks.
+
+### Check feet on a tilting surface
+
+For a boat or a banked platform, record the world position of the sole
+and the support origin. Supply four `rotation` field names for the
+support quaternion in XYZW order, mapping local coordinates into world
+space. Use this in place of `yaw`. The command normalizes the quaternion,
+undoes the support transform, then measures slip in the deck plane.
+
+```json
+{
+  "version": 1,
+  "maxSlide": 0.005,
+  "feet": [{
+    "name": "left", "contact": "sole.planted",
+    "x": "sole.x", "y": "sole.y", "z": "sole.z",
+    "supportX": "deck.x", "supportY": "deck.y", "supportZ": "deck.z",
+    "rotation": ["deck.qx", "deck.qy", "deck.qz", "deck.qw"],
+    "planeY": 0.5, "maxLift": 0.005, "maxPenetration": 0.01
+  }]
+}
+```
+
+Set either height limit or both to check every planted frame, including
+the first. Set `planeY` to the expected local height of the tracked point
+(default zero). A positive difference means lift. A negative difference
+means penetration. Use `y` alone alongside the usual XZ and contact fields
+on fixed ground. Add `supportY` for a moving support. For a rotating
+support with pitch or roll, record both Y fields even for slip alone.
+
+The [vertical budget](repo:tests/stance/vertical.json) checks the runner's
+signed ankle offsets from its planting reference. Lower `maxPenetration`
+to 0.005 for both feet to reproduce the right ankle crossing that limit
+on frame 6. Inspect `first.clearance` and the frame numbers in each
+foot's `height.min` and `height.max`. The measurement depends on the
+configured reference height. An ankle offset alone cannot establish that
+the rendered shoe crosses a collision surface.
 
 ## Root motion
 

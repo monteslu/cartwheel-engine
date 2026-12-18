@@ -5,11 +5,18 @@ import { fft } from './fft.mjs';
 function transform(re,im,w,h,inverse) {
   for (let p=0;p<re.length;p+=w)
     fft(re.subarray(p,p+w),im.subarray(p,p+w),inverse);
-  const r=new Float64Array(h),i=new Float64Array(h);
-  for (let x=0;x<w;x++) {
-    for (let y=0;y<h;y++) { r[y]=re[y*w+x]; i[y]=im[y*w+x]; }
-    fft(r,i,inverse);
-    for (let y=0;y<h;y++) { re[y*w+x]=r[y]; im[y*w+x]=i[y]; }
+  // Transpose a strip at a time. Adjacent columns then share cache
+  // lines even when the row stride is a multiple of a memory page.
+  const strip=Math.min(8,w),r=new Float64Array(h*strip),i=new Float64Array(h*strip);
+  for (let x=0;x<w;x+=strip) {
+    for (let y=0;y<h;y++) for(let k=0;k<strip;k++) {
+      r[k*h+y]=re[y*w+x+k]; i[k*h+y]=im[y*w+x+k];
+    }
+    for(let k=0;k<strip;k++)
+      fft(r.subarray(k*h,(k+1)*h),i.subarray(k*h,(k+1)*h),inverse);
+    for (let y=0;y<h;y++) for(let k=0;k<strip;k++) {
+      re[y*w+x+k]=r[k*h+y]; im[y*w+x+k]=i[k*h+y];
+    }
   }
 }
 
@@ -44,6 +51,7 @@ function candidates(detail,width,height) {
 export function repetition({w,rgba},[x0,y0,width,height],previous) {
   const before=previous?.rgba;
   const detail=new Float32Array(width*height);
+  let supported=false;
   // Preserve isoluminant patterns by taking the strongest signed RGB
   // response. Cap saturated edges so a single outline cannot dominate.
   for (let y=2;y<height-2;y++) for (let x=2;x<width-2;x++) {
@@ -54,8 +62,11 @@ export function repetition({w,rgba},[x0,y0,width,height],previous) {
       if (before) a-=before[j]-.25*(before[j-8]+before[j+8]+before[j-8*w]+before[j+8*w]);
       if (Math.abs(a)>Math.abs(strongest)) strongest=a;
     }
+    if (Math.abs(strongest)>2) supported=true;
     detail[y*width+x]=Math.max(-32,Math.min(32,strongest));
   }
+  // No translated pair can meet the correlation support test.
+  if (!supported) return null;
   // A moving, rasterized slope repeats its staircase at a precise offset.
   // Inspect the distribution of matching detail perpendicular to the peak.
   // A single narrow edge should not count as a repeating surface.
