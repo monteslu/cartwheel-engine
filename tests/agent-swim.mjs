@@ -1,4 +1,5 @@
-// Exercise both real adapters. These headless controls contain no artwork.
+// Exercise the live adapters. These headless controls contain no artwork.
+import {engines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -7,10 +8,11 @@ import {tmpdir} from 'node:os';
 import {gradeSwim,names} from '../tools/lib/agent-swim.mjs';
 
 const temp=mkdtempSync(join(tmpdir(),'cw-swim-'));
+let baseline;
 try {
-  for(const engine of ['cartwheel','godot']) {
+  for(const engine of engines) {
     const project=join(temp,engine),out=project+'-results';
-    cpSync('tests/agent-repair/'+engine,project,{recursive:true});
+    prepareProject(engine,'swim',project);
     const trial=join(temp,'trial.json'),spec={dive:40,release:120};
     writeFileSync(trial,JSON.stringify(spec));
     if(engine==='cartwheel') {
@@ -18,7 +20,7 @@ try {
       writeFileSync(config,readFileSync(config,'utf8').replace('relay_pickups','swim')+
         '\ninput.dive = key:space, pad:south\n');
       cpSync('tests/agent-swim/main.c',join(project,'src/main.c'));
-    } else cpSync('tests/agent-swim/main.gd',join(project,'main.gd'));
+    } else if (engine==='godot') cpSync('tests/agent-swim/main.gd',join(project,'main.gd'));
     const r=spawnSync(process.execPath,['tools/agent-swim.mjs',engine,project,trial,out],
       {encoding:'utf8',timeout:720000});
     if(r.status!==0) {
@@ -28,6 +30,8 @@ try {
     const traces={};
     for(const name of names)
       traces[name]=JSON.parse(readFileSync(join(out,name+'.trace.json'),'utf8'));
+    baseline ??= structuredClone(traces);
+    assert.deepEqual(traces,baseline);
     assert.deepEqual(gradeSwim(spec,traces),{ok:true,crossing:101,reverse:310,frames:2100});
     for(const [route,tick,column,value] of [
       ['route',21,4,0],['repeat',12,1,100],['surface',101,5,1],['route',101,5,0],

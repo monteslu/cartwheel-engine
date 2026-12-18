@@ -6,7 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
-- Added direct Three.js r187 replay to the double jump and race graders. The optional three-engine tests compare tick traces and inject jump, driver and rendering faults.
+- Added direct Three.js r187 replay to the double jump, race, swimming, tabletop and dungeon graders. The optional three-engine tests compare tick traces and inject jump, driver and rendering faults.
 
 ## v0.219.0 (2026-12-18)
 

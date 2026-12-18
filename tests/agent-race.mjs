@@ -1,5 +1,6 @@
 // Optional integration check. Requires a graphics host, Godot 4 and native build tools.
 import { passingReport } from '../tools/lib/agent-evidence.mjs';
+import {engines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,13 +16,10 @@ const finish=ids.map(i=>60+Math.ceil(600/(i+5)));
 const trial=join(dir,'trial.json');
 writeFileSync(trial,JSON.stringify({frames:190,countdown:60,lap:600,finish}));
 const hashes=[];
-for (const engine of ['cartwheel','godot',...(process.env.CW_AGENT_THREE==='1'?['three']:[])]) {
+for (const engine of engines) {
   const project=join(dir,engine);
   const three=engine==='three';
-  if (three) {
-    mkdirSync(project);
-    cpSync('tests/agent-three/race.mjs',join(project,'game.mjs'));
-  } else cpSync(join('tests/agent-repair',engine),project,{recursive:true});
+  prepareProject(engine,'race',project);
   const cw=engine==='cartwheel';
   const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
   const source=readFileSync(path,'utf8');

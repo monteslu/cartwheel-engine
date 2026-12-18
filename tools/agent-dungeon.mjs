@@ -1,12 +1,12 @@
 // Run only trusted projects. The offline benchmark scorer never invokes either game.
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createReplay} from './lib/agent-replay.mjs';
+import {createReplay,replayEngines} from './lib/agent-replay.mjs';
 import {controls,fields,frames,gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 
 const [engine,path,destination,...values]=process.argv.slice(2);
 const seeds=values.map(Number);
-if (!['cartwheel','godot'].includes(engine)||!path||!destination||!validSeeds(seeds))
+if (!replayEngines.includes(engine)||!path||!destination||!validSeeds(seeds))
   throw Error('Usage: agent-dungeon.mjs ENGINE PROJECT NEW_DIR SEED1 SEED2 SEED3');
 const project=resolve(path),out=resolve(destination);
 mkdirSync(out);

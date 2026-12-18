@@ -1,8 +1,9 @@
 // Headless physics fixtures only. Review the playable 3D build separately.
 import { passingReport } from '../tools/lib/agent-evidence.mjs';
+import {engines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -11,13 +12,10 @@ const trial=join(dir,'trial.json');
 const input=[1,5,6,12,13,18,19].map(frame=>({frame,buttons:[5,12,18].includes(frame)?['right','south']:['right']}));
 writeFileSync(trial,JSON.stringify({input,frames:35,takeoff:5,second:12,blocked:18,landing:25,edge:7,far:21,finish:30}));
 const hashes=[];
-for (const engine of ['cartwheel','godot',...(process.env.CW_AGENT_THREE==='1'?['three']:[])]) {
+for (const engine of engines) {
   const project=join(dir,engine);
   const three=engine==='three';
-  if (three) {
-    mkdirSync(project);
-    cpSync('tests/agent-three/jump.mjs',join(project,'game.mjs'));
-  } else cpSync(join('tests/agent-repair',engine),project,{recursive:true});
+  prepareProject(engine,'jump',project);
   const cw=engine==='cartwheel';
   const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
   let game;

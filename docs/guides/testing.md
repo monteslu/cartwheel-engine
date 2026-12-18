@@ -159,7 +159,7 @@ deliberate placement and timeout errors. Exclude these runs from agent scores.
 
 ### Compare direct Three.js
 
-The jump and race graders also accept `three`. Use an unpacked
+The jump, race, swim, tabletop and dungeon graders accept `three`. Use an unpacked
 `three@0.187.0` package. Set `THREE_JS_DIR` to the directory containing
 its package.json or use the existing `deps/three.c/build/three-r187/package`
 cache. Rendered race runs require Playwright in `deps/wasmcart-wgpu`
@@ -178,7 +178,8 @@ Chromium imports the same entry and renders the scene at 640 × 360 after
 each step. Use relative module imports and keep browser assets inside the
 project. The grader serves local files in memory and blocks external requests.
 For working examples see `tests/agent-three/`. Set `CW_AGENT_THREE=1` on
-the two integration tests below to compare all three engines' trace hashes.
+any of the five integration tests to compare trace data across all three engines.
+For example, run `CW_AGENT_THREE=1 node tests/agent-dungeon.mjs`.
 These checks establish grader behavior. Measuring agent productivity requires
 separate timed trials with the same prompts and independent visual review.
 
@@ -729,6 +730,7 @@ the submission, run the appropriate command in isolation.
 ```sh
 node tools/agent-swim.mjs cartwheel PROJECT trial.json "$ATTEMPT/swim"
 node tools/agent-swim.mjs godot PROJECT trial.json "$ATTEMPT/swim"
+node tools/agent-swim.mjs three PROJECT trial.json "$ATTEMPT/swim"
 ```
 
 The grader records five 420-tick runs. Keep the trial and all five
@@ -756,7 +758,7 @@ after release. In water keep depth between −25 and 3,000 mm with
 changes of at most 100 mm per tick.
 
 Run `node tests/agent-swim.mjs` to compare the engine wave query with
-an independent Godot implementation. These CPU fixtures test the grader.
+Godot and optionally Three.js. These CPU fixtures test the grader.
 Inspect the visible swimmer, buoys, shore and gate separately.
 
 ### Grade a tabletop game
@@ -781,6 +783,7 @@ Run the command for the trusted submission in its own attempt directory.
 node tools/agent-tabletop.mjs cartwheel ../submission "$ATTEMPT/tabletop"
 # For a Godot project set GODOT_BIN if godot is outside PATH.
 node tools/agent-tabletop.mjs godot ../other-project "$OTHER_ATTEMPT/tabletop"
+node tools/agent-tabletop.mjs three ../js-project "$JS_ATTEMPT/tabletop"
 ```
 
 Each process plays 3,888 ticks. The grader tries occupied cells, held
@@ -795,7 +798,7 @@ Add two 1920 × 1080 captures of the same winning position as
 identical images. Reviewers check that the pieces match across views,
 both silhouettes read clearly and the wood grain and ceramic highlights
 hold up close. Record that judgment in `review.log`.
-`node tests/agent-tabletop.mjs` checks both engine adapters with CPU
+`node tests/agent-tabletop.mjs` checks the engine adapters with CPU
 fixtures. These fixtures have no art and earn no benchmark score.
 
 ### Grade an autonomous dungeon run
@@ -819,7 +822,12 @@ trusted submissions or use an isolated runner.
 
 ```sh
 node tools/agent-dungeon.mjs cartwheel ../submission "$ATTEMPT/dungeon" 21 74 103
+node tools/agent-dungeon.mjs three ../js-project "$JS_ATTEMPT/dungeon" 21 74 103
 ```
+
+Three.js receives the integer `seed` and string flags `env.DUNGEON_BOT`
+and `env.DUNGEON_NO_KEY`. Read each flag as enabled only when it equals
+`"1"`. Use ordinary directional input whenever the bot is disabled.
 
 Each seed produces four 128-tick recordings. Run the bot, replay its
 actions with ordinary controls, repeat without the key and check an idle
@@ -833,7 +841,7 @@ all twelve trace files. The scorer reconstructs the route from the inputs
 and checks the obstacle maps, key pickup, exit and idle state every tick.
 The no-key route must actually try the blocked exit. Review source and run
 logs separately to detect fabricated telemetry or privileged state edits.
-Run `node tests/agent-dungeon.mjs` for matching CPU fixtures in both engines.
+Run `node tests/agent-dungeon.mjs` for matching CPU fixtures across engines.
 These fixtures exercise the grader and carry no benchmark score.
 
 ### Grade an optimization

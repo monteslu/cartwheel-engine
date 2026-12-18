@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './playtest.mjs';
 
+export const replayEngines=['cartwheel','godot','three'];
 const digest=body=>createHash('sha256').update(body).digest('hex');
 
 // All games run in a fresh process per route. Reuse the native build.

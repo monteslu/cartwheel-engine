@@ -256,7 +256,7 @@ hidden sections of large meshes against the depth pyramid.
 in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
 verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
 
-[Compare direct Three.js](docs/guides/testing.md#compare-direct-threejs) with Cartwheel Engine and Godot on double jumps and eight-driver races. Replay identical inputs and compare headless results against rendered race runs.
+[Compare direct Three.js](docs/guides/testing.md#compare-direct-threejs) with Cartwheel Engine and Godot on double jumps, eight-driver races, swimming, tabletop rules and procedural dungeons. Replay identical inputs and compare headless results against rendered race runs.
 
 [Inspect the raw edit timings](benchmarks/edit-0.180.0/) or
 [prepare paired trials](docs/guides/testing.md#prepare-a-paired-agent-suite).
