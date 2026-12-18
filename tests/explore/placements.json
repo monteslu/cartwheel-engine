@@ -1,0 +1,23 @@
+{
+  "app": "arena_game",
+  "seeds": [2, 3, 10, 11, 17, 30, 49],
+  "start": 181,
+  "depth": 1,
+  "budget": 1,
+  "actions": [{"frames": 1}],
+  "goal": {"sequence": [{"all": [{"field": "coins_active", "equals": 3}]}]},
+  "generation": {
+    "frame": 181,
+    "minDistinct": 7,
+    "fields": ["coins.xz", "crates.xz"],
+    "placements": [{
+      "field": "coins.xz", "dimensions": 2, "inactive": [99, 99],
+      "minCount": 3, "maxCount": 3,
+      "min": [-8, -8], "max": [8, 8], "minSpacing": 1.8,
+      "clearance": [
+        {"field": "crates.xz", "minDistance": 1},
+        {"point": [0, 0], "minDistance": 1}
+      ]
+    }]
+  }
+}

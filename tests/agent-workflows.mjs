@@ -9,6 +9,7 @@ import { rewardFailure, rewardFields, rewardStateLimit } from '../tools/lib/prog
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
+import { placementFailure, placementFields } from '../tools/lib/placements.mjs';
 import { actionCycles } from '../tools/lib/search-coverage.mjs';
 import { recover } from '../tools/lib/recovery.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
@@ -100,6 +101,10 @@ function layoutStudy(name,patch,code,...flags) {
   writeFileSync(file,JSON.stringify({...pickups,...patch}));
   const result=JSON.parse(run(code?1:0,'tools/cw.mjs','explore',file,'--out',out+'/'+name,...flags).stdout);
   assert.equal(result.code,code);
+  if (result.generation?.firstInvalid) {
+    assert.deepEqual(JSON.parse(run(0,'tools/cw.mjs',...result.next.argv).stdout).failure,
+      result.generation.firstInvalid.failure);
+  }
   if (result.firstFailure?.status==='missed' && result.firstFailure.recording && code==='SEED_SEARCH_FAILED') {
     assert.equal(result.next.argv[0],'inspect');
     assert.equal(JSON.parse(run(0,'tools/cw.mjs',...result.next.argv).stdout).frame,result.firstFailure.frame);
@@ -111,6 +116,45 @@ assert.equal(layouts.reached,4);
 assert.equal(layouts.generation.distinct,4);
 assert.deepEqual(layouts.generation.duplicates,[]);
 assert.deepEqual(layouts.generation.unstable,[]);
+// Placement validity is independent of diversity and route success.
+{
+  const study={...JSON.parse(readFileSync('tests/explore/placements.json')),navigation:undefined};
+  const valid=layoutStudy('spacing',study,undefined,'--jobs','3');
+  assert.deepEqual(valid.generation.invalid,[]);
+  assert.equal(valid.reached,7);
+  if (process.platform==='linux')
+    layoutStudy('spacing-fast',study,undefined,'--timeline','--against',valid.report);
+  const rule=study.generation.placements[0];
+  rule.minSpacing=32;
+  const invalid=layoutStudy('overlap',study,'GENERATION_FAILED','--jobs','3');
+  assert.deepEqual(invalid.generation.invalid,study.seeds);
+  assert.equal(invalid.reached,7);
+  const issue=invalid.generation.firstInvalid;
+  assert.equal(issue.seed,2);
+  assert.equal(issue.failure.reason,'spacing');
+  const runPath=out+'/overlap/seed-2/layout';
+  assert.deepEqual(JSON.parse(run(0,'tools/cw.mjs','diagnose',runPath,'--offline').stdout).failure,issue.failure);
+  const check=out+'/spacing-check.json';
+  writeFileSync(check,JSON.stringify({placements:[{...rule,frame:181}]}));
+  assert.deepEqual(JSON.parse(run(1,'tools/cw.mjs','check',out+'/spacing/seed-2/layout',check).stdout).failure,issue.failure);
+  layoutStudy('wrong-placement-scope',{...study,placements:[rule]},'INVALID_PLAN');
+  layoutStudy('shape-error',{...study,generation:{...study.generation,fields:['coins.xz']}},'INVALID_PLAN');
+  const xyz={field:'points',frame:2,through:3,dimensions:3,inactive:[99,99,99],minSpacing:2,
+    min:[-2,-2,-2],max:[2,2,2],clearance:[{field:'walls',minDistance:1}]};
+  assert.deepEqual(placementFields([xyz],3),['points','walls']);
+  const test=(points,walls=[0,0,4],frame=2)=>placementFailure({frame,tick:frame,state:{points,walls}},[xyz]);
+  assert.equal(test([0,0,0,0,0,2]),undefined);
+  assert.equal(test([0,0,0,0,0,0],undefined,1),undefined);
+  assert.equal(test([0,0,0,0,0,0],undefined,4),undefined);
+  assert.equal(test([0,0,0,99,99,99,0,0,1]).otherSlot,2);
+  assert.equal(test([0,0,3]).reason,'bounds');
+  assert.equal(test([0,0,1],[0,0,1.5],3).otherField,'walls');
+  assert.equal(test([0,0,1],[0,0,2]),undefined);
+  assert.throws(()=>test([0,0]),/packed/);
+  for (const patch of [{min:[1,2]},{dimensions:1},{through:4},{maxCount:-1},{minSpacing:0},
+      {clearance:[]},{clearance:[{field:'walls',point:[1,2,3],minDistance:1}]}])
+    assert.throws(()=>placementFields([{...xyz,...patch}],3),/Invalid placement/);
+}
 const aliases=layoutStudy('aliases',{seeds:[0,1]},'GENERATION_FAILED','--jobs','2');
 assert.equal(aliases.reached,2);
 assert.equal(aliases.generation.distinct,1);

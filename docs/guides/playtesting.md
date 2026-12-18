@@ -537,6 +537,7 @@ its output. Keep credentials out of plans.
 | env | String game settings or CW_SIM_AUDIO |
 | commands | Up to 32 semicolon-separated debug requests. The first runs at frame 2, the next at frame 3 and so on. Prefix a command with `@10 ` to run it at frame 10. Reserve one slot for diagnostic capture views. |
 | limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
+| placements | Check packed 2D or 3D positions on a frame or inclusive frame range. |
 | rewardLoops | Flag profitable returns to a specific state or discover recurring combinations of fields. |
 | progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
@@ -914,6 +915,54 @@ names and compare `layout/trace.jsonl` with `layout-repeat/trace.jsonl` in
 the seed directory. The two extra simulations count toward runs and ticks
 and leave the route search budget intact.
 
+### Validate generated positions
+
+Two layouts can be different and still put a pickup inside a crate.
+Check the positions directly with `generation.placements`. The Arena Game
+study waits for three spawns, then tests the coins at frame 181.
+
+```sh
+ninja -C build/native arena_game
+./cw explore tests/explore/placements.json --jobs 4 --out out/spawns
+./cw inspect out/spawns/seed-30/layout 181
+```
+
+Each rule reads a flat array of consecutive points in the game's axis
+order. List the position field and any obstacle fields in
+`generation.fields`. The following rule checks X and Z coordinates.
+
+```json
+{
+  "field": "coins.xz", "dimensions": 2, "inactive": [99, 99],
+  "minCount": 3, "maxCount": 3,
+  "min": [-8, -8], "max": [8, 8], "minSpacing": 1.8,
+  "clearance": [
+    {"field": "crates.xz", "minDistance": 1},
+    {"point": [0, 0], "minDistance": 1}
+  ]
+}
+```
+
+Choose 2 or 3 dimensions. An optional `inactive` vector skips matching
+slots in the primary array. Each clearance field supplies active points
+in the same dimensions. Bounds and counts are inclusive. Distances use
+Euclidean units between centers, so include object radii in the minimum.
+A distance exactly at the minimum passes. These checks describe the
+sampled positions. They cannot establish that a route exists.
+
+For seeded exploration the rules run on both layout recordings at
+`generation.frame`. Inspect `generation.invalid` for affected seeds and
+`generation.firstInvalid` for the first failure in seed order. The command
+returns `GENERATION_FAILED` even if every gameplay objective succeeds.
+Run the returned `next.argv` to diagnose the saved failure offline.
+A search miss alone leaves layout validity undecided beyond these checks.
+
+For a replay plan or `cw check` rule file, place the rules in a top-level
+`placements` array. Add `"frame": 181` to each rule and optionally
+`through` for an inclusive range. Failures use `op: "placement"` and
+report the count, axis bound or distance that failed. Slot and axis
+indices start at zero and preserve gaps from inactive entries.
+
 ## Guide search around a closed door
 
 The `tiles2d` sample closes its upper doorway at room tick 300. Let the
@@ -1253,7 +1302,7 @@ Continue with the second command after the expected `ASSERTION_FAILED`.
 The second check passes because the player has a gem after landing.
 Only the new rules contribute to this verdict. The original failure and
 recording stay intact. The rules file accepts one or more checks in
-`assertions`, `limits`, `progress` and `rewardLoops` using the replay plan
+`assertions`, `limits`, `progress`, `placements` and `rewardLoops` using the replay plan
 syntax. It cannot supply inputs or change the length of the run.
 
 The command verifies the recording hashes and reads the full state trace.

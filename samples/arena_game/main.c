@@ -50,7 +50,7 @@ static struct game {
   int32_t score, game_over, coins_active, coins_spawned, ticks;
   float time_left;
   float player_pos[3];
-  float crate0_pos[3];
+  float crate0_pos[3], crate_xz[NUM_CRATES * 2];
   float input_x, input_y, nearest_coin_sq;
   float coin_xz[MAX_COINS * 2]; /* active coins' x,z; inactive = (99, 99) */
 } G;
@@ -81,12 +81,37 @@ static void static_box(t3_vec3 center, t3_vec3 half) {
   cw_shape3d_box(b, &sd, half, cw_xform3_identity());
 }
 
+static bool clear_spawn(float x, float z) {
+  /* Leave room for one movement step before the first pickup check. */
+  float dx = x - G.mover.position.x, dz = z - G.mover.position.z;
+  if (dx * dx + dz * dz < 1.1f * 1.1f) return false;
+  for (int i = 0; i < NUM_CRATES; i++) {
+    t3_vec3 p = cw_body3d_transform(G.crates[i]).p;
+    dx = x - p.x;
+    dz = z - p.z;
+    if (dx * dx + dz * dz < 1.1f * 1.1f) return false;
+  }
+  for (int i = 0; i < MAX_COINS; i++) {
+    if (!G.coins[i].active) continue;
+    dx = x - G.coins[i].x;
+    dz = z - G.coins[i].z;
+    if (dx * dx + dz * dz < 4 * COIN_PICK_RADIUS * COIN_PICK_RADIUS) return false;
+  }
+  return true;
+}
+
 static void spawn_coin(void) {
   for (int i = 0; i < MAX_COINS; i++) {
     coin *c = &G.coins[i];
     if (c->active) continue;
-    c->x = cw_rng_range(&G.rng, -ARENA_HALF + 1.0f, ARENA_HALF - 1.0f);
-    c->z = cw_rng_range(&G.rng, -ARENA_HALF + 1.0f, ARENA_HALF - 1.0f);
+    /* Keep the seeded draw when safe. Skip this interval if the arena
+     * ever becomes too crowded to find a spot within the retry budget. */
+    int tries = 32;
+    do {
+      if (!tries--) return;
+      c->x = cw_rng_range(&G.rng, -ARENA_HALF + 1.0f, ARENA_HALF - 1.0f);
+      c->z = cw_rng_range(&G.rng, -ARENA_HALF + 1.0f, ARENA_HALF - 1.0f);
+    } while (!clear_spawn(c->x, c->z));
     c->active = 1;
     cw_node3d_set_position(c->node, (t3_vec3){ c->x, 0.6f, c->z });
     cw_node_set(c->node, "visible", cw_val_bool(true));
@@ -217,6 +242,7 @@ static void game_init(void *user) {
   cw_debug_f32_array("crate0.pos", G.crate0_pos, 3);
   cw_debug_f32("input.x", &G.input_x);
   cw_debug_f32("input.y", &G.input_y);
+  cw_debug_f32_array("crates.xz", G.crate_xz, NUM_CRATES * 2);
   cw_debug_f32_array("coins.xz", G.coin_xz, MAX_COINS * 2);
   cw_debug_command("coins", "coins: active coin positions and the score", cmd_coins);
 }
@@ -253,6 +279,11 @@ static void game_fixed_update(void *user, double dtd) {
 
   t3_vec3 p = G.mover.position;
   G.player_pos[0] = p.x, G.player_pos[1] = p.y, G.player_pos[2] = p.z;
+  for (int i = 0; i < NUM_CRATES; i++) {
+    t3_vec3 pos = cw_body3d_transform(G.crates[i]).p;
+    G.crate_xz[2 * i] = pos.x;
+    G.crate_xz[2 * i + 1] = pos.z;
+  }
   cw_xform3 c0 = cw_body3d_transform(G.crates[0]);
   G.crate0_pos[0] = c0.p.x, G.crate0_pos[1] = c0.p.y, G.crate0_pos[2] = c0.p.z;
 

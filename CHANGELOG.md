@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Placement checks](docs/guides/playtesting.md#validate-generated-positions)
+  flag crowded or out-of-bounds spawns in 2D and 3D. Seeded searches
+  report the failing slots and link to the recording. Arena Game now
+  retries spawns near the player, crates or other coins. This changes
+  layouts for affected seeds.
+
 - [Bot tournaments](docs/guides/playtesting.md#run-a-bot-tournament) schedule
   every pair of strategies in both seat orders. `cw balance` now reports
   matchup records, seat advantages, draws and incomplete pairs, saves

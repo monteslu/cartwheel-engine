@@ -9,6 +9,7 @@ import { snapshots, compare } from '../state-trace.mjs';
 import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/util.mjs';
+import { placementFields, placementFailure } from './placements.mjs';
 import { limitFields, limitViolation } from './limits.mjs';
 import { progressFields, progressFailure, rewardFields, rewardFailure } from './progress.mjs';
 import { scrubDisplay } from './wgpu-pin.mjs';
@@ -51,7 +52,7 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','limits','commands','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','placements','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
     check(!sdk,'SDK plans use build and exe in a configured CMake game. Project plans require an engine checkout.','UNSUPPORTED');
@@ -108,7 +109,7 @@ export function parsePlan(p,base) {
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
   const assertionFields = p.assertions.flatMap(a => Object.hasOwn(a,'equalsField') ? [a.field,a.equalsField] : [a.field]);
-  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops)])];
+  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops), ...placementFields(p.placements,p.frames)])];
   check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -203,7 +204,7 @@ export function replayFailure(row,p,windows,previous) {
     const {reason:op,limit:expected,...detail}=limit;
     return {frame:row.frame,tick:row.tick,op,expected,...detail};
   }
-  return progressFailure(row,p.progress,windows) ??
+  return placementFailure(row,p.placements) ?? progressFailure(row,p.progress,windows) ??
     rewardFailure(row,p.rewardLoops,windows,(p.progress?.length??0)+p.assertions.length);
 }
 export function openRun(dir,buildDir) {
@@ -238,6 +239,7 @@ export async function inspect(dir,frame) {
 }
 export function trimPlan(p,frame) {
   return {...p,frames:frame,input:p.input.filter(e=>e.frame<=frame),
+    placements:p.placements?.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)})),
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
 
@@ -416,7 +418,7 @@ async function evaluateTrace(p,trace) {
 
 // Evaluate independent rules on immutable evidence. No executable, input,
 // or original assertion can be replaced through the rule file.
-export const checkGroups=['assertions','limits','progress','rewardLoops'];
+export const checkGroups=['assertions','limits','progress','rewardLoops','placements'];
 export async function checkRecording(run,rules) {
   check(object(rules) && Object.keys(rules).every(k=>checkGroups.includes(k) &&
     Array.isArray(rules[k])) && Object.values(rules).some(group=>group.length),

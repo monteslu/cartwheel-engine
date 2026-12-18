@@ -58,7 +58,11 @@ function suggestion(result,error) {
   if (result.command==='stance' && result.first?.frame && result.run)
     return {action:'run',argv:['inspect',result.run,String(result.first.frame)]};
   if (result.command==='explore' && result.dir) {
-    if (result.code==='GENERATION_FAILED') return {action:'inspect',field:'generation'};
+    if (result.code==='GENERATION_FAILED') {
+      const issue=result.generation?.firstInvalid;
+      if (issue) return {action:'run',argv:['diagnose',join(result.dir,'seed-'+issue.seed,issue.recording),'--offline']};
+      return {action:'inspect',field:'generation'};
+    }
     if (result.code==='SEED_SEARCH_FAILED') {
       const point=result.firstFailure;
       if (point?.status==='missed' && point.recording && point.frame)

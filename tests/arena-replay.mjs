@@ -1,9 +1,10 @@
 // The route is identical across seeds. Only seed 3 puts a pickup in its path.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replayChecks } from './lib/romdev-replay.mjs';
+import { placementFailure } from '../tools/lib/placements.mjs';
 import { snapshots } from '../tools/state-trace.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -41,4 +42,11 @@ for (const seed of [2, 3]) {
   assert.equal(count, 160);
 }
 assert.notDeepEqual(layouts[0], layouts[1]);
+// Seed 30 used to place two coins 0.27 units apart on the second spawn.
+const {generation}=JSON.parse(readFileSync(resolve(root,'tests/explore/placements.json')));
+const trace=await verify('spacing',181,[],[...fields,'crates.xz'],[
+  {frame:181,field:'coins_active',equals:3}
+],{seed:30});
+const rules=generation.placements.map(r=>({...r,frame:181}));
+for await (const row of snapshots(trace)) assert.equal(placementFailure(row,rules),undefined);
 console.log('Arena Game passed the seeded pickup and miss checks.');
