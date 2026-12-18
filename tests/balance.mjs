@@ -20,6 +20,69 @@ function run(expected,...args) {
 const pickup=read('tests/playtests/pickups.json');
 const file=join(out,'study.json');
 const save=s=>writeFileSync(file,JSON.stringify(s));
+// Both seeds finish. Only one collects a coin and sustains the next
+// condition. Check that the denominator changes after a dropout.
+{
+  const study=read('tests/playtests/stages.json'), v=study.variants[0];
+  const base=run(null,'balance','tests/playtests/stages.json','--traces','--jobs','2');
+  const report=read(base.report), results=report.groups[0].results;
+  assert.deepEqual(results.map(r=>r.stageFrames),[[1],[1,147,150]]);
+  const {completion,stages}=base.variants[0];
+  assert.equal(completion,1);
+  assert.deepEqual(stages.map(s=>[s.entered,s.reached,s.dropped,s.reach,s.retention,s.medianFrames]),
+    [[2,2,0,1,1,1],[2,1,1,0.5,0.5,146],[1,1,0,0.5,1,3]]);
+  const {miss}=stages[1];
+  assert.deepEqual(miss.observed,{score:0});
+  assert.equal(miss.seed,2);
+  assert.equal(run(null,'inspect',miss.recording,miss.frame).state.score,0);
+  assert(run(null,'replay',miss.recording,'--decisions').comparison.match);
+  assert.equal(run(null,'run',miss.plan).last.state.score,0);
+  const compare=run(null,'balance','tests/playtests/stages.json','--against',base.report,'--strict');
+  assert.deepEqual(compare.variants[0].stages.map(s=>s.lost),[[],[],[]]);
+  const idle={...v,name:'wait',plan:{...v.plan,input:[]},stages:v.stages.map(({name,all,frames})=>({name,all,frames}))};
+  save({...study,variants:[idle,v]});
+  const pair=run(null,'balance',file,'--jobs','2').variants[1].stages;
+  assert.deepEqual(pair[0].vsFirst,{gained:0,lost:0,both:2,medianFrameDelta:0});
+  assert.deepEqual(pair[1].vsFirst,{gained:1,lost:0,both:0,medianFrameDelta:null});
+  // Moving a threshold is allowed. Changing stage semantics is not.
+  v.stages[2].minReach=0.75;
+  save(study);
+  const limited=run('BALANCE_REGRESSION','balance',file,'--against',base.report);
+  assert.deepEqual(limited.violations.map(x=>x.stage),['keep']);
+  delete v.stages[2].minReach;
+  v.stages[2].frames=4;
+  save(study);
+  run('INCOMPATIBLE_BASELINE','balance',file,'--against',base.report);
+  v.stages[2].frames=3;
+  // Negative control for a seed swap with identical overall rates.
+  [results[0].stageFrames,results[1].stageFrames]=[results[1].stageFrames,results[0].stageFrames];
+  const swapped=join(out,'swapped.json');
+  writeFileSync(swapped,JSON.stringify({...report,traces:undefined}));
+  save(study);
+  const drift=run('BALANCE_REGRESSION','balance',file,'--against',swapped);
+  assert.deepEqual(drift.variants[0].stages[1].lost,[2]);
+  assert.deepEqual(drift.variants[0].stages[1].gained,[3]);
+  writeFileSync(base.report,JSON.stringify(report));
+  run('ARTIFACT_CHANGED','balance',file,'--against',base.report);
+  // A finish at 146 excludes the later pickup, while 147 includes it.
+  v.finish={field:'cw.tick',atLeast:146};
+  save(study);
+  const cutoff=run('BALANCE_REGRESSION','balance',file,'--jobs','2').variants[0];
+  assert.equal(cutoff.stages[1].reached,0);
+  assert.equal(cutoff.stages[2].retention,null);
+  assert.equal(cutoff.stages[2].medianFrames,null);
+  v.finish.atLeast=147;
+  save(study);
+  const boundary=run('BALANCE_REGRESSION','balance',file).variants[0];
+  assert.equal(boundary.stages[1].reached,1);
+  assert.equal(boundary.stages[2].reached,0);
+  const first=v.stages[0];
+  for (const stages of [[],[first,first],[{...first,minReach:-1}],[{...first,frames:0}],
+      [{...first,all:[]}],[{...first,minRetention:1.1}],[{...first,typo:1}]]) {
+    save({...study,variants:[{...v,stages}]});
+    run('INVALID_PLAN','balance',file);
+  }
+}
 // Legal payments can trip a separate farming rule. Confirm the exact
 // trips survive parallel seed runs and a standalone replay.
 const rewardStudy={version:1,seeds:[3,7],variants:[{
@@ -120,7 +183,17 @@ save({...pickup,seeds:[2,4]});
 run('INCOMPATIBLE_BASELINE','balance',file,'--against',one.report);
 save({...pickup,seeds:[2,2]});
 run('INVALID_PLAN','balance',file);
-const bots=run(null,'balance','tests/playtests/bots.json','--jobs','2');
+const tournament=read('tests/playtests/bots.json');
+for (const v of tournament.variants)
+  v.stages=[1,18,37].map(n=>({name:'stone '+n,all:[{field:'game.placed',atLeast:n}]}));
+save(tournament);
+const bots=run(null,'balance',file,'--jobs','2');
+const seatResults=read(bots.report).groups;
+for (const [i,stage] of bots.variants[1].stages.entries()) {
+  const deltas=seatResults[1].results.map((r,j)=>r.stageFrames[i]-seatResults[0].results[j].stageFrames[i]).sort((a,b)=>a-b);
+  assert.equal(stage.vsFirst.both,8);
+  assert.equal(stage.vsFirst.medianFrameDelta,(deltas[3]+deltas[4])/2);
+}
 for(const v of bots.variants) {
   assert.equal(v.completion,1);
   assert(v.distinctTraces>1);

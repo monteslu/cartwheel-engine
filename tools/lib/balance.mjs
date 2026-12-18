@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { scrubDisplay } from './wgpu-pin.mjs';
+import { searchGoal } from './search-goal.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
 import { artifact, build, check, record, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, simulationAssets } from './playtest.mjs';
@@ -60,7 +61,29 @@ async function play(p,variant,{archive,baseline,old}) {
   } finally { rmSync(dir,{recursive:true,force:true}); }
 }
 
+// Stage order and consecutive-frame holds use the same semantics as explore.
+// Names and reporting thresholds are metadata, never gameplay inputs.
+function stageGoal(stages) {
+  return searchGoal({sequence:stages.map(({all,frames})=>({all,frames}))},1);
+}
+
+function studyStages(stages) {
+  if (stages===undefined) return;
+  check(Array.isArray(stages) && stages.length && stages.length<=64,'Expected 1..64 ordered stages');
+  const names=new Set();
+  return stages.map(stage=>{
+    keys(stage,['name','all','frames','minReach','minRetention']);
+    const {name,all,frames}=stage;
+    check(typeof name==='string' && name.trim() && !names.has(name),'Expected unique stage names');
+    names.add(name);
+    for (const key of ['minReach','minRetention']) if (key in stage)
+      check(Number.isFinite(stage[key]) && stage[key]>=0 && stage[key]<=1,'Expected stage rate in [0,1]');
+    return {name,all,frames:frames===undefined?1:frames};
+  });
+}
+
 async function evaluate(file,p,variant) {
+  const goal=variant.stages && stageGoal(variant.stages),progress={};
   const windows=[];
   let last,finish,failure,won=false;
   const trace=createHash('sha256'), selected=new Set(p.fields);
@@ -72,6 +95,11 @@ async function evaluate(file,p,variant) {
       Object.fromEntries(Object.entries(row.state).filter(([k])=>selected.has(k)));
     trace.update(JSON.stringify([row.frame,row.tick,state])+'\n');
     failure??=replayFailure(row,p,windows,last?.state);
+    if (goal && !finish && !progress.hit) {
+      for (const field of goal.fields)
+        check(Number.isFinite(row.state[field]),'Expected numeric stage field '+field,'INVALID_PLAN',{frame:row.frame});
+      goal.observe(progress,row);
+    }
     if (!finish && (variant.finish?!failureAt(row,[variant.finish]):row.frame===p.frames)) {
       finish=row;
       won=!failureAt(row,[variant.win]);
@@ -80,7 +108,7 @@ async function evaluate(file,p,variant) {
   }
   check(last?.frame===p.frames,'Incomplete trial','INCOMPLETE_RUN');
   return {seed:p.seed,won,finished:!!finish,frame:finish?.frame,tick:finish?.tick,state:(finish??last).state,
-    failure,hash:trace.digest('hex')};
+    ...(goal?{stageFrames:progress.milestones??[]}:{}),failure,hash:trace.digest('hex')};
 }
 
 // Both traces have been checked through the final frame. Report the first
@@ -134,9 +162,60 @@ function rankChanges(results) {
   return [...totals.values()].sort((a,b)=>b.changedFrames-a.changedFrames);
 }
 
+function median(times) {
+  times.sort((a,b)=>a-b);
+  return times.length?(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2:null;
+}
+
+// A seed drops out once, at its first missed stage. A later goal cannot
+// receive credit unless the earlier stages were observed in order.
+function stageSummary(group,variant,previous,first,violations,saveMiss) {
+  const {name,results}=group;
+  const paired=first && isDeepStrictEqual(first.stages,group.stages) ? first.results : null;
+  let entered=results.length;
+  return group.stages?.map(({name:stage},i)=>{
+    const {minReach,minRetention}=variant.stages[i];
+    const times=[],lost=[],gained=[],deltas=[];
+    const vsFirst=paired ? {gained:0,lost:0,both:0} : undefined;
+    let firstMiss,newMiss;
+    for (const [j,{seed,stageFrames}] of results.entries()) {
+      const hit=stageFrames.length>i;
+      const wasReached=previous?.results[j].stageFrames.length>i;
+      if (hit) times.push(stageFrames[i]-(stageFrames[i-1]??0));
+      else if (stageFrames.length===i) {
+        firstMiss??=results[j];
+        if (wasReached) newMiss??=results[j];
+      }
+      if (paired) {
+        const other=paired[j].stageFrames;
+        if (hit && other.length>i) deltas.push(stageFrames[i]-other[i]);
+        else if (hit || other.length>i) vsFirst[hit?'gained':'lost']++;
+      }
+      if (previous && hit!==wasReached)
+        (hit?gained:lost).push(seed);
+    }
+    const reached=times.length,reach=reached/results.length,retention=entered?reached/entered:null;
+    if (paired) {
+      vsFirst.both=deltas.length;
+      vsFirst.medianFrameDelta=median(deltas);
+    }
+    const summary={name:stage,vsFirst,entered,reached,dropped:entered-reached,reach,retention,
+      medianFrames:median(times),...(previous?{lost,gained}:{})};
+    const sample=newMiss??firstMiss;
+    if (sample) {
+      summary.miss={seed:sample.seed,plan:saveMiss(i,sample.seed),frame:sample.frame??group.plan.frames,
+        observed:Object.fromEntries(group.stages[i].all.map(({field})=>[field,sample.state[field]]))};
+    }
+    if (reach<minReach || (retention!==null && retention<minRetention) || lost.length)
+      violations.push({name,stage,reach,minReach,retention,minRetention,lost});
+    entered=reached;
+    return summary;
+  });
+}
+
 function comparisonKey(group) {
   const {build,exe,...plan}=group.plan;
-  return {name:group.name,plan,finish:group.finish,win:group.win};
+  return {name:group.name,plan,finish:group.finish,win:group.win,stages:group.stages};
 }
 
 export async function study(file,jobs,dir,against,{traces=false,strict=false}={}) {
@@ -151,7 +230,7 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
     variants.length && variants.length*seeds.length<=10000,'Use 1..32 workers and 1..10000 trials');
   const names=new Set();
   const groups=variants.map(v=>{
-    keys(v,['name','plan','finish','win','minWinRate','maxWinRate','minCompletion']);
+    keys(v,['name','plan','finish','win','stages','minWinRate','maxWinRate','minCompletion']);
     check(typeof v.name==='string' && v.name.trim() && !names.has(v.name),'Expected unique variant names');
     names.add(v.name);
     for(const k of ['minWinRate','maxWinRate','minCompletion']) if(k in v)
@@ -162,9 +241,10 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
     check(p && typeof p==='object' && !('seed' in p) && (!seedKey || !Object.hasOwn(p.env??{},seedKey)),
       'Set seeds at study level');
     check(Array.isArray(p.fields??[]),'Expected fields array');
-    p.fields=[...(p.fields??[]),win.field,...(finish?[finish.field]:[])];
+    const stages=studyStages(v.stages);
+    p.fields=[...(p.fields??[]),win.field,...(finish?[finish.field]:[]),...(stages?stageGoal(stages).fields:[])];
     const plan=parsePlan(p,base);
-    return {name:v.name,plan,win,finish,
+    return {name:v.name,plan,win,finish,stages,
       results:new Array(seeds.length)};
   });
   const previous=against===undefined?null:read(against);
@@ -178,7 +258,10 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
           old.results?.length===seeds.length && seeds.every((seed,j)=>{
             const r=old.results[j];
             return r?.seed===seed && typeof r.won==='boolean' && typeof r.finished==='boolean' &&
-              typeof r.hash==='string' && !r.failure;
+              typeof r.hash==='string' && !r.failure && (!g.stages ||
+                (Array.isArray(r.stageFrames) && r.stageFrames.length<=g.stages.length &&
+                 r.stageFrames.every((f,k)=>Number.isSafeInteger(f) && f<=(r.frame??g.plan.frames) &&
+                   f>=(r.stageFrames[k-1]??0)+g.stages[k].frames)));
           });
       }), 'Expected the same seeds, plans and objectives with valid baseline trials','INCOMPATIBLE_BASELINE');
   }
@@ -242,9 +325,14 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
   const summaries=groups.map(({name,results},i)=>{
     const completed=results.filter(r=>r.finished);
     const wins=completed.filter(r=>r.won).length;
-    const times=completed.map(r=>r.frame).sort((a,b)=>a-b);
+    const times=completed.map(r=>r.frame);
     const rate=wins/results.length,completion=completed.length/results.length;
     const v=variants[i];
+    const stages=stageSummary(groups[i],v,previous?.groups[i],i?groups[0]:null,violations,(stage,seed)=>{
+      const path=join(dir,'variant-'+i+'-stage-'+stage+'.json');
+      save(path,trial(groups[i],seed));
+      return path;
+    });
     if(rate<v.minWinRate || rate>v.maxWinRate) violations.push({name,winRate:rate,min:v.minWinRate,max:v.maxWinRate});
     if(completion<v.minCompletion) violations.push({name,completion,min:v.minCompletion});
     for(const r of results) if(r.failure) {
@@ -281,9 +369,27 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
     const replay=join(dir,'variant-'+i+'.json');
     save(replay,example);
     return {name,wins,winRate:rate,completion,distinctTraces:new Set(results.map(r=>r.hash)).size,unfinished:results.length-completed.length,replay,regression,
-      medianFinish:times.length?(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2:null,
+      medianFinish:median(times),stages,
       vsFirst:i?paired:undefined};
   });
+  // With archived evidence, confirm one dropout per stage in a fresh
+  // process. The replay includes observations after finish, but the stage
+  // check must still stop at the original decision frame.
+  if (archive) for (const [i,summary] of summaries.entries()) {
+    const g=groups[i];
+    for (const [k,{miss}] of (summary.stages??[]).entries()) {
+      if (!miss) continue;
+      const expected=g.results.find(r=>r.seed===miss.seed);
+      const path=artifact(join(dir,'variant-'+i+'-stage-'+k));
+      const plan=trial(g,miss.seed);
+      const result=await record(plan,path);
+      const repeated=await evaluate(join(path,'trace.jsonl'),plan,g);
+      check(result.binary===g.binary && repeated.hash===expected.hash &&
+        isDeepStrictEqual(repeated.stageFrames,expected.stageFrames) && repeated.stageFrames.length===k,
+        'Stage miss did not reproduce','DIVERGED',{path,miss});
+      miss.recording=path;
+    }
+  }
   // Save one precise, executable counterexample per variant. Use a
   // separate plan so winning/losing seed selection stays unchanged.
   for (const [i,{regression}] of summaries.entries()) {

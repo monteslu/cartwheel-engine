@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "seeds": [2, 3],
+  "variants": [{
+    "name": "run and turn",
+    "plan": {
+      "version": 1, "app": "arena_game", "frames": 160,
+      "input": [
+        {"frame": 1, "keys": ["w", "d"]},
+        {"frame": 41, "keys": ["w"]},
+        {"frame": 91, "keys": ["a"]},
+        {"frame": 151, "keys": []}
+      ]
+    },
+    "win": {"field": "score", "atLeast": 1},
+    "stages": [
+      {"name": "spawn", "all": [{"field": "coins_spawned", "atLeast": 1}], "minReach": 1},
+      {"name": "collect", "all": [{"field": "score", "atLeast": 1}], "minRetention": 0.5},
+      {"name": "keep", "frames": 3, "all": [{"field": "score", "atLeast": 1}], "minRetention": 1}
+    ]
+  }]
+}

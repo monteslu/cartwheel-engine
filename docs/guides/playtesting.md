@@ -1478,6 +1478,58 @@ plan prioritizing a regression, unfinished trial or loss. A failed gameplay
 assertion also writes `failure.json`. These measurements describe the
 specified inputs and bots. They do not estimate human win rates.
 
+### Find where players drop out
+
+A round can finish even if the player never collects a coin. Add `stages`
+to a balance variant to track intermediate objectives in order. The
+following study checks for a spawn, a pickup and three subsequent frames
+with a positive score.
+
+```sh
+./cw balance tests/playtests/stages.json --jobs 2 --traces --out out/stages
+./cw inspect out/stages/variant-0-stage-1 160
+./cw balance tests/playtests/stages.json --against out/stages/balance.json
+```
+
+Both seeds finish. Only seed 3 collects a coin, on frame 147. It keeps
+the coin through frame 150. The pickup stage has 50% retention and the
+next stage has 100% retention because only one seed entered it.
+
+Supply 1–64 stages with unique names. Each uses the same numeric `all`
+conditions and consecutive `frames` count as an ordered search goal.
+For example, a pickup stage could look like this.
+
+```json
+{"name":"collect","all":[{"field":"score","atLeast":1}],"minRetention":0.5}
+```
+
+Only one stage can finish per frame. Observation includes the first
+`finish` frame and stops there, or runs to the end if the round never
+finishes. Gameplay assertions still run through the full plan. Stage
+results are separate from the win condition.
+
+| Stage result | Meaning |
+|---|---|
+| `entered`, `reached`, `dropped` | Seeds eligible after the preceding stage, seeds completing this step and seeds whose first miss was here. |
+| `reach` | Fraction of all seeds completing this stage. |
+| `retention` | Fraction of entrants completing it. Null when nobody entered. |
+| `medianFrames` | Median time from the preceding completion, or frame zero for the first step. Null if nobody reached it. |
+| `miss` | Representative seed, input plan, decision frame and observed values. With `--traces` a fresh run verifies the trace and stage times and saves a recording. |
+
+Optional `minReach` and `minRetention` accept fractions from 0 to 1.
+Falling below a threshold fails with `BALANCE_REGRESSION`. A stage with
+no entrants skips its retention check. Use `minReach` to require traffic.
+In `balance.json`, each trial's `stageFrames` lists completion frames in order.
+
+A variant with the same stage definitions as the first gets a per-stage
+`vsFirst` comparison. It counts seeds gained, lost and reaching the step
+in both variants. `medianFrameDelta` is the median difference in arrival
+frame for those shared seeds, positive when the variant arrives later.
+With `--against`, losing any previously reached stage fails even if another
+seed makes up the difference. Inspect the stage's `lost` and `gained` seed
+lists. Keep stage names, order and conditions fixed across builds. Rate
+thresholds can change.
+
 ### Find the first changed frame across seeds
 
 Use a trace baseline to catch a change that disappears before the round

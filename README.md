@@ -124,6 +124,9 @@ with `./cw test out/search/failure/plan.json` after a fix.
 
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)
 with `./cw balance`. Replay a loss from the saved plan.
+[Find where players drop out](docs/guides/playtesting.md#find-where-players-drop-out)
+with `./cw balance tests/playtests/stages.json --traces`. Compare stage times
+on matched seeds and inspect a verified recording for each missed step.
 [Find the first changed frame across seeds](docs/guides/playtesting.md#find-the-first-changed-frame-across-seeds)
 with `--traces` on the baseline and `--against BASELINE/balance.json --strict`
 on the next build, even if the winner stays the same.

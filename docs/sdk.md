@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.194.0
+version=0.195.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -307,6 +307,10 @@ Pass the returned directory to `verify` for exact trace comparison or
 Starting with v0.194.0, add `--decisions` to `verify`, `replay` or `retest`
 to [check recorded decisions](guide:playtesting#verify-recorded-decisions).
 Keep `decisions.jsonl` with long recordings when copying them between machines.
+From v0.195.0, use `"$SDK/cw" check RUN RULES.json` to
+[try new checks offline](guide:playtesting#check-a-recording-against-new-rules).
+Use [balance stages](guide:playtesting#find-where-players-drop-out) to follow
+the same objectives across many recorded seeds.
 With v0.162.0 or later, use `"$SDK/cw" explore search.json` to
 [find an ordered sequence](guide:playtesting#search-for-an-ordered-sequence)
 in the built game. Starting with v0.193.0, inspect `attempts[].goalGaps`

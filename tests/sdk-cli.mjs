@@ -91,10 +91,13 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   }
   const study={version:1,seeds:[3,9],variants:[{
     name:'clock',plan:{version:1,app:'hostcheck',frames:30,fields:['ticks']},
+    stages:[{name:'start',all:[{field:'ticks',atLeast:1}]},
+      {name:'steady',frames:3,all:[{field:'ticks',atLeast:2}]}],
     win:{field:'cw.tick',equals:30}
   }]};
   writeFileSync(join(cwd,'study.json'),JSON.stringify(study));
   const baseline=call('balance','study.json','--traces','--jobs','2');
+  assert.deepEqual(baseline.variants[0].stages.map(s=>s.medianFrames),[1,3]);
   const compare=['balance','study.json','--against',baseline.report,'--strict'];
   assert.equal(call(...compare).variants[0].regression.changedTraces,0);
   if (target === 'linux-x64') {
