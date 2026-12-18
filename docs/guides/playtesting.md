@@ -842,6 +842,32 @@ path belongs to the run you requested. Pass the argument array directly
 to a process API with shell expansion disabled. A `capabilities` suggestion
 asks the agent to check command availability and usage before retrying.
 
+## Try actions in parallel
+
+On Linux, give a single search several persistent CPU simulations. Each
+worker keeps its own checkpoints and save file. Starting at one decision
+point, workers try different actions concurrently.
+
+```sh
+./cw explore tests/explore/landing.json --timeline --jobs 3 --attempts 12 --out out/landing
+./cw replay out/landing/replay
+```
+
+The planner accepts results in action order. A faster worker cannot change
+the winning route, coverage or the order of tied candidates. A batch stops
+at the remaining attempt budget. When a goal is reached, later actions in
+the same batch may have finished already. Their cost counts toward `runs`
+and `ticks`. The report counts them in `discarded` and excludes them from
+`attempts` and coverage. Use `"sweep":true` in the plan to keep searching
+after success.
+
+`--attempts N` overrides the plan's `budget` for each seed. The report saves
+the effective budget. Replay verification, recovery and reduction have their
+own costs. Without a `seeds` array, `--jobs` requires `--timeline` and uses
+at most 32 workers, capped by action count and budget. With a `seeds` array,
+workers split seeds instead. For short actions the extra processes may cost
+more than they save. Start with one worker and compare `elapsedMs`.
+
 ## Search after a gameplay edit
 
 On Linux, `cw explore --dev` builds the gameplay module

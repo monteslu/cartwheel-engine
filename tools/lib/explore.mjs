@@ -1,4 +1,4 @@
-// Bounded search over input sequences. Use --timeline to reuse a single-threaded Linux simulation.
+// Bounded search over input sequences. Use --timeline to reuse single-threaded Linux simulations.
 import { branchWindows } from './progress.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -27,18 +27,19 @@ function orderRoutes(queue) {
   if (best) queue.unshift(queue.splice(best,1)[0]);
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against,replayBaseline=false,byControl=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
+  if (attempts!==undefined) plan.budget=attempts;
   const {seeds}=plan;
   if (seeds!==undefined) {
     check(plan.seed===undefined && Array.isArray(seeds) && seeds.length>0 && seeds.length<=256 &&
       new Set(seeds).size===seeds.length && seeds.every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff),
       'Use 1..256 unique unsigned 32-bit seeds instead of seed');
   }
-  check(jobs===undefined || (seeds && Number.isInteger(jobs) && jobs>=1 && jobs<=32),
-    'Use --jobs 1..32 with an exploration seeds array','USAGE');
+  check(jobs===undefined || ((seeds || useTimeline) && Number.isInteger(jobs) && jobs>=1 && jobs<=32),
+    'Use --jobs 1..32 with an exploration seeds array or --timeline','USAGE');
   // Resolve named actions once and record the concrete input so saved replays
   // remain usable without a copy of the action catalogue.
   if (plan.controls!==undefined) {
@@ -106,7 +107,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
     const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl};
-    if (!seeds) return runSearch(plan,target,out,context);
+    if (!seeds) return runSearch(plan,target,out,{...context,lanes:Math.min(jobs??1,actions.length,budget)});
     // All workers share one build lock and identity, never a simulation or tracker.
     const began=performance.now(), results=new Array(seeds.length);
     const workers=Math.min(jobs??1,seeds.length);
@@ -180,9 +181,9 @@ async function runSearch(plan,target,out,context) {
     if (!result.hit) objective.observe(result,row);
   }
 
-  let worker, reusedFrames = 0;
-  const checkpoints = [{frame:0, input:[], result:{}}];
-  async function branch(input, frames) {
+  const pool=[];
+  let reusedFrames = 0, discarded = 0;
+  async function branch({worker,checkpoints}, input, frames) {
     // Only skip a prefix if every transition that could affect it is identical.
     while (checkpoints.length>1) {
       const top=checkpoints.at(-1);
@@ -199,18 +200,19 @@ async function runSearch(plan,target,out,context) {
     else await worker.request({op:'pop'});
     return result;
   }
-  async function play(input, frames) {
+  async function play(input, frames, lane=0) {
     runs++;
     ticks += frames;
-    save('trial.json', input);
-    if (worker) {
+    if (pool.length) {
+      if (!lane) save('trial.json',input);
       try {
-        const result=await branch(input,frames);
+        const result=await branch(pool[lane],input,frames);
         ticks-=frames-result.last.frame;
         return result;
       }
-      catch(e) { save('interrupted.json',{plan,input,frames,error:e.message}); throw e; }
+      catch(e) { save(lane?'interrupted-'+lane+'.json':'interrupted.json',{plan,input,frames,error:e.message}); throw e; }
     }
+    save('trial.json', input);
     const trace=path('trial.jsonl');
     checkBuild();
     const r=await simulateTrial({...target,input,frames},out,exe,files);
@@ -224,6 +226,26 @@ async function runSearch(plan,target,out,context) {
     if (result.last.frame !== frames && !result.quit) throw Error('Incomplete run');
     ticks-=frames-result.last.frame;
     return result;
+  }
+  // Observe each trajectory independently. Only the ordered consumer below
+  // commits coverage, ranks routes or decides which hit terminates search.
+  async function* siblings(route) {
+    const width=pool.length || 1;
+    const end=Math.min(actions.length,budget-attempts.length);
+    for (let base=0;base<end;base+=width) {
+      const batch=await Promise.allSettled(Array.from({length:Math.min(width,end-base)},async(_,lane)=>{
+        const index=base+lane, next=[...route,index];
+        const {input,frames}=script(next);
+        return {index,next,input,frames,result:await play(input,frames,lane)};
+      }));
+      const failed=batch.find(item=>item.status==='rejected');
+      if (failed) throw failed.reason;
+      discarded+=batch.length;
+      for (const {value} of batch) {
+        discarded--;
+        yield value;
+      }
+    }
   }
   async function search(compilation) {
     const queue = [{ route: [], score: 0 }];
@@ -240,10 +262,7 @@ async function runSearch(plan,target,out,context) {
     while (queue.length && attempts.length < budget && (!solution || plan.sweep===true)) {
       const { route } = queue.shift();
       const children=[];
-      for (let index = 0; index < actions.length && attempts.length < budget; index++) {
-        const next = [...route, index];
-        const { input, frames } = script(next);
-        const result = await play(input, frames);
+      for await (const {index,next,input,frames,result} of siblings(route)) {
         considerPartial(result,next);
         const { last, hit, failure } = result;
         const sample=tracker.sample(next,result,frames-actions[index].frames+1);
@@ -432,12 +451,13 @@ async function runSearch(plan,target,out,context) {
     }
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
-    const report = { plan, executable:exe, compilation, binary, ...mode,
+    const parallel=pool.length>1 ? {workers:pool.length,discarded} : {};
+    const report = { plan, executable:exe, compilation, binary, ...mode, ...parallel,
       success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     if (coverage) coverage.cycles=cycles;
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
-    return { app, compilation, ...mode, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, cycles:cycles.length, stalledRoutes:coverage.stalledRoutes.length
       } };
@@ -445,13 +465,16 @@ async function runSearch(plan,target,out,context) {
   try {
     if (useTimeline) {
       const { timeline } = await import('./timeline.mjs');
-      worker = await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
-        env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
-      if (start>1) {
-        await branch(setup,start-1);
-        reusedFrames-=start-1;
-      }
+      const launched=await Promise.allSettled(Array.from({length:context.lanes??1},async(_,i)=>{
+        const worker=await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
+          env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
+        pool[i]={worker,checkpoints:[{frame:0,input:[],result:{}}]};
+        if (start>1) await branch(pool[i],setup,start-1);
+      }));
+      const failed=launched.find(item=>item.status==='rejected');
+      if (failed) throw failed.reason;
+      reusedFrames-=pool.length*(start-1);
     }
     return await search(compilation);
-  } finally { await worker?.close(); }
+  } finally { await Promise.all(pool.map(({worker})=>worker.close())); }
 }

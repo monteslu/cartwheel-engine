@@ -109,7 +109,9 @@ loop and replays the longer input sequences that reach the goal.
 with `./cw actions` and `./cw explore`. Add `--by-control` to exploration to
 simplify successful routes, recorded violations and [near misses](docs/guides/playtesting.md#simplify-a-near-miss). [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
-its own game process. The saved replay checks each stage.
+its own game process. The saved replay checks each stage. On Linux, add
+`--timeline --jobs 3 --attempts 12` to [try actions in parallel](docs/guides/playtesting.md#try-actions-in-parallel)
+with persistent CPU simulations.
 [Search by numeric target](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)
 with `./cw explore tests/explore/two-jumps.json`. The planner uses the
 distance to the target range to break ties between routes.

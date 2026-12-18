@@ -381,9 +381,34 @@ if (process.platform==='linux') {
   const fast=search('landing-fast',landing,0,'--timeline');
   assert.deepEqual(fast.attempts,landed.attempts);
   assert.deepEqual(fast.success,landed.success);
+  for (const [label,options,status] of [
+    ['early',landing,0],
+    ['sweep',{...landing,sweep:true,budget:8,coverage:{'player.floor':1,'player.jumps':1}},0],
+    ['partial',{...landing,budget:4},1],
+    ['limit',JSON.parse(readFileSync('tests/explore/jump-limit.json')),1],
+  ]) {
+    const path=out+'/siblings-'+label;
+    const serial=search('serial-'+label,options,status,'--timeline');
+    run(status,'tools/cw.mjs','explore',out+'/serial-'+label+'.json','--timeline','--jobs','8','--out',path);
+    const parallel=JSON.parse(readFileSync(path+'/report.json'));
+    assert.equal(parallel.workers,options.actions.length);
+    assert.equal(parallel.discarded,label==='early'?1:0);
+    for (const key of ['attempts','success','failure','partial','nearest','coverage'])
+      assert.deepEqual(parallel[key],serial[key],label+' '+key);
+    assert.equal(parallel.runs,serial.runs+parallel.discarded);
+    assert.ok(parallel.attempts.length+parallel.discarded<=options.budget);
+    if (parallel.success) run(0,'tools/cw.mjs','replay',path+'/replay');
+  }
+  const capped=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/landing.json',
+    '--timeline','--jobs','8','--attempts','4','--out',out+'/capped').stdout);
+  assert.equal(capped.attempts,4);
+  assert.equal(capped.workers,3);
+  assert.equal(JSON.parse(readFileSync(capped.report)).plan.budget,4);
+  for (const args of [['explore','tests/explore/landing.json','--attempts','0'],['capabilities','--attempts','3']])
+    assert.equal(JSON.parse(run(1,'tools/cw.mjs',...args).stdout).code,'USAGE');
   const route=out+'/landing-module';
   const found=JSON.parse(run(0,'tools/cw.mjs','explore','tests/explore/landing.json',
-    '--dev','--timeline','--out',route).stdout);
+    '--dev','--timeline','--jobs','2','--out',route).stdout);
   assert.equal(found.mode,'module');
   assert.deepEqual(found.success,landed.success);
   assert.deepEqual(JSON.parse(readFileSync(found.report)).attempts,landed.attempts);

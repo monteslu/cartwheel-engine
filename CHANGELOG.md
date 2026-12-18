@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.223.0 (2026-12-18)
+
+- [Try actions in parallel](docs/guides/playtesting.md#try-actions-in-parallel)
+  with `cw explore PLAN --timeline --jobs N` on Linux, even for a single seed.
+  Results keep plan order. Use `--attempts N` to set the budget per seed.
 
 - [Directional hull drag](docs/guides/water.md#directional-hull-drag) lets
   boats resist sideways drift while gliding bow-first. Set `drag_area` on

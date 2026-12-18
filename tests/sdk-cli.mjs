@@ -108,6 +108,11 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   assert.deepEqual(route.success.milestones,[8,13]);
   assert.equal(call('replay',join(route.dir,route.success.recording)).comparison.frames,13);
   if (modules) {
+    writeFileSync(join(cwd,'siblings.json'),JSON.stringify({...search,actions:[{frames:10},{frames:9}]}));
+    const siblings=call('explore','siblings.json','--timeline','--jobs','2','--attempts','4');
+    assert.equal(siblings.workers,2);
+    assert.deepEqual(siblings.success.milestones,[8,13]);
+    assert.equal(siblings.discarded,1);
     const fast=call('dev','sdk-check.json');
     assert.equal(fast.mode,'module');
     assert.equal(fast.last.tick,30);
