@@ -489,6 +489,28 @@ together. Earlier text and wheel events never repeat as held inputs.
 The same trial budget applies. Check `complete` before treating each
 retained control as necessary.
 
+To inspect the effect of each edit separately, save the failed trials
+from the final single-edit sweep.
+
+```sh
+./cw explain out/jump/miss --against out/jump/original --by-control --save-removals --out out/jump/proof
+./cw diagnose out/jump/proof/without-1 --offline --against out/jump/proof
+```
+
+Each `controls[].removal.run` names a directory relative to the explanation.
+The game replays the repair with that one edit undone and checks that the
+same failure returns. `removal.decisions.firstDifference` compares handler
+decisions and `removal.firstDifference` compares recorded state through
+that failure. In both, the failed trial comes first and the repair second.
+Check `removal.decisions.complete` for gaps in older recordings.
+
+For example, a click may need both coordinates corrected at frame 3.
+With `--by-control`, undoing the X correction preserves the corrected Y.
+The target can change on frame 3, the press count on frame 4 and the test
+verdict on frame 120. Each saved trial costs one additional full run and
+its disk space outside the search budget. If `complete` is false, only
+edits individually tested after the last improvement have saved runs.
+
 On Linux, add `--timeline` for executable recordings to reuse a checkpoint
 before the first changed input. The engine checks both original traces
 against the checkpoint worker before trying edits. It still confirms

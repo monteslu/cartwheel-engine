@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Input explanations](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
+  accept `--save-removals` to save a failed recording for each individually
+  tested edit in the final repair. Inspect the first decision and state
+  differences even when multiple controls changed on the same frame.
+
 - [Offline diagnosis](docs/guides/playtesting.md#diagnose-a-recording-offline)
   and `cw explain` can locate a changed click in the middle of a long run.
   Rebuild the native game to record decisions beyond the first 4,096 and

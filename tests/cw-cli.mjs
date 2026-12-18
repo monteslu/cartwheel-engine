@@ -254,6 +254,28 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
       assertions:[{frame,field:'pressed',equals:1}]});
   }
   const hit=run(true,'test',pointer(80)),miss=run(false,'run',pointer(180));
+  // Both pointer coordinates must change on the same frame. A separate
+  // failed run should preserve the other coordinate of the repaired click.
+  const outside=JSON.parse(readFileSync(pointer(180)));
+  outside.input[0].mouse.y=220;
+  const off=run(false,'run',save('outside.json',outside));
+  assert.equal(run(false,'diagnose',off.dir,'--save-removals').code,'USAGE');
+  const pair=run(true,'explain',off.dir,'--against',hit.dir,'--by-control','--save-removals');
+  assert(pair.complete);
+  assert.deepEqual(pair.controls.map(c=>c.control),['mouse.x','mouse.y']);
+  for (const [i,{without,removal,failure}] of pair.controls.entries()) {
+    assert.equal(without,3);
+    assert.equal(failure.frame,120);
+    assert.equal(removal.decisions.firstDifference.frame,3);
+    assert.equal(removal.firstDifference.frame,4);
+    assert.deepEqual(removal.firstDifference.fields.pressed,[0,1]);
+    const path=join(pair.dir,removal.run);
+    const {mouse}=JSON.parse(readFileSync(join(path,'plan.json'))).input[0];
+    assert.deepEqual([mouse.x,mouse.y],i?[80,220]:[180,37]);
+    const evidence=offline(path,'--against',pair.dir);
+    assert.deepEqual(evidence.failure,failure);
+    assert.deepEqual(evidence.comparison.decisions,removal.decisions);
+  }
   const why=run(true,'explain',miss.dir,'--against',hit.dir,'--by-control');
   assert.equal(why.failure.frame,120);
   assert.equal(why.firstDifference.frame,4);
@@ -381,6 +403,14 @@ assert.equal(both.firstDifference.frame,167);
 if(process.platform==='linux') {
   const fast=run(true,'explain',early.dir,'--against',good.dir,'--timeline');
   assert.equal(fast.prefix,166);
+  const limited=run(true,'explain',early.dir,'--against',good.dir,'--timeline',
+    '--save-removals','--trials',String(both.trials-1));
+  assert(!limited.complete);
+  assert.equal(limited.controls.length,1);
+  assert.equal(limited.controls[0].without,167);
+  const {run:path,firstDifference}=limited.controls[0].removal;
+  assert.equal(firstDifference.frame,167);
+  assert.deepEqual(offline(join(limited.dir,path)).failure,both.controls[0].failure);
   for(const key of ['edits','controls','onsets','firstDifference','observation','trials','complete'])
     assert.deepEqual(fast[key],both[key]);
 }

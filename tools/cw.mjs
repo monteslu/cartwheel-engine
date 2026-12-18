@@ -24,7 +24,7 @@ function docs(term) {
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -85,6 +85,7 @@ async function main() {
   check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
     '--against requires explore generation, diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
   check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
+  check(command==='explain' || !values['save-removals'],'--save-removals requires explain','USAGE');
   const maxTrials=command==='minimize'?128:command==='explain'?64:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or 1..128 with minimize','USAGE');
@@ -110,7 +111,7 @@ async function main() {
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
-      explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control]',maxTrials:64},
+      explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
@@ -257,7 +258,7 @@ async function main() {
     check(values.against,'Specify --against PASSING_RUN','USAGE');
     const passing=openRun(resolve(values.against));
     dir=artifact(values.out);
-    return await (await import('./lib/explain.mjs')).explain(original,passing,dir,{budget:Number(values.trials??64),fast:values.timeline,byControl:values['by-control']});
+    return await (await import('./lib/explain.mjs')).explain(original,passing,dir,{budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']});
   }
   if (command==='minimize') {
     dir=artifact(values.out);

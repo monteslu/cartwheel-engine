@@ -1,6 +1,6 @@
 // Intervene on input records or individual controls. Removing a record continues the prior
 // held state, which is different from sending an empty record to release it.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
@@ -228,7 +228,7 @@ async function checkpointSearch(failed,passing,changes,budget) {
   } finally { await worker.close(); }
 }
 
-export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false}={}) {
+export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false,saveRemovals=false}={}) {
   const {failure}=failed.report;
   check(failure,'Specify a failed recording first','NO_FAILURE');
   check(!passing.report.failure,'The comparison recording must pass','NO_PASS');
@@ -264,6 +264,22 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   const {firstDifference,onsets,observation}=await differences(failed.trace,edited.trace,failure.frame);
   check(firstDifference && firstDifference.frame>=edits[0].frame,
     'State changes do not follow the edited inputs','DIVERGED',{firstDifference});
+  if (saveRemovals) {
+    // reduce clears controls on every improvement. Its last single-edit sweep
+    // therefore covers a prefix of the final edits, even at the trial limit.
+    for (const [i,control] of controls.entries()) {
+      const run='without-'+(i+1), path=join(dir,run);
+      mkdirSync(path);
+      const without=apply(p,edits.filter((_,j)=>j!==i));
+      const removal=await record(without,path,{reference:failed,prefix:0});
+      check(equal(removal.failure,control.failure),'Removal failure changed on confirmation',
+        'DIVERGED',{run,expected:control.failure,actual:removal.failure});
+      const {comparison}=await diagnoseOffline(openRun(path),edited);
+      check(comparison.firstDifference && comparison.firstDifference.frame>=control.without,
+        'State changes do not follow the removed edit','DIVERGED',{run,firstDifference:comparison.firstDifference});
+      control.removal={run,decisions:comparison.decisions,firstDifference:comparison.firstDifference};
+    }
+  }
   const result={version:1,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
     initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
     interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
