@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Exclude earned payments](docs/guides/playtesting.md#exclude-earned-payments)
+  from reward-loop checks. Set rates for pickups and spending and inspect
+  the surplus on each trip in a search or offline replay.
+
 - [Read individual numeric array elements](docs/guides/debug-channel.md#read-one-array-element)
   in the debug channel, replay plans and gameplay searches. A new Fighter
   integration checks both players’ health and replays the route without

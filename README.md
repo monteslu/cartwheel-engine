@@ -145,6 +145,8 @@ reuse checkpoints. [Verify the route in the standalone game](docs/guides/playtes
 before testing on GL and WebGPU.
 [Detect repeated rewards](docs/guides/playtesting.md#detect-repeated-rewards)
 with `rewardLoops[].returnFields` to find recurring states and inspect each trip's gain.
+[Subtract earned payments](docs/guides/playtesting.md#exclude-earned-payments)
+with `rewardLoops[].flows` to flag only the unexplained surplus.
 [Try new checks offline](docs/guides/playtesting.md#check-a-recording-against-new-rules)
 with `./cw check RUN RULES.json` on an existing recording.
 [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)

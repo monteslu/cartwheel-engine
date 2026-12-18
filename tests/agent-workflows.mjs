@@ -605,6 +605,23 @@ for (const patch of [{cycles:1},{cycles:257},{returnTo:{}},{returnTo:{gold:0}},
 function trip(windows,frame,room,gold,rule=loop) {
   return rewardFailure({frame,tick:frame,state:{room,key:0,gold}},[rule],windows);
 }
+const income={...loop,flows:{'items[0]':10,fees:-2}};
+assert.deepEqual(rewardFields([income]),['gold','room','key','items[0]','fees']);
+for(const flows of [{},null,{gold:1},{fees:0},{fees:.5},{'items[-1]':1}])
+  assert.throws(()=>rewardFields([{...loop,flows}]),/Invalid reward/);
+const paid=[];
+function payout(frame,gold,items,fees) {
+  return rewardFailure({frame,tick:frame,state:{room:1,key:0,gold,'items[0]':items,fees}},[income],paid);
+}
+assert(!payout(1,100,5,0));
+assert(!payout(3,113,6,1)); // +8 earned and +5 unexplained
+assert(!payout(4,108,6,1)); // spend 5 at home
+assert(!payout(6,121,7,2)); // refund and legitimate earnings only
+assert(!payout(8,134,8,3));
+const exploit=payout(10,147,9,4);
+assert.deepEqual(exploit.trips.map(t=>[t.before,t.baseline,t.actual,t.gain,t.net]),
+  [[121,129,134,5,60],[134,142,147,5,65]]);
+assert.throws(()=>payout(11,0,Number.MAX_SAFE_INTEGER,0),/safe integer/);
 const collected=[];
 for (const [i,[room,gold]] of [[1,0],[1,10],[0,10],[1,15],[1,10],[0,10]].entries())
   assert(!trip(collected,i+1,room,gold));
@@ -658,6 +675,23 @@ const detailed=JSON.parse(readFileSync(discoveredRun+'/plan.json'));
 const rulePath=out+'/recheck.json';
 writeFileSync(rulePath,JSON.stringify({rewardLoops:detailed.rewardLoops}));
 assert.deepEqual(JSON.parse(run(1,'tools/cw.mjs','check',discoveredRun,rulePath).stdout).failure,finding.failure);
+// Recheck the exact same route with declared pickup prices. Underpaying
+// both pickups by one point should expose just that unaccounted surplus.
+const rules=JSON.parse(readFileSync('tests/explore/pickup-payments.json'));
+run(0,'tools/cw.mjs','check',out+'/farming/failure','tests/explore/pickup-payments.json');
+const priced={...detailed.rewardLoops[0],flows:rules.rewardLoops[0].flows,minGain:1};
+writeFileSync(rulePath,JSON.stringify({rewardLoops:[priced]}));
+run(0,'tools/cw.mjs','check',discoveredRun,rulePath);
+priced.flows={coins:9,gems:49};
+writeFileSync(rulePath,JSON.stringify({rewardLoops:[priced]}));
+const residual=JSON.parse(run(1,'tools/cw.mjs','check',discoveredRun,rulePath).stdout);
+assert.deepEqual(residual.failure.trips.map(t=>t.gain),[1,1]);
+if(process.platform==='linux') {
+  const counterfactual=search('unearned',{...farming,rewards:{},rewardLoops:[{...farming.rewardLoops[0],
+    flows:priced.flows,minGain:1}]},1,'--timeline');
+  assert.deepEqual(counterfactual.failure.violation.trips,residual.failure.trips);
+  run(0,'tools/cw.mjs','check',out+'/unearned/failure','tests/explore/pickup-payments.json');
+}
 detailed.rewardLoops[0].returnFields.push('gems');
 writeFileSync(rulePath,JSON.stringify({rewardLoops:detailed.rewardLoops}));
 run(0,'tools/cw.mjs','check',discoveredRun,rulePath);

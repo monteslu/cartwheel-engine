@@ -1696,6 +1696,30 @@ player has collected a finite gem. Include relevant inventory, world and
 quest fields before treating a repeated reward as an exploit. A finite
 trace alone cannot prove the player can repeat it indefinitely.
 
+### Exclude earned payments
+
+To count only unexplained gains, set `flows` on a reward loop. This
+[example rule](repo:tests/explore/pickup-payments.json) credits 10 points
+per coin and 50 per gem. Run it against the recording above.
+
+```sh
+./cw check out/rewards/failure tests/explore/pickup-payments.json
+```
+
+The paid pickups explain both gains, so the check passes. In a copy of
+the rule, set the rates to 9 and 49. Each return now has one unexplained
+point and the second return fails the check. The rule compares the net
+balance at each visit. A single late payment can settle before the
+player returns. Use `limits[].flows` when every frame must balance.
+
+Use cumulative counters and nonzero integer rates. A negative rate
+accounts for spending. All amounts and intermediate totals must be safe
+integers. With flows, each trip records `accounted` (the total value of
+the counters at return) and `net` (the raw balance less that total).
+The reported `baseline` adds the current accounted total to the higher
+of the previous net payout and departure balance. Subtract it from the
+raw `actual` to reproduce `gain`.
+
 ## Check a recording against new rules
 
 Use `cw check RUN RULES.json` to test a hypothesis without launching the

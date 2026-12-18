@@ -1,0 +1,10 @@
+{
+  "rewardLoops": [{
+    "field": "score",
+    "returnTo": {"player.floor": 1, "checkpoint": 0},
+    "flows": {"coins": 10, "gems": 50},
+    "minGain": 1,
+    "cycles": 2,
+    "from": 40
+  }]
+}

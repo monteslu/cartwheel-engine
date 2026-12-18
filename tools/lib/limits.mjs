@@ -6,7 +6,7 @@ export function debugField(name) {
   return !!match && (match[2]===undefined || Number(match[2])<0xffffffff);
 }
 const bounds = ['min','max','maxGain','below'];
-function validFlows(rule) {
+export function validFlows(rule) {
   const flows = rule.flows;
   return flows && typeof flows === 'object' && !Array.isArray(flows) &&
     Object.keys(flows).length > 0 && Object.entries(flows).every(([field,rate]) =>
@@ -19,7 +19,7 @@ export function limitFields(rules=[]) {
     throw Error('Invalid limits');
   return rules.flatMap(r=>[r.field,...Object.keys(r.flows??{})]);
 }
-function integer(value,field,frame) {
+export function integer(value,field,frame) {
   if (!Number.isSafeInteger(value)) throw Error('Expected safe integer for '+field+' at frame '+frame);
   return value;
 }

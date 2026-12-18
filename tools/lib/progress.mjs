@@ -1,6 +1,6 @@
 // Deadlines measure elapsed replay frames. Count only contiguous active
 // windows. Checkpoints share immutable observations and copy mutable indexes.
-import { debugField as field } from './limits.mjs';
+import { debugField as field, validFlows, integer } from './limits.mjs';
 const object=o=>o && typeof o==='object' && !Array.isArray(o);
 function condition(c) {
   return object(c) && field(c.field) && Object.keys(c).length===2 &&
@@ -60,23 +60,32 @@ function validReturn({field:balance,returnTo,returnFields}) {
 
 export function rewardFields(rules=[]) {
   if (!Array.isArray(rules) || !rules.every(r=>object(r) && field(r.field) &&
-      Object.keys(r).every(k=>['field','returnTo','returnFields','minGain','cycles','from'].includes(k)) &&
-      validReturn(r) &&
+      Object.keys(r).every(k=>['field','returnTo','returnFields','minGain','cycles','from','flows'].includes(k)) &&
+      validReturn(r) && (r.flows===undefined || validFlows(r)) &&
       Number.isSafeInteger(r.minGain) && r.minGain>0 &&
       Number.isSafeInteger(r.cycles) && r.cycles>=2 && r.cycles<=256 &&
       (r.from===undefined || Number.isSafeInteger(r.from) && r.from>0)))
     throw Error('Invalid reward loop rule');
-  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo??{}),...r.returnFields??[]]);
+  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo??{}),...r.returnFields??[],...Object.keys(r.flows??{})]);
 }
 
 // Compare with both the last payout and the balance before departure.
 // Payments while stationary and simple spend/refund trips cannot build a streak.
 export function rewardFailure(row,rules,windows,offset=0) {
   if (!rules) return;
-  for (const [i,{field,returnTo={},returnFields,minGain,cycles,from=1}] of rules.entries()) {
+  for (const [i,{field,returnTo={},returnFields,flows,minGain,cycles,from=1}] of rules.entries()) {
     if (row.frame<from) continue;
     const actual=value(row,field);
     if (!Number.isSafeInteger(actual)) throw Error('Expected integer balance for '+field+' at frame '+row.frame);
+    // Compare balances after subtracting legitimate cumulative payouts.
+    // Apply the same adjustment to the previous high-water mark so a
+    // spend and refund between visits cannot create a second gain.
+    let accounted=0;
+    for (const [name,rate] of Object.entries(flows??{})) {
+      const count=integer(row.state[name],name,row.frame);
+      accounted=integer(accounted+integer(rate*count,name,row.frame),field,row.frame);
+    }
+    const net=integer(actual-accounted,field,row.frame);
     let home=true;
     for (const [key,n] of Object.entries(returnTo)) if (value(row,key)!==n) home=false;
     if (!home) continue;
@@ -93,15 +102,17 @@ export function rewardFailure(row,rules,windows,offset=0) {
     }
     let trips=prior?.trips??[];
     if (prior && row.frame>prior.frame+1) {
-      const baseline=Math.max(prior.balance,trips.at(-1)?.actual??prior.balance);
+      const last=trips.at(-1);
+      const peak=Math.max(prior.net,last?.net??last?.actual??prior.net);
+      const baseline=integer(peak+accounted,field,row.frame);
       const gain=actual-baseline;
       if (!Number.isSafeInteger(gain)) throw Error('Unsafe loop gain for '+field+' at frame '+row.frame);
-      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain}];
+      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain,...(flows?{net,accounted}:{})}];
       if (trips.length===cycles) return {frame:row.frame,tick:row.tick,field,op:'rewardLoop',
         returnTo:returnFields ? {...returnTo,...Object.fromEntries(returnFields.map((k,j)=>[k,values[j]]))} : returnTo,
-        minGain,cycles,from:trips[0].from,actual,trips};
+        minGain,cycles,from:trips[0].from,actual,trips,...(flows?{flows}:{})};
     }
-    const current={frame:row.frame,balance:actual,trips};
+    const current={frame:row.frame,balance:actual,net,trips};
     if (index) index.set(key,current);
     else windows[slot]=current;
   }
