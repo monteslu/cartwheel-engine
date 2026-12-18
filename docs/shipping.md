@@ -30,7 +30,7 @@ engine is a deliberate change of the pin. cartwheel-examples' and the
 starter's `scripts/deps.lock` look like this:
 
 ```
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.229.0/cartwheel-sdk-0.229.0-linux-x64.tar.gz v0.229.0 <sha256>
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.230.0/cartwheel-sdk-0.230.0-linux-x64.tar.gz v0.230.0 <sha256>
 ```
 
 Replace `<sha256>` with the digest from the matching `.sha256` file on the release page. Pin the same version for the host SDK and every target. For example, a Linux x64 developer building a cart needs both `linux-x64` and `cart-wgpu`.
@@ -112,6 +112,36 @@ exports do not use them.
 Make every picture from the game itself: screenshots of real play at the
 cart's resolution, a title screen as the game shows it, and a cover and a
 logo with the game's name in the game's own font.
+
+### Compare launcher art before tagging
+
+Run this on the actual release candidates. Keep a copy of the last published
+cart in `previous/` and the new build in `out/`.
+
+```sh
+./cw capabilities art
+./cw art out/derby.wasc
+./cw art out/derby.wasc --against previous/derby.wasc --require-new screenshots
+```
+
+The first art command validates the pictures and returns a JSON inventory.
+With `--against`, both carts must pass validation and have the same manifest
+name. Each entry in `files` includes its role, path, SHA-256 and a
+`reusedFrom` path or null. A match can come from any previous slot, even
+after renaming a picture or changing its caption. Omit `--require-new` for
+a report that allows reuse.
+
+For an art refresh, select the roles that should change with a comma-separated
+list such as `--require-new screenshots,cover,background,icon,title`. You can
+also select `logo`. Reuse in a selected role fails with `INVALID_ART_REFRESH`.
+For screenshots the command also rejects duplicates and a smaller set.
+Inspect `violations` for `REUSED`, `DUPLICATE` or `FEWER_SCREENSHOTS`.
+Malformed art returns `INVALID_ART` and a list of errors.
+
+This compares encoded bytes. Recompression alone can change the hash.
+Review the images against current gameplay at full resolution and wide zoom,
+check moving scenery for repetition, and check the README gallery and captions
+separately. Rebuild the cart after replacing any pictures and repeat the check.
 
 ## Declare the on-screen pad
 

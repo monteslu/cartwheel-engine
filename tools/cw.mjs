@@ -9,7 +9,7 @@ import { validateInput } from './lib/input-script.mjs';
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
-  capabilities: '', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -22,7 +22,8 @@ const optionGroups={
     'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
-  'against':['assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
+  'require-new':['art'],
+  'against':['art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
   'limits':['capture','budget','assets','optimize','verify'],
   'strict':['validate','explore','balance'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev'],
@@ -108,8 +109,8 @@ async function main() {
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
     '--decisions requires replay, verify or retest on recordings','USAGE');
-  check((command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
-    '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
+  check(command==='art' || (command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
+    '--against requires art, assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
   const repairInput=values['repair-input'];
@@ -141,6 +142,7 @@ async function main() {
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,version:1,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
+      art:(await import('./check-art.mjs')).artSpec,
       check:{usage:usage.check,offline:true,groups:checkGroups},
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
@@ -208,6 +210,7 @@ async function main() {
     return (await import('./lib/desync.mjs')).netreplay(source,dir,values.used,values.edits);
   }
   if (command==='desync') return (await import('./lib/desync.mjs')).desync(source,frame);
+  if (command==='art') return (await import('./check-art.mjs')).auditArt(source,values.against,values['require-new']);
   if (command==='publish') return await (await import('./lib/project.mjs')).publish(source,values);
   if (projectCheck) {
     dir=artifact(values.out);

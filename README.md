@@ -447,6 +447,10 @@ from a game repository to published builds for every platform, and
 [cartwheel-starter](https://github.com/monteslu/cartwheel-starter) is a
 template repository with all of it set up.
 
+Before tagging a visual update, [compare the packaged launcher art](docs/shipping.md#compare-launcher-art-before-tagging)
+with `./cw art out/game.wasc --against previous/game.wasc --require-new screenshots`.
+The report identifies reused images even when the filenames change.
+
 ## Repository layout
 
 | Path | Contents |

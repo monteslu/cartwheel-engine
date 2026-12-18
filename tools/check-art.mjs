@@ -20,6 +20,7 @@
 //
 // The cover must also show the game's name, and the background must have none; no text detector reads a picture
 // here, so each cart with a cover prints `<cart>: cover: name not machine-checked`: look at the covers.
+import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { inflateSync, crc32 } from 'node:zlib';
@@ -205,6 +206,57 @@ function openCart(path) {
   const paths = [...KEYS.map((k) => art[k]), ...(Array.isArray(art.screenshots) ? art.screenshots.map((s) => s && s.path) : [])].filter((p) => typeof p === 'string');
   const files = readNamedEntries(path, paths);
   return { manifest: m, read: (p) => files.get(p) };
+}
+
+export const artSpec = {
+  version: 1, offline: true, usage: 'CART [--against PREVIOUS_CART [--require-new ROLE,...]]',
+  roles: [...KEYS, 'screenshots'], comparison: 'sha256',
+};
+
+// Compare the actual packaged pictures. Filenames, labels and ordering can change independently.
+function inventory(path) {
+  const { manifest, read } = openCart(path);
+  const { problems, notes } = checkArt(manifest, read);
+  if (problems.length) throw Object.assign(Error('Invalid launcher art'), {
+    code: 'INVALID_ART', path, details: { errors: problems, notes },
+  });
+  const { name, version, art } = manifest;
+  const files = KEYS.map(role => ({ role, path: art[role] }));
+  for (const { path, label } of art.screenshots) files.push({ role: 'screenshots', path, label });
+  for (const file of files) file.sha256 = createHash('sha256').update(read(file.path)).digest('hex');
+  return { name, cartVersion: version, files, notes };
+}
+
+export function auditArt(path, previous, requireNew) {
+  const required = requireNew?.split(',') ?? [];
+  if (required.length && (!previous || required.some(role => !artSpec.roles.includes(role))))
+    throw Object.assign(Error('--require-new needs --against and roles from ' + artSpec.roles.join(',')), { code: 'USAGE' });
+  const result = inventory(path);
+  if (!previous) return result;
+  const old = inventory(previous);
+  if (!result.name || result.name !== old.name)
+    throw Object.assign(Error('Expected carts with the same manifest name'), { code: 'TARGET_MISMATCH' });
+  result.previousVersion = old.cartVersion;
+  const prior = new Map(old.files.map(file => [file.sha256, file.path]));
+  const seen = new Map();
+  const violations = [];
+  for (const file of result.files) {
+    file.reusedFrom = prior.get(file.sha256) ?? null;
+    if (required.includes(file.role) && file.reusedFrom)
+      violations.push({ path: file.path, previous: file.reusedFrom, reason: 'REUSED' });
+    if (file.role === 'screenshots' && required.includes(file.role)) {
+      if (seen.has(file.sha256))
+        violations.push({ path: file.path, duplicateOf: seen.get(file.sha256), reason: 'DUPLICATE' });
+      seen.set(file.sha256, file.path);
+    }
+  }
+  const count = files => files.filter(file => file.role === 'screenshots').length;
+  if (required.includes('screenshots') && count(result.files) < count(old.files))
+    violations.push({ reason: 'FEWER_SCREENSHOTS', previous: count(old.files), current: count(result.files) });
+  if (violations.length) throw Object.assign(Error('Launcher art refresh incomplete'), {
+    code: 'INVALID_ART_REFRESH', details: { ...result, violations },
+  });
+  return result;
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('check-art.mjs')) {

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.230.0 (2026-12-18)
+
+- [Compare packaged launcher art](docs/shipping.md#compare-launcher-art-before-tagging).
+  `cw art` checks the images inside a built cart. Agents can compare two
+  releases and flag reused pictures, duplicate screenshots and missing shots.
 
 - [Compare multiplayer bot strategies](docs/guides/playtesting.md#compare-three-or-more-seats).
   Run every seat order for each lineup and seed. Separate seat advantage

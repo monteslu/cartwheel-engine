@@ -69,6 +69,8 @@ jobs:
           node tools/gen-api.mjs --check
           node tools/gen-noise-shaders.mjs --check
           node tools/gen-docs.mjs --check
+      - name: Launcher art comparison controls
+        run: node tests/check-art.mjs
       - name: CPU simulation and replay controls
         timeout-minutes: 8
         run: |

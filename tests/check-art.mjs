@@ -5,6 +5,7 @@
 // wasmcart-pack lays them out (stored entries are enough for the reader).
 //
 //   node tests/check-art.mjs
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -75,10 +76,10 @@ const GOOD = {
     'art/logo.png': logo(1280, 320), 'art/title.png': rgb(1920, 1080), 'art/shot-1.png': rgb(1920, 1080) },
 };
 /** write <name>.wasc: the good cart with changes to its art and files */
-function cart(name, { art = {}, files = {}, noArt = false, noTitle = false } = {}) {
+function cart(name, { id = name, art = {}, files = {}, noArt = false, noTitle = false } = {}) {
   const a = { ...GOOD.art, ...art };
   for (const k of Object.keys(a)) if (a[k] === undefined) delete a[k];
-  const manifest = { name, ...(noTitle ? {} : { title: 'Check Art: ' + name }), version: '1.0.0', abi: 4, entry: 'cart.wasm', ...(noArt ? {} : { art: a }) };
+  const manifest = { name: id, ...(noTitle ? {} : { title: 'Check Art: ' + name }), version: '1.0.0', abi: 4, entry: 'cart.wasm', ...(noArt ? {} : { art: a }) };
   const f = { 'manifest.json': Buffer.from(JSON.stringify(manifest)), 'cart.wasm': Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]), ...GOOD.files, ...files };
   zip(join(OUT, `${name}.wasc`), f);
 }
@@ -129,6 +130,39 @@ for (const [name, [opts, want]] of Object.entries(controls)) {
 r = run(OUT);
 const total = 2 + Object.keys(controls).length;
 if (r.status !== 1 || !r.stdout.includes(`2 of ${total} carts' art ok`)) problems.push(`the directory run: exit ${r.status}\n${r.stdout}`);
+
+// Compare packaged data, even when screenshots move or get new captions.
+function cli(ok, ...args) {
+  const run = spawnSync(process.execPath, [join(ROOT, 'tools/cw.mjs'), ...args], { encoding: 'utf8' });
+  assert.equal(run.status, ok ? 0 : 1, run.stdout + run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.ok, ok);
+  return report;
+}
+const file = name => join(OUT, name + '.wasc');
+const shot = path => ({ path, label: 'Another caption' });
+const old = ['--against', file('good')];
+const refresh = [...old, '--require-new', 'screenshots'];
+assert(cli(true, 'capabilities', 'art').details.roles.includes('screenshots'));
+assert.equal(cli(true, 'art', file('good')).files.length, 6);
+assert.equal(cli(false, 'art', file('nolabel')).code, 'INVALID_ART');
+assert.equal(cli(false, 'art', file('good'), '--require-new', 'screenshots').code, 'USAGE');
+assert.equal(cli(false, 'art', file('good'), ...old, '--require-new', 'shot').code, 'USAGE');
+assert.equal(cli(false, 'art', file('palette'), ...old).code, 'TARGET_MISMATCH');
+cart('renamed', { id: 'good', art: { screenshots: [shot('art/new.png')] },
+  files: { 'art/new.png': GOOD.files['art/shot-1.png'] } });
+assert.equal(cli(true, 'art', file('renamed'), ...old).files.at(-1).reusedFrom, 'art/shot-1.png');
+const stale = cli(false, 'art', file('renamed'), ...refresh);
+assert.equal(stale.code, 'INVALID_ART_REFRESH');
+assert.equal(stale.next.field, 'violations');
+assert.deepEqual(stale.violations, [{ path: 'art/new.png', previous: 'art/shot-1.png', reason: 'REUSED' }]);
+const fresh = { id: 'good', art: { screenshots: [shot('art/new.jpg')] }, files: { 'art/new.jpg': jpeg(1920,1080) } };
+cart('fresh', fresh);
+assert.equal(cli(true, 'art', file('fresh'), ...refresh).files.at(-1).reusedFrom, null);
+assert.equal(cli(false, 'art', file('fresh'), ...old, '--require-new', 'screenshots,cover').violations[0].path, 'art/cover.jpg');
+cart('duplicate', { ...fresh, art: { screenshots: [shot('art/new.jpg'), shot('art/new.jpg')] } });
+assert.equal(cli(false, 'art', file('duplicate'), ...refresh).violations[0].reason, 'DUPLICATE');
+assert.equal(cli(false, 'art', file('good'), '--against', file('duplicate'), '--require-new', 'screenshots').violations.at(-1).reason, 'FEWER_SCREENSHOTS');
 
 if (problems.length) {
   for (const p of problems) console.log(`FAIL ${p}`);
