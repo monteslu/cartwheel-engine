@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Simplify near misses](docs/guides/playtesting.md#simplify-a-near-miss)
+  with `cw explore --by-control`. Keep the closest frame, recorded state
+  and ordered progress while removing redundant inputs.
+
 ## v0.213.0 (2026-12-18)
 
 - [Trace visual issues to scene pixels](docs/guides/playtesting.md#trace-a-visual-issue-to-scene-pixels).

@@ -98,7 +98,7 @@ with `./cw explore tests/explore/cycle.json`. The search finds a two-state
 loop and replays the longer input sequences that reach the goal.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
 with `./cw actions` and `./cw explore`. Add `--by-control` to exploration to
-simplify successful routes and recorded violations. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
+simplify successful routes, recorded violations and [near misses](docs/guides/playtesting.md#simplify-a-near-miss). [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage.
 [Search by numeric target](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)

@@ -824,7 +824,7 @@ fresh process. The raw input arrays remain available in `failure.json` and
 `project` relative to the search file.
 
 Use `./cw explore tests/explore/landing.json --by-control` to simplify
-the winning inputs as well as any inputs that trigger violations.
+winning inputs, violation recordings and the closest observed misses.
 Search still tests the original actions. During reduction the planner
 can remove individual controls, so the saved script may contain button
 combinations outside the action list. Setup records stay intact.
@@ -833,8 +833,9 @@ and match the observed goal state. A failure must preserve the observed
 violation and its state.
 
 Each result uses up to `budget` reduction trials. Check
-`success.controls.removed` or `failure.controls.removed` for the accepted
-edits and `controls.complete` for whether the final pass finished.
+the result under `success`, `failure`, `nearest` or `partial`. Inspect
+`controls.removed` for individual control edits, `originalEvents` and `events`
+for record counts and `controls.complete` for whether the final pass finished.
 The same checks apply with `--timeline` and parallel seed searches.
 
 ## Search generated layouts
@@ -1067,6 +1068,30 @@ Only frames from `start` onward on routes without a violation or quit
 qualify. A failure recording takes precedence. The command still reports
 `GOAL_NOT_REACHED`. The gap describes the observed field alone and cannot
 establish whether other routes could reach the target.
+
+### Simplify a near miss
+
+Run this deliberately short search in a fresh directory. The second
+stage needs 60 consecutive frames after the jump. The search stops at
+frame 139 and returns `GOAL_NOT_REACHED` with exit status 1.
+
+```sh
+./cw explore tests/explore/short-jump.json --by-control --out out/short
+./cw inspect out/short/partial 139
+./cw replay out/short/partial
+```
+
+The simplified recording keeps the menu setup and the jump at frame 90.
+It drops the right shoulder button and an unnecessary release. The first
+stage still finishes at frame 90. The second reaches 49 frames, leaving
+11 in `partial.progress.remainingFrames`. Replay checks the observed
+progress. A passing replay here confirms the miss.
+
+With `--by-control`, a numeric miss must preserve the first closest frame
+and its recorded state. An ordered miss also preserves completed milestones,
+the current streak and navigation progress. A smaller input that reaches
+the goal, violates a guard or quits cannot replace a miss. Without this
+option both kinds of miss keep their original input up to the saved frame.
 
 ## Search for an ordered sequence
 

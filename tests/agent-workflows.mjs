@@ -427,6 +427,50 @@ if (process.platform==='linux') {
   const plan=JSON.parse(readFileSync(out+'/short-landing/partial/plan.json'));
   assert.deepEqual(plan.assertions.map(a=>[a.frame,a.through]),[[90,90],[90,90],[114,139],[114,139]]);
 }
+// A failed search can still prove how far a short input sequence gets.
+// Preserve setup, the first jump and the incomplete second-stage streak.
+{
+  const short=JSON.parse(readFileSync('tests/explore/short-jump.json'));
+  const limited=out+'/limited-miss';
+  writeFileSync(limited+'.json',JSON.stringify({...short,budget:1,seeds:[4,9,3]}));
+  const batch=JSON.parse(run(1,'tools/cw.mjs','explore',limited+'.json','--by-control',
+    '--jobs','2','--out',limited).stdout);
+  assert.equal(batch.code,'SEED_SEARCH_FAILED');
+  assert.equal(batch.missed,3);
+  for(const seed of [4,9,3]) {
+    const {partial}=JSON.parse(readFileSync(limited+'/seed-'+seed+'/report.json'));
+    assert.equal(partial.trials,1);
+    assert.equal(partial.streak,49);
+    assert.equal(partial.controls.complete,false);
+  }
+  for(const key of ['partial','nearest']) {
+    const config=key==='partial'?short:{...short,goal:{field:'player.jumps',atLeast:2}};
+    const path=out+'/short-'+key;
+    writeFileSync(path+'.json',JSON.stringify(config));
+    let fresh;
+    for(const fast of process.platform==='linux'?[false,true]:[false]) {
+      const dest=path+(fast?'-fast':'');
+      const report=JSON.parse(run(1,'tools/cw.mjs','explore',path+'.json','--by-control',
+        '--out',dest,...(fast?['--timeline']:[])).stdout);
+      assert.equal(report.code,'GOAL_NOT_REACHED');
+      const point=report[key];
+      assert.deepEqual(point.controls,{complete:true,removed:[{frame:90,control:'buttons.r'}]});
+      assert(point.trials>0 && point.trials<=config.budget);
+      assert.equal(point.frame,key==='partial'?139:90);
+      if(key==='partial') {
+        assert.deepEqual(point.milestones,[90]);
+        assert.equal(point.streak,49);
+        assert.equal(point.progress.remainingFrames,11);
+      } else assert.equal(point.distance,1);
+      const record=dest+'/'+point.recording;
+      assert.deepEqual(JSON.parse(readFileSync(record+'/input.json')),
+        [...short.setup,{frame:90,buttons:['south']}]);
+      assert(JSON.parse(run(0,'tools/cw.mjs','replay',record).stdout).comparison.match);
+      if(fast) assert.deepEqual(point,fresh);
+      else fresh=point;
+    }
+  }
+}
 // Keep setup inputs verbatim while simplifying both sides of a jump.
 for(const violation of [false,true]) {
   const setup=[{frame:1,keys:['b']}];

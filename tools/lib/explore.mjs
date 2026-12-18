@@ -321,16 +321,13 @@ async function runSearch(plan,target,out,context) {
     }
     // Preserve the exact first observed signature and frame. Try deleting every
     // transition until no individual deletion works or the reduction budget runs out.
-    async function reduce(name, candidate, key) {
-      if (!candidate) return;
-      const { row } = candidate;
-      let input = candidate.input.filter(e => e.frame <= row.frame);
-      let trials = 0;
+    async function simplify(original,frame,matches) {
+      let input=original.filter(e=>e.frame<=frame);
+      let trials=0;
       async function preserves(fewer) {
-        const run=await play(fewer,row.frame);
+        const run=await play(fewer,frame);
         trials++;
-        return isDeepStrictEqual(run[key],row) && (key==='failure' ||
-          (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones)));
+        return matches(run);
       }
       // Search often repeats the same held input for several actions.
       // Try dropping duplicates together, but verify even seemingly
@@ -340,8 +337,15 @@ async function runSearch(plan,target,out,context) {
       if (compact.length+1<input.length && await preserves(compact)) input=compact;
       const {reduceInputs}=await import('./control-edits.mjs');
       const reduced=await reduceInputs(input,setup.length,preserves,()=>trials<budget,byControl);
-      input=reduced.input;
       const controls=byControl?{complete:reduced.complete,removed:reduced.removedControls}:undefined;
+      return {input:reduced.input,events:reduced.input.length,trials,controls,originalEvents:original.length};
+    }
+    async function reduce(name,candidate,key) {
+      if (!candidate) return;
+      const {row}=candidate;
+      const {input,...stats}=await simplify(candidate.input,row.frame,run=>
+        isDeepStrictEqual(run[key],row) && (key==='failure' ||
+          (!run.failure && isDeepStrictEqual(run.milestones,candidate.milestones))));
       // Confirm through the regular replay driver so the saved recording can
       // go straight to diagnose, minimize, branch or verify.
       const dir=path(name);
@@ -365,32 +369,44 @@ async function runSearch(plan,target,out,context) {
         save(name+'/suite-plan.json',{...portable,project:'../..'});
       }
       save(name + '.json', input);
-      return { ...row, milestones:candidate.milestones, recording:name, events: input.length, trials, controls, originalEvents: candidate.input.length };
+      return { ...row, milestones:candidate.milestones, recording:name, ...stats };
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');
     // Keep the strongest observed prefix even when an action outlasts
     // a streak. It is evidence of progress, never an overall success.
+    // A near miss can improve, regress, or quit under a smaller input.
+    // Require the entire best observation, including its first frame.
+    async function missInputs(key,point,route) {
+      const frame=point.row.frame;
+      const original=script(route).input.filter(e=>e.frame<=frame);
+      if(!byControl) return {input:original};
+      return simplify(original,frame,run=>!run.hit && !run.failure && !run.quit &&
+        isDeepStrictEqual(run[key],point));
+    }
     let nearest, partial;
     if (!solution && !bug && best) {
       const {row,distance,value,target:threshold,route}=best;
       const {frame}=row;
-      const input=script(route).input.filter(e=>e.frame<=frame);
+      const point={row,distance,value,target:threshold};
+      const {input,...stats}=await missInputs('nearest',point,route);
       const assertions=[{field:goal.field,equals:value,frame}];
       const dir=path('nearest');
       mkdirSync(dir);
       const confirmed=await capture(parsePlan({...target,frames:frame,input,assertions},out),dir);
       runs++;
       ticks+=frame;
-      if (confirmed.failure || !isDeepStrictEqual(confirmed.last,row))
+      const replay={};
+      for await (const snapshot of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,snapshot);
+      if (confirmed.failure || replay.hit || replay.quit || replay.failure || !isDeepStrictEqual(replay.nearest,point))
         throw Error('Replay diverged for nearest observed value');
-      nearest={recording:'nearest',field:goal.field,frame,value,target:threshold,distance};
+      nearest={recording:'nearest',field:goal.field,frame,value,target:threshold,distance,...stats};
     }
     if (!solution && !bug && closest) {
       const {route,...point}=closest;
       const {row,milestones,streak}=point;
       const progress=objective.describe(point);
-      const input=script(route).input.filter(e=>e.frame<=row.frame);
+      const {input,...stats}=await missInputs('partial',point,route);
       const assertions=objective.assertions(row,milestones);
       const next=goal.sequence[milestones.length];
       if (streak) for (const c of next.all)
@@ -407,9 +423,9 @@ async function runSearch(plan,target,out,context) {
       ticks+=row.frame;
       const replay={};
       for await (const frame of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,frame);
-      if (confirmed.failure || replay.hit || !isDeepStrictEqual(replay.partial,point))
+      if (confirmed.failure || replay.hit || replay.quit || replay.failure || !isDeepStrictEqual(replay.partial,point))
         throw Error('Replay diverged for partial goal');
-      partial={recording:'partial',frame:row.frame,milestones,streak,next,progress};
+      partial={recording:'partial',frame:row.frame,milestones,streak,next,progress,...stats};
     }
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
