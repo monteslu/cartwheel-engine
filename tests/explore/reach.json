@@ -1,0 +1,18 @@
+{
+  "app": "tiles2d",
+  "env": {"TILES2D_SCENE": "room"},
+  "start": 310,
+  "depth": 24,
+  "budget": 400,
+  "discover": {"frames": 40, "pairs": true},
+  "goal": {"sequence": [
+    {
+      "reach": {"region": "Room/Map/Nav", "body": "Room/Hero", "target": [440, 40], "within": 50},
+      "frames": 3
+    },
+    {
+      "reach": {"region": "Room/Map/Nav", "body": "Room/Hero", "target": [40, 232], "within": 50},
+      "frames": 3
+    }
+  ]}
+}

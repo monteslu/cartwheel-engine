@@ -142,6 +142,8 @@ and gained seeds, changed finish frames and different winning inputs.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.
 [Find routes on 2D grids and 3D navigation meshes](docs/guides/playtesting.md#find-a-path-using-scene-nodes)
 by naming the character and a fixed or moving target in the search plan.
+[Verify arrival](docs/guides/playtesting.md#verify-arrival-at-a-destination)
+with `reach` and a required number of consecutive frames.
 [Guide a search around a closed door](docs/guides/playtesting.md#guide-search-around-a-closed-door) with a navigation distance.
 [Plan the return trip](docs/guides/playtesting.md#change-the-destination-after-each-stage)
 with a different path distance for each stage and replay both arrivals.

@@ -86,6 +86,16 @@ try {
   assert.deepEqual(caps.explore.navigation.targetDimensions,[2,3]);
   save('search.json',{...search,navigation:{distance:{...scene,target:[8,1.2,-8]}}});
   assert(review(true).fields.includes('cw.nav_distance[0]'));
+  const reach={...scene,within:0};
+  assert.equal(caps.explore.goal.reach.within,50);
+  save('search.json',{...search,goal:{reach,frames:3,all:[{field:'score',atLeast:2}]}});
+  assert.deepEqual(review(true).fields.sort(),['cw.nav_distance[0]','score']);
+  for (const goal of [{reach:null},{reach:scene},{reach:{...scene,within:-1}},
+    {reach:{...scene,within:'5'}},{reach:{...reach,extra:true}},{reach,distance:'other'},
+    {reach,all:{}},{reach,frames:0},{reach,sequence:[]}]) {
+    save('search.json',{...search,goal});
+    assert.equal(review(false).code,'INVALID_PLAN');
+  }
   for(const bad of [{body:'a;set'},{region:''},{target:'é'.repeat(128)},{target:[1e100,1]},
     {target:[1]},{target:[1,'1']},{point:[0,1]}]) {
     save('search.json',{...search,navigation:{distance:{...scene,...bad}}});

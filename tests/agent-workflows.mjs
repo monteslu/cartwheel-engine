@@ -54,6 +54,17 @@ for (const off of [false,true]) {
     commands:links.commands.join(';'),fields:links.fields,env:off?{NAV_LINKS_OFF:'1'}:{}}));
   links.checkLinks(JSON.parse(run(0,'tools/cw.mjs','run',config).stdout).last.state,off);
 }
+// A missing path is -1 and must never satisfy a positive arrival radius.
+const meshLanding={app:'nav_links',start:5,budget:1,depth:1,rewards:{},actions:[{frames:240}],
+  goal:{reach:{region:'Level/Nav',body:'Level/Agents/Agent',target:[8,1.2,-8],within:4},
+    frames:4,all:[{field:'links.connected',atLeast:0}]}};
+const meshArrived=search('land',meshLanding,0);
+assert(meshArrived.success.frame>8 && meshArrived.success.state['cw.nav_distance[0]']<=4);
+const cut=search('no-link',{...meshLanding,env:{NAV_LINKS_OFF:'1'}},1);
+assert(!cut.success);
+assert.equal(cut.partial.progress.distance,-1);
+assert.equal(cut.partial.progress.unmet[0].op,'atLeast');
+run(0,'tools/cw.mjs','replay',out+'/no-link/partial');
 const door=JSON.parse(readFileSync('tests/explore/door.json'));
 const crossing=search('door',{...door,rewards:{}},0);
 assert.equal(crossing.success.state['room.east'],1);
@@ -81,6 +92,15 @@ if (process.platform==='linux') {
   // The second patrol post is behind the player. Keeping the east-post
   // heuristic after the turn spends the remaining budget in the east.
   const tour=JSON.parse(readFileSync('tests/explore/round-trip.json'));
+  const arrival=JSON.parse(readFileSync('tests/explore/reach.json'));
+  // Use the same controls as the manual patrol plan for a quick CI comparison.
+  const patrol=search('arrival',{...tour,goal:arrival.goal,rewards:{}},0,'--timeline');
+  const [east,westFrame]=patrol.success.milestones;
+  assert(westFrame>east);
+  const replayPlan=JSON.parse(readFileSync(out+'/arrival/replay/plan.json'));
+  assert.deepEqual(replayPlan.assertions,[east,westFrame].flatMap((through,i)=>
+    [{atLeast:0},{atMost:50}].map(bound=>({field:'cw.nav_distance['+i+']',frame:through-2,through,...bound}))));
+  run(0,'tools/cw.mjs','replay',out+'/arrival/replay');
   const trip=search('tour',{...tour,rewards:{}},0,'--timeline');
   assert.equal(trip.success.milestones.length,2);
   assert(trip.success.milestones[0]<trip.success.milestones[1]);

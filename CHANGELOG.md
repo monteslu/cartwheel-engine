@@ -6,6 +6,12 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.228.0 (2026-12-18)
+
+- [Verify a visit or patrol](docs/guides/playtesting.md#verify-arrival-at-a-destination)
+  with `reach` in a gameplay search. A replay checks each stop for the
+  requested duration and rejects disconnected routes.
+
 - [Search live 2D grids and 3D navigation meshes](docs/guides/playtesting.md#find-a-path-using-scene-nodes)
   by naming a character and a point or moving node. Use `nav_watch`
   to follow up to four path lengths on native or cart builds.

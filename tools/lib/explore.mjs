@@ -67,7 +67,25 @@ function resolveDestinations(plan) {
     container.distance='cw.nav_distance['+watches.get(args)+']';
   }
   resolveDistance(plan.navigation);
-  if (Array.isArray(plan.goal?.sequence)) for (const stage of plan.goal.sequence) resolveDistance(stage);
+  // A watch reports -1 for an unreachable target. A radius check alone
+  // would incorrectly succeed whenever a door closes or the target despawns.
+  if (plan.goal?.reach!==undefined) plan.goal={sequence:[plan.goal]};
+  if (Array.isArray(plan.goal?.sequence)) for (const stage of plan.goal.sequence) {
+    if (stage?.reach===undefined) {
+      resolveDistance(stage);
+      continue;
+    }
+    const reach=stage.reach;
+    check(reach && Number.isFinite(reach.within) && reach.within>=0 &&
+      stage.distance===undefined && (stage.all===undefined || Array.isArray(stage.all)),
+      'Use reach with region, body, target and nonnegative within, optional all and no separate distance');
+    const {within,...destination}=reach;
+    delete stage.reach;
+    stage.distance=destination;
+    resolveDistance(stage);
+    const field=stage.distance;
+    stage.all=[{field,atLeast:0},{field,atMost:within},...(stage.all??[])];
+  }
   if (watches.size) {
     check(plan.commands===undefined || (typeof plan.commands==='string' && !plan.commands.includes('nav_watch')),
       'Use scene destinations or manual nav_watch commands separately');
@@ -119,6 +137,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   if (plan.actions?.some(a=>a.action!==undefined || a.binding!==undefined))
     throw Error('Named actions require controls from cw actions');
   if (plan.sweep!==undefined && typeof plan.sweep!=='boolean') throw Error('Expected boolean sweep');
+  resolveDestinations(plan);
   const { app, goal, avoid, rewards = {}, budget = 24, depth = 5, start = 1, seed = 1 } = plan;
   // Live controls depend on the build and seed. Check their common duration
   // offline and validate the actual inputs once the game has supplied them.
@@ -129,7 +148,6 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
       (avoid && (!avoid.field || !Number.isFinite(avoid.atLeast))) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
-  resolveDestinations(plan);
   const navigation=plan.navigation;
   if (navigation!==undefined && (typeof navigation?.distance!=='string' ||
       Object.keys(navigation).length!==1))

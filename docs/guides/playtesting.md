@@ -1481,8 +1481,7 @@ In a plan, set `region` to `"Level/Nav"`, `body` to
 the route measures about 12.45 world units. Launching with
 `NAV_LINKS_OFF=1` disconnects the destination and returns −1.
 
-To follow a
-moving node, set `target` to a path such as `"Room/Scout0"`. Use the same
+To follow a moving node, set `target` to a path such as `"Room/Scout0"`. Use the same
 object for a stage's `distance` to switch destinations during a sequence.
 Each path is relative to the tree root or absolute. Use up to four
 distinct destinations. Identical requests share a slot.
@@ -1494,6 +1493,46 @@ The distance follows the walkable route and can change as the map changes.
 A character's speed, collision shape or inability to fit through a gap
 can still prevent the route from working. Verify success with game state
 and replay the inputs.
+
+### Verify arrival at a destination
+
+Use `reach` when arrival itself is the goal. This example requires the
+hero to stay within 50 pixels of the east post for three consecutive frames.
+
+```json
+{
+  "goal": {
+    "reach": {
+      "region": "Room/Map/Nav",
+      "body": "Room/Hero",
+      "target": [440, 40],
+      "within": 50
+    },
+    "frames": 3
+  }
+}
+```
+
+The search measures the remaining walkable path. It rejects missing or
+blocked routes even if the character stands just across a wall. The
+replay checks both bounds, zero and `within`, on every required frame.
+The default hold is one frame. Add `all` alongside `reach` to require
+game events such as a pickup during those same frames. Each `reach`
+supplies its own distance for ranking routes.
+
+Use one such object per stop in `goal.sequence`. The
+[patrol example](repo:tests/explore/reach.json) discovers the controls,
+visits the east post and returns west after the upper door closes.
+On Linux, run the search with three workers and verify the replay.
+
+```sh
+./cw explore tests/explore/reach.json --timeline --jobs 3 --out out/patrol
+./cw replay out/patrol/replay
+```
+
+The sample completes the first hold on frame 675 and the second on
+frame 1047. A moving target uses a node path. A 3D point uses three
+coordinates and a radius measured in world units.
 
 ## Change the destination after each stage
 
