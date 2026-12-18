@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.217.0 (2026-12-18)
+
+- [Search multiplayer inputs](docs/guides/networking.md#search-alternative-multiplayer-inputs)
+  with `cw netsearch PLAN`. Rank changes by a gameplay field and independently
+  verify the best replay. Keep the closest result when the goal is missed.
 
 - [Seek and branch multiplayer replays](docs/guides/networking.md#seek-and-branch-a-multiplayer-replay).
   Keep indexed snapshots, change individual player inputs with `cw netreplay --edits`

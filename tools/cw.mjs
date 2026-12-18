@@ -10,7 +10,7 @@ import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', timing:'TRACE FRAME|worst', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 function docs(term) {
@@ -134,6 +134,7 @@ async function main() {
       assets:{previewLimits,minTimingSamples,animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
+      netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096},
       netreplay:{usage:'TRACE.jsonl [--used] [--edits FILE] [--out DIR]',format:'CWR1',branch:{format:'CWB1',fields:['tick','player','hex'],maxEdits:65536},defaultSource:'known'},
       desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
@@ -156,6 +157,10 @@ async function main() {
       capabilities.verify.usage='RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
     }
     return capabilities;
+  }
+  if (command==='netsearch') {
+    dir=artifact(values.out);
+    return (await import('./lib/netsearch.mjs')).netsearch(source,dir);
   }
   if (command==='netreplay') {
     dir=artifact(values.out);

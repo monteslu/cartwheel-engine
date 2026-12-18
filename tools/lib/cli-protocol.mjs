@@ -44,6 +44,7 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if(result.command==='netsearch'&&result.best) return {action:'inspect',field:'best'};
   if(result.command==='desync'&&result.difference) return {action:'inspect',field:'difference'};
   if (result.category==='usage'||result.category==='unsupported')
     return {action:'run',argv:['capabilities']};

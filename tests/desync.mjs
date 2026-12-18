@@ -126,6 +126,29 @@ try {
   assert.equal(replies.at(-1).differentStates,fields['net.replay.different_states']);
   console.log('ok   compact branches, identical state prefixes, seek costs, edit invalidation and undo');
   const faulty=record('score',{CW_NET_DESYNC:'1'});
+  const plan=JSON.parse(readFileSync('tests/playtests/netsearch.json'));
+  function search(name,changes={},code) {
+    const path=join(dir,name+'.json'),out=join(dir,name);
+    writeFileSync(path,JSON.stringify({...plan,trace:'healthy-B.jsonl.gz',...changes}));
+    const r=spawnSync(process.execPath,['tools/cw.mjs','netsearch',path,'--out',out],{encoding:'utf8',timeout:30000});
+    assert.equal(r.status,code?1:0,r.stderr+r.stdout);
+    const result=JSON.parse(r.stdout);
+    assert.equal(result.code,code,r.stdout);
+    return result;
+  }
+  const win=search('aim');
+  assert.deepEqual([win.baseline,win.best.value,win.checked],[3,5,601]);
+  assert.deepEqual(win.best.edits,[{tick:476,player:0,hex:'130b'},{tick:488,player:0,hex:'1708'}]);
+  assert(win.trials<=plan.budget&&win.processes<win.trials);
+  const again=record('aim-run',{CW_NET_REPLAY:join(win.dir,win.replay)});
+  assert(compare(undefined,join(win.dir,'best/trace-A.jsonl'),again[0]).match);
+  const miss=search('near',{budget:2,moves:[{player:0,ticks:[476],byte:1,set:[11,11,12,13]}]},'GOAL_NOT_REACHED');
+  assert.deepEqual([miss.trials,miss.best.value,miss.next.field,miss.checked],[2,4,'best',601]);
+  assert(existsSync(join(miss.dir,miss.branch)));
+  search('bad-tick',{moves:[{player:0,ticks:[600],byte:0,xor:[16]}]},'INVALID_PLAN');
+  search('bad-query',{goal:{field:'arena.scores;fields',improveBy:1}},'INVALID_PLAN');
+  search('diverged',{trace:faulty[1]},'DIVERGED');
+  console.log('ok   verified single and paired aim changes, bounded near miss, invalid moves and baseline divergence');
   // An edit on input tick 360 must not conceal a score mismatch at
   // state 301, including after restoring the checkpoint at 360.
   const late=branch('late',[{tick:360,player:1,hex:'ffff'}],true,faulty[1]);

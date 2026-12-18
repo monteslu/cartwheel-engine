@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "app": "net_arena",
+  "trace": "../../out/netsearch/game-A.jsonl",
+  "goal": {"field":"arena.scores", "index":0, "direction":"max", "improveBy":2},
+  "moves": [
+    {"player":0, "ticks":[452,464,476,488,506,533,545], "byte":1, "add":[-12,-8,8,12]}
+  ],
+  "depth": 2,
+  "beam": 3,
+  "budget": 128
+}

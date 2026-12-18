@@ -611,6 +611,55 @@ the current tick or a future tick. Pass `NULL, 0` to restore one original
 input. Perform both operations between ticks and disable tracing before
 seeking. Live network sessions reject these operations.
 
+### Search alternative multiplayer inputs
+
+Can the first player score two more hits by changing only aim? Record a
+fresh arena match and run the [search plan](repo:tests/playtests/netsearch.json)
+from the engine checkout with the native arena built.
+
+```sh
+mkdir -p out/netsearch
+CW_SIMULATE=1 CW_FRAMES=800 CW_ASSETS=samples/r2d_assets \
+  CW_NET_TRACE=out/netsearch/game build/native/samples/net_arena
+./cw netsearch tests/playtests/netsearch.json --out out/netsearch/results
+```
+
+The arena starts with three hits. A single change at input tick 476
+raises the score to four. Changing aim at 488 as well brings it to five.
+Movement, trigger presses and the opponent's inputs stay fixed. This
+measures the result against the recorded opponent. A live opponent
+could respond differently.
+
+Use trusted version 1 plans. Resolve `trace`, optional `exe` and optional
+`build` relative to the plan. The default build is `build/native`.
+The trace must cover the full match with no stale inputs.
+
+- Pick a numeric `goal.field` at the final tick. For an array, specify
+  a zero-based `index`. Set a positive `improveBy` and choose `max`
+  (default) or `min` for `direction`.
+- Each move selects a zero-based `player`, input `ticks` and a `byte`.
+  Give one array of alternatives per move. Use `add` for signed offsets
+  wrapping modulo 256, `set` for absolute bytes or `xor` for button masks.
+  Each alternative starts with the original input. A branch can change
+  one byte per player per tick.
+- `depth` limits edits per branch (default 1, maximum 8). The search
+  expands the best `beam` branches (default 3, maximum 32) after each
+  layer until the goal is met. `budget` limits distinct trials across
+  all layers (default 128, maximum 4096). Order matters under a tight
+  budget. The search can miss a better combination.
+
+Inspect `search.json` for every attempt and `edits.json` for the best
+changes. The CLI replays `best/game.cwr` from tick zero, checks the
+unchanged prefix and every input byte, then checks all state hashes in
+`verified/game.cwr` against a fresh simulation. It saves the same evidence
+on `GOAL_NOT_REACHED`, even if every alternative scores worse.
+
+To use another native game, implement the [arena](repo:samples/net_arena/main.c)
+debug commands `net_seek` and `net_edit` with the same JSON replies.
+Support `fields`, offline `CW_NET_REPLAY` and confirmed trace output at
+`CW_NET_TRACE` with suffix `-A.jsonl`. The CLI runs one simulation frame
+per tick and expects one JSON line per command on stdout.
+
 ### Reconnect a rollback player
 
 By default, when a peer leaves during play, the remaining games keep

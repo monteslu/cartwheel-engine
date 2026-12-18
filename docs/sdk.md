@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.216.0
+version=0.217.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -220,6 +220,10 @@ Use [hotspots and probe](guides/playtesting.md#rank-visible-meshes-by-screen-wor
 to compare concentrated overdraw and local light counts across a capture.
 
 ## Check earlier winning routes
+
+Desktop SDKs from v0.217.0 include [multiplayer input search](guides/networking.md#search-alternative-multiplayer-inputs)
+and replay branching. Use `cw netsearch` with a native game that supports
+the replay debug commands.
 
 Desktop SDKs from v0.216.0 include [rollback diagnostics](guides/networking.md#find-the-first-rollback-difference)
 and [offline multiplayer replay](guides/networking.md#replay-a-multiplayer-session-offline).
