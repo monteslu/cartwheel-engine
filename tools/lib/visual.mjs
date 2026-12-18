@@ -13,6 +13,37 @@ const maps=[
   ['maxLightCount','lightCount','light_count',255,lightCount,'clustered light count']
 ];
 
+function dimensions(v) {
+  return Array.isArray(v) && v.length===3 && v.every(n=>Number.isFinite(n) && n>=0);
+}
+
+function measureSizes(region,objects,surface,capture,frame,issues) {
+  const {node,name,minWorldSize:min,maxWorldSize:max}=region;
+  const sizes=[];
+  for(const {id:objectId,path,worldSize,box} of objects) {
+    let hotspot=surface?.meshPixels.get(objectId);
+    if(surface && !hotspot) continue;
+    check(dimensions(worldSize),'Recapture a rigid mesh with --views object_id to measure world size',
+      'INVALID_CAPTURE',{frame,name,node,path,objectId});
+    sizes.push({objectId,path,worldSize});
+    worldSize.forEach((observed,k)=>{
+      const small=observed<min?.[k];
+      if(!small && !(observed>max?.[k])) return;
+      if(!hotspot) {
+        // The top row of the visible box contains at least one matching pixel.
+        const [left,y,width]=box,a=capture.mask.rgba;
+        for(let x=left;x<left+width;x++) {
+          const i=4*(y*capture.w+x);
+          if(decodeId(a[i],a[i+1],a[i+2])===objectId) { hotspot=[x,y]; break; }
+        }
+      }
+      issues.push({frame,name,node,path,objectId,axis:'xyz'[k],observed,hotspot,
+        issue:small?'mesh too small':'mesh too large',limit:(small?min:max)[k]});
+    });
+  }
+  return sizes;
+}
+
 function measure(image,box) {
   const {w,rgba}=image, [x,y,width,height]=box;
   const hist=new Uint32Array(256);
@@ -542,7 +573,7 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
           'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
-      let pixels,surface,objects,blocked,outline;
+      let pixels,surface,objects,blocked,outline,sizes;
       const obstructionCheck=region?.maxObstruction!==undefined || region?.occluder!==undefined;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
       const bloom=region?.maxBloomSpread!==undefined || region?.maxBloomWashout!==undefined;
@@ -555,6 +586,14 @@ export function auditPlan(plan,base,load=readImage) {
       const contactCheck=region?.maxShadowGap!==undefined || region?.shadowReceiver!==undefined;
       const selfCheck=region?.maxSelfShadow!==undefined;
       const shadow=contactCheck || selfCheck || region?.minShadowDelta!==undefined;
+      const sizeCheck=region?.minWorldSize!==undefined || region?.maxWorldSize!==undefined;
+      if(sizeCheck) {
+        const {minWorldSize:min,maxWorldSize:max}=region;
+        check(!shadow && typeof region.node==='string' && [min,max].every(v=>v===undefined || dimensions(v)) &&
+          (!min || !max || min.every((v,k)=>v<=max[k])),
+          'World size requires a node and ordered nonnegative XYZ bounds','INVALID_REGION',{frame,name});
+        check(capture?.mask,'Capture --views object_id to measure world size','INVALID_CAPTURE',{frame,name});
+      }
       if(shadow) {
         const receiver=region.shadowReceiver,delta=region.minShadowDelta??8;
         check((contactCheck || selfCheck) && !inspect && typeof region.node==='string' &&
@@ -610,6 +649,7 @@ export function auditPlan(plan,base,load=readImage) {
           }
           box=[left,top,right-left,bottom-top];
         }
+        if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues);
         if(edgeChecks.length && pixels) {
           outline=silhouette(capture,objects);
           for(const [key,field,issue] of edgeChecks) {
@@ -646,6 +686,7 @@ export function auditPlan(plan,base,load=readImage) {
       const actual=measure(a,box),result={name,box,actual};
       if(blocked) result.obstruction=blocked;
       if(outline) result.silhouette=outline;
+      if(sizes) result.sizes=sizes;
       if(pixels) Object.assign(result,{node:region.node,pixels});
       if(surface) Object.assign(result,{material:region.material,missingMap:surface.missingMap,missingNormalMap:surface.missingNormalMap});
       for(const [key,field,,,summarize,issue] of checks) {

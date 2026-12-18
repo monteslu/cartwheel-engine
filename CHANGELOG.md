@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check mesh scale](docs/guides/playtesting.md#check-mesh-scale) with
+  `cw visual`. Bound each visible rigid mesh in world units and probe
+  the surface that failed, optionally selecting by material.
+
 - [Compare Bevy gameplay](docs/guides/testing.md#compare-bevy-gameplay)
   with Cartwheel Engine, Godot and Three.js on seven CPU tasks. The grader
   uses a locked Rust build and repeats each route in a fresh process.

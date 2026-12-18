@@ -251,6 +251,24 @@ static bool mark_root(cw_node n, void *user) {
   return true;
 }
 
+/* Measure the edges of the transformed local box. A world-axis box
+ * grows when a rigid object turns, even at constant scale. */
+static void emit_world_size(cw_reply *r, const t3_object *o, t3_geometry *g) {
+  if (o->type != T3_MESH || !g || g->morph_count) return;
+  const t3_attribute *p = g->attributes[T3_ATTR_POSITION];
+  if (!p || !p->array || p->type != T3_FLOAT32 || p->item_size != 3 || p->count <= 0) return;
+  if (!g->has_bounding_box) t3_geometry_compute_bounding_box(g);
+  const t3_box3 *b = &g->bounding_box;
+  double size[] = { b->max.x - b->min.x, b->max.y - b->min.y, b->max.z - b->min.z };
+  for (int k = 0; k < 3; k++) {
+    const float *v = o->matrix_world.e + 4 * k;
+    const double x = v[0], y = v[1], z = v[2];
+    size[k] *= sqrt(x * x + y * y + z * z);
+    if (!isfinite(size[k]) || size[k] < 0) return;
+  }
+  cw_reply_printf(r, ",\"worldSize\":[%.9g,%.9g,%.9g]", size[0], size[1], size[2]);
+}
+
 static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
   if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH) {
     char path[1024];
@@ -260,6 +278,7 @@ static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
     if (len > 0 && len < (int)sizeof path) cw_reply_str(index->reply, path);
     else cw_reply_raw(index->reply, "null");
     const t3_mesh *mesh = (const t3_mesh *)o;
+    if (!index->materials) emit_world_size(index->reply, o, mesh->geometry);
     int lod = cw__mesh3d_draw_lod(owner, mesh);
     if (lod >= 0) cw_reply_printf(index->reply, ",\"lod\":%d", lod);
     if (index->materials) {

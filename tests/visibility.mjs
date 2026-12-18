@@ -59,9 +59,9 @@ try {
   const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
   assert.equal(missing.state,'unobserved');
   assert.equal(missing.silhouette.meanLumaGap,null);
-  const audit=(ok,minEdgeGap,minEdgeGapP10)=>{
+  const audit=(ok,minEdgeGap,minEdgeGapP10,maxWorldSize)=>{
     writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
-      regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10}]}));
+      regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10,maxWorldSize}]}));
     return run(ok,'visual',file('plan.json'));
   };
   assert.equal(audit(true,20).frames[0].regions[0].silhouette.meanLumaGap,20);
@@ -75,6 +75,20 @@ try {
   assert.equal(weak.issues[0].observed,10);
   assert.deepEqual(weak.next.argv,subject.probe);
   assert.equal(audit(false,undefined,256).code,'INVALID_REGION');
+  const size=(ok,limit)=>audit(ok,undefined,undefined,limit);
+  assert.equal(size(false,[1,2,3]).code,'INVALID_CAPTURE');
+  for(const [i,worldSize] of [[0,[1,2,3]],[1,[4,1,0]]]) {
+    meshes[i].worldSize=worldSize;
+    mask.objects[i]={...meshes[i],pixels:2,box:[i+1,0,1,2]};
+  }
+  writeFileSync(file('gl-object_id.passes.jsonl'),JSON.stringify({meshes}));
+  save();
+  assert.equal(size(true,[4,2,3]).frames[0].regions[0].sizes.length,2);
+  const large=size(false,[3,2,3]);
+  assert.equal(large.issues.length,1);
+  assert.equal(large.issues[0].path,node+'/Wing');
+  assert.equal(large.issues[0].observed,4);
+  assert.equal(run(true,...large.next.argv).backends.gl.objectId,2);
   light.effect.original=9;
   save();
   assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');

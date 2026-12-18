@@ -377,20 +377,22 @@ export function materialCoverage({mask,materialMask,materials,w,h},objects,name)
   const ids=new Set(objects.map(o=>o.id));
   const byId=new Map(materials.map(m=>[m.id,m]));
   const a=mask.rgba,b=materialMask.rgba;
-  const hotspots={};
+  const hotspots={},meshPixels=new Map();
   let pixels=0,missingMap=0,missingNormalMap=0,left=w,top=h,right=0,bottom=0;
   for(let i=0;i<a.length;i+=4) {
-    if(!ids.has(decodeId(a[i],a[i+1],a[i+2]))) continue;
+    const id=decodeId(a[i],a[i+1],a[i+2]);
+    if(!ids.has(id)) continue;
     const m=byId.get(decodeId(b[i],b[i+1],b[i+2]));
     if(name!==undefined && m?.name!==name) continue;
     pixels++;
     const x=i/4%w,y=Math.floor(i/4/w);
+    if(!meshPixels.has(id)) meshPixels.set(id,[x,y]);
     if(!m?.map) { missingMap++; hotspots.missingMap??=[x,y]; }
     if(!m?.normalMap) { missingNormalMap++; hotspots.missingNormalMap??=[x,y]; }
     left=Math.min(left,x); top=Math.min(top,y);
     right=Math.max(right,x); bottom=Math.max(bottom,y);
   }
-  return {pixels,missingMap,missingNormalMap,hotspots,box:pixels?[left,top,right-left+1,bottom-top+1]:null};
+  return {pixels,missingMap,missingNormalMap,hotspots,meshPixels,box:pixels?[left,top,right-left+1,bottom-top+1]:null};
 }
 
 export const regionSize=64;

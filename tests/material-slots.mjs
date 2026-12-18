@@ -27,6 +27,18 @@ for(const backend of ['gl','webgpu']) {
   const audit=(...rules)=>auditPlan({version:1,frames:[{frame:5,capture:'.',backend}],
     regions:rules.map((r,i)=>({name:'face'+i,node:'/root/Room',...r}))},dir);
   const [copper,blue]=audit({material:'Copper'},{material:'Blue enamel'}).frames[0].regions;
+  const tile={material:'Copper',minWorldSize:[1.49,1.49,.19],maxWorldSize:[1.51,1.51,.21]};
+  const {sizes}=audit(tile).frames[0].regions[0];
+  assert.deepEqual(sizes,[{objectId:first.objectId,path:'/root/Room',worldSize:first.object.worldSize}]);
+  assert.throws(()=>audit({...tile,minWorldSize:[2,1,0],maxWorldSize:[3,2,.1]}),e=>{
+    assert.deepEqual(e.details.issues.map(i=>[i.axis,i.issue,i.limit,i.evidence[0].material]),
+      [['x','mesh too small',2,'Copper'],['z','mesh too large',.1,'Copper']]);
+    return e.code==='VISUAL_REGRESSION';
+  });
+  assert.throws(()=>audit({maxWorldSize:[0,0,0]}),e=>e.code==='VISUAL_REGRESSION' &&
+    e.details.issues.some(i=>i.objectId===first.objectId && i.evidence[0].objectId===first.objectId));
+  for(const minWorldSize of [[0,0],[-1,0,0],[2,1,1],null])
+    assert.throws(()=>audit({...tile,minWorldSize}),{code:'INVALID_REGION'});
   assert.equal(copper.pixels,first.material.pixels);
   assert.deepEqual(blue.box,second.material.box);
   assert.equal(blue.pixels,second.material.pixels);

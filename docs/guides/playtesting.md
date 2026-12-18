@@ -2542,6 +2542,34 @@ binding. Omit `material` to check every visible surface on the subtree.
 These checks verify bindings. Use a reference image to detect wrong texture
 content or UVs.
 
+### Check mesh scale
+
+A camera move can hide an import scale error. Capture `--views object_id`
+and add `minWorldSize`, `maxWorldSize` or both to a node region. Include
+`material_id` to select the copper face from the example above.
+
+```json
+{
+  "name": "tile",
+  "node": "/root/Room",
+  "material": "Copper",
+  "minWorldSize": [1.49, 1.49, 0.19],
+  "maxWorldSize": [1.51, 1.51, 0.21]
+}
+```
+
+Each visible matching mesh must meet the inclusive limits independently.
+The three numbers measure the edges of its local bounding box along X, Y
+and Z in world units, including parent transforms. The tile measures
+1.5 × 1.5 × 0.2 even though only one triangle uses Copper. Leave room
+for floating-point rounding. A partially hidden mesh keeps its full size.
+
+Read `regions[].sizes` for measured dimensions. A failure identifies the
+path, object ID, axis, observed size and limit. Run the suggested probe to
+see the affected surface. Older captures and meshes without rigid bounds
+return `INVALID_CAPTURE`. Use pixel limits for skinned, morphed, batched
+or instanced geometry. Shader displacement is outside these bounds.
+
 ### Trace a visual issue to scene pixels
 
 To test the tile above, add `"requireMap": true` to each region. Both

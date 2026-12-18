@@ -5816,7 +5816,7 @@
     "name": "material-slots",
     "script": "tests/material-slots.mjs",
     "webgpu": false,
-    "note": "Probe separate material slots on one mesh and audit visible texture bindings on GL and WebGPU."
+    "note": "Probe separate material slots on one mesh and audit visible texture bindings and transformed mesh size on GL and WebGPU."
   },
   {
     "name": "material-views",
