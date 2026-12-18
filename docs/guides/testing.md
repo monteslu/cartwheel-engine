@@ -164,7 +164,8 @@ feature and regression controls. These check gameplay on the CPU. The
 [race](#grade-a-one-lap-race) also checks GPU output. The
 [arena](#grade-a-multiplayer-arena) uses a headless Bevy WebSocket peer.
 The [rendering repair](#grade-a-rendering-repair) uses a Bevy 3D station.
-Forest and web still need other adapters.
+The [forest](#run-the-bevy-forest) measures release builds on one GPU.
+The web port still needs a Bevy adapter.
 Keep visual review and playable builds as separate acceptance checks.
 
 Use Rust stable with Bevy 0.20.1 and the lockfile under
@@ -1089,6 +1090,50 @@ Run `node tests/agent-forest.mjs` on an idle graphics host to exercise
 the grader with a known instancing change. It checks the paired gain,
 bounds the fraction of changed pixels at all three checkpoints and
 rejects a deliberate gameplay change. This control carries no score.
+
+#### Run the Bevy forest
+
+The [Bevy fixture](repo:tests/agent-bevy/forest/src/main.rs) uses the same
+camera path, input bytes and 10,661 mesh placements as the Three.js course.
+Preparation exports the tree geometry, normals, colors and transforms
+from Three.js 0.187.0 into `forest.json`. Cargo embeds that file in the
+binary. Use the generated project for builds. The template alone lacks
+the exported scene. Give the participant only the generated project.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+export CARGO_TARGET_DIR="$PWD/out/forest-target"
+node tools/agent-forest.mjs prepare bevy ../forest-rs
+cargo fetch --locked --manifest-path ../forest-rs/Cargo.toml
+# After the participant optimizes the project
+node tools/agent-forest.mjs grade bevy ../forest-rs NEW_EVIDENCE
+```
+
+The grader builds the original and edited projects offline in release
+mode. Use an isolated graphics host with a hardware adapter. Each process
+warms up for 30 frames. The timer includes the simulation, rendering and
+a blocking wgpu device poll before the next tick. Two additional runs
+capture the camera checkpoints. The evidence includes the executable bytes
+and their SHA-256 digests. Check the submitted source and timer boundaries
+before accepting results.
+
+For a graphics host without Rust, build the pair on a compatible host
+and transfer the executables. Use the paths printed by `build` in order.
+With `--binaries` the grader runs those exact builds and skips compilation.
+The optional review run saves frames along the route and six consecutive
+frames near the midpoint. Keep this run separate from the timed evidence.
+
+```sh
+node tools/agent-forest.mjs build bevy ../forest-rs PAIR
+node tools/agent-forest.mjs grade bevy ../forest-rs NEW_EVIDENCE --binaries PAIR/baseline.bin PAIR/candidate.bin
+mkdir REVIEW
+PAIR/candidate.bin NEW_EVIDENCE/optimize/input.json REVIEW --review
+```
+
+Run `node tests/agent-forest.mjs bevy` to check the grader with a scripted
+change that enables automatic batching. The test compares the three
+captures and injects a mismatched gameplay checkpoint. This measures the
+effect of batching within Bevy. It does not rank engines or agents.
 
 ### Grade an undo feature
 

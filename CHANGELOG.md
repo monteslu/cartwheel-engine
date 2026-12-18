@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure Bevy forest optimizations](docs/guides/testing.md#run-the-bevy-forest).
+  Run the same 1,250-tree course and input as Three.js. Check five pairs of
+  release builds with GPU completion timing and separate 1080p captures.
+
 - [Grade rendering repairs in Bevy](docs/guides/testing.md#grade-a-rendering-repair).
   Compare 18 GPU captures from the original station, a stable reference and
   the submitted repair at two camera distances.

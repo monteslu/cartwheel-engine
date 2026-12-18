@@ -1,16 +1,27 @@
-// Reviewer tool. Execute only trusted single-file submissions on an isolated host.
+// Reviewer tool. Execute only trusted submissions on an isolated host.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {gradeOptimization,order} from './lib/agent-optimize.mjs';
 import {launchChromium} from './lib/chromium.mjs';
 import {readImage} from './lib/png.mjs';
+import {tmpdir} from 'node:os';
+import {buildBevy} from './lib/agent-replay.mjs';
+import {prepareForest,measureForest} from './lib/agent-forest-bevy.mjs';
 import {root} from './lib/playtest.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if (!['prepare','grade'].includes(action) || engine!=='three' || !path || (action==='grade')!==!!destination || extra.length)
-  throw Error('Usage: agent-forest.mjs prepare three NEW_PROJECT | grade three PROJECT NEW_DIR');
+const bevy=engine==='bevy';
+const split=bevy && action==='grade' && extra.length===3 && extra[0]==='--binaries' && extra[1] && extra[2];
+if (!['prepare','grade',...(bevy?['build']:[])].includes(action) || !['bevy','three'].includes(engine) ||
+    !path || (action!=='prepare')!==!!destination || (extra.length&&!split))
+  throw Error('Usage: agent-forest.mjs prepare ENGINE NEW_PROJECT | build bevy PROJECT NEW_DIR | grade ENGINE PROJECT NEW_DIR [--binaries BASELINE CANDIDATE]');
+const pkg=process.env.THREE_JS_DIR || join(root,'deps/three.c/build/three-r187/package');
+if(!split && (bevy || action==='grade')) {
+  const {name,version}=JSON.parse(readFileSync(join(pkg,'package.json')));
+  assert(name==='three' && version==='0.187.0');
+}
 const input=[{frame:1,buttons:['up']},{frame:75,buttons:['up','left']},
   {frame:135,buttons:['up']},{frame:186,buttons:['up','right']},{frame:246,buttons:['up']}];
 const original=readFileSync(join(root,'tests/agent-three/forest.mjs'));
@@ -61,6 +72,15 @@ async function run({input,capture}) {
   return {device,width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,states,ms,images};
 }
 
+async function compile(out) {
+  const scratch=mkdtempSync(join(tmpdir(),'cw-forest-'));
+  try {
+    const dir=join(scratch,'baseline');
+    await prepareForest(dir,pkg,input);
+    return [buildBevy(dir,out,'baseline',true),buildBevy(resolve(path),out,'candidate',true)];
+  } finally { rmSync(scratch,{recursive:true,force:true}); }
+}
+
 async function grade() {
   const out=resolve(destination);
   mkdirSync(out);
@@ -71,60 +91,85 @@ async function grade() {
     writeFileSync(join(out,name),bytes,{flag:'wx'});
     hashes[name]=createHash('sha256').update(bytes).digest('hex');
   }
-  const builds={baseline:original,candidate:readFileSync(join(path,'game.mjs'))};
+  const binaries=bevy?(split?extra.slice(1).map(file=>resolve(file)):await compile(out)):null;
+  const builds=bevy?{baseline:readFileSync(binaries[0]),candidate:readFileSync(binaries[1])}:
+    {baseline:original,candidate:readFileSync(join(path,'game.mjs'))};
   save('build',builds.candidate);
-  save('optimize/baseline',original);
+  save('optimize/baseline',builds.baseline);
   save('optimize/input.json',input);
   assert.notEqual(hashes.build,hashes['optimize/baseline'],'Identical builds');
-  const pkg=process.env.THREE_JS_DIR || join(root,'deps/three.c/build/three-r187/package');
-  const {name,version}=JSON.parse(readFileSync(join(pkg,'package.json')));
-  assert(name==='three' && version==='0.187.0');
-  const {chromium}=await import('../deps/wasmcart-wgpu/node_modules/playwright/index.mjs');
-  const {browser,verify}=await launchChromium(chromium,out);
-  const runs=[],origin='http://127.0.0.1:4173';
-  try {
-    async function measure(variant,capture) {
-      const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1920,height:1080}});
-      try {
-        await context.routeWebSocket('**/*',socket=>socket.close());
-        await context.route('**/*',route=>{
-          const url=new URL(route.request().url());
-          if (url.origin!==origin) return route.abort();
-          if (url.pathname==='/') return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
-          if (url.pathname==='/game.mjs') return route.fulfill({contentType:'text/javascript',body:builds[variant]});
-          if (['/three.module.js','/three.core.js'].includes(url.pathname))
-            return route.fulfill({path:join(pkg,'build',url.pathname)});
-          return route.abort();
-        });
-        const page=await context.newPage(),errors=[];
-        page.on('pageerror',e=>errors.push(e));
-        page.on('console',msg=>{if(msg.type()==='error') errors.push(Error(msg.text()));});
-        await page.goto(origin);
-        await verify(page);
-        const {images,...data}=await page.evaluate(run,{input,capture});
-        if (errors.length) throw errors[0];
-        if (capture) {
-          assert.deepEqual(data.states,runs[0].states);
-          assert.equal(data.device,runs[0].device);
-          for (const [i,file] of files.entries())
-            save((variant==='baseline'?'optimize/':'')+file,Buffer.from(images[i].split(',')[1],'base64'));
-        } else runs.push({...data,variant,input:hashes['optimize/input.json'],
-          build:hashes[variant==='baseline'?'optimize/baseline':'build']});
-      } finally {await context.close();}
+  const runs=[];
+  async function collect(measure) {
+    for (const variant of order) {
+      const data=await measure(variant,false);
+      runs.push({...data,variant,input:hashes['optimize/input.json'],
+        build:hashes[variant==='baseline'?'optimize/baseline':'build']});
     }
-    for (const variant of order) await measure(variant,false);
     save('optimize/runs.json',{version:1,runs});
     save('frames.json',runs.at(-1).ms);
-    for (const variant of ['baseline','candidate']) await measure(variant,true);
-  } finally {await browser.close();}
+    for(const variant of ['baseline','candidate']) {
+      const {states,device,images}=await measure(variant,true);
+      assert.deepEqual(states,runs[0].states);
+      assert.equal(device,runs[0].device);
+      for(const [i,file] of files.entries()) save((variant==='baseline'?'optimize/':'')+file,images[i]);
+    }
+  }
+  if(bevy) {
+    await collect((variant,capture)=>{
+      const exe=binaries[variant==='baseline'?0:1];
+      const replay=join(out,'optimize/input.json');
+      if(!capture) return measureForest(exe,replay);
+      const dir=mkdtempSync(join(tmpdir(),'cw-captures-'));
+      try {
+        const data=measureForest(exe,replay,dir);
+        return {...data,images:files.map(file=>readFileSync(join(dir,file)))};
+      } finally { rmSync(dir,{recursive:true,force:true}); }
+    });
+  } else {
+    const {chromium}=await import('../deps/wasmcart-wgpu/node_modules/playwright/index.mjs');
+    const {browser,verify}=await launchChromium(chromium,out);
+    const origin='http://127.0.0.1:4173';
+    try {
+      await collect(async (variant,capture)=>{
+        const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1920,height:1080}});
+        try {
+          await context.routeWebSocket('**/*',socket=>socket.close());
+          await context.route('**/*',route=>{
+            const url=new URL(route.request().url());
+            if (url.origin!==origin) return route.abort();
+            if (url.pathname==='/') return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
+            if (url.pathname==='/game.mjs') return route.fulfill({contentType:'text/javascript',body:builds[variant]});
+            if (['/three.module.js','/three.core.js'].includes(url.pathname))
+              return route.fulfill({path:join(pkg,'build',url.pathname)});
+            return route.abort();
+          });
+          const page=await context.newPage(),errors=[];
+          page.on('pageerror',e=>errors.push(e));
+          page.on('console',msg=>{if(msg.type()==='error') errors.push(Error(msg.text()));});
+          await page.goto(origin);
+          await verify(page);
+          const {images,...data}=await page.evaluate(run,{input,capture});
+          if (errors.length) throw errors[0];
+          if(capture) data.images=images.map(url=>Buffer.from(url.split(',')[1],'base64'));
+          return data;
+        } finally {await context.close();}
+      });
+    } finally {await browser.close();}
+  }
   const read=file=>readImage(join(out,file));
   const captures=Object.fromEntries(files.map(file=>[file,read(file)]));
-  const report=await gradeOptimization(file=>file.endsWith('.json')?JSON.parse(readFileSync(join(out,file))):original,
+  const report=await gradeOptimization(file=>file.endsWith('.json')?JSON.parse(readFileSync(join(out,file))):builds.baseline,
     hashes,runs.at(-1).ms,captures,read);
   console.log(JSON.stringify(report));
 }
-if (action==='prepare') {
-  mkdirSync(path);
-  writeFileSync(join(path,'game.mjs'),original);
-  writeFileSync(join(path,'input.json'),JSON.stringify(input)+'\n');
+if(action==='build') {
+  mkdirSync(destination);
+  console.log(JSON.stringify(await compile(resolve(destination))));
+} else if (action==='prepare') {
+  if(bevy) await prepareForest(path,pkg,input);
+  else {
+    mkdirSync(path);
+    writeFileSync(join(path,'game.mjs'),original);
+    writeFileSync(join(path,'input.json'),JSON.stringify(input)+'\n');
+  }
 } else await grade();

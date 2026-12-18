@@ -8,12 +8,25 @@ import {pairedGains} from '../tools/lib/agent-optimize.mjs';
 mkdirSync('out/gate',{recursive:true});
 const base=mkdtempSync('out/gate/forest-'),project=join(base,'project'),out=join(base,'attempt');
 console.log(base);
-const tool=(...args)=>execFileSync(process.execPath,['tools/agent-forest.mjs',...args],{encoding:'utf8',timeout:360000});
-tool('prepare','three',project);
-const path=join(project,'game.mjs');
-const source=readFileSync(path,'utf8');
-// Preserve all transforms and materials. Batch only identical shape-material pairs.
-writeFileSync(path,source.replace('  let distance=0',`
+const tool=(...args)=>execFileSync(process.execPath,['tools/agent-forest.mjs',...args],{encoding:'utf8',timeout:1800000});
+const [engine='three',...binaries]=process.argv.slice(2);
+assert(['bevy','three'].includes(engine));
+assert(!binaries.length || (engine==='bevy' && binaries.length===2));
+if (!binaries.length) tool('prepare',engine,project);
+if (engine==='bevy') {
+  if(!binaries.length) {
+    const {pieces,shapes,colors}=JSON.parse(readFileSync(join(project,'forest.json')));
+    assert.deepEqual([pieces.length,shapes.length,colors.length],[10661,13,17]);
+    assert.equal(pieces.filter(([mesh])=>mesh===1).length,1250);
+    const path=join(project,'src/main.rs');
+    const source=readFileSync(path,'utf8');
+    writeFileSync(path,source.replace(/^.*NoAutomaticBatching.*\n/gm,''));
+  }
+} else {
+  const path=join(project,'game.mjs');
+  const source=readFileSync(path,'utf8');
+  // Preserve all transforms and materials. Batch only identical shape-material pairs.
+  writeFileSync(path,source.replace('  let distance=0',`
   const groups=new Map();
   for (const mesh of scene.children.slice()) {
     if (!mesh.isMesh || mesh===ground) continue;
@@ -29,7 +42,8 @@ writeFileSync(path,source.replace('  let distance=0',`
     scene.add(instances);
   }
   let distance=0`));
-const report=JSON.parse(tool('grade','three',project,out));
+}
+const report=JSON.parse(tool('grade',engine,project,out,...(binaries.length?['--binaries',...binaries]:[])));
 console.log(JSON.stringify(report));
 for (const image of Object.values(report.images)) assert(image.comparable && image.gt16<.001);
 const runs=JSON.parse(readFileSync(join(out,'optimize/runs.json')));

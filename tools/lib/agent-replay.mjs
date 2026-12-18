@@ -19,14 +19,14 @@ export function prepareBevy(task,project) {
 
 // Trusted projects only. Capture Cargo's chosen executable once, then launch
 // a fresh process for each input route without repeating the build.
-function buildBevy(project,out,name) {
+export function buildBevy(project,out,name,release=false) {
   // Starter and submission have the same package name. A shared target
   // directory can otherwise reuse the newer starter for the older edited
   // project. Salt only the final crate, keeping dependency artifacts warm.
   const identity=digest(project).slice(0,24);
-  const r=spawnSync('cargo',['rustc','--locked','--offline','--bin','cw-replay','--message-format=json',
+  const r=spawnSync('cargo',['rustc','--locked','--offline',...(release?['--release']:[]),'--bin','cw-replay','--message-format=json',
     '--','--cfg','cw_project_'+identity],
-    {cwd:project,encoding:'utf8',timeout:600000,maxBuffer:32<<20});
+    {cwd:project,encoding:'utf8',timeout:release?1800000:600000,maxBuffer:32<<20});
   const log=join(out,name+'.cargo.log');
   writeFileSync(log,(r.stdout||'')+(r.stderr||''));
   if (r.error || r.status!==0) throw Error(r.error?.message||'Bevy build failed. See '+log);
