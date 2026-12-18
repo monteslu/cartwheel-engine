@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
 import { generationCheck } from './generation.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
+import { searchComparison, seedOutcome } from './search-comparison.mjs';
 import { further, improves, searchGoal } from './search-goal.mjs';
 import { actionCycles, coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
@@ -89,7 +90,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     check(Array.isArray(plan.setup) && start>1 && plan.setup.every(e=>e?.frame<start),'Use setup inputs before the first search action');
     parsePlan({...target,input:plan.setup,frames:start-1},out);
   }
-  const generation=generationCheck(plan,target,against);
+  check(against===undefined || seeds,'Use --against with a seeded search','USAGE');
+  const baseline=against===undefined ? undefined : read(against);
+  const generation=generationCheck(plan,target,against,baseline);
+  const compare=searchComparison(plan,against,baseline);
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
   async function launch(compilation) {
@@ -115,9 +119,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
           const layout=await generation?.observe(dir,seed,index,context);
           const {seeds:_,generation:spec,...single}=plan;
           const r=await runSearch({...single,seed},{...target,seed},dir,context);
-          const status=r.failure?'violation':r.recovery?.required && (r.recovery.exhausted || r.recovery.incomplete)
-            ?'recoveryFailed':r.success?'reached':'missed';
-          const point=r.failure??r.success??r.partial??r.nearest;
+          const {status,point}=seedOutcome(r);
           results[index]={seed,status,layout,report:r.report,attempts:r.attempts,
             runs:r.runs+(generation?2:0),ticks:r.ticks+2*(generation?.frame??0),
             frame:point?.frame,recording:point?.recording,progress:r.partial?.progress};
@@ -134,6 +136,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     }
     const summary={app,binary,compilation,workers,count:results.length,...totals,
       generation:generation?.summarize(results),
+      comparison:compare?.(results,out),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
     writeFileSync(summary.report,JSON.stringify({...summary,plan,results},null,2)+'\n');
     return summary;

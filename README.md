@@ -108,6 +108,10 @@ distance to the target range to break ties between routes.
 with `./cw explore tests/explore/land-twice.json` to require a landing as well.
 [Inspect a missed stage](docs/guides/playtesting.md#inspect-a-missed-stage)
 to see unmet conditions, remaining frames and the closest observed approach.
+[Compare search results](docs/guides/playtesting.md#compare-search-results-across-builds)
+with `./cw explore PLAN.json --against out/before/report.json`. Track lost
+and gained seeds, changed finish frames and different winning inputs.
+
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.
 [Guide a search around a closed door](docs/guides/playtesting.md#guide-search-around-a-closed-door) with a navigation distance.

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.196.0 (2026-12-17)
+
+- [Search comparisons](docs/guides/playtesting.md#compare-search-results-across-builds)
+  track which seeds gained or lost a win after a rebuild. `cw explore
+  --against` also reports changed frames and winning inputs, including
+  for searches without layout checks.
 
 - [Placement checks](docs/guides/playtesting.md#validate-generated-positions)
   flag crowded or out-of-bounds spawns in 2D and 3D. Seeded searches

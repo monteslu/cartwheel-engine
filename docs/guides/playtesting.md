@@ -869,6 +869,35 @@ Inspect `firstFailure` and replay the recording inside that seed's directory.
 A recovery failure can coexist with a successful route, so check the
 per-seed report for the stalled prefixes.
 
+## Compare search results across builds
+
+Keep the first search directory. After rebuilding, run the same search
+with the original report as the baseline.
+
+```sh
+./cw explore tests/explore/pickups.json --jobs 2 --out out/before
+# Rebuild the game here.
+./cw explore tests/explore/pickups.json --against out/before/report.json --out out/after
+```
+
+Look at `comparison.lost` and `comparison.gained` first. A win on one
+seed can hide a regression on another in the total. Each entry in
+`comparison.changes` identifies a seed whose status or selected frame
+changed, or whose winning replay used different inputs. For example, if
+seed 3 used to win, compare `out/before/seed-3/replay` with the recording
+named in the new seed report. A missed goal means the search did not
+find a route within budget. It cannot prove the level is impossible.
+
+Keep the same plan, seed order and input reduction options. Worker counts
+can differ. The baseline may include failed seeds. The tool checks seed
+reports and verifies saved winning recordings before running the new
+search. Timing and input changes are informational. A current miss,
+violation or required recovery failure still fails the command.
+
+This works without `generation`. When comparing generated layouts, a
+changed search strategy still permits the layout comparison below.
+The route comparison is omitted when the plans differ.
+
 ## Validate generated state across builds
 
 A successful route on every seed can hide a generator that always produces

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
-import { check, confirmedTrace, openEvidence, parsePlan, read, record } from './playtest.mjs';
+import { check, confirmedTrace, openEvidence, parsePlan, record } from './playtest.mjs';
 
 function layout(state,fields) {
   const values=fields.map(field=>state[field]);
@@ -17,13 +17,10 @@ function comparable({app,fields,frames,seed,commands,env,input,placements}) {
   return {app,fields,frames,seed,commands,env,input,placements};
 }
 
-export function generationCheck(plan,target,against) {
+export function generationCheck(plan,target,against,baseline) {
   check(plan.placements===undefined,'Use generation.placements for seeded exploration');
   const spec=plan.generation;
-  if (spec===undefined) {
-    check(against===undefined,'Use --against with generation in a seeded search','USAGE');
-    return;
-  }
+  if (spec===undefined) return;
   const {seeds}=plan;
   check(seeds && spec && typeof spec==='object' &&
     Object.keys(spec).every(k=>['fields','frame','minDistinct','placements'].includes(k)) &&
@@ -41,9 +38,7 @@ export function generationCheck(plan,target,against) {
   const placements=spec.placements?.map(rule=>({...rule,frame}));
   const neutral=parsePlan({...base,fields,input,frames:frame,placements},process.cwd());
   check(neutral.fields.every(k=>fields.includes(k)),'Include all placement fields in generation.fields');
-  let baseline;
   if (against!==undefined) {
-    baseline=read(against);
     check(baseline?.generation?.passed && baseline.app===plan.app &&
       equal(baseline.plan?.generation,spec) && equal(baseline.plan?.seeds,seeds) &&
       Array.isArray(baseline.results) && baseline.results.length===seeds.length &&

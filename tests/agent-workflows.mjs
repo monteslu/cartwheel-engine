@@ -1,3 +1,4 @@
+import { compareRoutes } from '../tools/lib/search-comparison.mjs';
 import { controlFixture } from './agent-control-fixture.mjs';
 import { createHash } from "node:crypto";
 // CPU-only controls with real game input and synthetic benchmark receipts.
@@ -166,7 +167,7 @@ for (const [index,patch] of [{frame:2},{frame:0},{fields:[]},{fields:['score','s
   layoutStudy('invalid-generation-'+index,{generation:{...gen,...patch}},'INVALID_PLAN');
 const layoutBaseline=out+'/layouts/report.json';
 layoutStudy('wrong-seeds',{seeds:[2,4]},'INCOMPATIBLE_BASELINE','--against',layoutBaseline);
-layoutStudy('wrong-generation',{generation:undefined},'USAGE','--against',layoutBaseline);
+layoutStudy('wrong-generation',{generation:undefined},'INCOMPATIBLE_BASELINE','--against',layoutBaseline);
 run(0,'tools/cw.mjs','replay',out+'/layouts/seed-2/layout');
 assert.equal(layouts.workers,2);
 assert.deepEqual(layouts.results.map(r=>r.seed),pickups.seeds);
@@ -183,12 +184,32 @@ assert.equal(inputs.size,4);
 if (process.platform==='linux') {
   const fast=layoutStudy('layouts-fast',{},undefined,'--jobs','3','--timeline','--against',layoutBaseline);
   assert.deepEqual(fast.generation.changed,[]);
+  assert.deepEqual(fast.comparison.changes,[]);
   assert.equal(fast.generation.baseline,layouts.binary);
   for (const [i,r] of fast.results.entries()) {
     const saved=JSON.parse(readFileSync(r.report));
     const cold=JSON.parse(readFileSync(layouts.results[i].report));
     for (const key of ['plan','binary','attempts','success']) assert.deepEqual(saved[key],cold[key]);
   }
+}
+{
+  const row=(seed,status,frame=12)=>({seed,status,frame});
+  const before=[row(1,'missed'),row(2,'reached'),row(3,'reached'),row(4,'reached')];
+  const after=[row(1,'reached'),row(2,'violation'),row(3,'reached',13),row(4,'reached')];
+  const diff=compareRoutes({results:before},after,(_,seed)=>seed!==4);
+  assert.deepEqual(diff.gained,[1]);
+  assert.deepEqual(diff.lost,[2]);
+  assert.deepEqual(diff.changes.map(r=>r.seed),[1,2,3,4]);
+  assert.equal(diff.changes[2].previousFrame,12);
+  assert.equal(diff.changes[3].inputChanged,true);
+  const spec={generation:undefined,seeds:[4],budget:40};
+  const won=layoutStudy('routes',spec);
+  const same=layoutStudy('routes-repeat',spec,undefined,'--against',won.report);
+  assert.deepEqual(same.comparison,{baseline:won.binary,lost:[],gained:[],changes:[]});
+  layoutStudy('routes-budget',{...spec,budget:41},'INCOMPATIBLE_BASELINE','--against',won.report);
+  const trace=out+'/routes/seed-4/replay/trace.jsonl';
+  writeFileSync(trace,readFileSync(trace)+'\n');
+  layoutStudy('routes-edited',spec,'ARTIFACT_CHANGED','--against',won.report);
 }
 const repeated=out+'/layouts/seed-2/layout-repeat/trace.jsonl';
 writeFileSync(repeated,readFileSync(repeated)+'\n');
