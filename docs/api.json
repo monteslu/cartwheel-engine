@@ -17730,6 +17730,12 @@
      "inline": false
     },
     {
+     "name": "cw_virtual_texture_update_views",
+     "signature": "cw_virtual_texture_stats cw_virtual_texture_update_views(cw_virtual_texture *vt, const cw_texture_view *views, int count)",
+     "doc": "Submit all UV rectangles for one atlas before drawing. Overlaps share\ntiles. A finer resident tile overrides its parent. level is the finest\nrequested live mip, wanted and ready exclude forecasts, pending includes\nall reads. Invalid inputs return zeros without changing residency.",
+     "inline": false
+    },
+    {
      "name": "cw_virtual_texture_close",
      "signature": "void cw_virtual_texture_close(cw_virtual_texture *vt)",
      "doc": "Release requests and remove the surface from the material.",
@@ -17795,7 +17801,12 @@
     {
      "name": "cw_virtual_texture_stats",
      "doc": "",
-     "decl": "typedef struct cw_virtual_texture_stats {\n  int level, wanted, ready, pending;\n  size_t atlas_bytes, table_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n} cw_virtual_texture_stats;"
+     "decl": "typedef struct cw_virtual_texture_stats {\n  int level, wanted, ready, pending;\n  size_t atlas_bytes, table_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  int ahead, pending_ahead; /* ready and pending tiles used only by forecasts */\n  int retained;             /* resident parents kept during refinement */\n} cw_virtual_texture_stats;"
+    },
+    {
+     "name": "cw_texture_view",
+     "doc": "",
+     "decl": "typedef struct cw_texture_view {\n  float u0, v0, u1, v1;\n  int width, height; /* projected pixel dimensions of this UV rectangle */\n  bool prefetch;     /* request offscreen tiles only with spare capacity */\n} cw_texture_view;"
     }
    ],
    "macros": []

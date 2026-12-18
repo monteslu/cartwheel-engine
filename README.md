@@ -306,7 +306,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [predictive loading](docs/guides/streaming.md#predictive-loading),
   [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh),
   [shared camera budgets and preloading before cuts](docs/guides/streaming.md#share-mesh-pages-across-cameras) and
-  [virtual textures](docs/guides/streaming.md#stream-a-color-texture).
+  [virtual textures](docs/guides/streaming.md#stream-a-color-texture) with a [shared atlas for zooms and camera pans](docs/guides/streaming.md#share-a-texture-atlas-across-views).
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)
   when a moving camera repeatedly crosses a detail threshold.
 - Animation with skinning, tweens, inverse kinematics, cloth, ropes and

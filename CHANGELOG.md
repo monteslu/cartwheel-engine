@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.207.0 (2026-12-18)
+
+- [Shared virtual texture atlases](docs/guides/streaming.md#share-a-texture-atlas-across-views)
+  now support overlapping views at different resolutions. Use
+  `cw_virtual_texture_update_views` to share tiles and preload a pan.
+  During a zoom, a resident parent can cover incoming detail when space
+  permits. Live tiles have priority over forecasts.
+
 ## v0.206.0 (2026-12-18)
 
 - [Multi-camera geometry streaming](docs/guides/streaming.md#share-mesh-pages-across-cameras)

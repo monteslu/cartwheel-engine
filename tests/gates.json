@@ -3633,6 +3633,20 @@
     "note": "Rebuild the two test relief meshes from GLB and compare every generated region, level and fallback byte."
   },
   { "name": "texture-pages", "script": "tests/texture-pages.mjs", "webgpu": false, "note": "Check sRGB mip generation and neighboring texels in every tile gutter." },
+  { "name": "texture-views", "gpuArg": "--gpu", "script": "tests/texture-views.mjs", "note": "Overlapping mip levels share an atlas, keep sharper children and restore parents. Preload a pan with spare capacity." },
+  {
+    "name": "texture-reveal",
+    "app": "virtual_texture",
+    "frames": 12,
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003},
+    "env": {"VT_SIDE":"3","VT_VIEWS":"6"},
+    "fields": ["vt.ready","vt.pending","vt.ahead","vt.requests","vt.peak_pending","vt.peak_ahead","vt.failures","cw.three.missing"],
+    "expect": {"vt.ready":4,"vt.pending":0,"vt.ahead":0,"vt.requests":8,"vt.peak_pending":2,"vt.peak_ahead":2,"vt.failures":0,"cw.three.missing":0},
+    "controlFrames": 12,
+    "controlEnv": {"VT_VIEWS":"7"},
+    "maxGt16": 0.003,
+    "note": "Preload the right UV quadrant while viewing the left. The control starts its reads on the first visible frame."
+  },
   { "name": "virtual-texture-pan", "gpuArg": "--gpu", "script": "tests/virtual-texture.mjs", "note": "Verify page boundaries and pan across disjoint tile sets against a single resident image." },
   {
     "name": "virtual-texture",

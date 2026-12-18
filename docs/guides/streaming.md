@@ -329,9 +329,49 @@ Use the image's UV convention, with (0, 0) at the first pixel row.
 The shader clamps the UVs. A level of zero is full detail. A single atlas
 slot forces the root, with zero wanted detail tiles. Moving the view
 evicts tiles outside it and cancels their reads. A failed tile stays on
-the fallback until it leaves and reenters the view. This interface uses
-one rectangular view per material and accepts opaque color data only.
+the fallback until it leaves and reenters the view. The atlas accepts opaque color data only.
 
 The `virtual-texture-pan` gate compares a tiled image against a single
 resident tile on both sides of a pan. The `texture-pages` gate checks
 every edge and corner in the source tiles.
+
+## Share a texture atlas across views
+
+Call `cw_virtual_texture_update_views` once before drawing the material.
+For a map with an overview, a magnifier and a planned camera pan, supply
+the UV bounds and projected size of each view. The final flag marks a
+forecast. In this example the forecast is useful when its tiles fall
+outside the live views.
+
+```c
+cw_texture_view views[] = {
+    { 0, 0, 0.5f, 1,    256, 512, false },
+    { 0, 0, 0.1f, 0.1f, 512, 512, false },
+    { 0.5f, 0, 1, 1,    256, 512, true }
+};
+cw_virtual_texture_stats s = cw_virtual_texture_update_views(map, views, 3);
+```
+
+The loader chooses the mip for each rectangle using its pixel dimensions.
+The sharpest resident tile wins wherever views overlap. All draws of this
+material see that same mapping. Duplicate requests share a slot. Four
+children covering an entire parent can replace it. If the live set is
+too large, the loader raises the minimum mip until the set fits.
+
+When zooming in, the loader can keep an existing parent visible until
+finer tiles arrive. This uses spare slots after reserving the live set.
+Forecasts use the remaining slots and read capacity. To prepare a pan,
+pass the upcoming area with `prefetch = true` each frame and switch it
+to a live view when the camera moves. Forecasts can use a coarser mip
+under pressure. With only the permanent root available, every view draws
+that image and the loader starts no reads.
+
+Inspect `level` for the finest requested live mip. `wanted` and `ready`
+count unique live detail tiles. `retained` counts temporary parents and
+`ahead` counts ready forecast tiles. `pending_ahead` is the forecast
+portion of `pending`. Invalid rectangles return a zero snapshot and leave
+the atlas unchanged.
+
+Run `texture-views` to compare mixed mip levels against full and coarse
+references. The `texture-reveal` gate pans to the next quadrant on frame
+12 and checks that the detail is visible on that frame.
