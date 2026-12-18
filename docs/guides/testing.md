@@ -442,6 +442,10 @@ node tools/agent-benchmark.mjs progress ../extended
 node tools/agent-benchmark.mjs score ../extended > report.json
 ```
 
+Check the exit status before consuming the report. Invalid evidence causes
+`score` to exit with status 1, write the diagnostic to stderr and leave
+stdout empty. A valid report can include failed attempts.
+
 Keep the original schedule and protocol digest outside the trial tree.
 Pass the saved digest after the directory in either `progress` or `score`
 to reject a replacement protocol. Version 2 requires jump and race

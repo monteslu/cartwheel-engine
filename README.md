@@ -251,7 +251,8 @@ verified tick from total process time and include 95% bootstrap intervals. Check
 
 [Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
 Compare matched trials and keep failed attempts in the report. The scorer
-checks the saved observations for each accepted attempt.
+checks the saved observations for each accepted attempt. If evidence fails
+validation, the scorer exits with status 1 and writes the reason to stderr.
 
 | Task | Evidence |
 | --- | --- |

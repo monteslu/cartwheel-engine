@@ -169,7 +169,10 @@ try {
   write(join(views,'repeat.trace.json'),board());
   const keyFile=join(dir,plan.attempts[dungeon].expected.id,'dungeon',seeds[0]+'-absent.trace.json');
   write(keyFile,samples[seeds[0]].manual);
-  assert.match(score().stderr,/Dungeon observations do not support/);
+  const rejected=score();
+  assert.equal(rejected.status,1);
+  assert.equal(rejected.stdout,'');
+  assert.match(rejected.stderr,/Dungeon observations do not support/);
   write(keyFile,samples[seeds[0]].absent);
   const saveFile=join(dir,plan.attempts[feature].expected.id,'feature/legacy-repeat.trace.json');
   const changed=placement('legacy');

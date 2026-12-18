@@ -217,29 +217,38 @@ async function score(root,plan,progress) {
   return {version,protocol:plan.protocol,config:plan.config,weights,sides,comparisons:compareEngines(engines,attempts),attempts};
 }
 
-const [action,path,config,...extra]=process.argv.slice(2);
-check(['init','progress','score'].includes(action) && path && !extra.length && (action!=='init'||config),
-  'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST]');
-if(action==='init') {
-  const settings=read(config);
-  if (settings.dungeonSeeds===undefined) {
-    const seeds=new Set();
-    while(seeds.size<9) seeds.add(randomInt(1,0x80000000));
-    settings.dungeonSeeds=[0,3,6].map(i=>[...seeds].slice(i,i+3));
+async function main() {
+  const [action,path,config,...extra]=process.argv.slice(2);
+  check(['init','progress','score'].includes(action) && path && !extra.length && (action!=='init'||config),
+    'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST]');
+  if(action==='init') {
+    const settings=read(config);
+    if (settings.dungeonSeeds===undefined) {
+      const seeds=new Set();
+      while(seeds.size<9) seeds.add(randomInt(1,0x80000000));
+      settings.dungeonSeeds=[0,3,6].map(i=>[...seeds].slice(i,i+3));
+    }
+    const plan=schedule(settings);
+    mkdirSync(path);
+    writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
+    for(const {expected,prompt} of plan.attempts) {
+      const dir=join(path,expected.id);
+      mkdirSync(dir);
+      writeFileSync(join(dir,'prompt.txt'),prompt,{flag:'wx'});
+    }
+    console.log(JSON.stringify({protocol:plan.protocol,attempts:plan.attempts.length}));
+  } else {
+    const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
+    check(plan.version===version,'Use the original scorer revision for this schedule version');
+    check(!config || config===plan.protocol,'Protocol digest changed');
+    check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
+    console.log(JSON.stringify(await score(root,plan,action==='progress')));
   }
-  const plan=schedule(settings);
-  mkdirSync(path);
-  writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
-  for(const {expected,prompt} of plan.attempts) {
-    const dir=join(path,expected.id);
-    mkdirSync(dir);
-    writeFileSync(join(dir,'prompt.txt'),prompt,{flag:'wx'});
-  }
-  console.log(JSON.stringify({protocol:plan.protocol,attempts:plan.attempts.length}));
-} else {
-  const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
-  check(plan.version===version,'Use the original scorer revision for this schedule version');
-  check(!config || config===plan.protocol,'Protocol digest changed');
-  check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
-  console.log(JSON.stringify(await score(root,plan,action==='progress')));
 }
+
+// Let Node drain its workers on invalid evidence. An uncaught rejection can
+// hang Node 24 during shutdown while a V8 worker waits for collection.
+main().catch(error=>{
+  console.error(error);
+  process.exitCode=1;
+});

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- The [agent benchmark](docs/guides/testing.md#run-the-extended-agent-benchmark)
+  now exits cleanly after rejecting invalid evidence. On Node 24 it could
+  hang during shutdown after printing the diagnostic.
+
 ## v0.198.0 (2026-12-17)
 
 - [Emissive material tracking](docs/guides/rendering-3d.md#track-emissive-materials)
