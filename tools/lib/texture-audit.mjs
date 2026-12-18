@@ -35,7 +35,8 @@ export function materialSlots(material) {
   const coat=material?.extensions?.KHR_materials_clearcoat?.clearcoatNormalTexture;
   return [material,material?.pbrMetallicRoughness,coat?{clearcoatNormalTexture:coat}:undefined];
 }
-export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts'];
+export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts',
+  'extraTextureViews','extraTextureRgbaBytes','unsupportedUvSets','unsupportedTextureSlots'];
 export function textureAudit() {
   const images=new Map(), references=[];
   function add(path,bytes) {
@@ -73,14 +74,23 @@ export function textureAudit() {
     // Collect references independently of file iteration order. A single
     // external image can be shared by models in different directories.
     for (const [material,m] of (g.materials??[]).entries()) {
-      for (const group of materialSlots(m)) {
+      const groups=materialSlots(m).map(group=>[null,group]);
+      for(const [extension,group] of Object.entries(m.extensions??{}))
+        if(extension.startsWith('KHR_materials_')) groups.push([extension,group]);
+      for (const [extension,group] of groups) {
         for (const [slot,ref] of Object.entries(group??{})) {
-          if (!slot.endsWith('Texture')) continue;
+          if (!slot.endsWith('Texture') ||
+              (extension==='KHR_materials_clearcoat' && slot==='clearcoatNormalTexture')) continue;
           const tex=g.textures?.[ref?.index];
           const source=tex?.extensions?.KHR_texture_basisu?.source ?? tex?.extensions?.EXT_texture_webp?.source ?? tex?.source;
           if (!ids[source]) continue;
           const transfer=['baseColorTexture','emissiveTexture'].includes(slot)?'srgb':'linear';
-          references.push({id:ids[source],use:{model:path,material,slot,transfer}});
+          const x=ref.extensions?.KHR_texture_transform??{};
+          const use={model:path,material,slot,texture:ref.index,texCoord:x.texCoord??ref.texCoord??0,
+            offset:x.offset??[0,0],scale:x.scale??[1,1],rotation:x.rotation??0};
+          if(extension) Object.assign(use,{extension,ignored:true});
+          else use.transfer=transfer;
+          references.push({id:ids[source],use});
         }
       }
     }
@@ -98,14 +108,29 @@ export function textureAudit() {
         totals.textureEdge=Math.max(totals.textureEdge,item.width,item.height,item.depth??1);
         totals.textureRgbaBytes+=item.rgbaBytes;
       }
-      const transfers=new Set(item.uses.map(u=>u.transfer));
+      const transfers=new Set(), views=new Map();
+      item.unsupportedTextureSlots=item.unsupportedUvSets=item.extraTextureViews=0;
+      for(const u of item.uses) {
+        if(u.ignored) { item.unsupportedTextureSlots++; continue; }
+        transfers.add(u.transfer);
+        if(u.texCoord!==0 && u.texCoord!==1) item.unsupportedUvSets++;
+        const key=JSON.stringify([u.model,u.texture]);
+        if(!views.has(key)) views.set(key,new Set());
+        // Match the loader's float32 transform and channel fallback.
+        views.get(key).add(JSON.stringify([u.texCoord===1,...u.offset.map(Math.fround),
+          ...u.scale.map(Math.fround),Math.fround(u.rotation)]));
+      }
+      for(const set of views.values()) item.extraTextureViews+=set.size-1;
+      item.extraTextureRgbaBytes=item.extraTextureViews*(item.rgbaBytes??0);
+      for(const k of ['unsupportedTextureSlots','unsupportedUvSets','extraTextureViews','extraTextureRgbaBytes'])
+        totals[k]+=item[k];
       if (item.transfer) transfers.add(item.transfer);
       if(transfers.size>1) {
         item.transferConflict=true;
         totals.textureTransferConflicts++;
       }
     }
-    if (!Number.isSafeInteger(totals.textureRgbaBytes)) throw Error('Texture footprint exceeds integer precision');
+    if (![totals.textureRgbaBytes,totals.extraTextureRgbaBytes].every(Number.isSafeInteger)) throw Error('Texture footprint exceeds integer precision');
     return textures.sort((a,b)=>(b.rgbaBytes??0)-(a.rgbaBytes??0));
   }
   return {add,model,report};

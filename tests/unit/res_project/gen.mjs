@@ -64,6 +64,19 @@ put('models/quad_clamp.gltf', JSON.stringify({ ...gltf, textures: [{ source: 0, 
 // the same image as data (an occlusion map) where quad.gltf shows it as colour
 put('models/quad_data.gltf', JSON.stringify({ ...gltf, materials: [{ name: 'checker_ao', pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.8 }, occlusionTexture: { index: 0 } }] }, null, 1) + '\n');
 
+// Two views of one external image and a clearcoat-only embedded image.
+const atlas = structuredClone(gltf);
+atlas.meshes[0].primitives[0].attributes.TEXCOORD_1 = 2;
+atlas.extensionsUsed = ['KHR_texture_transform', 'KHR_materials_clearcoat'];
+atlas.materials[0].emissiveTexture = { index: 0, extensions: {
+  KHR_texture_transform: { offset: [0.5, 0.25], scale: [0.5, 0.75], rotation: 0.2, texCoord: 1 }
+} };
+atlas.materials[0].extensions = { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatNormalTexture: { index: 1 } } };
+atlas.textures.push({ source: 1 });
+const normal = png(16, 16, () => [128, 128, 255, 255]);
+atlas.images.push({ uri: 'data:image/png;base64,' + normal.toString('base64') });
+put('models/quad_views.gltf', JSON.stringify(atlas, null, 1) + '\n');
+
 // 0.25 s of 440 Hz, 22050 Hz mono 16-bit
 const rate = 22050, frames = Math.floor(rate / 4), data = Buffer.alloc(frames * 2);
 for (let i = 0; i < frames; i++) data.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / rate)), i * 2);

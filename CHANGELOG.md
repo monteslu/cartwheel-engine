@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.226.0 (2026-12-18)
+
+- [Load glTF texture transforms](docs/guides/resources.md#inspect-texture-mappings)
+  with three.c v0.187.87. Packed models retain independent atlas mappings
+  and clearcoat normal maps. Use `cw assets` to budget additional texture
+  views and catch unsupported UV sets and extension maps.
 
 - [Preserve motion vectors](docs/guides/rendering-3d.md#motion-vectors)
   as an instance pool grows or shrinks. Use `cw_velocity_remap_instances`

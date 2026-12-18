@@ -64,6 +64,7 @@ typedef struct gltf_payload {
   int material_n;
   cw_tex_payload **textures; /* per glTF texture (NULL: unused) */
   int texture_n;
+  CW_ARRAY(t3_texture *) views; /* additional UV views, retained for upload cleanup */
   CW_ARRAY(t3_object *) instances;
 } gltf_payload;
 
@@ -135,10 +136,29 @@ static bool texture_srgb(const cwj *root, int tex) {
   }
   return false;
 }
+/* A transform or UV1 selection is part of the texture object. Replacing
+ * such a view with the shared external resource would lose its mapping. */
+static bool texture_views(const cwj *root, int tex) {
+  const cwj *mats = cwj_get(root, "materials");
+  for (int i = 0; mats && i < mats->count; i++) {
+    const cwj *m = mats->items[i], *pbr = cwj_get(m, "pbrMetallicRoughness");
+    const cwj *coat = cwj_get(cwj_get(m, "extensions"), "KHR_materials_clearcoat");
+    const cwj *slots[] = { cwj_get(pbr, "baseColorTexture"), cwj_get(pbr, "metallicRoughnessTexture"),
+      cwj_get(m, "normalTexture"), cwj_get(m, "occlusionTexture"), cwj_get(m, "emissiveTexture"),
+      cwj_get(coat, "clearcoatNormalTexture") };
+    for (size_t j = 0; j < sizeof slots / sizeof *slots; j++) {
+      const cwj *slot = slots[j];
+      if (cwj_int(slot, "index", -1) == tex && (cwj_int(slot, "texCoord", 0) == 1 ||
+          cwj_get(cwj_get(slot, "extensions"), "KHR_texture_transform"))) return true;
+    }
+  }
+  return false;
+}
+
 static bool image_sampler_private(const cwj *root, int img) {
   const cwj *texs = cwj_get(root, "textures");
   for (int t = 0; texs && t < texs->count; t++)
-    if (texture_source(texs->items[t]) == img && sampler_custom(root, texs->items[t])) return true;
+    if (texture_source(texs->items[t]) == img && (sampler_custom(root, texs->items[t]) || texture_views(root, t))) return true;
   return false;
 }
 static bool image_srgb(const cwj *root, int img) {
@@ -492,6 +512,7 @@ static t3_texture **mat_slot(t3_material *m, int i) {
   case 3: return &m->emissive_map;
   case 4: return &m->roughness_map;
   case 5: return &m->metalness_map;
+  case T3_CLEARCOAT_NORMAL_MAP: return &m->clearcoat_normal_map;
   default: return &m->alpha_map;
   }
 }
@@ -559,20 +580,33 @@ static void *gltf_finish(void *decoded, cw_res self, const cw_res *deps, int dep
   p->textures = cw_calloc((size_t)p->texture_n + 1, sizeof *p->textures, CW_MEM_RESOURCE);
   obj_list objs = { 0 };
   t3_object_traverse(g->scene, collect, &objs);
-  /* textures: fill each placeholder (in texture order, so uploads are ordered) */
+  /* Collect every distinct view before changing any placeholder. A texture
+   * may be shared across materials, primitives or several PBR slots. */
+  static const t3_map_slot slots[] = { T3_MAP, T3_NORMAL_MAP, T3_AO_MAP, T3_EMISSIVE_MAP,
+    T3_ROUGHNESS_MAP, T3_METALNESS_MAP, T3_ALPHA_MAP, T3_CLEARCOAT_NORMAL_MAP };
+  typedef CW_ARRAY(t3_texture *) view_list;
+  view_list *views = cw_calloc((size_t)d->tex_count + 1, sizeof *views, CW_MEM_RESOURCE);
+  cw_map noted;
+  cw_map_init(&noted, CW_MEM_RESOURCE);
+  for (int i = 0; i < objs.count; i++) {
+    if (!is_mesh(objs.data[i])) continue;
+    t3_mesh *m = (t3_mesh *)objs.data[i];
+    for (int k = 0; k < m->material_count; k++)
+      for (size_t j = 0; j < sizeof slots / sizeof *slots; j++) {
+        t3_texture *ph = *mat_slot(m->materials[k], slots[j]);
+        int t = placeholder_index(ph);
+        if (t < 0 || t >= d->tex_count || cw_map_get(&noted, PKEY(ph), NULL)) continue;
+        cw_map_set(&noted, PKEY(ph), 1);
+        cw_array_push(&views[t], ph);
+      }
+  }
+  cw_map_free(&noted);
   int64_t tex_bytes = 0;
-  for (int t = 0; t < d->tex_count; t++) {
-    t3_texture *ph = NULL;
-    for (int i = 0; i < objs.count && !ph; i++) {
-      if (!is_mesh(objs.data[i])) continue;
-      t3_mesh *m = (t3_mesh *)objs.data[i];
-      for (int k = 0; k < m->material_count && !ph; k++)
-        for (int s = 0; s < 7 && !ph; s++)
-          if (placeholder_index(*mat_slot(m->materials[k], s)) == t) ph = *mat_slot(m->materials[k], s);
-    }
-    if (!ph) continue; /* no material uses it */
+  for (int t = 0; t < d->tex_count; t++) for (int v = 0; v < views[t].count; v++) {
+    t3_texture *ph = views[t].data[v];
     int img = d->tex_image[t];
-    cw_tex_payload *tp = cw_calloc(1, sizeof *tp, CW_MEM_RESOURCE);
+    cw_tex_payload extra = { 0 };
+    cw_tex_payload *tp = v ? &extra : cw_calloc(1, sizeof *tp, CW_MEM_RESOURCE);
     if (img >= 0 && img < d->image_count && d->image_ok[img] && (d->image_ext[img] < 0 || d->tex_private[t])) {
       cw_tex_cpu *cpu = &d->images[img];
       tp->info.gpu_bytes = cw__tex_upload(ph, cpu); /* same image for several textures: uploaded per texture */
@@ -594,8 +628,8 @@ static void *gltf_finish(void *decoded, cw_res self, const cw_res *deps, int dep
         if (!is_mesh(objs.data[i])) continue;
         t3_mesh *m = (t3_mesh *)objs.data[i];
         for (int k = 0; k < m->material_count; k++)
-          for (int s = 0; s < 7; s++)
-            if (*mat_slot(m->materials[k], s) == ph) t3_material_set_texture(m->materials[k], (t3_map_slot)s, real);
+          for (size_t j = 0; j < sizeof slots / sizeof *slots; j++)
+            if (*mat_slot(m->materials[k], slots[j]) == ph) t3_material_set_texture(m->materials[k], slots[j], real);
       }
       cw_res_texture_info(deps[d->image_ext[img]], &tp->info);
       tp->tex = t3_retain(real);
@@ -607,8 +641,11 @@ static void *gltf_finish(void *decoded, cw_res self, const cw_res *deps, int dep
       tp->info.width = tp->info.height = tp->info.levels = 1;
       tp->info.format = "rgba8";
     }
-    p->textures[t] = tp;
+    if (!v) p->textures[t] = tp;
+    else cw_array_push(&p->views, tp->tex);
   }
+  for (int t = 0; t < d->tex_count; t++) cw_array_free(&views[t]);
+  cw_free(views);
   /* meshes: match three.c geometries to primitives, build LOD chains */
   int64_t geo_bytes = 0;
   uint64_t h = 0x9e3779b97f4a7c15ull;
@@ -714,6 +751,8 @@ static void payload_free_internals(gltf_payload *p) {
   for (int i = 0; i < p->texture_n; i++)
     if (p->textures[i]) { cw__tex_release(p->textures[i]->tex); cw_free(p->textures[i]); }
   cw_free(p->textures);
+  for (int i = 0; i < p->views.count; i++) cw__tex_release(p->views.data[i]);
+  cw_array_free(&p->views);
   t3_release(p->pub.gltf);
   p->meshes = NULL;
   p->mesh_names = NULL;

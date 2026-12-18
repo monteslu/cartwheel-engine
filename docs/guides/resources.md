@@ -133,6 +133,10 @@ Every limit is an optional nonnegative integer maximum.
 | Limit | What is counted |
 | --- | --- |
 | `packBytes` | Final archive size |
+| `extraTextureViews` | Additional UV mappings per model and texture index |
+| `extraTextureRgbaBytes` | Estimated RGBA8 bytes for those additional mappings |
+| `unsupportedUvSets` | Supported map slots requesting UV sets beyond UV0 and UV1 |
+| `unsupportedTextureSlots` | Ignored texture bindings in KHR material extensions |
 | `textureEdge` | Largest width, height or depth among measured textures |
 | `textureRgbaBytes` | RGBA8 equivalent bytes for all measured images and stored mip levels |
 | `unknownTextures` | Image paths or embedded images without a known footprint |
@@ -422,13 +426,32 @@ the position metric. Weighting can retain more triangles at the same
 UVs. Compare the LOD counts and inspect the result at its transition
 distance. This setting leaves the base geometry unchanged.
 
+### Inspect texture mappings
+
+Packed glTF materials support `KHR_texture_transform` on base color,
+metallic-roughness, normal, occlusion, emissive and clearcoat normal maps.
+The extension can override the slot’s UV set. The loader uses UV0 by
+default and UV1 for channel 1. A higher channel falls back to UV0.
+The `#texture/N` subresource exposes the first bound view of texture N.
+Inspect the material slot to get its specific offset, scale and rotation.
+
 The `textures` list in `assets.json` sorts the largest RGBA8 footprints
 first. The audit reads PNG, JPEG and KTX2 headers from the packed bytes,
 including images embedded in GLBs. A packed file can retain its original
 `.png` name after conversion to KTX2. Each external path counts once,
 even when several models share it. Each embedded image counts once per
 model. For an image with several uses, `uses` lists the model, material
-index, slot and expected transfer.
+index, texture index, slot, requested channel after overrides, offset,
+scale and rotation. Supported slots include the expected transfer.
+Look for `ignored: true` to find unsupported extension maps. For example,
+a sheen roughness map cannot drive the material even when its factor works.
+
+Within one model and texture index, identical mappings reuse a view.
+If base color and emission sample different regions of the same 1024²
+atlas without mips, the second view adds 4 MiB to `extraTextureRgbaBytes`.
+This estimate counts all packed materials, even unused ones. It excludes
+the first view, separate external image dependencies and unknown sizes.
+Use the turntable’s loaded resource measurements to check actual usage.
 
 For example, set a 2048-pixel edge limit and a 128 MiB RGBA8 budget.
 Include `unknownTextures` so an unmeasured image fails the check.
@@ -438,6 +461,9 @@ Include `unknownTextures` so an unmeasured image fails the check.
   "textureEdge": 2048,
   "textureRgbaBytes": 134217728,
   "unknownTextures": 0,
+  "unsupportedTextureSlots": 0,
+  "unsupportedUvSets": 0,
+  "extraTextureRgbaBytes": 16777216,
   "textureTransferConflicts": 0
 }
 ```

@@ -744,6 +744,29 @@ try {
   assert.equal(map.width,64);
   assert.equal(map.height,64);
   assert.equal(map.format,'png');
+  const transform={offset:[.2,.5],scale:[-1,1],rotation:.35,texCoord:0};
+  const transformed={index:0,texCoord:2,extensions:{KHR_texture_transform:transform}};
+  model.materials=[{pbrMetallicRoughness:{baseColorTexture:{index:0}},emissiveTexture:transformed,
+    extensions:{KHR_materials_sheen:{sheenRoughnessTexture:{index:0}}}},
+    {emissiveTexture:transformed}];
+  model.extensionsUsed=['KHR_texture_transform','KHR_materials_sheen'];
+  fixture();
+  const views=run(false,{extraTextureViews:0,extraTextureRgbaBytes:16383,unsupportedTextureSlots:0,
+    unsupportedUvSets:0,textureTransferConflicts:0});
+  assert.equal(views.violations.length,3);
+  assert.equal(views.totals.extraTextureViews,1);
+  assert.equal(views.totals.extraTextureRgbaBytes,16384);
+  assert.equal(views.totals.unsupportedTextureSlots,1);
+  assert.equal(views.totals.unsupportedUvSets,0);
+  assert.equal(views.totals.textureTransferConflicts,0);
+  const [atlas]=textures(views);
+  assert.equal(atlas.uses.find(u=>u.ignored).slot,'sheenRoughnessTexture');
+  const glow=atlas.uses.find(u=>u.slot==='emissiveTexture');
+  assert.deepEqual(glow.scale,[-1,1]);
+  assert.equal(glow.texCoord,0);
+  transform.texCoord=2;
+  fixture();
+  assert.equal(run(false,{unsupportedUvSets:0}).totals.unsupportedUvSets,2);
   // Embedded clearcoat normals must remain linear even when all other
   // images default to sRGB. Exercise the real KTX2 encoder and mip chain.
   model.materials=[{extensions:{KHR_materials_clearcoat:{clearcoatNormalTexture:{index:0}}}}];

@@ -390,6 +390,24 @@ static void test_gltf_external_and_lods(void) {
   CHECK(dt && dt != cw_res_texture(tex) && dt->color_space == T3_NO_COLOR_SPACE);
   CHECK(cw_res_texture(tex)->color_space == T3_SRGB_COLOR_SPACE);
   cw_res_release(ds);
+  /* Imported views must carry real pixels, not the loader's 1x1 placeholders. */
+  cw_res av = cw_res_load("models/quad_views.gltf#material/0", 0);
+  cw_res ac = cw_res_load("models/quad_views.gltf#texture/1", 0);
+  t3_material *atlas = cw_res_material(av);
+  CHECK(atlas && atlas->map && atlas->emissive_map && atlas->clearcoat_normal_map);
+  if (atlas && atlas->map && atlas->emissive_map && atlas->clearcoat_normal_map) {
+    t3_texture *base = atlas->map, *glow = atlas->emissive_map;
+    CHECK(base != glow && base->width == 64 && glow->width == 64);
+    CHECK(base->channel == 0 && base->offset.x == 0 && base->repeat.x == 1);
+    CHECK(glow->channel == 1 && glow->offset.x == 0.5f && glow->offset.y == 0.25f);
+    CHECK(glow->rotation == 0.2f && glow->repeat.x == 0.5f && glow->repeat.y == 0.75f);
+    CHECK(glow->color_space == T3_SRGB_COLOR_SPACE);
+    CHECK(atlas->clearcoat_normal_map == cw_res_texture(ac) && atlas->clearcoat_normal_map->width == 16);
+    CHECK(atlas->clearcoat_normal_map->color_space == T3_NO_COLOR_SPACE);
+    CHECK(cw_res_texture(tex)->channel == 0 && cw_res_texture(tex)->offset.x == 0);
+  }
+  cw_res_release(ac);
+  cw_res_release(av);
   cw_res_release(ts);
   cw_res_release(ms);
   CHECK_EQ_INT(cw_res_ref_count(q), 1);

@@ -22,6 +22,7 @@ audio/tune.wav
 levels/test.cwscene
 models/quad_clamp.gltf
 models/quad_data.gltf
+models/quad_views.gltf
 packed/lines.txt
 packed/lines.txt.zst
 packed/cells.json.zst
