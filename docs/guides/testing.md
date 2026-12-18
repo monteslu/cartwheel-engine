@@ -1753,7 +1753,10 @@ original coin layout for an absent seed, zero or one.
 ## Explore gameplay objectives
 
 Run `node tests/agent-workflows.mjs` after building native `platformer3d`,
-`tiles2d` and `arena_game` to exercise a successful search, a forbidden state and budget exhaustion.
+`tiles2d`, `arena_game` and `river_canyon`. The suite checks a successful
+search, a forbidden state and budget exhaustion. It also verifies that
+[swimming while diving](playtesting.md#discover-simultaneous-inputs)
+requires a pair of controls to reach both targets in time.
 For broader coverage, place the four optional game repositories beside
 the engine or set `-DGAMES_ROOT=/path/to/parent`. From the engine root
 with native dependencies installed, use a fresh results directory.

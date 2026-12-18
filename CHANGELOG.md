@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Discover simultaneous inputs](docs/guides/playtesting.md#discover-simultaneous-inputs)
+  with `discover.pairs`. Try key, button and axis combinations after
+  individual controls and keep secondary controller inputs on their pad.
+
 - [Search without naming buttons](docs/guides/playtesting.md#search-without-naming-buttons)
   with `cw explore`. Use `discover` to try distinct inputs from a recorded
   seat and replay the result without the original catalogue.

@@ -104,6 +104,8 @@ requests for frame checkpoints and rewind. Run a batch with
 
 [Discover controls](docs/guides/playtesting.md#search-without-naming-buttons)
 with `./cw actions` and let `./cw explore` find a jump from the recorded bindings.
+[Try pairs](docs/guides/playtesting.md#discover-simultaneous-inputs) to
+dive while swimming downstream in River Canyon.
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
 [Validate generated positions](docs/guides/playtesting.md#validate-generated-positions)
 with `./cw explore tests/explore/placements.json --jobs 4`. Check spawn

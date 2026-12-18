@@ -1049,8 +1049,37 @@ choice for each action in catalogue order, skips actions with no usable
 input and tries each distinct input once per branch. Omit `hold` to keep
 each input active for the full interval. The budget still caps attempts.
 The catalogue describes one seat at the end of the recorded plan. Refresh
-it after a control change. For simultaneous inputs or a wait, supply an
-explicit list.
+it after a control change. An explicit list can include waits or a
+particular combination of inputs.
+
+### Discover simultaneous inputs
+
+Use the River Canyon catalogue from the start of this section. Save
+this as `out/swim.json` and run `./cw explore out/swim.json --out out/swim`.
+
+```json
+{
+  "app": "river_canyon", "start": 2, "depth": 1, "budget": 36,
+  "controls": "canyon-controls/actions.json",
+  "discover": {"frames": 24, "pairs": true},
+  "goal": {"sequence": [{"all": [
+    {"field": "canyon.speed", "atLeast": 7},
+    {"field": "canyon.depth", "atLeast": 1}
+  ]}]}
+}
+```
+
+The swimmer must dive and move faster than the current at the same time.
+The search finds W and Space on frame 2 and reaches both targets on
+frame 21. Set `pairs` to `false` and run again with a fresh output path.
+None of the eight individual inputs meets both conditions.
+
+Pairs follow single inputs in catalogue order. With eight distinct choices,
+allow up to 8 + 28 attempts to try every combination at depth one.
+Keyboard aliases share one choice. Opposite D-pad directions and conflicting
+values on one pad axis are skipped. The pair search accepts up to 64
+distinct inputs. Check the expanded count with `./cw explore out/swim.json
+--validate` before increasing the depth.
 
 ### Select bindings by name
 

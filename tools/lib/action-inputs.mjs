@@ -42,3 +42,46 @@ export function actionInputs(controls) {
   }
   return controls;
 }
+
+// Catalogue choices each describe one key, button or axis on a single device.
+// Keep secondary pad fields nested. Two values on the same axis cannot coexist.
+function pair(a,b) {
+  const result={...a,...b};
+  for (const field of Object.keys(a)) {
+    if (!Object.hasOwn(b,field)) continue;
+    if (field==='keys' || field==='buttons') {
+      const values=[...a[field],...b[field]];
+      if (field==='buttons' && [['up','down'],['left','right']].some(d=>d.every(k=>values.includes(k)))) return;
+      result[field]=values;
+    } else if (field==='axes') {
+      if (Object.keys(a.axes).some(k=>Object.hasOwn(b.axes,k))) return;
+      result.axes={...a.axes,...b.axes};
+    } else if (/^pad[234]$/.test(field)) {
+      result[field]=pair(a[field],b[field]);
+      if (!result[field]) return;
+    } else return;
+  }
+  return result;
+}
+
+export const maxPairInputs=64;
+export function discoveredInputs(catalogue,pairs) {
+  const seen=new Set(),inputs=[];
+  for (const entry of catalogue) {
+    const input=entry?.choices?.[0]?.input;
+    if (!input) continue;
+    const key=JSON.stringify(input.keys?{keys:scancodes(input.keys)}:input);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    inputs.push(input);
+  }
+  if (pairs) {
+    const count=inputs.length;
+    if (count>maxPairInputs) throw Error('Pair discovery supports up to '+maxPairInputs+' distinct inputs');
+    for (let i=0;i<count;i++) for (let j=i+1;j<count;j++) {
+      const combined=pair(inputs[i],inputs[j]);
+      if (combined) inputs.push(combined);
+    }
+  }
+  return inputs;
+}

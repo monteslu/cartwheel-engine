@@ -1,3 +1,4 @@
+import { discoveredInputs } from './action-inputs.mjs';
 import { debugField } from './limits.mjs';
 // Bounded search over input sequences. Use --timeline to reuse single-threaded Linux simulations.
 import { branchWindows } from './progress.mjs';
@@ -46,23 +47,16 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   if (plan.discover!==undefined) {
     const spec=plan.discover;
     check(plan.controls!==undefined && plan.actions===undefined && spec?.frames!==undefined &&
-      Object.keys(spec).every(k=>k==='frames' || k==='hold'),
-      'Use discover with frames, optional hold and a controls file instead of actions');
+      (spec.pairs===undefined || typeof spec.pairs==='boolean') &&
+      Object.keys(spec).every(k=>['frames','hold','pairs'].includes(k)),
+      'Use discover with frames, optional hold, boolean pairs and a controls file instead of actions');
   }
   if (plan.controls!==undefined) {
     const controls=read(resolve(dirname(config),plan.controls));
     check(Array.isArray(controls?.actions),'Expected an action catalogue from cw actions');
     if (plan.discover) {
-      const seen=new Set();
-      plan.actions=[];
-      for (const entry of controls.actions) {
-        const input=entry?.choices?.[0]?.input;
-        if (!input) continue;
-        const key=JSON.stringify(input);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        plan.actions.push({...input,...plan.discover});
-      }
+      const {pairs,...duration}=plan.discover;
+      plan.actions=discoveredInputs(controls.actions,pairs).map(input=>({...input,...duration}));
       check(plan.actions.length,'No playable inputs in the selected seat catalogue');
       delete plan.discover;
     }

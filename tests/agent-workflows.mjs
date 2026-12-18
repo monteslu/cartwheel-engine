@@ -291,6 +291,24 @@ assert.deepEqual(JSON.parse(readFileSync(out+'/discover/replay/plan.json')).inpu
 run(0,'tools/cw.mjs','replay',out+'/discover/replay');
 if (process.platform==='linux')
   assert.deepEqual(search('discover-fast',discoverPlan,0,'--timeline').attempts,found.attempts);
+// Swimming with the current alone misses the speed target. Diving and
+// swimming at once can match both fields within a single action window.
+run(0,'tools/cw.mjs','actions','tests/playtests/canyon.json','--out',out+'/river-controls');
+const swim={app:'river_canyon',controls:'river-controls/actions.json',actions:undefined,rewards:undefined,
+  start:2,depth:1,budget:36,discover:{frames:24},goal:{sequence:[{all:[
+    {field:'canyon.speed',atLeast:7},{field:'canyon.depth',atLeast:1}]}]}};
+const singles=search('river-singles',swim,1);
+assert.equal(singles.attempts.length,8);
+assert(!singles.success);
+const both={...swim,discover:{frames:24,pairs:true}};
+const submerged=search('river-pairs',both,0);
+assert.equal(submerged.success.frame,21);
+assert.deepEqual(JSON.parse(readFileSync(out+'/river-pairs/replay/plan.json')).input,
+  [{keys:['w','space'],frame:2}]);
+run(0,'tools/cw.mjs','replay',out+'/river-pairs/replay');
+if (process.platform==='linux')
+  assert.deepEqual(search('river-fast',both,0,'--timeline').attempts,submerged.attempts);
+console.log('ok   discovered simultaneous swim and dive after all single controls missed');
 // Only simultaneous matches count. A missed frame breaks the streak and
 // restoring a checkpoint must not carry a sibling's stage completion.
 const high={field:'x',atLeast:1},low={field:'x',atMost:1},ready={field:'ready',differs:0};

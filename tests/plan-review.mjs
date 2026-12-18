@@ -4,6 +4,7 @@ import {mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {actionInputs,discoveredInputs} from '../tools/lib/action-inputs.mjs';
 import {nativeInput} from '../tools/lib/input-script.mjs';
 
 const cwd=mkdtempSync(join(tmpdir(),'cw-review-')),cli=resolve('tools/cw.mjs');
@@ -102,7 +103,21 @@ try {
   save('actions.json',{actions:[key,key,{choices:[]},{choices:[{input:{buttons:['start']}}]}]});
   save('search.json',discovered);
   assert.equal(review(true).actions,2);
-  for (const bad of [{controls:undefined},{actions:search.actions},{discover:{frames:1,hold:2}},{discover:{frames:1,key:'a'}}]) {
+  save('search.json',{...discovered,discover:{frames:64,pairs:true}});
+  assert.equal(review(true).actions,3);
+  const shared=actionInputs({devices:1,pads:2,actions:[
+    {name:'launch',bindings:['key:enter']},{name:'confirm',bindings:['key:return']},
+    {name:'dash',bindings:['pad:south']},{name:'left',bindings:['axis:lx-']},
+    {name:'right',bindings:['axis:lx+']},{name:'up',bindings:['axis:ly-']}]});
+  const pairs=discoveredInputs(shared.actions,true);
+  assert.equal(pairs.length,5+10-1);
+  assert.deepEqual(pairs[5],{keys:['enter'],pad2:{buttons:['south']}});
+  assert.deepEqual(pairs[9],{pad2:{buttons:['south'],axes:{lx:-1}}});
+  assert.deepEqual(pairs.at(-1),{pad2:{axes:{lx:1,ly:-1}}});
+  assert.equal(discoveredInputs(['up','down'].map(k=>({choices:[{input:{buttons:[k]}}]})),true).length,2);
+  assert.equal(caps.explore.discover.maxPairInputs,64);
+  assert.throws(()=>discoveredInputs(Array.from({length:65},(_,i)=>({choices:[{input:{keys:[i]}}]})),true),/64/);
+  for (const bad of [{discover:{frames:1,pairs:1}},{controls:undefined},{actions:search.actions},{discover:{frames:1,hold:2}},{discover:{frames:1,key:'a'}}]) {
     save('search.json',{...discovered,...bad});
     assert.equal(review(false).code,'INVALID_PLAN');
   }
