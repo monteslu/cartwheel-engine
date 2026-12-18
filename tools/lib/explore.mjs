@@ -43,8 +43,30 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     'Use --jobs 1..32 with an exploration seeds array or --timeline','USAGE');
   // Resolve named actions once and record the concrete input so saved replays
   // remain usable without a copy of the action catalogue.
+  if (plan.discover!==undefined) {
+    const spec=plan.discover;
+    check(plan.controls!==undefined && plan.actions===undefined && spec?.frames!==undefined &&
+      Object.keys(spec).every(k=>k==='frames' || k==='hold'),
+      'Use discover with frames, optional hold and a controls file instead of actions');
+  }
   if (plan.controls!==undefined) {
     const controls=read(resolve(dirname(config),plan.controls));
+    check(Array.isArray(controls?.actions),'Expected an action catalogue from cw actions');
+    if (plan.discover) {
+      const seen=new Set();
+      plan.actions=[];
+      for (const entry of controls.actions) {
+        const input=entry?.choices?.[0]?.input;
+        if (!input) continue;
+        const key=JSON.stringify(input);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        plan.actions.push({...input,...plan.discover});
+      }
+      check(plan.actions.length,'No playable inputs in the selected seat catalogue');
+      delete plan.discover;
+    }
+    check(Array.isArray(plan.actions),'Expected actions or discover');
     plan.actions=plan.actions.map(a=>{
       if (a.action===undefined) return a;
       if (Object.keys(a).some(k=>!['action','frames','hold','binding'].includes(k)))

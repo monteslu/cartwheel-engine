@@ -283,6 +283,14 @@ const named=search('named',{controls:'catalogue/actions.json',actions:[
 ]},0);
 assert.deepEqual(named.attempts,ok.attempts);
 assert.deepEqual(named.success,ok.success);
+const discoverPlan={controls:'catalogue/actions.json',actions:undefined,depth:2,budget:56,discover:{frames:50,hold:4}};
+const found=search('discover',discoverPlan,0);
+assert.equal(found.success.frame,90);
+assert.deepEqual(JSON.parse(readFileSync(out+'/discover/replay/plan.json')).input,
+  [{keys:['return'],frame:40},{keys:['k'],frame:90}]);
+run(0,'tools/cw.mjs','replay',out+'/discover/replay');
+if (process.platform==='linux')
+  assert.deepEqual(search('discover-fast',discoverPlan,0,'--timeline').attempts,found.attempts);
 // Only simultaneous matches count. A missed frame breaks the streak and
 // restoring a checkpoint must not carry a sibling's stage completion.
 const high={field:'x',atLeast:1},low={field:'x',atMost:1},ready={field:'ready',differs:0};

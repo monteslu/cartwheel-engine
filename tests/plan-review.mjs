@@ -96,6 +96,19 @@ try {
   save('search.json',{...search,actions:[{frames:10},{frames:2,hold:3}]});
   assert.equal(review(false,'--attempts','1').code,'INVALID_PLAN');
   assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json','search.json']);
+  assert.equal(caps.explore.discover.requires,'controls');
+  const discovered={...search,actions:undefined,controls:'actions.json',discover:{frames:64}};
+  const key={choices:[{input:{keys:['k']}},{input:{keys:['space']}}]};
+  save('actions.json',{actions:[key,key,{choices:[]},{choices:[{input:{buttons:['start']}}]}]});
+  save('search.json',discovered);
+  assert.equal(review(true).actions,2);
+  for (const bad of [{controls:undefined},{actions:search.actions},{discover:{frames:1,hold:2}},{discover:{frames:1,key:'a'}}]) {
+    save('search.json',{...discovered,...bad});
+    assert.equal(review(false).code,'INVALID_PLAN');
+  }
+  save('search.json',discovered);
+  save('actions.json',{actions:[{choices:[]}]});
+  assert.equal(review(false).code,'INVALID_PLAN');
   console.log('ok   search validation, attempt bounds, stage timing, contradictory fields and no output');
   console.log('ok   offline replay validation, cases, ignored controls and strict warnings');
 } finally {rmSync(cwd,{recursive:true,force:true});}

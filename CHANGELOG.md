@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Search without naming buttons](docs/guides/playtesting.md#search-without-naming-buttons)
+  with `cw explore`. Use `discover` to try distinct inputs from a recorded
+  seat and replay the result without the original catalogue.
+
 ## v0.227.0 (2026-12-18)
 
 - [Render clearcoat normals on UV1](docs/guides/resources.md#inspect-texture-mappings)

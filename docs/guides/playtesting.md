@@ -1024,6 +1024,36 @@ input. In Platformer3D, Space can both start and jump. A binding is a
 candidate input, and a menu may still consume it. Use the event history
 and gameplay fields to verify the result.
 
+### Search without naming buttons
+
+Run `./cw actions tests/playtests/jump.json --out out/jump-controls` after
+building Platformer3D. Save this search as `out/discover.json`.
+
+```json
+{
+  "app": "platformer3d", "start": 40, "depth": 2, "budget": 56,
+  "controls": "jump-controls/actions.json",
+  "discover": {"frames": 50, "hold": 4},
+  "goal": {"field": "player.jumps", "atLeast": 1},
+  "rewards": {"level.ticks": 0.01}
+}
+```
+
+Run `./cw explore out/discover.json --validate` to count the choices.
+Then run `./cw explore out/discover.json --out out/found`. The sample
+finds Return on frame 40 and K on frame 90. Verify the jump with
+`./cw replay out/found/replay`.
+
+Use `discover` in place of `actions`. The search takes the first replay
+choice for each action in catalogue order, skips actions with no usable
+input and tries each distinct input once per branch. Omit `hold` to keep
+each input active for the full interval. The budget still caps attempts.
+The catalogue describes one seat at the end of the recorded plan. Refresh
+it after a control change. For simultaneous inputs or a wait, supply an
+explicit list.
+
+### Select bindings by name
+
 To plan with named actions, save the following as `out/search.json` and
 run `./cw explore out/search.json --out out/search-results --timeline`.
 Omit `--timeline` for fresh processes. The catalogue path is relative to
