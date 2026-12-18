@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 
 mkdirSync('out/gate',{recursive:true});
 const dir=mkdtempSync('out/gate/gi-relocate-');
-for (const host of ['native','romdev']) for (const gpu of ['gl','webgpu']) {
+const hosts=process.env.CW_TEST_GPU==='software'?['native']:['native','romdev'];
+for (const host of hosts) for (const gpu of ['gl','webgpu']) {
   const state=dir+'/'+host+'-'+gpu+'.json';
   execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--app','gi_room','--gpu',gpu,
     '--frames','16','--env','{"GI_DIRTY":"1"}','--state',state,

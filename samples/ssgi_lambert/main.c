@@ -118,6 +118,12 @@ static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   tick++;
+  /* One pixel of foreground between the half-resolution depth taps.
+   * At 1080p and 70 degrees, one pixel at unit depth spans 0.001297. */
+  if (tick == 2 && cw_test_env("SSGI_THIN")) {
+    t3_object *world = cw_node3d_object(node("Room/World"));
+    t3_object_add(world, box(0.001f, 1, 0.001f, 0.001945f, 2, 2.9f, baked(0x5050ff), NULL));
+  }
 }
 
 static void render(void *u, double alpha) {

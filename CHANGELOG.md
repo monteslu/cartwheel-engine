@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Screen-space bounce lighting](docs/guides/rendering-3d.md#preserve-thin-foreground-details)
+  now leaves thin foreground details alone when all nearby depth samples
+  belong to the background. This also prevents background ambient
+  occlusion from darkening them.
+
+- [Camera-following probe grids](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light)
+  extend the last edge lighting across newly exposed strips until their
+  probes refresh. Zero-bounce grids no longer add an extra bounce when
+  capturing those strips.
+
 ## v0.197.0 (2026-12-17)
 
 - [Camera-following bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light)

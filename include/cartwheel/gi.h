@@ -137,7 +137,8 @@
  * follow_camera adds the first view's camera position snapped to probe
  * spacings to the authored world center. Keep the node stationary. After
  * the initial bake a camera step reuses the overlap on the GPU and queues
- * one refresh for each exposed probe. Each grid snaps independently.
+ * one refresh for each exposed probe. Until captured, exposed probes
+ * use the nearest edge of the previous grid. Each grid snaps independently.
  * No overlap starts a new bake. reused_probes counts the clean probes
  * retained on the last step. The second atlas costs 56 bytes per probe.
  * Camera steps get at least one refresh slot before the shared cap.

@@ -185,7 +185,7 @@ static void fixed_update(void *u, double dt) {
   (void)dt;
   tick++;
   if (rooms) {
-    if (rooms >= 24 && rooms <= 36) {
+    if (rooms >= 24 && rooms <= 41) {
       cw_node grid = node("Room/Global");
       if (tick == 1) {
         if (rooms == 32 || rooms == 33) {
@@ -202,6 +202,12 @@ static void fixed_update(void *u, double dt) {
         cw_node_set(grid, "follow_camera", cw_val_bool(true));
         cw_node_set(grid, "probes_per_frame", cw_val_int(3));
         cw_node3d_set_position(grid, (t3_vec3){ 0, 0, -2.3f });
+        if (rooms >= 37 && rooms <= 39) {
+          /* The east receiver straddles the advancing edge of this grid.
+           * Mode 37 holds the prior lighting, 38 starts at the destination. */
+          cw_node3d_set_position(grid, (t3_vec3){ -1.25f, 0, rooms == 37 ? 0.7f : -2.3f });
+          if (rooms == 37) cw_node_set(grid, "follow_camera", cw_val_bool(false));
+        }
         cw_gi_set_grid_budget(cw_scene_app_tree(), 10);
       }
       t3_vec3 eye = { 0, 0, 3 };
@@ -213,6 +219,11 @@ static void fixed_update(void *u, double dt) {
       if (rooms == 31 && tick >= 2) eye.x = 1;
       if (rooms == 35 && tick >= 8) eye.x = tick == 8 ? 1 : 2;
       if (rooms == 36) eye.x = 2;
+      if (rooms == 37 || rooms == 38 || (rooms == 39 && tick >= 8)) eye.x = 1;
+      if (rooms == 40 || rooms == 41) {
+        /* Move +2, -1, +1 cells while crossing the divider. */
+        eye = rooms == 41 && tick < 8 ? (t3_vec3){ -1, 1, 2 } : (t3_vec3){ 1, 0, 3 };
+      }
       cw_node3d_set_position(node("Room/Camera"), eye);
     }
     if (rooms >= 19 && rooms <= 23) {

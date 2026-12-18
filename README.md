@@ -204,7 +204,8 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Follow the camera with bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light).
 Nested probe grids reuse overlapping illumination on the GPU and refresh
-only the exposed strips as the camera travels.
+only the exposed strips as the camera travels. Those strips keep the
+previous edge lighting until their captures arrive.
 
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights. Attach `LightProbeRegion3D` to a door or glowing prop to update the places it leaves and enters. Prioritize the closest changed probe and [share a capture budget across rooms](docs/guides/rendering-3d.md#share-a-bounce-lighting-budget-across-rooms) with `cw_gi_set_grid_budget`.
 
@@ -282,7 +283,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [stabilized sun cascades](docs/guides/rendering-3d.md#stabilize-cascades-during-camera-motion) with contact hardening, [screen-space contact shadows](docs/guides/rendering-3d.md#screen-space-contact-shadows), lightmaps.
 - Global illumination with reflection probes,
   [room-sized and fallback bounce light grids](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
-  and screen-space reflections and bounce light.
+  and screen-space reflections and [bounce light that preserves thin foreground details](docs/guides/rendering-3d.md#preserve-thin-foreground-details).
 - [Moving weather fronts](docs/guides/rendering-3d.md#moving-weather-fronts) with rain, snow, hail, lightning, humidity-driven fog and ground wetness.
 - [Volumetric clouds and moving shadows](docs/guides/rendering-3d.md#volumetric-clouds), volumetric fog and light shafts, height fog, [date-driven sun and moon](docs/guides/rendering-3d.md#date-driven-sun-and-moon), post effects, GPU
   particles, decals on surfaces and meshes.

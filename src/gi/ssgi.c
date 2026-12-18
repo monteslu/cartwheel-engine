@@ -204,7 +204,11 @@ static const char *DENOISE_GLSL = S(
   });
 
 /* the composite, full resolution: the denoised trace's four texels around the
- * pixel, weighted by depth (no bleeding across silhouettes) */
+ * pixel, weighted by depth. A thin foreground surface can miss all four
+ * half-resolution samples. Keep its original colour in that case. A
+ * positive floor on each weight would restore the rejected background
+ * when the weights are normalized. Instead, fade toward neutral (zero
+ * bounce and full visibility) below one percent total confidence. */
 static const char *COMP_GLSL = S(
   uniform sampler2D u_src;
   uniform sampler2D u_gi;
@@ -232,11 +236,12 @@ static const char *COMP_GLSL = S(
       for (int i = 0; i < 2; i++) {
         ivec2 t = clamp(ivec2(base) + ivec2(i, j), ivec2(0), ivec2(u_size.zw) - 1);
         float dz = (lin_at(t * 2) - z0) / (0.03 * z0 + 1e-3);
-        float w = (i == 0 ? 1.0 - fr.x : fr.x) * (j == 0 ? 1.0 - fr.y : fr.y) * exp(-dz * dz) + 1e-5;
+        float w = (i == 0 ? 1.0 - fr.x : fr.x) * (j == 0 ? 1.0 - fr.y : fr.y) * exp(-dz * dz);
         sum += texelFetch(u_gi, t, 0) * w;
         wsum += w;
       }
-    vec4 g = sum / wsum;
+    sum.a += max(0.01 - wsum, 0.0);
+    vec4 g = sum / max(wsum, 0.01);
     o = vec4(c.rgb * g.a + alb.rgb * g.rgb, c.a);
   });
 
@@ -420,12 +425,13 @@ static const char *COMP_WGSL = S(
       for (var i = 0; i < 2; i++) {
         let t = clamp(vec2i(base) + vec2i(i, j), vec2i(0), vec2i(u.u_size.zw) - 1);
         let dz = (lin_at(t * 2) - z0) / (0.03 * z0 + 1e-3);
-        let w = select(fr.x, 1.0 - fr.x, i == 0) * select(fr.y, 1.0 - fr.y, j == 0) * exp(-dz * dz) + 1e-5;
+        let w = select(fr.x, 1.0 - fr.x, i == 0) * select(fr.y, 1.0 - fr.y, j == 0) * exp(-dz * dz);
         sum += textureLoad(u_gi, t, 0) * w;
         wsum += w;
       }
     }
-    let g = sum / wsum;
+    sum.a += max(0.01 - wsum, 0.0);
+    let g = sum / max(wsum, 0.01);
     return vec4f(c.rgb * g.a + alb.rgb * g.rgb, c.a);
   });
 #endif

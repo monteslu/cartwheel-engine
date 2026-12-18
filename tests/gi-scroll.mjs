@@ -30,6 +30,29 @@ for (const gpu of ['gl','webgpu']) {
     console.log(gpu,'peak',peak,'mean',sum/reference.length);
     assert(peak<=3 && sum/reference.length<0.02);
   }
+  // Keep the view fixed and compare the advancing edge on each frame
+  // with both settled endpoints. Select green pixels that really change.
+  const prior=run(37,14,60,0), destination=run(38,14,60,0);
+  for(let frame=8;frame<=11;frame++) {
+    const image=run(39,frame,60+3*(frame-7),48,frame<11?1:0);
+    let pixels=0,dips=0,worst=0;
+    for(let i=1;i<image.length;i+=4) {
+      const floor=Math.min(prior[i],destination[i]);
+      if (floor<100 || prior[i]===destination[i]) continue;
+      pixels++;
+      const drop=floor-image[i];
+      if (drop>10) dips++;
+      worst=Math.max(worst,drop);
+    }
+    console.log(gpu,'edge',frame,{pixels,dips,worst});
+    assert(pixels>image.length/400,'Expected visible changes at the edge');
+    assert.equal(dips,0);
+    assert(worst<=4);
+    if(frame===11) compare(destination,image);
+  }
+  // The diagonal step retains 3 x 2 x 3 probes. A fresh bake must
+  // agree after all 42 newly exposed probes have been refreshed.
+  compare(run(40,22,60,0),run(41,22,102,18));
   // 5 x 3 x 4. A one-cell X step preserves 4 x 3 x 4 probes.
   const east=run(24,14,60,0);
   const dark=run(34,14,60,0);

@@ -1274,8 +1274,15 @@ would also move their authored position and restart the bake.
 
 The first bake finishes at a fixed location. Subsequent steps copy the
 overlap between two GPU atlases. The second atlas costs 56 bytes per probe
-and is allocated on the first overlapping step. Exposed cells start dark
-and receive one capture each, including in BAKED mode. Quality scales
+and is allocated on the first overlapping step. Each exposed cell starts
+with the nearest edge lighting from the previous grid. This keeps a
+surface lit during a multi-frame refresh. The estimate can carry the
+wrong color across a lighting boundary until the capture arrives. Use
+fixed room grids where a wall must separate two lighting environments.
+
+Each exposed cell receives one capture, including in BAKED mode. With
+`bounces = 0`, those captures exclude the grid's own light, just like
+the first sweep of a fresh bake. Quality scales
 `probes_per_frame`, with a minimum of one for camera steps before the
 shared cap. Choose a budget that can keep up with travel. A jump beyond
 the grid starts a full bake with the configured bounce count.
@@ -1285,8 +1292,8 @@ Read `reused_probes` for the clean probes kept on the last step,
 Queued probes in the overlap keep their place in the workload. New
 steps discard probes outside the new box. The grid continues shading
 from the retained probes while `cw_gi_pending` counts the unfinished
-step. Run `node tests/gi-scroll.mjs` to compare settled frames with fresh
-bakes on GL and WebGPU.
+step. Run `node tests/gi-scroll.mjs` to check the advancing edge on each
+refresh frame and compare settled frames with fresh bakes on GL and WebGPU.
 
 ### Share a bounce lighting budget across rooms
 
@@ -1424,6 +1431,19 @@ Screen-space reflections and bounce light are PostProcess settings on top of the
 - **`ssgi`**: r187's SSILVB (a port of SSRT3): per pixel, a few slices of the depth around it are walked and every newly occluded sector of each slice takes the light of the surface occluding it, giving bounce light and ambient occlusion from what is on screen. It is composited as r187's example does, colour x AO + diffuse colour x bounce light, and denoised over 5 x 5 trace texels with depth- and normal-aware weights (r187 relies on TRAA; with the pipeline's TAA on the slices also rotate frame to frame as r187's do).
 
 Both read a G-buffer the "gi" pass draws after the probes: the scene a second time at half resolution with a program of its own (the "gibuf" shading part) that writes the view normal, roughness and metalness instead of the lit colour and does no lighting (and, for SSGI, a third time for the diffuse colour). Only surfaces with the part (every Standard and Physical material of a tree with a probe, a grid, SSR or SSGI) are in it; anything else is not reflected and gets no bounce light. The G-buffer draws holding the shadow maps (it reads none of them): the view's own render draws them, once a frame. Where the scene pass can take more attachments (GLES 3, a core WebGPU device; a split screen drawn in one pass writes each view into its rectangle of them) the G-buffer is no draw of its own: the scene pass writes it beside the colour, as MRT outputs of the gi materials' programs (the "gimrt" part: the octahedral view normal in an RG16F attachment and roughness and metalness in an RG8 one, 6 bytes a sample, as Slop New York's original keeps its normal in half floats and its reflection terms in bytes (on WebGPU; GL keeps one RGBA16F attachment); with SSGI on, "gimrta", which writes the diffuse colour to a fourth attachment; as three.js r187's SSR and SSGI examples set `mrt()` on their scene pass), and the screen-space passes read half-resolution copies (SSR alone, on WebGPU, reads the attachments themselves). As r187's `mrt()` on the whole scene pass has every material write the attachments, every other opaque material of the scene (Basic, Lambert, Phong, Toon, and a Standard one whose extension keeps gi out) carries the "gimrtn" part while the scene pass writes them ("gimrtna" with SSGI): the view normal, roughness 0 and metalness 0 (a surface that takes no reflection; with SSGI its diffuse colour). So an unlit sign over a mirror-like facade is a surface without reflection in the G-buffer whatever the order the two are drawn in (before it, the G-buffer under such a sign held the facade when the facade was drawn first and nothing when the sign was: SSR's picture followed the draw order). Blended draws and a game's plain extension that is not a shading part stay out; `CW_TEST_GI_MRT_NONE=0` leaves the part off (gate `gi-mrt-order`). When SSR and SSGI go off (a style or a setting that turns them off) the "gi" pass runs once more and takes the attachments and the parts off, so the scene pass stops writing a G-buffer nothing reads (gate `gi-mrt-off`). The debug fields `gi.mrt_passes` and `gi.gbuf_draws` count the scene passes that wrote it and the draws of its own; `CW_TEST_GI_MRT=0` draws it on its own everywhere. A game's program table needs the `_gimrt` states of its gi materials with SSR, the `_gimrta` ones with SSGI, and the `_gimrtn` / `_gimrtna` states of its other opaque materials (`tools/programs.mjs` surveys them; a missing one draws without the part, as before).
+
+### Preserve thin foreground details
+
+SSGI compares each full-resolution pixel with four nearby half-resolution
+samples. When the depths disagree, the renderer reduces their weight.
+Below one percent total weight it fades out the added bounce and ambient
+occlusion. A wire or blade too narrow for any sample keeps its original
+shading. It can still receive light from probes.
+
+Run `node tests/ssgi-thin.mjs` to compare a one-pixel foreground strip
+with SSGI on and off at 1080p. The surrounding room must still change.
+The test covers GL and WebGPU on native and romdev. Software CI runs the
+native checks.
 
 ### Hierarchical screen-space reflections
 

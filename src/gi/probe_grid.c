@@ -385,35 +385,60 @@ void cw_gi_set_grid_budget(cw_tree *tree, int probes_per_frame) {
   g->grid_budget = probes_per_frame > 0 ? probes_per_frame : 0;
 }
 
-/* Atlas layout is (z * nx + x, group * ny + y). Clear all seven
- * groups together, then copy the overlap in one batch without readback. */
+static bool copy_grid(t3_renderer *r, probe_grid *p, const t3_copy_rect *rects, int count) {
+  if (!t3_renderer_copy_rects(r, p->atlas, p->scratch, rects, count)) return false;
+  t3_render_target *old = p->atlas;
+  p->atlas = p->scratch;
+  p->scratch = old;
+  return true;
+}
+
+/* Atlas layout is (z * nx + x, group * ny + y). Extend the nearest
+ * retained edge into each exposed strip, matching the shader's clamp at
+ * the old boundary. Copy XZ across all seven groups at once, then Y
+ * across all slices. The two passes also cover diagonal corners without
+ * a product of the exposed widths in the number of copy commands. */
 static bool slide_grid(t3_renderer *r, probe_grid *p, const int d[3]) {
   int nx = p->res_now[0], ny = p->res_now[1], nz = p->res_now[2];
   int total = nx * ny * nz;
   int x0 = CW_MAX(0, -d[0]), x1 = CW_MIN(nx, nx - d[0]);
   int y0 = CW_MAX(0, -d[1]), y1 = CW_MIN(ny, ny - d[1]);
   int z0 = CW_MAX(0, -d[2]), z1 = CW_MIN(nz, nz - d[2]);
-  t3_copy_rect rects[7 * 32];
-  int count = 0;
-  for (int group = 0; group < 7; group++) for (int z = z0; z < z1; z++) {
-    int x = z * nx + x0, y = group * ny + y0;
-    rects[count++] = (t3_copy_rect){ x + d[2] * nx + d[0], y + d[1], x, y, x1 - x0, y1 - y0 };
-  }
   if (!p->scratch) p->scratch = half_rt(p->atlas_w, p->atlas_h, false, T3_LINEAR);
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
   else t3_renderer_reset_bindings(r);
-  p->scratch->scissor_test = false;
-  t3_renderer_set_render_target(r, p->scratch);
-  t3_renderer_set_clear_color(r, 0x000000, 0);
-  t3_renderer_clear(r, true, false, false);
-  t3_renderer_set_render_target(r, NULL);
-  bool ok = t3_renderer_copy_rects(r, p->atlas, p->scratch, rects, count);
+  int horizontal = d[0] || d[2] ? nz * (nx - (x1 - x0) + 1) : 0;
+  int vertical = d[1] ? 7 * (ny - (y1 - y0) + 1) : 0;
+  t3_copy_rect *rects = cw_frame_alloc((size_t)CW_MAX(horizontal, vertical) * sizeof *rects);
+  bool ok = true;
+  if (horizontal) {
+    int count = 0;
+    for (int z = 0; z < nz; z++) {
+      int src = CW_CLAMP(z + d[2], 0, nz - 1) * nx;
+      for (int x = 0; x < nx;) {
+        int width = x == x0 ? x1 - x0 : 1;
+        int sx = src + CW_CLAMP(x + d[0], 0, nx - 1);
+        rects[count++] = (t3_copy_rect){ sx, 0, z * nx + x, 0, width, p->atlas_h };
+        x += width;
+      }
+    }
+    ok = copy_grid(r, p, rects, count);
+  }
+  if (ok && vertical) {
+    int count = 0;
+    for (int group = 0; group < 7; group++) {
+      for (int y = 0; y < ny;) {
+        int height = y == y0 ? y1 - y0 : 1;
+        int sy = group * ny + CW_CLAMP(y + d[1], 0, ny - 1);
+        rects[count++] = (t3_copy_rect){ 0, sy, 0, group * ny + y, p->atlas_w, height };
+        y += height;
+      }
+    }
+    ok = copy_grid(r, p, rects, count);
+  }
   if (!wgpu) t3_renderer_reset_bindings(r);
   if (!ok) return false;
-  t3_render_target *old = p->atlas;
-  p->atlas = p->scratch;
-  p->scratch = old;
 
   /* Move unfinished work too. A second step before the first strip
    * finishes can evict pending probes or leave them in the overlap. */
@@ -712,7 +737,9 @@ void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
   float v[4] = { 0, 0, 0, 0 };
   probe_grid *p = index >= 0 && index < g->grids.count ? cw_node_data_t(g->grids.data[index], grid_t) : NULL;
   if (!p || p->hidden || !p->atlas || (!p->baked && p->sweeps == 0) ||
-      (g->capturing_grid && g->capturing_grid != p)) {
+      /* The first sweep of a fresh bake sees no indirect light. Newly
+       * exposed probes with zero extra bounces need the same input. */
+      (g->capturing_grid && (g->capturing_grid != p || (p->scrolling && !p->bounces)))) {
     cw_ext_uniform(c, "giGridMin", v, 4);
     cw_ext_uniform(c, "giGridMax", v, 4);
     cw_ext_uniform(c, "giGridRes", v, 4);
