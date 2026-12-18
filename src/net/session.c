@@ -74,6 +74,7 @@ typedef struct peer {
   bool connected, they_know_us;
   int link;
   double last_recv, last_sent;
+  double bulk_credit, bulk_time;
   uint16_t send_seq;
   bool any_recv, ack_owed;
   uint16_t recv_max;
@@ -398,6 +399,25 @@ static void send_link_hello(cw_net_session *s, int link) {
   s->links[link].last_hello = s->now;
 }
 
+static void refill_bulk(peer *p, double now) {
+  if (!p->st.bulk_rate || now <= p->bulk_time) return;
+  double credit = p->bulk_credit + (now - p->bulk_time) * p->st.bulk_rate;
+  p->bulk_credit = CW_MIN(credit, p->st.bulk_burst);
+  p->bulk_time = now;
+}
+
+bool cw_net_set_bulk_rate(cw_net_session *s, int player, uint32_t bytes_per_second, uint32_t burst_bytes) {
+  if (!s || !cw_net_peer_connected(s, player)) return false;
+  if (bytes_per_second ? burst_bytes < CW_NET_MAX_PACKET : burst_bytes != 0) return false;
+  peer *p = &s->peers[player];
+  refill_bulk(p, s->now);
+  if (!p->st.bulk_rate || p->bulk_credit > burst_bytes) p->bulk_credit = burst_bytes;
+  p->bulk_time = s->now;
+  p->st.bulk_rate = bytes_per_second;
+  p->st.bulk_burst = burst_bytes;
+  return true;
+}
+
 static bool flush_peer(cw_net_session *s, int slot, bool force) {
   peer *p = &s->peers[slot];
   double rto = CW_MAX(0.05, p->rtt * 1.25 + 0.02);
@@ -415,6 +435,10 @@ static bool flush_peer(cw_net_session *s, int slot, bool force) {
       if (!m->sent || s->now - m->last_sent >= rto) due[k] = true;
     }
   }
+  /* Reserve space for a whole packet before changing sequence or retry
+   * state. If bulk has to wait, keep the ordinary ACK timer running. */
+  refill_bulk(p, s->now);
+  if (p->st.bulk_rate && p->bulk_credit < CW_NET_MAX_PACKET) due[BULK] = false;
   due[GAME] |= force || p->unrel.count || !p->they_know_us;
   if (!due[GAME] && !due[BULK]) {
     if (s->now - p->last_sent < (p->ack_owed ? ACK_DELAY : KEEPALIVE)) return false;
@@ -472,7 +496,14 @@ static bool flush_peer(cw_net_session *s, int slot, bool force) {
     p->last_sent = s->now;
     p->ack_owed = false;
     due[stream] = more;
-    if (stream == BULK && ++bulk_packets == BULK_PACKETS) due[BULK] = false;
+    if (stream == BULK) {
+      p->st.bulk_bytes_sent += (uint64_t)w.len;
+      if (p->st.bulk_rate) {
+        p->bulk_credit -= w.len;
+        if (p->bulk_credit < CW_NET_MAX_PACKET) due[BULK] = false;
+      }
+      if (++bulk_packets == BULK_PACKETS) due[BULK] = false;
+    }
   }
   return true;
 }

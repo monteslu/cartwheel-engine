@@ -208,7 +208,7 @@ bool cw_net_relay_resume(cw_net_transport *relay, const cw_net_match_ticket *tic
 
 /* Deterministic network simulator around `base` (owned): every outgoing
  * datagram is dropped with probability `loss`, duplicated with `dup`, and
- * otherwise handed to `base` after latency + uniform(0, jitter) seconds (so
+ * otherwise handed to `base` after upload time + latency + uniform(0, jitter) seconds (so
  * jitter reorders). The random stream is seeded, and time is whatever the
  * owner passes to poll, so the same calls give the same network. */
 typedef struct cw_net_sim_desc {
@@ -217,12 +217,18 @@ typedef struct cw_net_sim_desc {
   float loss;     /* 0..1 */
   float dup;      /* 0..1 */
   uint64_t seed;
+  uint32_t bytes_per_second; /* shared outgoing datagram rate, zero for unlimited */
+  uint32_t queue_bytes;      /* includes the packet being sent, zero for unlimited */
 } cw_net_sim_desc;
 /* Copies desc; NULL when base is NULL. */
 cw_net_transport *cw_net_sim_new(cw_net_transport *base, const cw_net_sim_desc *desc);
-typedef struct cw_net_sim_stats { uint32_t sent, dropped, duplicated, delivered; } cw_net_sim_stats;
+typedef struct cw_net_sim_stats {
+  uint32_t sent, dropped, duplicated, delivered;
+  uint32_t congested; /* subset of dropped rejected by the upload queue */
+  uint64_t queued_bytes, peak_queued_bytes; /* excludes packets in propagation */
+} cw_net_sim_stats;
 cw_net_sim_stats cw_net_sim_get_stats(cw_net_transport *sim); /* zeros when sim is not a simulator */
-void cw_net_sim_set(cw_net_transport *sim, const cw_net_sim_desc *desc); /* change conditions mid-run (keeps the rng) */
+void cw_net_sim_set(cw_net_transport *sim, const cw_net_sim_desc *desc); /* keeps RNG and existing packet deadlines */
 
 /* ── sessions ────────────────────────────────────────────────────────────
  * Players are slots. Every peer announces its slot and the game's protocol
@@ -271,6 +277,9 @@ typedef struct cw_net_peer_stats {
   uint32_t bulk_assembling_bytes; /* contiguous bytes received on the background channel */
   uint32_t bulk_delivered;       /* completed background callbacks */
   bool supports_transfers;       /* peer advertised large and bulk message support at handshake */
+  uint32_t bulk_rate;            /* configured per-peer bytes per second, zero for unlimited */
+  uint32_t bulk_burst;           /* maximum saved credit in bytes */
+  uint64_t bulk_bytes_sent;      /* full background packets including headers and retransmits */
 } cw_net_peer_stats;
 cw_net_peer_stats cw_net_get_peer_stats(cw_net_session *s, int player); /* zeros for an out-of-range player */
 
@@ -298,6 +307,11 @@ void cw_net_on_large(cw_net_session *s, uint8_t type, cw_net_msg_fn fn, void *us
  * channel. Same copy, broadcast and failure rules as cw_net_send_large.
  * Ordered only relative to other bulk sends. Version the game protocol. */
 bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *data, int len);
+/* Limit background packets for one connected peer. Credit starts full and
+ * refills on the poll clock. Reserve at least CW_NET_MAX_PACKET burst bytes.
+ * Set both values to zero to disable. Gameplay and ACKs remain unpaced.
+ * Returns false for an invalid pair or disconnected peer. */
+bool cw_net_set_bulk_rate(cw_net_session *s, int player, uint32_t bytes_per_second, uint32_t burst_bytes);
 /* Receive complete background messages of this game type. Bytes live
  * only during the call. Replacing or removing the handler (NULL) drops
  * partial background data for the type. */

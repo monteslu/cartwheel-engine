@@ -27,7 +27,7 @@ A transport is a table of five functions (`open`, `send`, `poll`, `close`, `dest
 - **wasmcart peer connection** ([cw_net_wcpeer_new](api:cw_net_wcpeer_new)): carts only, on the host's `wc_peer_*` imports. The host interprets the address (`ws://...` on the reference hosts). The app must set `.net = true` in its `cw_app_desc`, and the cart's manifest must grant the domain: in a CMake build that is `cw_add_app(name ... NET localhost)`. Without the grant `open` is refused and the log says why. One per cart, because the peer exports are global.
 - **Loopback** ([cw_net_loopback_new](api:cw_net_loopback_new)): an in-process hub that joins endpoints by name (`"loop:a"`). Delivery is immediate and in order. Use it for tests, local split screen, and to run both peers of a match in one process.
 - **Room relay** ([cw_net_relay_new](api:cw_net_relay_new)): a client for `tools/cwrelay.mjs`, layered on any base transport. Every URL path on the relay is a room; the relay assigns each member the lowest free slot and announces the others, each of which appears as a link whose id is its slot. It forwards datagrams as-is and never parses game traffic.
-- **Network simulator** ([cw_net_sim_new](api:cw_net_sim_new)): wraps any transport and drops, duplicates, delays and jitters outgoing datagrams from a seeded random stream. Jitter reorders. Because time is whatever you pass to `poll`, the same calls give the same network on every host. [cw_net_sim_set](api:cw_net_sim_set) changes the conditions mid-run.
+- **Network simulator** ([cw_net_sim_new](api:cw_net_sim_new)): wraps any transport and drops, duplicates, delays and jitters outgoing datagrams from a seeded random stream. Jitter reorders. Because time is whatever you pass to `poll`, the same calls give the same network on every host. [cw_net_sim_set](api:cw_net_sim_set) changes the conditions mid-run. [Simulate a constrained uplink](#pace-snapshots-on-a-slow-uplink) to test congestion.
 
 The relay is a dependency-free Node script:
 
@@ -179,6 +179,63 @@ Each peer gets an independent 4,096-slot background queue and a 256-fragment rec
 In the `unit-net` test with 18% simulated loss, a 1 MiB transfer and 120 one-byte gameplay messages, the first gameplay message arrived on tick 4 with background delivery and tick 303 with ordered delivery. The snapshot finished on ticks 353 and 303 respectively. These are virtual ticks for fixed seeds at 60 Hz. Run `node tests/websocket.mjs` with the native `unit_net` executable built to check delivery order on a local eight-client relay.
 
 Sessions do not forward traffic between peers. With UDP, every peer connects to every other peer it plays with; through a relay, every member of a room already has a link to every other member.
+
+### Pace snapshots on a slow uplink
+
+For a bandwidth-limited sender, set a rate for each connected peer before
+calling [cw_net_send_bulk](api:cw_net_send_bulk). This example reserves
+8,000 bytes per second for other traffic on a 128,000 B/s upload with one
+receiver. Divide the available rate among receivers sharing the same link.
+
+```c
+bool queued = cw_net_set_bulk_rate(session, player, 120000, 3600) &&
+              cw_net_send_bulk(session, player, 67, encoded, size);
+```
+
+[cw_net_set_bulk_rate](api:cw_net_set_bulk_rate) starts with a full burst
+allowance. Credit refills with virtual time in `cw_net_poll`. A background
+packet needs at least `CW_NET_MAX_PACKET` bytes of credit to start and
+spends its actual length, including headers and retries. Repeated flushes
+at the same time share the allowance. Leave room in the burst for several
+packets if the game polls infrequently. Gameplay, acknowledgments and
+keepalives continue when credit runs out. Check `bulk_rate`, `bulk_burst`
+and cumulative `bulk_bytes_sent` in [cw_net_get_peer_stats](api:cw_net_get_peer_stats).
+Set both limits to zero to disable pacing. Reapply the policy on reconnect.
+
+To reproduce congestion, wrap a transport in [cw_net_sim_new](api:cw_net_sim_new).
+
+```c
+cw_net_sim_desc link = {
+  .seed = 27, .latency = 0.05, .jitter = 0.03,
+  .bytes_per_second = 128000, .queue_bytes = 6000
+};
+cw_net_transport *upload = cw_net_sim_new(base, &link);
+```
+
+All destinations on this simulator share a FIFO transmitter. The byte
+count includes the whole datagram currently transmitting and excludes
+packets already in propagation. A packet that cannot fit is dropped.
+Each duplicate competes for space. Random loss still consumes upload
+time. [cw_net_sim_get_stats](api:cw_net_sim_get_stats) reports
+`queued_bytes`, `peak_queued_bytes` and `congested` (part of `dropped`).
+Both limits default to zero for unlimited service. Changing the rate
+preserves deadlines for previously accepted packets.
+
+The `unit-net` test transfers 1 MiB alongside 120 reliable gameplay
+messages. It uses the upload above and a return path with 18% random
+loss. These are deterministic virtual ticks at 60 Hz.
+
+| Delivery | First gameplay tick | Snapshot tick | Queue drops | Retransmissions |
+|---|---:|---:|---:|---:|
+| Ordered | 739 | 739 | 4,020 | 4,226 |
+| Background | 4 | 522 | 1,031 | 1,050 |
+| Background paced at 120,000 B/s | 4 | 548 | 0 | 16 |
+
+For rollback, run `node tests/net.mjs --only pair` with the native
+`net_arena` built. The constrained run sets `CW_NET_BYTES_PER_SECOND=4000`
+and `CW_NET_QUEUE_BYTES=96` per peer. Check `net.match` and `net.done`
+alongside `net.sim.congested`. The arena sums queued bytes and drops across
+peers and reports the largest individual queue as `net.sim.peak_queued_bytes`.
 
 ### Resume a partial transfer
 

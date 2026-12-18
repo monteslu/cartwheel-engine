@@ -40,6 +40,63 @@ static void on_unrel(cw_net_session *s, int from, const uint8_t *d, int len, voi
   rx.unrel++;
 }
 
+/* Use binary fractions to test the exact transmission and arrival boundaries
+ * on every host. Two links compete for one transmitter. */
+static void test_uplink(void) {
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_sim_desc d = { .latency = .5, .seed = 31, .bytes_per_second = 64, .queue_bytes = 24 };
+  cw_net_transport *a = cw_net_sim_new(cw_net_loopback_endpoint(hub, "a"), &d);
+  cw_net_transport *b = cw_net_loopback_endpoint(hub, "b");
+  cw_net_transport *c = cw_net_loopback_endpoint(hub, "c");
+  int left = a->open(a, "b"), right = a->open(a, "c");
+  cw_net_event e;
+  CHECK(a->poll(a, 0, &e) && a->poll(a, 0, &e));
+  CHECK(b->poll(b, 0, &e) && c->poll(c, 0, &e));
+  uint8_t bytes[32] = { 1 };
+  CHECK(a->send(a, left, bytes, 16));
+  bytes[0] = 2;
+  CHECK(a->send(a, right, bytes, 8));
+  CHECK(a->send(a, right, bytes, 1));
+  cw_net_sim_stats s = cw_net_sim_get_stats(a);
+  CHECK(s.sent == 3 && s.congested == 1 && s.dropped == 1 && s.queued_bytes == 24);
+  CHECK(!a->poll(a, .125, &e) && cw_net_sim_get_stats(a).queued_bytes == 24);
+  CHECK(!a->poll(a, .25, &e) && cw_net_sim_get_stats(a).queued_bytes == 8);
+  d.bytes_per_second = 128;
+  d.latency = 0;
+  d.dup = 1;
+  cw_net_sim_set(a, &d);
+  bytes[0] = 3;
+  CHECK(a->send(a, left, bytes, 16)); /* duplicate overflows */
+  CHECK(!a->poll(a, .375, &e) && !b->poll(b, .375, &e));
+  CHECK(!a->poll(a, .5, &e) && b->poll(b, .5, &e) && e.len == 16 && e.data[0] == 3);
+  CHECK(!c->poll(c, .5, &e));
+  s = cw_net_sim_get_stats(a);
+  CHECK(s.duplicated == 1 && s.congested == 2 && s.peak_queued_bytes == 24 && !s.queued_bytes);
+  d.loss = 1;
+  cw_net_sim_set(a, &d);
+  CHECK(a->send(a, left, bytes, 16));
+  CHECK(cw_net_sim_get_stats(a).queued_bytes == 16); /* loss still uses upload time */
+  d = (cw_net_sim_desc){ 0 };
+  cw_net_sim_set(a, &d);
+  bytes[0] = 4;
+  CHECK(a->send(a, right, bytes, 1));
+  CHECK(!a->poll(a, .5625, &e) && !c->poll(c, .5625, &e));
+  CHECK(!a->poll(a, .625, &e) && c->poll(c, .625, &e) && e.data[0] == 4);
+  CHECK(!a->poll(a, .75, &e) && b->poll(b, .75, &e) && e.data[0] == 1);
+  CHECK(!a->poll(a, .875, &e) && c->poll(c, .875, &e) && e.data[0] == 2);
+  s = cw_net_sim_get_stats(a);
+  CHECK(s.delivered == 4 && s.dropped == 3 && s.congested == 2 && !s.queued_bytes);
+  /* A large simultaneous burst must leave in send order. */
+  for (int i = 0; i < 4096; i++) CHECK(a->send(a, left, &i, sizeof i));
+  CHECK(!a->poll(a, 1, &e));
+  for (int i = 0; i < 4096; i++) CHECK(b->poll(b, 1, &e) && e.len == sizeof i && !memcmp(e.data, &i, sizeof i));
+  CHECK(!b->poll(b, 1, &e));
+  cw_net_transport_destroy(a);
+  cw_net_transport_destroy(b);
+  cw_net_transport_destroy(c);
+  cw_net_loopback_free(hub);
+}
+
 static void test_channels(void) {
   cw_net_loopback *hub = cw_net_loopback_new();
   cw_net_session *a = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "a", 1, 0.3f), 0, 0xC0DE, 0 });
@@ -109,6 +166,37 @@ static void count_bulk(cw_net_session *s, int from, const uint8_t *data, int len
   (*(int *)user)++;
   cw_net_on_bulk(s, 66, NULL, NULL);
 }
+/* An idle transfer must not suppress ACKs or keepalives. A second receiver
+ * on the same session can finish while the first waits for credit. */
+static void test_bulk_rate(void) {
+  cw_net_loopback *hub = cw_net_loopback_new();
+  cw_net_session *p[3];
+  const char *names[] = { "a", "b", "c" };
+  int seen[3] = { 0 };
+  for (int i = 0; i < 3; i++) {
+    p[i] = cw_net_session_new(&(cw_net_session_desc){ cw_net_loopback_endpoint(hub, names[i]), i, 504, 0 });
+    if (i) CHECK(cw_net_connect(p[i], "loop:a"));
+    cw_net_on_bulk(p[i], 66, count_bulk, &seen[i]);
+  }
+  for (int t = 0; t < 60; t++) for (int i = 0; i < 3; i++) cw_net_poll(p[i], t * DT);
+  uint8_t data[20000] = { 81 };
+  data[sizeof data-1] = 7;
+  CHECK(cw_net_set_bulk_rate(p[0], 1, 1, CW_NET_MAX_PACKET));
+  CHECK(cw_net_send_bulk(p[0], CW_NET_ALL, 66, data, sizeof data));
+  CHECK(cw_net_send_bulk(p[1], 0, 66, data, sizeof data));
+  for (int t = 60; t < 480; t++) for (int i = 0; i < 3; i++) cw_net_poll(p[i], t * DT);
+  CHECK(cw_net_peer_connected(p[1], 0) && cw_net_peer_connected(p[0], 1));
+  CHECK(seen[0] == 1 && !seen[1] && seen[2] == 1);
+  CHECK(!cw_net_get_peer_stats(p[1], 0).pending_bulk);
+  CHECK(cw_net_get_peer_stats(p[0], 1).pending_bulk > 0);
+  CHECK(cw_net_get_peer_stats(p[0], 1).bulk_bytes_sent <= CW_NET_MAX_PACKET);
+  CHECK(cw_net_set_bulk_rate(p[0], 1, 0, 0));
+  for (int t = 480; t < 540; t++) for (int i = 0; i < 3; i++) cw_net_poll(p[i], t * DT);
+  CHECK(seen[1] == 1 && !cw_net_get_peer_stats(p[0], 1).pending_bulk);
+  for (int i = 0; i < 3; i++) cw_net_session_free(p[i]);
+  cw_net_loopback_free(hub);
+}
+
 static void test_large_limits(void) {
   cw_net_loopback *hub = cw_net_loopback_new();
   cw_net_session *ends[3];
@@ -339,16 +427,28 @@ static void test_transfer_resume(void) {
   }
 }
 
-static void test_bulk(void) {
+static void run_transfer(bool capped) {
   int arrival[2];
-  for (int bulk = 0; bulk < 2; bulk++) {
+  uint32_t retries = 0;
+  for (int mode = 0; mode < (capped ? 3 : 2); mode++) {
+    int bulk = mode != 0;
+    bool paced = mode == 2;
     cw_net_loopback *hub = cw_net_loopback_new();
-    cw_net_session *a = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "a", 27, 0.18f), 0, 503, 0 });
+    cw_net_transport *up = lossy(hub, "a", 27, 0.18f);
+    if (capped) cw_net_sim_set(up, &(cw_net_sim_desc){
+      .latency = .05, .jitter = .03, .bytes_per_second = 128000, .queue_bytes = 6000 });
+    cw_net_session *a = cw_net_session_new(&(cw_net_session_desc){ up, 0, 503, 0 });
     cw_net_session *b = cw_net_session_new(&(cw_net_session_desc){ lossy(hub, "b", 29, 0.18f), 1, 503, 0 });
     CHECK(cw_net_connect(b, "loop:a"));
     for (int i = 0; i < 120; i++) {
       cw_net_poll(a, i * DT);
       cw_net_poll(b, i * DT);
+    }
+    if (paced) {
+      CHECK(!cw_net_set_bulk_rate(a, 0, 120000, 3600));
+      CHECK(!cw_net_set_bulk_rate(a, 1, 120000, 1199));
+      CHECK(!cw_net_set_bulk_rate(a, 1, 0, 3600));
+      CHECK(cw_net_set_bulk_rate(a, 1, 120000, 3600));
     }
     transfer_probe probe = { 0 };
     cw_net_on_message(b, 66, on_priority, &probe);
@@ -371,6 +471,11 @@ static void test_bulk(void) {
       cw_net_poll(b, (i + 120) * DT);
       cw_net_peer_stats sent = cw_net_get_peer_stats(a, 1);
       cw_net_peer_stats got = cw_net_get_peer_stats(b, 0);
+      if (paced) {
+        CHECK(cw_net_set_bulk_rate(a, 1, 120000, 3600)); /* setting again cannot grant extra credit */
+        cw_net_flush(a);
+        CHECK(cw_net_get_peer_stats(a, 1).bulk_bytes_sent <= 3600u + (uint64_t)(i+1)*120000/60);
+      }
       if (probe.markers && got.bulk_assembling_bytes && sent.pending_bulk) overlap = true;
       if (i >= 120 && !sent.pending_bulk && !sent.pending_reliable) break;
     }
@@ -378,6 +483,21 @@ static void test_bulk(void) {
     cw_net_peer_stats got = cw_net_get_peer_stats(b, 0);
     cw_info("net bulk=%d: gameplay tick %d, snapshot tick %d, %d markers, %u resends", bulk,
             probe.first, probe.last, probe.markers, sent.resends);
+    if (capped) {
+      cw_net_sim_stats st = cw_net_sim_get_stats(up);
+      cw_info("uplink: %u congested drops, %u peak bytes", st.congested, (uint32_t)st.peak_queued_bytes);
+      CHECK(st.dropped == st.congested && st.peak_queued_bytes <= 6000);
+      if (paced) {
+        CHECK(st.congested == 0 && sent.resends < retries && probe.first < 15);
+        CHECK(sent.bulk_rate == 120000 && sent.bulk_burst == 3600 && sent.bulk_bytes_sent >= CW_NET_MAX_LARGE_MESSAGE);
+        CHECK(cw_net_set_bulk_rate(a, 1, 0, 0));
+        CHECK(!cw_net_get_peer_stats(a, 1).bulk_rate);
+      } else {
+        CHECK(st.congested > 0);
+        retries = sent.resends;
+      }
+      CHECK(probe.last >= CW_NET_MAX_LARGE_MESSAGE * 60 / 128000);
+    }
     CHECK_EQ_INT(probe.markers, 120);
     CHECK_EQ_INT(probe.blocks, 2);
     CHECK_EQ_INT(got.bulk_delivered, bulk ? 2 : 0);
@@ -396,6 +516,11 @@ static void test_bulk(void) {
     cw_net_loopback_free(hub);
   }
   CHECK(arrival[1] < arrival[0]);
+}
+
+static void test_bulk(void) {
+  run_transfer(false);
+  run_transfer(true);
 }
 
 typedef struct large_rx {
@@ -1993,7 +2118,7 @@ end:
 #else
 #define WS_TEST { "websocket", test_websocket },
 #endif
-CW_TEST_SUITE("net", WS_TEST { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "bulk", test_bulk }, { "transfer_resume", test_transfer_resume }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
+CW_TEST_SUITE("net", WS_TEST { "uplink", test_uplink }, { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "bulk", test_bulk }, { "bulk_rate", test_bulk_rate }, { "transfer_resume", test_transfer_resume }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
               { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

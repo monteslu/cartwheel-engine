@@ -146,6 +146,12 @@ typedef struct sim_pkt {
   int link, len;
   uint8_t *data;
 } sim_pkt;
+/* One FIFO transmitter shared by all links. Keep its reservations separate
+ * from the arrival heap: propagation delay never occupies the upload queue. */
+typedef struct sim_tx {
+  double finish;
+  int len;
+} sim_tx;
 typedef struct sim_t {
   cw_net_transport t;
   cw_net_transport *base;
@@ -154,44 +160,83 @@ typedef struct sim_t {
   double now;
   uint64_t order;
   CW_ARRAY(sim_pkt) q;
+  CW_ARRAY(sim_tx) tx;
+  int head;
   cw_net_sim_stats stats;
 } sim_t;
 
-static void sim_enqueue(sim_t *s, int link, const void *data, int len) {
-  double delay = s->d.latency + (s->d.jitter > 0 ? s->d.jitter * (double)cw_rng_float(&s->rng) : 0);
-  sim_pkt p = { s->now + delay, s->order++, link, len, cw_alloc((size_t)CW_MAX(len, 1), CW_MEM_CORE) };
-  memcpy(p.data, data, (size_t)len);
+static void sim_drain(sim_t *s) {
+  while (s->head < s->tx.count && s->tx.data[s->head].finish <= s->now)
+    s->stats.queued_bytes -= (uint64_t)s->tx.data[s->head++].len;
+  if (s->head && s->head >= s->tx.count - s->head) {
+    s->tx.count -= s->head;
+    memmove(s->tx.data, s->tx.data + s->head, (size_t)s->tx.count * sizeof(sim_tx));
+    s->head = 0;
+  }
+}
+
+static bool sim_earlier(const sim_pkt *a, const sim_pkt *b) {
+  return a->at < b->at || (a->at == b->at && a->order < b->order);
+}
+
+static void sim_enqueue(sim_t *s, int link, const void *data, int len, bool lost) {
+  double delay = s->d.latency;
+  if (!lost && s->d.jitter > 0) delay += s->d.jitter * (double)cw_rng_float(&s->rng);
+  double finish = s->tx.count ? s->tx.data[s->tx.count-1].finish : s->now;
+  if (s->d.bytes_per_second) finish += (double)len / s->d.bytes_per_second;
+  if (finish > s->now) {
+    uint64_t bytes = s->stats.queued_bytes + (uint64_t)len;
+    if (s->d.queue_bytes && bytes > s->d.queue_bytes) {
+      s->stats.congested++;
+      s->stats.dropped++;
+      return;
+    }
+    sim_tx tx = { finish, len };
+    cw_array_push(&s->tx, tx);
+    s->stats.queued_bytes = bytes;
+    if (bytes > s->stats.peak_queued_bytes) s->stats.peak_queued_bytes = bytes;
+  }
+  if (lost) {
+    s->stats.dropped++;
+    return;
+  }
+  sim_pkt p = { finish + delay, s->order++, link, len, cw_alloc((size_t)CW_MAX(len, 1), CW_MEM_CORE) };
+  if (len) memcpy(p.data, data, (size_t)len);
   cw_array_push(&s->q, p);
+  int i = s->q.count - 1;
+  while (i && sim_earlier(&p, &s->q.data[(i-1)/2])) {
+    s->q.data[i] = s->q.data[(i-1)/2];
+    i = (i-1)/2;
+  }
+  s->q.data[i] = p;
 }
 static int sim_open(cw_net_transport *t, const char *addr) { return ((sim_t *)t)->base->open(((sim_t *)t)->base, addr); }
 static bool sim_send(cw_net_transport *t, int link, const void *data, int len) {
   sim_t *s = (sim_t *)t;
+  if (len < 0 || (len && !data)) return false;
   s->stats.sent++;
-  /* the draws happen for every datagram, so loss does not shift the delays of the rest */
   float lr = cw_rng_float(&s->rng), dr = cw_rng_float(&s->rng);
-  if (lr < s->d.loss) {
-    s->stats.dropped++;
-    return true; /* a lost datagram looks sent */
-  }
-  sim_enqueue(s, link, data, len);
-  if (dr < s->d.dup) {
+  bool lost = lr < s->d.loss;
+  sim_enqueue(s, link, data, len, lost);
+  if (!lost && dr < s->d.dup) {
     s->stats.duplicated++;
-    sim_enqueue(s, link, data, len);
+    sim_enqueue(s, link, data, len, false);
   }
   return true;
 }
 static void sim_release(sim_t *s) {
-  /* hand every due datagram to the base, earliest first */
-  for (;;) {
-    int best = -1;
-    for (int i = 0; i < s->q.count; i++) {
-      sim_pkt *p = &s->q.data[i];
-      if (p->at > s->now) continue;
-      if (best < 0 || p->at < s->q.data[best].at || (p->at == s->q.data[best].at && p->order < s->q.data[best].order)) best = i;
+  sim_drain(s);
+  while (s->q.count && s->q.data[0].at <= s->now) {
+    sim_pkt p = s->q.data[0], tail = s->q.data[--s->q.count];
+    int i = 0;
+    while (i < s->q.count / 2) {
+      int child = 2*i + 1;
+      if (child+1 < s->q.count && sim_earlier(&s->q.data[child+1], &s->q.data[child])) child++;
+      if (!sim_earlier(&s->q.data[child], &tail)) break;
+      s->q.data[i] = s->q.data[child];
+      i = child;
     }
-    if (best < 0) return;
-    sim_pkt p = s->q.data[best];
-    s->q.data[best] = s->q.data[--s->q.count];
+    if (s->q.count) s->q.data[i] = tail;
     s->base->send(s->base, p.link, p.data, p.len);
     s->stats.delivered++;
     cw_free(p.data);
@@ -212,6 +257,7 @@ static void sim_destroy(cw_net_transport *t) {
   sim_t *s = (sim_t *)t;
   for (int i = 0; i < s->q.count; i++) cw_free(s->q.data[i].data);
   cw_array_free(&s->q);
+  cw_array_free(&s->tx);
   cw_net_transport_destroy(s->base);
   cw_free(s);
 }

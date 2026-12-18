@@ -253,7 +253,8 @@ static struct {
   int32_t scores[2], deaths[2], bullets;
   float a_rb_ms, a_rb_ms_max, a_save_ms, b_rb_ms;
   uint32_t trace[16]; /* peer A's confirmed hash at TRACE0 + i * TRACESTEP */
-  int32_t sim_sent, sim_dropped, sim_dup;
+  int32_t sim_sent, sim_dropped, sim_dup, sim_congested;
+  double sim_queued, sim_peak;
 } G;
 
 /* the local player's controls (IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN, IN_FIRE):
@@ -305,10 +306,15 @@ static double env_num(const char *name, double def) {
   const char *v = getenv(name);
   return v && *v ? atof(v) : def;
 }
+static uint32_t env_rate(const char *name) {
+  double n = env_num(name, 0);
+  return n > 0 && n <= UINT32_MAX ? (uint32_t)n : 0;
+}
 /* #region peer */
 static cw_net_sim_desc sim_desc(uint64_t seed) {
   return (cw_net_sim_desc){ .latency = env_num("CW_NET_LATENCY_MS", 80) / 1000.0, .jitter = env_num("CW_NET_JITTER_MS", 40) / 1000.0,
-                            .loss = (float)env_num("CW_NET_LOSS", 0.1), .dup = 0.02f, .seed = seed };
+                            .loss = (float)env_num("CW_NET_LOSS", 0.1), .dup = 0.02f, .seed = seed,
+                            .bytes_per_second = env_rate("CW_NET_BYTES_PER_SECOND"), .queue_bytes = env_rate("CW_NET_QUEUE_BYTES") };
 }
 
 static void make_peer(peer_t *p, const char *label, cw_net_transport *tr, int slot) {
@@ -417,6 +423,9 @@ static void init(void *u) {
   cw_debug_i32("net.a.sync_waits", &G.a_waits);
   cw_debug_i32("net.state_bytes", &G.state_bytes);
   cw_debug_i32("net.state_nodes", &G.state_nodes);
+  cw_debug_i32("net.sim.congested", &G.sim_congested);
+  cw_debug_f64("net.sim.queued_bytes", &G.sim_queued);
+  cw_debug_f64("net.sim.peak_queued_bytes", &G.sim_peak);
   cw_debug_i32("net.sim.sent", &G.sim_sent);
   cw_debug_i32("net.sim.dropped", &G.sim_dropped);
   cw_debug_i32("net.sim.duplicated", &G.sim_dup);
@@ -500,6 +509,9 @@ static void fixed(void *u, double dt) {
     G.bullets = cw_node_child_count(cw_node_get(root, "Arena/Bullets"));
   }
   cw_net_sim_stats ss = cw_net_sim_get_stats(G.sim_a), sb = cw_net_sim_get_stats(G.sim_b);
+  G.sim_congested = (int32_t)(ss.congested + sb.congested);
+  G.sim_queued = (double)(ss.queued_bytes + sb.queued_bytes);
+  G.sim_peak = (double)(ss.peak_queued_bytes > sb.peak_queued_bytes ? ss.peak_queued_bytes : sb.peak_queued_bytes);
   G.sim_sent = (int32_t)(ss.sent + sb.sent);
   G.sim_dropped = (int32_t)(ss.dropped + sb.dropped);
   G.sim_dup = (int32_t)(ss.duplicated + sb.duplicated);

@@ -65,6 +65,10 @@ if (want('pair')) {
   const good = runPair({});
   ok(good['net.match'] === 1 && good['net.a.desyncs'] === 0 && good['net.a.checked'] >= WANT_CHECKED,
     `pair: both peers confirm ${good['net.a.hash']} at tick ${SYNC_TICK}, ${good['net.a.checked']} hashes compared, 0 desyncs`);
+  const slow = runPair({ CW_NET_BYTES_PER_SECOND: '4000', CW_NET_QUEUE_BYTES: '96' }, 1200);
+  ok(slow['net.done'] === 1 && slow['net.match'] === 1 && slow['net.a.desyncs'] === 0 && slow['net.b.desyncs'] === 0 &&
+    slow['net.sim.congested'] > 0 && slow['net.sim.peak_queued_bytes'] <= 96 && slow['net.sim.peak_queued_bytes'] > 0,
+    `pair: 4000 B/s, peak ${slow['net.sim.peak_queued_bytes']} bytes, ${slow['net.sim.congested']} queue drops, hash ${slow['net.a.hash']}`);
   const bad = runPair({ CW_NET_DESYNC: '1' });
   ok(bad['net.match'] === 0 && bad['net.a.desyncs'] > 0 && bad['net.b.desyncs'] > 0,
     `pair control (one peer miscounts at tick 300): caught, ${bad['net.a.desyncs']} desyncs, hashes ${bad['net.a.hash']} vs ${bad['net.b.hash']}`);

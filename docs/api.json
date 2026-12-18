@@ -7666,7 +7666,7 @@
     {
      "name": "cw_net_sim_set",
      "signature": "void cw_net_sim_set(cw_net_transport *sim, const cw_net_sim_desc *desc)",
-     "doc": "change conditions mid-run (keeps the rng)",
+     "doc": "keeps RNG and existing packet deadlines",
      "inline": false
     },
     {
@@ -7757,6 +7757,12 @@
      "name": "cw_net_send_bulk",
      "signature": "bool cw_net_send_bulk(cw_net_session *s, int player, uint8_t type, const void *data, int len)",
      "doc": "Queue 1..CW_NET_MAX_LARGE_MESSAGE bytes on the independent background\nchannel. Same copy, broadcast and failure rules as cw_net_send_large.\nOrdered only relative to other bulk sends. Version the game protocol.",
+     "inline": false
+    },
+    {
+     "name": "cw_net_set_bulk_rate",
+     "signature": "bool cw_net_set_bulk_rate(cw_net_session *s, int player, uint32_t bytes_per_second, uint32_t burst_bytes)",
+     "doc": "Limit background packets for one connected peer. Credit starts full and\nrefills on the poll clock. Reserve at least CW_NET_MAX_PACKET burst bytes.\nSet both values to zero to disable. Gameplay and ACKs remain unpaced.\nReturns false for an invalid pair or disconnected peer.",
      "inline": false
     },
     {
@@ -8060,13 +8066,13 @@
     },
     {
      "name": "cw_net_sim_desc",
-     "doc": "Deterministic network simulator around `base` (owned): every outgoing\ndatagram is dropped with probability `loss`, duplicated with `dup`, and\notherwise handed to `base` after latency + uniform(0, jitter) seconds (so\njitter reorders). The random stream is seeded, and time is whatever the\nowner passes to poll, so the same calls give the same network.",
-     "decl": "typedef struct cw_net_sim_desc {\n  double latency; /* seconds, one way */\n  double jitter;  /* seconds, uniform 0..jitter added per datagram */\n  float loss;     /* 0..1 */\n  float dup;      /* 0..1 */\n  uint64_t seed;\n} cw_net_sim_desc;"
+     "doc": "Deterministic network simulator around `base` (owned): every outgoing\ndatagram is dropped with probability `loss`, duplicated with `dup`, and\notherwise handed to `base` after upload time + latency + uniform(0, jitter) seconds (so\njitter reorders). The random stream is seeded, and time is whatever the\nowner passes to poll, so the same calls give the same network.",
+     "decl": "typedef struct cw_net_sim_desc {\n  double latency; /* seconds, one way */\n  double jitter;  /* seconds, uniform 0..jitter added per datagram */\n  float loss;     /* 0..1 */\n  float dup;      /* 0..1 */\n  uint64_t seed;\n  uint32_t bytes_per_second; /* shared outgoing datagram rate, zero for unlimited */\n  uint32_t queue_bytes;      /* includes the packet being sent, zero for unlimited */\n} cw_net_sim_desc;"
     },
     {
      "name": "cw_net_sim_stats",
      "doc": "",
-     "decl": "typedef struct cw_net_sim_stats { uint32_t sent, dropped, duplicated, delivered; } cw_net_sim_stats;"
+     "decl": "typedef struct cw_net_sim_stats {\n  uint32_t sent, dropped, duplicated, delivered;\n  uint32_t congested; /* subset of dropped rejected by the upload queue */\n  uint64_t queued_bytes, peak_queued_bytes; /* excludes packets in propagation */\n} cw_net_sim_stats;"
     },
     {
      "name": "cw_net_session",
@@ -8086,7 +8092,7 @@
     {
      "name": "cw_net_peer_stats",
      "doc": "",
-     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */\n  uint32_t assembling_bytes;     /* bytes of a large message received in order */\n  uint32_t large_delivered;      /* complete messages handed to a large-message handler */\n  uint32_t pending_bulk;         /* unacknowledged background fragments */\n  uint32_t bulk_assembling_bytes; /* contiguous bytes received on the background channel */\n  uint32_t bulk_delivered;       /* completed background callbacks */\n  bool supports_transfers;       /* peer advertised large and bulk message support at handshake */\n} cw_net_peer_stats;"
+     "decl": "typedef struct cw_net_peer_stats {\n  double rtt;                    /* smoothed round trip, seconds */\n  uint32_t packets_sent, packets_received, packets_lost; /* lost: never acked */\n  uint32_t resends;              /* reliable messages sent again */\n  uint32_t bytes_sent, bytes_received;\n  uint32_t pending_reliable;     /* queued reliable messages, counting each fragment */\n  uint32_t assembling_bytes;     /* bytes of a large message received in order */\n  uint32_t large_delivered;      /* complete messages handed to a large-message handler */\n  uint32_t pending_bulk;         /* unacknowledged background fragments */\n  uint32_t bulk_assembling_bytes; /* contiguous bytes received on the background channel */\n  uint32_t bulk_delivered;       /* completed background callbacks */\n  bool supports_transfers;       /* peer advertised large and bulk message support at handshake */\n  uint32_t bulk_rate;            /* configured per-peer bytes per second, zero for unlimited */\n  uint32_t bulk_burst;           /* maximum saved credit in bytes */\n  uint64_t bulk_bytes_sent;      /* full background packets including headers and retransmits */\n} cw_net_peer_stats;"
     },
     {
      "name": "cw_net_msg_fn",
