@@ -40,6 +40,32 @@ static t3_material *layered(int mode) {
   cw_surface_set_float(m, "cwlayers", "amount", mode ? 1 : 0);
   cw_surface_set_float(m, "cwlayers", "strength", mode >= 2 ? 1 : 0);
   cw_surface_set(m, "cwlayers", "tint", (float[]){ 0.9f, 0.04f, 0.02f, 1 }, 4);
+  if (mode >= 9) {
+    /* Ten repeats across a top-down view. Isolate albedo and detail so
+     * the repeat test catches a missing offset on either sampler. */
+    static uint8_t pixels[16 * 16 * 4];
+    unsigned seed = 71;
+    bool detail_only = mode >= 11;
+    for (int i = 0; i < 16 * 16; i++) {
+      seed = seed * 1664525u + 1013904223u;
+      uint8_t v = (uint8_t)(seed >> 24);
+      pixels[4*i] = detail_only ? 48 + (v >> 1) : v;
+      pixels[4*i+1] = detail_only ? 128 : v;
+      pixels[4*i+2] = pixels[4*i+3] = 255;
+    }
+    t3_texture *tile = t3_data_texture_new(16, 16, pixels);
+    tile->wrap_s = tile->wrap_t = T3_REPEAT;
+    tile->mag_filter = T3_LINEAR;
+    tile->min_filter = T3_LINEAR_MIPMAP_LINEAR;
+    tile->generate_mipmaps = true;
+    if (!detail_only) tile->color_space = T3_SRGB_COLOR_SPACE;
+    cw_surface_set_texture(m, "cwlayers", detail_only ? "detail" : "albedo", tile);
+    cw_surface_set(m, "cwlayers", "tint", (float[]){ 0.68f, 0.35f, 0.14f, 1 }, 4);
+    cw_surface_set(m, "cwlayers", detail_only ? "detailScale" : "scale", (float[]){ 10, 10 }, 2);
+    if (mode == 10 || mode == 12) cw_surface_set_float(m, "cwlayers", "variation", 12);
+    t3_release(tile);
+    return m;
+  }
   if (mode >= 4) {
     /* A red square recessed behind a raised lip on its +X side. At +X
      * only the nearer wall should be seen. From -X the square is visible. */
@@ -146,6 +172,10 @@ static void build(void) {
     if (cw_test_env("SI_NEUTRAL")) d.radius_mm = (t3_color){ 1, 1, 1 };
     cw_skin_shading_apply(m, &d);
   } else if (layer) {
+    if (atoi(layer) >= 9) {
+      cw_node3d_set_position(cam, (t3_vec3){ cx ? (float)atof(cx) : 0, cw_test_env("SI_WIDE") ? 13.856406f : 6.928203f, 0 });
+      cw_node3d_set_rotation(cam, (t3_vec3){ -1.5707963f, 0, 0 });
+    }
     m = layered(atoi(layer));
   } else {
     /* Lambert with vertex colours and a light map of nothing: a baked world's material */
@@ -173,6 +203,10 @@ static void init(void *u) {
 static void fixed(void *u, double dt) {
   (void)u, (void)dt;
   if (!ready && cw_frame_index() >= 2) build();
+  if (ready && cw_test_env("SI_PAN")) {
+    float x = 0.075f * (float)(cw_frame_index() - 2);
+    cw_node3d_set_position(node("World/Camera"), (t3_vec3){ x < 0.6f ? x : 0.6f, 6.928203f, 0 });
+  }
 }
 
 static void render(void *u, double a) {

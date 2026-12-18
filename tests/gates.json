@@ -6880,6 +6880,22 @@
     "note": "the first WebGPU error of a run is kept (cw_gpu_first_error, debug fields cw.gpu.first_error and cw.gpu.first_error_frame, the gpu_errors command): hello with CW_TEST_GPU_FAULT=20 (an invalid buffer, then three invalid textures) natively and on romdev counts 4 errors and names the buffer's; without the fault and on GL nothing is kept. The script runs its WebGPU legs itself on the GL axis. Control: CW_TEST_GPU_FIRST_ERROR_LAST=1 (the latest kept) must fail"
   },
   {
+    "name": "layer-variation", "gpuArg": "--gpu", "script": "tests/layer-variation.mjs",
+    "note": "Measure color and tangent detail repeats at two distances, preserve contrast and follow a moving camera."
+  },
+  {
+    "name": "layer-variation-frame",
+    "app": "surface_inputs",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"SI_LAYER":"10","SI_PAN":"1"},
+    "frames": 12,
+    "fields": ["si.ready","si.skipped","cw.three.missing"],
+    "expect": {"si.ready":1,"si.skipped":0,"cw.three.missing":0},
+    "controlFrames": 12,
+    "controlEnv": {"SI_LAYER":"9"},
+    "note": "Vary a repeating albedo on a layered material while panning over it."
+  },
+  {
     "name": "surface-inputs",
     "script": "tests/surface-inputs.mjs",
     "note": "samples/surface_inputs: test thickness-dependent backlight, masked material coats, detail normals, parallax occlusion from both sides and distance fading. A surface on a Lambert ground with vertex colours and a light map reads a geometry attribute of its own by name (attribute('heat', 'float')) and cameraPosition: blue to red across the ground on GL and WebGPU, natively and on romdev, the same picture on both backends. Controls: the camera on -x (the ground turns green) and the attribute under another name (the draw is skipped) must fail the colour check"

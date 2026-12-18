@@ -263,7 +263,7 @@ void cw__register_builtin_surfaces(void) {
     { "strength", CW_SURFACE_FLOAT }, { "albedo", CW_SURFACE_TEXTURE },
     { "mask", CW_SURFACE_TEXTURE }, { "detail", CW_SURFACE_TEXTURE },
     { "depth", CW_SURFACE_FLOAT }, { "steps", CW_SURFACE_FLOAT, .value = { 12 } },
-    { "fadeDistance", CW_SURFACE_FLOAT, .value = { 30 } }
+    { "fadeDistance", CW_SURFACE_FLOAT, .value = { 30 } }, { "variation", CW_SURFACE_FLOAT }
   };
   register_surface(&(cw_surface_desc){ .name = "cwlayers", .params = params,
     .param_count = sizeof params / sizeof params[0], .node_type = "LayeredSurface3D" }, true);
@@ -701,7 +701,8 @@ static void node_type_make(surface *s, const char *type_name) {
       "Detail normal strength. Zero keeps the base normal.", "Coat color texture (sRGB).",
       "Linear RGBA coverage, roughness, metalness and height.", "Linear tangent normal map (RG, positive Z).",
       "Relief depth in metres. Zero disables the ray march.", "Parallax ray steps from 1 to 32.",
-      "Distance in metres where parallax fades out. Zero keeps it at all distances."
+      "Distance in metres where parallax fades out. Zero keeps it at all distances.",
+      "Offset and blend coat and detail samples to hide repeats. Cells per UV unit, zero disables."
     };
     for (int i = 0; i < k && i < (int)(sizeof descriptions / sizeof descriptions[0]); i++) props[i].doc = descriptions[i];
     snprintf(doc, sizeof doc, "Blends a masked coat and tangent detail normals over the parent meshes' materials.");

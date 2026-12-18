@@ -190,7 +190,7 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Control subsurface scattering](docs/guides/rendering-3d.md#control-subsurface-scattering-by-thickness) with material thickness and RGB scatter distances from C or glTF.
 
-[Blend material layers](docs/guides/rendering-3d.md#blend-material-layers) with `LayeredSurface3D`. Paint a second finish over a mesh and add fine normal detail under the same mask. Its alpha channel supplies [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) for recessed details.
+[Blend material layers](docs/guides/rendering-3d.md#blend-material-layers) with `LayeredSurface3D`. Paint a second finish over a mesh and add fine normal detail under the same mask. Its alpha channel supplies [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) for recessed details. Use [variation](docs/guides/rendering-3d.md#hide-repeats-in-a-material-layer) to break up repeating color and detail normals on large surfaces.
 
 [Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects). A scene edit replaces unfinished probe work while the last complete reflection stays visible.
 

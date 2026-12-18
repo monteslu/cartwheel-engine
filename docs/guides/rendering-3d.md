@@ -2151,6 +2151,36 @@ The engine supplies the shader. Survey the new program states with `node tools/p
 The [surface_inputs sample](repo:samples/surface_inputs/main.c) shows the blue base, masked red coat,
 detail lighting and missing texture control with `SI_LAYER` set to 0, 1, 2 and 3 respectively.
 
+#### Hide repeats in a material layer
+
+Use `LayeredSurface3D.variation` for irregular surfaces such as worn paint,
+stone or fine grain. Start with roughly one blend cell per texture repeat.
+For example, on a mesh whose UVs run from zero to one, try these settings
+on a coat with repeating albedo and tangent detail maps.
+
+```ini
+scale = vec2(10, 10)
+detailScale = vec2(10, 10)
+strength = 1
+variation = 12
+```
+
+A positive value sets the number of cells per mesh UV unit. Each cell
+blends three translations of the color and detail maps. Matching scales
+keep matching features aligned. The offsets follow the mesh as the camera
+moves. The coverage, roughness, metalness and relief in the mask keep
+their original coordinates, so painted edges stay in place.
+
+The default of zero samples each map once. Enable variation where
+the extra two samples per map are worth the cost. Blending can soften
+contrast. Use continuous UVs across a large surface. Identical UV islands
+still share the same pattern. Leave variation off for lettering, masonry
+joints and other details that must line up exactly.
+
+The `layer-variation` gate compares `surface_inputs` modes 9 and 10 for
+color, then 11 and 12 for normal detail. It measures repeats along both
+axes at two distances, checks contrast and follows a camera pan.
+
 #### Recess details with parallax occlusion
 
 For grooves or tile joints on a mesh, store height in the mask alpha. White is flush with the mesh and black sits at the full `depth` below it.

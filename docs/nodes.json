@@ -13161,6 +13161,16 @@
      "min": -1000000000,
      "max": 1000000000,
      "doc": "Distance in metres where parallax fades out. Zero keeps it at all distances."
+    },
+    {
+     "name": "variation",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": -1000000000,
+     "max": 1000000000,
+     "doc": "Offset and blend coat and detail samples to hide repeats. Cells per UV unit, zero disables."
     }
    ]
   },

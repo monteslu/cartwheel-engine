@@ -4,7 +4,7 @@ const map = { texture: true, wrap: 'repeat', filter: 'linear', mipmaps: true };
 export const params = {
   amount: 'float', tint: 'color', rough: 'float', metal: 'float', scale: 'vec2',
   detailScale: 'vec2', strength: 'float', albedo: { ...map, srgb: true }, mask: map, detail: map,
-  depth: 'float', steps: 'float', fadeDistance: 'float',
+  depth: 'float', steps: 'float', fadeDistance: 'float', variation: 'float',
 };
 
 // Project a metre of travel along the eye ray into the triangle’s UV chart.
@@ -49,22 +49,56 @@ function relief(TSL, p, uv, gx, gy) {
   })();
 }
 
+// Blend three translated copies on a triangular lattice. All triangles
+// sharing a vertex use the same offset. The opposite weight vanishes at
+// each edge, so the samples agree there, including across negative UVs.
+function varied(TSL, p, coord, gx, gy, map, scale) {
+  const { If, vec2, vec3, float, uint, int, floor, fract, step, hash, dot, texture } = TSL;
+  return TSL.Fn(() => {
+    const result = TSL.vec4(0).toVar();
+    const read = offset => texture(map, coord.mul(scale).add(offset)).grad(gx.mul(scale), gy.mul(scale));
+    If(p.variation.greaterThan(0), () => {
+      const point = coord.mul(p.variation);
+      const grid = vec2(point.x.sub(point.y.mul(0.577350269)), point.y.mul(1.154700538));
+      const cell = floor(grid), f = fract(grid);
+      const upper = step(1, f.x.add(f.y));
+      const side = float(1).sub(upper.mul(2));
+      const b = f.sub(upper).mul(side);
+      const w = vec3(float(1).sub(b.x).sub(b.y), b);
+      const square = w.mul(w);
+      const smooth = square.mul(square);
+      const weights = smooth.div(dot(smooth, vec3(1))).toVar();
+      const offset = corner => {
+        const key = uint(int(corner.x)).mul(73856093).add(uint(int(corner.y)).mul(19349663));
+        return vec2(hash(key), hash(key.add(uint(83492791)))).toVar();
+      };
+      const a = offset(cell.add(upper));
+      const x = offset(cell.add(vec2(float(1).sub(upper), upper)));
+      const y = offset(cell.add(vec2(upper, float(1).sub(upper))));
+      result.assign(read(a).mul(weights.x).add(read(x).mul(weights.y)).add(read(y).mul(weights.z)));
+    }).Else(() => {
+      result.assign(read(vec2(0)));
+    });
+    return result;
+  })();
+}
+
 export function surface({ TSL, p, base, caster }) {
   if (caster) return {};
   const { texture, uv, vec4, mix, saturate, positionView, dFdx, dFdy, cross, dot, max, inversesqrt, normalize, step, float } = TSL;
   const chart = uv(), gx = dFdx(chart), gy = dFdy(chart);
   const coord = relief(TSL, p, chart, gx, gy);
-  const coat = texture(p.albedo, coord.mul(p.scale)).grad(gx.mul(p.scale), gy.mul(p.scale)).rgb.mul(p.tint.rgb);
+  const coat = varied(TSL, p, coord, gx, gy, p.albedo, p.scale).rgb.mul(p.tint.rgb);
   const packed = texture(p.mask, coord).grad(gx, gy);
   const weight = saturate(p.amount.mul(packed.r));
   // Cotangent frame around the already mapped view normal. Keep mirrored UVs and
   // collapse to zero slope on a degenerate chart, without an inverse determinant.
-  const n = base.normal, q = coord.mul(p.detailScale);
+  const n = base.normal;
   const a = cross(dFdy(positionView), n), b = cross(n, dFdx(positionView));
   const dx = gx.mul(p.detailScale), dy = gy.mul(p.detailScale);
   const t = a.mul(dx.x).add(b.mul(dy.x)), v = a.mul(dx.y).add(b.mul(dy.y));
   const inv = inversesqrt(max(max(dot(t, t), dot(v, v)), 1e-20));
-  const xy = texture(p.detail, q).grad(dx, dy).rg.mul(2).sub(1);
+  const xy = varied(TSL, p, coord, gx, gy, p.detail, p.detailScale).rg.mul(2).sub(1);
   // Recover positive Z from RG. A missing map binds white, outside the unit disk.
   const rr = dot(xy, xy);
   const gain = step(rr, 1.02).mul(inversesqrt(max(float(1).sub(rr), 0.01)));

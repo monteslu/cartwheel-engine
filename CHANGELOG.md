@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.205.0 (2026-12-18)
+
+- [Layered material variation](docs/guides/rendering-3d.md#hide-repeats-in-a-material-layer)
+  breaks up repeating color and normal detail on GL and WebGPU. Set
+  `LayeredSurface3D.variation` to the desired cell density. Painted masks
+  and parallax relief stay in place. Existing scenes default to zero.
+
 ## v0.204.0 (2026-12-18)
 
 - [Reflection probe updates](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects)
