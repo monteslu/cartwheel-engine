@@ -51,6 +51,8 @@ function suggestion(result,error) {
   }
   if(result.command==='netsearch'&&result.best) return {action:'inspect',field:'best'};
   if(result.command==='desync'&&result.difference) return {action:'inspect',field:'difference'};
+  if (result.category==='usage' && result.option)
+    return {action:'run',argv:['capabilities',result.command]};
   if (result.category==='usage'||result.category==='unsupported')
     return {action:'run',argv:['capabilities']};
   if (result.code==='VERIFY_FAILED' && result.audit?.errors?.length)

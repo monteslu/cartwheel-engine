@@ -848,6 +848,36 @@ project, build and executable paths. Configure a native CMake tree with the
 same target first. Single-run `verify` accepts the same override. Native
 `replay` accepts it too and still requires the identical binary.
 
+## Look up one command
+
+Use `cw capabilities COMMAND` when an agent already knows which operation
+to run. For example, check whether a build supports input repair before
+asking it to compare failed cases with a passing control.
+
+```bash
+./cw capabilities test | jq '{subject,positionals,options,defaultPlan,details}'
+./cw capabilities assets | jq '.details.textureLimits'
+./cw capabilities explore | jq '.options.dev'
+```
+
+The response uses the standard envelope with `command` set to
+`capabilities`. The requested command is in `subject`. Read `positionals`
+for the argument names and `options` for accepted long options without the
+leading `--`. A `boolean` takes no value. A `string` takes one argument,
+including for numeric options like `--jobs 3`. The list covers all modes
+of the command. Check `details` for mode restrictions and limits. For
+example, `test --repair-input` needs `--cases FILE`.
+
+Plan commands also include `plan`, `predicates` and `defaultPlan`. SDK
+queries omit unavailable options. Asking for an unavailable command
+returns `USAGE`. Run `cw capabilities` without a subject for the full
+command list and common response schema.
+
+Supply each option once. An empty option value, a repeated option or an
+option belonging to another command fails before any build or recording.
+Use the returned `option` and `next.argv` to look up the command and
+correct the arguments.
+
 ## Failure recovery
 
 Read `protocol.response` from `cw capabilities`. This JSON Schema (draft

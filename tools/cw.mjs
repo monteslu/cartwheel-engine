@@ -13,20 +13,54 @@ const usage = {
   check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
+// Each option belongs to one or more commands. More specific constraints
+// (for instance, --parts requires --ragdoll) are checked after parsing.
+const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
+const optionGroups={
+  'plan':planCommands,
+  'out':['dev','package','assets','scan','balance','explore','actions','capture','simulate','build','run','test',
+    'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
+  'cases':['validate','dev','test','simulate'],
+  'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
+  'against':['assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
+  'limits':['capture','budget','assets','optimize','verify'],
+  'strict':['validate','explore','balance'],
+  'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev'],
+  'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
+  'decisions build-dir':['verify','replay','retest'],
+  'repair-input':['test'],'diagnose minimize':['test','explore'],
+  'save-removals':['test','explain'],'timeline':['test','explain','explore'],
+  'trials by-control':['test','explain','explore','minimize'],
+  'attempts replay-baseline':['explore'],'traces':['balance'],'offline':['diagnose'],
+  'seat':['actions'],'labels post light caster occluder views at':['capture'],
+  'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
+  'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
+  'template app':['new'],'preset version':['package'],'tag repo dry-run':['publish'],
+  'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
+};
+const flags=new Set(['repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
+const options={};
+for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
+  options[key]={type:flags.has(key)?'boolean':'string'};
+  for(const name of commands) optionsByCommand[name][key]=options[key].type;
+}
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['attempts','labels','page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
-  const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
-  const {positionals,values} = parseArgs({allowPositionals:true,options});
+  const {positionals,values,tokens} = parseArgs({allowPositionals:true,options,tokens:true});
   [command='capabilities']=positionals;
+  check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
+  const seen=new Set();
+  for(const {kind,name,value} of tokens) if(kind==='option') {
+    check(!seen.has(name),'Repeated option --'+name,'USAGE',{option:name});
+    seen.add(name);
+    check(value===undefined || value.trim(),'Empty value for --'+name,'USAGE',{option:name});
+    check(Object.hasOwn(optionsByCommand[command],name),'Option --'+name+' does not apply to '+command,'USAGE',{option:name});
+  }
   const args = positionals.slice(1);
   check(values.attempts===undefined || (command==='explore' && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
     '--attempts N requires explore and a positive integer','USAGE');
-  check(values.edits===undefined || (command==='netreplay' && values.edits),'--edits FILE requires netreplay','USAGE');
-  check(!values.used || command==='netreplay','--used requires netreplay','USAGE');
-  check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
   const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
     read(join(root,'manifest.json')).target==='linux-'+process.arch);
   const sourceOnly=['new','package','publish'];
@@ -35,55 +69,41 @@ async function main() {
     'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
   check(values['budget-ms']===undefined || (command==='timing' && Number.isFinite(Number(values['budget-ms'])) &&
     Number(values['budget-ms'])>0),'--budget-ms requires timing and a positive number','USAGE');
-  check(values['min-gain']===undefined || (command==='optimize' && values['min-gain'].trim()),
-    '--min-gain PERCENT requires optimize','USAGE');
-  check(command==='optimize'||values.target===undefined,'--target requires optimize','USAGE');
-  check(values.visual===undefined || (command==='optimize' && values.visual),'--visual FILE requires optimize','USAGE');
   if (command==='scan') {
     check(['y','z'].includes(values.up??'y') && Number.isFinite(Number(values.scale??1)) &&
       Number(values.scale??1)>0 && (values.texture===undefined || values.texture.trim()),
       'Expected --up y|z, positive --scale and a texture path if supplied','USAGE');
-  } else check(values.up===undefined && values.scale===undefined && values.texture===undefined,
-    '--up, --scale and --texture require scan','USAGE');
+  }
   check(values.turntable===undefined || (command==='assets' && values.turntable && ['gl','webgpu'].includes(values.gpu??'gl')),
     '--turntable MODEL [--gpu gl|webgpu] requires assets','USAGE');
-  check(values.ragdoll===undefined || (command==='assets' && values.ragdoll),'--ragdoll MODEL requires assets','USAGE');
   check(values.parts===undefined || (values.ragdoll && /^(?:[1-9]|[12][0-9]|3[0-2])$/.test(values.parts)),
     '--parts 1..32 requires --ragdoll','USAGE');
-  check(values.collision===undefined || (command==='assets' && values.collision),'--collision MODEL requires assets','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
   check(!values.offline || (command==='diagnose' && values.out===undefined),
     '--offline requires diagnose without --out','USAGE');
-  check(!values.traces || command==='balance','--traces requires balance','USAGE');
   check(!values.strict || command==='validate' || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires validate, explore --validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
     '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
-  check(!values.stdio || command==='dev','--stdio requires dev','USAGE');
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
     '--tolerance requires drift and a nonnegative number','USAGE');
-  const needsPlan = ['validate','dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
+  const needsPlan = planCommands.includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
   check(values.provenance===undefined || ((command==='assets' || projectCheck) && values.provenance.trim()),
     '--provenance FILE requires assets or verify --all','USAGE');
   if (!args.length && (projectCheck || command==='package')) args.push('.');
-  check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
+  if(command==='capabilities') check(args.length<=1,'Expected cw capabilities [COMMAND]','USAGE');
+  else check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
   check(values.labels===undefined || (command==='capture' && values.labels.trim() &&
     ['views','post','light','caster','occluder','limits','at'].every(key=>values[key]===undefined)),
     'Use capture --labels FILE with --gpu and no scene views or budget options','USAGE');
   check(values.page===undefined || (command==='docs' && source.startsWith('guide:') && /^[1-9]\d*$/.test(values.page)),
     '--page requires docs guide:ID and a positive page number','USAGE');
-  check(command==='publish' || (values.repo===undefined && values.tag===undefined && !values['dry-run']),
-    '--repo, --tag and --dry-run require publish','USAGE');
-  check(command==='package' || (values.preset===undefined && values.version===undefined && (!values.validate || command==='explore')),
-    '--preset and --version require package. Use --validate with package or explore','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
-  check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['validate','publish','new','capabilities','docs','check','inspect','why','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
@@ -92,7 +112,6 @@ async function main() {
     '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
-  check(!(values.diagnose || values.minimize) || ['test','explore'].includes(command),'--diagnose and --minimize require test or explore','USAGE');
   const repairInput=values['repair-input'];
   check(!repairInput || (command==='test' && values.cases),'--repair-input requires test --cases FILE','USAGE');
   const intervention=command==='explain' || repairInput;
@@ -103,20 +122,20 @@ async function main() {
   const maxTrials=intervention?64:command==='minimize'||values.minimize?128:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or --repair-input, or 1..128 with minimize alone','USAGE');
-  check(command==='explore' || intervention || !values.timeline, '--timeline requires explore, explain or test --repair-input','USAGE');
+  check(!values.timeline || command!=='test' || repairInput,'Use test --timeline with --repair-input','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
   check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
-  check(command==='capture' || (values.at===undefined && (!values.gpu || values.turntable) && !values.post && values.light===undefined && values.caster===undefined && values.occluder===undefined && !values.views),'Graphics flags require capture','USAGE');
+  check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
   if (command==='capabilities') {
     const {regionSize,views}=await import('./lib/capture.mjs');
     const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
     const {previewLimits,minTimingSamples}=await import('./lib/turntable.mjs');
     const {rewardStateLimit}=await import('./lib/progress.mjs');
     const capabilities={
-      protocol,
+      protocol,lookup:'capabilities [COMMAND]',
       docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
@@ -165,6 +184,18 @@ async function main() {
         delete capabilities[name];
       }
       capabilities.verify.usage='RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
+    }
+    if(source!==undefined) {
+      check(Object.hasOwn(capabilities.commands,source),'Unknown or unavailable command. Run cw capabilities.','USAGE');
+      const accepted={...optionsByCommand[source]};
+      if(sdk && source==='verify') for(const name of ['all','limits','provenance']) delete accepted[name];
+      if(!canDev) { delete accepted.dev; delete accepted.tcc; }
+      const plan=planCommands.includes(source);
+      return {subject:source,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,
+        ...(plan?{defaultPlan:capabilities.defaultPlan,plan:capabilities.plan,predicates:assertionOps}:{}),
+        ...(source==='new'?{templates:capabilities.templates}:{}),
+        ...(source==='simulate'?{maxWorkers:capabilities.timeline.maxWorkers}:{}),
+        details:capabilities[source]??{},sdk:capabilities.sdk};
     }
     return capabilities;
   }

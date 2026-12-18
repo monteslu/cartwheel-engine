@@ -28,6 +28,29 @@ function save(file,value) {
 }
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
+assert.equal(caps.lookup,'capabilities [COMMAND]');
+for(const name of Object.keys(caps.commands)) {
+  const info=run(true,'capabilities',name);
+  assert.equal(info.subject,name);
+  assert.equal(info.command,'capabilities');
+  assert.deepEqual(info.details,caps[name]??{});
+  assert(Object.values(info.options).every(t=>['string','boolean'].includes(t)));
+  assert(!info.commands);
+}
+const testing=run(true,'capabilities','test');
+assert.deepEqual(testing.plan,caps.plan);
+assert.equal(testing.options['repair-input'],'boolean');
+assert.equal(testing.options.jobs,'string');
+assert.equal(testing.options.gpu,undefined);
+assert.equal(run(false,'capabilities','__proto__').code,'USAGE');
+assert.equal(run(false,'test','nonexistent.json','--timeline').code,'USAGE');
+for(const [key,...args] of [['out','--out=a','--out','b'],['jobs','--jobs='],['gpu','--gpu','gl'],
+    ['diagnose','--diagnose','--diagnose']]) {
+  const error=run(false,'test','nonexistent.json',...args);
+  assert.equal(error.code,'USAGE');
+  assert.equal(error.option,key);
+  assert.deepEqual(error.next.argv,['capabilities','test']);
+}
 assert.deepEqual(caps.hotspots.region,caps.probe.region);
 assert.deepEqual(caps.hotspots.anyView,['overdraw','light_count']);
 assert.equal(caps.probe.region.size,64);

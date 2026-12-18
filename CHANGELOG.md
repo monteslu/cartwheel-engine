@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Look up one command](docs/guides/playtesting.md#look-up-one-command)
+  with `cw capabilities COMMAND`. The CLI rejects repeated options and
+  empty values before starting work and points to the relevant lookup.
+
 - [Compare agents by task](docs/guides/testing.md#run-the-extended-agent-benchmark)
   with `byTask` in the extended benchmark report. Inspect matched trials,
   missed checks, budget overruns and failure IDs for each engine.
