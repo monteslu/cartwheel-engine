@@ -103,9 +103,13 @@ static void probe_perf_switches(void) {
 static cw_node layout_group, layout_region;
 static int layout_mode;
 static int32_t planar_views;
-static int32_t first_capture = -1, peak_steps, peak_before;
+static int32_t first_capture = -1, peak_steps, peak_before, discarded;
 static void count_capture(cw_node probe, bool before, void *user) {
   (void)user;
+  if (layout_mode == 15 && !before && !queued && probe.id == cw_node_child(layout_group, 0).id) {
+    cw_reflection_probe_update(probe);
+    queued++;
+  }
   if (!before || first_capture >= 0) return;
   for (int i = 0; i < cw_node_child_count(layout_group); i++)
     if (cw_node_child(layout_group, i).id == probe.id) first_capture = i;
@@ -123,7 +127,8 @@ static void setup_layout(void) {
     cw_node p = cw_node_child(layout_group, i);
     cw_node_set(p, "resolution", cw_val_int(32));
     cw_node_set(p, "filter", cw_val_enum("FAST"));
-    if (layout_mode == 4) {
+    if (layout_mode == 4 || layout_mode == 12 || layout_mode == 13) {
+      if (layout_mode == 13) cw_node_set(p, "spread_filter", cw_val_bool(true));
       cw_node_set(p, "update_mode", cw_val_enum("EVERY_N_FRAMES"));
       cw_node_set(p, "update_every", cw_val_int(4));
     }
@@ -166,6 +171,7 @@ static void init(void *u) {
   cw_debug_i32("gi.planar_views", &planar_views);
   cw_debug_i32("gi.first_capture", &first_capture);
   cw_debug_i32("gi.peak_steps", &peak_steps);
+  cw_debug_i32("gi.discarded", &discarded);
   cw_debug_i32("gi.peak_before", &peak_before);
   cw_debug_i32("gi.tick", &tick);
   cw_debug_i32("gi.probes", &probes);
@@ -652,6 +658,13 @@ static void fixed_update(void *u, double dt) {
     if (tick == 16) cw_gi_set_reflection_budget(cw_scene_app_tree(), 0);
     cw_reflection_probes_invalidate(cw_scene_app_tree(), (t3_vec3){-4,0,0}, (t3_vec3){4,4,1});
   }
+  /* Edit during a scheduled capture, once faces or filter pieces are already in flight. */
+  if (layout_mode >= 12 && layout_mode <= 14 && tick == 7) {
+    cw_node_set(node("Room/Left"), "color", cw_val_color(0.05f, 0.2f, 1, 1));
+    t3_vec3 lo = { -4, 0, 0 }, hi = { 4, 4, 1 };
+    queued = cw_reflection_probes_invalidate(cw_scene_app_tree(), lo, hi);
+    repeated = cw_reflection_probes_invalidate(cw_scene_app_tree(), lo, hi);
+  }
   if (layout_mode == 4 && tick == 7) cw_gi_set_reflection_budget(cw_scene_app_tree(), 1);
   if (layout_mode && (layout_mode <= 3 || layout_mode == 8) && tick == 8) {
     cw_node_set(node("Room/Left"), "color", cw_val_color(0.05f, 0.2f, 1, 1));
@@ -792,6 +805,7 @@ static void render(void *u, double alpha) {
   cw_gi_stats s;
   cw_gi_get_stats(cw_scene_app_tree(), &s);
   if (layout_mode) {
+    discarded += s.reflection_discarded;
     if (s.reflection_budget == 1 && s.reflection_steps > peak_steps) peak_steps = s.reflection_steps;
     if (s.reflection_budget > 1 && s.reflection_steps > peak_before) peak_before = s.reflection_steps;
     if (s.reflection_deferred > peak_deferred) peak_deferred = s.reflection_deferred;

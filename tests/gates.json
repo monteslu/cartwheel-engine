@@ -202,6 +202,18 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "reflection-refresh-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_AA":"0","GI_SSGI":"0","GI_SSR":"0","GI_FILTER_EDIT":"idle","GI_LAYOUT":"13"},
+    "frames": 9,
+    "fields": ["gi.tick","gi.left","gi.right","gi.remaining","gi.discarded","gi.peak_steps","cw.three.missing","render.skipped"],
+    "expect": {"gi.tick":9,"gi.left":2,"gi.right":2,"gi.remaining":0,"gi.discarded":1,"gi.peak_steps":1,"cw.three.missing":0,"render.skipped":0},
+    "controlFrames": 9,
+    "controlEnv": {"GI_LAYOUT":"4"},
+    "note": "Refresh two probes with one slot per frame after a wall edit interrupts a filter."
+  },
+  {
     "name": "ssr-motion-frame",
     "app": "gi_room",
     "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
@@ -381,6 +393,10 @@
     "script": "tests/gi-dirty.mjs",
     "webgpu": false,
     "note": "GL and WebGPU local bounce light, overlapping invalidations, light movement and removal, camera priority without starvation, full rebake during an incremental sweep"
+  },
+  {
+    "name": "reflection-refresh", "gpuArg": "--gpu", "script": "tests/reflection-refresh.mjs",
+    "note": "Invalidation replaces partial face and filter work within the probe budget. Updates queued by capture hooks survive."
   },
   {
     "name": "reflection-layout", "gpuArg": "--gpu", "script": "tests/reflection-layout.mjs",

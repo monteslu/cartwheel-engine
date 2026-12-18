@@ -26,6 +26,7 @@ typedef struct refl_probe {
   int captures;
   /* a capture spread over frames (EVERY_N_FRAMES): three.c's scene job, drawing into rt[front ^ 1] */
   t3_pmrem_scene_job *job;
+  int job_age;             /* restore this scheduling credit if the partial capture is discarded */
   int job_size, job_per_frame; /* its cube size, steps a frame */
   int job_first;           /* steps of the job's first frame (then job_per_frame) */
   int job_pieces;          /* the job's filter steps (its last steps; the faces come before them) */

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.204.0 (2026-12-18)
+
+- [Reflection probe updates](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects)
+  replace outdated face or filter work without losing scheduling priority.
+  Monitor discarded jobs with `cw_gi_stats.reflection_discarded`.
+  Updates requested inside capture hooks now survive the current capture.
+
 ## v0.203.0 (2026-12-18)
 
 - [Moving reflectors](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion)

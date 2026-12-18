@@ -3897,13 +3897,13 @@
     {
      "name": "cw_reflection_probes_invalidate",
      "signature": "int cw_reflection_probes_invalidate(cw_tree *tree, t3_vec3 lower, t3_vec3 upper)",
-     "doc": "Request new captures for probe boxes intersecting the changed world\nbounds. Returns the number newly queued. Repeated requests coalesce.",
+     "doc": "Request new captures for probe boxes intersecting the changed world\nbounds. Returns the number newly queued. Repeated requests coalesce.\nAn unfinished capture of a changed probe is discarded before scheduling.",
      "inline": false
     },
     {
      "name": "cw_reflection_probe_update",
      "signature": "void cw_reflection_probe_update(cw_node probe)",
-     "doc": "Capture this probe again at the next opportunity (any update mode).",
+     "doc": "Capture this probe again at the next opportunity (any update mode).\nThis replaces any unfinished capture while preserving the last complete map.",
      "inline": false
     },
     {
@@ -3967,7 +3967,7 @@
     {
      "name": "cw_gi_stats",
      "doc": "",
-     "decl": "typedef struct cw_gi_stats {\n  int reflection_probes;   /* ReflectionProbe3D nodes in the tree */\n  int captures;            /* captures made in the last frame */\n  int captures_total;      /* since the tree started */\n  int materials;           /* materials carrying the gi part */\n  int probes_bound_max;    /* the most probes one draw had bound in the last frame (0..2) */\n  int grid_updates;        /* light probe grid probes captured in the last frame */\n  int hidden;              /* ReflectionProbe3D and LightProbeGrid3D nodes hidden by themselves or an ancestor (they shade and capture nothing) */\n  float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */\n  int grid_budget;         /* shared probe cap, zero for independent grids */\n  int grid_deferred;       /* captures ready this frame that the shared cap deferred */\n  int reflection_budget;   /* effective capture slots in the last frame */\n  int reflection_steps;    /* whole captures and spread job steps attempted */\n  int reflection_deferred; /* ready probes waiting for a slot */\n  int planar_views;        /* mirrored views rendered in the last frame */\n} cw_gi_stats;"
+     "decl": "typedef struct cw_gi_stats {\n  int reflection_probes;   /* ReflectionProbe3D nodes in the tree */\n  int captures;            /* captures made in the last frame */\n  int captures_total;      /* since the tree started */\n  int materials;           /* materials carrying the gi part */\n  int probes_bound_max;    /* the most probes one draw had bound in the last frame (0..2) */\n  int grid_updates;        /* light probe grid probes captured in the last frame */\n  int hidden;              /* ReflectionProbe3D and LightProbeGrid3D nodes hidden by themselves or an ancestor (they shade and capture nothing) */\n  float filter_share;      /* the largest share of one capture's filter a probe ran in the last frame (0 .. 1; 1: a whole filter) */\n  int grid_budget;         /* shared probe cap, zero for independent grids */\n  int grid_deferred;       /* captures ready this frame that the shared cap deferred */\n  int reflection_budget;   /* effective capture slots in the last frame */\n  int reflection_steps;    /* whole captures and spread job steps attempted */\n  int reflection_deferred; /* ready probes waiting for a slot */\n  int planar_views;        /* mirrored views rendered in the last frame */\n  int reflection_discarded; /* unfinished jobs replaced by a request or resize in the last frame */\n} cw_gi_stats;"
     }
    ],
    "macros": [

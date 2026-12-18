@@ -269,6 +269,7 @@ static void job_start(gi_tree *g, cw_pass_ctx *ctx, cw_node n, refl_probe *p, in
   if (!g->pmrem) g->pmrem = t3_pmrem_generator_new(ctx->renderer);
   if (!p->job) p->job = t3_pmrem_scene_job_new(g->pmrem);
   p->job_size = probe_size(p);
+  p->job_age = p->age;
   t3_pmrem_scene_options so = capture_options(n, p, p->job_size);
   if (p->spread_filter) so.filter_steps = frames;
   t3_pmrem_scene_job_start(p->job, 0, p->near, p->far, &so);
@@ -648,6 +649,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
   bool later_view = ctx->view_count > 0 ? ctx->view_index > 0 : ctx->pipeline && ctx->pipeline->view_i > 0;
   if (!later_view) {
     g->stats.captures = g->stats.planar_views = 0;
+    g->stats.reflection_discarded = 0;
     g->stats.reflection_steps = g->stats.reflection_deferred = 0;
     g->stats.reflection_budget = capture_budget();
     if (g->reflection_budget > 0 && g->reflection_budget < g->stats.reflection_budget)
@@ -745,9 +747,13 @@ static void captures(gi_tree *g, cw_pass_ctx *ctx) {
     if (!p) continue;
     p->stepped = false;
     if (!p->job || !t3_pmrem_scene_job_steps_left(p->job) || p->hidden) continue; /* (a hidden probe's capture waits) */
-    /* the quality preset moved the probe's size: what was drawn is the wrong size, start again */
-    if (p->job_size != probe_size(p)) {
+    /* A request invalidates faces already drawn, even during filtering. Keep
+     * the last complete map visible and queue a fresh capture below. */
+    if (p->requested || p->job_size != probe_size(p)) {
+      /* A discarded job never refreshed the front map. Preserve its place in the queue. */
+      p->age += CW_MIN(p->job_age, INT_MAX - p->age);
       job_free(p);
+      g->stats.reflection_discarded++;
       continue;
     }
     if (!budget) { g->stats.reflection_deferred++; continue; }
@@ -807,9 +813,14 @@ static void captures(gi_tree *g, cw_pass_ctx *ctx) {
       continue;
     }
     job_free(p);
-    if (!capture(g, ctx, list[i].n, p)) continue;
-    p->age = 0;
+    /* Consume only the request being serviced. Hooks can queue another. */
+    bool requested = p->requested;
     p->requested = false;
+    if (!capture(g, ctx, list[i].n, p)) {
+      if (requested) p->requested = true;
+      continue;
+    }
+    p->age = 0;
     g->stats.captures++;
     g->stats.captures_total++;
   }

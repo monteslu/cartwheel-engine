@@ -192,7 +192,7 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Blend material layers](docs/guides/rendering-3d.md#blend-material-layers) with `LayeredSurface3D`. Paint a second finish over a mesh and add fine normal detail under the same mask. Its alpha channel supplies [parallax occlusion](docs/guides/rendering-3d.md#recess-details-with-parallax-occlusion) for recessed details.
 
-[Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects).
+[Place reflection probes automatically](docs/guides/rendering-3d.md#place-reflection-probes-automatically) in a room or corridor. Track moving objects with `LightProbeRegion3D.reflections` and [cap the capture work per frame](docs/guides/rendering-3d.md#refresh-reflections-near-moving-objects). A scene edit replaces unfinished probe work while the last complete reflection stays visible.
 
 [Reduce reflection light in tight corners](docs/guides/rendering-3d.md#reduce-reflection-light-in-tight-corners) with depth-aware specular occlusion.
 [Reflect offscreen objects on a flat surface](docs/guides/rendering-3d.md#reflect-offscreen-objects-on-a-flat-surface) with a mirrored camera, screen-space hits and the existing probe lighting.

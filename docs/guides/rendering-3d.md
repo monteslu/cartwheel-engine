@@ -1252,10 +1252,23 @@ still appear in its capture, so include those viewing areas too.
 
 The frame cap in `cw_gi_set_reflection_budget` applies across split views
 and counts each spread job step as one slot. Zero restores the quality
-preset. Existing jobs go first. The scheduler considers all visible
+preset. A request for a probe that is partway through drawing faces
+or filtering discards that unfinished work. The previous complete map
+stays visible until the replacement is ready. The probe keeps its
+place in the queue and the replacement uses one full capture slot.
+An update requested in a capture hook remains queued for a later frame.
+
+Unchanged jobs in progress go first. The scheduler considers all visible
 probes, including those past the first 64, and uses camera distance to
 break ties. Inspect `reflection_budget`, `reflection_steps` and
 `reflection_deferred` in `cw_gi_stats` to see how much work fit.
+Check `reflection_discarded` to count unfinished jobs dropped because
+of requests or resolution changes. If this happens every frame, reduce
+the region being invalidated or the frequency of requests.
+
+The `reflection-refresh` gate edits a wall while a probe is drawing
+faces or filtering. With one slot per frame, both affected probes
+refresh in two frames and match fresh captures of the edited room.
 The `reflection-layout` gate checks that an automatic wall refresh
 matches a manual capture and that lowering the cap during a spread
 capture limits work on the very next frame.

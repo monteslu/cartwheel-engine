@@ -191,10 +191,12 @@ cw_node cw_reflection_probes_place(const cw_reflection_layout *layout);
  * cap can lower the quality preset's limit. Zero restores the preset. */
 void cw_gi_set_reflection_budget(cw_tree *tree, int probes_per_frame);
 /* Request new captures for probe boxes intersecting the changed world
- * bounds. Returns the number newly queued. Repeated requests coalesce. */
+ * bounds. Returns the number newly queued. Repeated requests coalesce.
+ * An unfinished capture of a changed probe is discarded before scheduling. */
 int cw_reflection_probes_invalidate(cw_tree *tree, t3_vec3 lower, t3_vec3 upper);
 
-/* Capture this probe again at the next opportunity (any update mode). */
+/* Capture this probe again at the next opportunity (any update mode).
+ * This replaces any unfinished capture while preserving the last complete map. */
 void cw_reflection_probe_update(cw_node probe);
 /* Limit LightProbeGrid3D captures across this tree per rendered frame,
  * including initial bakes and requested sweeps. Zero or negative restores
@@ -241,6 +243,7 @@ typedef struct cw_gi_stats {
   int reflection_steps;    /* whole captures and spread job steps attempted */
   int reflection_deferred; /* ready probes waiting for a slot */
   int planar_views;        /* mirrored views rendered in the last frame */
+  int reflection_discarded; /* unfinished jobs replaced by a request or resize in the last frame */
 } cw_gi_stats;
 /* The tree's GI counters (zeros for a tree without GI nodes). */
 void cw_gi_get_stats(cw_tree *t, cw_gi_stats *out);
