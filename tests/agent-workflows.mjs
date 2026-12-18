@@ -102,6 +102,16 @@ function layoutStudy(name,patch,code,...flags) {
   writeFileSync(file,JSON.stringify({...pickups,...patch}));
   const result=JSON.parse(run(code?1:0,'tools/cw.mjs','explore',file,'--out',out+'/'+name,...flags).stdout);
   assert.equal(result.code,code);
+  if (flags.includes('--diagnose')) {
+    assert.equal(result.review.seed,result.generation?.firstInvalid?.seed??result.firstFailure.seed);
+    assert.equal(result.review.kind,result.generation?.firstInvalid?'generation':result.firstFailure.recording);
+    assert.equal(result.review.route.frame,result.review.diagnosis.observation.frame);
+    if (result.review.kind==='nearest') {
+      const goal=result.review.goal;
+      assert.deepEqual(goal.condition,patch.goal??pickups.goal);
+      assert.equal(goal.gap,Math.abs(goal.observed-goal.required));
+    }
+  }
   if (result.generation?.firstInvalid) {
     assert.deepEqual(JSON.parse(run(0,'tools/cw.mjs',...result.next.argv).stdout).failure,
       result.generation.firstInvalid.failure);
@@ -127,7 +137,7 @@ assert.deepEqual(layouts.generation.unstable,[]);
     layoutStudy('spacing-fast',study,undefined,'--timeline','--against',valid.report);
   const rule=study.generation.placements[0];
   rule.minSpacing=32;
-  const invalid=layoutStudy('overlap',study,'GENERATION_FAILED','--jobs','3');
+  const invalid=layoutStudy('overlap',study,'GENERATION_FAILED','--jobs','3','--diagnose');
   assert.deepEqual(invalid.generation.invalid,study.seeds);
   assert.equal(invalid.reached,7);
   const issue=invalid.generation.firstInvalid;
@@ -218,7 +228,7 @@ if (process.platform==='linux') {
 const repeated=out+'/layouts/seed-2/layout-repeat/trace.jsonl';
 writeFileSync(repeated,readFileSync(repeated)+'\n');
 layoutStudy('bad-evidence',{},'ARTIFACT_CHANGED','--against',layoutBaseline);
-const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_SEARCH_FAILED','--jobs','3');
+const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_SEARCH_FAILED','--jobs','3','--diagnose');
 assert.deepEqual(mixedLayouts.results.map(r=>r.status),['missed','reached','missed']);
 assert.equal(mixedLayouts.firstFailure.seed,5);
 assert.equal(mixedLayouts.firstFailure.recording,'nearest');
@@ -460,6 +470,26 @@ if (process.platform==='linux') {
 // Preserve setup, the first jump and the incomplete second-stage streak.
 {
   const short=JSON.parse(readFileSync('tests/explore/short-jump.json'));
+  const combined=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/short-jump.json',
+    '--diagnose','--minimize','--attempts','1','--trials','8','--by-control','--out',out+'/combined-jump').stdout);
+  assert.equal(combined.code,'GOAL_NOT_REACHED');
+  assert.equal(combined.review.route.frame,139);
+  assert.equal(combined.review.goal.remainingFrames,11);
+  assert.equal(combined.review.goal.stage,2);
+  assert.equal(combined.partial.complete,true);
+  assert.equal(combined.partial.controls.removed[0].control,'buttons.r');
+  assert(JSON.parse(run(0,'tools/cw.mjs',...combined.review.replay).stdout).comparison.match);
+  const violation=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/jump-limit.json',
+    '--diagnose','--minimize','--trials','1','--out',out+'/combined-limit').stdout);
+  assert.equal(violation.code,'LIMIT_VIOLATION');
+  assert.equal(violation.failure.trials,1);
+  assert.equal(violation.review.diagnosis.failure.field,'player.jumps');
+  assert.equal(violation.review.route.frame,violation.failure.frame);
+  const events=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/short-jump.json',
+    '--minimize','--trials','8','--out',out+'/events-only').stdout);
+  assert.equal(events.partial.complete,true);
+  assert.equal(events.partial.events,3);
+  assert.deepEqual(JSON.parse(readFileSync(events.dir+'/partial/input.json')).at(-1).buttons,['south','r']);
   const limited=out+'/limited-miss';
   writeFileSync(limited+'.json',JSON.stringify({...short,budget:1,seeds:[4,9,3]}));
   const batch=JSON.parse(run(1,'tools/cw.mjs','explore',limited+'.json','--by-control',

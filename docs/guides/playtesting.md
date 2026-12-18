@@ -1280,6 +1280,36 @@ qualify. A failure recording takes precedence. The command still reports
 `GOAL_NOT_REACHED`. The gap describes the observed field alone and cannot
 establish whether other routes could reach the target.
 
+### Diagnose a search in one command
+
+```sh
+./cw explore tests/explore/short-jump.json --diagnose --minimize --by-control --trials 8
+```
+
+This search exits with `GOAL_NOT_REACHED`. Read `review.goal` for the
+unfinished stage and its remaining frames. For a numeric target the same
+field gives the condition, observed value, target and gap. The replay
+confirms the observed progress even when the goal is unmet.
+
+`review.diagnosis` explains the saved observation or guard violation.
+`review.route` shows input and decisions at the selected frame.
+Pass `review.replay` directly as arguments to `cw` to repeat the check.
+A trace can show where an input went. An unmet goal alone cannot prove
+why the game missed it.
+
+The review follows the command's failure order. It checks generated
+layouts and lost baseline routes before the first failing seed in plan
+order. If no recording represents the issue, look for the generation or
+recovery summary in `review.evidence` or an `unobserved` result with the
+search report. A review error leaves the original failure intact.
+
+`--minimize` tries to remove whole input events from a near miss.
+Add `--by-control` to remove individual controls too. Setup events stay
+fixed. Set `--trials` with `--minimize` to give each reduction its own
+limit of 1 to 128 trials. Otherwise it uses the search budget.
+A false `complete` on the reduced result means the limit stopped the
+reduction before it finished testing removals.
+
 ### Simplify a near miss
 
 Run this deliberately short search in a fresh directory. The second
@@ -1301,8 +1331,8 @@ progress. A passing replay here confirms the miss.
 With `--by-control`, a numeric miss must preserve the first closest frame
 and its recorded state. An ordered miss also preserves completed milestones,
 the current streak and navigation progress. A smaller input that reaches
-the goal, violates a guard or quits cannot replace a miss. Without this
-option both kinds of miss keep their original input up to the saved frame.
+the goal, violates a guard or quits cannot replace a miss. Without either
+reduction option both kinds of miss keep their original input up to the saved frame.
 
 ## Search for an ordered sequence
 

@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Diagnose a search in one command](docs/guides/playtesting.md#diagnose-a-search-in-one-command).
+  `cw explore PLAN --diagnose --minimize` reports the missed goal or guard
+  violation alongside the recorded inputs and a replay command.
+
 ## v0.223.0 (2026-12-18)
 
 - [Try actions in parallel](docs/guides/playtesting.md#try-actions-in-parallel)

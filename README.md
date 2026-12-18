@@ -111,7 +111,8 @@ simplify successful routes, recorded violations and [near misses](docs/guides/pl
 with `./cw explore tests/explore/landing.json`. Each fresh candidate runs directly in
 its own game process. The saved replay checks each stage. On Linux, add
 `--timeline --jobs 3 --attempts 12` to [try actions in parallel](docs/guides/playtesting.md#try-actions-in-parallel)
-with persistent CPU simulations.
+with persistent CPU simulations. Use [`--diagnose --minimize`](docs/guides/playtesting.md#diagnose-a-search-in-one-command)
+to get a reduced replay and see which goal conditions remain unmet.
 [Search by numeric target](docs/guides/playtesting.md#guide-a-search-with-a-numeric-target)
 with `./cw explore tests/explore/two-jumps.json`. The planner uses the
 distance to the target range to break ties between routes.

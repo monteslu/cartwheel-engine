@@ -27,7 +27,7 @@ function orderRoutes(queue) {
   if (best) queue.unshift(queue.splice(best,1)[0]);
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,against,replayBaseline=false,byControl=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -106,7 +106,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     function checkBuild() {
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
-    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl};
+    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl,minimize,trials};
     if (!seeds) return runSearch(plan,target,out,{...context,lanes:Math.min(jobs??1,actions.length,budget)});
     // All workers share one build lock and identity, never a simulation or tracker.
     const began=performance.now(), results=new Array(seeds.length);
@@ -358,9 +358,9 @@ async function runSearch(plan,target,out,context) {
         !isDeepStrictEqual(event,{...input[i-1],frame:event.frame}));
       if (compact.length+1<input.length && await preserves(compact)) input=compact;
       const {reduceInputs}=await import('./control-edits.mjs');
-      const reduced=await reduceInputs(input,setup.length,preserves,()=>trials<budget,byControl);
+      const reduced=await reduceInputs(input,setup.length,preserves,()=>trials<(context.trials??budget),byControl);
       const controls=byControl?{complete:reduced.complete,removed:reduced.removedControls}:undefined;
-      return {input:reduced.input,events:reduced.input.length,trials,controls,originalEvents:original.length};
+      return {input:reduced.input,...(context.minimize?{complete:reduced.complete}:{}),events:reduced.input.length,trials,controls,originalEvents:original.length};
     }
     async function reduce(name,candidate,key) {
       if (!candidate) return;
@@ -402,7 +402,7 @@ async function runSearch(plan,target,out,context) {
     async function missInputs(key,point,route) {
       const frame=point.row.frame;
       const original=script(route).input.filter(e=>e.frame<=frame);
-      if(!byControl) return {input:original};
+      if(!byControl && !context.minimize) return {input:original};
       return simplify(original,frame,run=>!run.hit && !run.failure && !run.quit &&
         isDeepStrictEqual(run[key],point));
     }

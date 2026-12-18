@@ -7,7 +7,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, timeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
-import { check, confirmedTrace, middleDecisions, openRun, read, record, trimPlan } from './playtest.mjs';
+import { check, confirmedTrace, middleDecisions, openEvidence, openRun, read, record, trimPlan } from './playtest.mjs';
 
 function changes(p,q) {
   const map = plan => new Map(plan.input.filter(e=>e.frame<=plan.frames).map(e=>[e.frame,e]));
@@ -190,6 +190,47 @@ export function sameChecks(p,q) {
   const checks=({app,frames,fields,assertions,limits,progress,rewardLoops,placements})=>
     ({app,frames,fields:[...fields].sort(),assertions,limits,progress,rewardLoops,placements});
   return equal(checks(p),checks(q));
+}
+
+// A near miss passes its replay checks. Explain the original objective
+// separately so a verified observation never becomes a gameplay failure.
+export async function reviewSearch(summary,dir) {
+  let kind,source,frame,seed,goal;
+  if (summary.generation?.passed===false) {
+    const issue=summary.generation.firstInvalid;
+    if (!issue) return {kind:'generation',evidence:summary.generation};
+    kind='generation';
+    seed=issue.seed;
+    source=join(dir,'seed-'+seed,issue.recording);
+  } else if (summary.comparison?.replays?.firstLoss) {
+    const loss=summary.comparison.replays.firstLoss;
+    kind='baseline';
+    seed=loss.seed;
+    source=loss.recording;
+    frame=loss.failure?.frame??loss.comparison.frame??loss.frames;
+  } else {
+    if (summary.count!==undefined && !summary.firstFailure) return;
+    seed=summary.firstFailure?.seed;
+    const run=seed===undefined?summary:read(summary.firstFailure.report);
+    const recovery=run.recovery?.summary??run.recovery;
+    if (!run.failure && recovery?.required && (recovery.exhausted || recovery.incomplete))
+      return {kind:'recovery',seed,evidence:recovery};
+    if (run.success && !run.failure) return;
+    const point=run.failure??run.partial??run.nearest;
+    if (!point) return {kind:'unobserved',seed,report:run.report??summary.firstFailure?.report};
+    kind=point.recording;
+    source=seed===undefined?join(dir,kind):join(dir,'seed-'+seed,kind);
+    frame=point.frame;
+    if (run.nearest) {
+      const condition=(run.plan??read(run.report).plan).goal;
+      goal={condition,observed:point.value,required:point.target,gap:point.distance};
+    }
+    if (run.partial) goal={stage:point.milestones.length+1,streak:point.streak,...point.progress};
+  }
+  const recording=openEvidence(source);
+  const diagnosis=await diagnoseOffline(recording);
+  const route=await why(recording,frame??diagnosis.observation.frame);
+  return {kind,seed:recording.plan.seed,source,goal,diagnosis,route,replay:['replay',source]};
 }
 
 export async function diagnoseOffline(run,passing) {

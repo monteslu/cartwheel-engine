@@ -115,7 +115,10 @@ try {
   assert.equal(kept.ticks,original.ticks+2);
   assert.deepEqual(kept.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[3,7]});
   writeFileSync(settings,bindings.replace(', pad:south',''));
-  const changed=run('BASELINE_ROUTE_LOST',...args);
+  const changed=run('BASELINE_ROUTE_LOST',...args,'--diagnose');
+  assert.equal(changed.review.kind,'baseline');
+  assert.equal(changed.review.seed,3);
+  assert.equal(changed.review.route.frame,1);
   assert.equal(changed.reached,2);
   assert.deepEqual(changed.comparison.lost,[]);
   assert.deepEqual(changed.comparison.replays.lost,[3,7]);
