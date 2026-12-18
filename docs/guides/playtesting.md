@@ -3036,6 +3036,47 @@ markers, markers further than one label height from their own box, and
 markers under any label. An empty frame-level `labels` list with a nonempty
 expected list reports all expected labels as missing.
 
+### Isolate text over detailed backgrounds
+
+Use `cw capture --labels` when map lines, scenery or a sharp border can
+mask blurry text. Build the native game first. This example uses the
+text size sample at 1920 × 1080. The label file contains `labels` and
+optionally `expectedLabels` in the format above.
+
+```sh
+ninja -C build/native text_size
+./cw capture tests/playtests/text-ink.json --gpu both \
+  --labels tests/playtests/text-labels.json --out out/text-review
+./cw visual out/text-review/gl-labels.json
+./cw visual out/text-review/webgpu-labels.json
+```
+
+Use a fresh directory and at least two frames. This mode works without a
+3D scene or PostProcess node. It captures the last frame and checks that
+the CPU replay and each render agree on the plan's fields. It runs three
+times per backend, once normally and twice with the glyph fill forced to
+black and white. Layout, opacity, outlines and shadows stay unchanged.
+Follow each `audits[].next.argv` to check the resulting images.
+
+For existing controls, supply an `ink` object with `black` and `white`
+image paths on the frame alongside `actual`. All three images must have
+identical dimensions and matching content outside the fill. Use the
+same scaling and filtering on all three to check the final display size.
+
+Inside each label box, the white minus black luma difference isolates
+glyph edges. The sharpness floor remains 66. The audit counts core pixels
+with a difference of at least 160 and samples outward up to three pixels
+to find surrounding pixels at or below 16. The median contrast of those
+pairs in the normal image must reach 4.5. Inspect `ink.corePixels`,
+`ink.edgeSamples` and `ink.peak` when investigating a failure. A zero peak
+means the controls found no fill. A positive peak below 160 means the fill
+is weak. Thin or intentionally translucent text can fail this check.
+
+Use one box per label. These controls cover the 2D text renderer. Baked
+texture lettering and custom mesh fonts need their own matching controls.
+Review flagged captures for motion, exposure changes or overlapping
+letters before attributing a failure to the font.
+
 ### Locate texture seams
 
 Use `./cw visual joints.json` to find isolated horizontal, vertical or diagonal

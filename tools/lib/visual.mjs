@@ -191,7 +191,50 @@ const linear=Array.from({length:256},(_,i)=>{
   return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
 });
 
-function auditLabels(image,labels,expected,frame,issues) {
+// A black and a white render of the same glyphs cancel the backdrop,
+// including the outline and shadow. Sample contrast in the normal image.
+function measureInk(image,ink,box,frame,name) {
+  const [x,y,w,h]=box;
+  const coverage=new Uint8Array(w*h);
+  const lum=i=>.2126*linear[image.rgba[i]]+.7152*linear[image.rgba[i+1]]+.0722*linear[image.rgba[i+2]];
+  const a=image.rgba,b=ink.black.rgba,c=ink.white.rgba;
+  let variation=0,energy=0,corePixels=0,peak=0;
+  for (let v=0;v<h;v++) for (let u=0;u<w;u++) {
+    const n=v*w+u,i=((y+v)*image.w+x+u)*4;
+    for (let j=i;j<i+3;j++) {
+      if (c[j]+3<b[j] || a[j]<b[j]-3 || a[j]>c[j]+3)
+        check(false,'Text controls differ outside the fill range','INVALID_INK',{name,frame,hotspot:[x+u,y+v]});
+    }
+    const value=coverage[n]=Math.max(0,Math.round((54*(c[i]-b[i])+183*(c[i+1]-b[i+1])+19*(c[i+2]-b[i+2]))/256));
+    const dx=u?Math.abs(value-coverage[n-1]):0,dy=v?Math.abs(value-coverage[n-w]):0;
+    variation+=dx+dy;
+    energy+=dx*dx+dy*dy;
+    peak=Math.max(peak,value);
+    if (value>=160) corePixels++;
+  }
+  const ratios=[];
+  for (let v=0;v<h;v++) for (let u=0;u<w;u++) {
+    if (coverage[v*w+u]<160) continue;
+    const i=((y+v)*image.w+x+u)*4,fg=lum(i);
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      for (let d=1;d<=3;d++) {
+        const r=v+d*dy,s=u+d*dx;
+        if (r<0 || r>=h || s<0 || s>=w) break;
+        const value=coverage[r*w+s];
+        if (value>=160) break;
+        if (value>16) continue;
+        const bg=lum(i+4*d*(dy*image.w+dx));
+        ratios.push((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05));
+        break;
+      }
+    }
+  }
+  ratios.sort((a,b)=>a-b);
+  return {sharpness:energy/Math.max(variation,1),contrastRatio:ratios[Math.floor(ratios.length/2)]??1,
+    ink:{corePixels,edgeSamples:ratios.length,peak}};
+}
+
+function auditLabels(image,labels,expected,frame,issues,ink) {
   const names=new Set(),rows=[];
   check(Array.isArray(labels),'Expected a label list','INVALID_REGION',{frame});
   for(const item of labels) {
@@ -206,17 +249,25 @@ function auditLabels(image,labels,expected,frame,issues) {
       issues.push({frame,name,issue:'cropped label',box});
       continue;
     }
-    // Ignore box borders, which can look sharp even around blurred glyphs.
-    const {sharpness}=measure(image,[x+3,y+2,w-6,h-4]);
-    const values=new Float32Array((w-6)*(h-4));
-    let n=0;
-    for(let v=y+2;v<y+h-2;v++) for(let u=x+3;u<x+w-3;u++) {
-      const i=4*(v*image.w+u),p=image.rgba;
-      values[n++]=.2126*linear[p[i]]+.7152*linear[p[i+1]]+.0722*linear[p[i+2]];
+    let metrics;
+    if (ink) {
+      metrics=measureInk(image,ink,box,frame,name);
+      if (!metrics.ink.corePixels) issues.push({frame,name,issue:metrics.ink.peak?'weak glyphs':'missing glyphs',box});
+    } else {
+      // Ignore box borders, which can look sharp even around blurred glyphs.
+      const {sharpness}=measure(image,[x+3,y+2,w-6,h-4]);
+      const values=new Float32Array((w-6)*(h-4));
+      let n=0;
+      for(let v=y+2;v<y+h-2;v++) for(let u=x+3;u<x+w-3;u++) {
+        const i=4*(v*image.w+u),p=image.rgba;
+        values[n++]=.2126*linear[p[i]]+.7152*linear[p[i+1]]+.0722*linear[p[i+2]];
+      }
+      values.sort();
+      const contrastRatio=(values[Math.floor(.95*n)]+.05)/(values[Math.floor(.05*n)]+.05);
+      metrics={sharpness,contrastRatio};
     }
-    values.sort();
-    const contrastRatio=(values[Math.floor(.95*n)]+.05)/(values[Math.floor(.05*n)]+.05);
-    rows.push({name,box,marker,sharpness,contrastRatio});
+    const {sharpness,contrastRatio}=metrics;
+    rows.push({name,box,marker,...metrics});
     if(sharpness<66) issues.push({frame,name,issue:'soft label',observed:sharpness,limit:66});
     if(contrastRatio<4.5) issues.push({frame,name,issue:'low label contrast',observed:contrastRatio,limit:4.5});
     if(marker) {
@@ -454,8 +505,16 @@ export function auditPlan(plan,base,load=readImage) {
     check(!b || (a.w===b.w && a.h===b.h),'Reference resolution differs','RESOLUTION',{frame});
     const labels=pair.labels===undefined ? plan.labels : pair.labels;
     const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
+    let ink;
+    if (pair.ink!==undefined) {
+      check(Array.isArray(labels) && labels.length && typeof pair.ink?.black==='string' &&
+        typeof pair.ink?.white==='string' && pair.ink.black && pair.ink.white,
+        'Text controls require labels and black and white paths','INVALID_INK',{frame});
+      ink={black:load(resolve(base,pair.ink.black),frame),white:load(resolve(base,pair.ink.white),frame)};
+      check(Object.values(ink).every(c=>c.w===a.w && c.h===a.h),'Text control resolution differs','RESOLUTION',{frame});
+    }
     const labelRows=labels!==undefined || expected!==undefined ?
-      auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues) : undefined;
+      auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues,ink) : undefined;
     const onlyLabels=!b && !plan.motifs && !plan.tiling && !plan.motionTiling && !plan.seams && labelRows && (labels?.length || expected?.length);
     const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
     check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');

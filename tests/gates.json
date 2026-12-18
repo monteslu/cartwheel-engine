@@ -3173,6 +3173,10 @@
     "note": "Explain one frame offline with exclusive CPU zones, overlapping workers, sparse GPU timings and incomplete wall intervals."
   },
   {
+    "name": "text-ink", "script": "tests/text-ink.mjs", "gpuArg": "--gpu",
+    "note": "Compare glyph fills on a busy background. The replay must match for all three captures and flag an empty label."
+  },
+  {
     "name": "timing-canyon", "script": "tests/timing-canyon.mjs", "gpuArg": "--gpu",
     "note": "Trace the first snag prompt and check that warmup eliminates gameplay glyph bakes without changing the image."
   },

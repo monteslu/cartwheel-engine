@@ -78,6 +78,7 @@ jobs:
           node tests/stance.mjs
           node tests/visual-windows.mjs
           node tests/visual-seams.mjs
+          node tests/visual-ink.mjs
           node tests/visibility.mjs
           node tests/cw-project.mjs
           node tests/timeline.mjs

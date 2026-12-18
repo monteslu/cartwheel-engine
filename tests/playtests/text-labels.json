@@ -1,0 +1,7 @@
+{
+  "expectedLabels": ["title", "score"],
+  "labels": [
+    {"name": "title", "box": [537, 453, 844, 172]},
+    {"name": "score", "box": [19, 21, 230, 48]}
+  ]
+}

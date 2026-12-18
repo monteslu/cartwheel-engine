@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Isolate label sharpness and contrast](docs/guides/playtesting.md#isolate-text-over-detailed-backgrounds)
+  with `cw capture --labels` and `cw visual`. Compare normal, black and white
+  glyph fills over the same scene on GL and WebGPU.
+
 - [Search the local manual](docs/guides/playtesting.md#look-up-a-working-example)
   with `cw docs`. Follow results to sample code and look up inherited node
   properties, signals, C types, macros and three.c functions offline.

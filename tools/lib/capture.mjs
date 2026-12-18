@@ -156,8 +156,9 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
-export async function capture(p,dir,{gpu,post,light,caster,occluder,limits,at,views:list='depth,world_normals,velocity'}) {
+export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limits,at,views:list='depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
+  if (labels!==undefined) return captureLabels(p,dir,gpu,read(labels));
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
   const modes=[...new Set(['color',...list.split(',')])];
@@ -546,4 +547,46 @@ export function probe(dir,x,y) {
       data.materialSlots=data.material.bindings.filter(b=>b.objectId===data.objectId).map(b=>b.slot);
   }
   return {x,y,backends};
+}
+
+// Text overlays can be rendered by a pure 2D game with no post node.
+// Verify each pass against the same CPU replay before writing a visual plan.
+async function captureLabels(p,dir,gpu,spec) {
+  check(p.frames>=2,'Text controls need at least two frames','INVALID_PLAN');
+  check(Array.isArray(spec?.labels) && spec.labels.length,'Supply label boxes in the labels file','INVALID_REGION');
+  const cpu=join(dir,'cpu');
+  mkdirSync(cpu);
+  const reference=await record(p,cpu);
+  check(!reference.failure,'CPU assertion failed','ASSERTION_FAILED',{failure:reference.failure});
+  const audits=[];
+  let size;
+  for (const backend of gpu==='both'?['gl','webgpu']:[gpu]) {
+    const pair={frame:p.frames,ink:{}};
+    for (const fill of ['color','black','white']) {
+      const key=backend+'-'+fill,base=join(dir,key);
+      const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+'.save',
+        CW_TEST_TEXT_INK:fill,CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' '),CW_TRACE_EVENTS:'1'};
+      delete env.CW_SIMULATE;
+      const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
+        '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
+        '--input',join(cpu,'input.json'),'--start-cmds',p.commands??'','--log',base+'.log',
+        '--shot',base+'.png','--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
+      check(r.status===0,r.error?.message||r.stderr?.slice(-900)||'Render failed','RENDER_FAILED',{key});
+      const state=read(base+'.json');
+      check(state['cw.frame']===p.frames && state['cw.gpu.api']===(backend==='gl'?1:2) &&
+        state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
+        !state['cw.three.missing'] && !state['cw.three.undrawn'],'Invalid text capture','VIEW_FAILED',{key});
+      const comparison=await compare(join(cpu,'trace.jsonl'),base+'.jsonl');
+      check(comparison.match,'Gameplay changed during text capture','DIVERGED',{key,comparison});
+      const {w,h}=decodeImage(readFileSync(base+'.png'),key);
+      size??={w,h};
+      check(w===size.w && h===size.h,'Render sizes differ','VIEW_FAILED',{key});
+      if (fill==='color') pair.actual=key+'.png';
+      else pair.ink[fill]=key+'.png';
+    }
+    const file=join(dir,backend+'-labels.json');
+    writeFileSync(file,JSON.stringify({version:1,labels:spec.labels,expectedLabels:spec.expectedLabels,frames:[pair]},null,2)+'\n');
+    audits.push({backend,file,next:{action:'run',argv:['visual',file]}});
+  }
+  return {...size,audits};
 }

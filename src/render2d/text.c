@@ -1293,7 +1293,13 @@ cw_text_metrics cw__r2d_text_raw(cw_font h, const char *text, cw_vec2 pos, const
     ncp++;
   }
   cp[ncp] = (text_copy){ 0 };
-  r2d_pack_color(cp[ncp].c, r2d_default_white(st ? st->color : (cw_color){ 0 }));
+  /* Paired visual audit controls isolate glyph fills over busy scenery.
+   * Keep the original alpha, outlines, layout and draw ordering. */
+  cw_color ink = r2d_default_white(st ? st->color : (cw_color){ 0 });
+  const char *control = cw_test_env("CW_TEST_TEXT_INK");
+  if (control && !strcmp(control, "black")) ink.r = ink.g = ink.b = 0;
+  if (control && !strcmp(control, "white")) ink.r = ink.g = ink.b = 1;
+  r2d_pack_color(cp[ncp].c, ink);
   ncp++;
   /* SDF: px at this size -> distance units (0..1 over the baked range) */
   float per_text_px = sdf ? (128.0f / (float)f->pad) / 255.0f / (L.k > 1e-4f ? L.k : 1e-4f) : 0;

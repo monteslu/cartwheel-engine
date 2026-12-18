@@ -16,7 +16,7 @@ const usage = {
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
+  const strings=['labels','page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
   const flags=['used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -70,6 +70,9 @@ async function main() {
   if (!args.length && (projectCheck || command==='package')) args.push('.');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
+  check(values.labels===undefined || (command==='capture' && values.labels.trim() &&
+    ['views','post','light','caster','occluder','limits','at'].every(key=>values[key]===undefined)),
+    'Use capture --labels FILE with --gpu and no scene views or budget options','USAGE');
   check(values.page===undefined || (command==='docs' && source.startsWith('guide:') && /^[1-9]\d*$/.test(values.page)),
     '--page requires docs guide:ID and a positive page number','USAGE');
   check(command==='publish' || (values.repo===undefined && values.tag===undefined && !values['dry-run']),
@@ -110,7 +113,7 @@ async function main() {
       validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
-      visual:{usage:usage.visual,version:1,offline:true,scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
+      visual:{usage:usage.visual,version:1,offline:true,ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       check:{usage:usage.check,offline:true,groups:checkGroups},
       rewardLoops:{returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
@@ -137,7 +140,7 @@ async function main() {
       desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
-      capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
+      capture:{labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},

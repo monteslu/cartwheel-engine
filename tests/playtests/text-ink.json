@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "app": "text_size",
+  "frames": 6,
+  "fields": ["cw.tick", "sample.small"]
+}
