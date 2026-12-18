@@ -1,5 +1,5 @@
 // Graphics host only. Independently exercise all enabled live replay paths.
-import {engines} from './agent-project.mjs';
+import {cpuEngines as engines} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,rmSync,readFileSync} from 'node:fs';
@@ -20,7 +20,10 @@ try {
     const project=join(tmp,engine),dir=join(base,engine),out=join(dir,'render');
     mkdirSync(dir);
     signProject(project,engine,true);
-    const result=spawnSync(process.execPath,['tools/agent-sign.mjs','grade',engine,project,out],
+    // The positive control changes only hall.json, so both builds are identical.
+    const binary=engine==='bevy' && process.env.CW_SIGN_BEVY_BINARY;
+    const args=binary?['--binaries',binary,binary]:[];
+    const result=spawnSync(process.execPath,['tools/agent-sign.mjs','grade',engine,project,out,...args],
       {encoding:'utf8',timeout:600000});
     assert.equal(result.status,0,result.stderr);
     assert.equal(JSON.parse(result.stdout).frames,18);

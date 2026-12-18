@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Grade rendering repairs in Bevy](docs/guides/testing.md#grade-a-rendering-repair).
+  Compare 18 GPU captures from the original station, a stable reference and
+  the submitted repair at two camera distances.
+
 - [Run four engines in one arena](docs/guides/testing.md#grade-a-multiplayer-arena).
   Bevy players and spectators now exercise WebSocket reconnection, score
   recovery and rejected spectator input alongside native, Godot and Three.js peers.

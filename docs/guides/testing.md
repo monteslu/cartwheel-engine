@@ -163,7 +163,8 @@ The `bevy` adapter runs the jump, swim, tabletop, dungeon, collision,
 feature and regression controls. These check gameplay on the CPU. The
 [race](#grade-a-one-lap-race) also checks GPU output. The
 [arena](#grade-a-multiplayer-arena) uses a headless Bevy WebSocket peer.
-Forest, web and the separate rendering task still need other adapters.
+The [rendering repair](#grade-a-rendering-repair) uses a Bevy 3D station.
+Forest and web still need other adapters.
 Keep visual review and playable builds as separate acceptance checks.
 
 Use Rust stable with Bevy 0.20.1 and the lockfile under
@@ -598,7 +599,7 @@ and all observations. The scorer repeats the gameplay checks offline,
 including the blocked extra jump, eight stuck drivers, rendered race
 and headless comparison. Use the exact engine name in the protocol
 and report. The live jump and race adapters accept `cartwheel`, `godot`
-and `three`. Jump also accepts `bevy`.
+`three` and `bevy`.
 For other engines supply a trusted adapter that records equivalent plans,
 traces, checker results and images using the same field names and units.
 
@@ -682,7 +683,7 @@ the reviewer's statement. It cannot verify what they watched.
 ### Grade a rendering repair
 
 Generate the station project for each participant. Replace `cartwheel`
-with `godot` or `three` for the other trials. Give the participant
+with `godot`, `three` or `bevy` for the other trials. Give the participant
 the generated project and task prompt. Keep the reference and grader
 outside the participant workspace.
 
@@ -704,6 +705,29 @@ run `CW_AGENT_THREE=1 node tests/agent-sign.mjs three`. Chromium renders
 the shared geometry in `hall.mjs` at 1920 × 1080 with a perspective camera.
 Each sweep saves six PNGs. The test also substitutes broken frames at
 both distances and requires rejection.
+
+The [Bevy station](repo:tests/agent-bevy/sign/src/main.rs) reads the
+same geometry from `hall.json` and renders with a perspective camera
+and a directional light. It holds the current pose during GPU readback.
+On a graphics host with Rust stable, cache the locked dependencies and
+run the positive and negative controls before grading a submission.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+cargo fetch --locked --manifest-path tests/agent-bevy/sign/Cargo.toml
+CW_AGENT_BEVY=1 node tests/agent-sign.mjs bevy
+node tools/agent-sign.mjs prepare bevy NEW_PROJECT
+# After the participant repairs NEW_PROJECT
+node tools/agent-sign.mjs grade bevy NEW_PROJECT "$ATTEMPT/render"
+```
+
+For a graphics host without Cargo, build the reviewer executable from
+`tests/agent-bevy/sign` and the submission from its own manifest with
+`cargo build --locked --offline` in separate target directories.
+Append `--binaries REVIEWER_EXE SUBMISSION_EXE` to the grade command.
+The original and reference always use the reviewer executable. Only the
+repaired run uses the submission. Check each executable against its own
+source before running it.
 
 For additional engines, supply a comparable scene containing a flickering
 opaque sign, fixed lighting and a wall with visible detail. Record a

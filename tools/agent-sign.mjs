@@ -3,14 +3,17 @@ import {mkdirSync,mkdtempSync,readFileSync,renameSync,writeFileSync,rmSync} from
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {signProject} from './lib/agent-sign-project.mjs';
-import {createReplay,replayEngines} from './lib/agent-replay.mjs';
+import {createReplay,cpuReplayEngines} from './lib/agent-replay.mjs';
 import {gradeRender} from './lib/agent-render.mjs';
 import {readImage} from './lib/png.mjs';
 
 const [action,engine,project,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action)||!replayEngines.includes(engine)||!project||
-    (action==='grade')!==!!destination||extra.length)
-  throw Error('Usage: agent-sign.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR');
+// On split hosts, keep the reviewer build separate from the submitted build.
+const split=action==='grade' && engine==='bevy' && extra.length===3 &&
+  extra[0]==='--binaries' && extra[1] && extra[2];
+if(!['prepare','grade'].includes(action)||!cpuReplayEngines.includes(engine)||!project||
+    (action==='grade')!==!!destination||(extra.length&&!split))
+  throw Error('Usage: agent-sign.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR [--binaries BEVY_REVIEWER BEVY_SUBMISSION]');
 if(action==='prepare') {
   signProject(resolve(project),engine);
 } else {
@@ -26,7 +29,8 @@ if(action==='prepare') {
     for(const version of ['before','reference','after']) {
       const dir=version==='after'?resolve(project):join(tmp,version);
       if(version!=='after') signProject(dir,engine,version==='reference');
-      const replay=createReplay(engine,dir,out);
+      const binary=split?resolve(extra[version==='after'?2:1]):undefined;
+      const replay=createReplay(engine,dir,out,binary);
       const plan={version:1,app:'station',project:dir,seed:1,frames:40,input:[],fields:['game.tick']};
       replay(version,plan);
       const captures=[12,13,14,36,37,38],name=version+'-sweep';

@@ -8,7 +8,7 @@ export function signProject(dir,engine,reference=false) {
   const cw=engine==='cartwheel',base=join(root,'tests/agent-repair',engine);
   mkdirSync(dir);
   const write=(file,data)=>writeFileSync(join(dir,file),data);
-  if (engine!=='three') {
+  if (engine!=='three' && engine!=='bevy') {
     const copy=file=>cpSync(join(base,file),join(dir,file));
     const config=cw?'project.cwproj':'project.godot';
     write(config,readFileSync(join(base,config),'utf8').replaceAll('640','1920').replaceAll('360','1080')
@@ -53,6 +53,12 @@ export function signProject(dir,engine,reference=false) {
   stroke(.43,0,.16,1);
   stroke(1.55,-.07,.16,.86);
   stroke(1.55,.43,.94,.14);
+  if (engine==='bevy') {
+    for(const file of ['Cargo.toml','Cargo.lock','src/main.rs'])
+      cpSync(join(root,'tests/agent-bevy/sign',file),join(dir,file));
+    write('hall.json',JSON.stringify(pieces,null,2)+'\n');
+    return;
+  }
   if (engine==='three') {
     write('hall.mjs','export default '+JSON.stringify(pieces,null,2)+';\n');
     cpSync(join(root,'tests/agent-sign/game.mjs'),join(dir,'game.mjs'));
