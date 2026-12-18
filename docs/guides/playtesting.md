@@ -335,6 +335,37 @@ are uploaded. Review the repository, tag and list before publishing.
 The command does not push a tag, overwrite an existing release or deploy
 a website.
 
+## Look up a working example
+
+Search the local manual from an engine checkout or a desktop SDK. The
+checkout reads current files. The SDK includes a copy of the sections
+and code examples from the build. No network or running game is required.
+
+```sh
+./cw docs 'search:waterfall spray'
+./cw docs 'guide:water#waterfall-spray-and-mist'
+./cw docs 'guide:input#actions-and-bindings'
+./cw docs node:Water3D
+./cw docs node:Water3D.position
+./cw docs node:Weather3D.lightning
+./cw docs cw_waves
+./cw docs t3_object_add
+```
+
+- `search:` matches all terms within a heading and its text, including
+  sample code. It ranks heading matches first and returns up to ten
+  results. Each includes the source file, heading line and a short excerpt.
+- `guide:` takes the returned ID and reads one section. Follow `next.argv`
+  with the same CLI to continue. A page has at most 4000 characters.
+  Concatenate pages with the same ID before extracting a code block.
+  After the last page, the next command opens the following section
+  if there is one in the same guide.
+- `node:` lists base classes, properties and signals. Add a member name
+  to see its declaring type. For example, Water3D inherits position from
+  Node3D. The property record includes its type and default.
+- A symbol query finds matching function names and exact type and macro
+  names. Use the `t3_` prefix for functions in the pinned three.c header.
+
 ## Run an agent playtest
 
 After configuring CMake, use the `cw` launcher from a source checkout.

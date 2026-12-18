@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Search the local manual](docs/guides/playtesting.md#look-up-a-working-example)
+  with `cw docs`. Follow results to sample code and look up inherited node
+  properties, signals, C types, macros and three.c functions offline.
+
 - [Compare stalls over a replay](docs/guides/profiling.md#compare-stalls-over-a-replay)
   with `cw timing TRACE stalls`. Rank consecutive late frames and identify
   new and recovered misses across aligned captures.

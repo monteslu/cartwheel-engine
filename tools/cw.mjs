@@ -13,17 +13,10 @@ const usage = {
   check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
-function docs(term) {
-  const key = term.toLowerCase();
-  const headers = read(join(root,'docs/api.json')).headers;
-  const results = headers.flatMap(h=>h.functions.filter(f=>f.name.toLowerCase().includes(key))
-    .map(({name,signature,doc})=>({name,signature,doc,header:h.header})));
-  return {total:results.length,items:results.sort((a,b)=>a.name.length-b.name.length).slice(0,10)};
-}
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const strings=['edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
+  const strings=['page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
   const flags=['used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
@@ -77,6 +70,8 @@ async function main() {
   if (!args.length && (projectCheck || command==='package')) args.push('.');
   check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
+  check(values.page===undefined || (command==='docs' && source.startsWith('guide:') && /^[1-9]\d*$/.test(values.page)),
+    '--page requires docs guide:ID and a positive page number','USAGE');
   check(command==='publish' || (values.repo===undefined && values.tag===undefined && !values['dry-run']),
     '--repo, --tag and --dry-run require publish','USAGE');
   check(command==='package' || (values.preset===undefined && values.version===undefined && !values.validate),
@@ -111,6 +106,7 @@ async function main() {
     const {rewardStateLimit}=await import('./lib/progress.mjs');
     const capabilities={
       protocol,
+      docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
@@ -240,7 +236,7 @@ async function main() {
   }
   if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain'],values.target);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
-  if (command==='docs') return docs(source);
+  if (command==='docs') return (await import('./lib/docs.mjs')).docs(source,values.page);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
   if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));

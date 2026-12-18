@@ -432,6 +432,10 @@ Shapes and what each picture is for: wasmcart's [art guide](https://github.com/w
 
 ## More
 
+Run `./cw docs 'search:waterfall spray'` for relevant sections and follow a result's
+`next.argv` with the same CLI to read code from the sample. Use `./cw docs node:Water3D`
+to list inherited properties and `./cw docs node:Water3D.position` for the property definition.
+
 [overview](docs/guides/overview.md), [getting-started](docs/guides/getting-started.md),
 [architecture](docs/guides/architecture.md), [testing](docs/guides/testing.md),
 [profiling](docs/guides/profiling.md), [shipping](docs/shipping.md), [sdk](docs/sdk.md),

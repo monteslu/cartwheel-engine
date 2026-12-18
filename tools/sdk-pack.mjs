@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sections } from './lib/doc-source.mjs';
 import { dirHash, engineExtensionDirs } from './lib/program-sources.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -233,7 +234,8 @@ if (CART) {
   // Desktop playtests use the game's configured CMake tree and the
   // shipped packer. No engine checkout or package installation needed.
   if (TARGET !== 'android-arm64') {
-    for (const f of ['cw','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
+    writeFileSync(join(OUT,'docs/sections.json'),JSON.stringify(sections(SRC)));
+    for (const f of ['cw','tools/gen-api.mjs','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
       'tools/texture-pages.mjs','tools/geometry-pages.mjs','deps/meshoptimizer/js/meshopt_simplifier.js','deps/meshoptimizer/js/package.json',
       'deps/meshoptimizer/js/meshopt_decoder.mjs','deps/meshoptimizer/LICENSE.md']) engineFile(f);
   }
