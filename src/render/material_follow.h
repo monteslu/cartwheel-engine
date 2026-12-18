@@ -14,6 +14,7 @@
 typedef struct cw__material_override {
   float opacity;        /* the source's opacity times this */
   bool transparent;     /* drawn transparent whatever the source says */
+  bool shadow_dither;   /* enable fractional shadow coverage on the copy */
   bool no_depth_write;  /* writes no depth */
 } cw__material_override;
 

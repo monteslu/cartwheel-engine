@@ -82,7 +82,7 @@ typedef struct render3d_state {
 typedef struct mesh_look {
   int physical;
   int toon, bands; /* shading TOON: a MeshToonMaterial with the ramp of that many tones */
-  int pad_; /* explicit, so no byte of a look is padding: looks are compared with memcmp, and a copy need not keep padding */
+  int shadow_dither; /* keep the look free of padding for memcmp */
   t3_texture *vp_tex; /* a SubViewport's picture (viewport_texture), NULL: none */
   int vp_slot;        /* 0 emissive map, 1 colour map */
   t3_color color, emissive, sheen_color;
@@ -399,7 +399,7 @@ typedef struct mesh3d {
   cw__sbatch_rec *batch_rec;
   int shading;    /* STANDARD, TOON (cartwheel/toon.h) */
   int toon_bands; /* TOON: tones of the light ramp (below 2: three.js's two) */
-  bool cast_shadow, receive_shadow;
+  bool cast_shadow, receive_shadow, shadow_dither;
   uint64_t mesh; /* resource uid (resource.h); 0 = use the primitive */
   cw__mesh_vis vis; /* culling, LOD, impostors (visibility.h) */
   /* built */
@@ -551,14 +551,16 @@ static void ghost_visit(t3_object *o, void *u) {
       t3_release(me->materials[k]);
       me->materials[k] = t3_retain(g->clone);
     }
-    /* the source's values as they stand (a colour the game writes every frame), drawn see-through */
-    cw__material_follow(g->clone, g->src, &(cw__material_override){ .opacity = c->opacity, .transparent = true });
+    /* Preserve source blending when only the shadow changes. */
+    cw__material_follow(g->clone, g->src, &(cw__material_override){
+      .opacity = c->opacity, .transparent = c->opacity < 1, .shadow_dither = m->shadow_dither
+    });
   }
 }
 
 /* the drawn object's materials as the node's opacity says */
 static void ghost_sync(mesh3d *m, t3_object *obj) {
-  if (m->opacity >= 1 || !obj) {
+  if ((m->opacity >= 1 && !m->shadow_dither) || !obj) {
     if (m->ghost_n) ghost_restore(m);
     return;
   }
@@ -646,6 +648,7 @@ static mesh_look look_of(const mesh3d *m) {
   k.physical = !k.toon && mesh_physical(m);
   k.color = m->color;
   k.emissive = m->emissive;
+  k.shadow_dither = m->shadow_dither;
   k.opacity = m->opacity < 1 ? CW_MAX(m->opacity, 0.0f) : 1.0f;
   if (k.toon) return k; /* a toon surface has no roughness, metalness or lobes */
   k.metalness = m->metalness;
@@ -674,6 +677,7 @@ static mesh_look look_of(const mesh3d *m) {
 
 static void look_apply(t3_material *t, const mesh_look *k) {
   t->color = k->color;
+  t->shadow_dither = k->shadow_dither;
   t->opacity = k->opacity;
   if (t->transparent != (k->opacity < 1)) t->transparent = k->opacity < 1, t->version++; /* a program state of its own ("trans") */
   if (t->type == T3_MESH_TOON_MATERIAL) {
@@ -825,12 +829,12 @@ static void mesh_pre_render(cw_node n, void *data, double alpha) {
   mesh3d *m = data;
   if (m->procedural) {
     if (m->plod) cw__plod_sync(m->plod);
-    if (m->opacity < 1 || m->ghost_n) ghost_sync(m, m->plod ? m->plod->root : m->t3 ? &m->t3->base : NULL);
+    if (m->opacity < 1 || m->shadow_dither || m->ghost_n) ghost_sync(m, m->plod ? m->plod->root : m->t3 ? &m->t3->base : NULL);
     mesh_batch(n, m);
     return;
   }
   mesh_rebuild(n, m);
-  if (m->opacity < 1 || m->ghost_n) ghost_sync(m, m->res_obj);
+  if (m->opacity < 1 || m->shadow_dither || m->ghost_n) ghost_sync(m, m->res_obj);
   if (m->mat) {
     mesh_look k = look_of_node(n, m);
     /* a lightmapped primitive draws with a material of its own (it carries
@@ -902,6 +906,8 @@ static const cw_prop mesh_props[] = {
   { .name = "viewport_slot", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(mesh3d, viewport_slot), .size = sizeof(int),
     .enum_names = vp_slot_names,
     .doc = "Where viewport_texture goes: EMISSIVE, a screen that glows by itself (times `emissive`, white when that is black), or COLOR, the surface colour the scene's lights shade." },
+  CW_PROP_FIELD(mesh3d, shadow_dither, CW_T_BOOL, CW_PROP_DEFAULT,
+                "Use opacity and texture masks for fractional shadow coverage. Requires cast_shadow."),
   CW_PROP_FIELD(mesh3d, cast_shadow, CW_T_BOOL, CW_PROP_DEFAULT, "Casts shadows."),
   CW_PROP_FIELD(mesh3d, receive_shadow, CW_T_BOOL, CW_PROP_DEFAULT, "Receives shadows."),
   CW_PROP_FIELD(mesh3d, mesh, CW_T_RES, CW_PROP_DEFAULT, "Mesh resource (overrides the primitive)."),
@@ -1070,6 +1076,7 @@ bool cw__mesh3d_info(cw_node n, cw__mesh_info *out) {
     if (m->opacity < 1) k = mix_key(k, float_bits(m->opacity));
     if (m->shading) k = mix_key(k, (uint64_t)(m->shading * 32 + m->toon_bands));
   }
+  if (m->shadow_dither) k = mix_key(k, 0xd174u);
   out->look_key = k;
   return true;
 }

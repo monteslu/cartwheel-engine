@@ -291,6 +291,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 
 - 3D lighting: hundreds of clustered omni and spot lights, a shadow atlas,
   [cutout shadows](docs/guides/rendering-3d.md#cutout-shadows) for leaves and fences,
+  [fractional shadows](docs/guides/rendering-3d.md#fractional-shadows) for translucent and fading meshes,
   shadows that follow wind and [bending grass](docs/guides/terrain.md),
   [stabilized sun cascades](docs/guides/rendering-3d.md#stabilize-cascades-during-camera-motion) with [contact hardening and adjustable filter quality](docs/guides/rendering-3d.md#contact-hardening-sun-shadows), [screen-space contact shadows](docs/guides/rendering-3d.md#screen-space-contact-shadows), lightmaps.
 - Global illumination with reflection probes,

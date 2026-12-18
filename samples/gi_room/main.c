@@ -573,6 +573,13 @@ static void fixed_update(void *u, double dt) {
       cw_node_set(node("Room/Floor"), "cast_shadow", cw_val_bool(false));
       cw_node_set(node("Room/Lamp"), "energy", cw_val_float(0));
     }
+    e = cw_test_env("GI_SHADOW_OPACITY");
+    if (e) {
+      /* Isolate visible blending from any change to self-shadowing. */
+      cw_node_set(node("Room/Plinth"), "receive_shadow", cw_val_bool(false));
+      cw_node_set(node("Room/Plinth"), "opacity", cw_val_float((float)atof(e)));
+      cw_node_set(node("Room/Plinth"), "shadow_dither", cw_val_bool(!cw_test_env("GI_SOLID_SHADOW")));
+    }
     /* GI_MASK: a two-texel cutout on the shadow-filter fixture. Change
      * a single input at tick 10 with all transforms and lights frozen. */
     if (cw_test_env("GI_MASK")) {
@@ -591,6 +598,10 @@ static void fixed_update(void *u, double dt) {
       cutout = t3_mesh_basic_material_new(0x2a6fd0);
       cutout->side = T3_DOUBLE_SIDE;
       cutout->alpha_test = 0.5f;
+      if (cw_test_env("GI_MASK_DITHER")) {
+        cutout->shadow_dither = true;
+        cutout->alpha_test = 0.01f;
+      }
       t3_material_set_map(cutout, map);
       t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
       t3_mesh *card = t3_mesh_new(g, cutout);
@@ -708,6 +719,8 @@ static void fixed_update(void *u, double dt) {
     /* Freeze the casters, then change only a sampling property at tick 10. */
     if (tick == 10) {
       cw_node sun = node("Room/Sun");
+      if (cutout && !strcmp(filter_edit, "opacity")) cutout->opacity = 0.25f;
+      if (cutout && !strcmp(filter_edit, "dither")) cutout->shadow_dither = false;
       if (cutout && !strcmp(filter_edit, "cutoff")) cutout->alpha_test = 0.15f;
       if (cutout && !strcmp(filter_edit, "uv")) cutout->map->offset.x = -0.35f;
       if (cutout && !strcmp(filter_edit, "pixels")) {

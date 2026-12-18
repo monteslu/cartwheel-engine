@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.202.0 (2026-12-18)
+
+- [Fractional shadows](docs/guides/rendering-3d.md#fractional-shadows)
+  with three.c v0.187.86. Set `MeshInstance3D.shadow_dither` to let
+  opacity and texture masks control shadow coverage. Sun cascades and
+  the lamp atlas refresh after edits. Existing scenes keep solid
+  shadows by default. Regenerate caster variants for your game.
+
 ## v0.201.0 (2026-12-17)
 
 - [Sun shadow filtering](docs/guides/rendering-3d.md#contact-hardening-sun-shadows)

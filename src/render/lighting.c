@@ -46,7 +46,8 @@ uint64_t cw__caster_material_key(const t3_material *m) {
   unsigned flags = (unsigned)m->visible | (unsigned)m->side << 1 | (unsigned)(m->shadow_side + 1) << 3;
   h = (h ^ ((uint64_t)flags * 0x9e3779b97f4a7c15ull)) * 1099511628211ull;
   if (m->extension) h ^= cw__foliage_shadow_key(m);
-  if (m->alpha_test > 0 && (m->map || m->alpha_map)) {
+  if (m->shadow_dither) h = cw_hash_bytes(&m->opacity, sizeof m->opacity, h ^ 0xd174u);
+  if (m->shadow_dither || (m->alpha_test > 0 && (m->map || m->alpha_map))) {
     h = cw_hash_bytes(&m->alpha_test, sizeof m->alpha_test, h);
     h = cw__lighting_texture_key(m->alpha_map, cw__lighting_texture_key(m->map, h));
   }

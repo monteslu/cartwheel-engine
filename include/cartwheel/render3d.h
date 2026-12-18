@@ -17,6 +17,7 @@
  *                     size.x = diameter along Y, size.y = height; PLANE x by z,
  *                     facing +Y. Also color,
  *                     metalness, roughness, emissive, cast_shadow, receive_shadow,
+ *                     shadow_dither (fractional coverage from opacity and masks),
  *                     mesh (a resource uid, when a mesh resource is set it wins)
  *   DirectionalLight3D, OmniLight3D, SpotLight3D   color, energy, shadow, range...;
  *                     energy is 0 to 1000000 (a clear-sky sun's real

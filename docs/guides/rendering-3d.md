@@ -627,6 +627,46 @@ cascaded sun uses `depth+instbig+map+atest+xcsm_foliage`. The sample
 `FOL_CSM=2` and `FOL_CAST=1`. Check `cw.three.missing` after loading
 each preset. An absent variant can fall back to an unmasked shadow.
 
+### Fractional shadows
+
+A translucent curtain can soften the light on the floor behind it. Enable
+`shadow_dither` on a MeshInstance3D to let the shadow fade with the
+material. The default is off.
+
+```ini
+[node name="Curtain" parent="." type="MeshInstance3D"]
+size = vec3(2, 3, 0.02)
+cast_shadow = true
+opacity = 0.4
+shadow_dither = true
+```
+
+For a three.c mesh, enable `mesh->base.cast_shadow` and set
+`material->shadow_dither = true`. The node uses its own material copies
+for resource and procedural meshes, so setting the property on one
+instance leaves the others alone. A procedural mesh still needs its own
+cast flag.
+
+The shadow pass multiplies material opacity, color texture alpha and
+the red channel of a separate alpha map. It rejects values at or below
+the alpha cutoff. The remaining value controls how often a sample
+blocks light. A hash of world position keeps the result stable in a
+stationary scene. A moving light or object can show grain or shimmer.
+Use a filtered map and try `shadow_filter_samples = 16` on a cascaded
+sun. Two faces can both attenuate light, so prefer a single casting
+face for thin surfaces.
+
+Coverage affects shadow maps only. The shadow stays neutral and ignores
+the physical material's transmission and refraction. Changes to opacity,
+UVs or coverage invalidate cached sun and lamp maps. The cache can reuse
+the maps once the inputs settle.
+
+With three.c v0.187.86, the basic depth state is `depth+trans`, or
+`depth+map+trans` for a color texture. Generate the extra variants
+your game draws, including any deformations and second UV sets. Run
+`node tests/shadow-coverage.mjs --gpu webgpu` or use `--gpu gl`
+to compare five opacities and the solid-shadow control.
+
 ### Adjust shadow softness and strength
 
 On a DirectionalLight3D, OmniLight3D or SpotLight3D with shadows enabled, try `shadow_radius = 3` and `shadow_intensity = 0.75` for a softer edge that leaves some direct light in the shadow. Both properties default to 1.

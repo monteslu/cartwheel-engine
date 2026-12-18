@@ -40,6 +40,7 @@ bool cw__material_follow(t3_material *copy, const t3_material *src, const cw__ma
   if (o) {
     copy->opacity = src->opacity * o->opacity;
     if (o->transparent) copy->transparent = true;
+    if (o->shadow_dither) copy->shadow_dither = true;
     if (o->no_depth_write) copy->depth_write = false;
   }
   for (size_t i = 0; i < NTEX; i++) {

@@ -201,6 +201,19 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "shadow-coverage-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_NO_CEILING":"1","GI_SSGI":"0","GI_SSR":"0","GI_AA":"0","GI_GRID":"0","GI_PROBES":"0",
+            "GI_SUN_CASCADES":"3","GI_BLOCKER_HEIGHT":"1.6","GI_SUN_RADIUS":"5","GI_SUN_SAMPLES":"32","GI_SHADOW_OPACITY":"0.5"},
+    "frames": 10,
+    "fields": ["gi.tick","cw.three.missing","render.skipped"],
+    "expect": {"gi.tick":10,"cw.three.missing":0,"render.skipped":0},
+    "controlFrames": 10,
+    "controlEnv": {"GI_SOLID_SHADOW":"1"},
+    "note": "A translucent plate with fractional coverage compared with a solid shadow at the same visible opacity."
+  },
+  {
     "name": "shadow-grain-frame",
     "app": "gi_room",
     "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
@@ -5551,6 +5564,12 @@
     "note": "Screen-space rays hit a nearby plate, miss a lifted one, leave the sky and floor clear, skip a non-light path and isolate split-screen cameras."
   },
   {
+    "name": "shadow-coverage",
+    "script": "tests/shadow-coverage.mjs",
+    "gpuArg": "--gpu",
+    "note": "Measure light loss as opacity increases. Check that the visible plate is unaffected by switching shadow modes."
+  },
+  {
     "name": "shadow-grain",
     "script": "tests/shadow-grain.mjs",
     "gpuArg": "--gpu",
@@ -5561,7 +5580,7 @@
     "script": "tests/shadow-filter.mjs",
     "note": "In gi_room, compare default, wide, half strength and zero strength on a single directional map and cascades. A radius or normal bias edit refreshes the three cached cascades. Intensity and light slope reuse them. A plate lifted along the sun ray must soften its shadow according to light size."
   },
-  { "name": "shadow-mask", "script": "tests/shadow-mask.mjs", "note": "Cutoff edits, UV motion and texture uploads refresh cached cutout shadows and match a fresh draw." },
+  { "name": "shadow-mask", "script": "tests/shadow-mask.mjs", "note": "Cutoff, opacity, fractional coverage, UV and texture edits refresh cached shadows and match a fresh draw." },
   {
     "name": "csm-stable",
     "script": "tests/csm-stable.mjs",

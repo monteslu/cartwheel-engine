@@ -200,3 +200,9 @@ basic+map+atest+ds
 basic
 basic+map+atest+ds+xgimrtn
 basic+map+atest+ds+xgimrtna
+
+# A translucent blocker with stochastic coverage.
+depth+trans+xcsm_gi_gimrt
+standard+trans+shadow+l0101+xcsm_gi
+depth+trans+xcsm_gi
+standard+trans+l0101+xcsm_gi

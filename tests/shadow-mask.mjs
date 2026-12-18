@@ -33,14 +33,20 @@ for (const atlas of [false,true]) {
   const cached=atlas?{GI_MASK_ATLAS:'1'}:{};
   const forced=atlas?{GI_MASK_ATLAS:'0'}:{CW_TEST_CSM_FORCE_REDRAW:'1'};
   const idle=run(prefix+'idle',cached);
+  const dithered=run(prefix+"fractional",{GI_MASK_DITHER:"1",...cached});
+  assert.equal(dithered.last,0);
   assert.ok(idle.draws>0 && idle.last===0);
-  for (const edit of ['cutoff','uv','pixels']) {
+  for (const edit of ['cutoff','uv','pixels','opacity','dither','dither-uv']) {
+    const fractional=['opacity','dither','dither-uv'].includes(edit);
+    const opts=fractional?{GI_MASK_DITHER:'1'}:{};
+    const before=fractional?dithered:idle;
+    const change={...opts,GI_FILTER_EDIT:edit.replace('dither-','')};
     const name=prefix+edit;
-    const updated=run(name,{GI_FILTER_EDIT:edit,...cached});
-    const full=run(name+'-full',{GI_FILTER_EDIT:edit,...forced});
-    assert.ok(updated.draws>idle.draws && updated.draws<full.draws,name+' must invalidate');
+    const updated=run(name,{...change,...cached});
+    const full=run(name+'-full',{...change,...forced});
+    assert.ok(updated.draws>before.draws && updated.draws<full.draws,name+' must invalidate');
     assert.equal(updated.last,0,name+' must settle');
-    assert.ok(!updated.image.equals(idle.image),name+' must change coverage');
+    assert.ok(!updated.image.equals(before.image),name+' must change coverage');
     assert.ok(updated.image.equals(full.image),name+' left stale shadow pixels');
   }
 }

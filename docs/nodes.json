@@ -584,6 +584,14 @@
      "doc": "Where viewport_texture goes: EMISSIVE, a screen that glows by itself (times `emissive`, white when that is black), or COLOR, the surface colour the scene's lights shade."
     },
     {
+     "name": "shadow_dither",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Use opacity and texture masks for fractional shadow coverage. Requires cast_shadow."
+    },
+    {
      "name": "cast_shadow",
      "type": "bool",
      "default": "false",
