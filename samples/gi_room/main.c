@@ -69,7 +69,7 @@ static float camera_drift;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
 static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
-static int32_t last_probe, peak_deferred, grid_budget, grid_counts[3];
+static int32_t reused, last_probe, peak_deferred, grid_budget, grid_counts[3];
 static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
@@ -152,6 +152,7 @@ static void init(void *u) {
   cw_debug_i32("gi.last_probe", &last_probe);
   cw_debug_i32("gi.peak_deferred", &peak_deferred);
   cw_debug_i32("gi.grid_budget", &grid_budget);
+  cw_debug_i32("gi.reused", &reused);
   cw_debug_i32("gi.global", &grid_counts[0]);
   cw_debug_i32("gi.left", &grid_counts[1]);
   cw_debug_i32("gi.right", &grid_counts[2]);
@@ -184,6 +185,36 @@ static void fixed_update(void *u, double dt) {
   (void)dt;
   tick++;
   if (rooms) {
+    if (rooms >= 24 && rooms <= 36) {
+      cw_node grid = node("Room/Global");
+      if (tick == 1) {
+        if (rooms == 32 || rooms == 33) {
+          /* A coarse fallback remains stationary for a one-cell step of the finer grid. */
+          cw_node fine = node("Room/Left");
+          cw_node_set(grid, "follow_camera", cw_val_bool(true));
+          cw_node3d_set_position(grid, (t3_vec3){ 0, 0, -2.3f });
+          cw_node_set(fine, "size", cw_val_vec3(4, 2, 3));
+          grid = fine;
+        } else cw_node_free(node("Room/Left"));
+        cw_node_free(node("Room/Right"));
+        if (rooms == 34) cw_node_set(grid, "intensity", cw_val_float(0));
+        cw_node_set(grid, "probes", cw_val_vec3(5, 3, 4));
+        cw_node_set(grid, "follow_camera", cw_val_bool(true));
+        cw_node_set(grid, "probes_per_frame", cw_val_int(3));
+        cw_node3d_set_position(grid, (t3_vec3){ 0, 0, -2.3f });
+        cw_gi_set_grid_budget(cw_scene_app_tree(), 10);
+      }
+      t3_vec3 eye = { 0, 0, 3 };
+      if (rooms == 24 || rooms == 32 || rooms == 34 || ((rooms == 25 || rooms == 33) && tick >= 8)) eye.x = 1;
+      if (rooms == 26 || (rooms == 27 && tick >= 8)) eye = (t3_vec3){ -1, 0.6f, 2.4f };
+      if (rooms == 28) eye.x = tick * 0.02f;
+      if (rooms == 29 && tick >= 8) eye.x = 6;
+      if (rooms == 30 && tick == 8) eye.x = 1;
+      if (rooms == 31 && tick >= 2) eye.x = 1;
+      if (rooms == 35 && tick >= 8) eye.x = tick == 8 ? 1 : 2;
+      if (rooms == 36) eye.x = 2;
+      cw_node3d_set_position(node("Room/Camera"), eye);
+    }
     if (rooms >= 19 && rooms <= 23) {
       cw_node grid = node("Room/Global");
       if (tick == 1) {
@@ -609,6 +640,7 @@ static void render(void *u, double alpha) {
     cw_value value;
     cw_gi_stats stats;
     cw_gi_get_stats(cw_scene_app_tree(), &stats);
+    if (rooms >= 24 && cw_node_get_prop(node("Room/Global"), "reused_probes", &value)) reused = (int)value.i;
     grid_budget = stats.grid_budget;
     if (stats.grid_updates > peak_refresh) peak_refresh = stats.grid_updates;
     if (stats.grid_deferred > peak_deferred) peak_deferred = stats.grid_deferred;

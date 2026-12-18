@@ -1,0 +1,48 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { readImage } from '../tools/lib/png.mjs';
+import assert from 'node:assert/strict';
+
+mkdirSync('out/gate',{recursive:true});
+const dir=mkdtempSync('out/gate/gi-scroll-');
+console.log(dir);
+for (const gpu of ['gl','webgpu']) {
+  function run(mode,frames,updates,reused,pending=0,local=0) {
+    const base=dir+'/'+gpu+'-'+mode+'-'+frames;
+    execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--app','gi_room','--gpu',gpu,
+      '--frames',String(frames),'--shot',base+'.png','--state',base+'.json'],
+      {env:{...process.env,GI_ROOMS:String(mode)},timeout:90000});
+    const s=JSON.parse(readFileSync(base+'.json'));
+    const actual=['global','reused','remaining','peak_refresh','left'].map(k=>s['gi.'+k]);
+    console.log(gpu,mode,frames,actual);
+    assert.equal(s['cw.gpu.errors'],0);
+    assert.equal(s['render.skipped'],0);
+    assert.deepEqual(actual,[updates,reused,pending,10,local]);
+    return readImage(base+'.png').rgba;
+  }
+  function compare(reference,moved) {
+    let peak=0,sum=0;
+    for(let i=0;i<reference.length;i++) {
+      const d=Math.abs(reference[i]-moved[i]);
+      peak=Math.max(peak,d);
+      sum+=d;
+    }
+    console.log(gpu,'peak',peak,'mean',sum/reference.length);
+    assert(peak<=3 && sum/reference.length<0.02);
+  }
+  // 5 x 3 x 4. A one-cell X step preserves 4 x 3 x 4 probes.
+  const east=run(24,14,60,0);
+  const dark=run(34,14,60,0);
+  let lit=0;
+  for(let i=0;i<east.length;i+=4) if(east[i+1]-dark[i+1]>50) lit++;
+  assert(lit>east.length/400,'Expected visible green bounce light');
+  run(25,8,63,48,1);
+  compare(east,run(25,14,72,48));
+  compare(east,run(31,14,72,48)); // camera moves during the first bake
+  compare(run(26,24,60,0),run(27,24,96,24)); // -X, +Y, -Z
+  compare(run(32,14,8,0,0,60),run(33,14,8,0,0,72)); // coarse grid stays put
+  run(28,18,60,0); // sub-cell motion
+  run(29,14,120,0); // teleport
+  compare(run(36,18,60,0),run(35,18,84,39)); // carry nine unfinished probes into a second step
+  run(30,14,75,48); // reverse direction with nine outstanding probes
+}

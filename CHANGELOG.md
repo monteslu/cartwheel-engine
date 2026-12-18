@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.197.0 (2026-12-17)
+
+- [Camera-following bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light)
+  keeps overlapping probes on the GPU, including across consecutive
+  steps. Nest grids with different spacings and inspect `reused_probes`
+  and `dirty_probes`. Uses the new render target copies in
+  [three.c v0.187.85](https://github.com/monteslu/three.c/releases/tag/v0.187.85).
 
 - Moving or resizing a [fallback light probe grid](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
   now discards light from its previous location, including moves while

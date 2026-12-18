@@ -15634,6 +15634,14 @@
      "doc": "The grid's box (world units, axis aligned; the node's scale applies)."
     },
     {
+     "name": "follow_camera",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."
+    },
+    {
      "name": "bounded",
      "type": "bool",
      "default": "false",
@@ -15688,7 +15696,7 @@
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "DIRTY: give the closest queued probe one slot while preserving round-robin progress."
+     "doc": "Give the closest queued probe one slot while preserving round-robin progress."
     },
     {
      "name": "track_lights",
@@ -15706,7 +15714,7 @@
      "readonly": false,
      "min": 1,
      "max": 4096,
-     "doc": "INCREMENTAL and DIRTY: probes refreshed a frame (the quality preset scales it)."
+     "doc": "INCREMENTAL, DIRTY and camera steps: probes refreshed a frame (the quality preset scales it)."
     },
     {
      "name": "bake_per_frame",
@@ -15773,6 +15781,14 @@
      "stored": false,
      "readonly": true,
      "doc": "Last captured index (x then z then y), -1 before capture."
+    },
+    {
+     "name": "reused_probes",
+     "type": "int",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Clean probes retained on the last camera step."
     },
     {
      "name": "dirty_probes",

@@ -48,11 +48,16 @@ typedef struct probe_grid {
   float intensity, normal_offset, near, far;
   /* runtime */
   t3_render_target *atlas; /* nx*nz x ny*7 texels, half float */
+  t3_render_target *scratch;
   int atlas_w, atlas_h, res_now[3];
+  bool follow_camera, following, scrolling;
+  float base_lo[3], base_hi[3], cell[3];
+  uint8_t *scratch_dirty;
+  int reused_probes;
   int next, sweeps, updates;
   int demand, grant;
   bool rebaking;
-  uint8_t *dirty;            /* allocated only on the first local invalidation */
+  uint8_t *dirty;            /* allocated on a local invalidation or camera step */
   int dirty_count, dirty_cursor;
   bool bounded, track_lights, prioritize_camera, fair_turn;
   int last_probe;

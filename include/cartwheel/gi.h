@@ -128,14 +128,22 @@
  * center lies in its box. The smallest visible enclosing grid wins, ties
  * in tree entry order. The first unbounded grid is the fallback. Split
  * receivers at room boundaries to keep interpolation inside one room.
- * Changing world bounds restarts the bake for local and fallback grids.
+ * Editing the node transform or box size restarts the bake for local and fallback grids.
  * A moved grid contributes no light until its first new sweep finishes.
  * There is no per-pixel wall visibility within a grid. Each bounded grid
  * has its own bake and refresh budget. cw_gi_set_grid_budget optionally
- * caps their combined captures. Moving a bounded box restarts its bake.
+ * caps their combined captures.
+ *
+ * follow_camera adds the first view's camera position snapped to probe
+ * spacings to the authored world center. Keep the node stationary. After
+ * the initial bake a camera step reuses the overlap on the GPU and queues
+ * one refresh for each exposed probe. Each grid snaps independently.
+ * No overlap starts a new bake. reused_probes counts the clean probes
+ * retained on the last step. The second atlas costs 56 bytes per probe.
+ * Camera steps get at least one refresh slot before the shared cap.
  * Cost per probe: six renders of
- * the scene at cube_size and seven one-texel draws. Quality: Low refreshes
- * nothing after the bake and caps faces at 8 pixels; Medium refreshes half of
+ * the scene at cube_size and seven one-texel draws. Quality: Low skips
+ * ordinary incremental and dirty updates and caps faces at 8 pixels; Medium refreshes half of
  * probes_per_frame, High as authored, Ultra twice. */
 #ifndef CW_GI_H
 #define CW_GI_H
@@ -202,7 +210,7 @@ typedef void (*cw_probe_capture_fn)(cw_node probe, bool before, void *user);
  * NULL removes it. */
 void cw_reflection_probe_set_capture_hook(cw_node probe, cw_probe_capture_fn fn, void *user);
 /* Captures the tree still owes before its reflections and bounce light are whole: probes with no capture yet (or at
- * the wrong size), ON_DEMAND requests, ONCE and requested captures in flight, and a LightProbeGrid3D bake not finished.
+ * the wrong size), ON_DEMAND requests, ONCE and requested captures in flight, and unfinished LightProbeGrid3D bakes or camera steps.
  * A scene app's warm-up (cw_scene_app) renders whole frames under the loading screen until this is 0, so they are
  * made before play starts (up to the capture budget a frame: see Quality above). */
 int cw_gi_pending(cw_tree *t);

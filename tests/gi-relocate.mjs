@@ -17,4 +17,14 @@ for (const host of ['native','romdev']) for (const gpu of ['gl','webgpu']) {
   assert.equal(s['gi.peak_refresh'],75);
   assert.equal(s['gi.last_probe'],74);
   assert.equal(s['cw.gpu.errors'],0);
+  // A camera step exposes one 3 x 5 strip, updated two probes per frame.
+  execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--app','gi_room','--gpu',gpu,
+    '--frames','20','--env','{"GI_DIRTY":"1"}','--state',state,
+    '--start-cmds','@2 set Room/Bounce follow_camera true;@10 set Room/Camera position vec3(2, 1.9, 8.2)'],{timeout:120000});
+  const moved=JSON.parse(readFileSync(state));
+  console.log(host,gpu,'scroll',moved['gi.refreshed'],moved['gi.peak_refresh'],moved['gi.remaining']);
+  assert.equal(moved['gi.refreshed'],15);
+  assert.equal(moved['gi.peak_refresh'],2);
+  assert.equal(moved['gi.remaining'],0);
+  assert.equal(moved['cw.gpu.errors'],0);
 }

@@ -1233,12 +1233,60 @@ becomes visible. Until the first sweep finishes, that grid contributes
 no bounce light. With eight probes and `bake_per_frame = 2`, allow four
 rendered frames, or longer if a shared budget limits updates.
 
-Keep the grids fixed when characters move. A grid following a camera
-every frame can keep restarting before it finishes a sweep. Use
+Keep room grids fixed when characters move. Use
 `baked`, `updates` and `dirty_probes` to inspect each
 grid and `cw_gi_pending` to check remaining initial or requested bakes.
 Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
 light on white surfaces separated by a thin wall on GL and WebGPU.
+
+### Follow the camera with bounce light
+
+For a moving outdoor view, put two grids under a stationary parent.
+The smaller grid gives nearby objects more detail. The coarse fallback
+covers draws outside the smaller box.
+
+```ini
+[node name="NearBounce" parent="." type="LightProbeGrid3D"]
+bounded = true
+follow_camera = true
+size = vec3(8, 4, 8)
+probes = vec3(5, 3, 5)
+bake_per_frame = 12
+probes_per_frame = 3
+prioritize_camera = true
+
+[node name="FarBounce" parent="." type="LightProbeGrid3D"]
+follow_camera = true
+size = vec3(32, 16, 32)
+probes = vec3(5, 3, 5)
+bake_per_frame = 6
+probes_per_frame = 2
+```
+
+Each grid adds the first camera's world position, rounded to the nearest
+probe spacing on each axis, to its authored world position. From the
+origin, moving two units east shifts the near grid by one column. Its
+other 60 probes stay in place. At High quality the 15 new probes take
+five frames at three per frame if the shared budget allows. The far grid
+has eight-unit spacing and stays put. Use a fixed position offset to
+center the boxes below a high camera. Parenting the grids to the camera
+would also move their authored position and restart the bake.
+
+The first bake finishes at a fixed location. Subsequent steps copy the
+overlap between two GPU atlases. The second atlas costs 56 bytes per probe
+and is allocated on the first overlapping step. Exposed cells start dark
+and receive one capture each, including in BAKED mode. Quality scales
+`probes_per_frame`, with a minimum of one for camera steps before the
+shared cap. Choose a budget that can keep up with travel. A jump beyond
+the grid starts a full bake with the configured bounce count.
+
+Read `reused_probes` for the clean probes kept on the last step,
+`dirty_probes` for outstanding work and `updates` for actual captures.
+Queued probes in the overlap keep their place in the workload. New
+steps discard probes outside the new box. The grid continues shading
+from the retained probes while `cw_gi_pending` counts the unfinished
+step. Run `node tests/gi-scroll.mjs` to compare settled frames with fresh
+bakes on GL and WebGPU.
 
 ### Share a bounce lighting budget across rooms
 

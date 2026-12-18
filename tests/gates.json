@@ -277,6 +277,12 @@
     "note": "GL and WebGPU bounded bounce grids, global fallback, moving receivers, visibility, nested volumes and fair tree-wide capture budgets"
   },
   {
+    "name": "gi-scroll",
+    "script": "tests/gi-scroll.mjs",
+    "webgpu": false,
+    "note": "Check retained probe counts, camera steps across all axes, outstanding updates, nested grids and image parity with cold bakes on GL and WebGPU"
+  },
+  {
     "name": "gi-relocate",
     "script": "tests/gi-relocate.mjs",
     "webgpu": false,

@@ -83,7 +83,10 @@ int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper) {
   if (!p || !p->atlas || p->update_mode != 2) return 0;
   const int *r = p->res_now;
   float lo[3], hi[3];
-  cw__grid_bounds(grid, p, lo, hi);
+  if (p->following) {
+    memcpy(lo, p->lo, sizeof lo);
+    memcpy(hi, p->hi, sizeof hi);
+  } else cw__grid_bounds(grid, p, lo, hi);
   int first[3], last[3];
   for (int k = 0; k < 3; k++) {
     float a = (&lower.x)[k], b = (&upper.x)[k];
@@ -270,6 +273,11 @@ static t3_render_target *half_rt(int w, int h, bool depth, t3_filter f) {
 
 static void grid_free_gpu(probe_grid *p) {
   if (p->atlas) t3_release(p->atlas), p->atlas = NULL;
+  if (p->scratch) t3_release(p->scratch), p->scratch = NULL;
+  cw_free(p->scratch_dirty);
+  p->scratch_dirty = NULL;
+  p->scrolling = false;
+  p->reused_probes = 0;
   p->atlas_w = p->atlas_h = 0;
   cw_array_free(&p->previous);
   cw_free(p->dirty);
@@ -377,6 +385,92 @@ void cw_gi_set_grid_budget(cw_tree *tree, int probes_per_frame) {
   g->grid_budget = probes_per_frame > 0 ? probes_per_frame : 0;
 }
 
+/* Atlas layout is (z * nx + x, group * ny + y). Clear all seven
+ * groups together, then copy the overlap in one batch without readback. */
+static bool slide_grid(t3_renderer *r, probe_grid *p, const int d[3]) {
+  int nx = p->res_now[0], ny = p->res_now[1], nz = p->res_now[2];
+  int total = nx * ny * nz;
+  int x0 = CW_MAX(0, -d[0]), x1 = CW_MIN(nx, nx - d[0]);
+  int y0 = CW_MAX(0, -d[1]), y1 = CW_MIN(ny, ny - d[1]);
+  int z0 = CW_MAX(0, -d[2]), z1 = CW_MIN(nz, nz - d[2]);
+  t3_copy_rect rects[7 * 32];
+  int count = 0;
+  for (int group = 0; group < 7; group++) for (int z = z0; z < z1; z++) {
+    int x = z * nx + x0, y = group * ny + y0;
+    rects[count++] = (t3_copy_rect){ x + d[2] * nx + d[0], y + d[1], x, y, x1 - x0, y1 - y0 };
+  }
+  if (!p->scratch) p->scratch = half_rt(p->atlas_w, p->atlas_h, false, T3_LINEAR);
+  bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
+  if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
+  else t3_renderer_reset_bindings(r);
+  p->scratch->scissor_test = false;
+  t3_renderer_set_render_target(r, p->scratch);
+  t3_renderer_set_clear_color(r, 0x000000, 0);
+  t3_renderer_clear(r, true, false, false);
+  t3_renderer_set_render_target(r, NULL);
+  bool ok = t3_renderer_copy_rects(r, p->atlas, p->scratch, rects, count);
+  if (!wgpu) t3_renderer_reset_bindings(r);
+  if (!ok) return false;
+  t3_render_target *old = p->atlas;
+  p->atlas = p->scratch;
+  p->scratch = old;
+
+  /* Move unfinished work too. A second step before the first strip
+   * finishes can evict pending probes or leave them in the overlap. */
+  if (!p->scratch_dirty) p->scratch_dirty = cw_calloc((size_t)total, 1, CW_MEM_RENDER);
+  memset(p->scratch_dirty, 1, (size_t)total);
+  p->dirty_count = total;
+  p->reused_probes = 0;
+  for (int y = y0; y < y1; y++) for (int z = z0; z < z1; z++) for (int x = x0; x < x1; x++) {
+    int i = (y * nz + z) * nx + x;
+    int from = i + (d[1] * nz + d[2]) * nx + d[0];
+    if (p->dirty && p->dirty[from]) continue;
+    p->scratch_dirty[i] = 0;
+    p->dirty_count--;
+    p->reused_probes++;
+  }
+  uint8_t *prior = p->dirty;
+  p->dirty = p->scratch_dirty;
+  p->scratch_dirty = prior;
+  p->scrolling = true;
+  return true;
+}
+
+static void restart_grid(probe_grid *p) {
+  p->next = p->sweeps = p->reused_probes = 0;
+  p->baked = p->requested = p->rebaking = p->scrolling = false;
+  p->clear_atlas = true;
+  if (p->dirty_count) memset(p->dirty, 0, (size_t)p->res_now[0] * p->res_now[1] * p->res_now[2]);
+  p->dirty_count = 0;
+}
+
+/* Let the initial bake finish at one fixed location, even in motion.
+ * Each grid snaps independently, so nested grids can have different steps. */
+static void follow_view(cw_pass_ctx *ctx, probe_grid *p) {
+  if (!ctx->camera || (!p->baked && !p->clear_atlas) || p->rebaking) return;
+  t3_vec3 eye = t3_mat4_get_position(&ctx->camera->base.matrix_world);
+  int delta[3];
+  bool changed = false, overlap = true;
+  float cell[3], offset[3];
+  for (int k = 0; k < 3; k++) {
+    float step = (p->base_hi[k] - p->base_lo[k]) / (p->res_now[k] - 1);
+    cell[k] = step > 0 ? roundf((&eye.x)[k] / step) : 0;
+    offset[k] = step * cell[k];
+    if (!isfinite(p->base_lo[k] + offset[k]) || !isfinite(p->base_hi[k] + offset[k])) return;
+    float shift = cell[k] - p->cell[k];
+    if (!isfinite(shift) || fabsf(shift) >= p->res_now[k]) overlap = false;
+    delta[k] = overlap ? (int)shift : 0;
+    if (shift != 0) changed = true;
+  }
+  if (!p->clear_atlas && !changed) return;
+  if (!p->clear_atlas && (!overlap || !slide_grid(ctx->renderer, p, delta))) restart_grid(p);
+  for (int k = 0; k < 3; k++) {
+    p->cell[k] = cell[k];
+    p->lo[k] = p->base_lo[k] + offset[k];
+    p->hi[k] = p->base_hi[k] + offset[k];
+  }
+}
+
 static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p) {
   p->grant = p->demand = 0;
   if (p->hidden) return; /* hidden: no captures; shown again its sweep goes on where it was */
@@ -389,11 +483,9 @@ static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p)
     p->atlas = half_rt(aw, ah, false, T3_LINEAR);
     p->atlas_w = aw, p->atlas_h = ah;
     memcpy(p->res_now, res, sizeof res);
-    p->next = 0;
-    p->sweeps = 0;
-    p->baked = p->rebaking = false;
-    p->clear_atlas = true;
+    restart_grid(p);
   }
+  if (p->following) follow_view(ctx, p);
   if (p->update_mode == 2 && p->track_lights && cw__gi_index_current(g, ctx->scene3d)) track_lights(g, n, p);
   if (!p->baked) {
     int sweeps = 1 + CW_MAX(0, p->bounces) - p->sweeps;
@@ -403,11 +495,14 @@ static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p)
     if (!p->rebaking) {
       p->requested = false;
       p->rebaking = true;
+      p->scrolling = false;
       p->next = 0; /* discard any partial incremental sweep */
       if (p->dirty_count) memset(p->dirty, 0, (size_t)total);
       p->dirty_count = 0;
     }
     p->demand = total - p->next;
+  } else if (p->scrolling) {
+    p->demand = CW_MIN(CW_MAX(1, refresh_budget(p)), p->dirty_count);
   } else if (p->update_mode == 1) {
     p->demand = CW_MIN(refresh_budget(p), total);
   } else if (p->update_mode == 2) {
@@ -455,6 +550,7 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
     g->proj_hook = r;
   }
   if (p->clear_atlas) {
+    p->atlas->scissor_test = false;
     /* the atlas starts at zero (no light): the first sweep's surfaces see no bounce */
     t3_renderer_set_render_target(r, p->atlas);
     t3_renderer_set_clear_color(r, 0x000000, 0);
@@ -463,7 +559,7 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
     p->clear_atlas = false;
   }
   for (int k = 0; k < budget; k++) {
-    if (p->baked && !p->rebaking && p->update_mode == 2) {
+    if (p->baked && !p->rebaking && (p->scrolling || p->update_mode == 2)) {
       int i = -1;
       if (k == 0 && p->prioritize_camera && !p->fair_turn && ctx->camera && budget < p->dirty_count)
         i = nearest_dirty(p, ctx->camera);
@@ -474,7 +570,7 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
         p->dirty_cursor = (i + 1) % total;
       }
       p->dirty[i] = 0;
-      p->dirty_count--;
+      if (--p->dirty_count == 0) p->scrolling = false;
       capture_probe(g, r, ctx->scene3d, p, res, i);
       g->stats.grid_updates++;
       continue;
@@ -558,20 +654,20 @@ int cw__gi_grids_visibility(gi_tree *g) {
     else if (i != g->global_grid) continue;
     float lo[3], hi[3];
     cw__grid_bounds(g->grids.data[i], p, lo, hi);
-    if (p->atlas && (memcmp(lo, p->lo, sizeof lo) || memcmp(hi, p->hi, sizeof hi))) {
-      /* A moved volume cannot sample the light from its old room, even on
-       * the first face of a rebake. Keep the allocation for equal sizes. */
-      p->next = p->sweeps = 0;
-      p->baked = p->requested = p->rebaking = false;
-      p->clear_atlas = true;
-      if (p->dirty_count) memset(p->dirty, 0, (size_t)p->res_now[0] * p->res_now[1] * p->res_now[2]);
-      p->dirty_count = 0;
+    if (!p->atlas || p->following != p->follow_camera ||
+        memcmp(lo, p->base_lo, sizeof lo) || memcmp(hi, p->base_hi, sizeof hi)) {
+      /* Explicit transform edits still start a new volume. Only camera
+       * movement keeps the same world-space probe lattice. */
+      restart_grid(p);
+      p->following = p->follow_camera;
+      memcpy(p->base_lo, lo, sizeof lo);
+      memcpy(p->base_hi, hi, sizeof hi);
+      memcpy(p->lo, lo, sizeof lo);
+      memcpy(p->hi, hi, sizeof hi);
     }
-    memcpy(p->lo, lo, sizeof lo);
-    memcpy(p->hi, hi, sizeof hi);
     if (!p->bounded) continue;
     p->volume = 1;
-    for (int k = 0; k < 3; k++) p->volume *= p->hi[k] - p->lo[k];
+    for (int k = 0; k < 3; k++) p->volume *= p->base_hi[k] - p->base_lo[k];
   }
   return n;
 }
@@ -599,7 +695,7 @@ int cw__gi_grids_pending(gi_tree *g) {
     probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
     if (!p || (!p->bounded && global)) continue;
     if (!p->bounded) global = true;
-    if (!p->hidden && (!p->baked || p->requested || p->rebaking)) n++;
+    if (!p->hidden && (!p->baked || p->requested || p->rebaking || p->scrolling)) n++;
   }
   return n;
 }
@@ -700,6 +796,8 @@ static void ro_count(cw_node n, void *d, cw_value *o) {
 
 static const cw_prop grid_props[] = {
   CW_PROP_FIELD(probe_grid, size, CW_T_VEC3, CW_PROP_DEFAULT, "The grid's box (world units, axis aligned; the node's scale applies)."),
+  CW_PROP_FIELD(probe_grid, follow_camera, CW_T_BOOL, CW_PROP_DEFAULT,
+                "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."),
   CW_PROP_FIELD(probe_grid, bounded, CW_T_BOOL, CW_PROP_DEFAULT,
                 "Only light draws centered inside this box. The smallest enclosing grid wins."),
   CW_PROP_FIELD(probe_grid, probes, CW_T_VEC3, CW_PROP_DEFAULT,
@@ -709,10 +807,10 @@ static const cw_prop grid_props[] = {
   { .name = "update_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(probe_grid, update_mode), .size = sizeof(int),
     .enum_names = grid_update_names, .doc = "BAKED at load, INCREMENTAL for continuous updates, DIRTY for queued regions." },
   CW_PROP_FIELD(probe_grid, prioritize_camera, CW_T_BOOL, CW_PROP_DEFAULT,
-                "DIRTY: give the closest queued probe one slot while preserving round-robin progress."),
+                "Give the closest queued probe one slot while preserving round-robin progress."),
   CW_PROP_FIELD(probe_grid, track_lights, CW_T_BOOL, CW_PROP_DEFAULT,
                 "DIRTY: queue old and new influence boxes when point and spot lights change."),
-  CW_PROP_FIELD_RANGE(probe_grid, probes_per_frame, CW_T_INT, 1, 4096, "INCREMENTAL and DIRTY: probes refreshed a frame (the quality preset scales it)."),
+  CW_PROP_FIELD_RANGE(probe_grid, probes_per_frame, CW_T_INT, 1, 4096, "INCREMENTAL, DIRTY and camera steps: probes refreshed a frame (the quality preset scales it)."),
   CW_PROP_FIELD_RANGE(probe_grid, bake_per_frame, CW_T_INT, 0, 1 << 20, "Probes captured a frame while baking (0 = the whole grid in one frame)."),
   CW_PROP_FIELD_RANGE(probe_grid, intensity, CW_T_FLOAT, 0, 100, "Multiplier of the grid's light."),
   CW_PROP_FIELD_RANGE(probe_grid, normal_offset, CW_T_FLOAT, 0, 4, "Sample offset along the surface normal, in probe spacings (r187: 0.5)."),
@@ -720,6 +818,7 @@ static const cw_prop grid_props[] = {
   CW_PROP_FIELD_RANGE(probe_grid, far, CW_T_FLOAT, 0.01, 100000, "Capture far clip."),
   CW_PROP_ACCESSOR("probe_count", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_count, NULL, "Probes in the grid."),
   CW_PROP_ACCESSOR("last_probe", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_last, NULL, "Last captured index (x then z then y), -1 before capture."),
+  CW_PROP_FIELD(probe_grid, reused_probes, CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, "Clean probes retained on the last camera step."),
   CW_PROP_ACCESSOR("dirty_probes", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_dirty, NULL, "Probes queued for local refresh."),
   CW_PROP_ACCESSOR("updates", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_updates, NULL, "Probe captures so far."),
   CW_PROP_ACCESSOR("baked", CW_T_BOOL, CW_PROP_EDITOR | CW_PROP_READONLY, ro_baked, NULL, "The bake's sweeps are done."),
