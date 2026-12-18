@@ -4,11 +4,12 @@ export function recoveryOptions(plan) {
   const r=plan.recovery;
   if (r===undefined) return;
   if (!plan.coverage || !r || typeof r!=='object' ||
-      Object.keys(r).some(k=>!['depth','budget','required'].includes(k)) ||
+      Object.keys(r).some(k=>!['depth','budget','required','cycles'].includes(k)) ||
       !Number.isInteger(r.depth) || r.depth<2 || r.depth>64 ||
       !Number.isInteger(r.budget) || r.budget<1 || r.budget>10000 ||
+      (r.cycles!==undefined && typeof r.cycles!=='boolean') ||
       (r.required!==undefined && typeof r.required!=='boolean'))
-    throw Error('Recovery needs coverage, depth 2..64, budget 1..10000 and optional boolean required');
+    throw Error('Recovery needs coverage, depth 2..64, budget 1..10000 and optional booleans required and cycles');
   return r;
 }
 

@@ -6,7 +6,7 @@ import { build, check, compiledDigest, executable, parsePlan, record, simulateTr
 import { generationCheck } from './generation.mjs';
 import { recover, recoveryOptions } from './recovery.mjs';
 import { further, improves, searchGoal } from './search-goal.mjs';
-import { coverageTracker } from './search-coverage.mjs';
+import { actionCycles, coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
 function priority(a,b) {
@@ -268,9 +268,19 @@ async function runSearch(plan,target,out,context) {
       tracker.expanded(route,children);
       orderRoutes(queue);
     }
+    const cycles=plan.coverage && actionCycles(attempts,plan.coverage,actions.length);
     let recoveryReport;
     if (recovery) {
-      recoveryReport=await recover(recovery,tracker.report().stalledRoutes,actions.length,async(prefix,suffix,index)=>{
+      const prefixes=tracker.report().stalledRoutes.slice();
+      const cycleByPrefix=new Map();
+      if (recovery.cycles) {
+        const known=new Set(prefixes.map(route=>route.join(',')));
+        for (const [index,group] of cycles.entries()) for (const {prefix} of group) {
+          cycleByPrefix.set(prefix.join(','),index);
+          if (!known.has(prefix.join(','))) prefixes.push(prefix);
+        }
+      }
+      recoveryReport=await recover(recovery,prefixes,actions.length,async(prefix,suffix,index)=>{
         const route=[...prefix,...suffix];
         const {input,frames}=script(route);
         const result=await play(input,frames);
@@ -296,6 +306,7 @@ async function runSearch(plan,target,out,context) {
         return {frames,escape:{frame:hit.frame,milestones:result.milestones,recording:name}};
       });
       for (const [i,item] of recoveryReport.routes.entries()) {
+        if (recovery.cycles) item.cycle=cycleByPrefix.get(item.prefix.join(','));
         item.plan='stall-'+i+'.json';
         save(item.plan,{...target,...script(item.prefix)});
         if (item.nextSuffix) {
@@ -401,10 +412,11 @@ async function runSearch(plan,target,out,context) {
     const report = { plan, executable:exe, compilation, binary, ...mode,
       success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
+    if (coverage) coverage.cycles=cycles;
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
     return { app, compilation, ...mode, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
-        states:coverage.states.length, transitions:coverage.transitions, stalledRoutes:coverage.stalledRoutes.length
+        states:coverage.states.length, transitions:coverage.transitions, cycles:cycles.length, stalledRoutes:coverage.stalledRoutes.length
       } };
   }
   try {

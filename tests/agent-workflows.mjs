@@ -9,6 +9,7 @@ import { rewardFailure, rewardFields } from '../tools/lib/progress.mjs';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
+import { actionCycles } from '../tools/lib/search-coverage.mjs';
 import { recover } from '../tools/lib/recovery.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
@@ -485,6 +486,67 @@ if (process.platform==='linux') {
   const beyond=search('sweep-fast',{...sweep,limits:[]},0,'--timeline');
   assert(beyond.success && beyond.attempts.length===plan.budget);
 }
+// The checkbox changes on every step. A two-state projection alone cannot
+// tell whether the hidden toggle count still advances toward the goal.
+const cycle={...JSON.parse(readFileSync('tests/explore/cycle.json')),rewards:{}};
+const escaped=search('cycle',cycle,0);
+assert.deepEqual(escaped.coverage.stalledRoutes,[]);
+assert.deepEqual(escaped.coverage.cycles,[[{bucket:[1],prefix:[0],edges:[{to:1,attempt:1}]},{bucket:[0],prefix:[0,0],edges:[{to:0,attempt:2}]}]]);
+assert.equal(escaped.recovery.summary.recovered,2);
+for (const route of escaped.recovery.routes) {
+  assert.equal(route.cycle,0);
+  assert.equal(route.escape.frame,10);
+  run(0,'tools/cw.mjs','replay',out+'/cycle/'+route.escape.recording,'--decisions');
+}
+const locked=search('cycle-locked',{...cycle,goal:{field:'pressed',atLeast:1},
+  recovery:{...cycle.recovery,budget:4}},1);
+assert.equal(locked.recovery.summary.exhausted,2);
+assert.equal(locked.recovery.summary.incomplete,0);
+const shortCycle=search('cycle-short',{...cycle,budget:2},1);
+assert.deepEqual(shortCycle.coverage.cycles,[]);
+const visibleProgress=search('cycle-counter',{...cycle,coverage:{check_on:1,toggled:1}},1);
+assert.deepEqual(visibleProgress.coverage.cycles,[]);
+const unprobed=search('cycle-report',{...cycle,recovery:undefined},1);
+assert.deepEqual(unprobed.coverage.cycles,escaped.coverage.cycles);
+if (process.platform==='linux') {
+  const fast=search('cycle-fast',cycle,0,'--timeline');
+  for (const key of ['coverage','recovery','success']) assert.deepEqual(fast[key],escaped[key]);
+}
+// A partial expansion may disprove closure even when the same bucket
+// already has a fully expanded representative.
+{
+  const a=(path,x,extra)=>({route:[...path].map(Number),state:{x},changed:true,...extra});
+  const graph=[a('0',0),a('1',1),a('00',1),a('01',0),a('10',0),a('11',1)];
+  const groups=edges=>actionCycles(edges,{x:1},2);
+  assert.equal(groups(graph).length,1);
+  assert.deepEqual(groups(graph.slice(0,-1)),[]);
+  for (const exit of [a('000',2),a('000',1,{hit:9}),a('000',1,{failure:9}),a('000',1,{quit:9})])
+    assert.deepEqual(groups([...graph,exit]),[]);
+  assert.equal(groups([a('0',0),a('00',0),a('01',0)]).length,1);
+}
+// Cross-check every four-bucket, two-action graph against transitive
+// closure. The first two actions select the starting bucket via bucket 4.
+{
+  const ids=[0,1,2,3];
+  const attempt=(route,x)=>({route,state:{x},changed:true});
+  for (let mask=0;mask<65536;mask++) {
+    const roots=ids.map(i=>attempt([i>>1,i%2],i));
+    const list=[attempt([0],4),attempt([1],4),...roots];
+    const reach=ids.map(i=>1<<i);
+    for (const i of ids) for (let j=0;j<2;j++) {
+      const dest=(mask>>(4*i+2*j))&3;
+      reach[i]|=1<<dest;
+      list.push(attempt([...roots[i].route,j],dest));
+    }
+    for (const k of ids) for (const i of ids) if (reach[i]&(1<<k)) reach[i]|=reach[k];
+    // All members of a closed component reach exactly the same set.
+    const closed=reach.filter(set=>ids.every(i=>!(set&(1<<i)) || reach[i]===set));
+    const actual=actionCycles(list,{x:1},2).map(nodes=>nodes.reduce((set,n)=>set|(1<<n.bucket[0]),0));
+    assert.deepEqual(actual.sort(),[...new Set(closed)].sort(),String(mask));
+  }
+}
+console.log('ok   closed action cycles, observed exits, recovery and projected progress');
+
 // At frame 24 the platformer still ignores the jump. Both one-action
 // prefixes look stuck, but Start then South can jump on frame 40.
 const escape=JSON.parse(readFileSync('tests/explore/recovery.json'));
@@ -539,6 +601,7 @@ assert.equal(complete.recovery.incomplete,0);
 const incomplete=recoveryCheck('cut-short',{},'RECOVERY_INCOMPLETE');
 assert.equal(incomplete.recovery.incomplete,2);
 assert.deepEqual(JSON.parse(readFileSync(incomplete.report)).recovery.routes.map(r=>r.trials.length),[2,2]);
+recoveryCheck('invalid-cycles',{recovery:{depth:2,budget:2,cycles:1}},'INVALID_PLAN');
 recoveryCheck('invalid-recovery',{recovery:{depth:1,budget:2}},'INVALID_PLAN');
 const forbidden=search('escape-limit',{...escape,avoid:plan.goal},1);
 assert.equal(forbidden.failure.frame,40);

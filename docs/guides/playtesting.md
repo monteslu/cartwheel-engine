@@ -1302,6 +1302,44 @@ succeeded. Exhaustion takes precedence when both occur. Check each route
 for its own status. The default is false. Gameplay violations and failure to reach
 the overall goal still fail the command.
 
+### Check for loops between states
+
+A character can keep moving between rooms while every door leads back
+inside the same group. With `coverage` set, `cw explore` checks for these
+loops at action boundaries in the initial search. Each state in a reported
+group can reach every other state in that group. At least one route to
+each state must have tried every action. Any observed exit, goal, quit or
+violation from the group rules it out, even on a partially tested route.
+An action that leaves a bucket and returns within one step can also form
+a loop. Completely stationary prefixes appear in `stalledRoutes`.
+
+```sh
+ninja -C build/native ui_interact
+./cw explore tests/explore/cycle.json --out out/cycle
+./cw replay out/cycle/escape-0 --decisions
+```
+
+In this example, three clicks alternate `check_on` between 1 and 0.
+The initial search sees one cycle and no stationary prefixes. The plan
+sets `"recovery": {"cycles": true, "depth": 3, "budget": 3, "required": true}`.
+Starting from each checkbox state, recovery finds the fourth click at
+frame 10. The toggle count was advancing all along. Include `"toggled": 1`
+in `coverage` to distinguish those states and the apparent loop disappears.
+
+Read `coverage.cycles` in `report.json`. Each group lists bucket coordinates
+in `coverage.fields` order and a fully tested action prefix per bucket.
+Each edge gives the destination index `to` within the group and the index
+`attempt` into `attempts` that first showed that transition. All indices
+start at zero. Different prefixes can lead to the same bucket, so check
+the cited attempt's route before replaying a transition.
+
+By default the search reports cycles without spending extra trials.
+With `recovery.cycles` enabled, the representative prefixes share the
+same budget as stationary prefixes. A shared prefix runs once. The
+`cycle` index in each applicable recovery route identifies the original
+group. An exhausted search covers only the tested prefixes, input choices
+and depth. Hidden state and longer routes may still permit progress.
+
 ## Detect stalled gameplay
 
 A changing timer can hide a stuck bot. Add a `progress` array to a replay

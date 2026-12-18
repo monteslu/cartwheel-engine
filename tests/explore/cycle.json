@@ -1,0 +1,12 @@
+{
+  "app": "ui_interact",
+  "start": 3,
+  "depth": 3,
+  "budget": 3,
+  "goal": {"field": "toggled", "atLeast": 4},
+  "coverage": {"check_on": 1},
+  "actions": [
+    {"mouse": {"x": 180, "y": 37, "buttons": ["left"]}, "frames": 2, "hold": 1}
+  ],
+  "recovery": {"cycles": true, "depth": 3, "budget": 3, "required": true}
+}

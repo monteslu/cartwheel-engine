@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Gameplay cycle detection](docs/guides/playtesting.md#check-for-loops-between-states)
+  reports groups of coverage states with no observed exit. Set
+  `recovery.cycles` to true to try longer routes from each state and
+  save replayable escapes under the existing recovery budget.
+
 ## v0.194.0 (2026-12-17)
 
 - [Decision verification](docs/guides/playtesting.md#verify-recorded-decisions)

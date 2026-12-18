@@ -90,6 +90,9 @@ requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
 
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
+[Check for loops](docs/guides/playtesting.md#check-for-loops-between-states)
+with `./cw explore tests/explore/cycle.json`. The search finds a two-state
+loop and replays the longer input sequences that reach the goal.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)
 with `./cw actions` and `./cw explore`. Add `--by-control` to exploration to
 simplify successful routes and recorded violations. [Verify takeoff and a stable landing](docs/guides/playtesting.md#search-for-an-ordered-sequence)
