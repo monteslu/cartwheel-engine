@@ -174,6 +174,7 @@
   { "name": "ssr-visibility", "gpuArg": "--gpu", "script": "tests/ssr-visibility.mjs", "note": "Specular occlusion strength, separate SSAO, mirror history, split-screen visibility and disabled controls." },
   { "name": "ssr-planar", "gpuArg": "--gpu", "script": "tests/ssr-planar.mjs", "note": "Mirror visible offscreen geometry with correct clipping, view isolation and AO fusion." },
   { "name": "ssr-finish", "gpuArg": "--gpu", "script": "tests/ssr-finish.mjs", "note": "Keep reflections on the polished side of a flush material seam with and without history." },
+  { "name": "ssr-motion", "gpuArg": "--gpu", "script": "tests/ssr-motion.mjs", "note": "Moving reflectors reject stale history while static surfaces keep camera stabilization." },
   { "name": "ssr-history", "gpuArg": "--gpu", "script": "tests/ssr-history.mjs", "note": "Temporal reflections stabilize pans, reject cuts, reset after gaps and respect split views." },
   { "name": "ssr-hierarchy", "gpuArg": "--gpu", "script": "tests/ssr-hierarchy.mjs", "note": "Hierarchical SSR matches a full march with MRT, a G-buffer copy, AO and split views. Checks fallback and wrong depth." },
   { "name": "ssr-trace-exact", "script": "tests/ssr-trace-exact.mjs", "note": "the SSR trace's nearest-depth grid (a march step in front of its 4 x 4 block's nearest depth reads no depth) and the G-buffer read straight from the scene pass's attachments (no half-size copy) draw the trace's picture byte for byte on WebGPU and GL: samples/gi_room natively, SSGI off and on, against CW_TEST_SSR_NEAR=0 CW_TEST_GI_MRT_DIRECT=0. Controls: CW_TEST_SSR_NEAR=2 (the grid of the farthest depth) and CW_TEST_GI_MRT_DIRECT=2 (the attachments the wrong way round) must differ" },
@@ -199,6 +200,19 @@
     "controlFrames": 60,
     "controlEnv": { "GI_PROBES": "0" },
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
+  },
+  {
+    "name": "ssr-motion-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_AA":"0","GI_HISTORY":"0.8","GI_HISTORY_MOTION":"1","GI_SLIDE":"1","GI_HIZ":"1",
+            "GI_CAMERA_DRIFT":"0.004","GI_FILTER_EDIT":"idle","GI_SSGI":"0"},
+    "frames": 25,
+    "fields": ["gi.tick","cw.velocity.objects","cw.three.missing","render.skipped"],
+    "expect": {"gi.tick":25,"cw.velocity.objects":1,"cw.three.missing":0,"render.skipped":0},
+    "controlFrames": 25,
+    "controlEnv": {"GI_HISTORY":"0"},
+    "note": "A sliding polished floor during a camera pan, with a raw reflection control."
   },
   {
     "name": "shadow-coverage-frame",

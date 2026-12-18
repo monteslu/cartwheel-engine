@@ -322,6 +322,7 @@ typedef struct cw_post_settings {
   float ssr_thickness;      /* 0.1: how deep a surface counts as hit behind the depth */
   float ssr_quality;        /* 0.5: march steps per pixel of the ray's screen length (0..1) */
   float ssr_specular_occlusion; /* 0..1: use SSAO at the receiver to occlude reflected radiance */
+  bool ssr_object_motion;   /* use reflector velocity with ssr_history */
   float ssr_history;        /* 0: off, up to 0.95 previous reflection weight per view */
   float ssr_intensity;      /* 1 */
   /* where a reflection ray leaves what the screen holds of the scene, it takes the backdrops (cartwheel/backdrop.h)

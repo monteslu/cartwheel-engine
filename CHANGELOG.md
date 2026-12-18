@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.203.0 (2026-12-18)
+
+- [Moving reflectors](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion)
+  can now use mesh velocity on GL and WebGPU. Enable
+  `PostProcess.ssr_object_motion` alongside `ssr_history` to follow slow
+  motion and discard old reflections when the surface moves quickly.
+  Camera-only filtering remains the default.
+
 ## v0.202.0 (2026-12-18)
 
 - [Fractional shadows](docs/guides/rendering-3d.md#fractional-shadows)

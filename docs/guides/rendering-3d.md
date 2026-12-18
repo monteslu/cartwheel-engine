@@ -1732,9 +1732,24 @@ For each perspective view the pass keeps two half-resolution RGBA16F
 textures (about 7.9 MiB together at 1080p). It projects each visible
 surface into the previous frame, rejects samples at incompatible depths,
 and clamps the saved color to the current 3×3 neighborhood. The weight
-fades out as motion reaches 12 half-resolution pixels. This follows
-camera movement. An object moving across a surface at the same depth
-can still leave a trail because the pass has no per-object velocities.
+fades out as motion reaches 12 half-resolution pixels. By default, this follows
+camera movement.
+
+For moving reflectors such as elevator floors, also set
+`ssr_object_motion = true`. This uses the velocity buffer to find the
+same point on the surface in the previous frame. As the surface moves
+independently of the camera, the filter starts reducing history at half
+a reflection pixel and uses only the current frame at three pixels.
+The filter accounts for projection jitter when TAA is enabled.
+
+This option requests a velocity pass if one isn't already active.
+It has no effect with history disabled. It tracks the surface you see
+directly. A figure walking past a stationary mirror can still leave a
+trail in the mirror. Reduce `ssr_history` if that happens.
+
+The `ssr-motion` gate slides a floor sideways at constant depth during
+a pan and compares the filtered image with the current raw reflection.
+It also checks that a stationary floor keeps its history.
 
 Changing cameras, resizing a view or skipping a frame resets accumulation.
 The `ssr-history` gate compares consecutive frames of `gi_room` with

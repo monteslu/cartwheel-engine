@@ -1533,6 +1533,14 @@
      "doc": "Reduce reflection light in occluded areas by surface roughness and viewing angle. Requires SSAO."
     },
     {
+     "name": "ssr_object_motion",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Follow moving reflective surfaces and reject stale reflections during fast motion. Requires ssr_history."
+    },
+    {
      "name": "ssr_history",
      "type": "float",
      "default": "0",

@@ -197,7 +197,7 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 [Reduce reflection light in tight corners](docs/guides/rendering-3d.md#reduce-reflection-light-in-tight-corners) with depth-aware specular occlusion.
 [Reflect offscreen objects on a flat surface](docs/guides/rendering-3d.md#reflect-offscreen-objects-on-a-flat-surface) with a mirrored camera, screen-space hits and the existing probe lighting.
 [Roughness filtering](docs/guides/rendering-3d.md#keep-reflections-on-the-same-finish) keeps reflections from bleeding across polished and matte floor panels.
-[Temporal reflection filtering](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion) reduces shimmer during slow camera pans. Set `PostProcess.ssr_history` to `0.8` to try it.
+[Temporal reflection filtering](docs/guides/rendering-3d.md#stabilize-reflections-during-camera-motion) reduces shimmer during slow camera pans. Set `PostProcess.ssr_history` to `0.8` to try it. Enable `ssr_object_motion` to track moving reflective surfaces.
 [Hierarchical screen-space reflections](docs/guides/rendering-3d.md#hierarchical-screen-space-reflections) can accelerate long, densely sampled rays on GL and WebGPU.
 
 [Fade reflections near each camera’s edge](docs/guides/rendering-3d.md#fade-reflections-at-the-edge-of-a-view) with `ssr_edge_fade`. Split-screen reflections sample their own view on GL and WebGPU.

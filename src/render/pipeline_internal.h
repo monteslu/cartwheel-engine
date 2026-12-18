@@ -213,6 +213,8 @@ struct cw_pipeline {
     uint64_t next;
     uint32_t camera;
     int w, h, count;
+    bool motion;
+    float jitter[2];
   } ssr_prev[CW_MAX_VIEWS];
   const cw_rt *taa_opaque;
   uint64_t taa_mask_next;

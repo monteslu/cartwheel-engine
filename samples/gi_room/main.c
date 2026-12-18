@@ -461,6 +461,7 @@ static void fixed_update(void *u, double dt) {
     }
     e = cw_test_env("GI_SPECULAR_AO");
     if (e) cw_node_set(node("Room/Post"), "ssr_specular_occlusion", cw_val_float(atof(e)));
+    if (cw_test_env("GI_HISTORY_MOTION")) cw_node_set(node("Room/Post"), "ssr_object_motion", cw_val_bool(true));
     e = cw_test_env("GI_HISTORY");
     if (e) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float((float)atof(e)));
     if (cw_test_env("GI_HIZ")) cw_node_set(node("Room/Post"), "ssr_hierarchical", cw_val_bool(true));
@@ -710,6 +711,8 @@ static void fixed_update(void *u, double dt) {
     }
     if (local_mode == 4 || local_mode == 5) cw_light_probe_grid_rebake(grid);
   }
+  if (tick == 25 && cw_test_env("GI_SLIDE"))
+    cw_node3d_set_position(node("Room/Floor"), (t3_vec3){ 0.3f, -0.1f, 2 });
   if (tick == 24 && cw_test_env("GI_HISTORY_GAP")) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float(0));
   if (tick == 25 && cw_test_env("GI_HISTORY_GAP")) cw_node_set(node("Room/Post"), "ssr_history", cw_val_float(0.8f));
   if (tick == 25 && cw_test_env("GI_HISTORY_CUT")) camera_drift = 0.08f;
