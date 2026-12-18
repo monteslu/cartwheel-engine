@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { auditProvenance } from './provenance.mjs';
-import { checkOrbit, previewLimits, turntable } from './turntable.mjs';
+import { checkOrbit, compareOrbit, previewLimits, turntable } from './turntable.mjs';
 import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { animationAudit, animationLimits, emptyAnimationCounts } from './animation-audit.mjs';
@@ -133,7 +133,7 @@ function repairs(inventory,textures,errors,violations) {
     discardedSkinWeights:'Use mesh.reduce_skin to keep the strongest four influences and check the animated pose.',
     duplicateSkinJoints:'Use mesh.reduce_skin to combine repeated joint indices on each vertex.',
     meshBytes:'Inspect meshPayload. Remove unused morphs or reduce the base mesh. Compression alone keeps the decoded size.',
-    materials:'Review material identities before enabling mesh.merge_materials on this model.',
+    materials:'Check for index-based lookups before trying mesh.prune_unused or mesh.merge_materials on this model.',
     missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
     triangles:'Simplify the source geometry. Extra LODs leave the base triangle count unchanged.',
     vertices:'Check seams and duplicate vertices. Try mesh.deduplicate with mesh.optimize on meshes with normals.',
@@ -198,7 +198,7 @@ function repairs(inventory,textures,errors,violations) {
   return advice;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,against,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits)) {
@@ -246,6 +246,8 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const violations = Object.entries(limits).filter(([k,v])=>keys.includes(k) && totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
   const summary = {provenance,totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
+  const {pruned}=read(join(dir,'imports.json'));
+  if(pruned) summary.pruned=pruned;
   if(collisionModel!==undefined && !errors.length && !violations.length) {
     check(bake,'Expected a packed model path','COLLISION_INVALID');
     summary.collision=bake();
@@ -258,6 +260,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
     check(inventory.some(i=>i.path===preview && i.geometry),'Expected a packed model path','PREVIEW_INVALID');
     summary.turntable=turntable(dir,nativeBuild,preview,gpu);
     checkOrbit(summary.turntable,limits,summary);
+    if(against) summary.comparison=compareOrbit(summary,dir,against);
   }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;

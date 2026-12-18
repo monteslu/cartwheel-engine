@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.219.0 (2026-12-18)
+
+- [Remove unused glTF resources](docs/guides/resources.md#remove-unused-material-resources)
+  with `mesh.prune_unused`. Report removed materials, textures, images and
+  samplers on cold and cached imports. Reject material or texture index
+  changes that break scene UID references.
+- [Compare model previews](docs/guides/resources.md#inspect-a-model-from-every-side)
+  with `cw assets --turntable MODEL --against DIR`. Check every view,
+  locate changed pixels and measure byte savings. The preview now covers
+  additional skinned and textured material combinations and reports
+  missing shader states on render failure.
+
 ## v0.218.0 (2026-12-18)
 
 - [Reduce rotation keyframes](docs/guides/resources.md#reduce-linear-keyframes)

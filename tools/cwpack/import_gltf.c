@@ -6,6 +6,7 @@
  *                   the vertex buffer the primitives share
  *   animation.rotation_error_degrees: local rotation tolerance for linear quaternion tracks
  *   animation.translation_error, animation.scale_error: linear key reduction per axis (off by default)
+ *   mesh.prune_unused false: remove unreachable materials, textures, images and samplers
  *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
  *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
@@ -1323,13 +1324,15 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
   if (asset) {
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
+  cwp_prune_stats compact;
   if (!fit_scene(&d, set, name) ||
       (cwp_settings_bool(set, "mesh.reduce_skin", false) && !reduce_skins(&d, name)) ||
       (cwp_settings_bool(set, "mesh.generate_uvs", false) && !generate_uvs(&d, name)) ||
-      (cwp_settings_bool(set, "mesh.merge_materials", false) && !cwp_merge_materials(d.root, name, &st->merged_materials))) {
+      !cwp_compact_materials(d.root, name, set, &compact)) {
     cw_gltf_doc_free(&d);
     return NULL;
   }
+  st->merged_materials = compact.merged;
   process_meshes(&d, set, st);
   process_images(&d, name, set, st);
   if (retarget_src && !cwp_retarget_bake(&d, name, retarget_src, retarget_len, set, &st->retargeted_clips)) {

@@ -54,6 +54,7 @@ function suggestion(result,error) {
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
+  if (result.code==='VISUAL_REGRESSION' && result.comparison) return {action:'inspect',field:'comparison'};
   if (result.code==='VISUAL_REGRESSION' && result.issues?.length)
     return result.issues[0].probe ? {action:'run',argv:result.issues[0].probe} : {action:'inspect',field:'issues'};
   if (result.code==='INSUFFICIENT_STANCES') return {action:'inspect',field:'insufficient'};

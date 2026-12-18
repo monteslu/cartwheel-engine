@@ -88,8 +88,8 @@ async function main() {
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
     '--decisions requires replay, verify or retest on recordings','USAGE');
-  check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires explore generation, diagnose --offline, budget, explain, balance, timing, optimize, publish or package verification','USAGE');
+  check((command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
+    '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
   check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
@@ -132,7 +132,7 @@ async function main() {
       verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
-      assets:{previewLimits,minTimingSamples,animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
+      assets:{previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096},
@@ -194,9 +194,10 @@ async function main() {
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{
-      provenance:values.provenance,preview:values.turntable,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
+      provenance:values.provenance,preview:values.turntable,against:values.against,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
     });
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
+    check(!summary.comparison?.changedPixels,'Turntable pixels changed','VISUAL_REGRESSION',summary);
     check(!summary.violations.length,'Asset budget exceeded','ASSET_BUDGET',summary);
     return summary;
   }

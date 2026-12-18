@@ -92,6 +92,7 @@ typedef struct entry {
   uint64_t uid;
   bool cached;
   char *note;
+  cwp_prune_stats prune;
   str_list deps; /* a scene's direct references (res paths, first-use order) */
   CW_ARRAY(char *) subs; /* "mesh/0/0 mesh" ...: a glTF's sub-resources, for res.index */
   char *subset;          /* font.subset (fonts subset after every catalog is in) */
@@ -114,6 +115,7 @@ static struct {
   CW_ARRAY(char *) root_src;
   cw_map uid_paths; /* uid -> index into uid_names */
   CW_ARRAY(char *) uid_names;
+  CW_ARRAY(const char *) scene_slots; /* borrowed from uid_names */
   bool uid_built;
 } P;
 
@@ -318,7 +320,10 @@ static bool scene_refs(const char *res, const uint8_t *text, size_t len, str_lis
       char file[CWP_PATH_MAX], src[CWP_PATH_MAX];
       snprintf(file, sizeof file, "%s", path);
       char *hash = strchr(file, '#');
-      if (hash) *hash = 0; /* a sub-resource: its file */
+      if (hash) {
+        if (!strncmp(hash, "#material/", 10) || !strncmp(hash, "#texture/", 9)) cw_array_push(&P.scene_slots, path);
+        *hash = 0;
+      }
       source_of(file, src, sizeof src);
       add_dep(deps, file);
       cw_array_push(qr, cw_strdup(file, CW_MEM_GENERAL));
@@ -457,6 +462,7 @@ static bool process(const char *res, const char *src, const char *referrer, str_
     char err[200];
     cwj *root = cw_glb_split(bytes, len, &json, &jl, &bin, &bl) ? cwj_parse(json, jl, err, sizeof err) : NULL;
     if (!root) { fprintf(stderr, "cwpack: res://%s: not a glTF 2.0 file\n", res); ok = false; }
+    if (ok) ok = cwp_compact_materials(root, res, &set, &e->prune);
     cwj *bufs = cwj_get(root, "buffers"), *imgs = cwj_get(root, "images");
     for (int i = 0; ok && bufs && i < bufs->count; i++) {
       const char *u = cwj_string(bufs->items[i], "uri");
@@ -1211,6 +1217,20 @@ int main(int argc, char **argv) {
     while (qref.count < qr.count) cw_array_push(&qref, P.e[P.n - 1].res);
   }
   if (!ok) return 1;
+  /* A scene UID hashes the numeric sub-resource path. Check after both
+   * queues drain so the order of scenes and models in roots.txt is immaterial. */
+  for (int i = 0; i < P.scene_slots.count; i++) {
+    const char *path = P.scene_slots.data[i], *hash = strchr(path, '#');
+    char file[CWP_PATH_MAX];
+    snprintf(file, sizeof file, "%.*s", (int)(hash-path), path);
+    entry *model = find_entry(file);
+    int t = hash[1] == 'm' ? 0 : 1;
+    int id = atoi(hash + (t == 0 ? 10 : 9));
+    if (model && (model->prune.removed[t] || (!t && model->prune.merged)) && id >= model->prune.stable[t]) {
+      fprintf(stderr, "cwpack: scene references res://%s, which import removes or renumbers. Check mesh.prune_unused and mesh.merge_materials on this model.\n", path);
+      return 1;
+    }
+  }
   /* font subsets: printable ASCII, the font's extra characters and every
    * character of every packed catalog */
   cw_map cpset;
@@ -1385,12 +1405,25 @@ int main(int argc, char **argv) {
     }
   }
   if (stats) {
+    cwj *pruned = cwj_arr();
     cwj *s = cwj_obj(), *imp = cwj_arr(), *cached = cwj_arr(), *copied = cwj_arr();
     for (int i = 0; i < P.n; i++) {
       if (!strcmp(P.e[i].res, "res.index")) continue;
       bool copy = strcmp(P.e[i].type, "gltf") && strcmp(P.e[i].type, "texture") && strcmp(P.e[i].type, "audio_clip");
+      int *r = P.e[i].prune.removed;
+      if (r[0] || r[1] || r[2] || r[3]) {
+        cwj *item = cwj_obj();
+        cwj_set(item, "path", cwj_str(P.e[i].res));
+        cwj_set(item, "materials", cwj_num(r[0]));
+        cwj_set(item, "textures", cwj_num(r[1]));
+        cwj_set(item, "images", cwj_num(r[2]));
+        cwj_set(item, "samplers", cwj_num(r[3]));
+        cwj_push(pruned, item);
+      }
       cwj_push(copy ? copied : P.e[i].cached ? cached : imp, cwj_str(P.e[i].res));
     }
+    if (pruned->count) cwj_set(s, "pruned", pruned);
+    else cwj_free(pruned);
     cwj_set(s, "imported", imp);
     cwj_set(s, "cached", cached);
     cwj_set(s, "copied", copied);

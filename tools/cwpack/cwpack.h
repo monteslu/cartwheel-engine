@@ -43,7 +43,7 @@ void cwp_report(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void cwp_set_reporter(void (*fn)(const char *msg, void *user), void *user);
 
 /* ── importers ───────────────────────────────────────────────────── */
-#define CWP_IMPORT_GLTF_VERSION 13
+#define CWP_IMPORT_GLTF_VERSION 14
 #define CWP_IMPORT_TEXTURE_VERSION 2
 #define CWP_IMPORT_COPY_VERSION 1
 #define CWP_IMPORT_AUDIO_VERSION 1
@@ -59,7 +59,12 @@ typedef struct cwp_gltf_stats {
   int retargeted_clips, merged_materials;
 } cwp_gltf_stats;
 struct cwj;
-bool cwp_merge_materials(struct cwj *root, const char *name, int *merged);
+typedef struct {
+  int removed[4]; /* materials, textures, images, samplers */
+  int merged;
+  int stable[2]; /* unchanged prefix of material and texture indices */
+} cwp_prune_stats;
+bool cwp_compact_materials(struct cwj *root, const char *name, const cwp_settings *set, cwp_prune_stats *stats);
 uint8_t *cwp_import_gltf(const char *name, const uint8_t *src, size_t len, cwp_read_fn read, void *ctx,
                          const cwp_settings *set, size_t *out_len, cwp_gltf_stats *st);
 /* The same, with clips of another model baked onto this one's skeleton (import_retarget.c: the

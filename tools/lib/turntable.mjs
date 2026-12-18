@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, read, root, sdk } from './playtest.mjs';
+import { check, read, root, sdk, sha } from './playtest.mjs';
 import { assetHostEnv } from './asset-host.mjs';
 import { readImage, writePng } from './png.mjs';
 
@@ -73,13 +73,19 @@ export function turntable(dir,build,model,gpu) {
   const edge=1080,size=360,cols=4;
   const trace=join(dest,'timings.jsonl');
   const capture=i=>warmup+measured-count+i+1;
-  const env={...assetHostEnv(),CW_PAK:join(dir,'game.cwpak'),CW_PREVIEW_MODEL:model,CW_WORKERS:'0',
+  const missing=join(dest,'missing-programs.txt');
+  const env={...assetHostEnv(),T3_MISSING_LOG:missing,CW_PAK:join(dir,'game.cwpak'),CW_PREVIEW_MODEL:model,CW_WORKERS:'0',
     CW_PREVIEW_STEPS:String(count),CW_STATE_TRACE:trace,
     CW_TRACE_FIELDS:'preview.view preview.render_frame preview.gpu_frame preview.gpu_ms cw.gpu.errors',
     CW_CAPTURE_AT:Array.from({length:count},(_,i)=>capture(i)).join(',')};
   const run=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app','cwpreview',
     '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(frames),'--seed','1',
     '--shot',shot,'--state',state,'--log',join(dest,'render.log')],{env,encoding:'utf8',maxBuffer:8*1024*1024});
+  if(run.status!==0 && existsSync(missing)) {
+    const missingPrograms=[...new Set(readFileSync(missing,'utf8').split(/\r?\n/).filter(Boolean))];
+    if(missingPrograms.length) check(false,'Preview failed with missing three.c shader states','RENDER_FAILED',
+      {model,gpu,missingPrograms,programLog:missing,stderr:run.stderr?.slice(-900)});
+  }
   check(run.status===0,run.error?.message||run.stderr?.slice(-900)||'Preview rendering failed','RENDER_FAILED');
   const sheet=Buffer.alloc(size*size*count*4);
   const views=[];
@@ -110,7 +116,7 @@ export function turntable(dir,build,model,gpu) {
       }
       sheet[dst]=Math.round(r/9);sheet[dst+1]=Math.round(g/9);sheet[dst+2]=Math.round(b/9);sheet[dst+3]=255;
     }
-    views.push({degrees:i*30,file,visible,clipped,renderFrame:stats['preview.render_frame'],
+    views.push({degrees:i*30,file,sha256:sha(join(dir,file)),visible,clipped,renderFrame:stats['preview.render_frame'],
       calls:stats['preview.calls'],triangles:stats['preview.triangles']});
   }
   const final=read(state);
@@ -134,4 +140,45 @@ export function turntable(dir,build,model,gpu) {
   const preview='turntable.png';
   writePng(join(dir,preview),cols*size,count/cols*size,sheet);
   return {model,gpu,adapter,ktx2Target,load,preview,timerSupported,minTimingSamples,warmupFrames:warmup,passes,medianGpuMs,timedViews:times.length,thumbnail:views[1].file,views};
+}
+
+// Verify the PNGs against the recorded digests before using them as evidence.
+// The view paths come from the fixed orbit, never from the supplied report.
+export function compareOrbit(summary,dir,against) {
+  const before=read(join(against,'assets.json'));
+  const a=before.turntable,b=summary.turntable;
+  check(before.version===1 && Array.isArray(a?.views) && a.views.length===count &&
+    a.model===b.model && a.gpu===b.gpu && a.adapter===b.adapter &&
+    Number.isSafeInteger(before.totals?.packBytes) && Number.isSafeInteger(a.load?.resourceBytes),
+    'Expected a complete turntable of the same model, backend and adapter','INVALID_REFERENCE');
+  const comparison={against,views:count,packBytesSaved:before.totals.packBytes-summary.totals.packBytes,
+    resourceBytesSaved:a.load.resourceBytes-b.load.resourceBytes,changedPixels:0,changes:[]};
+  for(const [i,view] of b.views.entries()) {
+    const prior=a.views[i],{degrees,file}=view;
+    check(prior?.degrees===degrees && prior.file===file && typeof prior.sha256==='string',
+      'Baseline view missing or unverified. Record a new baseline.','INVALID_REFERENCE',{degrees});
+    const reference=join(against,file),actual=join(dir,file);
+    for(const [path,digest] of [[reference,prior.sha256],[actual,view.sha256]])
+      check(existsSync(path) && sha(path)===digest,'Turntable PNG changed or missing','ARTIFACT_CHANGED',{path,degrees});
+    if(view.sha256===prior.sha256) continue;
+    const p=readImage(reference),q=readImage(actual);
+    check(p.w===q.w && p.h===q.h,'Turntable dimensions differ','INVALID_REFERENCE',{degrees});
+    let left=p.w,top=p.h,right=-1,bottom=-1,changed=0,peak=0,hotspot;
+    for(let offset=0;offset<p.rgba.length;offset+=4) {
+      let delta=0;
+      for(let c=0;c<4;c++) delta=Math.max(delta,Math.abs(p.rgba[offset+c]-q.rgba[offset+c]));
+      if(!delta) continue;
+      const x=offset/4%p.w,y=Math.floor(offset/4/p.w);
+      if(delta>peak) { peak=delta; hotspot=[x,y]; }
+      left=Math.min(left,x);
+      top=Math.min(top,y);
+      right=Math.max(right,x);
+      bottom=Math.max(bottom,y);
+      changed++;
+    }
+    if(!changed) continue;
+    comparison.changedPixels+=changed;
+    comparison.changes.push({degrees,reference,actual,changed,peak,hotspot,box:[left,top,right-left+1,bottom-top+1]});
+  }
+  return comparison;
 }

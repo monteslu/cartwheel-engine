@@ -482,8 +482,24 @@ Open `turntable.png` for a contact sheet, then inspect the 12 individual
 1080 × 1080 PNGs in `turntable/` at full size. Each step moves the camera
 30 degrees around the loaded model with a camera-relative key light.
 The thumbnail points to the 30-degree view. The model stays at its initial
-pose. Draws use the sample shader table. Unsupported material combinations
-that skip draws fail the run. Check `turntable/render.log` for details.
+pose. Draws use the sample and preview shader tables. Unsupported material
+combinations that skip draws fail the run. Check `turntable/render.log`.
+If the renderer reported missing shader states, the failure includes
+`missingPrograms` and the path to `turntable/missing-programs.txt`.
+
+Add `--against DIR` to verify a change against a previous turntable.
+Use a baseline recorded with per-view SHA-256 hashes for the same model
+path, backend and adapter. The command checks both sets of PNGs against
+their reports. A missing or modified view fails with `ARTIFACT_CHANGED`.
+Any difference in decoded RGBA pixels fails with `VISUAL_REGRESSION`.
+Inspect `comparison.changes` in `assets.json` for each affected angle,
+the two paths, changed pixel count, bounding box, largest channel
+difference and its pixel coordinates. Exact comparisons work best on
+the same machine with identical rendering settings.
+
+Run `node tests/turntable-prune.mjs out/gate/prune-check` in a source
+checkout on a graphics host. It checks GL and WebGPU against a model
+with unused resources and a control with a deliberately changed tint.
 
 The `turntable` report in `assets.json` lists the draw calls and submitted
 triangles at each angle. `visible` counts pixels differing from the corner
@@ -555,6 +571,47 @@ UV0, supply nondegenerate triangle lists with float positions and dense
 attributes. Remove stale tangents and existing baked LODs before import.
 UV generation, material merging, height and grounding are also available
 in the editor's import settings.
+
+### Remove unused material resources
+
+To remove glTF material resources that no primitive needs, put
+`mesh.prune_unused = true` in the model's `.cwimport` sidecar. For
+example, for `models/sled.glb` use `models/sled.glb.cwimport`. Use
+`set mesh.prune_unused true` in `roots.txt` to apply it to all models.
+
+The importer starts from every mesh primitive, including meshes outside
+the default scene. It follows material variants and animation pointers,
+then keeps the textures, images and samplers those definitions use.
+It retains fallback images alongside alternative texture formats.
+The GLB writer drops unused embedded image data unless another resource
+shares the buffer view. An external image still ships if another model
+references it or the manifest lists it as a root. Source files stay intact.
+
+Record a baseline with pruning off. Enable pruning, then compare on
+the same graphics host in a new output directory.
+
+```sh
+./cw assets roots.txt --turntable models/sled.glb --gpu gl --out out/before
+# Enable mesh.prune_unused on the model before running the second command.
+./cw assets roots.txt --turntable models/sled.glb --gpu gl --against out/before --out out/after
+```
+
+Check `pruned` in the JSON result or in `imports.json` for removal counts
+per model, including cache hits. The field is absent when nothing was
+removed. Compare `comparison.packBytesSaved` for the entire pack and
+`comparison.resourceBytesSaved` for the loaded preview. Negative values
+mean the candidate grew. Repeat with `--gpu webgpu` and separate output
+directories. The [turntable comparison](#inspect-a-model-from-every-side)
+checks only the initial pose. Test animation and runtime material swaps
+separately.
+
+Pruning can change material and texture indices. Leave it off for assets
+selected by index in game code or custom metadata. The importer ignores
+`extras` and rejects unrecognized glTF extensions when pruning. It also
+rejects invalid reachable references. Pruning runs before
+[material merging](#merge-duplicate-materials). If either pass removes
+or renumbers a material or texture named by a packed scene's `res(...)`
+UID, the pack fails and identifies the original path.
 
 ### Merge duplicate materials
 

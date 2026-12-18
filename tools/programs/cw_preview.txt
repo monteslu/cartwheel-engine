@@ -1,1 +1,12 @@
 standard+vcol+l1001
+# surveyed (tools/programs.mjs): 10 state(s) the runs drew
+physical+map+rep+nmap+ao+rmap+mmap+skin+atest+tan+ds+sheen+aniso+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+cc+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+ds+sheen+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+morph+morphn+sheen+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+morph+morphn+sheen+l1001+xskinshade
+physical+map+rep+nmap+ao+rmap+mmap+skin+sheen+l1001
+physical+map+rep+nmap+ao+rmap+mmap+skin+sheen+l1001+xskinshade
+standard+map+rep+nmap+ao+rmap+mmap+l1001
+standard+map+rep+nmap+ao+rmap+mmap+skin+l1001

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { checkOrbit, orbitSamples } from '../tools/lib/turntable.mjs';
+import { checkOrbit, compareOrbit, orbitSamples } from '../tools/lib/turntable.mjs';
 import { readImage } from '../tools/lib/png.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -77,6 +77,45 @@ function corners(result) {
   return triangles.sort();
 }
 try {
+  {
+    const {sha}=await import('../tools/lib/playtest.mjs');
+    const {writePng}=await import('../tools/lib/png.mjs');
+    function orbit(folder,change) {
+      mkdirSync(join(dir,folder));
+      const views=Array.from({length:12},(_,i)=>{
+        const file=i+'.png',path=join(dir,folder,file);
+        const pixels=Buffer.alloc(16*12*4,128);
+        if(change && i===7) {
+          pixels[(4*16+3)*4]=0;
+          pixels[(9*16+11)*4+3]=129;
+        }
+        writePng(path,16,12,pixels);
+        return {file,degrees:i*30,sha256:sha(path)};
+      });
+      return {version:1,totals:{packBytes:change?70:100},
+        turntable:{views,model:'fixture.glb',adapter:'test',gpu:'gl',load:{resourceBytes:change?60:80}}};
+    }
+    const baseline=orbit('prior',false),candidate=orbit('current',true);
+    const path=join(dir,'prior'),cur=join(dir,'current');
+    const record=()=>save('prior/assets.json',JSON.stringify(baseline));
+    record();
+    assert.equal(compareOrbit(baseline,path,path).changedPixels,0);
+    const result=compareOrbit(candidate,cur,path);
+    assert.equal(result.packBytesSaved,30);
+    assert.equal(result.resourceBytesSaved,20);
+    assert.equal(result.changedPixels,2);
+    assert.deepEqual(result.changes,[{degrees:210,actual:join(cur,'7.png'),reference:join(path,'7.png'),
+      changed:2,peak:128,hotspot:[3,4],box:[3,4,9,6]}]);
+    baseline.turntable.gpu='webgpu';
+    record();
+    assert.throws(()=>compareOrbit(candidate,cur,path),{code:'INVALID_REFERENCE'});
+    baseline.turntable.gpu='gl';
+    record();
+    save('prior/0.png','modified');
+    assert.throws(()=>compareOrbit(candidate,cur,path),{code:'ARTIFACT_CHANGED'});
+    assert.equal(run(false,{},'roots.txt',['--against',path]).code,'USAGE');
+    console.log('ok   asset orbit byte savings, changed pixels, mismatched backend and damaged reference');
+  }
   // One mesh on two nodes with the same palette. The fifth joint is the
   // strongest influence, and joint zero is split across both sets.
   {
@@ -365,6 +404,114 @@ try {
     run(false);
     fixture();
     console.log('ok   material budgets, names, metadata, variants and independent animated materials');
+  }
+  {
+    const g=structuredClone(model), prim=g.meshes[0].primitives[0];
+    const names=['dead.png','fallback.png','coat.png','anim.png','alt.png'];
+    const pixels=readFileSync(join(dir,'checker.png'));
+    for(const path of names) save(path,pixels);
+    g.images=names.map(uri=>({uri}));
+    const buffer=readFileSync(join(dir,'quad.bin'));
+    g.images.push({bufferView:g.bufferViews.length,mimeType:'image/png'});
+    g.bufferViews.push({buffer:0,byteOffset:buffer.length,byteLength:pixels.length});
+    g.buffers[0].byteLength+=pixels.length;
+    save('quad.bin',Buffer.concat([buffer,pixels]));
+    g.samplers=[{wrapS:33071},{wrapT:33648}];
+    g.textures=[{source:0,sampler:0},{source:1,sampler:1,extensions:{EXT_texture_webp:{source:4}}},
+      {source:5},{source:2,sampler:1},{source:3}];
+    const painted={pbrMetallicRoughness:{baseColorTexture:{index:1}},extras:{customTexture:{index:888}}};
+    g.materials=[painted,{normalTexture:{index:0}},
+      {extensions:{KHR_materials_clearcoat:{clearcoatTexture:{index:3}}}},
+      {emissiveTexture:{index:4},emissiveFactor:[1,1,1]}];
+    prim.extensions={KHR_materials_variants:{mappings:[{material:2,variants:[0]}]}};
+    g.extensions={KHR_materials_variants:{variants:[{name:'coated'}]}};
+    g.extensionsUsed=['KHR_animation_pointer','KHR_materials_variants','EXT_texture_webp','KHR_materials_clearcoat'];
+    const input=g.accessors.length;
+    g.accessors.push({bufferView:0,count:1,componentType:5126,type:'SCALAR',min:[0],max:[0]},
+      {bufferView:0,count:1,componentType:5126,type:'VEC3'});
+    const pointer={pointer:'/materials/3/emissiveFactor'};
+    g.animations=[{channels:[{sampler:0,target:{path:'pointer',extensions:{KHR_animation_pointer:pointer}}}],
+      samplers:[{input,output:input+1}]}];
+    const write=()=>save('quad.gltf',JSON.stringify(g));
+    const setting='set mesh.prune_unused true\n';
+    write();
+    save('roots.txt','quad.gltf\n');
+    const before=run(true);
+    assert.equal(before.pruned,undefined);
+    save('roots.txt',setting+'quad.gltf\n');
+    const after=run(true,{materials:3});
+    assert(after.totals.packBytes<before.totals.packBytes);
+    assert.deepEqual(after.pruned,[{path:'quad.gltf',materials:1,textures:2,images:2,samplers:1}]);
+    const packed=r=>readFileSync(join(r.dir,'assets/quad.gltf'));
+    const doc=r=>JSON.parse(packed(r).toString('utf8',20,20+packed(r).readUInt32LE(12)));
+    const out=doc(after);
+    assert(packed(after).length+pixels.length<=packed(before).length);
+    assert.deepEqual(out.images,names.slice(1).map(uri=>({uri})));
+    assert.deepEqual(out.samplers,[g.samplers[1]]);
+    assert.deepEqual(out.textures,[{source:0,sampler:0,extensions:{EXT_texture_webp:{source:3}}},{source:1,sampler:0},{source:2}]);
+    assert.equal(out.materials[0].pbrMetallicRoughness.baseColorTexture.index,0);
+    assert.deepEqual(out.materials[0].extras,painted.extras);
+    assert.equal(out.materials[1].extensions.KHR_materials_clearcoat.clearcoatTexture.index,1);
+    assert.equal(out.materials[2].emissiveTexture.index,2);
+    assert.equal(out.animations[0].channels[0].target.extensions.KHR_animation_pointer.pointer,'/materials/2/emissiveFactor');
+    assert.equal(out.meshes[0].primitives[0].extensions.KHR_materials_variants.mappings[0].material,1);
+    const files=r=>JSON.parse(readFileSync(join(r.dir,'manifest.json'))).files;
+    assert(!files(after).includes('dead.png'));
+    assert(names.slice(1).every(n=>files(after).includes(n)));
+    const warm=run(true);
+    assert(JSON.parse(readFileSync(join(warm.dir,'imports.json'))).cached.includes('quad.gltf'));
+    assert.deepEqual(after.pruned,warm.pruned);
+    assert.deepEqual(packed(after),packed(warm));
+    save('roots.txt',setting+'quad.gltf\ndead.png\n');
+    assert(files(run(true)).includes('dead.png'));
+    const scene=slot=>{
+      let uid=0xcbf29ce484222325n;
+      for(const b of Buffer.from('quad.gltf#'+slot)) uid=BigInt.asUintN(64,(uid^BigInt(b))*0x100000001b3n);
+      save('ref.cwscene','[scene format=1]\n[node name="Test" type="MeshInstance3D"]\nmaterial = res(0x'+uid.toString(16)+')\n');
+    };
+    scene('material/0');
+    save('roots.txt',setting+'quad.gltf\nref.cwscene\n');
+    run(true);
+    scene('material/2');
+    assert.equal(run(false).code,'PACK_FAILED');
+    scene('texture/1');
+    save('roots.txt',setting+'ref.cwscene\nquad.gltf\n');
+    assert.equal(run(false).code,'PACK_FAILED');
+    save('roots.txt',setting+'quad.gltf\n');
+    const coat=g.materials[2];
+    g.materials[2]=painted;
+    write();
+    save('roots.txt',setting+'set mesh.merge_materials true\nquad.gltf\n');
+    const combined=doc(run(true));
+    assert.equal(combined.materials.length,2);
+    assert.equal(combined.animations[0].channels[0].target.extensions.KHR_animation_pointer.pointer,'/materials/1/emissiveFactor');
+    scene('material/2');
+    save('roots.txt','set mesh.merge_materials true\nref.cwscene\nquad.gltf\n');
+    assert.equal(run(false).code,'PACK_FAILED');
+    g.materials[2]=coat;
+    save('roots.txt',setting+'quad.gltf\n');
+    g.images[0].uri='never-existed.png';
+    write();
+    run(true);
+    g.textures[1].source=99;
+    write();
+    assert.equal(run(false).code,'PACK_FAILED');
+    g.textures[1].source=1;
+    g.extensions.VENDOR_custom={material:1};
+    write();
+    assert.equal(run(false).code,'PACK_FAILED');
+    delete g.extensions;
+    delete prim.extensions;
+    delete prim.material;
+    delete g.animations;
+    delete g.extensionsUsed;
+    write();
+    const empty=doc(run(true));
+    for(const key of ['materials','images','textures','samplers']) assert.equal(empty[key],undefined);
+    save('roots.txt','quad.gltf\n');
+    fixture();
+    console.log('ok   unused glTF resources, embedded bytes, variants, pointers, cached images and scene UIDs',
+      before.totals.packBytes,'->',after.totals.packBytes);
   }
   {
     // A closed cube needs vertex splits. The morph and colors encode the

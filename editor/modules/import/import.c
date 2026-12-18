@@ -38,6 +38,7 @@ typedef struct { const char *kind, *key, *def, *choices, *doc; } setting_def;
 static const setting_def SETTINGS[] = {
   { "gltf", "mesh.optimize", "true", "true|false", "vertex-cache, overdraw and vertex-fetch order per primitive" },
   { "gltf", "mesh.generate_uvs", "false", "true|false", "unwrap missing TEXCOORD_0 on triangle meshes" },
+  { "gltf", "mesh.prune_unused", "false", "true|false", "remove unused materials and texture resources (can renumber slots)" },
   { "gltf", "mesh.merge_materials", "false", "true|false", "share identical materials, preserving animation targets" },
   { "gltf", "mesh.height", "", NULL, "fit a static scene to this height in world units (clear to keep the source size)" },
   { "gltf", "mesh.ground", "false", "true|false", "move the lowest vertex of a static scene to Y = 0" },
