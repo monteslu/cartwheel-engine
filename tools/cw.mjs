@@ -55,7 +55,7 @@ async function main() {
   check(!values.offline || (command==='diagnose' && values.out===undefined),
     '--offline requires diagnose without --out','USAGE');
   check(!values.traces || command==='balance','--traces requires balance','USAGE');
-  check(!values.strict || command==='validate' || (command==='balance' && values.against),'--strict requires validate or balance --against','USAGE');
+  check(!values.strict || command==='validate' || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires validate, explore --validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
     '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
@@ -79,8 +79,8 @@ async function main() {
     '--page requires docs guide:ID and a positive page number','USAGE');
   check(command==='publish' || (values.repo===undefined && values.tag===undefined && !values['dry-run']),
     '--repo, --tag and --dry-run require publish','USAGE');
-  check(command==='package' || (values.preset===undefined && values.version===undefined && !values.validate),
-    '--preset, --version and --validate require package','USAGE');
+  check(command==='package' || (values.preset===undefined && values.version===undefined && (!values.validate || command==='explore')),
+    '--preset and --version require package. Use --validate with package or explore','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
   check(!values.out || !['validate','publish','new','capabilities','docs','check','inspect','why','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
@@ -137,7 +137,7 @@ async function main() {
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
       assets:{previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
-      actions:{usage:'[--seat 0..7]'},explore:{usage:'[--diagnose] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw'],tiltedSupport:['y','supportX','supportY','supportZ','rotation'],rotationOrder:'xyzw',height:['y','planeY','maxLift','maxPenetration']},
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096},
       netreplay:{usage:'TRACE.jsonl [--used] [--edits FILE] [--out DIR]',format:'CWR1',branch:{format:'CWB1',fields:['tick','player','hex'],maxEdits:65536},defaultSource:'known'},
@@ -213,10 +213,13 @@ async function main() {
     return summary;
   }
   if (command==='explore') {
-    dir=artifact(values.out);
+    check(!values.validate || !(values.out!==undefined || values.minimize || values.diagnose || values['by-control'] || values['replay-baseline']),
+      'Search validation writes no recordings and cannot reduce, diagnose or replay','USAGE');
+    if (!values.validate) dir=artifact(values.out);
     const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,
-      {minimize:values.minimize,trials:values.trials===undefined?undefined:Number(values.trials),
+      {validate:values.validate,strict:values.strict,minimize:values.minimize,trials:values.trials===undefined?undefined:Number(values.trials),
         attempts:values.attempts===undefined?undefined:Number(values.attempts),module:values.dev,tcc:values.tcc,byControl:values['by-control'],replayBaseline:values['replay-baseline'],against:values.against,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
+    if (values.validate) return summary;
     if (values.diagnose) {
       try {
         const {reviewSearch}=await import('./lib/explain.mjs');

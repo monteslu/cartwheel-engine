@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check a search before building](docs/guides/playtesting.md#check-a-search-before-building).
+  `cw explore PLAN --validate` flags contradictory goals and searches
+  that cannot run long enough to finish their ordered stages.
+
 - [Diagnose a search in one command](docs/guides/playtesting.md#diagnose-a-search-in-one-command).
   `cw explore PLAN --diagnose --minimize` reports the missed goal or guard
   violation alongside the recorded inputs and a replay command.

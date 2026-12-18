@@ -98,7 +98,13 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   assert.deepEqual(checked.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[]});
   assert.deepEqual(JSON.parse(readFileSync(layouts.report)).results.map(r=>r.seed),[9,3]);
   writeFileSync(join(cwd,'partial.json'),JSON.stringify({...search,budget:1}));
-  const partial=invoke(false,'explore','partial.json');
+  writeFileSync(join(cwd,'short-stage.json'),JSON.stringify({...search,actions:[{frames:5}]}));
+  const preflight=invoke(false,'explore','short-stage.json','--validate','--strict','--attempts','1');
+  assert.equal(preflight.code,'PLAN_WARNINGS');
+  assert.equal(preflight.warnings[0].shortfall,1);
+  const partial=invoke(false,'explore','partial.json','--diagnose','--minimize');
+  assert.equal(partial.review.route.frame,10);
+  assert.equal(partial.review.goal.remainingFrames,3);
   assert.equal(partial.code,'GOAL_NOT_REACHED');
   assert.equal(partial.partial.frame,10);
   assert.equal(partial.partial.progress.remainingFrames,3);

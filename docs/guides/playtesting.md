@@ -842,6 +842,33 @@ path belongs to the run you requested. Pass the argument array directly
 to a process API with shell expansion disabled. A `capabilities` suggestion
 asks the agent to check command availability and usage before retrying.
 
+## Check a search before building
+
+```sh
+./cw explore tests/explore/landing.json --validate --strict
+./cw explore tests/explore/short-jump.json --validate
+```
+
+Validation parses the search and its actions without compiling a game,
+starting a simulation or creating an output directory. Pass the same
+`--attempts`, `--timeline` and `--jobs` settings you plan to use.
+Read `explore.validate.schema` in `cw capabilities` for the response format.
+
+An ordered goal can finish at most one stage per frame. The short jump
+requires one frame for takeoff and 60 more for the second stage. Its only
+action lasts 50 frames and the plan allows one action per route.
+`SHORT_SEARCH` reports the 11-frame shortfall. The setup before frame 90
+does not count. Extending the action to 61 frames gives the search enough
+time to try the goal.
+
+`availableFrames` is an upper bound on action frames in one route. It
+accounts for the depth, attempt budget, action order in a partial batch
+and the full recovery allowance. `CONFLICTING_GOAL` flags incompatible
+bounds or equalities on a field within a stage. Add `--strict` to fail
+with `PLAN_WARNINGS` when either warning is present. A clean result
+does not establish that a route exists or that the running game exposes
+every requested field.
+
 ## Try actions in parallel
 
 On Linux, give a single search several persistent CPU simulations. Each

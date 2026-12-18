@@ -27,7 +27,7 @@ function orderRoutes(queue) {
   if (best) queue.unshift(queue.splice(best,1)[0]);
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -79,7 +79,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const fields = [...new Set([...projection.fields, ...objective.fields,
     ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
-  const out = resolve(directory);
+  const out = validate?dirname(resolve(config)):resolve(directory);
   const target=parsePlan({
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
     build:plan.project?plan.build:plan.build && resolve(plan.build),
@@ -98,6 +98,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
+  if (validate) return (await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict);
   async function launch(compilation) {
     const files=dev?.moduleFiles(target,tcc);
     const exe=files?.host??executable(target);

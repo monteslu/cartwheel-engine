@@ -1,5 +1,5 @@
 // Inspect parsed plans only. Never start the compiler, game or a worker.
-import {check} from './playtest.mjs';
+import {check,operators,predicates} from './playtest.mjs';
 
 import {nativeAxisNames} from './input-script.mjs';
 
@@ -59,4 +59,67 @@ export function reviewPlans({plans,jobs},strict) {
   const summary={app:plans[0].app,jobs,totalFrames:cases.reduce((n,c)=>n+c.frames,0),cases,warningCount,warnings};
   check(!strict || !warnings.length,'Replay plan has unused controls','PLAN_WARNINGS',summary);
   return summary;
+}
+
+export const searchValidation={
+  version:1,offline:true,maxWarnings,usage:'PLAN --validate [--strict]',
+  schema:{
+    $schema:'https://json-schema.org/draft/2020-12/schema',type:'object',
+    required:['app','jobs','seeds','actions','budget','depth','start','fields','requiredFrames','availableFrames','warnings','warningCount'],
+    properties:{
+      app:{type:'string'},jobs:positive,seeds:positive,actions:positive,budget:positive,depth:positive,start:positive,
+      fields:{type:'array',items:{type:'string'}},requiredFrames:positive,availableFrames:positive,
+      warningCount:integer,warnings:{type:'array',maxItems:maxWarnings,items:{
+        type:'object',required:['code','path'],properties:{
+          code:{enum:['SHORT_SEARCH','CONFLICTING_GOAL']},path:{type:'string'},field:{type:'string'},shortfall:positive
+        }
+      }}
+    }
+  }
+};
+
+// An ordered stage can advance at most once per frame, starting at start.
+// A search can descend another level only after trying every sibling.
+// Give recovery the full extra depth even if it may never fire.
+export function reviewSearchPlan(plan,fields,jobs,strict) {
+  const {app,actions,budget=24,depth=5,start=1,goal,seeds,recovery}=plan;
+  const count=actions.length, longest=Math.max(...actions.map(a=>a.frames));
+  const full=Math.min(depth,Math.floor(budget/count));
+  const tail=full===depth?0:budget%count;
+  const availableFrames=(full+(recovery?.depth??0))*longest+
+    actions.slice(0,tail).reduce((n,a)=>Math.max(n,a.frames),0);
+  const stages=goal.sequence??[{all:[goal]}];
+  const requiredFrames=stages.reduce((n,s)=>n+(s.frames??1),0);
+  const warnings=[];
+  let warningCount=0;
+  function warn(issue) {
+    warningCount++;
+    if (warnings.length<maxWarnings) warnings.push(issue);
+  }
+  if (requiredFrames>availableFrames)
+    warn({code:'SHORT_SEARCH',path:'/goal/sequence',shortfall:requiredFrames-availableFrames});
+  for (const [i,stage] of stages.entries()) {
+    const groups=new Map();
+    for (const c of stage.all) {
+      const range=groups.get(c.field)??{low:-Infinity,high:Infinity,conditions:[]};
+      range.low=Math.max(range.low,c.atLeast??c.equals??-Infinity);
+      range.high=Math.min(range.high,c.atMost??c.equals??Infinity);
+      range.conditions.push(c);
+      groups.set(c.field,range);
+    }
+    for (const [field,{low,high,conditions}] of groups) {
+      // Replay equality distinguishes signed zeros. Bounds allow either.
+      const candidates=low===0?[0,-0]:[low];
+      const matches=value=>conditions.every(c=>{
+        const op=predicates.find(k=>Object.hasOwn(c,k));
+        return operators[op](value,c[op]);
+      });
+      if (low>high || (low===high && !candidates.some(matches)))
+        warn({code:'CONFLICTING_GOAL',path:'/goal/sequence/'+i+'/all',field});
+    }
+  }
+  const result={app,fields,actions:count,seeds:seeds?.length??1,jobs:Math.min(jobs??1,seeds?.length??Math.min(count,budget)),
+    budget,depth,start,requiredFrames,availableFrames,warningCount,warnings};
+  check(!strict || !warnings.length,'Search goal conflicts with the plan','PLAN_WARNINGS',result);
+  return result;
 }

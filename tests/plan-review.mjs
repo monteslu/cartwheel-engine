@@ -58,5 +58,33 @@ try {
   for (const args of [['--jobs','2'],['--out','run'],['--cases','cases.json','--jobs','33']])
     assert.equal(run(false,'validate',...args).code,'USAGE');
   assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json']);
+  assert.equal(caps.explore.validate.version,1);
+  assert(caps.explore.validate.schema.required.includes('availableFrames'));
+  const review=(ok,...args)=>run(ok,'explore','search.json','--validate',...args);
+  const search={app:'unbuilt',start:90,depth:1,budget:16,actions:[{frames:50}],
+    goal:{sequence:[{all:[{field:'x',equals:1}]},{frames:60,all:[{field:'x',equals:2}]}]}};
+  save('search.json',search);
+  const miss=review(true);
+  assert.deepEqual([miss.requiredFrames,miss.availableFrames],[61,50]);
+  assert.deepEqual(miss.warnings,[{code:'SHORT_SEARCH',path:'/goal/sequence',shortfall:11}]);
+  assert.equal(review(false,'--strict').code,'PLAN_WARNINGS');
+  save('search.json',{...search,actions:[{frames:10},{frames:80}],depth:3});
+  const capped=review(true,'--timeline','--jobs','8','--attempts','3');
+  assert.equal(capped.availableFrames,90);
+  assert.equal(capped.jobs,2);
+  assert.equal(capped.warningCount,0);
+  assert.equal(review(true,'--attempts','1').availableFrames,10);
+  save('search.json',{...search,coverage:{x:1},recovery:{depth:2,budget:2}});
+  assert.equal(review(true,'--strict').availableFrames,150);
+  save('search.json',{...search,goal:{sequence:[{all:[
+    {field:'x',atMost:1},{field:'x',atLeast:2},{field:'y',equals:3},{field:'y',differs:3}
+  ]}]}});
+  assert.deepEqual(review(true).warnings.map(w=>[w.code,w.field]),[['CONFLICTING_GOAL','x'],['CONFLICTING_GOAL','y']]);
+  for(const args of [['--out','unused'],['--diagnose'],['--minimize'],['--by-control']])
+    assert.equal(review(false,...args).code,'USAGE');
+  save('search.json',{...search,actions:[{frames:10},{frames:2,hold:3}]});
+  assert.equal(review(false,'--attempts','1').code,'INVALID_PLAN');
+  assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json','search.json']);
+  console.log('ok   search validation, attempt bounds, stage timing, contradictory fields and no output');
   console.log('ok   offline replay validation, cases, ignored controls and strict warnings');
 } finally {rmSync(cwd,{recursive:true,force:true});}
