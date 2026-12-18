@@ -17,7 +17,23 @@ function dimensions(v) {
   return Array.isArray(v) && v.length===3 && v.every(n=>Number.isFinite(n) && n>=0);
 }
 
-function measureSizes(region,objects,surface,capture,frame,issues) {
+function sizeReference(rule,capture,frame,name) {
+  const {reference,axis,referenceAxis=axis,min,max}=rule??{};
+  const validAxis=v=>typeof v==='string' && ['x','y','z'].includes(v);
+  check(typeof reference==='string' && reference.startsWith('/root/') && !reference.endsWith('/') &&
+    validAxis(axis) && validAxis(referenceAxis) && (min!==undefined || max!==undefined) &&
+    [min,max].every(v=>v===undefined || (Number.isFinite(v) && v>=0)) &&
+    !(min>max),'sizeRatio needs a reference mesh path, axes and ordered nonnegative limits',
+    'INVALID_REGION',{frame,name});
+  const matches=capture.objects.filter(o=>o.path===reference);
+  const index='xyz'.indexOf(referenceAxis);
+  check(matches.length===1 && dimensions(matches[0].worldSize) && matches[0].worldSize[index]>0,
+    'Capture exactly one visible rigid reference mesh with positive length along the selected axis',
+    'INVALID_CAPTURE',{frame,name,reference,referenceAxis,matches:matches.length});
+  return {path:reference,objectId:matches[0].id,axis:referenceAxis,length:matches[0].worldSize[index]};
+}
+
+function measureSizes(region,objects,surface,capture,frame,issues,reference) {
   const {node,name,minWorldSize:min,maxWorldSize:max}=region;
   const sizes=[];
   for(const {id:objectId,path,worldSize,box} of objects) {
@@ -25,10 +41,11 @@ function measureSizes(region,objects,surface,capture,frame,issues) {
     if(surface && !hotspot) continue;
     check(dimensions(worldSize),'Recapture a rigid mesh with --views object_id to measure world size',
       'INVALID_CAPTURE',{frame,name,node,path,objectId});
-    sizes.push({objectId,path,worldSize});
-    worldSize.forEach((observed,k)=>{
-      const small=observed<min?.[k];
-      if(!small && !(observed>max?.[k])) return;
+    const size={objectId,path,worldSize};
+    sizes.push(size);
+    function flag(axis,observed,low,high,relative=false) {
+      const small=observed<low;
+      if(!small && !(observed>high)) return;
       if(!hotspot) {
         // The top row of the visible box contains at least one matching pixel.
         const [left,y,width]=box,a=capture.mask.rgba;
@@ -37,9 +54,18 @@ function measureSizes(region,objects,surface,capture,frame,issues) {
           if(decodeId(a[i],a[i+1],a[i+2])===objectId) { hotspot=[x,y]; break; }
         }
       }
-      issues.push({frame,name,node,path,objectId,axis:'xyz'[k],observed,hotspot,
-        issue:small?'mesh too small':'mesh too large',limit:(small?min:max)[k]});
-    });
+      const subject=relative?'mesh ratio':'mesh';
+      issues.push({frame,name,node,path,objectId,axis,observed,hotspot,
+        ...(relative?{reference}:{}),issue:subject+(small?' too small':' too large'),limit:small?low:high});
+    }
+    worldSize.forEach((length,k)=>flag('xyz'[k],length,min?.[k],max?.[k]));
+    if(reference) {
+      const {axis,min:low,max:high}=region.sizeRatio;
+      const observed=worldSize['xyz'.indexOf(axis)]/reference.length;
+      check(Number.isFinite(observed),'Nonfinite mesh size ratio','INVALID_CAPTURE',{frame,name,path});
+      size.ratio={axis,observed,reference};
+      flag(axis,observed,low,high,true);
+    }
   }
   return sizes;
 }
@@ -637,7 +663,7 @@ export function auditPlan(plan,base,load=readImage) {
         check(Number.isSafeInteger(region[key]) && region[key]>=0 && region[key]<=max,
           'Expected '+key+' between 0 and '+max,'INVALID_REGION',{frame,name});
       }
-      let pixels,surface,objects,blocked,outline,sizes;
+      let pixels,surface,objects,blocked,outline,sizes,sizeAnchor;
       const obstructionCheck=region?.maxObstruction!==undefined || region?.occluder!==undefined;
       const inspect=region?.material!==undefined || region?.requireMap!==undefined || region?.requireNormalMap!==undefined;
       const bloom=region?.maxBloomSpread!==undefined || region?.maxBloomWashout!==undefined;
@@ -650,13 +676,14 @@ export function auditPlan(plan,base,load=readImage) {
       const contactCheck=region?.maxShadowGap!==undefined || region?.shadowReceiver!==undefined;
       const selfCheck=region?.maxSelfShadow!==undefined;
       const shadow=contactCheck || selfCheck || region?.minShadowDelta!==undefined;
-      const sizeCheck=region?.minWorldSize!==undefined || region?.maxWorldSize!==undefined;
+      const sizeCheck=region?.minWorldSize!==undefined || region?.maxWorldSize!==undefined || region?.sizeRatio!==undefined;
       if(sizeCheck) {
         const {minWorldSize:min,maxWorldSize:max}=region;
         check(!shadow && typeof region.node==='string' && [min,max].every(v=>v===undefined || dimensions(v)) &&
           (!min || !max || min.every((v,k)=>v<=max[k])),
           'World size requires a node and ordered nonnegative XYZ bounds','INVALID_REGION',{frame,name});
         check(capture?.mask,'Capture --views object_id to measure world size','INVALID_CAPTURE',{frame,name});
+        if(region.sizeRatio!==undefined) sizeAnchor=sizeReference(region.sizeRatio,capture,frame,name);
       }
       if(shadow) {
         const receiver=region.shadowReceiver,delta=region.minShadowDelta??8;
@@ -713,7 +740,7 @@ export function auditPlan(plan,base,load=readImage) {
           }
           box=[left,top,right-left,bottom-top];
         }
-        if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues);
+        if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues,sizeAnchor);
         if(edgeChecks.length && pixels) {
           outline=silhouette(capture,objects);
           for(const [key,field,issue] of edgeChecks) {

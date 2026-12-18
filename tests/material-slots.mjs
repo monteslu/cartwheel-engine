@@ -51,6 +51,17 @@ for(const backend of ['gl','webgpu']) {
     return true;
   });
   const tile={material:'Copper',minWorldSize:[1.49,1.49,.19],maxWorldSize:[1.51,1.51,.21]};
+  const sizeRatio={reference:'/root/Room/Left',axis:'y',min:.375,max:.375};
+  const [measured]=audit({...tile,sizeRatio}).frames[0].regions[0].sizes;
+  assert.equal(measured.ratio.observed,.375);
+  assert.equal(measured.ratio.reference.length,4);
+  assert.throws(()=>audit({...tile,sizeRatio:{...sizeRatio,min:0,max:.3}}),e=>{
+    const [issue]=e.details.issues;
+    assert.equal(issue.issue,'mesh ratio too large');
+    assert.equal(issue.reference.path,sizeRatio.reference);
+    assert.equal(issue.evidence[0].material,'Copper');
+    return e.code==='VISUAL_REGRESSION';
+  });
   const {sizes}=audit(tile).frames[0].regions[0];
   assert.deepEqual(sizes,[{objectId:first.objectId,path:'/root/Room',worldSize:first.object.worldSize}]);
   assert.throws(()=>audit({...tile,minWorldSize:[2,1,0],maxWorldSize:[3,2,.1]}),e=>{

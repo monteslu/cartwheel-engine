@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Compare mesh proportions](docs/guides/playtesting.md#check-mesh-scale).
+  A visual region can check each matching mesh against a reference length
+  in the same frame and point to the surface that failed.
+
 ## v0.229.0 (2026-12-18)
 
 - [Verify Bevy web ports](docs/guides/testing.md#grade-a-web-port). The

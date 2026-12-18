@@ -59,9 +59,9 @@ try {
   const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
   assert.equal(missing.state,'unobserved');
   assert.equal(missing.silhouette.meanLumaGap,null);
-  const audit=(ok,minEdgeGap,minEdgeGapP10,maxWorldSize)=>{
+  const audit=(ok,minEdgeGap,minEdgeGapP10,maxWorldSize,sizeRatio)=>{
     writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
-      regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10,maxWorldSize}]}));
+      regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10,maxWorldSize,sizeRatio}]}));
     return run(ok,'visual',file('plan.json'));
   };
   assert.equal(audit(true,20).frames[0].regions[0].silhouette.meanLumaGap,20);
@@ -89,6 +89,19 @@ try {
   assert.equal(large.issues[0].path,node+'/Wing');
   assert.equal(large.issues[0].observed,4);
   assert.equal(run(true,...large.next.argv).backends.gl.objectId,2);
+  const ratio=(ok,rule)=>audit(ok,undefined,undefined,undefined,rule);
+  const relative={axis:'y',reference:node+'/Wing',referenceAxis:'x',max:.5};
+  const parts=ratio(true,relative).frames[0].regions[0].sizes;
+  assert.deepEqual(parts.map(p=>p.ratio.observed),[.5,.25]);
+  const short=ratio(false,{...relative,min:.3});
+  assert.equal(short.issues[0].issue,'mesh ratio too small');
+  assert.equal(short.issues[0].reference.objectId,2);
+  assert.equal(run(true,...short.next.argv).backends.gl.objectId,2);
+  for(const rule of [null,{}, {...relative,axis:'xx'}, {...relative,referenceAxis:1},
+      {...relative,min:.6},{...relative,max:-1},{...relative,max:undefined}])
+    assert.equal(ratio(false,rule).code,'INVALID_REGION');
+  for(const rule of [{...relative,referenceAxis:'z'},{...relative,reference:node},{...relative,reference:node+'2'}])
+    assert.equal(ratio(false,rule).code,'INVALID_CAPTURE');
   light.effect.original=9;
   save();
   assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');

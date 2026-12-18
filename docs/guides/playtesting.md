@@ -2896,6 +2896,32 @@ see the affected surface. Older captures and meshes without rigid bounds
 return `INVALID_CAPTURE`. Use pixel limits for skinned, morphed, batched
 or instanced geometry. Shader displacement is outside these bounds.
 
+Use `sizeRatio` to compare proportions when scene units vary. In the same
+capture, the copper tile should be about 37.5% as tall as the left wall.
+
+```json
+{
+  "name": "tile height",
+  "node": "/root/Room",
+  "material": "Copper",
+  "sizeRatio": {
+    "axis": "y",
+    "reference": "/root/Room/Left",
+    "min": 0.37,
+    "max": 0.38
+  }
+}
+```
+
+The check divides each matching mesh's length along `axis` by the
+reference length along `referenceAxis`, which defaults to the same axis.
+Use `x`, `y` or `z` for either local axis. Set at least one inclusive bound.
+The exact reference path must identify one visible rigid mesh with a
+positive length in each checked frame. The material filter applies only
+to the subject. Read `regions[].sizes[].ratio` for the measured fraction
+and the reference mesh ID, path, axis and length. Use absolute bounds
+alongside the ratio to catch a shared scale error.
+
 ### Trace a visual issue to scene pixels
 
 To test the tile above, add `"requireMap": true` to each region. Both
