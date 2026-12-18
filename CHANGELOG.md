@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.198.1 (2026-12-17)
+
+- [Alpine Lake](docs/guides/water.md#explore-alpine-lake) opens a view
+  through the spruces to the mountain pass. Curved branch shading and a
+  finer needle texture break up flat highlights. Smaller swells keep the
+  reflections from forming long horizontal bands.
 
 - The [agent benchmark](docs/guides/testing.md#run-the-extended-agent-benchmark)
   now exits cleanly after rejecting invalid evidence. On Node 24 it could

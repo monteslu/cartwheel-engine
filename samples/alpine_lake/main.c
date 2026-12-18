@@ -57,7 +57,7 @@ static void tri(Batch *b,int i,int j,int k) {
   b->ix[b->k++]=i; b->ix[b->k++]=j; b->ix[b->k++]=k;
 }
 /* Sixteen sprays of needles. Branch cards vary independently down the stem. */
-enum { TILE=128, ATLAS=TILE*4 };
+enum { TILE=256, ATLAS=TILE*4 };
 static void stroke(uint8_t *px, int tile, float x, float y, float dx, float dy, float radius, float light) {
   int steps=1+(int)(2*hypotf(dx,dy));
   for(int i=0;i<=steps;i++) {
@@ -77,22 +77,37 @@ static void stroke(uint8_t *px, int tile, float x, float y, float dx, float dy, 
 }
 static t3_texture *spruce(void) {
   uint8_t *px=calloc(ATLAS*ATLAS,4);
+  uint32_t state=seed;
   for(int tile=0;tile<16;tile++) {
-    stroke(px,tile,64,126,0,-121,3,104);
-    for(int i=0;i<76;i++) {
-      float f=rand01(),side=i%2?1:-1;
-      float x=64,y=120-f*102;
-      float dx=side*(.51f+.49f*rand01())*(52-45*f);
-      float dy=-(11+rand01()*24)*(1-.62f*f);
-      stroke(px,tile,x,y,dx,dy,2.5f,122);
-      for(int j=0;j<34;j++) {
-        float q=rand01();
-        float len=5+7*rand01();
-        float lean=(rand01()-.36f)*len*side;
-        stroke(px,tile,x+q*dx,y+q*dy,lean,-len,1.2f,112+rand01()*83+54*q);
+    /* Leave sky between the secondary twigs even after mip filtering.
+     * A displaced leader gives each crown its own silhouette. */
+    float bend=40*(rand01()-.5f);
+    stroke(px,tile,128,252,bend,-240,4,112);
+    for(int i=0;i<15;i++) {
+      float f=(i+.8f*rand01())/15,side=i%2?1:-1;
+      float x=128+bend*f,y=252-f*240;
+      float dx=side*(.52f+.48f*rand01())*(108-94*f);
+      float dy=-(15+rand01()*59)*(1-.66f*f);
+      float light=126+69*rand01();
+      stroke(px,tile,x,y,dx,dy,2.6f,light*.68f);
+      for(int j=0;j<10;j++) {
+        float q=(j+rand01())/10;
+        float len=(12+22*rand01())*(1-.42f*f);
+        float lean=(rand01()-.21f)*len*side;
+        float u=x+q*dx,v=y+q*dy;
+        stroke(px,tile,u,v,lean,-len,1.9f,light);
+        for(int k=0;k<10;k++) {
+          float t=rand01(),w=(rand01()-.5f)*17;
+          float h=4+9*rand01();
+          stroke(px,tile,u+t*lean,v-t*len,w,-h,.84f,light+58*t);
+        }
       }
     }
   }
+  /* Transparent texels still contribute RGB to the mip chain. */
+  for(int i=0;i<ATLAS*ATLAS;i++)
+    if(!px[i*4+3]) px[i*4]=px[i*4+1]=px[i*4+2]=162;
+  seed=state;
   t3_texture *tx=t3_texture_new(ATLAS,ATLAS,px);
   free(px);
   return tx;
@@ -176,7 +191,23 @@ static void submit(Batch b,const char *name,enum Surface surface) {
     t3_geometry_set_attribute(g,T3_ATTR_UV,a);
     t3_release(a); free(uv);
   }
-  t3_geometry_compute_vertex_normals(g);
+  if(leaves) {
+    /* Shade each spray as a bowed fan. Vary the normal across the
+     * branch so a whole card never catches the same highlight. */
+    V *normals=malloc(b.n*sizeof(V));
+    for(int j=0;j<b.n;j+=4) {
+      V across=t3_vec3_normalize(t3_vec3_sub(b.pos[j+1],b.pos[j]));
+      V along=t3_vec3_normalize(t3_vec3_sub(b.pos[j+2],b.pos[j]));
+      V up=t3_vec3_normalize(t3_vec3_cross(across,along));
+      for(int k=0;k<4;k++) {
+        V bend=t3_vec3_add(tint(across,k&1?.93f:-.93f),tint(along,k&2?.92f:-.25f));
+        normals[j+k]=t3_vec3_normalize(t3_vec3_add(up,bend));
+      }
+    }
+    t3_attribute *normal=t3_attribute_new(T3_FLOAT32,normals,b.n,3);
+    t3_geometry_set_attribute(g,T3_ATTR_NORMAL,normal);
+    t3_release(normal); free(normals);
+  } else t3_geometry_compute_vertex_normals(g);
   t3_material *m=t3_mesh_standard_material_new(0xffffff);
   m->vertex_colors=true;
   m->roughness=leaves?.88f:.72f;
@@ -190,7 +221,7 @@ static void submit(Batch b,const char *name,enum Surface surface) {
     t3_texture *tx=spruce();
     t3_material_set_map(m,tx);
     t3_release(tx);
-    m->alpha_test=.245f;
+    m->alpha_test=.25f;
     m->side=T3_DOUBLE_SIDE;
   }
 
@@ -310,16 +341,20 @@ static void spray(Batch *b,V base,V tip,V span,V c) {
 static void forest(void) {
   enum { LIMIT=1700, BRANCHES=70 };
   Batch b=batch(LIMIT*BRANCHES*4,LIMIT*BRANCHES*2);
-  enum { SPRAYS=72000, SHRUBS=2600, STEMS=13 };
+  enum { SPRAYS=228000, SHRUBS=2600, STEMS=13 };
   Batch tips=batch((SPRAYS+SHRUBS*STEMS)*4,(SPRAYS+SHRUBS*STEMS)*2);
   Batch stems=batch(LIMIT*12,LIMIT*12);
   for(int i=0;i<8000 && trees<LIMIT;i++) {
     float x=rand01()*200-100,z=rand01()*148-102;
     float y=land(x,z);
     if(y<.58f || y>30 || fabsf(x)>(50-z)*1.4f || grain(x*.07f,z*.07f)<-.37f) continue;
-    float h=(4+rand01()*14)*(.7f+.5f*grain(x*.036f,z*.036f));
+    /* Open a swath of low growth toward the pass and vary the
+     * canopy height over groups of trees along the shore. */
+    float grove=grain(x*.049f,z*.049f);
+    float pass=expf(-.0018f*(x-12)*(x-12));
+    float h=(4+rand01()*14)*(.77f+.67f*grove)*(1-.66f*pass);
     float width=h*(.123f+rand01()*.125f);
-    V green=mix(P(.018f,.084f,.033f),P(.128f,.28f,.056f),rand01());
+    V green=mix(P(.032f,.15f,.072f),P(.18f,.36f,.075f),rand01());
     float a=rand01()*TAU;
     for(int j=0;j<6;j++) {
       float t=a+j*TAU/6;
@@ -329,19 +364,19 @@ static void forest(void) {
       int next=j==5?k-10:k+2;
       tri(&stems,k,k+1,next); tri(&stems,k+1,next+1,next);
     }
-    bool nearby=hypotf(x,z-40)<74;
-    float skirt=.06f+.13f*rand01();
+    bool nearby=hypotf(x,z-40)<107;
+    float skirt=.09f+.18f*rand01();
     for(int j=0;j<BRANCHES;j++) {
       float f=(j+rand01())/BRANCHES;
-      float r=width*powf(1-f,.69f)*(.38f+rand01()*.85f);
+      float r=width*powf(1-f,.61f)*(.38f+rand01()*.85f);
       a+=2.16f+rand01()*.45f;
       float dx=cosf(a)*r,dz=sinf(a)*r;
       V base=P(x,y+(skirt+(1-skirt)*f)*h,z);
-      V tip=P(x+dx,base.y+r*(.82f*f-.69f+.32f*(r/width-.5f)),z+dz);
-      V c=tint(green,(.92f+.89f*f)*(.85f+.7f*rand01()));
+      V tip=P(x+dx,base.y+r*(.67f*f-.61f+.32f*(r/width-.5f)),z+dz);
+      V c=tint(green,(1.16f+.83f*f)*(.85f+.7f*rand01()));
       V span=P(-dz*.58f,r*(rand01()-.5f)*.83f,dx*.58f);
-      bool close=nearby && r>.22f && tips.n+12<=SPRAYS*4;
-      spray(&b,base,tip,close?tint(span,.59f):span,c);
+      bool close=nearby && r>.26f && tips.n+12<=SPRAYS*4;
+      spray(&b,base,tip,close?tint(span,.48f):span,c);
       if(close) {
         /* Drooping side shoots break the flat outline of long boughs.
          * Preserve the random stream for the surrounding trees. */
@@ -371,7 +406,7 @@ static void forest(void) {
   for(int i=0;i<48000 && shrubs<SHRUBS;i++) {
     float x=rand01()*144-68,z=rand01()*138-84;
     float y=land(x,z);
-    if(y<.14f || y>3.7f || grain(x*.28f,z*.28f)<-.16f) continue;
+    if(hypotf(x+6.3f,z-38)<13 || y<.14f || y>3.7f || grain(x*.28f,z*.28f)<-.16f) continue;
     float h=.28f+1.16f*rand01();
     V c=mix(P(.048f,.14f,.013f),P(.24f,.35f,.042f),rand01());
     V base=P(x,y-.17f,z);

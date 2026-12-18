@@ -30,7 +30,19 @@ The [scene](repo:samples/alpine_lake/assets/main.cwscene) sets the wave
 directions, sky and fog. Change `roughness` to adjust how broad the sun
 reflection is, or `clarity` to expose more of the submerged shelf.
 
-Closer spruces have individual drooping shoots. Low shrubs follow
+The 1,700 spruces grow in groups with a lower canopy toward the pass.
+Each branch uses one of sixteen needle sprays. The generator leaves gaps
+between twigs and fills the transparent texels with the needle colour
+to keep distant edges from turning black as the texture shrinks. Normals
+turn across each spray so highlights follow the bend of the branch.
+Closer spruces have individual drooping shoots.
+
+Try changing the third component of each `wave` entry to see how swell
+height affects the image. This scene keeps the largest wave amplitude
+at 8 mm. The moving normal map breaks up the reflection without long
+bands across the far shore.
+
+Low shrubs follow
 patches of exposed ground just above the waterline. Their generator
 saves and restores the random state so edits to the shoots leave the
 granite and sedges in place.

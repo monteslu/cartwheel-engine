@@ -6394,7 +6394,7 @@
     "app": "alpine_lake",
     "frames": 6,
     "fields": ["lake.tick", "lake.depth", "lake.trees", "lake.wide", "cw.three.missing"],
-    "expect": {"lake.tick": 6, "lake.depth": 1, "lake.wide": 0, "cw.three.missing": 0},
+    "expect": {"lake.tick": 6, "lake.depth": 1, "lake.trees": 1700, "lake.wide": 0, "cw.three.missing": 0},
     "controlEnv": {"ALPINE_WIDE": "1"},
     "controlFrames": 6,
     "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
