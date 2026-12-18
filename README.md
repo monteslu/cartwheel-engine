@@ -273,6 +273,7 @@ Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find th
 Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`. Compare a pixel with its surroundings using `./cw probe CAPTURE X Y`.
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
+Use [`flickerHold`](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) to catch changes in color or object ID across repeated frames.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).
 Use `--occluder PATH --views occluder_off` to [measure how much of a subject the foreground hides](docs/guides/playtesting.md#measure-camera-obstruction).
 Use `--views bloom_off` to [check how far glow spreads and which details it obscures](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).

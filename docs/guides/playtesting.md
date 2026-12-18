@@ -3427,10 +3427,20 @@ changes in the difference from the approved image. This lets intentional
 flashes pass if the reference contains them. Without references, flashing
 lights, animated water and moving detail may trigger the check.
 
+If a capture repeats frames, set `"flickerHold": 1` on the region to
+allow one unchanged frame between successive changes. For example,
+A B B A A B triggers the check on frame 6. With the default of zero,
+only consecutive changes count. The limit accepts integers from 0 to
+15 and applies independently to each channel and pixel. An unchanged
+frame never triggers a new finding. Include enough frames to cover the
+pattern you expect. With up to two repeats per change, capture at least
+eight frames to observe three changes separated by two repeats each.
+
 The report gives the first and last frame, pixel count, fraction and the
 bounding box of the affected pixels in the last image. The first eight
 matching pixels appear in `samples` as exact [x, y] coordinates. Region boxes can
-follow a translating subject. A cut, gap, size change or switch between
+follow a translating subject. A cut, gap, size change, change of capture
+backend or replay trace, or switch between
 reference and unpaired frames resets the sequence. Each region with
 `maxShimmer` needs at least one four-frame window.
 
@@ -3508,7 +3518,9 @@ Run `./cw visual out/wall-check.json`. The limit is the fraction of
 pixels in the box where two distinct opaque object IDs alternate A-B-A-B.
 Background pixels are excluded from the count. The report includes up to
 eight pixel coordinates, both IDs and the scene paths when available.
-This also works for identical surface colors. Use `maxShimmer` alongside
+This also works for identical surface colors. Set `flickerHold` to allow
+up to 15 repeated frames between changes of object ID. The default is
+zero. A background pixel breaks the sequence. Use `maxShimmer` alongside
 it to check whether color changes are visible.
 
 A cut, gap, different backend or trace, or a change in resolution or box

@@ -74,7 +74,7 @@ function measure(image,box) {
 // Each signed byte records the direction and length of an alternating
 // sequence in one colour channel. Three alternating steps need
 // four frames. The previous image is already retained for pair checks.
-function shimmer(history,prev,a,b,box,frame,cut) {
+function shimmer(history,prev,a,b,box,frame,cut,hold=0) {
   const [x,y,w,h]=box;
   const prior=history.box;
   history.box=box;
@@ -85,9 +85,15 @@ function shimmer(history,prev,a,b,box,frame,cut) {
   if(!connected) {
     history.steps=0;
     history.streak=null;
+    history.gaps=null;
     return;
   }
   const streak=history.streak??=new Int8Array(w*h*3);
+  // Each nibble counts exact repeats between two changes. Retain the
+  // previous and current gap to recover the start of the last three
+  // transitions without buffering more images.
+  const gaps=hold ? history.gaps??=new Uint8Array(w*h*3) : null;
+  let from=frame-3;
   const samples=[];
   let count=0, left=w,top=h,right=-1,bottom=-1;
   for(let row=0,k=0;row<h;row++) {
@@ -98,6 +104,16 @@ function shimmer(history,prev,a,b,box,frame,cut) {
         const delta=a.rgba[i+c]-prev.a.rgba[j+c]-(b ? b.rgba[i+c]-prev.b.rgba[j+c] : 0);
         const last=streak[k];
         const sign=delta>=12?1:delta<=-12?-1:0;
+        if(gaps) {
+          const gap=gaps[k]&15;
+          if(!delta && last && gap<hold) {
+            gaps[k]++;
+            continue;
+          }
+          if(sign*last<0 && Math.abs(last)>=2)
+            from=Math.min(from,frame-3-gap-(gaps[k]>>4));
+          gaps[k]=sign*last<0 ? gap<<4 : 0;
+        }
         streak[k]=sign*last<0 ? sign*Math.min(3,1+Math.abs(last)) : sign;
         if(Math.abs(streak[k])===3) hit=true;
       }
@@ -111,14 +127,14 @@ function shimmer(history,prev,a,b,box,frame,cut) {
   }
   if(++history.steps<3) return;
   history.checked=true;
-  return {from:frame-3,pixels:count,fraction:count/(w*h),samples,
+  return {from,pixels:count,fraction:count/(w*h),samples,
     box:count ? [x+left,y+top,right-left+1,bottom-top+1] : null};
 }
 
 // Detect A-B-A-B ownership of the same pixel. Exclude background and
 // require two distinct surfaces. A moving edge can also alternate, so
 // report the actual pair rather than assuming a depth-buffer fault.
-function alternatingObjects(history,capture,box,frame,cut) {
+function alternatingObjects(history,capture,box,frame,cut,hold=0) {
   const [x,y,w,h]=box;
   const {mask,backend,trace,objects}=capture;
   const connected=!cut && history.last===frame-1 && history.backend===backend &&
@@ -127,10 +143,12 @@ function alternatingObjects(history,capture,box,frame,cut) {
   if(!connected) {
     history.ids=[new Uint32Array(w*h),new Uint32Array(w*h)];
     history.returned=new Uint8Array(w*h);
+    history.gaps=hold?new Uint8Array(w*h):null;
     history.steps=0;
   }
   const lookup=new Map(objects.map(o=>[o.id,o.path??null]));
-  const slot=history.steps%2,older=history.ids[slot],prev=history.ids[1-slot];
+  const [older,prev]=history.ids, gaps=history.gaps;
+  let from=frame-3;
   const samples=[];
   let pixels=0,left=w,top=h,right=-1,bottom=-1;
   for(let row=0,k=0;row<h;row++) {
@@ -138,22 +156,30 @@ function alternatingObjects(history,capture,box,frame,cut) {
     for(let col=0;col<w;col++,i+=4,k++) {
       const id=decodeId(mask.rgba[i],mask.rgba[i+1],mask.rgba[i+2]);
       const other=prev[k];
+      const gap=gaps?gaps[k]&15:0;
+      if(id && id===other && gap<hold) {
+        gaps[k]++;
+        continue;
+      }
       const returned=id && other && id!==other && id===older[k];
       if(returned && history.returned[k]) {
+        if(gaps) from=Math.min(from,frame-3-gap-(gaps[k]>>4));
         pixels++;
         left=Math.min(left,col); right=Math.max(right,col);
         top=Math.min(top,row); bottom=Math.max(bottom,row);
         if(samples.length<8) samples.push({x:x+col,y:y+row,
           ids:[other,id],paths:[history.lookup.get(other),lookup.get(id)]});
       }
-      older[k]=id;
+      if(gaps) gaps[k]=gap<<4;
+      older[k]=other;
+      prev[k]=id;
       history.returned[k]=returned;
     }
   }
   Object.assign(history,{last:frame,backend,trace,box,width:mask.w,height:mask.h,lookup});
   if(++history.steps<4) return;
   history.checked=true;
-  return {from:frame-3,pixels,fraction:pixels/(w*h),samples,
+  return {from,pixels,fraction:pixels/(w*h),samples,
     box:pixels?[x+left,y+top,right-left+1,bottom-top+1]:null};
 }
 
@@ -556,6 +582,10 @@ export function auditPlan(plan,base,load=readImage) {
     const results=[],names=new Set();
     for(const region of regions) {
       const name=region?.name;
+      if(region?.flickerHold!==undefined)
+        check((region.maxShimmer!==undefined || region.maxObjectFlicker!==undefined) && Number.isInteger(region.flickerHold) &&
+          region.flickerHold>=0 && region.flickerHold<=15,
+          'flickerHold needs maxShimmer or maxObjectFlicker and an integer from 0 to 15','INVALID_REGION',{frame,name});
       if(region?.maxShimmer!==undefined) {
         check(Number.isFinite(region.maxShimmer) && region.maxShimmer>=0 && region.maxShimmer<=1,
           'maxShimmer expects a fraction from 0 to 1','INVALID_REGION',{frame,name});
@@ -739,7 +769,7 @@ export function auditPlan(plan,base,load=readImage) {
           issues.push({frame,name,issue:'visible LOD change',observed:change.fraction,limit:region.maxLodPop,change});
       }
       if(region.maxObjectFlicker!==undefined) {
-        const flicker=alternatingObjects(alternations.get(name),capture,box,frame,pair.cut);
+        const flicker=alternatingObjects(alternations.get(name),capture,box,frame,pair.cut,region.flickerHold);
         if(flicker) {
           result.objectFlicker=flicker;
           if(flicker.fraction>region.maxObjectFlicker) issues.push({frame,name,issue:'alternating visible objects',
@@ -747,7 +777,8 @@ export function auditPlan(plan,base,load=readImage) {
         }
       }
       if(region.maxShimmer!==undefined) {
-        const flicker=shimmer(histories.get(name),prev,a,b,box,frame,pair.cut);
+        const flicker=shimmer(histories.get(name),prev,a,b,box,frame,pair.cut ||
+          prev?.backend!==capture?.backend || prev?.trace!==capture?.trace,region.flickerHold);
         if(flicker) {
           result.shimmer=flicker;
           if(flicker.fraction>region.maxShimmer) issues.push({frame,name,issue:'possible shimmer',
@@ -813,9 +844,9 @@ export function auditPlan(plan,base,load=readImage) {
       check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
     if(issues.length>firstIssue) attachEvidence(issues.slice(firstIssue),capture,a,prev);
     frames.push({frame,regions:results,labels:labelRows});
-    prev={frame,a,b};
-    if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,trace:capture.trace,
-      backend:capture.backend,byId:new Map(capture.objects.map(o=>[o.id,o]))});
+    prev={frame,a,b,backend:capture?.backend,trace:capture?.trace};
+    if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,
+      byId:new Map(capture.objects.map(o=>[o.id,o]))});
   }
   for(const [name,checked] of lodChecked)
     check(checked,'LOD checks need a mesh with recorded levels visible in two consecutive frames of the same replay and backend',

@@ -1,3 +1,4 @@
+import {auditPlan} from '../tools/lib/visual.mjs';
 // CPU-only controls for large captures. No game or GPU is required.
 import assert from 'node:assert/strict';
 import { fft } from '../tools/lib/fft.mjs';
@@ -244,3 +245,29 @@ try {
   }
   console.log('ok   off-center static and moving texture repetition, camera cuts and stills at 1080p');
 } finally { rmSync(dir,{recursive:true,force:true}); }
+
+// Each pixel encodes a different binary sequence. Compare the compact
+// streak counters against the actual times of the last three changes.
+{
+  const w=256,h=256,n=w*h,images=[];
+  for(let frame=0;frame<16;frame++){
+   const rgba=Buffer.alloc(n*4,255);
+   for(let pixel=0;pixel<n;pixel++) rgba[4*pixel]=pixel>>frame&1?144:64;
+   images.push({w,h,rgba});
+  }
+  for(const flickerHold of [0,1,2,3,4,7,15]) {
+   const {frames}=auditPlan({version:1,frames:images.map((_,frame)=>({frame,actual:'signal'})),regions:[{name:'x',box:[0,0,w,h],maxShimmer:1,flickerHold}]},'.',(_,i)=>images[i]);
+   for(const {frame,regions:[{shimmer}]} of frames.slice(3)){
+     let from=frame-3,pixels=0;
+     for(let pixel=0;pixel<n;pixel++) {
+       const changes=[];
+       for(let f=1;f<=frame;f++) if(((pixel>>f)^(pixel>>(f-1)))&1) changes.push(f);
+       const [a,b,c]=changes.slice(-3);
+       if(c===frame && b-a<=1+flickerHold && c-b<=1+flickerHold) {
+         pixels++;from=Math.min(from,a-1);
+       }
+     }
+     assert.equal(shimmer.from,from);assert.equal(shimmer.pixels,pixels);
+   }
+  }
+}

@@ -78,3 +78,23 @@ for(const backend of ['gl','webgpu']) {
   });
   assert.throws(()=>audit(series.slice(-4).map((p,i)=>({...p,cut:i===2}))),{code:'MISSING_OBJECT_WINDOW'});
 }
+
+// With two frames per pose the ordinary adjacent-frame test should
+// stay quiet. An opt-in hold still locates the final reversal.
+const held=run({...room,commands:[5,7,9].map(t=>
+  '@'+t+' set Room/Gold position '+(t===7?'vec3(2.4, 0.7, 4.3)':'vec3(0, 2, -6)')).join(';')},
+  'Room/Post','held','4,5,6,7,8,9');
+for(const backend of ['gl','webgpu']) {
+  const series=frames(held,backend);
+  const inspect=(frames,flickerHold)=>auditPlan({version:1,frames,
+    regions:[{name:'ball',box:[1490,665,20,20],maxObjectFlicker:0.1,maxShimmer:0.1,flickerHold}]},held.dir);
+  inspect(series,0);
+  assert.throws(()=>inspect(series,1),e=>{
+    assert.equal(e.code,'VISUAL_REGRESSION');
+    assert.deepEqual(e.details.issues.map(i=>[i.issue,i.from,i.frame]),[['alternating visible objects',4,9],['possible shimmer',4,9]]);
+    return true;
+  });
+  assert.throws(()=>inspect(series.map((f,i)=>i%2?{...f,backend:backend==='gl'?'webgpu':'gl'}:f),1),
+    {code:'MISSING_OBJECT_WINDOW'});
+}
+console.log('ok   held poses, exact reversal frames and backend boundaries');

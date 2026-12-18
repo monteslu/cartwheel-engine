@@ -789,6 +789,19 @@ assert.equal(visual(true,next,old,true).frames[1].regions[0].temporal,undefined)
   assert.equal(hit.frames[3].regions[0].shimmer.pixels,40);
   assert.equal(hit.issues[0].samples.length,8);
   assert.deepEqual(hit.issues[0].samples[0],[11,0]);
+  const held={...region,flickerHold:2};
+  const repeats=[calm,flicker,flicker,calm,calm,calm,flicker,flicker,calm].map((actual,frame)=>({actual,frame}));
+  inspect(true,repeats);
+  inspect(true,repeats,{...region,flickerHold:1});
+  const delayed=inspect(false,repeats,held);
+  assert.deepEqual(delayed.issues.map(({from,frame,box})=>[from,frame,box]),
+    [[0,6,[11,0,5,8]],[2,8,[11,0,5,8]]]);
+  inspect(true,repeats.map(f=>({...f,reference:f.actual})),held);
+  inspect(true,repeats.map(f=>({...f,cut:f.frame===4})),held);
+  inspect(true,repeats.map(f=>({...f,frame:f.frame+(f.frame>=4?1:0)})),held);
+  for(const flickerHold of [-1,.5,16,null])
+    assert.equal(inspect(false,series,{...region,flickerHold}).code,'INVALID_REGION');
+  assert.equal(inspect(false,series,{...held,maxShimmer:undefined}).code,'INVALID_REGION');
   const follow=series.map(f=>({...f,boxes:{edges:[f.frame,0,32,32]}}));
   assert.deepEqual(inspect(false,follow).issues[0].box,[13,0,3,8]);
   inspect(true,series.map(f=>({...f,reference:f.actual})));
