@@ -2014,6 +2014,44 @@ session, enable `why on` before the action, then request `why recent 16`
 from the [debug channel](guide:debug-channel). Use `why recent 8 ui`
 to check whether the UI consumed the input.
 
+### Follow input through one frame
+
+Use `cw why` on a recorded run. It checks the hashes and reads the saved
+events and trace offline. Frame numbers in the command are one-based.
+
+```sh
+./cw why out/jump/original 168
+./cw why out/jump/miss 168 --against out/jump/original
+```
+
+- `input` shows the last script entry at or before the frame. Check
+  `inputRecorded` to see whether the script requested it on this frame.
+  Look for a matching `device` event to confirm the input system saw a
+  press. Apps that skip input initialization can have script entries
+  without device events. Held buttons
+  persist. A previous wheel or text event is not replayed every tick.
+- `actions` groups binding presses, effective edges and gameplay decisions
+  by seat and action name. Binding records list IDs of matching device
+  events observed on the same frame. Multiple devices can supply the
+  same control. An action can span frames or trigger without a new device
+  event. See [input history](guide:debug-channel#input-history-and-decisions).
+- `ui` names each widget and its recorded handling result. Check successive
+  frames for pointer release. A widget can take focus on press and commit
+  on release. Both UI and gameplay can handle the same input.
+- `events` preserves chronological order and raw zero-based frame and tick
+  indices. Use event IDs to find details such as the coordinates of a click.
+  `changed` maps each changed trace field to its previous and current value.
+  The first frame has no previous snapshot.
+- `--against` compares the same frame of two recordings of the same app
+  with the same observed fields. Read `comparison.differences` for field
+  pairs and `comparison.firstEvent` for the first different event on this
+  frame, ignoring event IDs. Check `sameTick` before interpreting a change.
+
+The report retains up to 256 events per frame. A missing history segment
+or overflow sets `complete` to false and suppresses the event difference.
+The report links observations by frame and name. Use `cw explain` to test
+whether changing a particular control changes the outcome.
+
 ## Try a C edit in the running game
 
 ```sh

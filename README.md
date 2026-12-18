@@ -51,6 +51,9 @@ window and which axes the native player ignores before spending time on a build.
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
+[Follow a press through the game](docs/guides/playtesting.md#follow-input-through-one-frame)
+with `./cw why DIR 168`. Check device events, UI handling, action bindings
+and gameplay decisions alongside state changes.
 Agents can validate replies against `protocol.response` and use the
 [failure recovery guide](docs/guides/playtesting.md#failure-recovery)
 to select a diagnostic command or inspect the relevant evidence.

@@ -32,6 +32,9 @@ writeFileSync(join(cwd,'sdk-trace.json'),JSON.stringify({
   traceEvents:[{cat:'frame',name:'frame',ph:'X',tid:0,ts:0,dur:24000,
     args:{frame:0,tick:0,ticks:1,cpu_ms:24,wall_ms:25,wall_complete:true}}]
 }));
+assert.equal(call('timing','sdk-trace.json','stalls','--budget-ms','16.7').window.longestRun,1);
+assert.equal(call('docs','node:Water3D.position').items[0].owner,'Node3D');
+assert.match(call('docs','guide:input#actions-and-bindings').text,/cw_input_load_bindings/);
 const timingReport=call('timing','sdk-trace.json','worst','--budget-ms','16.7');
 assert.equal(timingReport.overBudget,true);
 assert.equal(timingReport.gaps.afterCpuMs,1);
@@ -63,6 +66,9 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   writeFileSync(join(cwd, 'sdk-check.json'), JSON.stringify(plan));
   assert.equal(call('validate','sdk-check.json','--strict').totalFrames,plan.frames);
   const run = call('test', 'sdk-check.json');
+  const why=call('why',run.dir,'2');
+  assert.deepEqual(why.input,plan.input[0]);
+  assert.deepEqual(why.changed['cw.tick'],[1,2]);
   assert.equal(run.last.tick, 30);
   call('replay', run.dir, '--build-dir', 'build/native');
   const search={app:'hostcheck',actions:[{frames:10}],depth:2,budget:2,goal:{sequence:[

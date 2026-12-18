@@ -162,6 +162,21 @@ assert.equal(run(true,...bad.next.argv).observation.frame,168);
 assert.equal(bad.comparison.frames,167);
 assert.deepEqual(bad.failure,{field:'player.jumps',frame:168,tick:168,op:'equals',expected:1,actual:0});
 assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
+const whyJump=run(true,'why',bad.dir,168,'--against',good.dir);
+assert.equal(whyJump.inputRecorded,false);
+assert.equal(whyJump.comparison.inputRecorded,true);
+assert.equal(whyJump.comparison.firstEvent.after.detail,'pad:south');
+assert.deepEqual(whyJump.comparison.differences['player.jumps'],[0,1]);
+assert.deepEqual(whyJump.comparison.changed['player.jumps'],[0,1]);
+const action=whyJump.comparison.actions.find(a=>a.name==='jump');
+assert.equal(action.seat,0);
+assert.equal(action.bindings[0].devices[0],whyJump.comparison.firstEvent.after.id);
+assert.equal(action.edges[0].edge,'pressed');
+assert.equal(action.decisions[0].detail,'ground jump');
+assert.equal(run(false,'why',controls.dir,1).code,'ARTIFACT_CHANGED');
+assert.equal(run(false,'why',good.dir,0).code,'FRAME_NOT_FOUND');
+assert.equal(run(false,'why',good.dir,201).code,'FRAME_NOT_FOUND');
+assert.equal(run(false,'why',good.dir,168,'--out','changed').code,'USAGE');
 const offline=(dir,...args)=>run(true,'diagnose',dir,'--offline',...args);
 const diagnosis=offline(bad.dir,'--against',good.dir);
 assert(diagnosis.offline && !diagnosis.dir);
@@ -280,6 +295,19 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
       assertions:[{frame,field:'pressed',equals:1}]});
   }
   const hit=run(true,'test',pointer(80)),miss=run(false,'run',pointer(180));
+  const deviceTest=run(true,'run',save('device-edges.json',{version:1,app:'ui_interact',frames:4,fields:['pressed'],
+    input:[{frame:1,keys:['q'],axes:{rx:1},touches:[{id:1,x:904,y:621}],wheel:1,
+      mouse:{x:80,y:37,buttons:['left']}},{frame:3,axes:{rx:-1}}]}));
+  const devices=frame=>run(true,'why',deviceTest.dir,frame).events.filter(e=>e.kind==='device').map(e=>e.detail);
+  assert.deepEqual(devices(1),['key:q','mouse:left','wheel:up','slot 1','axis:rx+']);
+  assert.deepEqual(devices(2),[]);
+  assert.deepEqual(devices(3),['axis:rx-']);
+  assert.equal(run(false,'why',good.dir,1,'--against',hit.dir).code,'INCOMPATIBLE_RUNS');
+  const route=run(true,'why',miss.dir,3,'--against',hit.dir);
+  assert.equal(route.ui[0].result,'handled');
+  assert.equal(route.ui[0].path,'/root/Root/Check');
+  assert.equal(route.comparison.ui[0].path,'/root/Root/Click');
+  assert.deepEqual(run(true,'why',hit.dir,4).changed.pressed,[0,1]);
   // Both pointer coordinates must change on the same frame. A separate
   // failed run should preserve the other coordinate of the repaired click.
   const outside=JSON.parse(readFileSync(pointer(180)));
@@ -318,7 +346,7 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
     assert(!incomplete && !atEdit.recovered && !atEdit.possiblyTruncated);
     assert.equal(atEdit.frame,3);
     assert.deepEqual(atEdit.events.map(e=>[e.frame,e.kind,e.subject]),
-      ['focus','ui'].map(kind=>[2,kind,'/root/Root/'+widget]));
+      [[2,'device','mouse'],...['focus','ui'].map(kind=>[2,kind,'/root/Root/'+widget])]);
   }
   const earlyHit=run(true,'run',pointer(80,5)),earlyMiss=run(false,'run',pointer(180,5));
   // Releasing a mouse button over a widget commits the click. A
@@ -381,13 +409,22 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
         x:i===4800 || i===4801 ? x : 180,y:37,buttons:i%2?[]:['left']}}))});
   }
   for (const frames of [4159,4160]) {
-    const edge=run(false,'run',longClicks(180,frames));
+    // Each pair of frames records a button press and two UI deliveries.
+    // Add one unbound stick crossing to hit the exact tail boundary.
+    const fixture=JSON.parse(readFileSync(longClicks(180,2772)));
+    fixture.input[0].axes={rx:1};
+    if (frames===4160) fixture.input[0].axes.ry=1;
+    const edge=run(false,'run',save('boundary-'+frames+'.json',fixture));
     const saved=JSON.parse(readFileSync(join(edge.dir,'events.json')));
     assert.equal(saved.events.at(-1).id,frames);
     assert.equal(saved.stream,frames===4160 ? 1 : undefined);
     assert.equal(offline(edge.dir).missingEvents,0);
   }
   const many=run(false,'run',longClicks(180)),correct=run(true,'run',longClicks(80));
+  const mid=run(true,'why',many.dir,4801,'--against',correct.dir);
+  assert(mid.complete && mid.comparison.complete);
+  assert.equal(mid.ui[0].path,'/root/Root/Check');
+  assert.equal(mid.comparison.ui[0].path,'/root/Root/Click');
   const strict=run(true,'replay',correct.dir,'--decisions');
   assert.deepEqual(strict.comparison.decisions,{complete:true,firstDifference:null});
   const all=offline(many.dir,'--against',correct.dir);
@@ -420,6 +457,9 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   assert.equal(gap.code,'DIVERGED');
   assert.equal(gap.comparison.reason,'incomplete-history');
   assert(gap.comparison.stateMatch && !gap.comparison.decisions.complete);
+  const lost=run(true,'why',many.dir,4801,'--against',correct.dir);
+  assert.equal(lost.complete,false);
+  assert.equal(lost.comparison.firstEvent,null);
   const bounded=offline(many.dir,'--against',correct.dir);
   assert(bounded.incomplete && bounded.missingEvents===lines.length);
   assert(!bounded.comparison.decisions.complete && !bounded.comparison.decisions.firstDifference);

@@ -10,7 +10,7 @@ import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 // parseArgs may reject options before it returns the command.
@@ -81,13 +81,13 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['validate','publish','new','capabilities','docs','check','inspect','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['validate','publish','new','capabilities','docs','check','inspect','why','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
     '--decisions requires replay, verify or retest on recordings','USAGE');
-  check((command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
-    '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, optimize, publish or package verification','USAGE');
+  check((command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
+    '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
   check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
@@ -121,6 +121,7 @@ async function main() {
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
       replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
+      why:{usage:'RUN FRAME [--against OTHER_RUN]',offline:true,maxEvents:256},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
@@ -251,6 +252,10 @@ async function main() {
   if (command==='check') return await checkRecording(openEvidence(source),read(frame));
   if (command==='stance') return (await import('./lib/stance.mjs')).stance(openEvidence(source),read(frame));
   if (command==='drift') return (await import('./lib/drift.mjs')).drift(openEvidence(source),frame,changes,Number(values.tolerance??0));
+  if (command==='why') {
+    check(values.against===undefined || values.against.trim(),'Expected --against OTHER_RUN','USAGE');
+    return (await import('./lib/explain.mjs')).why(openEvidence(source),Number(frame),values.against && openEvidence(values.against));
+  }
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);

@@ -134,6 +134,14 @@ Native only: in a cart there are no processes or sockets, and `cw_remote_launch`
 
 Enable `why on` before reproducing a bug. Query `why recent 16` for a chronological event window or `why recent 8 ui` for one kind. The ring holds 256 events and reports the number overwritten. Each query returns at most 64. `why off` stops collection and keeps existing events. `why clear` discards them. Frame and tick indices are zero-based, while the script's first frame is 1. A binding comes from the device snapshot. An action reports the tick snapshot after game overrides. A UI handler and a gameplay decision can both see input in a frame.
 
+While tracing, `device` records physical key and button presses, wheel
+directions, new touch slots and pad axis directions crossing half travel.
+A reversal across the opposite threshold counts as another crossing.
+Device events identify eligible seats, or -1 when no seat is assigned.
+Touch slots identify fingers. Virtual touch bindings identify controls.
+An action's own threshold may differ from half travel. Tracing records
+key names, so keep private typing out of shared test recordings.
+
 Use `actions 0` to list the first seat's device and pad masks, named actions, effective strengths, deadzones and bindings. Seats are numbered 0 through 7. The command returns an empty list when the game has no action map. The [playtesting guide](guide:playtesting) shows how to turn those bindings into replay input.
 
 Inspect device, binding, action, focus, ui, transition, animation, contact, physics and decision events. Games can call `cw_debug_note("decision", seat, "jump", "air jump")` on the main thread at the point where a choice is made. Only explicit notes identify game-specific reasons. `ui_hit X Y [control-path]` queries UI coordinates, the top hit, pointer capture, modal state and focus. Giving the intended path adds visibility, disabled state and global bounds. `perf slow 120` returns the most expensive average measured frame phase and its main-thread CPU time when available. The nested `slowest` object identifies the longest single frame in that window, its largest measured phase, and `frames_ago` (zero for the most recently completed frame). A long wall time and a short main-thread time can indicate waiting. Use `perf 120` for mean, p50, p95, p99 and maximum per phase. The ring holds 2,048 frames. Each percentile uses the sorted sample at zero-based index `floor(count * percentile / 100)`. On windows of 100 frames or fewer p99 equals the maximum.

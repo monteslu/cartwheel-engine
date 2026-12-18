@@ -120,6 +120,72 @@ export function decisionParity(left,right,frames) {
   return compareDecisions(savedHistory(left,frames),savedHistory(right,frames));
 }
 
+// Group only by recorded seat and action name. The event order and IDs
+// stay intact. Shared UI events cannot establish which player acted.
+async function whyFrame(run,frame) {
+  check(Number.isSafeInteger(frame) && frame>=1 && frame<=run.plan.frames,'Frame outside recording','FRAME_NOT_FOUND');
+  let previous,row;
+  for await (const item of snapshots(run.trace)) {
+    if (item.frame===frame) { row=item; break; }
+    previous=item;
+  }
+  check(row,'Missing recorded frame','ARTIFACT_CHANGED');
+  const changed=Object.create(null);
+  if (previous) for (const field of run.plan.fields) {
+    const before=previous.state[field],after=row.state[field];
+    if (!equal(before,after)) changed[field]=[before,after];
+  }
+  const {atEdit}=await savedHistory(run,frame).summary(frame,1,frame);
+  const {events,possiblyTruncated}=atEdit;
+  const actions=[],devices=events.filter(e=>e.kind==='device');
+  for (const e of events) {
+    if (!['binding','action','decision'].includes(e.kind)) continue;
+    let group=actions.find(a=>a.seat===e.seat && a.name===e.subject);
+    if (!group) {
+      group={seat:e.seat,name:e.subject,bindings:[],edges:[],decisions:[]};
+      actions.push(group);
+    }
+    if (e.kind==='binding') {
+      const code=e.detail.split('@')[0];
+      group.bindings.push({id:e.id,source:e.detail,devices:devices
+        .filter(d=>d.seat===e.seat && d.detail===code).map(d=>d.id)});
+    } else if (e.kind==='action') group.edges.push({id:e.id,edge:e.detail});
+    else group.decisions.push({id:e.id,detail:e.detail});
+  }
+  const ui=events.filter(e=>e.kind==='ui').map(e=>({
+    id:e.id,path:e.subject,result:['handled','passed','stopped by mouse filter','consumed by popup','missed all controls']
+      .find(result=>e.detail.endsWith(' '+result))??'unknown'
+  }));
+  const input=run.plan.input.findLast(e=>e.frame<=frame)??null;
+  return {frame,tick:row.tick,input,inputRecorded:input?.frame===frame,complete:!possiblyTruncated,
+    actions,ui,events,previousTick:previous?.tick??null,changed:previous?changed:null,state:row.state};
+}
+
+export async function why(run,frame,other) {
+  const result=await whyFrame(run,frame);
+  if (other) {
+    check(run.plan.app===other.plan.app && equal([...run.plan.fields].sort(),[...other.plan.fields].sort()),
+      'Compare recordings of the same app and fields','INCOMPATIBLE_RUNS');
+    const comparison=await whyFrame(other,frame);
+    // A missing section of history could hide an earlier route change.
+    const differences=Object.create(null);
+    for (const field of run.plan.fields) if (!equal(result.state[field],comparison.state[field]))
+      differences[field]=[result.state[field],comparison.state[field]];
+    let firstEvent=null;
+    if (result.complete && comparison.complete) {
+      for (let i=0;i<Math.max(result.events.length,comparison.events.length);i++) {
+        const left=result.events[i],right=comparison.events[i];
+        if (!equal(left && {...left,id:0},right && {...right,id:0})) {
+          firstEvent={index:i,before:left??null,after:right??null};
+          break;
+        }
+      }
+    }
+    result.comparison={...comparison,differences,firstEvent,sameTick:result.tick===comparison.tick};
+  }
+  return result;
+}
+
 export async function diagnoseOffline(run,passing) {
   const {failure,observation}=await confirmedTrace(run);
   const p=run.plan, at=observation.frame;

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.221.0 (2026-12-18)
+
+- [Trace a press through one frame](docs/guides/playtesting.md#follow-input-through-one-frame)
+  with `cw why RUN FRAME`. Compare UI handling, mapped actions, gameplay
+  decisions and state changes offline. Tracing now includes keys, mouse
+  buttons, wheel directions, touch slots and pad axis crossings.
 
 - [Isolate label sharpness and contrast](docs/guides/playtesting.md#isolate-text-over-detailed-backgrounds)
   with `cw capture --labels` and `cw visual`. Compare normal, black and white

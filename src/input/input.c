@@ -398,10 +398,43 @@ static bool raw_tap(const cw_raw_input *raw, float *x, float *y) {
   return false;
 }
 
+/* Report the seats eligible to see a physical input even when no action
+ * uses it. A touch slot is not the index of a virtual touch control. */
+static void trace_device(uint32_t device, int pad, const char *source, const char *detail) {
+  bool routed = false;
+  for (int seat = 0; seat < CW_INPUT_MAX_PLAYERS; seat++) {
+    if (pad >= 0 ? !(I.pads[seat] & (1u << pad)) : !(I.devices[seat] & device)) continue;
+    cw_debug_note("device", seat, source, detail);
+    routed = true;
+  }
+  if (!routed) cw_debug_note("device", -1, source, detail);
+}
+
+static void trace_desktop(const cw_raw_input *raw, const cw_raw_input *prev) {
+  char buf[48];
+  for (uint16_t k = 0; k < CW_KEY_COUNT; k++)
+    if (raw->keys_pressed[k] || (raw->keys[k] && !prev->keys[k]))
+      trace_device(CW_DEVICE_KEYBOARD, -1, "keyboard", cw_binding_format((cw_binding){ .kind = CW_BIND_KEY, .code = k }, buf, sizeof buf));
+  uint32_t down = raw->mouse_pressed | (raw->mouse_buttons & ~prev->mouse_buttons);
+  for (uint16_t k = 0; k < 3; k++)
+    if (down & (1u << k))
+      trace_device(CW_DEVICE_MOUSE, -1, raw->mouse_from_touch ? "touch pointer" : "mouse",
+                   cw_binding_format((cw_binding){ .kind = CW_BIND_MOUSE, .code = k }, buf, sizeof buf));
+  if (raw->wheel_y != 0) trace_device(CW_DEVICE_MOUSE, -1, "mouse", raw->wheel_y > 0 ? "wheel:up" : "wheel:down");
+  if (raw->wheel_x != 0) trace_device(CW_DEVICE_MOUSE, -1, "mouse", raw->wheel_x > 0 ? "wheel:right" : "wheel:left");
+  for (int i = 0; i < CW_MAX_TOUCHES; i++) {
+    if (!raw->touches[i].tapped && !(raw->touches[i].active && !I.touch_prev_active_frame[i])) continue;
+    snprintf(buf, sizeof buf, "slot %d", i);
+    trace_device(CW_DEVICE_TOUCH, -1, "touch", buf);
+  }
+}
+
 /* Which device each player used last (cartwheel/prompt.h): from this frame's raw input against the last frame's.
  * Presentation only: it never touches a snapshot, a recording or the stream hash. */
 static void track_devices(const cw_raw_input *raw) {
   const cw_raw_input *pr = &I.prev_raw;
+  bool tracing = cw_debug_tracing();
+  if (tracing) trace_desktop(raw, pr);
   bool key = false, mouse = raw->mouse_pressed || (raw->mouse_buttons & ~pr->mouse_buttons) || raw->wheel_x != 0 || raw->wheel_y != 0;
   for (int k = 0; k < CW_KEY_COUNT && !key; k++) key = raw->keys_pressed[k] || (raw->keys[k] && !pr->keys[k]);
   bool touch = false;
@@ -412,19 +445,21 @@ static void track_devices(const cw_raw_input *raw) {
     const cw_pad_state *ps = &raw->pads[p], *pp = &pr->pads[p];
     if (!ps->connected) continue;
     uint32_t down = ps->pressed | (ps->buttons & ~pp->buttons);
-    if (down && cw_debug_tracing()) {
+    if (tracing) {
       char device[24], button[48];
       snprintf(device, sizeof device, "pad %d", p);
       for (uint16_t k = 0; k < CW_PAD_BUTTON_COUNT; k++) {
         if (!(down & (1u << k))) continue;
         cw_binding_format((cw_binding){ .kind = CW_BIND_PAD_BUTTON, .code = k }, button, sizeof button);
-        bool routed = false;
-        for (int seat = 0; seat < CW_INPUT_MAX_PLAYERS; seat++) {
-          if (!(I.pads[seat] & (1u << p))) continue;
-          cw_debug_note("device", seat, device, button);
-          routed = true;
-        }
-        if (!routed) cw_debug_note("device", -1, device, button);
+        trace_device(0, p, device, button);
+      }
+      /* Report a direction once on crossing half travel. Per-action
+       * deadzones and explicit thresholds still govern binding events. */
+      for (uint16_t a = 0; a < CW_AXIS_COUNT; a++) {
+        float v = ps->axes[a], old = pp->connected ? pp->axes[a] : 0;
+        if (!((v > .5f && old <= .5f) || (v < -.5f && old >= -.5f))) continue;
+        cw_binding_format((cw_binding){ .kind = CW_BIND_PAD_AXIS, .code = a, .dir = (int8_t)(v > 0 ? 1 : -1) }, button, sizeof button);
+        trace_device(0, p, device, button);
       }
     }
     bool used = down != 0;

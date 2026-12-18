@@ -94,6 +94,7 @@ export const LOCAL_ONLY = {
   'a11y-channel': 'romdev',
   'screen-track': 'romdev',
   'profile-cart': 'romdev',
+  'why-cart': 'romdev',
   'views-wall': 'wall-time timings of a release cart on romdev against the test GPU',
   'cart-audio-ring': 'romdev',
   'sdk-rebuild': 'an unpacked linux-x64 SDK from a game repository (CW_TEST_SDK)',
