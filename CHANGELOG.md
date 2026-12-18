@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.212.0 (2026-12-18)
+
+- [Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame)
+  with `cw timing TRACE worst` or a recorded frame ID. Inspect exclusive
+  CPU zones, overlapping workers, sampled GPU passes and unmeasured time.
+  Add `--against AFTER_TRACE` to compare the same frame and ticks.
+- Profile traces now mark incomplete wall intervals and GPU pass overflow.
+  River Canyon prepares its action prompts during warmup to avoid glyph
+  baking when a snag first comes into range.
+
 ## v0.211.0 (2026-12-18)
 
 - [Waterfall spray and mist](docs/guides/water.md#waterfall-spray-and-mist).

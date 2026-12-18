@@ -52,6 +52,7 @@ typedef struct {
   uint64_t index, tick;
   uint64_t t0, t_render, t_end, t_next; /* t_next 0 while it is the latest frame */
   uint32_t ticks;
+  bool gpu_truncated;
   int gpu_n; /* the render passes' GPU times, in the order they arrived */
   struct { const char *pass; float ms; } gpu[MAX_GPU];
   bool done;
@@ -258,7 +259,11 @@ static pframe *frame_by_index(uint64_t index) {
 void cw__profile_gpu(const char *pass, uint64_t frame, float ms) {
   if (!cw_profile_enabled() || ms < 0) return;
   pframe *f = frame_by_index(frame);
-  if (!f || f->gpu_n >= MAX_GPU) return;
+  if (!f) return;
+  if (f->gpu_n >= MAX_GPU) {
+    f->gpu_truncated = true;
+    return;
+  }
   f->gpu[f->gpu_n].pass = pass;
   f->gpu[f->gpu_n].ms = ms;
   f->gpu_n++;
@@ -474,9 +479,10 @@ char *cw_profile_trace_json(int nframes, size_t *out_len) {
       sb_event_sep(&b, &n);
       sb_printf(&b,
                 "{\"name\":\"frame\",\"cat\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"dur\":%.3f,"
-                "\"args\":{\"frame\":%llu,\"tick\":%llu,\"ticks\":%u,\"cpu_ms\":%.4f,\"wall_ms\":%.4f}}",
+                "\"args\":{\"frame\":%llu,\"tick\":%llu,\"ticks\":%u,\"cpu_ms\":%.4f,\"wall_ms\":%.4f,\"wall_complete\":%s,\"gpu_truncated\":%s}}",
                 (double)(f->t0 - base) / 1e3, (double)(f->t_end - f->t0) / 1e3, (unsigned long long)f->index,
-                (unsigned long long)f->tick, f->ticks, cpu_ms(f), wall_ms(f));
+                (unsigned long long)f->tick, f->ticks, cpu_ms(f), wall_ms(f),
+                f->t_next ? "true" : "false", f->gpu_truncated ? "true" : "false");
       sb_event_sep(&b, &n);
       sb_printf(&b, "{\"name\":\"frame cpu ms\",\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"args\":{\"ms\":%.4f}}",
                 (double)(f->t0 - base) / 1e3, cpu_ms(f));

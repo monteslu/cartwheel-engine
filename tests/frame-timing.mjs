@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {timing} from '../tools/lib/frame-timing.mjs';
+
+const event=(name,ts,dur,tid=0,cat='cpu',args)=>({name,ts,dur,tid,cat,ph:'X',pid:1,args});
+const frames=[0,10000,20000,30000,54000].map((ts,i)=>{
+  const cpu=i===3?18:8,wall=i===3?24:i===4?8:10;
+  return event('frame',ts,cpu*1000,0,'frame',{frame:i+10,tick:100+i,ticks:1,cpu_ms:cpu,wall_ms:wall,wall_complete:i!==4});
+});
+const trace={otherData:{engine:'cartwheel',first_frame:10,frames:5},traceEvents:[
+  ...frames,...frames.slice(0,3).map(e=>event('render',e.ts,2000)),
+  event('present',48000,5000),event('render',30000,18000),
+  event('draw',34500,1500),event('draw',38000,4000),event('draw',39000,1000),
+  event('work',25000,31000,2,'job'),event('nested',29000,3000,2,'job'),
+  {ph:'M',name:'thread_name',tid:2,args:{name:'worker'}},
+  {ph:'C',name:'geometry.batch_tests',ts:30000,tid:0,args:{value:95}},
+  // Synthetic GPU positions overlap later frames. Frame 12 had no sample.
+  event('water',54000,6000,1000,'gpu',{frame:13}),event('water',34000,800,1000,'gpu',{frame:10}),
+  event('water',60000,400,1000,'gpu',{frame:13}),event('water',31000,700,1000,'gpu',{frame:11})
+].reverse()};
+const report=timing(trace,'worst',16);
+assert.deepEqual(report,timing(trace,'13',16));
+assert.equal(report.elapsedMs,24);
+assert.equal(report.cpuMs,18);
+assert.equal(report.unattributedMs,1);
+assert.deepEqual(report.gaps,{duringCpuMs:0,afterCpuMs:1});
+assert.equal(timing(trace,'10',16).opportunities[0].lane,'unattributed');
+assert.equal(report.overBudget,true);
+assert.deepEqual(report.window,{frames:5,complete:4,overBudget:1,p50Ms:10,p95Ms:24,p99Ms:24});
+assert.equal(report.counters['geometry.batch_tests'],95);
+assert.equal(report.main[0].name,'render');
+assert.equal(report.main[0].selfMs,12.5);
+assert.equal(report.main[0].excessMs,10.5);
+assert.equal(report.main[1].selfMs,5.5);
+assert.equal(report.main[1].calls,3);
+assert.equal(report.main[2].name,'present');
+assert.equal(report.otherThreads[0].zones[0].selfMs,22);
+assert.equal(report.otherThreads[0].name,'worker');
+assert.deepEqual(report.passes,[{name:'water',calls:2,selfMs:6.4,inclusiveMs:6.4,samples:2,medianMs:0.7,excessMs:5.7}]);
+assert.equal(report.opportunities[0].aboveMedianMs,10.5);
+assert.equal(timing(trace,'12',16).passes.length,0);
+const last=timing(trace,'14',16);
+assert.equal(last.overBudget,null);
+assert.equal(last.wallComplete,false);
+assert.equal(timing(trace,'14',4).overBudget,true);
+const legacy=structuredClone(trace);
+for(const e of legacy.traceEvents) if(e.cat==='frame') delete e.args.wall_complete;
+assert.deepEqual(timing(legacy,'worst',16),report);
+const partial=structuredClone(trace);
+partial.otherData.lost_zones=true;
+partial.traceEvents.find(e=>e.cat==='frame' && e.args.frame===13).args.gpu_truncated=true;
+assert.deepEqual(timing(partial,'13',16).opportunities,[]);
+for(const bad of [event('overlap',34000,1000),event('bad',34000,-1),event('bad',32000,500,1000,'gpu',{frame:99}),frames[0]]) {
+  assert.throws(()=>timing({...trace,traceEvents:[...trace.traceEvents,bad]},'13',16),{code:'INVALID_TRACE'});
+}
+const dir=mkdtempSync(join(tmpdir(),'cw-timing-'));
+try {
+  const file=join(dir,'trace.json');
+  writeFileSync(file,JSON.stringify(trace));
+  function cli(ok,...args) {
+    const r=spawnSync(process.execPath,['tools/cw.mjs',...args],{encoding:'utf8'});
+    assert.equal(r.status,ok?0:1,r.stderr||r.stdout);
+    const value=JSON.parse(r.stdout);
+    assert.equal(value.ok,ok);
+    return value;
+  }
+  assert.equal(cli(true,'capabilities').timing.offline,true);
+  assert.equal(cli(true,'timing',file,'worst','--budget-ms','30').overBudget,false);
+  const second=join(dir,'after.json'),after=structuredClone(trace);
+  after.traceEvents=after.traceEvents.filter(e=>!(e.cat==='gpu'&&e.args.frame===13) && e.name!=='draw');
+  const target=after.traceEvents.find(e=>e.cat==='frame' && e.args.frame===13);
+  target.args.wall_ms=28;
+  after.traceEvents.find(e=>e.cat==='frame'&&e.args.frame===14).ts+=4000;
+  writeFileSync(second,JSON.stringify(after));
+  const compared=cli(true,'timing',file,'worst','--against',second).comparison;
+  assert.equal(compared.frame,13);
+  assert.equal(compared.deltaMs,4);
+  assert.equal(compared.main.find(r=>r.name==='draw').deltaMs,-5.5);
+  assert.equal(compared.passes[0].deltaMs,null);
+  target.args.tick++;
+  writeFileSync(second,JSON.stringify(after));
+  assert.equal(cli(false,'timing',file,'13','--against',second).code,'INVALID_COMPARISON');
+  writeFileSync(second,'{');
+  assert.equal(cli(false,'timing',second,'13').code,'INVALID_TRACE');
+  assert.equal(cli(false,'timing',file,'15').code,'FRAME_NOT_FOUND');
+  assert.equal(cli(false,'timing',file,'3.5').code,'USAGE');
+  assert.equal(cli(false,'timing',file,'worst','--budget-ms','0').code,'USAGE');
+  assert.equal(cli(false,'capabilities','--budget-ms','10').code,'USAGE');
+} finally { rmSync(dir,{recursive:true,force:true}); }
+console.log('ok   exclusive CPU time, worker overlap, GPU samples, trace loss and CLI errors');

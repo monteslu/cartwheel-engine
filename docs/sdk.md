@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.211.0
+version=0.212.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -220,6 +220,11 @@ Use [hotspots and probe](guides/playtesting.md#rank-visible-meshes-by-screen-wor
 to compare concentrated overdraw and local light counts across a capture.
 
 ## Check hardware targets and frame timing
+
+Desktop SDKs from v0.212.0 include
+[`cw timing`](guides/profiling.md#explain-a-slow-frame).
+Run `"$SDK/cw" timing trace.json worst` to analyze an existing {{name}}
+profile trace offline. Use a build with the profiler enabled to record it.
 
 Starting with v0.187.0, desktop SDKs support
 [`cw optimize --target`](guides/playtesting.md#check-a-hardware-target).

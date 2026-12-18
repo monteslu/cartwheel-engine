@@ -155,6 +155,10 @@ with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
 Use `minEdgeGapP10` to catch low contrast along part of an outline.
 
+[Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame) with
+`./cw timing trace.json worst --budget-ms 16.7`. Add `--against after.json`
+to check the same frame after an edit.
+
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 
 [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)

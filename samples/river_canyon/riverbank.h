@@ -226,13 +226,27 @@ static void bank_tick(float dt,double time) {
   rush_tick(dt);
 }
 
+static const char *const snag_prompt="Hold {clear_snag} to break the snag";
+static const char *const restore_prompt="Hold {restore_bank} to restore snags";
+
+static bool warm_prompts(void *user) {
+  (void)user;
+#if !CW_CART
+  /* Native timing control. Warmup precedes the cart's first env request. */
+  if (getenv("CW_TEST_COLD_PROMPTS")) return true;
+#endif
+  cw_font font=cw_ui_font_sans();
+  cw_prompt_text_size(font,snag_prompt,0,26);
+  cw_prompt_text_size(font,restore_prompt,0,26);
+  return true;
+}
+
 static void bank_prompt(void) {
   bool restoring=restore_ticks>0 && restore_ticks<120;
   if (!restoring && !nearby) return;
   cw_r2d_begin(NULL);
   cw_r2d_round_rect(cw_rect_make(438,627,404,60),14,8,cw_rgba(.015f,.065f,.079f,.94f));
-  cw_prompt_text(cw_ui_font_sans(),restoring?"Hold {restore_bank} to restore snags":
-                 "Hold {clear_snag} to break the snag",0,cw_v2(640,640),26,CW_WHITE,CW_ALIGN_CENTER);
+  cw_prompt_text(cw_ui_font_sans(),restoring?restore_prompt:snag_prompt,0,cw_v2(640,640),26,CW_WHITE,CW_ALIGN_CENTER);
   if (restoring) cw_r2d_rect(cw_rect_make(460,679,360*restore_ticks/120.f,4),cw_rgba(.3f,1,.78f,1));
   cw_r2d_end();
 }

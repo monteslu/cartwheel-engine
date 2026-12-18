@@ -515,6 +515,6 @@ static void render(void *user,double alpha) {
 
 cw_app_desc cw_main(int argc,char **argv) {
   (void)argc; (void)argv;
-  static cw_app_desc app={.title="River Canyon",.save=bank_save,.save_size=sizeof bank_save,.width=1280,.height=720,.debug=true,.init=init,.fixed_update=fixed,.render=render};
+  static cw_app_desc app={.title="River Canyon",.save=bank_save,.save_size=sizeof bank_save,.width=1280,.height=720,.debug=true,.init=init,.warmup=warm_prompts,.fixed_update=fixed,.render=render};
   return cw_scene_app("main.cwscene",&app);
 }

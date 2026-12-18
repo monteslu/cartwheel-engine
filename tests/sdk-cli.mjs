@@ -25,6 +25,15 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.sdk.target, target);
+assert.equal(caps.timing.offline,true);
+writeFileSync(join(cwd,'sdk-trace.json'),JSON.stringify({
+  otherData:{engine:'cartwheel',frames:1,first_frame:0},
+  traceEvents:[{cat:'frame',name:'frame',ph:'X',tid:0,ts:0,dur:24000,
+    args:{frame:0,tick:0,ticks:1,cpu_ms:24,wall_ms:25,wall_complete:true}}]
+}));
+const timingReport=call('timing','sdk-trace.json','worst','--budget-ms','16.7');
+assert.equal(timingReport.overBudget,true);
+assert.equal(timingReport.gaps.afterCpuMs,1);
 assert.equal(caps.protocol.version,1);
 assert.deepEqual(invoke(false,'test','--bogus').next.argv,['capabilities']);
 const modules=target==='linux-'+process.arch && process.platform==='linux';

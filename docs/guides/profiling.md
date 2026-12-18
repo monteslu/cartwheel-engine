@@ -62,6 +62,57 @@ Code can ask for one too: `cw_profile_trace_json(frames, &len)` returns the last
 
 The file is Chrome trace event JSON. Open it in [ui.perfetto.dev](https://ui.perfetto.dev) (drag the file in), `chrome://tracing` or speedscope. Each thread is a track ("main", "worker 1" ..., "audio", "GPU"), each `frame` zone carries its frame and tick numbers, and the counters (`frame cpu ms` and the game's own) are counter tracks.
 
+### Explain a slow frame
+
+Use a {{name}} profile trace from a native build or a cart. The command
+reads the JSON offline and writes one JSON result to stdout.
+
+```sh
+./cw timing trace.json worst --budget-ms 16.7
+./cw timing trace.json 75
+./cw timing trace.json worst --against after.json
+```
+
+`worst` picks the longest recorded interval, taking the earliest tie.
+A number selects the recorded frame ID. Frame IDs start at zero. For
+example, the 39th frame of a fresh run has ID 38. The default budget is
+1000/60 milliseconds. A slow frame sets `overBudget` without failing the
+command.
+
+- `elapsedMs` spans one frame start to the next. `cpuMs` ends before
+  presentation. `window` gives p50, p95, p99 and the count over budget
+  for complete intervals. The last frame may only have a lower bound.
+  In that case `wallComplete` is false and `overBudget` is null unless
+  the lower bound already exceeds the budget.
+- `main` groups zones by name, including presentation. Read `selfMs`
+  to exclude nested work. Adding inclusive times would double count it.
+  `gaps` separates unattributed time inside the CPU frame from time
+  after it. A long gap after the CPU frame can warrant a host trace.
+- `otherThreads` clips each thread's work to the selected interval.
+  `passes` uses the GPU events' frame IDs, even when the displayed
+  timestamps extend into another frame. A missing query supplies no
+  timing. These lanes can overlap the main thread and one another.
+- `opportunities` suggests experiments. With at least three comparison
+  samples, `aboveMedianMs` estimates the excess over the other complete
+  frames. Absent CPU zones contribute zero. A GPU pass is compared
+  only with frames that sampled that pass. An excess is a lead to
+  investigate. It cannot predict the saving from a particular change.
+- `warnings` flags incomplete data. A profiler ring overflow suppresses
+  CPU comparisons. A truncated GPU pass list suppresses GPU comparisons.
+
+Record a second trace using the same build settings, hardware, input
+and scene. With `--against`, the first trace selects the frame for both.
+The command rejects a different tick or fixed-step count. Check that
+gameplay and image content still match separately. In `comparison`,
+positive deltas mean the second run was slower. A missing GPU sample
+produces a null delta. Incomplete intervals give no wall-time delta.
+
+For a working example, `node tests/timing-canyon.mjs --gpu webgpu`
+compares River Canyon's first snag prompt with and without preloading
+its glyphs. The test checks that the `text.glyph_bake` calls disappear
+and compares the first and subsequent prompt images. Preloading moves
+work to loading, so measure startup separately.
+
 ### GPU time per pass in the trace
 
 Natively, `CW_PROFILE_GPU=1` (or `profile on gpu`, `profile trace <frames> gpu`) adds a "GPU" track with each render pass's GPU time, from the timer queries below. The durations are measured; their positions are not: each frame's passes are laid end to end from the start of that frame's render (or from where the previous frame's GPU work ended). The results arrive several frames late, so the last few frames of a trace have none. The track is off unless asked for because the timer queries cost some CPU time of their own (below). Carts never have it.
