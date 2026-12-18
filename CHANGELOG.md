@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.227.0 (2026-12-18)
+
+- [Render clearcoat normals on UV1](docs/guides/resources.md#inspect-texture-mappings)
+  with three.c v0.187.88. Recapture project shader tables for models that
+  use a separate set of clearcoat coordinates.
 
 - [Exclude earned payments](docs/guides/playtesting.md#exclude-earned-payments)
   from reward-loop checks. Set rates for pickups and spending and inspect

@@ -435,6 +435,13 @@ default and UV1 for channel 1. A higher channel falls back to UV0.
 The `#texture/N` subresource exposes the first bound view of texture N.
 Inspect the material slot to get its specific offset, scale and rotation.
 
+For a separate clearcoat layout, export both UV sets and select UV1 on
+`clearcoatNormalTexture`. The physical shader uses `c1ccn` in addition
+to `cc` and `ccn` for this layout on GLES and WebGPU. Recapture the
+project’s shader table after switching channels. The
+[packed model](repo:tests/unit/res_project/models/quad_views.gltf)
+uses UV0 for base color and UV1 for both emission and clearcoat normals.
+
 The `textures` list in `assets.json` sorts the largest RGBA8 footprints
 first. The audit reads PNG, JPEG and KTX2 headers from the packed bytes,
 including images embedded in GLBs. A packed file can retain its original

@@ -403,6 +403,7 @@ static void test_gltf_external_and_lods(void) {
     CHECK(glow->rotation == 0.2f && glow->repeat.x == 0.5f && glow->repeat.y == 0.75f);
     CHECK(glow->color_space == T3_SRGB_COLOR_SPACE);
     CHECK(atlas->clearcoat_normal_map == cw_res_texture(ac) && atlas->clearcoat_normal_map->width == 16);
+    CHECK(atlas->clearcoat_normal_map && atlas->clearcoat_normal_map->channel == 1);
     CHECK(atlas->clearcoat_normal_map->color_space == T3_NO_COLOR_SPACE);
     CHECK(cw_res_texture(tex)->channel == 0 && cw_res_texture(tex)->offset.x == 0);
   }

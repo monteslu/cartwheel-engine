@@ -65,7 +65,8 @@
     "KHR_materials_clearcoat": {
      "clearcoatFactor": 1,
      "clearcoatNormalTexture": {
-      "index": 1
+      "index": 1,
+      "texCoord": 1
      }
     }
    }

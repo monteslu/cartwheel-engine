@@ -71,7 +71,7 @@ atlas.extensionsUsed = ['KHR_texture_transform', 'KHR_materials_clearcoat'];
 atlas.materials[0].emissiveTexture = { index: 0, extensions: {
   KHR_texture_transform: { offset: [0.5, 0.25], scale: [0.5, 0.75], rotation: 0.2, texCoord: 1 }
 } };
-atlas.materials[0].extensions = { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatNormalTexture: { index: 1 } } };
+atlas.materials[0].extensions = { KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatNormalTexture: { index: 1, texCoord: 1 } } };
 atlas.textures.push({ source: 1 });
 const normal = png(16, 16, () => [128, 128, 255, 255]);
 atlas.images.push({ uri: 'data:image/png;base64,' + normal.toString('base64') });
