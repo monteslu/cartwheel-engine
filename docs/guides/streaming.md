@@ -29,7 +29,7 @@ and opens the stream:
 
 ## Sources, radii and hysteresis
 
-Sources ([cw_stream_source_add](api:cw_stream_source_add)) say where cells are needed: the player, the camera, other players. A cell is loaded while its square is within `load_radius` of a source and active within `active_radius`. A cell leaves a set only once it is `hysteresis` metres past the radius, so a player standing on a border does not make cells load and unload every tick.
+Sources ([cw_stream_source_add](api:cw_stream_source_add)) say where cells are needed: the player, the camera, other players. A cell is loaded while its square is within `load_radius` of a source and active within `active_radius` of a simulation source. A cell leaves a set only once it is `hysteresis` metres past the radius, so a player standing on a border does not make cells load and unload every tick.
 
 `load_radius - active_radius` is how far the player can travel while a cell loads. Size it from your load times and your fastest speed: `open_world` measures [the numbers below](#how-fast).
 
@@ -52,9 +52,39 @@ effects and change the partition before the tick.
 
 Each player or camera can hold a separate source. Overlapping sources
 share one record per cell. Call [cw_stream_source_remove](api:cw_stream_source_remove)
-when a player leaves. The index can then be reused. The oldest remaining
+when a player leaves. The index can then be reused. The oldest simulation
 source drives rebasing. Removing every source empties the stream on the
 next tick.
+
+## Load scenery for a spectator
+
+A source participates in simulation by default. For a spectator, editor
+preview or remote camera, mark it visual-only before the first tick.
+
+```c
+int eye = cw_stream_source_add(stream, camera_position, -1);
+if (eye >= 0) cw_stream_source_set_visual_only(stream, eye, true);
+```
+
+Move the source each fixed tick like a player. The camera uses the same
+load radius, preparation budget and partition filter. It can also use
+`cw_stream_source_predict`. Visual-only sources never drive the floating
+origin. If all sources are visual-only, the origin stays where it was.
+
+Only simulation sources determine when a cell activates or deactivates.
+A cell can stay loaded for a camera after the player leaves. Put render
+resources in `on_load` and create gameplay entities, colliders and
+navigation data in `on_activate`. A visual-only source still runs the
+game's load callbacks and uses memory and I/O bandwidth.
+
+Pass `false` to promote the spectator to a player. On the next tick the
+source can activate cells and its original creation order counts for
+rebasing. Remove it with `cw_stream_source_remove` when the view closes.
+
+The `stream-spectator` gate compares a solo flight with the same flight
+and a remote camera in `open_world`. With `OW_REMOTE=1` the distant
+cell reaches LOADED and the player's picture and activation history
+match the solo run. With `OW_REMOTE=2` the second region becomes ACTIVE.
 
 ## Predictive loading
 
@@ -102,7 +132,7 @@ One height grid for a 16 km world at 2 m would be 67 million samples. A terrain 
 
 ## Far from the origin
 
-A float has 24 bits: 1 mm steps at 8 km, 8 mm at 100 km. Physics jitters and the camera shakes long before the edge of a big world. The stream keeps the world origin in double precision (`cw_dvec3`) and a local origin that everything simulated and drawn is relative to. When the first source gets `rebase_distance` from the local origin, the next tick moves the local origin by whole cells toward it and calls `on_rebase` with the shift; `open_world` moves its bodies with [cw_world3d_shift_origin](api:cw_world3d_shift_origin), and each cell gets `on_cell_rebase` with its new local position. The shift happens on a tick the sources decide, so it is deterministic, and the camera is always near the local origin, which makes the rendering camera-relative with nothing else to do. A power-of-two `cell_size` keeps every shift exact. [cw_stream_to_local](api:cw_stream_to_local) and [cw_stream_to_world](api:cw_stream_to_world) convert positions.
+A float has 24 bits: 1 mm steps at 8 km, 8 mm at 100 km. Physics jitters and the camera shakes long before the edge of a big world. The stream keeps the world origin in double precision (`cw_dvec3`) and a local origin that everything simulated and drawn is relative to. When the first simulation source gets `rebase_distance` from the local origin, the next tick moves the local origin by whole cells toward it and calls `on_rebase` with the shift; `open_world` moves its bodies with [cw_world3d_shift_origin](api:cw_world3d_shift_origin), and each cell gets `on_cell_rebase` with its new local position. The shift happens on a tick the sources decide, so it is deterministic, and the camera is always near the local origin, which makes the rendering camera-relative with nothing else to do. A power-of-two `cell_size` keeps every shift exact. [cw_stream_to_local](api:cw_stream_to_local) and [cw_stream_to_world](api:cw_stream_to_world) convert positions.
 
 Box3D has no origin shift of its own, so [cw_world3d_shift_origin](api:cw_world3d_shift_origin) sets each body's transform (O(bodies), velocities, sleep and interpolation kept). Joint anchors fixed to the world do not move.
 

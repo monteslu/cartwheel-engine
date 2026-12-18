@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.208.0 (2026-12-18)
+
+- [Visual-only streaming sources](docs/guides/streaming.md#load-scenery-for-a-spectator)
+  let spectator cameras prepare scenery without activating distant cells
+  or shifting the floating origin. Call `cw_stream_source_set_visual_only`
+  to switch roles on the next simulation tick.
+
 ## v0.207.0 (2026-12-18)
 
 - [Shared virtual texture atlases](docs/guides/streaming.md#share-a-texture-atlas-across-views)

@@ -17,7 +17,7 @@
 #define MAX_SOURCES 8
 
 typedef struct st_cell {
-  bool speculative;
+  bool speculative, activate;
   uint8_t state;     /* cw_cell_state */
   uint64_t handle;   /* stable storage in the pool until unload */
   bool loaded_once;  /* on_load ran (data valid) */
@@ -30,7 +30,7 @@ typedef struct st_cell {
 typedef struct st_source {
   cw_stream_position p;
   int priority;
-  bool used;
+  bool used, visual_only;
   uint64_t order;
   int ticks;
   bool sampled, forecasting;
@@ -184,6 +184,12 @@ void cw_stream_source_move_local(cw_stream *s, int i, t3_vec3 p) {
   if (s) cw_stream_source_move_position(s,i,(cw_stream_position){s->anchor_x,s->anchor_z,{p.x,p.y,p.z}});
 }
 
+bool cw_stream_source_set_visual_only(cw_stream *s, int i, bool visual_only) {
+  if (!s || i<0 || i>=s->nsrc || !s->src[i].used) return false;
+  s->src[i].visual_only=visual_only;
+  return true;
+}
+
 bool cw_stream_source_predict(cw_stream *s, int i, int ticks) {
   if (!s || i<0 || i>=s->nsrc || !s->src[i].used || ticks<0) return false;
   st_source *src=s->src+i;
@@ -237,7 +243,7 @@ static void hash_event(cw_stream *s, int id, int on) {
 
 /* squared horizontal distance from p to cell id's square, and the nearest
  * source's priority (the best, when several are as near) */
-static double cell_d2(const cw_stream *s, int id, int *prio, bool future, int *owner) {
+static double cell_d2(const cw_stream *s, int id, int *prio, bool future, int *owner, double *simulation) {
   int cx = id % s->d.cells_x, cz = id / s->d.cells_x;
   double best = INFINITY;
   int bp = 0;
@@ -247,6 +253,8 @@ static double cell_d2(const cw_stream *s, int id, int *prio, bool future, int *o
     double dx = q.x < 0 ? -q.x : fmax(0,q.x-s->d.cell_size);
     double dz = q.z < 0 ? -q.z : fmax(0,q.z-s->d.cell_size);
     double d2 = dx * dx + dz * dz;
+    /* The closest camera can win the load without owning activation. */
+    if (simulation && !s->src[i].visual_only && d2<*simulation) *simulation=d2;
     if (d2 < best || (d2 == best && s->src[i].priority > bp)) {
       best=d2;
       bp=s->src[i].priority;
@@ -271,11 +279,12 @@ static cw_res load_file(cw_stream *s, int id, int prio, double d2, bool speculat
   return cw_res_load_async_ex(path, s->d.cell_type, &(cw_res_load_opts){ .lane = s->d.res_lane, .priority = p });
 }
 
-static void request(cw_stream *s, int id, int prio, double d2, bool speculative) {
+static void request(cw_stream *s, int id, int prio, double d2, bool speculative, bool activate) {
   uint64_t h;
   st_cell *c = cw_pool_alloc(&s->records,&h);
   c->handle=h;
   c->speculative=speculative;
+  c->activate=activate;
   if (speculative) {
     s->st.prefetched++;
     s->st.prefetching++;
@@ -346,9 +355,10 @@ static void drop(cw_stream *s, int id) {
 
 static void rebase(cw_stream *s) {
   if (!(s->d.rebase_distance > 0) || !s->nsrc) return;
-  int first = s->nsrc-1;
+  int first = -1;
   for (int i=0; i<s->nsrc; i++)
-    if (s->src[i].used && s->src[i].order<s->src[first].order) first=i;
+    if (s->src[i].used && !s->src[i].visual_only && (first<0 || s->src[i].order<s->src[first].order)) first=i;
+  if (first<0) return;
   const cw_stream_position p=s->src[first].p;
   cw_dvec3 q=relative(s,p,s->anchor_x,s->anchor_z);
   if (q.x*q.x+q.z*q.z <= s->d.rebase_distance*s->d.rebase_distance) return;
@@ -371,7 +381,7 @@ static void rebase(cw_stream *s) {
   }
 }
 
-typedef struct { double d2; int prio, id; } st_cand;
+typedef struct { double d2; int prio, id; bool mandatory; } st_cand;
 static int cand_cmp(const void *a, const void *b) {
   const st_cand *x = a, *y = b;
   if (x->prio != y->prio) return x->prio > y->prio ? -1 : 1;
@@ -421,7 +431,9 @@ void cw_stream_tick(cw_stream *s) {
     int id = s->live.data[i];
     st_cell *c = lookup(s,id);
     int prio=0;
-    c->d2 = enabled(s,id) ? cell_d2(s, id, &prio, false, NULL) : INFINITY;
+    double simulation=INFINITY;
+    c->d2 = enabled(s,id) ? cell_d2(s,id,&prio,false,NULL,&simulation) : INFINITY;
+    c->activate=simulation<=A2;
     if (c->speculative && c->d2<=L2) {
       /* Re-requesting a queued asset raises its finish priority. Keep the
        * original reference and release the temporary one immediately. */
@@ -431,7 +443,7 @@ void cw_stream_tick(cw_stream *s) {
       s->st.prefetching--;
       c->speculative=false;
     }
-    if (c->state == CW_CELL_ACTIVE && c->d2 > Ah2) {
+    if (c->state == CW_CELL_ACTIVE && simulation > Ah2) {
       if (s->d.on_deactivate) { cw_stream_cell ci = cell_info(s, id); s->d.on_deactivate(s, &ci, s->d.user); }
       hash_event(s, id, 0);
       s->st.deactivations++;
@@ -442,7 +454,7 @@ void cw_stream_tick(cw_stream *s) {
   for (int i = 0; i < s->live.count; i++) {
     int id = s->live.data[i];
     st_cell *c = lookup(s,id);
-    bool drop_early=c->speculative && (!predict || !isfinite(c->d2) || cell_d2(s,id,NULL,true,NULL)>L2);
+    bool drop_early=c->speculative && (!predict || !isfinite(c->d2) || cell_d2(s,id,NULL,true,NULL,NULL)>L2);
     if ((drop_early || (!c->speculative && c->d2>Lh2)) && c->state!=CW_CELL_ACTIVE) {
       if (c->speculative) { s->st.prefetching--; s->st.prefetch_dropped++; }
       drop(s, id);
@@ -475,10 +487,11 @@ void cw_stream_tick(cw_stream *s) {
           /* Only the nearest source offers a given cell. Include the
            * tangent edge of both sides of the search square above. */
           int prio, owner=-1;
-          double d2=cell_d2(s,id,&prio,future,&owner);
+          double simulation=INFINITY;
+          double d2=cell_d2(s,id,&prio,future,&owner,future ? NULL : &simulation);
           if (d2>L2 || owner!=k || !enabled(s,id)) continue;
-          st_cand e={d2,prio,id};
-          if (!future && d2<=A2) cw_array_push(&mandatory,e);
+          st_cand e={d2,prio,id,simulation<=A2};
+          if (e.mandatory) cw_array_push(&mandatory,e);
           else offer(&cand,cap,e);
         }
     }
@@ -490,8 +503,8 @@ void cw_stream_tick(cw_stream *s) {
         st_cand e = cand.data[i];
         /* cells that must activate now are requested whatever the budget */
         if (future && (budget<=0 || s->st.prefetching>=s->d.max_prefetch_cells)) break;
-        if (budget > 0 || e.d2 <= A2) {
-          request(s,e.id,e.prio,future?cell_d2(s,e.id,NULL,false,NULL):e.d2,future);
+        if (budget > 0 || e.mandatory) {
+          request(s,e.id,e.prio,future?cell_d2(s,e.id,NULL,false,NULL,NULL):e.d2,future,e.mandatory);
           changed=true;
           budget--;
         }
@@ -504,7 +517,7 @@ void cw_stream_tick(cw_stream *s) {
   for (int i = 0; i < s->live.count; i++) {
     int id = s->live.data[i];
     st_cell *c = lookup(s,id);
-    if (c->state == CW_CELL_ACTIVE || c->d2 > A2) continue;
+    if (c->state == CW_CELL_ACTIVE || !c->activate) continue;
     if (!c->loaded_once || c->preparing) {
       double t0 = now_ms();
       if (!c->loaded_once) {

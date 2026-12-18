@@ -497,6 +497,67 @@ static void test_partitions(void) {
   cw_stream_destroy(s);
 }
 
+static void test_visual_source(void) {
+  cw_stream_desc d=cw_stream_default_desc();
+  d.cells_x=64; d.cells_z=1; d.cell_size=64;
+  d.load_radius=24; d.active_radius=12; d.hysteresis=4;
+  d.rebase_distance=100; d.max_requests_per_tick=1;
+  partition p={.blocked=-1};
+  d.user=&p; d.cell_enabled=district;
+  d.on_activate=enter_district; d.on_deactivate=leave_district; d.on_unload=unload_district;
+  cw_stream *s=cw_stream_create(&d);
+  CHECK(s);
+  if (!s) return;
+  cw_dvec3 far={32*64+32,0,32}, home={32,0,32};
+  int eye=cw_stream_source_add(s,far,100);
+  CHECK(!cw_stream_source_set_visual_only(NULL,0,true));
+  CHECK(!cw_stream_source_set_visual_only(s,-1,true));
+  CHECK(!cw_stream_source_set_visual_only(s,8,true));
+  CHECK(cw_stream_source_set_visual_only(s,eye,true));
+  int player=cw_stream_source_add(s,home,0);
+  cw_stream_tick(s);
+  /* The camera got the only optional slot. The player still activates. */
+  CHECK(cw_stream_cell_state(s,32,0)==CW_CELL_LOADING);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_ACTIVE && p.activated==1);
+  CHECK(cw_stream_origin(s).x==0);
+  cw_stream_frame(s);
+  CHECK(cw_stream_cell_state(s,32,0)==CW_CELL_LOADED);
+  cw_stream_source_move(s,player,(cw_dvec3){32*64-10,0,32});
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,32,0)==CW_CELL_ACTIVE);
+  CHECK(cw_stream_origin(s).x==32*64);
+  cw_stream_source_move(s,player,(cw_dvec3){32*64-15,0,32});
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,32,0)==CW_CELL_ACTIVE);
+  cw_stream_source_move(s,player,(cw_dvec3){32*64-17,0,32});
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,32,0)==CW_CELL_LOADED);
+  CHECK(cw_stream_source_remove(s,player));
+  cw_stream_source_move(s,eye,home);
+  cw_stream_tick(s);
+  cw_stream_frame(s);
+  CHECK(cw_stream_origin(s).x==32*64);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_LOADED);
+  CHECK(cw_stream_source_set_visual_only(s,eye,false));
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_ACTIVE);
+  CHECK(cw_stream_origin(s).x<100);
+  CHECK(cw_stream_source_set_visual_only(s,eye,true));
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_LOADED);
+  p.blocked=0;
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_NONE);
+  CHECK(cw_stream_source_remove(s,eye));
+  CHECK(!cw_stream_source_set_visual_only(s,eye,false));
+  p.blocked=-1;
+  CHECK(cw_stream_source_add(s,home,0)==eye);
+  cw_stream_tick(s);
+  CHECK(cw_stream_cell_state(s,0,0)==CW_CELL_ACTIVE);
+  cw_stream_destroy(s);
+  CHECK(p.activated==p.deactivated);
+}
+
 static void test_precision(void) {
   cw_stream_desc d=cw_stream_default_desc();
   d.cells_x=2000000000; d.cells_z=1;
@@ -587,6 +648,44 @@ static cw_stream_stats traverse(int horizon, bool reverse) {
   return before_turn;
 }
 
+/* The preview crosses the player's route while both predict. Shared
+ * cells may arrive sooner but cannot enter or leave gameplay earlier. */
+static void test_spectator_route(void) {
+  cw_stream_desc d=cw_stream_default_desc();
+  d.cells_x=32; d.cells_z=1; d.cell_size=10;
+  d.active_radius=4; d.load_radius=9; d.hysteresis=1;
+  d.rebase_distance=12; d.max_requests_per_tick=2;
+  d.max_prefetch_cells=2;
+  cw_stream *solo=cw_stream_create(&d), *shared=cw_stream_create(&d);
+  cw_dvec3 start={3,0,5};
+  int eye=cw_stream_source_add(shared,start,5);
+  CHECK(cw_stream_source_set_visual_only(shared,eye,true));
+  CHECK(cw_stream_source_predict(shared,eye,12));
+  int a=cw_stream_source_add(solo,start,0), b=cw_stream_source_add(shared,start,0);
+  CHECK(cw_stream_source_predict(solo,a,12));
+  CHECK(cw_stream_source_predict(shared,b,12));
+  bool identical=true;
+  cw_stream_stats x,y;
+  for (int step=3;step<310;step++) {
+    cw_dvec3 p={step,0,5};
+    cw_stream_source_move(solo,a,p);
+    cw_stream_source_move(shared,b,p);
+    cw_stream_source_move(shared,eye,(cw_dvec3){320-step,0,5});
+    cw_stream_tick(solo);
+    cw_stream_tick(shared);
+    cw_stream_frame(solo);
+    cw_stream_frame(shared);
+    cw_stream_get_stats(solo,&x);
+    cw_stream_get_stats(shared,&y);
+    identical &= x.activation_hash==y.activation_hash && x.active==y.active &&
+                 x.rebases==y.rebases && cw_stream_origin(solo).x==cw_stream_origin(shared).x;
+  }
+  CHECK(identical && x.rebases>0);
+  CHECK(y.loads>x.loads && y.prefetched>x.prefetched);
+  cw_stream_destroy(solo);
+  cw_stream_destroy(shared);
+}
+
 static void test_prediction(void) {
   cw_stream_stats off=traverse(0,false),on=traverse(20,false);
   CHECK(off.stalls==9 && on.stalls==0);
@@ -606,6 +705,8 @@ static void test_all(void) {
   test_physics_shift();
   test_geometry_pages();
   test_partitions();
+  test_visual_source();
+  test_spectator_route();
   test_precision();
   test_prediction();
 }

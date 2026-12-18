@@ -26,7 +26,7 @@
  * Sources (the player, the camera, a remote player) say where cells are
  * needed. A cell is wanted LOADED while its square comes within
  * load_radius of a source (horizontal distance, the nearest point of the
- * square), and ACTIVE within active_radius (<= load_radius). Hysteresis: a
+ * square), and ACTIVE within active_radius of a simulation source. Hysteresis: a
  * cell leaves a set only once it is farther than radius + hysteresis, so a
  * player on a border does not make cells thrash. Loads start nearest first
  * (source priority, then distance, then id), at most max_requests_per_tick
@@ -49,7 +49,7 @@
  * steps 1 mm; at 100 km, 8 mm, and the camera shakes). The stream keeps a
  * LOCAL origin in double precision: everything the game simulates and draws
  * lives in local float coordinates near it, and world positions are
- * cw_dvec3. When the first source gets farther than rebase_distance from
+ * cw_dvec3. When the first simulation source gets farther than rebase_distance from
  * the local origin (horizontally), cw_stream_tick moves the origin by whole
  * cells toward it (shift = a whole number of cells, so a power-of-two
  * cell_size keeps every shifted coordinate exact where precision allows),
@@ -141,7 +141,7 @@ void cw_stream_destroy(cw_stream *s);
 
 /* ── sources ────────────────────────────────────────────────────────── */
 /* A source at world position p; returns its index. Higher priority loads
- * first. The oldest live source drives the origin. At most 8. */
+ * first. The oldest simulation source drives the origin. At most 8. */
 int cw_stream_source_add(cw_stream *s, cw_dvec3 p, int priority);
 /* Moves source src to world position p (call before cw_stream_tick). */
 void cw_stream_source_move(cw_stream *s, int src, cw_dvec3 p);
@@ -161,12 +161,16 @@ bool cw_stream_normalize(const cw_stream *s, cw_stream_position *p);
 bool cw_stream_position_from_local(const cw_stream *s, t3_vec3 local, cw_stream_position *out);
 /* Subtract integer cell addresses before rounding the result to floats. */
 t3_vec3 cw_stream_position_to_local(const cw_stream *s, cw_stream_position p);
+/* A visual-only source loads and prepares cells without activating them
+ * or driving the floating origin. Default false. Changes take effect on
+ * the next tick. Returns false for an invalid or removed source. */
+bool cw_stream_source_set_visual_only(cw_stream *s, int src, bool visual_only);
 /* Extrapolate this source by at most one load radius using its last
  * fixed-tick displacement. Zero disables prediction. Extra cells use
  * spare requests only and never activate until a real source approaches. */
 bool cw_stream_source_predict(cw_stream *s, int src, int ticks);
 /* Retire a player or camera. The next tick recomputes coverage. The
- * oldest remaining source drives rebasing. Removed indices can be reused. */
+ * oldest simulation source drives rebasing. Removed indices can be reused. */
 bool cw_stream_source_remove(cw_stream *s, int src);
 
 /* ── per tick and per frame ─────────────────────────────────────────── */

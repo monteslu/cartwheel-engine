@@ -3017,6 +3017,21 @@
     },
     "note": "the camera flies 3 km across open_world at 150 m/s: cells load ahead and unload behind, the origin moves every kilometre (stream.rebases), and the activation history agrees on every host. Control: the drive instead of the flight"
   },
+  { "name": "stream-spectator", "gpuArg": "--gpu", "script": "tests/stream-spectator.mjs", "note": "A remote visual source loads scenery without changing the player picture, activation history or origin." },
+  {
+    "name": "stream-remote",
+    "app": "open_world",
+    "frames": 60,
+    "startCmds": ["ow fly", "ow radius 600"],
+    "env": {"OW_REMOTE":"1"},
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003},
+    "fields": ["world.tick","stream.remote","stream.hash","stream.active","stream.rebases","origin.x","origin.z"],
+    "expect": {"stream.remote":2,"stream.active":12,"stream.hash":306848115},
+    "controlFrames": 60,
+    "controlEnv": {"OW_REMOTE":"2"},
+    "maxGt16": 0.003,
+    "note": "Register a spectator before the vehicle. The remote cell loads and the vehicle owns the origin. The control activates both regions."
+  },
   { "name": "stream-predict", "gpuArg": "--gpu", "script": "tests/stream-predict.mjs", "note": "Fly with coincident load and activation radii. A two-second forecast must reduce stalls and preserve simulation history." },
   {
     "name": "stream-perf",

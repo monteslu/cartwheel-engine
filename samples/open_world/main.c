@@ -481,6 +481,7 @@ static int32_t mem_n;
 static int32_t st_active, st_loaded, st_rebases, st_stalls, st_loads, st_unloads, st_start;
 static float st_stall_ms, st_prepare_max, origin_x, origin_z, set_ms;
 static uint32_t st_hash;
+static int32_t remote_state;
 
 static double now_ms(void) {
   struct timespec ts;
@@ -591,6 +592,13 @@ static void world_start(void) {
   cw_node_set(cw_node_get(root, "World/Fog"), "density", cw_val_float(0.0011f * 1800 / CW_MAX(sd.load_radius, 900.0f)));
   /* the start position: its cells load (the first tick waits for them) and the local origin moves there */
   cw_dvec3 start = fly ? fly_at(0) : (cw_dvec3){ road[30], road[31], road[32] };
+  /* Register the remote camera first to test origin ownership too.
+   * OW_REMOTE=2 is a second simulation source at the same position. */
+  const char *remote=cw_test_env("OW_REMOTE");
+  if (remote) {
+    int eye=cw_stream_source_add(stream,(cw_dvec3){4352,0,4352},-1);
+    cw_stream_source_set_visual_only(stream,eye,atoi(remote)==1);
+  }
   src = cw_stream_source_add(stream, start, 0);
   cw_stream_source_predict(stream, src, predict_ticks);
   cw_stream_tick(stream);
@@ -695,6 +703,7 @@ static void init(void *u) {
   cw_debug_i32("world.tick", &tick);
   cw_debug_i32("stream.active", &st_active);
   cw_debug_i32("stream.loaded", &st_loaded);
+  cw_debug_i32("stream.remote",&remote_state);
   cw_debug_u32("stream.hash", &st_hash);
   cw_debug_i32("stream.rebases", &st_rebases);
   cw_debug_i32("stream.prefetched", &prefetched);
@@ -754,6 +763,7 @@ static void fixed_update(void *u, double dt) {
   cw_stream_tick(stream);
   cw_stream_stats st;
   cw_stream_get_stats(stream, &st);
+  remote_state=cw_stream_cell_state(stream,24,24);
   st_active = st.active, st_loaded = st.loaded, st_rebases = st.rebases, st_stalls = st.stalls, st_start = st.start_cells;
   prefetched=(int32_t)st.prefetched;
   hits=(int32_t)st.prefetch_hits;
