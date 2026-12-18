@@ -7,8 +7,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ## Unreleased
 
 - [Locate texture seams](docs/guides/playtesting.md#locate-texture-seams)
-  with `seams` in a `cw visual` manifest. Inspect the strongest horizontal
-  or vertical crack or discontinuity in each region without a reference.
+  with `seams` in a `cw visual` manifest. Inspect the strongest horizontal,
+  vertical or diagonal crack or discontinuity in each region without a
+  reference. Diagonal findings include both endpoints in image pixels.
 
 ## v0.212.0 (2026-12-18)
 

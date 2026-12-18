@@ -2834,7 +2834,7 @@ expected list reports all expected labels as missing.
 
 ### Locate texture seams
 
-Use `./cw visual joints.json` to find isolated horizontal or vertical
+Use `./cw visual joints.json` to find isolated horizontal, vertical or diagonal
 cracks and mismatched texture edges. No reference frame is required.
 
 ```json
@@ -2847,9 +2847,12 @@ cracks and mismatched texture edges. No reference frame is required.
 
 Set `seams` on the manifest for a full-screen scan or on a region at least
 32 pixels on each side. The strongest candidate per region appears in
-`seam`. A `possible seam` issue includes a two-pixel-wide `box` straddling
-the edge and a `hotspot` on the right or lower side of the strongest jump.
-With a scene capture the first issue can also provide a pixel probe command.
+`seam`. A `possible seam` issue includes a `box` around the edge and a
+`hotspot` on the right or lower side of the strongest jump. Horizontal
+and vertical boxes are two pixels thick. For `axis: "diagonal"`, use
+`line` to draw the segment between its two `[x, y]` endpoints in the
+original image. With a scene capture the first issue can also provide a
+pixel probe command.
 
 The scan checks windows up to 128 pixels long. At least 90% of the window
 must jump by 16 or more in an RGB channel and at least three times the
@@ -2860,7 +2863,9 @@ color suggests a crack. A jump that changes direction along the join
 suggests mismatched texture edges.
 
 Use tight boxes for shorter seams. Leave four pixels on each side of
-the join. Diagonal seams and uniform color steps can escape detection.
+the join. The diagonal scan fits a straight line through connected edge
+pixels and bridges gaps of up to three pixels. Curved, heavily interrupted
+or nearly axis-aligned seams and uniform color steps can escape detection.
 Intentional thin lines can trigger it, so keep HUD rules and wires out of
 the selected area. Combine with `tiling` to check for repeated detail.
 

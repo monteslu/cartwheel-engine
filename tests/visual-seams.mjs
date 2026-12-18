@@ -44,16 +44,42 @@ assert.equal(join.box[1],107);
 assert(join.score>80);
 assert.equal(inspect({regions:[{name:'grid',box,seams:false,minContrast:0}]}).frames[0].regions[0].seam,undefined);
 
+for(const slope of [-1,-.78,-.43,-.09,.07,.36,.61,1]) for(const steep of [false,true]) {
+  const edge=t=>Math.round((steep?170:120)+slope*(t-(steep?120:176)));
+  const d=(x,y)=>steep?x-edge(y):y-edge(x);
+  paint((x,y)=>[10,d(x,y)===0?220:20,10]);
+  const issue=finding({regions});
+  assert.equal(issue.axis,'diagonal');
+  assert.equal(issue.kind,'crack');
+  for(const pt of [...issue.line,issue.hotspot]) assert(Math.abs(d(...pt))<=1);
+  paint((x,y)=>[10,d(x,y)<0?220:20,10]);
+  assert.equal(inspect({regions}).frames[0].regions[0].seam,null);
+  paint((x,y)=>[10,d(x,y)<0?120:120+Math.max(-90,Math.min(90,12*((steep?y-120:x-176)))),10]);
+  const seam=finding({regions});
+  assert.equal(seam.axis,'diagonal');
+  assert.equal(seam.kind,'discontinuity');
+}
+// A curved, narrow highlight should not be mistaken for a straight join.
+paint((x,y)=>[20,y===Math.round(80+.002*(x-150)**2)?220:20,80]);
+assert.equal(inspect({regions}).frames[0].regions[0].seam,null);
+
 // Optionally exercise existing full-resolution demo captures offline.
 for(const file of process.argv.slice(2)) {
   const a=readImage(file);
   assert.equal(inspect({},a).frames[0].regions[0].seam,null,file);
+  const diagonal={...a,rgba:Buffer.from(a.rgba)};
   for(let y=0;y<a.h;y++) {
+    const c=4*(y*a.w+Math.round(120+y*.567));
+    diagonal.rgba.fill(255,c,c+3);
     const i=4*(y*a.w+112);
     a.rgba.fill(255,i,i+3);
   }
+  const slash=finding({},diagonal);
+  assert.equal(slash.axis,'diagonal',file);
+  assert.equal(slash.kind,'crack',file);
+  for(const [x,y] of slash.line) assert(Math.abs(x-Math.round(120+y*.567))<=1,file);
   const issue=finding({},a);
   assert.equal(issue.kind,'crack',file);
   assert([111,112].includes(issue.box[0]),file);
 }
-console.log('ok   visual seams and',process.argv.length-2,'capture pairs');
+console.log('ok   visual seams and',process.argv.length-2,'clean, vertical and diagonal capture sets');
