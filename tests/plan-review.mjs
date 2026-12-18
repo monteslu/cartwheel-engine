@@ -97,7 +97,7 @@ try {
   save('search.json',{...search,actions:[{frames:10},{frames:2,hold:3}]});
   assert.equal(review(false,'--attempts','1').code,'INVALID_PLAN');
   assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json','search.json']);
-  assert.equal(caps.explore.discover.requires,'controls');
+  assert.deepEqual(caps.explore.discover.seats,[0,7]);
   const discovered={...search,actions:undefined,controls:'actions.json',discover:{frames:64}};
   const key={choices:[{input:{keys:['k']}},{input:{keys:['space']}}]};
   save('actions.json',{actions:[key,key,{choices:[]},{choices:[{input:{buttons:['start']}}]}]});
@@ -117,7 +117,13 @@ try {
   assert.equal(discoveredInputs(['up','down'].map(k=>({choices:[{input:{buttons:[k]}}]})),true).length,2);
   assert.equal(caps.explore.discover.maxPairInputs,64);
   assert.throws(()=>discoveredInputs(Array.from({length:65},(_,i)=>({choices:[{input:{keys:[i]}}]})),true),/64/);
-  for (const bad of [{discover:{frames:1,pairs:1}},{controls:undefined},{actions:search.actions},{discover:{frames:1,hold:2}},{discover:{frames:1,key:'a'}}]) {
+  save('search.json',{...discovered,controls:undefined,discover:{seat:1,frames:64}});
+  const offline=review(true);
+  assert.equal(offline.actions,null);
+  assert.deepEqual(offline.discovery,{seat:1,live:true,frames:89});
+  assert.equal(offline.availableFrames,64);
+  for (const bad of [{discover:{frames:1,pairs:1}},{discover:{frames:1,seat:0}},
+    {controls:undefined,discover:{seat:8,frames:12}},{controls:undefined,discover:{seat:-1,frames:12}},{actions:search.actions},{discover:{frames:1,hold:2}},{discover:{frames:1,key:'a'}}]) {
     save('search.json',{...discovered,...bad});
     assert.equal(review(false).code,'INVALID_PLAN');
   }

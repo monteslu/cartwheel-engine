@@ -102,8 +102,8 @@ On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
 
-[Discover controls](docs/guides/playtesting.md#search-without-naming-buttons)
-with `./cw actions` and let `./cw explore` find a jump from the recorded bindings.
+[Discover controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
+with `./cw explore`. Read the bindings after menu setup and find a jump in one command.
 [Try pairs](docs/guides/playtesting.md#discover-simultaneous-inputs) to
 dive while swimming downstream in River Canyon.
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Read live controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
+  in `cw explore` after setup. Each seed records the selected seat and
+  searches from the requested frame. Offline validation stays simulation-free.
+
 - [Discover simultaneous inputs](docs/guides/playtesting.md#discover-simultaneous-inputs)
   with `discover.pairs`. Try key, button and axis combinations after
   individual controls and keep secondary controller inputs on their pad.

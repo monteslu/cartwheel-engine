@@ -1024,6 +1024,41 @@ input. In Platformer3D, Space can both start and jump. A binding is a
 candidate input, and a menu may still consume it. Use the event history
 and gameplay fields to verify the result.
 
+### Read controls from a running game
+
+For a one-command search, omit both `actions` and `controls`. Build
+`platformer3d`, save this plan as `jump.json` and run
+`./cw explore jump.json --out out/jump`.
+
+```json
+{
+  "app": "platformer3d", "start": 90, "depth": 1, "budget": 10,
+  "setup": [{"frame": 40, "buttons": ["start"]}, {"frame": 44}],
+  "discover": {"seat": 0, "frames": 20, "hold": 3},
+  "goal": {"field": "player.jumps", "atLeast": 1}
+}
+```
+
+The engine plays through the menu, records the controls on frame 89
+and tries each input from frame 90 until the character jumps. The
+probe runs in a separate CPU simulation with the same build, seed and
+setup. Its run and frames count toward `runs` and `ticks`, leaving the
+attempt budget for the actual search. If the search starts at frame 1,
+the probe observes one neutral frame. The first search input still lands
+on frame 1. Each seed gets its own probe.
+
+Choose a seat from 0 through 7. The default is 0. A seat with no replayable
+bindings fails before any branches run. Inspect `controls/actions.json`
+beside the seed's report for the bindings, or use `resolvedActions` in
+`report.json` to look up route indices. A probe captures a single point
+in time. If a later menu changes the controls, move the transition into
+`setup` or use a saved catalogue.
+
+`--validate` stays offline. For live discovery it returns `actions: null`,
+the intended seat and probe length, and upper bounds for worker count
+and available frames. To check the exact action count offline, use a
+saved catalogue as follows.
+
 ### Search without naming buttons
 
 Run `./cw actions tests/playtests/jump.json --out out/jump-controls` after

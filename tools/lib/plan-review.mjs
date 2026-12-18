@@ -67,7 +67,10 @@ export const searchValidation={
     $schema:'https://json-schema.org/draft/2020-12/schema',type:'object',
     required:['app','jobs','seeds','actions','budget','depth','start','fields','requiredFrames','availableFrames','warnings','warningCount'],
     properties:{
-      app:{type:'string'},jobs:positive,seeds:positive,actions:positive,budget:positive,depth:positive,start:positive,
+      app:{type:'string'},jobs:positive,seeds:positive,actions:{anyOf:[positive,{type:'null'}]},budget:positive,depth:positive,start:positive,
+      discovery:{type:'object',required:['seat','frames','live'],properties:{
+        seat:{type:'integer',minimum:0,maximum:7},frames:positive,live:{const:true}
+      }},
       fields:{type:'array',items:{type:'string'}},requiredFrames:positive,availableFrames:positive,
       warningCount:integer,warnings:{type:'array',maxItems:maxWarnings,items:{
         type:'object',required:['code','path'],properties:{
@@ -82,12 +85,15 @@ export const searchValidation={
 // A search can descend another level only after trying every sibling.
 // Give recovery the full extra depth even if it may never fire.
 export function reviewSearchPlan(plan,fields,jobs,strict) {
-  const {app,actions,budget=24,depth=5,start=1,goal,seeds,recovery}=plan;
-  const count=actions.length, longest=Math.max(...actions.map(a=>a.frames));
+  const {app,actions,discover,budget=24,depth=5,start=1,goal,seeds,recovery}=plan;
+  // One live choice permits the deepest route. The actual count is
+  // unavailable until the simulation runs, so report only an upper bound.
+  const choices=discover?[discover]:actions;
+  const count=choices.length, longest=Math.max(...choices.map(a=>a.frames));
   const full=Math.min(depth,Math.floor(budget/count));
   const tail=full===depth?0:budget%count;
   const availableFrames=(full+(recovery?.depth??0))*longest+
-    actions.slice(0,tail).reduce((n,a)=>Math.max(n,a.frames),0);
+    choices.slice(0,tail).reduce((n,a)=>Math.max(n,a.frames),0);
   const stages=goal.sequence??[{all:[goal]}];
   const requiredFrames=stages.reduce((n,s)=>n+(s.frames??1),0);
   const warnings=[];
@@ -118,7 +124,10 @@ export function reviewSearchPlan(plan,fields,jobs,strict) {
         warn({code:'CONFLICTING_GOAL',path:'/goal/sequence/'+i+'/all',field});
     }
   }
-  const result={app,fields,actions:count,seeds:seeds?.length??1,jobs:Math.min(jobs??1,seeds?.length??Math.min(count,budget)),
+  const maxJobs=seeds?.length??(discover?budget:Math.min(count,budget));
+  const result={app,fields,actions:discover?null:count,
+    ...(discover?{discovery:{seat:discover.seat??0,frames:Math.max(1,start-1),live:true}}:{}),
+    seeds:seeds?.length??1,jobs:Math.min(jobs??1,maxJobs),
     budget,depth,start,requiredFrames,availableFrames,warningCount,warnings};
   check(!strict || !warnings.length,'Search goal conflicts with the plan','PLAN_WARNINGS',result);
   return result;

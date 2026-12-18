@@ -29,6 +29,18 @@ function orderRoutes(queue) {
   if (best) queue.unshift(queue.splice(best,1)[0]);
 }
 
+function expandCatalogue(controls,{pairs,frames,hold}) {
+  const actions=discoveredInputs(controls.actions,pairs).map(input=>({
+    ...input,frames,...(hold===undefined?{}:{hold})
+  }));
+  check(actions.length,'No playable inputs in the selected seat catalogue');
+  return actions;
+}
+
+function validateActions(target,actions,out) {
+  parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
+}
+
 export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -46,18 +58,17 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   // remain usable without a copy of the action catalogue.
   if (plan.discover!==undefined) {
     const spec=plan.discover;
-    check(plan.controls!==undefined && plan.actions===undefined && spec?.frames!==undefined &&
+    check(plan.actions===undefined && spec?.frames!==undefined &&
+      (spec.seat===undefined || (plan.controls===undefined && Number.isInteger(spec.seat) && spec.seat>=0 && spec.seat<=7)) &&
       (spec.pairs===undefined || typeof spec.pairs==='boolean') &&
-      Object.keys(spec).every(k=>['frames','hold','pairs'].includes(k)),
-      'Use discover with frames, optional hold, boolean pairs and a controls file instead of actions');
+      Object.keys(spec).every(k=>['frames','hold','pairs','seat'].includes(k)),
+      'Use discover instead of actions with frames, optional hold, boolean pairs and either a live seat 0..7 or a controls file');
   }
   if (plan.controls!==undefined) {
     const controls=read(resolve(dirname(config),plan.controls));
     check(Array.isArray(controls?.actions),'Expected an action catalogue from cw actions');
     if (plan.discover) {
-      const {pairs,...duration}=plan.discover;
-      plan.actions=discoveredInputs(controls.actions,pairs).map(input=>({...input,...duration}));
-      check(plan.actions.length,'No playable inputs in the selected seat catalogue');
+      plan.actions=expandCatalogue(controls,plan.discover);
       delete plan.discover;
     }
     check(Array.isArray(plan.actions),'Expected actions or discover');
@@ -74,7 +85,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   if (plan.actions?.some(a=>a.action!==undefined || a.binding!==undefined))
     throw Error('Named actions require controls from cw actions');
   if (plan.sweep!==undefined && typeof plan.sweep!=='boolean') throw Error('Expected boolean sweep');
-  const { app, actions, goal, avoid, rewards = {}, budget = 24, depth = 5, start = 1, seed = 1 } = plan;
+  const { app, goal, avoid, rewards = {}, budget = 24, depth = 5, start = 1, seed = 1 } = plan;
+  // Live controls depend on the build and seed. Check their common duration
+  // offline and validate the actual inputs once the game has supplied them.
+  const actions=plan.discover?[plan.discover]:plan.actions;
   const integer = n => Number.isSafeInteger(n) && n > 0;
   if (!app || ![budget,depth,start].every(integer) || !Array.isArray(actions) || !actions.length ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
@@ -114,7 +128,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   check(!replayBaseline || against,'Baseline replay requires --against','USAGE');
   const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
   // Validate every candidate up front, including actions the budget may never reach.
-  parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
+  if (!plan.discover) validateActions(target,actions,out);
   if (validate) return (await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict);
   async function launch(compilation) {
     const files=dev?.moduleFiles(target,tcc);
@@ -125,7 +139,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
     const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl,minimize,trials};
-    if (!seeds) return runSearch(plan,target,out,{...context,lanes:Math.min(jobs??1,actions.length,budget)});
+    if (!seeds) return runSearch(plan,target,out,{...context,lanes:Math.min(jobs??1,budget)});
     // All workers share one build lock and identity, never a simulation or tracker.
     const began=performance.now(), results=new Array(seeds.length);
     const workers=Math.min(jobs??1,seeds.length);
@@ -141,7 +155,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
           const r=await runSearch({...single,seed},{...target,seed},dir,context);
           const {status,point}=seedOutcome(r);
           const baselineReplay=await study?.replay?.(index,{...target,seed},dir,context);
-          results[index]={seed,status,layout,report:r.report,attempts:r.attempts,
+          results[index]={seed,status,layout,discovery:r.discovery,report:r.report,attempts:r.attempts,
             runs:r.runs+(generation?2:0)+(baselineReplay?1:0),
             ticks:r.ticks+2*(generation?.frame??0)+(baselineReplay?.frames??0),baselineReplay,
             frame:point?.frame,recording:point?.recording,progress:r.partial?.progress};
@@ -169,14 +183,28 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
 
 async function runSearch(plan,target,out,context) {
   const {files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl}=context;
-  const {app,actions,goal,navigation,rewards={},budget=24,depth=5,start=1,seed=1}=plan;
-  const tracker=coverageTracker({...plan,limits:target.limits});
+  const {app,goal,navigation,rewards={},budget=24,depth=5,start=1,seed=1}=plan;
   const capture=(plan,dir)=>record(plan,dir,{module,tcc});
   const time=performance.now();
   const path=name=>resolve(out,name);
   const save=(name,value)=>writeFileSync(path(name),JSON.stringify(value,null,2)+'\n');
   let runs=0,ticks=0;
   const setup=plan.setup??[];
+  let actions=plan.actions, discovery;
+  if (plan.discover) {
+    const seat=plan.discover.seat??0, frames=Math.max(1,start-1);
+    const dir=path('controls');
+    mkdirSync(dir);
+    const probe=parsePlan({...target,input:setup,frames},out);
+    const recorded=await record(probe,dir,{module,tcc,seat});
+    checkBuild();
+    actions=expandCatalogue(recorded.controls,plan.discover);
+    validateActions(target,actions,out);
+    discovery={seat,frames,count:actions.length,catalogue:'controls/actions.json'};
+    runs++;
+    ticks+=frames;
+  }
+  const tracker=coverageTracker({...plan,actions,limits:target.limits});
   const attempts=[];
   function script(route) {
     const input = setup.slice();
@@ -470,12 +498,12 @@ async function runSearch(plan,target,out,context) {
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
     const parallel=pool.length>1 ? {workers:pool.length,discarded} : {};
-    const report = { plan, executable:exe, compilation, binary, ...mode, ...parallel,
+    const report = { plan, discovery, resolvedActions:discovery?actions:undefined, executable:exe, compilation, binary, ...mode, ...parallel,
       success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     if (coverage) coverage.cycles=cycles;
     save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
-    return { app, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { app, discovery, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, cycles:cycles.length, stalledRoutes:coverage.stalledRoutes.length
       } };
@@ -483,7 +511,7 @@ async function runSearch(plan,target,out,context) {
   try {
     if (useTimeline) {
       const { timeline } = await import('./timeline.mjs');
-      const launched=await Promise.allSettled(Array.from({length:context.lanes??1},async(_,i)=>{
+      const launched=await Promise.allSettled(Array.from({length:Math.min(context.lanes??1,actions.length)},async(_,i)=>{
         const worker=await timeline({app,exe,fields,seed,build:target.build,commands:plan.commands??'',
           env:plan.env,input:[],assertions:[],frames:maxFrames},{stopAtQuit:true,files});
         pool[i]={worker,checkpoints:[{frame:0,input:[],result:{}}]};

@@ -297,18 +297,50 @@ run(0,'tools/cw.mjs','actions','tests/playtests/canyon.json','--out',out+'/river
 const swim={app:'river_canyon',controls:'river-controls/actions.json',actions:undefined,rewards:undefined,
   start:2,depth:1,budget:36,discover:{frames:24},goal:{sequence:[{all:[
     {field:'canyon.speed',atLeast:7},{field:'canyon.depth',atLeast:1}]}]}};
-const singles=search('river-singles',swim,1);
+const riverMode=process.platform==='linux'?['--timeline']:[];
+const singles=search('river-singles',swim,1,...riverMode);
 assert.equal(singles.attempts.length,8);
 assert(!singles.success);
 const both={...swim,discover:{frames:24,pairs:true}};
-const submerged=search('river-pairs',both,0);
+const submerged=search('river-pairs',both,0,...riverMode);
 assert.equal(submerged.success.frame,21);
 assert.deepEqual(JSON.parse(readFileSync(out+'/river-pairs/replay/plan.json')).input,
   [{keys:['w','space'],frame:2}]);
 run(0,'tools/cw.mjs','replay',out+'/river-pairs/replay');
-if (process.platform==='linux')
-  assert.deepEqual(search('river-fast',both,0,'--timeline').attempts,submerged.attempts);
+// Replay the discovered pair in a fresh process without a catalogue.
+const chosen=submerged.plan.actions[submerged.attempts.at(-1).route[0]];
+const direct=search('river-direct',{...both,discover:undefined,controls:undefined,actions:[chosen]},0);
+assert.deepEqual(direct.success,submerged.success);
+function liveSearch(name,options,status,...flags) {
+  const dir=out+'/'+name;
+  writeFileSync(dir+'.json',JSON.stringify({...plan,...options}));
+  run(status,'tools/cw.mjs','explore',dir+'.json','--out',dir,...flags);
+  return JSON.parse(readFileSync(dir+'/report.json'));
+}
+const liveSwim=liveSearch('river-live',{...both,controls:undefined},0,
+  ...(process.platform==='linux'?['--timeline','--jobs','2']:[]));
+assert.deepEqual(liveSwim.attempts,submerged.attempts);
+assert.equal(liveSwim.discovery.count,36);
+assert.deepEqual(liveSwim.resolvedActions,submerged.plan.actions);
+assert.equal(liveSwim.runs,submerged.runs+1);
+assert.equal(liveSwim.ticks,submerged.ticks+1);
 console.log('ok   discovered simultaneous swim and dive after all single controls missed');
+const readyPlayer={start:90,depth:1,budget:10,actions:undefined,setup:[{frame:40,buttons:['start']},{frame:44}],
+  discover:{frames:20,hold:3}};
+const second=liveSearch('second-seat',{...readyPlayer,discover:{...readyPlayer.discover,seat:1}},1);
+assert(second.resolvedActions.every(a=>a.pad2));
+assert.equal(second.discovery.seat,1);
+const seededLive=liveSearch('live-seeds',{...readyPlayer,seeds:[2,3]},0,'--jobs','2');
+assert.equal(seededLive.reached,2);
+for(const row of seededLive.results) {
+  assert.equal(row.discovery.frames,89);
+  const probe=JSON.parse(readFileSync(out+'/live-seeds/seed-'+row.seed+'/controls/plan.json'));
+  assert.equal(probe.seed,row.seed);
+  assert.deepEqual(probe.input,readyPlayer.setup);
+}
+const repeatLive=liveSearch('live-repeat',{...readyPlayer,seeds:[2,3]},0,'--against',out+'/live-seeds/report.json','--replay-baseline');
+assert.deepEqual(repeatLive.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[]});
+console.log('ok   live controls after setup, second seat, two seeds and baseline replay');
 // Only simultaneous matches count. A missed frame breaks the streak and
 // restoring a checkpoint must not carry a sibling's stage completion.
 const high={field:'x',atLeast:1},low={field:'x',atMost:1},ready={field:'ready',differs:0};
