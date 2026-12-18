@@ -93,7 +93,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   check(against===undefined || seeds,'Use --against with a seeded search','USAGE');
   const baseline=against===undefined ? undefined : read(against);
   const generation=generationCheck(plan,target,against,baseline);
-  const compare=searchComparison(plan,against,baseline);
+  const compare=await searchComparison(plan,against,baseline,objective);
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
   async function launch(compilation) {
@@ -136,7 +136,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     }
     const summary={app,binary,compilation,workers,count:results.length,...totals,
       generation:generation?.summarize(results),
-      comparison:compare?.(results,out),
+      comparison:await compare?.(results,out,binary),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
     writeFileSync(summary.report,JSON.stringify({...summary,plan,results},null,2)+'\n');
     return summary;

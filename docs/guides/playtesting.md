@@ -884,20 +884,66 @@ with the original report as the baseline.
 Look at `comparison.lost` and `comparison.gained` first. A win on one
 seed can hide a regression on another in the total. Each entry in
 `comparison.changes` identifies a seed whose status or selected frame
-changed, or whose winning replay used different inputs. For example, if
+changed, whose selected inputs changed or whose closest observation changed. For example, if
 seed 3 used to win, compare `out/before/seed-3/replay` with the recording
 named in the new seed report. A missed goal means the search did not
 find a route within budget. It cannot prove the level is impossible.
 
 Keep the same plan, seed order and input reduction options. Worker counts
 can differ. The baseline may include failed seeds. The tool checks seed
-reports and verifies saved winning recordings before running the new
+reports and verifies saved wins and near misses before running the new
 search. Timing and input changes are informational. A current miss,
 violation or required recovery failure still fails the command.
 
 This works without `generation`. When comparing generated layouts, a
 changed search strategy still permits the layout comparison below.
 The route comparison is omitted when the plans differ.
+
+### Compare two missed goals
+
+Two searches can end on the same frame with the same controls and still
+reach different scores. Inspect `comparison.changes[].progress` when
+both statuses are `missed`. For example, a counter that advances by one
+instead of two per frame falls farther short of a target of 12 on frame 5.
+
+```json
+{
+  "seed": 7,
+  "before": "missed",
+  "after": "missed",
+  "previousFrame": 5,
+  "frame": 5,
+  "inputChanged": false,
+  "verifyPrevious": ["verify", "/work/out/before/seed-7/nearest"],
+  "progress": {
+    "direction": "farther",
+    "previous": {"field": "game.ticks", "value": 10, "target": 12, "distance": 2},
+    "current": {"field": "game.ticks", "value": 5, "target": 12, "distance": 7}
+  }
+}
+```
+
+For numeric goals, compare absolute distances. For sequences, inspect
+`milestones`, `streak` and the next stage's `progress`. The planner ranks
+completed stages first, then consecutive frames, navigation distance,
+field gaps and matched conditions. The earlier-frame tiebreaker does
+not affect the progress ranking.
+
+- `closer` and `farther` indicate a change in rank.
+- `changed` indicates different observations with no preferred rank.
+- `observed` and `unobserved` indicate that only one search saved a
+  closest point. The missing side is `null`.
+
+If `inputChanged` is true, the planner selected different inputs.
+For a trusted local baseline, pass the `verifyPrevious` arguments to
+`cw` to rebuild and compare the earlier inputs against the new game.
+A `DIVERGED` response gives the first differing frame. This option is
+available when the previous search saved a winning or near-miss recording. A ranking describes the selected attempts within budget.
+It cannot establish the difficulty of every possible route.
+
+Run `node tests/search-progress.mjs` from a source checkout to reproduce
+the counter example in a temporary project. It compares both directions
+and checks that editing a recorded distance or milestone is detected.
 
 ## Validate generated state across builds
 

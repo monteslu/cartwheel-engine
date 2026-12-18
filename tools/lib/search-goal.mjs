@@ -54,7 +54,7 @@ export function improves(a,b) {
 
 // Compare progress within a single stage. Distances to two different
 // destinations have no common scale. Negative distances mean no route.
-export function further(a,b) {
+export function further(a,b,preferEarlier=true) {
   if (!a || !b) return !!a;
   if (a.milestones.length!==b.milestones.length) return a.milestones.length>b.milestones.length;
   if (a.streak!==b.streak) return a.streak>b.streak;
@@ -66,7 +66,7 @@ export function further(a,b) {
   }
   if (a.matched!==b.matched) return a.matched>b.matched;
   if (a.gap!==b.gap) return a.gap<b.gap;
-  return a.row.frame<b.row.frame;
+  return preferEarlier && a.row.frame<b.row.frame;
 }
 export function searchGoal(goal,start,navigation) {
   check(object(goal),'Expected a search goal');

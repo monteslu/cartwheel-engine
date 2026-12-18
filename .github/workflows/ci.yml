@@ -82,7 +82,9 @@ jobs:
           node tests/dispatch.mjs
       - name: Agent workflow evidence
         timeout-minutes: 5
-        run: node tests/agent-workflows.mjs
+        run: |
+          node tests/agent-workflows.mjs
+          node tests/search-progress.mjs
       - name: Agent benchmark scoring
         timeout-minutes: 3
         run: |

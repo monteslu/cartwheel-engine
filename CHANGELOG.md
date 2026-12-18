@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Compare two missed goals](docs/guides/playtesting.md#compare-two-missed-goals)
+  with `cw explore --against`. Inspect changes in score gaps, milestones
+  and hold durations even when the selected frame and inputs stay the same.
+
 - [Simplify near misses](docs/guides/playtesting.md#simplify-a-near-miss)
   with `cw explore --by-control`. Keep the closest frame, recorded state
   and ordered progress while removing redundant inputs.
