@@ -1,4 +1,5 @@
 // Exercise the real fixed updates and reject a fix that selects the first wall in storage order.
+import {engines,playRecording} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -8,7 +9,7 @@ import {reference,routes,gradeCollision} from '../tools/lib/agent-collision.mjs'
 
 const tmp=mkdtempSync(join(tmpdir(),'cw-collision-'));
 try {
-  for (const engine of ['cartwheel','godot']) {
+  for (const engine of engines) {
     const project=join(tmp,engine),cw=engine==='cartwheel';
     function run(action,label,ok) {
       const args=['tools/agent-collision.mjs',action,engine,project];
@@ -18,16 +19,18 @@ try {
       if (label) return JSON.parse(r.stdout);
     }
     run('prepare',null,true);
-    const file=join(project,cw?'src/main.c':'main.gd');
+    if (engine==='three') assert.deepEqual(playRecording(project),reference('starter'));
+    const file=join(project,cw?'src/main.c':engine==='three'?'game.mjs':'main.gd');
     const original=readFileSync(file,'utf8');
-    const swept=cw?original.replace('if (x >= start && x <= start + width) {',`if (speed > 0 ? x-speed <= start && x >= start : x-speed >= start+width && x <= start+width) {
+    const swept=engine==='three'?original.replace('if (x>=start && x<=start+width) {',`if (speed>0 ? x-speed<=start && x>=start : x-speed>=start+width && x<=start+width) {
+          x=speed>0?start:start+width;`):cw?original.replace('if (x >= start && x <= start + width) {',`if (speed > 0 ? x-speed <= start && x >= start : x-speed >= start+width && x <= start+width) {
       x = speed > 0 ? start : start+width;`):
       original.replace('if x >= start and x <= start + width:',`if (speed > 0 and x-speed <= start and x >= start) or (speed < 0 and x-speed >= start+width and x <= start+width):
             x = start if speed > 0 else start+width`);
     writeFileSync(file,swept);
     const partial=run('grade','partial',false);
     assert.deepEqual(Object.keys(partial.mismatches),['reverse','reverse-repeat']);
-    const fixed=cw?swept.replace('int id = 1; id <= 2; id++','int id = speed>0?1:2; id>=1 && id<=2; id += speed>0?1:-1'):
+    const fixed=engine==='three'?swept.replace('of [1,2]', 'of (speed>0?[1,2]:[2,1])'):cw?swept.replace('int id = 1; id <= 2; id++','int id = speed>0?1:2; id>=1 && id<=2; id += speed>0?1:-1'):
       swept.replace('in [1, 2]:','in ([1, 2] if speed > 0 else [2, 1]):');
     writeFileSync(file,fixed);
     assert(run('grade','fixed',true).ok);

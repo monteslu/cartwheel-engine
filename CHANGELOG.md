@@ -4,6 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Run seven more benchmark tasks in Three.js](docs/guides/testing.md#compare-direct-threejs).
+  Replay the same thin-wall collision, scoring regression and per-player
+  undo scenarios in Cartwheel Engine, Godot 4 and Three.js. Prepared projects
+  include a standalone recording for reproducing the original behavior.
+  Test sign repairs and browser exports in Chromium. Run native, Godot
+  and Three.js clients together through disconnect and recovery.
+  Measure a forest replay in five alternating pairs with GPU fences
+  and separate 1080p captures.
+
 ## v0.221.0 (2026-12-18)
 
 - [Trace a press through one frame](docs/guides/playtesting.md#follow-input-through-one-frame)

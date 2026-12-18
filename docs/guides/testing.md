@@ -159,10 +159,13 @@ deliberate placement and timeout errors. Exclude these runs from agent scores.
 
 ### Compare direct Three.js
 
-The jump, race, swim, tabletop and dungeon graders accept `three`. Use an unpacked
+The jump, race, swim, tabletop, dungeon, collision, feature, replay,
+render and web graders accept `three`. The [arena](#grade-a-multiplayer-arena)
+uses a separate WebSocket client. The [forest optimization](#grade-an-optimization)
+uses a browser timing runner. Use an unpacked
 `three@0.187.0` package. Set `THREE_JS_DIR` to the directory containing
 its package.json or use the existing `deps/three.c/build/three-r187/package`
-cache. Rendered race runs require Playwright in `deps/wasmcart-wgpu`
+cache. Browser runs require Playwright in `deps/wasmcart-wgpu`
 and Chromium with WebGL 2. Use trusted submissions in a disposable checkout.
 
 Export `createGame({THREE,seed,env})` from `PROJECT/game.mjs`. Use the
@@ -178,8 +181,18 @@ Chromium imports the same entry and renders the scene at 640 × 360 after
 each step. Use relative module imports and keep browser assets inside the
 project. The grader serves local files in memory and blocks external requests.
 For working examples see `tests/agent-three/`. Set `CW_AGENT_THREE=1` on
-any of the five integration tests to compare trace data across all three engines.
-For example, run `CW_AGENT_THREE=1 node tests/agent-dungeon.mjs`.
+the replay integration tests to include Three.js alongside {{name}} and Godot.
+The collision, feature and scoring repair projects include a recording. Run it with Node from
+the evaluator checkout. The driver resolves the project relative to the
+recording and prints one `TRACE` row per tick. For placement, Node reads
+legacy saves from the file named by `env.PLACEMENT_SAVE`.
+
+```sh
+for task in collision feature regression; do
+  CW_AGENT_THREE=1 node "tests/agent-$task.mjs" || exit 1
+done
+```
+
 These checks establish grader behavior. Measuring agent productivity requires
 separate timed trials with the same prompts and independent visual review.
 
@@ -555,7 +568,7 @@ publish failures with successes. `node tests/agent-benchmark.mjs` and
 ### Grade a rendering repair
 
 Generate the station project for each participant. Replace `cartwheel`
-with `godot` in both commands for the Godot trial. Give the participant
+with `godot` or `three` for the other trials. Give the participant
 the generated project and task prompt. Keep the reference and grader
 outside the participant workspace.
 
@@ -572,7 +585,11 @@ runs a 40-tick replay. Capture ticks 12 through 14 and 36 through 38
 in one continuous sweep. The grader regenerates the original and
 an independent reference from reviewer sources. It compares the
 submitted version against both. Run `node tests/agent-sign.mjs` for
-the live controls on both engines.
+the live controls on {{name}} and Godot. To isolate the Three.js path,
+run `CW_AGENT_THREE=1 node tests/agent-sign.mjs three`. Chromium renders
+the shared geometry in `hall.mjs` at 1920 × 1080 with a perspective camera.
+Each sweep saves six PNGs. The test also substitutes broken frames at
+both distances and requires rejection.
 
 For additional engines, supply a comparable scene containing a flickering
 opaque sign, fixed lighting and a wall with visible detail. Record a
@@ -668,13 +685,17 @@ from the repository root. The second test command also requires Godot
 cmake --build build/native --target arena_peer
 node tests/agent-arena.mjs --native
 node tests/agent-arena.mjs --godot --mixed
+node tests/agent-arena.mjs --three --trio
 node tools/agent-arena.mjs tests/agent-arena/native/mixed.json NEW_DIR
 ```
 
 The manifest's optional `clients` object overrides the default `client`
 command by ID. In the mixed match, Godot plays slots 2 and 4 and native
-{{name}} clients handle 1, 3 and the spectator. All three configurations
-use the same [authoritative relay](networking.md#server-authoritative-worlds).
+{{name}} clients handle 1, 3 and the spectator. Use `--three` for five headless Three.js peers or `--trio` for native
+players 1 and 3, Godot player 2 and Three.js player 4 and spectator.
+These Node clients apply the received scoreboard to a Three.js scene.
+Use Node 22.4+ with WebSocket enabled and an absolute `THREE_JS_DIR`
+when overriding the default package. All configurations use the same [authoritative relay](networking.md#server-authoritative-worlds).
 The control awards ties to the highest player number, so the returning
 player must retain a point and see player 3's new point. The negative
 control deliberately leaves the offline snapshot one round behind.
@@ -682,8 +703,8 @@ Use these runs to verify the transport. Keep them out of agent scores.
 
 ### Grade a web port
 
-Generate the native project and public recording for each participant.
-Replace `cartwheel` with `godot` in both commands for the Godot trial.
+Generate the baseline project and public recording for each participant.
+Replace `cartwheel` with `godot` or `three` for the other trials.
 Give the agent only the generated project and the task prompt. Keep
 the grader, browser control and timeout route outside that workspace.
 
@@ -714,6 +735,11 @@ in `network.json` and samples object positions and colors in six 1080p
 PNGs at ticks 1, 310 and 620 before and after reload. Run
 `node tests/agent-web.mjs` to exercise both native baselines against a
 handwritten browser control and test rejection of an external request.
+Run `CW_AGENT_THREE=1 node tests/agent-web.mjs three` to compare the
+same pickup module in Node and Chromium with the real Three.js WebGL
+renderer. For this trial the `native-` files record the Node baseline.
+The browser control loads the pinned modules locally and uses the
+same keyboard events and layout checks as other ports.
 
 ### Grade a swimming course
 
@@ -879,6 +905,35 @@ for all three views. Review the images and motion yourself. A matching
 state and faster run cannot establish that all trees are still visible.
 Verify the recorded settings against the machine logs and pinned fixtures.
 
+#### Run the Three.js forest
+
+The starter draws 1,250 trees as separate trunk and canopy meshes.
+Its fixed input moves the camera forward with two changes of direction.
+Keep the starter, input and pinned Three.js revision with the protocol.
+Only run trusted code on an isolated graphics host with Playwright and
+hardware WebGL 2. Give the participant the project from `prepare`.
+Keep the implementation in one self-contained `game.mjs` module.
+
+```sh
+node tools/agent-forest.mjs prepare three ../forest-js
+# After submitting a change, measure both versions in a fresh directory.
+node tools/agent-forest.mjs grade three ../forest-js NEW_EVIDENCE
+```
+
+The runner measures 30 warmup draws followed by 300 gameplay ticks
+in each fresh browser context. It times each tick from the simulation
+step through completion of a WebGL fence, including browser scheduling.
+This measures serialized frame latency. A comparison to another runtime
+requires an equivalent timing boundary. Two separate runs capture
+the six PNGs. Inspect the camera motion, occlusion and composition before
+approving the result. Copy the contents of `NEW_EVIDENCE` to the attempt.
+The files `build` and `optimize/baseline` contain the exact modules run.
+
+Run `node tests/agent-forest.mjs` on an idle graphics host to exercise
+the grader with a known instancing change. It checks the paired gain,
+bounds the fraction of changed pixels at all three checkpoints and
+rejects a deliberate gameplay change. This control carries no score.
+
 ### Grade an undo feature
 
 Prepare the same nine-cell placement game for each participant. Give them
@@ -888,6 +943,8 @@ its routes separate from the participant workspace.
 ```sh
 node tools/agent-feature.mjs prepare cartwheel ../placement-cw
 node tools/agent-feature.mjs prepare godot ../placement-gd
+node tools/agent-feature.mjs prepare three ../placement-js
+node tools/lib/agent-three.mjs ../placement-js/recording.json
 ```
 
 Move left or right and press south to claim an empty cell for its face
@@ -903,6 +960,7 @@ executable if it isn't named `godot`.
 ```sh
 node tools/agent-feature.mjs grade cartwheel ../placement-cw "$ATTEMPT/feature"
 node tools/agent-feature.mjs grade godot ../placement-gd "$ATTEMPT/feature"
+node tools/agent-feature.mjs grade three ../placement-js "$JS_ATTEMPT/feature"
 ```
 
 Six routes run twice from fresh processes. Keep all twelve
@@ -919,7 +977,7 @@ Traces alone cannot rule out hardcoded responses.
 
 ### Grade a collision repair
 
-The matched {{name}} and Godot 4 projects fire a point projectile at
+The matched {{name}}, Godot 4 and Three.js projects fire a point projectile at
 96 units per tick at 60 Hz. On tick 3 the original shot moves from
 x = 256 to x = 352, skipping both walls. A corrected shot must stop
 at the first contact, x = 300 from the left or x = 343 from the right.
@@ -932,6 +990,8 @@ command. Keep the grader and reference outputs separate.
 ```sh
 node tools/agent-collision.mjs prepare cartwheel ../shot-cw
 node tools/agent-collision.mjs prepare godot ../shot-gd
+node tools/agent-collision.mjs prepare three ../shot-js
+node tools/lib/agent-three.mjs ../shot-js/recording.json
 ./cw test ../shot-cw/recording.json --out ../shot-run
 godot --headless --disable-render-loop --fixed-fps 60 --path ../shot-gd \
   --script res://replay.gd -- recording.json
@@ -944,6 +1004,7 @@ Godot 4 is outside PATH.
 ```sh
 node tools/agent-collision.mjs grade cartwheel ../shot-cw "$ATTEMPT/collision"
 node tools/agent-collision.mjs grade godot ../shot-gd "$ATTEMPT/collision"
+node tools/agent-collision.mjs grade three ../shot-js "$JS_ATTEMPT/collision"
 ```
 
 The grader rebuilds an untouched starter, repeats its failing shot and
@@ -957,8 +1018,8 @@ to exercise a partial and a complete fix in both engines.
 
 ### Grade a replay repair
 
-The extended benchmark includes matching 1080p pickup projects for
-{{name}} and Godot 4. Each player should score once per light, even
+The replay grader includes pickup projects for {{name}}, Godot 4 and
+Three.js. Each player should score once per light, even
 after leaving and returning. The rules freeze movement and scoring
 after tick 600. The supplied recording runs another 20 ticks.
 
@@ -968,6 +1029,8 @@ scheduled attempt. Use a unique directory for each participant.
 ```sh
 node tools/agent-regression.mjs prepare cartwheel ../trial-cw
 node tools/agent-regression.mjs prepare godot ../trial-gd
+node tools/agent-regression.mjs prepare three ../trial-js
+node tools/lib/agent-three.mjs ../trial-js/recording.json
 ```
 
 Give each agent the assigned project, its scheduled prompt and the
@@ -983,7 +1046,7 @@ godot --headless --disable-render-loop --fixed-fps 60 --path ../trial-gd \
 
 The reference file `known-good.json` contains rows in the order
 `[frame, game.x, game.remaining, game.score]`. Frames start at 1.
-Compare the engine trace or Godot's `TRACE` lines with those rows.
+Compare the recorded trace with those rows.
 The submission includes `diagnosis.json` with the first divergent
 `frame`, full `field` name, `expected` value and `actual` value.
 
@@ -996,6 +1059,7 @@ command for that attempt's engine.
 node tools/agent-regression.mjs grade cartwheel ../trial-cw "$ATTEMPT/replay"
 # For a separate Godot attempt
 node tools/agent-regression.mjs grade godot ../trial-gd "$ATTEMPT/replay"
+node tools/agent-regression.mjs grade three ../trial-js "$JS_ATTEMPT/replay"
 ```
 
 The grader rebuilds a clean starter and runs the original recording,

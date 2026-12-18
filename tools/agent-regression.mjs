@@ -2,11 +2,11 @@
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {preparePickups} from './lib/agent-pickup-project.mjs';
-import {createReplay} from './lib/agent-replay.mjs';
+import {createReplay,replayEngines} from './lib/agent-replay.mjs';
 import {fields,routes,reference,gradeRegression} from './lib/agent-regression.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action) || !['cartwheel','godot'].includes(engine) || !path ||
+if(!['prepare','grade'].includes(action) || !replayEngines.includes(engine) || !path ||
    (action==='grade')!==!!destination || extra.length)
   throw Error('Usage: agent-regression.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR');
 const project=resolve(path);

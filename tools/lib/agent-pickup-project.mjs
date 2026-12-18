@@ -6,6 +6,12 @@ export function preparePickups(dir,engine,web=false) {
   const cw=engine==='cartwheel';
   const base=join(root,'tests/agent-repair');
   mkdirSync(dir);
+  if (engine==='three') {
+    const source=readFileSync(join(root,'tests/agent-three/regression.mjs'),'utf8');
+    const fixed=source.replace('active = touching;', 'active ||= touching;');
+    if (web && source===fixed) throw Error('Missing pickup latch');
+    return writeFileSync(join(dir,'game.mjs'),web?fixed:source);
+  }
   const files=cw?['CMakeLists.txt','project.cwproj','main.cwscene','roots.txt']:['main.tscn','project.godot'];
   for(const file of files) cpSync(join(base,engine,file),join(dir,file));
   cpSync(join(root,'tests/agent-regression',cw?'main.c':'main.gd'),join(dir,cw?'src/main.c':'main.gd'));

@@ -1,0 +1,4 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["node", "peer.mjs"]
+}

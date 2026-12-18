@@ -2,24 +2,26 @@ import {join} from 'node:path';
 import {cpSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {root} from './playtest.mjs';
 
-// Same perspective and world-space dimensions in both projects. The
+// Same perspective and world-space dimensions in all projects. The
 // bracket travels 3 mm toward and away from a wall whose face is z=0.
 export function signProject(dir,engine,reference=false) {
   const cw=engine==='cartwheel',base=join(root,'tests/agent-repair',engine);
   mkdirSync(dir);
   const write=(file,data)=>writeFileSync(join(dir,file),data);
-  const copy=file=>cpSync(join(base,file),join(dir,file));
-  const config=cw?'project.cwproj':'project.godot';
-  write(config,readFileSync(join(base,config),'utf8').replaceAll('640','1920').replaceAll('360','1080')
-    .replace('Relay','Station').replace('relay_pickups','station').replace(/^input\..*\n/gm,''));
-  if(cw) {
-    for(const file of ['cw_samples.txt','cw_samples_gl.c','cw_samples_wgpu.c'])
-      cpSync(join(root,'samples/programs',file),join(dir,'programs',file));
-    write('CMakeLists.txt',readFileSync(join(base,'CMakeLists.txt'),'utf8')
-      .replace(' SOURCES ',' PROGRAMS programs/cw_samples.txt SOURCES '));
-    copy('roots.txt');
+  if (engine!=='three') {
+    const copy=file=>cpSync(join(base,file),join(dir,file));
+    const config=cw?'project.cwproj':'project.godot';
+    write(config,readFileSync(join(base,config),'utf8').replaceAll('640','1920').replaceAll('360','1080')
+      .replace('Relay','Station').replace('relay_pickups','station').replace(/^input\..*\n/gm,''));
+    if(cw) {
+      for(const file of ['cw_samples.txt','cw_samples_gl.c','cw_samples_wgpu.c'])
+        cpSync(join(root,'samples/programs',file),join(dir,'programs',file));
+      write('CMakeLists.txt',readFileSync(join(base,'CMakeLists.txt'),'utf8')
+        .replace(' SOURCES ',' PROGRAMS programs/cw_samples.txt SOURCES '));
+      copy('roots.txt');
+    }
+    cpSync(join(root,'tests/agent-sign',cw?'main.c':'main.gd'),join(dir,cw?'src/main.c':'main.gd'));
   }
-  cpSync(join(root,'tests/agent-sign',cw?'main.c':'main.gd'),join(dir,cw?'src/main.c':'main.gd'));
   const pieces=[];
   function box(name,parent,pos,size,color) {
     pieces.push({name,parent,pos,size,color});
@@ -51,6 +53,11 @@ export function signProject(dir,engine,reference=false) {
   stroke(.43,0,.16,1);
   stroke(1.55,-.07,.16,.86);
   stroke(1.55,.43,.94,.14);
+  if (engine==='three') {
+    write('hall.mjs','export default '+JSON.stringify(pieces,null,2)+';\n');
+    cpSync(join(root,'tests/agent-sign/game.mjs'),join(dir,'game.mjs'));
+    return;
+  }
   if(cw) {
     let scene=`[scene format=1]
 [node name="Hall" type="Node3D"]

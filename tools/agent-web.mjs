@@ -4,7 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {preparePickups} from './lib/agent-pickup-project.mjs';
-import {createReplay} from './lib/agent-replay.mjs';
+import {createReplay,replayEngines} from './lib/agent-replay.mjs';
 import {inside} from './lib/agent-evidence.mjs';
 import {fields,routes} from './lib/agent-regression.mjs';
 import {runs,ticks,gradeWeb,checkLayout} from './lib/agent-web.mjs';
@@ -12,7 +12,7 @@ import {readImage} from './lib/png.mjs';
 import {launchChromium} from './lib/chromium.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action)||!['cartwheel','godot'].includes(engine)||!path||
+if(!['prepare','grade'].includes(action)||!replayEngines.includes(engine)||!path||
    (action==='grade')!==!!destination||extra.length)
   throw Error('Usage: agent-web.mjs prepare ENGINE NEW_PROJECT | grade ENGINE WEB_ROOT NEW_DIR');
 const plan=(project,name)=>({version:1,app:'relay_pickups',project,fields,frames:620,input:routes[name]});
@@ -49,7 +49,7 @@ if(action==='prepare') {
         const body=readFileSync(file);
         const sha256=createHash('sha256').update(body).digest('hex');
         network.requests.push({run,path:url.pathname,method:'GET',document:request.isNavigationRequest(),sha256});
-        await route.fulfill({path:file,headers:{'Cross-Origin-Opener-Policy':'same-origin',
+        await route.fulfill({path:file,...(file.endsWith('.mjs')?{contentType:'text/javascript'}:{}),headers:{'Cross-Origin-Opener-Policy':'same-origin',
           'Cross-Origin-Embedder-Policy':'require-corp'}});
       } catch {
         network.errors.push('Blocked or missing resource');

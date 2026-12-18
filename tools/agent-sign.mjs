@@ -3,12 +3,12 @@ import {mkdirSync,mkdtempSync,readFileSync,renameSync,writeFileSync,rmSync} from
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {signProject} from './lib/agent-sign-project.mjs';
-import {createReplay} from './lib/agent-replay.mjs';
+import {createReplay,replayEngines} from './lib/agent-replay.mjs';
 import {gradeRender} from './lib/agent-render.mjs';
 import {readImage} from './lib/png.mjs';
 
 const [action,engine,project,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action)||!['cartwheel','godot'].includes(engine)||!project||
+if(!['prepare','grade'].includes(action)||!replayEngines.includes(engine)||!project||
     (action==='grade')!==!!destination||extra.length)
   throw Error('Usage: agent-sign.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR');
 if(action==='prepare') {

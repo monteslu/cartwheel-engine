@@ -3,7 +3,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {diffImages} from './png.mjs';
 
-const order=['baseline','candidate','candidate','baseline','baseline',
+export const order=['baseline','candidate','candidate','baseline','baseline',
   'candidate','candidate','baseline','baseline','candidate'];
 const validTimes=a=>Array.isArray(a) && a.length===300 && a.every(t=>Number.isFinite(t)&&t>0);
 function median(a) {

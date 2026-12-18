@@ -1,19 +1,19 @@
 // Run trusted ES modules in a fresh Node process or a browser per route.
 import {mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {inside} from './agent-evidence.mjs';
 import {launchChromium} from './chromium.mjs';
 import {root} from './playtest.mjs';
 
 const [file,shot]=process.argv.slice(2);
-const {project,seed,env={},frames,input,fields}=JSON.parse(readFileSync(file));
-const dir=realpathSync(project);
+const {project,seed,env={},frames,input,fields,captures}=JSON.parse(readFileSync(file));
+const dir=realpathSync(resolve(dirname(file),project));
 const pkg=process.env.THREE_JS_DIR || join(root,'deps/three.c/build/three-r187/package');
 const {name,version}=JSON.parse(readFileSync(join(pkg,'package.json')));
 if (name!=='three' || version!=='0.187.0') throw Error('Expected three@0.187.0 in THREE_JS_DIR');
 const build=join(pkg,'build');
-const plan={seed,env,frames,input,fields};
+const plan={seed,env,frames,input,fields,captures};
 
 // Playwright evaluates this same function in Chromium. Keep it self-contained.
 async function drive({three,entry,plan,render}) {
@@ -25,17 +25,20 @@ async function drive({three,entry,plan,render}) {
   if (render) {
     if (!(game.camera instanceof THREE.Camera)) throw Error('Expected a Three.js camera');
     renderer=new THREE.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true,preserveDrawingBuffer:true});
-    renderer.setSize(640,360);
+    renderer.setSize(...(plan.captures?[1920,1080]:[640,360]));
   }
-  const rows=[];
+  const rows=[],images=[];
   let buttons=Object.freeze([]),next=0;
   for (let frame=1;frame<=plan.frames;frame++) {
     if (plan.input[next]?.frame===frame) buttons=Object.freeze(plan.input[next++].buttons);
     const state=game.step({frame,dt:1/60,buttons});
     rows.push([frame,...plan.fields.map(field=>state[field])]);
-    if (renderer) renderer.render(game.scene,game.camera);
+    if (renderer) {
+      renderer.render(game.scene,game.camera);
+      if (plan.captures?.includes(frame)) images.push([frame,renderer.domElement.toDataURL()]);
+    }
   }
-  return {rows,png:renderer?.domElement.toDataURL()};
+  return {rows,images,png:plan.captures?null:renderer?.domElement.toDataURL()};
 }
 
 async function capture() {
@@ -66,9 +69,13 @@ async function capture() {
     page.on('console',msg=>{if (msg.type()==='error') errors.push(Error(msg.text()));});
     await page.goto(origin);
     await verify(page);
-    const {rows,png}=await page.evaluate(drive,{three:origin+'/three.module.js',entry:origin+'/project/game.mjs',plan,render:true});
+    const {rows,png,images}=await page.evaluate(drive,{three:origin+'/three.module.js',entry:origin+'/project/game.mjs',plan,render:true});
     if (errors.length) throw errors[0];
-    writeFileSync(shot,Buffer.from(png.split(',')[1],'base64'));
+    const save=(file,data)=>writeFileSync(file,Buffer.from(data.split(',')[1],'base64'));
+    if (captures) {
+      if (images.length!==captures.length) throw Error('Missing requested capture');
+      for (const [frame,data] of images) save(shot+'.'+frame+'.png',data);
+    } else save(shot,png);
     return rows;
   } finally { await browser.close(); }
 }

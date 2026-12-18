@@ -1,4 +1,5 @@
-// Graphics host only. Independently exercise both live replay paths.
+// Graphics host only. Independently exercise all enabled live replay paths.
+import {engines} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,rmSync,readFileSync} from 'node:fs';
@@ -8,12 +9,14 @@ import {signProject} from '../tools/lib/agent-sign-project.mjs';
 import {gradeRender} from '../tools/lib/agent-render.mjs';
 import {readImage} from '../tools/lib/png.mjs';
 
+const selected=process.argv.slice(2);
+if (selected.some(name=>!engines.includes(name))) throw Error('Unknown or disabled engine');
 mkdirSync('out/gate',{recursive:true});
 const base=mkdtempSync('out/gate/sign-');
 console.log(base);
 const tmp=mkdtempSync(join(tmpdir(),'cw-sign-check-'));
 try {
-  for(const engine of ['godot','cartwheel']) {
+  for(const engine of selected.length?selected:engines) {
     const project=join(tmp,engine),dir=join(base,engine),out=join(dir,'render');
     mkdirSync(dir);
     signProject(project,engine,true);
