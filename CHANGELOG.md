@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Detect collapsed texture transforms](docs/guides/resources.md#inspect-texture-mappings).
+  `cw assets` identifies material slots where zero scale turns a texture
+  into a stripe or flat color. The report names the affected UV axes.
+
 ## v0.230.0 (2026-12-18)
 
 - [Compare packaged launcher art](docs/shipping.md#compare-launcher-art-before-tagging).

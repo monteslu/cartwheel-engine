@@ -764,6 +764,19 @@ try {
   const glow=atlas.uses.find(u=>u.slot==='emissiveTexture');
   assert.deepEqual(glow.scale,[-1,1]);
   assert.equal(glow.texCoord,0);
+  assert.equal(views.totals.collapsedTextureTransforms,0); // Mirrored UVs still span both axes.
+  transform.scale=[0,-1];
+  fixture();
+  const collapsed=run(false,{collapsedTextureTransforms:0});
+  assert.equal(collapsed.totals.collapsedTextureTransforms,2);
+  assert.deepEqual(collapsed.repairs[0].contributors,[{path:'checker.png',amount:2}]);
+  assert.deepEqual(textures(collapsed)[0].uses.filter(u=>u.collapsedAxes).map(u=>[u.material,u.slot,u.collapsedAxes]),
+    [[0,'emissiveTexture',['u']],[1,'emissiveTexture',['u']]]);
+  transform.scale=[0,0];
+  fixture();
+  const constant=run(true,{collapsedTextureTransforms:2});
+  assert.deepEqual(textures(constant)[0].uses.find(u=>u.collapsedAxes).collapsedAxes,['u','v']);
+  transform.scale=[-1,1];
   transform.texCoord=2;
   fixture();
   assert.equal(run(false,{unsupportedUvSets:0}).totals.unsupportedUvSets,2);

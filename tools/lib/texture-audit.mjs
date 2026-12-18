@@ -36,7 +36,7 @@ export function materialSlots(material) {
   return [material,material?.pbrMetallicRoughness,coat?{clearcoatNormalTexture:coat}:undefined];
 }
 export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts',
-  'extraTextureViews','extraTextureRgbaBytes','unsupportedUvSets','unsupportedTextureSlots'];
+  'extraTextureViews','extraTextureRgbaBytes','unsupportedUvSets','unsupportedTextureSlots','collapsedTextureTransforms'];
 export function textureAudit() {
   const images=new Map(), references=[];
   function add(path,bytes) {
@@ -109,11 +109,18 @@ export function textureAudit() {
         totals.textureRgbaBytes+=item.rgbaBytes;
       }
       const transfers=new Set(), views=new Map();
-      item.unsupportedTextureSlots=item.unsupportedUvSets=item.extraTextureViews=0;
+      item.collapsedTextureTransforms=item.unsupportedTextureSlots=item.unsupportedUvSets=item.extraTextureViews=0;
       for(const u of item.uses) {
         if(u.ignored) { item.unsupportedTextureSlots++; continue; }
         transfers.add(u.transfer);
         if(u.texCoord!==0 && u.texCoord!==1) item.unsupportedUvSets++;
+        // Offset and rotation cannot restore an axis lost to zero scale.
+        // Test each slot, since two views of one image can differ.
+        const axes=['u','v'].filter((_,i)=>Math.fround(u.scale[i])===0);
+        if(axes.length) {
+          u.collapsedAxes=axes;
+          item.collapsedTextureTransforms++;
+        }
         const key=JSON.stringify([u.model,u.texture]);
         if(!views.has(key)) views.set(key,new Set());
         // Match the loader's float32 transform and channel fallback.
@@ -122,7 +129,7 @@ export function textureAudit() {
       }
       for(const set of views.values()) item.extraTextureViews+=set.size-1;
       item.extraTextureRgbaBytes=item.extraTextureViews*(item.rgbaBytes??0);
-      for(const k of ['unsupportedTextureSlots','unsupportedUvSets','extraTextureViews','extraTextureRgbaBytes'])
+      for(const k of ['unsupportedTextureSlots','unsupportedUvSets','collapsedTextureTransforms','extraTextureViews','extraTextureRgbaBytes'])
         totals[k]+=item[k];
       if (item.transfer) transfers.add(item.transfer);
       if(transfers.size>1) {

@@ -135,6 +135,7 @@ Every limit is an optional nonnegative integer maximum.
 | `packBytes` | Final archive size |
 | `extraTextureViews` | Additional UV mappings per model and texture index |
 | `extraTextureRgbaBytes` | Estimated RGBA8 bytes for those additional mappings |
+| `collapsedTextureTransforms` | Supported map slots with a zero U or V scale after float32 conversion |
 | `unsupportedUvSets` | Supported map slots requesting UV sets beyond UV0 and UV1 |
 | `unsupportedTextureSlots` | Ignored texture bindings in KHR material extensions |
 | `textureEdge` | Largest width, height or depth among measured textures |
@@ -453,6 +454,14 @@ scale and rotation. Supported slots include the expected transfer.
 Look for `ignored: true` to find unsupported extension maps. For example,
 a sheen roughness map cannot drive the material even when its factor works.
 
+A mesh can have valid UVs and still sample a line or a single texel after
+`KHR_texture_transform`. Set `collapsedTextureTransforms` to zero to catch
+this. Inspect `textures[].uses[].collapsedAxes` in `assets.json` to locate
+the axes, model, material and slot. For example, a scale of `[0,-1]` drops U
+and mirrors V. A negative scale alone is valid. Each affected binding counts
+once, even if both axes collapse. Allow intentional constant samples in your
+budget. This check covers the packed transform before animation.
+
 Within one model and texture index, identical mappings reuse a view.
 If base color and emission sample different regions of the same 1024²
 atlas without mips, the second view adds 4 MiB to `extraTextureRgbaBytes`.
@@ -470,6 +479,7 @@ Include `unknownTextures` so an unmeasured image fails the check.
   "unknownTextures": 0,
   "unsupportedTextureSlots": 0,
   "unsupportedUvSets": 0,
+  "collapsedTextureTransforms": 0,
   "extraTextureRgbaBytes": 16777216,
   "textureTransferConflicts": 0
 }

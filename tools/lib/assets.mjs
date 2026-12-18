@@ -153,6 +153,7 @@ function repairs(inventory,textures,errors,violations) {
     textureRgbaBytes:'Review dimensions, layers and mip chains. File compression alone keeps this RGBA footprint.',
     extraTextureViews:'Reuse UV channels and transforms across slots or bake the mapping into mesh UVs.',
     extraTextureRgbaBytes:'Reduce the size of images used with multiple UV transforms or channels.',
+    collapsedTextureTransforms:'Inspect uses[].collapsedAxes and restore nonzero KHR_texture_transform scale on the affected material slots.',
     unsupportedUvSets:'Move material bindings to TEXCOORD_0 or TEXCOORD_1, including transform overrides.',
     unsupportedTextureSlots:'Inspect ignored extension slots and bake their effects into supported maps where possible.',
     unknownTextures:'Check the image header and convert unsupported formats to PNG, JPEG or KTX2 for measurement.',
@@ -189,7 +190,7 @@ function repairs(inventory,textures,errors,violations) {
         case 'duplicateBytes': amount=item.duplicateOf?item.bytes:0; break;
         case 'missingNotices': amount=Number(Boolean(item.geometry && !item.notice)); break;
         case 'extraTextureViews': case 'extraTextureRgbaBytes':
-        case 'unsupportedUvSets': case 'unsupportedTextureSlots': amount=item[field]; break;
+        case 'collapsedTextureTransforms': case 'unsupportedUvSets': case 'unsupportedTextureSlots': amount=item[field]; break;
         case 'textureRgbaBytes': amount=item.rgbaBytes; break;
         case 'textureEdge': amount=item.format?Math.max(item.width,item.height,item.depth??1):0; break;
         case 'unknownTextures': amount=Number(!item.format); break;

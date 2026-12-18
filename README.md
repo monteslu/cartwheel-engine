@@ -207,8 +207,8 @@ files, packed hashes and notices together during `./cw verify --all`
 by passing the same flag.
 
 [Inspect glTF texture mappings](docs/guides/resources.md#inspect-texture-mappings)
-with `cw assets`. Check for unsupported material maps and UV channels, and
-budget extra uploads when several slots sample different parts of an atlas.
+with `cw assets`. Check for unsupported material maps, missing UV channels and
+zero texture scales. Budget extra uploads when several slots sample different parts of an atlas.
 Clearcoat normals can use UV1 independently of the base color on GLES and WebGPU.
 
 [Audit the packed assets](docs/guides/resources.md#audit-a-game-pack) with
