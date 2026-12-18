@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -64,6 +65,76 @@ try {
     await assert.rejects(packGeometry(src,folder),/EEXIST/);
     await assert.rejects(packGeometry(src,folder,{triangles:21846}),/triangles/);
   }
+  const source=relief(16,8);
+  function glb(edit=()=>{}) {
+    const end=20+source.readUInt32LE(12);
+    const g=JSON.parse(source.toString('utf8',20,end));
+    g.materials=[{name:'clay'},{name:'slate'}];
+    g.accessors[2].count/=2;
+    g.accessors.push({...g.accessors[2],byteOffset:g.accessors[2].count*4});
+    const p=g.meshes[0].primitives[0];
+    p.material=0;
+    g.meshes[0].primitives.push({...p,indices:3,material:1});
+    g.meshes.push({primitives:[{mode:1}]}); // unused by the default scene
+    g.scene=1;
+    g.scenes=[{nodes:[3]},{nodes:[0,2]}];
+    g.nodes=[
+      {translation:[-4,0,0],scale:[0.5,0.5,0.5],children:[1]},
+      {mesh:0,translation:[0.5,0,0],scale:[0.8,1.5,1]},
+      {mesh:0,matrix:[-0.35,0,0,0,0,-0.6,0,0,0,0,0.4,0,3.75,0,0,1]},
+      {mesh:1}
+    ];
+    edit(g);
+    const json=Buffer.from(JSON.stringify(g));
+    const chunk=Buffer.alloc(Math.ceil(json.length/4)*4,32);
+    json.copy(chunk);
+    const bytes=Buffer.concat([source.subarray(0,20),chunk,source.subarray(end)]);
+    bytes.writeUInt32LE(bytes.length,8);
+    bytes.writeUInt32LE(chunk.length,12);
+    return bytes;
+  }
+  const scene=join(d,'scene');
+  const result=await packGeometry(glb(),scene,{scene:true});
+  assert.equal(result.scene,1);
+  assert.equal(result.triangles,256);
+  assert.equal(result.placedTriangles,512);
+  assert.equal(result.draws,4);
+  assert.equal(result.regions,2);
+  assert.deepEqual(result.parts.map(p=>p.material),[0,1]);
+  assert.ok(result.pages>2);
+  const explicit=join(d,'explicit');
+  await packGeometry(glb(),explicit,{scene:1});
+  const input=join(d,'source.glb'), cli=join(d,'cli');
+  writeFileSync(input,glb());
+  const output=execFileSync(process.execPath,['tools/geometry-pages.mjs',input,cli,'--scene','--levels','4']);
+  assert.equal(JSON.parse(output).scene,1);
+  for (const f of readdirSync(scene)) {
+    const bytes=readFileSync(join(scene,f));
+    assert.ok(bytes.equals(readFileSync(join(explicit,f))));
+    assert.ok(bytes.equals(readFileSync(join(cli,f))));
+    if (f==='scene.json') continue;
+    for (const folder of ['tests/unit/stream_assets','samples/geometry_stream/assets']) {
+      const dest=join(folder,f.replace('geometry.bin','placed.bin'));
+      if (process.argv.includes('--write')) writeFileSync(dest,bytes);
+      else assert.ok(bytes.equals(readFileSync(dest)),dest);
+    }
+  }
+  const bad=join(d,'failed');
+  await assert.rejects(packGeometry(glb(),bad,{scene:0}),/triangle primitive/);
+  await assert.rejects(packGeometry(glb(),bad,{scene:true,mesh:0}),/Choose/);
+  await assert.rejects(packGeometry(glb(g=>g.nodes[1].children=[0]),bad,{scene:true}),/cyclic/);
+  await assert.rejects(packGeometry(glb(g=>g.nodes[2].skin=0),bad,{scene:true}),/skins/);
+  await assert.rejects(packGeometry(glb(g=>g.animations=[{channels:[{target:{node:1}}]}]),bad,{scene:true}),/animated/);
+  await assert.rejects(packGeometry(glb(g=>g.meshes[0].primitives[1].targets=[{}]),bad,{scene:true}),/static/);
+  assert.ok(!readdirSync(d).includes('failed'),'partial output survived failure');
+  const rotated=await packGeometry(glb(g=>{
+    g.nodes[0].rotation=[0,0,Math.SQRT1_2,Math.SQRT1_2];
+  }),bad,{scene:true});
+  const root=readFileSync(rotated.path), m=16+2*(32+4*12);
+  assert.ok(Math.abs(root.readFloatLE(m+4)-0.4)<1e-6);
+  assert.equal(root.readFloatLE(m+48),-4);
+  assert.equal(root.readFloatLE(m+52),0.25);
+  console.log('ok   static scene hierarchy, shared placements, material slots, invalid inputs',result);
 } finally {
   rmSync(d,{recursive:true});
 }

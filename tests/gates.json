@@ -3675,6 +3675,20 @@
     "maxGt16": 0.003,
     "note": "A 5 by 5 atlas streams sixteen tiles. One slot keeps only the root."
   },
+  { "name": "geometry-scene", "gpuArg": "--gpu", "script": "tests/geometry-scene.mjs", "note": "Verify transformed material slots and shared detail reads against a single-material control." },
+  {
+    "name": "geometry-placements",
+    "app": "geometry_stream",
+    "frames": 10,
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003},
+    "env": {"PAGE_SCENE":"1","PAGE_BYTES":"5648"},
+    "fields": ["pages.placements","pages.refined","pages.requests","pages.bytes","pages.triangles","pages.failures","cw.three.missing"],
+    "expect": {"pages.placements":4,"pages.refined":2,"pages.requests":2,"pages.bytes":5648,"pages.triangles":512,"pages.failures":0,"cw.three.missing":0},
+    "controlFrames": 10,
+    "controlEnv": {"PAGE_SCENE":"2"},
+    "maxGt16": 0.003,
+    "note": "Two transformed copies share two detail pages while keeping the source material assignments."
+  },
   { "name": "geometry-motion", "gpuArg": "--gpu", "script": "tests/geometry-motion.mjs", "note": "Check geometry budgets while moving between wide and close views." },
   {
     "name": "geometry-views", "gpuArg": "--gpu", "script": "tests/geometry-views.mjs",

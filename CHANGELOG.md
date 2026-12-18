@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.209.0 (2026-12-18)
+
+- [Static GLB scene streaming](docs/guides/streaming.md#stream-a-static-glb-scene).
+  Pack a whole scene with `geometry-pages.mjs --scene` and bind materials by
+  GLB index with `cw_geometry_stream_open_scene`. Repeated nodes keep their
+  transforms and share detail reads and decoded geometry. The new manifest
+  reports unique and placed triangles. Existing single-mesh packs still work.
+
 ## v0.208.0 (2026-12-18)
 
 - [Visual-only streaming sources](docs/guides/streaming.md#load-scenery-for-a-spectator)

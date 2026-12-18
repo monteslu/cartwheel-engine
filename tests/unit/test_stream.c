@@ -414,6 +414,40 @@ static void test_geometry_pages(void) {
     t3_release(right);
     t3_release(left);
   }
+  /* The same two primitives appear twice. Only the right placement is
+   * in the frustum. Both placements must share the replacements. */
+  t3_material *blue=t3_mesh_standard_material_new(0x1689df);
+  t3_material *slots[]={m,blue};
+  CHECK(!cw_geometry_stream_open_scene("placed.bin",slots,1,NULL,5648,2));
+  CHECK(!cw_geometry_stream_open_scene("placed.bin",NULL,2,m,5648,2));
+  s=cw_geometry_stream_open_scene("placed.bin",slots,2,NULL,5648,2);
+  CHECK(s);
+  if (s) {
+    t3_object *group=cw_geometry_stream_group(s);
+    CHECK(group->child_count==4);
+    t3_mesh *a=(t3_mesh *)group->children[0], *b=(t3_mesh *)group->children[1];
+    CHECK(a->geometry==b->geometry && a->materials[0]==m);
+    CHECK(((t3_mesh *)group->children[2])->materials[0]==blue);
+    CHECK(a->base.matrix.e[12]==-3.75f && b->base.matrix.e[12]==3.75f);
+    t3_camera *right=t3_orthographic_camera_new(-1,1,3,-3,0.1f,100);
+    t3_object_set_position(right,5,0,14);
+    cw_geometry_stream_stats st=cw_geometry_stream_update(s,right,720,0);
+    CHECK(st.regions==2 && st.placements==4 && st.visible==2 && st.pending==2);
+    t3_geometry *coarse=a->geometry;
+    cw_res_wait_all();
+    st=cw_geometry_stream_update(s,right,720,0);
+    CHECK(st.refined==2 && st.detail_bytes==5648 && st.requests==2);
+    CHECK(a->geometry==b->geometry && a->geometry!=coarse);
+    t3_object_set_position(right,-5,0,14);
+    st=cw_geometry_stream_update(s,right,720,0);
+    CHECK(st.visible==2 && st.refined==2 && st.requests==2);
+    t3_object_set_position(group,0,0,30);
+    st=cw_geometry_stream_update(s,right,720,0);
+    CHECK(!st.visible && st.evictions==2 && a->geometry==coarse && b->geometry==coarse);
+    t3_release(right);
+    cw_geometry_stream_close(s);
+  }
+  t3_release(blue);
   s = cw_geometry_stream_open("corrupt.bin",m,6000,4);
   CHECK(s);
   if (s) {

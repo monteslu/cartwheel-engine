@@ -254,6 +254,44 @@ Run `geometry-pages` for reproducible packing, `unit-stream` for cancellation
 and damaged files, and `geometry-stream` and `geometry-motion` for rendering
 and budget checks.
 
+## Stream a static GLB scene
+
+Pack the default scene (or scene zero if no default is set) into a new directory.
+Use `--scene 2` to select a specific scene by zero-based index.
+
+```sh
+node tools/geometry-pages.mjs grove.glb assets/grove --scene --levels 4
+```
+
+The packer flattens the node hierarchy and preserves each mesh placement.
+It packs each referenced mesh primitive once. Use static triangle meshes.
+Bake animations, skins, morphs and GPU instance extensions before packing.
+
+Read `scene.json` to see which GLB material indices each part uses. Supply
+the materials and textures in your app. For example, if bark and leaves use
+slots 0 and 1, give every other surface a fallback material.
+
+```c
+t3_material *slots[] = {bark, leaves};
+cw_geometry_stream *grove = cw_geometry_stream_open_scene(
+    "grove/geometry.bin", slots, 2, fallback, 16 * 1024 * 1024, 4);
+if (grove) t3_object_add(&scene->base, cw_geometry_stream_group(grove));
+```
+
+Update and close the stream as for a single mesh. The group retains the
+selected materials. A missing or unassigned slot with no fallback fails the
+open. Use `cw_geometry_stream_open` to override all slots with one material.
+
+All copies of a region share a read, a decoded page and a detail level.
+The most demanding visible copy determines the requested detail. Compare
+`triangles` with `placedTriangles` in the manifest to measure reuse.
+`draws` counts region placements before renderer batching. Include the
+instanced variants in your generated shader table when batching is enabled.
+
+Run `geometry-scene` for the placement and material checks and
+`geometry-placements` for host comparisons. The fixture places a two-part
+mesh twice and draws 512 triangles from 256 unique triangles in two reads.
+
 ## Share mesh pages across cameras
 
 Pass all cameras to `cw_geometry_stream_update_views` in one call. Calling

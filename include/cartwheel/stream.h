@@ -229,6 +229,7 @@ typedef struct cw_geometry_stream_stats {
   float peak_error_px;
   int ahead;          /* refined regions visible only to forecast cameras */
   int pending_ahead;  /* forecast reads included in pending */
+  int placements;      /* region meshes, including repeated scene nodes */
 } cw_geometry_stream_stats;
 
 /* Synchronously open the root and retain the material. NULL on an invalid
@@ -236,6 +237,12 @@ typedef struct cw_geometry_stream_stats {
  * detail pages, separate from roots, resource cache and GPU driver overhead.
  * Zero keeps only the roots. max_pending bounds parallel reads (1..256). */
 cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *material, size_t detail_budget, int max_pending);
+/* Open a packed scene with a borrowed table indexed by GLB material index.
+ * Meshes retain selected materials. Missing entries and unassigned primitives
+ * use fallback. A missing material without a fallback fails the entire open.
+ * The single-material open also accepts scenes and overrides every material. */
+cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material *const *materials, int material_count,
+                                                 t3_material *fallback, size_t detail_budget, int max_pending);
 /* Borrowed scene group. Attach it once and apply transforms to the group.
  * The stream owns its children and detaches the group at destruction. */
 t3_object *cw_geometry_stream_group(cw_geometry_stream *s);

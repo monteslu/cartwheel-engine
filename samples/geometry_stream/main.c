@@ -16,7 +16,8 @@ static t3_camera *pair[2];
 static int split;
 static int32_t visible, cancelled, ahead, prepared;
 static int32_t requests;
-static bool oscillate;
+static bool oscillate, placed;
+static int32_t placements;
 static float target_px;
 static int32_t missing;
 
@@ -36,6 +37,7 @@ static void init(void *user) {
   t3_object_add(&scene->base,sky);
   t3_release(sky);
   cw_debug_i32("cw.three.missing",&missing);
+  cw_debug_i32("pages.placements",&placements);
   cw_debug_i32("pages.requests",&requests);
   cw_debug_i32("pages.ahead",&ahead);
   cw_debug_i32("pages.prepared",&prepared);
@@ -54,7 +56,16 @@ static void init(void *user) {
 static void open_pages(void) {
   t3_material *m = t3_mesh_standard_material_new(0xd16832);
   const char *budget = cw_test_env("PAGE_BYTES");
-  pages = cw_geometry_stream_open("geometry.bin",m,budget ? (size_t)atoi(budget) : 180000,2);
+  size_t limit=budget ? (size_t)atoi(budget) : 180000;
+  const char *layout=cw_test_env("PAGE_SCENE");
+  placed=layout!=NULL;
+  if (placed) {
+    t3_material *blue=t3_mesh_standard_material_new(0x1689df);
+    t3_material *slots[]={m,blue};
+    pages=atoi(layout)==2 ? cw_geometry_stream_open("placed.bin",m,limit,2)
+                          : cw_geometry_stream_open_scene("placed.bin",slots,2,NULL,limit,2);
+    t3_release(blue);
+  } else pages=cw_geometry_stream_open("geometry.bin",m,limit,2);
   const char *mode = cw_test_env("PAGE_SPLIT");
   split = mode ? atoi(mode) : 0;
   if (split) {
@@ -75,7 +86,8 @@ static void fixed(void *user, double dt) {
   if (ticks == 1) open_pages();
   ticks++;
   float phase = (float)(ticks%180) * 0.034906585f;
-  if (oscillate) {
+  if (placed) t3_object_set_position(cam,0,0,10);
+  else if (oscillate) {
     /* Calibrate at the root boundary, then cross it every four ticks. */
     float offset = ticks <= 2 ? 0 : ((ticks-3)/4)%2 ? 0.1f : -0.1f;
     t3_object_set_position(cam,0,0,12+offset);
@@ -96,6 +108,7 @@ static void render(void *user, double alpha) {
     ahead = s.ahead;
     if (waiting && ahead > prepared) prepared = ahead;
   } else s = cw_geometry_stream_update(pages,cam,height,calibrate ? 1e6f : target_px);
+  placements = s.placements;
   visible = s.visible;
   cancelled = (int32_t)s.cancelled;
   if (calibrate) target_px = s.peak_error_px;

@@ -9,9 +9,14 @@ typedef struct page {
   float error;
   bool failed;
 } page;
-typedef struct region {
-  t3_sphere bounds;
+typedef struct placement {
   t3_mesh *mesh;
+  t3_sphere bounds;
+  float scale;
+} placement;
+typedef struct region {
+  placement *draws;
+  int copies;
   t3_geometry *root;
   page levels[8];
   int id, coarse, current, wanted, reading;
@@ -23,6 +28,7 @@ struct cw_geometry_stream {
   char *path;
   t3_object *group;
   region *regions, **order;
+  placement *draws;
   size_t budget;
   int max_pending;
   float hysteresis;
@@ -53,6 +59,7 @@ void cw_geometry_stream_close(cw_geometry_stream *s) {
   }
   t3_release(s->group);
   cw_free(s->path);
+  cw_free(s->draws);
   cw_free(s->regions);
   cw_free(s->order);
   cw_free(s);
@@ -61,33 +68,70 @@ void cw_geometry_stream_close(cw_geometry_stream *s) {
 t3_object *cw_geometry_stream_group(cw_geometry_stream *s) { return s ? s->group : NULL; }
 
 cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *material, size_t budget, int max_pending) {
-  if (!path || !*path || strlen(path) > 960 || !material || max_pending < 1 || max_pending > 256) return NULL;
+  if (!material) return NULL;
+  return cw_geometry_stream_open_scene(path,NULL,0,material,budget,max_pending);
+}
+
+/* Bound the largest singular value by the maximum absolute row sum of
+ * M^T M. Nested rotations under nonuniform scales can introduce shear. */
+static float stretch(const t3_mat4 *m) {
+  double largest=0;
+  for (int i=0;i<3;i++) {
+    double sum=0;
+    for (int j=0;j<3;j++) {
+      double dot=0;
+      for (int k=0;k<3;k++) dot+=(double)m->e[4*i+k]*m->e[4*j+k];
+      sum+=fabs(dot);
+    }
+    largest=fmax(largest,sum);
+  }
+  return (float)sqrt(largest);
+}
+
+cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material *const *materials, int material_count,
+                                                 t3_material *fallback, size_t budget, int max_pending) {
+  if (!path || !*path || strlen(path)>960 || material_count<0 || (material_count && !materials) ||
+      max_pending<1 || max_pending>256) return NULL;
   cw_res asset = cw_res_load(path, CW_RES_BINARY);
   const cw_blob *blob = cw_res_blob(asset);
   cw_geometry_stream *s = NULL;
-  if (!blob || blob->len < 12 || memcmp(blob->data, "CWG1", 4)) goto fail;
+  if (!blob || blob->len<12) goto fail;
+  bool scene=!memcmp(blob->data,"CWG2",4);
+  if (scene ? blob->len<16 : memcmp(blob->data,"CWG1",4)!=0) goto fail;
   uint32_t n = u32(blob->data+4), levels = u32(blob->data+8);
   if (!n || n > 1048576 || !levels || levels > 8) goto fail;
-  size_t stride = 20 + levels*12, offset = 12 + n*stride;
+  uint32_t transforms=scene ? u32(blob->data+12) : 0;
+  if (scene && (!transforms || transforms>1048576)) goto fail;
+  size_t header=scene?16:12, stride=(scene?32:20)+levels*12;
+  size_t offset=header+n*stride+64*transforms;
   if (offset > blob->len || n > (blob->len-offset)/34) goto fail;
+  const uint8_t *matrices=blob->data+header+n*stride;
+  uint32_t draws=scene ? 0 : n;
+  if (scene) for (uint32_t i=0;i<n;i++) {
+    const uint8_t *q=blob->data+header+(i+1)*stride-12;
+    uint32_t first=u32(q), copies=u32(q+4);
+    if (!copies || first>=transforms || copies>transforms-first || copies>1048576-draws) goto fail;
+    draws+=copies;
+  }
   s = cw_calloc(1,sizeof *s,CW_MEM_RENDER);
   s->path = cw_strdup(path,CW_MEM_RENDER);
   s->group = t3_group_new();
   s->budget = budget;
   s->max_pending = max_pending;
   s->stats.root_bytes = blob->len;
+  s->draws = cw_calloc(draws,sizeof(placement),CW_MEM_RENDER);
   s->regions = cw_calloc(n,sizeof(region),CW_MEM_RENDER);
   s->order = cw_alloc(n*sizeof(region *),CW_MEM_RENDER);
   for (uint32_t i = 0; i < n; i++) {
     region *r = &s->regions[i];
-    const uint8_t *p = blob->data + 12 + i*stride;
+    const uint8_t *p = blob->data + header + i*stride;
     uint32_t count = u32(p+16);
     if (!count || count > levels) goto fail;
     r->id = (int)i;
     r->current = r->coarse = (int)count-1;
-    r->bounds = (t3_sphere){ {f32(p),f32(p+4),f32(p+8)}, f32(p+12) };
-    if (!isfinite(r->bounds.center.x) || !isfinite(r->bounds.center.y) || !isfinite(r->bounds.center.z) ||
-        !isfinite(r->bounds.radius) || r->bounds.radius < 0) goto fail;
+    t3_sphere bounds = { {f32(p),f32(p+4),f32(p+8)}, f32(p+12) };
+    if (!isfinite(bounds.center.x) || !isfinite(bounds.center.y) || !isfinite(bounds.center.z) ||
+        !isfinite(bounds.radius) || bounds.radius < 0) goto fail;
     for (uint32_t l = 0; l < count; l++) {
       const uint8_t *q = p + 20 + l*12;
       page *e = &r->levels[l];
@@ -100,10 +144,40 @@ cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *mater
     r->root = decode(e, blob->data+offset, e->bytes);
     if (!r->root) goto fail;
     offset += e->bytes;
-    r->mesh = t3_mesh_new(r->root, material);
-    t3_object_add(s->group, r->mesh);
-    t3_release(r->mesh);
     s->stats.regions++;
+    uint32_t first=scene ? u32(p+stride-12) : 0;
+    uint32_t slot=scene ? u32(p+stride-4) : UINT32_MAX;
+    t3_material *material=slot<(uint32_t)material_count ? materials[slot] : NULL;
+    if (!material) material=fallback;
+    if (!material) goto fail;
+    r->copies=scene ? (int)u32(p+stride-8) : 1;
+    r->draws=s->draws+s->stats.placements;
+    for (int j=0;j<r->copies;j++) {
+      placement *a=r->draws+j;
+      a->mesh=t3_mesh_new(r->root,material);
+      t3_object_add(s->group,a->mesh);
+      t3_release(a->mesh);
+      a->bounds=bounds;
+      a->scale=1;
+      if (scene) {
+        const uint8_t *data=matrices+64*(first+j);
+        t3_object *o=&a->mesh->base;
+        float *e=o->matrix.e;
+        for (int k=0;k<16;k++) {
+          e[k]=f32(data+4*k);
+          if (!isfinite(e[k])) goto fail;
+        }
+        if (e[3] || e[7] || e[11] || e[15]!=1) goto fail;
+        o->matrix_auto_update=false;
+        o->matrix_world_needs_update=true;
+        a->scale=stretch(&o->matrix);
+        a->bounds.center=t3_vec3_apply_mat4(bounds.center,&o->matrix);
+        a->bounds.radius*=a->scale;
+        t3_vec3 c=a->bounds.center;
+        if (!isfinite(c.x) || !isfinite(c.y) || !isfinite(c.z) || !isfinite(a->bounds.radius)) goto fail;
+      }
+      s->stats.placements++;
+    }
   }
   if (offset != blob->len) goto fail;
   cw_res_release(asset);
@@ -128,9 +202,12 @@ static int priority_order(const void *lhs, const void *rhs) {
 }
 
 static void use_page(region *r, t3_geometry *g, int l) {
-  t3_retain(g);
-  t3_release(r->mesh->geometry);
-  r->mesh->geometry = g;
+  for (int i=0;i<r->copies;i++) {
+    t3_mesh *mesh=r->draws[i].mesh;
+    t3_retain(g);
+    t3_release(mesh->geometry);
+    mesh->geometry=g;
+  }
   r->current = l;
 }
 
@@ -181,11 +258,19 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
         r->pixels = -1;
         r->ahead = r->transition = false;
       }
-      t3_vec3 c = t3_vec3_apply_mat4(r->bounds.center,world);
-      float radius = scale*r->bounds.radius;
-      if (!t3_frustum_intersects_sphere(&f,(t3_sphere){c,radius})) continue;
-      t3_vec3 d = t3_vec3_sub(c,eye);
-      float pixels = scale*t3_lod_pixels(&lens,d,radius,t3_vec3_length(d));
+      /* All placements share one page. The most demanding visible copy
+       * determines its level, even if the first copy is offscreen. */
+      float pixels=-1;
+      for (int j=0;j<r->copies;j++) {
+        const placement *a=r->draws+j;
+        t3_vec3 c=t3_vec3_apply_mat4(a->bounds.center,world);
+        float radius=scale*a->bounds.radius;
+        if (!t3_frustum_intersects_sphere(&f,(t3_sphere){c,radius})) continue;
+        t3_vec3 d=t3_vec3_sub(c,eye);
+        float size=scale*a->scale*t3_lod_pixels(&lens,d,radius,t3_vec3_length(d));
+        pixels=isfinite(size) ? fmaxf(pixels,size) : INFINITY;
+      }
+      if (pixels<0) continue;
       if (r->pixels < 0) {
         s->order[candidates++] = r;
         r->ahead = views[k].prefetch;
