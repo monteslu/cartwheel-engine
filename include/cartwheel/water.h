@@ -359,8 +359,9 @@ void cw_water_rebake_floor(cw_node water);
  * deep enough one (splash_fx_min) also restarts the next particle emitter of
  * the splash_fx pool at the surface. No-op without a ripple grid. */
 void cw_water_splash(cw_node water, float x, float z, float radius, float depth, float foam);
-/* A body moving through the water at (vx, vz): call once per fixed tick; it
- * leaves a trough and foam along its path. */
+/* Pass world velocity (vx, vz) once per fixed tick to place the trough
+ * and foam along the body path. The caller sets depth and foam directly.
+ * Buoyancy3D scales its automatic wake by speed relative to the river. */
 void cw_water_wake(cw_node water, float x, float z, float vx, float vz, float radius, float depth, float foam);
 /* Horizontal sheet leaving a lip above a flat pool. Positions are world
  * metres, horizontal speed 0.01..200 m/s, drop 0..1000 m (positive),

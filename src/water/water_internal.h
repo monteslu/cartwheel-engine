@@ -219,6 +219,8 @@ void cw__river_step(water3d *d, double dt);
 void cw__river_waves(const water3d *d, cw_waves *w);
 void cw__river_filter_surface(water3d *d);
 float cw__river_aperture(const water3d *d, float x, float z);
+void cw__hull_ripples(cw_node water, t3_vec3 c, t3_vec3 v, float volume, float was,
+                      float submerged, float splash, float wake);
 void cw__river_velocity(const water3d *d, float x, float z, float *v);
 void cw__river_mask(water3d *d, const float *mask, int nx, int nz);
 void cw__water_upload_mask(water3d *d, const float *mask, int nx, int nz);

@@ -473,8 +473,13 @@ depth, signed deposition, suspended thickness and world current. Keep
 the surface centred on the world origin and aligned to the axes for the
 Water2 flow texture, which uses world XZ.
 
-Buoyancy3D already uses the combined orbital and current velocity from
-`cw_water_sample_at`. For a kinematic hull add only the current times
+Buoyancy3D uses the combined orbital and current velocity from
+`cw_water_sample_at` for drag. For automatic wakes and horizontal entry
+splashes it subtracts the river current at the body origin. A boat
+drifting with the stream leaves no running wake. A moored hull in a
+fast current does. The ripple stamps follow the actual path over the bed.
+
+For a kinematic hull add only the current times
 the fixed timestep before collision resolution. For a swimmer use
 `cw_water_swim_velocity` with the desired horizontal stroke relative to
 the water. A zero stroke lets the current carry the swimmer. The game

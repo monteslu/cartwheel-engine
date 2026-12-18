@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [River wakes](docs/guides/water.md) now use hull speed relative to the
+  current. A drifting boat no longer stamps a false wake, and fast water
+  passing a stationary hull can trigger ripples and entry splashes.
+
 ## v0.222.0 (2026-12-18)
 
 - [Investigate failures in one test command](docs/guides/playtesting.md#diagnose-and-reduce-a-test-failure).

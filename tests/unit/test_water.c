@@ -263,6 +263,42 @@ static void test_propeller(void) {
   cw_tree_free(t);
 }
 
+static void test_hull(void) {
+  cw_scene_register_builtin_types();
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Stream");
+  cw_node ref = cw_node_new("Water3D", "Reference");
+  cw_node_add_child(cw_tree_root(t), ref);
+  cw_node_set(ref, "size", cw_val_vec2(12, 32));
+  cw_node_set(ref, "ripple_cells", cw_val_int(96));
+  cw_node_add_child(cw_tree_root(t), n);
+  cw_node_set(n, "size", cw_val_vec2(12, 32));
+  cw_node_set(n, "ripple_cells", cw_val_int(96));
+  cw_tree_fixed_update(t, 1.0/60);
+  float depth[32*12];
+  for (int i = 0; i < 32*12; i++) depth[i] = 2;
+  cw_river_desc desc = { .nx=12, .nz=32, .depth=depth, .discharge=96 };
+  CHECK(cw_water_set_river(n, &desc));
+  cw_river_sample flow;
+  CHECK(cw_water_river_at(n, 0, 0, &flow) && flow.current.z > 3);
+  t3_vec3 zero = {0};
+  uint32_t start = cw_water_ripple_hash(n);
+  cw__hull_ripples(n, zero, flow.current, 1, 0, 1, 1, 1);
+  CHECK(cw_water_ripple_hash(n) == start);
+  cw__hull_ripples(n, zero, zero, 1, 1, 1, 0, 1);
+  uint32_t moored = cw_water_ripple_hash(n);
+  CHECK(moored != start);
+  /* A moored hull stamps twice in place. The current changes only its strength. */
+  float radius = 0.8f * 0.9f + 0.2f;
+  cw_water_wake(ref, 0, 0, 0, 0, radius, 0.012f * flow.current.z, 0.8f);
+  CHECK(moored == cw_water_ripple_hash(ref));
+  cw__hull_ripples(ref, zero, zero, 1, 0, 1, 1, 1);
+  CHECK(moored == cw_water_ripple_hash(ref));
+  cw__hull_ripples(n, zero, zero, 1, 0, 1, 1, 0);
+  CHECK(cw_water_ripple_hash(n) != moored);
+  cw_tree_free(t);
+}
+
 static void test_obstacles(void) {
   cw_scene_register_builtin_types();
   cw_tree *t = cw_tree_new();
@@ -477,4 +513,4 @@ static void test_ocean(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("water", { "waterfall", test_waterfall }, { "shallows", test_shallows }, { "propeller", test_propeller }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
+CW_TEST_SUITE("water", { "waterfall", test_waterfall }, { "shallows", test_shallows }, { "propeller", test_propeller }, { "hull", test_hull }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })

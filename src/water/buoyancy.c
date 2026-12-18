@@ -151,23 +151,33 @@ static void buoy_fixed(cw_node n, void *data, double dt) {
     float k = b->angular_drag * b->submerged;
     cw_body3d_apply_torque(body, (t3_vec3){ -w.x * k, -w.y * k, -w.z * k });
   }
-  /* the ripple layer: a splash where the body enters, a wake while it moves through */
-  if (b->splash > 0 || b->wake > 0) {
-    t3_vec3 c = { x.p.x, x.p.y, x.p.z };
-    float hs = sqrtf(v.x * v.x + v.z * v.z), vs = -v.y;
-    float extent = sqrtf(b->vol) * 0.8f;
-    if (extent < 0.2f) extent = 0.2f;
-    if (b->splash > 0 && was < 0.02f && b->submerged >= 0.02f && (vs > 1.0f || hs > 3.0f)) {
-      float sp = vs > hs ? vs : hs;
-      float depth = b->splash * 0.05f * sp * (extent > 1.5f ? 1.5f : extent);
-      if (depth > 0.9f) depth = 0.9f;
-      cw_water_splash(water, c.x, c.z, extent * 1.2f + 0.3f, depth, 1.0f);
-    }
-    if (b->wake > 0 && b->submerged > 0.05f && hs > 0.4f) {
-      float depth = b->wake * 0.012f * hs * b->submerged;
-      if (depth > 0.25f) depth = 0.25f;
-      cw_water_wake(water, c.x, c.z, v.x, v.z, extent * 0.9f + 0.2f, depth, hs > 1.5f ? 0.8f : 0.4f);
-    }
+  if ((b->splash > 0 || b->wake > 0) && b->submerged >= 0.02f)
+    cw__hull_ripples(water, x.p, v, b->vol, was, b->submerged, b->splash, b->wake);
+}
+
+/* Use speed through the river for pressure, but sweep the actual world path.
+ * Orbital wave motion still drives drag without triggering a running wake. */
+void cw__hull_ripples(cw_node water, t3_vec3 c, t3_vec3 v, float volume, float was,
+                      float submerged, float splash, float wake) {
+  cw_river_sample flow;
+  float dx = v.x, dz = v.z;
+  if (cw_water_river_at(water, c.x, c.z, &flow)) {
+    dx -= flow.current.x;
+    dz -= flow.current.z;
+  }
+  float hs = sqrtf(dx * dx + dz * dz), vs = -v.y;
+  float extent = sqrtf(volume) * 0.8f;
+  if (extent < 0.2f) extent = 0.2f;
+  if (splash > 0 && was < 0.02f && submerged >= 0.02f && (vs > 1.0f || hs > 3.0f)) {
+    float sp = vs > hs ? vs : hs;
+    float depth = splash * 0.05f * sp * (extent > 1.5f ? 1.5f : extent);
+    if (depth > 0.9f) depth = 0.9f;
+    cw_water_splash(water, c.x, c.z, extent * 1.2f + 0.3f, depth, 1.0f);
+  }
+  if (wake > 0 && submerged > 0.05f && hs > 0.4f) {
+    float depth = wake * 0.012f * hs * submerged;
+    if (depth > 0.25f) depth = 0.25f;
+    cw_water_wake(water, c.x, c.z, v.x, v.z, extent * 0.9f + 0.2f, depth, hs > 1.5f ? 0.8f : 0.4f);
   }
 }
 
