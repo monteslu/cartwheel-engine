@@ -139,15 +139,16 @@ try {
         mkdirSync(target);
         write(join(target,'report.json'),controlFixture(target,expected.task,expected.engine));
       }
-      write(join(path,'usage.json'),{expected,session:expected.id,inputTokens:50,outputTokens:side===6?150:50,
-        elapsedMs:side===6?100:100*trial,tools:1,interventions:0});
+      const excess=expected.task==='swim' && side===2 && trial===1;
+      write(join(path,'usage.json'),{expected,session:expected.id,inputTokens:50,outputTokens:excess?451:side===6?150:50,
+        elapsedMs:excess?1001:side===6?100:100*trial,tools:excess?6:1,interventions:0});
       if(i===7 && expected.id===group[0].expected.id) {
         const partial=progress();
         assert.equal(partial.audited,7);
         assert.equal(partial.next.id,expected.id);
         assert.equal(partial.next.usageRecorded,true);
       }
-      const grade={checks:checks.map(()=>accepted)};
+      const grade={checks:checks.map(()=>accepted||excess)};
       if(accepted) {
         Object.assign(grade,{visual:[true,true,true],verification:[true,true],deployed:false});
         for(const f of ['build','review.log','verification.log']) writeFileSync(join(path,f),'example');
@@ -172,6 +173,16 @@ try {
   assert.deepEqual(report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),{
     left:'fixture0',right:'fixture6',both:2,leftOnly:1,rightOnly:0,neither:33,
     medianLeftOverRight:{elapsedMs:2.5,tokens:.5,p95Ms:.5}});
+  assert.equal(report.byTask.length,12);
+  const swim=report.byTask.find(t=>t.task==='swim');
+  assert.equal(swim.comparisons.length,21);
+  assert.deepEqual(swim.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),
+    {...report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),neither:0});
+  assert.ok(Math.abs(swim.sides[6].score-report.sides[6].score*12)<1e-10);
+  assert.deepEqual(swim.sides[2].overBudget,{time:1,tokens:1,tools:1});
+  assert.deepEqual(swim.sides[2].failedChecks.map(c=>c.count),[2,2,2,2]);
+  assert.deepEqual(swim.sides[2].failures,report.attempts.filter(a=>a.task==='swim'&&a.engine==='fixture2').map(a=>a.id));
+  assert.equal(report.byTask.find(t=>t.task==='jump').comparisons[0].medianLeftOverRight.tokens,null);
   const disjoint=report.comparisons.find(p=>p.left==='fixture5'&&p.right==='fixture6');
   assert.equal(disjoint.rightOnly,2);
   assert.equal(disjoint.medianLeftOverRight.elapsedMs,null);

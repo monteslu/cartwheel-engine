@@ -56,9 +56,7 @@ function schedule(config) {
 async function score(root,plan,progress) {
   const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
   const sessions=new Set(),attempts=[],pending=[];
-  const sides=engines.map(({name,revision})=>({name,revision,accepted:0,elapsedMs:0,tokens:0,interventions:0,
-    points:Object.fromEntries(Object.keys(weights).map(k=>[k,0]))}));
-  for(const {expected,side,checks} of plan.attempts) {
+  for(const {expected,checks} of plan.attempts) {
     const dir=inside(root,expected.id);
     const hashes={};
     async function load(name) {
@@ -201,20 +199,30 @@ async function score(root,plan,progress) {
       check(label(grade.reason),'Document the failure in '+dir);
       await load('failure.log');
     }
-    const s=sides[side];
-    s.accepted+=Number(accepted);
-    s.elapsedMs+=elapsedMs; s.tokens+=tokens; s.interventions+=interventions;
-    for(const key of Object.keys(weights)) s.points[key]+=points[key];
     attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,points,hashes});
   }
   if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
     audited:attempts.length,remaining:pending.length,next:pending[0]??null,pending};
-  for(const s of sides) {
-    s.attempts=attempts.length/engines.length;
-    for(const k of Object.keys(s.points)) s.points[k]/=s.attempts;
-    s.score=Object.values(s.points).reduce((sum,n)=>sum+n,0);
+  function summarize(rows,checks) {
+    const sides=engines.map(({name,revision})=>{
+      const runs=rows.filter(a=>a.engine===name);
+      const sum=metric=>runs.reduce((total,a)=>total+Number(metric(a)),0);
+      const points=Object.fromEntries(Object.keys(weights).map(k=>[k,sum(a=>a.points[k])/runs.length]));
+      const result={name,revision,accepted:sum(a=>a.accepted),elapsedMs:sum(a=>a.elapsedMs),
+        tokens:sum(a=>a.inputTokens+a.outputTokens),interventions:sum(a=>a.interventions),
+        points,attempts:runs.length,score:Object.values(points).reduce((total,n)=>total+n,0)};
+      if(checks) {
+        result.failedChecks=checks.map((check,i)=>({check,count:sum(a=>!a.grade.checks[i])}));
+        result.overBudget={time:sum(a=>a.elapsedMs>limitMs),tokens:sum(a=>a.inputTokens+a.outputTokens>tokenLimit),
+          tools:sum(a=>a.tools>toolLimit)};
+        result.failures=runs.filter(a=>!a.accepted).map(a=>a.id);
+      }
+      return result;
+    });
+    return {sides,comparisons:compareEngines(engines,rows)};
   }
-  return {version,protocol:plan.protocol,config:plan.config,weights,sides,comparisons:compareEngines(engines,attempts),attempts};
+  const byTask=tasks.map(({task,checks})=>({task,...summarize(attempts.filter(a=>a.task===task),checks)}));
+  return {version,protocol:plan.protocol,config:plan.config,weights,...summarize(attempts),byTask,attempts};
 }
 
 async function main() {

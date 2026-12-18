@@ -609,6 +609,18 @@ duration. A ratio of 0.75 means the left side used 25 percent less on
 the median matched trial. No shared successes yields `null`. Always
 publish the counts with the ratios so failed tasks remain visible.
 
+Use `byTask` to see which tasks account for differences in the overall
+score. Each task includes the same pairwise comparisons and per-engine
+scores over its three trials. `failedChecks` counts misses for each
+rubric item. `overBudget` counts trials exceeding each limit. A trial may
+exceed several limits or pass every check and still exceed a limit.
+Use `failures` to look up the distinct attempt IDs and open their logs.
+
+```bash
+jq '.byTask[] | select(.task=="swim") | .sides[] |
+    {name,accepted,score,failedChecks,overBudget,failures}' report.json
+```
+
 The report includes
 individual decisions, raw usage, failed attempts and file hashes.
 Keep it with the original evidence. Recompute and compare the report
