@@ -41,8 +41,12 @@ export function scenarios(source,cases,jobs=1) {
   const plans=cases.map((patch,index)=>{
     check(patch && typeof patch==='object' && !Array.isArray(patch) &&
       Object.keys(patch).every(k=>['frames','seed','input','fields','assertions','progress','rewardLoops','placements','limits','commands','env'].includes(k)),
-      'Invalid replay overrides at case '+index,'INVALID_PLAN');
-    return parsePlan({...base,...patch},dirname(resolve(source)));
+      'Invalid replay overrides at case '+index,'INVALID_PLAN',{caseIndex:index});
+    try { return parsePlan({...base,...patch},dirname(resolve(source))); }
+    catch (error) {
+      error.details={...error.details,caseIndex:index};
+      throw error;
+    }
   });
   return {plans,jobs:Math.min(jobs,plans.length)};
 }

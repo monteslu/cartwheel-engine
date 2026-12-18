@@ -1,0 +1,62 @@
+// Run the real CLI with no project, compiler, assets or graphics host.
+import assert from 'node:assert/strict';
+import {mkdtempSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {nativeInput} from '../tools/lib/input-script.mjs';
+
+const cwd=mkdtempSync(join(tmpdir(),'cw-review-')),cli=resolve('tools/cw.mjs');
+function run(ok,...args) {
+  const r=spawnSync(process.execPath,[cli,...args],{cwd,encoding:'utf8'});
+  assert.equal(r.status,ok?0:1,r.stderr+r.stdout);
+  const result=JSON.parse(r.stdout);
+  assert.equal(result.ok,ok);
+  assert.equal(result.dir,undefined);
+  return result;
+}
+function save(name,value) {writeFileSync(join(cwd,name),JSON.stringify(value));}
+try {
+  const caps=run(true,'capabilities');
+  assert.equal(caps.commands.validate,'PLAN');
+  assert.equal(caps.validate.version,1);
+  assert(caps.validate.schema.required.includes('cases'));
+  const input=[{frame:1,axes:{rt:1},pad3:{axes:{ly:-1,rx:1}}},{frame:10},{frame:11,axes:{'x/y~':1}}];
+  assert.equal(nativeInput(input.slice(0,1)),'0 0 0 0 0 0 0 1 p2=0,0,-1\n');
+  save('route.json',input);
+  const plan={version:1,app:'not_built',frames:10,commands:'@10 go;@11 stop',input:'route.json',
+    env:{PASSWORD:'never emitted'},assertions:[{frame:3,field:'score',equals:2}]};
+  save('cw.json',plan);
+  const summary=run(true,'validate');
+  assert(!JSON.stringify(summary).includes('never emitted'));
+  assert.deepEqual(summary.cases,[{index:0,frames:10,seed:1,fields:['score'],assertions:1,inputs:3,activeInputs:2}]);
+  assert.deepEqual(summary.warnings,[
+    {code:'UNUSED_AXIS',index:0,frame:1,path:'/input/0/pad3/axes/rx'},
+    {code:'INPUT_AFTER_END',index:0,frame:11,path:'/input/2/frame'},
+    {code:'UNUSED_AXIS',index:0,frame:11,path:'/input/2/axes/x~1y~0'},
+    {code:'COMMAND_AFTER_END',index:0,frame:11,path:'/commands/1'}
+  ]);
+  const strict=run(false,'validate','--strict','--plan','cw.json');
+  assert.equal(strict.code,'PLAN_WARNINGS');
+  assert.equal(strict.category,'invalid');
+  assert.deepEqual(strict.next,{action:'inspect',field:'warnings'});
+  save('cases.json',[{input:[],frames:12},{seed:0}]);
+  const batch=run(true,'validate','cw.json','--cases','cases.json','--jobs','32');
+  assert.equal(batch.jobs,2);
+  assert.equal(batch.totalFrames,22);
+  assert.equal(batch.cases[1].seed,0);
+  assert.equal(batch.warningCount,4);
+  assert(batch.warnings.every(w=>w.index===1));
+  save('cases.json',[{}, {frames:1}]);
+  assert.equal(run(false,'validate','--cases','cases.json').caseIndex,1);
+  save('cases.json',[{input:[],frames:12}]);
+  assert.equal(run(true,'validate','--cases','cases.json','--strict').warningCount,0);
+  save('cases.json',Array(100).fill({}));
+  const large=run(true,'validate','--cases','cases.json');
+  assert.equal(large.warningCount,400);
+  assert.equal(large.warnings.length,caps.validate.maxWarnings);
+  for (const args of [['--jobs','2'],['--out','run'],['--cases','cases.json','--jobs','33']])
+    assert.equal(run(false,'validate',...args).code,'USAGE');
+  assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json']);
+  console.log('ok   offline replay validation, cases, ignored controls and strict warnings');
+} finally {rmSync(cwd,{recursive:true,force:true});}

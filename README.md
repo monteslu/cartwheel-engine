@@ -44,6 +44,10 @@ the replay so a concurrent build cannot replace the game mid-test.
 
 ## Inspect a replay
 
+[Check a replay plan](docs/guides/playtesting.md#validate-a-replay-plan) with
+`./cw validate tests/playtests/jump.json`. See which inputs fit the frame
+window and which axes the native player ignores before spending time on a build.
+
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.

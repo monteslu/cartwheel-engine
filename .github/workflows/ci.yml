@@ -73,6 +73,7 @@ jobs:
           node tests/scan.mjs
           node tests/balance.mjs
           node tests/cw-cli.mjs
+          node tests/plan-review.mjs
           node tests/stance.mjs
           node tests/visual-windows.mjs
           node tests/visual-seams.mjs

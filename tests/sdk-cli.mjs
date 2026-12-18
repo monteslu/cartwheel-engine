@@ -24,6 +24,7 @@ function invoke(ok,...args) {
   return result;
 }
 const caps = call('capabilities');
+assert.equal(caps.validate.version,1);
 assert.equal(caps.sdk.target, target);
 assert.equal(caps.timing.offline,true);
 writeFileSync(join(cwd,'sdk-trace.json'),JSON.stringify({
@@ -60,6 +61,7 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   const plan = { version: 1, app: 'hostcheck', frames: 30, input: [{ frame: 2, keys: ['f8'] }],
     assertions: [{ frame: 30, field: 'cw.tick', equals: 30 }] };
   writeFileSync(join(cwd, 'sdk-check.json'), JSON.stringify(plan));
+  assert.equal(call('validate','sdk-check.json','--strict').totalFrames,plan.frames);
   const run = call('test', 'sdk-check.json');
   assert.equal(run.last.tick, 30);
   call('replay', run.dir, '--build-dir', 'build/native');

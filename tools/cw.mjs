@@ -9,7 +9,7 @@ import { validateInput } from './lib/input-script.mjs';
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
-  capabilities: '', dev:'PLAN', timing:'TRACE FRAME|worst', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -60,7 +60,7 @@ async function main() {
   check(!values.offline || (command==='diagnose' && values.out===undefined),
     '--offline requires diagnose without --out','USAGE');
   check(!values.traces || command==='balance','--traces requires balance','USAGE');
-  check(!values.strict || (command==='balance' && values.against),'--strict requires balance --against','USAGE');
+  check(!values.strict || command==='validate' || (command==='balance' && values.against),'--strict requires validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
     '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
@@ -68,7 +68,7 @@ async function main() {
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
     '--tolerance requires drift and a nonnegative number','USAGE');
-  const needsPlan = ['dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
+  const needsPlan = ['validate','dev','actions','run','test','build','timeline','simulate','capture'].includes(command);
   if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
@@ -83,7 +83,7 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','check','inspect','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['validate','publish','new','capabilities','docs','check','inspect','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
@@ -102,7 +102,7 @@ async function main() {
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
-  check(command==='simulate' || (['dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or test/dev --cases FILE','USAGE');
+  check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
   check(command==='capture' || (values.at===undefined && (!values.gpu || values.turntable) && !values.post && values.light===undefined && values.caster===undefined && values.occluder===undefined && !values.views),'Graphics flags require capture','USAGE');
   if (command==='capabilities') {
     const {regionSize,views}=await import('./lib/capture.mjs');
@@ -111,6 +111,7 @@ async function main() {
     const {rewardStateLimit}=await import('./lib/progress.mjs');
     const capabilities={
       protocol,
+      validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,version:1,offline:true,scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
@@ -257,15 +258,17 @@ async function main() {
     await (await import('./lib/dev.mjs')).session(source,dir,values.tcc);
     return;
   }
-  if (['dev','test'].includes(command) && values.cases) {
+  if (['validate','dev','test'].includes(command) && values.cases) {
     const {scenarios,dev,testBatch}=await import('./lib/dev.mjs');
     const batch=scenarios(source,read(values.cases),Number(values.jobs??1));
+    if (command==='validate') return (await import('./lib/plan-review.mjs')).reviewPlans(batch,values.strict);
     dir=artifact(values.out);
     if (command==='test') return await testBatch(batch,dir);
     return await dev(batch.plans[0],dir,batch,values.tcc);
   }
   const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
   const p = original?.plan ?? loadPlan(source);
+  if (command==='validate') return (await import('./lib/plan-review.mjs')).reviewPlans({plans:[p],jobs:1},values.strict);
   if (values['build-dir']) {
     check(command!=='replay' || original.report.mode!=='module','Use verify or retest to move a module run to a native build','USAGE');
   }

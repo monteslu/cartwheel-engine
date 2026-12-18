@@ -23,6 +23,41 @@ ninja -C build/native platformer3d
 mkdir -p out/jump
 ```
 
+## Validate a replay plan
+
+Run `cw validate` before a build. It reads `cw.json` by default and uses
+the same parser as `cw test`. Referenced inputs resolve relative to the
+plan. Validation does not start a compiler or game, create an output
+directory, or check that the game actually exposes the requested fields.
+
+```sh
+./cw validate tests/playtests/jump.json
+printf '[{"frames":200},{"frames":300}]\n' > out/jump/windows.json
+./cw validate tests/playtests/jump.json --cases out/jump/windows.json --jobs 2
+```
+
+The first example uses five input events in the first 200 frames. Later
+events belong to a longer recording. The second checks two windows and
+reports a total of 500 frames. Read `cases` for each effective seed, field
+list, assertion count and number of active inputs. The `jobs` value is the
+worker count a batch would use. It is capped at the number of cases.
+
+Warnings identify the zero-based case index, frame and path in the
+expanded plan. Input paths refer to the loaded event array. Command
+indices count semicolon-separated slots from zero.
+
+| Code | What to check |
+| --- | --- |
+| `INPUT_AFTER_END` | The input occurs after the last simulated frame. |
+| `COMMAND_AFTER_END` | A timed command falls outside the simulation. |
+| `UNUSED_AXIS` | Native replay reads lx, ly, rx, ry, lt and rt on pad one and only lx and ly on pads two through four. |
+
+The CLI returns the first 64 warnings and counts all of them in
+`warningCount`. Use `--strict` to fail on any warning with code
+`PLAN_WARNINGS`. Invalid plans always fail. On an invalid case, inspect
+`caseIndex`. Read `validate.schema` from `cw capabilities` for the
+version 1 summary format.
+
 ## Create and verify a project
 
 After fetching the engine dependencies, choose a new directory. The four

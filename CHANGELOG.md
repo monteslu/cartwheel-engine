@@ -4,9 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.220.0 (2026-12-18)
 
-- Added direct Three.js r187 replay to the double jump, race, swimming, tabletop and dungeon graders. The optional three-engine tests compare tick traces and inject jump, driver and rendering faults.
+- [Validate replay plans](docs/guides/playtesting.md#validate-a-replay-plan)
+  with `cw validate`. Check individual plans or batches before building.
+  Report unreachable inputs, late commands and unused axes. Use `--strict`
+  to fail on warnings.
+- [Compare direct Three.js](docs/guides/testing.md#compare-direct-threejs)
+  with Cartwheel Engine and Godot in five source checkout graders. Compare
+  tick traces for double jumps, racing, swimming, tabletop and dungeons.
 
 ## v0.219.0 (2026-12-18)
 

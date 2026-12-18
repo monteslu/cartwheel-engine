@@ -30,7 +30,7 @@ export const protocol={
 function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
   if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
-  if (code==='TARGET_MISMATCH') return 'invalid';
+  if (code==='TARGET_MISMATCH' || code==='PLAN_WARNINGS') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
   if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
@@ -87,7 +87,7 @@ function suggestion(result,error) {
   if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])
     return {action:'run',argv:['diagnose',result.dir,'--offline']};
   if (result.category==='missing' && result.path) return {action:'inspect',field:'path'};
-  for (const field of ['first','repairs','diagnostics','violations','errors','failure','comparison','log']) {
+  for (const field of ['first','repairs','warnings','diagnostics','violations','errors','failure','comparison','log']) {
     const value=result[field];
     if (Array.isArray(value)?value.length:value) return {action:'inspect',field};
   }

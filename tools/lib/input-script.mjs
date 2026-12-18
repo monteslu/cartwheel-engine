@@ -6,6 +6,8 @@ const mask = (names, bits) => (names || []).reduce((m, n) => {
   return m | (1 << bits[n]);
 }, 0);
 const AX = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
+const secondaryAxes=AX.slice(0,2);
+export const nativeAxisNames=secondary=>secondary?secondaryAxes:AX;
 
 
 // SDL scancodes (USB HID usage ids), the codes wasmcart's keyboard ABI uses
@@ -50,7 +52,7 @@ export function nativeInput(script) {
     for (const t of s.touches || []) parts.push(`t${t.id}=${t.x},${t.y}`);
     if (s.text) parts.push('x=' + Buffer.from(s.text, 'utf8').toString('hex'));
     for (const [k, f] of [['pad2', 'p'], ['pad3', 'p2'], ['pad4', 'p3']])
-      if (s[k]) parts.push(`${f}=${mask(s[k].buttons, CW_BITS)},${(s[k].axes || {}).lx || 0},${(s[k].axes || {}).ly || 0}`);
+      if (s[k]) parts.push(`${f}=${mask(s[k].buttons, CW_BITS)},${secondaryAxes.map(a=>s[k].axes?.[a]||0).join(',')}`);
     return parts.join(' ');
   };
   return script.map(line).join('\n') + '\n';
