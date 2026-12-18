@@ -3033,11 +3033,18 @@ distinctive tufts. Leave room around the details in your selection.
 The first match reports `possible repeated motif`. Check `boxes` for
 the three patch bounds and `evidence` for their center pixels. A capture
 with ID maps can identify the objects and material slots at those pixels.
+The check handles quarter turns and reflections. Each entry in
+`transforms` maps pixel offsets from the first center to offsets from
+the corresponding center. With `[a,b,c,d]`, sample the other patch at
+`(centerX + a*dx + b*dy, centerY + c*dx + d*dy)`. For example,
+`[0,-1,1,0]` indicates a clockwise quarter turn in screen coordinates.
+The first entry is always the identity `[1,0,0,1]`.
+
 The score is the lowest RGB gradient correlation among the three pairs,
 measured at both one and two pixels. Each must reach 0.94. The check
 allows brightness shifts and discounts isolated straight edges.
 Repeated icons and deliberate architectural features can also match.
-Weak texture, rotation, scale changes, partial occlusion and differences
+Weak texture, other angles, scale changes, partial occlusion and differences
 in perspective can hide copies. Inspect the scene in motion and at
 multiple zoom levels even when the scan passes.
 
@@ -3079,7 +3086,8 @@ use smaller boxes around suspect areas.
 To repeat the ocean check on a graphics host, build the native
 `water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
 ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
-checks for frozen frames and runs both scans at 1920 × 1080. Review the
+checks for frozen frames, tiling, repeated motifs, moving patterns and
+seams at 1920 × 1080. Review the
 six sequences with their plans and reports under `out/gate/water-motion/`.
 
 ## Compare build performance

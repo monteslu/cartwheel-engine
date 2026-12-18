@@ -670,7 +670,7 @@ export function auditPlan(plan,base,load=readImage) {
       if(motifs) {
         const motif=result.motif=repeatedMotif(a,box);
         if(motif) issues.push({frame,name,issue:'possible repeated motif',observed:motif.score,
-          limit:motifLimit,points:motif.points,boxes:motif.boxes});
+          limit:motifLimit,points:motif.points,boxes:motif.boxes,transforms:motif.transforms});
       }
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);

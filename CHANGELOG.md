@@ -8,7 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - [Find repeated scenery](docs/guides/playtesting.md#find-repeating-scenery)
   with `cw visual` and `motifs`. Locate three matching patches at irregular
-  intervals and inspect their scene and material evidence.
+  intervals, even after quarter turns or reflections. Inspect their
+  relative orientations, scene objects and material slots.
 
 ## v0.217.0 (2026-12-18)
 

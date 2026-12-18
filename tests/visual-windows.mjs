@@ -109,7 +109,49 @@ try {
   }
   assert.equal(repeatedMotif(faint,[0,0,256,128]).score,1);
   assert.equal(repeatedMotif(faint,[0,0,180,128]),null);
+  // Identical bright outlines with unrelated interior textures should pass.
+  let grainSeed=22683;
+  for(const [n,[u,v]] of [[0,0],[101,60],[191,12]].entries()) {
+    for(let y=0;y<60;y++) for(let x=0;x<60;x++) for(let c=0;c<3;c++) {
+      grainSeed=(Math.imul(grainSeed,1664525)+1013904223)>>>0;
+      faint.rgba[4*((v+y)*256+u+x)+c]=80+12*n+(grainSeed>>>29);
+    }
+  }
+  assert.equal(repeatedMotif(faint,[0,0,256,128]),null);
   console.log('ok   irregular repeated scenery, exposure offsets, two-copy and single-edge controls');
+  // Check all eight orientations. The first hit may come from any copy.
+  // Applying its reported transforms must line up every pixel in the boxes.
+  const axes=[
+    [1,0,0,1],[0,-1,1,0],[-1,0,0,-1],[0,1,-1,0],
+    [-1,0,0,1],[0,-1,-1,0],[1,0,0,-1],[0,1,1,0]
+  ];
+  const patch=Buffer.alloc(257*114*4);
+  for(let turn=1;turn<8;turn++) {
+    patch.fill(0);
+    for(const [cx,cy,k] of [[32,32,0],[115,80,turn],[221,53,(turn+3)%8]]) {
+      const [a,b,c,d]=axes[k];
+      for(let y=-32;y<=32;y++) for(let x=-32;x<=32;x++) {
+        const dst=4*((cy+c*x+d*y)*257+cx+a*x+b*y);
+        patch.writeUInt32LE(rgba.readUInt32LE(((y+32)*w+x+32)*4),dst);
+      }
+    }
+    const name='turn-'+turn+'.png';
+    writePng(join(dir,name),257,114,patch);
+    const report=scan([{frame:turn,actual:name}],{motifs:true,motionTiling:false,regions:undefined});
+    assert.equal(report.code,'VISUAL_REGRESSION');
+    const {points,transforms,observed}=report.issues[0];
+    assert.equal(observed,1);
+    assert.deepEqual(transforms[0],axes[0]);
+    assert(transforms.some(m=>m.some((v,i)=>v!==axes[0][i])));
+    for(let y=-12;y<=12;y++) for(let x=-12;x<=12;x++) {
+      const values=points.map(([cx,cy],i)=>{
+        const [a,b,c,d]=transforms[i];
+        return patch.readUInt32LE(4*((cy+c*x+d*y)*257+cx+a*x+b*y));
+      });
+      assert.equal(new Set(values).size,1);
+    }
+  }
+  console.log('ok   quarter turns, mirrored scenery and pixel-accurate relative transforms');
   const frames=[];
   for(let frame=0;frame<2;frame++) {
     const left=1632,top=800;
