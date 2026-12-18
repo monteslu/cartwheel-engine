@@ -51,6 +51,17 @@ function compareMisses(before,after) {
   return {direction,previous:before?.detail??null,current:after?.detail??null};
 }
 
+// The finish frame alone hides a late intermediate stop followed by a
+// catch-up. Compare only stages witnessed in the two selected recordings.
+function stageChanges(previous=[],current=[]) {
+  const changes=[];
+  for(let i=0;i<Math.max(previous.length,current.length);i++) {
+    if(previous[i]!==current[i])
+      changes.push({stage:i+1,previousFrame:previous[i]??null,frame:current[i]??null});
+  }
+  return changes.length?changes:undefined;
+}
+
 // Take inputs and a time horizon from verified evidence. Executable,
 // commands, environment, tracked fields and guards come from today's plan.
 async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFrames}) {
@@ -64,9 +75,20 @@ async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFram
   mkdirSync(recording);
   const result=await record(plan,recording,{reference,allowChange:true,module,tcc});
   check(result.binary===binary,'Build changed during baseline replay','BINARY_CHANGED');
-  const replay={};
+  const replay={},deadlines=new Map();
+  let index=0;
   for await(const row of snapshots(resolve(recording,'trace.jsonl'))) {
-    if(!replay.hit) objective.observe(replay,row);
+    if(replay.hit) break;
+    objective.observe(replay,row);
+    if(prior.milestones?.[index]===row.frame) {
+      const milestones=replay.milestones??[];
+      if(milestones.length<=index) {
+        const streak=replay.streak??0;
+        deadlines.set(index,{stage:index+1,frame:row.frame,activeStage:milestones.length+1,
+          streak,...objective.describe({row,milestones,streak})});
+      }
+      index++;
+    }
   }
   const status=result.failure?'violation':replay.hit?'reached':'missed';
   const point=replay.partial??replay.nearest;
@@ -74,6 +96,8 @@ async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFram
     {milestones:point.milestones,streak:point.streak,progress:objective.describe(point)}:
     {value:point.value,target:point.target,distance:point.distance})}:undefined;
   return {seed:plan.seed,recording,frames,before:prior.status,status,hit:replay.hit?.frame,
+    stageChanges:stageChanges(prior.milestones,replay.milestones),
+    firstMissing:deadlines.get(replay.milestones?.length??0),
     milestones:replay.milestones,closest,failure:result.failure,comparison:result.comparison};
 }
 
@@ -104,13 +128,13 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
       run.plan.frames===row.frame && row.recording===name,
       'Selected route differs from its recording','ARTIFACT_CHANGED',{seed});
     const miss=status==='missed'?await missedPoint(run,objective,point,seed):undefined;
-    if(replayBaseline && status==='reached') {
+    if((replayBaseline || plan.goal.sequence) && status==='reached') {
       const proof={};
       for await(const sample of snapshots(run.trace)) if(!proof.hit) objective.observe(proof,sample);
       check(!run.report.failure && proof.hit?.frame===row.frame && equal(proof.hit.state,point.state) &&
         equal(proof.milestones,point.milestones),'Winning route does not reproduce its goal','ARTIFACT_CHANGED',{seed});
     }
-    return {input:run.plan.input,miss,dir:run.dir,hashes:run.report.hashes,binary:summary.binary,status};
+    return {input:run.plan.input,milestones:point.milestones,miss,dir:run.dir,hashes:run.report.hashes,binary:summary.binary,status};
   }
   // Stream one trace at a time regardless of the number of seeds.
   const previous=[];
@@ -122,7 +146,9 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
     const current=[];
     for(const i of plan.seeds.keys()) current.push(await evidence(out,{results,binary},i));
     const report=compareRoutes(baseline,results,i=>equal(previous[i].input,current[i].input),
-      i=>compareMisses(previous[i].miss,current[i].miss));
+      i=>compareMisses(previous[i].miss,current[i].miss),
+      i=>previous[i].status && current[i].status ?
+        stageChanges(previous[i].milestones,current[i].milestones) : undefined);
     for(const change of report.changes) {
       const dir=previous[plan.seeds.indexOf(change.seed)].dir;
       if(dir) change.verifyPrevious=['verify',dir];
@@ -138,7 +164,7 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
   return {compare,replay:replayBaseline?replay:undefined};
 }
 
-export function compareRoutes(baseline,results,sameInput,compareProgress) {
+export function compareRoutes(baseline,results,sameInput,compareProgress,compareStages) {
   const lost=[],gained=[],changes=[];
   for (const [i,current] of results.entries()) {
     const {seed,status,frame}=current, old=baseline.results[i];
@@ -149,8 +175,9 @@ export function compareRoutes(baseline,results,sameInput,compareProgress) {
     const progress=missed?compareProgress?.(i):undefined;
     const comparable=won && was || missed && old.recording && current.recording;
     const inputChanged=comparable ? !sameInput(i,seed) : undefined;
-    if (status!==old.status || frame!==old.frame || inputChanged || progress)
-      changes.push({seed,before:old.status,after:status,previousFrame:old.frame,frame,inputChanged,progress});
+    const stages=compareStages?.(i);
+    if (status!==old.status || frame!==old.frame || inputChanged || progress || stages)
+      changes.push({seed,before:old.status,after:status,previousFrame:old.frame,frame,inputChanged,progress,...(stages?{stageChanges:stages}:{})});
   }
   return {baseline:baseline.binary,lost,gained,changes};
 }

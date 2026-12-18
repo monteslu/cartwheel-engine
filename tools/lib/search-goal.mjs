@@ -144,6 +144,8 @@ export function searchGoal(goal,start,navigation) {
     },
     describe({row,milestones,streak,matched,distance}) {
       const stage=stages[milestones.length];
+      matched??=count(stage,row.state);
+      if(stage.distance!==undefined) distance=row.state[stage.distance];
       const unmet=goal.sequence[milestones.length].all.flatMap((c,i)=>{
         if (stage.tests[i](row.state)) return [];
         const op=predicates.find(k=>Object.hasOwn(c,k));

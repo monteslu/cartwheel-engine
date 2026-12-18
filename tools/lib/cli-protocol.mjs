@@ -76,7 +76,7 @@ function suggestion(result,error) {
     }
     if (result.code==='BASELINE_ROUTE_LOST') {
       const loss=result.comparison.replays.firstLoss;
-      const frame=loss.failure?.frame??loss.comparison.frame??loss.frames;
+      const frame=loss.failure?.frame??loss.firstMissing?.frame??loss.comparison.frame??loss.frames;
       return {action:'run',argv:['inspect',loss.recording,String(frame)]};
     }
     if (result.code==='SEED_SEARCH_FAILED') {

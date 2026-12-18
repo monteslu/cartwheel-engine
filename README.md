@@ -137,6 +137,8 @@ to see unmet conditions, remaining frames and the closest observed approach.
 [Compare search results](docs/guides/playtesting.md#compare-search-results-across-builds)
 with `./cw explore PLAN.json --against out/before/report.json`. Track lost
 and gained seeds, changed finish frames and different winning inputs.
+[Locate a delayed or missing stage](docs/guides/playtesting.md#find-a-delayed-or-missing-stage)
+even when the finish time stays the same.
 
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.

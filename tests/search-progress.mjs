@@ -35,8 +35,33 @@ try {
       ...(!against?[]:['--jobs','2','--against',against.report,'--replay-baseline']));
   }
   writeFileSync(main,source.replace('G.ticks++;','G.ticks += 2;'));
+  // The first stop moves from frame 2 to 4 but the second still finishes
+  // on frame 6. The winning input and the total time are identical.
+  const timed=join(project,'timed.json');
+  writeFileSync(timed,JSON.stringify({app,project:'.',seeds:[7,3],depth:1,budget:1,
+    actions:[{frames:8}],goal:{sequence:[
+      {all:[{field:'game.ticks',atLeast:4}]},
+      {all:[{field:'cw.tick',atLeast:6}]}
+    ]}}));
+  const early=run(undefined,'explore',timed);
   const fast=plans.map(name=>study(name,'fast'));
   writeFileSync(main,source);
+  const later=run(undefined,'explore',timed,'--against',early.report,'--replay-baseline');
+  assert.equal(later.comparison.changes.length,2);
+  for (const change of later.comparison.changes) {
+    assert.equal(change.inputChanged,false);
+    assert.equal(change.frame,change.previousFrame);
+    assert.deepEqual(change.stageChanges,[{stage:1,previousFrame:2,frame:4}]);
+  }
+  for(const item of JSON.parse(readFileSync(later.report)).results) {
+    assert.deepEqual(item.baselineReplay.stageChanges,later.comparison.changes[0].stageChanges);
+    assert(!item.baselineReplay.firstMissing);
+  }
+  const earlyFile=join(early.dir,'seed-7','report.json');
+  const altered=JSON.parse(readFileSync(earlyFile));
+  altered.success.milestones[0]++;
+  writeFileSync(earlyFile,JSON.stringify(altered));
+  run('ARTIFACT_CHANGED','explore',timed,'--against',early.report);
   const runs=[];
   for(const [i,name] of plans.entries()) {
     const slow=study(name,'slow',fast[i]);
@@ -105,25 +130,33 @@ try {
   const inputPlan=join(project,'bindings.json');
   writeFileSync(inputPlan,JSON.stringify({app,project:'.',seeds:[3,7],budget:8,depth:1,
     actions:[{frames:4,buttons:['south']},{frames:4,keys:['space']}],
-    goal:{sequence:[{all:[{field:'game.presses',atLeast:1}]}]},rewards:{'game.ticks':1}}));
+    goal:{sequence:[{all:[{field:'game.ticks',atLeast:1}]},
+      {all:[{field:'game.presses',atLeast:1}],frames:2}]},rewards:{'game.ticks':1}}));
   run('USAGE','explore',inputPlan,'--replay-baseline');
   const original=run(undefined,'explore',inputPlan);
   const args=['explore',inputPlan,'--jobs','2','--against',original.report,'--replay-baseline'];
   writeFileSync(main,source);
   const kept=run(undefined,...args);
   assert.equal(kept.runs,original.runs+2);
-  assert.equal(kept.ticks,original.ticks+2);
+  assert.equal(kept.ticks,original.ticks+6);
   assert.deepEqual(kept.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[3,7]});
   writeFileSync(settings,bindings.replace(', pad:south',''));
   const changed=run('BASELINE_ROUTE_LOST',...args,'--diagnose');
   assert.equal(changed.review.kind,'baseline');
   assert.equal(changed.review.seed,3);
-  assert.equal(changed.review.route.frame,1);
+  assert.equal(changed.review.route.frame,3);
+  assert.equal(changed.review.goal.stage,2);
+  assert.equal(changed.review.goal.remainingFrames,2);
+  assert.equal(changed.review.goal.unmet[0].field,'game.presses');
+  assert.equal(changed.review.goal.unmet[0].actual,0);
+  assert.equal(changed.next.argv.at(-1),'3');
   assert.equal(changed.reached,2);
   assert.deepEqual(changed.comparison.lost,[]);
   assert.deepEqual(changed.comparison.replays.lost,[3,7]);
   const loss=changed.comparison.replays.firstLoss;
   assert.equal(loss.status,'missed');
+  assert.deepEqual(loss.stageChanges,[{stage:2,previousFrame:3,frame:null}]);
+  assert.deepEqual(loss.firstMissing,changed.review.goal);
   assert.equal(loss.comparison.frame,1);
   assert.deepEqual(loss.comparison.fields['game.presses'],[1,0]);
   assert.equal(run(undefined,...changed.next.argv).state['game.presses'],0);

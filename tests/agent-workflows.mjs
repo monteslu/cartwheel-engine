@@ -75,6 +75,16 @@ const unguided=search('door-control',{...door,rewards:{},navigation:undefined},1
 assert(!unguided.success);
 assert.equal(unguided.attempts.length,door.budget);
 if (process.platform==='linux') {
+  // The destination itself becomes a wall midway through a hold.
+  // Do not count an unavailable path as a distance inside the radius.
+  const hold={app:'tiles2d',env:door.env,rewards:{},budget:1,depth:1,actions:[{frames:40}],
+    goal:{reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[232,56],within:300},frames:40}};
+  assert.equal(search('open',{...hold,start:250},0,'--timeline').success.frame,289);
+  const closed=search('closing',{...hold,start:280},1,'--timeline');
+  assert.equal(closed.attempts[0].distance,-1);
+  assert.equal(closed.partial.streak,23);
+  assert.equal(closed.partial.frame,302);
+  run(0,'tools/cw.mjs','replay',out+'/closing/partial');
   const fast=search('door-fast',{...door,rewards:{}},0,'--timeline');
   assert.deepEqual(fast.attempts,crossing.attempts);
   assert.deepEqual(fast.success,crossing.success);

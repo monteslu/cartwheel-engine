@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Compare intermediate stages](docs/guides/playtesting.md#find-a-delayed-or-missing-stage)
+  across builds. A failed baseline replay now points to the first missed
+  stage and shows the unmet conditions at its previous completion frame.
+
 ## v0.228.0 (2026-12-18)
 
 - [Verify a visit or patrol](docs/guides/playtesting.md#verify-arrival-at-a-destination)

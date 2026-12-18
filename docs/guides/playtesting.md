@@ -1275,6 +1275,32 @@ The usual checks on new search results and generated layouts still apply.
 Run `node tests/search-progress.mjs` to reproduce the controller example
 and the numeric comparison below. It builds a temporary standalone game.
 
+### Find a delayed or missing stage
+
+When comparing a `goal.sequence`, inspect `comparison.changes[].stageChanges`.
+The comparison checks the recorded observations for each completed stage.
+It can detect a delayed pickup even when the player catches up before the
+finish and both winning routes have identical inputs. For example, both
+routes finish on frame 6 and only the first stop changes.
+
+```json
+{"stageChanges": [{"stage": 1, "previousFrame": 2, "frame": 4}]}
+```
+
+Stages start at 1. A null frame means that the selected recording did
+not complete that stage. The comparison leaves unchanged stages out.
+
+With `--replay-baseline`, `results[].baselineReplay.stageChanges` compares
+the old inputs on both builds. If the replay misses a stage, `firstMissing`
+shows the frame where the old build finished that stage. Read `activeStage`
+to see which step the player was actually attempting then. Inspect
+`unmet`, `streak` and `remainingFrames` for failed conditions or an
+interrupted hold. A `reach` step also reports its path distance.
+
+For a lost route, `--diagnose` and `next.argv` select that frame unless
+a guard failed. A guard failure takes priority. The first frame where
+the two traces differed remains available in `baselineReplay.comparison`.
+
 ### Compare two missed goals
 
 Two searches can end on the same frame with the same controls and still

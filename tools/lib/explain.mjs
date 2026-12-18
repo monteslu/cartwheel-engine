@@ -215,7 +215,8 @@ export async function reviewSearch(summary,dir) {
     kind='baseline';
     seed=loss.seed;
     source=loss.recording;
-    frame=loss.failure?.frame??loss.comparison.frame??loss.frames;
+    if (!loss.failure) goal=loss.firstMissing;
+    frame=loss.failure?.frame??loss.firstMissing?.frame??loss.comparison.frame??loss.frames;
   } else {
     if (summary.count!==undefined && !summary.firstFailure) return;
     seed=summary.firstFailure?.seed;
