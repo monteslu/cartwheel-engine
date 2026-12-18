@@ -3376,6 +3376,11 @@
     "note": "tile collision from the tile set, as a scene: a CharacterBody2D runs a side-scroller strip built by a TileCollision2D from TileMap2D tile_shapes (gentle and steep slopes up and down, a cliff, half blocks stepped over, wedges overhead), jumps up through two one-way planks, falls onto a third and drops through it; crates rest on tiles and on a plank; three cells of a ledge are removed at tick 420 (one chunk rebuilt: tc.builds 5) and the crate on it falls. The control holds right without jumping: it never stands on a plank"
   },
   {
+    "name": "navigation-watch",
+    "script": "tests/navigation-watch.mjs",
+    "note": "Compare live navigation lengths with both patrol posts, track a moving node and reject a blocked target after a door closes. Check 3D destinations with and without off-mesh links."
+  },
+  {
     "name": "tiles2d-room",
     "app": "tiles2d",
     "webgpu": true,

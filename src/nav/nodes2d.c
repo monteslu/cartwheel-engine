@@ -446,7 +446,7 @@ static cw_node parent2d(cw_node n) {
 }
 
 /* a global position in the pixels of the region's map, and back */
-static cw_vec2 to_map(cw_node region, cw_vec2 global) {
+cw_vec2 cw__nav_to_map(cw_node region, cw_vec2 global) {
   region2d *r = cw_node_data_t(region, region_t);
   if (!r || !cw_node_valid(r->map)) return global;
   const float *m = cw_node2d_global_transform(r->map);
@@ -618,7 +618,7 @@ static void sync_obstacles(nav2w *w) {
     cw_node rn = region_for(n, o->region, w);
     region2d *r = cw_node_data_t(rn, region_t);
     if (!r || !cw_navgrid_valid(r->grid)) continue;
-    cw_vec2 at = to_map(rn, cw_node2d_global_position(n));
+    cw_vec2 at = cw__nav_to_map(rn, cw_node2d_global_position(n));
     float rot = cw_node2d_global_rotation(n) - cw_node2d_global_rotation(r->map);
     if (o->id && o->in_region.id == rn.id) {
       if (at.x == o->at.x && at.y == o->at.y && rot == o->rot) continue; /* still in place */
@@ -666,7 +666,7 @@ static void hook(cw_tree *t, double dt, void *u) {
       cw_crowd2d c = crowd_of(rn);
       if (!cw_crowd2d_valid(c)) continue;
       cw_crowd2d_agent_params p = params_of(a);
-      a->handle = cw_crowd2d_add(c, to_map(rn, cw_node2d_global_position(body)), &p);
+      a->handle = cw_crowd2d_add(c, cw__nav_to_map(rn, cw_node2d_global_position(body)), &p);
       if (CW_HANDLE_IS_NULL(a->handle)) {
         if (!a->warned) cw_warn("NavigationAgent2D %s: its parent is not near a walkable cell (or the crowd is full)", cw_node_name(n));
         a->warned = true;
@@ -676,7 +676,7 @@ static void hook(cw_tree *t, double dt, void *u) {
       a->path_version = 0;
     }
     cw_crowd2d c = crowd_of(a->joined);
-    if (!a->drive_parent) cw_crowd2d_set_position(c, a->handle, to_map(a->joined, cw_node2d_global_position(body)));
+    if (!a->drive_parent) cw_crowd2d_set_position(c, a->handle, cw__nav_to_map(a->joined, cw_node2d_global_position(body)));
     if (a->target_pending) {
       cw_crowd2d_set_target(c, a->handle, a->target_position);
       a->target_pending = false;
@@ -732,6 +732,7 @@ static void hook(cw_tree *t, double dt, void *u) {
 }
 
 void cw__register_nav2d_types(void) {
+  cw__register_nav_watch();
   cw_node_type_register(&region_type);
   region_t = &region_type;
   cw_node_type_register(&agent_type);

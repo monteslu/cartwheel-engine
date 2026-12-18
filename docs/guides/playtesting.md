@@ -1438,6 +1438,63 @@ a passage. Inspect `attempts[].distance` in `report.json`. Only the goal
 can establish success. To compare, remove `navigation` from a copy of the
 plan and run with the same budget and a fresh output directory.
 
+### Find a path using scene nodes
+
+With a `NavigationRegion2D` or `NavigationRegion3D`, name a body and a destination
+directly in the plan. No game-specific distance field is needed. The sample
+[watch.json](repo:tests/explore/watch.json) starts after the upper doorway
+closes and discovers the controls on its own.
+
+```sh
+ninja -C build/native tiles2d
+./cw explore tests/explore/watch.json --timeline --out out/watch
+./cw replay out/watch/replay
+```
+
+Use `--timeline` on Linux or omit it for fresh processes. The example
+reaches the east room on frame 507. Removing `navigation` leaves the
+same 100 attempts without a crossing. The goal still checks `room.east`.
+The point in the east room tells the planner which routes to try next.
+
+```json
+{
+  "navigation": {
+    "distance": {
+      "region": "Room/Map/Nav",
+      "body": "Room/Hero",
+      "target": [440, 40]
+    }
+  }
+}
+```
+
+Use map-local pixel coordinates for a fixed 2D destination. For a 3D
+navigation mesh, use world coordinates. For example, the `nav_links`
+scene has a jump you can test with this command in the debug channel.
+
+```text
+nav_watch 0 Level/Nav Level/Agents/Agent 8 1.2 -8
+```
+
+In a plan, set `region` to `"Level/Nav"`, `body` to
+`"Level/Agents/Agent"` and `target` to `[8, 1.2, -8]`. On frame 15
+the route measures about 12.45 world units. Launching with
+`NAV_LINKS_OFF=1` disconnects the destination and returns −1.
+
+To follow a
+moving node, set `target` to a path such as `"Room/Scout0"`. Use the same
+object for a stage's `distance` to switch destinations during a sequence.
+Each path is relative to the tree root or absolute. Use up to four
+distinct destinations. Identical requests share a slot.
+
+The CLI saves the [navigation watch commands](debug-channel.md#watch-a-navigation-path)
+and resolved fields in the report. It schedules the watches on frame 2.
+Until the region and both endpoints are available the field reads −1.
+The distance follows the walkable route and can change as the map changes.
+A character's speed, collision shape or inability to fit through a gap
+can still prevent the route from working. Verify success with game state
+and replay the inputs.
+
 ## Change the destination after each stage
 
 In `tests/explore/round-trip.json`, the player heads east after the upper

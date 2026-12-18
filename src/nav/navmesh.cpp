@@ -1251,6 +1251,14 @@ bool cw_nav_nearest(cw_navmesh h, t3_vec3 p, const cw_nav_filter *cf, t3_vec3 *o
   return true;
 }
 
+/* A watch requires an endpoint on the surface. Reject distant coordinates
+ * before Detour converts the query bounds to integer tile indices. */
+bool cw__nav_watch_surface(cw_navmesh h, t3_vec3 p) {
+  NavMesh *n = get(h);
+  return n && p.x >= n->bmin[0] && p.x <= n->bmax[0] && p.z >= n->bmin[2] && p.z <= n->bmax[2] &&
+         p.y >= n->bmin[1] - n->extents[1] && p.y <= n->bmax[1] + n->extents[1] && cw_nav_height(h, p, nullptr);
+}
+
 bool cw_nav_height(cw_navmesh h, t3_vec3 p, float *y) {
   NavMesh *n = get(h);
   if (!n) return false;

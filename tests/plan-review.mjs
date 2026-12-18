@@ -75,6 +75,27 @@ try {
   const review=(ok,...args)=>run(ok,'explore','search.json','--validate',...args);
   const search={app:'unbuilt',start:90,depth:1,budget:16,actions:[{frames:50}],
     goal:{sequence:[{all:[{field:'x',equals:1}]},{frames:60,all:[{field:'x',equals:2}]}]}};
+  const scene={region:'World/Grid',body:'Player One',target:[42,-5]};
+  const node={...scene,target:'World/Guard'};
+  const watched={...search,navigation:{distance:scene},goal:{sequence:[scene,node,scene].map(distance=>({
+    distance,all:[{field:'room.east',equals:1}]
+  }))}};
+  save('search.json',watched);
+  assert.deepEqual(review(true).fields.sort(),['cw.nav_distance[0]','cw.nav_distance[1]','room.east']);
+  assert.equal(caps.explore.navigation.maxDestinations,4);
+  assert.deepEqual(caps.explore.navigation.targetDimensions,[2,3]);
+  save('search.json',{...search,navigation:{distance:{...scene,target:[8,1.2,-8]}}});
+  assert(review(true).fields.includes('cw.nav_distance[0]'));
+  for(const bad of [{body:'a;set'},{region:''},{target:'é'.repeat(128)},{target:[1e100,1]},
+    {target:[1]},{target:[1,'1']},{point:[0,1]}]) {
+    save('search.json',{...search,navigation:{distance:{...scene,...bad}}});
+    assert.equal(review(false).code,'INVALID_PLAN');
+  }
+  save('search.json',{...watched,commands:'nav_watch 0 off'});
+  assert.equal(review(false).code,'INVALID_PLAN');
+  save('search.json',{...watched,goal:{sequence:[1,2,3,4,5].map(x=>({
+    distance:{...scene,target:[x,1]},all:[{field:'x',equals:1}]}))}});
+  assert.equal(review(false).code,'INVALID_PLAN');
   save('search.json',search);
   const miss=review(true);
   assert.deepEqual([miss.requiredFrames,miss.availableFrames],[61,50]);

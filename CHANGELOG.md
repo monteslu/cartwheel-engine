@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Search live 2D grids and 3D navigation meshes](docs/guides/playtesting.md#find-a-path-using-scene-nodes)
+  by naming a character and a point or moving node. Use `nav_watch`
+  to follow up to four path lengths on native or cart builds.
+
 - [Find synchronized copies of an effect](docs/guides/playtesting.md#find-repeating-scenery)
   against different backgrounds with `cw visual` and `motionMotifs`.
   Inspect three matched regions and their pixel changes across both frames.

@@ -1,3 +1,4 @@
+import * as links from './navigation-links-fixture.mjs';
 import { compareRoutes } from '../tools/lib/search-comparison.mjs';
 import { controlFixture } from './agent-control-fixture.mjs';
 import { createHash } from "node:crypto";
@@ -47,6 +48,12 @@ function search(name, options, status, ...flags) {
   run(status, 'tools/explore.mjs', config, out + '/' + name, ...flags);
   return JSON.parse(readFileSync(out + '/' + name + '/report.json'));
 }
+for (const off of [false,true]) {
+  const config=out+'/mesh-'+off+'.json';
+  writeFileSync(config,JSON.stringify({version:1,app:'nav_links',frames:15,
+    commands:links.commands.join(';'),fields:links.fields,env:off?{NAV_LINKS_OFF:'1'}:{}}));
+  links.checkLinks(JSON.parse(run(0,'tools/cw.mjs','run',config).stdout).last.state,off);
+}
 const door=JSON.parse(readFileSync('tests/explore/door.json'));
 const crossing=search('door',{...door,rewards:{}},0);
 assert.equal(crossing.success.state['room.east'],1);
@@ -60,6 +67,17 @@ if (process.platform==='linux') {
   const fast=search('door-fast',{...door,rewards:{}},0,'--timeline');
   assert.deepEqual(fast.attempts,crossing.attempts);
   assert.deepEqual(fast.success,crossing.success);
+  // No custom game distance fields or hand-picked actions in this plan.
+  const watch=JSON.parse(readFileSync('tests/explore/watch.json'));
+  const live=search('watch',{...watch,actions:undefined,rewards:{}},0,'--timeline');
+  assert.equal(live.success.frame,507);
+  assert.equal(live.success.state['room.east'],1);
+  assert.equal(live.attempts[0].distanceField,'cw.nav_distance[0]');
+  const replay=JSON.parse(run(0,'tools/cw.mjs','replay',out+'/watch/replay').stdout);
+  assert.equal(replay.comparison.match,true);
+  const without=search('watch-control',{...watch,actions:undefined,rewards:{},navigation:undefined},1,'--timeline');
+  assert(!without.success);
+  assert.equal(without.attempts.length,watch.budget);
   // The second patrol post is behind the player. Keeping the east-post
   // heuristic after the turn spends the remaining budget in the east.
   const tour=JSON.parse(readFileSync('tests/explore/round-trip.json'));

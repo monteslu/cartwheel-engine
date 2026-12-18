@@ -1,0 +1,27 @@
+{
+  "app": "tiles2d",
+  "env": {
+    "TILES2D_SCENE": "room"
+  },
+  "start": 310,
+  "depth": 10,
+  "budget": 100,
+  "navigation": {
+    "distance": {
+      "region": "Room/Map/Nav",
+      "body": "Room/Hero",
+      "target": [
+        440,
+        40
+      ]
+    }
+  },
+  "goal": {
+    "field": "room.east",
+    "equals": 1
+  },
+  "discover": {
+    "frames": 40,
+    "pairs": true
+  }
+}

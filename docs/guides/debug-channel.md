@@ -55,6 +55,38 @@ and UIDs. A model can own several meshes. Use this list with the
 [object ID view](playtesting.md#identify-the-object-at-a-pixel) from the
 same run to associate visible surfaces with scene nodes.
 
+### Watch a navigation path
+
+Use `nav_watch SLOT REGION BODY X Y [Z]` for a fixed point or
+`nav_watch SLOT REGION BODY TARGET` to follow a node.
+
+| Region | Body and target | Fixed point and distance units |
+|---|---|---|
+| `NavigationRegion2D` | `Node2D` | X Y in tile map pixels |
+| `NavigationRegion3D` | `Node3D` | X Y Z in world units |
+
+The command resolves paths from the current scene tree root at frame end,
+so a watch can start before the scene loads. Quote paths containing spaces.
+
+```text
+nav_watch 0 Room/Map/Nav Room/Hero 440 40
+nav_watch 1 Room/Map/Nav Room/Hero Room/Scout0
+fields cw.nav_distance[0] cw.nav_distance[1]
+nav_watch 1 off
+```
+
+Slots 0 through 3 each run one path query per frame when active and
+both endpoints are walkable. Read `cw.nav_distance` for the array of distances.
+A disabled watch, missing node, blocked endpoint, unreachable destination
+or partial route returns −1. The limit is 256 waypoints on a grid and
+127 corners on a mesh. Mesh queries use the default navigation filter
+and include enabled off-mesh links. Both endpoints must project onto
+the mesh within the query height tolerance.
+A blocked goal never snaps to a nearby walkable cell. A malformed command
+leaves the old watch in place. See [the search example](playtesting.md#find-a-path-using-scene-nodes)
+to record a route or [the cart test](repo:tests/navigation-watch.mjs)
+to compare the watch with the game's own path queries.
+
 ### Where nodes are on the picture: `screen`
 
 `screen <node> [<node>...] [view=<i>]` answers where each node is on the picture, for a tool that follows things in a recording (romdev's `frame({op:'video'})` sidecar, a tutorial's arrows and highlights). Nodes are named as `get` names them (`#uid`, a path) or by a bare name, the first node of that name in tree order. Each box is `{x, y, w, h, cx, cy, visible}` in the window's drawable pixels (the picture a host captures), with the same box in canvas pixels under `canvas`:

@@ -41,6 +41,40 @@ function validateActions(target,actions,out) {
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
 }
 
+// Turn scene destinations into the same command and field names used by
+// the runtime debugger. Saved plans stay executable without the search tool.
+function resolveDestinations(plan) {
+  const watches=new Map();
+  function path(s) {
+    check(typeof s==='string' && s.length>0 && Buffer.byteLength(s)<=255 && !/[;\x00-\x1f]/.test(s),
+      'Use a scene path of 1..255 bytes without semicolons or control characters');
+    return JSON.stringify(s);
+  }
+  function resolveDistance(container) {
+    const spec=container?.distance;
+    if (!spec || typeof spec!=='object') return;
+    check(Object.keys(spec).length===3 && ['region','body','target'].every(k=>Object.hasOwn(spec,k)),
+      'Expected a navigation distance field or region, body and target');
+    const {region,body,target}=spec;
+    if (Array.isArray(target))
+      check([2,3].includes(target.length) && target.every(n=>Number.isFinite(n) && Number.isFinite(Math.fround(n))),
+        'Use two or three finite coordinates or a target node path');
+    const args=[path(region),path(body),Array.isArray(target)?target.join(' '):path(target)].join(' ');
+    if (!watches.has(args)) {
+      check(watches.size<4,'Use up to four distinct navigation destinations');
+      watches.set(args,watches.size);
+    }
+    container.distance='cw.nav_distance['+watches.get(args)+']';
+  }
+  resolveDistance(plan.navigation);
+  if (Array.isArray(plan.goal?.sequence)) for (const stage of plan.goal.sequence) resolveDistance(stage);
+  if (watches.size) {
+    check(plan.commands===undefined || (typeof plan.commands==='string' && !plan.commands.includes('nav_watch')),
+      'Use scene destinations or manual nav_watch commands separately');
+    plan.commands=[plan.commands,...Array.from(watches,([args,i])=>'@2 nav_watch '+i+' '+args)].filter(Boolean).join(';');
+  }
+}
+
 export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -95,6 +129,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       !actions.every(a => integer(a.frames) && (!('hold' in a) || (integer(a.hold) && a.hold <= a.frames))) ||
       (avoid && (!avoid.field || !Number.isFinite(avoid.atLeast))) ||
       !Object.values(rewards).every(Number.isFinite)) throw Error('Invalid search plan');
+  resolveDestinations(plan);
   const navigation=plan.navigation;
   if (navigation!==undefined && (typeof navigation?.distance!=='string' ||
       Object.keys(navigation).length!==1))
