@@ -77,6 +77,106 @@ function corners(result) {
   return triangles.sort();
 }
 try {
+  // One mesh on two nodes with the same palette. The fifth joint is the
+  // strongest influence, and joint zero is split across both sets.
+  {
+    const skin=({badJoint=false,singular=false,missing=false}={})=>{
+      const data=[],accessors=[],bufferViews=[];
+      let byteLength=0;
+      function stream(type,componentType,values,normalized=false) {
+        const bytes=Buffer.from(values.buffer);
+        const id=accessors.length;
+        accessors.push({type,componentType,count:type==='MAT4'?5:3,bufferView:id,normalized});
+        bufferViews.push({buffer:0,byteOffset:byteLength,byteLength:bytes.length});
+        byteLength+=bytes.length;
+        data.push(bytes);
+        return id;
+      }
+      const attributes={
+        POSITION:stream('VEC3',5126,new Float32Array([0,0,0,1,0,0,0,1,0])),
+        JOINTS_0:stream('VEC4',5121,new Uint8Array([0,1,2,3, 1,0,0,0, 2,0,0,0])),
+        WEIGHTS_0:stream('VEC4',5126,new Float32Array([.1,.2,.1,.05, 1,0,0,0, .5,0,0,0])),
+        JOINTS_1:stream('VEC4',5123,new Uint16Array([badJoint?5:4,0,0,0, 0,0,0,0, 0,0,0,0])),
+        WEIGHTS_1:stream('VEC4',5121,new Uint8Array([102,38,0,0, 0,0,0,0, 0,0,0,0]),true)
+      };
+      if(missing) delete attributes.WEIGHTS_1;
+      const matrices=Float32Array.from({length:80},(_,i)=>i%16%5===0?1:0);
+      if(singular) matrices[16]=0;
+      const inverseBindMatrices=stream('MAT4',5126,matrices);
+      const g={asset:{version:'2.0'},nodes:[{mesh:0,skin:0},{mesh:0,skin:0},{children:[3,4,5,6]},{},{},{},{}],
+        scenes:[{nodes:[0,1,2]}],scene:0,skins:[{joints:[2,3,4,5,6],skeleton:2,inverseBindMatrices}],
+        meshes:[{primitives:[{attributes}]}],buffers:[{uri:'skin.bin',byteLength}],bufferViews,accessors};
+      save('skin.bin',Buffer.concat(data));
+      save('skin.gltf',JSON.stringify(g));
+      return g;
+    };
+    save('roots.txt','skin.gltf\n');
+    skin();
+    const limits=JSON.parse(readFileSync('tests/fixtures/skin-limits.json'));
+    const failed=run(false,limits);
+    assert.equal(failed.code,'ASSET_BUDGET');
+    for(const key of Object.keys(limits)) {
+      assert.equal(failed.totals[key],1);
+      assert.equal(failed.repairs.find(r=>r.field===key).contributors[0].path,'skin.gltf');
+    }
+    const report=JSON.parse(readFileSync(join(failed.dir,'assets.json')));
+    const [binding]=report.inventory.find(i=>i.geometry).geometry.skinBindings;
+    assert.deepEqual(binding.nodes,[0,1]);
+    assert.equal(binding.first.invalidSkinWeights.vertex,2);
+    assert.equal(binding.first.duplicateSkinJoints.joint,0);
+    assert.equal(binding.maxInfluences,6);
+    assert(Math.abs(binding.maxDiscardedWeight-140/255)<1e-6);
+    for(const [key,pattern] of [['badJoint',/references joint/],['singular',/matrix/],['missing',/WEIGHTS_1/]]) {
+      skin({[key]:true});
+      const issue=run(false);
+      assert.equal(issue.code,'ASSET_INVALID');
+      assert.match(issue.errors.find(e=>e.code==='SKIN_DATA').detail,pattern);
+    }
+    const shared=skin();
+    shared.nodes[1].skin=1;
+    shared.skins.push({joints:[2,3,4,5]});
+    save('skin.gltf',JSON.stringify(shared));
+    assert.equal(run(false).errors.find(e=>e.code==='SKIN_DATA').skin,1);
+    const cycle=skin();
+    cycle.nodes[6].children=[2];
+    save('skin.gltf',JSON.stringify(cycle));
+    assert.match(run(false).errors.find(e=>e.code==='SKIN_DATA').detail,/cycle/);
+    // Inspect the emitted data, including normalization after discarding
+    // joint 3. The biggest weight came from set 1.
+    const {meshAccessors}=await import('../tools/lib/mesh-audit.mjs');
+    const alias=skin();
+    const sharedAttrs=alias.meshes[0].primitives[0].attributes;
+    sharedAttrs.COLOR_0=sharedAttrs.WEIGHTS_0;
+    save('skin.gltf',JSON.stringify(alias));
+    for(const compress of [false,true]) {
+      save('roots.txt','set mesh.reduce_skin true\nset mesh.compress '+compress+'\nskin.gltf\n');
+      const fixed=run(true,limits);
+      const bytes=readFileSync(join(fixed.dir,'assets/skin.gltf'));
+      const g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+      const attrs=g.meshes[0].primitives[0].attributes;
+      assert.equal(attrs.JOINTS_1,undefined);
+      assert.equal(attrs.WEIGHTS_1,undefined);
+      const read=await meshAccessors(g,bytes);
+      assert.equal(read(attrs.COLOR_0,'VEC4',3)(2,0),.5);
+      const j=read(attrs.JOINTS_0,'VEC4',3),w=read(attrs.WEIGHTS_0,'VEC4',3);
+      assert.deepEqual([0,1,2,3].map(k=>j(0,k)),[4,0,1,2]);
+      const kept=[.4,.1+38/255,.2,.1];
+      for(const [lane,weight] of kept.entries())
+        assert(Math.abs(w(0,lane)-weight/kept.reduce((a,b)=>a+b))<1e-6);
+      assert.equal(w(2,0),1);
+      assert.equal(j(2,0),2);
+    }
+    skin({badJoint:true});
+    assert.equal(run(false).code,'PACK_FAILED');
+    skin();
+    const bad=readFileSync(join(dir,'skin.bin'));
+    for(const weight of [0,-.5,NaN]) {
+      bad.writeFloatLE(weight,36+12+32);
+      save('skin.bin',bad);
+      assert.equal(run(false).code,'PACK_FAILED');
+    }
+    console.log('ok   influence loss, weights, shared palettes, inverse bind matrices and joint cycles');
+  }
   // A non-indexed quad. The second triangle repeats two full vertices.
   const model = {asset:{version:'2.0'},nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0,
     meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},targets:[{POSITION:3}],material:0}]}],
@@ -496,6 +596,44 @@ try {
   const manifest='samples/gltf_scene/project/roots.txt';
   const character=['--ragdoll','models/CesiumMan.glb'];
   const reduced=run(true,{},manifest,[...character,'--parts','8']);
+  {
+    // Move every CesiumMan weight into the set that the renderer ignores.
+    // The native fitter must still recover the character after packing.
+    const source=readFileSync('deps/three.c/test/assets/CesiumMan.glb');
+    const end=20+source.readUInt32LE(12);
+    const g=JSON.parse(source.toString('utf8',20,end));
+    const attrs=g.meshes[0].primitives[0].attributes;
+    const old=g.accessors[attrs.WEIGHTS_0];
+    const pad=Buffer.alloc(old.count*4);
+    attrs.WEIGHTS_1=attrs.WEIGHTS_0;
+    attrs.JOINTS_1=attrs.JOINTS_0;
+    attrs.WEIGHTS_0=g.accessors.length;
+    g.accessors.push({componentType:5121,normalized:true,type:'VEC4',count:old.count,bufferView:g.bufferViews.length});
+    g.bufferViews.push({buffer:0,byteOffset:g.buffers[0].byteLength,byteLength:pad.length});
+    g.buffers[0].byteLength+=pad.length;
+    const json=JSON.stringify(g);
+    const meta=Buffer.from(json.padEnd(Math.ceil(json.length/4)*4));
+    const file=Buffer.concat([source.subarray(0,20),meta,source.subarray(end),pad]);
+    file.writeUInt32LE(file.length,8);
+    file.writeUInt32LE(meta.length,12);
+    file.writeUInt32LE(g.buffers[0].byteLength,20+meta.length);
+    save('shifted.glb',file);
+    save('roots.txt','set mesh.compress true\nshifted.glb\n');
+    const before=run(false,{discardedSkinWeights:0});
+    assert.equal(before.totals.discardedSkinWeights,3273);
+    save('roots.txt','set mesh.reduce_skin true\nset mesh.compress true\nshifted.glb\n');
+    const after=run(true,{discardedSkinWeights:0,invalidSkinWeights:0,duplicateSkinJoints:0},
+      undefined,['--ragdoll','shifted.glb','--parts','8']);
+    assert.deepEqual(after.ragdoll.parts.map(p=>p.bone),reduced.ragdoll.parts.map(p=>p.bone));
+    assert.deepEqual(readFileSync(join(dir,'shifted.glb')),file);
+    save('clean.glb',source);
+    save('roots.txt','set mesh.compress true\nclean.glb\n');
+    const clean=run(true);
+    save('roots.txt','set mesh.reduce_skin true\nset mesh.compress true\nclean.glb\n');
+    const same=run(true);
+    assert.deepEqual(readFileSync(join(clean.dir,'assets/clean.glb')),readFileSync(join(same.dir,'assets/clean.glb')));
+    console.log('ok   native fit after moving all CesiumMan weights into set one and byte-identical clean packing');
+  }
   const fitted=run(true,{},manifest,character);
   assert.equal(fitted.ragdoll.count,19);
   assert.equal(reduced.ragdoll.count,8);

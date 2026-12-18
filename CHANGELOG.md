@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Audit skinned characters](docs/guides/resources.md#check-and-reduce-skin-weights)
+  with `cw assets`. Find broken skeletons and vertices with duplicate,
+  unnormalized or ignored weights. Enable `mesh.reduce_skin` to combine
+  duplicates and pack the four strongest influences per vertex.
+
 ## v0.214.0 (2026-12-18)
 
 - [Replay earlier inputs](docs/guides/playtesting.md#replay-baseline-inputs-during-a-search)

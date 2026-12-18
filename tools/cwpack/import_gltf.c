@@ -4,6 +4,7 @@
  *   mesh.optimize   true: per primitive vertex-cache and overdraw order,
  *                   then vertex-fetch order (unused vertices dropped) over
  *                   the vertex buffer the primitives share
+ *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
  *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
  *   mesh.lods       "0.5 0.25": simplified index buffers at those triangle
@@ -299,6 +300,181 @@ static int new_accessor(cwj *root) {
   cwj *accs = cwj_get(root, "accessors");
   cwj_push(accs, cwj_obj());
   return accs->count - 1;
+}
+
+/* three.c reads only set zero. Combine repeated joint indices before
+ * truncation, with stable input order for equal weights. Work on fresh
+ * accessors: source streams can be shared with unrelated primitives. */
+typedef struct { acc_view view; int type, index; double scale; } skin_stream;
+typedef struct { uint16_t joint; double weight; } skin_influence;
+
+static bool skin_read(cw_gltf_doc *d, cwj *attrs, int slot, int count, skin_stream *s) {
+  char key[32];
+  bool weight = slot % 2 != 0;
+  snprintf(key, sizeof key, "%s_%d", weight ? "WEIGHTS" : "JOINTS", slot / 2);
+  double ai = cwj_num_or(cwj_get(attrs, key), -1);
+  cwj *accessors = cwj_get(d->root, "accessors");
+  if (ai < 0 || ai >= accessors->count || ai != floor(ai)) return false;
+  s->index = (int)ai;
+  if (!acc_resolve(d, accessors, s->index, &s->view) || s->view.count != count) return false;
+  cwj *a = s->view.acc, *flag = cwj_get(a, "normalized");
+  bool normalized = flag && flag->type == CWJ_BOOL && flag->b;
+  if (!cwj_string(a, "type") || strcmp(cwj_string(a, "type"), "VEC4")) return false;
+  s->type = (int)cwj_int(a, "componentType", 0);
+  s->scale = !normalized ? 1.0 : s->type == 5121 ? 255.0 : 65535.0;
+  if (s->type == 5126) return weight && !normalized;
+  return (s->type == 5121 || s->type == 5123) && normalized == weight;
+}
+
+static double skin_component(const skin_stream *s, int vertex, int lane) {
+  const acc_view *v = &s->view;
+  return comp_value(v->data + vertex * v->stride + lane * (v->es / 4), s->type) / s->scale;
+}
+
+static int skin_write(cw_gltf_doc *d, uint8_t *data, int count, int type) {
+  int id = new_accessor(d->root);
+  cwj *a = cwj_at(cwj_get(d->root, "accessors"), id);
+  int view = cw_gltf_doc_add_view(d, data, (size_t)count * (type == 5123 ? 8 : 16), 0, 34962);
+  cwj_set(a, "bufferView", cwj_num(view));
+  cwj_set(a, "componentType", cwj_num(type));
+  cwj_set(a, "count", cwj_num(count));
+  cwj_set(a, "type", cwj_str("VEC4"));
+  return id;
+}
+
+static bool reduce_skin(cw_gltf_doc *d, cwj *attrs, int joints, bool *retired, int original_count) {
+  if (!attrs || attrs->type != CWJ_OBJ) return false;
+  int streams = 0;
+  for (int k = 0; k < attrs->count; k++)
+    if (!strncmp(attrs->keys[k], "JOINTS_", 7) || !strncmp(attrs->keys[k], "WEIGHTS_", 8)) streams++;
+  cwj *pos = cwj_at(cwj_get(d->root, "accessors"), (int)cwj_int(attrs, "POSITION", -1));
+  int count = (int)cwj_int(pos, "count", 0);
+  if (streams < 2 || streams % 2 || count <= 0 || (size_t)count > SIZE_MAX / 16) return false;
+  skin_stream *s = cw_alloc((size_t)streams * sizeof *s, CW_MEM_GENERAL);
+  for (int k = 0; k < streams; k++) if (!skin_read(d, attrs, k, count, &s[k]) || s[k].index >= original_count) {
+    cw_free(s);
+    return false;
+  }
+  skin_influence *list = cw_alloc((size_t)streams * 2 * sizeof *list, CW_MEM_GENERAL);
+  uint16_t *indices = cw_calloc((size_t)count, 8, CW_MEM_GENERAL);
+  float *weights = cw_calloc((size_t)count, 16, CW_MEM_GENERAL);
+  bool ok = true, changed = streams > 2;
+  for (int v = 0; v < count && ok; v++) {
+    int n = 0;
+    for (int k = 0; k < streams && ok; k += 2) for (int lane = 0; lane < 4; lane++) {
+      int joint = (int)skin_component(&s[k], v, lane);
+      double w = skin_component(&s[k+1], v, lane);
+      if (!isfinite(w) || w < 0 || joint >= joints) { ok = false; break; }
+      if (!w) continue;
+      int j = 0;
+      while (j < n && list[j].joint != joint) j++;
+      if (j == n) list[n++] = (skin_influence){ (uint16_t)joint, 0 };
+      else changed = true;
+      list[j].weight += w;
+    }
+    if (!n || !ok) { ok = false; break; }
+    double sum = 0;
+    int keep = n < 4 ? n : 4;
+    for (int k = 0; k < keep; k++) {
+      int best = k;
+      for (int j = k + 1; j < n; j++) if (list[j].weight > list[best].weight) best = j;
+      skin_influence item = list[best];
+      memmove(list+k+1, list+k, (size_t)(best-k) * sizeof *list);
+      list[k] = item;
+      sum += item.weight;
+    }
+    if (fabs(sum - 1) > 0.001) changed = true;
+    for (int k = 0; k < keep; k++) {
+      indices[(size_t)v*4+k] = list[k].joint;
+      weights[(size_t)v*4+k] = (float)(list[k].weight / sum);
+    }
+  }
+  cw_free(list);
+  if (ok && changed) for (int k = 0; k < streams; k++) retired[s[k].index] = true;
+  cw_free(s);
+  if (!ok || !changed) { cw_free(indices); cw_free(weights); return ok; }
+  cwj_set(attrs, "JOINTS_0", cwj_num(skin_write(d, (uint8_t *)indices, count, 5123)));
+  cwj_set(attrs, "WEIGHTS_0", cwj_num(skin_write(d, (uint8_t *)weights, count, 5126)));
+  for (int k = 1; k < streams/2; k++) {
+    char key[32];
+    snprintf(key, sizeof key, "JOINTS_%d", k); cwj_remove(attrs, key);
+    snprintf(key, sizeof key, "WEIGHTS_%d", k); cwj_remove(attrs, key);
+  }
+  return true;
+}
+
+static bool convert_skins(cw_gltf_doc *d, const char *name, bool *retired, int original_count) {
+  cwj *nodes = cwj_get(d->root, "nodes"), *skins = cwj_get(d->root, "skins"), *meshes = cwj_get(d->root, "meshes");
+  for (int m = 0; meshes && m < meshes->count; m++) {
+    int joints = -1;
+    for (int i = 0; nodes && i < nodes->count; i++) {
+      cwj *node = nodes->items[i];
+      if (cwj_int(node, "mesh", -1) != m || !cwj_get(node, "skin")) continue;
+      cwj *palette = cwj_get(cwj_at(skins, (int)cwj_int(node, "skin", -1)), "joints");
+      if (!palette || palette->type != CWJ_ARR || !palette->count) {
+        cwp_report("%s: missing joint palette at node %d", name, i);
+        return false;
+      }
+      if (joints < 0 || palette->count < joints) joints = palette->count;
+    }
+    if (joints < 0) continue;
+    cwj *ps = cwj_get(meshes->items[m], "primitives");
+    for (int p = 0; ps && p < ps->count; p++) {
+      if (!reduce_skin(d, cwj_get(ps->items[p], "attributes"), joints, retired, original_count)) {
+        cwp_report("%s: mesh.reduce_skin needs paired dense streams, valid joint indices and nonnegative weights with a positive sum at mesh %d primitive %d", name, m, p);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/* Preserve accessor numbers and any stream still shared by other users.
+ * A dense accessor without a bufferView is zero-initialized by glTF. */
+static void keep_streams(cwj *attrs, bool *retired, int count) {
+  for (int k = 0; attrs && k < attrs->count; k++) {
+    double id = cwj_num_or(attrs->items[k], -1);
+    if (id >= 0 && id < count && id == floor(id)) retired[(int)id] = false;
+  }
+}
+
+static void release_skin_streams(cwj *root, bool *retired, int count) {
+  cwj *a = cwj_get(root, "accessors"), *meshes = cwj_get(root, "meshes");
+  for (int m = 0; meshes && m < meshes->count; m++) {
+    cwj *ps = cwj_get(meshes->items[m], "primitives");
+    for (int p = 0; ps && p < ps->count; p++) {
+      cwj *prim = ps->items[p], *targets = cwj_get(prim, "targets");
+      keep_streams(cwj_get(prim, "attributes"), retired, count);
+      for (int t = 0; targets && t < targets->count; t++) keep_streams(targets->items[t], retired, count);
+    }
+  }
+  cwj *nodes = cwj_get(root, "nodes"), *clips = cwj_get(root, "animations");
+  for (int n = 0; nodes && n < nodes->count; n++) {
+    cwj *ext = cwj_get(cwj_get(nodes->items[n], "extensions"), "EXT_mesh_gpu_instancing");
+    keep_streams(cwj_get(ext, "attributes"), retired, count);
+  }
+  for (int i = 0; clips && i < clips->count; i++) {
+    cwj *samplers = cwj_get(clips->items[i], "samplers");
+    for (int j = 0; samplers && j < samplers->count; j++) keep_streams(samplers->items[j], retired, count);
+  }
+  for (int i = 0; i < count; i++) if (retired[i]) {
+    cwj *acc = a->items[i];
+    cwj_remove(acc, "bufferView");
+    cwj_remove(acc, "byteOffset");
+    cwj_remove(acc, "min");
+    cwj_remove(acc, "max");
+  }
+}
+
+static bool reduce_skins(cw_gltf_doc *d, const char *name) {
+  cwj *a = cwj_get(d->root, "accessors");
+  if (!a || !a->count) return true;
+  int count = a->count;
+  bool *retired = cw_calloc((size_t)count, sizeof *retired, CW_MEM_GENERAL);
+  bool ok = convert_skins(d, name, retired, count);
+  if (ok) release_skin_streams(d->root, retired, count);
+  cw_free(retired);
+  return ok;
 }
 
 /* Atlas only primitives missing UV0. xatlas may split vertices at seams.
@@ -946,6 +1122,7 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
   if (!fit_scene(&d, set, name) ||
+      (cwp_settings_bool(set, "mesh.reduce_skin", false) && !reduce_skins(&d, name)) ||
       (cwp_settings_bool(set, "mesh.generate_uvs", false) && !generate_uvs(&d, name)) ||
       (cwp_settings_bool(set, "mesh.merge_materials", false) && !cwp_merge_materials(d.root, name, &st->merged_materials))) {
     cw_gltf_doc_free(&d);

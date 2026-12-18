@@ -8,12 +8,13 @@ import { auditProvenance } from './provenance.mjs';
 import { checkOrbit, previewLimits, turntable } from './turntable.mjs';
 import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
-import { meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
+import { skinAudit, skinLimits, emptySkinCounts } from './skin-audit.mjs';
+import { meshAccessors, meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
 import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...meshLimits];
+const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...skinLimits,...meshLimits];
 
 // Logical payload of unique mesh accessors after decompression. Keep this
 // independent of interleaved padding, host allocations and GPU conversions.
@@ -47,10 +48,11 @@ async function geometry(bytes, path, errors, audit, select) {
     bytes.readUInt32LE(8)===bytes.length && bytes.toString('ascii',16,20)==='JSON', 'Invalid packed GLB '+path);
   const g = JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
   audit.model(path,g,bytes);
-  const measure=await meshReader(g,bytes);
+  const accessors=await meshAccessors(g,bytes);
+  const measure=await meshReader(g,bytes,accessors);
   select?.(g,measure);
   const positions = new Set();
-  const result = {...emptyMeshCounts(),...meshPayload(g,path,errors),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
+  const result = {...emptyMeshCounts(),...skinAudit(g,accessors,path,errors),...meshPayload(g,path,errors),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
     skins:g.skins?.length??0,animations:g.animations?.length??0,missingLods:0};
   for (const [mesh,m] of (g.meshes??[]).entries()) for (const [primitive,p] of m.primitives.entries()) {
     const fail = (code, detail) => errors.push({path,mesh,primitive,code,detail});
@@ -123,6 +125,9 @@ async function geometry(bytes, path, errors, audit, select) {
 function repairs(inventory,textures,errors,violations) {
   const advice=[];
   const help={
+    invalidSkinWeights:'Fix negative or empty weights in the source. Use mesh.reduce_skin to normalize positive totals.',
+    discardedSkinWeights:'Use mesh.reduce_skin to keep the strongest four influences and check the animated pose.',
+    duplicateSkinJoints:'Use mesh.reduce_skin to combine repeated joint indices on each vertex.',
     meshBytes:'Inspect meshPayload. Remove unused morphs or reduce the base mesh. Compression alone keeps the decoded size.',
     materials:'Review material identities before enabling mesh.merge_materials on this model.',
     missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
@@ -148,6 +153,7 @@ function repairs(inventory,textures,errors,violations) {
     assetBytes:'Check the largest files for unneeded data and review compression settings.'
   };
   const review={
+    SKIN_DATA:'Check the listed skin palette, inverse bind matrices and paired JOINTS and WEIGHTS streams.',
     INPUT_CHANGED:'Review the source or import settings and regenerate the input digest after approval.',
     INPUT_MISSING:'Review the new dependency and add it to the input inventory.',
     INPUT_UNUSED:'Review the removed dependency before deleting its record.',
@@ -208,7 +214,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const audit=textureAudit();
   let bake;
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {...emptyMeshCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptyMeshCounts(),...emptySkinCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -221,7 +227,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
         bake=()=>bakeCollision(g,measure,path,lod,dir);
       } : undefined);
-      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...meshLimits]) totals[key] += item.geometry[key];
+      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...skinLimits,...meshLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;

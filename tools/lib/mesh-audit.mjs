@@ -57,7 +57,7 @@ export async function meshAccessors(g,bytes) {
     requireData(a?.type===kind && a.count===count && valid(count) && count>0,'Invalid '+kind+' accessor '+i);
     if(kind==='SCALAR') requireData([5121,5123,5125].includes(a.componentType) && !a.normalized,'Invalid index accessor '+i);
     if(accessors.has(i)) return accessors.get(i);
-    const components={VEC4:4,VEC3:3,VEC2:2,SCALAR:1}[kind];
+    const components={MAT4:16,VEC4:4,VEC3:3,VEC2:2,SCALAR:1}[kind];
     let get=a.bufferView===undefined ? ()=>0 :
       stream(a.bufferView,a.componentType,components,count,a.byteOffset,g.bufferViews[a.bufferView].byteStride,a.normalized);
     if(a.sparse) {
@@ -81,8 +81,8 @@ export async function meshAccessors(g,bytes) {
   return attribute;
 }
 
-export async function meshReader(g,bytes) {
-  const attribute=await meshAccessors(g,bytes);
+export async function meshReader(g,bytes,shared) {
+  const attribute=shared??await meshAccessors(g,bytes);
   return (p,uvSets,vertices,count,triangles,lod=false,emit)=>{
     const counts={degenerateTriangles:0,collapsedUvTriangles:0,unmeasuredPrimitives:0},first={};
     counts.mixedTangentTriangles=0;

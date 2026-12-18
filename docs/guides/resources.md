@@ -147,6 +147,9 @@ Every limit is an optional nonnegative integer maximum.
 | `collapsedUvTriangles` | Nondegenerate base triangles with zero area in a texture coordinate set used by the material |
 | `degenerateLodTriangles` | Zero-area triangles across generated LODs |
 | `collapsedLodUvTriangles` | Triangles with collapsed UVs across generated LODs |
+| `invalidSkinWeights` | Vertices with a negative weight or a total more than 0.001 away from one across all sets |
+| `discardedSkinWeights` | Vertices with positive weight outside the first four slots |
+| `duplicateSkinJoints` | Vertices with multiple positive weights for the same joint |
 | `invalidNormals` | Supplied base normals whose squared length differs from one by more than 0.05, counted per primitive |
 | `missingTangentFrames` | Triangle primitives using a normal or clearcoat normal map without both a normal and a tangent stream |
 | `invalidTangents` | Supplied tangents with a bad length, normal alignment or sign, counted once per vertex per primitive |
@@ -164,6 +167,39 @@ base positions before skinning or morphing. UV checks use the coordinates
 selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
+
+### Check and reduce skin weights
+
+The renderer reads `JOINTS_0` and `WEIGHTS_0`. A character can look fine
+at rest and lose an elbow bend if the exporter put that joint in a second
+set. Check a pack before fitting a ragdoll or previewing animation.
+
+```sh
+./cw assets samples/gltf_scene/project/roots.txt --limits tests/fixtures/skin-limits.json --out out/skin-check
+```
+
+The fixture sets all three skin limits to zero. Without limits these
+counts are informational. Look in `assets.json` under
+`inventory[].geometry.skinBindings` for the affected nodes, the first
+packed vertex for each problem, `maxInfluences` and `maxDiscardedWeight`.
+Each mesh, skin and primitive combination counts once across instances.
+Broken joint references, invalid skeleton hierarchies and singular inverse
+bind matrices produce a `SKIN_DATA` error even without limits.
+
+To repack dense streams, add this setting to the character's roots file
+and run the check again with that file and a fresh output directory.
+
+```text
+set mesh.reduce_skin true
+models/hero.glb = hero.glb
+```
+
+This opt-in step combines duplicate joints, keeps the four strongest
+weights per vertex and normalizes them. Ties favor the earlier slot.
+The source file stays intact. Repair negative, nonfinite or all-zero
+weights in the source and expand sparse skin streams before reduction.
+Dropping influences can change a pose even when the packed model passes
+all three limits. Check deep bends at shoulders, elbows and knees.
 
 ### Import a reconstructed scan
 
