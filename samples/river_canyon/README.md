@@ -19,9 +19,12 @@ Open `build/cart-wgpu/carts/river_canyon.wasc` in a wasmcart player.
 The sample uses one Water3D, a 96 × 224 bed, a discharge of 83 m³/s and
 four wind bands. Surface speed varies with the channel width. Submerged
 rocks, splashes and log wakes disturb the ripple grid. Logs sample surface
-height and drift with local flow. The waterfall uses a curved mesh, falling
-particles, mist and surface impacts. Its spray is decorative and does not
-add discharge. The river has a fixed collision boundary. The sample does not
+height and drift with local flow. The waterfall samples upstream turbulence at each parcel's departure
+time. The sheet, spray, mist and ripple impulses share one `cw_waterfall`
+description. The impact redistributes water within the ripple grid and
+leaves the channel discharge unchanged. For a close or wide inspection,
+use `CANYON_FALLS=1` or `CANYON_FALLS=2`. Set `CANYON_DRY=1` to turn off
+the pool impact while the sheet keeps falling. The river has a fixed collision boundary. The sample does not
 simulate collisions with the drifting logs.
 
 Each bank uses a continuous relief field for both mesh positions and a

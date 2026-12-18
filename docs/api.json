@@ -20404,6 +20404,18 @@
      "inline": false
     },
     {
+     "name": "cw_waterfall_evaluate",
+     "signature": "bool cw_waterfall_evaluate(const cw_waterfall *fall, cw_waterfall_impact *out)",
+     "doc": "Evaluate the sheet without a scene or ripple grid. Invalid descriptors\nreturn false without changing out. Zero discharge gives a dry trajectory.",
+     "inline": false
+    },
+    {
+     "name": "cw_waterfall_step",
+     "signature": "void cw_waterfall_step(cw_node water, const cw_waterfall *fall, cw_node spray, cw_node mist)",
+     "doc": "Apply once per fixed tick. Moves water within the ripple grid without\nadding river discharge. Optional spray and mist are upright GPUParticles3D\nin world coordinates, with spherical emission and local_coords off.\nZero flow stops new emission. Invalid descriptors have no effect.",
+     "inline": false
+    },
+    {
      "name": "cw_water_jet_velocity",
      "signature": "t3_vec3 cw_water_jet_velocity(const cw_propeller_jet *jet, float x, float z, float depth)",
      "doc": "Local velocity induced at a world XZ point and depth in metres. Returns\nzero outside the jet or for invalid inputs. Independent of ripple LOD.",
@@ -20492,6 +20504,16 @@
      "name": "cw_water_caustics_info",
      "doc": "The caustics the surface draws on the floor, for a part that draws the same light on what is under the water\n(a hull, legs). tile: the caustic tile, RGBA8, repeating, mipmapped (R the sharp web, G a soft copy, each stored\nas a quarter: multiply by 4); tile_metres: one tile's size; clock: the surface's foam clock (s, mod 1000), which\nscrolls the two copies; strength: the caustics property, 0 under Medium; sun: the world direction toward the\nlight the water takes as its sun. The floor's recipe, at a point P under the surface by depth (m):\n  q = (P.xz + sun.xz / max(sun.y, 0.3) * depth * 0.75) / tile_metres\n  k1 = tile(q + (0.013, 0.007) * clock).rg, k2 = tile(q * 1.31 + (0.41, 0.17) - (0.006, 0.011) * clock).rg\n  soft = smoothstep(0.5, 4, depth), kc = dot(min(k1, k2), (1 - soft, soft)) * 4\n  fade = smoothstep(0.02, 0.5, depth) * exp(-depth * 1.6 / clarity) * smoothstep(0, 0.25, sun.y)\n  light = 1 + strength * fade * (kc * 2.2 - 1)\nFalse (out zeroed) for a node that is not a Water3D or before its first draw made the tile. The texture is the\nwater's: do not release it.",
      "decl": "typedef struct cw_water_caustics_info {\n  struct t3_texture *tile;\n  float tile_metres;\n  float clock;\n  float strength;\n  t3_vec3 sun;\n} cw_water_caustics_info;"
+    },
+    {
+     "name": "cw_waterfall",
+     "doc": "Horizontal sheet leaving a lip above a flat pool. Positions are world\nmetres, horizontal speed 0.01..200 m/s, drop 0..1000 m (positive),\nwidth 0.01..100 m, discharge 0..10000 m^3/s. Wind is in world m/s.",
+     "decl": "typedef struct cw_waterfall {\n  t3_vec3 lip;\n  float vx, vz, pool_y, width, discharge;\n  float wind_x, wind_z;\n  uint32_t seed;\n} cw_waterfall;"
+    },
+    {
+     "name": "cw_waterfall_impact",
+     "doc": "",
+     "decl": "typedef struct cw_waterfall_impact {\n  t3_vec3 center, velocity; /* ballistic impact and incoming m/s */\n  float flight, thickness; /* seconds to pool and sheet thickness there in metres */\n  float spray_speed, mist_speed; /* upper launch speeds, m/s */\n} cw_waterfall_impact;"
     },
     {
      "name": "cw_propeller_jet",

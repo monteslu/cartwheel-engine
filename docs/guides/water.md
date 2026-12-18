@@ -201,6 +201,50 @@ The solver exchanges height between adjacent cells. Each face uses the shallower
 
 Send `breakers` to [water_shore](repo:samples/water_shore/main.c) to move the camera to the beach and launch a pulse. Try `breakers flat` in a fresh run for the same splash with uniform wave speed.
 
+### Waterfall spray and mist
+
+Describe a horizontal sheet leaving a lip above a pool. The launch velocity
+uses world XZ in metres per second. The drop is the difference between
+`lip.y` and the resting pool elevation. Discharge is in cubic metres per
+second, across the full width of the sheet.
+
+```c
+cw_waterfall falls = {
+  .lip = {7.6f, 11.4f, -22}, .vx = -5, .pool_y = 0,
+  .width = 3.4f, .discharge = 4.2f,
+  .wind_x = -0.8f, .wind_z = 1.4f, .seed = 185
+};
+cw_waterfall_impact hit;
+if (cw_waterfall_evaluate(&falls, &hit)) {
+    // Use hit.flight and hit.center to build the falling sheet.
+    cw_waterfall_step(water, &falls, spray, mist);
+}
+```
+
+[cw_waterfall_evaluate](api:cw_waterfall_evaluate) works without a scene.
+It computes flight time under gravity, impact velocity and sheet thickness
+from flow divided by width and impact speed. Wind affects the mist.
+The particle launch speeds approximate the rebound from the pool.
+
+Call [cw_waterfall_step](api:cw_waterfall_step) once per fixed tick.
+Supply two upright [GPUParticles3D](node:GPUParticles3D) nodes under an
+identity transform, or pass `(cw_node){0}` for either one. Use continuous
+spherical emission and world-space particles (`local_coords = false`).
+The helper sets position, emission, radius, direction, speed range and
+gravity. Keep control of particle count, lifetime, spread, size and colour
+in the scene. Try stretched droplets and soft alpha-blended mist.
+
+The impact moves height between neighbouring ripple cells and adds foam
+along the width of the sheet. Set `discharge = 0` to stop new particles and
+impulses while existing droplets expire. The river discharge and bed stay
+independent. Particles still work without a ripple grid.
+
+[River Canyon](repo:samples/river_canyon/main.c) builds its own moving
+sheet using the flight time and samples upstream turbulence at each
+parcel's departure time. Use `CANYON_FALLS=1` for a close inspection or
+`CANYON_FALLS=2` for the full drop. The `waterfall-layers` test isolates
+spray, mist and pool disturbance at the same tick.
+
 ### Propeller wash
 
 A hull wake follows the boat's motion. A propeller also moves water while the boat is stationary. Describe a horizontal jet in world coordinates with the water velocity directed away from the motor. This example sends water toward positive Z.

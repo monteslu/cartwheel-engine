@@ -10,6 +10,7 @@
 #include "cartwheel/jobs.h"
 #include "cartwheel/math.h"
 #include "cartwheel/platform.h"
+#include "cartwheel/particles.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/scene_file.h"
 #include "cartwheel/water.h"
@@ -21,7 +22,12 @@ typedef t3_vec3 V;
 #define XYZ(x,y,z) ((V){x,y,z})
 enum { LOGS = 12, ROCKS = 42, NX = 96, NZ = 224 };
 static cw_node root, water, camera, logs[LOGS];
-static V drift[LOGS], vel, eye, falls;
+static V drift[LOGS], vel, eye;
+static cw_waterfall falls;
+static cw_waterfall_impact impact;
+static cw_node spray, mist;
+static int waterfall_view;
+static int32_t spray_count, mist_count;
 static struct { float x,z,r; } stone[ROCKS];
 static cw_action left,right,forward,back,dive,reset;
 static uint32_t underwater, terrain_hash, moving_logs, routed;
@@ -134,19 +140,31 @@ static void boulder(float x,float y,float z,float r,float h,V color) {
   int n=large?20:7, layers=large?11:3;
   V last[20], row[20];
   float a0=grain(x,z)*6;
+  float taper=1.35f+2.8f*grain(2.1f*z,x*.93f);
+  float lean=.55f*(grain(x*3.17f,z+73)-.5f);
+  float tilt=.42f*(grain(x-36,z*4.47f)-.5f);
+  float azimuth=grain(x+12,z-38)*6.28f;
+  float ca=cw_cos(azimuth), sa=cw_sin(azimuth);
+  float squash=.7f+.42f*grain(z*1.9f,x*2.35f);
   for (int j=0;j<=layers;j++) {
     /* Keep enough rings at the waterline even on deep outcrops. */
     float u=(float)j/layers;
     float t=u*(2-u);
-    float w=r*sqrtf(fmaxf(0,1-t*t*t));
+    float w=r*sqrtf(fmaxf(0,1-cw_pow(t,taper)));
     for (int i=0;i<n;i++) {
       float a=a0+i*6.2831853f/n;
-      float f=w*(.81f+.29f*grain(i*.37f+x,t*3+z));
-      row[i]=XYZ(x+f*cw_cos(a)+t*.19f*r,y+t*h+f*.18f*cw_sin(a),z+f*cw_sin(a));
+      float dx=cw_cos(a), dz=cw_sin(a);
+      float f=w*(.76f+.38f*grain(x+dx*1.41f+t,z+dz*1.76f+t*2));
+      float u=f*dx*squash, v=f*dz;
+      row[i]=XYZ(x+u*ca-v*sa+t*lean*r,y+t*h+tilt*u+.11f*v,z+u*sa+v*ca-t*tilt*r);
     }
     for (int i=0;j && i<n;i++) {
       int k=(i+1)%n;
-      V c=t3_vec3_scale(color,(.62f+.58f*t)*(.79f+.44f*grain(x+i,z+j)));
+      V p=row[i];
+      float fleck=grain(p.x*11+p.y*3.7f,p.z*7.1f+p.y*13);
+      float lichen=clamp01((grain(p.x*2.7f,p.z*3.6f)-.55f)*3)*clamp01(p.y*3);
+      V c=t3_vec3_scale(color,(.6f+.54f*t)*(.64f+.67f*fleck));
+      c=t3_vec3_lerp(c,XYZ(.093f,.135f,.035f),lichen*.78f);
       if (j<layers) tri(last[i],row[i],row[k],c);
       tri(row[k],last[k],last[i],c);
     }
@@ -213,6 +231,80 @@ static void driftwood(cw_node node,int id) {
   t3_release(mesh);
 }
 
+/* Sample the upstream velocity at each parcel's departure time. The same
+ * eddy moves further between rows as gravity stretches the sheet. */
+enum { ACROSS=64, DOWN=56 };
+/* Stone outcrops along the lip split the flow into uneven streams. */
+static bool seam(int i) { return i<5 || i==18 || i==43 || i>=58; }
+static t3_attribute *sheet_pos, *sheet_color;
+static void animate_falls(float time) {
+  float *p=t3_attribute_f32(sheet_pos), *c=t3_attribute_f32(sheet_color);
+  for (int j=0;j<=DOWN;j++) {
+    float u=j/(float)DOWN, t=impact.flight*1.04f*u, departure=time-t;
+    for (int i=0;i<=ACROSS;i++) {
+      float side=i/(float)ACROSS-.5f, z=side*falls.width;
+      float stream=i<=18 ? -.13f : i<=43 ? .12f : -.065f;
+      float surge=grain(z*1.65f+stream,departure*2.1f)-.5f;
+      float froth=grain(z*4.1f+surge,departure*6.7f);
+      float drops=grain(z*13.3f+froth,departure*17.9f);
+      float fizz=grain(z*24+surge,departure*29.1f);
+      float curl=stream+.76f*surge+.38f*(froth-.5f)+u*(.22f*(drops-.5f)+.21f*(fizz-.5f));
+      *p++=falls.lip.x+t*(falls.vx+curl);
+      *p++=falls.lip.y-4.905f*t*t+.16f*surge;
+      *p++=falls.lip.z+z*(1+.12f*u)+t*(.26f*surge+.12f*(drops-.5f)+.14f*(fizz-.5f)+.1f*stream);
+      float bubbles=clamp01(u*.29f+surge*.88f+froth*.62f);
+      bubbles*=bubbles;
+      float light=.16f+.43f*drops+.18f*froth+.44f*fizz;
+      bubbles+=.23f*fizz*fizz+.19f*clamp01(6*u-5);
+      *c++=light*(.026f+.91f*bubbles);
+      *c++=light*(.19f+.78f*bubbles);
+      *c++=light*(.25f+.76f*bubbles);
+    }
+  }
+  sheet_pos->version++;
+  sheet_color->version++;
+}
+
+static void build_falls(void) {
+  falls=(cw_waterfall){.lip=XYZ(width(-22)+mid(-22)+4,11.4f,-22),.vx=-5,
+    .width=3.4f,.discharge=4.2f,.wind_x=-0.8f,.wind_z=1.4f,.seed=185};
+  cw_waterfall_evaluate(&falls,&impact);
+  /* Both windings use the same vertex-colour shader as the canyon. */
+  t3_geometry *g=t3_geometry_new();
+  int strips=0;
+  for (int i=0;i<ACROSS;i++) if (!seam(i)) strips++;
+  t3_attribute *index=t3_attribute_new(T3_UINT16,NULL,strips*DOWN*12,1);
+  uint16_t *dst=index->array;
+  for (int j=0;j<DOWN;j++) for (int i=0;i<ACROSS;i++) {
+    if (seam(i)) continue;
+    int a=j*(ACROSS+1)+i, b=a+ACROSS+1;
+    uint16_t quad[]={a,b,b+1,a,b+1,a+1,a,b+1,b,a,a+1,b+1};
+    memcpy(dst,quad,sizeof quad);
+    dst+=12;
+  }
+  t3_geometry_set_index(g,index);
+  t3_release(index);
+  sheet_pos=t3_attribute_new(T3_FLOAT32,NULL,(ACROSS+1)*(DOWN+1),3);
+  t3_geometry_set_attribute(g,T3_ATTR_POSITION,sheet_pos);
+  t3_release(sheet_pos);
+  sheet_color=t3_attribute_new(T3_FLOAT32,NULL,sheet_pos->count,3);
+  t3_geometry_set_attribute(g,T3_ATTR_COLOR,sheet_color);
+  t3_release(sheet_color);
+  sheet_pos->usage=sheet_color->usage=T3_DYNAMIC_DRAW;
+  animate_falls(0);
+  t3_geometry_compute_bounding_sphere(g);
+  g->bounding_sphere.radius+=1.5f;
+  t3_material *m=t3_mesh_basic_material_new(0xffffff);
+  m->vertex_colors=true;
+  t3_mesh *mesh=t3_mesh_new(g,m);
+  cw_node sheet=cw_node_new("Node3D","Sheet");
+  cw_node_add_child(root,sheet);
+  cw_node3d_set_object(sheet,&mesh->base);
+  t3_release(mesh);
+  t3_release(m);
+  t3_release(g);
+}
+
 static void terrain(void) {
   V basalt=XYZ(.13f,.118f,.106f);
   for (int side=-1;side<=1;side+=2) {
@@ -267,21 +359,6 @@ static void terrain(void) {
     boulder(i,-.7f,z,1.4f,1.1f+grain(i,7),basalt);
     pine(i,.25f,z+.7f,2.2f+grain(i,15)*3);
   }
-  /* Water ribbons following a ballistic arc from the lip. */
-  falls=XYZ(mid(-22)+width(-22)-3.6f,0,-22);
-  const float lip=width(-22)+mid(-22)+4;
-
-  for (int i=0;i<68;i++) {
-    float z=falls.z-1.7f+i*.05f, reach=lip-falls.x+.9f*(rnd()-.5f);
-    V prev={0}, offset=XYZ(0,0,.12f);
-    V foam=t3_vec3_scale(XYZ(.62f,1.22f,1.45f),.65f+.8f*rnd());
-    for (int j=0;j<=18;j++) {
-      float t=j/18.f;
-      V p=XYZ(lip-t*reach,11.4f-12*t*t,z+.14f*rnd()*t);
-      if (j) band(prev,p,t3_vec3_add(p,offset),t3_vec3_add(prev,offset),foam);
-      prev=p;
-    }
-  }
   terrain_hash=cw_hash32(pos,count*sizeof(V),CW_HASH32_INIT);
   cliff(-1); cliff(1);
   t3_mesh *mesh=finish_mesh();
@@ -308,9 +385,16 @@ static void init(void *user) {
   water=cw_node_get(root,"Water");
   camera=cw_node_get(root,"Camera");
   terrain();
-  cw_node3d_set_position(cw_node_get(root,"Spray"),falls);
-  cw_node3d_set_position(cw_node_get(root,"Mist"),falls);
-  cw_node3d_set_position(cw_node_get(root,"Cascade"),t3_vec3_add(falls,XYZ(7.6f,11.4f,0)));
+  build_falls();
+  spray=cw_node_get(root,"Spray");
+  mist=cw_node_get(root,"Mist");
+  cw_node cascade=cw_node_get(root,"Cascade");
+  cw_node3d_set_position(cascade,falls.lip);
+  cw_node_set(cascade,"direction",cw_val_vec3(falls.vx,0,falls.vz));
+  cw_node_set(cascade,"lifetime",cw_val_float(impact.flight*1.07f));
+  cw_node_set(cascade,"emission_extents",cw_val_vec3(.15f,.12f,falls.width*.5f));
+  cw_node_set(cascade,"speed_min",cw_val_float(-falls.vx*.93f));
+  cw_node_set(cascade,"speed_max",cw_val_float(-falls.vx*1.08f));
   static float bed[NX*NZ];
   for (int j=0;j<NZ;j++) for (int i=0;i<NX;i++)
     bed[j*NX+i]=depth((i+.5f)*.5f-24,(j+.5f)*.5f-56);
@@ -335,6 +419,8 @@ static void init(void *user) {
   restart();
   cw_debug_f32_array("canyon.eye",&eye.x,3);
   cw_debug_u32("canyon.underwater",&underwater);
+  cw_debug_i32("canyon.spray",&spray_count);
+  cw_debug_i32("canyon.mist",&mist_count);
   cw_debug_u32("canyon.terrain",&terrain_hash);
   cw_debug_command("driftwood", "driftwood: toggle shallow hulls that redirect the current", obstacles);
   cw_debug_u32("canyon.routed",&routed);
@@ -372,9 +458,22 @@ static void fixed(void *user,double dt) {
   sub=surface-eye.y;
   cw_node3d_set_position(camera,eye);
   cw_node3d_look_at(camera,XYZ(mid(eye.z+12)+steer*3,eye.y-.65f,eye.z+12),XYZ(0,1,0));
-  cw_water_ripple_follow(water,eye.x,eye.z);
-  if (tick%3==0)
-    cw_water_splash(water,falls.x+.55f*cw_sin(tick),falls.z+1.5f*cw_cos(tick*.23f),.76f,.19f,1);
+  if (tick==2) {
+    const char *view=cw_test_env("CANYON_FALLS");
+    if (view) waterfall_view=atoi(view);
+    if (cw_test_env("CANYON_DRY")) falls.discharge=0;
+  }
+  animate_falls((float)(tick*dt));
+  V center=impact.center;
+  if (waterfall_view) {
+    V offset=waterfall_view==1 ? XYZ(-4,1.1f,-4) : XYZ(-10,2.6f,-10);
+    cw_node3d_set_position(camera,t3_vec3_add(center,offset));
+    cw_node3d_look_at(camera,t3_vec3_add(center,XYZ(0,waterfall_view==1 ? .95f : 4,0)),XYZ(0,1,0));
+  }
+  cw_water_ripple_follow(water,waterfall_view ? center.x : eye.x,waterfall_view ? center.z : eye.z);
+  cw_waterfall_step(water,&falls,spray,mist);
+  spray_count=cw_particles_alive(spray);
+  mist_count=cw_particles_alive(mist);
   for (int i=0;i<ROCKS;i++) {
     float x=stone[i].x,z=stone[i].z;
     if (fabsf(z-eye.z)<15 && tick%5==(uint32_t)(i%5))
@@ -411,7 +510,7 @@ static void render(void *user,double alpha) {
   cw_water_stats stats;
   cw_water_get_stats(cw_scene_app_tree(),&stats);
   underwater=(uint32_t)stats.underwater;
-  bank_prompt();
+  if (!waterfall_view) bank_prompt();
 }
 
 cw_app_desc cw_main(int argc,char **argv) {

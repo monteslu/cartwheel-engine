@@ -200,6 +200,98 @@ t3_vec3 cw_water_jet_velocity(const cw_propeller_jet *jet, float x, float z, flo
   return jet_flow(jet, a, x-jet->x, z-jet->z, depth);
 }
 
+static void transfer(water3d *d, int x, int z, float fx, float fz) {
+  int nx=d->rip_nx, nz=d->rip_nz, k=z*nx+x;
+  int i = x+(fx > 0 ? 1 : -1), b = z+(fz > 0 ? 1 : -1);
+  if (i > 0 && i < nx-1) {
+    d->rip_h[k] -= fabsf(fx);
+    d->rip_h[z*nx+i] += fabsf(fx);
+  }
+  if (b > 0 && b < nz-1) {
+    d->rip_h[k] -= fabsf(fz);
+    d->rip_h[b*nx+x] += fabsf(fz);
+  }
+}
+
+bool cw_waterfall_evaluate(const cw_waterfall *f, cw_waterfall_impact *out) {
+  if (!f || !out || !isfinite(f->lip.x) || !isfinite(f->lip.z) ||
+      !(f->width>=0.01f && f->width<=100) || !(f->discharge>=0 && f->discharge<=10000) ||
+      !(fabsf(f->wind_x)<=200 && fabsf(f->wind_z)<=200)) return false;
+  float drop=f->lip.y-f->pool_y, speed2=f->vx*f->vx+f->vz*f->vz;
+  if (!(drop>0 && drop<=1000 && speed2>=0.0001f && speed2<=40000)) return false;
+  float flight=sqrtf(2*drop/9.81f), down=9.81f*flight;
+  float thickness=f->discharge/(f->width*sqrtf(speed2+down*down));
+  /* Rebound and entrainment are visual estimates. Thin sheets lose
+   * more of their energy to breakup before they reach the pool. */
+  float rebound=down*sqrtf(thickness/(thickness+0.035f));
+  *out=(cw_waterfall_impact){
+    .center={f->lip.x+flight*f->vx,f->pool_y,f->lip.z+flight*f->vz},
+    .velocity={f->vx,-down,f->vz}, .flight=flight, .thickness=thickness,
+    .spray_speed=fminf(18,0.44f*rebound), .mist_speed=fminf(6,0.19f*rebound)
+  };
+  return true;
+}
+
+static void plume(cw_node node, t3_vec3 center, float radius, t3_vec3 direction, float speed, t3_vec3 gravity) {
+  if (!cw_node_is(node,"GPUParticles3D")) return;
+  cw_node_set(node,"emitting",cw_val_bool(speed>0));
+  if (!(speed>0)) return;
+  cw_node3d_set_position(node,center);
+  cw_node_set(node,"emission_radius",cw_val_float(radius));
+  cw_node_set(node,"direction",cw_val_vec3(direction.x,direction.y,direction.z));
+  cw_node_set(node,"speed_min",cw_val_float(0.2f*speed));
+  cw_node_set(node,"speed_max",cw_val_float(speed));
+  cw_node_set(node,"gravity",cw_val_vec3(gravity.x,gravity.y,gravity.z));
+}
+
+void cw_waterfall_step(cw_node water, const cw_waterfall *f, cw_node spray, cw_node mist) {
+  cw_waterfall_impact hit;
+  water3d *d=cw__water_data(water);
+  if (!d || !cw_waterfall_evaluate(f,&hit)) return;
+  float speed=sqrtf(f->vx*f->vx+f->vz*f->vz), ax=f->vx/speed, az=f->vz/speed;
+  uint32_t seed=hash((uint32_t)cw_tree_tick(cw_node_tree(water)) ^ f->seed);
+  /* Sample the width on each emission tick. Existing world-space
+   * droplets keep their own trajectories when the emitter moves. */
+  float radius=CW_CLAMP(0.18f+3*hit.thickness,0.18f,1.6f);
+  float side=(unit(seed)-0.5f)*f->width;
+  t3_vec3 p={hit.center.x-az*side,hit.center.y,hit.center.z+ax*side};
+  plume(spray,p,radius,(t3_vec3){0.18f*ax,1,0.18f*az},hit.spray_speed,(t3_vec3){0,-9.81f,0});
+  plume(mist,hit.center,fminf(2.5f,0.23f*f->width+radius*0.5f),
+        (t3_vec3){0.25f*ax,1,0.25f*az},hit.mist_speed,(t3_vec3){0.5f*f->wind_x,-0.65f,0.5f*f->wind_z});
+  if (!d->rip_h || !f->discharge) return;
+  int nx=d->rip_nx, nz=d->rip_nz;
+  float cx,cz;
+  to_cell(water,d,hit.center.x,hit.center.z,&cx,&cz);
+  const t3_mat4 *m=cw_node3d_global_transform(water);
+  float xx=m->e[0]*d->rip_ax/nx, xz=m->e[2]*d->rip_ax/nx;
+  float zx=m->e[8]*d->rip_az/nz, zz=m->e[10]*d->rip_az/nz;
+  float det=xx*zz-xz*zx;
+  if (!(fabsf(det)>1e-10f && isfinite(det) && isfinite(cx) && isfinite(cz))) return;
+  float reach=0.5f*f->width+radius;
+  float rx=reach*(fabsf(zz)+fabsf(zx))/fabsf(det), rz=reach*(fabsf(xx)+fabsf(xz))/fabsf(det);
+  int x0=(int)CW_CLAMP(cx-rx,1,nx-2), x1=(int)CW_CLAMP(cx+rx+1,1,nx-2);
+  int z0=(int)CW_CLAMP(cz-rz,1,nz-2), z1=(int)CW_CLAMP(cz+rz+1,1,nz-2);
+  float strength=hit.spray_speed*0.17f, dt=(float)cw_fixed_dt();
+  for (int j=z0;j<=z1;j++) for (int i=x0;i<=x1;i++) {
+    float x=(i-cx)*xx+(j-cz)*zx, z=(i-cx)*xz+(j-cz)*zz;
+    float along=ax*x+az*z, edge=fmaxf(0,fabsf(ax*z-az*x)-0.5f*f->width);
+    float q=(along*along+edge*edge)/(radius*radius);
+    if (!(q<1)) continue;
+    int k=j*nx+i;
+    float churn=unit(hash(seed^(uint32_t)k));
+    float w=strength*(1-q)*(1-q)*(0.35f+1.3f*churn);
+    /* Push away from the line on both sides. Pair every debit with
+     * an equal credit, even where the follow window clips the sheet. */
+    float push=(along>=0 ? 1 : -1)*fminf(0.025f,w*dt);
+    float u=(zz*ax-zx*az)/det, v=(xx*az-xz*ax)/det;
+    float norm=fabsf(u)+fabsf(v);
+    if (!(norm>0 && isfinite(norm))) continue;
+    transfer(d,i,j,push*(u/norm),push*(v/norm));
+    d->rip_f[k]=fmaxf(d->rip_f[k],fminf(1,1.8f*w));
+    d->rip_awake=true;
+  }
+}
+
 void cw_water_propeller(cw_node water, const cw_propeller_jet *jet, float foam) {
   water3d *d = cw__water_data(water);
   jet_axis a;
@@ -231,15 +323,7 @@ void cw_water_propeller(cw_node water, const cw_propeller_jet *jet, float foam) 
     float gain = CW_MIN(0.04f, 0.16f*jet->radius)*dt*churn/det;
     float fx = CW_CLAMP((zz*flow.x-zx*flow.z)*gain,-0.02f,0.02f);
     float fz = CW_CLAMP((xx*flow.z-xz*flow.x)*gain,-0.02f,0.02f);
-    int i = x+(fx > 0 ? 1 : -1), b = z+(fz > 0 ? 1 : -1);
-    if (i > 0 && i < nx-1) {
-      d->rip_h[k] -= fabsf(fx);
-      d->rip_h[z*nx+i] += fabsf(fx);
-    }
-    if (b > 0 && b < nz-1) {
-      d->rip_h[k] -= fabsf(fz);
-      d->rip_h[b*nx+x] += fabsf(fz);
-    }
+    transfer(d,x,z,fx,fz);
     float bubbles = CW_CLAMP(foam*speed*churn*0.22f,0,1);
     d->rip_f[k] = fmaxf(d->rip_f[k],bubbles);
     d->rip_awake = true;

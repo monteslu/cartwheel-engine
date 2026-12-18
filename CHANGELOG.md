@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.211.0 (2026-12-18)
+
+- [Waterfall spray and mist](docs/guides/water.md#waterfall-spray-and-mist).
+  Use `cw_waterfall_evaluate` to find the impact of a falling sheet and
+  `cw_waterfall_step` to drive droplets, drifting mist and ripple foam
+  without adding water to the channel.
+- River Canyon now animates the falling sheet, varies rock profiles and
+  includes close and wide waterfall views. New tests isolate each effect.
+
 ## v0.210.0 (2026-12-18)
 
 - [Spatial batching for static scenes](docs/guides/streaming.md#batch-nearby-copies).

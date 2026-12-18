@@ -362,6 +362,29 @@ void cw_water_splash(cw_node water, float x, float z, float radius, float depth,
 /* A body moving through the water at (vx, vz): call once per fixed tick; it
  * leaves a trough and foam along its path. */
 void cw_water_wake(cw_node water, float x, float z, float vx, float vz, float radius, float depth, float foam);
+/* Horizontal sheet leaving a lip above a flat pool. Positions are world
+ * metres, horizontal speed 0.01..200 m/s, drop 0..1000 m (positive),
+ * width 0.01..100 m, discharge 0..10000 m^3/s. Wind is in world m/s. */
+typedef struct cw_waterfall {
+  t3_vec3 lip;
+  float vx, vz, pool_y, width, discharge;
+  float wind_x, wind_z;
+  uint32_t seed;
+} cw_waterfall;
+typedef struct cw_waterfall_impact {
+  t3_vec3 center, velocity; /* ballistic impact and incoming m/s */
+  float flight, thickness; /* seconds to pool and sheet thickness there in metres */
+  float spray_speed, mist_speed; /* upper launch speeds, m/s */
+} cw_waterfall_impact;
+/* Evaluate the sheet without a scene or ripple grid. Invalid descriptors
+ * return false without changing out. Zero discharge gives a dry trajectory. */
+bool cw_waterfall_evaluate(const cw_waterfall *fall, cw_waterfall_impact *out);
+/* Apply once per fixed tick. Moves water within the ripple grid without
+ * adding river discharge. Optional spray and mist are upright GPUParticles3D
+ * in world coordinates, with spherical emission and local_coords off.
+ * Zero flow stops new emission. Invalid descriptors have no effect. */
+void cw_waterfall_step(cw_node water, const cw_waterfall *fall, cw_node spray, cw_node mist);
+
 /* Horizontal propeller wash. Position is world XZ, depth below the
  * resting surface in metres, radius 0.01..100 m. The velocity is the
  * water jet (opposite thrust), up to 200 m/s. Swirl ranges from -1 to 1. */

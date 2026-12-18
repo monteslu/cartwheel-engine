@@ -6401,6 +6401,22 @@
     "note": "Spread the first water compile over loading frames. Eager and delayed surfaces must give the same tick 24 image and state in Chromium."
   },
   {
+    "name": "waterfall-layers", "gpuArg": "--gpu", "script": "tests/waterfall.mjs",
+    "note": "Compare spray, windblown mist and impact foam independently with the same river simulation."
+  },
+  {
+    "name": "river-canyon-falls",
+    "app": "river_canyon",
+    "frames": 150,
+    "env": {"CANYON_FALLS":"1"},
+    "fields": ["canyon.tick","canyon.spray","canyon.mist","canyon.hash","cw.three.missing"],
+    "expect": {"canyon.tick":150,"canyon.spray":700,"canyon.mist":64,"cw.three.missing":0},
+    "controlFrames": 150,
+    "controlEnv": {"CANYON_FALLS":"1","CANYON_DRY":"1"},
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.01},
+    "note": "At the pool, spray and mist reach their full particle counts. The control disables impact discharge and lets both emitters drain."
+  },
+  {
     "name": "river-canyon-driftwood",
     "app": "river_canyon",
     "frames": 90,

@@ -147,6 +147,79 @@ static void test_shallows(void) {
   cw_tree_free(t);
 }
 
+static void test_waterfall(void) {
+  cw_waterfall f={.lip={-3,4.905f,0},.vx=3,.width=4,.discharge=3,.wind_x=-2,.wind_z=4,.seed=717};
+  cw_waterfall_impact a,b;
+  CHECK(cw_waterfall_evaluate(&f,&a));
+  CHECK(fabsf(a.flight-1)<1e-6f && fabsf(a.center.x)<1e-6f && a.center.y==0);
+  CHECK(fabsf(a.velocity.y+9.81f)<1e-5f && a.velocity.x==3);
+  CHECK(fabsf(a.thickness*f.width*t3_vec3_length(a.velocity)-3)<1e-5f);
+  f.discharge=1;
+  CHECK(cw_waterfall_evaluate(&f,&b));
+  CHECK(b.mist_speed<a.mist_speed && b.spray_speed<a.spray_speed);
+  f.discharge=3;
+  f.pool_y=5;
+  CHECK(!cw_waterfall_evaluate(&f,&b) && b.mist_speed<a.mist_speed);
+  f.pool_y=0;
+  CHECK(!cw_waterfall_evaluate(NULL,&b) && !cw_waterfall_evaluate(&f,NULL));
+  FOLD(a.spray_speed);
+  cw_scene_register_builtin_types();
+  cw_tree *tree=cw_tree_new();
+  cw_node n=cw_node_new("Water3D","Pool");
+  cw_node spray=cw_node_new("GPUParticles3D","Spray"), mist=cw_node_new("GPUParticles3D","Mist");
+  cw_node_add_child(cw_tree_root(tree),n);
+  cw_node_add_child(cw_tree_root(tree),spray);
+  cw_node_add_child(cw_tree_root(tree),mist);
+  cw_node_set(n,"size",cw_val_vec2(16,16));
+  cw_node_set(n,"ripple_cells",cw_val_int(96));
+  cw_tree_fixed_update(tree,1.0/60);
+  water3d *d=cw__water_data(n);
+  CHECK(d && d->rip_h);
+  if (d && d->rip_h) {
+    uint32_t start=cw_water_ripple_hash(n);
+    cw_waterfall_step(n,&f,spray,mist);
+    uint32_t changed=cw_water_ripple_hash(n);
+    CHECK(changed!=start);
+    FOLD(changed);
+    cw_value prop;
+    CHECK(cw_node_get_prop(mist,"gravity",&prop) && prop.v[0]==-1 && prop.v[2]==2);
+    CHECK(cw_node_get_prop(spray,"speed_max",&prop) && prop.f==a.spray_speed);
+    t3_vec3 p=cw_node3d_position(spray);
+    CHECK(fabsf(p.z)<=2 && fabsf(p.x)<1e-6f && p.y==0);
+    CHECK(cw_node3d_position(mist).z==0);
+    double net=0,mass=0;
+    int bubbles=0;
+    for (int i=0;i<d->rip_nx*d->rip_nz;i++) {
+      net+=d->rip_h[i];
+      mass+=fabs(d->rip_h[i]);
+      bubbles+=d->rip_f[i]>0;
+    }
+    CHECK(bubbles>10 && fabs(net)<1e-6 && mass>0.01);
+    f.wind_x=NAN;
+    cw_waterfall_step(n,&f,spray,mist);
+    CHECK(cw_water_ripple_hash(n)==changed && cw_node_get_prop(spray,"emitting",&prop) && prop.b);
+    f.wind_x=0;
+    f.discharge=0;
+    cw_waterfall_step(n,&f,spray,mist);
+    CHECK(cw_water_ripple_hash(n)==changed && cw_node_get_prop(spray,"emitting",&prop) && !prop.b);
+    CHECK(cw_node_get_prop(mist,"emitting",&prop) && !prop.b);
+    f.discharge=3;
+    f.lip.z=100;
+    cw_waterfall_step(n,&f,(cw_node){0},(cw_node){0});
+    CHECK(cw_water_ripple_hash(n)==changed);
+    f.lip.z=7.75f;
+    f.lip.x=0;
+    f.vx=0;
+    f.vz=0.1f;
+    cw_waterfall_step(n,&f,(cw_node){0},(cw_node){0});
+    CHECK(cw_water_ripple_hash(n)!=changed);
+    net=0;
+    for (int i=0;i<d->rip_nx*d->rip_nz;i++) net+=d->rip_h[i];
+    CHECK(fabs(net)<1e-6);
+  }
+  cw_tree_free(tree);
+}
+
 static void test_propeller(void) {
   cw_propeller_jet j = {0,0,0.2f,0.5f,0,8,0.75f,123};
   t3_vec3 v = cw_water_jet_velocity(&j, 0, 0, 0.2f);
@@ -404,4 +477,4 @@ static void test_ocean(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("water", { "shallows", test_shallows }, { "propeller", test_propeller }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
+CW_TEST_SUITE("water", { "waterfall", test_waterfall }, { "shallows", test_shallows }, { "propeller", test_propeller }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
