@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.194.0 (2026-12-17)
+
+- [Decision verification](docs/guides/playtesting.md#verify-recorded-decisions)
+  adds `--decisions` to replay, verification and repair checks. Agents can
+  detect a changed input handler even when state matches, and check that
+  repaired games repeat their decisions in a fresh process.
 
 - [Input explanations](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
   accept `--save-removals` to save a failed recording for each individually

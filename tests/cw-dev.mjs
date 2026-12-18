@@ -89,6 +89,16 @@ try {
   assert.deepEqual(parallel.results.map(r=>r.hashes),serial.results.map(r=>r.hashes));
   assert(parallel.results.every(r=>r.binary===first.binary));
   assert(run('replay',parallel.results[1].dir).comparison.match);
+  // A changed handler can leave every measured field identical.
+  writeFileSync(source,original.replace('  remaining--;',
+    '  if (remaining == 594) cw_debug_note("input", 0, "move_right", "consumed");\n  remaining--;'));
+  assert(run('verify',first.dir).comparison.match);
+  const driftOnly=run('verify',first.dir,'DIVERGED','--decisions').comparison;
+  assert(driftOnly.stateMatch && !driftOnly.match);
+  assert.equal(driftOnly.reason,'decision');
+  assert.equal(driftOnly.frame,7);
+  assert.equal(driftOnly.decisions.firstDifference.after.detail,'consumed');
+  writeFileSync(source,original);
   const verified=run('verify',parallel.dir,undefined,'--jobs','2');
   assert.equal(verified.jobs,2);
   assert.equal(verified.results.length,4);
@@ -227,7 +237,10 @@ endif()
   await request('PROJECT_MISMATCH',{retest:mixed.dir});
   save();
   writeFileSync(source,original);
-  const repaired=await request(undefined,{retest:mismatch.dir});
+  await request('USAGE',{decisions:true});
+  await request('USAGE',{retest:mismatch.dir,decisions:'yes'});
+  const repaired=await request(undefined,{retest:mismatch.dir,decisions:true});
+  assert(repaired.repair.repeat.decisions.complete);
   assert.equal(repaired.mode,'module');
   assert.equal(repaired.compiler,tiny?'tcc':undefined);
   assert.equal(repaired.repair.previousFailure.actual,84);
@@ -240,7 +253,9 @@ endif()
   assert.deepEqual(regression.first.comparison.fields['game.x'],[80,64]);
   writeFileSync(source,original.replace('x = 64','x = 80').replace(
     '  x += 4 *','  if (remaining == 600 && cw_action_pressed(0, right)) x = 64;\n  x += 4 *'));
-  const clean=await request(undefined,{retest:mixed.dir,jobs:2});
+  const clean=await request(undefined,{retest:mixed.dir,jobs:2,decisions:true});
+  assert(clean.results[0].repair.repeat.decisions.complete);
+  assert(clean.results[1].comparison.decisions.complete);
   assert.equal(clean.repaired,1);
   assert.equal(clean.failed,0);
   assert(clean.results.every(r=>r.mode==='module' && r.compiler===(tiny?'tcc':undefined)));

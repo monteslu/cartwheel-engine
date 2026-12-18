@@ -62,6 +62,10 @@ different input, decision and gameplay field even after the original build is go
 Long native recordings keep intervening decisions in a hashed
 `decisions.jsonl` file. Copy the entire run directory to share the evidence.
 
+[Check handler decisions](docs/guides/playtesting.md#verify-recorded-decisions)
+with `./cw verify RUN --decisions`. Catch a click reaching a different widget
+even when all observed fields still match.
+
 [Reduce one failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
 with `./cw minimize FAILED_RUN --by-control`. Keep a reproducible failure
 while removing unnecessary frames, buttons and axes from the input script.

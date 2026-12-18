@@ -59,7 +59,7 @@ function checkTarget(plan,target) {
     'Recording belongs to another game or build','PROJECT_MISMATCH');
 }
 
-export async function verifyBatch(source,dir,jobs,{retest=false,buildDir,module=false,tcc=false,target}={}) {
+export async function verifyBatch(source,dir,jobs,{retest=false,decisions=false,buildDir,module=false,tcc=false,target}={}) {
   check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32,'Use 1..32 workers','USAGE');
   const batch=read(join(source,'batch.json'));
   check(batch.version===1 && Array.isArray(batch.results) && batch.count===batch.results.length &&
@@ -82,11 +82,11 @@ export async function verifyBatch(source,dir,jobs,{retest=false,buildDir,module=
     for (const run of references) failures.push(await confirmedFailure(run));
     check(failures.some(Boolean),'Expected at least one failed recording','NO_FAILURE');
   }
-  const cases={plans:references.map(r=>r.plan),jobs:Math.min(jobs,batch.count),references,failures};
+  const cases={plans:references.map(r=>r.plan),jobs:Math.min(jobs,batch.count),references,failures,decisions};
   return module ? dev(first.plan,dir,cases,tcc) : testBatch(cases,dir);
 }
 
-async function runCases({plans,jobs,references,native,failures:previous},dir,compilation,tcc) {
+async function runCases({plans,jobs,references,native,failures:previous,decisions},dir,compilation,tcc) {
   const start=performance.now(), results=new Array(plans.length);
   let next=0;
   async function lane() {
@@ -94,7 +94,7 @@ async function runCases({plans,jobs,references,native,failures:previous},dir,com
       const index=next++, path=join(dir,'case-'+index);
       try {
         mkdirSync(path);
-        const options={module:!native,tcc:!!tcc};
+        const options={module:!native,tcc:!!tcc,decisions};
         if (previous?.[index]) {
           const result=await repairCase(references[index],path,previous[index],options);
           results[index]={index,ok:result.repair.fixed,...result};
@@ -171,10 +171,10 @@ export function dev(p,dir,batch,tcc=false) {
   });
 }
 
-export function retestModule(original,dir,tcc=false,target) {
+export function retestModule(original,dir,tcc=false,target,decisions=false) {
   checkTarget(original.plan,target);
   return retestRun(original,dir,{
-    compile:(p,out,after)=>buildModule(p,out,tcc,after),module:true,tcc
+    compile:(p,out,after)=>buildModule(p,out,tcc,after),module:true,tcc,decisions
   });
 }
 
@@ -188,10 +188,12 @@ export async function session(source,base,tcc=false) {
     try {
       let req;
       try { req=JSON.parse(line); } catch { check(false,'Expected a JSON request','USAGE'); }
-      check(req && typeof req==='object' && !Array.isArray(req) && Object.keys(req).every(k=>['id','cases','jobs','retest'].includes(k)) &&
+      check(req && typeof req==='object' && !Array.isArray(req) && Object.keys(req).every(k=>['id','cases','jobs','retest','decisions'].includes(k)) &&
         (req.id===undefined || typeof req.id==='string' || Number.isSafeInteger(req.id)),
         'Expected an object with an optional string or integer id','USAGE');
       id=req.id;
+      check(req.decisions===undefined || (typeof req.decisions==='boolean' && req.retest!==undefined),
+        'decisions requires a retest and a boolean value','USAGE');
       let data;
       if (req.retest!==undefined) {
         check(typeof req.retest==='string' && req.retest.trim() && req.cases===undefined,
@@ -200,8 +202,8 @@ export async function session(source,base,tcc=false) {
         const batch=existsSync(join(recorded,'batch.json'));
         check(batch || req.jobs===undefined,'jobs requires a batch','USAGE');
         dir=mkdtempSync(join(base,'run-'));
-        data=batch ? await verifyBatch(recorded,dir,req.jobs===undefined?1:req.jobs,{retest:true,module:true,tcc,target})
-          : await retestModule(openRun(recorded),dir,tcc,target);
+        data=batch ? await verifyBatch(recorded,dir,req.jobs===undefined?1:req.jobs,{retest:true,module:true,tcc,target,decisions:req.decisions})
+          : await retestModule(openRun(recorded),dir,tcc,target,req.decisions);
       } else {
         check(req.jobs===undefined || req.cases!==undefined,'jobs requires cases','USAGE');
         const batch=req.cases===undefined ? null : scenarios(source,req.cases,req.jobs);

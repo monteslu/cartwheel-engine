@@ -116,6 +116,10 @@ async function compareDecisions(left,right) {
   } finally { await a.return(); await b.return(); }
 }
 
+export function decisionParity(left,right,frames) {
+  return compareDecisions(savedHistory(left,frames),savedHistory(right,frames));
+}
+
 export async function diagnoseOffline(run,passing) {
   const {failure,observation}=await confirmedTrace(run);
   const p=run.plan, at=observation.frame;

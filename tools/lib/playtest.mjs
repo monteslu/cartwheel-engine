@@ -333,7 +333,7 @@ export async function* middleDecisions(dir,history,code='ARTIFACT_CHANGED') {
   } finally { lines.close(); input.destroy(); }
 }
 
-export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
+export async function record(p,dir,{reference,prefix,allowChange=false,decisions=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
   const start=performance.now();
   const dev=module || (!allowChange && reference?.report.mode==='module') ? await import('./dev.mjs') : null;
   const files=dev?.moduleFiles(p,tcc);
@@ -386,6 +386,17 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   if (history.stream) hashes['decisions.jsonl']=sha(file('decisions.jsonl'));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
   const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  if (decisions && comparison) {
+    const {decisionParity}=await import('./explain.mjs');
+    const parity=await decisionParity(reference,{dir,report:result},prefix??p.frames);
+    comparison.decisions=parity;
+    comparison.stateMatch=comparison.match;
+    if (comparison.match && (!parity.complete || parity.firstDifference)) {
+      comparison.match=false;
+      comparison.reason=parity.firstDifference?'decision':'incomplete-history';
+      if (parity.firstDifference) comparison.frame=parity.firstDifference.frame;
+    }
+  }
   write(file('report.json'),result);
   return result;
 }
@@ -433,7 +444,7 @@ export async function repairCase(original,dir,previousFailure,options={}) {
   const repair={previousFailure,previousBinary:original.report.binary,
     previousTrace:original.report.hashes['trace.jsonl'],fixed:false};
   if (!result.failure) {
-    const repeat=await record(p,artifact(join(dir,'repeat')),{reference:openRun(dir)});
+    const repeat=await record(p,artifact(join(dir,'repeat')),{reference:openRun(dir),decisions:options.decisions});
     repair.repeat=repeat.comparison;
     repair.fixed=repeat.comparison.match && !repeat.failure;
   }

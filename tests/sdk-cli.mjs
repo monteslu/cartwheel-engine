@@ -162,7 +162,9 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
         renameSync(moved,original);
       }
     }
-    const fixed = call('retest', bad.dir, '--build-dir', 'build/native');
+    const fixed = call('retest', bad.dir, '--build-dir', 'build/native', '--decisions');
+    assert(fixed.repair.repeat.stateMatch);
+    assert.deepEqual(fixed.repair.repeat.decisions,{complete:true,firstDifference:null});
     const offline=call('diagnose',bad.dir,'--offline','--against',fixed.dir);
     assert.equal(offline.failure.frame,8);
     assert.equal(offline.comparison.sameBinary,false);

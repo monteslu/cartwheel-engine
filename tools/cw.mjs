@@ -24,7 +24,7 @@ function docs(term) {
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -82,6 +82,8 @@ async function main() {
   check(!values.out || !['publish','new','capabilities','docs','inspect','stance','drift','timeline','probe','visibility','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
+  check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
+    '--decisions requires replay, verify or retest on recordings','USAGE');
   check(values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='optimize' || command==='publish' || packageCheck || values.against===undefined,
     '--against requires explore generation, diagnose --offline, budget, explain, balance, optimize, publish or package verification','USAGE');
   check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
@@ -107,7 +109,8 @@ async function main() {
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
-      retest:{usage:'RUN | BATCH [--jobs N] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
+      replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
+      retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
@@ -115,7 +118,7 @@ async function main() {
       optimize:{targets,usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
-      verify:{usage:'RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
+      verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
       assets:{previewLimits,minTimingSamples,provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField']},
@@ -138,7 +141,7 @@ async function main() {
         delete capabilities.commands[name];
         delete capabilities[name];
       }
-      capabilities.verify.usage='RUN | BATCH [--jobs N] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
+      capabilities.verify.usage='RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
     }
     return capabilities;
   }
@@ -154,7 +157,7 @@ async function main() {
   if (batchCheck) {
     dir=artifact(values.out);
     return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1),
-      {retest:command==='retest',buildDir:values['build-dir'],module:values.dev,tcc:values.tcc});
+      {retest:command==='retest',decisions:values.decisions,buildDir:values['build-dir'],module:values.dev,tcc:values.tcc});
   }
   if (command==='package') {
     dir=artifact(values.out);
@@ -231,8 +234,8 @@ async function main() {
   }
   if (command==='retest') {
     dir=artifact(values.out);
-    if (values.dev) return await (await import('./lib/dev.mjs')).retestModule(original,dir,values.tcc);
-    return await retest(original,dir);
+    if (values.dev) return await (await import('./lib/dev.mjs')).retestModule(original,dir,values.tcc,undefined,values.decisions);
+    return await retest(original,dir,{decisions:values.decisions});
   }
   if (command==='dev') {
     dir=artifact(values.out);
@@ -287,7 +290,7 @@ async function main() {
   dir = artifact(values.out);
   async function execute(compilation) {
     if (command==='build') return {compilation};
-    const result=await record(p,dir,{reference:original,prefix,allowChange:command==='verify',seat:command==='actions'?Number(values.seat??0):undefined});
+    const result=await record(p,dir,{reference:original,prefix,decisions:values.decisions,allowChange:command==='verify',seat:command==='actions'?Number(values.seat??0):undefined});
     check(!result.comparison || result.comparison.match,'Trace diverged','DIVERGED',{...result,compilation});
     check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
     return { ...result,compilation };

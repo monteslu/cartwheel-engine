@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
-import { compiledDigest, replayFailure } from '../tools/lib/playtest.mjs';
+import { compiledDigest, replayFailure, openRun, record } from '../tools/lib/playtest.mjs';
 import { controlEdits, records } from '../tools/lib/control-edits.mjs';
 import { compilerDiagnostics } from '../tools/lib/compiler.mjs';
 
@@ -127,7 +127,10 @@ const nativeCases=save('native-cases.json',[{}, {seed:8}]);
 const nativeBatch=run(true,'test',sample,'--cases',nativeCases,'--jobs','3');
 assert.equal(nativeBatch.jobs,2);
 assert.equal(nativeBatch.results[0].binary,good.binary);
-assert.equal(run(true,'verify',nativeBatch.dir,'--jobs','2').failed,0);
+const strictBatch=run(true,'verify',nativeBatch.dir,'--jobs','2','--decisions');
+assert.equal(strictBatch.failed,0);
+assert(strictBatch.results.every(r=>r.comparison.stateMatch && r.comparison.decisions.complete));
+assert.equal(run(false,'run',sample,'--decisions').code,'USAGE');
 assert.equal(run(false,'retest',nativeBatch.dir).code,'NO_FAILURE');
 assert.equal(run(false,'test',sample,'--cases',nativeCases,'--jobs','33').code,'USAGE');
 for(const frames of [1,2]) {
@@ -259,6 +262,11 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   const outside=JSON.parse(readFileSync(pointer(180)));
   outside.input[0].mouse.y=220;
   const off=run(false,'run',save('outside.json',outside));
+  const routed=await record(openRun(off.dir).plan,mkdtempSync(join(root,'routing-')),
+    {reference:openRun(miss.dir),decisions:true});
+  assert(routed.comparison.stateMatch && !routed.comparison.match);
+  assert.equal(routed.comparison.decisions.firstDifference.frame,3);
+  assert.equal(routed.comparison.decisions.firstDifference.before.subject,'/root/Root/Check');
   assert.equal(run(false,'diagnose',off.dir,'--save-removals').code,'USAGE');
   const pair=run(true,'explain',off.dir,'--against',hit.dir,'--by-control','--save-removals');
   assert(pair.complete);
@@ -357,6 +365,8 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
     assert.equal(offline(edge.dir).missingEvents,0);
   }
   const many=run(false,'run',longClicks(180)),correct=run(true,'run',longClicks(80));
+  const strict=run(true,'replay',correct.dir,'--decisions');
+  assert.deepEqual(strict.comparison.decisions,{complete:true,firstDifference:null});
   const all=offline(many.dir,'--against',correct.dir);
   assert(!all.incomplete && all.missingEvents===0 && all.comparison.decisions.complete);
   assert.equal(all.comparison.decisions.firstDifference.frame,4801);
@@ -383,6 +393,10 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   writeFileSync(oldFile,JSON.stringify(older));
   receipt.hashes['events.json']=createHash('sha256').update(readFileSync(oldFile)).digest('hex');
   writeFileSync(oldReport,JSON.stringify(receipt));
+  const gap=run(false,'replay',many.dir,'--decisions');
+  assert.equal(gap.code,'DIVERGED');
+  assert.equal(gap.comparison.reason,'incomplete-history');
+  assert(gap.comparison.stateMatch && !gap.comparison.decisions.complete);
   const bounded=offline(many.dir,'--against',correct.dir);
   assert(bounded.incomplete && bounded.missingEvents===lines.length);
   assert(!bounded.comparison.decisions.complete && !bounded.comparison.decisions.firstDifference);

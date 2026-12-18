@@ -550,6 +550,33 @@ If the intended behavior itself changed, run `test` on the updated plan.
 These runs start with isolated save files. Keep external assets and game
 settings fixed when comparing builds. The trace covers only selected fields.
 
+### Verify recorded decisions
+
+A click can reach a different widget while the press count stays at zero.
+Add `--decisions` to compare recorded events in order alongside the state
+trace. Use `replay` for the same executable and `verify` after a rebuild.
+
+```sh
+./cw replay out/jump/original --decisions
+./cw verify out/jump-batch --jobs 2 --decisions
+```
+
+`comparison.stateMatch` reports state parity alone. `comparison.match`
+requires matching state and complete, equal decision histories. If only
+the events differ, the command returns `DIVERGED` with `reason` set to
+`decision`. Read `comparison.decisions.firstDifference` for the one-based
+frame and the before and after events. Either event can be null when
+one stream ends. The events include zero-based frames and their original
+ticks, seats, kinds, subjects and details. Changing a diagnostic message
+can therefore break this check. Only decisions recorded by the engine or
+game are observable.
+
+When a gap in an older recording prevents comparison and no earlier
+difference is known, matching state still returns `DIVERGED` with
+`reason` set to `incomplete-history`. Rebuild the native game and record
+a fresh baseline. Without the flag, replay and verification continue to
+compare state alone.
+
 ### Compare two fields in a replay
 
 A courier pilot sees movement before the host receives an update. The
@@ -634,6 +661,13 @@ the first across every recorded frame and field. A mismatch returns
 the frame count and trace digest. The new recording contains the second run
 under `repeat/`. Only the checks and fields in the plan are covered.
 
+With `retest --decisions`, a repaired game may change the original
+decisions. Inspect `comparison.decisions` for that change. The two runs
+of the repair must agree on state and decisions under `repair.repeat`.
+In a batch, previously passing cases must also match their original
+decisions. For the persistent driver, send `"decisions":true` with
+a `retest` request.
+
 With a Linux SDK, use `"$SDK/cw" retest FAILED_RUN --build-dir build/native --dev`
 to run the original checks in a different Ninja build, even after the
 producer's build is gone. The same flags work for a batch.
@@ -659,7 +693,7 @@ Send one request per edit and use the returned `dir` for verification.
 
 ```json
 {"id":"jump","retest":"out/failed-jump"}
-{"id":"controls","retest":"out/jump-batch","jobs":2}
+{"id":"controls","retest":"out/jump-batch","jobs":2,"decisions":true}
 ```
 
 The driver checks that the current plan targets the recorded game and
