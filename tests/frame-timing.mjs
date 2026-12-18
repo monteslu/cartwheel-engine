@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {timing} from '../tools/lib/frame-timing.mjs';
+import {timing,compareTiming} from '../tools/lib/frame-timing.mjs';
 
 const event=(name,ts,dur,tid=0,cat='cpu',args)=>({name,ts,dur,tid,cat,ph:'X',pid:1,args});
 const frames=[0,10000,20000,30000,54000].map((ts,i)=>{
@@ -56,6 +56,52 @@ assert.deepEqual(timing(partial,'13',16).opportunities,[]);
 for(const bad of [event('overlap',34000,1000),event('bad',34000,-1),event('bad',32000,500,1000,'gpu',{frame:99}),frames[0]]) {
   assert.throws(()=>timing({...trace,traceEvents:[...trace.traceEvents,bad]},'13',16),{code:'INVALID_TRACE'});
 }
+const one=timing(trace,'stalls',16);
+assert.deepEqual(one.window,{...report.window,meanMs:13.5,fps:74.074,excessMs:8,runCount:1,longestRun:1});
+assert.equal(one.runs[0].main[0].selfMs,12.5);
+assert.equal(one.runs[0].passes[0].sampledFrames,1);
+assert.equal(one.runs[0].passes[0].selfMs,6.4);
+const all=timing(trace,'stalls',9);
+assert.equal(all.runs.length,1);
+assert.equal(all.runs[0].first,10);
+assert.equal(all.runs[0].last,13);
+assert.equal(all.runs[0].peakFrame,13);
+assert.equal(all.runs[0].excessMs,18);
+assert.equal(all.runs[0].passes[0].sampledFrames,3);
+assert.equal(all.runs[0].main[0].selfMs,18.5);
+const clipped=timing(partial,'stalls',16);
+assert.equal(clipped.runs[0].main,null);
+assert.equal(clipped.runs[0].passes,null);
+function makeTrace(durations) {
+  let ts=0;
+  const traceEvents=durations.map((d,frame)=>{
+    const ev=event('frame',ts,d*1000,0,'frame',{frame,tick:frame,ticks:1,cpu_ms:d,wall_ms:d,wall_complete:true});
+    ts+=d*1000;
+    return ev;
+  });
+  return {otherData:{engine:'cartwheel',frames:traceEvents.length},traceEvents};
+}
+const gaps=makeTrace([11,12,12]);
+gaps.traceEvents[2].args.frame=4;
+assert.deepEqual(timing(gaps,'stalls',10).runs.map(r=>[r.first,r.last]),[[0,1],[4,4]]);
+const moved=compareTiming(makeTrace([16,13,10,10,28]),makeTrace([10,10,11,12,27]),'stalls',10);
+assert.equal(moved.comparison.recovered,2);
+assert.equal(moved.comparison.regressed,2);
+assert.equal(moved.comparison.excessDeltaMs,-7);
+assert.equal(moved.comparison.worstIncrease.frame,3);
+assert.equal(moved.comparison.largestDecrease.frame,0);
+assert.equal(moved.runs[0].first,4);
+assert.equal(moved.runs[1].first,0);
+assert.equal(moved.comparison.window.longestRun,3);
+const many=makeTrace(Array.from({length:28},(_,i)=>i%2?8:22));
+assert.equal(timing(many,'stalls',16).window.runCount,14);
+assert.equal(timing(many,'stalls',16).runs.length,10);
+const unfinished=makeTrace([30]);
+unfinished.traceEvents[0].args.wall_complete=false;
+assert.equal(timing(unfinished,'stalls',10).window.fps,null);
+assert.equal(timing(unfinished,'stalls',10).runs.length,0);
+for (const pair of [[unfinished,unfinished],[unfinished,makeTrace([30])],[gaps,makeTrace([11,12,12])],[many,trace]])
+  assert.throws(()=>compareTiming(...pair,'stalls',10),{code:'INVALID_COMPARISON'});
 const dir=mkdtempSync(join(tmpdir(),'cw-timing-'));
 try {
   const file=join(dir,'trace.json');
@@ -80,9 +126,13 @@ try {
   assert.equal(compared.deltaMs,4);
   assert.equal(compared.main.find(r=>r.name==='draw').deltaMs,-5.5);
   assert.equal(compared.passes[0].deltaMs,null);
+  const window=cli(true,'timing',file,'stalls','--against',second).comparison;
+  assert.equal(window.excessDeltaMs,4);
+  assert.equal(window.changes[0].frame,13);
   target.args.tick++;
   writeFileSync(second,JSON.stringify(after));
   assert.equal(cli(false,'timing',file,'13','--against',second).code,'INVALID_COMPARISON');
+  assert.equal(cli(false,'timing',file,'stalls','--against',second).code,'INVALID_COMPARISON');
   writeFileSync(second,'{');
   assert.equal(cli(false,'timing',second,'13').code,'INVALID_TRACE');
   assert.equal(cli(false,'timing',file,'15').code,'FRAME_NOT_FOUND');

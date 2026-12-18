@@ -113,6 +113,37 @@ its glyphs. The test checks that the `text.glyph_bake` calls disappear
 and compares the first and subsequent prompt images. Preloading moves
 work to loading, so measure startup separately.
 
+### Compare stalls over a replay
+
+A change can fix the worst frame and introduce a hitch elsewhere. Use
+`stalls` to check every complete frame interval in the capture. After
+running the River Canyon test above, try a 120 Hz budget.
+
+```sh
+./cw timing out/gate/timing-webgpu-cold.json stalls --budget-ms 8.33 \
+  --against out/gate/timing-webgpu-warm.json
+```
+
+Read `window` for mean frame time, FPS over the measured intervals,
+percentiles, frames over budget, total milliseconds above budget and the
+longest consecutive run over budget. Unfinished or missing frames break a
+run. The ten runs with the most accumulated excess time appear in `runs`.
+Use `peakFrame` as the frame ID for a detailed timing request.
+
+Each run lists up to three main-thread zones and three GPU passes by
+total exclusive time. Check `sampledFrames` for sparse coverage. An empty
+list means there were no samples. A null list means the profiler dropped
+data. CPU and GPU work can overlap. Timing alone cannot prove that a
+pass caused a stall.
+
+Both traces must have the same frame IDs, tick schedule and completion
+flags. Under `comparison`, `recovered` counts frames that returned to
+budget and `regressed` counts newly late frames. Check `worstIncrease`
+and `largestDecrease` even when these counts match. The ten largest
+absolute changes in excess time appear in `changes`. Time below budget
+contributes zero excess. Repeat the measurement to separate persistent
+changes from scheduling noise.
+
 ### GPU time per pass in the trace
 
 Natively, `CW_PROFILE_GPU=1` (or `profile on gpu`, `profile trace <frames> gpu`) adds a "GPU" track with each render pass's GPU time, from the timer queries below. The durations are measured; their positions are not: each frame's passes are laid end to end from the start of that frame's render (or from where the previous frame's GPU work ended). The results arrive several frames late, so the last few frames of a trace have none. The track is off unless asked for because the timer queries cost some CPU time of their own (below). Carts never have it.

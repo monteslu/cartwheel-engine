@@ -42,3 +42,18 @@ for (const [a,b] of [[warm,cold],[warm.first,cold.first]]) {
   console.log('changed pixels',changed);
   assert.ok(changed<a.w*a.h*0.0001);
 }
+// An aggressive 120 Hz budget makes short spikes visible. A cold run can
+// move work to another frame, so check the paired run over the full window.
+const stalls=JSON.parse(execFileSync(process.execPath,
+  ['tools/cw.mjs','timing',cold.trace,'stalls','--budget-ms','8.33','--against',warm.trace]));
+for (const result of [stalls,stalls.comparison]) {
+  assert.equal(result.window.complete,31);
+  assert(result.window.fps>0);
+  for (const run of result.runs) {
+    assert(run.first<=run.peakFrame && run.peakFrame<=run.last);
+    assert(run.peakMs>8.33);
+  }
+}
+assert.equal(stalls.window.overBudget-stalls.comparison.recovered+stalls.comparison.regressed,
+  stalls.comparison.window.overBudget);
+console.log(gpu,'budget crossings',stalls.comparison.recovered,stalls.comparison.regressed);

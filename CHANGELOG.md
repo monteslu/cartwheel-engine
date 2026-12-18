@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Compare stalls over a replay](docs/guides/profiling.md#compare-stalls-over-a-replay)
+  with `cw timing TRACE stalls`. Rank consecutive late frames and identify
+  new and recovered misses across aligned captures.
+
 ## v0.220.0 (2026-12-18)
 
 - [Validate replay plans](docs/guides/playtesting.md#validate-a-replay-plan)

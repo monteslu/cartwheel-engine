@@ -68,8 +68,7 @@ function advice(name,lane) {
   return 'Add CW_PROFILE_SCOPE inside this zone and repeat the same input to isolate the remaining self time.';
 }
 
-export function timing(trace,selector,budgetMs) {
-  check(selector==='worst'||(/^\d+$/.test(selector)&&id(Number(selector))),'Expected a recorded frame number or worst','USAGE');
+function parseTrace(trace) {
   valid(trace?.otherData?.engine==='cartwheel' && Array.isArray(trace.traceEvents),'Expected a Cartwheel profile trace');
   const frames=[],byId=new Map(),threads=new Map(),names=new Map(),gpu=[],counters=[];
   for (const e of trace.traceEvents) {
@@ -118,9 +117,16 @@ export function timing(trace,selector,budgetMs) {
     add(f.gpu,e.name,e.dur);
   }
   const complete=frames.filter(f=>f.complete);
+  for (const lane of threads.values()) zones(lane,frames);
+  return {frames,byId,names,counters,complete};
+}
+
+export function timing(trace,selector,budgetMs) {
+  check(selector==='stalls'||selector==='worst'||(/^\d+$/.test(selector)&&id(Number(selector))),'Expected a recorded frame number, worst or stalls','USAGE');
+  if (selector==='stalls') return stalls(trace,parseTrace(trace),budgetMs);
+  const {frames,byId,names,counters,complete}=parseTrace(trace);
   const selected=selector==='worst'?frames.reduce((a,b)=>b.elapsed>a.elapsed?b:a):byId.get(Number(selector));
   check(selected,'Frame outside this trace','FRAME_NOT_FOUND',{first:frames[0].number,last:frames.at(-1).number});
-  for (const lane of threads.values()) zones(lane,frames);
   const f=selected,peers=complete.filter(p=>p!==f),lost=!!trace.otherData.lost_zones;
   const wall=complete.map(p=>p.elapsed).sort(sortNumbers);
   const main=rows(f.lanes.get(0),lost?[]:peers.map(p=>p.lanes.get(0)));
@@ -178,6 +184,7 @@ function changes(before,after,gpu) {
 }
 
 export function compareTiming(before,after,selector,budgetMs) {
+  if (selector==='stalls') return compareStalls(before,after,budgetMs);
   const a=timing(before,selector,budgetMs);
   const b=timing(after,String(a.frame),budgetMs);
   check(id(a.tick)&&id(a.ticks)&&a.tick===b.tick && a.ticks===b.ticks,
@@ -191,4 +198,81 @@ export function compareTiming(before,after,selector,budgetMs) {
     cpuMs:b.cpuMs,cpuDeltaMs:ms(1000*(b.cpuMs-a.cpuMs)),
     main:mainLost||!complete?null:changes(a.main,b.main,false),
     passes:truncated?null:changes(a.passes,b.passes,true),warnings:b.warnings}};
+}
+
+// Only complete wall intervals can establish the duration of a stall.
+// A missing frame splits a run, even when both neighbors miss budget.
+export const stallLimit=10;
+function rankedWork(run,lane) {
+  const totals=new Map();
+  for (const frame of run) {
+    const map=lane==='gpu'?frame.gpu:frame.lanes.get(0);
+    for (const [name,r] of map??[]) add(totals,name,Math.max(0,r.self));
+  }
+  return rows(totals).slice(0,3).map(({name,selfMs,calls})=>({
+    name,selfMs,sampledFrames:calls,experiment:advice(name,lane)
+  }));
+}
+
+function stalls(trace,{frames,complete},budgetMs) {
+  const budget=budgetMs*1000,groups=[];
+  let total=0,overBudget=0,excess=0,group;
+  for (const f of complete) {
+    total+=f.elapsed;
+    if (f.elapsed<=budget) continue;
+    if (!group || group.last+1!==f.number) {
+      group={first:f.number,last:f.number,peak:f,excess:0,run:[]};
+      groups.push(group);
+    }
+    group.run.push(f);
+    group.last=f.number;
+    if (f.elapsed>group.peak.elapsed) group.peak=f;
+    group.excess+=f.elapsed-budget;
+    excess+=f.elapsed-budget;
+    overBudget++;
+  }
+  const sorted=complete.map(f=>f.elapsed).sort(sortNumbers);
+  const lost=!!trace.otherData.lost_zones;
+  const warnings=[];
+  if (frames.length!==complete.length) warnings.push('Unfinished intervals excluded from stalls and frame statistics.');
+  if (lost) warnings.push('Profiler ring overflow. CPU rankings omitted.');
+  if (complete.some(f=>f.args.gpu_truncated)) warnings.push('GPU rankings omitted for runs with dropped passes.');
+  groups.sort((a,b)=>b.excess-a.excess||a.first-b.first);
+  const runs=groups.slice(0,stallLimit).map(({first,last,peak,excess,run})=>({
+    first,last,frames:run.length,peakFrame:peak.number,peakMs:ms(peak.elapsed),excessMs:ms(excess),
+    main:lost?null:rankedWork(run,'main'),
+    passes:run.some(f=>f.args.gpu_truncated)?null:rankedWork(run,'gpu')
+  }));
+  return {budgetMs,window:{frames:frames.length,complete:complete.length,overBudget,
+    meanMs:complete.length?ms(total/complete.length):null,
+    fps:total?Math.round(1e9*complete.length/total)/1000:null,
+    p50Ms:percentile(sorted,.5),p95Ms:percentile(sorted,.95),p99Ms:percentile(sorted,.99),
+    excessMs:ms(excess),runCount:groups.length,longestRun:groups.reduce((n,g)=>Math.max(n,g.run.length),0)},
+    runs,warnings};
+}
+
+function compareStalls(before,after,budgetMs) {
+  const left=parseTrace(before),right=parseTrace(after);
+  check(left.complete.length && left.frames.length===right.frames.length,
+    'Expected matching frame windows with completed intervals','INVALID_COMPARISON');
+  const budget=budgetMs*1000,changes=[];
+  let recovered=0,regressed=0;
+  for (const a of left.frames) {
+    const b=right.byId.get(a.number);
+    check(b && a.complete===b.complete && id(a.args.tick) && id(a.args.ticks) &&
+      a.args.tick===b.args.tick && a.args.ticks===b.args.ticks,
+      'Frame, completion or tick schedule differs','INVALID_COMPARISON',{frame:a.number});
+    if (!a.complete) continue;
+    const delta=Math.max(0,b.elapsed-budget)-Math.max(0,a.elapsed-budget);
+    if (!delta) continue;
+    if (a.elapsed<=budget) regressed++;
+    if (b.elapsed<=budget) recovered++;
+    changes.push({frame:a.number,beforeMs:ms(a.elapsed),afterMs:ms(b.elapsed),excessDeltaMs:ms(delta)});
+  }
+  changes.sort((a,b)=>Math.abs(b.excessDeltaMs)-Math.abs(a.excessDeltaMs)||a.frame-b.frame);
+  const a=stalls(before,left,budgetMs),b=stalls(after,right,budgetMs);
+  const worstIncrease=changes.find(c=>c.excessDeltaMs>0)??null;
+  const largestDecrease=changes.find(c=>c.excessDeltaMs<0)??null;
+  return {...a,comparison:{...b,recovered,regressed,worstIncrease,largestDecrease,
+    excessDeltaMs:ms(1000*(b.window.excessMs-a.window.excessMs)),changes:changes.slice(0,stallLimit)}};
 }
