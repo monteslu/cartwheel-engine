@@ -9,7 +9,7 @@ mkdirSync('out/gate',{recursive:true});
 const dir=mkdtempSync('out/gate/slots-')+'/frame';
 const {size:{w,h}}=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
   'tests/playtests/material-slots.json','--gpu','both','--post','Room/Post',
-  '--views','object_id,material_id','--out',dir],{encoding:'utf8'}));
+  '--views','object_id,material_id,bloom_off','--out',dir],{encoding:'utf8'}));
 const at=(u,v)=>probe(dir,Math.floor(u*w),Math.floor(v*h)).backends;
 const a=at(.44,.42), b=at(.56,.58);
 for(const backend of ['gl','webgpu']) {
@@ -26,7 +26,30 @@ for(const backend of ['gl','webgpu']) {
   assert.equal(first.material.pixels+second.material.pixels,first.object.pixels);
   const audit=(...rules)=>auditPlan({version:1,frames:[{frame:5,capture:'.',backend}],
     regions:rules.map((r,i)=>({name:'face'+i,node:'/root/Room',...r}))},dir);
-  const [copper,blue]=audit({material:'Copper'},{material:'Blue enamel'}).frames[0].regions;
+  const [copper,blue]=audit({material:'Copper',maxBloomSpread:1},{material:'Blue enamel',maxBloomSpread:1}).frames[0].regions;
+  for(const face of [copper,blue]) {
+    assert.equal(face.bloom.pixels,face.pixels);
+    console.log(backend,face.material,face.pixels,face.bloom.edges,face.bloom.spread,face.bloom.peak);
+    assert(face.bloom.spread>0 && face.bloom.edges>0);
+    assert.equal(probe(dir,...face.bloom.hotspot).backends[backend].material.name,face.material);
+  }
+  // The triangle boxes overlap. Every bright pixel and both ends of
+  // every washed-out edge must still belong to the requested slot.
+  assert.throws(()=>audit(...[copper,blue].map(face=>({
+    material:face.material,maxBloomSpread:0,maxBloomWashout:0
+  }))),e=>{
+    assert.equal(e.code,'VISUAL_REGRESSION');
+    for(const [i,face] of [copper,blue].entries()) {
+      const hits=e.details.issues.filter(issue=>issue.name==='face'+i);
+      assert.equal(hits[0].observed,face.bloom.spread);
+      assert.equal(hits.length,face.bloom.lost?2:1);
+      for(const hit of hits) for(const pixel of hit.evidence) {
+        assert.equal(pixel.material,face.material);
+        assert.deepEqual(pixel.materialSlots,[i]);
+      }
+    }
+    return true;
+  });
   const tile={material:'Copper',minWorldSize:[1.49,1.49,.19],maxWorldSize:[1.51,1.51,.21]};
   const {sizes}=audit(tile).frames[0].regions[0];
   assert.deepEqual(sizes,[{objectId:first.objectId,path:'/root/Room',worldSize:first.object.worldSize}]);

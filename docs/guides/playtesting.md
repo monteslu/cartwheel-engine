@@ -3112,10 +3112,36 @@ Use either limit independently. A glowing sign can light the pavement
 while retaining sharp lettering. Use a box for the surrounding halo.
 For a mesh, include `object_id` in the capture and replace `box` with
 `node` and an absolute scene path. Both ends of each edge must be on
-that node or its descendants. Material filters are unsupported here.
+that node or its descendants.
 
-Try `"commands":"@2 set Street/Post bloom_intensity 1"` in a copy
-of the plan. On the test street at frame 8 this washes out almost every
+To measure a single finish on a mesh, capture the material IDs too.
+
+```sh
+./cw capture tests/playtests/material-slots.json --gpu both --post Room/Post --views bloom_off,object_id,material_id --out out/tile-glow
+```
+
+Save the following as `out/tile-glow.json` and run
+`./cw visual out/tile-glow.json`. The fixture deliberately turns up the
+glow. The zero limit exposes a brightened pixel on each material.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame": 5, "capture": "tile-glow", "backend": "webgpu"}],
+  "regions": [
+    {"name": "metal", "node": "/root/Room", "material": "Copper", "maxBloomSpread": 0},
+    {"name": "paint", "node": "/root/Room", "material": "Blue enamel", "maxBloomSpread": 0}
+  ]
+}
+```
+
+The triangles share a mesh and their bounding boxes overlap. Each spread
+fraction counts only visible pixels with the requested material name in
+the selected subtree. Both ends of a contrast pair must match. Inspect
+`issues[].evidence[].materialSlots` to locate the affected binding.
+
+For the street example, try `"commands":"@2 set Street/Post bloom_intensity 1"` in a copy
+of the street plan. On the test street at frame 8 this washes out almost every
 qualifying edge. The authored intensity of 0.05 retains over 99% of
 them. Choose limits for the intended art direction. These measurements
 include tone mapping and other effects that follow bloom.

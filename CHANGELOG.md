@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Measure bloom per material](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).
+  Inspect the affected slots on a shared mesh and exclude edges between finishes.
+
 - Detect [shimmer and alternating surfaces](docs/guides/playtesting.md#find-shimmer-and-clipped-tones)
   in captures with repeated frames. Set `flickerHold` on visual check
   regions to allow up to 15 repeats between changes. Each finding traces

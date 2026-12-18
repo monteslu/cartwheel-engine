@@ -276,7 +276,7 @@ Check consecutive object masks for [alternating visible surfaces](docs/guides/pl
 Use [`flickerHold`](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) to catch changes in color or object ID across repeated frames. Follow the four pixel probes to see which surfaces alternated.
 Combine `object_id,material_id` to [identify a material slot and check visible texture bindings](docs/guides/playtesting.md#identify-the-material-at-a-pixel).
 Use `--occluder PATH --views occluder_off` to [measure how much of a subject the foreground hides](docs/guides/playtesting.md#measure-camera-obstruction).
-Use `--views bloom_off` to [check how far glow spreads and which details it obscures](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).
+Use `--views bloom_off` to [measure glow and lost detail on individual materials](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).
 Use `--caster PATH --views caster_off` to [measure a mesh’s shadow gap on a named floor](docs/guides/playtesting.md#check-shadow-contact).
 Use `--light PATH --views light_off,shadow_off,ssgi_off` to [measure how lighting affects the displayed image](docs/guides/playtesting.md#measure-lighting-at-a-pixel).
 Use `./cw probe` to inspect a pixel offline, including roughness, metalness and diffuse color.

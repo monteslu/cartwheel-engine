@@ -362,11 +362,15 @@ function auditLabels(image,labels,expected,frame,issues,ink) {
 
 // Compare the displayed image with a matched render that bypasses bloom.
 // Count positive lift separately from loss or reversal of existing edges.
-function bloomImpact({image,bloomOff,mask,w},objects,[x,y,width,height]) {
+function bloomImpact({image,bloomOff,mask,w,materialMask,materials},objects,[x,y,width,height],material) {
   const a=image.rgba,b=bloomOff.rgba;
   const ids=objects && new Set(objects.map(o=>o.id));
-  const m=mask?.rgba;
-  const inside=i=>!ids || ids.has(decodeId(m[i],m[i+1],m[i+2]));
+  const m=mask?.rgba,binding=materialMask?.rgba;
+  const slots=material===undefined ? null : new Set(materials.filter(v=>v.name===material).map(v=>v.id));
+  // Check both endpoints so that a boundary between finishes on a single
+  // mesh cannot register as detail on either finish.
+  const inside=i=>(!ids || ids.has(decodeId(m[i],m[i+1],m[i+2]))) &&
+    (!slots || slots.has(decodeId(binding[i],binding[i+1],binding[i+2])));
   const luma=(v,i)=>(54*v[i]+183*v[i+1]+19*v[i+2]+128)>>8;
   const point=i=>[i/4%w,Math.floor(i/4/w)];
   let pixels=0,lifted=0,peak=0,hotspot=null,edges=0,lost=0,worst=null;
@@ -639,9 +643,9 @@ export function auditPlan(plan,base,load=readImage) {
       const bloom=region?.maxBloomSpread!==undefined || region?.maxBloomWashout!==undefined;
       if(bloom) {
         check(capture?.bloomOff,'Capture --views bloom_off to check bloom','INVALID_CAPTURE',{frame,name});
-        check(!inspect && [region.maxBloomSpread,region.maxBloomWashout].every(limit=>
+        check([region.maxBloomSpread,region.maxBloomWashout].every(limit=>
           limit===undefined || (Number.isFinite(limit) && limit>=0 && limit<=1)),
-          'Bloom checks expect fractions from 0 to 1 without a material filter','INVALID_REGION',{frame,name});
+          'Bloom checks expect fractions from 0 to 1','INVALID_REGION',{frame,name});
       }
       const contactCheck=region?.maxShadowGap!==undefined || region?.shadowReceiver!==undefined;
       const selfCheck=region?.maxSelfShadow!==undefined;
@@ -767,7 +771,7 @@ export function auditPlan(plan,base,load=readImage) {
         if(key.startsWith('max') ? observed>limit : observed<limit) flag(issue,observed,limit);
       }
       if(bloom) {
-        const effect=result.bloom=bloomImpact(capture,objects,box);
+        const effect=result.bloom=bloomImpact(capture,objects,box,region.material);
         if(effect.spread>region.maxBloomSpread)
           issues.push({frame,name,issue:'excessive bloom spread',observed:effect.spread,
             limit:region.maxBloomSpread,hotspot:effect.hotspot});
