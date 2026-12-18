@@ -648,6 +648,37 @@ The trace must cover the full match with no stale inputs.
   all layers (default 128, maximum 4096). Order matters under a tight
   budget. The search can miss a better combination.
 
+#### Check intermediate match states
+
+To require four hits by state tick 538 while keeping the original player
+alive through tick 450, add this array to the arena search plan.
+
+```json
+{
+  "requirements": [
+    {"tick": 450, "field": "arena.deaths", "index": 0, "max": 0},
+    {"tick": 538, "field": "arena.scores", "index": 0, "min": 4}
+  ]
+}
+```
+
+A state tick counts completed input steps. State 0 precedes all inputs.
+State 538 includes the result of input 537. The two aim changes above
+give the player a fourth hit at 538 and a fifth at 550. Move the minimum
+to tick 537 to see the same five-hit finish miss its deadline.
+
+Set up to 16 requirements. Each checks a numeric field or array element
+at one state tick from zero through the end of the recording. Supply
+`min`, `max` or both. Bounds are inclusive. A cumulative death count
+covers earlier deaths, but a health check only samples the specified tick.
+
+The search ranks branches by fewest failed requirements, then largest
+gain and then fewest edits. Success requires every check and the goal.
+Compare `baselineChecks` with `best.checks` in tick order. Each includes
+the observed value, pass flag and state hash. The engine repeats the
+checks against the independent recording before returning the result.
+If the goal fails, `best.violations` counts failed requirements.
+
 Inspect `search.json` for every attempt and `edits.json` for the best
 changes. The CLI replays `best/game.cwr` from tick zero, checks the
 unchanged prefix and every input byte, then checks all state hashes in

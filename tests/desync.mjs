@@ -145,6 +145,27 @@ try {
   const miss=search('near',{budget:2,moves:[{player:0,ticks:[476],byte:1,set:[11,11,12,13]}]},'GOAL_NOT_REACHED');
   assert.deepEqual([miss.trials,miss.best.value,miss.next.field,miss.checked],[2,4,'best',601]);
   assert(existsSync(join(miss.dir,miss.branch)));
+  const deadline={tick:538,field:'arena.scores',index:0,min:4};
+  const guarded=search('guarded',{requirements:[deadline,
+    {tick:450,field:'arena.deaths',index:0,max:0},{tick:538,field:'arena.scores',index:1,min:2,max:2}]});
+  assert.deepEqual(guarded.best.edits,win.best.edits);
+  assert.deepEqual(guarded.baselineChecks.map(c=>[c.tick,c.value,c.passed]),[[450,0,true],[538,3,false],[538,2,true]]);
+  assert.deepEqual(guarded.best.checks.map(c=>c.value),[0,4,2]);
+  assert.equal(guarded.best.violations,0);
+  assert.equal(guarded.best.checks[0].hash,guarded.baselineChecks[0].hash);
+  assert.notEqual(guarded.best.checks[1].hash,guarded.baselineChecks[1].hash);
+  const cap=search('capped',{requirements:[{tick:600,field:'arena.scores',index:0,max:4}]},'GOAL_NOT_REACHED');
+  assert.equal(cap.best.value,4);
+  assert.equal(cap.best.violations,0);
+  const attempts=JSON.parse(readFileSync(join(cap.dir,'search.json'))).attempts;
+  assert(attempts.some(a=>a.value===5&&a.violations===1&&!a.checks[0].passed));
+  const early=search('too-early',{requirements:[{...deadline,tick:537}]},'GOAL_NOT_REACHED');
+  assert.equal(early.best.violations,1);
+  assert.equal(early.best.checks[0].value,3);
+  assert.equal(early.best.gain,2);
+  for(const [i,r] of [{tick:601},{max:3},{index:2},{field:'arena.scores;quit'},{min:null},{through:590}].entries())
+    search('invalid-check-'+i,{requirements:[{...deadline,...r}]},'INVALID_PLAN');
+  console.log('ok   multiplayer state deadlines, constrained ranking and confirmed branch outcomes');
   search('bad-tick',{moves:[{player:0,ticks:[600],byte:0,xor:[16]}]},'INVALID_PLAN');
   search('bad-query',{goal:{field:'arena.scores;fields',improveBy:1}},'INVALID_PLAN');
   search('diverged',{trace:faulty[1]},'DIVERGED');
