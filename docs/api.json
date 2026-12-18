@@ -20458,7 +20458,7 @@
     {
      "name": "cw_water_wake",
      "signature": "void cw_water_wake(cw_node water, float x, float z, float vx, float vz, float radius, float depth, float foam)",
-     "doc": "A body moving through the water at (vx, vz): call once per fixed tick; it\nleaves a trough and foam along its path.",
+     "doc": "Pass world velocity (vx, vz) once per fixed tick to place the trough\nand foam along the body path. The caller sets depth and foam directly.\nBuoyancy3D scales its automatic wake by speed relative to the river.",
      "inline": false
     },
     {
