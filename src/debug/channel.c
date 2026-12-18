@@ -19,6 +19,7 @@
 
 #include "cartwheel/core.h"
 #include "channel_internal.h"
+#include "reply_internal.h"
 #include "cartwheel/gl.h"
 #include "platform/internal.h"
 #include "cartwheel/jobs.h"
@@ -53,14 +54,6 @@ static bool inited;
  * own commands are not registered yet, so a request naming a command nobody
  * has registered waits for the init instead of failing as unknown */
 static bool app_ready;
-
-struct cw_reply {
-  char *buf;
-  size_t len, cap;
-  bool error;
-  cw_debug_wait_fn wait; /* cw_reply_defer */
-  void *wait_state;
-};
 
 typedef struct { const char *name, *usage; cw_debug_cmd_fn fn; bool (*ready)(void); } cmd_entry;
 static CW_ARRAY(cmd_entry) cmds;

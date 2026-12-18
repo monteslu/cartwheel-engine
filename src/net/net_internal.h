@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "cartwheel/net.h"
+#include "cartwheel/debug.h"
+
+void cw__state_trace(const cw_state *st, cw_reply *r);
 
 /* engine message types (0..31) */
 enum {

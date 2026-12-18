@@ -234,10 +234,13 @@ typedef struct peer_t {
   cw_rollback *rb;
   uint32_t sync_hash;
   int32_t sync_known;
+#if !CW_CART
+  FILE *record;
+#endif
 } peer_t;
 
 static struct {
-  int mode; /* 0 pair, 1 udp, 2 peer */
+  int mode; /* 0 pair, 1 udp, 2 peer, 3 replay */
   peer_t a, b;
   cw_net_transport *sim_a, *sim_b; /* the simulators (pair and udp), for stats */
   cw_net_loopback *hub;
@@ -317,13 +320,41 @@ static cw_net_sim_desc sim_desc(uint64_t seed) {
                             .bytes_per_second = env_rate("CW_NET_BYTES_PER_SECOND"), .queue_bytes = env_rate("CW_NET_QUEUE_BYTES") };
 }
 
+#if !CW_CART
+static void trace_line(const char *json, size_t bytes, void *user) {
+  if (fwrite(json, 1, bytes, (FILE *)user) != bytes) CW_FATAL("net_arena: cannot write rollback trace");
+}
+#endif
+
 static void make_peer(peer_t *p, const char *label, cw_net_transport *tr, int slot) {
   p->label = label;
   p->tree = make_world((int)env_num("CW_NET_BALLAST", 0));
-  p->session = cw_net_session_new(&(cw_net_session_desc){ tr, slot, PROTOCOL, 3.0 });
-  p->rb = cw_rollback_new(&(cw_rollback_desc){ .session = p->session, .tree = p->tree, .players = 2, .input_size = 2,
-                                               .input_delay = 2, .max_prediction = 10, .hash_interval = 10, .dt = 1.0 / 60,
-                                               .sample_input = sample, .user = p });
+#if !CW_CART
+  if (G.mode == 3) {
+    uint8_t data[28 + SYNC_TICK * 8];
+    FILE *f = fopen(getenv("CW_NET_REPLAY"), "rb");
+    if (!f || fread(data, 1, sizeof data, f) != sizeof data || fgetc(f) != EOF || ferror(f) || fclose(f))
+      CW_FATAL("net_arena: expected a 600-tick replay");
+    p->rb = cw_rollback_replay_new(p->tree, 2, 2, 1.0/60, data, sizeof data);
+    if (cw_rollback_replay_ticks(p->rb) != SYNC_TICK) CW_FATAL("net_arena: incompatible or corrupt replay");
+  } else
+#endif
+  {
+    p->session = cw_net_session_new(&(cw_net_session_desc){ tr, slot, PROTOCOL, 3.0 });
+    p->rb = cw_rollback_new(&(cw_rollback_desc){ .session = p->session, .tree = p->tree, .players = 2, .input_size = 2,
+                                                 .input_delay = 2, .max_prediction = 10, .hash_interval = 10, .dt = 1.0 / 60,
+                                                 .sample_input = sample, .user = p });
+  }
+#if !CW_CART
+  const char *prefix = getenv("CW_NET_TRACE");
+  if (prefix && *prefix) {
+    char path[1024];
+    int n = snprintf(path, sizeof path, "%s-%s.jsonl", prefix, label);
+    if (n < 0 || (size_t)n >= sizeof path || !(p->record = fopen(path, "wbx")))
+      CW_FATAL("net_arena: expected a fresh writable trace prefix for %s", label);
+    cw_rollback_set_trace(p->rb, 0, SYNC_TICK, trace_line, p->record);
+  }
+#endif
 }
 /* #endregion */
 
@@ -332,7 +363,7 @@ static void net_join(int argc, const char **argv, cw_reply *r) {
     cw_reply_error(r, "usage: net_join <ws url of a cwrelay room>");
     return;
   }
-  if (G.a.session) {
+  if (G.a.rb) {
     cw_reply_error(r, "already joined");
     return;
   }
@@ -357,6 +388,12 @@ static void init(void *u) {
   G.font = cw_font_load("fonts/PressStart2P-Regular.ttf", &(cw_font_desc){ .mode = CW_FONT_BITMAP, .bake_size = 8, .threshold = true });
   G.sync_tick = SYNC_TICK;
   G.local_player = -1;
+#if !CW_CART
+  if (getenv("CW_NET_REPLAY")) {
+    G.mode = 3;
+    make_peer(&G.a, "A", NULL, -1);
+  } else
+#endif
   if (getenv("CW_NET_UDP")) {
     G.mode = 1;
     int me = (int)env_num("CW_NET_PLAYER", 0);
@@ -518,7 +555,8 @@ static void fixed(void *u, double dt) {
   if (G.mode == 0) G.match = G.a.sync_known && G.b.sync_known && G.a_hash == G.b_hash;
   /* done: the sync tick is hashed here, and every hash up to it was compared
    * with the other side (pair: both sides) */
-  int want = SYNC_TICK / 10 + 1;
+  if (G.mode == 3) G.match = G.a.sync_known && !G.a_desyncs;
+  int want = G.mode == 3 ? SYNC_TICK + 1 : SYNC_TICK / 10 + 1;
   bool done = G.a.sync_known && G.a_checked >= want && (G.mode != 0 || (G.b.sync_known && G.b_checked >= want));
   if (done && !G.done) {
     G.done = 1;
@@ -586,7 +624,7 @@ static void render(void *u, double alpha) {
   } else {
     char title[32];
     snprintf(title, sizeof title, "PLAYER %d", G.local_player);
-    draw_world(&G.a, 20, 30, 1.0f, G.a.rb && G.local_player >= 0 ? title : "WAITING");
+    draw_world(&G.a, 20, 30, 1.0f, G.mode == 3 ? "REPLAY" : G.a.rb && G.local_player >= 0 ? title : "WAITING");
   }
   char line[96];
   cw_text_style st = { .size = 8, .color = G.match || (G.mode && G.done && !G.a_desyncs) ? cw_hex(0x80ff90ff) : cw_hex(0xc8cdd8ff) };
@@ -603,6 +641,9 @@ static void shutdown_app(void *u) {
   peer_t *ps[2] = { &G.a, &G.b };
   for (int i = 0; i < 2; i++) {
     if (ps[i]->rb) cw_rollback_free(ps[i]->rb);
+#if !CW_CART
+    if (ps[i]->record && fclose(ps[i]->record)) CW_FATAL("net_arena: cannot finish rollback trace");
+#endif
     if (ps[i]->session) cw_net_session_free(ps[i]->session);
     if (ps[i]->tree) cw_tree_free(ps[i]->tree);
   }

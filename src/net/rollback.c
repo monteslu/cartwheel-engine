@@ -10,9 +10,11 @@
  *   from tick 0), so the destination resends only from there.
  * RB_HASH  [u32 tick][u32 hash]   the confirmed state after `tick` ticks */
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "net_internal.h"
+#include "debug/reply_internal.h"
 #include "cartwheel/core.h"
 #include "scene/scene_internal.h"
 
@@ -43,6 +45,12 @@ struct cw_rollback {
   uint32_t hash[HASH_RING];
   uint64_t hashed_until; /* hashes exist for ticks < hashed_until */
   struct { uint64_t tick; uint32_t hash; bool set; } rhash[CW_NET_MAX_PEERS][REMOTE_HASHES];
+  uint8_t *replay;
+  size_t stride;
+  uint32_t replay_ticks;
+  cw_rollback_trace_fn trace;
+  void *trace_user;
+  uint64_t first_trace, last_trace;
   cw_rollback_stats st;
 };
 
@@ -103,7 +111,8 @@ static void compare_hash(cw_rollback *rb, int p, uint64_t tick, uint32_t theirs)
     rb->st.desyncs++;
     if (rb->st.first_desync_tick < 0) {
       rb->st.first_desync_tick = (int64_t)tick;
-      cw_error("rollback: DESYNC with player %d at tick %llu (ours %08x, theirs %08x)", p, (unsigned long long)tick, ours, theirs);
+      if (rb->replay) cw_error("rollback: replay diverged at tick %llu (actual %08x, recorded %08x)", (unsigned long long)tick, ours, theirs);
+      else cw_error("rollback: DESYNC with player %d at tick %llu (ours %08x, theirs %08x)", p, (unsigned long long)tick, ours, theirs);
     }
   }
 }
@@ -208,6 +217,37 @@ cw_rollback *cw_rollback_new(const cw_rollback_desc *desc) {
   return rb;
 }
 
+/* CWR1: magic, player count, input width, source flag, reserved byte,
+ * tick count, fixed dt, initial hash, then (all inputs, resulting hash)
+ * per tick and a trailing FNV checksum. Multi-byte fields are little endian. */
+static void replay_input(cw_rollback *rb, int player, void *out, void *user) {
+  (void)user;
+  size_t offset = rb->tick * rb->stride + 4 + (size_t)player * rb->d.input_size;
+  memcpy(out, rb->replay + offset, (size_t)rb->d.input_size);
+}
+
+cw_rollback *cw_rollback_replay_new(cw_tree *tree, int players, int input_size, double dt, const void *data, size_t bytes) {
+  if (!tree || cw_rollback_of(tree) || !data || bytes < 28 || bytes > INT32_MAX || memcmp(data, "CWR1", 4)) return NULL;
+  cw__rbuf r = { data, (int)bytes, 4, false };
+  if (players < 1 || players > CW_NET_MAX_PEERS || players != cw__r_u8(&r) ||
+      input_size < 1 || input_size > CW_ROLLBACK_MAX_INPUT || input_size != cw__r_u8(&r) ||
+      cw__r_u8(&r) > 1 || cw__r_u8(&r) != 0) return NULL;
+  uint32_t ticks = cw__r_u32(&r);
+  size_t stride = 4 + players * input_size;
+  if (!(dt > 0 && isfinite(dt)) || cw__r_f64(&r) != dt || !ticks || bytes != 28 + (uint64_t)ticks * stride) return NULL;
+  r.pos = (int)bytes - 4;
+  if (cw__r_u32(&r) != cw_hash32(data, bytes-4, CW_HASH32_INIT)) return NULL;
+  cw_rollback *rb = cw_rollback_new(&(cw_rollback_desc){ .tree = tree, .players = players, .input_size = input_size,
+                                                        .dt = dt, .sample_input = replay_input });
+  rb->replay = cw_alloc(bytes-24, CW_MEM_CORE);
+  memcpy(rb->replay, (const uint8_t *)data + 20, bytes-24);
+  rb->stride = stride;
+  rb->replay_ticks = ticks;
+  return rb;
+}
+
+uint32_t cw_rollback_replay_ticks(cw_rollback *rb) { return rb ? rb->replay_ticks : 0; }
+
 void cw_rollback_set_no_rollback(cw_rollback *rb, bool on) {
   if (rb) rb->d.no_rollback = on;
 }
@@ -217,6 +257,7 @@ void cw_rollback_free(cw_rollback *rb) {
   if (cw_tree_slot(rb->d.tree, "cw.rollback") == rb) cw_tree_set_slot(rb->d.tree, "cw.rollback", NULL, NULL);
   bind_session(rb, NULL);
   for (int i = 0; i < rb->nstates; i++) cw_state_free(rb->states[i]);
+  cw_free(rb->replay);
   cw_free(rb->states);
   cw_free(rb->state_tick);
   cw_free(rb);
@@ -273,6 +314,46 @@ static void send_inputs(cw_rollback *rb) {
   }
 }
 
+bool cw_rollback_set_trace(cw_rollback *rb, uint64_t first, uint64_t last, cw_rollback_trace_fn fn, void *user) {
+  if (!rb || (fn && (first > last || first < rb->hashed_until))) return false;
+  rb->trace = fn;
+  rb->trace_user = user;
+  rb->first_trace = first;
+  rb->last_trace = last;
+  return true;
+}
+
+static void trace_inputs(cw_reply *r, cw_rollback *rb, uint64_t tick, bool used) {
+  const char *hex = "0123456789abcdef";
+  cw_reply_raw(r, "[");
+  for (int p = 0; tick && p < rb->d.players; p++) {
+    int slot = (int)((tick-1) % IN_RING);
+    const uint8_t *data = used ? rb->used[slot][p] : rb->known[slot][p];
+    char text[2*CW_ROLLBACK_MAX_INPUT + 1];
+    for (int i = 0; i < rb->d.input_size; i++) {
+      text[2*i] = hex[data[i] >> 4];
+      text[2*i+1] = hex[data[i] & 15];
+    }
+    text[2*rb->d.input_size] = 0;
+    cw_reply_printf(r, "%s\"%s\"", p ? "," : "", text);
+  }
+  cw_reply_raw(r, "]");
+}
+
+static void trace_confirmed(cw_rollback *rb, const cw_state *st, uint64_t t, uint32_t h) {
+  cw_reply r = { 0 };
+  cw_reply_printf(&r, "{\"version\":1,\"first\":%llu,\"last\":%llu,\"tick\":%llu,\"hash\":%u,"
+    "\"players\":%d,\"inputSize\":%d,\"dt\":%.17g,\"known\":", (unsigned long long)rb->first_trace,
+    (unsigned long long)rb->last_trace, (unsigned long long)t, h, rb->d.players, rb->d.input_size, rb->d.dt);
+  trace_inputs(&r, rb, t, false);
+  cw_reply_raw(&r, ",\"used\":");
+  trace_inputs(&r, rb, t, true);
+  cw__state_trace(st, &r);
+  cw_reply_raw(&r, "}\n");
+  rb->trace(r.buf, r.len, rb->trace_user);
+  cw_free(r.buf);
+}
+
 static void hash_confirmed(cw_rollback *rb) {
   uint64_t c = CW_MIN(confirmed(rb), rb->tick);
   for (uint64_t t = rb->hashed_until; t <= c; t++) {
@@ -284,6 +365,11 @@ static void hash_confirmed(cw_rollback *rb) {
     }
     uint32_t h = cw_state_hash(st);
     rb->hash[t % HASH_RING] = h;
+    if (rb->replay) {
+      cw__rbuf expected = { rb->replay + t * rb->stride, 4, 0, false };
+      compare_hash(rb, -1, t, cw__r_u32(&expected));
+    }
+    if (rb->trace && t >= rb->first_trace && t <= rb->last_trace) trace_confirmed(rb, st, t, h);
     rb->hashed_until = t + 1;
     if (rb->d.session && t % (uint64_t)rb->d.hash_interval == 0) {
       uint8_t buf[8];
@@ -304,6 +390,7 @@ static void hash_confirmed(cw_rollback *rb) {
 
 int cw_rollback_advance(cw_rollback *rb, double now) {
   cw_net_session *s = rb->d.session;
+  if (rb->replay && rb->tick >= rb->replay_ticks) return 0;
   rb->st.frames++;
   if (!s && rb->started) return 0; /* detached network game, never sample as all-local */
   if (s) {

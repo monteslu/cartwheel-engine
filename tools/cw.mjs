@@ -10,7 +10,7 @@ import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', timing:'TRACE FRAME|worst', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 function docs(term) {
@@ -24,11 +24,12 @@ function docs(term) {
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
   const args = positionals.slice(1);
+  check(!values.used || command==='netreplay','--used requires netreplay','USAGE');
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
   const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
     read(join(root,'manifest.json')).target==='linux-'+process.arch);
@@ -81,7 +82,7 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','check','inspect','stance','drift','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','check','inspect','stance','drift','desync','timeline','probe','visibility','hotspots','budget','visual','optimize','timing'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
@@ -132,6 +133,8 @@ async function main() {
       assets:{previewLimits,minTimingSamples,animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
       actions:{usage:'[--seat 0..7]'},explore:{usage:'[--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance'},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw']},
+      netreplay:{usage:'TRACE.jsonl [--used] [--out DIR]',format:'CWR1',defaultSource:'known'},
+      desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
       capture:{usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
@@ -153,6 +156,11 @@ async function main() {
     }
     return capabilities;
   }
+  if (command==='netreplay') {
+    dir=artifact(values.out);
+    return (await import('./lib/desync.mjs')).netreplay(source,dir,values.used);
+  }
+  if (command==='desync') return (await import('./lib/desync.mjs')).desync(source,frame);
   if (command==='publish') return await (await import('./lib/project.mjs')).publish(source,values);
   if (projectCheck) {
     dir=artifact(values.out);

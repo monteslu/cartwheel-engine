@@ -100,6 +100,7 @@ jobs:
           node tools/bench-relay.mjs 2 8
           node tests/webgpu-timestamps.mjs
           node tests/websocket.mjs
+          node tests/desync.mjs
           node tests/matchmaker.mjs
           node tools/bench-world.mjs 128 5 --recover
           node tools/bench-world.mjs 64 4 --spectators 16 --recover --delta

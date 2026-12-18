@@ -4,7 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.216.0 (2026-12-18)
+
+- [Replay a multiplayer session offline](docs/guides/networking.md#replay-a-multiplayer-session-offline)
+  with `cw netreplay` and `cw_rollback_replay_new`. Verify every state
+  from confirmed inputs or reproduce the predictions a peer used.
+
+- [Find the first rollback difference](docs/guides/networking.md#find-the-first-rollback-difference)
+  with `cw desync` and `cw_rollback_set_trace`. Compare confirmed ticks,
+  input bytes, node properties and physics fingerprints even when peers
+  render at different rates.
 
 - [Pace background transfers](docs/guides/networking.md#pace-snapshots-on-a-slow-uplink)
   with `cw_net_set_bulk_rate` per connected peer. Simulate a shared upload

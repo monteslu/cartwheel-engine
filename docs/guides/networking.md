@@ -435,6 +435,106 @@ Its peers are a tree, a session and a rollback each:
 
 [cw_rollback_get_stats](api:cw_rollback_get_stats) reports rollbacks, re-simulated ticks, the deepest rollback, stalls, mispredictions, desyncs (and the first desynced tick) and the wall time spent saving and re-simulating. [cw_rollback_saved_state](api:cw_rollback_saved_state) returns the snapshot of a recent tick for `cw_state_dump`. Pass `session = NULL` for local multiplayer: every player is local and `sample_input` is asked for each.
 
+### Find the first rollback difference
+
+Use `cw desync` to compare two confirmed histories offline. It aligns
+simulation ticks even when the peers stalled or rolled back on different
+frames. The native `net_arena` sample writes one JSON line per confirmed
+state from tick 0 through 600. Use a fresh prefix for each run.
+
+```sh
+ninja -C build/native net_arena
+mkdir -p out
+run=$(mktemp -d out/peers.XXXXXX)
+CW_SIMULATE=1 CW_FRAMES=800 CW_ASSETS=samples/r2d_assets \
+  CW_NET_TRACE="$run/game" CW_NET_DESYNC=1 build/native/samples/net_arena
+./cw desync "$run/game-A.jsonl" "$run/game-B.jsonl"
+```
+
+The command above intentionally exits 1 with `DIVERGED`. The periodic
+check sees a mismatch at tick 310. The trace identifies the first changed
+state at tick 301, after input tick 300. Both peers used the same inputs.
+`difference.state.left` and `right` identify the path `root/Arena/P0`
+and the property `ArenaPlayer.score`, with values `0` and `1`.
+
+| `difference.reason` | Evidence | What to check |
+|---|---|---|
+| `input` | Peers recorded different confirmed bytes | Input scheduling, seat assignments and recording identity |
+| `prediction` | Used bytes disagree with confirmed bytes | Rollback correction and resimulation |
+| `state` | Inputs agree but state differs | The first differing property, tree structure, RNG, private hook or physics fingerprint |
+
+For each affected player, `difference.inputs` gives the left and right
+hex strings in `known` and `used`. The first differing field follows
+snapshot order. It may be a consequence of another change in the same
+tick. Node names label paths and do not affect the simulation hash.
+Private state and physics expose fingerprints only.
+
+Repeat with a new prefix and `CW_NET_NO_ROLLBACK=1` in place of
+`CW_NET_DESYNC=1` to reproduce stale predictions. Omit both controls
+to check a healthy pair. Success requires both traces to cover the same
+complete inclusive range with matching player counts and input sizes.
+The reader streams plain files and `.gz` files. An incomplete matching
+prefix fails with `INVALID_TRACE`. Run `node tests/desync.mjs` to exercise
+all three diagnoses.
+
+In your own game call [cw_rollback_set_trace](api:cw_rollback_set_trace)
+on each peer before the first requested tick is hashed. For example,
+`cw_rollback_set_trace(rb, 280, 320, trace_line, user)` captures 41 states.
+The callback receives a borrowed line, its byte length including the
+newline and your user pointer. Consume or copy the bytes before returning.
+A native file sink is shown above in the peer setup. Carts can forward
+the bytes to a host sink. Pass a null callback to stop recording. Tracing
+is off by default. Use a narrow range for large worlds, since the output
+contains reflected gameplay values and raw input bytes for every tick.
+
+### Replay a multiplayer session offline
+
+Convert a full confirmed history starting at tick zero to a compact
+replay. The file stores the fixed step, each player's bytes, the initial
+state hash and a hash after every step. Recreate the starting world from
+the same game data and seed. The file omits the scene itself and network
+timing. The arena example above produces a 4,828-byte replay for 600 ticks.
+
+```sh
+./cw netreplay "$run/game-A.jsonl" --out "$run/inputs"
+CW_SIMULATE=1 CW_FRAMES=600 CW_ASSETS=samples/r2d_assets \
+  CW_NET_REPLAY="$run/inputs/game.cwr" CW_NET_TRACE="$run/replayed" \
+  build/native/samples/net_arena
+./cw desync "$run/game-A.jsonl" "$run/replayed-A.jsonl"
+```
+
+This runs locally without the original peers. The expected result is
+601 matching states, including tick zero. To check the score fix, replace
+`game-A.jsonl` with `game-B.jsonl` only in the conversion command and
+use fresh output paths. The healthy game should still match A, while
+`net.a.desyncs` reports disagreements with B's recorded hashes.
+
+By default `cw netreplay` takes confirmed inputs. Its `staleTicks` counts
+steps where at least one player used different bytes. Pass `--used` to
+replay those actual simulation decisions instead. Both modes keep the
+original hashes so a change in behavior is visible. Input accepts JSONL
+or gzip. The native arena expects exactly 600 ticks. The engine API
+accepts other lengths.
+
+For your own game, pass the contents of `game.cwr` and the expected
+input layout to [cw_rollback_replay_new](api:cw_rollback_replay_new).
+Here each player supplies two bytes. The loader copies the data and
+rejects a bad checksum, truncated recording or incompatible layout.
+
+```c
+cw_rollback *rb = cw_rollback_replay_new(tree, 2, 2, 1.0 / 60, data, bytes);
+if (!rb) return false;
+uint32_t steps = cw_rollback_replay_ticks(rb);
+for (uint32_t i = 0; i < steps; i++) cw_rollback_advance(rb, i / 60.0);
+cw_rollback_stats stats = cw_rollback_get_stats(rb);
+cw_rollback_free(rb);
+return stats.hashes_checked == steps + 1 && !stats.desyncs;
+```
+
+Inspect `stats.first_desync_tick` to locate a regression. For a property
+comparison, attach a trace before advancing and run `cw desync` against
+the source history. After the final step, further advances return zero.
+
 ### Reconnect a rollback player
 
 By default, when a peer leaves during play, the remaining games keep

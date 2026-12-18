@@ -324,6 +324,33 @@ void cw_state_load(const cw_state *st, cw_tree *t) {
 
 /* ── hash: types, structure, values; never uids, names or pointers ─── */
 
+static int32_t state_ref(const cw_state *st, const cw_value *v) {
+  uint64_t idx = 0;
+  return v->res && cw_map_get(&st->by_uid, v->res, &idx) ? (int32_t)idx - 1 : -1;
+}
+
+static uint32_t value_hash(const cw_state *st, const cw_value *v, uint32_t h) {
+  uint8_t ty = (uint8_t)v->type;
+  h = cw_hash32(&ty, 1, h);
+  switch (v->type) {
+  case CW_T_BOOL: { uint8_t b = v->b; h = cw_hash32(&b, 1, h); break; }
+  case CW_T_INT: case CW_T_ENUM: h = cw_hash32(&v->i, 8, h); break;
+  case CW_T_FLOAT: h = cw_hash32(&v->f, 8, h); break;
+  case CW_T_VEC2: h = cw_hash32(v->v, 8, h); break;
+  case CW_T_VEC3: h = cw_hash32(v->v, 12, h); break;
+  case CW_T_VEC4: case CW_T_QUAT: case CW_T_COLOR: h = cw_hash32(v->v, 16, h); break;
+  case CW_T_STRING: if (v->s) h = cw_hash32(v->s, strlen(v->s), h); break;
+  case CW_T_NODE: {
+    int32_t ref = state_ref(st, v);
+    h = cw_hash32(&ref, 4, h);
+    break;
+  }
+  case CW_T_RES: h = cw_hash32(&v->res, 8, h); break;
+  default: break;
+  }
+  return h;
+}
+
 uint32_t cw_state_hash(const cw_state *st) {
   uint32_t h = CW_HASH32_INIT;
   h = cw_hash32(&st->tick, sizeof st->tick, h);
@@ -335,25 +362,7 @@ uint32_t cw_state_hash(const cw_state *st) {
     h = cw_hash32(shape, sizeof shape, h);
     for (int k = 0; k < rec->nvals; k++) {
       const cw_value *v = &st->vals.data[rec->first_val + k];
-      uint8_t ty = (uint8_t)v->type;
-      h = cw_hash32(&ty, 1, h);
-      switch (v->type) {
-      case CW_T_BOOL: { uint8_t b = v->b; h = cw_hash32(&b, 1, h); break; }
-      case CW_T_INT: case CW_T_ENUM: h = cw_hash32(&v->i, 8, h); break;
-      case CW_T_FLOAT: h = cw_hash32(&v->f, 8, h); break;
-      case CW_T_VEC2: h = cw_hash32(v->v, 8, h); break;
-      case CW_T_VEC3: h = cw_hash32(v->v, 12, h); break;
-      case CW_T_VEC4: case CW_T_QUAT: case CW_T_COLOR: h = cw_hash32(v->v, 16, h); break;
-      case CW_T_STRING: if (v->s) h = cw_hash32(v->s, strlen(v->s), h); break;
-      case CW_T_NODE: {
-        uint64_t idx = 0;
-        int32_t ref = v->res && cw_map_get(&st->by_uid, v->res, &idx) ? (int32_t)idx - 1 : -1;
-        h = cw_hash32(&ref, 4, h);
-        break;
-      }
-      case CW_T_RES: h = cw_hash32(&v->res, 8, h); break;
-      default: break;
-      }
+      h = value_hash(st, v, h);
     }
     if (rec->blob_len) {
       const plan *p = plan_of_type(rec->type);
@@ -369,6 +378,55 @@ uint32_t cw_state_hash(const cw_state *st) {
   if (st->phys2d) h = cw_hash32(&st->phys2d_hash, sizeof st->phys2d_hash, h); /* the world's own host-stable hash */
   if (st->phys3d) h = cw_hash32(&st->phys3d_hash, sizeof st->phys3d_hash, h);
   return h;
+}
+
+/* Explain exactly the state used in cw_state_hash. Names are labels only.
+ * Property fingerprints distinguish values with identical display text. */
+void cw__state_trace(const cw_state *st, cw_reply *r) {
+  cw_reply_printf(r, ",\"treeTick\":%llu,\"rng\":\"%08x%08x%08x%08x\",\"nodes\":[",
+    (unsigned long long)st->tick, st->rng.s[0], st->rng.s[1], st->rng.s[2], st->rng.s[3]);
+  for (int i = 0; i < st->nodes.count; i++) {
+    const st_node *rec = &st->nodes.data[i];
+    const plan *p = plan_of_type(rec->type);
+    cw_reply_raw(r, i ? ",{\"type\":" : "{\"type\":");
+    cw_reply_str(r, rec->type->name);
+    cw_reply_raw(r, ",\"name\":");
+    cw_reply_str(r, rec->name);
+    cw_reply_printf(r, ",\"parent\":%d,\"index\":%d,\"fields\":[", rec->parent_rec, rec->index);
+    for (int k = 0; k < rec->nvals; k++) {
+      const cw_value *v = &st->vals.data[rec->first_val+k];
+      cw_reply_raw(r, k ? ",[" : "[");
+      cw_reply_str(r, p->owners[k]->name);
+      cw_reply_raw(r, ",");
+      cw_reply_str(r, p->props[k]->name);
+      cw_reply_printf(r, ",%u,", value_hash(st, v, CW_HASH32_INIT));
+      if (v->type == CW_T_STRING) cw_reply_str(r, v->s);
+      else {
+        char text[256];
+        if (v->type == CW_T_NODE) snprintf(text, sizeof text, "node %d", state_ref(st, v));
+        else if (v->type == CW_T_FLOAT) snprintf(text, sizeof text, "%.17g", v->f);
+        else cw_value_format(v, text, sizeof text);
+        cw_reply_str(r, text);
+      }
+      cw_reply_raw(r, "]");
+    }
+    if (rec->blob_len) {
+      const uint8_t *b = st->blob.data + rec->blob_off;
+      for (int k = 0; k < p->nhooks; k++) {
+        int len;
+        memcpy(&len, b, 4);
+        int bytes = CW_MAX(0, len - p->hook_nohash[k]);
+        cw_reply_raw(r, k || rec->nvals ? ",[" : "[");
+        cw_reply_str(r, p->hook_types[k]->name);
+        cw_reply_printf(r, ",\"$private\",%u,\"%d bytes\"]", cw_hash32(b+4, (size_t)bytes, CW_HASH32_INIT), bytes);
+        b += 4 + len;
+      }
+    }
+    cw_reply_raw(r, "]}");
+  }
+  cw_reply_raw(r, "]");
+  if (st->phys2d) cw_reply_printf(r, ",\"physics2d\":\"%016llx\"", (unsigned long long)st->phys2d_hash);
+  if (st->phys3d) cw_reply_printf(r, ",\"physics3d\":\"%016llx\"", (unsigned long long)st->phys3d_hash);
 }
 
 /* ── text form, for diffing two peers' states after a desync ──────── */

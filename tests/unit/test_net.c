@@ -953,6 +953,70 @@ static void rb_sample(cw_rollback *rb, int player, void *out, void *user) {
   ((uint8_t *)out)[0] = (uint8_t)((h >> 13) & 31);
 }
 
+static void test_rollback_replay(void) {
+  if (!cw_node_type_find("TestRBMover")) cw_node_type_register(&rbm_type);
+  cw_tree *trees[2];
+  for (int i = 0; i < 2; i++) {
+    trees[i] = cw_tree_new();
+    cw_tree_seed(trees[i], 99);
+    cw_node_add_child(cw_tree_root(trees[i]), cw_node_new("TestRBMover", "Mover"));
+  }
+  cw_rollback *live = cw_rollback_new(&(cw_rollback_desc){ .tree = trees[0], .players = 1, .input_size = 1,
+                                                         .dt = DT, .sample_input = rb_sample });
+  enum { steps = 1100 };
+  uint8_t bytes[28+5*steps];
+  cw__wbuf w = { bytes, 0, sizeof bytes, false };
+  cw__w_bytes(&w, "CWR1", 4);
+  cw__w_u8(&w, 1);
+  cw__w_u8(&w, 1);
+  cw__w_u16(&w, 0);
+  cw__w_u32(&w, steps);
+  cw__w_f64(&w, DT);
+  uint32_t hash = 0;
+  for (int i = 0; i < steps; i++) {
+    CHECK_EQ_INT(cw_rollback_advance(live, i*DT), 1);
+    if (!i) {
+      CHECK(cw_rollback_state_hash(live, 0, &hash));
+      cw__w_u32(&w, hash);
+    }
+    cw__w_bytes(&w, cw_rollback_input(trees[0], 0), 1);
+    CHECK(cw_rollback_state_hash(live, i+1, &hash));
+    cw__w_u32(&w, hash);
+  }
+  cw__w_u32(&w, cw_hash32(bytes, (size_t)w.len, CW_HASH32_INIT));
+  CHECK(!w.overflow && w.len == sizeof bytes);
+  CHECK(!cw_rollback_replay_new(trees[0], 1, 1, DT, bytes, sizeof bytes));
+  CHECK(!cw_rollback_replay_new(trees[1], 2, 1, DT, bytes, sizeof bytes));
+  CHECK(!cw_rollback_replay_new(trees[1], 1, 2, DT, bytes, sizeof bytes));
+  CHECK(!cw_rollback_replay_new(trees[1], 1, 1, DT*2, bytes, sizeof bytes));
+  CHECK(!cw_rollback_replay_new(trees[1], 1, 1, DT, bytes, sizeof bytes-1));
+  bytes[26] ^= 1;
+  CHECK(!cw_rollback_replay_new(trees[1], 1, 1, DT, bytes, sizeof bytes));
+  bytes[26] ^= 1;
+  cw_rollback *replay = cw_rollback_replay_new(trees[1], 1, 1, DT, bytes, sizeof bytes);
+  memset(bytes, 0, sizeof bytes);
+  CHECK_EQ_INT(cw_rollback_replay_ticks(replay), steps);
+  if (replay) {
+    for (int i = 0; i < steps; i++) CHECK_EQ_INT(cw_rollback_advance(replay, i*DT), 1);
+    CHECK_EQ_INT(cw_rollback_advance(replay, steps*DT), 0);
+    cw_rollback_stats stats = cw_rollback_get_stats(replay);
+    CHECK(stats.hashes_checked == steps+1 && stats.first_desync_tick == -1 && stats.desyncs == 0);
+    CHECK_EQ_INT(cw_rollback_tick(replay), steps);
+    cw_rollback_free(replay);
+  }
+  cw_rollback_free(live);
+  for (int i = 0; i < 2; i++) cw_tree_free(trees[i]);
+}
+
+static void trace_tick(const char *line, size_t bytes, void *user) {
+  int *next = user;
+  char prefix[96];
+  snprintf(prefix, sizeof prefix, "{\"version\":1,\"first\":295,\"last\":309,\"tick\":%d,", (*next)++);
+  CHECK(bytes > 1 && bytes == strlen(line) && line[bytes-1] == '\n');
+  CHECK(!strncmp(line, prefix, strlen(prefix)));
+  CHECK(strstr(line, "\"used\":[") && strstr(line, "\"TestRBMover\""));
+}
+
 typedef struct rb_run { uint32_t hash_a, hash_b; uint32_t desyncs, rollbacks, resim, checked; } rb_run;
 static rb_run run_rollback(bool no_rollback) {
   if (!cw_node_type_find("TestRBMover")) cw_node_type_register(&rbm_type);
@@ -974,12 +1038,18 @@ static rb_run run_rollback(bool no_rollback) {
                                                  .max_prediction = 8, .hash_interval = 5, .dt = DT, .sample_input = rb_sample,
                                                  .no_rollback = no_rollback });
   }
+  int next_tick = 295;
+  CHECK(!cw_rollback_set_trace(rb[0], 310, 309, trace_tick, &next_tick));
+  CHECK(cw_rollback_set_trace(rb[0], 295, 309, trace_tick, &next_tick));
   cw_net_connect(s[1], "loop:p0");
   double now = 0;
   for (int step = 0; step < 700; step++, now += DT) {
     cw_rollback_advance(rb[0], now);
     cw_rollback_advance(rb[1], now);
   }
+  CHECK_EQ_INT(next_tick, 310);
+  CHECK(!cw_rollback_set_trace(rb[0], 295, 309, trace_tick, &next_tick));
+  CHECK(cw_rollback_set_trace(rb[0], 0, 0, NULL, NULL));
   rb_run r = { 0 };
   uint64_t probe = 500;
   CHECK(cw_rollback_confirmed_tick(rb[0]) > probe && cw_rollback_confirmed_tick(rb[1]) > probe);
@@ -2119,6 +2189,6 @@ end:
 #define WS_TEST { "websocket", test_websocket },
 #endif
 CW_TEST_SUITE("net", WS_TEST { "uplink", test_uplink }, { "world_batch", test_world_batch }, { "authority", test_authority }, { "spectator", test_spectator }, { "channels", test_channels }, { "large", test_large }, { "bulk", test_bulk }, { "bulk_rate", test_bulk_rate }, { "transfer_resume", test_transfer_resume }, { "large_limits", test_large_limits }, { "state", test_state }, { "replication", test_replication }, { "static_authority", test_static_authority },
-              { "rollback", test_rollback }, { "rollback_physics", test_rollback_physics },
+              { "rollback", test_rollback }, { "rollback_replay", test_rollback_replay }, { "rollback_physics", test_rollback_physics },
               { "rollback_physics3d", test_rollback_physics3d }, { "rollback_physics2d_dynamic", test_rollback_physics2d_dynamic },
               { "rollback_rejoin", test_rollback_rejoin }, { "rollback_mesh", test_rollback_mesh }, { "rollback_delay", test_rollback_delay })

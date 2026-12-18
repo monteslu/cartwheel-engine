@@ -7946,6 +7946,18 @@
      "inline": false
     },
     {
+     "name": "cw_rollback_replay_new",
+     "signature": "cw_rollback *cw_rollback_replay_new(cw_tree *tree, int players, int input_size, double dt, const void *data, size_t bytes)",
+     "doc": "Replay the bytes from cw netreplay against a fresh matching world.\nCopies the recording. NULL for invalid data, mismatched layout or dt,\nor a tree with an active rollback. Advance locally and inspect desyncs\nand first_desync_tick with cw_rollback_get_stats. Free with cw_rollback_free.",
+     "inline": false
+    },
+    {
+     "name": "cw_rollback_replay_ticks",
+     "signature": "uint32_t cw_rollback_replay_ticks(cw_rollback *rb)",
+     "doc": "Number of recorded steps, zero on a live rollback. After the last step\ncw_rollback_advance returns zero and leaves the final pose available.",
+     "inline": false
+    },
+    {
      "name": "cw_rollback_free",
      "signature": "void cw_rollback_free(cw_rollback *rb)",
      "doc": "unhooks the session and tree; frees neither. NULL is a no-op",
@@ -7997,6 +8009,12 @@
      "name": "cw_rollback_confirmed_tick",
      "signature": "uint64_t cw_rollback_confirmed_tick(cw_rollback *rb)",
      "doc": "every input before it is known",
+     "inline": false
+    },
+    {
+     "name": "cw_rollback_set_trace",
+     "signature": "bool cw_rollback_set_trace(cw_rollback *rb, uint64_t first, uint64_t last, cw_rollback_trace_fn fn, void *user)",
+     "doc": "Record an inclusive range for cw desync. Start before first is hashed.\nNULL disables tracing. Returns false for a reversed or already started range.",
      "inline": false
     },
     {
@@ -8138,6 +8156,11 @@
      "name": "cw_rollback_desc",
      "doc": "",
      "decl": "typedef struct cw_rollback_desc {\n  cw_net_session *session; /* NULL: every player is local (sample_input is asked for each) */\n  cw_tree *tree;\n  int players;          /* 1..CW_NET_MAX_PEERS, slots 0..players-1 */\n  int input_size;       /* bytes per player per tick, 1..CW_ROLLBACK_MAX_INPUT */\n  int input_delay;      /* ticks; 0 = none (every prediction can miss); 2 hides 2 ticks of latency */\n  int max_prediction;   /* ticks (8) */\n  int hash_interval;    /* ticks between desync checks (10) */\n  double dt;            /* fixed step seconds (1/60) */\n  /* the local player's input for the tick about to be scheduled */\n  void (*sample_input)(cw_rollback *rb, int player, void *out, void *user);\n  void *user;\n  bool no_rollback;     /* test control: wrong predictions are never corrected */\n  bool wait_for_reconnect; /* keep missing input provisional and stall at max_prediction on disconnect */\n} cw_rollback_desc;"
+    },
+    {
+     "name": "cw_rollback_trace_fn",
+     "doc": "One borrowed JSON line per newly confirmed snapshot, including a newline.\nCopy or consume before returning. Do not advance or destroy rb from here.",
+     "decl": "typedef void (*cw_rollback_trace_fn)(const char *line, size_t bytes, void *user);"
     },
     {
      "name": "cw_rollback_stats",

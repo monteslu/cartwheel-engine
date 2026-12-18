@@ -479,6 +479,14 @@ typedef struct cw_rollback_desc {
 /* Asserts on a bad desc. Defaults apply for 0 fields except input_delay, where 0 means no delay.
  * Hooks the session's rollback messages and becomes the tree's cw_rollback_of. */
 cw_rollback *cw_rollback_new(const cw_rollback_desc *desc);
+/* Replay the bytes from cw netreplay against a fresh matching world.
+ * Copies the recording. NULL for invalid data, mismatched layout or dt,
+ * or a tree with an active rollback. Advance locally and inspect desyncs
+ * and first_desync_tick with cw_rollback_get_stats. Free with cw_rollback_free. */
+cw_rollback *cw_rollback_replay_new(cw_tree *tree, int players, int input_size, double dt, const void *data, size_t bytes);
+/* Number of recorded steps, zero on a live rollback. After the last step
+ * cw_rollback_advance returns zero and leaves the final pose available. */
+uint32_t cw_rollback_replay_ticks(cw_rollback *rb);
 void cw_rollback_free(cw_rollback *rb); /* unhooks the session and tree; frees neither. NULL is a no-op */
 /* For a started network game with wait_for_reconnect on every peer.
  * Pass NULL before freeing the old session to detach and freeze advancement.
@@ -500,6 +508,12 @@ cw_rollback *cw_rollback_of(cw_tree *t); /* the tree's rollback, or NULL */
 bool cw_rollback_resimulating(cw_rollback *rb); /* inside a re-simulation (skip effects) */
 uint64_t cw_rollback_tick(cw_rollback *rb);           /* ticks simulated (the tree's current tick) */
 uint64_t cw_rollback_confirmed_tick(cw_rollback *rb); /* every input before it is known */
+/* One borrowed JSON line per newly confirmed snapshot, including a newline.
+ * Copy or consume before returning. Do not advance or destroy rb from here. */
+typedef void (*cw_rollback_trace_fn)(const char *line, size_t bytes, void *user);
+/* Record an inclusive range for cw desync. Start before first is hashed.
+ * NULL disables tracing. Returns false for a reversed or already started range. */
+bool cw_rollback_set_trace(cw_rollback *rb, uint64_t first, uint64_t last, cw_rollback_trace_fn fn, void *user);
 /* The hash of the confirmed state after `tick` ticks; false when not
  * confirmed yet or already out of the history (1024 ticks). */
 bool cw_rollback_state_hash(cw_rollback *rb, uint64_t tick, uint32_t *hash);
