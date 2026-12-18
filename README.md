@@ -105,6 +105,7 @@ its own game process. The saved replay checks each stage.
 with `./cw explore tests/explore/two-jumps.json`. The planner uses the
 distance to the target range to break ties between routes.
 [Compare near misses across builds](docs/guides/playtesting.md#compare-two-missed-goals) with `--against` on seeded searches.
+Add [`--replay-baseline`](docs/guides/playtesting.md#replay-baseline-inputs-during-a-search) to catch a broken control even when the planner finds another way to win.
 [Compare several goal fields](docs/guides/playtesting.md#compare-several-goal-fields)
 with `./cw explore tests/explore/land-twice.json` to require a landing as well.
 [Inspect a missed stage](docs/guides/playtesting.md#inspect-a-missed-stage)

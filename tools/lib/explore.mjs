@@ -27,7 +27,7 @@ function orderRoutes(queue) {
   if (best) queue.unshift(queue.splice(best,1)[0]);
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against,byControl=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,against,replayBaseline=false,byControl=false}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -93,7 +93,8 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   check(against===undefined || seeds,'Use --against with a seeded search','USAGE');
   const baseline=against===undefined ? undefined : read(against);
   const generation=generationCheck(plan,target,against,baseline);
-  const compare=await searchComparison(plan,against,baseline,objective);
+  check(!replayBaseline || against,'Baseline replay requires --against','USAGE');
+  const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
   // Validate every candidate up front, including actions the budget may never reach.
   parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
   async function launch(compilation) {
@@ -120,8 +121,10 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
           const {seeds:_,generation:spec,...single}=plan;
           const r=await runSearch({...single,seed},{...target,seed},dir,context);
           const {status,point}=seedOutcome(r);
+          const baselineReplay=await study?.replay?.(index,{...target,seed},dir,context);
           results[index]={seed,status,layout,report:r.report,attempts:r.attempts,
-            runs:r.runs+(generation?2:0),ticks:r.ticks+2*(generation?.frame??0),
+            runs:r.runs+(generation?2:0)+(baselineReplay?1:0),
+            ticks:r.ticks+2*(generation?.frame??0)+(baselineReplay?.frames??0),baselineReplay,
             frame:point?.frame,recording:point?.recording,progress:r.partial?.progress};
         } catch(e) { error??=e; }
       }
@@ -136,7 +139,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     }
     const summary={app,binary,compilation,workers,count:results.length,...totals,
       generation:generation?.summarize(results),
-      comparison:await compare?.(results,out,binary),
+      comparison:await study?.compare(results,out,binary),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
     writeFileSync(summary.report,JSON.stringify({...summary,plan,results},null,2)+'\n');
     return summary;

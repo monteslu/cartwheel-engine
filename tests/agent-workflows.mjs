@@ -206,6 +206,10 @@ if (process.platform==='linux') {
   const won=layoutStudy('routes',spec);
   const same=layoutStudy('routes-repeat',spec,undefined,'--against',won.report);
   assert.deepEqual(same.comparison,{baseline:won.binary,lost:[],gained:[],changes:[]});
+  const replayed=layoutStudy('routes-checked',spec,undefined,'--against',won.report,'--replay-baseline');
+  assert.deepEqual(replayed.comparison.replays,{checked:1,skipped:[],lost:[],diverged:[]});
+  assert.equal(replayed.results[0].baselineReplay.status,'reached');
+  assert.equal(replayed.results[0].baselineReplay.comparison.match,true);
   layoutStudy('routes-budget',{...spec,budget:41},'INCOMPATIBLE_BASELINE','--against',won.report);
   const trace=out+'/routes/seed-4/replay/trace.jsonl';
   writeFileSync(trace,readFileSync(trace)+'\n');

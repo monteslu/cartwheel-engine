@@ -899,6 +899,46 @@ This works without `generation`. When comparing generated layouts, a
 changed search strategy still permits the layout comparison below.
 The route comparison is omitted when the plans differ.
 
+### Replay baseline inputs during a search
+
+A new search can hide a broken control. If a level accepts both a gamepad
+button and Space, the planner might still win with Space after the gamepad
+binding disappears. To check the old route alongside the new search, use
+the same seeded plan and a trusted local baseline.
+
+```sh
+./cw explore tests/explore/pickups.json --jobs 2 --out out/original
+# Change the game, then run both checks on the new build.
+./cw explore tests/explore/pickups.json --jobs 2 --against out/original/report.json --replay-baseline --out out/candidate
+```
+
+Each worker reruns the selected input from the old win or near miss on
+the current build through the old recording's last frame. The current
+plan supplies the executable, environment, startup commands and guards.
+The extra run counts toward `runs` and `ticks` and consumes no search
+attempts. The baseline must match the plan even for layout studies.
+
+Inspect `comparison.replays` in the result.
+
+- `checked` counts replayed seeds. `skipped` lists seeds without a selected
+  win or near miss, including violations and failed recovery checks.
+- `diverged` lists seeds with a changed trace. For the first differing
+  frame and field values, read `results[].baselineReplay.comparison` in
+  the saved report. A trace change alone does not fail the check.
+- `lost` lists earlier winners that missed the goal or violated a guard.
+  A goal can complete earlier and still pass. Guards apply throughout
+  the original recording. An earlier near miss can change without
+  counting as a lost win.
+
+A lost win returns `BASELINE_ROUTE_LOST` even when the fresh search wins
+on every seed. Follow `next.argv` to inspect `firstLoss` in the saved
+`seed-N/baseline` recording. The recording stores the current run and
+guards. The search report evaluates the goal and ordered milestones.
+The usual checks on new search results and generated layouts still apply.
+
+Run `node tests/search-progress.mjs` to reproduce the controller example
+and the numeric comparison below. It builds a temporary standalone game.
+
 ### Compare two missed goals
 
 Two searches can end on the same frame with the same controls and still
@@ -940,10 +980,6 @@ For a trusted local baseline, pass the `verifyPrevious` arguments to
 A `DIVERGED` response gives the first differing frame. This option is
 available when the previous search saved a winning or near-miss recording. A ranking describes the selected attempts within budget.
 It cannot establish the difficulty of every possible route.
-
-Run `node tests/search-progress.mjs` from a source checkout to reproduce
-the counter example in a temporary project. It compares both directions
-and checks that editing a recorded distance or milestone is detected.
 
 ## Validate generated state across builds
 

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.214.0 (2026-12-18)
+
+- [Replay earlier inputs](docs/guides/playtesting.md#replay-baseline-inputs-during-a-search)
+  with `cw explore --against REPORT --replay-baseline`. Detect a lost winning
+  route even when the current search finds a replacement. Inspect the first
+  divergent frame and the old route's outcome on the current build.
 
 - [Compare two missed goals](docs/guides/playtesting.md#compare-two-missed-goals)
   with `cw explore --against`. Inspect changes in score gaps, milestones

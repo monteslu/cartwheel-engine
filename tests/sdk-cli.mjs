@@ -79,7 +79,9 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   assert.equal(layouts.reached,2);
   assert.deepEqual(layouts.generation.duplicates,[[9,3]]);
   const checkLayouts=['explore','layouts.json','--jobs','2','--against',layouts.report];
-  assert.equal(call(...checkLayouts).generation.passed,true);
+  const checked=call(...checkLayouts,'--replay-baseline');
+  assert.equal(checked.generation.passed,true);
+  assert.deepEqual(checked.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[]});
   assert.deepEqual(JSON.parse(readFileSync(layouts.report)).results.map(r=>r.seed),[9,3]);
   writeFileSync(join(cwd,'partial.json'),JSON.stringify({...search,budget:1}));
   const partial=invoke(false,'explore','partial.json');

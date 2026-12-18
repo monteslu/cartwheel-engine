@@ -32,7 +32,7 @@ function category(code) {
   if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
   if (code==='TARGET_MISMATCH') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
-  if (['GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
+  if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
   if (['ASSERTION_FAILED','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
@@ -62,6 +62,11 @@ function suggestion(result,error) {
       const issue=result.generation?.firstInvalid;
       if (issue) return {action:'run',argv:['diagnose',join(result.dir,'seed-'+issue.seed,issue.recording),'--offline']};
       return {action:'inspect',field:'generation'};
+    }
+    if (result.code==='BASELINE_ROUTE_LOST') {
+      const loss=result.comparison.replays.firstLoss;
+      const frame=loss.failure?.frame??loss.comparison.frame??loss.frames;
+      return {action:'run',argv:['inspect',loss.recording,String(frame)]};
     }
     if (result.code==='SEED_SEARCH_FAILED') {
       const point=result.firstFailure;

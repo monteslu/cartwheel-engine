@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.213.0
+version=0.214.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -218,6 +218,13 @@ Starting with v0.188.0, desktop SDKs can
 with `"$SDK/cw" assets roots.txt --provenance provenance.json`.
 Use [hotspots and probe](guides/playtesting.md#rank-visible-meshes-by-screen-work)
 to compare concentrated overdraw and local light counts across a capture.
+
+## Check earlier winning routes
+
+Desktop SDKs from v0.214.0 can [replay baseline inputs](guides/playtesting.md#replay-baseline-inputs-during-a-search)
+on the current build during a seeded search. Run
+`"$SDK/cw" explore search.json --against before/report.json --replay-baseline`.
+Check `comparison.replays.lost` even when the planner found an alternative.
 
 ## Inspect visual defects
 

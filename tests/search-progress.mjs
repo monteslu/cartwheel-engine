@@ -32,7 +32,7 @@ try {
   }
   function study(name,label,against) {
     return run('SEED_SEARCH_FAILED','explore',join(project,name+'.json'),'--out',label+name,
-      ...(!against?[]:['--jobs','2','--against',against.report]));
+      ...(!against?[]:['--jobs','2','--against',against.report,'--replay-baseline']));
   }
   writeFileSync(main,source.replace('G.ticks++;','G.ticks += 2;'));
   const fast=plans.map(name=>study(name,'fast'));
@@ -42,6 +42,9 @@ try {
     const slow=study(name,'slow',fast[i]);
     runs.push(slow);
     assert.notEqual(slow.binary,fast[i].binary);
+    assert.equal(slow.comparison.replays.checked,2);
+    assert.deepEqual(slow.comparison.replays.diverged,[7,3]);
+    assert.deepEqual(slow.comparison.replays.lost,[]);
     assert.deepEqual(slow.comparison.changes.map(c=>c.seed),[7,3]);
     for(const change of slow.comparison.changes) {
       if(name==='absent') {
@@ -87,10 +90,48 @@ try {
   writeFileSync(main,source.replace('G.ticks++;','G.ticks += 2;'));
   for(const [i,name] of plans.entries()) {
     const reverse=study(name,'reverse',runs[i]);
+    if(name==='absent') {
+      assert.equal(reverse.comparison.replays.checked,0);
+      assert.deepEqual(reverse.comparison.replays.skipped,[7,3]);
+    }
     const expected=['closer','closer','changed','observed'][i];
     assert.deepEqual(reverse.comparison.changes.map(c=>c.progress.direction),[expected,expected]);
   }
   console.log('ok   same-frame numeric and ordered misses across two standalone builds');
+  // A fresh search can still succeed through a keyboard binding while
+  // the controller route from the previous build no longer works.
+  const settings=join(project,'project.cwproj');
+  const bindings=readFileSync(settings,'utf8');
+  const inputPlan=join(project,'bindings.json');
+  writeFileSync(inputPlan,JSON.stringify({app,project:'.',seeds:[3,7],budget:8,depth:1,
+    actions:[{frames:4,buttons:['south']},{frames:4,keys:['space']}],
+    goal:{sequence:[{all:[{field:'game.presses',atLeast:1}]}]},rewards:{'game.ticks':1}}));
+  run('USAGE','explore',inputPlan,'--replay-baseline');
+  const original=run(undefined,'explore',inputPlan);
+  const args=['explore',inputPlan,'--jobs','2','--against',original.report,'--replay-baseline'];
+  writeFileSync(main,source);
+  const kept=run(undefined,...args);
+  assert.equal(kept.runs,original.runs+2);
+  assert.equal(kept.ticks,original.ticks+2);
+  assert.deepEqual(kept.comparison.replays,{checked:2,skipped:[],lost:[],diverged:[3,7]});
+  writeFileSync(settings,bindings.replace(', pad:south',''));
+  const changed=run('BASELINE_ROUTE_LOST',...args);
+  assert.equal(changed.reached,2);
+  assert.deepEqual(changed.comparison.lost,[]);
+  assert.deepEqual(changed.comparison.replays.lost,[3,7]);
+  const loss=changed.comparison.replays.firstLoss;
+  assert.equal(loss.status,'missed');
+  assert.equal(loss.comparison.frame,1);
+  assert.deepEqual(loss.comparison.fields['game.presses'],[1,0]);
+  assert.equal(run(undefined,...changed.next.argv).state['game.presses'],0);
+  assert.equal(JSON.parse(readFileSync(changed.report)).results[1].baselineReplay.seed,7);
+  // Reject a forged winning state even if the hashed inputs are intact.
+  const seedFile=join(original.dir,'seed-3','report.json');
+  const seed=JSON.parse(readFileSync(seedFile));
+  seed.success.state['game.presses']=42;
+  writeFileSync(seedFile,JSON.stringify(seed));
+  run('ARTIFACT_CHANGED',...args);
+  console.log('ok   previous winning input regressed despite fresh wins on every seed');
 } finally {
   rmSync(root,{recursive:true,force:true});
 }
