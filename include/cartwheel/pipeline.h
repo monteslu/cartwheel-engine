@@ -703,6 +703,14 @@ void cw_object_set_views(t3_object *o, uint32_t views);
 uint32_t cw_object_views(const t3_object *o);
 /* cw_object_set_views on a Node3D's object (cw_node3d_object): a node that changes its object later loses it */
 void cw_node3d_set_views(cw_node n, uint32_t views);
+/* Match each active slot of an instanced mesh to its slot in the previous
+ * rendered frame for motion vectors. Use -1 for a spawn or teleport, which
+ * inherits only the mesh's world motion. Call before rendering, after setting
+ * the active count. Copies count entries. The last valid call applies to the
+ * next velocity update only. Keep indices stable when omitting this call.
+ * Returns false for absent pose history, scale-only terrain cells, a count
+ * mismatch or invalid indices. No simulation state is changed. */
+bool cw_velocity_remap_instances(cw_tree *tree, const t3_object *mesh, const int *previous, int count);
 /* Splitscreen's post chain, shared: each view runs only the post passes that
  * read its depth or motion (SSAO, say) and keeps its picture in HDR; the
  * views are laid out first and the rest of the chain (bloom, tone mapping,

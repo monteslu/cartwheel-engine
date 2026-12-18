@@ -512,7 +512,10 @@ for (const g of gates) {
   gateEnv = g.env || {};
   // a tool gate: a node script that runs its own checks and controls (exit 0 = pass)
   if (g.script) {
-    const r = await runScript(g);
+    // Multi-backend scripts default to both when run standalone. When
+    // both axes are scheduled, the second leg handles WebGPU separately.
+    const split = gpuArg === 'both' && g.gpuArg === '--gpus' && g.webgpu !== false;
+    const r = await runScript(g, split ? ['--gpus','gl'] : []);
     if (r.code) { failed++; console.log('FAIL ' + g.name + '\n  ' + r.out.trim().split('\n').filter((l) => !l.startsWith('ok')).join('\n  ')); }
     else console.log('ok   ' + g.name + ' (' + g.script + ')');
     continue;

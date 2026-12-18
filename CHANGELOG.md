@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Preserve motion vectors](docs/guides/rendering-3d.md#motion-vectors)
+  as an instance pool grows or shrinks. Use `cw_velocity_remap_instances`
+  when objects swap slots or teleport.
+
 - [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels)
   in the agent benchmark. Export shuffled screenshots without PNG metadata
   and verify returned visual grades against the original captures.

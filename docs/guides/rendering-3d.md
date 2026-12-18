@@ -380,6 +380,31 @@ What it leaves alone: the UI and every overlay (they draw after the post chain),
 
 The velocity target (`CW_RES_VELOCITY`, an RG16F image of each pixel's motion since the last frame in uv units) holds two things. The camera's motion is rebuilt from depth for the whole frame, which is exact for everything that stood still. Then every mesh that moved since the last frame is drawn over it with the scene's depth for the depth test: a node that moved or turned, a skinned mesh whose bones moved, and an instanced mesh whose instance matrices were written. Each is drawn with one small program that places the vertex where it is now and where it was a frame ago (the previous world matrix, the previous bone matrices, the previous instance matrices), so a walking character's limbs, a spinning prop and every box of an instanced swarm carry their own motion.
 
+When an instanced mesh grows or shrinks, each surviving slot keeps its
+previous transform. Newly active slots inherit the mesh's world motion
+with no previous local movement. This works automatically when the order
+stays stable, including a pool that spawns or retires objects at the end.
+
+If the game compacts a pool, match each current slot to its previous
+rendered slot with [cw_velocity_remap_instances](api:cw_velocity_remap_instances).
+For example, after removing the second of four objects, move the last
+object into the hole and spawn a replacement at the end.
+
+```c
+// After writing the four current matrices, before rendering
+swarm->instance_matrix->version++;
+const int previous[] = { 0, 3, 2, -1 };
+cw_velocity_remap_instances(tree, &swarm->mesh.base, previous, 4);
+```
+
+The function copies the mapping for one frame. Use -1 for a spawn or
+teleport. On a frame with multiple simulation ticks, use indices from
+the last rendered frame. Keep the count unchanged between the call and
+the draw. An invalid entry leaves any earlier valid mapping intact.
+The first frame has no pose history and needs no mapping. The
+`velocity-resize` gate compares a growing, shrinking and reordered
+swarm with a fixed-order reference on GL and WebGPU.
+
 Opaque meshes with position morph targets also carry the motion of the
 shape itself. Both absolute and relative targets work. For a skinned mesh,
 the pass applies the previous bind and bone transforms to the previous

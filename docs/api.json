@@ -10899,6 +10899,12 @@
      "inline": false
     },
     {
+     "name": "cw_velocity_remap_instances",
+     "signature": "bool cw_velocity_remap_instances(cw_tree *tree, const t3_object *mesh, const int *previous, int count)",
+     "doc": "Match each active slot of an instanced mesh to its slot in the previous\nrendered frame for motion vectors. Use -1 for a spawn or teleport, which\ninherits only the mesh's world motion. Call before rendering, after setting\nthe active count. Copies count entries. The last valid call applies to the\nnext velocity update only. Keep indices stable when omitting this call.\nReturns false for absent pose history, scale-only terrain cells, a count\nmismatch or invalid indices. No simulation state is changed.",
+     "inline": false
+    },
+    {
      "name": "cw_pipeline_set_views_shared_post",
      "signature": "void cw_pipeline_set_views_shared_post(cw_pipeline *p, bool shared)",
      "doc": "Splitscreen's post chain, shared: each view runs only the post passes that\nread its depth or motion (SSAO, say) and keeps its picture in HDR; the\nviews are laid out first and the rest of the chain (bloom, tone mapping,\nthe grade, anti-aliasing, lens effects) runs once over the whole output.\nA view then costs its 3D and those passes, not a whole chain (the CPU\nrecords each pass once a frame instead of once a view). The vignette and\nthe bloom are the screen's then, not each view's: a glow can cross a seam.\nOff by default.",

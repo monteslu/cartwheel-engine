@@ -22,7 +22,7 @@
 // previous poses are in one atlas there too (a three.c float data texture, one upload a frame): the velocity buffer on
 // screen and the picture byte for byte as with each mesh's own texture (CW_TEST_VELOCITY_ATLAS=0); CONTROL: the atlas
 // read 4 texels off (CW_TEST_VELOCITY_ATLAS_SHIFT=1) must change the velocity buffer on screen. Native only.
-//   node tests/velocity-objects.mjs
+//   node tests/velocity-objects.mjs [--gpus gl,webgpu]
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -47,9 +47,12 @@ function run(name, frames, env = {}, app = 'motion_vectors', gpu = 'gl') {
   return { png: readFileSync(png), hash: s['cw.velocity.hash'], objects: s['cw.velocity.objects'] };
 }
 
+const arg = process.argv.indexOf('--gpus');
+const gpus = (arg < 0 ? 'gl,webgpu' : process.argv[arg+1]).split(',');
+if (!gpus.every(gpu=>gpu==='gl' || gpu==='webgpu')) throw Error('Expected --gpus gl,webgpu');
 let fail = 0;
 const bad = (m) => { console.log('  FAIL ' + m); fail++; };
-for (const frames of [75, 200]) {
+if (gpus.includes('gl')) for (const frames of [75, 200]) {
   const now = run(`new.${frames}`, frames), old = run(`legacy.${frames}`, frames, { CW_TEST_VELOCITY_LEGACY: '1' });
   const off = run(`off.${frames}`, frames, { CW_TEST_VELOCITY_OBJECTS: '0' });
   console.log(`frame ${frames}: hash ${now.hash} (legacy ${old.hash}, camera motion only ${off.hash}), ${now.objects} meshes drawn`);
@@ -64,7 +67,7 @@ for (const frames of [75, 200]) {
   const scene = run(`scene.${frames}`, frames, { CW_TEST_VELOCITY_SCENE_RENDER: '1' });
   if (scene.hash !== now.hash || !scene.png.equals(now.png)) bad(`frame ${frames}: the whole-scene render's velocity buffer or picture differs from the moved meshes' own pass`);
 }
-for (const frames of [60, 120]) {
+if (gpus.includes('gl')) for (const frames of [60, 120]) {
   const fol = { FOL_FADE: 'dither', FOL_CAM: 'dolly', FOL_TAA: '1' };
   const now = run(`fol.${frames}`, frames, fol, 'foliage_field');
   const none = run(`fol-nograss.${frames}`, frames, { ...fol, FOL_NOGRASS: '1' }, 'foliage_field');
@@ -78,7 +81,7 @@ for (const frames of [60, 120]) {
  * the rest hidden, 0.96 against 0.24 ms of velocity pass on a 780M in showcase); the velocity buffer on screen at frame
  * 75 and the picture at 200 the same as the whole-scene way's (CW_TEST_VELOCITY_SCENE_RENDER=1) byte for byte, and
  * different from camera motion only (the control) */
-for (const frames of [75, 200]) {
+if (gpus.includes('webgpu')) for (const frames of [75, 200]) {
   const now = run(`wg.${frames}`, frames, {}, 'motion_vectors', 'webgpu');
   const scene = run(`wg-scene.${frames}`, frames, { CW_TEST_VELOCITY_SCENE_RENDER: '1' }, 'motion_vectors', 'webgpu');
   const off = run(`wg-off.${frames}`, frames, { CW_TEST_VELOCITY_OBJECTS: '0' }, 'motion_vectors', 'webgpu');

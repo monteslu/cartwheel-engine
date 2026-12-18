@@ -345,7 +345,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)
   when a moving camera repeatedly crosses a detail threshold.
 - Animation with skinning, tweens, inverse kinematics, cloth, ropes and
-  [motion vectors for morph targets](docs/guides/rendering-3d.md#motion-vectors).
+  [motion vectors for morph targets and changing instance pools](docs/guides/rendering-3d.md#motion-vectors).
 - Navigation: navmeshes, paths, obstacles and crowds (Recast and Detour).
 - [Shader warmup budgets](docs/guides/rendering-3d.md#shader-warmup-budgets) spread compilation across loading frames on GL and WebGPU.
 - [Native GL program caching](docs/guides/rendering-3d.md#native-gl-program-cache) lets agents reuse compiled materials and post effects across runs.

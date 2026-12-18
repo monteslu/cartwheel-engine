@@ -38,7 +38,7 @@
 #define CROWD_BARS 16
 static t3_gltf *gltf;
 static t3_instanced_mesh *swarm;
-static int32_t frame_no;
+static int32_t frame_no, remap;
 static float gpu_scene = -1, gpu_velocity = -1, gpu_frame = -1;
 static cw_node yard;
 static struct {
@@ -108,6 +108,7 @@ static void crowd_pose(float t) {
 static void init(void *u) {
   (void)u;
   cw_debug_i32("mv.frame", &frame_no);
+  cw_debug_i32("mv.remap", &remap);
   cw_debug_f32("gpu.scene", &gpu_scene);
   cw_debug_f32("gpu.velocity", &gpu_velocity);
   cw_debug_f32("gpu.frame", &gpu_frame);
@@ -229,9 +230,20 @@ static void update(void *u, double dt) {
   cw_sincos(t * 0.11f, &s, &c);
   cw_node3d_set_position(cw_node_get(yard, "Walker"), (t3_vec3){ s * 0.9f, 0, 0.6f });
   if (swarm) {
+    const char *resize = cw_test_env("MV_RESIZE");
+    if (resize) {
+      cw_node_set(post, "debug_view", cw_val_enum("VELOCITY"));
+      for (int i = 0; i < 2; i++) cw_node_set(cw_node_get(yard, movers[i]), "visible", cw_val_bool(false));
+      bool half = !strcmp(resize, "half") || (!strcmp(resize, "grow") && frame_no < 12) ||
+                  (!strcmp(resize, "shrink") && frame_no >= 12) || (!strcmp(resize, "return") && frame_no == 11);
+      swarm->count = half ? SWARM / 2 : SWARM;
+    }
+    bool swap = resize && (!strcmp(resize, "swap") || !strcmp(resize, "unmapped"));
     for (int i = 0; i < SWARM; i++) {
       int ring = i & 1;
-      float a = (float)i * (6.2831853f / SWARM) + t * (ring ? -0.13f : 0.09f);
+      /* A fixed-count reference holds the incoming slots at their spawn pose. */
+      float time = resize && i >= SWARM / 2 && frame_no == 11 ? 12.0f : t;
+      float a = (float)i * (6.2831853f / SWARM) + time * (ring ? -0.13f : 0.09f);
       float r = ring ? 0.75f : 1.1f, sa, ca;
       cw_sincos(a, &sa, &ca);
       t3_quat q = { 0, sa * 0.5f, 0, 1 };
@@ -239,9 +251,21 @@ static void update(void *u, double dt) {
       q.y *= qn, q.w *= qn;
       t3_mat4 mtx;
       t3_mat4_compose(&mtx, (t3_vec3){ ca * r, sa * r, ring ? 0.25f : -0.25f }, q, (t3_vec3){ 1, 1, 1 });
-      t3_instanced_mesh_set_matrix_at(swarm, i, &mtx);
+      int slot = swap && frame_no >= 12 ? SWARM - 1 - i : i;
+      t3_instanced_mesh_set_matrix_at(swarm, slot, &mtx);
     }
     swarm->instance_matrix->version++;
+    if (swap && !strcmp(resize, "swap") && frame_no == 12) {
+      int previous[SWARM];
+      for (int i = 0; i < SWARM; i++) previous[i] = i < SWARM / 2 ? -1 : SWARM - 1 - i;
+      cw_tree *tree = cw_scene_app_tree();
+      const t3_object *obj = &swarm->mesh.base;
+      remap = cw_velocity_remap_instances(tree, obj, previous, SWARM);
+      previous[0] = SWARM;
+      if (cw_velocity_remap_instances(tree, obj, previous, SWARM)) remap = -1;
+      previous[0] = -2;
+      if (cw_velocity_remap_instances(tree, obj, previous, SWARM)) remap = -2;
+    }
   }
   if (crowd.on) crowd_pose(t);
   cw_pipeline *p = cw_pipeline_of(cw_scene_app_tree());

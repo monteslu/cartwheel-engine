@@ -68,6 +68,7 @@ typedef struct vel_obj {
   /* instanced: the instance matrices this frame and the last */
   float *inst[2];
   int inst_n, inst_cap;
+  int *order, order_n, order_cap; /* optional per-frame correspondence to the last rendered pose */
   uint32_t inst_ver;
   bool inst_live; /* scale only (cw__velocity_scale_only): the previous matrices are the attribute's as they are now */
   bool inst_same; /* inst[1] was not written: the last frame's matrices are inst[0]'s */
@@ -118,6 +119,7 @@ static void obj_free(vel_obj *e) {
   cw_free(e->bones[1]);
   cw_free(e->inst[0]);
   cw_free(e->inst[1]);
+  cw_free(e->order);
   if (e->bone_tex) t3_release(e->bone_tex); /* (an adopted texture deletes its GL texture) */
   if (e->inst_tex) t3_release(e->inst_tex);
   cw_free(e);
@@ -168,6 +170,25 @@ static bool is_scale_only(const t3_object *o) {
   if (!cw_map_get(&scale_only, o->id, &val)) return false;
   const char *e = cw_test_env("CW_TEST_VELOCITY_SCALE_ONLY");
   return !(e && *e == '0');
+}
+
+bool cw_velocity_remap_instances(cw_tree *tree, const t3_object *mesh, const int *previous, int count) {
+  if (!tree || !mesh || mesh->type != T3_INSTANCED_MESH || !previous || count <= 0) return false;
+  const t3_instanced_mesh *im = (const t3_instanced_mesh *)mesh;
+  if (count != im->count || !im->instance_matrix || count > im->instance_matrix->count || is_scale_only(mesh)) return false;
+  vel_state *v = cw_tree_slot(tree, "velocity");
+  uint64_t val;
+  if (!v || !cw_map_get(&v->objs, mesh->id, &val)) return false;
+  vel_obj *e = (vel_obj *)(uintptr_t)val;
+  if (e->seen != v->frame || e->inst_live) return false;
+  for (int i = 0; i < count; i++) if (previous[i] < -1 || previous[i] >= e->inst_n) return false;
+  if (e->order_cap < count) {
+    e->order = cw_realloc(e->order, (size_t)count * sizeof(int), CW_MEM_RENDER);
+    e->order_cap = count;
+  }
+  memcpy(e->order, previous, (size_t)count * sizeof(int));
+  e->order_n = count;
+  return true;
 }
 
 /* CW_TEST_VELOCITY_OBJECTS=0 (a gate control, read as cw_test_env reads on every host): only the camera's
@@ -232,7 +253,7 @@ static bool morph_update(vel_obj *e, const t3_mesh *mesh, bool *fresh, bool movi
 
 /* this frame's pose of a mesh into its record; true when it differs from the last frame's */
 static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
-  bool fresh = e->seen + 1 != v->frame; /* not looked at last frame: no previous pose */
+  bool fresh = !e->seen || e->seen + 1 != v->frame; /* not looked at last frame: no previous pose */
   t3_mat4 m = o->matrix_world;
   bool moved = false;
   if (o->type == T3_SKINNED_MESH) {
@@ -271,37 +292,51 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
     const t3_attribute *a = im->instance_matrix;
     int n = a ? CW_MIN(im->count, a->count) : 0;
     if (n < 1 || a->item_size != 16 || a->type != T3_FLOAT32) return false;
-    if (n > e->inst_cap) {
-      for (int k = 0; k < 2; k++) {
-        cw_free(e->inst[k]);
-        e->inst[k] = cw_calloc((size_t)n * 16, sizeof(float), CW_MEM_RENDER);
+    bool live = is_scale_only(o);
+    if (!live && n > e->inst_cap) {
+      /* Preserve the active prefix when a pool grows. Leave room for the
+       * next spawn, but never reserve more than the attribute holds. */
+      int cap = CW_MAX(n, CW_MIN((int64_t)e->inst_cap * 2, a->count));
+      for (int k = 0; k < 2; k++)
+        e->inst[k] = cw_realloc(e->inst[k], (size_t)cap * 16 * sizeof(float), CW_MEM_RENDER);
+      e->inst_cap = cap;
+    }
+    e->inst_same = true;
+    if (!live) {
+      const float *now = a->array;
+      size_t bytes = (size_t)n * 16 * sizeof(float);
+      size_t prefix = (size_t)CW_MIN(n, e->inst_n) * 16;
+      if (fresh || e->inst_live || (e->order_n && e->order_n != n)) {
+        memcpy(e->inst[0], now, bytes);
+      } else if (e->order_n) {
+        /* Gather into the spare buffer first so cycles and swaps work. */
+        for (int i = 0; i < n; i++) {
+          int from = e->order[i];
+          const float *src = from < 0 ? now + (size_t)i * 16 : e->inst[0] + (size_t)from * 16;
+          memcpy(e->inst[1] + (size_t)i * 16, src, 16 * sizeof(float));
+        }
+        memcpy(e->inst[0], now, bytes);
+        e->inst_same = false;
+        moved = true;
+      } else if (a->version != e->inst_ver) {
+        float *b = e->inst[1];
+        e->inst[1] = e->inst[0];
+        e->inst[0] = b;
+        memcpy(b, now, bytes);
+        /* A newly active index has no previous local pose. It follows
+         * the parent without streaking from an old occupant's position. */
+        if (n > e->inst_n) memcpy(e->inst[1] + prefix, now + prefix, bytes - prefix * sizeof(float));
+        e->inst_same = false;
+        moved = true;
+      } else if (n > e->inst_n) {
+        /* The count can increase without writing the attribute. */
+        memcpy(e->inst[0] + prefix, now + prefix, bytes - prefix * sizeof(float));
       }
-      e->inst_cap = n;
-      fresh = true;
     }
-    size_t bytes = (size_t)n * 16 * sizeof(float);
-    e->inst_live = is_scale_only(o);
-    if (fresh || e->inst_n != n) {
-      if (!e->inst_live) memcpy(e->inst[0], a->array, bytes);
-      e->inst_same = true;
-      e->inst_ver = a->version;
-      e->inst_n = n;
-    } else if (a->version != e->inst_ver && e->inst_live) {
-      /* rescaled in place (a scatter cell's fade): still; a world matrix that moves it draws the matrices as they
-       * are now for the last frame too (inst_live: read from the attribute, nothing copied) */
-      e->inst_same = true;
-      e->inst_ver = a->version;
-    } else if (a->version != e->inst_ver) {
-      float *b = e->inst[1];
-      e->inst[1] = e->inst[0];
-      e->inst[0] = b;
-      memcpy(b, a->array, bytes);
-      e->inst_same = false;
-      e->inst_ver = a->version;
-      moved = true;
-    } else {
-      e->inst_same = true; /* not written this frame: the last frame's are this frame's */
-    }
+    e->order_n = 0;
+    e->inst_live = live;
+    e->inst_ver = a->version;
+    e->inst_n = n;
   }
   if (fresh) e->before = m;
   else {
