@@ -67,9 +67,8 @@ static void grid_res(const probe_grid *p, int r[3]) {
 }
 
 /* r187's order: x fastest, then z, then y */
-static void probe_pos(cw_node n, const probe_grid *p, const int r[3], int i, int *ix, int *iy, int *iz, float out[3]) {
-  float lo[3], hi[3];
-  cw__grid_bounds(n, p, lo, hi);
+static void probe_pos(const probe_grid *p, const int r[3], int i, int *ix, int *iy, int *iz, float out[3]) {
+  const float *lo = p->lo, *hi = p->hi;
   *ix = i % r[0];
   *iy = i / (r[0] * r[2]);
   *iz = (i / r[0]) % r[2];
@@ -335,10 +334,10 @@ static void proj_fill(t3_extension_ctx *c, void *user) {
 
 /* ── capture one probe ───────────────────────────────────────────────── */
 
-static void capture_probe(gi_tree *g, t3_renderer *r, t3_scene *scene, cw_node n, probe_grid *p, const int res[3], int i) {
+static void capture_probe(gi_tree *g, t3_renderer *r, t3_scene *scene, probe_grid *p, const int res[3], int i) {
   int ix, iy, iz;
   float pos[3];
-  probe_pos(n, p, res, i, &ix, &iy, &iz, pos);
+  probe_pos(p, res, i, &ix, &iy, &iz, pos);
   t3_camera *cam = g->face_cam;
   cam->near = p->near;
   cam->far = p->far;
@@ -418,11 +417,11 @@ static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p)
 
 /* Scan at most once per grid per frame, in atlas order for stable ties.
  * The cursor handles all other slots, even when a lamp moves every tick. */
-static int nearest_dirty(cw_node n, const probe_grid *p, const t3_camera *camera) {
+static int nearest_dirty(const probe_grid *p, const t3_camera *camera) {
   t3_vec3 eye = t3_mat4_get_position(&camera->base.matrix_world);
-  float lo[3], hi[3], step[3];
+  float step[3];
+  const float *lo = p->lo, *hi = p->hi;
   const int *r = p->res_now;
-  cw__grid_bounds(n, p, lo, hi);
   for (int k = 0; k < 3; k++) step[k] = (hi[k] - lo[k]) / (r[k] - 1);
   float best = 0;
   int nearest = -1, i = 0;
@@ -441,7 +440,7 @@ static int nearest_dirty(cw_node n, const probe_grid *p, const t3_camera *camera
   return nearest;
 }
 
-static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p) {
+static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
   t3_renderer *r = ctx->renderer;
   int *res = p->res_now;
   int total = res[0] * res[1] * res[2];
@@ -467,7 +466,7 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p) {
     if (p->baked && !p->rebaking && p->update_mode == 2) {
       int i = -1;
       if (k == 0 && p->prioritize_camera && !p->fair_turn && ctx->camera && budget < p->dirty_count)
-        i = nearest_dirty(n, p, ctx->camera);
+        i = nearest_dirty(p, ctx->camera);
       p->fair_turn = i >= 0;
       if (i < 0) {
         while (!p->dirty[p->dirty_cursor]) p->dirty_cursor = (p->dirty_cursor + 1) % total;
@@ -476,11 +475,11 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p) {
       }
       p->dirty[i] = 0;
       p->dirty_count--;
-      capture_probe(g, r, ctx->scene3d, n, p, res, i);
+      capture_probe(g, r, ctx->scene3d, p, res, i);
       g->stats.grid_updates++;
       continue;
     }
-    capture_probe(g, r, ctx->scene3d, n, p, res, p->next);
+    capture_probe(g, r, ctx->scene3d, p, res, p->next);
     g->stats.grid_updates++;
     if (++p->next >= total) {
       p->next = 0;
@@ -533,7 +532,6 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     }
   }
   for (int i = 0; i < count; i++) {
-    cw_node n = g->grids.data[i];
     probe_grid *p = active_grid(g, i);
     if (!p) continue;
     g->stats.grid_deferred += p->demand - p->grant;
@@ -541,7 +539,7 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     /* During a sweep only this volume's previous light contributes.
      * Otherwise an earlier grid gives a later one an extra bounce. */
     g->capturing_grid = p;
-    grid_exec(g, ctx, n, p);
+    grid_exec(g, ctx, p);
     g->capturing_grid = NULL;
   }
 }
@@ -556,8 +554,8 @@ int cw__gi_grids_visibility(gi_tree *g) {
     if (!p->bounded && g->global_grid < 0) g->global_grid = i;
     p->hidden = !cw_node_visible_in_tree(g->grids.data[i]);
     if (p->hidden) { n++; continue; }
-    if (!p->bounded) continue;
-    g->bounded_grids = true;
+    if (p->bounded) g->bounded_grids = true;
+    else if (i != g->global_grid) continue;
     float lo[3], hi[3];
     cw__grid_bounds(g->grids.data[i], p, lo, hi);
     if (p->atlas && (memcmp(lo, p->lo, sizeof lo) || memcmp(hi, p->hi, sizeof hi))) {
@@ -571,6 +569,7 @@ int cw__gi_grids_visibility(gi_tree *g) {
     }
     memcpy(p->lo, lo, sizeof lo);
     memcpy(p->hi, hi, sizeof hi);
+    if (!p->bounded) continue;
     p->volume = 1;
     for (int k = 0; k < 3; k++) p->volume *= p->hi[k] - p->lo[k];
   }
@@ -624,8 +623,7 @@ void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
     cw_ext_texture(c, "giGrid", cw__gi_dummy(g));
     return;
   }
-  float lo[3], hi[3];
-  cw__grid_bounds(g->grids.data[index], p, lo, hi);
+  const float *lo = p->lo, *hi = p->hi;
   v[0] = lo[0], v[1] = lo[1], v[2] = lo[2], v[3] = p->intensity;
   cw_ext_uniform(c, "giGridMin", v, 4);
   v[0] = hi[0], v[1] = hi[1], v[2] = hi[2], v[3] = p->normal_offset;

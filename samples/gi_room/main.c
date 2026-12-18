@@ -184,6 +184,19 @@ static void fixed_update(void *u, double dt) {
   (void)dt;
   tick++;
   if (rooms) {
+    if (rooms >= 19 && rooms <= 23) {
+      cw_node grid = node("Room/Global");
+      if (tick == 1) {
+        cw_node_free(node("Room/Left"));
+        cw_node_free(node("Room/Right"));
+        cw_node_set(grid, "bake_per_frame", cw_val_int(2));
+      }
+      if (rooms == 23 && (tick == 7 || tick == 9)) cw_node_set(grid, "visible", cw_val_bool(tick == 9));
+      if (tick == ((rooms == 19 || rooms == 21) ? 1 : 8)) {
+        if (rooms == 21 || rooms == 22) cw_node3d_set_scale(grid, (t3_vec3){ 0.3f, 1, 1 });
+        else cw_node3d_set_position(grid, (t3_vec3){ -2.2f, 0, 0.7f });
+      }
+    }
     if ((rooms == 17 || rooms == 18) && tick == 8) {
       /* An emitter behind the camera turns blue. The left card can
        * receive the change only through the probes we update. */

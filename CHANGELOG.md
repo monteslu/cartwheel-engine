@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Moving or resizing a [fallback light probe grid](docs/guides/rendering-3d.md#separate-bounce-light-between-rooms)
+  now discards light from its previous location, including moves while
+  hidden. Capture and shading share the same world bounds for each view.
+
 ## v0.196.0 (2026-12-17)
 
 - [Search comparisons](docs/guides/playtesting.md#compare-search-results-across-builds)

@@ -43,6 +43,13 @@ for (const gpu of ['gl','webgpu']) {
   function close(a,b) {
     assert(a.flat().every((v,i)=>Math.abs(v-b.flat()[i])<=3),JSON.stringify({a,b}));
   }
+  // A relocated fallback must match a cold bake at the destination.
+  const initial=[8,0,0,0,0,2,0,0], moved=[16,0,0,0,0,2,0,0];
+  const west=run(19,false,14,initial);
+  close(run(20,false,14,moved),west);
+  close(run(23,false,14,moved),west); // moved while hidden
+  close(run(22,false,14,moved),run(21,false,14,initial));
+  close(run(20,false,8,[10,0,0,1,0,2,0,0]),[[0,0,0],[0,0,0]]);
   for(let i=0;i<2;i++) {
     // The single grid must show a strong leak. Removing the other room's
     // contribution must retain the dominant colour, even without a fallback.

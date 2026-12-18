@@ -128,6 +128,8 @@
  * center lies in its box. The smallest visible enclosing grid wins, ties
  * in tree entry order. The first unbounded grid is the fallback. Split
  * receivers at room boundaries to keep interpolation inside one room.
+ * Changing world bounds restarts the bake for local and fallback grids.
+ * A moved grid contributes no light until its first new sweep finishes.
  * There is no per-pixel wall visibility within a grid. Each bounded grid
  * has its own bake and refresh budget. cw_gi_set_grid_budget optionally
  * caps their combined captures. Moving a bounded box restarts its bake.

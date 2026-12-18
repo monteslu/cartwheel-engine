@@ -1227,8 +1227,15 @@ outside it. Hiding a grid restores fallback lighting.
 
 Each grid owns an atlas and its own capture budget. During a bake only
 the grid's own prior light can contribute another bounce. Moving or
-resizing a bounded box restarts its bake. Keep the boxes fixed when
-characters move. Use `baked`, `updates` and `dirty_probes` to inspect each
+resizing a grid restarts its bake, including the unbounded fallback.
+If you move a hidden grid, the engine checks its new bounds when it
+becomes visible. Until the first sweep finishes, that grid contributes
+no bounce light. With eight probes and `bake_per_frame = 2`, allow four
+rendered frames, or longer if a shared budget limits updates.
+
+Keep the grids fixed when characters move. A grid following a camera
+every frame can keep restarting before it finishes a sweep. Use
+`baked`, `updates` and `dirty_probes` to inspect each
 grid and `cw_gi_pending` to check remaining initial or requested bakes.
 Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
 light on white surfaces separated by a thin wall on GL and WebGPU.

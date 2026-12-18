@@ -29,7 +29,7 @@ What each type does while hidden, and what it goes on with when shown again:
 | FogVolume3D | not in the volumetric fog | as it is now |
 | Shockwave3D, Explosion3D | paused; firing (`cw_shockwave_fire`, `cw_explosion_fire`, autostart) does nothing; an explosion's scorch mark keeps its look | goes on from where it was |
 | Water3D | no surface, reflection, refraction, underwater pass or ripples (its waves still answer `cw_water_height_at`, and Buoyancy3D still floats) | the ripples go on as they were |
-| ReflectionProbe3D, LightProbeGrid3D | bound to no draw; no capture (a capture under way waits) | its last capture shades again; captures go on where they were |
+| ReflectionProbe3D, LightProbeGrid3D | bound to no draw; no capture (a capture under way waits) | captures resume where they stopped unless the grid bounds changed, in which case the grid bakes again |
 | Cloth3D, Rope3D | not drawn or stepped (a LINKS rope's bodies are physics and go on; only its meshes hide) | rebuilt at rest in its frame as it is then |
 | SubViewport | not rendered; its texture keeps its last picture; its own world does not tick | renders and ticks again |
 | Backdrop | not drawn behind the scene; its world does not tick | drawn and ticks again |
