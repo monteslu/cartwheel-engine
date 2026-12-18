@@ -459,7 +459,7 @@ static bool mrtn_composes(const char *ext) {
     part[len] = 0;
     if (!cw_shading_part_known(part)) return false;
     /* (a pass's own material, the probe grid's projection or a G-buffer program, is not the scene's) */
-    if (!strcmp(part, "giproj") || !strcmp(part, "gibuf") || !strcmp(part, "velbuf")) return false;
+    if (!strcmp(part, "givis") || !strcmp(part, "giproj") || !strcmp(part, "gibuf") || !strcmp(part, "velbuf")) return false;
     if (!e) break;
     p = e + 1;
   }

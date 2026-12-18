@@ -1225,7 +1225,7 @@ Split a floor, wall or instanced batch that spans rooms into separate
 draws. With the default hard boundary the choice changes when the
 center crosses a face. A mesh can receive light from a grid even when
 some vertices lie outside it. Hiding a grid restores fallback lighting.
-A grid does not check for walls between its probes and a surface.
+By default a grid interpolates nearby probes even across a wall.
 
 Each grid owns an atlas and its own capture budget. During a bake only
 the grid's own prior light can contribute another bounce. Moving or
@@ -1240,6 +1240,37 @@ Keep room grids fixed when characters move. Use
 grid and `cw_gi_pending` to check remaining initial or requested bakes.
 Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
 light on white surfaces separated by a thin wall on GL and WebGPU.
+
+### Reduce bounce light through walls
+
+If a red room picks up green light from next door, enable the depth
+check on the grid that covers both rooms.
+
+```ini
+[node name="Bounce" type="LightProbeGrid3D"]
+size = vec3(8, 3, 4)
+probes = vec3(4, 2, 3)
+depth_visibility = true
+visibility_bias = 0.05
+```
+
+At each pixel, the engine uses the same normal offset for visibility
+and lighting. It checks the eight surrounding probes against
+depth captured during the bake. It redistributes the weights among
+visible probes. If all eight are blocked, that grid adds no light.
+Keep probes on both sides of the wall and outside solid objects.
+Raise `visibility_bias` in world units if surfaces block their own light.
+Lower it if light crosses a thin partition. Rebuild the grid with
+`cw_light_probe_grid_rebake` after opening or closing a door.
+
+Each probe stores four by four depth samples from each of its six views.
+Narrow openings and oblique surfaces can fall between samples. Only
+surfaces that write depth during capture block light. Enabling the
+check restarts the bake, adds one projection draw per probe and grows
+its atlas storage from 56 to 248 bytes per probe. It also replaces
+hardware interpolation with per-corner texture reads. Use it selectively.
+Regenerate GI program tables after upgrading. Run
+`node tests/gi-visibility.mjs` to compare open and closed rooms.
 
 ### Blend bounce light at a doorway
 
@@ -2162,7 +2193,7 @@ amount = 0.42
 edge = color(6.0, 1.6, 0.2, 0.06)
 ```
 
-A surface's name may not be one of the engine's own parts (cluster, clusteries, clusterns, csm, plain, hfog, gi, gibuf, giproj, foliage, folalpha, rim, skinshade, meshdecal, velbuf, terrain and its quality parts, water, waterlow: `cw_shading_part_engine_owned`). One name is one program state and one hook, so a game's part of that name and the engine's replaced each other's shading without a word (two games' tree parts were named "foliage" when the engine gained its own). `cw_surface_register`, `cw_shading_part`, `cw_shading_part_everywhere`, `cw_shading_part_traits` and `cw_shading_part_batching` refuse such a name with an error naming the part and its engine module (gate `shading-names`, whose control registers a name the engine does not own), and `tools/programs.mjs` refuses a project module of that name when it regenerates a table.
+A surface's name may not be one of the engine's own parts (cluster, clusteries, clusterns, csm, plain, hfog, gi, gibuf, giproj, givis, foliage, folalpha, rim, skinshade, meshdecal, velbuf, terrain and its quality parts, water, waterlow: `cw_shading_part_engine_owned`). One name is one program state and one hook, so a game's part of that name and the engine's replaced each other's shading without a word (two games' tree parts were named "foliage" when the engine gained its own). `cw_surface_register`, `cw_shading_part`, `cw_shading_part_everywhere`, `cw_shading_part_traits` and `cw_shading_part_batching` refuse such a name with an error naming the part and its engine module (gate `shading-names`, whose control registers a name the engine does not own), and `tools/programs.mjs` refuses a project module of that name when it regenerates a table.
 
 Register surfaces in `cw_main`, before `cw_scene_app` returns, when a scene file uses their node types. Freeing the node gives the meshes their plain materials back. A matrix or an array parameter has no property: set it from code. While a surface node is on a mesh, change the mesh's look through the surface's parameters: the node holds a copy of the material made when it first saw it.
 

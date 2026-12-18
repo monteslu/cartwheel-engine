@@ -137,7 +137,9 @@
  * blend_copies counts rectangles copied to this grid's paired atlas.
  * Editing the node transform or box size restarts the bake for local and fallback grids.
  * A moved grid contributes no light until its first new sweep finishes.
- * There is no per-pixel wall visibility within a grid. Each bounded grid
+ * Enable depth_visibility to reject occluded probes per pixel using six
+ * 4x4 depth faces per probe. visibility_bias defaults to 0.05 world units.
+ * Changing depth_visibility restarts the bake. Each bounded grid
  * has its own bake and refresh budget. cw_gi_set_grid_budget optionally
  * caps their combined captures.
  *
@@ -150,7 +152,8 @@
  * retained on the last step. The second atlas costs 56 bytes per probe.
  * Camera steps get at least one refresh slot before the shared cap.
  * Cost per probe: six renders of
- * the scene at cube_size and seven one-texel draws. Quality: Low skips
+ * the scene at cube_size and seven one-texel draws. depth_visibility adds
+ * one 24-texel draw per probe. Quality: Low skips
  * ordinary incremental and dirty updates and caps faces at 8 pixels; Medium refreshes half of
  * probes_per_frame, High as authored, Ultra twice. */
 #ifndef CW_GI_H

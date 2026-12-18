@@ -142,7 +142,8 @@ function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
   atlas.needsUpdate = true;
   const grid = name => ({ gmin: v4(name+'Min'), gmax: v4(name+'Max'), gres: v4(name+'Res') });
   const local = grid('giGrid'), outer = grid('giOuter');
-  const sample = ({gmin, gmax, gres}, offset, size) => {
+  const visibility = v4('giVisibility');
+  const sample = ({gmin, gmax, gres}, offset, size, bias) => {
     const res = gres.xyz.toVar();
     const lo = gmin.xyz.toVar(), hi = gmax.xyz.toVar();
     const range = hi.sub(lo);
@@ -157,10 +158,46 @@ function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
       const uv = vec2(z.mul(res.x).add(g.x).add(0.5).add(offset), float(k).mul(res.y).add(g.y).add(0.5)).div(size);
       return texture(atlas, uv).level(0);
     };
-    const s = [];
     const groups = plain ? 3 : 7;
-    for (let k = 0; k < groups; k++) s.push(mix(slice(z0, k), slice(z1, k), fz));
-    for (let k = 0; k < groups; k++) s[k] = s[k].toVar();
+    const s = Array.from({length: groups}, () => vec4(0).toVar());
+    If(bias.lessThan(0), () => {
+      for (let k = 0; k < groups; k++) s[k].assign(mix(slice(z0, k), slice(z1, k), fz));
+    }).Else(() => {
+      // Interpolate only the corners with a clear line to the offset sample.
+      const base = floor(g).toVar(), t = g.sub(base).toVar();
+      const total = float(0).toVar();
+      TSL.Loop({ start: TSL.int(0), end: TSL.int(8), name: 'corner' }, ({corner}) => {
+        const i = float(corner);
+        const bit = vec3(i.mod(2), floor(i.div(2)).mod(2), floor(i.div(4))).toVar();
+        const idx = min(base.add(bit), res.sub(1)).toVar();
+        const w = mix(vec3(1).sub(t), t, bit).toVar();
+        const weight = w.x.mul(w.y).mul(w.z).toVar();
+        const d = p.sub(lo.add(idx.mul(spacing))).toVar();
+        const a = TSL.abs(d).toVar();
+        const major = max(a.x, max(a.y, a.z)).toVar();
+        // Face order and camera axes match giproj. Store four depths per texel.
+        const dir = vec3(0).toVar();
+        If(a.x.equal(major), () => {
+          dir.assign(vec3(d.z.mul(TSL.sign(d.x)), d.y.negate(), TSL.select(d.x.lessThan(0), 1, 0)));
+        }).ElseIf(a.y.equal(major), () => {
+          dir.assign(vec3(d.x, d.z.mul(TSL.sign(d.y)).negate(), TSL.select(d.y.lessThan(0), 3, 2)));
+        }).Else(() => {
+          dir.assign(vec3(d.x.mul(TSL.sign(d.z)).negate(), d.y.negate(), TSL.select(d.z.lessThan(0), 5, 4)));
+        });
+        const xy = clamp(floor(dir.xy.div(max(major, 1e-6)).add(1).mul(2)), 0, 3).toVar();
+        const u = idx.z.mul(res.x).add(idx.x).add(offset).add(0.5).toVar();
+        const v = res.y.mul(7).add(idx.y.mul(24)).add(dir.z.mul(4)).add(xy.y).add(0.5);
+        const depths = texture(atlas, vec2(u,v).div(size)).level(0).toVar();
+        If(major.lessThanEqual(depths.element(TSL.int(xy.x)).add(bias)).and(weight.greaterThan(0)), () => {
+          total.addAssign(weight);
+          for (let k = 0; k < groups; k++) {
+            const uv = vec2(u, res.y.mul(k).add(idx.y).add(0.5)).div(size);
+            s[k].addAssign(texture(atlas, uv).level(0).mul(weight));
+          }
+        });
+      });
+      for (const coeff of s) coeff.divAssign(max(total, 1e-6));
+    });
     for (let k = groups; k < 7; k++) s.push(vec4(0));
     const sh = [
       s[0].xyz, vec3(s[0].w, s[1].x, s[1].y), vec3(s[1].z, s[1].w, s[2].x), s[2].yzw,
@@ -180,7 +217,7 @@ function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
     const result = vec3(0).toVar();
     const weight = float(1).toVar();
     const width = local.gres.x.mul(local.gres.z);
-    const size = vec2(width.add(outer.gres.x.mul(outer.gres.z)), max(local.gres.y, outer.gres.y).mul(7));
+    const size = visibility.zw;
     // Compute distance at the actual receiver. The normal bias belongs
     // only to the SH lookup, otherwise rotating a surface moves the seam.
     If(local.gres.w.greaterThan(0), () => {
@@ -189,10 +226,10 @@ function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
       weight.assign(TSL.smoothstep(0, local.gres.w, depth));
     });
     If(local.gmin.w.greaterThan(0).and(weight.greaterThan(0)), () => {
-      result.assign(sample(local, 0, size).mul(weight));
+      result.assign(sample(local, 0, size, visibility.x).mul(weight));
     });
     If(weight.lessThan(1).and(outer.gmin.w.greaterThan(0)), () => {
-      result.addAssign(sample(outer, width, size).mul(float(1).sub(weight)));
+      result.addAssign(sample(outer, width, size, visibility.y).mul(float(1).sub(weight)));
     });
     return result;
   })();

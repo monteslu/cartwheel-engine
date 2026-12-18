@@ -294,13 +294,16 @@ static void track_lights(gi_tree *g, cw_node n, probe_grid *p) {
 
 /* ── GPU resources ───────────────────────────────────────────────────── */
 
-static t3_render_target *half_rt(int w, int h, bool depth, t3_filter f) {
+static t3_render_target *half_rt(int w, int h, bool depth, bool sample_depth, t3_filter f) {
   t3_render_target_options o = t3_render_target_options_default();
   o.type = T3_HALF_FLOAT_TYPE;
   o.depth_buffer = depth;
   o.mag_filter = o.min_filter = f;
   o.generate_mipmaps = false;
-  return t3_render_target_new(w, h, &o);
+  if (sample_depth) o.depth_texture = t3_depth_texture_new(w, h, 0);
+  t3_render_target *rt = t3_render_target_new(w, h, &o);
+  if (o.depth_texture) t3_release(o.depth_texture);
+  return rt;
 }
 
 static void grid_free_gpu(probe_grid *p) {
@@ -326,34 +329,40 @@ static void shared_free(gi_tree *g) {
     if (g->face[k]) t3_release(g->face[k]), g->face[k] = NULL;
   if (g->face_cam) t3_release(g->face_cam), g->face_cam = NULL;
   if (g->proj_scene) t3_release(g->proj_scene), g->proj_scene = NULL;
-  if (g->proj_mat) t3_release(g->proj_mat), g->proj_mat = NULL;
+  if (g->vis_scene) t3_release(g->vis_scene), g->vis_scene = NULL;
   if (g->proj_cam) t3_release(g->proj_cam), g->proj_cam = NULL;
   g->face_size = 0;
 }
 
 void cw__gi_grid_tree_free(gi_tree *g) { cw_array_free(&g->regions); shared_free(g); }
 
-static bool shared_ready(gi_tree *g, int fs) {
-  if (g->face_size != fs) {
+static t3_scene *projection_scene(const char *extension) {
+  t3_scene *scene = t3_scene_new();
+  t3_material *mat = t3_mesh_basic_material_new(0xffffff);
+  t3_material_set_extension(mat, extension);
+  mat->depth_test = mat->depth_write = false;
+  t3_geometry *geo = t3_plane_geometry_new(2, 2, 1, 1);
+  t3_mesh *quad = t3_mesh_new(geo, mat);
+  t3_release(geo);
+  t3_release(mat);
+  T3_OBJ(quad)->frustum_culled = false;
+  t3_object_add(&scene->base, quad);
+  t3_release(quad);
+  return scene;
+}
+
+static bool shared_ready(gi_tree *g, int fs, bool visibility) {
+  if (g->face_size != fs || (visibility && !g->face[0]->depth_texture)) {
     for (int k = 0; k < 6; k++) {
       if (g->face[k]) t3_release(g->face[k]);
-      g->face[k] = half_rt(fs, fs, true, T3_NEAREST);
+      g->face[k] = half_rt(fs, fs, true, visibility, T3_NEAREST);
     }
     g->face_size = fs;
   }
   if (!g->face_cam) g->face_cam = t3_perspective_camera_new(90, 1, 0.05f, 100);
   if (!g->proj_scene) {
-    g->proj_scene = t3_scene_new();
-    g->proj_mat = t3_mesh_basic_material_new(0xffffff);
-    t3_material_set_extension(g->proj_mat, "giproj");
-    g->proj_mat->depth_test = false;
-    g->proj_mat->depth_write = false;
-    t3_geometry *geo = t3_plane_geometry_new(2, 2, 1, 1);
-    t3_mesh *quad = t3_mesh_new(geo, g->proj_mat);
-    t3_release(geo);
-    T3_OBJ(quad)->frustum_culled = false;
-    t3_object_add(&g->proj_scene->base, quad);
-    t3_release(quad);
+    g->proj_scene = projection_scene("giproj");
+    g->vis_scene = projection_scene("givis");
     g->proj_cam = t3_orthographic_camera_new(-1, 1, 1, -1, 0, 2);
     t3_object_set_position(g->proj_cam, 0, 0, 1);
   }
@@ -371,6 +380,18 @@ static void proj_fill(t3_extension_ctx *c, void *user) {
     nm[3] = (char)('0' + k);
     static int sl[6];
     cw_ext_texture_at(c, &sl[k], nm, g->face[k]->texture);
+  }
+}
+
+static void vis_fill(t3_extension_ctx *c, void *user) {
+  gi_tree *g = user;
+  float v[4] = { (float)g->face_size, g->face_cam->near, g->face_cam->far, cw_gpu_reversed_depth() ? 1 : 0 };
+  cw_ext_uniform(c, "giDepth", v, 4);
+  char nm[] = "giD0";
+  static int sl[6];
+  for (int k = 0; k < 6; k++) {
+    nm[3] = (char)('0' + k);
+    cw_ext_texture_at(c, &sl[k], nm, g->face[k]->depth_texture);
   }
 }
 
@@ -394,16 +415,17 @@ static void capture_probe(gi_tree *g, t3_renderer *r, t3_scene *scene, probe_gri
     t3_renderer_set_render_target(r, g->face[k]);
     t3_renderer_render(r, scene, cam);
   }
-  /* the seven groups: one texel each */
+  /* Seven SH texels followed by an optional six faces of four RGBA rows. */
   t3_renderer_set_auto_clear(r, false);
-  for (int grp = 0; grp < 7; grp++) {
+  for (int grp = 0; grp < 7 + p->depth_visibility; grp++) {
+    int rows = grp == 7 ? 24 : 1;
     g->proj_group = grp;
-    int x = iz * res[0] + ix, y = grp * res[1] + iy;
-    p->atlas->viewport[0] = x, p->atlas->viewport[1] = y, p->atlas->viewport[2] = 1, p->atlas->viewport[3] = 1;
-    p->atlas->scissor[0] = x, p->atlas->scissor[1] = y, p->atlas->scissor[2] = 1, p->atlas->scissor[3] = 1;
+    int x = iz * res[0] + ix, y = grp * res[1] + iy * rows;
+    p->atlas->viewport[0] = x, p->atlas->viewport[1] = y, p->atlas->viewport[2] = 1, p->atlas->viewport[3] = rows;
+    p->atlas->scissor[0] = x, p->atlas->scissor[1] = y, p->atlas->scissor[2] = 1, p->atlas->scissor[3] = rows;
     p->atlas->scissor_test = true;
     t3_renderer_set_render_target(r, p->atlas);
-    t3_renderer_render(r, g->proj_scene, g->proj_cam);
+    t3_renderer_render(r, grp == 7 ? g->vis_scene : g->proj_scene, g->proj_cam);
   }
   t3_renderer_set_auto_clear(r, clear);
   t3_renderer_set_render_target(r, NULL);
@@ -429,7 +451,7 @@ static bool copy_grid(t3_renderer *r, probe_grid *p, const t3_copy_rect *rects, 
 
 /* Atlas layout is (z * nx + x, group * ny + y). Extend the nearest
  * retained edge into each exposed strip, matching the shader's clamp at
- * the old boundary. Copy XZ across all seven groups at once, then Y
+ * the old boundary. Copy XZ across all groups at once, then Y
  * across all slices. The two passes also cover diagonal corners without
  * a product of the exposed widths in the number of copy commands. */
 static bool slide_grid(t3_renderer *r, probe_grid *p, const int d[3]) {
@@ -438,12 +460,12 @@ static bool slide_grid(t3_renderer *r, probe_grid *p, const int d[3]) {
   int x0 = CW_MAX(0, -d[0]), x1 = CW_MIN(nx, nx - d[0]);
   int y0 = CW_MAX(0, -d[1]), y1 = CW_MIN(ny, ny - d[1]);
   int z0 = CW_MAX(0, -d[2]), z1 = CW_MIN(nz, nz - d[2]);
-  if (!p->scratch) p->scratch = half_rt(p->atlas_w, p->atlas_h, false, T3_LINEAR);
+  if (!p->scratch) p->scratch = half_rt(p->atlas_w, p->atlas_h, false, false, T3_LINEAR);
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
   if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
   else t3_renderer_reset_bindings(r);
   int horizontal = d[0] || d[2] ? nz * (nx - (x1 - x0) + 1) : 0;
-  int vertical = d[1] ? 7 * (ny - (y1 - y0) + 1) : 0;
+  int vertical = d[1] ? (7 + p->depth_visibility) * (ny - (y1 - y0) + 1) : 0;
   t3_copy_rect *rects = cw_frame_alloc((size_t)CW_MAX(horizontal, vertical) * sizeof *rects);
   bool ok = true;
   if (horizontal) {
@@ -461,11 +483,12 @@ static bool slide_grid(t3_renderer *r, probe_grid *p, const int d[3]) {
   }
   if (ok && vertical) {
     int count = 0;
-    for (int group = 0; group < 7; group++) {
+    for (int group = 0; group < 7 + p->depth_visibility; group++) {
+      int rows = group == 7 ? 24 : 1;
       for (int y = 0; y < ny;) {
         int height = y == y0 ? y1 - y0 : 1;
-        int sy = group * ny + CW_CLAMP(y + d[1], 0, ny - 1);
-        rects[count++] = (t3_copy_rect){ 0, sy, 0, group * ny + y, p->atlas_w, height };
+        int sy = group * ny + rows * CW_CLAMP(y + d[1], 0, ny - 1);
+        rects[count++] = (t3_copy_rect){ 0, sy, 0, group * ny + rows * y, p->atlas_w, rows * height };
         y += height;
       }
     }
@@ -536,10 +559,10 @@ static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p)
   int res[3];
   grid_res(p, res);
   int total = res[0] * res[1] * res[2];
-  int aw = res[0] * res[2], ah = res[1] * 7;
+  int aw = res[0] * res[2], ah = res[1] * (p->depth_visibility ? 31 : 7);
   if (!p->atlas || p->atlas_w != aw || p->atlas_h != ah || p->res_now[0] != res[0] || p->res_now[1] != res[1] || p->res_now[2] != res[2]) {
     grid_free_gpu(p);
-    p->atlas = half_rt(aw, ah, false, T3_LINEAR);
+    p->atlas = half_rt(aw, ah, false, false, T3_LINEAR);
     p->atlas_w = aw, p->atlas_h = ah;
     memcpy(p->res_now, res, sizeof res);
     restart_grid(p);
@@ -608,9 +631,10 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
   if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
   else t3_renderer_reset_bindings(r);
   cw__lighting_capture(ctx->tree, true);
-  shared_ready(g, face_size(p));
+  shared_ready(g, face_size(p), p->depth_visibility);
   if (g->proj_hook != r) {
     cw_shading_part(r, "giproj", proj_fill, g);
+    cw_shading_part(r, "givis", vis_fill, g);
     g->proj_hook = r;
   }
   if (p->clear_atlas) {
@@ -834,7 +858,7 @@ static void update_pair(t3_renderer *r, gi_tree *g, probe_grid *p) {
   int w = p->atlas_w + q->atlas_w, h = CW_MAX(p->atlas_h, q->atlas_h);
   if (p->pair && (p->pair->width != w || p->pair->height != h)) t3_release(p->pair), p->pair = NULL;
   if (!p->pair) {
-    p->pair = half_rt(w, h, false, T3_LINEAR);
+    p->pair = half_rt(w, h, false, false, T3_LINEAR);
     p->pair_local = p->pair_outer = 0;
   }
   bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
@@ -887,6 +911,12 @@ void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
   }
   bind_grid(c, p, fade, false);
   bind_grid(c, q, 0, true);
+  float visibility[4] = {
+    grid_ready(p) && p->depth_visibility ? p->visibility_bias : -1,
+    grid_ready(q) && q->depth_visibility ? q->visibility_bias : -1,
+    atlas ? (float)atlas->width : 1, atlas ? (float)atlas->height : 1
+  };
+  cw_ext_uniform(c, "giVisibility", visibility, 4);
   cw_ext_texture(c, "giGrid", atlas ? atlas->texture : cw__gi_dummy(g));
 }
 
@@ -907,6 +937,7 @@ static void grid_init(cw_node n, void *data) {
   (void)n;
   probe_grid *p = data;
   p->size = (t3_vec3){ 8, 4, 8 };
+  p->visibility_bias = 0.05f;
   p->cube_size = 8;
   p->last_probe = -1;
   p->bounces = 1;
@@ -961,6 +992,10 @@ static const cw_prop grid_props[] = {
                 "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."),
   CW_PROP_FIELD(probe_grid, bounded, CW_T_BOOL, CW_PROP_DEFAULT,
                 "Limit bounce light to this room. With zero blend distance, select by draw center."),
+  CW_PROP_FIELD(probe_grid, depth_visibility, CW_T_BOOL, CW_PROP_DEFAULT,
+                "Reject probes hidden behind surfaces using a 4x4 depth map per face. Changing this restarts the bake."),
+  CW_PROP_FIELD_RANGE(probe_grid, visibility_bias, CW_T_FLOAT, 0, 100000,
+                "Depth tolerance in world units for depth_visibility. Larger values allow more light through walls."),
   CW_PROP_FIELD_RANGE(probe_grid, blend_distance, CW_T_FLOAT, 0, 100000,
                       "Fade bounded bounce light to the enclosing grid over this many world units inside each face. Zero keeps hard boundaries."),
   CW_PROP_FIELD(probe_grid, probes, CW_T_VEC3, CW_PROP_DEFAULT,

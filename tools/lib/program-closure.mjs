@@ -32,7 +32,7 @@ export const TERRAIN_NEAR = ['terrain', 'terrainlow', 'terrainmin', 'terrainfx',
 export const TERRAIN_NEAR_UV = ['terrainfxuv', 'terrainfxlowuv', 'terrainfxminuv'];
 const TERRAIN_ANY = [...TERRAIN_NEAR, ...TERRAIN_NEAR_UV];
 /** parts that make a pass of their own: their states are a class apart */
-const PASS_PARTS = new Set(['gibuf', 'giproj', 'velbuf']);
+const PASS_PARTS = new Set(['gibuf', 'giproj', 'givis', 'velbuf']);
 /** parts set as a plain extension (not cw_shading_part): the lighting parts never compose with them */
 const ALONE_PARTS = new Set(['water', 'waterlow', 'velbuf']);
 /** the engine's part order (src/render/shading.c rank_of) */

@@ -202,6 +202,9 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Fade reflections near each camera’s edge](docs/guides/rendering-3d.md#fade-reflections-at-the-edge-of-a-view) with `ssr_edge_fade`. Split-screen reflections sample their own view on GL and WebGPU.
 
+[Reduce bounce light through walls](docs/guides/rendering-3d.md#reduce-bounce-light-through-walls).
+Enable `depth_visibility` when a single probe grid spans two rooms.
+
 [Blend bounce light at a doorway](docs/guides/rendering-3d.md#blend-bounce-light-at-a-doorway).
 Set `blend_distance` on a bounded grid so each part of a moving character
 picks up outdoor light as it crosses the threshold.

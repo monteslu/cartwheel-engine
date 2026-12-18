@@ -91,7 +91,7 @@ void cw_shading_part_traits(const char *name, unsigned traits);
 /* The traits given to part `name` (0 for none, or an unknown part). */
 unsigned cw_shading_part_traits_of(const char *name);
 /* The part names the engine owns (its modules' src/<module>/extensions/<part>.mjs): cluster, clusteries, clusterns, csm, plain,
- * hfog, gi, gibuf, giproj, foliage, folalpha, rim, cwfiber, cwhair, cwlayers, cwoptics, cwweather, cwvirtual, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,
+ * hfog, gi, gibuf, giproj, givis, foliage, folalpha, rim, cwfiber, cwhair, cwlayers, cwoptics, cwweather, cwvirtual, skinshade, skinsss, meshdecal, velbuf, terrain, terrainlow, terrainmin,
  * terrainfx, terrainfxlow, terrainfxmin, terrainfxuv, terrainfxlowuv, terrainfxminuv, terrainfar, water, waterlow,
  * waterline. A game's cw_shading_part, cw_shading_part_everywhere, cw_shading_part_traits or cw_shading_part_batching
  * with one of them (or a surface, cartwheel/surface.h, of that name) is refused with an error naming the part and its

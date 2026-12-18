@@ -45,9 +45,10 @@ typedef struct grid_light {
 typedef struct probe_grid {
   t3_vec3 size, probes;
   int cube_size, bounces, update_mode, probes_per_frame, bake_per_frame;
-  float intensity, normal_offset, near, far, blend_distance;
+  float intensity, normal_offset, near, far, blend_distance, visibility_bias;
+  bool depth_visibility;
   /* runtime */
-  t3_render_target *atlas; /* nx*nz x ny*7 texels, half float */
+  t3_render_target *atlas; /* nx*nz by ny*(7 SH + optional 24 depth) half-float texels */
   t3_render_target *scratch;
   t3_render_target *pair; /* local and enclosing SH in one sampler */
   uint64_t revision, pair_local, pair_outer;
@@ -86,8 +87,7 @@ typedef struct gi_tree {
   t3_render_target *face[6];
   int face_size, proj_group;
   t3_camera *face_cam, *proj_cam;
-  t3_scene *proj_scene;
-  t3_material *proj_mat;
+  t3_scene *proj_scene, *vis_scene;
   t3_renderer *proj_hook;
   CW_ARRAY(t3_material *) mats; /* retained: those given the gi part */
   bool mrt_live; /* the scene pass that writes the G-buffer is drawing (cw__gi_mrt_scene_begin to _end) */

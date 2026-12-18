@@ -3,6 +3,7 @@
 basic
 normal
 basic+xgiproj
+basic+xgivis
 basic+map+trans+xmeshdecal
 basic+map+trans+skin+xmeshdecal
 basic+ds+xvelbuf

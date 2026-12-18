@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.200.0 (2026-12-17)
+
+- [Probe visibility](docs/guides/rendering-3d.md#reduce-bounce-light-through-walls)
+  reduces light leaking through walls within one LightProbeGrid3D.
+  Enable `depth_visibility` to use the six existing capture views and
+  tune `visibility_bias` in world units. The check is off by default.
+  Regenerate GI program tables after upgrading.
+
 ## v0.199.0 (2026-12-17)
 
 - [Doorway lighting](docs/guides/rendering-3d.md#blend-bounce-light-at-a-doorway)

@@ -53,6 +53,7 @@ for (const gpu of ['gl','webgpu']) {
   // The diagonal step retains 3 x 2 x 3 probes. A fresh bake must
   // agree after all 42 newly exposed probes have been refreshed.
   compare(run(40,22,60,0),run(41,22,102,18));
+  compare(run(65,22,60,0),run(66,22,102,18)); // depth rows move with the SH coefficients
   // 5 x 3 x 4. A one-cell X step preserves 4 x 3 x 4 probes.
   const east=run(24,14,60,0);
   const dark=run(34,14,60,0);

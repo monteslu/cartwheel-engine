@@ -201,6 +201,18 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "gi-visibility-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_DOOR":"57"},
+    "frames": 6,
+    "fields": ["gi.tick","gi.remaining","cw.three.missing"],
+    "expect": {"gi.tick":6,"gi.remaining":0,"cw.three.missing":0},
+    "controlFrames": 6,
+    "controlEnv": {"GI_DOOR":"56"},
+    "note": "Check depth rejection across a wall in one probe grid against ordinary interpolation."
+  },
+  {
     "name": "gi-doorway-frame",
     "app": "gi_room",
     "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
@@ -287,6 +299,12 @@
     "name": "reversed-depth",
     "script": "tests/reversed-depth.mjs",
     "note": "a reversed depth buffer on WebGPU draws what forward depth draws on 41 samples, no program missing; far_view shows what it is for; controls: engine WGSL left on forward depth, far_view on forward depth"
+  },
+  {
+    "name": "gi-visibility",
+    "script": "tests/gi-visibility.mjs",
+    "gpuArg": "--gpu",
+    "note": "Measure light on both sides of a divider before and after opening it and rebaking a single cell."
   },
   {
     "name": "gi-doorway",

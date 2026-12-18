@@ -195,6 +195,35 @@ static void fixed_update(void *u, double dt) {
   if (tick == 2 && cw_test_env("GI_DOOR") && cw_scene_app_change_scene("rooms.cwscene", false))
     rooms = atoi(cw_test_env("GI_DOOR"));
   if (rooms) {
+    if (rooms >= 56 && rooms <= 64) {
+      /* A single cell spans both rooms. Keep probes forward of the cards. */
+      cw_node grid = node("Room/Global");
+      if (tick == 2) {
+        cw_node_free(node("Room/Right"));
+        if (rooms == 64) {
+          cw_node left = node("Room/Left");
+          cw_node_set(left, "blend_distance", cw_val_float(0.4f));
+          cw_node3d_set_position(left, (t3_vec3){ -1.1f, 0, 0.7f });
+        } else cw_node_free(node("Room/Left"));
+        if (rooms == 62 || rooms == 63) {
+          cw_node wall = node("Room/Divider");
+          cw_node_set(wall, "size", cw_val_vec3(0.04f, 3, 10));
+          cw_node3d_set_position(wall, (t3_vec3){ 0, rooms == 62 ? 1.5f : -1.5f, 0 });
+        }
+        cw_node3d_set_position(grid, (t3_vec3){ 0, 0, 0.8f });
+        cw_node_set(grid, "size", cw_val_vec3(4, 2, 1.6f));
+        cw_node_set(grid, "depth_visibility", cw_val_bool(rooms != 56 && rooms != 60));
+        if (rooms == 58) cw_node_set(grid, "visibility_bias", cw_val_float(5));
+        if (rooms == 61) cw_node_set(grid, "cube_size", cw_val_int(16));
+      }
+      if (rooms == 59 && (tick == 5 || tick == 8)) {
+        cw_node_set(node("Room/Divider"), "visible", cw_val_bool(tick == 8));
+        cw_light_probe_grid_rebake(grid);
+      }
+      if (rooms == 60 && (tick == 5 || tick == 8))
+        cw_node_set(grid, "depth_visibility", cw_val_bool(tick == 5));
+      return;
+    }
     if (rooms >= 42 && rooms <= 55) {
       /* Move the white card through the boundary at x = -1 after baking.
        * Keep its visible surface and the capture positions fixed in depth. */
@@ -229,7 +258,7 @@ static void fixed_update(void *u, double dt) {
       if (tick == 7 && rooms == 48) cw_node_set(node("Room/Left"), "blend_distance", cw_val_float(0));
       return;
     }
-    if (rooms >= 24 && rooms <= 41) {
+    if ((rooms >= 24 && rooms <= 41) || rooms == 65 || rooms == 66) {
       cw_node grid = node("Room/Global");
       if (tick == 1) {
         if (rooms == 32 || rooms == 33) {
@@ -241,6 +270,7 @@ static void fixed_update(void *u, double dt) {
           grid = fine;
         } else cw_node_free(node("Room/Left"));
         cw_node_free(node("Room/Right"));
+        if (rooms >= 65) cw_node_set(grid, "depth_visibility", cw_val_bool(true));
         if (rooms == 34) cw_node_set(grid, "intensity", cw_val_float(0));
         cw_node_set(grid, "probes", cw_val_vec3(5, 3, 4));
         cw_node_set(grid, "follow_camera", cw_val_bool(true));
@@ -264,9 +294,9 @@ static void fixed_update(void *u, double dt) {
       if (rooms == 35 && tick >= 8) eye.x = tick == 8 ? 1 : 2;
       if (rooms == 36) eye.x = 2;
       if (rooms == 37 || rooms == 38 || (rooms == 39 && tick >= 8)) eye.x = 1;
-      if (rooms == 40 || rooms == 41) {
+      if (rooms == 40 || rooms == 41 || rooms == 65 || rooms == 66) {
         /* Move +2, -1, +1 cells while crossing the divider. */
-        eye = rooms == 41 && tick < 8 ? (t3_vec3){ -1, 1, 2 } : (t3_vec3){ 1, 0, 3 };
+        eye = (rooms == 41 || rooms == 66) && tick < 8 ? (t3_vec3){ -1, 1, 2 } : (t3_vec3){ 1, 0, 3 };
       }
       cw_node3d_set_position(node("Room/Camera"), eye);
     }

@@ -15650,6 +15650,24 @@
      "doc": "Limit bounce light to this room. With zero blend distance, select by draw center."
     },
     {
+     "name": "depth_visibility",
+     "type": "bool",
+     "default": "false",
+     "stored": true,
+     "readonly": false,
+     "doc": "Reject probes hidden behind surfaces using a 4x4 depth map per face. Changing this restarts the bake."
+    },
+    {
+     "name": "visibility_bias",
+     "type": "float",
+     "default": "0.05",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100000,
+     "doc": "Depth tolerance in world units for depth_visibility. Larger values allow more light through walls."
+    },
+    {
      "name": "blend_distance",
      "type": "float",
      "default": "0",
