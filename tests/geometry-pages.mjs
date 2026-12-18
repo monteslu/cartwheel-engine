@@ -119,6 +119,25 @@ try {
       else assert.ok(bytes.equals(readFileSync(dest)),dest);
     }
   }
+  // Alternate banks in source order. Contiguous input chunks would all cross the camera.
+  const field=join(d,'field');
+  const bank=await packGeometry(glb(g=>{
+    for(let i=1;i<=127;i++) for(const sign of [1,-1]) {
+      g.scenes[1].nodes.push(g.nodes.length);
+      g.nodes.push({mesh:0,translation:[sign*24*i,0,0]});
+    }
+  }),field,{scene:true});
+  assert.equal(bank.draws,512);
+  assert.equal(bank.detailBytes,result.detailBytes);
+  for (const f of readdirSync(field)) {
+    if (f==='scene.json') continue;
+    for (const folder of ['tests/unit/stream_assets','samples/geometry_stream/assets']) {
+      const dest=join(folder,f.replace('geometry.bin','field.bin'));
+      const bytes=readFileSync(join(field,f));
+      if (process.argv.includes('--write')) writeFileSync(dest,bytes);
+      else assert.ok(bytes.equals(readFileSync(dest)),dest);
+    }
+  }
   const bad=join(d,'failed');
   await assert.rejects(packGeometry(glb(),bad,{scene:0}),/triangle primitive/);
   await assert.rejects(packGeometry(glb(),bad,{scene:true,mesh:0}),/Choose/);

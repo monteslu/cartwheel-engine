@@ -447,6 +447,42 @@ static void test_geometry_pages(void) {
     t3_release(right);
     cw_geometry_stream_close(s);
   }
+  CHECK(!cw_geometry_stream_open_batched("field.bin",slots,2,NULL,5648,2,1));
+  CHECK(!cw_geometry_stream_open_batched("field.bin",slots,2,NULL,5648,2,1025));
+  s=cw_geometry_stream_open_batched("field.bin",slots,2,NULL,5648,2,16);
+  cw_geometry_stream *plain=cw_geometry_stream_open_scene("field.bin",slots,2,NULL,5648,2);
+  CHECK(s && plain);
+  if (s && plain) {
+    t3_object *group=cw_geometry_stream_group(s);
+    CHECK(group->child_count==32);
+    for (int i=0;i<group->child_count;i++) {
+      CHECK(group->children[i]->type==T3_INSTANCED_MESH);
+      CHECK(((t3_instanced_mesh *)group->children[i])->count==16);
+    }
+    t3_camera *eye=t3_orthographic_camera_new(-2,2,3,-3,0.1f,100);
+    t3_camera *ahead=t3_perspective_camera_new(50,1,0.1f,100);
+    cw_geometry_view views[]={{eye,720,false},{ahead,1080,true}};
+    for (int k=-130;k<=130;k++) {
+      t3_object_set_position(eye,24.0f*k,0,14);
+      t3_object_set_position(ahead,24.0f*(k+3),0,10);
+      cw_geometry_stream_stats a=cw_geometry_stream_update_views(s,views,2,0);
+      cw_geometry_stream_stats b=cw_geometry_stream_update_views(plain,views,2,0);
+      CHECK(a.placements==512 && a.batches==32 && a.batch_tests==64);
+      CHECK(a.placement_tests<=128 && b.placement_tests==1024 && !b.batch_tests);
+      CHECK(a.visible==b.visible && a.peak_error_px==b.peak_error_px);
+      CHECK(a.pending==b.pending && a.requests==b.requests && a.refined==b.refined);
+      CHECK(a.detail_bytes==b.detail_bytes && a.pending_bytes==b.pending_bytes);
+      cw_res_wait_all();
+    }
+    t3_release(eye);
+    t3_release(ahead);
+  }
+  cw_geometry_stream_close(s);
+  cw_geometry_stream_close(plain);
+  blue->transparent=true;
+  s=cw_geometry_stream_open_batched("placed.bin",slots,2,NULL,0,1,2);
+  CHECK(s && cw_geometry_stream_group(s)->child_count==3);
+  cw_geometry_stream_close(s);
   t3_release(blue);
   s = cw_geometry_stream_open("corrupt.bin",m,6000,4);
   CHECK(s);

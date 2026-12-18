@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.210.0 (2026-12-18)
+
+- [Spatial batching for static scenes](docs/guides/streaming.md#batch-nearby-copies).
+  `cw_geometry_stream_open_batched` groups nearby copies into instanced
+  meshes and skips placement tests for offscreen groups. Existing packs
+  work without conversion. Profile each update with `geometry.stream`
+  and inspect batch tests, placement tests and detail bytes.
+- Added a 100,000-tree traversal and pixel comparisons against individual
+  meshes at both coarse and full detail.
+
 ## v0.209.0 (2026-12-18)
 
 - [Static GLB scene streaming](docs/guides/streaming.md#stream-a-static-glb-scene).

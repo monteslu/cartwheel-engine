@@ -17700,6 +17700,12 @@
      "inline": false
     },
     {
+     "name": "cw_geometry_stream_open_batched",
+     "signature": "cw_geometry_stream *cw_geometry_stream_open_batched(const char *path, t3_material *const *materials, int material_count, t3_material *fallback, size_t detail_budget, int max_pending, int max_instances)",
+     "doc": "Like open_scene, grouping nearby static copies into instanced meshes.\nmax_instances (2..1024) bounds each batch. Include instanced shader\nvariants. Transparent materials and regions with mirrored, singular or\nsheared placements keep individual meshes. Child order may change.",
+     "inline": false
+    },
+    {
      "name": "cw_geometry_stream_group",
      "signature": "t3_object *cw_geometry_stream_group(cw_geometry_stream *s)",
      "doc": "Borrowed scene group. Attach it once and apply transforms to the group.\nThe stream owns its children and detaches the group at destruction.",
@@ -17798,7 +17804,7 @@
     {
      "name": "cw_geometry_stream_stats",
      "doc": "",
-     "decl": "typedef struct cw_geometry_stream_stats {\n  int regions, visible, refined, pending, limited;\n  size_t root_bytes, detail_bytes, pending_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  float peak_error_px;\n  int ahead;          /* refined regions visible only to forecast cameras */\n  int pending_ahead;  /* forecast reads included in pending */\n  int placements;      /* region meshes, including repeated scene nodes */\n} cw_geometry_stream_stats;"
+     "decl": "typedef struct cw_geometry_stream_stats {\n  int regions, visible, refined, pending, limited;\n  size_t root_bytes, detail_bytes, pending_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  float peak_error_px;\n  int ahead;          /* refined regions visible only to forecast cameras */\n  int pending_ahead;  /* forecast reads included in pending */\n  int placements;      /* region copies, including repeated scene nodes */\n  int batches;         /* spatially grouped instanced meshes */\n  uint64_t batch_tests, placement_tests; /* sphere tests across all views this update */\n} cw_geometry_stream_stats;"
     },
     {
      "name": "cw_geometry_view",

@@ -16,8 +16,9 @@ static t3_camera *pair[2];
 static int split;
 static int32_t visible, cancelled, ahead, prepared;
 static int32_t requests;
-static bool oscillate, placed;
-static int32_t placements;
+static bool oscillate, placed, traverse;
+static int32_t submitted, calls, max_tests, max_submitted;
+static int32_t placements, batches, tests, batch_tests;
 static float target_px;
 static int32_t missing;
 
@@ -37,6 +38,13 @@ static void init(void *user) {
   t3_object_add(&scene->base,sky);
   t3_release(sky);
   cw_debug_i32("cw.three.missing",&missing);
+  cw_debug_i32("pages.submitted",&submitted);
+  cw_debug_i32("pages.calls",&calls);
+  cw_debug_i32("pages.max_tests",&max_tests);
+  cw_debug_i32("pages.max_submitted",&max_submitted);
+  cw_debug_i32("pages.batches",&batches);
+  cw_debug_i32("pages.tests",&tests);
+  cw_debug_i32("pages.batch_tests",&batch_tests);
   cw_debug_i32("pages.placements",&placements);
   cw_debug_i32("pages.requests",&requests);
   cw_debug_i32("pages.ahead",&ahead);
@@ -62,7 +70,12 @@ static void open_pages(void) {
   if (placed) {
     t3_material *blue=t3_mesh_standard_material_new(0x1689df);
     t3_material *slots[]={m,blue};
-    pages=atoi(layout)==2 ? cw_geometry_stream_open("placed.bin",m,limit,2)
+    int mode=atoi(layout);
+    traverse=mode==5;
+    if (traverse) pages=cw_geometry_stream_open_batched("geometry.bin",slots,2,NULL,limit,2,128);
+    else if (mode==3) pages=cw_geometry_stream_open_batched("field.bin",slots,2,NULL,limit,2,16);
+    else if (mode==4) pages=cw_geometry_stream_open_scene("field.bin",slots,2,NULL,limit,2);
+    else pages=mode==2 ? cw_geometry_stream_open("placed.bin",m,limit,2)
                           : cw_geometry_stream_open_scene("placed.bin",slots,2,NULL,limit,2);
     t3_release(blue);
   } else pages=cw_geometry_stream_open("geometry.bin",m,limit,2);
@@ -86,7 +99,8 @@ static void fixed(void *user, double dt) {
   if (ticks == 1) open_pages();
   ticks++;
   float phase = (float)(ticks%180) * 0.034906585f;
-  if (placed) t3_object_set_position(cam,0,0,10);
+  if (traverse) t3_object_set_position(cam,180*sinf(phase),2,10);
+  else if (placed) t3_object_set_position(cam,0,0,10);
   else if (oscillate) {
     /* Calibrate at the root boundary, then cross it every four ticks. */
     float offset = ticks <= 2 ? 0 : ((ticks-3)/4)%2 ? 0.1f : -0.1f;
@@ -109,6 +123,9 @@ static void render(void *user, double alpha) {
     if (waiting && ahead > prepared) prepared = ahead;
   } else s = cw_geometry_stream_update(pages,cam,height,calibrate ? 1e6f : target_px);
   placements = s.placements;
+  batches = s.batches;
+  tests = (int32_t)s.placement_tests;
+  batch_tests = (int32_t)s.batch_tests;
   visible = s.visible;
   cancelled = (int32_t)s.cancelled;
   if (calibrate) target_px = s.peak_error_px;
@@ -126,12 +143,20 @@ static void render(void *user, double alpha) {
     t3_renderer_set_auto_clear(renderer,true);
     t3_renderer_set_viewport(renderer,0,0,width,height);
   } else t3_renderer_render(renderer,scene,cam);
+  const t3_render_info *info=t3_renderer_info(renderer);
+  submitted=(int32_t)info->triangles;
+  calls=(int32_t)info->calls;
+  if (submitted>max_submitted) max_submitted=submitted;
+  if (tests>max_tests) max_tests=tests;
   const char *states = t3_renderer_generated_missing(renderer);
   missing = states && *states;
   t3_object *group = cw_geometry_stream_group(pages);
   triangles = 0;
-  for (int i=0; group && i<group->child_count; i++)
-    triangles += ((t3_mesh *)group->children[i])->geometry->index->count / 3;
+  for (int i=0; group && i<group->child_count; i++) {
+    t3_object *obj=group->children[i];
+    int copies=obj->type==T3_INSTANCED_MESH ? ((t3_instanced_mesh *)obj)->count : 1;
+    triangles += copies*(((t3_mesh *)obj)->geometry->index->count / 3);
+  }
 }
 
 static void shutdown(void *user) {

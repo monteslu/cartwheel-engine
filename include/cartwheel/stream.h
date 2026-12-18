@@ -229,7 +229,9 @@ typedef struct cw_geometry_stream_stats {
   float peak_error_px;
   int ahead;          /* refined regions visible only to forecast cameras */
   int pending_ahead;  /* forecast reads included in pending */
-  int placements;      /* region meshes, including repeated scene nodes */
+  int placements;      /* region copies, including repeated scene nodes */
+  int batches;         /* spatially grouped instanced meshes */
+  uint64_t batch_tests, placement_tests; /* sphere tests across all views this update */
 } cw_geometry_stream_stats;
 
 /* Synchronously open the root and retain the material. NULL on an invalid
@@ -243,6 +245,13 @@ cw_geometry_stream *cw_geometry_stream_open(const char *path, t3_material *mater
  * The single-material open also accepts scenes and overrides every material. */
 cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material *const *materials, int material_count,
                                                  t3_material *fallback, size_t detail_budget, int max_pending);
+/* Like open_scene, grouping nearby static copies into instanced meshes.
+ * max_instances (2..1024) bounds each batch. Include instanced shader
+ * variants. Transparent materials and regions with mirrored, singular or
+ * sheared placements keep individual meshes. Child order may change. */
+cw_geometry_stream *cw_geometry_stream_open_batched(const char *path, t3_material *const *materials, int material_count,
+                                                   t3_material *fallback, size_t detail_budget, int max_pending,
+                                                   int max_instances);
 /* Borrowed scene group. Attach it once and apply transforms to the group.
  * The stream owns its children and detaches the group at destruction. */
 t3_object *cw_geometry_stream_group(cw_geometry_stream *s);

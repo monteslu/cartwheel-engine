@@ -292,6 +292,46 @@ Run `geometry-scene` for the placement and material checks and
 `geometry-placements` for host comparisons. The fixture places a two-part
 mesh twice and draws 512 triangles from 256 unique triangles in two reads.
 
+## Batch nearby copies
+
+When a scene has thousands of static copies, open the same pack with
+`cw_geometry_stream_open_batched`. This groups nearby copies of each region
+into instanced meshes. Source nodes can appear in any order.
+
+```c
+cw_geometry_stream *grove = cw_geometry_stream_open_batched(
+    "grove/geometry.bin", slots, 2, fallback, 16 * 1024 * 1024, 4, 128);
+```
+
+The last argument limits each batch to 2–1024 instances. Smaller batches
+let the renderer reject more distant geometry at the cost of more objects
+and draw calls. At open, the stream splits the longest axis of each set of
+centers at the median until all batches fit. During an update it skips
+individual sphere tests for batches outside the view. Surviving copies
+still compete for the same shared level of detail across cameras.
+
+Include instanced shader variants in the program table. Transparent
+materials and regions containing mirrored, singular or sheared copies
+keep individual meshes. Apply transforms to the parent group and avoid
+relying on child order. The encoded page budget excludes instance buffers,
+the placement index and other scene objects.
+
+Inspect `batches`, `batch_tests` and `placement_tests` in the stream stats.
+The test counters include forecast views and reset on each update. The
+profiler records a `geometry.stream` zone on every update. The counters
+`geometry.batch_tests`, `geometry.placement_tests` and
+`geometry.detail_bytes` show the last update of the frame. The byte counter
+includes pending reads.
+
+- `geometry-batches` checks that 512 interleaved placements take 32 batch
+  tests and 64 individual tests. `geometry-scene` compares the pixels with
+  individual meshes at both coarse and full detail.
+- `geometry-scale` traverses 100,000 placements of one 2,656-triangle tree
+  for 180 native frames. It checks peak submitted triangles, placement tests,
+  detail bytes and reads. It reports main-thread timings for 150 frames
+  after warmup. The 265.6 million placed triangles measure reuse. GPU time
+  and the cost of loading that much unique geometry require separate tests.
+
 ## Share mesh pages across cameras
 
 Pass all cameras to `cw_geometry_stream_update_views` in one call. Calling

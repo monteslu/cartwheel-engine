@@ -3689,6 +3689,20 @@
     "maxGt16": 0.003,
     "note": "Two transformed copies share two detail pages while keeping the source material assignments."
   },
+  { "name": "geometry-scale", "gpuArg": "--gpu", "script": "tests/geometry-scale.mjs", "note": "Trace a native traversal past 100,000 placements of a two-material tree. Bound sphere tests, submissions and resident page bytes." },
+  {
+    "name": "geometry-batches",
+    "app": "geometry_stream",
+    "frames": 10,
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003},
+    "env": {"PAGE_SCENE":"3","PAGE_BYTES":"5648"},
+    "fields": ["pages.placements","pages.batches","pages.tests","pages.batch_tests","pages.refined","pages.requests","pages.bytes","pages.failures","cw.three.missing"],
+    "expect": {"pages.placements":512,"pages.batches":32,"pages.tests":64,"pages.batch_tests":32,"pages.refined":2,"pages.requests":2,"pages.bytes":5648,"pages.failures":0,"cw.three.missing":0},
+    "controlFrames": 10,
+    "controlEnv": {"PAGE_SCENE":"3","PAGE_BYTES":"0"},
+    "maxGt16": 0.003,
+    "note": "Spatial batches skip distant copies while the nearest two placements refine both material slots."
+  },
   { "name": "geometry-motion", "gpuArg": "--gpu", "script": "tests/geometry-motion.mjs", "note": "Check geometry budgets while moving between wide and close views." },
   {
     "name": "geometry-views", "gpuArg": "--gpu", "script": "tests/geometry-views.mjs",

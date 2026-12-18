@@ -307,6 +307,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [spectator cameras that load scenery without activating gameplay](docs/guides/streaming.md#load-scenery-for-a-spectator),
   [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh),
   [shared geometry for static GLB scenes](docs/guides/streaming.md#stream-a-static-glb-scene),
+  [spatial batching for repeated models](docs/guides/streaming.md#batch-nearby-copies),
   [shared camera budgets and preloading before cuts](docs/guides/streaming.md#share-mesh-pages-across-cameras) and
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture) with a [shared atlas for zooms and camera pans](docs/guides/streaming.md#share-a-texture-atlas-across-views).
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)

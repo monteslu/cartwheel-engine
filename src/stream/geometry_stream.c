@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "cartwheel/core.h"
 #include "cartwheel/stream.h"
+#include "cartwheel/profile.h"
 
 typedef struct page {
   uint32_t bytes, hash;
@@ -10,11 +11,21 @@ typedef struct page {
   bool failed;
 } page;
 typedef struct placement {
-  t3_mesh *mesh;
+  union {
+    t3_mesh *mesh;
+    struct { uint32_t index; float key; } sort;
+  };
   t3_sphere bounds;
   float scale;
 } placement;
+typedef struct batch {
+  t3_mesh *mesh;
+  t3_sphere bounds;
+  int count;
+} batch;
 typedef struct region {
+  batch *groups;
+  int batches;
   placement *draws;
   int copies;
   t3_geometry *root;
@@ -56,6 +67,7 @@ void cw_geometry_stream_close(cw_geometry_stream *s) {
   for (int i = 0; i < s->stats.regions; i++) {
     cw_res_release(s->regions[i].request);
     t3_release(s->regions[i].root);
+    cw_free(s->regions[i].groups);
   }
   t3_release(s->group);
   cw_free(s->path);
@@ -88,8 +100,73 @@ static float stretch(const t3_mat4 *m) {
   return (float)sqrt(largest);
 }
 
-cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material *const *materials, int material_count,
-                                                 t3_material *fallback, size_t budget, int max_pending) {
+static t3_mat4 read_matrix(const uint8_t *matrices, uint32_t index) {
+  t3_mat4 m;
+  for (int k=0;k<16;k++) m.e[k]=f32(matrices+64*index+4*k);
+  return m;
+}
+
+/* Instance normal transforms require orthogonal, nonzero axes. A single
+ * winding state also cannot represent a reflected copy. */
+static bool instance_safe(const t3_mat4 *m) {
+  t3_vec3 axis[3];
+  for (int i=0;i<3;i++) {
+    const float *v=m->e+4*i;
+    t3_vec3 a={v[0],v[1],v[2]};
+    float len=t3_vec3_length(a);
+    if (!(len>0) || !isfinite(len)) return false;
+    axis[i]=t3_vec3_scale(a,1/len);
+    for (int j=0;j<i;j++) if (fabsf(t3_vec3_dot(axis[i],axis[j]))>1e-5f) return false;
+  }
+  return t3_vec3_dot(axis[0],t3_vec3_cross(axis[1],axis[2]))>0;
+}
+
+static int placement_order(const void *lhs, const void *rhs) {
+  const placement *a=lhs,*b=rhs;
+  if (a->sort.key!=b->sort.key) return a->sort.key<b->sort.key ? -1 : 1;
+  return (int)a->sort.index-(int)b->sort.index;
+}
+
+/* Split on the widest axis. Equal keys keep file order across platforms.
+ * Only the leaves are needed after open. */
+static void partition(region *r, placement *a, int count, int limit, const uint8_t *matrices,
+                      t3_material *material, t3_object *parent) {
+  t3_vec3 lo=a->bounds.center, hi=lo;
+  for (int i=1;i<count;i++) {
+    t3_vec3 v=a[i].bounds.center;
+    lo=(t3_vec3){fminf(lo.x,v.x),fminf(lo.y,v.y),fminf(lo.z,v.z)};
+    hi=(t3_vec3){fmaxf(hi.x,v.x),fmaxf(hi.y,v.y),fmaxf(hi.z,v.z)};
+  }
+  if (count>limit) {
+    t3_vec3 span=t3_vec3_sub(hi,lo);
+    for (int i=0;i<count;i++) {
+      t3_vec3 v=a[i].bounds.center;
+      a[i].sort.key=span.z>fmaxf(span.x,span.y) ? v.z : span.y>span.x ? v.y : v.x;
+    }
+    qsort(a,(size_t)count,sizeof *a,placement_order);
+    int half=count/2;
+    partition(r,a,half,limit,matrices,material,parent);
+    partition(r,a+half,count-half,limit,matrices,material,parent);
+    return;
+  }
+  batch *b=&r->groups[r->batches++];
+  b->count=count;
+  b->bounds.center=t3_vec3_add(t3_vec3_scale(lo,0.5f),t3_vec3_scale(hi,0.5f));
+  t3_instanced_mesh *im=t3_instanced_mesh_new(r->root,material,count);
+  for (int i=0;i<count;i++) {
+    t3_mat4 m=read_matrix(matrices,a[i].sort.index);
+    t3_instanced_mesh_set_matrix_at(im,i,&m);
+    float distance=t3_vec3_length(t3_vec3_sub(a[i].bounds.center,b->bounds.center));
+    b->bounds.radius=fmaxf(b->bounds.radius,distance+a[i].bounds.radius);
+  }
+  b->bounds.radius=nextafterf(b->bounds.radius,INFINITY);
+  b->mesh=&im->mesh;
+  t3_object_add(parent,im);
+  t3_release(im);
+}
+
+static cw_geometry_stream *open_geometry(const char *path, t3_material *const *materials, int material_count,
+                                         t3_material *fallback, size_t budget, int max_pending, int limit) {
   if (!path || !*path || strlen(path)>960 || material_count<0 || (material_count && !materials) ||
       max_pending<1 || max_pending>256) return NULL;
   cw_res asset = cw_res_load(path, CW_RES_BINARY);
@@ -152,31 +229,43 @@ cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material 
     if (!material) goto fail;
     r->copies=scene ? (int)u32(p+stride-8) : 1;
     r->draws=s->draws+s->stats.placements;
+    bool batchable=limit && r->copies>1 && !material->transparent;
     for (int j=0;j<r->copies;j++) {
       placement *a=r->draws+j;
-      a->mesh=t3_mesh_new(r->root,material);
-      t3_object_add(s->group,a->mesh);
-      t3_release(a->mesh);
       a->bounds=bounds;
       a->scale=1;
       if (scene) {
-        const uint8_t *data=matrices+64*(first+j);
-        t3_object *o=&a->mesh->base;
-        float *e=o->matrix.e;
-        for (int k=0;k<16;k++) {
-          e[k]=f32(data+4*k);
-          if (!isfinite(e[k])) goto fail;
-        }
+        a->sort.index=first+j;
+        t3_mat4 matrix=read_matrix(matrices,first+j);
+        const float *e=matrix.e;
+        for (int k=0;k<16;k++) if (!isfinite(e[k])) goto fail;
         if (e[3] || e[7] || e[11] || e[15]!=1) goto fail;
-        o->matrix_auto_update=false;
-        o->matrix_world_needs_update=true;
-        a->scale=stretch(&o->matrix);
-        a->bounds.center=t3_vec3_apply_mat4(bounds.center,&o->matrix);
+        if (batchable && !instance_safe(&matrix)) batchable=false;
+        a->scale=stretch(&matrix);
+        a->bounds.center=t3_vec3_apply_mat4(bounds.center,&matrix);
         a->bounds.radius*=a->scale;
         t3_vec3 c=a->bounds.center;
         if (!isfinite(c.x) || !isfinite(c.y) || !isfinite(c.z) || !isfinite(a->bounds.radius)) goto fail;
       }
       s->stats.placements++;
+    }
+    if (batchable) {
+      int capacity=1;
+      while (capacity*limit<r->copies) capacity*=2;
+      r->groups=cw_calloc(capacity,sizeof(batch),CW_MEM_RENDER);
+      partition(r,r->draws,r->copies,limit,matrices,material,s->group);
+      s->stats.batches+=r->batches;
+    } else for (int j=0;j<r->copies;j++) {
+      placement *a=r->draws+j;
+      a->mesh=t3_mesh_new(r->root,material);
+      t3_object_add(s->group,a->mesh);
+      t3_release(a->mesh);
+      if (scene) {
+        t3_object *o=&a->mesh->base;
+        o->matrix=read_matrix(matrices,first+j);
+        o->matrix_auto_update=false;
+        o->matrix_world_needs_update=true;
+      }
     }
   }
   if (offset != blob->len) goto fail;
@@ -186,6 +275,17 @@ fail:
   cw_res_release(asset);
   cw_geometry_stream_close(s);
   return NULL;
+}
+
+cw_geometry_stream *cw_geometry_stream_open_scene(const char *path, t3_material *const *materials, int material_count,
+                                                 t3_material *fallback, size_t budget, int max_pending) {
+  return open_geometry(path,materials,material_count,fallback,budget,max_pending,0);
+}
+
+cw_geometry_stream *cw_geometry_stream_open_batched(const char *path, t3_material *const *materials, int material_count,
+                                                   t3_material *fallback, size_t budget, int max_pending, int max_instances) {
+  if (max_instances<2 || max_instances>1024) return NULL;
+  return open_geometry(path,materials,material_count,fallback,budget,max_pending,max_instances);
 }
 
 bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin) {
@@ -202,8 +302,9 @@ static int priority_order(const void *lhs, const void *rhs) {
 }
 
 static void use_page(region *r, t3_geometry *g, int l) {
-  for (int i=0;i<r->copies;i++) {
-    t3_mesh *mesh=r->draws[i].mesh;
+  int count=r->batches ? r->batches : r->copies;
+  for (int i=0;i<count;i++) {
+    t3_mesh *mesh=r->batches ? r->groups[i].mesh : r->draws[i].mesh;
     t3_retain(g);
     t3_release(mesh->geometry);
     mesh->geometry=g;
@@ -230,13 +331,15 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
   if (!s || !views || count <= 0 || !isfinite(error) || error < 0) return (cw_geometry_stream_stats){0};
   for (int k = 0; k < count; k++)
     if (!views[k].camera || views[k].viewport_height <= 0) return (cw_geometry_stream_stats){0};
+  CW_PROFILE_SCOPE("geometry.stream");
   t3_object_update_world_matrix(s->group,true,false);
   const t3_mat4 *world = &s->group->matrix_world;
-  float scale = t3_mat4_max_scale_on_axis(world);
+  float scale = stretch(world);
   cw_geometry_stream_stats *st = &s->stats;
   st->visible = st->refined = st->limited = st->pending = 0;
   st->detail_bytes = st->pending_bytes = 0;
   st->peak_error_px = 0;
+  st->batch_tests = st->placement_tests = 0;
   st->ahead = st->pending_ahead = 0;
   int candidates = 0;
   /* Merge demand before issuing or cancelling reads. A negative projection
@@ -261,8 +364,20 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
       /* All placements share one page. The most demanding visible copy
        * determines its level, even if the first copy is offscreen. */
       float pixels=-1;
-      for (int j=0;j<r->copies;j++) {
-        const placement *a=r->draws+j;
+      int next=0, group=0;
+      for (int j=0;j<r->copies;) {
+        if (r->batches && j==next) {
+          const batch *b=&r->groups[group++];
+          next+=b->count;
+          st->batch_tests++;
+          t3_vec3 center=t3_vec3_apply_mat4(b->bounds.center,world);
+          if (!t3_frustum_intersects_sphere(&f,(t3_sphere){center,scale*b->bounds.radius})) {
+            j=next;
+            continue;
+          }
+        }
+        st->placement_tests++;
+        const placement *a=r->draws+j++;
         t3_vec3 c=t3_vec3_apply_mat4(a->bounds.center,world);
         float radius=scale*a->bounds.radius;
         if (!t3_frustum_intersects_sphere(&f,(t3_sphere){c,radius})) continue;
@@ -383,5 +498,8 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
     float err = r->levels[r->current].error;
     if (err > 0) st->peak_error_px = fmaxf(st->peak_error_px,err*r->pixels);
   }
+  CW_PROFILE_COUNTER("geometry.batch_tests",st->batch_tests);
+  CW_PROFILE_COUNTER("geometry.placement_tests",st->placement_tests);
+  CW_PROFILE_COUNTER("geometry.detail_bytes",st->detail_bytes+st->pending_bytes);
   return *st;
 }
