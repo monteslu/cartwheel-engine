@@ -216,13 +216,15 @@ void cw_stream_get_stats(const cw_stream *s, cw_stream_stats *out);
 
 /* Paged static meshes produced by tools/geometry-pages.mjs. The root has
  * a coarse fallback per region. Refinements use lane 1 of the resource
- * loader. One active camera, main thread, before drawing. */
+ * loader. Update once on the main thread before drawing all views. */
 typedef struct cw_geometry_stream cw_geometry_stream;
 typedef struct cw_geometry_stream_stats {
   int regions, visible, refined, pending, limited;
   size_t root_bytes, detail_bytes, pending_bytes;
   uint64_t requests, installs, evictions, cancelled, failures;
   float peak_error_px;
+  int ahead;          /* refined regions visible only to forecast cameras */
+  int pending_ahead;  /* forecast reads included in pending */
 } cw_geometry_stream_stats;
 
 /* Synchronously open the root and retain the material. NULL on an invalid
@@ -242,6 +244,20 @@ bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin);
  * a resident fallback. Failed pages are skipped until the stream reopens.
  * Returns the latest snapshot, or zeros on invalid arguments. */
 cw_geometry_stream_stats cw_geometry_stream_update(cw_geometry_stream *s, t3_camera *camera, int viewport_height, float error_px);
+typedef struct cw_geometry_view {
+  t3_camera *camera;
+  int viewport_height; /* pixels in this view */
+  bool prefetch;       /* prepare offscreen regions with spare capacity */
+} cw_geometry_view;
+/* Update all views together under one detail budget and read limit. Regions
+ * count once, using the largest projected error among views that see them.
+ * Forecast views never raise the detail requested by a live camera. Their
+ * reads and detail count against the same limits. visible, refined, limited
+ * and peak_error_px describe live views only.
+ * A missing view, nonpositive count or height, or invalid error returns
+ * zeros without changing requests. The array is borrowed for this call. */
+cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, const cw_geometry_view *views,
+                                                        int count, float error_px);
 /* Drop pending requests, detach the group and release all owned geometry. */
 void cw_geometry_stream_close(cw_geometry_stream *s);
 

@@ -304,7 +304,8 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   reflection, refraction, [depth-aware ripples](docs/guides/water.md#shallow-ripples-and-breakers),
   [moving river obstacles with overlapping hulls](docs/guides/water.md#moving-river-obstacles), [propeller wash](docs/guides/water.md#propeller-wash) and floating bodies, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),
   [predictive loading](docs/guides/streaming.md#predictive-loading),
-  [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh) and
+  [paged static meshes](docs/guides/streaming.md#stream-a-static-mesh),
+  [shared camera budgets and preloading before cuts](docs/guides/streaming.md#share-mesh-pages-across-cameras) and
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture).
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)
   when a moving camera repeatedly crosses a detail threshold.

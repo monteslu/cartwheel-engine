@@ -206,8 +206,8 @@ cw_geometry_stream_close(cliff);
 ```
 
 An invalid root returns NULL. The stream owns its group and retains the
-material. Closing cancels reads and detaches the group. Use one camera per
-stream. The last argument to update sets the target error in pixels. Zero
+material. Closing cancels reads and detaches the group. Update once per frame
+before drawing. The last argument sets the target error in pixels. Zero
 requests maximum useful detail. Regions with the largest projected coarse
 error get first pick. The loader keeps the old detail during a change if
 there is room for both levels. It skips missing or corrupt pages until you
@@ -223,6 +223,44 @@ read timing. Keep collision and gameplay independent of visual refinement.
 Run `geometry-pages` for reproducible packing, `unit-stream` for cancellation
 and damaged files, and `geometry-stream` and `geometry-motion` for rendering
 and budget checks.
+
+## Share mesh pages across cameras
+
+Pass all cameras to `cw_geometry_stream_update_views` in one call. Calling
+the single-camera update for each player can discard detail needed by
+another player. Use each viewport's actual height in pixels.
+
+```c
+cw_geometry_view views[] = {
+    { .camera = player, .viewport_height = 1080 },
+    { .camera = rear_view, .viewport_height = 240 },
+    { .camera = next_camera, .viewport_height = 1080, .prefetch = true }
+};
+cw_geometry_stream_stats stats =
+    cw_geometry_stream_update_views(cliff, views, 3, 1.5f);
+```
+
+Each region counts once. Its largest projected error across live views
+determines the requested level. Camera order does not change the choice.
+Each additional camera adds a frustum check per region. All views draw
+the same scene group and share the stream's byte budget and read limit.
+
+Use `prefetch` with a camera positioned at a planned cut or a predicted
+location along a path. Supply that camera each frame while preparing the
+shot. Clear its flag when it goes live. The engine uses spare capacity
+for regions outside all live frusta, after reserving visible detail and
+transitions. An overlapping forecast cannot raise a live view's requested
+resolution. A tight budget or slow storage can still leave a coarse mesh
+on the first frame. Dropping a forecast releases its unneeded pages.
+
+`visible`, `refined`, `limited` and `peak_error_px` describe live views.
+`ahead` counts ready offscreen refinements. `pending_ahead` is the forecast
+portion of `pending`. Both byte counters include forecast work.
+
+In `geometry_stream`, set `PAGE_SPLIT=4` to prepare the right camera
+before it appears on frame 11. Compare with `PAGE_SPLIT=5`, which begins
+loading on that frame. The `geometry-views` and `geometry-reveal` gates
+check this transition, reversed camera order and a reduced budget.
 
 ## Keep detail near a threshold
 

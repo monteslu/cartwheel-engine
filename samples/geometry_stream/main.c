@@ -11,7 +11,10 @@ static t3_renderer *renderer;
 static t3_scene *scene;
 static t3_camera *cam;
 static int32_t ticks, refined, pending, installed, bytes, failures, evictions, triangles;
-static int height;
+static int width, height;
+static t3_camera *pair[2];
+static int split;
+static int32_t visible, cancelled, ahead, prepared;
 static int32_t requests;
 static bool oscillate;
 static float target_px;
@@ -19,7 +22,6 @@ static int32_t missing;
 
 static void init(void *user) {
   (void)user;
-  int width;
   cw_drawable_size(&width,&height);
   renderer = cw_render3d_window_renderer(width,height);
   t3_renderer_set_clear_color(renderer,0x0c1729,1);
@@ -35,6 +37,10 @@ static void init(void *user) {
   t3_release(sky);
   cw_debug_i32("cw.three.missing",&missing);
   cw_debug_i32("pages.requests",&requests);
+  cw_debug_i32("pages.ahead",&ahead);
+  cw_debug_i32("pages.prepared",&prepared);
+  cw_debug_i32("pages.visible",&visible);
+  cw_debug_i32("pages.cancelled",&cancelled);
   cw_debug_i32("pages.tick",&ticks);
   cw_debug_i32("pages.refined",&refined);
   cw_debug_i32("pages.pending",&pending);
@@ -49,6 +55,15 @@ static void open_pages(void) {
   t3_material *m = t3_mesh_standard_material_new(0xd16832);
   const char *budget = cw_test_env("PAGE_BYTES");
   pages = cw_geometry_stream_open("geometry.bin",m,budget ? (size_t)atoi(budget) : 180000,2);
+  const char *mode = cw_test_env("PAGE_SPLIT");
+  split = mode ? atoi(mode) : 0;
+  if (split) {
+    float half = 1.5f*width/height;
+    for (int i=0; i<2; i++) {
+      pair[i] = t3_orthographic_camera_new(-half,half,3,-3,0.1f,100);
+      t3_object_set_position(pair[i],i ? 5.5f : -5.5f,0,14);
+    }
+  }
   const char *margin = cw_test_env("PAGE_OSCILLATE");
   oscillate = margin && cw_geometry_stream_set_hysteresis(pages,(float)atof(margin));
   if (pages) t3_object_add(&scene->base,cw_geometry_stream_group(pages));
@@ -70,13 +85,34 @@ static void fixed(void *user, double dt) {
 static void render(void *user, double alpha) {
   (void)user; (void)alpha;
   bool calibrate = oscillate && target_px == 0;
-  cw_geometry_stream_stats s = cw_geometry_stream_update(pages,cam,height,calibrate ? 1e6f : target_px);
+  cw_geometry_stream_stats s;
+  if (split) {
+    int first = split == 2 ? ticks%2 : 0;
+    /* Modes 4 and 5 reveal the right view at tick 11, with and without lookahead. */
+    bool waiting = ticks < 11;
+    cw_geometry_view views[] = {{pair[first],height,false},{pair[1-first],height,split == 4 && waiting}};
+    int count = split == 3 || (split == 5 && waiting) ? 1 : 2;
+    s = cw_geometry_stream_update_views(pages,views,count,0);
+    ahead = s.ahead;
+    if (waiting && ahead > prepared) prepared = ahead;
+  } else s = cw_geometry_stream_update(pages,cam,height,calibrate ? 1e6f : target_px);
+  visible = s.visible;
+  cancelled = (int32_t)s.cancelled;
   if (calibrate) target_px = s.peak_error_px;
   requests=(int32_t)s.requests;
   refined=s.refined; pending=s.pending; installed=(int32_t)s.installs; evictions=(int32_t)s.evictions;
   bytes=(int32_t)(s.detail_bytes+s.pending_bytes); failures=pages ? (int32_t)s.failures : -1;
   cw_render3d_window_target(renderer);
-  t3_renderer_render(renderer,scene,cam);
+  if (split) {
+    int draws = split >= 4 && ticks < 11 ? 1 : 2;
+    for (int i=0; i<draws; i++) {
+      t3_renderer_set_auto_clear(renderer,i==0);
+      t3_renderer_set_viewport(renderer,i*width/2,0,width/2,height);
+      t3_renderer_render(renderer,scene,pair[i]);
+    }
+    t3_renderer_set_auto_clear(renderer,true);
+    t3_renderer_set_viewport(renderer,0,0,width,height);
+  } else t3_renderer_render(renderer,scene,cam);
   const char *states = t3_renderer_generated_missing(renderer);
   missing = states && *states;
   t3_object *group = cw_geometry_stream_group(pages);
@@ -88,6 +124,8 @@ static void render(void *user, double alpha) {
 static void shutdown(void *user) {
   (void)user;
   cw_geometry_stream_close(pages);
+  t3_release(pair[0]);
+  t3_release(pair[1]);
   t3_release(cam);
   t3_release(scene);
   t3_renderer_destroy(renderer);

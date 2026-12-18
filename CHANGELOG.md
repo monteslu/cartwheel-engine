@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.206.0 (2026-12-18)
+
+- [Multi-camera geometry streaming](docs/guides/streaming.md#share-mesh-pages-across-cameras)
+  shares one page budget and read limit across views. Pass the cameras to
+  `cw_geometry_stream_update_views` once per frame. Set `prefetch` on a
+  future camera to load offscreen detail with spare capacity. Inspect
+  `ahead` and `pending_ahead` to track progress.
+
 ## v0.205.0 (2026-12-18)
 
 - [Layered material variation](docs/guides/rendering-3d.md#hide-repeats-in-a-material-layer)

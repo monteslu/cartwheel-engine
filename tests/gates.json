@@ -3648,6 +3648,23 @@
   },
   { "name": "geometry-motion", "gpuArg": "--gpu", "script": "tests/geometry-motion.mjs", "note": "Check geometry budgets while moving between wide and close views." },
   {
+    "name": "geometry-views", "gpuArg": "--gpu", "script": "tests/geometry-views.mjs",
+    "note": "Split views share a geometry budget. A forecast prepares the first visible frame without changing the current view."
+  },
+  {
+    "name": "geometry-reveal",
+    "app": "geometry_stream",
+    "frames": 11,
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003},
+    "env": {"PAGE_SPLIT":"4"},
+    "fields": ["pages.visible","pages.prepared","pages.ahead","pages.refined","pages.pending","pages.requests","pages.bytes","pages.failures","cw.three.missing"],
+    "expect": {"pages.visible":4,"pages.prepared":2,"pages.ahead":0,"pages.refined":4,"pages.pending":0,"pages.requests":4,"pages.bytes":172960,"pages.failures":0,"cw.three.missing":0},
+    "controlFrames": 11,
+    "controlEnv": {"PAGE_SPLIT":"5"},
+    "maxGt16": 0.003,
+    "note": "The second camera opens with both detail regions ready. The control starts reading on the reveal frame."
+  },
+  {
     "name": "geometry-stream",
     "app": "geometry_stream",
     "frames": 18,

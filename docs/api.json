@@ -17706,6 +17706,12 @@
      "inline": false
     },
     {
+     "name": "cw_geometry_stream_update_views",
+     "signature": "cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, const cw_geometry_view *views, int count, float error_px)",
+     "doc": "Update all views together under one detail budget and read limit. Regions\ncount once, using the largest projected error among views that see them.\nForecast views never raise the detail requested by a live camera. Their\nreads and detail count against the same limits. visible, refined, limited\nand peak_error_px describe live views only.\nA missing view, nonpositive count or height, or invalid error returns\nzeros without changing requests. The array is borrowed for this call.",
+     "inline": false
+    },
+    {
      "name": "cw_geometry_stream_close",
      "signature": "void cw_geometry_stream_close(cw_geometry_stream *s)",
      "doc": "Drop pending requests, detach the group and release all owned geometry.",
@@ -17768,13 +17774,18 @@
     },
     {
      "name": "cw_geometry_stream",
-     "doc": "Paged static meshes produced by tools/geometry-pages.mjs. The root has\na coarse fallback per region. Refinements use lane 1 of the resource\nloader. One active camera, main thread, before drawing.",
+     "doc": "Paged static meshes produced by tools/geometry-pages.mjs. The root has\na coarse fallback per region. Refinements use lane 1 of the resource\nloader. Update once on the main thread before drawing all views.",
      "decl": "typedef struct cw_geometry_stream cw_geometry_stream;"
     },
     {
      "name": "cw_geometry_stream_stats",
      "doc": "",
-     "decl": "typedef struct cw_geometry_stream_stats {\n  int regions, visible, refined, pending, limited;\n  size_t root_bytes, detail_bytes, pending_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  float peak_error_px;\n} cw_geometry_stream_stats;"
+     "decl": "typedef struct cw_geometry_stream_stats {\n  int regions, visible, refined, pending, limited;\n  size_t root_bytes, detail_bytes, pending_bytes;\n  uint64_t requests, installs, evictions, cancelled, failures;\n  float peak_error_px;\n  int ahead;          /* refined regions visible only to forecast cameras */\n  int pending_ahead;  /* forecast reads included in pending */\n} cw_geometry_stream_stats;"
+    },
+    {
+     "name": "cw_geometry_view",
+     "doc": "",
+     "decl": "typedef struct cw_geometry_view {\n  t3_camera *camera;\n  int viewport_height; /* pixels in this view */\n  bool prefetch;       /* prepare offscreen regions with spare capacity */\n} cw_geometry_view;"
     },
     {
      "name": "cw_virtual_texture",

@@ -353,6 +353,67 @@ static void test_geometry_pages(void) {
     CHECK(!st.refined && st.cancelled==1);
     cw_geometry_stream_close(s);
   }
+  /* Disjoint views, an overlapping higher resolution view, and a live
+   * request when the camera order changes. One queue for all players. */
+  s = cw_geometry_stream_open("geometry.bin",m,5920,1);
+  CHECK(s);
+  if (s) {
+    t3_camera *left = t3_orthographic_camera_new(-2,2,3,-3,0.1f,100);
+    t3_camera *right = t3_orthographic_camera_new(-2,2,3,-3,0.1f,100);
+    t3_object_set_position(left,-6,0,14);
+    t3_object_set_position(right,6,0,14);
+    cw_geometry_view views[] = {{left,360,false},{right,360,false},{left,1080,false}};
+    cw_geometry_stream_stats st = cw_geometry_stream_update_views(s,views,1,100000);
+    CHECK(st.visible==2 && st.peak_error_px>0);
+    float edge = st.peak_error_px;
+    st = cw_geometry_stream_update_views(s,views,3,100000);
+    CHECK(st.visible==4 && fabsf(st.peak_error_px-3*edge)<0.001f);
+    st = cw_geometry_stream_update_views(s,views,3,0);
+    CHECK(st.visible==4 && st.pending==1 && st.requests==1);
+    CHECK(!cw_geometry_stream_update_views(s,NULL,1,0).regions);
+    CHECK(!cw_geometry_stream_update_views(s,views,0,0).regions);
+    CHECK(!cw_geometry_stream_update_views(s,views,3,NAN).regions);
+    views[2].viewport_height = 0;
+    CHECK(!cw_geometry_stream_update_views(s,views,3,0).regions);
+    views[2] = (cw_geometry_view){NULL,1080,false};
+    CHECK(!cw_geometry_stream_update_views(s,views,3,0).regions);
+    views[2] = views[0];
+    views[0] = (cw_geometry_view){left,1080,false};
+    for (int i=0; i<4; i++) {
+      cw_res_wait_all();
+      st = cw_geometry_stream_update_views(s,views,3,0);
+      CHECK(st.pending<=1 && st.detail_bytes+st.pending_bytes<=5920 && !st.cancelled);
+    }
+    CHECK(st.refined==4 && st.requests==4 && st.installs==4 && !st.pending);
+    st = cw_geometry_stream_update_views(s,views+1,1,0);
+    CHECK(st.visible==2 && st.refined==2 && st.evictions==2 && st.detail_bytes==2960);
+    cw_geometry_stream_close(s);
+    s = cw_geometry_stream_open("geometry.bin",m,4440,1);
+    CHECK(s);
+    if (s) {
+      views[0].prefetch = true;
+      views[2].prefetch = true;
+      st = cw_geometry_stream_update_views(s,views,3,0);
+      CHECK(st.visible==2 && st.pending==1 && !st.pending_ahead);
+      for (int i=0; i<3; i++) {
+        cw_res_wait_all();
+        st = cw_geometry_stream_update_views(s,views,3,0);
+        CHECK(st.detail_bytes+st.pending_bytes<=4440 && st.pending<=1);
+        if (i==1) CHECK(st.pending_ahead==1 && st.refined==2);
+      }
+      CHECK(st.ahead==1 && st.refined==2 && !st.limited && !st.pending);
+      views[2].prefetch = false;
+      st = cw_geometry_stream_update_views(s,views,3,100000);
+      CHECK(st.visible==4 && !st.ahead && st.peak_error_px < 2*edge);
+      views[0].prefetch = false;
+      views[2].prefetch = true;
+      st = cw_geometry_stream_update_views(s,views,3,100000);
+      CHECK(st.visible==4 && fabsf(st.peak_error_px-3*edge)<0.001f);
+      cw_geometry_stream_close(s);
+    }
+    t3_release(right);
+    t3_release(left);
+  }
   s = cw_geometry_stream_open("corrupt.bin",m,6000,4);
   CHECK(s);
   if (s) {
