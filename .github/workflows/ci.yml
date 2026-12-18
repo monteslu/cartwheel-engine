@@ -64,6 +64,11 @@ jobs:
         run: |
           cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
           ninja -C build/native
+      - name: API and docs checks
+        run: |
+          node tools/gen-api.mjs --check
+          node tools/gen-noise-shaders.mjs --check
+          node tools/gen-docs.mjs --check
       - name: CPU simulation and replay controls
         timeout-minutes: 8
         run: |
@@ -121,11 +126,6 @@ jobs:
           node tests/iteration.mjs 10
           node tests/platformer-iteration.mjs 5
           node tests/iteration-session.mjs
-      - name: API and docs checks
-        run: |
-          node tools/gen-api.mjs --check
-          node tools/gen-noise-shaders.mjs --check
-          node tools/gen-docs.mjs --check
       - name: Check CI selection
         run: node tests/ci-selection.mjs
       - name: Unit and targeted graphics checks

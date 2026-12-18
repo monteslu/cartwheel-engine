@@ -97,11 +97,19 @@ const outPath = join(ROOT, 'docs', 'api.json');
 const undocOf = (a) => a.headers.flatMap((h) => h.functions.filter((f) => !f.doc && !f.name.startsWith('cw__')).map((f) => `${h.header}: ${f.name}`));
 // node types: run the native gen_nodes tool (built by scripts/build.sh)
 const genNodes = join(ROOT, 'build/native/gen_nodes');
+// A partial build can leave an older registry executable beside new headers.
+// Ask the existing build graph to refresh its dependencies before reading it.
+if (existsSync(join(ROOT, 'build/native/CMakeCache.txt'))) {
+  const update = spawnSync('cmake', ['--build', join(ROOT, 'build/native'), '--target', 'gen_nodes'],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (update.status !== 0 || !existsSync(genNodes))
+    throw Error('Cannot refresh gen_nodes: ' + (update.error?.message ?? update.stdout + update.stderr));
+}
 let nodesText = null;
 if (existsSync(genNodes)) {
   const r = spawnSync(genNodes, [], { encoding: 'utf8' });
   if (r.status === 0) nodesText = JSON.stringify(JSON.parse(r.stdout), null, 1) + '\n';
-  else console.log('gen_nodes failed: ' + r.stderr);
+  else throw Error('gen_nodes failed: ' + (r.error?.message ?? r.stderr));
 } else console.log('build/native/gen_nodes missing: run scripts/build.sh for docs/nodes.json');
 const nodesPath = join(ROOT, 'docs', 'nodes.json');
 // the editor's extension API (editor/include/cwed): docs/editor_api.json

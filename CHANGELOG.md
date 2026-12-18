@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.224.0 (2026-12-18)
 
 - [Check a search before building](docs/guides/playtesting.md#check-a-search-before-building).
   `cw explore PLAN --validate` flags contradictory goals and searches
@@ -14,7 +14,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
   `cw explore PLAN --diagnose --minimize` reports the missed goal or guard
   violation alongside the recorded inputs and a replay command.
 
-## v0.223.0 (2026-12-18)
+- Refresh the native node registry before generating or checking API docs
+  in a configured build. The v0.223.0 tag did not publish SDKs.
 
 - [Try actions in parallel](docs/guides/playtesting.md#try-actions-in-parallel)
   with `cw explore PLAN --timeline --jobs N` on Linux, even for a single seed.

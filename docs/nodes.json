@@ -12987,6 +12987,14 @@
      "doc": "N per m/s per fully wet probe, against the motion through the water."
     },
     {
+     "name": "drag_area",
+     "type": "vec3",
+     "default": "vec3(0, 0, 0)",
+     "stored": true,
+     "readonly": false,
+     "doc": "Quadratic drag coefficient times projected area in m^2 along each body axis, shared by all probes (0: off)."
+    },
+    {
      "name": "angular_drag",
      "type": "float",
      "default": "40",

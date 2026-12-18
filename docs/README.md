@@ -26,6 +26,8 @@ as plain text.
 
 Edit public comments in the headers and node definitions in the source.
 Run `node tools/gen-api.mjs` to refresh the generated reference files.
+With a configured `build/native`, the command updates `gen_nodes` first
+so the node reference includes the latest property registrations.
 Before committing, run `node tools/gen-api.mjs --check` and
 `node tools/gen-docs.mjs --check`. See [Writing the docs](AUTHORING.md)
 for link syntax, tutorial checks and the site navigation.

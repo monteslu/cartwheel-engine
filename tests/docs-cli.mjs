@@ -19,6 +19,7 @@ assert.equal(docs('cw_water_river_at').items[0].header,'cartwheel/water.h');
 assert.equal(docs('cw_waves').items[0].kind,'type');
 assert.equal(docs('CW_PROFILE_SCOPE').total,1);
 assert.equal(docs('t3_object_add').items[0].header,'three.c/three.h');
+assert.equal(docs('node:Buoyancy3D.drag_area').items[0].default,'vec3(0, 0, 0)');
 const water=docs('node:Water3D').items[0];
 assert.deepEqual(water.bases,['Node3D','Node']);
 assert(water.properties.includes('position'));

@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.223.0
+version=0.224.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -332,10 +332,13 @@ with `dev smoke.json --stdio` for repeated edits, or pass `--dev` to
 `explore` and `retest`. Linux x64 supports `--tcc` for gameplay C when
 TinyCC is on PATH. Use `test` for plugins or other desktop SDKs.
 
-In Linux SDKs from v0.223.0, run
+In Linux SDKs from v0.224.0, run
 `"$SDK/cw" explore PLAN --timeline --jobs 4 --attempts 100` to
 [try actions in parallel](guides/playtesting.md#try-actions-in-parallel).
 For plans with a seed list the workers split the seeds.
+Use [`explore PLAN --validate`](guides/playtesting.md#check-a-search-before-building)
+to check timing before running. Add [`--diagnose --minimize`](guides/playtesting.md#diagnose-a-search-in-one-command)
+to a search to explain missed goals.
 
 In desktop SDKs from v0.222.0, add
 `--diagnose --minimize` to a native test to
