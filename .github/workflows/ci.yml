@@ -75,6 +75,7 @@ jobs:
           node tests/cw-cli.mjs
           node tests/stance.mjs
           node tests/visual-windows.mjs
+          node tests/visual-seams.mjs
           node tests/visibility.mjs
           node tests/cw-project.mjs
           node tests/timeline.mjs

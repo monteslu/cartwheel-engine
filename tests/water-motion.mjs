@@ -36,7 +36,7 @@ for(const gpu of ['gl','webgpu']) {
       frames.push({frame,actual});
     }
     const file=join(dir,'plan.json');
-    writeFileSync(file,JSON.stringify({version:1,tiling:true,motionTiling:true,frames},null,2));
+    writeFileSync(file,JSON.stringify({version:1,tiling:true,motionTiling:true,seams:true,frames},null,2));
     const save=report=>writeFileSync(join(dir,'report.json'),JSON.stringify(report,null,2));
     try {
       save(audit(file));

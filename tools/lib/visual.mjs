@@ -1,4 +1,5 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
+import { strongestSeam } from './seams.mjs';
 import { obstruction, silhouette } from './visibility.mjs';
 import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
@@ -387,6 +388,7 @@ export function audit(file) {
 export function auditPlan(plan,base,load=readImage) {
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
+  check(plan.seams===undefined || typeof plan.seams==='boolean','Expected boolean seams');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
   const histories=new Map(),alternations=new Map(),lodChecked=new Map();
@@ -410,7 +412,7 @@ export function auditPlan(plan,base,load=readImage) {
     const expected=pair.expectedLabels===undefined ? plan.expectedLabels : pair.expectedLabels;
     const labelRows=labels!==undefined || expected!==undefined ?
       auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues) : undefined;
-    const onlyLabels=!b && !plan.tiling && !plan.motionTiling && labelRows && (labels?.length || expected?.length);
+    const onlyLabels=!b && !plan.tiling && !plan.motionTiling && !plan.seams && labelRows && (labels?.length || expected?.length);
     const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
     check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
     const boxes=pair.boxes===undefined ? {} : pair.boxes;
@@ -526,12 +528,15 @@ export function auditPlan(plan,base,load=readImage) {
         box.every(Number.isSafeInteger) && Math.min(...box)>=0 && Math.min(box[2],box[3])>=(pixels?1:2) &&
         box[0]+box[2]<=a.w && box[1]+box[3]<=a.h,'Invalid or duplicate region','INVALID_REGION',{frame,name});
       names.add(name);
+      const seams=region.seams===undefined ? plan.seams??false : region.seams;
+      check(typeof seams==='boolean' && (!seams || Math.min(box[2],box[3])>=32),
+        'Seams expects a boolean and at least 32 pixels per side','INVALID_REGION',{frame,name});
       const tiling=region.tiling===undefined ? plan.tiling??false : region.tiling;
       const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || bloom || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || bloom || seams || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(blocked) result.obstruction=blocked;
       if(outline) result.silhouette=outline;
@@ -606,6 +611,10 @@ export function auditPlan(plan,base,load=readImage) {
           'maxChanged requires a reference and a fraction from 0 to 1','INVALID_REGION',{frame,name});
         result.changed=changedFraction(a,b,box);
         if(result.changed>limit) flag('changed pixels',result.changed,limit);
+      }
+      if(seams) {
+        const seam=result.seam=strongestSeam(a,box);
+        if(seam) issues.push({frame,name,issue:'possible seam',...seam});
       }
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);

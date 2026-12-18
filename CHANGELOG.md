@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Locate texture seams](docs/guides/playtesting.md#locate-texture-seams)
+  with `seams` in a `cw visual` manifest. Inspect the strongest horizontal
+  or vertical crack or discontinuity in each region without a reference.
+
 ## v0.212.0 (2026-12-18)
 
 - [Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame)

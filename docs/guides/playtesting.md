@@ -2832,6 +2832,38 @@ markers, markers further than one label height from their own box, and
 markers under any label. An empty frame-level `labels` list with a nonempty
 expected list reports all expected labels as missing.
 
+### Locate texture seams
+
+Use `./cw visual joints.json` to find isolated horizontal or vertical
+cracks and mismatched texture edges. No reference frame is required.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "stone", "box": [40, 280, 640, 320], "seams": true}],
+  "frames": [{"frame": 60, "actual": "path-60.png"}]
+}
+```
+
+Set `seams` on the manifest for a full-screen scan or on a region at least
+32 pixels on each side. The strongest candidate per region appears in
+`seam`. A `possible seam` issue includes a two-pixel-wide `box` straddling
+the edge and a `hotspot` on the right or lower side of the strongest jump.
+With a scene capture the first issue can also provide a pixel probe command.
+
+The scan checks windows up to 128 pixels long. At least 90% of the window
+must jump by 16 or more in an RGB channel and at least three times the
+average adjacent variation on each flank. `support` is the fraction that
+qualifies. `score` averages the largest absolute channel change per pixel
+across the window, counting misses as zero. A one-pixel return to a similar
+color suggests a crack. A jump that changes direction along the join
+suggests mismatched texture edges.
+
+Use tight boxes for shorter seams. Leave four pixels on each side of
+the join. Diagonal seams and uniform color steps can escape detection.
+Intentional thin lines can trigger it, so keep HUD rules and wires out of
+the selected area. Combine with `tiling` to check for repeated detail.
+
 ### Find repeating scenery
 
 Run `./cw visual terrain.json` on full-resolution shots from a moving
