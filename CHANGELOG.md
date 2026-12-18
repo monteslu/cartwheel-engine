@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added direct Three.js r187 replay to the double jump and race graders. The optional three-engine tests compare tick traces and inject jump, driver and rendering faults.
+
 ## v0.219.0 (2026-12-18)
 
 - [Remove unused glTF resources](docs/guides/resources.md#remove-unused-material-resources)

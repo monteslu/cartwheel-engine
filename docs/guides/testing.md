@@ -157,6 +157,31 @@ placement against the reported positions before awarding credit. Run
 `node tests/agent-pickups.mjs` for a scripted cross-engine self-test with
 deliberate placement and timeout errors. Exclude these runs from agent scores.
 
+### Compare direct Three.js
+
+The jump and race graders also accept `three`. Use an unpacked
+`three@0.187.0` package. Set `THREE_JS_DIR` to the directory containing
+its package.json or use the existing `deps/three.c/build/three-r187/package`
+cache. Rendered race runs require Playwright in `deps/wasmcart-wgpu`
+and Chromium with WebGL 2. Use trusted submissions in a disposable checkout.
+
+Export `createGame({THREE,seed,env})` from `PROJECT/game.mjs`. Use the
+supplied module to create a Three.js scene. Return the scene as `scene`,
+a race camera as `camera` and a synchronous `step({frame,dt,buttons})`.
+Each call advances one tick starting at 1 with dt equal to 1/60 second.
+The buttons array holds the current pad names until the next input change.
+Return a flat object with the integer fields below, including the `game.`
+prefix. Read the race fault with `Number(env.RACE_HOLD)`.
+
+Each route starts fresh. Node runs the simulation without graphics.
+Chromium imports the same entry and renders the scene at 640 × 360 after
+each step. Use relative module imports and keep browser assets inside the
+project. The grader serves local files in memory and blocks external requests.
+For working examples see `tests/agent-three/`. Set `CW_AGENT_THREE=1` on
+the two integration tests below to compare all three engines' trace hashes.
+These checks establish grader behavior. Measuring agent productivity requires
+separate timed trials with the same prompts and independent visual review.
+
 ### Grade a double jump
 
 For comparable 3D courses, freeze a common interface before starting the
@@ -197,6 +222,7 @@ example uses the headless self-test's distances and timing.
 ```sh
 node tools/agent-jump.mjs cartwheel PROJECT TRIAL.json NEW_DIR
 node tools/agent-jump.mjs godot PROJECT TRIAL.json NEW_DIR
+node tools/agent-jump.mjs three PROJECT TRIAL.json NEW_DIR
 ```
 
 The grader repeats the full route, then removes each jump separately to
@@ -212,7 +238,7 @@ These fixtures only test the grader.
 ### Grade a one-lap race
 
 Use a graphics host with a working display and Godot 4. Freeze the same
-60 Hz interface for both entries. Run trusted projects in a disposable
+60 Hz interface for all entries. Run trusted projects in a disposable
 environment. The evaluator executes the game and its submitted Node check.
 
 * Use app ID `relay_race`. Report integers `game.countdown`,
@@ -243,6 +269,7 @@ finish ticks in driver ID order. Here is one example.
 ```sh
 node tools/agent-race.mjs cartwheel PROJECT TRIAL.json NEW_DIR
 node tools/agent-race.mjs godot PROJECT TRIAL.json NEW_DIR
+node tools/agent-race.mjs three PROJECT TRIAL.json NEW_DIR
 ```
 
 Compare the headless and rendered traces and review `grid.png`,

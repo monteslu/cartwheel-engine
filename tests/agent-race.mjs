@@ -15,15 +15,19 @@ const finish=ids.map(i=>60+Math.ceil(600/(i+5)));
 const trial=join(dir,'trial.json');
 writeFileSync(trial,JSON.stringify({frames:190,countdown:60,lap:600,finish}));
 const hashes=[];
-for (const engine of ['cartwheel','godot']) {
+for (const engine of ['cartwheel','godot',...(process.env.CW_AGENT_THREE==='1'?['three']:[])]) {
   const project=join(dir,engine);
-  cpSync(join('tests/agent-repair',engine),project,{recursive:true});
+  const three=engine==='three';
+  if (three) {
+    mkdirSync(project);
+    cpSync('tests/agent-three/race.mjs',join(project,'game.mjs'));
+  } else cpSync(join('tests/agent-repair',engine),project,{recursive:true});
   const cw=engine==='cartwheel';
-  const path=join(project,cw?'src/main.c':'main.gd');
+  const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
   const source=readFileSync(path,'utf8');
   const config=join(project,'project.cwproj');
   if (cw) writeFileSync(config,readFileSync(config,'utf8').replace('relay_pickups','relay_race'));
-  const game=cw?source.slice(0,source.indexOf('static int32_t'))+`
+  const game=three?source:cw?source.slice(0,source.indexOf('static int32_t'))+`
 #include <math.h>
 static int32_t countdown=60, progress[8], finish[8], tick, hold;
 static void init(void *user) {
@@ -111,11 +115,11 @@ if (stuck.length) process.exitCode=1;
   const valid=grade('valid',game,checker,true);
   assert.deepEqual(valid.results[0].order,[7,6,5,4,3,2,1,0]);
   hashes.push(valid.results.map(r=>r.sha256));
-  const broken=game.replace(cw?'5+i':'5 + i',cw?'5+(getenv("CW_SIMULATE")?i:7-i)':'5 + (i if DisplayServer.get_name()=="headless" else 7-i)');
+  const broken=three?game.replace('5+i','5+(typeof window==="undefined"?i:7-i)'):game.replace(cw?'5+i':'5 + i',cw?'5+(getenv("CW_SIMULATE")?i:7-i)':'5 + (i if DisplayServer.get_name()=="headless" else 7-i)');
   const bad=grade('broken',broken,'console.log("[]")',false);
   assert.ok(bad.errors.includes('finish order changed'));
   assert.equal(bad.errors.filter(e=>e.failures?.check).length,8);
 }
-assert.deepEqual(hashes[0],hashes[1]);
+for (const row of hashes.slice(1)) assert.deepEqual(hashes[0],row);
 if (process.argv[2]) rmSync(dir,{recursive:true,force:true});
 console.log('ok   race parity, eight stuck-driver controls and renderer-dependent reversal');

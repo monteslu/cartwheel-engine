@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 import { createReplay } from './lib/agent-replay.mjs';
 
 const [engine,source,trial,destination,...extra]=process.argv.slice(2);
-if (!['cartwheel','godot'].includes(engine) || !source || !trial || !destination || extra.length)
-  throw Error('Usage: node tools/agent-race.mjs cartwheel|godot PROJECT TRIAL.json NEW_DIR');
+if (!['cartwheel','godot','three'].includes(engine) || !source || !trial || !destination || extra.length)
+  throw Error('Usage: node tools/agent-race.mjs cartwheel|godot|three PROJECT TRIAL.json NEW_DIR');
 const project=resolve(source),out=resolve(destination);
 mkdirSync(out);
 const run=createReplay(engine,project,out);

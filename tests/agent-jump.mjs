@@ -2,7 +2,7 @@
 import { passingReport } from '../tools/lib/agent-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -11,13 +11,18 @@ const trial=join(dir,'trial.json');
 const input=[1,5,6,12,13,18,19].map(frame=>({frame,buttons:[5,12,18].includes(frame)?['right','south']:['right']}));
 writeFileSync(trial,JSON.stringify({input,frames:35,takeoff:5,second:12,blocked:18,landing:25,edge:7,far:21,finish:30}));
 const hashes=[];
-for (const engine of ['cartwheel','godot']) {
+for (const engine of ['cartwheel','godot',...(process.env.CW_AGENT_THREE==='1'?['three']:[])]) {
   const project=join(dir,engine);
-  cpSync(join('tests/agent-repair',engine),project,{recursive:true});
+  const three=engine==='three';
+  if (three) {
+    mkdirSync(project);
+    cpSync('tests/agent-three/jump.mjs',join(project,'game.mjs'));
+  } else cpSync(join('tests/agent-repair',engine),project,{recursive:true});
   const cw=engine==='cartwheel';
-  const path=join(project,cw?'src/main.c':'main.gd');
+  const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
   let game;
-  if (cw) {
+  if (three) game=readFileSync(path,'utf8');
+  else if (cw) {
     const config=join(project,'project.cwproj');
     writeFileSync(config,readFileSync(config,'utf8').replace('relay_pickups','relay_jump')+'\ninput.jump = key:space, pad:south\n');
     const source=readFileSync(path,'utf8');
@@ -89,9 +94,9 @@ func _physics_process(_delta):
   assert.ok(extra.errors.some(e=>e.label==='third changed outcome' && e.frame===18));
   const missing=grade('missing',game.replace('jumps < 2','jumps < 1'),false);
   assert.ok(missing.errors.includes('midair jump'));
-  const stale=grade('stale',game.replace(cw?'jumps=0;':'        jumps = 0',''),false);
+  const stale=grade('stale',game.replace(cw||three?'jumps=0;':'        jumps = 0',''),false);
   assert.ok(stale.errors.includes('jump failed after landing'));
 }
-assert.deepEqual(hashes[0],hashes[1]);
+for (const row of hashes.slice(1)) assert.deepEqual(hashes[0],row);
 rmSync(dir,{recursive:true,force:true});
 console.log('ok   matched jump traces, missing jump, extra jump and landing reset');

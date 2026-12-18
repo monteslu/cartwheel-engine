@@ -16,8 +16,9 @@ export function inside(root, path) {
 
 // Acceptance requires every positive and negative control, even if a
 // submitted summary claims success. Never launch games while scoring.
-export function passingReport(report,engines=['godot','cartwheel']) {
+export function passingReport(report,engines) {
   const {task,results:r,errors}=report;
+  engines ??= ['jump','race'].includes(task) ? ['godot','cartwheel','three'] : ['godot','cartwheel'];
   if(report.version!==1 || !engines.includes(report.engine) || report.ok!==true || !Array.isArray(r) || !r.length ||
      r.some(row=>!row || typeof row.name!=='string' || typeof row.sha256!=='string' || !/^[a-f0-9]{64}$/.test(row.sha256)) ||
      (task!=='repair' && (!Array.isArray(errors) || errors.length))) return false;

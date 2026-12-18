@@ -7,7 +7,7 @@ import { root } from './playtest.mjs';
 
 const digest=body=>createHash('sha256').update(body).digest('hex');
 
-// Both games run in a fresh process per route. Reuse the native build.
+// All games run in a fresh process per route. Reuse the native build.
 export function createReplay(engine,project,out) {
   const save=(name,body)=>writeFileSync(join(out,name),body);
   let built=false;
@@ -16,11 +16,13 @@ export function createReplay(engine,project,out) {
     save(name+'.json',JSON.stringify(plan,null,2)+'\n');
     const cw=engine==='cartwheel';
     const dir=join(out,name);
-    const exe=cw?process.execPath:process.env.GODOT_BIN||'godot';
+    const exe=cw||engine==='three'?process.execPath:process.env.GODOT_BIN||'godot';
     const env={...process.env,...plan.env};
     if (plan.seed!==undefined) env.CW_SEED=String(plan.seed);
     let args;
-    if (!cw) {
+    if (engine==='three') {
+      args=[join(root,'tools/lib/agent-three.mjs'),file,...(render?[dir+'.png']:[])];
+    } else if (!cw) {
       if (render) env.RACE_SCREENSHOT=dir+'.png';
       else delete env.RACE_SCREENSHOT;
       args=[...(render?[]:['--headless','--disable-render-loop']),'--fixed-fps','60','--path',project,
