@@ -20,6 +20,7 @@ typedef struct buoy3d {
   cw_node water;
   const char *probes;
   float volume, probe_depth, fluid_density, linear_drag, angular_drag;
+  float drag_area[3];
   float submerged; /* read-only */
   float splash, wake;  /* how much of a splash and a wake the body makes (1; 0: none) */
   float prev_wet;
@@ -110,8 +111,15 @@ static t3_vec3 qrot(t3_quat q, t3_vec3 v) {
                     v.z + q.w * t.z + (u.x * t.y - u.y * t.x) };
 }
 
+/* Integrate dv/dt = -k |v| v for one step, expressing the impulse as
+ * an average force. The area and body mass are shared across all probes. */
+static float pressure(float speed, float area, float scale, float dt_mass) {
+  if (!(area > 0)) return 0;
+  float k = scale * area * fabsf(speed);
+  return -speed * (k / (1 + k * dt_mass));
+}
+
 static void buoy_fixed(cw_node n, void *data, double dt) {
-  (void)dt;
   buoy3d *b = data;
   float was = b->submerged;
   b->submerged = 0;
@@ -129,6 +137,8 @@ static void buoy_fixed(cw_node n, void *data, double dt) {
   t3_vec3 g = cw_physics_nodes_get_config()->gravity_3d;
   float gm = sqrtf(g.x * g.x + g.y * g.y + g.z * g.z);
   float share = b->fluid_density * gm * b->vol / (float)b->count;
+  float mass = (b->drag_area[0] > 0 || b->drag_area[1] > 0 || b->drag_area[2] > 0) ? cw_body3d_mass(body) : 0;
+  float dt_mass = mass > 0 ? (float)dt * (float)b->count / mass : 0;
   float wet_sum = 0;
   for (int i = 0; i < b->count; i++) {
     t3_vec3 r = qrot(x.q, b->p[i]);
@@ -144,6 +154,22 @@ static void buoy_fixed(cw_node n, void *data, double dt) {
                    v.z + (w.x * r.y - w.y * r.x) - s.velocity.z };
     float k = b->linear_drag * wet;
     t3_vec3 f = { -pv.x * k, share * wet - pv.y * k, -pv.z * k };
+    if (mass > 0) {
+      t3_quat inv = x.q;
+      inv.x = -inv.x;
+      inv.y = -inv.y;
+      inv.z = -inv.z;
+      t3_vec3 local = qrot(inv, pv);
+      float scale = 0.5f * b->fluid_density * wet / (float)b->count;
+      t3_vec3 drag = qrot(x.q, (t3_vec3){
+        pressure(local.x, b->drag_area[0], scale, dt_mass),
+        pressure(local.y, b->drag_area[1], scale, dt_mass),
+        pressure(local.z, b->drag_area[2], scale, dt_mass)
+      });
+      f.x += drag.x;
+      f.y += drag.y;
+      f.z += drag.z;
+    }
     cw_body3d_apply_force(body, f, &p);
   }
   b->submerged = wet_sum / (float)b->count;
@@ -193,6 +219,7 @@ static const cw_prop buoy_props[] = {
   CW_PROP_FIELD_RANGE(buoy3d, probe_depth, CW_T_FLOAT, 0, 1e6, "Metres from dry to fully under, per probe (0: a quarter of the box's height)."),
   CW_PROP_FIELD_RANGE(buoy3d, fluid_density, CW_T_FLOAT, 0, 1e6, "kg/m^3 (1000: water)."),
   CW_PROP_FIELD_RANGE(buoy3d, linear_drag, CW_T_FLOAT, 0, 1e9, "N per m/s per fully wet probe, against the motion through the water."),
+  CW_PROP_FIELD(buoy3d, drag_area, CW_T_VEC3, CW_PROP_DEFAULT, "Quadratic drag coefficient times projected area in m^2 along each body axis, shared by all probes (0: off)."),
   CW_PROP_FIELD_RANGE(buoy3d, angular_drag, CW_T_FLOAT, 0, 1e9, "N*m per rad/s, times the wet share."),
   CW_PROP_FIELD_RANGE(buoy3d, splash, CW_T_FLOAT, 0, 20, "How much of a splash the body makes entering the water (0: none)."),
   CW_PROP_FIELD_RANGE(buoy3d, wake, CW_T_FLOAT, 0, 20, "How much of a wake and foam trail the body leaves moving through the water (0: none)."),

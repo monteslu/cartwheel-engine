@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Directional hull drag](docs/guides/water.md#directional-hull-drag) lets
+  boats resist sideways drift while gliding bow-first. Set `drag_area` on
+  `Buoyancy3D` to tune each local axis. Existing scenes keep their old motion.
+
 - [River wakes](docs/guides/water.md) now use hull speed relative to the
   current. A drifting boat no longer stamps a false wake, and fast water
   passing a stationary hull can trigger ripples and entry splashes.

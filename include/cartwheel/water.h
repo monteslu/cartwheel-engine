@@ -148,6 +148,9 @@
  *     fluid_density        1000 (kg/m^3)
  *     linear_drag          N per m/s per fully wet probe, against the probe
  *                          point's velocity relative to the water's
+ *     drag_area            quadratic drag coefficient times projected
+ *                          area (m^2) per local axis, total over all probes.
+ *                          Zero or negative components disable that axis.
  *     angular_drag         N*m per rad/s, scaled by the wet share
  *     splash, wake         how much of a splash entering the water and of a
  *                          wake moving through it the body makes (1; 0: none)

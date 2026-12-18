@@ -341,7 +341,30 @@ Give a [RigidBody3D](node:RigidBody3D) a [Buoyancy3D](node:Buoyancy3D) child and
 
 @include samples/water_boat/assets/main.cwscene#Boat
 
-Each fixed tick, before the physics step, every probe point (by default the corners of the body's first box shape) is compared with the water over it. A probe under the surface gets its share of the displaced water's weight, pushing up at that corner, so a boat rolls and pitches with the waves, and a drag against its motion relative to the water's own orbital motion, so it is carried along by the swell and settles instead of bouncing forever. `volume`, `fluid_density`, `probe_depth` and the two drags tune it: a body floats when its density is below the fluid's.
+Each fixed tick, before the physics step, every probe point (by default the corners of the body's first box shape) is compared with the water over it. A probe under the surface gets its share of the displaced water's weight, pushing up at that corner, so a boat rolls and pitches with the waves, and a drag against its motion relative to the water's own orbital motion, so it is carried along by the swell and settles instead of bouncing forever. `volume`, `fluid_density`, `probe_depth` and the drag settings tune it: a body floats when its density is below the fluid's.
+
+### Directional hull drag
+
+For a boat with its bow along local Z, give the broad side more resistance
+than the bow. Add this property to the boat's `Buoyancy3D` child in the scene.
+
+```ini
+drag_area = vec3(2.4, 1.2, 0.18)
+```
+
+Each value is the drag coefficient times the projected area in square metres
+for the whole submerged body along one local axis. Zero disables that axis.
+The default is zero on all three axes. This term adds to `linear_drag`,
+which still applies per probe.
+
+At each wet probe the engine resolves velocity relative to the water into
+body axes, including the motion from hull rotation. For each axis it starts
+with a force of `-0.5 × fluid_density × drag_area × speed × abs(speed)`,
+divides it among the probes and weights each share by immersion. It integrates
+quadratic deceleration over the tick before applying the force at the probe.
+This lets a crosscurrent push a boat sideways and turn it when the bow and
+stern sit in different currents. For a floating crate, use equal components
+if the sides have the same area.
 
 ## The same water everywhere
 

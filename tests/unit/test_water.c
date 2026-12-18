@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "cartwheel/water.h"
+#include "cartwheel/physics_nodes.h"
 #include "cartwheel/scene_file.h"
 #include "test.h"
 #include "../../src/water/water_internal.h"
@@ -263,6 +264,80 @@ static void test_propeller(void) {
   cw_tree_free(t);
 }
 
+/* One physics step with a 1000 kg cube. Compare identical projected areas
+ * across orientations, probe counts and velocities relative to the river. */
+static t3_vec3 tow(float yaw, float y, t3_vec3 v, t3_vec3 area, const char *probes, bool river, float *spin) {
+  cw_tree *t = cw_tree_new();
+  cw_node n = cw_node_new("Water3D", "Stream");
+  cw_node_set(n, "wave_count", cw_val_int(0));
+  cw_node_set(n, "size", cw_val_vec2(12, 32));
+  cw_node_add_child(cw_tree_root(t), n);
+  if (river) {
+    float depth[32*12];
+    for (int i = 0; i < 32*12; i++) depth[i] = 2;
+    cw_river_desc desc = { .nx=12, .nz=32, .depth=depth, .discharge=48 };
+    CHECK(cw_water_set_river(n, &desc));
+  }
+  cw_node hull = cw_node_new("RigidBody3D", "Hull");
+  cw_node3d_set_position(hull, (t3_vec3){0,y,0});
+  cw_node3d_set_rotation(hull, (t3_vec3){0,yaw,0});
+  cw_node_set(hull, "density", cw_val_float(1000));
+  cw_node shape = cw_node_new("CollisionShape3D", "Shape");
+  cw_node_set(shape, "size", cw_val_vec3(1,1,1));
+  cw_node_add_child(hull, shape);
+  cw_node b = cw_node_new("Buoyancy3D", "Float");
+  CHECK(cw_node_set(b, "drag_area", cw_val_vec3(area.x,area.y,area.z)));
+  cw_node_set(b, "linear_drag", cw_val_float(0));
+  cw_node_set(b, "probes", cw_val_string(probes));
+  cw_node_add_child(hull, b);
+  cw_node_add_child(cw_tree_root(t), hull);
+  cw_body3d body = cw_collision_object3d_body(hull);
+  CHECK(fabsf(cw_body3d_mass(body) - 1000) < 0.1f);
+  if (spin) {
+    cw_node_set(b, "angular_drag", cw_val_float(0));
+    cw_body3d_set_angular_velocity(body, (t3_vec3){0,*spin,0});
+  }
+  cw_body3d_set_velocity(body, v);
+  cw_tree_fixed_update(t, 1.0/60);
+  t3_vec3 out = cw_body3d_velocity(body);
+  if (spin) *spin = cw_body3d_angular_velocity(body).y;
+  cw_tree_free(t);
+  return out;
+}
+
+static void test_drag_area(void) {
+  cw_scene_register_builtin_types();
+  t3_vec3 side = {3,0,0}, v = {4,0,2};
+  t3_vec3 a = tow(0,-1,v,side,"0 0 0",false,NULL);
+  t3_vec3 b = tow(0,-1,v,side,"0 0 -0.4, 0 0 0.4",false,NULL);
+  t3_vec3 c = tow(1.5707963f,-1,v,side,"0 0 0",false,NULL);
+  t3_vec3 dry = tow(0,1,v,side,"0 0 0",false,NULL);
+  t3_vec3 drift = tow(0,-1,v,(t3_vec3){0,0,3},"0 0 0",true,NULL);
+  t3_vec3 pull = tow(1.5707963f,-1,(t3_vec3){0},side,"0 0 0",true,NULL);
+  t3_vec3 half = tow(0,-0.125f,v,side,"0 0 0",false,NULL);
+  t3_vec3 sink = tow(0,-1,(t3_vec3){0,-4,0},(t3_vec3){0,3,0},"0 0 0",false,NULL);
+  t3_vec3 stiff = tow(0,-1,v,(t3_vec3){3000,0,0},"0 0 0",false,NULL);
+  CHECK(fabsf(half.x - 4/1.05f) < 0.001f);
+  CHECK(fabsf(sink.y + 4/1.1f) < 0.001f);
+  CHECK(stiff.x > 0 && stiff.x < 0.05f);
+  CHECK(fabsf(a.x - 4/1.1f) < 0.001f && fabsf(a.z - 2) < 0.001f);
+  CHECK(fabsf(a.x - b.x) < 1e-5f);
+  CHECK(fabsf(c.x - 4) < 0.001f && fabsf(c.z - 2/1.05f) < 0.001f);
+  CHECK(fabsf(dry.x - 4) < 0.001f);
+  CHECK(fabsf(drift.z - 2) < 0.001f);
+  CHECK(fabsf(pull.z - (2 - 2/1.05f)) < 0.001f);
+  /* The ends move in opposite directions. Drag should brake yaw without
+   * accelerating the centre of mass, even with angular_drag disabled. */
+  float spin = 4;
+  t3_vec3 turning = tow(0,-1,(t3_vec3){0},side,"0 0 -0.4, 0 0 0.4",false,&spin);
+  CHECK(spin > 3.8f && spin < 3.9f);
+  CHECK(fabsf(turning.x) < 1e-5f && fabsf(turning.z) < 1e-5f);
+  FOLD(spin);
+  FOLD(a.x);
+  FOLD(c.z);
+  FOLD(pull.z);
+}
+
 static void test_hull(void) {
   cw_scene_register_builtin_types();
   cw_tree *t = cw_tree_new();
@@ -513,4 +588,4 @@ static void test_ocean(void) {
   cw_tree_free(t);
 }
 
-CW_TEST_SUITE("water", { "waterfall", test_waterfall }, { "shallows", test_shallows }, { "propeller", test_propeller }, { "hull", test_hull }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
+CW_TEST_SUITE("water", { "waterfall", test_waterfall }, { "shallows", test_shallows }, { "propeller", test_propeller }, { "drag_area", test_drag_area }, { "hull", test_hull }, { "obstacles", test_obstacles }, { "ocean", test_ocean }, { "river", test_river }, { "inverse", test_inverse }, { "single", test_single }, { "grid", test_grid }, { "cost", test_cost })
