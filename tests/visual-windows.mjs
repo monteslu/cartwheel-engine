@@ -1,7 +1,7 @@
 // CPU-only controls for large captures. No game or GPU is required.
 import assert from 'node:assert/strict';
 import { fft } from '../tools/lib/fft.mjs';
-import { repeatedMotif } from '../tools/lib/motifs.mjs';
+import { repeatedMotif, movingMotif } from '../tools/lib/motifs.mjs';
 import { localizedRepetition, repetition } from '../tools/lib/repetition.mjs';
 import { writePng } from '../tools/lib/png.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,6 +93,44 @@ try {
   // Three copies with irregular offsets and varying brightness. The global
   // translation detector cannot find a common period in this frame.
   const spots=[[35,31],[931,831],[1831,514]];
+  // Irregularly spaced synchronized foam flashes, hidden in either still
+  // by the stationary grain. Preserve the sign of both dark and light detail.
+  const grain=Buffer.from(rgba);
+  for(let i=0;i<grain.length;i++) if(i%4!==3) grain[i]=32+(grain[i]>>1);
+  const flashes=Buffer.from(grain);
+  function flash(j,sign) {
+    const [left,top]=spots[j];
+    for(let y=0;y<56;y++) for(let x=0;x<56;x++) for(let c=0;c<3;c++) {
+      const i=4*((top+y)*w+left+x)+c;
+      flashes[i]=grain[i]+sign*((rgba[4*(y*w+x)+c]>>2)-32);
+    }
+  }
+  flash(0,1); flash(1,1); flash(2,-1);
+  assert.equal(movingMotif({w,rgba:flashes},{w,rgba:grain},box),null);
+  flash(2,1);
+  const motion={motionTiling:false,motionMotifs:true,motifs:true};
+  const flashFrames=[{frame:32,actual:'grain.png'},{frame:35,actual:'flashes.png'}];
+  writePng(join(dir,'grain.png'),w,h,grain);
+  writePng(join(dir,'flashes.png'),w,h,flashes);
+  const burst=scan(flashFrames,motion);
+  assert.deepEqual(burst.issues.map(i=>i.issue),['possible repeated moving motif']);
+  const blink=burst.issues[0];
+  assert.equal(blink.from,32);
+  assert.equal(blink.observed,1);
+  assert.equal(burst.frames[1].regions[0].motionMotif.from,32);
+  for(const [j,{x,y,rgb,previousRgb}] of blink.evidence.entries()) {
+    assert(spots.some(([a,b])=>x>=a&&x<a+56&&y>=b&&y<b+56));
+    assert.deepEqual(blink.boxes[j],[x-12,y-12,25,25]);
+    const p=4*(y*w+x);
+    assert.deepEqual(previousRgb,[...grain.subarray(p,p+3)]);
+    assert.deepEqual(rgb,[...flashes.subarray(p,p+3)]);
+  }
+  assert.equal(scan([first,cut],motion).code,'MISSING_MOTION_PAIR');
+  assert.equal(scan([first],{motionMotifs:1}).code,'INVALID_PLAN');
+  assert.equal(scan([first],{regions:[{name:'tiny',box:[0,0,24,64],motionMotifs:true}]}).code,'INVALID_REGION');
+  const frozen=scan([first,{...first,frame:11}],{motionTiling:false,regions:[{name:'still',box,motionMotifs:true}]});
+  assert.deepEqual(frozen.frames[1].regions[0].motionMotif,{from:10,motif:null});
+  console.log('ok   signed animation matches on irregular backgrounds, inversion, static frames and cuts');
   const copies=Buffer.from(rgba);
   for(const [j,[left,top]] of spots.entries()) {
     for(let y=0;y<56;y++) for(let x=0;x<56;x++) for(let c=0;c<3;c++) {

@@ -140,7 +140,7 @@ async function main() {
       validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
-      visual:{usage:usage.visual,version:1,offline:true,rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
+      visual:{usage:usage.visual,version:1,offline:true,rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       check:{usage:usage.check,offline:true,groups:checkGroups},
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',

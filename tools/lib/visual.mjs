@@ -4,7 +4,7 @@ import { obstruction, silhouette } from './visibility.mjs';
 import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
-import { repeatedMotif, motifLimit } from './motifs.mjs';
+import { repeatedMotif, movingMotif, motifLimit } from './motifs.mjs';
 import { localizedRepetition } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
 
@@ -511,6 +511,7 @@ export function audit(file) {
 
 export function auditPlan(plan,base,load=readImage) {
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
+  check(plan.motionMotifs===undefined || typeof plan.motionMotifs==='boolean','Expected boolean motionMotifs');
   check(plan.motifs===undefined || typeof plan.motifs==='boolean','Expected boolean motifs');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.seams===undefined || typeof plan.seams==='boolean','Expected boolean seams');
@@ -546,7 +547,7 @@ export function auditPlan(plan,base,load=readImage) {
     }
     const labelRows=labels!==undefined || expected!==undefined ?
       auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues,ink) : undefined;
-    const onlyLabels=!b && !plan.motifs && !plan.tiling && !plan.motionTiling && !plan.seams && labelRows && (labels?.length || expected?.length);
+    const onlyLabels=!b && !plan.motifs && !plan.motionMotifs && !plan.tiling && !plan.motionTiling && !plan.seams && labelRows && (labels?.length || expected?.length);
     const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
     check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
     const boxes=pair.boxes===undefined ? {} : pair.boxes;
@@ -675,14 +676,15 @@ export function auditPlan(plan,base,load=readImage) {
       check(typeof seams==='boolean' && (!seams || Math.min(box[2],box[3])>=32),
         'Seams expects a boolean and at least 32 pixels per side','INVALID_REGION',{frame,name});
       const motifs=region.motifs===undefined ? plan.motifs??false : region.motifs;
-      check(typeof motifs==='boolean' && (!motifs || Math.min(box[2],box[3])>=25),
+      const moving=region.motionMotifs===undefined ? plan.motionMotifs??false : region.motionMotifs;
+      check(typeof motifs==='boolean' && typeof moving==='boolean' && (!(motifs || moving) || Math.min(box[2],box[3])>=25),
         'Motifs expects a boolean and at least 25 pixels per side','INVALID_REGION',{frame,name});
       const tiling=region.tiling===undefined ? plan.tiling??false : region.tiling;
       const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || bloom || seams || motifs || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
       if(blocked) result.obstruction=blocked;
       if(outline) result.silhouette=outline;
@@ -767,23 +769,30 @@ export function auditPlan(plan,base,load=readImage) {
         if(peak?.score>=.4) issues.push({frame,name,issue,observed:peak.score,limit:.4,
           from,box:peak.box,points:peak.points,hotspot:peak.points?.[0]});
       }
-      if(motifs) {
-        const motif=result.motif=repeatedMotif(a,box);
-        if(motif) issues.push({frame,name,issue:'possible repeated motif',observed:motif.score,
+      function flagMotif(issue,motif,from) {
+        if(motif) issues.push({frame,name,issue,from,observed:motif.score,
           limit:motifLimit,points:motif.points,boxes:motif.boxes,transforms:motif.transforms});
       }
+      if(motifs) flagMotif('possible repeated motif',result.motif=repeatedMotif(a,box));
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);
         flagRepetition('possible tiling',peak);
       }
-      if(motion) {
+      if(motion || moving) {
         needsMotion=true;
         if(prev && !pair.cut) {
-          check(prev.a.w===a.w && prev.a.h===a.h,'Motion tiling requires matching resolutions or a cut','RESOLUTION',{frame,name});
-          const peak=localizedRepetition(a,box,prev.a);
-          result.motionRepetition={from:prev.frame,peak};
+          check(prev.a.w===a.w && prev.a.h===a.h,'Motion checks require matching resolutions or a cut','RESOLUTION',{frame,name});
+          if(motion) {
+            const peak=localizedRepetition(a,box,prev.a);
+            result.motionRepetition={from:prev.frame,peak};
+            flagRepetition('possible moving tiling',peak,prev.frame);
+          }
+          if(moving) {
+            const motif=movingMotif(a,prev.a,box);
+            result.motionMotif={from:prev.frame,motif};
+            flagMotif('possible repeated moving motif',motif,prev.frame);
+          }
           checkedMotion=true;
-          flagRepetition('possible moving tiling',peak,prev.frame);
         }
       }
       if(!b) continue;
@@ -816,7 +825,7 @@ export function auditPlan(plan,base,load=readImage) {
       'MISSING_OBJECT_WINDOW',{name});
   for(const [name,h] of histories)
     check(h.checked,'Shimmer needs four consecutive matching frames without a cut','MISSING_SHIMMER_WINDOW',{name});
-  check(!needsMotion || checkedMotion,'Motion tiling needs two frames without a cut between them','MISSING_MOTION_PAIR');
+  check(!needsMotion || checkedMotion,'Motion checks need two frames without a cut between them','MISSING_MOTION_PAIR');
   if(issues.length) {
     const first=issues[0];
     const pair=plan.frames.find(p=>p.frame===first.frame);

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Find synchronized copies of an effect](docs/guides/playtesting.md#find-repeating-scenery)
+  against different backgrounds with `cw visual` and `motionMotifs`.
+  Inspect three matched regions and their pixel changes across both frames.
+
 - [Read live controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
   in `cw explore` after setup. Each seed records the selected seat and
   searches from the requested frame. Offline validation stays simulation-free.

@@ -3513,7 +3513,7 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 ```json
 {
   "version": 1,
-  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true, "motifs": true}],
+  "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true, "motifs": true, "motionMotifs": true}],
   "frames": [
     {"frame": 60, "actual": "river-60.png"},
     {"frame": 61, "actual": "river-61.png"}
@@ -3565,6 +3565,18 @@ checks together because purely static patterns disappear in the difference.
 For each camera angle, record adjacent ticks and a few wider intervals.
 Start a new sequence with `"cut": true` on its first frame. Within a
 sequence, keep the resolution fixed. At least one pair must remain.
+
+Set `motionMotifs` on the manifest or a region to check for three
+copies of the same animation at irregular intervals. This finds effects
+such as synchronized foam bursts against different areas of a rocky
+bed. It applies the 25 × 25 motif check to signed RGB changes between
+frames, preserving the difference between brightening and fading. A
+`possible repeated moving motif` issue gives the previous frame in
+`from`, the three boxes, transforms and pixel evidence from both frames.
+Inspect `regions[].motionMotif.motif` for the match or `null`. Cuts reset
+the comparison. Use a fixed camera where possible because moving
+backgrounds can hide the effect. A shared flash or a deliberate animation
+can also match.
 
 Inspect `regions[].motionRepetition.from` for the earlier tick and
 `motionRepetition.peak` for the repeated offset and affected box. The

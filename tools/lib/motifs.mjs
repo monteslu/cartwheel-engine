@@ -193,3 +193,27 @@ export function repeatedMotif({w,rgba},[left,top,width,height]) {
   }
   return null;
 }
+
+// Keep signed RGB changes. Taking the absolute difference would mistake
+// one brightening patch and its fading inverse for the same animation.
+export function movingMotif(current,previous,[left,top,w,h]) {
+  const rgba=new Int16Array(w*h*4);
+  let changed=false;
+  for(let y=0;y<h;y++) {
+    let src=4*((top+y)*current.w+left);
+    for(let dst=4*y*w;dst<4*(y+1)*w;dst+=4,src+=4) {
+      for(let c=0;c<3;c++) {
+        const delta=current.rgba[src+c]-previous.rgba[src+c];
+        rgba[dst+c]=delta;
+        if(delta) changed=true;
+      }
+    }
+  }
+  if(!changed) return null;
+  const hit=repeatedMotif({w,rgba},[0,0,w,h]);
+  if(hit) for(const coords of [...hit.points,...hit.boxes]) {
+    coords[0]+=left;
+    coords[1]+=top;
+  }
+  return hit;
+}
