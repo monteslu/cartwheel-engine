@@ -1478,6 +1478,60 @@ plan prioritizing a regression, unfinished trial or loss. A failed gameplay
 assertion also writes `failure.json`. These measurements describe the
 specified inputs and bots. They do not estimate human win rates.
 
+### Run a bot tournament
+
+Use a `tournament` in place of `variants` to play every pair of strategies
+twice per seed, swapping seats for the second game. This Hex Board study
+runs three pairings on eight seeds for 48 games.
+
+```sh
+ninja -C build/native hex_board
+./cw balance tests/playtests/tournament.json --jobs 4 --traces --out out/league
+./cw run out/league/pair-0-seat-0-0.json
+./cw run out/league/pair-0-seat-0-1.json
+```
+
+On the example seeds, Medium beats Easy 9 games to 7. Seat zero wins
+11 of those 16 games. The two replay plans above use the same seed and
+swap the players. Seat zero wins both games. Hex Board awards equal
+scores to the first seat, so the seat result includes the tie rule.
+Hard wins all 32 games it plays. These counts describe this sample.
+Use more seeds and inspect the replay plans before changing game rules.
+
+The game must read a comma-separated pair from the environment variable
+named by `seatsKey`. Each bot has a unique `name` and a unique string
+`value` without commas. Supply a standard `plan`, a `finish` condition and
+a `winner` field reporting 0 or 1 at the first finish frame. Games with ties
+can specify an integer `draw` code distinct from both seat indices. An
+unrecognized result at finish fails with `INVALID_OUTCOME`. The optional
+study-level `seedKey` must differ from `seatsKey`. The 10,000-game limit
+includes both seat orders. Optional `stages` apply to every lineup.
+
+Read `tournament.matchups` in the response. Only seeds with two finished,
+valid games count toward the standings. A failed gameplay assertion still
+fails the study. Each generated variant describes one lineup from seat
+zero's perspective. The matchup combines both orders.
+
+| Field | Meaning |
+|---|---|
+| `wins`, `sweeps` | Games won and seeds won in both seats, ordered by `bots`. |
+| `seatWins`, `draws` | Wins by seat index and total tied games. |
+| `seatGap` | Absolute difference between seat win counts divided by twice `paired`. Null without paired seeds. |
+| `pairedRate`, `incomplete` | Fraction of seeds counted and the excluded seed IDs. |
+| `examples` | Both replay plans for the first seed of each observed outcome. A `bot-1` sweep belongs to the second bot. A `seat-1` sweep means the second seat won both games. |
+
+Completed examples check the original finish predicate and winner on
+the decision frame. Use `minPairedRate` and `maxSeatGap` between 0 and 1
+to enforce limits per matchup. Set `minPairedRate` to 1 to require full
+coverage. The seat gap check skips matchups without a complete pair.
+
+A strategy counts as dominant in this study if it has more wins than
+losses against each opponent and completed every pair it played. Ties
+contribute to neither count. Set `rejectDominant` to true to flag this
+result. With `--against`, changing a previously finished outcome or losing
+a finish also triggers `BALANCE_REGRESSION`. Check `changed` for seed IDs
+and `examples.changed` for the first pair of old and new results.
+
 ### Find where players drop out
 
 A round can finish even if the player never collects a coin. Add `stages`

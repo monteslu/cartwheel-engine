@@ -124,6 +124,9 @@ with `./cw test out/search/failure/plan.json` after a fix.
 
 Compare [bot difficulty and seeded routes](docs/guides/playtesting.md#compare-difficulty-across-seeds)
 with `./cw balance`. Replay a loss from the saved plan.
+[Run a bot tournament](docs/guides/playtesting.md#run-a-bot-tournament)
+with `./cw balance tests/playtests/tournament.json --jobs 4`. Swap seats on
+every seed and compare each strategy's wins with first-seat wins.
 [Find where players drop out](docs/guides/playtesting.md#find-where-players-drop-out)
 with `./cw balance tests/playtests/stages.json --traces`. Compare stage times
 on matched seeds and inspect a verified recording for each missed step.

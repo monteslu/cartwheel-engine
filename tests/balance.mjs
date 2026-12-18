@@ -20,6 +20,81 @@ function run(expected,...args) {
 const pickup=read('tests/playtests/pickups.json');
 const file=join(out,'study.json');
 const save=s=>writeFileSync(file,JSON.stringify(s));
+// Every matchup uses the same seeds in both seat orders. Derive counts
+// from the concrete lineup and winning seat independently of the summaries.
+{
+  const source='tests/playtests/tournament.json', study=read(source);
+  const first=run(null,'balance',source,'--jobs','4','--traces');
+  const {groups}=read(first.report), {standings,dominant,matchups}=first.tournament;
+  assert.equal(first.count,48);
+  assert.equal(groups.length,6);
+  assert.equal(matchups.length,3);
+  const wins=[0,0,0],games=[0,0,0];
+  for (const group of groups) {
+    const seats=group.plan.env.HEX_BOARD_SEATS.split(',').map(Number);
+    assert.notEqual(seats[0],seats[1]);
+    for (const result of group.results) {
+      for (const bot of seats) games[bot]++;
+      wins[seats[result.state['game.winner']]]++;
+    }
+  }
+  assert.deepEqual(games,[32,32,32]);
+  assert.deepEqual(wins,standings.map(b=>b.wins));
+  assert.equal(dominant,'hard');
+  assert.deepEqual(matchups[0].seatWins,[11,5]);
+  assert.deepEqual(matchups[0].wins,[7,9]);
+  assert.deepEqual(matchups[0].sweeps,[0,1]);
+  for (const {examples} of matchups) for (const {seed,plans,seats} of Object.values(examples)) {
+    assert.equal(plans.length,2);
+    for (const [i,path] of plans.entries()) {
+      const plan=read(path);
+      assert.equal(plan.env.HEX_BOARD_SEED,String(seed));
+      assert.equal(plan.assertions.at(-1).equals,seats[i]);
+      run(null,'run',path);
+    }
+  }
+  const t=study.tournament;
+  save({...study,tournament:{...t,maxSeatGap:0.25,rejectDominant:true}});
+  const flagged=run('BALANCE_REGRESSION','balance',file,'--jobs','3','--against',first.report,'--strict');
+  assert.deepEqual(flagged.violations.map(v=>v.seatGap??v.dominant),[0.375,'hard']);
+  assert(flagged.tournament.matchups.every(row=>!row.changed.length));
+  assert.deepEqual(flagged.tournament.standings,standings);
+  // One human seat never moves. Neither half of an unfinished pair counts.
+  const two={...t,bots:[t.bots[0],{name:'absent',value:'-1'}],plan:{...t.plan,frames:80}};
+  save({...study,seeds:[0],tournament:two});
+  const unfinished=run('BALANCE_REGRESSION','balance',file).tournament;
+  assert.equal(unfinished.dominant,null);
+  assert.deepEqual(unfinished.matchups[0].incomplete,[0]);
+  assert.equal(unfinished.matchups[0].seatGap,null);
+  assert.deepEqual(unfinished.matchups[0].wins,[0,0]);
+  // Use the title state as a draw fixture. Unknown winner codes are errors.
+  const draw={...two,finish:{field:'cw.tick',equals:5},draw:-1};
+  save({...study,seeds:[0],tournament:draw});
+  const drawRun=run(null,'balance',file), tied=drawRun.tournament;
+  assert.equal(tied.matchups[0].draws,2);
+  assert.equal(tied.dominant,null);
+  // Both a draw and a seat 1 victory look like a loss to seat 0.
+  // A first-seat-only comparison would miss this regression.
+  const priorDraw=read(drawRun.report);
+  priorDraw.groups[0].results[0].state['game.winner']=1;
+  const oldPath=join(out,'prior-draw.json');
+  writeFileSync(oldPath,JSON.stringify(priorDraw));
+  const changed=run('BALANCE_REGRESSION','balance',file,'--against',oldPath);
+  const pair=changed.tournament.matchups[0];
+  assert.deepEqual(pair.changed,[0]);
+  assert.deepEqual(pair.examples.changed.before,[1,-1]);
+  assert.deepEqual(pair.examples.changed.seats,[-1,-1]);
+  save({...study,seeds:[0],tournament:{...draw,draw:undefined}});
+  run('INVALID_OUTCOME','balance',file);
+  for (const patch of [{seatsKey:'CW_FLAGS'},{seatsKey:study.seedKey},{winner:''},{draw:1},
+    {bots:[t.bots[0],t.bots[0]]},{bots:[t.bots[0],{name:'bad',value:'1,2'}]},
+    {bots:[]},{rejectDominant:1},{maxSeatGap:2},{minPairedRate:-1}]) {
+    save({...study,tournament:{...t,...patch}});
+    run('INVALID_PLAN','balance',file);
+  }
+  save({...study,variants:pickup.variants});
+  run('INVALID_PLAN','balance',file);
+}
 // Both seeds finish. Only one collects a coin and sustains the next
 // condition. Check that the denominator changes after a dropout.
 {

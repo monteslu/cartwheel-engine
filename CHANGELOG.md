@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Bot tournaments](docs/guides/playtesting.md#run-a-bot-tournament) schedule
+  every pair of strategies in both seat orders. `cw balance` now reports
+  matchup records, seat advantages, draws and incomplete pairs, saves
+  replay plans and catches changed winners across builds.
+
 ## v0.195.0 (2026-12-17)
 
 - [Stage difficulty](docs/guides/playtesting.md#find-where-players-drop-out)

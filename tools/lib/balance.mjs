@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { scrubDisplay } from './wgpu-pin.mjs';
+import { tournamentVariants, tournamentReport } from './tournament.mjs';
 import { searchGoal } from './search-goal.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
@@ -220,12 +221,13 @@ function comparisonKey(group) {
 
 export async function study(file,jobs,dir,against,{traces=false,strict=false}={}) {
   const spec=read(file),base=dirname(resolve(file));
-  keys(spec,['version','seeds','seedKey','variants']);
-  const {version,seeds,seedKey,variants}=spec;
+  keys(spec,['version','seeds','seedKey','variants','tournament']);
+  const {version,seeds,seedKey}=spec;
   check(version===1 && Array.isArray(seeds) && seeds.length && new Set(seeds).size===seeds.length &&
     seeds.every(s=>Number.isInteger(s) && s>=0 && s<=0xffffffff),'Use distinct uint32 seeds');
   check(!('seedKey' in spec) || (typeof seedKey==='string' && /^[A-Za-z_]\w*$/.test(seedKey) &&
     !seedKey.startsWith('CW_')),'Expected game-specific seedKey');
+  const variants=tournamentVariants(spec);
   check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32 && Array.isArray(variants) &&
     variants.length && variants.length*seeds.length<=10000,'Use 1..32 workers and 1..10000 trials');
   const names=new Set();
@@ -251,6 +253,8 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
   if(against!==undefined) {
     check(previous?.version===1 && [undefined,'jsonl.gz'].includes(previous.traces) &&
       previous.spec?.seedKey===seedKey &&
+      !!previous.spec?.tournament===!!spec.tournament &&
+      previous.spec?.tournament?.draw===spec.tournament?.draw &&
       isDeepStrictEqual(previous.spec?.seeds,seeds) && previous.groups?.length===groups.length &&
       groups.every((g,i)=>{
         const old=previous.groups[i];
@@ -258,7 +262,12 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
           old.results?.length===seeds.length && seeds.every((seed,j)=>{
             const r=old.results[j];
             return r?.seed===seed && typeof r.won==='boolean' && typeof r.finished==='boolean' &&
-              typeof r.hash==='string' && !r.failure && (!g.stages ||
+              typeof r.hash==='string' && !r.failure &&
+              (!spec.tournament || (r.finished ?
+                (Number.isSafeInteger(r.state?.[spec.tournament.winner]) &&
+                  [0,1,spec.tournament.draw].includes(r.state[spec.tournament.winner]) &&
+                  r.won===(r.state[spec.tournament.winner]===0)) : !r.won)) &&
+              (!g.stages ||
                 (Array.isArray(r.stageFrames) && r.stageFrames.length<=g.stages.length &&
                  r.stageFrames.every((f,k)=>Number.isSafeInteger(f) && f<=(r.frame??g.plan.frames) &&
                    f>=(r.stageFrames[k-1]??0)+g.stages[k].frames)));
@@ -280,7 +289,7 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
   }
   const paths=[...projects.keys()].sort();
   function acquire(i) {
-    if(i===paths.length) return runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,strict});
+    if(i===paths.length) return runTrials({spec,variants,groups,builds,jobs,dir,previous,baseline,archive,strict});
     const p=projects.get(paths[i]),logDir=join(dir,'build-'+i);
     mkdirSync(logDir);
     return build(p,logDir,compiled=>{
@@ -291,8 +300,8 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
   return acquire(0);
 }
 
-async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,strict}) {
-  const {variants,seeds,seedKey}=spec;
+async function runTrials({spec,variants,groups,builds,jobs,dir,previous,baseline,archive,strict}) {
+  const {seeds,seedKey}=spec;
   const digest=g=>compiledDigest(executable(g.plan),true).toString('hex');
   for(const g of groups) g.binary=digest(g);
   const count=groups.length*seeds.length,lanes=Math.min(count,jobs);
@@ -355,7 +364,7 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
       if(baseline) regression.byField=rankChanges(results);
       if(strict && regression.changedTraces)
         violations.push({name,changedTraces:regression.changedTraces});
-      if(regression.lost.length || regression.unfinished.length)
+      if(!spec.tournament && (regression.lost.length || regression.unfinished.length))
         violations.push({name,lost:regression.lost,unfinished:regression.unfinished});
     }
     const paired={gained:0,lost:0};
@@ -370,7 +379,7 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
     save(replay,example);
     return {name,wins,winRate:rate,completion,distinctTraces:new Set(results.map(r=>r.hash)).size,unfinished:results.length-completed.length,replay,regression,
       medianFinish:median(times),stages,
-      vsFirst:i?paired:undefined};
+      vsFirst:i && !spec.tournament?paired:undefined};
   });
   // With archived evidence, confirm one dropout per stage in a fresh
   // process. The replay includes observations after finish, but the stage
@@ -419,7 +428,20 @@ async function runTrials({spec,groups,builds,jobs,dir,previous,baseline,archive,
       first.recording=path;
     }
   }
-  const summary={count,traces:archive?'jsonl.gz':undefined,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
+  const tournament=spec.tournament && tournamentReport(spec.tournament,groups,previous,violations,(index,kind,seed)=>
+    [0,1].map(leg=>{
+      const path=join(dir,'pair-'+index/2+'-'+kind+'-'+leg+'.json');
+      const group=groups[index+leg],result=group.results[seeds.indexOf(seed)];
+      const plan=trial(group,seed);
+      if (result.finished && !result.failure) {
+        const frame=result.frame,field=spec.tournament.winner;
+        plan.assertions=[...plan.assertions,{...spec.tournament.finish,frame},
+          {field,frame,equals:result.state[field]}];
+      }
+      save(path,plan);
+      return path;
+    }));
+  const summary={count,tournament,traces:archive?'jsonl.gz':undefined,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
   save(summary.report,{version:1,...summary,spec,groups});
   return summary;
 }
