@@ -1,11 +1,16 @@
 // Search and replay compare gains and flows to the preceding frame.
 // The first frame establishes the baseline, even for a nonzero balance.
+// Same zero-based numeric selector accepted by the debug fields command.
+export function debugField(name) {
+  const match=typeof name==='string' && /^([\w.-]+)(?:\[(0|[1-9]\d*)\])?$/.exec(name);
+  return !!match && (match[2]===undefined || Number(match[2])<0xffffffff);
+}
 const bounds = ['min','max','maxGain','below'];
 function validFlows(rule) {
   const flows = rule.flows;
   return flows && typeof flows === 'object' && !Array.isArray(flows) &&
     Object.keys(flows).length > 0 && Object.entries(flows).every(([field,rate]) =>
-      /^[\w.-]+$/.test(field) && field !== rule.field && Number.isSafeInteger(rate) && rate !== 0);
+      debugField(field) && field !== rule.field && Number.isSafeInteger(rate) && rate !== 0);
 }
 export function limitFields(rules=[]) {
   if (!Array.isArray(rules) || !rules.every(r=>r && typeof r.field==='string' &&

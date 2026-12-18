@@ -1,0 +1,7 @@
+{
+  "app":"fighter_test", "build":"build/campaign", "exe":"build/campaign/project/games/fighter/fighter_test",
+  "start":130, "depth":5, "budget":24,
+  "goal":{"sequence":[{"all":[{"field":"sim.hp[1]","atMost":890},{"field":"sim.hp[0]","equals":920}]}]},
+  "rewards":{"sim.pos[0]":1},
+  "actions":[{"buttons":["right"],"frames":24},{"buttons":["west"],"frames":28,"hold":3},{"buttons":["south"],"frames":32,"hold":3}]
+}

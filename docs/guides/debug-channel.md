@@ -18,6 +18,19 @@ and its `init` registers `x`, `angle` and `ticks`. In a cart the registry goes o
 
 Prefer a named value over a screenshot for any assertion about game state: the gates compare named fields exactly across hosts and pixels only with a tolerance. Publish what a test needs to know by name (`player.x`, `coins`, `phys.hash`), including hashes that fold many values into one.
 
+### Read one array element
+
+After `cw_debug_field("sim.hp", hp, CW_DBG_I32, 2)`, request
+`fields sim.hp[1]` to read the second player's health as a number. The
+reply keeps the selector as its key, for example `{"sim.hp[1]":890}`.
+A request can mix whole arrays and individual elements. Indices start
+at zero. The channel rejects out-of-range indices, leading zeros, byte
+strings and scalars. A literal registered name takes precedence.
+
+The [gameplay search example](guide:testing#explore-gameplay-objectives)
+uses the same selectors in CPU traces and replay assertions. The debug
+registry still exposes the original array to hosts.
+
 ## Requests and replies
 
 A request is `name arg arg...` (quote an argument containing spaces with `""`); a reply is JSON. A refusal is exactly `{"error":"..."}` and names what to do instead. `help` lists a game's commands with their usage, so a caller never has to guess.
@@ -28,7 +41,7 @@ Built in for every app:
 |---|---|
 | `help [command]` | the command list with usage |
 | `status`, `stats` | frame, tick, pause state; memory per tag and job counts |
-| `fields [name...]` | debug field values |
+| `fields [name...]` | Whole fields or numeric array elements such as `sim.hp[1]` |
 | `pause [1 or 0]`, `resume`, `step [ticks]` | the debugger's pause (below) |
 | `screenshot <layers> [scale]`, `screenshot_get <id>` | capture the next frame with only those layers (`world`, `ui`, `debug`, `all`, joined with `+`), fetch it as base64 PNG |
 | `record <start, stop, status, fetch or replay>` | the input stream ([Input](guide:input)) |

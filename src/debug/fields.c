@@ -121,11 +121,44 @@ static void reply_value(cw_reply *r, cw_debug_type t, const void *p) {
   }
 }
 
+/* An explicit numeric array element has its own key in the reply. Keep
+ * registered names authoritative, including any literal bracketed name. */
+typedef struct { int field; uint32_t index; } field_element;
+static bool select_element(const char *name, field_element *out) {
+  const char *open = strchr(name, '[');
+  if (!open || open == name || open[1] < '0' || open[1] > '9') return false;
+  const char *p = open + 1;
+  if (*p == '0' && p[1] != ']') return false;
+  uint32_t index = 0;
+  while (*p >= '0' && *p <= '9') {
+    uint32_t digit = (uint32_t)(*p++ - '0');
+    if (index > (UINT32_MAX - digit) / 10) return false;
+    index = index * 10 + digit;
+  }
+  if (*p != ']' || p[1]) return false;
+  size_t n = (size_t)(open - name);
+  for (int i = 0; i < field_count; i++) {
+    if (strncmp(fields[i].name, name, n) || fields[i].name[n]) continue;
+    if (fields[i].type == CW_DBG_BYTES || fields[i].len <= 1 || index >= fields[i].len) return false;
+    *out = (field_element){ i, index };
+    return true;
+  }
+  return false;
+}
+
 void cw__debug_cmd_fields(int argc, const char **argv, cw_reply *r) {
+  field_element selected[32]; /* channel.c dispatch limit */
+  if (argc > 32) { cw_reply_error(r, "too many field selectors"); return; }
   for (int a = 1; a < argc; a++) {
+    selected[a].field = -1;
     bool found = false;
     for (int i = 0; i < field_count && !found; i++) found = !strcmp(fields[i].name, argv[a]);
-    if (!found) { cw_reply_error(r, "no debug field '%s' (fields with no names lists them all)", argv[a]); return; }
+    if (found) continue;
+    if (!select_element(argv[a], &selected[a])) {
+      cw_reply_error(r, "no debug field '%s' (fields with no names lists them all)", argv[a]);
+      return;
+    }
+    for (int b = 1; b < a; b++) if (!strcmp(argv[a], argv[b])) selected[a].field = -1;
   }
   cw_reply_raw(r, "{");
   bool first = true;
@@ -149,6 +182,14 @@ void cw__debug_cmd_fields(int argc, const char **argv, cw_reply *r) {
       }
       cw_reply_raw(r, "]");
     }
+  }
+  for (int a = 1; a < argc; a++) {
+    int i = selected[a].field;
+    if (i < 0) continue;
+    cw_reply_printf(r, "%s\"%s\":", first ? "" : ",", argv[a]);
+    first = false;
+    size_t offset = (size_t)selected[a].index * type_size[fields[i].type];
+    reply_value(r, fields[i].type, (const uint8_t *)fields[i].ptr + offset);
   }
   cw_reply_raw(r, "}");
 }

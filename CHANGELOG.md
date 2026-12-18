@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Read individual numeric array elements](docs/guides/debug-channel.md#read-one-array-element)
+  in the debug channel, replay plans and gameplay searches. A new Fighter
+  integration checks both players’ health and replays the route without
+  the attack as a failing control.
+
 - [Page through all offline search results](docs/guides/playtesting.md#look-up-a-working-example)
   with `cw docs`. Misspelled API names, node members and guide IDs now
   suggest nearby entries with commands to open them.

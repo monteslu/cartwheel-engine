@@ -20,7 +20,18 @@ try {
   const caps=run(true,'capabilities');
   assert.equal(caps.commands.validate,'PLAN');
   assert.equal(caps.validate.version,1);
+  assert.equal(caps.plan.selector.base,0);
+  const indexed={version:1,app:'fighter_test',frames:200,
+    assertions:[{field:'sim.hp[1]',atMost:890,frame:187}],limits:[{field:'sim.hp[0]',min:920}]};
+  save('indexed.json',indexed);
+  assert.deepEqual(run(true,'validate','indexed.json').cases[0].fields,['sim.hp[1]','sim.hp[0]']);
+  for(const field of ['sim.hp[-1]','sim.hp[00]','sim.hp[1][0]','sim.hp[]','sim.hp[4294967295]','sim.hp[1];quit']) {
+    save('bad-index.json',{...indexed,fields:[field]});
+    assert.equal(run(false,'validate','bad-index.json').code,'INVALID_PLAN');
+  }
   assert(caps.validate.schema.required.includes('cases'));
+  rmSync(join(cwd,'indexed.json'));
+  rmSync(join(cwd,'bad-index.json'));
   const input=[{frame:1,axes:{rt:1},pad3:{axes:{ly:-1,rx:1}}},{frame:10},{frame:11,axes:{'x/y~':1}}];
   assert.equal(nativeInput(input.slice(0,1)),'0 0 0 0 0 0 0 1 p2=0,0,-1\n');
   save('route.json',input);

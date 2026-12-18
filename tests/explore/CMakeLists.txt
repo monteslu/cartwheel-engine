@@ -9,3 +9,6 @@ add_subdirectory("${GAMES_ROOT}/cartwheel-boardgames/games/lampline" games/lampl
 if(EXISTS "${GAMES_ROOT}/cartwheel-examples-4/games/groundswell/CMakeLists.txt")
   add_subdirectory("${GAMES_ROOT}/cartwheel-examples-4/games/groundswell" games/groundswell)
 endif()
+if(EXISTS "${GAMES_ROOT}/more-cartwheel-examples/games/fighter/CMakeLists.txt")
+  add_subdirectory("${GAMES_ROOT}/more-cartwheel-examples/games/fighter" games/fighter)
+endif()

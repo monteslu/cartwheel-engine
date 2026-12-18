@@ -1,3 +1,4 @@
+import { debugField } from './limits.mjs';
 // Search witnesses become ordinary replay assertions. A sequence advances at
 // most once per frame, with immutable completion times shared across branches.
 import { check, operators, predicates } from './playtest.mjs';
@@ -99,7 +100,7 @@ export function searchGoal(goal,start,navigation) {
     'Expected a nonempty goal sequence');
   const stages=goal.sequence.map(stage=>{
     check(object(stage) && Object.keys(stage).every(k=>k==='frames'||k==='all'||k==='distance') &&
-      (stage.distance===undefined || typeof stage.distance==='string' && /^[\w.-]+$/.test(stage.distance)) &&
+      (stage.distance===undefined || debugField(stage.distance)) &&
       Array.isArray(stage.all) && stage.all.length>0 &&
       (stage.frames===undefined || Number.isSafeInteger(stage.frames) && stage.frames>0 && stage.frames<=2147483647),
       'Expected a nonempty all list, optional positive frames and optional distance field');

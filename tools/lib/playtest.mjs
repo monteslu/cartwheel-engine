@@ -10,7 +10,7 @@ import { validateInput, nativeInput } from './input-script.mjs';
 import { actionInputs } from './action-inputs.mjs';
 import { readProject } from '../cwexport/util.mjs';
 import { placementFields, placementFailure } from './placements.mjs';
-import { limitFields, limitViolation } from './limits.mjs';
+import { debugField, limitFields, limitViolation } from './limits.mjs';
 import { progressFields, progressFailure, rewardFields, rewardFailure } from './progress.mjs';
 import { scrubDisplay } from './wgpu-pin.mjs';
 import { compilerDiagnostics } from './compiler.mjs';
@@ -110,7 +110,7 @@ export function parsePlan(p,base) {
   }
   const assertionFields = p.assertions.flatMap(a => Object.hasOwn(a,'equalsField') ? [a.field,a.equalsField] : [a.field]);
   p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops), ...placementFields(p.placements,p.frames)])];
-  check(p.fields.length && p.fields.every(k => typeof k === 'string' && /^[\w.-]+$/.test(k)) &&
+  check(p.fields.length && p.fields.every(debugField) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
 }

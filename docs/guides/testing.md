@@ -1761,7 +1761,7 @@ with native dependencies installed, use a fresh results directory.
 ```sh
 cmake -S . -B build/campaign -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCW_ENGINE_ONLY=ON -DCW_PROJECT_DIR="$PWD/tests/explore"
-ninja -C build/campaign lampline spout tuxracer jewels
+ninja -C build/campaign lampline spout tuxracer jewels fighter_test
 for game in spout tuxracer jewels lampline
 do
   node tools/explore.mjs tests/explore/$game.json out/explore/$game || exit 1
@@ -1777,7 +1777,7 @@ done
 
 On Linux, build `river_canyon` in `build/native` as well and run
 `node tests/explore/verify.mjs out/explore-check` with a new directory.
-It runs nine searches with checkpoints, fresh processes and a gameplay module, checks
+It runs ten searches with checkpoints, fresh processes and a gameplay module, checks
 the attempts and reduced inputs, then replays both recordings and compares
 trace hashes. Each route also runs as a two-case standalone batch with
 a deliberately impossible final tick in the second case. The module
@@ -1790,6 +1790,20 @@ frames at or above 12 on frame 161. The `sprint.json` variant adds a
 three-second race deadline. It checks both gaps separately and verifies
 that the goal was reached before the deadline even though the final
 action ended after it.
+
+To isolate the two-player Fighter check, run
+`node tests/explore/verify.mjs out/fighter-check fighter`. The
+[search plan](repo:tests/explore/fighter.json) rewards forward movement
+using `sim.pos[0]`. It must reduce `sim.hp[1]` to 890 or less while
+keeping `sim.hp[0]` at 920. At revision `4d6529a7` the planner pressed
+right on frame 130 and South on frame 178. The strike landed on frame
+187. Omitting the attack left the opponent at 950 health and failed
+the same assertion. The test compares all three search modes.
+
+If the optional games use shader tables from another engine version,
+configure a separate CPU simulation build with
+`-DCW_PROGRAM_TABLE_CHECK=OFF`. Keep table checks enabled in rendering
+and shipping builds.
 
 For an additional generated-world check, place `cartwheel-examples-4`
 beside the four repositories before configuring the campaign build.

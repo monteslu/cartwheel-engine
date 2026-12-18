@@ -997,6 +997,15 @@ recorded plans and gameplay traces without rendering. On a graphics test
 machine, omit `--check` to replay the route on GL and WebGPU. See
 [Testing](guide:testing) for staging instructions.
 
+## Target a player in an array
+
+Use `{"field":"sim.hp[1]","atMost":890}` in a goal or assertion to read
+one player's health from a registered numeric array. Add `"frame":187`
+to check a particular replay frame. The selector travels with the
+recording, so `cw inspect` shows `sim.hp[1]` as a single number. Use
+`cw capabilities test` to check for `plan.selector`. The game executable
+also needs support for indexed debug fields. Rebuild older games first.
+
 ## Discover inputs and search for new gameplay states
 
 Build the sample, then ask the running game which bindings it has at the

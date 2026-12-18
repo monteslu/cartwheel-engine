@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { root } from '../../tools/lib/playtest.mjs';
 
-if (process.platform !== 'linux' || process.argv.length !== 3)
-  throw Error('On Linux run node tests/explore/verify.mjs NEW_DIRECTORY');
+if (process.platform !== 'linux' || ![3,4].includes(process.argv.length))
+  throw Error('On Linux run node tests/explore/verify.mjs NEW_DIRECTORY [GAME]');
 const dir=resolve(process.argv[2]);
 mkdirSync(dir);
 const run=(...args)=>invoke(0,...args);
@@ -16,12 +16,21 @@ function invoke(status,...args) {
   assert.equal(r.status,status,r.error?.message || r.stdout+r.stderr);
   return JSON.parse(r.stdout);
 }
-for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','sprint','jewels-combo']) {
+const games=['fighter','dive','tuxracer','jewels','jewels-menu','lampline','spout','cruise','sprint','jewels-combo'];
+const only=process.argv[3];
+if(only!==undefined) assert(games.includes(only),'Unknown campaign game');
+for (const game of only?[only]:games) {
   const reports=[];
   for (const mode of ['timeline','fresh']) {
     const out=join(dir,game+'-'+mode);
     const r=run('explore','tests/explore/'+game+'.json','--out',out,...(mode==='timeline'?['--timeline']:[]));
     const {attempts,success,coverage,binary}=JSON.parse(readFileSync(r.report));
+    if (game==='fighter') {
+      assert.deepEqual(attempts[0].goalGaps,{'sim.hp[1]':60,'sim.hp[0]':0});
+      assert.equal(success.frame,187);
+      assert.equal(success.state['sim.hp[1]'],890);
+      assert.equal(success.state['sim.hp[0]'],920);
+    }
     if (game==='jewels-menu') {
       const exit=attempts.findIndex(a=>a.quit===60);
       assert(exit>=0 && exit<attempts.length-1,'Expected another branch after Quit');
@@ -62,6 +71,16 @@ for (const game of ['dive','tuxracer','jewels','jewels-menu','lampline','spout',
   // passing control and force one failure at the end to exercise retesting.
   const {success}=reports[0];
   const plan=join(dir,game+'-fresh',success.recording,'plan.json');
+  if(game==='fighter') {
+    const miss=JSON.parse(readFileSync(plan));
+    assert.equal(miss.input.length,2);
+    assert.deepEqual(miss.input.pop().buttons,['south']);
+    const file=join(dir,'no-attack.json');
+    writeFileSync(file,JSON.stringify(miss));
+    const control=invoke(1,'run',file,'--out',join(dir,'no-attack'));
+    assert.equal(control.failure.field,'sim.hp[1]');
+    assert.equal(control.failure.actual,950);
+  }
   const cases=join(dir,game+'-cases.json');
   writeFileSync(cases,JSON.stringify([{},{
     assertions:[{frame:success.frame,field:'cw.tick',equals:-1}]

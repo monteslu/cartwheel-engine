@@ -23,7 +23,8 @@ typedef enum {
 
 /* Registers (or re-points) a named value: len elements of type at ptr (len 0 = 1). name and ptr are kept,
  * not copied, so both must outlive the app. Up to 1024 fields (what wasmcart hosts read); a field past them is not
- * registered and logs one error. Main thread only. */
+ * registered and logs one error. The fields command reads name[index] for zero-based numeric
+ * array elements when len exceeds one. Main thread only. */
 void cw_debug_field(const char *name, void *ptr, cw_debug_type type, uint32_t len);
 #define cw_debug_i32(name, p) cw_debug_field(name, p, CW_DBG_I32, 1)
 #define cw_debug_u32(name, p) cw_debug_field(name, p, CW_DBG_U32, 1)

@@ -689,7 +689,7 @@ static void ensure_builtins(void) {
                                     "(repeat with offset += bytes while more is true)", cmd_shot_get);
   command_default("actions", "actions [seat]: input actions", cmd_no_actions);
   command_default("record", "record start|stop|status|fetch|replay: the input stream (games with input actions)", cmd_no_record);
-  command_default("fields", "fields [name...]: debug fields' values (cw_debug_field), all of them when none is named",
+  command_default("fields", "fields [name...]: debug fields or numeric elements (name[index]), all fields when none is named",
                   cw__debug_cmd_fields);
   command_default("env", "env NAME=VALUE ... [-- request]: set a test's environment variables in the running game on any host "
                          "(a cart's getenv reads them; setting one the game read before this request fails it); with -- the "

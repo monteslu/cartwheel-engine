@@ -1,6 +1,6 @@
 // Deadlines measure elapsed replay frames. Count only contiguous active
 // windows. Checkpoints share immutable observations and copy mutable indexes.
-const field=k=>typeof k==='string' && /^[\w.-]+$/.test(k);
+import { debugField as field } from './limits.mjs';
 const object=o=>o && typeof o==='object' && !Array.isArray(o);
 function condition(c) {
   return object(c) && field(c.field) && Object.keys(c).length===2 &&

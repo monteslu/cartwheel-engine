@@ -21,6 +21,22 @@ static int32_t probe = 7;
 static void test_registered_first(void) {
   CHECK(cw__debug_field_cap() >= 1024); /* wasmcart hosts read 1024 */
   CHECK(cw__debug_field_count() < cw__debug_field_cap());
+  static int16_t hp[] = { 14, -23 };
+  static float pos[] = { 1, 2.5f };
+  static uint8_t bytes[] = { 1, 2 };
+  cw_debug_field("test.hp", hp, CW_DBG_I16, 2);
+  cw_debug_f32_array("test.pos", pos, 2);
+  cw_debug_bytes("test.bytes", bytes, 2);
+  char *r = cw_debug_run("fields test.hp test.hp[1] test.pos[1] test.hp[0] test.hp[1]");
+  CHECK(r && strstr(r, "\"test.hp\":[14,-23],\"test.hp[1]\":-23,\"test.pos[1]\":2.5,\"test.hp[0]\":14}"));
+  cw_free(r);
+  const char *bad[] = { "fields test.hp[2]", "fields test.hp[-1]", "fields test.hp[01]",
+    "fields test.hp[4294967296]", "fields test.hp[0]x", "fields test.bytes[0]" };
+  for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    r = cw_debug_run(bad[i]);
+    CHECK(r && strstr(r, "\"error\""));
+    cw_free(r);
+  }
 }
 
 CW_TEST_SUITE("debug_fields", { "registered_first", test_registered_first })

@@ -1,3 +1,4 @@
+import { debugField } from './limits.mjs';
 // A paired seed is the unit of comparison. An unfinished reverse leg
 // would give one strategy more chances to move first than its opponent.
 import { check } from './playtest.mjs';
@@ -23,7 +24,7 @@ export function tournamentVariants({tournament:t,seedKey,seeds,variants}) {
     (plan.env===undefined || (plan.env && typeof plan.env==='object' && !Array.isArray(plan.env))) &&
     typeof seatsKey==='string' && /^[A-Za-z_]\w*$/.test(seatsKey) && !seatsKey.startsWith('CW_') &&
     seatsKey!==seedKey && !Object.hasOwn(plan.env??{},seatsKey),'Expected a game-specific seatsKey outside plan.env');
-  check(finish && typeof winner==='string' && /^[\w.-]+$/.test(winner) &&
+  check(finish && debugField(winner) &&
     (draw===undefined || (Number.isSafeInteger(draw) && draw!==0 && draw!==1)),
     'Expected finish, winner field and optional integer draw code distinct from 0 and 1');
   for (const k of ['minPairedRate','maxSeatGap']) if (k in t)

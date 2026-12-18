@@ -1,3 +1,4 @@
+import { debugField } from './limits.mjs';
 // Bounded search over input sequences. Use --timeline to reuse single-threaded Linux simulations.
 import { branchWindows } from './progress.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -78,7 +79,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const projection=coverageTracker({...plan,limits:guards});
   const fields = [...new Set([...projection.fields, ...objective.fields,
     ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
-  if (!fields.every(k => /^[\w.-]+$/.test(k))) throw Error('Invalid debug field');
+  if (!fields.every(debugField)) throw Error('Invalid debug field');
   const out = validate?dirname(resolve(config)):resolve(directory);
   const target=parsePlan({
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
