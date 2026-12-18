@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Seek and branch multiplayer replays](docs/guides/networking.md#seek-and-branch-a-multiplayer-replay).
+  Keep indexed snapshots, change individual player inputs with `cw netreplay --edits`
+  and undo them in the arena with `net_edit`. Track intentional changes
+  separately from desyncs in the verified prefix.
+
 ## v0.216.0 (2026-12-18)
 
 - [Replay a multiplayer session offline](docs/guides/networking.md#replay-a-multiplayer-session-offline)

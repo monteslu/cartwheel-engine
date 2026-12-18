@@ -36,6 +36,7 @@
  * frame, average) and friends (timing: never compared across hosts). */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
@@ -258,6 +259,8 @@ static struct {
   uint32_t trace[16]; /* peer A's confirmed hash at TRACE0 + i * TRACESTEP */
   int32_t sim_sent, sim_dropped, sim_dup, sim_congested;
   double sim_queued, sim_peak;
+  int32_t first_edit, first_difference;
+  uint32_t different_states;
 } G;
 
 /* the local player's controls (IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN, IN_FIRE):
@@ -331,12 +334,15 @@ static void make_peer(peer_t *p, const char *label, cw_net_transport *tr, int sl
   p->tree = make_world((int)env_num("CW_NET_BALLAST", 0));
 #if !CW_CART
   if (G.mode == 3) {
-    uint8_t data[28 + SYNC_TICK * 8];
+    uint8_t data[28 + SYNC_TICK * (8 + 2*7)]; /* both players edited at every tick */
     FILE *f = fopen(getenv("CW_NET_REPLAY"), "rb");
-    if (!f || fread(data, 1, sizeof data, f) != sizeof data || fgetc(f) != EOF || ferror(f) || fclose(f))
-      CW_FATAL("net_arena: expected a 600-tick replay");
-    p->rb = cw_rollback_replay_new(p->tree, 2, 2, 1.0/60, data, sizeof data);
+    if (!f) CW_FATAL("net_arena: cannot open replay");
+    size_t len = fread(data, 1, sizeof data, f);
+    bool complete = fgetc(f) == EOF && !ferror(f);
+    if (fclose(f) || !complete) CW_FATAL("net_arena: expected a 600-tick replay");
+    p->rb = cw_rollback_replay_new(p->tree, 2, 2, 1.0/60, data, len);
     if (cw_rollback_replay_ticks(p->rb) != SYNC_TICK) CW_FATAL("net_arena: incompatible or corrupt replay");
+    cw_rollback_replay_index(p->rb, 9);
   } else
 #endif
   {
@@ -379,6 +385,54 @@ static void net_join(int argc, const char **argv, cw_reply *r) {
   bool ok = cw_net_connect(G.a.session, argv[1]);
   cw_reply_printf(r, "{\"joined\":%s}", ok ? "true" : "false");
 }
+
+static void observe(void);
+#if !CW_CART
+
+static int replay_number(const char *s, int limit) {
+  if (!*s || strspn(s, "0123456789") != strlen(s)) return -1;
+  unsigned long n = strtoul(s, NULL, 10);
+  return n <= (unsigned long)limit ? (int)n : -1;
+}
+
+static void replay_command(int argc, const char **argv, cw_reply *r) {
+  if (G.mode != 3 || G.a.record) {
+    cw_reply_error(r, "use CW_NET_REPLAY without CW_NET_TRACE");
+    return;
+  }
+  int tick = argc > 1 ? replay_number(argv[1], SYNC_TICK) : -1;
+  if (!strcmp(argv[0], "net_seek")) {
+    if (argc != 2 || tick < 0 || !cw_rollback_replay_seek(G.a.rb, (uint32_t)tick)) {
+      cw_reply_error(r, "usage: net_seek <0..600>");
+      return;
+    }
+    G.a.sync_known = G.a.sync_hash = G.a_hash = G.done = 0;
+    memset(G.trace, 0, sizeof G.trace);
+  } else {
+    int player = argc == 4 ? replay_number(argv[2], 1) : -1;
+    const char *hex = argc == 4 ? argv[3] : "";
+    bool undo = !strcmp(hex, "-");
+    if (player < 0 || tick < 0 || (!undo && (strlen(hex) != 4 || strspn(hex, "0123456789abcdef") != 4))) {
+      cw_reply_error(r, "usage: net_edit <input tick> <0|1> <four hex digits|->");
+      return;
+    }
+    unsigned long pair = strtoul(hex, NULL, 16);
+    uint8_t input[2] = { (uint8_t)(pair >> 8), (uint8_t)pair };
+    if (!cw_rollback_replay_edit(G.a.rb, (uint32_t)tick, player, undo ? NULL : input, undo ? 0 : 2)) {
+      cw_reply_error(r, "seek to or before the input tick first, valid input ticks are 0..599");
+      return;
+    }
+  }
+  observe();
+  cw_rollback_replay_info info = cw_rollback_replay_get_info(G.a.rb);
+  uint32_t hash = 0;
+  cw_rollback_state_hash(G.a.rb, cw_rollback_tick(G.a.rb), &hash);
+  cw_reply_printf(r, "{\"tick\":%d,\"hash\":%u,\"checked\":%d,\"desyncs\":%d,\"firstEdit\":%d,"
+    "\"firstDifference\":%d,\"differentStates\":%u,\"from\":%u,\"steps\":%u,\"checkpoints\":%u,\"checkpointBytes\":%zu}",
+    G.ticks, hash, G.a_checked, G.a_desyncs, G.first_edit, G.first_difference, info.different_states,
+    info.seek_from, info.seek_steps, info.checkpoints, info.checkpoint_bytes);
+}
+#endif
 
 static void init(void *u) {
   (void)u;
@@ -434,6 +488,14 @@ static void init(void *u) {
     /* #endregion */
 #endif
   }
+#if !CW_CART
+  cw_debug_command("net_seek", "<state tick>", replay_command);
+  cw_debug_command("net_edit", "<input tick> <player> <hex|->", replay_command);
+#endif
+  G.first_edit = G.first_difference = -1;
+  cw_debug_i32("net.replay.first_edit", &G.first_edit);
+  cw_debug_i32("net.replay.first_difference", &G.first_difference);
+  cw_debug_u32("net.replay.different_states", &G.different_states);
   cw_debug_command("net_join", "<ws url>", net_join);
   cw_debug_i32("net.sync_tick", &G.sync_tick);
   cw_debug_field("net.a.trace", G.trace, CW_DBG_U32, 16);
@@ -507,6 +569,10 @@ static void fixed(void *u, double dt) {
   if (G.a.rb) cw_rollback_advance(G.a.rb, now);
   if (G.b.rb) cw_rollback_advance(G.b.rb, now);
   /* #endregion */
+  observe();
+}
+
+static void observe(void) {
   stats_out(&G.a, &G.a_hash, &G.a_rollbacks, &G.a_resim, &G.a_depth, &G.a_desyncs, &G.a_checked, &G.a_mispred, &G.a_rb_ms);
   stats_out(&G.b, &G.b_hash, &G.b_rollbacks, &G.b_resim, &G.b_depth, &G.b_desyncs, &G.b_checked, &G.b_mispred, &G.b_rb_ms);
   if (G.a.rb) {
@@ -555,8 +621,15 @@ static void fixed(void *u, double dt) {
   if (G.mode == 0) G.match = G.a.sync_known && G.b.sync_known && G.a_hash == G.b_hash;
   /* done: the sync tick is hashed here, and every hash up to it was compared
    * with the other side (pair: both sides) */
-  if (G.mode == 3) G.match = G.a.sync_known && !G.a_desyncs;
-  int want = G.mode == 3 ? SYNC_TICK + 1 : SYNC_TICK / 10 + 1;
+  int want = SYNC_TICK / 10 + 1;
+  if (G.mode == 3) {
+    cw_rollback_replay_info info = cw_rollback_replay_get_info(G.a.rb);
+    G.first_edit = (int32_t)info.first_edit;
+    G.first_difference = (int32_t)info.first_difference;
+    G.different_states = info.different_states;
+    G.match = G.a.sync_known && !G.a_desyncs && !G.different_states;
+    want = (G.first_edit >= 0 ? G.first_edit : SYNC_TICK) + 1;
+  }
   bool done = G.a.sync_known && G.a_checked >= want && (G.mode != 0 || (G.b.sync_known && G.b_checked >= want));
   if (done && !G.done) {
     G.done = 1;

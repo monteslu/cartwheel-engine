@@ -7958,6 +7958,30 @@
      "inline": false
     },
     {
+     "name": "cw_rollback_replay_index",
+     "signature": "bool cw_rollback_replay_index(cw_rollback *rb, uint32_t extra)",
+     "doc": "Offline playback only. Request up to 256 evenly spaced extra snapshots\nbefore playback starts. Tick zero is always retained. Passing zero clears\nthe extra slots. Storage grows as the replay visits each checkpoint.",
+     "inline": false
+    },
+    {
+     "name": "cw_rollback_replay_seek",
+     "signature": "bool cw_rollback_replay_seek(cw_rollback *rb, uint32_t tick)",
+     "doc": "Restore the state after tick steps. Re-simulates from a retained snapshot\nwith effects suppressed. Disable trace output before seeking. Invalid\ntargets and live sessions return false without changing playback.",
+     "inline": false
+    },
+    {
+     "name": "cw_rollback_replay_edit",
+     "signature": "bool cw_rollback_replay_edit(cw_rollback *rb, uint32_t tick, int player, const void *data, size_t bytes)",
+     "doc": "Override one player's input at tick (affects state tick+1). Seek back\nfirst if tick has already played. Pass NULL and zero to undo the edit.\nThe original inputs remain available even for a loaded branch.",
+     "inline": false
+    },
+    {
+     "name": "cw_rollback_replay_get_info",
+     "signature": "cw_rollback_replay_info cw_rollback_replay_get_info(cw_rollback *rb)",
+     "doc": "zero counts and -1 ticks outside replay",
+     "inline": false
+    },
+    {
      "name": "cw_rollback_free",
      "signature": "void cw_rollback_free(cw_rollback *rb)",
      "doc": "unhooks the session and tree; frees neither. NULL is a no-op",
@@ -8032,7 +8056,7 @@
     {
      "name": "cw_rollback_get_stats",
      "signature": "cw_rollback_stats cw_rollback_get_stats(cw_rollback *rb)",
-     "doc": "cumulative since cw_rollback_new",
+     "doc": "replay seeks restore verification counts to the cursor",
      "inline": false
     }
    ],
@@ -8156,6 +8180,11 @@
      "name": "cw_rollback_desc",
      "doc": "",
      "decl": "typedef struct cw_rollback_desc {\n  cw_net_session *session; /* NULL: every player is local (sample_input is asked for each) */\n  cw_tree *tree;\n  int players;          /* 1..CW_NET_MAX_PEERS, slots 0..players-1 */\n  int input_size;       /* bytes per player per tick, 1..CW_ROLLBACK_MAX_INPUT */\n  int input_delay;      /* ticks; 0 = none (every prediction can miss); 2 hides 2 ticks of latency */\n  int max_prediction;   /* ticks (8) */\n  int hash_interval;    /* ticks between desync checks (10) */\n  double dt;            /* fixed step seconds (1/60) */\n  /* the local player's input for the tick about to be scheduled */\n  void (*sample_input)(cw_rollback *rb, int player, void *out, void *user);\n  void *user;\n  bool no_rollback;     /* test control: wrong predictions are never corrected */\n  bool wait_for_reconnect; /* keep missing input provisional and stall at max_prediction on disconnect */\n} cw_rollback_desc;"
+    },
+    {
+     "name": "cw_rollback_replay_info",
+     "doc": "Branch differences from the recording after the first edit are separate\nfrom unexpected desyncs in the unedited prefix.",
+     "decl": "typedef struct cw_rollback_replay_info {\n  int64_t first_edit, first_difference; /* input tick, state tick, -1 when absent */\n  uint32_t edits, different_states;\n  uint32_t checkpoints, seek_from, seek_steps; /* includes tick zero, last seek source and cost */\n  size_t checkpoint_bytes; /* sum of cw_state_bytes for retained checkpoints */\n} cw_rollback_replay_info;"
     },
     {
      "name": "cw_rollback_trace_fn",

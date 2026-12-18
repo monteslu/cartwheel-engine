@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {createReadStream,openSync,writeSync,closeSync,renameSync,rmSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 import {createGunzip} from 'node:zlib';
-import {check} from './playtest.mjs';
+import {check,read} from './playtest.mjs';
 
 const natural=n=>Number.isSafeInteger(n)&&n>=0;
 const word=n=>natural(n)&&n<=0xffffffff;
@@ -109,7 +109,12 @@ export async function desync(left,right) {
 
 // Only player bytes and hashes are needed to replay on a fresh world.
 // Stream to a temporary file so invalid tails never yield playable files.
-export async function netreplay(path,dir,used) {
+export async function netreplay(path,dir,used,editFile) {
+  const edits=editFile?read(editFile):[];
+  check(!editFile || (Array.isArray(edits)&&edits.length>0&&edits.length<=65536),
+    'Expected an array of 1..65536 input edits','INVALID_EDITS');
+  const format=edits.length?'CWB1':'CWR1';
+  let next=0;
   const source=used?'used':'known',file='game.cwr',tmp=join(dir,file+'.tmp');
   const fd=openSync(tmp,'wx');
   let checksum=2166136261,bytes=0,meta,staleTicks=0;
@@ -131,8 +136,15 @@ export async function netreplay(path,dir,used) {
           check(!first&&last>0&&28+last*(4+players*inputSize)<=0x7fffffff,
             'Replay needs tick zero, at least one step and a file under 2 GiB','INVALID_TRACE',{path});
           meta={players,inputSize,dt,ticks:last};
+          for(const [index,e] of edits.entries()) {
+            check(natural(e?.player)&&e.player<players&&natural(e.tick)&&e.tick<last&&hex(e.hex,inputSize*2)&&
+              Object.keys(e).length===3,'Expected tick, player and exact lowercase hex bytes','INVALID_EDITS',{index,...meta});
+          }
+          edits.sort((a,b)=>a.tick-b.tick||a.player-b.player);
+          check(bytes+28+last*(4+players*inputSize)+edits.length*(5+inputSize)<=0x7fffffff,
+            'Branch too large','INVALID_EDITS');
           const h=Buffer.alloc(20);
-          h.write('CWR1');
+          h.write(format);
           h[4]=players;
           h[5]=inputSize;
           h[6]=Number(!!used);
@@ -141,11 +153,24 @@ export async function netreplay(path,dir,used) {
           write(h);
         }
         if(row.used.some((s,i)=>s!==row.known[i])) staleTicks++;
+        while(next<edits.length&&edits[next].tick===row.tick-1) {
+          const e=edits[next++],prev=edits[next-2];
+          const details={player:e.player,tick:e.tick};
+          check(prev?.tick!==e.tick||prev.player!==e.player,'Duplicate tick and player','INVALID_EDITS',details);
+          check(row[source][e.player]!==e.hex,'Input is already set to those bytes','INVALID_EDITS',details);
+        }
         const inputs=Buffer.from(row[source].join(''),'hex');
         const packet=Buffer.alloc(inputs.length+4);
         inputs.copy(packet);
         packet.writeUInt32LE(row.hash,inputs.length);
         write(packet);
+      }
+      for(const e of edits) {
+        const entry=Buffer.alloc(5+meta.inputSize);
+        entry.writeUInt32LE(e.tick);
+        entry[4]=e.player;
+        entry.write(e.hex,5,'hex');
+        write(entry);
       }
       const trailer=Buffer.alloc(4);
       trailer.writeUInt32LE(checksum);
@@ -154,7 +179,7 @@ export async function netreplay(path,dir,used) {
       closeSync(fd);
     }
     renameSync(tmp,join(dir,file));
-    return {file,format:'CWR1',source,staleTicks,bytes,...meta};
+    return {file,format,source,staleTicks,bytes,...meta,edits:edits.length,firstEdit:edits[0]?.tick};
   } finally {
     rmSync(tmp,{force:true});
   }

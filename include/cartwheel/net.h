@@ -487,6 +487,27 @@ cw_rollback *cw_rollback_replay_new(cw_tree *tree, int players, int input_size, 
 /* Number of recorded steps, zero on a live rollback. After the last step
  * cw_rollback_advance returns zero and leaves the final pose available. */
 uint32_t cw_rollback_replay_ticks(cw_rollback *rb);
+/* Offline playback only. Request up to 256 evenly spaced extra snapshots
+ * before playback starts. Tick zero is always retained. Passing zero clears
+ * the extra slots. Storage grows as the replay visits each checkpoint. */
+bool cw_rollback_replay_index(cw_rollback *rb, uint32_t extra);
+/* Restore the state after tick steps. Re-simulates from a retained snapshot
+ * with effects suppressed. Disable trace output before seeking. Invalid
+ * targets and live sessions return false without changing playback. */
+bool cw_rollback_replay_seek(cw_rollback *rb, uint32_t tick);
+/* Override one player's input at tick (affects state tick+1). Seek back
+ * first if tick has already played. Pass NULL and zero to undo the edit.
+ * The original inputs remain available even for a loaded branch. */
+bool cw_rollback_replay_edit(cw_rollback *rb, uint32_t tick, int player, const void *data, size_t bytes);
+/* Branch differences from the recording after the first edit are separate
+ * from unexpected desyncs in the unedited prefix. */
+typedef struct cw_rollback_replay_info {
+  int64_t first_edit, first_difference; /* input tick, state tick, -1 when absent */
+  uint32_t edits, different_states;
+  uint32_t checkpoints, seek_from, seek_steps; /* includes tick zero, last seek source and cost */
+  size_t checkpoint_bytes; /* sum of cw_state_bytes for retained checkpoints */
+} cw_rollback_replay_info;
+cw_rollback_replay_info cw_rollback_replay_get_info(cw_rollback *rb); /* zero counts and -1 ticks outside replay */
 void cw_rollback_free(cw_rollback *rb); /* unhooks the session and tree; frees neither. NULL is a no-op */
 /* For a started network game with wait_for_reconnect on every peer.
  * Pass NULL before freeing the old session to detach and freeze advancement.
@@ -536,7 +557,7 @@ typedef struct cw_rollback_stats {
   uint32_t frames;         /* advance calls */
   uint32_t state_bytes;    /* last snapshot's size */
 } cw_rollback_stats;
-cw_rollback_stats cw_rollback_get_stats(cw_rollback *rb); /* cumulative since cw_rollback_new */
+cw_rollback_stats cw_rollback_get_stats(cw_rollback *rb); /* replay seeks restore verification counts to the cursor */
 
 #ifdef __cplusplus
 }

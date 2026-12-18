@@ -23,6 +23,18 @@
 #define REMOTE_HASHES 64
 #define NO_TICK UINT64_MAX
 
+typedef struct replay_checkpoint {
+  cw_state *state;
+  uint32_t hash, checked, desyncs, differences;
+  int64_t first_desync, first_difference;
+} replay_checkpoint;
+
+typedef struct replay_edit {
+  uint32_t tick;
+  int player;
+  uint8_t data[CW_ROLLBACK_MAX_INPUT];
+} replay_edit;
+
 struct cw_rollback {
   cw_rollback_desc d;
   int local;   /* local slot, -1 when every player is local */
@@ -48,6 +60,11 @@ struct cw_rollback {
   uint8_t *replay;
   size_t stride;
   uint32_t replay_ticks;
+  replay_checkpoint *points;
+  uint32_t spacing, point_count, seek_from, seek_steps, differences;
+  int64_t first_difference;
+  uint64_t hash_begin;
+  CW_ARRAY(replay_edit) edits;
   cw_rollback_trace_fn trace;
   void *trace_user;
   uint64_t first_trace, last_trace;
@@ -75,17 +92,27 @@ const void *cw_rollback_input(cw_tree *t, int player) {
   return rb->used[rb->sim_tick % IN_RING][player];
 }
 
+static replay_checkpoint *checkpoint_at(cw_rollback *rb, uint64_t tick) {
+  if (!rb->points || tick >= rb->replay_ticks || tick % rb->spacing) return NULL;
+  return &rb->points[tick/rb->spacing];
+}
+
 static cw_state *state_at(cw_rollback *rb, uint64_t tick) {
+  replay_checkpoint *cp = checkpoint_at(rb, tick);
+  if (cp) return tick <= rb->tick ? cp->state : NULL;
   int i = (int)(tick % (uint64_t)rb->nstates);
   return rb->state_tick[i] == tick ? rb->states[i] : NULL;
 }
 static void save_state(cw_rollback *rb, uint64_t tick) {
   int i = (int)(tick % (uint64_t)rb->nstates);
   double t0 = cw__net_wall_ms();
-  cw_state_save(rb->states[i], rb->d.tree);
+  replay_checkpoint *cp = checkpoint_at(rb, tick);
+  if (cp && !cp->state) cp->state = cw_state_new();
+  cw_state *state = cp ? cp->state : rb->states[i];
+  cw_state_save(state, rb->d.tree);
   rb->st.save_ms_total += cw__net_wall_ms() - t0;
-  rb->state_tick[i] = tick;
-  rb->st.state_bytes = (uint32_t)cw_state_bytes(rb->states[i]);
+  rb->state_tick[i] = cp ? NO_TICK : tick;
+  rb->st.state_bytes = (uint32_t)cw_state_bytes(state);
 }
 
 /* record a known input; flags a rollback when a simulated tick used another */
@@ -217,32 +244,129 @@ cw_rollback *cw_rollback_new(const cw_rollback_desc *desc) {
   return rb;
 }
 
-/* CWR1: magic, player count, input width, source flag, reserved byte,
- * tick count, fixed dt, initial hash, then (all inputs, resulting hash)
- * per tick and a trailing FNV checksum. Multi-byte fields are little endian. */
-static void replay_input(cw_rollback *rb, int player, void *out, void *user) {
-  (void)user;
-  size_t offset = rb->tick * rb->stride + 4 + (size_t)player * rb->d.input_size;
-  memcpy(out, rb->replay + offset, (size_t)rb->d.input_size);
+static int edit_index(cw_rollback *rb, uint32_t tick, int player) {
+  int lo = 0, hi = rb->edits.count;
+  while (lo < hi) {
+    int mid = lo + (hi-lo)/2;
+    replay_edit *e = &rb->edits.data[mid];
+    if (e->tick < tick || (e->tick == tick && e->player < player)) lo = mid+1;
+    else hi = mid;
+  }
+  return lo;
 }
 
+bool cw_rollback_replay_index(cw_rollback *rb, uint32_t extra) {
+  if (!rb || !rb->replay || rb->hashed_until || extra > 256) return false;
+  cw_free(rb->points);
+  rb->spacing = 1 + (rb->replay_ticks-1)/(extra+1);
+  rb->point_count = 1 + (rb->replay_ticks-1)/rb->spacing;
+  rb->points = cw_calloc(rb->point_count, sizeof *rb->points, CW_MEM_CORE);
+  return true;
+}
+
+cw_rollback_replay_info cw_rollback_replay_get_info(cw_rollback *rb) {
+  cw_rollback_replay_info info = { .first_edit = -1, .first_difference = -1 };
+  if (!rb || !rb->replay) return info;
+  info.edits = (uint32_t)rb->edits.count;
+  if (info.edits) info.first_edit = rb->edits.data[0].tick;
+  info.first_difference = rb->first_difference;
+  info.different_states = rb->differences;
+  info.seek_from = rb->seek_from;
+  info.seek_steps = rb->seek_steps;
+  for (uint32_t i = 0; i < rb->point_count; i++) if (rb->points[i].state) {
+    info.checkpoints++;
+    info.checkpoint_bytes += cw_state_bytes(rb->points[i].state);
+  }
+  return info;
+}
+
+bool cw_rollback_replay_edit(cw_rollback *rb, uint32_t tick, int player, const void *data, size_t bytes) {
+  if (!rb || !rb->replay || tick < rb->tick || tick >= rb->replay_ticks ||
+      player < 0 || player >= rb->d.players || bytes != (data ? (size_t)rb->d.input_size : 0)) return false;
+  size_t offset = tick * rb->stride + 4 + (size_t)player * rb->d.input_size;
+  int i = edit_index(rb, tick, player);
+  bool found = i < rb->edits.count && rb->edits.data[i].tick == tick && rb->edits.data[i].player == player;
+  if (!data || !memcmp(rb->replay + offset, data, bytes)) {
+    if (!found) return true;
+    rb->edits.count--;
+    memmove(rb->edits.data+i, rb->edits.data+i+1, (size_t)(rb->edits.count-i)*sizeof(replay_edit));
+  } else {
+    replay_edit e = { .tick = tick, .player = player };
+    memcpy(e.data, data, bytes);
+    if (!found) {
+      cw_array_push(&rb->edits, e);
+      memmove(rb->edits.data+i+1, rb->edits.data+i, (size_t)(rb->edits.count-i-1)*sizeof e);
+    }
+    rb->edits.data[i] = e;
+  }
+  /* Input T cannot affect state T. Keep its checkpoint and all earlier ones. */
+  for (uint32_t j = tick/rb->spacing+1; j < rb->point_count; j++) {
+    cw_state_free(rb->points[j].state);
+    rb->points[j].state = NULL;
+  }
+  return true;
+}
+
+static void replay_read(cw_rollback *rb, uint32_t tick, int player, void *out) {
+  size_t offset = tick * rb->stride + 4 + (size_t)player * rb->d.input_size;
+  int i = edit_index(rb, tick, player);
+  replay_edit *e = i < rb->edits.count ? &rb->edits.data[i] : NULL;
+  const uint8_t *input = e && e->tick == tick && e->player == player ? e->data : rb->replay + offset;
+  memcpy(out, input, (size_t)rb->d.input_size);
+}
+
+static void replay_input(cw_rollback *rb, int player, void *out, void *user) {
+  (void)user;
+  replay_read(rb, (uint32_t)rb->tick, player, out);
+}
+
+/* CWR1: magic, player count, input width, source flag, reserved byte,
+ * tick count, fixed dt, initial hash, then (all inputs, resulting hash)
+ * per tick and a trailing FNV checksum. CWB1 inserts ordered overrides
+ * (tick, slot, bytes) before the checksum. Integers are little endian. */
 cw_rollback *cw_rollback_replay_new(cw_tree *tree, int players, int input_size, double dt, const void *data, size_t bytes) {
-  if (!tree || cw_rollback_of(tree) || !data || bytes < 28 || bytes > INT32_MAX || memcmp(data, "CWR1", 4)) return NULL;
+  if (!tree || cw_rollback_of(tree) || !data || bytes < 28 || bytes > INT32_MAX) return NULL;
+  bool branch = !memcmp(data, "CWB1", 4);
+  if (!branch && memcmp(data, "CWR1", 4)) return NULL;
   cw__rbuf r = { data, (int)bytes, 4, false };
   if (players < 1 || players > CW_NET_MAX_PEERS || players != cw__r_u8(&r) ||
       input_size < 1 || input_size > CW_ROLLBACK_MAX_INPUT || input_size != cw__r_u8(&r) ||
       cw__r_u8(&r) > 1 || cw__r_u8(&r) != 0) return NULL;
   uint32_t ticks = cw__r_u32(&r);
   size_t stride = 4 + players * input_size;
-  if (!(dt > 0 && isfinite(dt)) || cw__r_f64(&r) != dt || !ticks || bytes != 28 + (uint64_t)ticks * stride) return NULL;
+  uint64_t base = 28 + (uint64_t)ticks * stride;
+  if (!(dt > 0 && isfinite(dt)) || cw__r_f64(&r) != dt || !ticks || bytes < base) return NULL;
+  size_t extra = bytes - (size_t)base, entry = 5 + input_size;
+  if (branch != (extra != 0) || extra % entry || extra/entry > 65536) return NULL;
   r.pos = (int)bytes - 4;
   if (cw__r_u32(&r) != cw_hash32(data, bytes-4, CW_HASH32_INIT)) return NULL;
+  r.pos = (int)base - 4;
+  int64_t previous = -1;
+  for (size_t i = 0; i < extra; i += entry) {
+    uint32_t tick = cw__r_u32(&r);
+    int player = cw__r_u8(&r);
+    int64_t key = (int64_t)tick * players + player;
+    if (tick >= ticks || player >= players || key <= previous) return NULL;
+    size_t offset = 24 + tick * stride + (size_t)player * input_size;
+    if (!memcmp(r.p + offset, r.p + r.pos, (size_t)input_size)) return NULL;
+    previous = key;
+    r.pos += input_size;
+  }
   cw_rollback *rb = cw_rollback_new(&(cw_rollback_desc){ .tree = tree, .players = players, .input_size = input_size,
                                                         .dt = dt, .sample_input = replay_input });
-  rb->replay = cw_alloc(bytes-24, CW_MEM_CORE);
-  memcpy(rb->replay, (const uint8_t *)data + 20, bytes-24);
+  rb->replay = cw_alloc((size_t)base-24, CW_MEM_CORE);
+  memcpy(rb->replay, (const uint8_t *)data + 20, (size_t)base-24);
   rb->stride = stride;
   rb->replay_ticks = ticks;
+  rb->first_difference = -1;
+  cw_rollback_replay_index(rb, 0);
+  r.pos = (int)base - 4;
+  for (size_t i = 0; i < extra; i += entry) {
+    uint32_t tick = cw__r_u32(&r);
+    int player = cw__r_u8(&r);
+    cw_rollback_replay_edit(rb, tick, player, r.p + r.pos, (size_t)input_size);
+    r.pos += input_size;
+  }
   return rb;
 }
 
@@ -257,6 +381,9 @@ void cw_rollback_free(cw_rollback *rb) {
   if (cw_tree_slot(rb->d.tree, "cw.rollback") == rb) cw_tree_set_slot(rb->d.tree, "cw.rollback", NULL, NULL);
   bind_session(rb, NULL);
   for (int i = 0; i < rb->nstates; i++) cw_state_free(rb->states[i]);
+  for (uint32_t i = 0; i < rb->point_count; i++) cw_state_free(rb->points[i].state);
+  cw_free(rb->points);
+  cw_array_free(&rb->edits);
   cw_free(rb->replay);
   cw_free(rb->states);
   cw_free(rb->state_tick);
@@ -264,7 +391,7 @@ void cw_rollback_free(cw_rollback *rb) {
 }
 
 bool cw_rollback_state_hash(cw_rollback *rb, uint64_t tick, uint32_t *hash) {
-  if (tick >= rb->hashed_until || tick + HASH_RING <= rb->hashed_until) return false;
+  if (tick < rb->hash_begin || tick >= rb->hashed_until || rb->hashed_until - tick > HASH_RING) return false;
   *hash = rb->hash[tick % HASH_RING];
   return true;
 }
@@ -367,7 +494,21 @@ static void hash_confirmed(cw_rollback *rb) {
     rb->hash[t % HASH_RING] = h;
     if (rb->replay) {
       cw__rbuf expected = { rb->replay + t * rb->stride, 4, 0, false };
-      compare_hash(rb, -1, t, cw__r_u32(&expected));
+      uint32_t recorded = cw__r_u32(&expected);
+      if (!rb->edits.count || t <= rb->edits.data[0].tick) compare_hash(rb, -1, t, recorded);
+      else if (recorded != h) {
+        if (!rb->differences) rb->first_difference = (int64_t)t;
+        rb->differences++;
+      }
+      replay_checkpoint *cp = checkpoint_at(rb, t);
+      if (cp) {
+        cp->hash = h;
+        cp->checked = rb->st.hashes_checked;
+        cp->desyncs = rb->st.desyncs;
+        cp->first_desync = rb->st.first_desync_tick;
+        cp->differences = rb->differences;
+        cp->first_difference = rb->first_difference;
+      }
     }
     if (rb->trace && t >= rb->first_trace && t <= rb->last_trace) trace_confirmed(rb, st, t, h);
     rb->hashed_until = t + 1;
@@ -405,7 +546,7 @@ int cw_rollback_advance(cw_rollback *rb, double now) {
       cw_info("rollback: every player is here; we are player %d of %d", rb->local, rb->d.players);
     }
   }
-  if (rb->state_tick[0] == NO_TICK && rb->tick == 0) save_state(rb, 0);
+  if (!rb->tick && !state_at(rb, 0)) save_state(rb, 0);
 
   /* 1. correct mispredictions */
   if (rb->rollback_from != NO_TICK) {
@@ -474,3 +615,42 @@ int cw_rollback_advance(cw_rollback *rb, double now) {
 }
 
 const cw_state *cw_rollback_saved_state(cw_rollback *rb, uint64_t tick) { return state_at(rb, tick); }
+
+bool cw_rollback_replay_seek(cw_rollback *rb, uint32_t tick) {
+  if (!rb || !rb->replay || tick > rb->replay_ticks || rb->trace || rb->resim) return false;
+  rb->resim = true;
+  if (!rb->hashed_until) {
+    save_state(rb, 0);
+    hash_confirmed(rb);
+  }
+  uint32_t slot = CW_MIN(tick/rb->spacing, rb->point_count-1);
+  while (slot && !rb->points[slot].state) slot--;
+  uint32_t from = slot * rb->spacing;
+  if (rb->tick > tick || rb->tick < from) {
+    replay_checkpoint *cp = &rb->points[slot];
+    cw_state_load(cp->state, rb->d.tree);
+    rb->tick = from;
+    rb->sim_tick = from ? from-1 : 0;
+    rb->hash_begin = from;
+    rb->hashed_until = (uint64_t)from+1;
+    rb->hash[from % HASH_RING] = cp->hash;
+    rb->st.hashes_checked = cp->checked;
+    rb->st.desyncs = cp->desyncs;
+    rb->st.first_desync_tick = cp->first_desync;
+    rb->st.state_bytes = (uint32_t)cw_state_bytes(cp->state);
+    rb->differences = cp->differences;
+    rb->first_difference = cp->first_difference;
+    memset(rb->have, 0, sizeof rb->have);
+    memset(rb->used, 0, sizeof rb->used);
+    for (int p = 0; p < rb->d.players; p++) {
+      rb->have_until[p] = from;
+      if (from) replay_read(rb, from-1, p, rb->used[(from-1)%IN_RING][p]);
+    }
+    for (int i = 0; i < rb->nstates; i++) rb->state_tick[i] = NO_TICK;
+  }
+  rb->seek_from = (uint32_t)rb->tick;
+  rb->seek_steps = tick - rb->seek_from;
+  while (rb->tick < tick) cw_rollback_advance(rb, rb->tick * rb->d.dt);
+  rb->resim = false;
+  return true;
+}

@@ -60,7 +60,81 @@ try {
   assert.equal(replay.fields['net.match'],1);
   assert.equal(replay.staleTicks,0);
   assert(compare(undefined,a,replay.actual).match);
+  const edit={tick:300,player:0,hex:'0000'};
+  function branch(name,edits,ok=true,source=a) {
+    const out=join(dir,name),file=out+'.json';
+    writeFileSync(file,JSON.stringify(edits));
+    const r=spawnSync(process.execPath,['tools/cw.mjs','netreplay',source,'--out',out,'--edits',file],
+      {encoding:'utf8',timeout:30000});
+    const result=JSON.parse(r.stdout);
+    assert.equal(r.status,ok?0:1,r.stdout+r.stderr);
+    if(!ok) {
+      assert.equal(result.code,'INVALID_EDITS');
+      assert(!existsSync(join(out,'game.cwr'))&&!existsSync(join(out,'game.cwr.tmp')));
+      return;
+    }
+    assert.equal(result.edits,edits.length);
+    assert.equal(result.firstEdit,Math.min(...edits.map(e=>e.tick)));
+    assert.equal(result.format,'CWB1');
+    return join(out,result.file);
+  }
+  const variant=branch('variant',[edit]);
+  const second={...edit,player:1,hex:'ff01'};
+  assert.deepEqual(readFileSync(branch('both',[edit,second])),readFileSync(branch('reverse',[second,edit])));
+  const originalBytes=JSON.parse(readFileSync(a,'utf8').split('\n')[301]).known[0];
+  for(const [i,invalid] of [[],[edit,edit],[{...edit,tick:600}],[{...edit,player:2}],
+      [{...edit,hex:originalBytes}],[{...edit,hex:'00'}],[{...edit,hex:'zzzz'}]].entries())
+    branch('invalid-'+i,invalid,false);
+  const dump=join(dir,'variant.json');
+  const [played]=record('edited',{CW_NET_REPLAY:variant,CW_DEBUG_DUMP:dump});
+  const diff=compare('DIVERGED',a,played).difference;
+  assert.deepEqual([diff.inputTick,diff.tick,diff.reason,diff.inputs[0].player],[300,301,'input',0]);
+  const fields=JSON.parse(readFileSync(dump));
+  assert.deepEqual(['net.done','net.match','net.a.desyncs','net.a.checked','net.replay.first_edit','net.replay.first_difference']
+    .map(k=>fields[k]),[1,0,0,301,300,301]);
+  // Compare repeated seeks to fresh uninterrupted runs, including moving
+  // bullets, spawns, despawns, reversals and the very first state.
+  const history=file=>readFileSync(file,'utf8').trimEnd().split('\n').map(line=>JSON.parse(line).hash);
+  const baseline=history(a),edited=history(played);
+  const route=[600,303,0,49,599,122,550,2,430,300];
+  const commands=[...route.map(t=>'net_seek '+t),'net_edit 300 0 -','net_seek 600',
+    'net_edit 300 0 0000','net_seek 300','net_edit 300 0 0000','net_seek 600'];
+  function interactive(input,commands) {
+    const control=spawnSync('build/native/samples/net_arena',[],{encoding:'utf8',timeout:30000,env:{
+      ...process.env,CW_FRAMES:'610',CW_SIMULATE:'1',CW_WORKERS:'0',CW_ASSETS:resolve('samples/r2d_assets'),
+      SDL_VIDEODRIVER:'dummy',SDL_AUDIODRIVER:'dummy',CW_NET_REPLAY:input,CW_DEBUG_CMDS:commands.join(';'),CW_NET_TRACE:''
+    }});
+    assert.equal(control.status,0,control.stderr);
+    const replies=control.stdout.trim().split('\n').map(JSON.parse);
+    assert.equal(replies.length,commands.length);
+    return replies;
+  }
+  const replies=interactive(variant,commands);
+  for(const [i,t] of route.entries()) {
+    const r=replies[i];
+    assert.equal(r.hash,edited[t]);
+    assert.equal(r.desyncs,0);
+    assert(r.steps<=60&&r.from+r.steps===t);
+    assert.equal(r.firstDifference,t>300?301:-1);
+  }
+  assert.equal(replies[1].steps,3);
+  assert.equal(replies.at(-6).checkpoints,6);
+  assert.equal(replies.at(-5).hash,baseline[600]);
+  assert.equal(replies.at(-5).checked,601);
+  assert(replies.at(-4).error);
+  assert.equal(replies.at(-1).hash,edited[600]);
+  assert.equal(replies.at(-1).differentStates,fields['net.replay.different_states']);
+  console.log('ok   compact branches, identical state prefixes, seek costs, edit invalidation and undo');
   const faulty=record('score',{CW_NET_DESYNC:'1'});
+  // An edit on input tick 360 must not conceal a score mismatch at
+  // state 301, including after restoring the checkpoint at 360.
+  const late=branch('late',[{tick:360,player:1,hex:'ffff'}],true,faulty[1]);
+  const [end,prefix,restored,repeated]=interactive(late,['net_seek 600','net_seek 300','net_seek 360','net_seek 600']);
+  assert.deepEqual([end.checked,end.desyncs,end.firstDifference],[361,60,361]);
+  assert.deepEqual([prefix.checked,prefix.desyncs,prefix.firstDifference],[301,0,-1]);
+  assert.deepEqual([restored.checked,restored.desyncs,restored.firstDifference],[361,60,-1]);
+  assert.equal(repeated.desyncs,end.desyncs);
+  assert.equal(repeated.hash,end.hash);
   const fixed=play(faulty[1],'fixed');
   assert.equal(fixed.fields['net.match'],0);
   assert(fixed.fields['net.a.desyncs']>0);

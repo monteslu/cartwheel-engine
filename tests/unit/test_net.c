@@ -964,6 +964,7 @@ static void test_rollback_replay(void) {
   cw_rollback *live = cw_rollback_new(&(cw_rollback_desc){ .tree = trees[0], .players = 1, .input_size = 1,
                                                          .dt = DT, .sample_input = rb_sample });
   enum { steps = 1100 };
+  uint32_t expected[steps+1];
   uint8_t bytes[28+5*steps];
   cw__wbuf w = { bytes, 0, sizeof bytes, false };
   cw__w_bytes(&w, "CWR1", 4);
@@ -977,10 +978,12 @@ static void test_rollback_replay(void) {
     CHECK_EQ_INT(cw_rollback_advance(live, i*DT), 1);
     if (!i) {
       CHECK(cw_rollback_state_hash(live, 0, &hash));
+      expected[0] = hash;
       cw__w_u32(&w, hash);
     }
     cw__w_bytes(&w, cw_rollback_input(trees[0], 0), 1);
     CHECK(cw_rollback_state_hash(live, i+1, &hash));
+    expected[i+1] = hash;
     cw__w_u32(&w, hash);
   }
   cw__w_u32(&w, cw_hash32(bytes, (size_t)w.len, CW_HASH32_INIT));
@@ -997,11 +1000,65 @@ static void test_rollback_replay(void) {
   memset(bytes, 0, sizeof bytes);
   CHECK_EQ_INT(cw_rollback_replay_ticks(replay), steps);
   if (replay) {
+    CHECK(!cw_rollback_replay_seek(live, 0));
+    CHECK(!cw_rollback_replay_index(live, 10));
+    CHECK(!cw_rollback_replay_index(replay, 257));
+    CHECK(cw_rollback_replay_index(replay, 10));
     for (int i = 0; i < steps; i++) CHECK_EQ_INT(cw_rollback_advance(replay, i*DT), 1);
     CHECK_EQ_INT(cw_rollback_advance(replay, steps*DT), 0);
     cw_rollback_stats stats = cw_rollback_get_stats(replay);
     CHECK(stats.hashes_checked == steps+1 && stats.first_desync_tick == -1 && stats.desyncs == 0);
     CHECK_EQ_INT(cw_rollback_tick(replay), steps);
+    cw_rollback_replay_info info = cw_rollback_replay_get_info(replay);
+    CHECK(info.checkpoints == 11 && info.checkpoint_bytes > 0 && info.first_edit == -1);
+    CHECK(!cw_rollback_replay_seek(replay, steps+1));
+    CHECK(!cw_rollback_replay_index(replay, 2));
+    CHECK(!cw_rollback_replay_edit(replay, steps-1, 0, NULL, 0));
+    cw_state *probe = cw_state_new();
+    const int route[] = { 241, 914, 0, 1000, 77, 239, 240, 1100, 0, 100 };
+    for (size_t i = 0; i < CW_ARRAY_LEN(route); i++) {
+      int target = route[i];
+      CHECK(cw_rollback_replay_seek(replay, (uint32_t)target));
+      CHECK_EQ_INT(cw_rollback_tick(replay), target);
+      CHECK_EQ_INT(cw_rollback_confirmed_tick(replay), target);
+      CHECK(cw_rollback_state_hash(replay, target, &hash) && hash == expected[target]);
+      CHECK(!cw_rollback_state_hash(replay, target+1, &hash));
+      CHECK(!cw_rollback_saved_state(replay, target+1));
+      cw_state_save(probe, trees[1]);
+      CHECK(cw_state_hash(probe) == expected[target]);
+      stats = cw_rollback_get_stats(replay);
+      CHECK(stats.hashes_checked == (uint32_t)target+1 && !stats.desyncs);
+      info = cw_rollback_replay_get_info(replay);
+      CHECK(info.seek_steps <= 100 && info.seek_from + info.seek_steps == (uint32_t)target);
+    }
+    CHECK(!cw_rollback_state_hash(replay, 99, &hash)); /* overwritten before the jump */
+    uint8_t changed = *(const uint8_t *)cw_rollback_input(trees[1], 0) ^ 16;
+    CHECK(!cw_rollback_replay_edit(replay, 100, 1, &changed, 1));
+    CHECK(!cw_rollback_replay_edit(replay, 100, 0, &changed, 2));
+    CHECK(!cw_rollback_replay_edit(replay, steps, 0, &changed, 1));
+    CHECK(cw_rollback_replay_edit(replay, 850, 0, &changed, 1));
+    CHECK(cw_rollback_replay_edit(replay, 100, 0, &changed, 1));
+    info = cw_rollback_replay_get_info(replay);
+    CHECK(info.edits == 2 && info.first_edit == 100 && info.checkpoints == 2);
+    CHECK(cw_rollback_replay_seek(replay, steps));
+    info = cw_rollback_replay_get_info(replay);
+    CHECK(info.seek_from == 100 && info.first_difference == 101 && info.different_states > 0);
+    CHECK(cw_rollback_get_stats(replay).hashes_checked == 101 && !cw_rollback_get_stats(replay).desyncs);
+    uint32_t branch = 0;
+    CHECK(cw_rollback_state_hash(replay, steps, &branch) && branch != expected[steps]);
+    CHECK(cw_rollback_replay_seek(replay, 817));
+    CHECK(cw_rollback_replay_get_info(replay).first_difference == 101);
+    CHECK(cw_rollback_replay_seek(replay, steps));
+    CHECK(cw_rollback_state_hash(replay, steps, &hash) && hash == branch);
+    CHECK(cw_rollback_replay_seek(replay, 100));
+    CHECK(cw_rollback_replay_edit(replay, 100, 0, NULL, 0));
+    CHECK(cw_rollback_replay_edit(replay, 850, 0, NULL, 0));
+    CHECK(cw_rollback_replay_seek(replay, steps));
+    CHECK(cw_rollback_get_stats(replay).hashes_checked == steps+1 && !cw_rollback_get_stats(replay).desyncs);
+    CHECK(cw_rollback_replay_get_info(replay).first_difference == -1);
+    cw_state_save(probe, trees[1]);
+    CHECK(cw_state_hash(probe) == expected[steps]);
+    cw_state_free(probe);
     cw_rollback_free(replay);
   }
   cw_rollback_free(live);

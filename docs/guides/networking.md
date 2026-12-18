@@ -535,6 +535,82 @@ Inspect `stats.first_desync_tick` to locate a regression. For a property
 comparison, attach a trace before advancing and run `cw desync` against
 the source history. After the final step, further advances return zero.
 
+### Seek and branch a multiplayer replay
+
+To find out whether one player's decision mattered, replay the same
+inputs for everyone else. Use the healthy arena trace from the example
+above. Here player 0 releases all controls and aims at angle zero for one
+simulation step. State 300 is the last state before this input takes effect.
+
+```sh
+echo '[{"tick":300,"player":0,"hex":"0000"}]' > "$run/edits.json"
+./cw netreplay "$run/game-A.jsonl" --edits "$run/edits.json" --out "$run/branch"
+CW_SIMULATE=1 CW_FRAMES=600 CW_ASSETS=samples/r2d_assets \
+  CW_NET_REPLAY="$run/branch/game.cwr" CW_NET_TRACE="$run/changed" \
+  build/native/samples/net_arena
+./cw desync "$run/game-A.jsonl" "$run/changed-A.jsonl"
+```
+
+Expect `DIVERGED` with `difference.reason` set to `input` at state tick
+301. The arena verifies the original hashes from 0 through 300 inclusive.
+After that, it counts differences against the original recording separately
+in `net.replay.different_states`. Check `net.done`, `net.a.desyncs` and
+`net.replay.first_difference` together. An intentional change can give
+`net.match=0` with zero desyncs. Convert the changed trace without edits
+to make the new outcome a fully verified baseline.
+
+Each edit replaces exactly one player's bytes at a zero-based input
+tick. Supply the full input width as lowercase hexadecimal. Use one
+entry per tick for a held control. The CLI sorts the entries and rejects
+duplicates, unchanged inputs, invalid slots and out-of-range ticks. Up to
+65,536 edits can be stored in a branch. The `CWB1` file keeps the original
+inputs and hashes plus the edits so they can be undone. The ordinary
+`CWR1` format is unchanged.
+
+The native arena also accepts interactive debug commands during offline
+playback. Leave `CW_NET_TRACE` unset for nonsequential inspection. This
+example runs the commands after the last frame in one process.
+
+```sh
+CW_SIMULATE=1 CW_FRAMES=600 CW_ASSETS=samples/r2d_assets \
+  CW_NET_REPLAY="$run/branch/game.cwr" \
+  CW_DEBUG_CMDS='net_seek 303;net_seek 300;net_edit 300 0 -;net_seek 600' \
+  build/native/samples/net_arena
+```
+
+The first reply shows `from=300` and `steps=3`. The arena retains
+snapshots every 60 ticks as it plays. The third command removes the
+override and invalidates snapshots after tick 300. The last reply should
+show 601 checks and zero desyncs. Replace `-` with four hex digits to try
+a different input. Other players keep their recorded decisions even if
+the new world would have prompted a different reaction.
+
+For an engine integration, create an offline replay, then call
+[cw_rollback_replay_index](api:cw_rollback_replay_index) before its first
+step. Tick zero is always retained. Up to 256 extra snapshots are spaced
+across the recording. Choose a count that fits the scene's memory budget.
+[cw_rollback_replay_get_info](api:cw_rollback_replay_get_info) reports the
+retained snapshot payload, the source and cost of the last seek, and the
+first changed state. The payload excludes allocator and lookup overhead.
+
+```c
+if (!cw_rollback_replay_index(rb, 9)) return false;
+if (!cw_rollback_replay_seek(rb, 300)) return false;
+uint8_t neutral[2] = { 0, 0 };
+if (!cw_rollback_replay_edit(rb, 300, 0, neutral, sizeof neutral)) return false;
+if (!cw_rollback_replay_seek(rb, 600)) return false;
+cw_rollback_replay_info info = cw_rollback_replay_get_info(rb);
+```
+
+[cw_rollback_replay_seek](api:cw_rollback_replay_seek) restores a retained
+state or continues forward from the cursor. During replayed steps,
+`cw_rollback_resimulating` is true so games can suppress effects. Hash
+and desync checks follow the cursor. The recent hash window restarts on
+restore. [cw_rollback_replay_edit](api:cw_rollback_replay_edit) accepts
+the current tick or a future tick. Pass `NULL, 0` to restore one original
+input. Perform both operations between ticks and disable tracing before
+seeking. Live network sessions reject these operations.
+
 ### Reconnect a rollback player
 
 By default, when a peer leaves during play, the remaining games keep
