@@ -2,11 +2,11 @@
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {preparePickups} from './lib/agent-pickup-project.mjs';
-import {createReplay,replayEngines} from './lib/agent-replay.mjs';
+import {createReplay,cpuReplayEngines,prepareBevy} from './lib/agent-replay.mjs';
 import {fields,routes,reference,gradeRegression} from './lib/agent-regression.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action) || !replayEngines.includes(engine) || !path ||
+if(!['prepare','grade'].includes(action) || !cpuReplayEngines.includes(engine) || !path ||
    (action==='grade')!==!!destination || extra.length)
   throw Error('Usage: agent-regression.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR');
 const project=resolve(path);
@@ -14,7 +14,8 @@ const save=(dir,name,value)=>writeFileSync(join(dir,name+'.json'),JSON.stringify
 const plan=name=>({version:1,app:'relay_pickups',frames:620,fields,input:routes[name]});
 
 function prepare(dir) {
-  preparePickups(dir,engine);
+  if (engine==='bevy') { mkdirSync(dir); prepareBevy('regression',dir); }
+  else preparePickups(dir,engine);
   save(dir,'recording',{...plan('recording'),project:'.'});
   save(dir,'known-good',reference('recording'));
 }

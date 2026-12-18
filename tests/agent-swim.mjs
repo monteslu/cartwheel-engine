@@ -1,5 +1,5 @@
 // Exercise the live adapters. These headless controls contain no artwork.
-import {engines,prepareProject} from './agent-project.mjs';
+import {cpuEngines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -10,7 +10,7 @@ import {gradeSwim,names} from '../tools/lib/agent-swim.mjs';
 const temp=mkdtempSync(join(tmpdir(),'cw-swim-'));
 let baseline;
 try {
-  for(const engine of engines) {
+  for(const engine of cpuEngines) {
     const project=join(temp,engine),out=project+'-results';
     prepareProject(engine,'swim',project);
     const trial=join(temp,'trial.json'),spec={dive:40,release:120};

@@ -2,11 +2,11 @@
 import {cpSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {root} from './lib/playtest.mjs';
-import {createReplay,replayEngines} from './lib/agent-replay.mjs';
+import {createReplay,cpuReplayEngines,prepareBevy} from './lib/agent-replay.mjs';
 import {plan,names,legacy,gradeFeature} from './lib/agent-feature.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if (!['prepare','grade'].includes(action)||!replayEngines.includes(engine)||!path||
+if (!['prepare','grade'].includes(action)||!cpuReplayEngines.includes(engine)||!path||
     (action==='grade')!==!!destination||extra.length)
   throw Error('Usage: agent-feature.mjs prepare ENGINE NEW_PROJECT | grade ENGINE PROJECT NEW_DIR');
 const cw=engine==='cartwheel',project=resolve(path);
@@ -14,8 +14,9 @@ const save=(dir,name,value)=>writeFileSync(join(dir,name+'.json'),JSON.stringify
 function prepare(dir) {
   const base=join(root,'tests/agent-repair');
   mkdirSync(dir);
-  if (engine==='three') {
-    cpSync(join(root,'tests/agent-three/feature.mjs'),join(dir,'game.mjs'));
+  if (engine==='three' || engine==='bevy') {
+    if (engine==='bevy') prepareBevy('feature',dir);
+    else cpSync(join(root,'tests/agent-three/feature.mjs'),join(dir,'game.mjs'));
     return save(dir,'recording',plan('.','controls'));
   }
   const files=cw?['CMakeLists.txt','project.cwproj','main.cwscene','roots.txt']:['main.tscn','project.godot'];

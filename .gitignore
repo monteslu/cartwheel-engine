@@ -6,3 +6,4 @@
 /out/
 .cwcache/
 /build-*/
+/tests/agent-bevy/target/

@@ -1,6 +1,6 @@
 // Exercise the engine adapters. These controlled projects test the
 // grader and do not represent a participant's submission or score.
-import {engines,prepareProject} from './agent-project.mjs';
+import {cpuEngines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -11,7 +11,7 @@ import {gradeTabletop,frames} from '../tools/lib/agent-tabletop.mjs';
 const temp=mkdtempSync(join(tmpdir(),'cw-tabletop-'));
 let baseline;
 try {
-  for(const engine of engines) {
+  for(const engine of cpuEngines) {
     const project=join(temp,engine),out=project+'-results';
     prepareProject(engine,'tabletop',project);
     if(engine==='cartwheel') {

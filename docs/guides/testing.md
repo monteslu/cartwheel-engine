@@ -157,6 +157,58 @@ placement against the reported positions before awarding credit. Run
 `node tests/agent-pickups.mjs` for a scripted cross-engine self-test with
 deliberate placement and timeout errors. Exclude these runs from agent scores.
 
+### Compare Bevy gameplay
+
+The `bevy` adapter runs the jump, swim, tabletop, dungeon, collision,
+feature and regression controls. These check gameplay on the CPU. The
+race, forest, web, arena and rendering tasks still need other adapters.
+Keep visual review and playable builds as separate acceptance checks.
+
+Use Rust stable with Bevy 0.20.1 and the lockfile under
+[tests/agent-bevy](repo:tests/agent-bevy/Cargo.toml). The grader runs
+Cargo offline. Populate the package cache first. Run trusted projects
+in a disposable checkout since Cargo can execute build scripts.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+cargo fetch --locked --manifest-path tests/agent-bevy/Cargo.toml
+mkdir -p out
+export CARGO_TARGET_DIR="$PWD/out/bevy-controls"
+node tools/agent-collision.mjs prepare bevy out/thin-walls
+cargo run --locked --offline --manifest-path out/thin-walls/Cargo.toml -- out/thin-walls/recording.json
+node tools/agent-collision.mjs grade bevy out/thin-walls out/thin-before
+```
+
+The last command should fail on the starter. The projectile skips a wall.
+Edit `out/thin-walls/src/game.rs`, then grade into a fresh directory.
+Check both travel directions. Use a separate Cargo target directory for
+each concurrent job and give all participants equivalent warm caches.
+
+A submitted project supplies a locked Cargo binary named `cw-replay`.
+The grader builds it once per project, then passes an absolute route
+JSON path to a fresh process for each run. Each output line starts with
+`TRACE ` followed by a JSON array of the frame number and the integer
+values in the plan's field order. The first frame is 1. Repeat held inputs
+until the next input event.
+
+The [fixture driver](repo:tests/agent-bevy/src/main.rs) advances a Bevy
+App once per 1/60 second of simulation. Each task registers an Update
+system in `game::install`. Read the `Tick` resource for frame and buttons,
+store gameplay state on entities and set the `Observation` resource each
+tick. The driver supplies no rendering or wall clock. It uses the jump
+fixture by default.
+
+To check the graders with scripted games, set `CW_AGENT_BEVY=1` alongside
+`CW_AGENT_THREE=1` and run the following from the engine checkout after
+setting up Godot and Three.js. Keep these controls out of agent scores.
+
+```sh
+for task in jump swim tabletop dungeon collision feature regression
+do
+  CW_AGENT_BEVY=1 CW_AGENT_THREE=1 node "tests/agent-$task.mjs" || exit 1
+done
+```
+
 ### Compare direct Three.js
 
 The jump, race, swim, tabletop, dungeon, collision, feature, replay,
@@ -532,7 +584,8 @@ with `NEW_DIR` set to `$ATTEMPT/jump` or `$ATTEMPT/race`. Keep its report
 and all observations. The scorer repeats the gameplay checks offline,
 including the blocked extra jump, eight stuck drivers, rendered race
 and headless comparison. Use the exact engine name in the protocol
-and report. The included live adapters use `cartwheel` and `godot`.
+and report. The live jump and race adapters accept `cartwheel`, `godot`
+and `three`. Jump also accepts `bevy`.
 For other engines supply a trusted adapter that records equivalent plans,
 traces, checker results and images using the same field names and units.
 
@@ -784,7 +837,7 @@ after release. In water keep depth between −25 and 3,000 mm with
 changes of at most 100 mm per tick.
 
 Run `node tests/agent-swim.mjs` to compare the engine wave query with
-Godot and optionally Three.js. These CPU fixtures test the grader.
+Godot and optionally Three.js and Bevy. These CPU fixtures test the grader.
 Inspect the visible swimmer, buoys, shore and gate separately.
 
 ### Grade a tabletop game

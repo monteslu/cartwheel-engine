@@ -1,11 +1,11 @@
 // Review and isolate submissions before executing them.
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createReplay,replayEngines} from './lib/agent-replay.mjs';
+import {createReplay,cpuReplayEngines} from './lib/agent-replay.mjs';
 import {fields,frames,routes,gradeSwim} from './lib/agent-swim.mjs';
 
 const [engine,path,trial,destination,...extra]=process.argv.slice(2);
-if(!replayEngines.includes(engine)||!path||!trial||!destination||extra.length)
+if(!cpuReplayEngines.includes(engine)||!path||!trial||!destination||extra.length)
   throw Error('Usage: agent-swim.mjs ENGINE PROJECT TRIAL.json NEW_DIR');
 const project=resolve(path),out=resolve(destination);
 const spec=JSON.parse(readFileSync(trial)),inputs=routes(spec);

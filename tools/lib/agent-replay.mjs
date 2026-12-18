@@ -1,27 +1,65 @@
 import { expected } from './agent-oracle.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from './playtest.mjs';
 
 export const replayEngines=['cartwheel','godot','three'];
+export const cpuReplayEngines=[...replayEngines,'bevy'];
+
+export function prepareBevy(task,project) {
+  const base=join(root,'tests/agent-bevy');
+  mkdirSync(join(project,'src'),{recursive:true});
+  for (const file of ['Cargo.toml','Cargo.lock','src/main.rs'])
+    copyFileSync(join(base,file),join(project,file));
+  copyFileSync(join(base,task==='jump'?'src/game.rs':task+'.rs'),join(project,'src/game.rs'));
+}
+
+// Trusted projects only. Capture Cargo's chosen executable once, then launch
+// a fresh process for each input route without repeating the build.
+function buildBevy(project,out,name) {
+  // Starter and submission have the same package name. A shared target
+  // directory can otherwise reuse the newer starter for the older edited
+  // project. Salt only the final crate, keeping dependency artifacts warm.
+  const identity=digest(project).slice(0,24);
+  const r=spawnSync('cargo',['rustc','--locked','--offline','--bin','cw-replay','--message-format=json',
+    '--','--cfg','cw_project_'+identity],
+    {cwd:project,encoding:'utf8',timeout:600000,maxBuffer:32<<20});
+  const log=join(out,name+'.cargo.log');
+  writeFileSync(log,(r.stdout||'')+(r.stderr||''));
+  if (r.error || r.status!==0) throw Error(r.error?.message||'Bevy build failed. See '+log);
+  const artifacts=r.stdout.trim().split('\n').map(row=>JSON.parse(row)).filter(row=>row.reason==='compiler-artifact');
+  if (!artifacts.some(row=>row.target.name==='bevy' && row.package_id.endsWith('#bevy@0.20.1')))
+    throw Error('Expected a Bevy 0.20.1 artifact in '+log);
+  const artifact=artifacts.find(row=>row.target.name==='cw-replay' && row.executable);
+  if (!artifact) throw Error('No cw-replay binary in '+log);
+  const exe=join(out,name+(process.platform==='win32'?'.exe':'.bin'));
+  copyFileSync(artifact.executable,exe);
+  return exe;
+}
+
 const digest=body=>createHash('sha256').update(body).digest('hex');
 
 // All games run in a fresh process per route. Reuse the native build.
 export function createReplay(engine,project,out) {
   const save=(name,body)=>writeFileSync(join(out,name),body);
-  let built=false;
+  let built=false,bevy;
   return function replay(name,plan,render=false) {
     const file=join(out,name+'.json');
     save(name+'.json',JSON.stringify(plan,null,2)+'\n');
     const cw=engine==='cartwheel';
     const dir=join(out,name);
-    const exe=cw||engine==='three'?process.execPath:process.env.GODOT_BIN||'godot';
+    let exe=cw||engine==='three'?process.execPath:process.env.GODOT_BIN||'godot';
     const env={...process.env,...plan.env};
     if (plan.seed!==undefined) env.CW_SEED=String(plan.seed);
     let args;
-    if (engine==='three') {
+    if (engine==='bevy') {
+      if (render) throw Error('The Bevy replay adapter is CPU only');
+      bevy??=buildBevy(project,out,name);
+      exe=bevy;
+      args=[file];
+    } else if (engine==='three') {
       args=[join(root,'tools/lib/agent-three.mjs'),file,...(render?[dir+'.png']:[])];
     } else if (!cw) {
       if (render) env.RACE_SCREENSHOT=dir+'.png';

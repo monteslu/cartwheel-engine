@@ -1,6 +1,6 @@
 // Test the starter and a controlled implementation. Neither is a scored attempt.
 import {reference} from '../tools/lib/agent-feature.mjs';
-import {engines,playRecording} from './agent-project.mjs';
+import {cpuEngines,gameplayPath,playRecording} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -9,7 +9,7 @@ import {join} from 'node:path';
 
 const tmp=mkdtempSync(join(tmpdir(),'cw-feature-'));
 try {
-  for (const engine of engines) {
+  for (const engine of cpuEngines) {
     const project=join(tmp,engine),cw=engine==='cartwheel';
     function run(label) {
       const args=['tools/agent-feature.mjs',label?'grade':'prepare',engine,project];
@@ -19,13 +19,26 @@ try {
       if(label) { assert(r.stdout,r.stderr); return JSON.parse(r.stdout); }
     }
     run();
-    if (engine==='three') assert.deepEqual(playRecording(project),reference('controls'));
+    if (engine==='three'||engine==='bevy') assert.deepEqual(playRecording(project,engine),reference('controls'));
     const starter=run('starter');
     assert.equal(starter.key,'restore');
     assert.equal(starter.field,'game.p2');
-    const file=join(project,cw?'src/main.c':engine==='three'?'game.mjs':'main.gd');
+    const file=gameplayPath(project,engine);
     const original=readFileSync(file,'utf8');
-    const fixed=engine==='three'?original.replace('let previous=[];', 'let previous=[],last=-1; const used=new Set();')
+    const fixed=engine==='bevy'?original.replace('    cursor: usize,','    cursor: usize, last: Option<usize>, used: [bool;2],')
+      .replace('        cursor,','        cursor, last: None, used: [false;2],')
+      .replace('    let bit = 1 << b.cursor;',`
+    let owner=b.turn^1;
+    if let Some(last)=b.last {
+        if !b.used[owner] && t.pressed(["east","north"][owner]) {
+            b.turn=owner;
+            b.used[owner]=true;
+            b.pieces[owner]^=1<<last;
+            b.scores[owner]-=last+1;
+            b.last=None;
+        }
+    }
+    let bit = 1 << b.cursor;`).replace('b.turn ^= 1;', 'b.last=Some(b.cursor); b.turn ^= 1;'):engine==='three'?original.replace('let previous=[];', 'let previous=[],last=-1; const used=new Set();')
       .replace('    const bit=1<<cursor;',`
     const owner=3-turn;
     if (last>=0 && !used.has(owner) && pressed.has(owner===1?'east':'north')) {

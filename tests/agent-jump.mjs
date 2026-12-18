@@ -1,6 +1,6 @@
 // Headless physics fixtures only. Review the playable 3D build separately.
 import { passingReport } from '../tools/lib/agent-evidence.mjs';
-import {engines,prepareProject} from './agent-project.mjs';
+import {cpuEngines,gameplayPath,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,14 +12,14 @@ const trial=join(dir,'trial.json');
 const input=[1,5,6,12,13,18,19].map(frame=>({frame,buttons:[5,12,18].includes(frame)?['right','south']:['right']}));
 writeFileSync(trial,JSON.stringify({input,frames:35,takeoff:5,second:12,blocked:18,landing:25,edge:7,far:21,finish:30}));
 const hashes=[];
-for (const engine of engines) {
+for (const engine of cpuEngines) {
   const project=join(dir,engine);
-  const three=engine==='three';
+  const three=engine==='three',bevy=engine==='bevy';
   prepareProject(engine,'jump',project);
   const cw=engine==='cartwheel';
-  const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
+  const path=gameplayPath(project,engine);
   let game;
-  if (three) game=readFileSync(path,'utf8');
+  if (three||bevy) game=readFileSync(path,'utf8');
   else if (cw) {
     const config=join(project,'project.cwproj');
     writeFileSync(config,readFileSync(config,'utf8').replace('relay_pickups','relay_jump')+'\ninput.jump = key:space, pad:south\n');
@@ -92,7 +92,7 @@ func _physics_process(_delta):
   assert.ok(extra.errors.some(e=>e.label==='third changed outcome' && e.frame===18));
   const missing=grade('missing',game.replace('jumps < 2','jumps < 1'),false);
   assert.ok(missing.errors.includes('midair jump'));
-  const stale=grade('stale',game.replace(cw||three?'jumps=0;':'        jumps = 0',''),false);
+  const stale=grade('stale',game.replace(bevy?'player.jumps = 0;':cw||three?'jumps=0;':'        jumps = 0',''),false);
   assert.ok(stale.errors.includes('jump failed after landing'));
 }
 for (const row of hashes.slice(1)) assert.deepEqual(hashes[0],row);

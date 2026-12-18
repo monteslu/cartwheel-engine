@@ -275,6 +275,8 @@ hidden sections of large meshes against the depth pyramid.
 in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
 verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
 
+[Run Bevy gameplay controls](docs/guides/testing.md#compare-bevy-gameplay) against the same recorded inputs for seven tasks, including two-way collisions, underwater gates and undo with legacy saves.
+
 [Compare direct Three.js](docs/guides/testing.md#compare-direct-threejs) with Cartwheel Engine and Godot on double jumps, eight-driver races, swimming, tabletop rules, procedural dungeons, projectile collisions, undo and replay repairs. Check a flickering sign at two distances, replay a web port after reload and test reconnects in a shared multiplayer match. [Measure a forest optimization](docs/guides/testing.md#run-the-threejs-forest) with five paired runs and separate 1080p captures.
 
 [Inspect the raw edit timings](benchmarks/edit-0.180.0/) or

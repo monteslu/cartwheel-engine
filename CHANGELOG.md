@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Compare Bevy gameplay](docs/guides/testing.md#compare-bevy-gameplay)
+  with Cartwheel Engine, Godot and Three.js on seven CPU tasks. The grader
+  uses a locked Rust build and repeats each route in a fresh process.
+
 ## v0.224.0 (2026-12-18)
 
 - [Check a search before building](docs/guides/playtesting.md#check-a-search-before-building).
