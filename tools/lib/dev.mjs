@@ -51,9 +51,9 @@ export function scenarios(source,cases,jobs=1) {
   return {plans,jobs:Math.min(jobs,plans.length)};
 }
 
-export async function testBatch(batch,dir) {
+export async function testBatch(batch,dir,reviewFailure) {
   const first=batch.plans[0];
-  const test=()=>build(first,dir,compiled=>runCases({...batch,native:true},dir,compiled));
+  const test=()=>build(first,dir,compiled=>runCases({...batch,native:true,reviewFailure},dir,compiled));
   return first.project ? test() : withBuildLock(first.build,test,console.error);
 }
 
@@ -90,7 +90,7 @@ export async function verifyBatch(source,dir,jobs,{retest=false,decisions=false,
   return module ? dev(first.plan,dir,cases,tcc) : testBatch(cases,dir);
 }
 
-async function runCases({plans,jobs,references,native,failures:previous,decisions},dir,compilation,tcc) {
+async function runCases({plans,jobs,references,native,failures:previous,decisions,reviewFailure},dir,compilation,tcc) {
   const start=performance.now(), results=new Array(plans.length);
   let next=0;
   async function lane() {
@@ -123,8 +123,9 @@ async function runCases({plans,jobs,references,native,failures:previous,decision
   const summary={version:1,dir,compilation,jobs,count:results.length,failed:failures.length,
     repaired:previous?.length ? results.filter(r=>r.repair?.fixed).length : undefined,
     first:failures[0],elapsedMs:performance.now()-start,report:join(dir,'batch.json'),results};
-  writeFileSync(summary.report,JSON.stringify(summary,null,2)+'\n');
   const error=failures.find(r=>r.code);
+  if (reviewFailure && !error && summary.first?.failure) await reviewFailure(summary,plans);
+  writeFileSync(summary.report,JSON.stringify(summary,null,2)+'\n');
   if (error) check(false,'Replay case '+error.index+' could not run','RUN_FAILED',summary);
   check(!failures.some(r=>(r.repair ? r.repair.repeat : r.comparison)?.match===false),native?'Standalone trace diverged':'Module trace diverged','DIVERGED',summary);
   check(!failures.length,'One or more gameplay assertions failed','ASSERTION_FAILED',summary);

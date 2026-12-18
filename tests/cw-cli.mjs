@@ -87,7 +87,28 @@ assert(!step(6,8));
 assert(!step(7,7));
 assert.deepEqual(step(8,8),{field:'remaining',op:'progress',within:2,delta:-2,from:6,baseline:8,actual:8,expected:6,frame:8,tick:8});
 assert.equal(run(true,'docs','cw_water_river_at').items[0].header,'cartwheel/water.h');
-const good=run(true,'test',sample);
+const good=run(true,'test',sample,'--diagnose','--minimize');
+assert.equal(good.review,undefined);
+assert.equal(caps.test.maxTrials,128);
+for(const args of [['run',sample,'--diagnose'],['test',sample,'--by-control'],
+  ['test',sample,'--diagnose','--trials','3'],['test',sample,'--minimize','--trials','129']])
+  assert.equal(run(false,...args).code,'USAGE');
+const failedCases=save('review.json',[{},{input:[]},{input:[]}]);
+const reviewed=run(false,'test',sample,'--cases',failedCases,'--jobs','3','--diagnose','--minimize');
+assert.equal(reviewed.code,'ASSERTION_FAILED');
+assert.equal(reviewed.failed,2);
+assert.equal(reviewed.review.caseIndex,1);
+assert.equal(reviewed.review.route.frame,168);
+assert.equal(reviewed.review.passingCase,0);
+assert.deepEqual(reviewed.review.route.comparison.differences['player.jumps'],[0,1]);
+assert.equal(reviewed.review.diagnosis.comparison.firstDifference.frame,40);
+const incompatible=run(false,'test',sample,'--cases',save('unrelated.json',[{assertions:[]},{input:[]}]),'--diagnose');
+assert.equal(incompatible.review.passingCase,undefined);
+assert.equal(incompatible.review.route.frame,168);
+assert.deepEqual(reviewed.review.diagnosis.failure,reviewed.first.failure);
+assert.deepEqual(JSON.parse(readFileSync(reviewed.report)).review,reviewed.review);
+assert.deepEqual(run(false,...reviewed.next.argv).failure,reviewed.first.failure);
+assert.equal(reviewed.review.reduction.retained,0);
 assert.equal(good.last.state['player.jumps'],1);
 if (process.platform==='linux') {
   const dev=run(true,'dev',sample);
@@ -514,6 +535,21 @@ assert.deepEqual(small.failure,jumping.failure);
 assert.deepEqual(JSON.parse(readFileSync(small.plan)).input,[
   {frame:40,buttons:['start']},{frame:168,buttons:['south']}
 ]);
+const automatic=run(false,'test',resolve(root,'clutter.json'),'--diagnose','--minimize','--by-control');
+assert.equal(automatic.code,'ASSERTION_FAILED');
+assert.deepEqual(automatic.failure,jumping.failure);
+assert.equal(automatic.review.route.actions.find(a=>a.name==='jump').decisions[0].detail,'ground jump');
+assert.deepEqual(automatic.review.diagnosis,runDiagnosis(automatic.dir));
+function runDiagnosis(dir) {
+  const {command,version,ok,...report}=run(true,'diagnose',dir,'--offline');
+  return report;
+}
+assert.deepEqual(JSON.parse(readFileSync(automatic.review.reduction.plan)).input,JSON.parse(readFileSync(small.plan)).input);
+assert.deepEqual(run(false,...automatic.next.argv).failure,jumping.failure);
+const shortReview=run(false,'test',resolve(root,'clutter.json'),'--minimize','--trials','1');
+assert.equal(shortReview.review.reduction.trials,1);
+assert.equal(shortReview.review.reduction.complete,false);
+assert.deepEqual(run(false,...shortReview.next.argv).failure,jumping.failure);
 assert(small.removedControls.some(e=>e.control==='keys.b'));
 assert.deepEqual(run(false,'run',small.plan).failure,jumping.failure);
 const limited=run(true,'minimize',jumping.dir,'--by-control','--trials','1');

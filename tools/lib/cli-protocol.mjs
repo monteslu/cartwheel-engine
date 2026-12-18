@@ -44,6 +44,11 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if (result.command==='test' && result.review) {
+    if (result.review.error) return {action:'inspect',field:'review.error'};
+    if (result.review.reduction) return {action:'run',argv:['run',result.review.reduction.plan]};
+    return {action:'inspect',field:'review.diagnosis'};
+  }
   if(result.command==='netsearch'&&result.best) return {action:'inspect',field:'best'};
   if(result.command==='desync'&&result.difference) return {action:'inspect',field:'difference'};
   if (result.category==='usage'||result.category==='unsupported')

@@ -70,6 +70,12 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
   assert.deepEqual(why.input,plan.input[0]);
   assert.deepEqual(why.changed['cw.tick'],[1,2]);
   assert.equal(run.last.tick, 30);
+  writeFileSync(join(cwd,'miss.json'),JSON.stringify({...plan,assertions:[{frame:7,field:'cw.tick',equals:8}]}));
+  const miss=invoke(false,'test','miss.json','--diagnose','--minimize','--trials','4');
+  assert.equal(miss.code,'ASSERTION_FAILED');
+  assert.equal(miss.review.route.frame,7);
+  assert.equal(miss.review.reduction.retained,0);
+  assert.deepEqual(invoke(false,...miss.next.argv).failure,miss.failure);
   call('replay', run.dir, '--build-dir', 'build/native');
   const search={app:'hostcheck',actions:[{frames:10}],depth:2,budget:2,goal:{sequence:[
     {all:[{field:'cw.tick',equals:8}]},

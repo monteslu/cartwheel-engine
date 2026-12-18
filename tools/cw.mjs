@@ -17,7 +17,7 @@ const usage = {
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['labels','page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -90,9 +90,10 @@ async function main() {
     '--against requires assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
-  check(!values['by-control'] || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain or minimize','USAGE');
+  check(!(values.diagnose || values.minimize) || command==='test','--diagnose and --minimize require test','USAGE');
+  check(!values['by-control'] || values.minimize || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain, minimize or test --minimize','USAGE');
   check(command==='explain' || !values['save-removals'],'--save-removals requires explain','USAGE');
-  const maxTrials=command==='minimize'?128:command==='explain'?64:0;
+  const maxTrials=command==='minimize'||values.minimize?128:command==='explain'?64:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or 1..128 with minimize','USAGE');
   check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
@@ -118,7 +119,7 @@ async function main() {
       rewardLoops:{returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
-      test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
+      test:{usage:'PLAN [--cases FILE [--jobs N]] [--diagnose] [--minimize [--trials N] [--by-control]]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128},
       replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN]',offline:true,maxEvents:256},
@@ -267,7 +268,7 @@ async function main() {
     const batch=scenarios(source,read(values.cases),Number(values.jobs??1));
     if (command==='validate') return (await import('./lib/plan-review.mjs')).reviewPlans(batch,values.strict);
     dir=artifact(values.out);
-    if (command==='test') return await testBatch(batch,dir);
+    if (command==='test') return await testBatch(batch,dir,reviewFailure);
     return await dev(batch.plans[0],dir,batch,values.tcc);
   }
   const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
@@ -332,10 +333,38 @@ async function main() {
     p.input=p.input.filter(e=>e.frame<=prefix).concat(tail);
   }
   dir = artifact(values.out);
+  // Review inside the build callback. Never let a secondary
+  // failure hide the assertion or replace the original trace.
+  async function reviewFailure(result,plans) {
+    if (!values.diagnose && !values.minimize) return;
+    const source=result.first ? join(dir,'case-'+result.first.index) : dir;
+    const review=result.review={source,caseIndex:result.first?.index};
+    try {
+      const run=openRun(source);
+      if (values.diagnose) {
+        const {diagnoseOffline,sameChecks,why}=await import('./lib/explain.mjs');
+        const control=plans && result.results.find(r=>r.ok && sameChecks(plans[result.first.index],plans[r.index]));
+        let passing;
+        if (control) {
+          review.passingCase=control.index;
+          passing=openEvidence(join(dir,'case-'+control.index));
+        }
+        review.diagnosis=await diagnoseOffline(run,passing);
+        review.route=await why(run,review.diagnosis.observation.frame,passing);
+      }
+      if (values.minimize) {
+        const reduced=artifact(join(source,'reduced'));
+        review.reduction=await minimize(run,reduced,Number(values.trials??128),values['by-control']);
+      }
+    } catch (error) {
+      review.error={code:error.code??'REVIEW_FAILED',message:error.message};
+    }
+  }
   async function execute(compilation) {
     if (command==='build') return {compilation};
     const result=await record(p,dir,{reference:original,prefix,decisions:values.decisions,allowChange:command==='verify',seat:command==='actions'?Number(values.seat??0):undefined});
     check(!result.comparison || result.comparison.match,'Trace diverged','DIVERGED',{...result,compilation});
+    if (command==='test' && result.failure) await reviewFailure(result);
     check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',{...result,compilation});
     return { ...result,compilation };
   }

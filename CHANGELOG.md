@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.222.0 (2026-12-18)
+
+- [Investigate failures in one test command](docs/guides/playtesting.md#diagnose-and-reduce-a-test-failure).
+  `cw test --diagnose --minimize` reports input routing and saves a
+  confirmed reproduction. Parallel batches compare the first failed
+  case by index with a passing case that uses the same checks.
 
 - [Measure foot contact on a tilting platform](docs/guides/animation.md#check-feet-on-a-tilting-surface).
   `cw stance` can remove the full rotation and translation of the

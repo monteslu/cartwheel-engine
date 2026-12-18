@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.221.0
+version=0.222.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -331,6 +331,11 @@ Use the same SDK for CMake configuration and playback. Keep the CLI open
 with `dev smoke.json --stdio` for repeated edits, or pass `--dev` to
 `explore` and `retest`. Linux x64 supports `--tcc` for gameplay C when
 TinyCC is on PATH. Use `test` for plugins or other desktop SDKs.
+
+In desktop SDKs from v0.222.0, add
+`--diagnose --minimize` to a native test to
+[inspect and reduce its first failure](guides/playtesting.md#diagnose-and-reduce-a-test-failure)
+without rebuilding the game.
 
 Use `"$SDK/cw" diagnose FAILED_RUN --offline --against PASSING_RUN` to
 compare saved inputs, decisions and game state across builds. Omit

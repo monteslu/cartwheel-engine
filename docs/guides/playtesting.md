@@ -403,6 +403,43 @@ Minimization tries up to 128 deletions or groups of deletions, preserving
 the first failure, frame, tick and all selected state at that frame.
 Include progress fields to avoid finding an unrelated failure in a menu.
 
+### Diagnose and reduce a test failure
+
+Add `--diagnose` and `--minimize` to `cw test` to investigate a failure
+before handing the result to another agent. Use either flag independently.
+A passing run skips both steps. A failed assertion still exits with
+`ASSERTION_FAILED` and keeps its original trace and checks.
+
+```sh
+printf '%s\n' '[{}, {"input":[]}, {"input":[]}]' > jump-review.json
+./cw test tests/playtests/jump.json --cases jump-review.json --jobs 3 \
+  --diagnose --minimize --by-control --trials 32 --out out/jump-review
+```
+
+This example intentionally fails. The first failed case by index is
+case 1. Case 0 uses the recorded controls and passes. The first observed
+state difference occurs at frame 40, before the counter check at 168.
+Check these fields in the JSON reply or in `out/jump-review/batch.json`.
+
+- `review.diagnosis` shows the failed observation, nearby inputs and
+  decisions. For a batch, `review.passingCase` identifies the first
+  passing case with matching game, duration, fields and checks. Inspect
+  `comparison.changedSettings` before attributing a difference to input.
+- `review.route` shows device events, bindings, UI responses and gameplay
+  decisions on the failure frame. Its `comparison` is present only when
+  there is a compatible passing case.
+- `review.reduction.plan` names the confirmed reproduction inside the
+  failed recording's `reduced/` directory. Replay it with `cw run PLAN`.
+  `next.argv` supplies the command arguments. A false `complete` means
+  the search ran out of trials before exhausting possible deletions.
+- `review.error` reports a secondary error such as an unstable reproduction.
+  Keep the original recording for investigation in that case.
+
+A batch spends one reduction budget on the first failed case. Use
+`--trials` to cap reduction attempts at 1 through 128, plus confirmation
+runs. Add `--by-control` to try removing individual controls. Build
+errors and incomplete simulations skip this review.
+
 ### Isolate controls in a failed recording
 
 When a tester sends a single failed run, use its original executable
