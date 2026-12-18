@@ -45,15 +45,17 @@ typedef struct grid_light {
 typedef struct probe_grid {
   t3_vec3 size, probes;
   int cube_size, bounces, update_mode, probes_per_frame, bake_per_frame;
-  float intensity, normal_offset, near, far;
+  float intensity, normal_offset, near, far, blend_distance;
   /* runtime */
   t3_render_target *atlas; /* nx*nz x ny*7 texels, half float */
   t3_render_target *scratch;
+  t3_render_target *pair; /* local and enclosing SH in one sampler */
+  uint64_t revision, pair_local, pair_outer;
   int atlas_w, atlas_h, res_now[3];
   bool follow_camera, following, scrolling;
   float base_lo[3], base_hi[3], cell[3];
   uint8_t *scratch_dirty;
-  int reused_probes;
+  int reused_probes, blend_copies;
   int next, sweeps, updates;
   int demand, grant;
   bool rebaking;
@@ -73,6 +75,7 @@ typedef struct gi_tree {
   CW_ARRAY(cw_node) grids;
   CW_ARRAY(cw_node) regions;
   bool bounded_grids;
+  uint64_t grid_revision;
   int global_grid;
   int grid_budget, grid_cursor;
   int reflection_budget;
@@ -144,7 +147,7 @@ t3_texture *cw__gi_dummy(gi_tree *g);
 /* Emission on a mesh resource, including nested meshes and all material slots. */
 uint64_t cw__gi_emission_key(const t3_object *o);
 /* the light probe grid's values for a draw (probe_grid.c) */
-int cw__gi_grid_at(gi_tree *g, const float center[3]);
+int cw__gi_grid_at(gi_tree *g, const float center[3], float radius);
 void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index);
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx);
 void cw__gi_grid_tree_free(gi_tree *g);

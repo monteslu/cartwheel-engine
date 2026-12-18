@@ -306,6 +306,8 @@ static t3_render_target *half_rt(int w, int h, bool depth, t3_filter f) {
 static void grid_free_gpu(probe_grid *p) {
   if (p->atlas) t3_release(p->atlas), p->atlas = NULL;
   if (p->scratch) t3_release(p->scratch), p->scratch = NULL;
+  if (p->pair) t3_release(p->pair), p->pair = NULL;
+  p->pair_local = p->pair_outer = 0;
   cw_free(p->scratch_dirty);
   p->scratch_dirty = NULL;
   p->scrolling = false;
@@ -542,7 +544,12 @@ static void grid_prepare(gi_tree *g, cw_pass_ctx *ctx, cw_node n, probe_grid *p)
     memcpy(p->res_now, res, sizeof res);
     restart_grid(p);
   }
-  if (p->following) follow_view(ctx, p);
+  if (p->following) {
+    float previous[3];
+    memcpy(previous, p->lo, sizeof previous);
+    follow_view(ctx, p);
+    if (memcmp(previous, p->lo, sizeof previous)) p->revision = ++g->grid_revision;
+  }
   if (p->update_mode == 2 && p->track_lights && cw__gi_index_current(g, ctx->scene3d)) track_lights(g, n, p);
   if (!p->baked) {
     int sweeps = 1 + CW_MAX(0, p->bounces) - p->sweeps;
@@ -656,6 +663,8 @@ static probe_grid *active_grid(gi_tree *g, int i) {
   return p && (p->bounded || i == g->global_grid) ? p : NULL;
 }
 
+static void update_pair(t3_renderer *r, gi_tree *g, probe_grid *p);
+
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
   int count = g->grids.count, active = 0;
   if (count || g->probes.count) track_regions(g);
@@ -694,6 +703,12 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     g->capturing_grid = p;
     grid_exec(g, ctx, p);
     g->capturing_grid = NULL;
+    p->revision = ++g->grid_revision;
+  }
+  /* Both sweeps must finish before copying either side of a seam. */
+  for (int i = 0; i < count; i++) {
+    probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
+    if (p && (p->pair || (p->bounded && p->blend_distance > 0))) update_pair(ctx->renderer, g, p);
   }
 }
 
@@ -729,19 +744,42 @@ int cw__gi_grids_visibility(gi_tree *g) {
   return n;
 }
 
-/* The smallest containing box owns the entire draw, including during its
- * first sweep. Falling back while it bakes would flash another room's light. */
-int cw__gi_grid_at(gi_tree *g, const float center[3]) {
-  int best = g->global_grid;
-  float volume = 0;
+static bool encloses_grid(const probe_grid *p, const probe_grid *child) {
+  if (p->volume <= child->volume) return false;
+  for (int k = 0; k < 3; k++)
+    if (p->lo[k] > child->lo[k] || p->hi[k] < child->hi[k]) return false;
+  return true;
+}
+
+/* Keep hard rooms isolated. A soft box still influences pixels after the
+ * center has left it, unless the center belongs to an unrelated room. */
+int cw__gi_grid_at(gi_tree *g, const float center[3], float radius) {
+  int best = g->global_grid, overlap = -1;
+  probe_grid *room = NULL, *edge = NULL;
+  float nearest = radius * radius;
   for (int i = 0; i < g->grids.count; i++) {
     probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
-    if (!p || !p->bounded || p->hidden || p->volume <= 0 || (volume && p->volume >= volume)) continue;
+    if (!p || !p->bounded || p->hidden || p->volume <= 0) continue;
+    if (room && p->volume >= room->volume) continue;
     int k = 0;
     while (k < 3 && p->lo[k] <= center[k] && center[k] <= p->hi[k]) k++;
-    if (k == 3) best = i, volume = p->volume;
+    if (k == 3) {
+      room = p;
+      best = i;
+      continue;
+    }
+    if (g->capturing_grid || p->blend_distance <= 0) continue;
+    float d2 = 0;
+    for (; k < 3; k++) {
+      float d = fmaxf(0, fmaxf(p->lo[k] - center[k], center[k] - p->hi[k]));
+      d2 += d * d;
+    }
+    if (d2 > nearest || (edge && d2 == nearest && p->volume >= edge->volume)) continue;
+    nearest = d2;
+    edge = p;
+    overlap = i;
   }
-  return best;
+  return edge && (!room || encloses_grid(room, edge)) ? overlap : best;
 }
 
 /* Also called before the first view, when global_grid is not yet known. */
@@ -765,27 +803,91 @@ void cw__gi_grids_sky_changed(gi_tree *g) {
   }
 }
 
-void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
-  float v[4] = { 0, 0, 0, 0 };
-  probe_grid *p = index >= 0 && index < g->grids.count ? cw_node_data_t(g->grids.data[index], grid_t) : NULL;
-  if (!p || p->hidden || !p->atlas || (!p->baked && p->sweeps == 0) ||
-      /* The first sweep of a fresh bake sees no indirect light. Newly
-       * exposed probes with zero extra bounces need the same input. */
-      (g->capturing_grid && (g->capturing_grid != p || (p->scrolling && !p->bounces)))) {
-    cw_ext_uniform(c, "giGridMin", v, 4);
-    cw_ext_uniform(c, "giGridMax", v, 4);
-    cw_ext_uniform(c, "giGridRes", v, 4);
-    cw_ext_texture(c, "giGrid", cw__gi_dummy(g));
+/* Only a containing volume may light the border. An adjacent room
+ * across a wall must not turn into an outdoor light source. */
+static probe_grid *outer_grid(gi_tree *g, const probe_grid *inner) {
+  probe_grid *best = NULL;
+  for (int i = 0; i < g->grids.count; i++) {
+    probe_grid *p = cw_node_data_t(g->grids.data[i], grid_t);
+    if (!p || !p->bounded || p->hidden || (best && p->volume >= best->volume)) continue;
+    if (encloses_grid(p, inner)) best = p;
+  }
+  if (!best && g->global_grid >= 0) best = cw_node_data_t(g->grids.data[g->global_grid], grid_t);
+  return best;
+}
+
+static bool grid_ready(const probe_grid *p) {
+  return p && !p->hidden && p->atlas && (p->baked || p->sweeps > 0);
+}
+
+/* Clustered terrain can already use 16 fragment textures. Cache the
+ * two SH rectangles side by side instead of consuming another sampler.
+ * Revisions are tree-wide so replacing a grid cannot reuse stale light. */
+static void update_pair(t3_renderer *r, gi_tree *g, probe_grid *p) {
+  probe_grid *q = p->bounded && p->blend_distance > 0 && grid_ready(p) ? outer_grid(g, p) : NULL;
+  if (!grid_ready(q)) {
+    if (p->pair) t3_release(p->pair), p->pair = NULL;
+    p->pair_local = p->pair_outer = 0;
     return;
   }
-  const float *lo = p->lo, *hi = p->hi;
-  v[0] = lo[0], v[1] = lo[1], v[2] = lo[2], v[3] = p->intensity;
-  cw_ext_uniform(c, "giGridMin", v, 4);
-  v[0] = hi[0], v[1] = hi[1], v[2] = hi[2], v[3] = p->normal_offset;
-  cw_ext_uniform(c, "giGridMax", v, 4);
-  v[0] = (float)p->res_now[0], v[1] = (float)p->res_now[1], v[2] = (float)p->res_now[2], v[3] = 0;
-  cw_ext_uniform(c, "giGridRes", v, 4);
-  cw_ext_texture(c, "giGrid", p->atlas->texture);
+  if (p->pair && p->pair_local == p->revision && p->pair_outer == q->revision) return;
+  int w = p->atlas_w + q->atlas_w, h = CW_MAX(p->atlas_h, q->atlas_h);
+  if (p->pair && (p->pair->width != w || p->pair->height != h)) t3_release(p->pair), p->pair = NULL;
+  if (!p->pair) {
+    p->pair = half_rt(w, h, false, T3_LINEAR);
+    p->pair_local = p->pair_outer = 0;
+  }
+  bool wgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
+  if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
+  else t3_renderer_reset_bindings(r);
+  /* The shader aligns both blocks at v=0. Render-target sampling
+   * flips the GL lookup, so this is copy row zero on both backends. */
+  t3_copy_rect local = { 0, 0, 0, 0, p->atlas_w, p->atlas_h };
+  t3_copy_rect outer = { 0, 0, p->atlas_w, 0, q->atlas_w, q->atlas_h };
+  if (p->pair_local != p->revision && t3_renderer_copy_rects(r, p->atlas, p->pair, &local, 1))
+    p->pair_local = p->revision, p->blend_copies++;
+  if (p->pair_outer != q->revision && t3_renderer_copy_rects(r, q->atlas, p->pair, &outer, 1))
+    p->pair_outer = q->revision, p->blend_copies++;
+  if (!wgpu) t3_renderer_reset_bindings(r);
+}
+
+static void bind_grid(t3_extension_ctx *c, const probe_grid *p, float fade, bool outer) {
+  float lo[4] = {0}, hi[4] = {0}, res[4] = {0};
+  if (p) {
+    memcpy(lo, p->lo, sizeof p->lo);
+    memcpy(hi, p->hi, sizeof p->hi);
+    res[3] = fade;
+    if (grid_ready(p)) {
+      for (int k = 0; k < 3; k++) res[k] = (float)p->res_now[k];
+      lo[3] = p->intensity;
+      hi[3] = p->normal_offset;
+    }
+  }
+  if (outer) {
+    cw_ext_uniform(c, "giOuterMin", lo, 4);
+    cw_ext_uniform(c, "giOuterMax", hi, 4);
+    cw_ext_uniform(c, "giOuterRes", res, 4);
+  } else {
+    cw_ext_uniform(c, "giGridMin", lo, 4);
+    cw_ext_uniform(c, "giGridMax", hi, 4);
+    cw_ext_uniform(c, "giGridRes", res, 4);
+  }
+}
+
+void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index) {
+  probe_grid *p = index >= 0 && index < g->grids.count ? cw_node_data_t(g->grids.data[index], grid_t) : NULL;
+  if (g->capturing_grid && (g->capturing_grid != p || (p->scrolling && !p->bounces))) p = NULL;
+  float fade = p && p->bounded && !g->capturing_grid ? p->blend_distance : 0;
+  probe_grid *q = fade > 0 ? outer_grid(g, p) : NULL;
+  t3_render_target *atlas = grid_ready(p) ? p->atlas : NULL;
+  if (grid_ready(q)) {
+    if (!atlas) atlas = q->atlas; /* first local sweep, local width zero */
+    else if (p->pair && p->pair_local == p->revision && p->pair_outer == q->revision) atlas = p->pair;
+    else q = NULL;
+  }
+  bind_grid(c, p, fade, false);
+  bind_grid(c, q, 0, true);
+  cw_ext_texture(c, "giGrid", atlas ? atlas->texture : cw__gi_dummy(g));
 }
 
 /* ── the node ───────────────────────────────────────────────────────── */
@@ -858,7 +960,9 @@ static const cw_prop grid_props[] = {
   CW_PROP_FIELD(probe_grid, follow_camera, CW_T_BOOL, CW_PROP_DEFAULT,
                 "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."),
   CW_PROP_FIELD(probe_grid, bounded, CW_T_BOOL, CW_PROP_DEFAULT,
-                "Only light draws centered inside this box. The smallest enclosing grid wins."),
+                "Limit bounce light to this room. With zero blend distance, select by draw center."),
+  CW_PROP_FIELD_RANGE(probe_grid, blend_distance, CW_T_FLOAT, 0, 100000,
+                      "Fade bounded bounce light to the enclosing grid over this many world units inside each face. Zero keeps hard boundaries."),
   CW_PROP_FIELD(probe_grid, probes, CW_T_VEC3, CW_PROP_DEFAULT,
                 "Probes along x, y, z (2 .. 32 each; 0 = one a metre plus one, as r187)."),
   CW_PROP_FIELD_RANGE(probe_grid, cube_size, CW_T_INT, 4, 32, "Each probe's capture face size in pixels (r187: 8)."),
@@ -877,6 +981,7 @@ static const cw_prop grid_props[] = {
   CW_PROP_FIELD_RANGE(probe_grid, far, CW_T_FLOAT, 0.01, 100000, "Capture far clip."),
   CW_PROP_ACCESSOR("probe_count", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_count, NULL, "Probes in the grid."),
   CW_PROP_ACCESSOR("last_probe", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_last, NULL, "Last captured index (x then z then y), -1 before capture."),
+  CW_PROP_FIELD(probe_grid, blend_copies, CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, "Atlas regions copied for boundary blending so far."),
   CW_PROP_FIELD(probe_grid, reused_probes, CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, "Clean probes retained on the last camera step."),
   CW_PROP_ACCESSOR("dirty_probes", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_dirty, NULL, "Probes queued for local refresh."),
   CW_PROP_ACCESSOR("updates", CW_T_INT, CW_PROP_EDITOR | CW_PROP_READONLY, ro_updates, NULL, "Probe captures so far."),

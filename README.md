@@ -202,6 +202,10 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Fade reflections near each camera’s edge](docs/guides/rendering-3d.md#fade-reflections-at-the-edge-of-a-view) with `ssr_edge_fade`. Split-screen reflections sample their own view on GL and WebGPU.
 
+[Blend bounce light at a doorway](docs/guides/rendering-3d.md#blend-bounce-light-at-a-doorway).
+Set `blend_distance` on a bounded grid so each part of a moving character
+picks up outdoor light as it crosses the threshold.
+
 [Follow the camera with bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light).
 Nested probe grids reuse overlapping illumination on the GPU and refresh
 only the exposed strips as the camera travels. Those strips keep the

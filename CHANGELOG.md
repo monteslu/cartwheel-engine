@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.199.0 (2026-12-17)
+
+- [Doorway lighting](docs/guides/rendering-3d.md#blend-bounce-light-at-a-doorway)
+  blends a bounded LightProbeGrid3D with its enclosing grid per pixel.
+  Set `blend_distance` in world units. Zero keeps hard room boundaries.
+  The read-only `blend_copies` counter tracks GPU copies. Regenerate GI
+  program tables to use the new shader.
+
 ## v0.198.1 (2026-12-17)
 
 - [Alpine Lake](docs/guides/water.md#explore-alpine-lake) opens a view

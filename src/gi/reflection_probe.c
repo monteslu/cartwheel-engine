@@ -933,7 +933,7 @@ void cw__gi_fill(t3_extension_ctx *c, void *user) {
   if (o) {
     float oc[3], orad;
     world_sphere(o, oc, &orad);
-    if (g->bounded_grids) grid = cw__gi_grid_at(g, oc);
+    if (g->bounded_grids) grid = cw__gi_grid_at(g, oc, orad);
     for (int i = 0; i < g->probes.count; i++) {
       cw_node n = g->probes.data[i];
       refl_probe *p = cw_node_data_t(n, probe_t);

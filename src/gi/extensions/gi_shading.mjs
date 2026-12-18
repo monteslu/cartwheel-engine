@@ -121,7 +121,7 @@ export function giShading({ TSL, THREE, mat, props, sentinel, plain }) {
 //
 //   giGridMin  vec4  the grid's min corner, intensity (0 = no grid)
 //   giGridMax  vec4  the grid's max corner, normal offset (in probe spacings: r187's 0.5)
-//   giGridRes  vec4  probes along x, y, z, 0
+//   giGridRes  vec4  probes along x, y, z, inner fade distance (0 for hard boundaries)
 //   giGrid     the atlas (half float RGBA, linear, clamped)
 function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
   const { Fn, If, uniform, texture, vec2, vec3, vec4, float, floor, clamp, min, max, mix, positionWorld, normalWorld,
@@ -132,50 +132,67 @@ function gridShading({ TSL, THREE, mat, props, sentinel, plain }) {
     props['ext.' + name] = { kind: 'vec4', value: s };
     return u;
   };
-  const gmin = v4('giGridMin'), gmax = v4('giGridMax'), gres = v4('giGridRes');
+  // The two grids sit side by side, bottom aligned. Clustered terrain
+  // already binds all sixteen fragment textures on baseline WebGPU.
   const atlas = new THREE.DataTexture(new Uint16Array(4 * 4 * 4), 4, 4, THREE.RGBAFormat, THREE.HalfFloatType);
   atlas.name = 'ext.giGrid';
   atlas.magFilter = atlas.minFilter = THREE.LinearFilter;
   atlas.generateMipmaps = false;
   atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
   atlas.needsUpdate = true;
-
+  const grid = name => ({ gmin: v4(name+'Min'), gmax: v4(name+'Max'), gres: v4(name+'Res') });
+  const local = grid('giGrid'), outer = grid('giOuter');
+  const sample = ({gmin, gmax, gres}, offset, size) => {
+    const res = gres.xyz.toVar();
+    const lo = gmin.xyz.toVar(), hi = gmax.xyz.toVar();
+    const range = hi.sub(lo);
+    const spacing = range.div(max(res.sub(1), 1));
+    // offset along the normal, then the position in probe units
+    const p = positionWorld.add(normalWorld.mul(spacing).mul(gmax.w));
+    const g = clamp(p.sub(lo).div(range), 0, 1).mul(res.sub(1)).toVar();
+    const z0 = floor(min(g.z, res.z.sub(1))).toVar();
+    const z1 = min(z0.add(1), res.z.sub(1));
+    const fz = g.z.sub(z0);
+    const slice = (z, k) => {
+      const uv = vec2(z.mul(res.x).add(g.x).add(0.5).add(offset), float(k).mul(res.y).add(g.y).add(0.5)).div(size);
+      return texture(atlas, uv).level(0);
+    };
+    const s = [];
+    const groups = plain ? 3 : 7;
+    for (let k = 0; k < groups; k++) s.push(mix(slice(z0, k), slice(z1, k), fz));
+    for (let k = 0; k < groups; k++) s[k] = s[k].toVar();
+    for (let k = groups; k < 7; k++) s.push(vec4(0));
+    const sh = [
+      s[0].xyz, vec3(s[0].w, s[1].x, s[1].y), vec3(s[1].z, s[1].w, s[2].x), s[2].yzw,
+      s[3].xyz, vec3(s[3].w, s[4].x, s[4].y), vec3(s[4].z, s[4].w, s[5].x), s[5].yzw, s[6].xyz,
+    ];
+    // r187 getShIrradianceAt, on the nine values (its array form trips Tint's WGSL lowering)
+    const n = normalWorld.toVar();
+    const x = n.x, y = n.y, z = n.z;
+    const irr = sh[0].mul(0.886227)
+      .add(sh[1].mul(2.0 * 0.511664).mul(y)).add(sh[2].mul(2.0 * 0.511664).mul(z)).add(sh[3].mul(2.0 * 0.511664).mul(x))
+      .add(sh[4].mul(2.0 * 0.429043).mul(x).mul(y)).add(sh[5].mul(2.0 * 0.429043).mul(y).mul(z))
+      .add(sh[6].mul(z.mul(z).mul(0.743125).sub(0.247708))).add(sh[7].mul(2.0 * 0.429043).mul(x).mul(z))
+      .add(sh[8].mul(0.429043).mul(x.mul(x).sub(y.mul(y))));
+    return irr.max(vec3(0)).mul(gmin.w);
+  };
   const irradiance = Fn(() => {
     const result = vec3(0).toVar();
-    If(gmin.w.greaterThan(0), () => {
-      const res = gres.xyz.toVar();
-      const lo = gmin.xyz.toVar(), hi = gmax.xyz.toVar();
-      const range = hi.sub(lo);
-      const spacing = range.div(max(res.sub(1), 1));
-      // offset along the normal, then the position in probe units
-      const p = positionWorld.add(normalWorld.mul(spacing).mul(gmax.w));
-      const g = clamp(p.sub(lo).div(range), 0, 1).mul(res.sub(1)).toVar();
-      const z0 = floor(min(g.z, res.z.sub(1))).toVar();
-      const z1 = min(z0.add(1), res.z.sub(1));
-      const fz = g.z.sub(z0);
-      const size = vec2(res.x.mul(res.z), res.y.mul(7));
-      const slice = (z, k) => {
-        const uv = vec2(z.mul(res.x).add(g.x).add(0.5), float(k).mul(res.y).add(g.y).add(0.5)).div(size);
-        return texture(atlas, uv).level(0);
-      };
-      const s = [];
-      const groups = plain ? 3 : 7;
-      for (let k = 0; k < groups; k++) s.push(mix(slice(z0, k), slice(z1, k), fz));
-      for (let k = 0; k < groups; k++) s[k] = s[k].toVar();
-      for (let k = groups; k < 7; k++) s.push(vec4(0));
-      const sh = [
-        s[0].xyz, vec3(s[0].w, s[1].x, s[1].y), vec3(s[1].z, s[1].w, s[2].x), s[2].yzw,
-        s[3].xyz, vec3(s[3].w, s[4].x, s[4].y), vec3(s[4].z, s[4].w, s[5].x), s[5].yzw, s[6].xyz,
-      ];
-      // r187 getShIrradianceAt, on the nine values (its array form trips Tint's WGSL lowering)
-      const n = normalWorld.toVar();
-      const x = n.x, y = n.y, z = n.z;
-      const irr = sh[0].mul(0.886227)
-        .add(sh[1].mul(2.0 * 0.511664).mul(y)).add(sh[2].mul(2.0 * 0.511664).mul(z)).add(sh[3].mul(2.0 * 0.511664).mul(x))
-        .add(sh[4].mul(2.0 * 0.429043).mul(x).mul(y)).add(sh[5].mul(2.0 * 0.429043).mul(y).mul(z))
-        .add(sh[6].mul(z.mul(z).mul(0.743125).sub(0.247708))).add(sh[7].mul(2.0 * 0.429043).mul(x).mul(z))
-        .add(sh[8].mul(0.429043).mul(x.mul(x).sub(y.mul(y))));
-      result.assign(irr.max(vec3(0)).mul(gmin.w));
+    const weight = float(1).toVar();
+    const width = local.gres.x.mul(local.gres.z);
+    const size = vec2(width.add(outer.gres.x.mul(outer.gres.z)), max(local.gres.y, outer.gres.y).mul(7));
+    // Compute distance at the actual receiver. The normal bias belongs
+    // only to the SH lookup, otherwise rotating a surface moves the seam.
+    If(local.gres.w.greaterThan(0), () => {
+      const edge = min(positionWorld.sub(local.gmin.xyz), local.gmax.xyz.sub(positionWorld)).toVar();
+      const depth = min(edge.x, min(edge.y, edge.z));
+      weight.assign(TSL.smoothstep(0, local.gres.w, depth));
+    });
+    If(local.gmin.w.greaterThan(0).and(weight.greaterThan(0)), () => {
+      result.assign(sample(local, 0, size).mul(weight));
+    });
+    If(weight.lessThan(1).and(outer.gmin.w.greaterThan(0)), () => {
+      result.addAssign(sample(outer, width, size).mul(float(1).sub(weight)));
     });
     return result;
   })();

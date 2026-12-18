@@ -15647,7 +15647,17 @@
      "default": "false",
      "stored": true,
      "readonly": false,
-     "doc": "Only light draws centered inside this box. The smallest enclosing grid wins."
+     "doc": "Limit bounce light to this room. With zero blend distance, select by draw center."
+    },
+    {
+     "name": "blend_distance",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 100000,
+     "doc": "Fade bounded bounce light to the enclosing grid over this many world units inside each face. Zero keeps hard boundaries."
     },
     {
      "name": "probes",
@@ -15781,6 +15791,14 @@
      "stored": false,
      "readonly": true,
      "doc": "Last captured index (x then z then y), -1 before capture."
+    },
+    {
+     "name": "blend_copies",
+     "type": "int",
+     "default": "0",
+     "stored": false,
+     "readonly": true,
+     "doc": "Atlas regions copied for boundary blending so far."
     },
     {
      "name": "reused_probes",

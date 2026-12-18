@@ -69,7 +69,7 @@ static float camera_drift;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
 static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
-static int32_t reused, last_probe, peak_deferred, grid_budget, grid_counts[3];
+static int32_t blend_copies, reused, last_probe, peak_deferred, grid_budget, grid_counts[3];
 static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
  * the scene leaves it alone, and the moving spinner and gold ball (nodes) bring their own matrices up to date;
@@ -158,6 +158,7 @@ static void init(void *u) {
   cw_debug_i32("gi.last_probe", &last_probe);
   cw_debug_i32("gi.peak_deferred", &peak_deferred);
   cw_debug_i32("gi.grid_budget", &grid_budget);
+  cw_debug_i32("gi.blend_copies", &blend_copies);
   cw_debug_i32("gi.reused", &reused);
   cw_debug_i32("gi.global", &grid_counts[0]);
   cw_debug_i32("gi.left", &grid_counts[1]);
@@ -190,7 +191,44 @@ static void fixed_update(void *u, double dt) {
   (void)u;
   (void)dt;
   tick++;
+  /* A cart receives its test environment on frame one, after cw_main. */
+  if (tick == 2 && cw_test_env("GI_DOOR") && cw_scene_app_change_scene("rooms.cwscene", false))
+    rooms = atoi(cw_test_env("GI_DOOR"));
   if (rooms) {
+    if (rooms >= 42 && rooms <= 55) {
+      /* Move the white card through the boundary at x = -1 after baking.
+       * Keep its visible surface and the capture positions fixed in depth. */
+      if (tick == 2) {
+        cw_node left = node("Room/Left");
+        cw_node3d_set_position(left, (t3_vec3){ -2, 0, 0.7f });
+        if (rooms != 42 && rooms != 50 && rooms != 55) cw_node_set(left, "blend_distance", cw_val_float(0.2f));
+        if (rooms == 44) cw_node_free(node("Room/Global"));
+        if (rooms == 45) {
+          cw_node outer = node("Room/Global");
+          cw_node_set(outer, "bounded", cw_val_bool(true));
+          cw_node_set(outer, "size", cw_val_vec3(6, 2, 3));
+        }
+        if (rooms == 49 || rooms == 50) {
+          cw_node_set(left, "probes", cw_val_vec3(3, 4, 2));
+          cw_node_set(node("Room/Global"), "probes", cw_val_vec3(2, 3, 3));
+        }
+        if (rooms == 54 || rooms == 55) {
+          cw_node_set(left, "probes", cw_val_vec3(3, 2, 3));
+          cw_node_set(node("Room/Global"), "probes", cw_val_vec3(2, 4, 2));
+        }
+        if (rooms == 51) cw_node_set(left, "bake_per_frame", cw_val_int(1));
+        if (rooms == 46) cw_node_free(left);
+        if (rooms == 47) cw_node_set(left, "intensity", cw_val_float(0));
+      }
+      if (tick == 4) cw_node3d_set_position(node("Room/West"), (t3_vec3){ -1.02f, 0, -0.6f });
+      if (tick == 6) cw_node3d_set_position(node("Room/West"), (t3_vec3){ -0.98f, 0, -0.6f });
+      if (tick == 5 && (rooms == 52 || rooms == 53)) {
+        cw_node_set(node(rooms == 52 ? "Room/Green" : "Room/Red"), "emissive", cw_val_color(0, 0, 2, 1));
+        cw_light_probe_grid_rebake(node(rooms == 52 ? "Room/Global" : "Room/Left"));
+      }
+      if (tick == 7 && rooms == 48) cw_node_set(node("Room/Left"), "blend_distance", cw_val_float(0));
+      return;
+    }
     if (rooms >= 24 && rooms <= 41) {
       cw_node grid = node("Room/Global");
       if (tick == 1) {
@@ -675,6 +713,7 @@ static void render(void *u, double alpha) {
     refreshed = 0;
     for (int i = 0; i < 3; i++) {
       cw_node grid = node(grids[i]);
+      if (i == 1 && grid.id && cw_node_get_prop(grid, "blend_copies", &value)) blend_copies = (int)value.i;
       if (grid.id && cw_node_get_prop(grid, "updates", &value)) refreshed += (grid_counts[i] = (int)value.i);
     }
     remaining = cw_gi_pending(cw_scene_app_tree());

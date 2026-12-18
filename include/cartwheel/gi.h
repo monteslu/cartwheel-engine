@@ -125,10 +125,16 @@
  * cw_light_probe_grid_rebake
  * (or `call <grid> rebake`) sweeps it again.
  *
- * With bounded=true the grid only lights draws whose world bounding-sphere
+ * With bounded=true and blend_distance=0 a grid lights draws whose sphere
  * center lies in its box. The smallest visible enclosing grid wins, ties
- * in tree entry order. The first unbounded grid is the fallback. Split
- * receivers at room boundaries to keep interpolation inside one room.
+ * in tree entry order. The first unbounded grid is the fallback.
+ * A positive blend_distance fades the bounded grid per pixel inside
+ * each face, in world units. The second grid is the smallest visible
+ * box enclosing the whole local grid, otherwise the fallback. With no
+ * second grid the contribution fades to zero. A draw whose center has
+ * left the box can still sample it while its sphere overlaps. Split
+ * receivers spanning several rooms. Captures never mix grids. The read-only
+ * blend_copies counts rectangles copied to this grid's paired atlas.
  * Editing the node transform or box size restarts the bake for local and fallback grids.
  * A moved grid contributes no light until its first new sweep finishes.
  * There is no per-pixel wall visibility within a grid. Each bounded grid

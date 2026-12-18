@@ -1206,7 +1206,7 @@ capture limits work on the very next frame.
 ### Separate bounce light between rooms
 
 Set `bounded = true` on each room's LightProbeGrid3D. Keep its outer
-probes inside the walls. Each draw samples one grid, chosen by the world
+probes inside the walls. By default a draw samples one grid, chosen by the world
 center of its bounding sphere. If several visible boxes contain that
 point, the smallest by volume wins. Equal boxes use tree entry order.
 A point outside all local boxes uses the first unbounded grid if it is
@@ -1222,10 +1222,10 @@ bake_per_frame = 8
 ```
 
 Split a floor, wall or instanced batch that spans rooms into separate
-draws. The choice changes when the center crosses a boundary. There is
-no blend across that boundary or pixel-level visibility check within a
-box. A mesh can receive light from a grid even when some vertices lie
-outside it. Hiding a grid restores fallback lighting.
+draws. With the default hard boundary the choice changes when the
+center crosses a face. A mesh can receive light from a grid even when
+some vertices lie outside it. Hiding a grid restores fallback lighting.
+A grid does not check for walls between its probes and a surface.
 
 Each grid owns an atlas and its own capture budget. During a bake only
 the grid's own prior light can contribute another bounce. Moving or
@@ -1240,6 +1240,44 @@ Keep room grids fixed when characters move. Use
 grid and `cw_gi_pending` to check remaining initial or requested bakes.
 Run `node tests/gi-rooms.mjs` on a graphics host to compare red and green
 light on white surfaces separated by a thin wall on GL and WebGPU.
+
+### Blend bounce light at a doorway
+
+Set `blend_distance` on a bounded LightProbeGrid3D to soften the change
+between a room and the outdoors. Place a larger grid around the building
+or use an unbounded grid for the outdoor light.
+
+```ini
+[node name="Porch" parent="." type="LightProbeGrid3D"]
+position = vec3(0, 1.5, 0)
+size = vec3(6, 3, 4)
+probes = vec3(7, 4, 5)
+bounded = true
+blend_distance = 0.4
+```
+
+At a face the surface receives the outdoor grid. At 20 cm inside it gets
+equal parts of both, and at 40 cm it gets only the porch grid. The fade
+uses the nearest face in world space before applying the normal offset.
+It affects all six faces. Keep the distance below half the shortest
+dimension to leave a full-strength interior. Leave it at zero for closed
+rooms where exterior light along a wall would look like a leak.
+
+The second grid is the smallest visible bounded box containing the
+entire porch, then the first unbounded grid, then no bounce light.
+Only pixels in the transition need both sets of samples. The engine
+packs the two grids side by side in one cached texture and copies
+only the grids that changed. Inspect `blend_copies` on the bounded grid.
+The first pair adds two copies. Moving a receiver adds none, and refreshing
+one grid adds one copy for that frame. The texture costs eight bytes
+per texel, with the sum of the two atlas widths and the greater height.
+A hard boundary needs no extra texture. Regenerate existing GI program
+tables after updating. The bake still sees only its own previous sweep.
+
+A moving receiver keeps sampling the soft box while its bounding sphere
+overlaps the face, even after its center crosses outside. A separate room
+containing the center takes precedence. Each draw can use one local grid
+and one enclosing grid. Split geometry that spans multiple doorways.
 
 ### Follow the camera with bounce light
 

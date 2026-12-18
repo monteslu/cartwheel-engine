@@ -201,6 +201,18 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "gi-doorway-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_DOOR":"43"},
+    "frames": 6,
+    "fields": ["gi.tick","gi.refreshed","gi.remaining","gi.blend_copies","cw.three.missing"],
+    "expect": {"gi.tick":6,"gi.refreshed":24,"gi.remaining":0,"gi.blend_copies":2,"cw.three.missing":0},
+    "controlFrames": 6,
+    "controlEnv": {"GI_DOOR":"42"},
+    "note": "The center of a card has crossed a doorway. Compare its indoor and outdoor bounce against a hard switch to the outdoor grid."
+  },
+  {
     "name": "gi-grid-region",
     "app": "gi_room",
     "webgpu": { "vsGl": 0.005 },
@@ -275,6 +287,12 @@
     "name": "reversed-depth",
     "script": "tests/reversed-depth.mjs",
     "note": "a reversed depth buffer on WebGPU draws what forward depth draws on 41 samples, no program missing; far_view shows what it is for; controls: engine WGSL left on forward depth, far_view on forward depth"
+  },
+  {
+    "name": "gi-doorway",
+    "script": "tests/gi-doorway.mjs",
+    "gpuArg": "--gpu",
+    "note": "Move a white card through a bounded bounce grid. Check both sides of the seam with hard, soft, nested and missing exterior grids."
   },
   {
     "name": "gi-rooms",
