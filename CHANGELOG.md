@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Page through all offline search results](docs/guides/playtesting.md#look-up-a-working-example)
+  with `cw docs`. Misspelled API names, node members and guide IDs now
+  suggest nearby entries with commands to open them.
+
 - [Look up one command](docs/guides/playtesting.md#look-up-one-command)
   with `cw capabilities COMMAND`. The CLI rejects repeated options and
   empty values before starting work and points to the relevant lookup.

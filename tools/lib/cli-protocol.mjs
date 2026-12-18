@@ -29,7 +29,7 @@ export const protocol={
 
 function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
-  if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL'].includes(code)) return 'missing';
+  if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL','DOC_NOT_FOUND'].includes(code)) return 'missing';
   if (code==='TARGET_MISMATCH' || code==='PLAN_WARNINGS') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
   if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
@@ -44,6 +44,7 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if (result.code==='DOC_NOT_FOUND' && result.suggestions?.length) return {action:'inspect',field:'suggestions'};
   if (result.command==='test' && result.review) {
     if (result.review.error) return {action:'inspect',field:'review.error'};
     if (result.review.reduction) return {action:'run',argv:['run',result.review.reduction.plan]};

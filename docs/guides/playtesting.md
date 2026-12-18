@@ -354,7 +354,7 @@ and code examples from the build. No network or running game is required.
 
 - `search:` matches all terms within a heading and its text, including
   sample code. It ranks heading matches first and returns up to ten
-  results. Each includes the source file, heading line and a short excerpt.
+  results per page. Each includes the source file, heading line and a short excerpt.
 - `guide:` takes the returned ID and reads one section. Follow `next.argv`
   with the same CLI to continue. A page has at most 4000 characters.
   Concatenate pages with the same ID before extracting a code block.
@@ -365,6 +365,17 @@ and code examples from the build. No network or running game is required.
   Node3D. The property record includes its type and default.
 - A symbol query finds matching function names and exact type and macro
   names. Use the `t3_` prefix for functions in the pinned three.c header.
+
+For guide searches and API symbols, follow the top-level `next.argv` until
+it disappears to read every match. For example, `./cw docs cw_water_ --page 2`
+opens the second page of water functions. On a guide search, each item's
+own `next.argv` opens that section.
+
+A misspelled symbol, node, member or guide ID can return up to five
+`suggestions` one edit away. For example, `./cw docs node:Water3D.positon`
+returns zero matches and a suggestion for `position`. Follow the chosen
+suggestion's `next.argv` to verify it. Unknown guide IDs still return
+`DOC_NOT_FOUND`.
 
 ## Run an agent playtest
 

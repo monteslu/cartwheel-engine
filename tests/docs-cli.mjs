@@ -32,7 +32,33 @@ assert.equal(hits.items[0].id,'water#waterfall-spray-and-mist');
 assert.match(run(true,...hits.items[0].next.argv).text,/cw_waterfall/);
 assert.match(docs('guide:input#actions-and-bindings').text,/cw_input_load_bindings/);
 assert.equal(docs('search:unfindablexyz').total,0);
-assert.equal(docs('search:water').items.length,caps.maxResults);
+for(const query of ['search:water','cw_water_']) {
+  let result=docs(query);
+  const ids=new Set();
+  assert(result.pages>1);
+  for(let i=1;i<=result.pages;i++) {
+    assert.equal(result.page,i);
+    for(const item of result.items) ids.add(item.id??item.name);
+    if(i===result.pages) break;
+    assert.equal(result.items.length,caps.maxResults);
+    result=run(true,...result.next.argv);
+  }
+  assert.equal(result.next,undefined);
+  assert.equal(ids.size,result.total);
+  assert.equal(run(false,'docs',query,'--page',String(result.pages+1)).pages,result.pages);
+}
+for(const [query,name] of [['cw_water_river_ta','cw_water_river_at'],['t3_objetc_add','t3_object_add'],
+    ['node:Water3D.positon','position'],['node:Watter3D','Water3D'],['cw_wavxs','cw_waves']]) {
+  const miss=docs(query);
+  assert.equal(miss.total,0);
+  assert(miss.suggestions.length<=caps.maxSuggestions);
+  const suggestion=miss.suggestions.find(s=>s.name===name);
+  assert.equal(run(true,...suggestion.next.argv).items[0].name,name);
+}
+const typo=run(false,'docs','guide:input#actions-and-bindngs');
+assert.equal(typo.category,'missing');
+assert.equal(typo.next.field,'suggestions');
+assert.equal(run(true,...typo.suggestions[0].next.argv).id,'input#actions-and-bindings');
 const all=sections('.');
 assert.equal(all.length,new Set(all.map(s=>s.id)).size);
 const expected=all.find(s=>s.text.length>caps.pageChars*2);
@@ -48,6 +74,6 @@ while (page.page<page.pages) {
 assert.equal(text,expected.text);
 assert.equal(run(false,'docs','guide:../other').code,'DOC_NOT_FOUND');
 for (const args of [['docs','guide:water','--page','0'],['docs','guide:water','--page','9999'],
-    ['docs','cw_waves','--page','1'],['docs','search:'],['capabilities','--page','1']])
+    ['docs','node:Water3D','--page','1'],['docs','search:'],['capabilities','--page','1']])
   assert.equal(run(false,...args).code,'USAGE');
 console.log('ok   API, inherited node properties, signals, section search and paged code examples');

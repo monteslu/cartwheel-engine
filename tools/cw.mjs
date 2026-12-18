@@ -101,8 +101,8 @@ async function main() {
   check(values.labels===undefined || (command==='capture' && values.labels.trim() &&
     ['views','post','light','caster','occluder','limits','at'].every(key=>values[key]===undefined)),
     'Use capture --labels FILE with --gpu and no scene views or budget options','USAGE');
-  check(values.page===undefined || (command==='docs' && source.startsWith('guide:') && /^[1-9]\d*$/.test(values.page)),
-    '--page requires docs guide:ID and a positive page number','USAGE');
+  check(values.page===undefined || (!source.startsWith('node:') && /^[1-9]\d*$/.test(values.page) && Number.isSafeInteger(Number(values.page))),
+    '--page requires a symbol, search or guide and a positive page number','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));

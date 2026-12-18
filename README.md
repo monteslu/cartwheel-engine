@@ -545,7 +545,8 @@ native gates on Mesa's software renderers. Use `--list` to inspect it first.
 
 [Search the offline manual](docs/guides/playtesting.md#look-up-a-working-example)
 with `./cw docs 'search:waterfall spray'`. Use `./cw docs node:Water3D.position`
-to see the property type, default and declaring node.
+to see the property type, default and declaring node. Follow `next.argv`
+for more search results or inspect `suggestions` after a spelling error.
 
 - `include/cartwheel/*.h`: the API reference. Every public function says what
   it does, what it costs and who owns what.
