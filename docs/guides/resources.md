@@ -147,6 +147,9 @@ Every limit is an optional nonnegative integer maximum.
 | `collapsedUvTriangles` | Nondegenerate base triangles with zero area in a texture coordinate set used by the material |
 | `degenerateLodTriangles` | Zero-area triangles across generated LODs |
 | `collapsedLodUvTriangles` | Triangles with collapsed UVs across generated LODs |
+| `animationBytes` | Decoded float times and values for each supported animation channel |
+| `unsupportedChannels` | Animation pointer channels skipped by the glTF loader |
+| `invalidRotations` | Quaternion keys whose length differs from one by more than 0.001 |
 | `invalidSkinWeights` | Vertices with a negative weight or a total more than 0.001 away from one across all sets |
 | `discardedSkinWeights` | Vertices with positive weight outside the first four slots |
 | `duplicateSkinJoints` | Vertices with multiple positive weights for the same joint |
@@ -167,6 +170,58 @@ base positions before skinning or morphing. UV checks use the coordinates
 selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
+
+### Inspect animation clips
+
+To see how much keyframe data a character needs, run the pack audit
+and inspect `inventory[].geometry.clips` in `assets.json`. For example,
+the sample CesiumMan clip has 57 channels over two seconds. This budget
+allows its 47,424 bytes of keyframes and rejects ignored tracks and
+non-unit rotation keys.
+
+```sh
+echo '{"animationBytes":47424,"unsupportedChannels":0,"invalidRotations":0}' > clip-limits.json
+./cw assets samples/gltf_scene/project/roots.txt --limits clip-limits.json --out out/clips
+```
+
+Each channel identifies the node, target, sampler, interpolation, key
+count, time range in seconds and number of components per value. The
+byte estimate counts a copy of the times and values for each channel,
+including both derivatives for cubic keys. It excludes object overhead,
+additional mesh instances and tracks skipped by the loader. A morph key
+has one value per target. For rotations, `firstInvalidRotation` points
+to the first affected key. Cubic derivatives can have any finite length.
+
+Even without limits, malformed node tracks fail with `ANIMATION_DATA`.
+Check the reported channel for duplicate targets, missing accessors,
+mismatched output counts, nonfinite values or times that are negative
+or fail to increase. The loader skips `KHR_animation_pointer` tracks.
+The report records their pointers so you can recreate the effect in code.
+
+### Reduce linear keyframes
+
+Use separate tolerances for translation in local model units and scale
+in dimensionless factors. Omit either setting to keep its tracks intact.
+These lines in `roots.txt` enable both.
+
+```text
+set animation.translation_error 0.0001
+set animation.scale_error 0.0001
+```
+
+For each dense linear float track the packer retains the endpoints and
+only removes intermediate keys when each component stays within tolerance
+at the original key times. Between those times the error varies linearly.
+Zero requests exact linear reduction. The packer leaves rotations, morphs,
+step and cubic interpolation, sparse tracks and samplers shared between
+different target kinds alone. It also checks clips baked by retargeting.
+
+Run the audit again and compare `animationBytes`. On CesiumMan these
+settings reduced the decoded keyframe payload from 47,424 to 20,128 bytes.
+The largest measured local component error was 0.000089 or less. Review
+hands and feet during playback, since parent transforms can amplify small
+local changes. This budget measures decoded tracks, and the change in
+compressed file size can be much smaller.
 
 ### Check and reduce skin weights
 

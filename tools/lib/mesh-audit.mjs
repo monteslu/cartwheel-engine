@@ -52,10 +52,10 @@ export async function meshAccessors(g,bytes) {
       return normalized ? Math.max(-1,value/scale) : value;
     };
   }
-  function attribute(i,kind,count) {
+  function attribute(i,kind,count,{indices=true}={}) {
     const a=g.accessors?.[i];
     requireData(a?.type===kind && a.count===count && valid(count) && count>0,'Invalid '+kind+' accessor '+i);
-    if(kind==='SCALAR') requireData([5121,5123,5125].includes(a.componentType) && !a.normalized,'Invalid index accessor '+i);
+    if(indices && kind==='SCALAR') requireData([5121,5123,5125].includes(a.componentType) && !a.normalized,'Invalid index accessor '+i);
     if(accessors.has(i)) return accessors.get(i);
     const components={MAT4:16,VEC4:4,VEC3:3,VEC2:2,SCALAR:1}[kind];
     let get=a.bufferView===undefined ? ()=>0 :

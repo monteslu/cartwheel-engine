@@ -4,7 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.215.0 (2026-12-18)
+
+- [Reduce linear keyframes](docs/guides/resources.md#reduce-linear-keyframes)
+  on import with separate local error limits for translation and scale.
+  Both settings default to off.
+
+- [Inspect packed animation clips](docs/guides/resources.md#inspect-animation-clips)
+  with `cw assets`. Budget decoded keyframes, find ignored pointer channels
+  and trace malformed tracks to a clip, channel and sampler.
 
 - [Audit skinned characters](docs/guides/resources.md#check-and-reduce-skin-weights)
   with `cw assets`. Find broken skeletons and vertices with duplicate,

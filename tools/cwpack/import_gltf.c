@@ -4,6 +4,7 @@
  *   mesh.optimize   true: per primitive vertex-cache and overdraw order,
  *                   then vertex-fetch order (unused vertices dropped) over
  *                   the vertex buffer the primitives share
+ *   animation.translation_error, animation.scale_error: linear key reduction per axis (off by default)
  *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
  *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
@@ -438,7 +439,7 @@ static void keep_streams(cwj *attrs, bool *retired, int count) {
   }
 }
 
-static void release_skin_streams(cwj *root, bool *retired, int count) {
+static void release_streams(cwj *root, bool *retired, int count) {
   cwj *a = cwj_get(root, "accessors"), *meshes = cwj_get(root, "meshes");
   for (int m = 0; meshes && m < meshes->count; m++) {
     cwj *ps = cwj_get(meshes->items[m], "primitives");
@@ -472,9 +473,118 @@ static bool reduce_skins(cw_gltf_doc *d, const char *name) {
   int count = a->count;
   bool *retired = cw_calloc((size_t)count, sizeof *retired, CW_MEM_GENERAL);
   bool ok = convert_skins(d, name, retired, count);
-  if (ok) release_skin_streams(d->root, retired, count);
+  if (ok) release_streams(d->root, retired, count);
   cw_free(retired);
   return ok;
+}
+
+/* Each interior sample restricts the slopes from the last kept key. When
+ * the next endpoint would violate any constraint, keep the previous key.
+ * Both curves are piecewise linear, so bounding the error at source times
+ * also bounds the intervals between them. */
+static double key_value(const acc_view *v, int i, int axis) {
+  return comp_value(v->data + v->stride * i + 4 * axis, 5126);
+}
+
+static int linear_keys(const acc_view *time, const acc_view *value, double error, int *keep) {
+  double lo[3], hi[3];
+  int n = 1, base = 0;
+  keep[0] = 0;
+  for (int i = 0; i < time->count; i++) {
+    double t = key_value(time, i, 0);
+    if (!isfinite(t) || t < 0 || (i && t <= key_value(time, i-1, 0))) return 0;
+    for (int c = 0; c < 3; c++) if (!isfinite(key_value(value, i, c))) return 0;
+    if (!i) continue;
+    if (i > base + 1) {
+      double dt = t - key_value(time, base, 0);
+      for (int c = 0; c < 3; c++) {
+        double slope = (key_value(value, i, c) - key_value(value, base, c)) / dt;
+        if (slope < lo[c] || slope > hi[c]) {
+          base = i-1;
+          keep[n++] = base;
+          break;
+        }
+      }
+    }
+    double dt = t - key_value(time, base, 0);
+    for (int c = 0; c < 3; c++) {
+      double delta = key_value(value, i, c) - key_value(value, base, c);
+      double l = (delta-error)/dt, h = (delta+error)/dt;
+      if (i == base+1 || l > lo[c]) lo[c] = l;
+      if (i == base+1 || h < hi[c]) hi[c] = h;
+    }
+  }
+  keep[n++] = time->count-1;
+  return n;
+}
+
+static int write_keys(cw_gltf_doc *d, const acc_view *v, const int *keep, int n) {
+  uint8_t *data = cw_alloc(v->es * n, CW_MEM_GENERAL);
+  for (int i = 0; i < n; i++) memcpy(data + i*v->es, v->data + keep[i]*v->stride, v->es);
+  int view = cw_gltf_doc_add_view(d, data, v->es * n, 0, 0);
+  cwj *a = cwj_clone(v->acc), *accessors = cwj_get(d->root, "accessors");
+  cwj_set(a, "bufferView", cwj_num(view));
+  cwj_set(a, "count", cwj_num(n));
+  cwj_remove(a, "byteOffset");
+  // Time bounds are unchanged. Output extrema may have been removed.
+  if (v->es == 12) { cwj_remove(a, "min"); cwj_remove(a, "max"); }
+  cwj_push(accessors, a);
+  return accessors->count-1;
+}
+
+static bool reduce_clips(cw_gltf_doc *d, const cwp_settings *set, const char *name) {
+  const char *settings[] = {"animation.translation_error", "animation.scale_error"};
+  double limits[2] = {-1,-1};
+  for (int i = 0; i < 2; i++) {
+    const char *s = cwp_settings_get(set, settings[i], NULL);
+    if (!s) continue;
+    char *end;
+    limits[i] = strtod(s, &end);
+    if (s == end || *end || !isfinite(limits[i]) || limits[i] < 0) {
+      cwp_report("%s: expected a finite nonnegative %s", name, settings[i]);
+      return false;
+    }
+  }
+  cwj *clips = cwj_get(d->root, "animations"), *a = cwj_get(d->root, "accessors");
+  if (!clips || !a || !a->count || (limits[0] < 0 && limits[1] < 0)) return true;
+  int count = a->count;
+  bool *retired = cw_calloc((size_t)count, sizeof *retired, CW_MEM_GENERAL);
+  for (int i = 0; i < clips->count; i++) {
+    cwj *channels = cwj_get(clips->items[i], "channels"), *samplers = cwj_get(clips->items[i], "samplers");
+    if (!channels || !samplers || !samplers->count) continue;
+    int *uses = cw_calloc((size_t)samplers->count, sizeof *uses, CW_MEM_GENERAL);
+    for (int j = 0; j < channels->count; j++) {
+      cwj *ch = channels->items[j];
+      int index = (int)cwj_int(ch, "sampler", -1);
+      if (index < 0 || index >= samplers->count) continue;
+      const char *path = cwj_string(cwj_get(ch, "target"), "path");
+      uses[index] |= path && !strcmp(path, "translation") ? 1 : path && !strcmp(path, "scale") ? 2 : 4;
+    }
+    for (int j = 0; j < samplers->count; j++) {
+      double limit = uses[j] == 1 ? limits[0] : uses[j] == 2 ? limits[1] : -1;
+      cwj *s = samplers->items[j];
+      const char *mode = cwj_string(s, "interpolation");
+      if (limit < 0 || (mode && strcmp(mode, "LINEAR"))) continue;
+      int in = (int)cwj_int(s, "input", -1), out = (int)cwj_int(s, "output", -1);
+      acc_view time, value;
+      if (in < 0 || out < 0 || in >= count || out >= count ||
+          !acc_resolve(d, a, in, &time) || !acc_resolve(d, a, out, &value) ||
+          time.count < 3 || time.count != value.count || time.es != 4 || value.es != 12 ||
+          cwj_int(time.acc, "componentType", 0) != 5126 || cwj_int(value.acc, "componentType", 0) != 5126) continue;
+      int *keep = cw_alloc((size_t)time.count * sizeof *keep, CW_MEM_GENERAL);
+      int n = linear_keys(&time, &value, limit, keep);
+      if (n > 0 && n < time.count) {
+        cwj_set(s, "input", cwj_num(write_keys(d, &time, keep, n)));
+        cwj_set(s, "output", cwj_num(write_keys(d, &value, keep, n)));
+        retired[in] = retired[out] = true;
+      }
+      cw_free(keep);
+    }
+    cw_free(uses);
+  }
+  release_streams(d->root, retired, count);
+  cw_free(retired);
+  return true;
 }
 
 /* Atlas only primitives missing UV0. xatlas may split vertices at seams.
@@ -1134,6 +1244,7 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
     cw_gltf_doc_free(&d);
     return NULL;
   }
+  if (!reduce_clips(&d, set, name)) { cw_gltf_doc_free(&d); return NULL; }
   uint8_t *out = cw_gltf_doc_write_glb(&d, out_len);
   cw_gltf_doc_free(&d);
   return out;

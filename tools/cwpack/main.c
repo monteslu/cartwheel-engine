@@ -429,8 +429,8 @@ static bool process(const char *res, const char *src, const char *referrer, str_
   uint64_t key;
   if (!strcmp(e->type, "gltf")) {
     imp = "gltf";
-    static const char *pre[] = { "mesh.", "texture.", "retarget." };
-    canon = cwp_settings_canon(&set, pre, 3);
+    static const char *pre[] = { "mesh.", "texture.", "retarget.", "animation." };
+    canon = cwp_settings_canon(&set, pre, 4);
     key = cw_hash_bytes("gltf", 4, CWP_IMPORT_GLTF_VERSION);
     key = cw_hash_bytes(canon, strlen(canon), key);
     key = cw_hash_bytes(bytes, len, key);

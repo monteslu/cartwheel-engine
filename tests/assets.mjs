@@ -210,6 +210,71 @@ try {
   }
   fixture();
   save('roots.txt','quad.gltf\n');
+  {
+    const g=structuredClone(model);
+    const base=readFileSync(join(dir,'quad.bin'));
+    function add(type,count,values) {
+      const data=Buffer.from(new Float32Array(values).buffer);
+      const i=g.accessors.length;
+      g.bufferViews.push({buffer:0,byteOffset:g.buffers[0].byteLength,byteLength:data.length});
+      g.buffers[0].byteLength+=data.length;
+      parts.push(data);
+      g.accessors.push({bufferView:i,type,count,componentType:5126});
+      return i;
+    }
+    const parts=[base];
+    const input=add('SCALAR',2,[0,2]);
+    Object.assign(g.accessors[input],{min:[0],max:[2]});
+    const rotation=add('VEC4',6,[0,0,0,0, 0,0,0,1, 2,0,0,0, 3,0,0,0, 0,1,0,0, 0,0,0,0]);
+    const weights=add('SCALAR',2,[0,1]);
+    const translation=add('VEC3',2,[0,0,0,1,2,3]);
+    const channels=['rotation','weights','translation'].map((path,sampler)=>({sampler,target:{node:0,path}}));
+    g.animations=[{name:'reach',channels,samplers:[
+      {input,output:rotation,interpolation:'CUBICSPLINE'},
+      {input,output:weights,interpolation:'STEP'},{input,output:translation}]}];
+    function write() {
+      save('quad.gltf',JSON.stringify(g));
+      save('quad.bin',Buffer.concat(parts));
+    }
+    write();
+    const bytes=104+16+32;
+    const clean=run(true,{invalidRotations:0,animationBytes:bytes});
+    const clip=r=>JSON.parse(readFileSync(join(r.dir,'assets.json'))).inventory.find(i=>i.geometry).geometry.clips[0];
+    assert.equal(clean.totals.animationBytes,bytes);
+    assert.deepEqual(clip(clean).channels.map(c=>c.interpolation),['CUBICSPLINE','STEP','LINEAR']);
+    assert.equal(clip(clean).end,2);
+    parts[2].writeFloatLE(.5,17*4);
+    write();
+    const over=run(false,{invalidRotations:0,animationBytes:bytes-1});
+    assert.deepEqual(clip(over).channels[0].firstInvalidRotation,{key:1,length:.5});
+    assert.equal(over.violations.length,2);
+    for(const [edit,detail] of [
+      [()=>parts[1].writeFloatLE(0,4),'time at key 1'],
+      [()=>parts[1].writeFloatLE(-1,0),'time at key 0'],
+      [()=>parts[2].writeFloatLE(NaN,0),'Non-finite'],
+      [()=>channels.push(channels[0]),'Duplicate channel'],
+      [()=>g.accessors[rotation].count=5,'VEC4']
+    ]) {
+      parts[1].writeFloatLE(0,0);
+      parts[1].writeFloatLE(2,4);
+      parts[2].writeFloatLE(0,0);
+      channels.length=3;
+      edit();
+      write();
+      const bad=run(false);
+      assert.equal(bad.code,'ASSET_INVALID');
+      assert(bad.errors.some(e=>e.code==='ANIMATION_DATA'&&e.detail.includes(detail)),JSON.stringify(bad.errors));
+    }
+    copyFileSync('deps/three.c/test/assets/AnimatedMorphCube.glb',join(dir,'cube.glb'));
+    save('roots.txt','set mesh.compress true\ncube.glb\n');
+    const cube=clip(run(true));
+    assert.equal(cube.channels[0].width,2);
+    assert.equal(cube.channels[0].keys,127);
+    assert.equal(cube.animationBytes,1524);
+    save('roots.txt','quad.gltf\n');
+    fixture();
+    console.log('ok   shared key times, cubic rotation derivatives, morph weights, duplicate channels and clip budgets');
+  }
   const original = run(true);
   assert.equal(original.turntable,undefined);
   assert.equal(run(false,{previewCalls:1}).code,'USAGE');
@@ -240,6 +305,8 @@ try {
     save('roots.txt','set mesh.merge_materials true\nquad.gltf\n');
     const merged=run(true,{materials:4});
     assert.equal(merged.totals.materials,4);
+    assert.equal(merged.totals.unsupportedChannels,1);
+    assert.equal(run(false,{unsupportedChannels:0}).code,'ASSET_BUDGET');
     const packed=readFileSync(join(merged.dir,'assets/quad.gltf'));
     const doc=JSON.parse(packed.toString('utf8',20,20+packed.readUInt32LE(12)));
     assert.deepEqual(doc.materials,[a,g.materials[2],b,g.materials[4]]);
@@ -597,6 +664,8 @@ try {
   const character=['--ragdoll','models/CesiumMan.glb'];
   const reduced=run(true,{},manifest,[...character,'--parts','8']);
   {
+    assert.equal(reduced.totals.animationBytes,47424);
+    assert.equal(reduced.totals.invalidRotations,0);
     // Move every CesiumMan weight into the set that the renderer ignores.
     // The native fitter must still recover the character after packing.
     const source=readFileSync('deps/three.c/test/assets/CesiumMan.glb');
@@ -632,6 +701,53 @@ try {
     save('roots.txt','set mesh.reduce_skin true\nset mesh.compress true\nclean.glb\n');
     const same=run(true);
     assert.deepEqual(readFileSync(join(clean.dir,'assets/clean.glb')),readFileSync(join(same.dir,'assets/clean.glb')));
+    const {meshAccessors}=await import('../tools/lib/mesh-audit.mjs');
+    async function tracks(r) {
+      const b=readFileSync(join(r.dir,'assets/clean.glb'));
+      const doc=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+      const read=await meshAccessors(doc,b),a=doc.animations[0];
+      return a.channels.map(ch=>{
+        const {input,output}=a.samplers[ch.sampler],n=doc.accessors[input].count;
+        const width=ch.target.path==='rotation'?4:3;
+        const time=read(input,'SCALAR',n,{indices:false}),value=read(output,'VEC'+width,n);
+        return {path:ch.target.path,times:Array.from({length:n},(_,i)=>time(i,0)),
+          values:Array.from({length:n},(_,i)=>Array.from({length:width},(_,c)=>value(i,c)))};
+      });
+    }
+    const original=await tracks(clean);
+    function simplify(error) {
+      save('roots.txt','set mesh.compress true\nset animation.scale_error '+error+
+        '\nset animation.translation_error '+error+'\nclean.glb\n');
+      return run(typeof error==='number');
+    }
+    const exact=simplify(0);
+    const tolerance=.0001,smaller=simplify(tolerance);
+    assert(smaller.totals.animationBytes<exact.totals.animationBytes);
+    assert(smaller.totals.animationBytes<clean.totals.animationBytes/2);
+    assert.deepEqual(simplify(0).totals,exact.totals);
+    assert.equal(simplify('bad').code,'PACK_FAILED');
+    let worst=0,checked=0;
+    for(const [i,track] of (await tracks(smaller)).entries()) {
+      const before=original[i];
+      if(track.path==='rotation') {
+        assert.deepEqual(track,before);
+        continue;
+      }
+      assert.equal(track.times[0],before.times[0]);
+      assert.equal(track.times.at(-1),before.times.at(-1));
+      let j=1;
+      for(const [k,t] of before.times.entries()) {
+        while(track.times[j]<t) j++;
+        const u=(t-track.times[j-1])/(track.times[j]-track.times[j-1]);
+        for(let c=0;c<3;c++) {
+          const v=track.values[j-1][c]*(1-u)+track.values[j][c]*u;
+          worst=Math.max(worst,Math.abs(v-before.values[k][c]));
+          checked++;
+        }
+      }
+    }
+    assert(worst<=tolerance&&checked>5000);
+    console.log('ok   linear tracks',checked,'components, peak local error',worst,'bytes',smaller.totals.animationBytes);
     console.log('ok   native fit after moving all CesiumMan weights into set one and byte-identical clean packing');
   }
   const fitted=run(true,{},manifest,character);
