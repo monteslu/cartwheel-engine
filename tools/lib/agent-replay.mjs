@@ -9,10 +9,11 @@ export const replayEngines=['cartwheel','godot','three'];
 export const cpuReplayEngines=[...replayEngines,'bevy'];
 
 export function prepareBevy(task,project) {
-  const base=join(root,'tests/agent-bevy');
+  const base=join(root,'tests/agent-bevy',task==='race'?'race':'');
   mkdirSync(join(project,'src'),{recursive:true});
   for (const file of ['Cargo.toml','Cargo.lock','src/main.rs'])
     copyFileSync(join(base,file),join(project,file));
+  if (task==='race') return;
   copyFileSync(join(base,task==='jump'?'src/game.rs':task+'.rs'),join(project,'src/game.rs'));
 }
 
@@ -42,9 +43,9 @@ function buildBevy(project,out,name) {
 const digest=body=>createHash('sha256').update(body).digest('hex');
 
 // All games run in a fresh process per route. Reuse the native build.
-export function createReplay(engine,project,out) {
+export function createReplay(engine,project,out,bevyBinary) {
   const save=(name,body)=>writeFileSync(join(out,name),body);
-  let built=false,bevy;
+  let built=false,bevy=bevyBinary;
   return function replay(name,plan,render=false) {
     const file=join(out,name+'.json');
     save(name+'.json',JSON.stringify(plan,null,2)+'\n');
@@ -55,10 +56,9 @@ export function createReplay(engine,project,out) {
     if (plan.seed!==undefined) env.CW_SEED=String(plan.seed);
     let args;
     if (engine==='bevy') {
-      if (render) throw Error('The Bevy replay adapter is CPU only');
       bevy??=buildBevy(project,out,name);
       exe=bevy;
-      args=[file];
+      args=render?[file,dir+'.png']:[file];
     } else if (engine==='three') {
       args=[join(root,'tools/lib/agent-three.mjs'),file,...(render?[dir+'.png']:[])];
     } else if (!cw) {

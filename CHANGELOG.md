@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Grade Bevy races](docs/guides/testing.md#grade-a-one-lap-race) with the
+  same finish ticks, three GPU captures and eight stuck-driver checks used
+  for Cartwheel Engine, Godot and Three.js.
+
 - [Measure bloom per material](docs/guides/playtesting.md#measure-bloom-spread-and-lost-detail).
   Inspect the affected slots on a shared mesh and exclude edges between finishes.
 

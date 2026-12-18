@@ -161,7 +161,8 @@ deliberate placement and timeout errors. Exclude these runs from agent scores.
 
 The `bevy` adapter runs the jump, swim, tabletop, dungeon, collision,
 feature and regression controls. These check gameplay on the CPU. The
-race, forest, web, arena and rendering tasks still need other adapters.
+[race](#grade-a-one-lap-race) also checks GPU output. Forest, web, arena
+and the separate rendering task still need other adapters.
 Keep visual review and playable builds as separate acceptance checks.
 
 Use Rust stable with Bevy 0.20.1 and the lockfile under
@@ -198,12 +199,22 @@ store gameplay state on entities and set the `Observation` resource each
 tick. The driver supplies no rendering or wall clock. It uses the jump
 fixture by default.
 
+The [race fixture](repo:tests/agent-bevy/race/src/main.rs) uses a separate
+manifest. Run `cargo fetch --locked --manifest-path tests/agent-bevy/race/Cargo.toml`
+before the first build. For a rendered route the grader passes a second
+argument, the output PNG path. Render into an offscreen texture and freeze
+the simulation at the requested tick until the GPU readback completes.
+On a graphics host without Cargo, append `--binary /absolute/path/to/cw-replay`
+to the Bevy race command to use one trusted executable for every route.
+The project still supplies `check.mjs`. Verify the binary matches the
+submission before running it.
+
 To check the graders with scripted games, set `CW_AGENT_BEVY=1` alongside
 `CW_AGENT_THREE=1` and run the following from the engine checkout after
 setting up Godot and Three.js. Keep these controls out of agent scores.
 
 ```sh
-for task in jump swim tabletop dungeon collision feature regression
+for task in jump swim tabletop dungeon collision feature regression race
 do
   CW_AGENT_BEVY=1 CW_AGENT_THREE=1 node "tests/agent-$task.mjs" || exit 1
 done
@@ -336,6 +347,7 @@ finish ticks in driver ID order. Here is one example.
 node tools/agent-race.mjs cartwheel PROJECT TRIAL.json NEW_DIR
 node tools/agent-race.mjs godot PROJECT TRIAL.json NEW_DIR
 node tools/agent-race.mjs three PROJECT TRIAL.json NEW_DIR
+node tools/agent-race.mjs bevy PROJECT TRIAL.json NEW_DIR
 ```
 
 Compare the headless and rendered traces and review `grid.png`,

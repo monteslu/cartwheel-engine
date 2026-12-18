@@ -18,7 +18,7 @@ export function inside(root, path) {
 // submitted summary claims success. Never launch games while scoring.
 export function passingReport(report,engines) {
   const {task,results:r,errors}=report;
-  engines ??= task==='jump' ? ['godot','cartwheel','three','bevy'] : task==='race' ? ['godot','cartwheel','three'] : ['godot','cartwheel'];
+  engines ??= ['jump','race'].includes(task) ? ['godot','cartwheel','three','bevy'] : ['godot','cartwheel'];
   if(report.version!==1 || !engines.includes(report.engine) || report.ok!==true || !Array.isArray(r) || !r.length ||
      r.some(row=>!row || typeof row.name!=='string' || typeof row.sha256!=='string' || !/^[a-f0-9]{64}$/.test(row.sha256)) ||
      (task!=='repair' && (!Array.isArray(errors) || errors.length))) return false;

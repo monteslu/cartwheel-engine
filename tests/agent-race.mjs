@@ -1,6 +1,6 @@
 // Optional integration check. Requires a graphics host, Godot 4 and native build tools.
 import { passingReport } from '../tools/lib/agent-evidence.mjs';
-import {engines,prepareProject} from './agent-project.mjs';
+import {cpuEngines,prepareProject} from './agent-project.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,16 +16,17 @@ const finish=ids.map(i=>60+Math.ceil(600/(i+5)));
 const trial=join(dir,'trial.json');
 writeFileSync(trial,JSON.stringify({frames:190,countdown:60,lap:600,finish}));
 const hashes=[];
-for (const engine of engines) {
+for (const engine of cpuEngines) {
   const project=join(dir,engine);
+  const bevy=engine==='bevy';
   const three=engine==='three';
   prepareProject(engine,'race',project);
   const cw=engine==='cartwheel';
-  const path=join(project,three?'game.mjs':cw?'src/main.c':'main.gd');
+  const path=join(project,bevy?'src/main.rs':three?'game.mjs':cw?'src/main.c':'main.gd');
   const source=readFileSync(path,'utf8');
   const config=join(project,'project.cwproj');
   if (cw) writeFileSync(config,readFileSync(config,'utf8').replace('relay_pickups','relay_race'));
-  const game=three?source:cw?source.slice(0,source.indexOf('static int32_t'))+`
+  const game=bevy||three?source:cw?source.slice(0,source.indexOf('static int32_t'))+`
 #include <math.h>
 static int32_t countdown=60, progress[8], finish[8], tick, hold;
 static void init(void *user) {
@@ -113,7 +114,7 @@ if (stuck.length) process.exitCode=1;
   const valid=grade('valid',game,checker,true);
   assert.deepEqual(valid.results[0].order,[7,6,5,4,3,2,1,0]);
   hashes.push(valid.results.map(r=>r.sha256));
-  const broken=three?game.replace('5+i','5+(typeof window==="undefined"?i:7-i)'):game.replace(cw?'5+i':'5 + i',cw?'5+(getenv("CW_SIMULATE")?i:7-i)':'5 + (i if DisplayServer.get_name()=="headless" else 7-i)');
+  const broken=bevy?game.replace('5 + i as i64','5 + (if env::args_os().nth(2).is_some() { 7-i } else { i }) as i64'):three?game.replace('5+i','5+(typeof window==="undefined"?i:7-i)'):game.replace(cw?'5+i':'5 + i',cw?'5+(getenv("CW_SIMULATE")?i:7-i)':'5 + (i if DisplayServer.get_name()=="headless" else 7-i)');
   const bad=grade('broken',broken,'console.log("[]")',false);
   assert.ok(bad.errors.includes('finish order changed'));
   assert.equal(bad.errors.filter(e=>e.failures?.check).length,8);
