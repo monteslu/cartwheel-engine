@@ -288,6 +288,7 @@ verified tick from total process time and include 95% bootstrap intervals. Check
 [verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing results.
 
 [Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
+[Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels) and check the grades against the original evidence.
 Compare matched trials and keep failed attempts in the report. The scorer
 checks the saved observations for each accepted attempt. If evidence fails
 validation, the scorer exits with status 1 and writes the reason to stderr.

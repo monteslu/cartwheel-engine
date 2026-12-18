@@ -219,8 +219,10 @@ async function score(root,plan,progress) {
 
 async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
-  check(['init','progress','score'].includes(action) && path && !extra.length && (action!=='init'||config),
-    'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST]');
+  const review=action==='blind'||action==='ratings';
+  check(['init','progress','score','blind','ratings'].includes(action) && path &&
+    (extra.length===(action==='ratings'?1:0) || (action==='score'&&config&&extra.length===2)) && (!(action==='init'||review)||config),
+    'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
   if(action==='init') {
     const settings=read(config);
     if (settings.dungeonSeeds===undefined) {
@@ -240,9 +242,24 @@ async function main() {
   } else {
     const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
     check(plan.version===version,'Use the original scorer revision for this schedule version');
-    check(!config || config===plan.protocol,'Protocol digest changed');
+    check(review || !config || config===plan.protocol,'Protocol digest changed');
     check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
-    console.log(JSON.stringify(await score(root,plan,action==='progress')));
+    if(review) {
+      const {blind,ratings}=await import('./lib/agent-review.mjs');
+      console.log(JSON.stringify(action==='blind'?await blind(root,plan,config):await ratings(root,plan,config,extra[0])));
+      return;
+    }
+    const report=await score(root,plan,action==='progress');
+    if(extra.length) {
+      const {ratings}=await import('./lib/agent-review.mjs');
+      const reviewed=await ratings(root,plan,...extra);
+      const byId=new Map(reviewed.results.map(r=>[r.id,r]));
+      for(const attempt of report.attempts) if(attempt.accepted)
+        check(isDeepStrictEqual(attempt.grade.visual,byId.get(attempt.id)?.visual),
+          'Missing or inconsistent blind ratings for '+attempt.id);
+      report.review=reviewed;
+    }
+    console.log(JSON.stringify(report));
   }
 }
 

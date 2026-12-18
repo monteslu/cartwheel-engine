@@ -618,6 +618,42 @@ session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` and
 `node tests/agent-comparison.mjs` use synthetic records to test the accounting and supply no engine results.
 
+### Review captures without engine labels
+
+After collecting the three captures for each candidate and before
+assigning visual grades, make one review packet for the study.
+
+```sh
+node tools/agent-benchmark.mjs blind ../extended ../review
+```
+
+Save the returned `keyDigest` separately. Keep `../review/key.json` private.
+Give the reviewer only `../review/public/`. Each attempt with any of the
+three captures must have all three. The command shuffles the attempts,
+assigns random codes and rewrites the 1080p PNGs from their RGBA pixels.
+This strips author and software tags. Keep identifying overlays out of
+the scene since pixel content stays intact.
+
+Use the codes to show the reviewer the corresponding motion separately.
+The packet contains stills only. Inspect the full-size frames and watch the
+same route on each build, including wide views for repeated scenery. In
+`public/ratings.json`, fill in each `visual` array with three booleans in
+rubric order, write a `reason` and set `motionReviewed` to true after
+watching. Return that sheet to the coordinator.
+
+```sh
+node tools/agent-benchmark.mjs ratings ../extended ../review "$KEY_DIGEST"
+node tools/agent-benchmark.mjs score ../extended "$PROTOCOL" ../review "$KEY_DIGEST" > report.json
+```
+
+The first command maps the ratings back to attempt IDs. Copy the visual
+marks to each accepted attempt's `grade.json` and the rationale to
+`review.log`. Use the original schedule digest for `PROTOCOL`. The second
+command checks the original and public image hashes, rejects missing or
+conflicting visual grades and includes the review and its digests in the
+report. Keep the returned sheet with the evidence. The motion flag records
+the reviewer's statement. It cannot verify what they watched.
+
 ### Grade a rendering repair
 
 Generate the station project for each participant. Replace `cartwheel`

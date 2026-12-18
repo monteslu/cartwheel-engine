@@ -1,5 +1,6 @@
 // Synthetic receipts exercise scoring only. Never use these numbers as engine results.
 import {createHash} from 'node:crypto';
+import {crc32} from 'node:zlib';
 import {pairedGains} from '../tools/lib/agent-optimize.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -128,6 +129,47 @@ try {
     }
     write(join(target,'grade.json'),grade);
   }
+  // A PNG text chunk can disclose the engine even with a random filename.
+  const named=join(dir,plan.attempts[accepted].expected.id,'start.png');
+  const pixels=readFileSync(named),tag=Buffer.from('tEXtSoftware\0ExampleEngine');
+  const length=Buffer.alloc(4),crc=Buffer.alloc(4);
+  length.writeUInt32BE(tag.length-4);
+  crc.writeUInt32BE(crc32(tag));
+  writeFileSync(named,Buffer.concat([pixels.subarray(0,33),length,tag,crc,pixels.subarray(33)]));
+  const packet=join(root,'review');
+  const prepared=run('blind',dir,packet);
+  assert.equal(prepared.status,0,prepared.stderr);
+  const {keyDigest,folder,count}=JSON.parse(prepared.stdout);
+  assert.equal(count,6);
+  const sheet=join(folder,'ratings.json'),review=JSON.parse(readFileSync(sheet));
+  const reviewKey=JSON.parse(readFileSync(join(packet,'key.json')));
+  const entry=reviewKey.entries.find(e=>e.id===plan.attempts[accepted].expected.id);
+  assert.deepEqual(readFileSync(join(folder,entry.code,'start.png')),pixels);
+  const ratings=()=>run('ratings',dir,packet,keyDigest);
+  assert.match(ratings().stderr,/Incomplete review/);
+  for(const item of review.ratings) {
+    assert.deepEqual(Object.keys(item),['code','task','visual','motionReviewed','reason']);
+    assert.match(item.code,/^[0-9a-f]{24}$/);
+    Object.assign(item,{motionReviewed:true,reason:'fixture',visual:[true,true,false]});
+  }
+  review.ratings.reverse();
+  write(sheet,review);
+  const graded=run('score',dir,plan.protocol,packet,keyDigest);
+  assert.equal(graded.status,0,graded.stderr);
+  const audit=JSON.parse(graded.stdout).review;
+  assert.equal(audit.results.length,6);
+  assert.equal(audit.keyDigest,keyDigest);
+  assert.match(run('ratings',dir,packet,'wrong').stderr,/key or protocol changed/);
+  review.ratings[0].visual[0]=false;
+  write(sheet,review);
+  assert.match(run('score',dir,plan.protocol,packet,keyDigest).stderr,/inconsistent blind ratings/);
+  writeFileSync(named,pixels);
+  assert.match(ratings().stderr,/Capture changed/);
+  writeFileSync(named,Buffer.concat([pixels.subarray(0,33),length,tag,crc,pixels.subarray(33)]));
+  const swapped=join(folder,review.ratings[0].code,'start.png');
+  writeFileSync(swapped,'replacement');
+  assert.match(ratings().stderr,/Capture changed/);
+  writeFileSync(named,pixels);
   const result=score();
   assert.equal(result.status,0,result.stderr);
   const {sides,attempts}=JSON.parse(result.stdout);

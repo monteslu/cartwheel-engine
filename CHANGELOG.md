@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels)
+  in the agent benchmark. Export shuffled screenshots without PNG metadata
+  and verify returned visual grades against the original captures.
+
 - [Check intermediate match states](docs/guides/networking.md#check-intermediate-match-states)
   with `cw netsearch`. Require a score by a deadline or limit player deaths
   and verify each observation against the independently replayed match.
