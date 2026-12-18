@@ -265,6 +265,48 @@ try {
       assert.equal(bad.code,'ASSET_INVALID');
       assert(bad.errors.some(e=>e.code==='ANIMATION_DATA'&&e.detail.includes(detail)),JSON.stringify(bad.errors));
     }
+    // Nonuniform times, alternating quaternion signs and a full revolution.
+    const times=[0,.125,.25,.375,.5,.75,1,1.5,2];
+    const clock=add('SCALAR',times.length,times);
+    Object.assign(g.accessors[clock],{min:[0],max:[2]});
+    const turn=add('VEC4',times.length,times.flatMap(()=>[0,0,0,1]));
+    const spin={input:clock,output:turn};
+    g.animations=[{channels:[channels[0]],samplers:[spin]}];
+    function rotate(speed,tolerance,ok=true) {
+      for(const [i,t] of times.entries()) {
+        const sign=i%2?-1:1, angle=t*speed*Math.PI/360;
+        parts.at(-1).writeFloatLE(sign*Math.sin(angle),16*i+8);
+        parts.at(-1).writeFloatLE(sign*Math.cos(angle),16*i+12);
+      }
+      write();
+      save('roots.txt','set animation.rotation_error_degrees '+tolerance+'\nquad.gltf\n');
+      return run(ok);
+    }
+    assert.equal(clip(rotate(45,.01)).channels[0].keys,2);
+    assert.equal(clip(rotate(0,0)).channels[0].keys,2);
+    const full=rotate(180,.01);
+    const packedSpin=readFileSync(join(full.dir,'assets/quad.gltf'));
+    const spinDoc=JSON.parse(packedSpin.toString('utf8',20,20+packedSpin.readUInt32LE(12)));
+    const sampler=spinDoc.animations[0].samplers[0];
+    const {meshAccessors}=await import('../tools/lib/mesh-audit.mjs');
+    const spinRead=await meshAccessors(spinDoc,packedSpin);
+    const spinTimes=spinRead(sampler.input,'SCALAR',5,{indices:false});
+    const spinValues=spinRead(sampler.output,'VEC4',5);
+    for(let i=0;i<5;i++) {
+      assert.equal(spinTimes(i,0),i*.5);
+      assert(Math.abs(Math.abs(spinValues(i,2)*Math.sin(i*Math.PI/4)+spinValues(i,3)*Math.cos(i*Math.PI/4))-1)<1e-6);
+    }
+    spin.interpolation='STEP';
+    assert.equal(clip(rotate(45,1)).channels[0].keys,times.length);
+    delete spin.interpolation;
+    for(const bad of [-1,181,'nan']) assert.equal(rotate(45,bad,false).code,'PACK_FAILED');
+    rotate(45,.01);
+    parts.at(-1).fill(0,32,48);
+    write();
+    const invalid=run(false,{invalidRotations:0});
+    assert.equal(clip(invalid).channels[0].keys,times.length);
+    assert.equal(invalid.totals.invalidRotations,1);
+    console.log('ok   rotation signs, nonuniform times, full spin, invalid quaternions and stepped tracks');
     copyFileSync('deps/three.c/test/assets/AnimatedMorphCube.glb',join(dir,'cube.glb'));
     save('roots.txt','set mesh.compress true\ncube.glb\n');
     const cube=clip(run(true));
@@ -747,6 +789,43 @@ try {
       }
     }
     assert(worst<=tolerance&&checked>5000);
+    // Independent shortest-arc reference over all source intervals.
+    function normalized(q) {
+      const length=Math.hypot(...q);
+      return q.map(v=>v/length);
+    }
+    function sampleRotation(track,t) {
+      const {times,values}=track;
+      let i=1;
+      while(times[i]<t) i++;
+      const u=(t-times[i-1])/(times[i]-times[i-1]);
+      const a=normalized(values[i-1]),b=normalized(values[i]);
+      const dot=a.reduce((sum,v,j)=>sum+v*b[j],0);
+      const angle=Math.acos(Math.min(1,Math.abs(dot)));
+      const weight=x=>angle<1e-8?x:Math.sin(x*angle)/Math.sin(angle);
+      return normalized(a.map((v,j)=>v*weight(1-u)+Math.sign(dot||1)*b[j]*weight(u)));
+    }
+    const degrees=.1;
+    save('roots.txt','set mesh.compress true\nset animation.scale_error 0.0001\n'+
+      'set animation.translation_error 0.0001\nset animation.rotation_error_degrees '+degrees+'\nclean.glb\n');
+    const compact=run(true,{invalidRotations:0});
+    assert(compact.totals.animationBytes<smaller.totals.animationBytes);
+    let angular=0,samples=0;
+    for(const [i,track] of (await tracks(compact)).entries()) {
+      if(track.path!=='rotation') continue;
+      const before=original[i];
+      assert.deepEqual(track.values[0],before.values[0]);
+      assert.deepEqual(track.values.at(-1),before.values.at(-1));
+      for(let k=1;k<before.times.length;k++) for(let j=0;j<8;j++) {
+        const t=before.times[k-1]+(before.times[k]-before.times[k-1])*j/8;
+        const a=sampleRotation(before,t),b=sampleRotation(track,t);
+        const dot=a.reduce((sum,v,c)=>sum+v*b[c],0);
+        angular=Math.max(angular,360/Math.PI*Math.acos(Math.min(1,Math.abs(dot))));
+        samples++;
+      }
+    }
+    assert(samples>5000&&angular>0&&angular<=degrees);
+    console.log('ok   rotation samples',samples,'peak local degrees',angular,'bytes',compact.totals.animationBytes);
     console.log('ok   linear tracks',checked,'components, peak local error',worst,'bytes',smaller.totals.animationBytes);
     console.log('ok   native fit after moving all CesiumMan weights into set one and byte-identical clean packing');
   }

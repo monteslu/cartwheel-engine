@@ -4,6 +4,7 @@
  *   mesh.optimize   true: per primitive vertex-cache and overdraw order,
  *                   then vertex-fetch order (unused vertices dropped) over
  *                   the vertex buffer the primitives share
+ *   animation.rotation_error_degrees: local rotation tolerance for linear quaternion tracks
  *   animation.translation_error, animation.scale_error: linear key reduction per axis (off by default)
  *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
@@ -518,6 +519,90 @@ static int linear_keys(const acc_view *time, const acc_view *value, double error
   return n;
 }
 
+/* Lift shortest-arc rotations to a continuous curve on the unit sphere.
+ * The signs here are for comparison only. Emit the original key bytes. */
+typedef struct {
+  double q[4], time, angle;
+} rotation_key;
+
+static double rotation_dot(const rotation_key *a, const rotation_key *b) {
+  double dot = 0;
+  for (int c = 0; c < 4; c++) dot += a->q[c] * b->q[c];
+  return dot;
+}
+
+static bool rotation_fits(const rotation_key *keys, int first, int last, double limit) {
+  const rotation_key *a = keys + first, *b = keys + last;
+  double dot = rotation_dot(a, b);
+  /* Crossing a half turn can reverse the arc when played back. */
+  if (dot <= 1e-6) return false;
+  double angle = acos(fmin(1, dot)), inv = angle > 0 ? 1 / sin(angle) : 0;
+  double span = b->time - a->time, previous = 0;
+  for (int i = first + 1; i <= last; i++) {
+    const rotation_key *k = keys + i;
+    if (k->angle < 0) return false;
+    if (limit == 0) {
+      for (int c = 0; c < 4; c++) if (k->q[c] != a->q[c]) return false;
+      continue;
+    }
+    double u = (k->time - a->time) / span;
+    double s = angle > 0 ? sin((1-u)*angle)*inv : 1-u;
+    double t = angle > 0 ? sin(u*angle)*inv : u;
+    double sq = 0;
+    for (int c = 0; c < 4; c++) {
+      double diff = k->q[c] - (s*a->q[c] + t*b->q[c]);
+      sq += diff * diff;
+    }
+    /* Over this source interval (unit duration) the two SLERPs satisfy
+     * p'' = -alpha^2 p and q'' = -beta^2 q. For M = max |p-q|, the
+     * linear interpolation remainder gives
+     * M <= max(endpoint errors) + (alpha^2 M + |alpha^2-beta^2|)/8.
+     * Bound the whole interval, including motion between source keys. */
+    double error = sqrt(sq), alpha = k->angle;
+    double beta = angle * ((k->time - keys[i-1].time) / span);
+    if (fmax(previous, error) + fabs(alpha*alpha - beta*beta)/8 > limit*(1 - alpha*alpha/8)) return false;
+    previous = error;
+  }
+  return true;
+}
+
+/* Bisect failed spans. Recursion depth is logarithmic even on noisy tracks. */
+static int rotation_span(const rotation_key *keys, int first, int last, double limit, int *keep) {
+  if (last == first + 1 || rotation_fits(keys, first, last, limit)) {
+    keep[0] = last;
+    return 1;
+  }
+  int mid = first + (last-first)/2;
+  int n = rotation_span(keys, first, mid, limit, keep);
+  return n + rotation_span(keys, mid, last, limit, keep+n);
+}
+
+static int rotation_keys(const acc_view *time, const acc_view *value, double degrees, int *keep) {
+  rotation_key *keys = cw_calloc((size_t)time->count, sizeof *keys, CW_MEM_GENERAL);
+  int n = 0;
+  for (int i = 0; i < time->count; i++) {
+    rotation_key *k = keys + i;
+    k->time = key_value(time, i, 0);
+    if (!isfinite(k->time) || k->time < 0 || (i && k->time <= keys[i-1].time)) goto done;
+    for (int c = 0; c < 4; c++) k->q[c] = key_value(value, i, c);
+    double length = sqrt(rotation_dot(k,k));
+    if (!isfinite(length) || fabs(length-1) > .001) goto done;
+    for (int c = 0; c < 4; c++) k->q[c] /= length;
+    if (i) {
+      double dot = rotation_dot(k-1,k);
+      if (dot < 0) for (int c = 0; c < 4; c++) k->q[c] = -k->q[c];
+      k->angle = fabs(dot) <= 1e-6 ? -1 : acos(fmin(1, fabs(dot)));
+    }
+  }
+  /* A physical angle theta gives a quaternion chord of 2 sin(theta/4). */
+  double limit = 2 * sin(degrees * (3.14159265358979323846 / 720));
+  keep[0] = 0;
+  n = 1 + rotation_span(keys, 0, time->count-1, limit, keep+1);
+done:
+  cw_free(keys);
+  return n;
+}
+
 static int write_keys(cw_gltf_doc *d, const acc_view *v, const int *keep, int n) {
   uint8_t *data = cw_alloc(v->es * n, CW_MEM_GENERAL);
   for (int i = 0; i < n; i++) memcpy(data + i*v->es, v->data + keep[i]*v->stride, v->es);
@@ -527,15 +612,15 @@ static int write_keys(cw_gltf_doc *d, const acc_view *v, const int *keep, int n)
   cwj_set(a, "count", cwj_num(n));
   cwj_remove(a, "byteOffset");
   // Time bounds are unchanged. Output extrema may have been removed.
-  if (v->es == 12) { cwj_remove(a, "min"); cwj_remove(a, "max"); }
+  if (v->es != 4) { cwj_remove(a, "min"); cwj_remove(a, "max"); }
   cwj_push(accessors, a);
   return accessors->count-1;
 }
 
 static bool reduce_clips(cw_gltf_doc *d, const cwp_settings *set, const char *name) {
-  const char *settings[] = {"animation.translation_error", "animation.scale_error"};
-  double limits[2] = {-1,-1};
-  for (int i = 0; i < 2; i++) {
+  const char *settings[] = {"animation.translation_error", "animation.scale_error", "animation.rotation_error_degrees"};
+  double limits[3] = {-1,-1,-1};
+  for (int i = 0; i < 3; i++) {
     const char *s = cwp_settings_get(set, settings[i], NULL);
     if (!s) continue;
     char *end;
@@ -545,8 +630,12 @@ static bool reduce_clips(cw_gltf_doc *d, const cwp_settings *set, const char *na
       return false;
     }
   }
+  if (limits[2] > 180) {
+    cwp_report("%s: animation.rotation_error_degrees must be at most 180", name);
+    return false;
+  }
   cwj *clips = cwj_get(d->root, "animations"), *a = cwj_get(d->root, "accessors");
-  if (!clips || !a || !a->count || (limits[0] < 0 && limits[1] < 0)) return true;
+  if (!clips || !a || !a->count || (limits[0] < 0 && limits[1] < 0 && limits[2] < 0)) return true;
   int count = a->count;
   bool *retired = cw_calloc((size_t)count, sizeof *retired, CW_MEM_GENERAL);
   for (int i = 0; i < clips->count; i++) {
@@ -558,10 +647,11 @@ static bool reduce_clips(cw_gltf_doc *d, const cwp_settings *set, const char *na
       int index = (int)cwj_int(ch, "sampler", -1);
       if (index < 0 || index >= samplers->count) continue;
       const char *path = cwj_string(cwj_get(ch, "target"), "path");
-      uses[index] |= path && !strcmp(path, "translation") ? 1 : path && !strcmp(path, "scale") ? 2 : 4;
+      uses[index] |= path && !strcmp(path, "translation") ? 1 : path && !strcmp(path, "scale") ? 2 :
+                     path && !strcmp(path, "rotation") ? 4 : 8;
     }
     for (int j = 0; j < samplers->count; j++) {
-      double limit = uses[j] == 1 ? limits[0] : uses[j] == 2 ? limits[1] : -1;
+      double limit = uses[j] == 1 ? limits[0] : uses[j] == 2 ? limits[1] : uses[j] == 4 ? limits[2] : -1;
       cwj *s = samplers->items[j];
       const char *mode = cwj_string(s, "interpolation");
       if (limit < 0 || (mode && strcmp(mode, "LINEAR"))) continue;
@@ -569,10 +659,12 @@ static bool reduce_clips(cw_gltf_doc *d, const cwp_settings *set, const char *na
       acc_view time, value;
       if (in < 0 || out < 0 || in >= count || out >= count ||
           !acc_resolve(d, a, in, &time) || !acc_resolve(d, a, out, &value) ||
-          time.count < 3 || time.count != value.count || time.es != 4 || value.es != 12 ||
+          time.count < 3 || time.count != value.count || time.es != 4 || value.es != (uses[j] == 4 ? 16 : 12) ||
+          (uses[j] == 4 && (!cwj_string(value.acc, "type") || strcmp(cwj_string(value.acc, "type"), "VEC4"))) ||
           cwj_int(time.acc, "componentType", 0) != 5126 || cwj_int(value.acc, "componentType", 0) != 5126) continue;
       int *keep = cw_alloc((size_t)time.count * sizeof *keep, CW_MEM_GENERAL);
-      int n = linear_keys(&time, &value, limit, keep);
+      int n = uses[j] == 4 ? rotation_keys(&time, &value, limit, keep)
+                           : linear_keys(&time, &value, limit, keep);
       if (n > 0 && n < time.count) {
         cwj_set(s, "input", cwj_num(write_keys(d, &time, keep, n)));
         cwj_set(s, "output", cwj_num(write_keys(d, &value, keep, n)));

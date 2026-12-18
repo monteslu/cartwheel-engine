@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.218.0 (2026-12-18)
+
+- [Reduce rotation keyframes](docs/guides/resources.md#reduce-linear-keyframes)
+  with `animation.rotation_error_degrees`. Bound local angular error between
+  keys and preserve the direction of turns. The setting is opt-in.
 
 - [Find repeated scenery](docs/guides/playtesting.md#find-repeating-scenery)
   with `cw visual` and `motifs`. Locate three matching patches at irregular

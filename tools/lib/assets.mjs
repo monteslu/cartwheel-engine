@@ -126,7 +126,7 @@ async function geometry(bytes, path, errors, audit, select) {
 function repairs(inventory,textures,errors,violations) {
   const advice=[];
   const help={
-    animationBytes:'Inspect clips and try animation.translation_error or animation.scale_error on linear tracks.',
+    animationBytes:'Inspect clips and try animation.translation_error, animation.scale_error or animation.rotation_error_degrees on linear tracks.',
     unsupportedChannels:'Bake pointer animation into game logic or supported node tracks.',
     invalidRotations:'Normalize rotation keys and keep cubic derivatives separate.',
     invalidSkinWeights:'Fix negative or empty weights in the source. Use mesh.reduce_skin to normalize positive totals.',

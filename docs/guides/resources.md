@@ -200,25 +200,40 @@ The report records their pointers so you can recreate the effect in code.
 
 ### Reduce linear keyframes
 
-Use separate tolerances for translation in local model units and scale
-in dimensionless factors. Omit either setting to keep its tracks intact.
-These lines in `roots.txt` enable both.
+Choose tolerances in local model units for translation, dimensionless
+factors for scale and degrees for rotation. Omit a setting to keep its
+tracks intact. These lines in `roots.txt` enable all three.
 
 ```text
 set animation.translation_error 0.0001
 set animation.scale_error 0.0001
+set animation.rotation_error_degrees 0.1
 ```
 
-For each dense linear float track the packer retains the endpoints and
+The packer retains the endpoints of dense linear float tracks.
+For translation and scale it
 only removes intermediate keys when each component stays within tolerance
 at the original key times. Between those times the error varies linearly.
-Zero requests exact linear reduction. The packer leaves rotations, morphs,
-step and cubic interpolation, sparse tracks and samplers shared between
-different target kinds alone. It also checks clips baked by retargeting.
+Zero requests exact linear reduction.
+
+For rotation, choose an angular tolerance from 0 through 180 degrees.
+Zero only reduces constant orientations. The packer compares normalized
+quaternions along the shortest arc, including a conservative error bound
+between source keys. It splits a span when the replacement would reverse
+a turn or could exceed the tolerance. Kept keys retain their original
+values and timestamps. Tracks with invalid rotations stay intact for the
+audit. The tolerance applies to ideal local spherical interpolation.
+Runtime precision and animation blending can affect the final pose.
+
+The packer leaves morphs, step and cubic interpolation, sparse tracks and
+samplers shared between different target kinds alone. It also checks clips
+baked by retargeting.
 
 Run the audit again and compare `animationBytes`. On CesiumMan these
-settings reduced the decoded keyframe payload from 47,424 to 20,128 bytes.
-The largest measured local component error was 0.000089 or less. Review
+settings reduced the decoded keyframe payload from 47,424 to 17,248 bytes.
+Translation and scale reduction alone reached 20,128 bytes. The largest
+measured local component error was below 0.000089. Across 7,144 rotation
+samples the largest local angular error was below 0.099 degrees. Review
 hands and feet during playback, since parent transforms can amplify small
 local changes. This budget measures decoded tracks, and the change in
 compressed file size can be much smaller.
