@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.213.0 (2026-12-18)
+
+- [Trace visual issues to scene pixels](docs/guides/playtesting.md#trace-a-visual-issue-to-scene-pixels).
+  `cw visual` reports sampled colors, available mesh paths and material
+  slots. Inspect both sides of a seam or matching detail across repeats.
 
 - [Locate texture seams](docs/guides/playtesting.md#locate-texture-seams)
   with `seams` in a `cw visual` manifest. Inspect the strongest horizontal,

@@ -31,6 +31,7 @@ paint((x,y)=>[10,x===163 && y>=60 && y<188 ? 250 : 12,60]);
 const crack=finding({seams:false,regions});
 assert.deepEqual(crack.box,[162,60,2,128]);
 assert.deepEqual(crack.hotspot,[163,60]);
+assert.deepEqual(crack.evidence,[{x:163,y:60,rgb:[10,250,60]},{x:162,y:60,rgb:[10,12,60]}]);
 assert.equal(crack.axis,'vertical');
 assert.equal(crack.kind,'crack');
 assert.equal(crack.support,1);
@@ -50,6 +51,7 @@ for(const slope of [-1,-.78,-.43,-.09,.07,.36,.61,1]) for(const steep of [false,
   paint((x,y)=>[10,d(x,y)===0?220:20,10]);
   const issue=finding({regions});
   assert.equal(issue.axis,'diagonal');
+  assert.deepEqual(issue.evidence.map(p=>p.rgb[1]).sort((a,b)=>a-b),[20,220]);
   assert.equal(issue.kind,'crack');
   for(const pt of [...issue.line,issue.hotspot]) assert(Math.abs(d(...pt))<=1);
   paint((x,y)=>[10,d(x,y)<0?220:20,10]);

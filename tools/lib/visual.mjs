@@ -381,6 +381,47 @@ const limits=[
   ['margin','margin',Infinity,'tight framing'],
 ];
 
+// Look up only the reported pixels in the already validated capture. A
+// material shared by several objects can occupy different slots on each.
+function attachEvidence(issues,capture,image,prev) {
+  const objects=new Map(capture?.objects?.map(o=>[o.id,o]));
+  const materials=new Map(capture?.materials?.map(m=>[m.id,m]));
+  function sample([x,y]) {
+    const i=4*(image.w*y+x);
+    const id=mask=>decodeId(mask.rgba[i],mask.rgba[i+1],mask.rgba[i+2]);
+    const pixel={x,y,rgb:Array.from(image.rgba.subarray(i,i+3))};
+    if(capture?.mask) {
+      pixel.objectId=id(capture.mask);
+      pixel.path=objects.get(pixel.objectId)?.path??null;
+    }
+    if(capture?.materialMask) {
+      pixel.materialId=id(capture.materialMask);
+      const material=materials.get(pixel.materialId);
+      pixel.material=material?.name??null;
+      if(material) {
+        pixel.map=material.map;
+        pixel.normalMap=material.normalMap;
+      }
+      if(pixel.objectId && material?.bindings)
+        pixel.materialSlots=material.bindings.filter(b=>b.objectId===pixel.objectId).map(b=>b.slot);
+    }
+    return pixel;
+  }
+  for(const issue of issues) {
+    const samples=issue.samples??issue.change?.samples;
+    const points=issue.points??(issue.hotspot?[issue.hotspot,issue.neighbor].filter(Boolean):
+      samples?.map(p=>Array.isArray(p)?p:[p.x,p.y]));
+    if(points?.length) {
+      issue.hotspot??=points[0];
+      issue.evidence=points.map(sample);
+      if(prev && issue.from===prev.frame) for(const pixel of issue.evidence) {
+        const i=4*(image.w*pixel.y+pixel.x);
+        pixel.previousRgb=Array.from(prev.a.rgba.subarray(i,i+3));
+      }
+    }
+  }
+}
+
 export function audit(file) {
   return auditPlan(read(file),dirname(file));
 }
@@ -395,6 +436,7 @@ export function auditPlan(plan,base,load=readImage) {
   let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
+    const firstIssue=issues.length;
     const frame=pair?.frame;
     let capture;
     if(pair?.capture!==undefined) {
@@ -495,7 +537,7 @@ export function auditPlan(plan,base,load=readImage) {
           surface=materialCoverage(capture,objects,region.material);
           ({pixels,box}=surface);
           for(const [key,field,issue] of [['requireMap','missingMap','missing color map'],['requireNormalMap','missingNormalMap','missing normal map']])
-            if(region[key] && surface[field]) issues.push({frame,name,node,issue,observed:surface[field],limit:0});
+            if(region[key] && surface[field]) issues.push({frame,name,node,issue,observed:surface[field],limit:0,hotspot:surface.hotspots[field]});
         } else {
           let left=a.w,top=a.h,right=0,bottom=0;
           pixels=0;
@@ -512,7 +554,7 @@ export function auditPlan(plan,base,load=readImage) {
           for(const [key,field,issue] of edgeChecks) {
             if(!outline.edges || outline[field]<region[key])
               issues.push({frame,name,node,issue:outline.edges?issue:'no visible boundary',
-                observed:outline[field],limit:region[key],hotspot:outline.weakest?.inside});
+                observed:outline[field],limit:region[key],hotspot:outline.weakest?.inside,neighbor:outline.weakest?.outside});
             if(!outline.edges) break;
           }
         }
@@ -579,7 +621,7 @@ export function auditPlan(plan,base,load=readImage) {
         const contact=result.shadowContact=shadowContact(capture,region,box);
         if(contact.gap===null || contact.gap>region.maxShadowGap)
           issues.push({frame,name,node:region.node,issue:contact.gap===null?'no measurable shadow':'possible detached shadow',
-            observed:contact.gap,limit:region.maxShadowGap,...contact});
+            observed:contact.gap,limit:region.maxShadowGap,hotspot:contact.pixel,...contact});
       }
       if(region.maxLodPop!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
@@ -616,9 +658,13 @@ export function auditPlan(plan,base,load=readImage) {
         const seam=result.seam=strongestSeam(a,box);
         if(seam) issues.push({frame,name,issue:'possible seam',...seam});
       }
+      function flagRepetition(issue,peak,from) {
+        if(peak?.score>=.4) issues.push({frame,name,issue,observed:peak.score,limit:.4,
+          from,box:peak.box,points:peak.points,hotspot:peak.points?.[0]});
+      }
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);
-        if(peak?.score>=.4) flag('possible tiling',peak.score,.4);
+        flagRepetition('possible tiling',peak);
       }
       if(motion) {
         needsMotion=true;
@@ -627,7 +673,7 @@ export function auditPlan(plan,base,load=readImage) {
           const peak=localizedRepetition(a,box,prev.a);
           result.motionRepetition={from:prev.frame,peak};
           checkedMotion=true;
-          if(peak?.score>=.4) flag('possible moving tiling',peak.score,.4);
+          flagRepetition('possible moving tiling',peak,prev.frame);
         }
       }
       if(!b) continue;
@@ -646,6 +692,7 @@ export function auditPlan(plan,base,load=readImage) {
     }
     for(const name of Object.keys(boxes))
       check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
+    if(issues.length>firstIssue) attachEvidence(issues.slice(firstIssue),capture,a,prev);
     frames.push({frame,regions:results,labels:labelRows});
     prev={frame,a,b};
     if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,trace:capture.trace,

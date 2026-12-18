@@ -43,6 +43,12 @@ try {
   assert.deepEqual(drift.issues.map(i=>i.issue),['possible moving tiling']);
   const {from,peak}=drift.frames[1].regions[0].motionRepetition;
   assert.equal(from,10);
+  assert.equal(drift.issues[0].from,10);
+  for(const {previousRgb,rgb} of drift.issues[0].evidence) {
+    assert.deepEqual(previousRgb.slice(1),rgb.slice(1));
+  }
+  assert.deepEqual(drift.issues[0].evidence.map(({x,y})=>[x,y]),peak.points);
+  assert.deepEqual(peak.points.map(([x,y],j)=>[x-37*j,y]),Array(3).fill(peak.points[0]));
   assert.deepEqual(peak.box,[1632,800,256,256]);
   assert.deepEqual([peak.dx,peak.dy],[37,0]);
   assert(peak.score>.9);
@@ -82,6 +88,12 @@ try {
   const report=JSON.parse(result.stdout);
   assert.equal(report.code,'VISUAL_REGRESSION');
   assert.deepEqual(report.issues.map(i=>i.issue),['possible tiling','possible tiling']);
+  for(const issue of report.issues) {
+    const pixels=issue.evidence;
+    assert.equal(pixels.length,3);
+    assert.deepEqual(pixels.map(p=>p.rgb),Array(3).fill(pixels[0].rgb));
+    assert.deepEqual(issue.hotspot,issue.points[0]);
+  }
   for(const frame of report.frames) {
     const peak=frame.regions[0].repetition;
     assert.deepEqual(peak.box,[1632,800,256,256]);

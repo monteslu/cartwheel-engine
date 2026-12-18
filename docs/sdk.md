@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.212.0
+version=0.213.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -218,6 +218,13 @@ Starting with v0.188.0, desktop SDKs can
 with `"$SDK/cw" assets roots.txt --provenance provenance.json`.
 Use [hotspots and probe](guides/playtesting.md#rank-visible-meshes-by-screen-work)
 to compare concentrated overdraw and local light counts across a capture.
+
+## Inspect visual defects
+
+Desktop SDKs from v0.213.0 can [locate texture seams](guides/playtesting.md#locate-texture-seams)
+and [report scene pixels](guides/playtesting.md#trace-a-visual-issue-to-scene-pixels)
+with `"$SDK/cw" visual manifest.json`. The audit works offline with existing
+screenshots or scene captures.
 
 ## Check hardware targets and frame timing
 

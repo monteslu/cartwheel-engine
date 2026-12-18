@@ -73,6 +73,16 @@ for (const backend of ['gl','webgpu']) {
     regions:['Gorge','West','East','Driftwood0'].map(name=>({
       name,node:'/root/Root/'+name,requireMap:['West','East'].includes(name),minPixels:name==='Driftwood0'?500:50000
     }))},canyon);
+  assert.throws(()=>auditPlan({version:1,frames:[{frame:24,capture:'.',backend}],
+    regions:[{name:'cliff',node:'/root/Root/Gorge',minEdgeGap:255}]},canyon),e=>{
+    const {evidence:[inside,outside],hotspot,neighbor}=e.details.issues[0];
+    assert.equal(inside.path,'/root/Root/Gorge');
+    assert.notEqual(inside.objectId,outside.objectId);
+    assert.deepEqual([inside.x,inside.y],hotspot);
+    assert.deepEqual([outside.x,outside.y],neighbor);
+    assert.deepEqual(inside.materialSlots,[0]);
+    return e.code==='VISUAL_REGRESSION';
+  });
   counts.push(check.frames[0].regions.map(r=>r.pixels));
 }
 for(const [i,n] of counts[0].entries()) assert(Math.abs(counts[1][i]-n)<n*.02,JSON.stringify(counts));

@@ -37,6 +37,21 @@ for(const backend of ['gl','webgpu']) {
       [['missing color map',copper.pixels],['missing normal map',copper.pixels]]);
     return e.code==='VISUAL_REGRESSION';
   });
+  assert.throws(()=>audit({material:'Copper',requireMap:true},{material:'Blue enamel',requireNormalMap:true}),e=>{
+    const issues=e.details.issues;
+    assert.equal(issues.length,2);
+    for(const [slot,expected] of [first,second].entries()) {
+      const {evidence:[sample],hotspot}=issues[slot];
+      assert.deepEqual([sample.x,sample.y],hotspot);
+      assert.equal(sample.path,expected.object.path);
+      assert.equal(sample.objectId,expected.objectId);
+      assert.equal(sample.materialId,expected.materialId);
+      assert.equal(sample.material,expected.material.name);
+      assert.deepEqual(sample.materialSlots,[slot]);
+      assert.equal(slot?sample.normalMap:sample.map,false);
+    }
+    return e.code==='VISUAL_REGRESSION';
+  });
   assert.throws(()=>audit({requireMap:'false'}),{code:'INVALID_REGION'});
 }
 const path=dir+'/gl-material_id.passes.jsonl';

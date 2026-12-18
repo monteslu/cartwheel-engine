@@ -58,6 +58,7 @@ export function strongestSeam({w,rgba},[x,y,width,height]) {
         let peak=start;
         for(let j=start+1;j<=r;j++) if(jumps[j%span]>jumps[peak%span]) peak=j;
         best={hotspot:vertical?[x+c,y+peak]:[x+peak,y+c],
+          neighbor:vertical?[x+c-1,y+peak]:[x+peak,y+c-1],
           kind:crack?'crack':'discontinuity',axis:vertical?'vertical':'horizontal',score,support:count/span,
           box:vertical?[x+c-1,y+start,2,span]:[x+start,y+c-1,span,2]};
       }
@@ -117,7 +118,7 @@ export function strongestSeam({w,rgba},[x,y,width,height]) {
       if(!crack && Math.max(Math.abs(red),Math.abs(green),Math.abs(blue))>.6*total) return;
 
       const [left,top]=point(lo,r-n+1+first),[right,bottom]=point(hi,r);
-      best={hotspot:point(path[hot],r-n+1+hot),kind:crack?'crack':'discontinuity',
+      best={hotspot:point(path[hot],r-n+1+hot),neighbor:point(path[hot]-1,r-n+1+hot),kind:crack?'crack':'discontinuity',
         axis:'diagonal',line:[point(start,r-n+1+first),point(c,r)],score,support:count/n,
         box:[left,top,right-left+1,bottom-top+1]};
     }

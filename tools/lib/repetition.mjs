@@ -108,6 +108,21 @@ export function repetition({w,rgba},[x0,y0,width,height],previous) {
     const contrast=once-.5*(correlation(dx-d,dy-e)+correlation(dx+d,dy+e));
     if (contrast>.16 && !(before && concentrated(dx,dy))) best={dx,dy,score,once,twice,contrast};
   }
+  // Pick actual matching detail, not the center of the scan window.
+  // A global correlation peak need not contain a strong three-way match.
+  if(best?.score>=.4) {
+    const {dx,dy}=best,offset=dy*width+dx;
+    let strength=2;
+    for(let y=0;y<height-2*dy;y++) for(let x=Math.max(0,-2*dx);x<width-Math.max(0,2*dx);x++) {
+      const i=y*width+x,a=detail[i],b=detail[i+offset],c=detail[i+2*offset];
+      if(a*b<=0 || b*c<=0) continue;
+      const value=Math.min(Math.abs(a),Math.abs(b),Math.abs(c));
+      if(value>strength) {
+        strength=value;
+        best.points=[0,1,2].map(j=>[x0+x+j*dx,y0+y+j*dy]);
+      }
+    }
+  }
   return best;
 }
 

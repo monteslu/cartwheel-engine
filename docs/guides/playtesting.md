@@ -2211,6 +2211,37 @@ binding. Omit `material` to check every visible surface on the subtree.
 These checks verify bindings. Use a reference image to detect wrong texture
 content or UVs.
 
+### Trace a visual issue to scene pixels
+
+To test the tile above, add `"requireMap": true` to each region. Both
+materials use solid colors, so this deliberate failure should identify
+the same mesh with different material IDs and slots. Remove the requirement
+after the check.
+
+For findings with pixel locations, inspect `issues[].evidence`. Each sample
+has full-resolution `x` and `y` coordinates and the current displayed
+`rgb`. With a capture, `object_id` adds `objectId` and `path`. A paired
+`material_id` adds `materialId`, the optional material name in `material`,
+and available `map` and `normalMap` flags. `materialSlots` lists bindings
+on that object only. ID zero indicates no indexed surface at the sample.
+The masks describe opaque geometry. Transparent effects and postprocessing
+can change the final color, so the visible mesh is a starting point for
+investigation.
+
+- Missing texture checks identify the first affected pixel in scan order.
+- Seams and weak silhouettes show both sides of the strongest jump or
+  weakest boundary respectively.
+- Repetition findings include three equally spaced points when the same
+  signed detail occurs at all three locations. A correlation peak can
+  exist without such a triplet. Moving patterns include `from` and the
+  previous displayed color in `previousRgb` at each point.
+- Shimmer, alternating objects and LOD changes include the current colors
+  and available IDs at the sampled coordinates.
+
+For further inspection, use `cw probe CAPTURE X Y` with either endpoint.
+The first issue includes a ready-to-run `probe` argument list when it has
+a capture and a hotspot.
+
 ## Explain subject visibility
 
 Use `cw visibility CAPTURE NODE` to separate camera obstruction from
