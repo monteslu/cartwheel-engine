@@ -27,7 +27,7 @@ try {
       assert.equal(gradeArena(invalid).ok,false);
     }
   }
-  for(const adapter of ['native','godot','mixed','three','trio']) {
+  for(const adapter of ['native','godot','mixed','three','trio','bevy','quartet']) {
     if(!process.argv.includes('--'+adapter)) continue;
     const manifest='tests/agent-arena/native/'+(adapter==='native'?'adapter':adapter)+'.json';
     for(const stale of [false,true]) {

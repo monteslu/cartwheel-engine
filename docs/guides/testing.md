@@ -161,8 +161,9 @@ deliberate placement and timeout errors. Exclude these runs from agent scores.
 
 The `bevy` adapter runs the jump, swim, tabletop, dungeon, collision,
 feature and regression controls. These check gameplay on the CPU. The
-[race](#grade-a-one-lap-race) also checks GPU output. Forest, web, arena
-and the separate rendering task still need other adapters.
+[race](#grade-a-one-lap-race) also checks GPU output. The
+[arena](#grade-a-multiplayer-arena) uses a headless Bevy WebSocket peer.
+Forest, web and the separate rendering task still need other adapters.
 Keep visual review and playable builds as separate acceptance checks.
 
 Use Rust stable with Bevy 0.20.1 and the lockfile under
@@ -812,6 +813,24 @@ when overriding the default package. All configurations use the same [authoritat
 The control awards ties to the highest player number, so the returning
 player must retain a point and see player 3's new point. The negative
 control deliberately leaves the offline snapshot one round behind.
+The [Bevy peer](repo:tests/agent-bevy/arena/src/main.rs) reads authoritative
+score snapshots into four ECS entities. Build it once from the repository
+root with stable Rust. The first run fetches the locked dependencies.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+cargo fetch --locked --manifest-path tests/agent-bevy/arena/Cargo.toml
+cargo build --locked --offline --target-dir build/arena-bevy --manifest-path tests/agent-bevy/arena/Cargo.toml
+node tests/agent-arena.mjs --bevy
+node tests/agent-arena.mjs --quartet
+```
+
+`--bevy` runs all five peers in Bevy. For `--quartet`, prepare the native,
+Godot and Three.js peers above. They occupy slots 1 through 3 respectively.
+Bevy handles both reconnects as player 4 and the spectator. Both modes
+verify that the relay rejects spectator claims, restores the correct slot
+and sends the points awarded during disconnection. Each reruns the match
+with a stale snapshot to check that the returning player detects the error.
 Use these runs to verify the transport. Keep them out of agent scores.
 
 ### Grade a web port

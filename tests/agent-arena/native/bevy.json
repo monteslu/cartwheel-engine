@@ -1,0 +1,4 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["../../../build/arena-bevy/debug/cw-arena"]
+}

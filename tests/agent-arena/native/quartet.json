@@ -1,0 +1,9 @@
+{
+  "server": ["node", "authority.mjs"],
+  "client": ["../../../build/arena-bevy/debug/cw-arena"],
+  "clients": {
+    "1": ["../../../build/native/tests/unit/arena_peer"],
+    "2": ["godot", "--headless", "--no-header", "--script", "peer.gd", "--"],
+    "3": ["node", "peer.mjs"]
+  }
+}

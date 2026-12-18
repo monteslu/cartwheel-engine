@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Run four engines in one arena](docs/guides/testing.md#grade-a-multiplayer-arena).
+  Bevy players and spectators now exercise WebSocket reconnection, score
+  recovery and rejected spectator input alongside native, Godot and Three.js peers.
+
 - [Grade Bevy races](docs/guides/testing.md#grade-a-one-lap-race) with the
   same finish ticks, three GPU captures and eight stuck-driver checks used
   for Cartwheel Engine, Godot and Three.js.
