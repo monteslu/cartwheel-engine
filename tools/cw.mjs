@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { targets } from './lib/perf-report.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
@@ -10,7 +10,7 @@ import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', dev:'PLAN', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  check:'RUN RULES.json', inspect:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 function docs(term) {
@@ -79,7 +79,7 @@ async function main() {
     '--preset, --version and --validate require package','USAGE');
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='new' || (values.template===undefined && values.app===undefined),'--template and --app require new','USAGE');
-  check(!values.out || !['publish','new','capabilities','docs','inspect','stance','drift','timeline','probe','visibility','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
+  check(!values.out || !['publish','new','capabilities','docs','check','inspect','stance','drift','timeline','probe','visibility','hotspots','budget','visual','optimize'].includes(command),'This command has no artifact directory','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
@@ -102,10 +102,13 @@ async function main() {
     const {regionSize,views}=await import('./lib/capture.mjs');
     const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
     const {previewLimits,minTimingSamples}=await import('./lib/turntable.mjs');
+    const {rewardStateLimit}=await import('./lib/progress.mjs');
     const capabilities={
       protocol,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','limits'],optional:['seed','input','env','commands','build','exe','project']},
+      check:{usage:usage.check,offline:true,groups:checkGroups},
+      rewardLoops:{returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N]]',maxCases:256,maxWorkers:32},
@@ -212,6 +215,7 @@ async function main() {
     check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
     return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
   }
+  if (command==='check') return await checkRecording(openEvidence(source),read(frame));
   if (command==='stance') return (await import('./lib/stance.mjs')).stance(openEvidence(source),read(frame));
   if (command==='drift') return (await import('./lib/drift.mjs')).drift(openEvidence(source),frame,changes,Number(values.tolerance??0));
   if (command==='inspect') return await inspect(resolve(source),Number(frame));

@@ -67,6 +67,21 @@ try {
   assert.equal((await monitor.request({op:'seek',frame:167})).failure,undefined);
   assert.equal((await monitor.request({op:'push',frame:168,input:[{frame:168,buttons:['south']}]})).failure,undefined);
 } finally { await monitor.close(); }
+// Fork after one profitable return. The second landing on one branch
+// must not consume the streak at the checkpoint or leak into a sibling.
+const rewardPlan=loadPlan('tests/playtests/reward-discovery.json');
+const rewards=await timeline(rewardPlan);
+try {
+  const expected=(await reference(rewardPlan)).failure;
+  assert.deepEqual(expected.returnTo,{'player.floor':1,checkpoint:0});
+  assert.equal(expected.frame,254);
+  await rewards.request({op:'push',frame:222});
+  assert.deepEqual((await rewards.request({op:'push',frame:254})).failure,expected);
+  await rewards.request({op:'pop'});
+  assert.equal((await rewards.request({op:'push',frame:254,input:[{frame:223}]})).failure,undefined);
+  await rewards.request({op:'pop'});
+  assert.deepEqual((await rewards.request({op:'push',frame:254})).failure,expected);
+} finally { await rewards.close(); }
 async function reference(p) {
   const out=mkdtempSync(join(dir,'ref-'));
   const r=await record(p,out);

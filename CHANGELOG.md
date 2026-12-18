@@ -6,6 +6,13 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Offline gameplay checks](docs/guides/playtesting.md#check-a-recording-against-new-rules)
+  run new assertions, limits, progress deadlines and reward rules against
+  a saved trace with `cw check RUN RULES.json`.
+- [Reward discovery](docs/guides/playtesting.md#detect-repeated-rewards)
+  watches combinations of `returnFields` without requiring the agent to
+  predict the exact room or inventory state that leads to repeated gains.
+
 - [Gameplay cycle detection](docs/guides/playtesting.md#check-for-loops-between-states)
   reports groups of coverage states with no observed exit. Set
   `recovery.cycles` to true to try longer routes from each state and

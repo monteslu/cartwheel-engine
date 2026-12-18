@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "app": "platformer3d",
+  "frames": 254,
+  "seed": 3,
+  "fields": ["gems"],
+  "rewardLoops": [
+    {"field": "score", "returnFields": ["player.floor", "checkpoint"], "minGain": 10, "cycles": 2, "from": 40}
+  ],
+  "input": [
+    {"frame": 40, "buttons": ["start"]},
+    {"frame": 60, "axes": {"ly": -1}},
+    {"frame": 168, "buttons": ["south"], "axes": {"ly": -1}},
+    {"frame": 190, "axes": {"ly": -1}},
+    {"frame": 223, "buttons": ["south"], "axes": {"ly": -1}}
+  ]
+}

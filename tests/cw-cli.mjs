@@ -176,6 +176,29 @@ assert.equal(run(false,'diagnose',bad.dir,'--offline','--against',bad.dir).code,
 assert.equal(run(false,'diagnose',bad.dir,'--against',good.dir).code,'USAGE');
 assert.equal(run(false,'diagnose',bad.dir,'--offline','--out','invalid').code,'USAGE');
 assert.equal(run(false,'replay',bad.dir,'--offline').code,'USAGE');
+// A proposed rule set is independent of the recorded verdict and cannot
+// inject a plan or change inputs. The original receipt remains intact.
+const beforeCheck=readFileSync(join(bad.dir,'report.json'));
+const noJump=save('no-jump.json',{assertions:[{frame:168,field:'player.jumps',equals:0}]});
+const checked=run(true,'check',bad.dir,noJump);
+assert(checked.offline && !checked.dir && checked.frames===200);
+assert.equal(checked.trace,bad.hashes['trace.jsonl']);
+const mismatchCheck=run(false,'check',good.dir,noJump);
+assert.equal(mismatchCheck.code,'ASSERTION_FAILED');
+assert.equal(mismatchCheck.failure.frame,168);
+assert.equal(run(true,...mismatchCheck.next.argv).state['player.jumps'],1);
+const stuck=run(false,'check',bad.dir,save('deadline.json',{
+  progress:[{field:'player.jumps',from:167,within:1,delta:1}]}));
+assert.equal(stuck.failure.op,'progress');
+assert.equal(stuck.observation.frame,168);
+assert.equal(run(false,'check',good.dir,save('cap.json',{
+  limits:[{field:'player.jumps',max:0}]})).failure.frame,168);
+assert.deepEqual(run(false,'check',bad.dir,save('missing.json',{
+  limits:[{field:'unrecorded',min:0}]})).missing,['unrecorded']);
+for (const invalid of [{},{limits:[]},{input:[],limits:[{field:'player.jumps',min:0}]}])
+  assert.equal(run(false,'check',good.dir,save('invalid-check.json',invalid)).code,'INVALID_PLAN');
+assert.equal(run(false,'check',bad.dir,noJump,'--out','unused').code,'USAGE');
+assert.deepEqual(readFileSync(join(bad.dir,'report.json')),beforeCheck);
 const unchanged=run(false,'retest',bad.dir);
 assert.equal(unchanged.code,'ASSERTION_FAILED');
 assert.equal(unchanged.repair.fixed,false);

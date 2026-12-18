@@ -114,7 +114,10 @@ For a missed numeric target, [replay the closest observed value](docs/guides/pla
 On Linux, combine `--dev --timeline` to search with the gameplay module and
 reuse checkpoints. [Verify the route in the standalone game](docs/guides/playtesting.md#search-after-a-gameplay-edit)
 before testing on GL and WebGPU.
-[Detect repeated rewards](docs/guides/playtesting.md#detect-repeated-rewards) and inspect each trip that increased the balance.
+[Detect repeated rewards](docs/guides/playtesting.md#detect-repeated-rewards)
+with `rewardLoops[].returnFields` to find recurring states and inspect each trip's gain.
+[Try new checks offline](docs/guides/playtesting.md#check-a-recording-against-new-rules)
+with `./cw check RUN RULES.json` on an existing recording.
 [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
 and replay the exact inputs that worked. If the search runs out of trials, inspect the first untested continuation with `./cw test`. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
 with `./cw test out/search/failure/plan.json` after a fix.

@@ -1,4 +1,5 @@
 // Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
+import { branchWindows } from './progress.mjs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
@@ -97,7 +98,7 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
     busy=true;
     try {
       child.stdin.write('push '+frame+'\n');
-      const windows=top.windows.slice();
+      const windows=branchWindows(top.windows);
       const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows,top.row.frame?top.row.state:undefined);
       stack.push({row,input:script,windows});
       check(stopAtQuit || row.frame===frame,'Game quit at frame '+row.frame+' before frame '+frame,'EARLY_EXIT',

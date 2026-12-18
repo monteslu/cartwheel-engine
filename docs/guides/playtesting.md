@@ -537,7 +537,7 @@ its output. Keep credentials out of plans.
 | env | String game settings or CW_SIM_AUDIO |
 | commands | Up to 32 semicolon-separated debug requests. The first runs at frame 2, the next at frame 3 and so on. Prefix a command with `@10 ` to run it at frame 10. Reserve one slot for diagnostic capture views. |
 | limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
-| rewardLoops | Flag consecutive profitable returns to a named state. |
+| rewardLoops | Flag profitable returns to a specific state or discover recurring combinations of fields. |
 | progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
 | assertions | Check field at frame and optionally through an inclusive end frame. Use one of `equals`, `differs`, `atLeast`, `atMost` or `equalsField`. Assertion fields are traced automatically. |
@@ -1198,6 +1198,29 @@ A return below `minGain` resets it. Use safe integers for balances and a
 positive integer for `minGain`. Set `cycles` from 2 to 256. Optional `from`
 starts observation on a replay frame. Search starts no earlier than `start`.
 
+If you do not know which room to watch, supply `returnFields`. This rule
+checks each combination of room and quest stage while the chest is closed.
+
+```json
+{
+  "rewardLoops": [{
+    "field": "gold",
+    "returnTo": {"chest.open": 0},
+    "returnFields": ["room", "quest.stage"],
+    "minGain": 5,
+    "cycles": 2
+  }]
+}
+```
+
+You can omit `returnTo` to watch every combination. Each exact numeric
+combination keeps its own balance and streak across visits. A matching
+failure reports the concrete values in `failure.returnTo`. Use distinct
+field names across both selectors and exclude the balance itself.
+Use discrete fields such as room IDs and inventory counts. Each rule
+tracks up to 4,096 distinct combinations per branch. Exceeding this
+limit stops the check with an error so earlier trips cannot be lost.
+
 A `rewardLoop` failure includes the departure and return frames, balance
 and net gain of every trip in `trips`. Use `sweep: true` to keep searching
 after the first goal. Reproduce a deliberately broad rule with
@@ -1215,6 +1238,30 @@ run it with `./cw test`. The second landing no longer counts because the
 player has collected a finite gem. Include relevant inventory, world and
 quest fields before treating a repeated reward as an exploit. A finite
 trace alone cannot prove the player can repeat it indefinitely.
+
+## Check a recording against new rules
+
+Use `cw check RUN RULES.json` to test a hypothesis without launching the
+game. This example deliberately trips the broad score rule on frame 254.
+Continue with the second command after the expected `ASSERTION_FAILED`.
+
+```sh
+./cw test tests/playtests/reward-discovery.json --out out/pickups
+./cw check out/pickups tests/playtests/reward-inventory.json
+```
+
+The second check passes because the player has a gem after landing.
+Only the new rules contribute to this verdict. The original failure and
+recording stay intact. The rules file accepts one or more checks in
+`assertions`, `limits`, `progress` and `rewardLoops` using the replay plan
+syntax. It cannot supply inputs or change the length of the run.
+
+The command verifies the recording hashes and reads the full state trace.
+`trace` identifies the trace by SHA-256. `observation` shows the first
+failure frame or the final frame on success. On failure, `next.argv`
+opens the frame with `cw inspect`. A `MISSING_FIELD` result lists fields
+to include in a new recording under `missing`. To make a check permanent,
+add it to the source plan and rerun `cw test`.
 
 ## Retest a search result
 

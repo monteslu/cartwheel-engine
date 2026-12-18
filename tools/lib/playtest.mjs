@@ -414,6 +414,24 @@ async function evaluateTrace(p,trace) {
   return {failure,last,observation:observation??last};
 }
 
+// Evaluate independent rules on immutable evidence. No executable, input,
+// or original assertion can be replaced through the rule file.
+export const checkGroups=['assertions','limits','progress','rewardLoops'];
+export async function checkRecording(run,rules) {
+  check(object(rules) && Object.keys(rules).every(k=>checkGroups.includes(k) &&
+    Array.isArray(rules[k])) && Object.values(rules).some(group=>group.length),
+    'Expected one or more checks in '+checkGroups.join(', '));
+  const {app,frames}=run.plan;
+  const plan=parsePlan({version:1,app,frames,...rules},run.dir);
+  const missing=plan.fields.filter(k=>!run.plan.fields.includes(k));
+  check(!missing.length,'Recording lacks required fields','MISSING_FIELD',{missing});
+  const {failure,observation}=await evaluateTrace(plan,run.trace);
+  const summary={offline:true,run:run.dir,trace:run.report.hashes['trace.jsonl'],
+    frames,fields:plan.fields,failure,observation};
+  check(!failure,'Recorded gameplay failed the supplied checks','ASSERTION_FAILED',summary);
+  return summary;
+}
+
 // Confirm the original failure from its hashed trace before building a candidate.
 // A repair can intentionally diverge. All of the original checks must now pass.
 export async function confirmedTrace(original) {

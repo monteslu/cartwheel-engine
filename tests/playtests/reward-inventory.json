@@ -1,0 +1,5 @@
+{
+  "rewardLoops": [
+    {"field": "score", "returnFields": ["player.floor", "checkpoint", "gems"], "minGain": 10, "cycles": 2, "from": 40}
+  ]
+}

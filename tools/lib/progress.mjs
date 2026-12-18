@@ -1,5 +1,5 @@
 // Deadlines measure elapsed replay frames. Count only contiguous active
-// windows. A checkpoint can copy the array because entries are immutable.
+// windows. Checkpoints share immutable observations and copy mutable indexes.
 const field=k=>typeof k==='string' && /^[\w.-]+$/.test(k);
 const object=o=>o && typeof o==='object' && !Array.isArray(o);
 function condition(c) {
@@ -42,30 +42,55 @@ export function progressFailure(row,rules,windows) {
   }
 }
 
-// A loop must leave the named state and return to it. Track both the last
-// return and the last frame before departure so waiting for a payout or
-// repeatedly spending and refunding one balance cannot count as farming.
+// Each state owns its departure balance and streak. An index can grow
+// with the number of distinct states, so bound it and never evict silently.
+export const rewardStateLimit=4096;
+export function branchWindows(windows) {
+  return windows.map(w=>w instanceof Map ? new Map(w) : w);
+}
+
+function validReturn({field:balance,returnTo,returnFields}) {
+  if (returnTo!==undefined && (!object(returnTo) || !Object.keys(returnTo).length ||
+      !Object.entries(returnTo).every(([k,n])=>field(k) && k!==balance && Number.isFinite(n)))) return false;
+  if (returnFields===undefined) return returnTo!==undefined;
+  return Array.isArray(returnFields) && returnFields.length>0 &&
+    new Set(returnFields).size===returnFields.length &&
+    returnFields.every(k=>field(k) && k!==balance && !Object.hasOwn(returnTo??{},k));
+}
+
 export function rewardFields(rules=[]) {
   if (!Array.isArray(rules) || !rules.every(r=>object(r) && field(r.field) &&
-      Object.keys(r).every(k=>['field','returnTo','minGain','cycles','from'].includes(k)) &&
-      object(r.returnTo) && Object.keys(r.returnTo).length>0 &&
-      Object.entries(r.returnTo).every(([k,n])=>field(k) && k!==r.field && Number.isFinite(n)) &&
+      Object.keys(r).every(k=>['field','returnTo','returnFields','minGain','cycles','from'].includes(k)) &&
+      validReturn(r) &&
       Number.isSafeInteger(r.minGain) && r.minGain>0 &&
       Number.isSafeInteger(r.cycles) && r.cycles>=2 && r.cycles<=256 &&
       (r.from===undefined || Number.isSafeInteger(r.from) && r.from>0)))
     throw Error('Invalid reward loop rule');
-  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo)]);
+  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo??{}),...r.returnFields??[]]);
 }
+
+// Compare with both the last payout and the balance before departure.
+// Payments while stationary and simple spend/refund trips cannot build a streak.
 export function rewardFailure(row,rules,windows,offset=0) {
   if (!rules) return;
-  for (const [i,{field,returnTo,minGain,cycles,from=1}] of rules.entries()) {
+  for (const [i,{field,returnTo={},returnFields,minGain,cycles,from=1}] of rules.entries()) {
     if (row.frame<from) continue;
     const actual=value(row,field);
     if (!Number.isSafeInteger(actual)) throw Error('Expected integer balance for '+field+' at frame '+row.frame);
     let home=true;
     for (const [key,n] of Object.entries(returnTo)) if (value(row,key)!==n) home=false;
     if (!home) continue;
-    const slot=offset+i, prior=windows[slot];
+    const slot=offset+i;
+    let prior=windows[slot],index,key,values;
+    if (returnFields) {
+      index=windows[slot]??=new Map();
+      values=returnFields.map(k=>value(row,k));
+      key=JSON.stringify(values);
+      prior=index.get(key);
+      if (!prior && index.size>=rewardStateLimit)
+        throw Error('Reward loop exceeded '+rewardStateLimit+' states for '+field+' at frame '+row.frame+
+          '. Use fewer returnFields or constrain returnTo.');
+    }
     let trips=prior?.trips??[];
     if (prior && row.frame>prior.frame+1) {
       const baseline=Math.max(prior.balance,trips.at(-1)?.actual??prior.balance);
@@ -73,8 +98,11 @@ export function rewardFailure(row,rules,windows,offset=0) {
       if (!Number.isSafeInteger(gain)) throw Error('Unsafe loop gain for '+field+' at frame '+row.frame);
       trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain}];
       if (trips.length===cycles) return {frame:row.frame,tick:row.tick,field,op:'rewardLoop',
-        returnTo,minGain,cycles,from:trips[0].from,actual,trips};
+        returnTo:returnFields ? {...returnTo,...Object.fromEntries(returnFields.map((k,j)=>[k,values[j]]))} : returnTo,
+        minGain,cycles,from:trips[0].from,actual,trips};
     }
-    windows[slot]={frame:row.frame,balance:actual,trips};
+    const current={frame:row.frame,balance:actual,trips};
+    if (index) index.set(key,current);
+    else windows[slot]=current;
   }
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { rewardFailure, rewardFields } from '../tools/lib/progress.mjs';
+import { rewardFailure, rewardFields, rewardStateLimit } from '../tools/lib/progress.mjs';
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
@@ -453,11 +453,50 @@ const late=[];
 for (let frame=1;frame<=5;frame++)
   assert(!trip(late,frame,frame%2,frame*10,{...loop,from:2}));
 
+// Discovery should agree with an independent named rule for every
+// possible room, including interleaved trips and spending between visits.
+const discover={field:'gold',returnFields:['room'],returnTo:{key:0},minGain:5,cycles:2};
+assert.deepEqual(rewardFields([discover]),['gold','key','room']);
+for (const returnFields of [[],null,'room',['room','room'],['gold'],['key'],[''],[12]])
+  assert.throws(()=>rewardFields([{...discover,returnFields}]),/Invalid reward/);
+const auto=[],namedRooms=Array.from({length:4},()=>[]);
+let detected=0;
+for (let frame=1;frame<=4000;frame++) {
+  const room=Math.floor(frame/3)%4;
+  const gold=24*Math.floor(frame/16)+(frame*13)%29;
+  const expected=trip(namedRooms[room],frame,room,gold,{...loop,returnTo:{room,key:0}});
+  const found=trip(auto,frame,room,gold,discover);
+  assert.deepEqual(found,expected);
+  if (found) { detected++; auto.length=0; for (const w of namedRooms) w.length=0; }
+}
+assert(detected>0);
+const manyStates=[];
+for (let room=0;room<rewardStateLimit;room++) trip(manyStates,room+1,room,1,discover);
+assert.throws(()=>trip(manyStates,rewardStateLimit+1,-1,1,discover),/exceeded .* states/);
+
 const farming=JSON.parse(readFileSync('tests/explore/reward-loop.json'));
 const flagged=search('farming',{...farming,rewards:{}},1);
 assert.equal(flagged.failure.frame,254);
 assert.deepEqual(flagged.failure.violation.trips.map(t=>[t.from,t.through,t.gain]),[[167,206,10],[222,254,50]]);
 assert.ok(flagged.failure.events<flagged.failure.originalEvents);
+const discovery={...farming,rewards:{},rewardLoops:[{field:'score',
+  returnFields:['player.floor','checkpoint'],minGain:10,cycles:2}]};
+const discovered=search('auto-rewards',discovery,1);
+assert.deepEqual(discovered.failure,flagged.failure);
+const discoveredRun=out+'/auto-rewards/failure';
+const finding=JSON.parse(run(0,'tools/cw.mjs','diagnose',discoveredRun,'--offline').stdout);
+assert.deepEqual(finding.failure.returnTo,{'player.floor':1,checkpoint:0});
+const detailed=JSON.parse(readFileSync(discoveredRun+'/plan.json'));
+const rulePath=out+'/recheck.json';
+writeFileSync(rulePath,JSON.stringify({rewardLoops:detailed.rewardLoops}));
+assert.deepEqual(JSON.parse(run(1,'tools/cw.mjs','check',discoveredRun,rulePath).stdout).failure,finding.failure);
+detailed.rewardLoops[0].returnFields.push('gems');
+writeFileSync(rulePath,JSON.stringify({rewardLoops:detailed.rewardLoops}));
+run(0,'tools/cw.mjs','check',discoveredRun,rulePath);
+writeFileSync(out+'/auto-inventory.json',JSON.stringify(detailed));
+run(0,'tools/cw.mjs','test',out+'/auto-inventory.json');
+if (process.platform==='linux')
+  assert.deepEqual(search('auto-fast',discovery,1,'--timeline').failure,discovered.failure);
 const observed=JSON.parse(readFileSync(out+'/farming/failure/plan.json'));
 assert.equal(observed.rewardLoops[0].from,40);
 const offline=JSON.parse(run(0,'tools/cw.mjs','diagnose',out+'/farming/failure','--offline').stdout);

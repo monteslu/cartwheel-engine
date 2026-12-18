@@ -70,6 +70,8 @@ function suggestion(result,error) {
     if (point?.recording && point.frame)
       return {action:'run',argv:['inspect',join(result.dir,point.recording),String(point.frame)]};
   }
+  if (result.command==='check' && result.failure)
+    return {action:'run',argv:['inspect',result.run,String(result.failure.frame)]};
   if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])
     return {action:'run',argv:['diagnose',result.dir,'--offline']};
   if (result.category==='missing' && result.path) return {action:'inspect',field:'path'};

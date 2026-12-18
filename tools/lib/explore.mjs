@@ -1,4 +1,5 @@
 // Bounded search over input sequences. Use --timeline to reuse a single-threaded Linux simulation.
+import { branchWindows } from './progress.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -185,7 +186,7 @@ async function runSearch(plan,target,out,context) {
     }
     const base=checkpoints.at(-1);
     reusedFrames+=base.frame;
-    const result={...base.result,windows:base.result.windows?.slice()};
+    const result={...base.result,windows:base.result.windows && branchWindows(base.result.windows)};
     await worker.request({op:'push',frame:frames,input:input.filter(e=>e.frame>base.frame)},
       ({depth,...row})=>observe(result,row));
     if (!result.quit && checkpoints.length<16) checkpoints.push({frame:frames,input:input.filter(e=>e.frame<=frames),result});
