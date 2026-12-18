@@ -93,7 +93,7 @@ function shimmer(history,prev,a,b,box,frame,cut,hold=0) {
   // previous and current gap to recover the start of the last three
   // transitions without buffering more images.
   const gaps=hold ? history.gaps??=new Uint8Array(w*h*3) : null;
-  let from=frame-3;
+  let from=frame-3,first;
   const samples=[];
   let count=0, left=w,top=h,right=-1,bottom=-1;
   for(let row=0,k=0;row<h;row++) {
@@ -104,8 +104,9 @@ function shimmer(history,prev,a,b,box,frame,cut,hold=0) {
         const delta=a.rgba[i+c]-prev.a.rgba[j+c]-(b ? b.rgba[i+c]-prev.b.rgba[j+c] : 0);
         const last=streak[k];
         const sign=delta>=12?1:delta<=-12?-1:0;
+        const packed=gaps?gaps[k]:0;
         if(gaps) {
-          const gap=gaps[k]&15;
+          const gap=packed&15;
           if(!delta && last && gap<hold) {
             gaps[k]++;
             continue;
@@ -115,7 +116,10 @@ function shimmer(history,prev,a,b,box,frame,cut,hold=0) {
           gaps[k]=sign*last<0 ? gap<<4 : 0;
         }
         streak[k]=sign*last<0 ? sign*Math.min(3,1+Math.abs(last)) : sign;
-        if(Math.abs(streak[k])===3) hit=true;
+        if(Math.abs(streak[k])===3) {
+          hit=true;
+          first??={packed,channel:'rgb'[c],delta};
+        }
       }
       if(hit) {
         count++;
@@ -127,7 +131,7 @@ function shimmer(history,prev,a,b,box,frame,cut,hold=0) {
   }
   if(++history.steps<3) return;
   history.checked=true;
-  return {from,pixels:count,fraction:count/(w*h),samples,
+  return {from,first,pixels:count,fraction:count/(w*h),samples,
     box:count ? [x+left,y+top,right-left+1,bottom-top+1] : null};
 }
 
@@ -148,7 +152,7 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
   }
   const lookup=new Map(objects.map(o=>[o.id,o.path??null]));
   const [older,prev]=history.ids, gaps=history.gaps;
-  let from=frame-3;
+  let from=frame-3,first;
   const samples=[];
   let pixels=0,left=w,top=h,right=-1,bottom=-1;
   for(let row=0,k=0;row<h;row++) {
@@ -163,6 +167,7 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
       }
       const returned=id && other && id!==other && id===older[k];
       if(returned && history.returned[k]) {
+        first??={packed:gaps?gaps[k]:0};
         if(gaps) from=Math.min(from,frame-3-gap-(gaps[k]>>4));
         pixels++;
         left=Math.min(left,col); right=Math.max(right,col);
@@ -179,7 +184,7 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
   Object.assign(history,{last:frame,backend,trace,box,width:mask.w,height:mask.h,lookup});
   if(++history.steps<4) return;
   history.checked=true;
-  return {from,pixels,fraction:pixels/(w*h),samples,
+  return {from,first,pixels,fraction:pixels/(w*h),samples,
     box:pixels?[x+left,y+top,right-left+1,bottom-top+1]:null};
 }
 
@@ -531,6 +536,30 @@ function attachEvidence(issues,capture,image,prev) {
   }
 }
 
+// Recover the four observations that triggered the first reported pixel.
+// Only the region metadata is needed, even with repeated frames. The
+// region-wide earliest start may belong to a different pixel or channel.
+function flickerSequence(flicker,frames,plan,base,name,box) {
+  const {packed,...signal}=flicker.first;
+  const last=frames.length,second=last-1-(packed&15),first=second-1-(packed>>4);
+  const pixel=flicker.samples[0];
+  const [x,y]=Array.isArray(pixel)?pixel:[pixel.x,pixel.y];
+  const observations=[first-1,first,second,last].map((index,i)=>{
+    const pair=plan.frames[index];
+    const prior=index===last?box:frames[index].regions.find(r=>r.name===name).box;
+    const u=x-box[0]+prior[0],v=y-box[1]+prior[1];
+    const point={frame:pair.frame,x:u,y:v};
+    if(pixel.ids) point.objectId=pixel.ids[i%2];
+    if(pair.capture!==undefined) {
+      point.backend=pair.backend;
+      point.probe=['probe',resolve(base,pair.capture),String(u),String(v)];
+    } else point.actual=pair.actual;
+    if(pair.reference!==undefined) point.reference=pair.reference;
+    return point;
+  });
+  return {...signal,observations};
+}
+
 export function audit(file) {
   return auditPlan(read(file),dirname(file));
 }
@@ -771,18 +800,22 @@ export function auditPlan(plan,base,load=readImage) {
       if(region.maxObjectFlicker!==undefined) {
         const flicker=alternatingObjects(alternations.get(name),capture,box,frame,pair.cut,region.flickerHold);
         if(flicker) {
-          result.objectFlicker=flicker;
+          const {first,...metrics}=flicker;
+          result.objectFlicker=metrics;
           if(flicker.fraction>region.maxObjectFlicker) issues.push({frame,name,issue:'alternating visible objects',
-            observed:flicker.fraction,limit:region.maxObjectFlicker,from:flicker.from,box:flicker.box,samples:flicker.samples});
+            observed:flicker.fraction,limit:region.maxObjectFlicker,from:flicker.from,box:flicker.box,samples:flicker.samples,
+            sequence:flickerSequence(flicker,frames,plan,base,name,box)});
         }
       }
       if(region.maxShimmer!==undefined) {
         const flicker=shimmer(histories.get(name),prev,a,b,box,frame,pair.cut ||
           prev?.backend!==capture?.backend || prev?.trace!==capture?.trace,region.flickerHold);
         if(flicker) {
-          result.shimmer=flicker;
+          const {first,...metrics}=flicker;
+          result.shimmer=metrics;
           if(flicker.fraction>region.maxShimmer) issues.push({frame,name,issue:'possible shimmer',
-            observed:flicker.fraction,limit:region.maxShimmer,from:flicker.from,box:flicker.box,samples:flicker.samples});
+            observed:flicker.fraction,limit:region.maxShimmer,from:flicker.from,box:flicker.box,samples:flicker.samples,
+            sequence:flickerSequence(flicker,frames,plan,base,name,box)});
         }
       }
       if(region.maxChanged!==undefined) {

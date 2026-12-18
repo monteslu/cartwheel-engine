@@ -92,6 +92,15 @@ for(const backend of ['gl','webgpu']) {
   assert.throws(()=>inspect(series,1),e=>{
     assert.equal(e.code,'VISUAL_REGRESSION');
     assert.deepEqual(e.details.issues.map(i=>[i.issue,i.from,i.frame]),[['alternating visible objects',4,9],['possible shimmer',4,9]]);
+    const [objects,color]=e.details.issues;
+    for (const issue of [objects,color])
+      assert.deepEqual(issue.sequence.observations.map(p=>p.frame),[4,5,7,9]);
+    for(const point of objects.sequence.observations) {
+      const [cmd,dir,x,y]=point.probe;
+      assert.equal(cmd,'probe');
+      assert.equal(point.backend,backend);
+      assert.equal(probe(dir,+x,+y).backends[backend].object.id,point.objectId);
+    }
     return true;
   });
   assert.throws(()=>inspect(series.map((f,i)=>i%2?{...f,backend:backend==='gl'?'webgpu':'gl'}:f),1),

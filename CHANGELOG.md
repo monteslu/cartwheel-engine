@@ -8,7 +8,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 - Detect [shimmer and alternating surfaces](docs/guides/playtesting.md#find-shimmer-and-clipped-tones)
   in captures with repeated frames. Set `flickerHold` on visual check
-  regions to allow up to 15 repeats between changes.
+  regions to allow up to 15 repeats between changes. Each finding traces
+  one pixel through four observations with probe commands for scene captures.
 
 - [Compare intermediate stages](docs/guides/playtesting.md#find-a-delayed-or-missing-stage)
   across builds. A failed baseline replay now points to the first missed

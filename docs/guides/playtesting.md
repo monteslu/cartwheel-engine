@@ -3444,6 +3444,22 @@ backend or replay trace, or switch between
 reference and unpaired frames resets the sequence. Each region with
 `maxShimmer` needs at least one four-frame window.
 
+For a shimmer or object flicker finding, read
+`issues[].sequence.observations` to follow the first affected pixel.
+The four entries identify its starting frame and the three transitions.
+Each entry gives the frame and its own image coordinates. For a moving
+box these coordinates follow the box. The region's `from` can be earlier
+if a different pixel started flickering first.
+
+For screenshots, the entries name the image and any reference. For scene
+captures, pass each `probe` argument array to `cw` to inspect the surface
+at that frame. In the held pose test, inspecting the pixel at (1490, 665)
+on frames 4, 5, 7 and 9 shows the gold ball, the wall, the ball and the
+wall again. Object checks include the object ID for each observation.
+Shimmer checks report the channel and signed final change in `sequence.delta`.
+When using a reference, this change is measured after subtracting the
+reference channel's change.
+
 `maxCrushed` limits the fraction with luma at or below 1 on the 0–255
 scale. `maxHighlights` limits the fraction at or above 254. Use
 `maxClipped` to bound their sum. These are measurements of the displayed
