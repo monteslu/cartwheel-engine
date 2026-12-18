@@ -4,7 +4,7 @@ import {mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {preparePickups} from './lib/agent-pickup-project.mjs';
-import {createReplay,replayEngines} from './lib/agent-replay.mjs';
+import {createReplay,cpuReplayEngines} from './lib/agent-replay.mjs';
 import {inside} from './lib/agent-evidence.mjs';
 import {fields,routes} from './lib/agent-regression.mjs';
 import {runs,ticks,gradeWeb,checkLayout} from './lib/agent-web.mjs';
@@ -12,9 +12,10 @@ import {readImage} from './lib/png.mjs';
 import {launchChromium} from './lib/chromium.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-if(!['prepare','grade'].includes(action)||!replayEngines.includes(engine)||!path||
-   (action==='grade')!==!!destination||extra.length)
-  throw Error('Usage: agent-web.mjs prepare ENGINE NEW_PROJECT | grade ENGINE WEB_ROOT NEW_DIR');
+const native=action==='grade' && engine==='bevy' && extra.length===2 && extra[0]==='--native' && extra[1];
+if(!['prepare','grade'].includes(action)||!cpuReplayEngines.includes(engine)||!path||
+   (action==='grade')!==!!destination||(extra.length&&!native))
+  throw Error('Usage: agent-web.mjs prepare ENGINE NEW_PROJECT | grade ENGINE WEB_ROOT NEW_DIR [--native BEVY_BASELINE]');
 const plan=(project,name)=>({version:1,app:'relay_pickups',project,fields,frames:620,input:routes[name]});
 const save=(dir,file,value)=>writeFileSync(join(dir,file+'.json'),JSON.stringify(value)+'\n');
 if(action==='prepare') {
@@ -24,7 +25,7 @@ if(action==='prepare') {
   const site=realpathSync(path),out=resolve(destination),baseline=join(out,'original');
   mkdirSync(out);
   preparePickups(baseline,engine,true);
-  const replay=createReplay(engine,baseline,out),traces={};
+  const replay=createReplay(engine,baseline,out,native?resolve(native):undefined),traces={};
   for(const name of ['recording','timeout']) {
     const key='native-'+name;
     traces[key]=replay(key,plan(baseline,name));

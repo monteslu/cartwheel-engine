@@ -165,7 +165,9 @@ feature and regression controls. These check gameplay on the CPU. The
 [arena](#grade-a-multiplayer-arena) uses a headless Bevy WebSocket peer.
 The [rendering repair](#grade-a-rendering-repair) uses a Bevy 3D station.
 The [forest](#run-the-bevy-forest) measures release builds on one GPU.
-The web port still needs a Bevy adapter.
+The [web port](#grade-a-web-port) compares WebAssembly with the native
+pickup system. All twelve tasks have controls. These exercise the graders
+and do not establish how well an agent performs on any engine.
 Keep visual review and playable builds as separate acceptance checks.
 
 Use Rust stable with Bevy 0.20.1 and the lockfile under
@@ -861,7 +863,7 @@ Use these runs to verify the transport. Keep them out of agent scores.
 ### Grade a web port
 
 Generate the baseline project and public recording for each participant.
-Replace `cartwheel` with `godot` or `three` for the other trials.
+Replace `cartwheel` with `godot`, `three` or `bevy` for the other trials.
 Give the agent only the generated project and the task prompt. Keep
 the grader, browser control and timeout route outside that workspace.
 
@@ -897,6 +899,40 @@ same pickup module in Node and Chromium with the real Three.js WebGL
 renderer. For this trial the `native-` files record the Node baseline.
 The browser control loads the pinned modules locally and uses the
 same keyboard events and layout checks as other ports.
+
+#### Check Bevy in Chromium
+
+`node tools/agent-web.mjs prepare bevy NEW_PROJECT` creates a native Rust
+project and the public recording. Keep the browser control separate from
+the participant workspace. To grade a reviewed submission, run
+`node tools/agent-web.mjs grade bevy WEB_ROOT NEW_DIR` on a graphics host
+with Rust stable, the cached native dependencies and Chromium.
+
+The [scripted port](repo:tests/agent-bevy/web/lib.rs) compiles the same
+Bevy pickup system to WebAssembly. JavaScript supplies arrow key state
+and draws the returned observations on a 2D canvas. To run this control,
+use the same wasm-bindgen CLI version as the locked crate.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+rustup target add wasm32-unknown-unknown
+cargo install --locked --version 0.2.130 --bin wasm-bindgen wasm-bindgen-cli
+cargo fetch --locked --manifest-path tests/agent-bevy/Cargo.toml
+CW_AGENT_BEVY=1 node tests/agent-web.mjs bevy
+```
+
+The test checks real-time collection, restart with Enter and idle timeout
+before running the benchmark routes. It also swaps a key binding and
+checks for a mismatch on the first tick. A separate control verifies that
+the grader rejects an external request.
+
+For separate build and graphics hosts, run
+`node tests/agent-bevy/web.mjs NEW_BUNDLE` on the build host. Transfer
+`site/` and `baseline.bin` to a compatible graphics host. Set
+`CW_BEVY_WEB` to that bundle directory for the test command above.
+When grading a participant port without Cargo, append
+`--native PATH_TO_BASELINE` to the grade command. Use the reviewer-built
+native baseline and the participant's web directory.
 
 ### Grade a swimming course
 

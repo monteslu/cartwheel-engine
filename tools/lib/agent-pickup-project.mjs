@@ -1,11 +1,23 @@
 import {cpSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {prepareBevy} from './agent-replay.mjs';
 import {root} from './playtest.mjs';
 
 export function preparePickups(dir,engine,web=false) {
   const cw=engine==='cartwheel';
   const base=join(root,'tests/agent-repair');
   mkdirSync(dir);
+  if (engine==='bevy') {
+    prepareBevy('regression',dir);
+    if(web) {
+      const file=join(dir,'src/game.rs');
+      const source=readFileSync(file,'utf8');
+      const fixed=source.replace('p.active[i] = touching;', 'p.active[i] |= touching;');
+      if(source===fixed) throw Error('Missing pickup latch');
+      writeFileSync(file,fixed);
+    }
+    return;
+  }
   if (engine==='three') {
     const source=readFileSync(join(root,'tests/agent-three/regression.mjs'),'utf8');
     const fixed=source.replace('active = touching;', 'active ||= touching;');

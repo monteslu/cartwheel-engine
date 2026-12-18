@@ -6,6 +6,13 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+## v0.229.0 (2026-12-18)
+
+- [Verify Bevy web ports](docs/guides/testing.md#grade-a-web-port). The
+  browser control runs the native pickup system compiled to WebAssembly.
+  It checks keyboard input, reload, timeout and restart. All twelve tasks
+  now have Bevy controls for testing the graders.
+
 - [Measure Bevy forest optimizations](docs/guides/testing.md#run-the-bevy-forest).
   Run the same 1,250-tree course and input as Three.js. Check five pairs of
   release builds with GPU completion timing and separate 1080p captures.
