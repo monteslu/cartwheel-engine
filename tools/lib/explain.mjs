@@ -186,6 +186,14 @@ export async function why(run,frame,other) {
   return result;
 }
 
+function sameExceptInput(p,q) {
+  return equal({...p,input:[]},{...q,input:[]});
+}
+
+export function inputControl(p,q) {
+  return sameExceptInput(p,q) && changes(p,q).length>0;
+}
+
 export function sameChecks(p,q) {
   const checks=({app,frames,fields,assertions,limits,progress,rewardLoops,placements})=>
     ({app,frames,fields:[...fields].sort(),assertions,limits,progress,rewardLoops,placements});
@@ -349,7 +357,7 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   check(!passing.report.failure,'The comparison recording must pass','NO_PASS');
   const p=failed.plan, q=passing.plan;
   check(failed.report.binary===passing.report.binary && failed.report.mode===passing.report.mode &&
-    equal({...p,input:[]},{...q,input:[]}),
+    sameExceptInput(p,q),
     'Use the same binary, mode and plan with only input changes','INCOMPATIBLE_RUNS');
   const delta=changes(p,q);
   const all=byControl?controlEdits(p.input,delta):delta;

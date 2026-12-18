@@ -51,6 +51,8 @@ window and which axes the native player ignores before spending time on a build.
 With a configured native build, run `./cw test tests/playtests/jump.json`.
 Add [`--diagnose --minimize`](docs/guides/playtesting.md#diagnose-and-reduce-a-test-failure)
 to get a failure trace and a verified smaller replay when inputs can be removed.
+With a batch, [find a passing input change](docs/guides/playtesting.md#find-a-passing-input-change)
+using `--repair-input --by-control` and replay the verified result.
 The JSON result contains the recording directory. Use `./cw inspect DIR 168`
 to examine a frame or `./cw capabilities` to discover the available commands.
 [Follow a press through the game](docs/guides/playtesting.md#follow-input-through-one-frame)

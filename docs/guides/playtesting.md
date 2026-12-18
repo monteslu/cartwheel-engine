@@ -440,6 +440,42 @@ A batch spends one reduction budget on the first failed case. Use
 runs. Add `--by-control` to try removing individual controls. Build
 errors and incomplete simulations skip this review.
 
+### Find a passing input change
+
+Use `cw test --cases FILE --repair-input` to ask which controls would
+have made the first failing case pass. The following batch includes a
+passing run on a different seed, the failed run and a matching control.
+
+```sh
+printf '%s\n' '[{"seed":5},{"input":[]},{}]' > jump-inputs.json
+./cw test tests/playtests/jump.json --cases jump-inputs.json --jobs 3 \
+  --diagnose --repair-input --by-control --save-removals --out out/jump-inputs
+```
+
+The original assertion still fails. `review.passingCase` is 0 because the
+checks match. For the intervention, case 0 changes the seed. The engine
+selects case 2 instead. It reproduces both traces, reduces their input
+differences and verifies the new passing trace twice. The original case
+and game code stay unchanged.
+
+Read `review.inputRepair` in the reply or `batch.json`.
+
+- `passingCase` identifies the first passing case in index order with
+  identical settings and checks and different inputs during playback.
+  If none qualifies, `skipped` is `NO_INPUT_CONTROL`.
+- `plan` is the verified passing plan. Run it with `cw run PLAN`.
+  `report` points to the full explanation, including edits and controls
+  beyond the first 16 shown in the reply.
+- With `--by-control`, `interventions` identifies Start at frame 40 and
+  South at frame 168. Removing either from this result restores the jump
+  failure. `--save-removals` records those trials in `without-N/` beside
+  the passing plan. This shows which controls mattered for this route.
+  Other routes may also work.
+- `complete` means removing any retained edit individually failed a check.
+  Set `--trials` from 1 to 64 for the search, plus confirmation runs.
+  With `--minimize`, the same explicit limit applies separately to each
+  search. On Linux, add `--timeline` to branch from a saved prefix.
+
 ### Isolate controls in a failed recording
 
 When a tester sends a single failed run, use its original executable

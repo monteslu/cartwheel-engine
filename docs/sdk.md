@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.224.0
+version=0.225.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -343,7 +343,11 @@ to a search to explain missed goals.
 In desktop SDKs from v0.222.0, add
 `--diagnose --minimize` to a native test to
 [inspect and reduce its first failure](guides/playtesting.md#diagnose-and-reduce-a-test-failure)
-without rebuilding the game.
+without rebuilding the game. From v0.225.0, add
+[`--repair-input --by-control`](guides/playtesting.md#find-a-passing-input-change)
+to `test PLAN --cases FILE` to isolate a passing change in the controls.
+Use [world size limits](guides/playtesting.md#check-mesh-scale) on an
+`object_id` capture to flag rigid meshes imported at the wrong scale.
 
 Use `"$SDK/cw" diagnose FAILED_RUN --offline --against PASSING_RUN` to
 compare saved inputs, decisions and game state across builds. Omit

@@ -109,6 +109,33 @@ assert.deepEqual(reviewed.review.diagnosis.failure,reviewed.first.failure);
 assert.deepEqual(JSON.parse(readFileSync(reviewed.report)).review,reviewed.review);
 assert.deepEqual(run(false,...reviewed.next.argv).failure,reviewed.first.failure);
 assert.equal(reviewed.review.reduction.retained,0);
+assert.equal(caps.test.repairInput.maxTrials,64);
+assert.equal(run(false,'test',sample,'--repair-input').code,'USAGE');
+assert.equal(run(false,'test',sample,'--cases',failedCases,'--repair-input','--trials','65').code,'USAGE');
+const variants=save('different-seed.json',[{seed:5},{input:[]},{}]);
+const intervention=run(false,'test',sample,'--cases',variants,'--jobs','3','--diagnose',
+  '--repair-input','--by-control','--save-removals');
+assert.equal(intervention.code,'ASSERTION_FAILED');
+assert.equal(intervention.review.passingCase,0);
+const fixedInputs=intervention.review.inputRepair;
+assert.equal(fixedInputs.passingCase,2);
+assert.equal(fixedInputs.complete,true);
+assert.deepEqual(fixedInputs.interventions.map(e=>[e.frame,e.control]),[[40,'buttons.start'],[168,'buttons.south']]);
+assert.deepEqual(fixedInputs.controls.map(c=>c.failure),[intervention.first.failure,intervention.first.failure]);
+assert.deepEqual(JSON.parse(readFileSync(intervention.report)).review.inputRepair,fixedInputs);
+assert.equal(run(true,'run',fixedInputs.plan).last.state['player.jumps'],1);
+for(const c of fixedInputs.controls) {
+  const omitted=resolve(intervention.review.source,'input-repair',c.removal.run);
+  assert.deepEqual(run(false,'replay',omitted).failure,intervention.first.failure);
+}
+const unrelated=save('no-control.json',[{seed:5},{input:[]},{assertions:[]}]);
+const skipped=run(false,'test',sample,'--cases',unrelated,'--repair-input');
+assert.equal(skipped.review.inputRepair.skipped,'NO_INPUT_CONTROL');
+const limitedRepair=run(false,'test',sample,'--cases',failedCases,'--repair-input','--minimize',
+  '--trials','1',...(process.platform==='linux'?['--timeline']:[]));
+assert.equal(limitedRepair.review.inputRepair.trials,1);
+assert.equal(limitedRepair.review.inputRepair.complete,false);
+assert.equal(limitedRepair.review.reduction.retained,0);
 assert.equal(good.last.state['player.jumps'],1);
 if (process.platform==='linux') {
   const dev=run(true,'dev',sample);

@@ -17,7 +17,7 @@ const usage = {
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   const strings=['attempts','labels','page','edits','budget-ms','up','scale','texture','provenance','target','turntable','tolerance','build-dir','at','min-gain','visual','ragdoll','parts','collision','lod','trials','repo','tag','preset','version','template','app','limits','against','seat','gpu','post','light','caster','occluder','views','jobs','cases','out','plan'];
-  const flags=['diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
+  const flags=['repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline'];
   const options=Object.fromEntries([...strings.map(k=>[k,{type:'string'}]),...flags.map(k=>[k,{type:'boolean'}])]);
   const {positionals,values} = parseArgs({allowPositionals:true,options});
   [command='capabilities']=positionals;
@@ -93,12 +93,17 @@ async function main() {
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
   check(!(values.diagnose || values.minimize) || ['test','explore'].includes(command),'--diagnose and --minimize require test or explore','USAGE');
-  check(!values['by-control'] || values.minimize || ['explore','explain','minimize'].includes(command),'--by-control requires explore, explain, minimize or test --minimize','USAGE');
-  check(command==='explain' || !values['save-removals'],'--save-removals requires explain','USAGE');
-  const maxTrials=command==='minimize'||values.minimize?128:command==='explain'?64:0;
+  const repairInput=values['repair-input'];
+  check(!repairInput || (command==='test' && values.cases),'--repair-input requires test --cases FILE','USAGE');
+  const intervention=command==='explain' || repairInput;
+  check(!values['by-control'] || intervention || values.minimize || ['explore','minimize'].includes(command),
+    '--by-control requires explore, explain, minimize, test --minimize or test --repair-input','USAGE');
+  check(intervention || !values['save-removals'],'--save-removals requires explain or test --repair-input','USAGE');
+  const interventionOptions={budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']};
+  const maxTrials=intervention?64:command==='minimize'||values.minimize?128:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
-    'Use --trials 1..64 with explain or 1..128 with minimize','USAGE');
-  check(command==='explore' || command==='explain' || !values.timeline, '--timeline requires explore or explain','USAGE');
+    'Use --trials 1..64 with explain or --repair-input, or 1..128 with minimize alone','USAGE');
+  check(command==='explore' || intervention || !values.timeline, '--timeline requires explore, explain or test --repair-input','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
@@ -121,7 +126,7 @@ async function main() {
       rewardLoops:{returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
-      test:{usage:'PLAN [--cases FILE [--jobs N]] [--diagnose] [--minimize [--trials N] [--by-control]]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128},
+      test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN]',offline:true,maxEvents:256},
@@ -320,7 +325,7 @@ async function main() {
     check(values.against,'Specify --against PASSING_RUN','USAGE');
     const passing=openRun(resolve(values.against));
     dir=artifact(values.out);
-    return await (await import('./lib/explain.mjs')).explain(original,passing,dir,{budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']});
+    return await (await import('./lib/explain.mjs')).explain(original,passing,dir,interventionOptions);
   }
   if (command==='minimize') {
     dir=artifact(values.out);
@@ -350,7 +355,7 @@ async function main() {
   // Review inside the build callback. Never let a secondary
   // failure hide the assertion or replace the original trace.
   async function reviewFailure(result,plans) {
-    if (!values.diagnose && !values.minimize) return;
+    if (!values.diagnose && !values.minimize && !repairInput) return;
     const source=result.first ? join(dir,'case-'+result.first.index) : dir;
     const review=result.review={source,caseIndex:result.first?.index};
     try {
@@ -369,6 +374,16 @@ async function main() {
       if (values.minimize) {
         const reduced=artifact(join(source,'reduced'));
         review.reduction=await minimize(run,reduced,Number(values.trials??128),values['by-control']);
+      }
+      if (repairInput) {
+        const {inputControl,explain}=await import('./lib/explain.mjs');
+        const control=result.results.find(r=>r.ok && inputControl(plans[result.first.index],plans[r.index]));
+        if (!control) review.inputRepair={skipped:'NO_INPUT_CONTROL'};
+        else {
+          const passing=openRun(join(dir,'case-'+control.index));
+          const edited=artifact(join(source,'input-repair'));
+          review.inputRepair={passingCase:control.index,...await explain(run,passing,edited,interventionOptions)};
+        }
       }
     } catch (error) {
       review.error={code:error.code??'REVIEW_FAILED',message:error.message};
