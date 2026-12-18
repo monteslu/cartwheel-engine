@@ -320,11 +320,50 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   assert(old.incomplete && old.atEdit.possiblyTruncated && !old.comparison.decisions.complete);
   assert.equal(old.comparison.decisions.firstDifference,null);
   assert(run(true,'explain',earlyMiss.dir,'--against',earlyHit.dir).history.failed.atEdit.recovered);
-  const many=run(true,'run',save('long-clicks.json',{version:1,app:'ui_interact',frames:5300,fields:['pressed'],
-    input:Array.from({length:5300},(_,i)=>({frame:i+1,mouse:{x:180,y:37,buttons:i%2?[]:['left']}}))}));
-  const bounded=offline(many.dir);
-  assert(bounded.incomplete && bounded.missingEvents>0);
-  assert.equal(bounded.events.at(-1).id+1,4096+bounded.missingEvents+64);
+  // The only changed click is after the prefix and before the final tail.
+  function longClicks(x,frames=5300) {
+    return save('long-'+x+'.json',{version:1,app:'ui_interact',frames,fields:['pressed'],
+      assertions:[{frame:frames,field:'pressed',equals:1}],
+      input:Array.from({length:frames},(_,i)=>({frame:i+1,mouse:{
+        x:i===4800 || i===4801 ? x : 180,y:37,buttons:i%2?[]:['left']}}))});
+  }
+  for (const frames of [4159,4160]) {
+    const edge=run(false,'run',longClicks(180,frames));
+    const saved=JSON.parse(readFileSync(join(edge.dir,'events.json')));
+    assert.equal(saved.events.at(-1).id,frames);
+    assert.equal(saved.stream,frames===4160 ? 1 : undefined);
+    assert.equal(offline(edge.dir).missingEvents,0);
+  }
+  const many=run(false,'run',longClicks(180)),correct=run(true,'run',longClicks(80));
+  const all=offline(many.dir,'--against',correct.dir);
+  assert(!all.incomplete && all.missingEvents===0 && all.comparison.decisions.complete);
+  assert.equal(all.comparison.decisions.firstDifference.frame,4801);
+  assert.equal(all.atEdit.frame,4801);
+  assert(all.atEdit.events.some(e=>e.subject==='/root/Root/Check'));
+  assert(all.comparison.history.atEdit.events.some(e=>e.subject==='/root/Root/Click'));
+  assert.equal(all.events.length,32);
+  assert.equal(all.omitted+32,all.events.at(-1).id+1);
+  const fixed=run(true,'explain',many.dir,'--against',correct.dir);
+  assert(!fixed.history.failed.atEdit.recovered && !fixed.history.failed.incomplete);
+  assert.deepEqual(fixed.history.failed.atEdit.events,all.atEdit.events);
+  const stream=join(many.dir,'decisions.jsonl');
+  const lines=readFileSync(stream,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(lines[0].id,4096);
+  assert.equal(lines.at(-1).id+1,all.events[0].id-32);
+  writeFileSync(stream,'{}\n');
+  assert.equal(run(false,'diagnose',many.dir,'--offline').code,'ARTIFACT_CHANGED');
+  // Older native hosts supplied a bounded prefix and a tail.
+  const oldFile=join(many.dir,'events.json'),oldReport=join(many.dir,'report.json');
+  const older=JSON.parse(readFileSync(oldFile)), receipt=JSON.parse(readFileSync(oldReport));
+  assert.equal(older.stream,lines.length);
+  delete older.stream;
+  delete receipt.hashes['decisions.jsonl'];
+  writeFileSync(oldFile,JSON.stringify(older));
+  receipt.hashes['events.json']=createHash('sha256').update(readFileSync(oldFile)).digest('hex');
+  writeFileSync(oldReport,JSON.stringify(receipt));
+  const bounded=offline(many.dir,'--against',correct.dir);
+  assert(bounded.incomplete && bounded.missingEvents===lines.length);
+  assert(!bounded.comparison.decisions.complete && !bounded.comparison.decisions.firstDifference);
   console.log('ok   recovered the original and corrected pointer targets before a delayed failure');
 }
 const jumpPlan=JSON.parse(readFileSync(join(good.dir,'plan.json')));

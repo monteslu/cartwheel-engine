@@ -59,6 +59,8 @@ for the spinner and Platformer3D, including the swap and gameplay check.
 [Diagnose a copied recording](docs/guides/playtesting.md#diagnose-a-recording-offline)
 with `./cw diagnose FAILED_RUN --offline --against PASSING_RUN`. Find the first
 different input, decision and gameplay field even after the original build is gone.
+Long native recordings keep intervening decisions in a hashed
+`decisions.jsonl` file. Copy the entire run directory to share the evidence.
 
 [Reduce one failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
 with `./cw minimize FAILED_RUN --by-control`. Keep a reproducible failure

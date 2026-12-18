@@ -7,7 +7,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, timeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
-import { check, confirmedTrace, openRun, read, record, trimPlan } from './playtest.mjs';
+import { check, confirmedTrace, middleDecisions, openRun, read, record, trimPlan } from './playtest.mjs';
 
 function changes(p,q) {
   const map = plan => new Map(plan.input.filter(e=>e.frame<=plan.frames).map(e=>[e.frame,e]));
@@ -60,33 +60,60 @@ function missingStart({events},frame) {
 function savedHistory(run,frame) {
   const saved=read(join(run.dir,'events.json'));
   check(saved?.tracing && Array.isArray(saved.events),'Missing event history','ARTIFACT_CHANGED');
-  const prefix=saved.prefix??[], events=[...prefix,...saved.events].filter(e=>e.frame<frame);
-  const gap=(saved.events[0]?.id??0)-prefix.length;
+  const prefix=saved.prefix??[];
+  const gap=(saved.events[0]?.id??0)-prefix.length-(saved.stream??0);
+  if (saved.stream) check(gap===0 && run.report.hashes['decisions.jsonl'],'Missing decision stream hash','ARTIFACT_CHANGED');
   const missing=at=>gap>0 && (!prefix.length || prefix.at(-1).frame<at);
   const incomplete=missing(frame);
+  async function* events(contiguous=false) {
+    for (const e of prefix) {
+      if (e.frame>=frame) return;
+      yield e;
+    }
+    if (contiguous && incomplete) return;
+    if (saved.stream) for await (const e of middleDecisions(run.dir,saved)) {
+      if (e.frame>=frame) return;
+      yield e;
+    }
+    for (const e of saved.events) if (e.frame<frame) yield e;
+  }
   return {
-    contiguous:incomplete ? prefix : events,
-    incomplete,
-    summary(edit) {
-      return {events:events.slice(-32),evicted:saved.evicted,omitted:Math.max(0,events.length-32),
+    events,incomplete,
+    async summary(edit,limit=32,from=1) {
+      const recent=[],atEdit=[];
+      let count=0,editOverflow=false;
+      for await (const e of events()) {
+        if (e.frame<from-1) continue;
+        if (e.frame===edit-1) {
+          if (atEdit.length<256) atEdit.push(e);
+          else editOverflow=true;
+        }
+        if (recent.length===limit) recent.shift();
+        recent.push(e);
+        count++;
+      }
+      return {events:recent,evicted:saved.evicted,omitted:count-recent.length,
         incomplete,missingEvents:gap,
-        atEdit:edit && {frame:edit,events:events.filter(e=>e.frame===edit-1),
-          possiblyTruncated:missing(edit) && saved.events[0].frame>=edit-1}};
+        atEdit:edit && {frame:edit,events:atEdit,
+          possiblyTruncated:editOverflow || (missing(edit) && saved.events[0].frame>=edit-1)}};
     }
   };
 }
 
 // A gap can conceal an earlier difference. Stop at the last event we
 // can compare in order, even when both recordings have a recent tail.
-function compareDecisions(left,right) {
-  const a=left.contiguous, b=right.contiguous;
+async function compareDecisions(left,right) {
+  const a=left.events(true), b=right.events(true);
   const complete=!left.incomplete && !right.incomplete;
-  for (let i=0;i<Math.max(a.length,b.length);i++) {
-    if ((!a[i] && left.incomplete) || (!b[i] && right.incomplete)) break;
-    if (!equal(a[i],b[i])) return {complete,firstDifference:{
-      frame:1+Math.min(a[i]?.frame??Infinity,b[i]?.frame??Infinity),before:a[i]??null,after:b[i]??null}};
-  }
-  return {complete,firstDifference:null};
+  try {
+    for (;;) {
+      const {value:x}=await a.next(),{value:y}=await b.next();
+      if ((!x && !y) || (!x && left.incomplete) || (!y && right.incomplete)) break;
+      if (!equal(x,y)) return {complete,firstDifference:{
+        frame:1+Math.min(x?.frame??Infinity,y?.frame??Infinity),before:x??null,after:y??null}};
+    }
+    return {complete,firstDifference:null};
+  } finally { await a.return(); await b.return(); }
 }
 
 export async function diagnoseOffline(run,passing) {
@@ -107,12 +134,12 @@ export async function diagnoseOffline(run,passing) {
     edit=delta[0]?.frame;
     const diff=await differences(run.trace,passing.trace,at);
     const other=savedHistory(passing,at);
-    result.comparison={through:at,decisions:compareDecisions(history,other),sameBinary:run.report.binary===passing.report.binary,
+    result.comparison={through:at,decisions:await compareDecisions(history,other),sameBinary:run.report.binary===passing.report.binary,
       changedSettings:['seed','commands','env'].filter(k=>!equal(p[k],q[k])),
       inputChanges:delta.length,firstInput:delta[0]??null,firstDifference:diff.firstDifference??null,
-      onsets:diff.onsets,observation:diff.observation,history:other.summary(edit)};
+      onsets:diff.onsets,observation:diff.observation,history:await other.summary(edit)};
   }
-  return {...result,...history.summary(edit)};
+  return {...result,...await history.summary(edit)};
 }
 
 async function history(run,dir,first,last) {
@@ -125,6 +152,11 @@ async function history(run,dir,first,last) {
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
   const saved=read(join(run.dir,'events.json'));
+  if (saved.stream) {
+    const result=await savedHistory(run,last).summary(first,24,first);
+    result.atEdit.recovered=false;
+    return result;
+  }
   if (saved.prefix && saved.prefix.length===saved.events[0]?.id)
     saved.events=[...saved.prefix,...saved.events];
   // Stopping at the failure only helps if later events displaced earlier ones.

@@ -1,6 +1,7 @@
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
 import { execFile, spawnSync } from 'node:child_process';
-import { openSync, readSync, closeSync, statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { createReadStream, openSync, readSync, closeSync, statSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -209,6 +210,11 @@ export function openRun(dir,buildDir) {
   const r = read(join(dir,'report.json'));
   check(r.version===1 && r.hashes && ['plan.json','trace.jsonl','events.json','state.json',...(r.controls?['actions.json']:[])].every(
     name=>sha(join(dir,name))===r.hashes[name]), 'Recorded run changed','ARTIFACT_CHANGED');
+  if (Object.hasOwn(r.hashes,'decisions.jsonl')) {
+    const stream=join(dir,'decisions.jsonl');
+    check(statSync(stream,{throwIfNoEntry:false})?.isFile() && sha(stream)===r.hashes['decisions.jsonl'],
+      'Recorded decision stream changed','ARTIFACT_CHANGED');
+  }
   const plan=read(join(dir,'plan.json'));
   check(Array.isArray(plan.input),'Expected embedded recording inputs','ARTIFACT_CHANGED');
   if (buildDir) {
@@ -290,6 +296,7 @@ function simulate(p,dir,exe,{files,seat,trial=false}) {
     env.CW_DEBUG_CMDS=seat===undefined?'why recent 64':'why recent 64;actions '+seat;
     env.CW_DEBUG_DUMP=file('state.json');
     env.CW_EVENT_TRACE=file('prefix.json');
+    env.CW_EVENT_STREAM=file('decisions.jsonl');
   }
   if (p.input.length) {
     env.CW_INPUT=file(trial?'trial.txt':'input.txt');
@@ -303,6 +310,27 @@ function simulate(p,dir,exe,{files,seat,trial=false}) {
 // A trial needs only its trace. The selected replay still gets a full record.
 export function simulateTrial(p,dir,exe,files) {
   return simulate(p,dir,exe,{trial:true,files});
+}
+
+// The prefix and final 64 events stay in events.json for older readers.
+// Only records that fell between them go into this optional stream.
+export async function* middleDecisions(dir,history,code='ARTIFACT_CHANGED') {
+  const input=createReadStream(join(dir,'decisions.jsonl'));
+  const lines=createInterface({input,crlfDelay:Infinity});
+  const prefix=history.prefix;
+  let id=prefix.length,frame=prefix.at(-1).frame;
+  const tail=history.events[0];
+  try {
+    for await (const line of lines) {
+      let event;
+      try { event=JSON.parse(line); } catch { check(false,'Invalid decision JSON',code); }
+      check(event?.id===id++ && Number.isSafeInteger(event.frame) && event.frame>=frame &&
+        event.frame<=tail.frame && event.id<tail.id,'Out-of-order decision stream',code);
+      frame=event.frame;
+      yield event;
+    }
+    check(id===tail.id,'Incomplete decision stream',code);
+  } finally { lines.close(); input.destroy(); }
 }
 
 export async function record(p,dir,{reference,prefix,allowChange=false,seat,module=false,tcc=reference?.report.compiler==='tcc'}={}) {
@@ -336,13 +364,17 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const history = read(file('events.json'));
   check(Array.isArray(history.events) && history.tracing,history.error ?? 'No input history. Rebuild the executable with CW_TRACE_EVENTS support.','TRACE_FAILED');
   // A new host supplements the live reply only when its 64-event tail
-  // lost decisions. Keep the complete evidence under the existing hash.
+  // lost decisions. Hash any intervening stream separately.
   if (statSync(file('prefix.json'),{throwIfNoEntry:false})) {
     const prefix=read(file('prefix.json'));
     check(Array.isArray(prefix.events) && prefix.total===history.events.at(-1)?.id+1 &&
       prefix.events.length===Math.min(4096,prefix.total) && prefix.events.every((e,i)=>e.id===i),
       'Incomplete decision history','TRACE_FAILED');
     history.prefix=prefix.events.slice(0,history.events[0].id);
+    if (history.events[0].id>history.prefix.length && statSync(file('decisions.jsonl'),{throwIfNoEntry:false})) {
+      history.stream=0;
+      for await (const event of middleDecisions(dir,history,'TRACE_FAILED')) history.stream++;
+    }
     writeFileSync(file('events.json'),JSON.stringify(history)+'\n');
     rmSync(file('prefix.json'));
   }
@@ -351,6 +383,7 @@ export async function record(p,dir,{reference,prefix,allowChange=false,seat,modu
   const {failure,last}=await evaluateTrace(p,file('trace.jsonl'));
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
+  if (history.stream) hashes['decisions.jsonl']=sha(file('decisions.jsonl'));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
   const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
   write(file('report.json'),result);

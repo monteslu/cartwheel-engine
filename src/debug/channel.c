@@ -552,8 +552,36 @@ static void reply_event(cw_reply *r, uint64_t id, const debug_event *e) {
  * channel only snapshots this prefix when the caller requests a file. */
 enum { SAVED_EVENTS = 4096 };
 static debug_event *saved_events;
+static FILE *middle;
+static bool middle_error;
+
+/* Emit a record only as it leaves the final 64. The live ring still
+ * contains it. No heap growth or game allocator traffic during simulation. */
+static void stream_middle(void) {
+  if (event_count <= SAVED_EVENTS + 64 || middle_error) return;
+  uint64_t id = event_count - 65;
+  if (id == SAVED_EVENTS) {
+    const char *path = getenv("CW_EVENT_STREAM");
+    if (!path || !*path) return;
+    middle = fopen(path, "wb");
+    if (!middle) middle_error = true;
+  }
+  if (!middle) return;
+  /* Each string byte escapes to at most six bytes. Reserve another
+   * 256 for the fixed JSON keys, numeric fields and terminator. */
+  char buf[6 * sizeof(debug_event) + 256];
+  cw_reply r = { .buf = buf, .cap = sizeof buf };
+  reply_event(&r, id, &history[id % HISTORY]);
+  if (fwrite(buf, 1, r.len, middle) != r.len || fputc('\n', middle) == EOF) middle_error = true;
+}
+
+static void close_middle(void) {
+  if (middle && fclose(middle)) middle_error = true;
+  middle = NULL;
+}
 
 bool cw__debug_save_events(void) {
+  close_middle();
   const char *path = getenv("CW_EVENT_TRACE");
   if (!path || !*path) return true;
   if (event_count <= 64) { /* already present in the final why recent 64 reply */
@@ -580,7 +608,7 @@ bool cw__debug_save_events(void) {
   }
   free(saved_events);
   saved_events = NULL;
-  return ok;
+  return ok && !middle_error;
 }
 #endif
 
@@ -602,6 +630,7 @@ static void note(uint64_t tick, const char *kind, int seat, const char *subject,
     }
   }
   if (saved_events && event_count <= SAVED_EVENTS) saved_events[event_count - 1] = *e;
+  if (saved_events) stream_middle();
 #endif
 }
 
@@ -619,7 +648,13 @@ static void cmd_why(int argc, const char **argv, cw_reply *r) {
   const char *op = argc > 1 ? argv[1] : "recent";
   if (!strcmp(op, "on") || !strcmp(op, "off") || !strcmp(op, "clear")) {
     if (strcmp(op, "clear")) tracing = !strcmp(op, "on");
-    if (strcmp(op, "off")) event_count = 0;
+    if (strcmp(op, "off")) {
+#if !CW_CART
+      close_middle();
+      middle_error = false;
+#endif
+      event_count = 0;
+    }
     cw_reply_printf(r, "{\"tracing\":%s}", tracing ? "true" : "false");
     return;
   }

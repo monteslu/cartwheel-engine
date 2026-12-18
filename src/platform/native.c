@@ -14,6 +14,7 @@
  *                      stored as sRGB bytes): a 16-byte header ("CWFD", u32 width, u32 height, u32 0,
  *                      little-endian), then width * height * 3 bytes (RGB, top row first) per frame.
  *                      What tools/flash-check.mjs reads (tools/lib/flash.mjs)
+ *   CW_EVENT_STREAM=f with CW_EVENT_TRACE, stream intervening decisions as JSON lines
  *   CW_EVENT_TRACE=f   supplement why recent 64 with the first 4096 decisions on longer histories
  *   CW_TRACE_RENDER=1 include perf render in each CW_STATE_TRACE record alongside gameplay state
  *   CW_DEBUG_DUMP=f    write the debug fields as JSON at the end of a CW_FRAMES run,

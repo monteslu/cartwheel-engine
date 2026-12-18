@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Offline diagnosis](docs/guides/playtesting.md#diagnose-a-recording-offline)
+  and `cw explain` can locate a changed click in the middle of a long run.
+  Rebuild the native game to record decisions beyond the first 4,096 and
+  before the final 64 in a hashed `decisions.jsonl` file. Older recordings
+  still report gaps.
+
 ## v0.193.0 (2026-12-17)
 
 - [Multi-field goals](docs/guides/playtesting.md#compare-several-goal-fields)

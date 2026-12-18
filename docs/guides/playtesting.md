@@ -402,14 +402,22 @@ appear at frame 168. A UI test can route a click differently on frame 3,
 change gameplay on frame 4 and fail its assertion much later. Use
 `explain` to test whether an input change fixes the failure.
 
-New native recordings preserve the first 4,096 decisions and last 64 in
-the hashed `events.json`, without duplicating overlap. Older builds
-supply only the tail. `missingEvents` counts the gap in the whole run.
-`incomplete` flags a possible gap up to the observation. When
-`comparison.decisions.complete` is false, comparison stops at the gap.
-A null difference then leaves later decisions unknown. Each summary shows
-up to 32 recent events and the events at the first differing input.
-Check `atEdit.possiblyTruncated` before ruling out a handler.
+Rebuild the native game to capture long histories. The hashed `events.json`
+keeps the first 4,096 decisions and last 64 without duplicating overlap.
+Starting at decision 4,161, the host writes the intervening decisions to
+`decisions.jsonl`. The `stream` field in `events.json` counts those lines.
+Copy the whole run directory. A missing or changed stream fails verification
+against the hash in `report.json`. Offline comparison reads the stream in
+order and can find the first different decision without launching the game.
+
+The live ring can evict events even when the recording is complete. Older
+builds may have only the tail or a gap after the prefix. `missingEvents`
+counts missing decisions across the run. `incomplete` flags a possible gap
+up to the observation. When `comparison.decisions.complete` is false,
+comparison stops at the gap. A null difference then leaves later decisions
+unknown. Offline summaries show up to 32 recent events and up to 256 events
+at the first differing input. Check `atEdit.possiblyTruncated` before ruling
+out a handler.
 
 ### Explain a failure with a passing run
 
