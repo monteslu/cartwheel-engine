@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "seeds": [
+    1,
+    2
+  ],
+  "seedKey": "HEX_BOARD_SEED",
+  "tournament": {
+    "plan": {
+      "version": 1,
+      "app": "hex_board",
+      "frames": 2400,
+      "fields": [
+        "game.board_hash"
+      ]
+    },
+    "seatsKey": "HEX_BOARD_SEATS",
+    "bots": [
+      {
+        "name": "easy",
+        "value": "0"
+      },
+      {
+        "name": "medium",
+        "value": "1"
+      },
+      {
+        "name": "hard",
+        "value": "2"
+      }
+    ],
+    "finish": {
+      "field": "game.placed",
+      "equals": 37
+    },
+    "winner": "game.winner",
+    "minPairedRate": 1,
+    "seats": 3
+  }
+}

@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { scrubDisplay } from './wgpu-pin.mjs';
-import { tournamentVariants, tournamentReport } from './tournament.mjs';
+import { tournamentVariants, tournamentReport, validWinner } from './tournament.mjs';
 import { searchGoal } from './search-goal.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
@@ -264,8 +264,7 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
             return r?.seed===seed && typeof r.won==='boolean' && typeof r.finished==='boolean' &&
               typeof r.hash==='string' && !r.failure &&
               (!spec.tournament || (r.finished ?
-                (Number.isSafeInteger(r.state?.[spec.tournament.winner]) &&
-                  [0,1,spec.tournament.draw].includes(r.state[spec.tournament.winner]) &&
+                (validWinner(spec.tournament,r.state?.[spec.tournament.winner]) &&
                   r.won===(r.state[spec.tournament.winner]===0)) : !r.won)) &&
               (!g.stages ||
                 (Array.isArray(r.stageFrames) && r.stageFrames.length<=g.stages.length &&
@@ -428,9 +427,9 @@ async function runTrials({spec,variants,groups,builds,jobs,dir,previous,baseline
       first.recording=path;
     }
   }
-  const tournament=spec.tournament && tournamentReport(spec.tournament,groups,previous,violations,(index,kind,seed)=>
-    [0,1].map(leg=>{
-      const path=join(dir,'pair-'+index/2+'-'+kind+'-'+leg+'.json');
+  const tournament=spec.tournament && tournamentReport(spec.tournament,groups,previous,violations,(index,kind,seed,legs)=>
+    Array.from({length:legs},(_,leg)=>{
+      const path=join(dir,(legs===2?'pair-':'table-')+index/legs+'-'+kind+'-'+leg+'.json');
       const group=groups[index+leg],result=group.results[seeds.indexOf(seed)];
       const plan=trial(group,seed);
       if (result.finished && !result.failure) {

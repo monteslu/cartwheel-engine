@@ -2177,7 +2177,7 @@ specified inputs and bots. They do not estimate human win rates.
 
 ### Run a bot tournament
 
-Use a `tournament` in place of `variants` to play every pair of strategies
+By default, a `tournament` in place of `variants` plays every pair of strategies
 twice per seed, swapping seats for the second game. This Hex Board study
 runs three pairings on eight seeds for 48 games.
 
@@ -2195,39 +2195,64 @@ scores to the first seat, so the seat result includes the tie rule.
 Hard wins all 32 games it plays. These counts describe this sample.
 Use more seeds and inspect the replay plans before changing game rules.
 
-The game must read a comma-separated pair from the environment variable
+The game must read a comma-separated lineup from the environment variable
 named by `seatsKey`. Each bot has a unique `name` and a unique string
 `value` without commas. Supply a standard `plan`, a `finish` condition and
-a `winner` field reporting 0 or 1 at the first finish frame. Games with ties
-can specify an integer `draw` code distinct from both seat indices. An
-unrecognized result at finish fails with `INVALID_OUTCOME`. The optional
-study-level `seedKey` must differ from `seatsKey`. The 10,000-game limit
-includes both seat orders. Optional `stages` apply to every lineup.
+a `winner` field reporting the zero-based seat index at the first finish
+frame. Games with ties can specify an integer `draw` code outside the
+seat range. An unrecognized result at finish fails with `INVALID_OUTCOME`.
+The optional study-level `seedKey` must differ from `seatsKey`. The 10,000-game limit
+includes all seat orders. Optional `stages` apply to every lineup.
 
-Read `tournament.matchups` in the response. Only seeds with two finished,
-valid games count toward the standings. A failed gameplay assertion still
-fails the study. Each generated variant describes one lineup from seat
-zero's perspective. The matchup combines both orders.
+Read `tournament.matchups` in the response. A seed counts for a matchup
+only when every seat order finishes with a valid result. A failed gameplay
+assertion still fails the study. Each generated variant describes one
+lineup from seat zero's perspective. The matchup combines all orders.
 
 | Field | Meaning |
 |---|---|
-| `wins`, `sweeps` | Games won and seeds won in both seats, ordered by `bots`. |
+| `wins`, `sweeps` | Games won and seeds won in every order, indexed by `bots`. |
 | `seatWins`, `draws` | Wins by seat index and total tied games. |
-| `seatGap` | Absolute difference between seat win counts divided by twice `paired`. Null without paired seeds. |
+| `seatGap` | Largest minus smallest seat win count, divided by the number of counted games. Null without a complete seed. |
 | `pairedRate`, `incomplete` | Fraction of seeds counted and the excluded seed IDs. |
-| `examples` | Both replay plans for the first seed of each observed outcome. A `bot-1` sweep belongs to the second bot. A `seat-1` sweep means the second seat won both games. |
+| `examples` | Replay plans for the first seed of each observed outcome. A `bot-1` sweep belongs to the second bot. A `seat-1` sweep means the second seat won every game for that seed. |
 
 Completed examples check the original finish predicate and winner on
 the decision frame. Use `minPairedRate` and `maxSeatGap` between 0 and 1
 to enforce limits per matchup. Set `minPairedRate` to 1 to require full
-coverage. The seat gap check skips matchups without a complete pair.
+coverage. The seat gap check skips matchups without a complete seed.
 
-A strategy counts as dominant in this study if it has more wins than
-losses against each opponent and completed every pair it played. Ties
+A strategy counts as dominant if it has more wins than each opponent in
+every lineup they share and all its games finished. Ties
 contribute to neither count. Set `rejectDominant` to true to flag this
 result. With `--against`, changing a previously finished outcome or losing
 a finish also triggers `BALANCE_REGRESSION`. Check `changed` for seed IDs
-and `examples.changed` for the first pair of old and new results.
+and `examples.changed` for the first set of old and new results.
+
+#### Compare three or more seats
+
+Set `tournament.seats` to the number of players in each game. The default
+is two. For each seed, the tool picks every subset of that size and runs
+every permutation. Four bots at three seats produce four matchups of six
+games each. The 10,000-game cap allows at most seven seats on one seed.
+Use distinct bot values that the game supports.
+
+```sh
+./cw balance tests/playtests/three-seats.json --jobs 3 --out out/table
+./cw run out/table/table-0-bot-2-0.json
+```
+
+In this Hex Board example, Easy, Medium and Hard win 1, 3 and 8 games
+respectively. Seats zero, one and two win 7, 3 and 2. Hard wins all six
+orders on seed 2. In each matchup with more than two seats, the arrays
+in `seatOrders` map seat indices to indices in `bots`. The same order
+applies to `examples.*.seats` and `examples.*.plans`. A `mixed` example
+has several winning bots and several winning seats without a draw.
+
+Each decisive game gives the winner one win and every other participant
+one loss. A draw gives each participant one draw. An unfinished order
+excludes all orders for that seed in that matchup, even if the other
+games finished. Inspect `incomplete` and replay the corresponding plans.
 
 ### Find where players drop out
 

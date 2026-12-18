@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Compare multiplayer bot strategies](docs/guides/playtesting.md#compare-three-or-more-seats).
+  Run every seat order for each lineup and seed. Separate seat advantage
+  from strategy wins and replay an entire set of games when a result changes.
+
 - [Compare mesh proportions](docs/guides/playtesting.md#check-mesh-scale).
   A visual region can check each matching mesh against a reference length
   in the same frame and point to the surface that failed.

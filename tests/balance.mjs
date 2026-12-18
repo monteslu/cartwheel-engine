@@ -54,6 +54,57 @@ const save=s=>writeFileSync(file,JSON.stringify(s));
     }
   }
   const t=study.tournament;
+  // Compute attribution directly from the game environment. A bot can win
+  // from three different seats over the six permutations of one seed.
+  const table=read('tests/playtests/three-seats.json');
+  const league=run(null,'balance','tests/playtests/three-seats.json','--jobs','3');
+  const [row]=league.tournament.matchups;
+  assert.equal(league.count,12);
+  assert.deepEqual(row.seatOrders,[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]);
+  const byBot=[0,0,0],bySeat=[0,0,0];
+  const prior=read(league.report);
+  for(const [i,group] of prior.groups.entries()) {
+    const order=group.plan.env.HEX_BOARD_SEATS.split(',').map(Number);
+    assert.deepEqual(order,row.seatOrders[i]);
+    for(const r of group.results) {
+      const seat=r.state['game.winner'];
+      bySeat[seat]++;
+      byBot[order[seat]]++;
+    }
+  }
+  assert.deepEqual(row.wins,byBot);
+  assert.deepEqual(row.seatWins,bySeat);
+  assert.equal(row.seatGap,(Math.max(...bySeat)-Math.min(...bySeat))/12);
+  assert.deepEqual(row.sweeps,[0,0,1]);
+  assert.equal(league.tournament.dominant,'hard');
+  assert.deepEqual(league.tournament.standings.map(b=>b.losses),byBot.map(n=>12-n));
+  for(const [i,path] of row.examples['bot-2'].plans.entries()) {
+    assert.equal(read(path).assertions.at(-1).equals,row.seatOrders[i].indexOf(2));
+    run(null,'run',path);
+  }
+  const altered=prior.groups[0].results[0];
+  assert.equal(altered.state['game.winner'],1);
+  altered.state['game.winner']=2;
+  const oldTable=join(out,'old-table.json');
+  writeFileSync(oldTable,JSON.stringify(prior));
+  const diff=run('BALANCE_REGRESSION','balance','tests/playtests/three-seats.json','--against',oldTable);
+  assert.deepEqual(diff.tournament.matchups[0].changed,[1]);
+  // A fourth, human seat never plays. All four lineups are generated,
+  // but only the all-CPU lineup can count toward the standings.
+  save({...table,seeds:[1],tournament:{...table.tournament,bots:[...t.bots,{name:'idle',value:'-1'}]}});
+  const incomplete=run('BALANCE_REGRESSION','balance',file,'--jobs','3');
+  assert.equal(incomplete.count,24);
+  assert.deepEqual(incomplete.tournament.matchups.map(r=>r.paired),[1,0,0,0]);
+  assert.equal(incomplete.tournament.dominant,null);
+  assert.equal(incomplete.tournament.standings.at(-1).losses,0);
+  const four={...table.tournament,seats:4,bots:[...t.bots,{name:'idle',value:'-1'}],
+    finish:{field:'cw.tick',equals:5},draw:-1};
+  save({...table,seeds:[1],tournament:four});
+  const drawn=run(null,'balance',file,'--jobs','3').tournament;
+  assert.equal(drawn.matchups[0].draws,24);
+  assert.equal(drawn.matchups[0].examples.draw.plans.length,24);
+  assert(drawn.standings.every(bot=>bot.draws===24 && !bot.losses && !bot.wins));
+
   save({...study,tournament:{...t,maxSeatGap:0.25,rejectDominant:true}});
   const flagged=run('BALANCE_REGRESSION','balance',file,'--jobs','3','--against',first.report,'--strict');
   assert.deepEqual(flagged.violations.map(v=>v.seatGap??v.dominant),[0.375,'hard']);
@@ -88,6 +139,7 @@ const save=s=>writeFileSync(file,JSON.stringify(s));
   run('INVALID_OUTCOME','balance',file);
   for (const patch of [{seatsKey:'CW_FLAGS'},{seatsKey:study.seedKey},{winner:''},{draw:1},
     {bots:[t.bots[0],t.bots[0]]},{bots:[t.bots[0],{name:'bad',value:'1,2'}]},
+    {seats:1},{seats:4},{seats:2.5},{seats:3,draw:2},{seats:8,bots:Array(8).fill(t.bots[0])},
     {bots:[]},{rejectDominant:1},{maxSeatGap:2},{minPairedRate:-1}]) {
     save({...study,tournament:{...t,...patch}});
     run('INVALID_PLAN','balance',file);
