@@ -626,6 +626,24 @@ duration. A ratio of 0.75 means the left side used 25 percent less on
 the median matched trial. No shared successes yields `null`. Always
 publish the counts with the ratios so failed tasks remain visible.
 
+### Check whether one task decides the result
+
+Use `sensitivity` to see how the score gap changes if you omit one task.
+Each engine pair has a `gap` in weighted points, left minus right. Each
+entry in `without` drops the named task for both engines and recomputes
+the gap over the other 33 attempts per engine. Failures still score zero.
+`orderChanged` marks a reversal or a move into or out of a tie. Differences
+under 1e-10 points count as ties.
+
+```sh
+jq '.sensitivity[] | {left,right,gap,
+    changes:[.without[] | select(.orderChanged)]}' report.json
+```
+
+If one omission reverses a lead, report the task and both gaps alongside
+the complete score. This measures dependence on task selection. It cannot
+estimate uncertainty from running a new set of agent sessions.
+
 Use `byTask` to see which tasks account for differences in the overall
 score. Each task includes the same pairwise comparisons and per-engine
 scores over its three trials. `failedChecks` counts misses for each

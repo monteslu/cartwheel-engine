@@ -46,3 +46,22 @@ export function compareEngines(engines,attempts) {
   }
   return comparisons;
 }
+
+// Every task has the same trial count. Keep the three paired trials
+// together and retain zero scores for failures when omitting a task.
+export function scoreSensitivity(byTask) {
+  const results=[];
+  const names=byTask[0].sides.map(s=>s.name);
+  const sign=x=>Math.abs(x)<1e-10?0:Math.sign(x);
+  for(let i=0;i<names.length;i++) for(let j=i+1;j<names.length;j++) {
+    const gaps=byTask.map(({sides})=>sides[i].score-sides[j].score);
+    const total=gaps.reduce((a,b)=>a+b,0);
+    const gap=total/gaps.length;
+    const without=byTask.map(({task},k)=>{
+      const remaining=(total-gaps[k])/(gaps.length-1);
+      return {task,gap:remaining,orderChanged:sign(remaining)!==sign(gap)};
+    });
+    results.push({left:names[i],right:names[j],gap,without});
+  }
+  return results;
+}

@@ -4,7 +4,7 @@ import {existsSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {auditReport,evidenceFile,inside} from './lib/agent-evidence.mjs';
-import {compareEngines,orderFor} from './lib/agent-comparison.mjs';
+import {compareEngines,orderFor,scoreSensitivity} from './lib/agent-comparison.mjs';
 import {gradeOptimization} from './lib/agent-optimize.mjs';
 import {gradeFeature,names as placements} from './lib/agent-feature.mjs';
 import {gradeRender} from './lib/agent-render.mjs';
@@ -222,7 +222,7 @@ async function score(root,plan,progress) {
     return {sides,comparisons:compareEngines(engines,rows)};
   }
   const byTask=tasks.map(({task,checks})=>({task,...summarize(attempts.filter(a=>a.task===task),checks)}));
-  return {version,protocol:plan.protocol,config:plan.config,weights,...summarize(attempts),byTask,attempts};
+  return {version,protocol:plan.protocol,config:plan.config,weights,...summarize(attempts),byTask,sensitivity:scoreSensitivity(byTask),attempts};
 }
 
 async function main() {

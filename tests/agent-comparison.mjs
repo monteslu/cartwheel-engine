@@ -8,8 +8,21 @@ import {plan as sweep,frame} from './agent-sign-fixture.mjs';
 import {controlFixture} from './agent-control-fixture.mjs';
 import {reference} from '../tools/lib/agent-regression.mjs';
 import {surfaceAt} from '../tools/lib/agent-swim.mjs';
-import {orderFor} from '../tools/lib/agent-comparison.mjs';
+import {orderFor,scoreSensitivity} from '../tools/lib/agent-comparison.mjs';
 import {writePng} from '../tools/lib/png.mjs';
+
+{
+  const tasks=[[90,10],[20,50],[0,30]].map((scores,task)=>({
+    task,sides:scores.map((score,name)=>({name,score}))
+  }));
+  const [pair]=scoreSensitivity(tasks);
+  assert.equal(pair.gap,20/3);
+  assert.deepEqual(pair.without,[
+    {task:0,gap:-30,orderChanged:true},
+    {task:1,gap:25,orderChanged:false},
+    {task:2,gap:25,orderChanged:false}
+  ]);
+}
 
 for(let n=2;n<=7;n++) {
   const grid=()=>Array.from({length:n},()=>Array(n).fill(0));
@@ -174,6 +187,19 @@ try {
     left:'fixture0',right:'fixture6',both:2,leftOnly:1,rightOnly:0,neither:33,
     medianLeftOverRight:{elapsedMs:2.5,tokens:.5,p95Ms:.5}});
   assert.equal(report.byTask.length,12);
+  assert.equal(report.sensitivity.length,21);
+  for(const pair of report.sensitivity) {
+    const score=name=>report.sides.find(s=>s.name===name).score;
+    assert.ok(Math.abs(pair.gap-(score(pair.left)-score(pair.right)))<1e-10);
+    assert.equal(pair.without.length,12);
+    for(const {task,gap} of pair.without) {
+      const average=name=>report.attempts.filter(a=>a.engine===name && a.task!==task)
+        .reduce((sum,a)=>sum+Object.values(a.points).reduce((a,b)=>a+b,0),0)/33;
+      assert.ok(Math.abs(gap-(average(pair.left)-average(pair.right)))<1e-10);
+    }
+  }
+  const single=report.sensitivity.find(p=>p.left==='fixture0'&&p.right==='fixture6');
+  assert.deepEqual(single.without.filter(row=>row.orderChanged).map(row=>row.task),['swim']);
   const swim=report.byTask.find(t=>t.task==='swim');
   assert.equal(swim.comparisons.length,21);
   assert.deepEqual(swim.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),

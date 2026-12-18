@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check benchmark sensitivity](docs/guides/testing.md#check-whether-one-task-decides-the-result).
+  The scorer shows which engine pairs change order when a single task is
+  omitted, including ties and failed attempts.
+
 - [Detect collapsed texture transforms](docs/guides/resources.md#inspect-texture-mappings).
   `cw assets` identifies material slots where zero scale turns a texture
   into a stripe or flat color. The report names the affected UV axes.
