@@ -201,6 +201,19 @@
     "note": "reflection probes (box projected, blended) and the light probe grid's bounce light in a room, on every host; the control turns the probes off, and their reflections must change the frame"
   },
   {
+    "name": "shadow-grain-frame",
+    "app": "gi_room",
+    "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
+    "env": {"GI_NO_CEILING":"1","GI_SSGI":"0","GI_SSR":"0","GI_AA":"0","GI_SUN_CASCADES":"3",
+            "GI_BLOCKER_HEIGHT":"1.6","GI_GRID":"0","GI_SUN_RADIUS":"8","GI_SUN_SLOPE":"0.05","GI_SUN_SAMPLES":"32"},
+    "frames": 10,
+    "fields": ["gi.tick","cw.three.missing","render.skipped"],
+    "expect": {"gi.tick":10,"cw.three.missing":0,"render.skipped":0},
+    "controlFrames": 10,
+    "controlEnv": {"GI_SUN_INTENSITY":"0"},
+    "note": "Compare a wide contact-hardening shadow on all hosts with the same shot under unshadowed light."
+  },
+  {
     "name": "gi-visibility-frame",
     "app": "gi_room",
     "webgpu": {"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.002},
@@ -5536,6 +5549,12 @@
     "name": "contact-shadows",
     "script": "tests/contact-shadows.mjs",
     "note": "Screen-space rays hit a nearby plate, miss a lifted one, leave the sky and floor clear, skip a non-light path and isolate split-screen cameras."
+  },
+  {
+    "name": "shadow-grain",
+    "script": "tests/shadow-grain.mjs",
+    "gpuArg": "--gpu",
+    "note": "Check grain and brightness profiles on two edges of a lifted plate for fixed and contact-hardening cascades. A live filter edit must reuse the maps."
   },
   {
     "name": "shadow-filter",

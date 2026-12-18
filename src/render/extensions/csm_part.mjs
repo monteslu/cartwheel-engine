@@ -4,7 +4,7 @@
 // cascades by r187's practical split, each cascade an orthographic shadow map
 // fitted around its slice of the view, picked per fragment by its linear depth
 // between the camera's near and the shadow distance, cross-faded over r187's
-// fade margin. Each cascade is filtered with r187's PCFShadowFilter (five
+// fade margin. Each cascade defaults to r187's PCFShadowFilter (five
 // Vogel-disk taps rotated by interleaved gradient noise, hardware 2x2 compare
 // on each) and its shadow coordinates are r187 ShadowNode's (the normal bias
 // along the world normal, y = 1 - y, the depth bias added).
@@ -14,7 +14,7 @@
 // material's lighting (LightsNode.setupDirectLight with the sun's direction
 // and colour, times mix(1, shadow, intensity)), so its BRDF is r187's own.
 // The cascade holding the fragment and its fade partner are selected and each
-// is filtered only where it weighs in (five taps each): a fragment past the
+// is filtered only where it weighs in (five to 32 taps each): a fragment past the
 // last cascade's far edge, or outside every cascade's map, reads nothing and
 // is lit unshadowed, the value the full filter gave it there. The shadow
 // atlas has one level and no anisotropy, so its compare reads inside a branch
@@ -29,6 +29,7 @@
 //   ext.csmDir      xyz: view-space direction to the sun; w: shadow intensity
 //   ext.csmColor    rgb: colour x intensity; w: cascades in use (1..4)
 //   ext.csmBias     x: bias, y: normal bias (world units), z: 1 / atlas size, w: PCF radius (texels)
+//   ext.csmSamples  final filter samples per contributing cascade (5..32)
 //   ext.csmDepth    x: camera near, y: shadow far, z: fade (1 on), w: light slope times orthographic depth span
 //   ext.csmRanges0  cascades 0 and 1 as (start, end) of linear depth (0 at near, 1 at shadow far)
 //   ext.csmRanges1  cascades 2 and 3
@@ -66,6 +67,9 @@ export async function apply(ctx, next) {
     return u;
   };
   const dir = v4('csmDir'), color = v4('csmColor'), bias = v4('csmBias'), depth = v4('csmDepth');
+  const count = sentinel();
+  const samples = uniform(count).setName('csmSamples').setGroup(frame);
+  props['ext.csmSamples'] = { kind: 'f32', value: [count] };
   const ranges0 = v4('csmRanges0'), ranges1 = v4('csmRanges1');
   const mats = [m4('csmMatrix0'), m4('csmMatrix1'), m4('csmMatrix2'), m4('csmMatrix3')];
   // per object (r187: a mesh that does not receive shadows is lit unshadowed)
@@ -105,12 +109,26 @@ export async function apply(ctx, next) {
       }
       radius.assign(limit.mul(clamp(integral.div(max(coverage.mul(4), 1e-5)), 0, 1)));
     });
-    let sum = float(0);
-    for (let k = 0; k < 5; k++) {
-      const uv = clamp(coord.xy.add(vogelDiskSample(int(k), int(5), phi).mul(radius)), lo.add(pad), hi.sub(pad));
-      sum = sum.add(texture(map, uv).compare(coord.z));
-    }
-    return sum.mul(1 / 5);
+    // Keep the original five unrolled taps for the default and for
+    // contact points where all the taps would read the same texel.
+    const filtered = float(0).toVar();
+    If(samples.greaterThan(5).and(radius.greaterThan(0)), () => {
+      const n = int(samples).toVar();
+      TSL.Loop({ start: int(0), end: n, name: 'tap' }, ({tap}) => {
+        const offset = vogelDiskSample(tap, n, phi).mul(radius);
+        const uv = clamp(coord.xy.add(offset), lo.add(pad), hi.sub(pad));
+        filtered.addAssign(texture(map, uv).compare(coord.z));
+      });
+      filtered.divAssign(samples);
+    }).Else(() => {
+      let sum = float(0);
+      for (let k = 0; k < 5; k++) {
+        const uv = clamp(coord.xy.add(vogelDiskSample(int(k), int(5), phi).mul(radius)), lo.add(pad), hi.sub(pad));
+        sum = sum.add(texture(map, uv).compare(coord.z));
+      }
+      filtered.assign(sum.mul(1 / 5));
+    });
+    return filtered;
   };
   // r187 ShadowNode for cascade c: the shadow position with the normal bias, y flipped, the depth
   // bias added; w = 1 inside the cascade's map (r187's frustum test), else 0

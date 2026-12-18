@@ -634,7 +634,7 @@ On a DirectionalLight3D, OmniLight3D or SpotLight3D with shadows enabled, try `s
 - `shadow_radius` sets the PCF filter radius in shadow-map texels, clamped to 0–8. A larger radius spreads the samples farther apart. The width on screen depends on the map resolution and the area each map covers. By default the radius stays fixed as the caster moves away from the receiver.
 - `shadow_intensity` runs from 0 (no darkening) to 1 (full shadow). Use `shadow = false` to skip the shadow map entirely.
 
-For a stationary sun and scene, inspect `cw.csm.rendered` to see how many cascades redrew in the last update. Changing strength alone reuses the maps. Changing radius or normal bias affects their fit and triggers a redraw.
+For a stationary sun and scene, inspect `cw.csm.rendered` to see how many cascades redrew in the last update. Changing strength or the filter sample count reuses the maps. Changing radius or normal bias affects their fit and triggers a redraw.
 
 ### Contact-hardening sun shadows
 
@@ -650,7 +650,24 @@ shadow_light_slope = 0.03
 
 The slope is the tangent of the light's angular radius, clamped to 0–1. With a slope of 0.03, each metre between the caster and receiver along the light ray adds about 3 cm to the target filter radius. Each cascade caps that radius at `shadow_radius` texels. A larger slope gives the appearance of a wider light. Changing the slope reuses the existing maps.
 
-This approximation of percentage-closer soft shadows (PCSS) estimates the gap by comparing depths at four positions in the shadow map. It adds 20 comparison samples per contributing cascade to the usual five filter samples. The estimate has limited depth precision and very wide filters can look grainy. Start with a modest radius. Set the slope to 0 to skip the extra reads. Single shadow maps and local lights use fixed filtering.
+This approximation of percentage-closer soft shadows (PCSS) estimates the gap by comparing depths at four positions in the shadow map. The estimate has limited depth precision. It adds 20 depth comparisons per contributing cascade when the slope and radius are both positive. Set the slope to 0 to keep a fixed radius and skip the blocker search.
+
+If a wide edge looks grainy, set `shadow_filter_samples = 16` on the
+DirectionalLight3D. This increases the number of samples across the disk
+without changing its radius or redrawing the maps. The default is 5.
+The maximum is 32. Both fixed and contact-hardening cascades use the
+setting. Single shadow maps and local lights keep their original filter.
+
+For example, with contact hardening and 16 filter samples, a pixel with
+a nonzero filter radius costs 36 comparisons per contributing cascade.
+Two cascades can contribute in a transition band. At zero filter width
+the shader keeps the five default taps. Profile at your target resolution
+before increasing the count across a large outdoor scene.
+
+Run `node tests/shadow-grain.mjs --gpu webgpu` or use `--gpu gl` to
+measure variation along each edge of a raised plate’s shadow. The test
+also compares the brightness across the edge and checks that a live
+edit matches a fresh render.
 
 ### Screen-space contact shadows
 

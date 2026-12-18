@@ -916,6 +916,16 @@
      "doc": "Directional cascades: where the last ends (0 = the camera's far)."
     },
     {
+     "name": "shadow_filter_samples",
+     "type": "int",
+     "default": "5",
+     "stored": true,
+     "readonly": false,
+     "min": 5,
+     "max": 32,
+     "doc": "Directional cascades only. Filter taps per cascade, default 5. Increase to reduce grain on wide shadow edges."
+    },
+    {
      "name": "shadow_light_slope",
      "type": "float",
      "default": "0",

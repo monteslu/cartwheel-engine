@@ -535,6 +535,8 @@ static void fixed_update(void *u, double dt) {
     if (e) cw_node_set(node("Room/Sun"), "cascade_snap", cw_val_int(atoi(e)));
     e = cw_test_env("GI_SUN_SLOPE");
     if (e) cw_node_set(node("Room/Sun"), "shadow_light_slope", cw_val_float((float)atof(e)));
+    e = cw_test_env("GI_SUN_SAMPLES");
+    if (e) cw_node_set(node("Room/Sun"), "shadow_filter_samples", cw_val_int(atoi(e)));
     e = cw_test_env("GI_SUN_RADIUS");
     if (e) cw_node_set(node("Room/Sun"), "shadow_radius", cw_val_float((float)atof(e)));
     e = cw_test_env("GI_SUN_INTENSITY");
@@ -714,6 +716,7 @@ static void fixed_update(void *u, double dt) {
         cutout->map->version++;
       }
       if (!strcmp(filter_edit, "caster")) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 0, 0.7f, 4.3f });
+      if (!strcmp(filter_edit, "samples")) cw_node_set(sun, "shadow_filter_samples", cw_val_int(24));
       if (!strcmp(filter_edit, "radius")) cw_node_set(sun, "shadow_radius", cw_val_float(4));
       if (!strcmp(filter_edit, "slope")) cw_node_set(sun, "shadow_light_slope", cw_val_float(0.05f));
       if (!strcmp(filter_edit, "normal")) cw_node_set(sun, "shadow_normal_bias", cw_val_float(0.1f));

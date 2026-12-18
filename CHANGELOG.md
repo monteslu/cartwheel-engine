@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.201.0 (2026-12-17)
+
+- [Sun shadow filtering](docs/guides/rendering-3d.md#contact-hardening-sun-shadows)
+  reduces grain on wide shadow edges. Set `shadow_filter_samples` on a
+  cascaded DirectionalLight3D to choose 5 to 32 samples. Changing the
+  count reuses cached maps. The default remains five. Regenerate program
+  tables that use cascaded shadows after upgrading.
+
 ## v0.200.0 (2026-12-17)
 
 - [Probe visibility](docs/guides/rendering-3d.md#reduce-bounce-light-through-walls)

@@ -27,6 +27,7 @@ typedef struct cw__csm_cfg {
   float light_slope;   /* penumbra growth per unit of blocker distance, 0 for fixed PCF */
   int snap;            /* grid interval in texels on all axes, 0 for the r187 fit */
   float depth_snap;    /* minimum Z interval in world units on the stabilized grid */
+  int filter_samples;  /* 5..32, independent of map placement */
 } cw__csm_cfg;
 
 /* render3d.c, each frame from the light's pre_render: the tree's cascaded sun

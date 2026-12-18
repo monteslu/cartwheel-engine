@@ -1236,7 +1236,7 @@ typedef struct light3d {
   int shadow_cascades;      /* directional: 0 = one shadow map (three.c), 1-4 = cascades (r187 CSMShadowNode) */
   float shadow_distance;    /* directional cascades: where the last ends (r187 maxFar; 0 = the camera's far) */
   float shadow_light_slope;
-  int cascade_snap;
+  int cascade_snap, shadow_filter_samples;
   float cascade_depth_snap;
   bool cascade_fade;        /* directional cascades: cross-fade between them (r187 CSMShadowNode.fade) */
   float fog_energy;         /* strength in volumetric fog (src/render/volumetric_fog.c) */
@@ -1259,6 +1259,7 @@ static void light_defaults(cw_node n, void *data) {
   l->angle = CW_PI / 4;
   l->penumbra = 0.2f;
   l->shadow_size = 1024;
+  l->shadow_filter_samples = 5;
   l->shadow_radius = l->shadow_intensity = 1;
   l->shadow_extent = 5; /* three.js's DirectionalLightShadow camera: -5..5, near 0.5, far 500 */
   l->shadow_far = 500;
@@ -1399,7 +1400,8 @@ static void light_pre_render(cw_node n, void *data, double alpha) {
       /* (each cascade at most 2048: the four share one map twice that wide) */
       cw__csm_cfg cfg = { cw__quality_cascades(CW_CLAMP(l->shadow_cascades, 1, 4)), l->shadow_distance * cw__quality_shadow_distance(),
                           l->cascade_fade, CW_MIN(cw__quality_shadow_size(l->shadow_size), 2048), CW_CLAMP(l->shadow_light_slope, 0, 1),
-                          CW_CLAMP(l->cascade_snap, 0, 8), CW_CLAMP(l->cascade_depth_snap, 0, 100) };
+                          CW_CLAMP(l->cascade_snap, 0, 8), CW_CLAMP(l->cascade_depth_snap, 0, 100),
+                          CW_CLAMP(l->shadow_filter_samples, 5, 32) };
       cw__lighting_csm_light(t, l->light, &cfg);
     }
   }
@@ -1455,6 +1457,8 @@ static const cw_prop light_props[] = {
                       "Directional: 0 = one shadow map around the light; 1-4 = cascaded shadow maps that follow the camera "
                       "(r187 CSMShadowNode; shadow_size is each cascade's; cartwheel/lighting.h)."),
   CW_PROP_FIELD_RANGE(light3d, shadow_distance, CW_T_FLOAT, 0, 1e6, "Directional cascades: where the last ends (0 = the camera's far)."),
+  CW_PROP_FIELD_RANGE(light3d, shadow_filter_samples, CW_T_INT, 5, 32,
+                      "Directional cascades only. Filter taps per cascade, default 5. Increase to reduce grain on wide shadow edges."),
   CW_PROP_FIELD_RANGE(light3d, shadow_light_slope, CW_T_FLOAT, 0, 1, "Directional cascades only. Soft shadow radius per unit of blocker distance, capped by shadow_radius in texels. Zero uses fixed PCF."),
   CW_PROP_FIELD_RANGE(light3d, cascade_snap, CW_T_INT, 0, 8, "Stabilize each sun cascade on a three-axis grid in shadow texels. Zero keeps the standard fit."),
   CW_PROP_FIELD_RANGE(light3d, cascade_depth_snap, CW_T_FLOAT, 0, 100, "Minimum depth step in world units while cascade_snap is on. Zero follows the texel grid."),
