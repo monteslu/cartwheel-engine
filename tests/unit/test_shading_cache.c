@@ -184,4 +184,42 @@ static void test_gi_index(void) {
   t3_release(a), t3_release(b), t3_release(d);
 }
 
-CW_TEST_SUITE("shading_cache", { "parts", test_parts }, { "gi_tag", test_gi_tag }, { "gi_index", test_gi_index }, { "gi_water", test_gi_water })
+static void test_emission(void) {
+  t3_object *group = t3_group_new();
+  t3_geometry *geo = t3_plane_geometry_new(1, 1, 1, 1);
+  t3_material *a = t3_mesh_standard_material_new(0xffffff);
+  t3_material *b = t3_mesh_standard_material_new(0xffffff);
+  t3_mesh *mesh = t3_mesh_new_multi(geo, (t3_material *[]){ a, b }, 2);
+  t3_object_add(group, mesh);
+  uint64_t dark = cw__gi_emission_key(group);
+  b->emissive = (t3_color){ 1, 0, 0 };
+  uint64_t red = cw__gi_emission_key(group);
+  CHECK(red != dark);
+  b->roughness = 0.2f;
+  b->version++;
+  CHECK(cw__gi_emission_key(group) == red);
+  b->emissive_intensity = 0.5f;
+  uint64_t dim = cw__gi_emission_key(group);
+  CHECK(dim != red);
+  t3_texture *map = t3_data_texture_new(1, 1, (uint8_t[]){ 255, 255, 255, 255 });
+  t3_material_set_texture(b, T3_EMISSIVE_MAP, map);
+  uint64_t mapped = cw__gi_emission_key(group);
+  CHECK(mapped != dim);
+  map->version++;
+  uint64_t uploaded = cw__gi_emission_key(group);
+  CHECK(uploaded != mapped);
+  map->offset.x = 0.25f;
+  CHECK(cw__gi_emission_key(group) != uploaded);
+  b->emissive_intensity = 0;
+  CHECK(cw__gi_emission_key(group) == dark);
+  map->version++;
+  CHECK(cw__gi_emission_key(group) == dark);
+  t3_release(map);
+  t3_release(mesh);
+  t3_release(group);
+  t3_release(geo);
+  t3_release(a);
+  t3_release(b);
+}
+
+CW_TEST_SUITE("shading_cache", { "emission", test_emission }, { "parts", test_parts }, { "gi_tag", test_gi_tag }, { "gi_index", test_gi_index }, { "gi_water", test_gi_water })

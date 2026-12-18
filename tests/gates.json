@@ -295,6 +295,12 @@
     "note": "Move the fallback grid at runtime and check both bounce sweeps on native and romdev with GL and WebGPU"
   },
   {
+    "name": "gi-emission",
+    "script": "tests/gi-emission.mjs",
+    "gpuArg": "--gpu",
+    "note": "Compare stationary emitter edits and switch-off with manual refresh and frozen controls for both bounce light and reflections."
+  },
+  {
     "name": "gi-dirty",
     "script": "tests/gi-dirty.mjs",
     "webgpu": false,

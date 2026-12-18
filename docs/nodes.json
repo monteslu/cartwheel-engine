@@ -15819,7 +15819,7 @@
   {
    "name": "LightProbeRegion3D",
    "parent": "Node3D",
-   "doc": "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears or disappears.",
+   "doc": "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears, disappears or changes emission.",
    "signals": [],
    "properties": [
     {
@@ -15829,6 +15829,14 @@
      "stored": true,
      "readonly": false,
      "doc": "Full local box dimensions before the node and parent transforms."
+    },
+    {
+     "name": "track_emission",
+     "type": "bool",
+     "default": "true",
+     "stored": true,
+     "readonly": false,
+     "doc": "Refresh when the parent mesh's emission or emissive map changes."
     },
     {
      "name": "reflections",

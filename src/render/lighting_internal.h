@@ -6,6 +6,9 @@
 #include "cartwheel/lighting.h"
 #include "cartwheel/pipeline.h"
 
+/* Texture identity, uploads, sampler and UV state for shadow and emission changes. */
+uint64_t cw__lighting_texture_key(const t3_texture *t, uint64_t h);
+
 /* Shared by the sun and local-light shadow caches. */
 uint64_t cw__caster_material_key(const t3_material *m);
 

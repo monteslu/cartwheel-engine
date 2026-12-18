@@ -207,6 +207,10 @@ Nested probe grids reuse overlapping illumination on the GPU and refresh
 only the exposed strips as the camera travels. Those strips keep the
 previous edge lighting until their captures arrive.
 
+[Track emissive materials](docs/guides/rendering-3d.md#track-emissive-materials) with
+`LightProbeRegion3D`. A stationary neon sign can change the bounce light
+on a wall and its reflection in a window when it switches off.
+
 [Refresh local bounce lighting](docs/guides/rendering-3d.md#update-bounce-light-near-a-change) around moving lights. Attach `LightProbeRegion3D` to a door or glowing prop to update the places it leaves and enters. Prioritize the closest changed probe and [share a capture budget across rooms](docs/guides/rendering-3d.md#share-a-bounce-lighting-budget-across-rooms) with `cw_gi_set_grid_budget`.
 
 On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#inspect-a-rendered-frame)

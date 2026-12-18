@@ -1182,8 +1182,10 @@ Use `cw_node_child_count` to check how many were placed.
 Attach a LightProbeRegion3D to a moving object and enable `reflections`.
 Give the region a size and padding that cover where the change should
 be visible. Motion queues both the old and new boxes. Hiding or removing
-the region queues its previous box. Call the region's `invalidate` method
-for a stationary material edit. This also works without a bounce grid.
+the region queues its previous box. A change to the parent mesh's
+[emission](#track-emissive-materials) also requests a fresh reflection,
+even without a bounce grid. For other stationary material edits, call
+the region's `invalidate` method.
 
 For explicit updates call `cw_reflection_probes_invalidate(tree, lower, upper)`
 with the world bounds of the affected area. This queues intersecting
@@ -1295,6 +1297,38 @@ from the retained probes while `cw_gi_pending` counts the unfinished
 step. Run `node tests/gi-scroll.mjs` to check the advancing edge on each
 refresh frame and compare settled frames with fresh bakes on GL and WebGPU.
 
+### Track emissive materials
+
+To make a sign light nearby surfaces, attach a `LightProbeRegion3D`
+directly to its `MeshInstance3D`. Place a grid in DIRTY mode around the
+sign. Include the lit wall and floor in the region. Set `reflections`
+to refresh overlapping reflection probes too.
+
+```ini
+[node name="Sign" parent="." type="MeshInstance3D"]
+size = vec3(2, 0.5, 0.1)
+emissive = color(4, 0.4, 0.1, 1)
+
+[node name="Influence" parent="Sign" type="LightProbeRegion3D"]
+size = vec3(4, 3, 2)
+reflections = true
+```
+
+The region tracks emission by default. Changing `Sign.emissive` queues
+the affected probes, including when the sign switches off. The check
+reads each material slot in the parent mesh resource, including nested
+meshes. It compares emitted RGB after intensity and detects emissive map
+replacement, version changes, sampler and UV edits. Writing the same
+color again consumes no extra captures.
+
+Set `track_emission = false` for manual control or to skip the material
+walk on a large asset. Motion and visibility still trigger updates.
+For custom shader parameters or changing render target pixels without a
+texture version change, use `call Room/Sign/Influence invalidate` in the
+debug channel or `cw_node_call(region, "invalidate", NULL, 0, NULL)` in C.
+Run `node tests/gi-emission.mjs --gpu webgpu` to compare the results
+against a manual refresh and a frozen region. Add `--cart` for romdev.
+
 ### Share a bounce lighting budget across rooms
 
 Use [cw_gi_set_grid_budget](api:cw_gi_set_grid_budget) to cap the number
@@ -1350,12 +1384,9 @@ teleport skips the space between them. Hiding or removing the parent
 queues its old box. Showing it queues the current one. Repeated
 requests share the same probe queue and capture limits.
 
-For a stationary change such as dimming an emissive material, use
-`call Room/Door/Influence invalidate` in the debug channel or
-`cw_node_call(region, "invalidate", NULL, 0, NULL)` in game code.
 Size the region to include affected surfaces. The engine cannot infer
-the reach of indirect light from mesh bounds or detect shader changes.
-A continuously moving region can keep the queue busy. Track
+the reach of indirect light from mesh bounds. A continuously moving
+region can keep the queue busy. Track
 `dirty_probes` and `perf render` to check how quickly it drains.
 
 To mark just one grid directly, supply the world-space box

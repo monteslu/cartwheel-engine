@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.198.0 (2026-12-17)
+
+- [Emissive material tracking](docs/guides/rendering-3d.md#track-emissive-materials)
+  refreshes bounce light and optional reflections when a stationary
+  mesh changes emission. Set `track_emission = false` on its child
+  `LightProbeRegion3D` to keep manual control.
 
 - [Screen-space bounce lighting](docs/guides/rendering-3d.md#preserve-thin-foreground-details)
   now leaves thin foreground details alone when all nearby depth samples

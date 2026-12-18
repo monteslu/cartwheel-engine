@@ -136,6 +136,12 @@ static void setup_layout(void) {
     cw_node_set(layout_region, "reflections", cw_val_bool(true));
     cw_node_add_child(node("Room"), layout_region);
   }
+  if (layout_mode >= 9 && layout_mode <= 11) {
+    layout_region = cw_node_new("LightProbeRegion3D", "WallRegion");
+    cw_node_set(layout_region, "reflections", cw_val_bool(true));
+    if (layout_mode != 9) cw_node_set(layout_region, "track_emission", cw_val_bool(false));
+    cw_node_add_child(node("Room/Left"), layout_region);
+  }
   if (layout_mode != 4) cw_gi_set_reflection_budget(cw_scene_app_tree(), 1);
 }
 
@@ -423,9 +429,10 @@ static void fixed_update(void *u, double dt) {
       if (local_mode >= 18) {
         cw_node mesh = node("Room/Spinner");
         cw_node_set(mesh, "emissive", cw_val_color(16, 2, 0.2f, 1));
-        if (local_mode == 18) {
+        if (local_mode == 18 || local_mode >= 21) {
           cw_node region = cw_node_new("LightProbeRegion3D", "Influence");
           cw_node_add_child(mesh, region);
+          if (local_mode == 22 || local_mode == 23) cw_node_set(region, "track_emission", cw_val_bool(false));
           cw_node_set(region, "size", cw_val_vec3(0.6f, 0.6f, 0.6f));
           cw_node_set(region, "padding", cw_val_float(0.3f));
         } else emitter_box(-2.7f);
@@ -549,6 +556,10 @@ static void fixed_update(void *u, double dt) {
     layout_mode = atoi(cw_test_env("GI_LAYOUT"));
     setup_layout();
   }
+  if (layout_mode >= 9 && layout_mode <= 11 && tick == 8) {
+    cw_node_set(node("Room/Left"), "emissive", cw_val_color(0, 0, 3, 1));
+    if (layout_mode == 10) cw_node_call(layout_region, "invalidate", NULL, 0, NULL);
+  }
   if (layout_mode == 7) {
     if (tick == 8) cw_node3d_set_position(layout_region, (t3_vec3){2,2,0});
     if (tick == 11) cw_node_set(layout_region, "visible", cw_val_bool(false));
@@ -575,6 +586,12 @@ static void fixed_update(void *u, double dt) {
   }
   if (local_mode == 13 && tick == 13) cw_node_set(node("Room/Lamp"), "visible", cw_val_bool(true));
   if (local_mode >= 18) {
+    /* Keep the emitter stationary and change its colour twice to the same
+     * value, then switch it off. Only the two actual changes need work. */
+    if (local_mode >= 21 && (tick == 8 || tick == 13 || tick == 16)) {
+      cw_node_set(node("Room/Spinner"), "emissive", tick == 16 ? cw_val_color(0, 0, 0, 1) : cw_val_color(0.2f, 2, 16, 1));
+      if (local_mode == 22 && tick != 13) cw_node_call(node("Room/Spinner/Influence"), "invalidate", NULL, 0, NULL);
+    }
     if (local_mode == 20 && tick == 8) {
       emitter_box(-2.7f);
       emitter_box(2.7f);
@@ -639,7 +656,7 @@ static void fixed_update(void *u, double dt) {
   /* render-only motion: the angle comes from the tick count (cw_ trig) */
   float a = (float)tick * 0.03f;
   t3_vec3 pos = { -2 + 1.6f * cw_cos(a), 0.5f, -2 + 1.6f * cw_sin(a) };
-  if (local_mode >= 18) pos = (t3_vec3){ tick < 8 ? -2.7f : 2.7f, 1.1f, -0.95f };
+  if (local_mode >= 18) pos = (t3_vec3){ tick < 8 || local_mode >= 21 ? -2.7f : 2.7f, 1.1f, -0.95f };
   cw_node3d_set_position(node("Room/Spinner"), pos);
   if (move_gold) cw_node3d_set_position(node("Room/Gold"), (t3_vec3){ 2.4f - 1.2f * cw_sin(a), 0.7f, 4.3f });
 }

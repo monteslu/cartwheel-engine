@@ -11,6 +11,7 @@
 #include "cartwheel/quality.h"
 #include "cartwheel/shading.h"
 #include "gi_internal.h"
+#include "scene/scene_internal.h"
 #include "render/lighting_internal.h"
 #include "render/quality_internal.h"
 #include "render/ext_slots.h"
@@ -114,7 +115,8 @@ int cw_light_probe_grid_invalidate(cw_node grid, t3_vec3 lower, t3_vec3 upper) {
 typedef struct probe_region {
   t3_vec3 size;
   float padding;
-  bool active, requested, reflections, previous_reflections;
+  bool active, requested, reflections, previous_reflections, track_emission;
+  uint64_t emission;
   t3_mat4 previous;
   t3_vec3 previous_size, lower, upper;
   float previous_padding;
@@ -128,6 +130,29 @@ static void queue_region(gi_tree *g, const probe_region *r) {
     cw_light_probe_grid_invalidate(g->grids.data[i], r->lower, r->upper);
 }
 
+/* Read the materials used for this render. Mesh resources can contain
+ * several meshes and material slots. Avoid hashing material identity or
+ * version: a roughness edit may replace a shared material without changing
+ * its light. The texture key also catches in-place uploads and UV edits. */
+static uint64_t emission_key(const t3_object *o, uint64_t h) {
+  if (!o) return h;
+  if (o->type == T3_MESH || o->type == T3_SKINNED_MESH || o->type == T3_INSTANCED_MESH || o->type == T3_BATCHED_MESH) {
+    const t3_mesh *mesh = (const t3_mesh *)o;
+    for (int i = 0; i < mesh->material_count; i++) {
+      const t3_material *m = mesh->materials[i];
+      if (!m) continue;
+      float k = m->visible ? m->emissive_intensity : 0;
+      float rgb[] = { m->emissive.r * k, m->emissive.g * k, m->emissive.b * k };
+      h = cw_hash_bytes(rgb, sizeof rgb, h);
+      if (rgb[0] || rgb[1] || rgb[2]) h = cw__lighting_texture_key(m->emissive_map, h);
+    }
+  }
+  for (int i = 0; i < o->child_count; i++) h = emission_key(o->children[i], h);
+  return h;
+}
+
+uint64_t cw__gi_emission_key(const t3_object *o) { return emission_key(o, 0); }
+
 static void track_regions(gi_tree *g) {
   for (int i = 0; i < g->regions.count; i++) {
     cw_node n = g->regions.data[i];
@@ -138,6 +163,11 @@ static void track_regions(gi_tree *g) {
       if (r->active) queue_region(g, r);
       r->active = false;
       continue;
+    }
+    if (r->track_emission) {
+      uint64_t emission = cw__gi_emission_key(cw__mesh3d_content(cw_node_parent(n)));
+      if (r->emission != emission) r->requested = true;
+      r->emission = emission;
     }
     if (r->active && !r->requested && r->previous_reflections == r->reflections && r->previous_padding == r->padding &&
         !memcmp(&r->previous_size, &r->size, sizeof r->size) &&
@@ -167,6 +197,7 @@ static void track_regions(gi_tree *g) {
 
 static void region_init(cw_node n, void *data) {
   (void)n;
+  ((probe_region *)data)->track_emission = true;
   ((probe_region *)data)->size = (t3_vec3){ 1, 1, 1 };
 }
 
@@ -201,6 +232,7 @@ static bool region_invalidate(cw_node n, const cw_value *args, int argc, cw_valu
 
 static const cw_prop region_props[] = {
   CW_PROP_FIELD(probe_region, size, CW_T_VEC3, CW_PROP_DEFAULT, "Full local box dimensions before the node and parent transforms."),
+  CW_PROP_FIELD(probe_region, track_emission, CW_T_BOOL, CW_PROP_DEFAULT, "Refresh when the parent mesh's emission or emissive map changes."),
   CW_PROP_FIELD(probe_region, reflections, CW_T_BOOL, CW_PROP_DEFAULT, "Refresh reflection probes intersecting the old and new boxes, even without a bounce grid."),
   CW_PROP_FIELD(probe_region, padding, CW_T_FLOAT, CW_PROP_DEFAULT, "Extra reach on each side in world units, independent of scale."),
   CW_PROP_END
@@ -208,7 +240,7 @@ static const cw_prop region_props[] = {
 
 static cw_node_type region_type = {
   .name = "LightProbeRegion3D", .parent = "Node3D", .data_size = sizeof(probe_region), .props = region_props,
-  .doc = "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears or disappears.",
+  .doc = "Queue old and new influence boxes in DIRTY probe grids when a prop moves, appears, disappears or changes emission.",
   .init = region_init, .enter_tree = region_enter, .exit_tree = region_exit,
 };
 

@@ -141,6 +141,8 @@ void cw__shading_part_render(t3_renderer *r, const char *name, t3_extension_fill
 void cw__gi_fill_gbuf(t3_extension_ctx *c, void *user);
 void cw__register_reflection_probe(void);
 t3_texture *cw__gi_dummy(gi_tree *g);
+/* Emission on a mesh resource, including nested meshes and all material slots. */
+uint64_t cw__gi_emission_key(const t3_object *o);
 /* the light probe grid's values for a draw (probe_grid.c) */
 int cw__gi_grid_at(gi_tree *g, const float center[3]);
 void cw__gi_fill_grid(t3_extension_ctx *c, gi_tree *g, int index);

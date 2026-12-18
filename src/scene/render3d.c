@@ -1981,6 +1981,12 @@ void cw__world_env_bake(cw_tree *t, t3_color *ambient, t3_color *sky, t3_color *
   }
 }
 
+const t3_object *cw__mesh3d_content(cw_node n) {
+  const mesh3d *m = cw_node_data_t(n, mesh3d_t);
+  if (!m) return NULL;
+  return m->res_obj ? m->res_obj : m->t3 ? &m->t3->base : NULL;
+}
+
 t3_mesh *cw__mesh3d_t3(cw_node n) {
   mesh3d *m = cw_node_data_t(n, mesh3d_t);
   if (!m) return cw_csg_baked_mesh(n); /* a baked CSG root (cartwheel/csg.h) serves too */

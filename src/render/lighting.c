@@ -32,8 +32,8 @@
 #endif
 
 /* Texture uploads bump version. UV transforms and sampler edits can
- * change the silhouette without changing either version counter. */
-static uint64_t mask_key(const t3_texture *t, uint64_t h) {
+ * change the sampled value without changing either version counter. */
+uint64_t cw__lighting_texture_key(const t3_texture *t, uint64_t h) {
   if (!t) return cw_hash_bytes("none", 4, h);
   uint32_t state[] = { t->id, t->version, t->channel, t->wrap_s, t->wrap_t, t->min_filter, t->mag_filter,
                        t->flip_y, t->generate_mipmaps, t->color_space };
@@ -48,7 +48,7 @@ uint64_t cw__caster_material_key(const t3_material *m) {
   if (m->extension) h ^= cw__foliage_shadow_key(m);
   if (m->alpha_test > 0 && (m->map || m->alpha_map)) {
     h = cw_hash_bytes(&m->alpha_test, sizeof m->alpha_test, h);
-    h = mask_key(m->alpha_map, mask_key(m->map, h));
+    h = cw__lighting_texture_key(m->alpha_map, cw__lighting_texture_key(m->map, h));
   }
   return h;
 }

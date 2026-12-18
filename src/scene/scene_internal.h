@@ -102,6 +102,8 @@ extern const cw_node_type *cw__canvas_layer_t;
 /* physics node types (src/scene/phys2d_nodes.c, phys3d_nodes.c) */
 void cw__register_physics2d_types(void);
 void cw__register_physics3d_types(void);
+/* Borrow only this mesh's current content, excluding child nodes. No rebuild during a render pass. */
+const t3_object *cw__mesh3d_content(cw_node n);
 /* MeshInstance3D's three.c mesh, a child of the node's object (built on
  * demand, CPU side: no GL needed), for collision shapes made from a mesh;
  * NULL when the node has none */

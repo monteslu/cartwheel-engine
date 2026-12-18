@@ -116,8 +116,9 @@
  * current boxes automatically in overlapping DIRTY grids. Its local size
  * follows rotation and scale. Padding extends the box in world units.
  * Set reflections on the region to refresh overlapping ReflectionProbe3D
- * nodes as well, even without a grid. Call its invalidate method for a
- * stationary emission change.
+ * nodes as well, even without a grid. With track_emission (on by default)
+ * a direct MeshInstance3D parent also triggers updates when its effective
+ * emission or emissive map changes. Call invalidate for shader-only edits.
  * With prioritize_camera enabled, the first view's nearest queued probe
  * can take one slot a frame. With only one slot it alternates with the
  * normal cursor so changes farther away still receive updates.
