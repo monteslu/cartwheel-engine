@@ -11,6 +11,8 @@ import { resolve, join } from 'node:path';
 import { root } from './lib/playtest.mjs';
 import { createHash } from 'node:crypto';
 
+const three=process.argv.includes('--three');
+const peer=three?'three':'godot';
 const tiny=process.argv.includes('--tcc');
 const session=process.argv.includes('--session');
 const driver=session?'session':process.argv.includes('--dev')?'dev':'test';
@@ -18,24 +20,26 @@ const argv=process.argv.slice(2);
 const flag=argv.indexOf('--sdk');
 const sdk=flag<0?null:resolve(argv.splice(flag,2)[1] || '');
 const cli=join(sdk??root,'tools/cw.mjs');
-const [dest,count='20',...extra]=argv.filter(k=>k!=='--tcc' && k!=='--dev' && k!=='--session');
+const [dest,count='20',...extra]=argv.filter(k=>k!=='--three' && k!=='--tcc' && k!=='--dev' && k!=='--session');
 const runs=Number(count);
-if ((tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && process.argv.includes('--dev')))
-  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--tcc] [--sdk DIR]');
+if ((tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && (three || process.argv.includes('--dev'))))
+  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--three] [--tcc] [--sdk DIR]');
 const compiler=tiny ? spawnSync('tcc',['-v'],{encoding:'utf8'}):null;
 const versionLine=tiny?(compiler.stdout+compiler.stderr).split('\n').find(line=>line.startsWith('tcc version')):undefined;
 if (tiny && !versionLine) throw Error('Set PATH to a TinyCC installation');
 const out=resolve(dest), starters=join(root,'tests/agent-repair');
 const godot=process.env.GODOT_BIN||'godot';
-const version=session?null:spawnSync(godot,['--version'],{encoding:'utf8',timeout:10000});
+const version=session||three?null:spawnSync(godot,['--version'],{encoding:'utf8',timeout:10000});
 if (version && version.status!==0) throw Error('Set GODOT_BIN to a Godot 4 executable');
 mkdirSync(out);
 const temp=mkdtempSync(join(tmpdir(),'relay-edit-'));
-const cp=join(temp,'cartwheel'),gd=join(temp,'godot');
+const cp=join(temp,'cartwheel'),other=join(temp,peer);
+const peerSource=three?join(root,'tests/agent-three/regression.mjs'):join(starters,'godot/main.gd');
+const peerPlan=join(temp,'three.json');
 const plan=join(temp,'plan.json');
 const tracked=spawnSync('git',['status','--porcelain','--untracked-files=no'],{cwd:root,encoding:'utf8'});
 const report={version:1,complete:false,runs,driver,tcc:versionLine,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
-  godot:version?.stdout.trim(),revision:spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim(),rounds:[]};
+  three:three?'0.187.0':undefined,godot:version?.stdout.trim(),revision:spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout?.trim(),rounds:[]};
 const save=()=>writeFileSync(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');
 let worker,lines,closed;
 async function measure(engine,i) {
@@ -45,9 +49,10 @@ async function measure(engine,i) {
   let x=16+(48+i)%506;
   if (x>=164) x+=49;
   if (x>=420) x+=49;
-  const file=cw?join(cp,'src/main.c'):join(gd,'main.gd');
-  const original=readFileSync(join(starters,engine,cw?'src/main.c':'main.gd'),'utf8');
-  const text=original.replace(cw?'x = 64':'x := 64',cw?'x = '+x:'x := '+x);
+  const file=cw?join(cp,'src/main.c'):join(other,three?'game.mjs':'main.gd');
+  const original=readFileSync(cw?join(starters,'cartwheel/src/main.c'):peerSource,'utf8');
+  const prefix=cw?'x = ':three?'0x27ecd5,':'x := ';
+  const text=original.replace(prefix+'64',prefix+x);
   const sourceHash=createHash('sha256').update(text).digest('hex');
   const expected=[1,x+4,599,0];
   const log=engine+'-'+i+'.log';
@@ -58,7 +63,8 @@ async function measure(engine,i) {
   }
   const run=join(out,'run-'+i);
   const args=cw?[cli,driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
-    ['--headless','--disable-render-loop','--fixed-fps','60','--path',gd,'--script',join(starters,'replay.gd'),'--',plan];
+    three?[join(root,'tools/lib/agent-three.mjs'),peerPlan]:
+    ['--headless','--disable-render-loop','--fixed-fps','60','--path',other,'--script',join(starters,'replay.gd'),'--',plan];
   const env={...process.env};
   delete env.RACE_SCREENSHOT;
   if (i) env.CCACHE_DISABLE='1';
@@ -89,7 +95,7 @@ async function measure(engine,i) {
     if (!valid) fail('session-validation',{observed,ms});
     return {engine,sourceHash,observed,buildMs:result.compilation.ms,ms};
   }
-  const child=spawn(cw?process.execPath:godot,args,{env,timeout:i?30000:600000});
+  const child=spawn(cw||three?process.execPath:godot,args,{env,timeout:i?30000:600000});
   let stdout='',stderr='',observed,buildMs,ms,invalid=false;
   child.stderr.setEncoding('utf8').on('data',chunk=>{stderr+=chunk;});
   // The message is usable before shutdown. Time both milestones so a
@@ -129,7 +135,8 @@ async function measure(engine,i) {
 }
 try {
   cpSync(join(starters,'cartwheel'),cp,{recursive:true});
-  cpSync(join(starters,'godot'),gd,{recursive:true});
+  if(three) mkdirSync(other);
+  else cpSync(join(starters,'godot'),other,{recursive:true});
   if (sdk) {
     const {target,version,commit}=JSON.parse(readFileSync(join(sdk,'manifest.json'),'utf8'));
     const cmake=join(cp,'CMakeLists.txt');
@@ -140,15 +147,16 @@ try {
     if (setup.status!==0) throw Error(setup.stderr || setup.error);
     report.sdk={target,version,commit,configureMs:performance.now()-start};
   }
-  writeFileSync(plan,JSON.stringify({version:1,...(sdk?{build:join(cp,'build/native')}:{project:cp}),app:'relay_pickups',frames:1,
-    fields:['game.x','game.remaining','game.score'],input:[{frame:1,buttons:['right']}]}));
+  const route={frames:1,fields:['game.x','game.remaining','game.score'],input:[{frame:1,buttons:['right']}]};
+  writeFileSync(plan,JSON.stringify({version:1,...(sdk?{build:join(cp,'build/native')}:{project:cp}),app:'relay_pickups',...route}));
+  if(three) writeFileSync(peerPlan,JSON.stringify({project:other,...route}));
   if (session) {
     worker=spawn(process.execPath,[cli,'dev',plan,...(tiny?['--tcc']:[]),'--stdio','--out',join(out,'runs')],
       {stdio:['pipe','pipe','inherit'],env:{...process.env,CCACHE_DISABLE:'1'},timeout:900000});
     closed=once(worker,'close');
     lines=createInterface({input:worker.stdout})[Symbol.asyncIterator]();
   }
-  const engines=session?['cartwheel']:['cartwheel','godot'];
+  const engines=session?['cartwheel']:['cartwheel',peer];
   report.warmup=[];
   for (const e of engines) report.warmup.push(await measure(e,0));
   save();
@@ -169,7 +177,7 @@ try {
       save();
       throw Error('Session driver failed at shutdown');
     }
-  } else report.paired=pairedEdits(report.rounds);
+  } else report.paired=pairedEdits(report.rounds,peer);
   report.summary=engines.map(engine=>{
     const values=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.ms).sort((a,b)=>a-b);
     const exits=report.rounds.flat().filter(r=>r.engine===engine).map(r=>r.exitMs).sort((a,b)=>a-b);

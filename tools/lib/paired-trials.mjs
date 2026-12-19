@@ -56,27 +56,28 @@ export function pairedScores(pairs) {
 }
 
 // The runner alternates engine order. Preserve that mix in each draw,
-// while always dividing Cartwheel time by the matched Godot time.
-export function pairedEdits(rounds) {
+// while always dividing Cartwheel time by the matched peer time.
+export function pairedEdits(rounds,peer='godot') {
+  if(!['godot','three'].includes(peer)) throw Error('Unknown peer');
   if (rounds.length<2) throw Error('Need at least two edit rounds');
   const orders = [[],[]];
   for (const round of rounds) {
-    const cw = round.find(r=>r.engine==='cartwheel'), gd = round.find(r=>r.engine==='godot');
-    if (round.length!==2 || !cw || !gd || !Array.isArray(cw.observed) ||
-        JSON.stringify(cw.observed)!==JSON.stringify(gd.observed) ||
+    const cw = round.find(r=>r.engine==='cartwheel'), other = round.find(r=>r.engine===peer);
+    if (round.length!==2 || !cw || !other || !Array.isArray(cw.observed) ||
+        JSON.stringify(cw.observed)!==JSON.stringify(other.observed) ||
         !round.every(r=>Number.isFinite(r.ms) && r.ms>0 && Number.isFinite(r.exitMs) && r.exitMs>=r.ms))
       throw Error('Expected two matched edit results with valid timings');
-    orders[round.indexOf(cw)].push([cw,gd]);
+    orders[round.indexOf(cw)].push([cw,other]);
   }
   return bootstrap(orders, draw=>{
-    let cwFirst=0, gdFirst=0, cwExit=0, gdExit=0;
-    for (const [cw,gd] of draw) {
+    let cwFirst=0, peerFirst=0, cwExit=0, peerExit=0;
+    for (const [cw,other] of draw) {
       cwFirst+=cw.ms;
-      gdFirst+=gd.ms;
+      peerFirst+=other.ms;
       cwExit+=cw.exitMs;
-      gdExit+=gd.exitMs;
+      peerExit+=other.exitMs;
     }
-    return {firstTick:cwFirst/gdFirst,throughExit:cwExit/gdExit};
+    return {firstTick:cwFirst/peerFirst,throughExit:cwExit/peerExit};
   });
 }
 

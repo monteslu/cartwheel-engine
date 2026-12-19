@@ -397,6 +397,18 @@ resamples of whole pairs within each order. Smaller runs report `null`.
 These timings cover one edit on one machine. Measure live reload, rendered
 latency and agent task completion separately.
 
+For a direct Three.js comparison, point `THREE_JS_DIR` to the unpacked
+`three@0.187.0` package and pass `--three` to the edit runner. The Node.js
+process loads the module and creates the scene before the first fixed
+step. The runner edits the player's starting coordinate in the pickup
+fixture, checks the same four values and starts a fresh process for each
+edit. Both sides run without a renderer. The ratios use Three.js time as
+the denominator. Use `--session` separately for a persistent driver.
+
+```sh
+node tools/agent-edit.mjs out/edits-three 60 --three --dev --tcc --sdk "$SDK"
+```
+
 Use results only when `report.json` has `complete` set to true. A failed
 measurement records its engine, round, source hash, expected frame and log
 in `failure`. Check `reason` before investigating gameplay. For instance,

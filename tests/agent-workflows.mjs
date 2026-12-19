@@ -25,6 +25,11 @@ const editPair = n => [
 ];
 const edits = [editPair(1),editPair(2).reverse(),editPair(3),editPair(4).reverse()];
 const editReport = pairedEdits(edits);
+const threeEdits=edits.map(round=>round.map(r=>r.engine==='godot'?{...r,engine:'three'}:r));
+assert.deepEqual(pairedEdits(threeEdits,'three'),editReport);
+assert.throws(()=>pairedEdits(threeEdits),/matched/);
+assert.throws(()=>pairedEdits(edits,'three'),/matched/);
+assert.throws(()=>pairedEdits(edits,'cartwheel'),/Unknown peer/);
 assert.equal(editReport.repeats,10000);
 assert.deepEqual(editReport.ratios.firstTick.interval95,[2,2]);
 assert.deepEqual(editReport.ratios.throughExit.interval95,[0.5,0.5]);
