@@ -79,6 +79,51 @@ function corners(result) {
 try {
   {
     const {sha}=await import('../tools/lib/playtest.mjs');
+    const {modelContent}=await import('../tools/lib/pack-optimization.mjs');
+    const source=join(dir,'profiles.txt');
+    const roots='set pack.compress none\nhero.glb\n';
+    copyFileSync('deps/three.c/test/assets/CesiumMan.glb',join(dir,'hero.glb'));
+    save('profiles.txt',roots);
+    const original=sha(join(dir,'hero.glb'));
+    const result=run(true,{},source,['--optimize']);
+    const {optimization:o}=result;
+    assert.deepEqual(o.trials.map(t=>t.profile),['baseline','mesh','archive','combined']);
+    assert(o.trials.every(t=>t.equivalent));
+    assert.equal(result.totals.packBytes,Math.min(...o.trials.filter(t=>t.assetBytes<=o.trials[0].assetBytes).map(t=>t.packBytes)));
+    assert(o.packBytesSaved>0 && o.assetBytesSaved>=0);
+    assert.equal(sha(join(result.dir,'game.cwpak')),o.sha256);
+    assert.equal(readFileSync(source,'utf8'),roots);
+    assert.equal(sha(join(dir,'hero.glb')),original);
+    save('profiles.txt',roots+o.manifestLines.join('\n')+'\n');
+    assert.equal(sha(join(run(true,{},source).dir,'game.cwpak')),o.sha256);
+    save('profiles.txt',roots);
+    const hero=r=>readFileSync(join(r.dir,'assets/hero.glb'));
+    const plain=hero(run(true,{},source));
+    save('profiles.txt',roots+'set mesh.compress true\nset mesh.exact_indices true\n');
+    const exact=hero(run(true,{},source));
+    const doc=b=>JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    const modes=doc(exact).bufferViews.map(v=>v.extensions?.EXT_meshopt_compression?.mode);
+    assert(modes.filter(m=>m==='INDICES').length>1 && !modes.includes('TRIANGLES'));
+    const digest=await modelContent(exact);
+    assert.equal(await modelContent(plain),digest);
+    const g=doc(plain);
+    const indices=g.accessors[g.meshes[0].primitives[0].indices];
+    plain[28+plain.readUInt32LE(12)+(g.bufferViews[indices.bufferView].byteOffset??0)+(indices.byteOffset??0)]^=1;
+    assert.notEqual(await modelContent(plain),digest);
+    save('profiles.txt',roots+'set mesh.compress true\n');
+    const legacy=run(true,{},source,['--optimize']).optimization;
+    assert.deepEqual(legacy.trials.map(t=>t.equivalent),[true,false,true,false]);
+    assert.equal(legacy.profile,'archive');
+    assert.equal(legacy.trials[1].changed,'hero.glb');
+    const sample='samples/anim_retarget/project/roots.txt';
+    const limited=run(true,{assetBytes:1000000},sample,['--optimize']);
+    assert(limited.totals.assetBytes<=1000000);
+    assert.equal(limited.optimization.trials[0].withinBudget,false);
+    assert.equal(run(false,{packBytes:1},sample,['--optimize']).code,'ASSET_BUDGET');
+    console.log('ok   exact base and LOD indices, reproducible smaller archive, rejected corner changes');
+  }
+  {
+    const {sha}=await import('../tools/lib/playtest.mjs');
     const {writePng}=await import('../tools/lib/png.mjs');
     function orbit(folder,change) {
       mkdirSync(join(dir,folder));
@@ -654,6 +699,8 @@ try {
   const reviewed=audit(true,provenance);
   assert.equal(reviewed.provenance.records,reviewed.files);
   assert(reviewed.provenance.checked);
+  const pinned=run(true,{},undefined,["--provenance",join(dir,"sources.json"),"--optimize"]);
+  assert.deepEqual(pinned.optimization.trials.map(t=>t.profile),["baseline","archive"]);
   const report=JSON.parse(readFileSync(join(reviewed.dir,'assets.json')));
   assert.deepEqual(report.inventory.find(r=>r.path===quad.path).sources,quad.sources);
   assert.equal(audit(false,{...provenance,files:[...provenance.files,quad]}).code,'INVALID_PROVENANCE');

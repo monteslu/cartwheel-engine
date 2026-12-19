@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.241.0 (2026-12-18)
+
+- [Choose a smaller verified pack](docs/guides/resources.md#choose-a-smaller-verified-pack)
+  with `cw assets --optimize`. Compare mesh and archive compression, check
+  decoded model data against the regular build and get reusable import
+  settings. Reviewed assets keep their file hashes.
+- Enable `mesh.exact_indices` with mesh compression to preserve triangle
+  corner order in base meshes and generated detail levels.
+
 ## v0.240.0 (2026-12-18)
 
 - [Share authoritative updates in dense cells](docs/guides/networking.md#share-authoritative-updates-in-dense-cells).

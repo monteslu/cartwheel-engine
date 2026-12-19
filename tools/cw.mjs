@@ -41,7 +41,7 @@ const optionGroups={
   'trials by-control':['test','explain','explore','minimize'],
   'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['diagnose'],
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
-  'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
+  'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['publish','simulate'],
   'workers max-frames':['simulate'],
@@ -49,7 +49,7 @@ const optionGroups={
   'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
-const flags=new Set(['matrix','repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const flags=new Set(['optimize','matrix','repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
 const options={};
 for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
@@ -181,7 +181,7 @@ async function main() {
         formats:['CWG1','CWG2'],defaults:{mesh:0,primitive:0,triangles:8192,levels:4},exactSizeWithoutOutput:true},
       texture:{usage:'PNG [--tile-size N] [--max-bytes N] [--out NEW_DIR]',format:'CVT1',
         tileSizes:(await import('./texture-pages.mjs')).textureSizes,defaultTileSize:128,headerOnlyWithoutOutput:true},
-      assets:{textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
+      assets:{optimization:(await import('./lib/pack-optimization.mjs')).packProfiles,textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--optimize] [--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
       actions:{usage:'[--seat 0..7]'},explore:{temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxDepth:64,maxBudget:10000,cycles:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw'],tiltedSupport:['y','supportX','supportY','supportZ','rotation'],rotationOrder:'xyzw',height:['y','planeY','maxLift','maxPenetration']},
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096,requirements:{max:16,at:'state tick',bounds:['min','max'],inclusive:true}},
@@ -301,7 +301,7 @@ async function main() {
   if (command==='assets') {
     dir=artifact(values.out);
     const summary=await (await import('./lib/assets.mjs')).assets(source,dir,values.limits,undefined,{
-      provenance:values.provenance,preview:values.turntable,against:values.against,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
+      optimize:values.optimize,provenance:values.provenance,preview:values.turntable,against:values.against,gpu:values.gpu,collision:values.collision,lod:Number(values.lod??0),ragdoll:values.ragdoll,parts:Number(values.parts??32)
     });
     check(!summary.errors.length,'Packed assets failed validation','ASSET_INVALID',summary);
     check(!summary.comparison?.changedPixels,'Turntable pixels changed','VISUAL_REGRESSION',summary);

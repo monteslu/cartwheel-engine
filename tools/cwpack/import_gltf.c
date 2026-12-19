@@ -274,7 +274,7 @@ static void collect_attrs(cwj *attrs, char *sig, size_t cap, int **acc, int *n) 
 }
 
 /* new index accessor data: u16 when it fits */
-static int write_indices(cw_gltf_doc *d, cwj *acc, const uint32_t *ix, size_t n, size_t nv, bool compress) {
+static int write_indices(cw_gltf_doc *d, cwj *acc, const uint32_t *ix, size_t n, size_t nv, cw_meshopt_mode codec) {
   bool u16 = nv <= 65535;
   size_t bytes = n * (u16 ? 2 : 4);
   uint8_t *b = cw_alloc(bytes ? bytes : 1, CW_MEM_GENERAL);
@@ -283,8 +283,8 @@ static int write_indices(cw_gltf_doc *d, cwj *acc, const uint32_t *ix, size_t n,
     else ((uint32_t *)b)[i] = ix[i];
   }
   int v = cw_gltf_doc_add_view(d, b, bytes, 0, 34963);
-  if (compress && n % 3 == 0) {
-    d->views[v].compress = CW_MESHOPT_TRIANGLES;
+  if (codec != CW_MESHOPT_NONE && n % 3 == 0) {
+    d->views[v].compress = codec;
     d->views[v].count = (int)n;
     d->views[v].stride = u16 ? 2 : 4;
   }
@@ -779,7 +779,7 @@ static bool atlas_apply(cw_gltf_doc *d, cwj *prim, int *users, const xatlasAtlas
     ia = new_accessor(d->root);
     cwj_set(prim, "indices", cwj_num(ia));
   }
-  write_indices(d, cwj_at(a, ia), mesh->indexArray, mesh->indexCount, mesh->vertexCount, false);
+  write_indices(d, cwj_at(a, ia), mesh->indexArray, mesh->indexCount, mesh->vertexCount, CW_MESHOPT_NONE);
   return true;
 }
 
@@ -917,6 +917,9 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
   bool dedup = cwp_settings_bool(set, "mesh.deduplicate", false);
   bool optimize = cwp_settings_bool(set, "mesh.optimize", true);
   bool compress = cwp_settings_bool(set, "mesh.compress", false);
+  /* TRIANGLES can rotate a triangle. INDICES preserves its first corner. */
+  cw_meshopt_mode codec = !compress ? CW_MESHOPT_NONE :
+      cwp_settings_bool(set, "mesh.exact_indices", false) ? CW_MESHOPT_INDICES : CW_MESHOPT_TRIANGLES;
   float ratios[CW_MESH_MAX_LODS_IMPORT];
   int nlods;
   parse_lods(cwp_settings_get(set, "mesh.lods", "0.5 0.25"), ratios, &nlods);
@@ -1083,7 +1086,7 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
           ia = new_accessor(d->root);
           cwj_set(pr, "indices", cwj_num(ia));
         }
-        write_indices(d, cwj_at(accessors, ia), ix[q], ixn[q], newv, compress);
+        write_indices(d, cwj_at(accessors, ia), ix[q], ixn[q], newv, codec);
         if (compress) st->compressed_views++;
         st->prims_optimized++;
       }
@@ -1102,7 +1105,7 @@ static void process_meshes(cw_gltf_doc *d, const cwp_settings *set, cwp_gltf_sta
         if (!n || n > prev * 9 / 10) break; /* no real reduction left within the error bound */
         meshopt_optimizeVertexCache(lod, lod, n, newv);
         int la = new_accessor(d->root);
-        write_indices(d, cwj_at(accessors, la), lod, n, newv, compress);
+        write_indices(d, cwj_at(accessors, la), lod, n, newv, codec);
         cwj *e = cwj_obj();
         cwj_set(e, "indices", cwj_num(la));
         cwj_set(e, "error", cwj_numf(err));

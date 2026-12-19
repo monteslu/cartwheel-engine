@@ -205,7 +205,7 @@ function repairs(inventory,textures,errors,violations) {
   return advice;
 }
 
-export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,against,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32}={}) {
+export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'build/native'),{provenance:records,preview,against,gpu="gl",collision:collisionModel,lod=0,ragdoll,parts=32,optimize=false}={}) {
   const limits = limitsFile===undefined ? {} : read(limitsFile);
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits)) {
@@ -217,11 +217,17 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const tool = join(sdk?root:nativeBuild,(sdk?'bin/cwpack':'tools/cwpack/cwpack')+(process.platform==='win32'?'.exe':''));
   check(existsSync(tool),'Build cwpack with ninja -C build/native cwpack','MISSING_TOOL');
   const pak = join(dir,'game.cwpak');
-  const run = spawnSync(tool,['--manifest',resolve(manifest),'--engine-root',root,'--out',dir,
-    '--pak',pak,'--stats',join(dir,'imports.json'),'--cache',join(workspace,'out/asset-cache'),'-q'],
-    {encoding:'utf8',maxBuffer:8*1024*1024});
-  writeFileSync(join(dir,'pack.log'),(run.stdout??'')+(run.stderr??''));
-  check(run.status===0,run.error?.message||run.stderr.trim().slice(-2048)||'cwpack failed','PACK_FAILED');
+  function pack(dest,settings={}) {
+    const args=Object.entries(settings).flatMap(([k,v])=>['--set',k+'='+v]);
+    const run = spawnSync(tool,['--manifest',resolve(manifest),'--engine-root',root,'--out',dest,
+      '--pak',join(dest,'game.cwpak'),'--stats',join(dest,'imports.json'),'--cache',join(workspace,'out/asset-cache'),'-q',...args],
+      {encoding:'utf8',maxBuffer:8*1024*1024});
+    writeFileSync(join(dest,'pack.log'),(run.stdout??'')+(run.stderr??''));
+    check(run.status===0,run.error?.message||run.stderr.trim().slice(-2048)||'cwpack failed','PACK_FAILED');
+  }
+  let optimization;
+  if(optimize) optimization=await (await import('./pack-optimization.mjs')).optimizePack(dir,pack,records!==undefined,limits);
+  else pack(dir);
   const files = read(join(dir,'manifest.json')).files;
   const audit=textureAudit();
   let bake;
@@ -252,7 +258,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const textures=audit.report(totals);
   const violations = Object.entries(limits).filter(([k,v])=>keys.includes(k) && totals[k]>v)
     .map(([field,limit])=>({field,limit,actual:totals[field]}));
-  const summary = {provenance,totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
+  const summary = {optimization,provenance,totals,errors,violations,files:files.length,repairs:repairs(inventory,textures,errors,violations)};
   const {pruned}=read(join(dir,'imports.json'));
   if(pruned) summary.pruned=pruned;
   if(collisionModel!==undefined && !errors.length && !violations.length) {

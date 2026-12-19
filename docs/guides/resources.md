@@ -176,6 +176,45 @@ selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
 
+### Choose a smaller verified pack
+
+```sh
+./cw assets samples/anim_retarget/project/roots.txt --optimize --out out/packed
+```
+
+The selected archive is `out/packed/game.cwpak`. Read `optimization` in
+`assets.json` or the command result for the winning profile, SHA-256, bytes
+saved and every trial. To repeat the choice in ordinary builds, append
+`optimization.manifestLines` to the same roots file. Per-asset `.cwimport`
+settings still take precedence. The command leaves source art and settings
+untouched.
+
+The baseline uses your normal import settings. The other profiles try
+mesh compression, Zstandard level 19 and both together. The optimizer
+rejects increases in either archive size or total unpacked asset bytes.
+It prefers profiles that meet both `packBytes` and `assetBytes` limits,
+then the smallest archive, keeping the earlier profile on ties. All regular
+audits and limits apply to the winner. On the animation sample, level 19
+alone reduced the archive from 468,152 to 371,704 bytes. With an
+`assetBytes` limit of 1,000,000, the combined profile instead produced a
+440,568-byte archive with 815,650 bytes of unpacked files.
+
+For mesh trials, the optimizer compares model metadata and every decoded
+buffer view against the baseline, including animations, indices and LODs.
+Other files must match byte for byte. A failed comparison reports the first
+changed path in `trials[].changed`. With `--provenance`, only archive
+compression is tried so reviewed asset hashes stay intact.
+
+Use `set mesh.exact_indices true` with `set mesh.compress true` to preserve
+the optimizer's index sequence during encoding. The default triangle codec
+can rotate corners within a triangle. Switching an already compressed model
+to exact indices can therefore fail the baseline comparison. Earlier mesh
+processing can still reorder the original source geometry.
+
+Allow extra build time and temporary storage for repeated imports, decoding
+and compression. Smaller archives do not guarantee lower decoded memory use
+or faster frames. Check `meshBytes` and measure the model with `--turntable`.
+
 ### Inspect animation clips
 
 To see how much keyframe data a character needs, run the pack audit

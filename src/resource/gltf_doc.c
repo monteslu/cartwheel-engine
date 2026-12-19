@@ -338,7 +338,8 @@ uint8_t *cw_gltf_doc_write_glb(cw_gltf_doc *d, size_t *out_len) {
     if (exts) { cwj_remove(exts, "EXT_meshopt_compression"); if (!exts->count) cwj_remove(o, "extensions"); }
     if (v->compress > 0) {
       size_t cap = v->compress == CW_MESHOPT_ATTRIBUTES ? meshopt_encodeVertexBufferBound((size_t)v->count, (size_t)v->stride)
-                                                         : meshopt_encodeIndexBufferBound((size_t)v->count, (size_t)v->count);
+                   : v->compress == CW_MESHOPT_INDICES ? meshopt_encodeIndexSequenceBound((size_t)v->count, UINT32_MAX)
+                   : meshopt_encodeIndexBufferBound((size_t)v->count, UINT32_MAX);
       uint8_t *enc = cw_alloc(cap, CW_MEM_RESOURCE);
       size_t en;
       if (v->compress == CW_MESHOPT_ATTRIBUTES) {

@@ -14,10 +14,10 @@ function requireData(ok,message) {
 }
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
 
-export async function meshAccessors(g,bytes) {
+export async function meshViews(g,bytes) {
   const start=28+bytes.readUInt32LE(12);
   const bin=bytes.subarray(start);
-  const views=new Map(),accessors=new Map();
+  const views=new Map();
   let decoder;
   if(g.bufferViews?.some(v=>v.extensions?.EXT_meshopt_compression)) {
     ({MeshoptDecoder:decoder}=await import('../../deps/meshoptimizer/js/meshopt_decoder.mjs'));
@@ -40,6 +40,11 @@ export async function meshAccessors(g,bytes) {
     views.set(i,data);
     return data;
   }
+  return view;
+}
+
+export async function meshAccessors(g,bytes) {
+  const view=await meshViews(g,bytes),accessors=new Map();
   function stream(i,type,components,count,offset=0,stride=0,normalized=false) {
     const [size,read,scale]=types[type]??[];
     const data=view(i),element=size*components;
