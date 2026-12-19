@@ -2517,6 +2517,35 @@ Files, network state and external services do not rewind. Use fresh
 `cw branch` runs for projects that cannot use process snapshots.
 A request times out after 30 seconds.
 
+### Replay one simulation case
+
+Pick the zero-based `index` from `batch.json`. A batch from `cw simulate`
+stores each branch's trace hash. Turn just the selected branch into a full
+recording with the same executable.
+
+```sh
+./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2 --out out/jump-options
+./cw replay out/jump-options --case 2 --out out/third-jump
+./cw inspect out/third-jump 168
+```
+
+Replay checks the saved plan and cases against their hashes, keeps the
+original inputs through the shared prefix and replaces the rest with the
+selected tail. A fresh process records every frame. `comparison.match`
+requires the same trace hash, final state and verdict, including pending
+timing checks. A faithfully reproduced gameplay failure still returns
+`ASSERTION_FAILED`. Use its `next.argv` for offline diagnosis.
+
+- `ARTIFACT_CHANGED` means the saved evidence is inconsistent.
+- `BINARY_CHANGED` means the executable differs. Use `--build-dir DIR`
+  to select a relocated build with the same executable bytes.
+- `DIVERGED` means the new recording disagrees with the simulation.
+  Inspect `comparison` and the new recording in `dir`.
+
+Use a simulation batch from v0.233.0 or newer. Older batches lack the
+input and executable hashes. Simulation batches record state only, so
+`--decisions` is unavailable with `--case`.
+
 ## Compare a jump with a missed input
 
 The [recording](repo:tests/platformer3d-input.json) starts the game, moves

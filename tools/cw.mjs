@@ -21,6 +21,7 @@ const optionGroups={
   'plan':planCommands,
   'out':['dev','package','assets','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
+  'case':['replay'],
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
   'require-new':['art'],
@@ -152,7 +153,7 @@ async function main() {
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
-      replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
+      replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME]',offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
@@ -336,6 +337,11 @@ async function main() {
     dir=artifact(values.out);
     if (command==='test') return await testBatch(batch,dir,reviewFailure);
     return await dev(batch.plans[0],dir,batch,values.tcc);
+  }
+  if(command==='replay' && values.case!==undefined) {
+    check(!values.decisions && /^(0|[1-9]\d*)$/.test(values.case),
+      'Use --case with a zero-based simulation index and no --decisions','USAGE');
+    return (await import('./lib/timeline.mjs')).replaySimulation(resolve(source),Number(values.case),values['build-dir'],values.out);
   }
   const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
   const p = original?.plan ?? loadPlan(source);

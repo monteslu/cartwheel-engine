@@ -103,6 +103,7 @@ in a fresh game process. Pass the returned batch directory to `./cw retest` afte
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
+[Replay any branch](docs/guides/playtesting.md#replay-one-simulation-case) with `./cw replay BATCH --case 2` and inspect its full trace.
 
 [Discover controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
 with `./cw explore`. Read the bindings after menu setup and find a jump in one command.

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.233.0 (2026-12-18)
+
+- [Replay one simulation case](docs/guides/playtesting.md#replay-one-simulation-case).
+  `cw replay BATCH --case N` checks the executable and inputs, then compares
+  a fresh recording with the selected branch’s trace hash and verdict.
 
 - Inspect unfinished timing checks when rewinding or running parallel
   simulations. `cw simulate` saves the first pending case as `pending.json`.

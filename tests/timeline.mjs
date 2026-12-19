@@ -181,3 +181,54 @@ assert.equal(refused.code,'PENDING_TEMPORAL');
 assert.equal(refused.next.field,'firstPending');
 assert.deepEqual(refused.firstPending,report.firstPending);
 console.log('ok   pending deadlines survive rewind and match across one and three lanes');
+
+// Materialize a later failure with a distinct input, then diagnose it
+// using the regular recording tools. The producer did not save this trace.
+function invoke(status,...args) {
+  const child=spawnSync(process.execPath,['tools/cw.mjs',...args],{encoding:'utf8',timeout:30000});
+  assert.equal(child.status,status,child.stderr+child.stdout);
+  return JSON.parse(child.stdout);
+}
+function replay(status,index,...args) {
+  return invoke(status,'replay',result.dir,'--case',String(index),...args);
+}
+assert.deepEqual(result.next.argv,['replay',result.dir,'--case','1']);
+assert.equal(invoke(1,...result.next.argv).failure.frame,168);
+const selected=replay(1,35);
+assert.equal(selected.code,'ASSERTION_FAILED');
+assert.equal(selected.comparison.index,35);
+assert.equal(selected.comparison.actual,baseline[2].hash);
+assert(selected.comparison.match);
+assert.deepEqual(selected.failure,baseline[2].failure);
+assert.deepEqual(loadPlan(join(selected.dir,'plan.json')).input,plan.input.filter(e=>e.frame<=167).concat(tails[2]));
+assert.deepEqual(invoke(0,...selected.next.argv).failure,selected.failure);
+const pass=replay(0,0,'--build-dir',plan.build);
+assert(pass.comparison.match && pass.comparison.verdict && pass.comparison.endpoint);
+assert.equal(invoke(0,'inspect',pass.dir,'168').state['player.jumps'],1);
+const late=invoke(0,'replay',report.dir,'--case','32');
+assert.equal(late.pendingTemporal[0].trigger,169);
+assert(late.comparison.match);
+assert.equal(invoke(1,'replay',result.dir,'--case=-1').code,'USAGE');
+for(const index of [36,'1.1','01']) assert.equal(replay(1,index).code,'USAGE');
+assert.equal(replay(1,0,'--decisions').code,'USAGE');
+const batch=read(result.report);
+const alter=patch=>writeFileSync(result.report,JSON.stringify({...batch,...patch}));
+alter({binary:'0'.repeat(64)});
+assert.equal(replay(1,0).code,'BINARY_CHANGED');
+alter({kind:undefined});
+assert.equal(replay(1,0).code,'UNSUPPORTED');
+for(const patch of [{hash:'0'.repeat(64)},{failure:{frame:5}},{state:{}}]) {
+  alter({results:[{...batch.results[0],...patch},...batch.results.slice(1)]});
+  const drift=replay(1,0);
+  assert.equal(drift.code,'DIVERGED');
+  assert.equal(drift.comparison.match,false);
+}
+alter({});
+for(const name of ['cases.json','plan.json']) {
+  const path=join(result.dir,name);
+  const original=JSON.stringify(read(path),null,2)+'\n';
+  writeFileSync(path,original+' ');
+  assert.equal(replay(1,0).code,'ARTIFACT_CHANGED');
+  writeFileSync(path,original);
+}
+console.log('ok   individual case replay checks inputs, executable, trace, final state and verdict');
