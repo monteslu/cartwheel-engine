@@ -4600,6 +4600,33 @@ reports before applying this limit.
   and CPU staging buffers are outside this estimate. Check pipeline
   attachments separately with [`peakTargetBytes`](#limit-render-target-memory).
 
+### Find the largest assets at a memory peak
+
+Inspect `assetPeak.largest` from the comparison above. It gives the four
+largest owners at the peak, sorted by descending bytes and then by UTF-8
+path. Each entry splits its total into `textures` and `geometry`.
+`ownerCount` includes all owners with positive charges. `otherBytes`
+sums the owners outside the list. If the build exceeds the limit,
+`bytesOver` gives the reduction needed at that frame.
+
+```sh
+./cw optimize scene.json --against baseline --limits memory.json > comparison.json
+jq '.cases[] | .measurements[] | {build, assetPeak}' comparison.json
+```
+
+For example, a 24 MiB limit on a 29,087,528 byte scene means finding
+3,921,704 bytes of savings. If `models/WaterBottle.glb` contributes
+22,369,728 texture bytes and 168,354 geometry bytes, inspect its images
+first. Simplifying that model's geometry alone cannot close the gap.
+Rebuild and remeasure the whole window after changing its textures.
+
+The owner list is a snapshot. A hot reload or unload leaves earlier
+frames intact. Use `perf frame N` for one completed interval,
+`perf peaks` for `metrics.asset_bytes.largest` since reset, or
+`stalls.peak.explanation.assets` for the slowest interval in a comparison.
+The slowest frame and the highest memory use may occur at different times.
+Older reports without owner lists retain their byte totals.
+
 ### Check a hardware target
 
 Use `cw capabilities` to read `optimize.targets`. Choose the machine

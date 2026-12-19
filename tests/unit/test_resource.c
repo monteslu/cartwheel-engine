@@ -312,7 +312,35 @@ static void test_compressed(void) {
   cw_res_release(plain);
 }
 
+static void test_asset_owners(void) {
+  size_t n;
+  void *png = cw_asset_load("textures/checker.png", &n);
+  CHECK(png != NULL);
+  if (!png) return;
+  const char *names[] = {"gen/e.png", "gen/c.png", "gen/d.png", "gen/b.png", "gen/a.png"};
+  cw_res images[5];
+  for (int i = 0; i < 5; i++) images[i] = cw_res_create(names[i], CW_RES_TEXTURE, png, n);
+  free(png);
+  cw_asset_owners before = *cw__res_asset_owners();
+  CHECK(before.count == 5);
+  for (int i = 0; i < 4; i++) {
+    CHECK(before.top[i].path && before.top[i].path[4] == 'a' + i);
+    CHECK(before.top[i].bytes > 0 && before.top[i].textures == before.top[i].bytes);
+  }
+  png = cw_asset_load("textures/small.png", &n);
+  CHECK(png && cw_res_reload_from_memory(images[4], png, n));
+  free(png);
+  const cw_asset_owners *after = cw__res_asset_owners();
+  CHECK(after->count == 5 && after->top[0].path && !strcmp(after->top[0].path, "gen/b.png"));
+  for (int i = 0; i < 5; i++) cw_res_release(images[i]);
+  CHECK(cw__res_asset_owners()->count == 5);
+  for (int i = 0; i < CW_RES_FREE_DELAY_FRAMES; i++) cw_res_frame();
+  CHECK(cw__res_asset_owners()->count == 0);
+  CHECK(before.top[0].path && !strcmp(before.top[0].path, "gen/a.png"));
+}
+
 static void test_textures(void) {
+  test_asset_owners();
   cw_res t = cw_res_load("textures/checker.png", 0);
   t3_texture *tex = cw_res_texture(t);
   CHECK(tex != NULL);
@@ -366,6 +394,10 @@ static void test_gltf_external_and_lods(void) {
   cw_asset_footprint owned = cw__res_asset_footprint();
   CHECK(owned.textures == initial.textures + (int64_t)shared.gpu_bytes);
   CHECK(owned.geometry == initial.geometry + g->bytes && g->bytes > 0);
+  const cw_asset_owners *owners = cw__res_asset_owners();
+  CHECK(owners->count == 2);
+  CHECK(owners->top[0].bytes == g->bytes && owners->top[0].textures == 0);
+  CHECK(owners->top[1].path && !strcmp(owners->top[1].path, "textures/checker.png"));
   cw_res ms = cw_res_load("models/quad.gltf#mesh/0/0", 0);
   const cw_mesh *m = cw_res_mesh(ms);
   CHECK(m && m->lod_count == 3);

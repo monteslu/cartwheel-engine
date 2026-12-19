@@ -57,6 +57,10 @@ try {
       } else assert.equal(detail.host,undefined);
       assert(m.targetPeak.frame>=16 && m.targetPeak.frame<=39);
       assert(m.targetPeak.bytes>0);
+      assert.equal(m.assetPeak.ownerCount,1);
+      assert.equal(m.assetPeak.otherBytes,0);
+      assert.deepEqual(m.assetPeak.largest,detail.assets.largest);
+      assert.equal(m.assetPeak.largest[0].bytes,m.assetPeak.bytes);
       assert.equal(m.assetPeak.bytes,detail.work.asset_bytes);
       assert.equal(m.assetPeak.textures,detail.work.texture_bytes);
       assert.equal(m.assetPeak.geometry,detail.work.geometry_bytes);
@@ -85,6 +89,7 @@ try {
     const peak=native.results.find(r=>r.gpu===image.backend).perf.asset_peak;
     assert.equal(image.work.texture_bytes,peak.textures);
     assert.equal(image.peaks.metrics.asset_bytes.value,peak.bytes);
+    assert.deepEqual(image.peaks.metrics.asset_bytes.largest,peak.largest);
   }
   writeFileSync(limits,JSON.stringify({asset_bytes:{max:0,from:4,to:5}}));
   const result=cli(1,'budget',output,'--limits',limits);

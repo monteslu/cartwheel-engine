@@ -1088,7 +1088,23 @@ for(const host of ['native','chromium']) {
   assert.deepEqual(assets.measurements[1].assetPeak,{run:2,frame:239,bytes:2050,textures:1538,geometry:512});
   assert.deepEqual(assets.measurements[1].violations,[{key:'peakAssetBytes',value:2050,limit:1024,run:2,frame:239}]);
   assert.equal(compare(true,{peakAssetBytes:2050}).cases[0].selected,'fast');
-  const goodPeak=raw.results[3].perf.asset_peak;
+  const largest=[{path:'tower.glb',bytes:1024,textures:512,geometry:512},
+    ...['a','b','c'].map(name=>({path:name+'.png',bytes:300,textures:300,geometry:0}))];
+  const goodPeak={...raw.results[3].perf.asset_peak,ownerCount:5,largest};
+  raw.results[3].perf.asset_peak=goodPeak;
+  const attributed=compare(true,{peakAssetBytes:1024}).cases[0].measurements[1].assetPeak;
+  assert.deepEqual(attributed.largest,largest);
+  assert.equal(attributed.otherBytes,126);
+  assert.equal(attributed.bytesOver,1026);
+  assert.equal(attributed.ownerCount,5);
+  for(const edit of [{ownerCount:4},{ownerCount:200},{largest:largest.slice(0,3)},
+      {largest:[largest[0],largest[2],largest[1],largest[3]]},
+      {largest:[...largest.slice(0,3),largest[2]]},
+      {largest:[{...largest[0],textures:511},...largest.slice(1)]},
+      {largest:[{...largest[0],textures:511,geometry:513},...largest.slice(1)]}]){
+    raw.results[3].perf.asset_peak={...goodPeak,...edit};
+    assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  }
   for(const edit of [{textures:1},{frame:300},{geometry:-1,textures:2051},{bytes:NaN}]){
     raw.results[3].perf.asset_peak={...goodPeak,...edit};
     assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');

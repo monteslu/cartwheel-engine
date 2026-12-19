@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.247.0 (2026-12-19)
+
+- [Identify the largest assets](docs/guides/playtesting.md#find-the-largest-assets-at-a-memory-peak)
+  on the peak memory frame and on the slowest frame. Each owner reports
+  its texture and geometry estimates, even after an unload or reload.
 
 - [Limit texture and geometry memory](docs/guides/playtesting.md#limit-texture-and-geometry-memory)
   with `cw optimize --limits`. Find the run and frame where loaded texture

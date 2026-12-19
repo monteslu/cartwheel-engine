@@ -112,15 +112,41 @@ static struct {
   int64_t cached_bytes;
   uint64_t cache_stamp, evicted, cancelled_n;
   cw_asset_footprint assets;
+  cw_asset_owners owners;
+  bool owners_dirty;
 } R;
 
 void cw__res_account_assets(int64_t textures, int64_t geometry) {
+  R.owners_dirty = true;
   R.assets.textures += textures;
   R.assets.geometry += geometry;
   CW_ASSERT(R.assets.textures >= 0 && R.assets.geometry >= 0, "resource payload accounting underflow");
 }
 
 cw_asset_footprint cw__res_asset_footprint(void) { return R.assets; }
+
+/* Refresh once after a batch of loads, reloads or unloads. Only main-thread
+ * render snapshots request this list. Reused slots cannot change old frames. */
+const cw_asset_owners *cw__res_asset_owners(void) {
+  if (!R.owners_dirty) return &R.owners;
+  R.owners_dirty = false;
+  R.owners = (cw_asset_owners){0};
+  for (int i = 0; i < R.slots.slot_count; i++) {
+    const res_slot *s = cw_pool_at(&R.slots, i);
+    if (!s || s->owned_sub || s->state != CW_RES_STATE_READY || s->bytes <= 0 ||
+        (s->type != CW_RES_TEXTURE && s->type != CW_RES_GLTF)) continue;
+    R.owners.count++;
+    cw_asset_owner *top = R.owners.top;
+    int k = CW_ASSET_LEADERS;
+    while (k && (s->bytes > top[k - 1].bytes ||
+                 (s->bytes == top[k - 1].bytes && strcmp(s->path, top[k - 1].path) < 0))) k--;
+    if (k == CW_ASSET_LEADERS) continue;
+    for (int j = CW_ASSET_LEADERS - 1; j > k; j--) top[j] = top[j - 1];
+    int64_t textures = s->type == CW_RES_TEXTURE ? s->bytes : cw__gltf_texture_bytes(s->payload);
+    top[k] = (cw_asset_owner){s->path, s->bytes, textures};
+  }
+  return &R.owners;
+}
 
 static void ensure_init(void);
 static void finish_slot(uint64_t id, res_slot *s);

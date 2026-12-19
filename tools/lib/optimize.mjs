@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { decodeImage } from './png.mjs';
 import { auditPlan } from './visual.mjs';
+import { assetOwners } from './asset-owners.mjs';
 import { check, read } from './playtest.mjs';
 
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
@@ -53,7 +54,8 @@ function explainPeak(r,frame,wall,details) {
   // Host and engine clocks can overlap. Never add the two breakdowns.
   const suggestion=host && host.betweenCallsMs>host.callMs ?
     'Most host time elapsed between game calls. Check browser scheduling and frame pacing.' : advice[phase];
-  return {engineMs:d.frame_ms,phases:d.phases,unmeasuredMs,work:d.work,phase,host,suggestion};
+  const assets=assetOwners(d,d.work.asset_bytes,d.work.texture_bytes,d.work.geometry_bytes,{...details,frame});
+  return {engineMs:d.frame_ms,phases:d.phases,unmeasuredMs,work:d.work,assets,phase,host,suggestion};
 }
 
 // Ordered samples expose isolated stalls and their duration. Rebuild the
@@ -162,11 +164,15 @@ function memoryPeak(series,records,limits,violations,assets) {
       (!assets || (bytes(peak.textures) && bytes(peak.geometry) && peak.textures+peak.geometry===peak.bytes)),
       'Missing or mismatched '+(assets?'asset':'render target')+' measurements',
       'INCOMPLETE_REPORT',{app:r.app,host:r.host,gpu:r.gpu,build:r.build,run:i+1,first,last,rendered_frames});
+    const owners=assets && assetOwners(peak,peak.bytes,peak.textures,peak.geometry,
+      {app:r.app,host:r.host,gpu:r.gpu,build:r.build,run:i+1,frame:peak.frame});
     if(!worst || peak.bytes>worst.bytes) worst={run:i+1,frame:peak.frame,bytes:peak.bytes,
-      ...(assets?{textures:peak.textures,geometry:peak.geometry}:{})};
+      ...(assets?{textures:peak.textures,geometry:peak.geometry,...owners}:{})};
   }
-  if(worst.bytes>limits[key])
+  if(worst.bytes>limits[key]) {
     violations.push({key,value:worst.bytes,limit:limits[key],run:worst.run,frame:worst.frame});
+    if(assets && worst.largest) worst.bytesOver=worst.bytes-limits[key];
+  }
   return worst;
 }
 

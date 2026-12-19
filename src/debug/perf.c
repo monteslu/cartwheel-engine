@@ -76,6 +76,7 @@ typedef struct {
   int chunk, level;
   bool rendered;
   double values[METRICS];
+  cw_asset_owners owners;
 } render_work;
 
 static render_work live, history[RING], peaks[METRICS];
@@ -128,6 +129,7 @@ void cw__perf_render_end(bool rendered) {
   live.rendered = rendered;
   if (!rendered) return;
   cw_asset_footprint assets = cw__res_asset_footprint();
+  live.owners = *cw__res_asset_owners();
   live.values[TEXTURE_BYTES] = (double)assets.textures;
   live.values[GEOMETRY_BYTES] = (double)assets.geometry;
   live.values[ASSET_BYTES] = (double)(assets.textures + assets.geometry);
@@ -144,6 +146,18 @@ static void lod_source(cw_reply *r, const render_work *w) {
 static void reply_metric(cw_reply *r, double value) {
   if (isfinite(value)) cw_reply_printf(r, "%.17g", value);
   else cw_reply_raw(r, "null");
+}
+
+static void reply_owners(cw_reply *r, const render_work *w) {
+  cw_reply_printf(r, ",\"ownerCount\":%d,\"largest\":[", w->owners.count);
+  for (int i = 0; i < CW_ASSET_LEADERS && i < w->owners.count; i++) {
+    const cw_asset_owner *item = &w->owners.top[i];
+    cw_reply_raw(r, i ? ",{\"path\":" : "{\"path\":");
+    cw_reply_str(r, item->path);
+    cw_reply_printf(r, ",\"bytes\":%lld,\"textures\":%lld,\"geometry\":%lld}", (long long)item->bytes,
+                    (long long)item->textures, (long long)(item->bytes - item->textures));
+  }
+  cw_reply_raw(r, "]");
 }
 
 static void reply_work(cw_reply *r, const render_work *w) {
@@ -170,6 +184,7 @@ static void reply_detail(cw_reply *r, unsigned index) {
   }
   cw_reply_raw(r, "},\"work\":");
   reply_work(r, &history[index]);
+  if (history[index].rendered) reply_owners(r, &history[index]);
   cw_reply_raw(r, "}");
 }
 
@@ -181,6 +196,7 @@ static void reply_peaks(cw_reply *r) {
     reply_metric(r, w->values[i]);
     cw_reply_printf(r, ",\"frame\":%llu,\"tick\":%llu", w->frame, w->tick);
     if (i == LOD) lod_source(r, w);
+    if (i == ASSET_BYTES) reply_owners(r, w);
     cw_reply_raw(r, "}");
   }
   cw_reply_raw(r, "}}");
@@ -344,8 +360,10 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
                     history[(P.n - n) % RING].frame, history[(P.n - 1) % RING].frame);
     if (assets) {
       long long textures = (long long)assets->values[TEXTURE_BYTES], geometry = (long long)assets->values[GEOMETRY_BYTES];
-      cw_reply_printf(r, ",\"asset_peak\":{\"frame\":%llu,\"bytes\":%lld,\"textures\":%lld,\"geometry\":%lld}",
+      cw_reply_printf(r, ",\"asset_peak\":{\"frame\":%llu,\"bytes\":%lld,\"textures\":%lld,\"geometry\":%lld",
                       assets->frame, textures + geometry, textures, geometry);
+      reply_owners(r, assets);
+      cw_reply_raw(r, "}");
     }
     if (peak) {
       cw_reply_printf(r, ",\"target_peak\":{\"frame\":%llu,\"bytes\":", peak->frame);

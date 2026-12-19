@@ -12,6 +12,17 @@
 typedef struct { int64_t textures, geometry; } cw_asset_footprint;
 void cw__res_account_assets(int64_t textures, int64_t geometry);
 cw_asset_footprint cw__res_asset_footprint(void);
+enum { CW_ASSET_LEADERS = 4 };
+typedef struct {
+  const char *path; /* interned, valid even after the slot is gone */
+  int64_t bytes, textures;
+} cw_asset_owner;
+typedef struct {
+  int count; /* all owners with a nonzero charge */
+  cw_asset_owner top[CW_ASSET_LEADERS];
+} cw_asset_owners;
+const cw_asset_owners *cw__res_asset_owners(void);
+int64_t cw__gltf_texture_bytes(const void *payload);
 
 /* "res://a/./b.png" -> "a/b.png"; false for "..", empty or too long. */
 bool cw__res_canon(const char *in, char *out, size_t cap);

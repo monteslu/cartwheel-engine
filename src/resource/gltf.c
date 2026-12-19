@@ -788,6 +788,8 @@ static void gltf_unload(void *payload, void *u) {
 
 static void gltf_discard(void *decoded, void *u) { dec_free(decoded); }
 
+int64_t cw__gltf_texture_bytes(const void *payload) { return ((const gltf_payload *)payload)->texture_bytes; }
+
 static size_t gltf_size(const void *payload, void *u) { return (size_t)((const gltf_payload *)payload)->pub.bytes; }
 
 /* ── instances ───────────────────────────────────────────────────── */
