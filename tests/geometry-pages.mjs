@@ -180,6 +180,20 @@ try {
       else assert.ok(bytes.equals(readFileSync(dest)),dest);
     }
   }
+  // Two whole blocks and one trailing region. Independent meshes keep
+  // the placement path separate from shared-copy instancing.
+  const blocks=await packGeometry(glb(g=>{
+    const p=g.meshes[0].primitives[0];
+    g.accessors[p.indices].count=6;
+    g.meshes=Array.from({length:33},()=>({primitives:[p]}));
+    g.nodes=g.meshes.map((_,i)=>({mesh:i,translation:[Math.floor(i/16)*100,(i%16)*0.35,0]}));
+    g.scenes=[{nodes:g.nodes.map((_,i)=>i)}];
+    g.scene=0;
+  }),join(d,'blocks'),{scene:true,levels:1});
+  assert.equal(blocks.regions,33);
+  const blockFile='tests/unit/stream_assets/blocks.bin';
+  if(process.argv.includes('--write')) writeFileSync(blockFile,readFileSync(blocks.path));
+  else assert.deepEqual(readFileSync(blockFile),readFileSync(blocks.path));
   const bad=join(d,'failed');
   await assert.rejects(packGeometry(glb(),bad,{scene:0}),/triangle primitive/);
   await assert.rejects(packGeometry(glb(),bad,{scene:true,mesh:0}),/Choose/);

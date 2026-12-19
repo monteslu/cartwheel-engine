@@ -364,6 +364,35 @@ includes pending reads.
   after warmup. The 265.6 million placed triangles measure reuse. GPU time
   and the cost of loading that much unique geometry require separate tests.
 
+## Traverse a large mesh
+
+For a mesh with many unique regions, the stream builds a bounding sphere
+around each complete block of 16 consecutive single placements. The packer
+keeps nearby triangles together, so a camera can often reject the entire
+block in one test. Surviving regions still use their individual bounds for
+visibility and level selection. Repeated placements use the existing
+instance path. A partial block at the end gets individual tests.
+
+`placement_tests` counts individual tests after rejection. The stream also
+checks the block bounds once per view. Move the parent group to reposition
+the whole mesh. A region that leaves every view releases its outstanding
+request and drops back to the coarse page.
+
+For an opt-in stress run, build the native `geometry_stream` sample, then
+run `node tests/geometry-unique.mjs` on a host with GL and WebGPU. Allow
+several GiB of free RAM and at least 4 GiB of temporary disk space. The
+test generates a single relief with 100 million source triangles across
+100 sections, each with its own positions and normals. It uses the same
+index pattern for each section. Every region has one placement.
+
+The camera travels for 180 frames with detail disabled, then repeats with
+a 4 MiB budget. The test checks submitted triangles, individual sphere
+tests, page installs, evictions and the combined size of pending and
+installed detail. The coarse root stays loaded outside that budget.
+`out/gate/geometry-unique-{gl,webgpu}.json` reports main-thread frame and
+streaming times over 150 frames after warmup. Those times exclude initial
+loading and do not measure GPU execution.
+
 ## Share mesh pages across cameras
 
 Pass all cameras to `cw_geometry_stream_update_views` in one call. Calling

@@ -387,6 +387,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [virtual textures](docs/guides/streaming.md#stream-a-color-texture) with a [shared atlas for zooms and camera pans](docs/guides/streaming.md#share-a-texture-atlas-across-views).
   [Plan large texture packs](docs/guides/streaming.md#plan-and-pack-large-virtual-textures) with `cw texture` to check file sizes before writing tiles.
   [Check a geometry budget](docs/guides/streaming.md#check-a-geometry-budget) with `cw geometry` to size coarse meshes and detail pages before packing a GLB scene.
+  [Measure stream traversal](docs/guides/streaming.md#traverse-a-large-mesh) on 100 million unique triangles with and without detail loading.
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)
   when a moving camera repeatedly crosses a detail threshold.
 - Animation with skinning, tweens, inverse kinematics, cloth, ropes and

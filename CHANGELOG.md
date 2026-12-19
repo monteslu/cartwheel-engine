@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.236.0 (2026-12-18)
+
+- [Traverse a large mesh](docs/guides/streaming.md#traverse-a-large-mesh).
+  The geometry streamer skips blocks of offscreen regions and tracks the
+  previous view's candidates to retire detail. An optional GL and WebGPU
+  test traverses 100 million unique triangles with two detail budgets.
+
 ## v0.235.0 (2026-12-18)
 
 - [Check a geometry budget](docs/guides/streaming.md#check-a-geometry-budget).

@@ -322,6 +322,27 @@ static void test_geometry_pages(void) {
     cw_geometry_stream_close(s);
     CHECK(parent->child_count==0);
   }
+  /* Conservative blocks across two disjoint cameras, a transformed
+   * parent and the one-region tail. Moving back must rediscover demand. */
+  s = cw_geometry_stream_open("blocks.bin",m,0,1);
+  CHECK(s);
+  if (s) {
+    t3_camera *right=t3_perspective_camera_new(60,2,0.1f,100);
+    t3_object_set_position(right,100,0,14);
+    cw_geometry_view views[]={{cam,720,false},{right,720,false}};
+    cw_geometry_stream_stats st=cw_geometry_stream_update_views(s,views,2,0);
+    CHECK(st.regions==33 && st.visible==32 && st.placement_tests==34);
+    t3_object *group=cw_geometry_stream_group(s);
+    t3_object_add(parent,group);
+    t3_object_set_position(parent,-200,0,0);
+    st=cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.visible==1 && st.placement_tests==1);
+    t3_object_set_position(parent,0,0,0);
+    st=cw_geometry_stream_update(s,cam,720,0);
+    CHECK(st.visible==16 && st.placement_tests==17);
+    t3_release(right);
+    cw_geometry_stream_close(s);
+  }
   /* Oscillate around the largest projected root error. The narrow side
    * starts a read. The wide side should allow it to finish and stay put. */
   CHECK(!cw_geometry_stream_set_hysteresis(NULL,0));

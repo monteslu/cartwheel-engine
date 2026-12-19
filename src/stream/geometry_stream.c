@@ -38,7 +38,9 @@ typedef struct region {
 struct cw_geometry_stream {
   char *path;
   t3_object *group;
-  region *regions, **order;
+  region *regions, **order, **previous;
+  int previous_count;
+  t3_sphere *blocks;
   placement *draws;
   size_t budget;
   int max_pending;
@@ -74,6 +76,8 @@ void cw_geometry_stream_close(cw_geometry_stream *s) {
   cw_free(s->draws);
   cw_free(s->regions);
   cw_free(s->order);
+  cw_free(s->previous);
+  cw_free(s->blocks);
   cw_free(s);
 }
 
@@ -165,6 +169,37 @@ static void partition(region *r, placement *a, int count, int limit, const uint8
   t3_release(im);
 }
 
+/* The packer emits adjacent regions in spatial order. Enclose consecutive
+ * single placements without changing mesh order or the page priority ties.
+ * Blocks containing repeated instances use the existing per-copy path. */
+enum { REGION_BLOCK = 16 };
+static void index_blocks(cw_geometry_stream *s) {
+  int count=s->stats.regions/REGION_BLOCK;
+  if (!count) return;
+  s->blocks=cw_alloc((size_t)count*sizeof *s->blocks,CW_MEM_RENDER);
+  for (int i=0;i<count;i++) {
+    region *r=s->regions+i*REGION_BLOCK;
+    t3_sphere *block=s->blocks+i;
+    block->radius=-1;
+    t3_vec3 lo=r->draws->bounds.center,hi=lo;
+    bool single=true;
+    for (int j=0;j<REGION_BLOCK;j++) {
+      if (r[j].copies!=1) { single=false; break; }
+      t3_vec3 v=r[j].draws->bounds.center;
+      lo=(t3_vec3){fminf(lo.x,v.x),fminf(lo.y,v.y),fminf(lo.z,v.z)};
+      hi=(t3_vec3){fmaxf(hi.x,v.x),fmaxf(hi.y,v.y),fmaxf(hi.z,v.z)};
+    }
+    if (!single) continue;
+    block->center=t3_vec3_add(t3_vec3_scale(lo,0.5f),t3_vec3_scale(hi,0.5f));
+    float radius=0;
+    for (int j=0;j<REGION_BLOCK;j++) {
+      t3_sphere b=r[j].draws->bounds;
+      radius=fmaxf(radius,t3_vec3_length(t3_vec3_sub(b.center,block->center))+b.radius);
+    }
+    if (isfinite(radius)) block->radius=nextafterf(radius,INFINITY);
+  }
+}
+
 static cw_geometry_stream *open_geometry(const char *path, t3_material *const *materials, int material_count,
                                          t3_material *fallback, size_t budget, int max_pending, int limit) {
   if (!path || !*path || strlen(path)>960 || material_count<0 || (material_count && !materials) ||
@@ -199,12 +234,14 @@ static cw_geometry_stream *open_geometry(const char *path, t3_material *const *m
   s->draws = cw_calloc(draws,sizeof(placement),CW_MEM_RENDER);
   s->regions = cw_calloc(n,sizeof(region),CW_MEM_RENDER);
   s->order = cw_alloc(n*sizeof(region *),CW_MEM_RENDER);
+  s->previous = cw_alloc(n*sizeof(region *),CW_MEM_RENDER);
   for (uint32_t i = 0; i < n; i++) {
     region *r = &s->regions[i];
     const uint8_t *p = blob->data + header + i*stride;
     uint32_t count = u32(p+16);
     if (!count || count > levels) goto fail;
     r->id = (int)i;
+    r->pixels = -1;
     r->current = r->coarse = (int)count-1;
     t3_sphere bounds = { {f32(p),f32(p+4),f32(p+8)}, f32(p+12) };
     if (!isfinite(bounds.center.x) || !isfinite(bounds.center.y) || !isfinite(bounds.center.z) ||
@@ -269,6 +306,7 @@ static cw_geometry_stream *open_geometry(const char *path, t3_material *const *m
     }
   }
   if (offset != blob->len) goto fail;
+  index_blocks(s);
   cw_res_release(asset);
   return s;
 fail:
@@ -341,6 +379,14 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
   st->peak_error_px = 0;
   st->batch_tests = st->placement_tests = 0;
   st->ahead = st->pending_ahead = 0;
+  /* Only the last update's candidates can own reads or fine pages.
+   * Reset them even when this view skips their entire block. */
+  for (int i=0;i<s->previous_count;i++) {
+    region *r=s->previous[i];
+    r->wanted=r->coarse;
+    r->pixels=-1;
+    r->ahead=r->transition=false;
+  }
   int candidates = 0;
   /* Merge demand before issuing or cancelling reads. A negative projection
    * marks a region outside every frustum seen so far. */
@@ -355,12 +401,17 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
     t3_lod_projection lens = t3_lod_lens(cam,(float)views[k].viewport_height);
     t3_vec3 eye = t3_mat4_get_position(&cam->base.matrix_world);
     for (int i = 0; i < st->regions; i++) {
-      region *r = &s->regions[i];
-      if (!k) {
-        r->wanted = r->coarse;
-        r->pixels = -1;
-        r->ahead = r->transition = false;
+      if (i%REGION_BLOCK==0 && i+REGION_BLOCK<=st->regions) {
+        const t3_sphere *b=s->blocks+i/REGION_BLOCK;
+        if (b->radius>=0) {
+          t3_vec3 c=t3_vec3_apply_mat4(b->center,world);
+          if (!t3_frustum_intersects_sphere(&f,(t3_sphere){c,scale*b->radius})) {
+            i+=REGION_BLOCK-1;
+            continue;
+          }
+        }
       }
+      region *r = &s->regions[i];
       /* All placements share one page. The most demanding visible copy
        * determines its level, even if the first copy is offscreen. */
       float pixels=-1;
@@ -433,8 +484,8 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
   }
   for (int i = st->visible; i < candidates; i++) select_page(s->order[i],error,&room,st);
   /* Retain the coarse mesh even when a replacement is missing or corrupt. */
-  for (int i = 0; i < st->regions; i++) {
-    region *r = &s->regions[i];
+  for (int i = 0; i < s->previous_count; i++) {
+    region *r = s->previous[i];
     if (r->current != r->wanted && r->current != r->coarse && !r->transition) {
       use_page(r,r->root,r->coarse);
       st->evictions++;
@@ -498,6 +549,10 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
     float err = r->levels[r->current].error;
     if (err > 0) st->peak_error_px = fmaxf(st->peak_error_px,err*r->pixels);
   }
+  region **spare=s->previous;
+  s->previous=s->order;
+  s->order=spare;
+  s->previous_count=candidates;
   CW_PROFILE_COUNTER("geometry.batch_tests",st->batch_tests);
   CW_PROFILE_COUNTER("geometry.placement_tests",st->placement_tests);
   CW_PROFILE_COUNTER("geometry.detail_bytes",st->detail_bytes+st->pending_bytes);
