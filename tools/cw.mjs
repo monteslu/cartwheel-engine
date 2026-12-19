@@ -153,7 +153,7 @@ async function main() {
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','temporal','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,version:1,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       art:(await import('./check-art.mjs')).artSpec,
-      inspect:{usage:'RUN FRAME | BATCH FRAME --case N',offline:true,caseBase:0},
+      inspect:{usage:'RUN FRAME | BATCH FRAME --case N | EARLY_EXIT_DIR FRAME',offline:true,caseBase:0},
       check:{usage:'RUN RULES.json [--strict] | BATCH RULES.json [--case N] [--strict]',offline:true,caseBase:0,groups:checkGroups,temporal:temporalOps},
       temporal:temporalOps,
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
@@ -367,6 +367,11 @@ async function main() {
   if (values.offline) {
     check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
     return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
+  }
+  if(command==='inspect' && existsSync(join(source,'early-exit.json'))) {
+    check(values.case===undefined || /^(0|[1-9]\d*)$/.test(values.case),'Expected zero-based case index','USAGE');
+    return (await import('./lib/timeline.mjs')).inspectEarlyExit(resolve(source),Number(frame),
+      values.case===undefined?undefined:Number(values.case));
   }
   if(values.case!==undefined || (command==='check' && existsSync(join(source,'batch.json')))) {
     check(!values.decisions && (values.case===undefined || /^(0|[1-9]\d*)$/.test(values.case)),

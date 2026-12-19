@@ -2538,6 +2538,40 @@ Files, network state and external services do not rewind. Use fresh
 `cw branch` runs for projects that cannot use process snapshots.
 A request times out after 30 seconds.
 
+### Inspect an interrupted simulation
+
+A game that quits before the requested final frame stops the batch with
+`EARLY_EXIT`. Workers finish their current requests. The output directory
+contains `early-exit.json` with the terminal tick and selected state fields,
+plus `failure.json` with the inputs needed to reproduce the exit. There is
+no completed `batch.json`. A quit on the planned final frame is valid.
+
+For example, this Linux exercise tells the game to quit at frame 170.
+Use a fresh output directory and a built `platformer3d` executable.
+
+```sh
+mkdir -p out
+printf '%s\n' '{"version":1,"app":"platformer3d","frames":200,"fields":["player.jumps"],"commands":"@170 quit"}' > out/quit-plan.json
+./cw simulate out/quit-plan.json --cases tests/playtests/jump-cases.json --workers 2 --traces --out out/quit-batch
+./cw inspect out/quit-batch 167
+./cw inspect out/quit-batch 170
+./cw run out/quit-batch/failure.json
+```
+
+Expect the simulation and the standalone replay to exit with status 1.
+The two inspections succeed. With `--traces`, the inspector checks the
+entire interrupted path and its terminal state before returning a frame.
+Without traces, read the final state from `early-exit.json` or follow
+`next.argv` to run the reproduction.
+
+- `phase: "prefix"` means the game quit before or on the shared checkpoint.
+  No case index applies. The reproduction contains only the shared input.
+- `phase: "tail"` names the lowest zero-based `index` among interrupted
+  branches. The reproduction includes that branch's replacement inputs.
+- `executedFrames` counts observed updates across workers, including
+  repeated prefixes and in-flight branches. `plannedFrames` is the original
+  budget estimate. `completedCases` excludes interrupted branches.
+
 ### Replay one simulation case
 
 Pick the zero-based `index` from `batch.json`. A batch from `cw simulate`

@@ -218,6 +218,52 @@ function invoke(status,...args) {
   assert.equal(child.status,status,child.stderr+child.stdout);
   return JSON.parse(child.stdout);
 }
+// Early exits retain the first interrupted path, even when another lane
+// returns first. A quit exactly at the shared checkpoint belongs to it.
+const earlyPlan=join(dir,'quit.json');
+writeFileSync(earlyPlan,JSON.stringify({...quitPlan,input:[{frame:1,buttons:['north']},{frame:7,buttons:['west']}]}));
+for(const prefix of [0,3,5,7]) {
+  const cases=join(dir,'quit-'+prefix+'.json'),out=join(dir,'stop-'+prefix);
+  const tail=[{frame:prefix+1,buttons:['south']}];
+  writeFileSync(cases,JSON.stringify({prefix,tails:[tail,[],[]]}));
+  const early=invoke(1,'simulate',earlyPlan,'--cases',cases,'--workers','2','--traces','--out',out);
+  assert.equal(early.code,'EARLY_EXIT');
+  assert.equal(early.frame,5);
+  assert.equal(early.tick,5);
+  assert.equal(early.expected,20);
+  assert.equal(early.phase,prefix>=5?'prefix':'tail');
+  assert.equal(early.index,prefix>=5?undefined:0);
+  assert.equal(early.completedCases,0);
+  assert.equal(early.plannedFrames,2*prefix+3*(20-prefix));
+  assert.ok(early.executedFrames===10 || (prefix<5 && early.executedFrames===5+prefix));
+  assert.equal(existsSync(join(out,'batch.json')),false);
+  assert.equal(read(join(out,'early-exit.json')).executedFrames,early.executedFrames);
+  assert.deepEqual(early.next.argv,['run',join(out,'failure.json')]);
+  const saved=loadPlan(early.reproduction);
+  assert.deepEqual(saved.input,read(earlyPlan).input.filter(e=>e.frame<=prefix).concat(prefix>=5?[]:tail));
+  const cold=invoke(1,...early.next.argv,'--out',join(dir,'cold-'+prefix));
+  assert.equal(cold.code,'EARLY_EXIT');
+  assert.equal(cold.frame,5);
+  const last=invoke(0,'inspect',out,'5');
+  assert.equal(last.quit,true);
+  assert.deepEqual(last.state,early.state);
+  assert.equal(invoke(0,'inspect',out,'1').offline,true);
+  assert.equal(invoke(1,'inspect',out,'6').code,'USAGE');
+  assert.equal(invoke(1,'inspect',out,'4','--case','1').code,'USAGE');
+  const segment=join(out,'traces',prefix>=5?'prefix.jsonl.gz':'0.jsonl.gz');
+  writeFileSync(segment,'truncated');
+  assert.equal(invoke(1,'inspect',out,'1').code,'ARTIFACT_CHANGED');
+}
+const short=invoke(1,'simulate',earlyPlan,'--cases',join(dir,'quit-3.json'),'--out',join(dir,'short'));
+assert.equal(invoke(1,'inspect',short.dir,'5').code,'NO_TRACES');
+writeFileSync(earlyPlan,JSON.stringify({...quitPlan,frames:5}));
+const final=invoke(0,'simulate',earlyPlan,'--cases',join(dir,'quit-3.json'),'--out',join(dir,'end'));
+assert.equal(final.executedFrames,9);
+assert.ok(read(final.report).results.every(r=>r.quit));
+const typo=join(dir,'typo.json');
+writeFileSync(typo,JSON.stringify({prefix:0,tails:[[{frame:1,button:'east'}]]}));
+assert.equal(invoke(1,'simulate',earlyPlan,'--cases',typo,'--dry-run').code,'INVALID_PLAN');
+console.log('ok   interrupted simulations retain the replay, work count and verified terminal trace');
 function replay(status,index,...args) {
   return invoke(status,'replay',result.dir,'--case',String(index),...args);
 }

@@ -6,11 +6,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { traceWriter, firstChange, traceSegment } from './simulation-traces.mjs';
+import { traceWriter, firstChange, traceSegment, verifiedSegment } from './simulation-traces.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, workspace } from './playtest.mjs';
+import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, validatePlanInput, workspace } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
@@ -145,8 +145,9 @@ export function simulationWork(plan,cases,jobs,maxFrames) {
   const {prefix,tails}=cases??{};
   check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<plan.frames &&
     Array.isArray(tails) && tails.length && tails.length<=10000,'Expected prefix frame and 1..10000 input tails');
+  check(plan.frames<2147483647,'Simulation requires fewer than 2147483647 frames');
   for (const tail of tails) {
-    nativeInput(validateInput(tail));
+    validatePlanInput(tail);
     check(tail.every((e,i)=>e.frame>prefix && e.frame<=plan.frames && (!i || e.frame>tail[i-1].frame)),
       'Use increasing input frames after the common prefix');
   }
@@ -170,7 +171,7 @@ export function simulate(plan,cases,jobs,dir,traces=false) {
 export async function runSimulation(plan,cases,work,dir,traces=false) {
   const {prefix,tails}=cases,lanes=work.jobs;
   const start=performance.now(), results=new Array(tails.length);
-  let next=0,abort=false,baseline;
+  let next=0,abort=false,baseline,executedFrames=0;
   const save=(name,value)=>writeFileSync(join(dir,name),JSON.stringify(value,null,2)+'\n');
   const digest=()=>compiledDigest(executable(plan),true).toString('hex');
   const binary=digest();
@@ -179,29 +180,36 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
   const hashes=Object.fromEntries(['plan.json','cases.json'].map(name=>[name,sha(join(dir,name))]));
   const writer=traces?traceWriter(dir,tails.length):undefined;
   async function lane(_,laneIndex) {
-    let worker;
+    let worker,terminal;
     try {
-      worker=await timeline(plan);
+      worker=await timeline(plan,{stopAtQuit:true});
       const history=createHash('sha256');
       if(prefix) {
         const shared=laneIndex===0?writer?.begin('prefix'):undefined;
-        await worker.request({op:'push',frame:prefix},row=>{
+        terminal=await worker.request({op:'push',frame:prefix},row=>{
           hashRow(history,row);
           shared?.add(row);
         });
         shared?.end();
+        executedFrames+=terminal.frame;
       }
       const digest=history.copy().digest('hex');
       baseline ??= digest;
       check(baseline===digest,'Workers disagree before the branch','DIVERGED');
+      // A quit exactly on the checkpoint also prevents every tail.
+      if(terminal?.quit) {abort=true; return {phase:'prefix',terminal,trace:digest};}
       while (!abort && next<tails.length) {
-        const index=next++, input=tails[index], trace=history.copy();
+        const index=next++;
+        const input=tails[index], trace=history.copy();
         const tail=writer?.begin(index);
-        const {frame,tick,state,failure,quit,pendingTemporal}=await worker.request({op:'push',frame:plan.frames,input},row=>{
+        terminal=await worker.request({op:'push',frame:plan.frames,input},row=>{
           hashRow(trace,row);
           tail?.add(row);
         });
         tail?.end();
+        const {frame,tick,state,failure,quit,pendingTemporal}=terminal;
+        executedFrames+=frame-prefix;
+        if(frame<plan.frames) {abort=true; return {phase:'tail',index,terminal,trace:trace.digest('hex')};}
         results[index]={index,frame,tick,state,failure,quit,pendingTemporal,hash:trace.digest('hex')};
         await worker.request({op:'pop'});
       }
@@ -214,6 +222,21 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
   const error=settled.find(r=>r.status==='rejected');
   if (error) throw error.reason;
   check(digest()===binary,'Executable changed during simulation','BINARY_CHANGED');
+  // Workers finish in arbitrary order. Retain the lowest affected case
+  // after the in-flight pushes settle, even if a later case quit first.
+  const stopped=settled.map(r=>r.value).filter(Boolean)
+    .sort((a,b)=>(a.index??-1)-(b.index??-1))[0];
+  if(stopped) {
+    const {phase,index,terminal:{frame,tick,state}}=stopped;
+    const input=plan.input.filter(e=>e.frame<=prefix).concat(tails[index]??[]);
+    const reproduction=join(dir,'failure.json');
+    save('failure.json',{...plan,input});
+    const details={phase,index,frame,tick,state,expected:plan.frames,plannedFrames:work.plannedFrames,
+      executedFrames,completedCases:results.filter(Boolean).length,count:tails.length,reproduction};
+    const traces=writer && {prefix:writer.receipt.prefix,tail:writer.receipt.tails[index]};
+    save('early-exit.json',{version:1,binary,hashes,prefix,traces,trace:stopped.trace,...details});
+    check(false,'Game quit at frame '+frame+' before frame '+plan.frames,'EARLY_EXIT',details);
+  }
   const failed=results.filter(r=>r.failure);
   const pending=results.filter(r=>r.pendingTemporal);
   function saveCase(file,{index}) {
@@ -223,7 +246,7 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
   if (pending.length) saveCase('pending.json',pending[0]);
   const summary={version:1,kind:'simulation',binary,hashes,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
     pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
-    prefix,executedFrames:work.plannedFrames,report:join(dir,'batch.json')};
+    prefix,executedFrames,report:join(dir,'batch.json')};
   save('batch.json',{...summary,traces:writer?.receipt,results});
   return summary;
 }
@@ -347,6 +370,36 @@ export async function verifySimulation(source,dir,jobs,{buildDir,retest,strict},
       'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
     return summary;
   });
+}
+
+// An interrupted batch has no complete results array. Verify the selected
+// failure's entire path, including its endpoint, before returning any row.
+export async function inspectEarlyExit(dir,frame,index) {
+  const receipt=read(join(dir,'early-exit.json'));
+  const {phase,prefix,traces}=receipt;
+  const shared=phase==='prefix';
+  check(receipt.version===1 && Number.isSafeInteger(receipt.frame) && receipt.frame>0 &&
+    Number.isSafeInteger(prefix) && prefix>=0 && receipt.frame<receipt.expected &&
+    (shared ? receipt.frame<=prefix && receipt.index===undefined :
+      phase==='tail' && receipt.frame>prefix && Number.isSafeInteger(receipt.index) &&
+      receipt.index>=0 && receipt.index<receipt.count),'Invalid early exit evidence','ARTIFACT_CHANGED');
+  check(index===undefined || index===receipt.index,'Expected the interrupted simulation case','USAGE');
+  check(Number.isSafeInteger(frame) && frame>0 && frame<=receipt.frame,'Frame outside interrupted simulation','USAGE');
+  check(traces,'Record the simulation with --traces for offline review','NO_TRACES');
+  const hash=createHash('sha256');
+  let selected,last;
+  async function consume(id,digest,start,end) {
+    for await(const row of verifiedSegment(dir,id,digest,start,end)) {
+      hashRow(hash,row);
+      if(row.frame===frame) selected=row;
+      last=row;
+    }
+  }
+  if(prefix) await consume('prefix',traces.prefix,0,Math.min(prefix,receipt.frame));
+  if(!shared) await consume(receipt.index,traces.tail,prefix,receipt.frame);
+  check(hash.digest('hex')===receipt.trace && last.quit===true && last.tick===receipt.tick &&
+    isDeepStrictEqual(last.state,receipt.state),'Early exit trace disagrees with terminal state','ARTIFACT_CHANGED');
+  return {offline:true,run:dir,index:receipt.index,phase,trace:receipt.trace,...selected};
 }
 
 // Read the shared history once, then fork the rule windows and digest for

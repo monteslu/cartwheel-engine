@@ -34,17 +34,21 @@ export function traceWriter(dir,count) {
 }
 
 export async function* traceSegment(dir,batch,id) {
-  const path=segment(dir,id);
   const shared=id==='prefix';
   const expected=shared?batch.traces.prefix:batch.traces.tails[id];
+  yield* verifiedSegment(dir,id,expected,shared?0:batch.prefix,shared?batch.prefix:batch.results[id].frame);
+}
+
+export async function* verifiedSegment(dir,id,expected,start,end) {
+  const path=segment(dir,id);
   check(statSync(path,{throwIfNoEntry:false})?.isFile() && sha(path)===expected,
     'Simulation trace changed','ARTIFACT_CHANGED',{segment:id});
-  let frame=shared?0:batch.prefix;
+  let frame=start;
   for await(const row of snapshots(path,frame)) {
     frame=row.frame;
     yield row;
   }
-  check(frame===(shared?batch.prefix:batch.results[id].frame),
+  check(frame===end,
     'Incorrect simulation trace length','ARTIFACT_CHANGED',{segment:id});
 }
 

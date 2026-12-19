@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.237.0 (2026-12-18)
+
+- [Inspect an interrupted simulation](docs/guides/playtesting.md#inspect-an-interrupted-simulation).
+  An early quit saves the terminal state, observed work and a standalone
+  replay plan. With `--traces`, `cw inspect` checks the interrupted path
+  offline, including quits during the shared prefix.
 
 - [Budget a simulation batch](docs/guides/playtesting.md#budget-a-simulation-batch).
   `cw simulate --dry-run` counts repeated prefix frames and the work saved

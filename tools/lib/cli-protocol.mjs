@@ -44,6 +44,8 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if (result.code==='EARLY_EXIT' && result.reproduction)
+    return {action:'run',argv:['run',result.reproduction]};
   if (result.code==='DOC_NOT_FOUND' && result.suggestions?.length) return {action:'inspect',field:'suggestions'};
   if (result.command==='test' && result.review) {
     if (result.review.error) return {action:'inspect',field:'review.error'};

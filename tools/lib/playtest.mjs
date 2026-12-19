@@ -50,6 +50,13 @@ export const assertionOps = [...predicates,'equalsField'];
 export function loadPlan(file) {
   return parsePlan(read(file),dirname(resolve(file)));
 }
+export function validatePlanInput(input) {
+  nativeInput(validateInput(input));
+  for (const event of input) {
+    const keys = ['frame','buttons','axes','keys','pad2','pad3','pad4','touches','mouse','wheel','text'];
+    check(Object.keys(event).every(k=>keys.includes(k)), 'Unknown input event key at '+event.frame);
+  }
+}
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
@@ -71,11 +78,7 @@ export function parsePlan(p,base) {
   check(positive(p.frames) && p.frames <= 2147483647 && Number.isInteger(p.seed) && p.seed >= 0 && p.seed <= 0xffffffff,
     'Expected positive frames and a uint32 seed');
   p.input = typeof p.input === 'string' ? read(resolve(base,p.input)) : p.input ?? [];
-  nativeInput(validateInput(p.input));
-  for (const event of p.input) {
-    const keys = ['frame','buttons','axes','keys','pad2','pad3','pad4','touches','mouse','wheel','text'];
-    check(Object.keys(event).every(k=>keys.includes(k)), 'Unknown input event key at '+event.frame);
-  }
+  validatePlanInput(p.input);
   check(p.input.every((e,i) => !i || e.frame > p.input[i-1].frame), 'Input frames must increase');
   if (p.commands!==undefined) {
     check(typeof p.commands==='string' && !p.commands.includes('\0'),'Expected commands string');
