@@ -168,7 +168,7 @@ async function main() {
       inspect:{usage:'RUN FRAME | BATCH FRAME --case N | EARLY_EXIT_DIR FRAME',offline:true,caseBase:0},
       check:{usage:'RUN RULES.json [--strict] | BATCH RULES.json [--case N] [--strict]',offline:true,caseBase:0,groups:checkGroups,temporal:temporalOps},
       temporal:temporalOps,
-      rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
+      rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',returnBuckets:'field widths, floor(value / width)',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},

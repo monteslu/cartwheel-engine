@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.249.0 (2026-12-19)
+
+- [Check for repeated rewards in the same area](docs/guides/playtesting.md#distinguish-return-trips-from-forward-progress)
+  with `rewardLoops[].returnBuckets`. Inspect the departure and arrival
+  coordinates for every trip and recheck a saved trace with different widths.
 
 - [Budget a benchmark study](docs/guides/testing.md#budget-a-benchmark-study)
   with `node tools/agent-benchmark.mjs estimate protocol.json`. Choose 3 to

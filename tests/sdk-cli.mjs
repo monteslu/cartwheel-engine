@@ -30,6 +30,7 @@ function invoke(ok,...args) {
   return result;
 }
 const caps = call('capabilities');
+assert.match(caps.rewardLoops.returnBuckets,/floor/);
 assert.equal(caps.optimize.assetOwners.max,4);
 assert(caps.optimize.memoryLimits.includes('peakAssetBytes'));
 assert.equal(caps.visual.strokeCheck.properties.minContrast.default,4.5);

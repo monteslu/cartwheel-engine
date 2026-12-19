@@ -817,6 +817,29 @@ for (let frame=1;frame<=4000;frame++) {
   if (found) { detected++; auto.length=0; for (const w of namedRooms) w.length=0; }
 }
 assert(detected>0);
+// Fractional movement within a cell is stationary. Crossing either
+// boundary starts a trip, including on the negative side of zero.
+const spatial={field:'gold',returnBuckets:{'pos[0]':2,'pos[1]':0.5},cycles:2,minGain:5};
+assert.deepEqual(rewardFields([spatial]),['gold','pos[0]','pos[1]']);
+for(const returnBuckets of [null,[],{},'x',{x:0},{x:-1},{x:Infinity},{x:'1'},{room:2},{key:3},{gold:1},{'pos[-1]':1}])
+  assert.throws(()=>rewardFields([{...discover,returnBuckets}]),/Invalid reward/);
+const zones=[];
+function visit(frame,x,y,gold) {
+  return rewardFailure({frame,tick:frame,state:{'pos[0]':x,'pos[1]':y,gold}},[spatial],zones);
+}
+assert(!visit(1,-1,0,0));
+assert(!visit(2,-2,0.25,10));
+assert(!visit(3,0,0.25,10));
+assert(!visit(4,-0.25,0.4,15));
+assert(!visit(5,-1,0.5,15));
+const zoneFinding=visit(6,-1.75,0,20);
+assert.deepEqual(zoneFinding.returnBuckets,{'pos[0]':{width:2,index:-1},'pos[1]':{width:0.5,index:0}});
+assert.deepEqual(zoneFinding.trips.map(t=>[t.from,t.through,t.gain]),[[2,4,5],[4,6,5]]);
+assert.deepEqual(zoneFinding.trips[0].departure,{'pos[0]':-2,'pos[1]':0.25});
+assert.deepEqual(zoneFinding.trips[1].arrival,{'pos[0]':-1.75,'pos[1]':0});
+assert.throws(()=>visit(7,Number.MAX_VALUE,0,20),/safe integer/);
+assert.throws(()=>visit(7,1,NaN,20),/numeric progress field/);
+
 const manyStates=[];
 for (let room=0;room<rewardStateLimit;room++) trip(manyStates,room+1,room,1,discover);
 assert.throws(()=>trip(manyStates,rewardStateLimit+1,-1,1,discover),/exceeded .* states/);
@@ -830,6 +853,18 @@ const discovery={...farming,rewards:{},rewardLoops:[{field:'score',
   returnFields:['player.floor','checkpoint'],minGain:10,cycles:2}]};
 const discovered=search('auto-rewards',discovery,1);
 assert.deepEqual(discovered.failure,flagged.failure);
+// The two landings share a 20-unit zone but cross an 8-unit boundary.
+const wide={...discovery,rewardLoops:[{...discovery.rewardLoops[0],returnBuckets:{'player.pos[2]':20}}]};
+const region=search('wide',wide,1);
+assert.equal(region.failure.frame,254);
+assert.deepEqual(region.failure.violation.returnBuckets,{'player.pos[2]':{width:20,index:-1}});
+const savedZone=out+'/wide/failure';
+const wideReport=JSON.parse(run(0,'tools/cw.mjs','diagnose',savedZone,'--offline').stdout);
+assert.deepEqual(wideReport.failure.trips,region.failure.violation.trips);
+run(0,'tools/cw.mjs','check',savedZone,'tests/playtests/reward-zones.json');
+assert.equal(JSON.parse(run(1,'tools/cw.mjs','replay',savedZone).stdout).comparison.match,true);
+if(process.platform==='linux')
+  assert.deepEqual(search('wide-fast',wide,1,'--timeline').failure,region.failure);
 const discoveredRun=out+'/auto-rewards/failure';
 const finding=JSON.parse(run(0,'tools/cw.mjs','diagnose',discoveredRun,'--offline').stdout);
 assert.deepEqual(finding.failure.returnTo,{'player.floor':1,checkpoint:0});

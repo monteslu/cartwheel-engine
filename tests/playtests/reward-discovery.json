@@ -3,7 +3,7 @@
   "app": "platformer3d",
   "frames": 254,
   "seed": 3,
-  "fields": ["gems"],
+  "fields": ["gems", "player.pos[2]"],
   "rewardLoops": [
     {"field": "score", "returnFields": ["player.floor", "checkpoint"], "minGain": 10, "cycles": 2, "from": 40}
   ],

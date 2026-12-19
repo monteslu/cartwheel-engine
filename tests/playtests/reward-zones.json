@@ -1,0 +1,10 @@
+{
+  "rewardLoops": [{
+    "field": "score",
+    "returnFields": ["player.floor", "checkpoint"],
+    "returnBuckets": {"player.pos[2]": 8},
+    "minGain": 10,
+    "cycles": 2,
+    "from": 40
+  }]
+}

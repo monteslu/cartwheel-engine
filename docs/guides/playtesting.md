@@ -1938,7 +1938,7 @@ checks each combination of room and quest stage while the chest is closed.
 You can omit `returnTo` to watch every combination. Each exact numeric
 combination keeps its own balance and streak across visits. A matching
 failure reports the concrete values in `failure.returnTo`. Use distinct
-field names across both selectors and exclude the balance itself.
+field names across selectors and exclude the balance itself.
 Use discrete fields such as room IDs and inventory counts. Each rule
 tracks up to 4,096 distinct combinations per branch. Exceeding this
 limit stops the check with an error so earlier trips cannot be lost.
@@ -1960,6 +1960,50 @@ run it with `./cw test`. The second landing no longer counts because the
 player has collected a finite gem. Include relevant inventory, world and
 quest fields before treating a repeated reward as an exploit. A finite
 trace alone cannot prove the player can repeat it indefinitely.
+
+### Distinguish return trips from forward progress
+
+Two profitable landings can occur on different platforms. To group nearby
+positions, set `returnBuckets` to a map of field names and positive widths.
+Here the player must return to the same eight-unit stretch of the course
+with the same floor flag and checkpoint.
+
+```json
+{
+  "rewardLoops": [{
+    "field": "score",
+    "returnFields": ["player.floor", "checkpoint"],
+    "returnBuckets": {"player.pos[2]": 8},
+    "minGain": 10, "cycles": 2, "from": 40
+  }]
+}
+```
+
+Each index is `floor(value / width)`. Index −2 covers positions from −16
+inclusive to −8 exclusive. A tiny movement across a boundary changes
+the index. Choose widths that fit the game and add another coordinate
+for a two-dimensional grid. Each combination has its own streak. The
+4,096-state limit applies to the combined key. You can use buckets alone
+or with `returnTo` and `returnFields`. A failure reports widths and indices
+in `failure.returnBuckets` and the observed values in each trip's
+`departure` and `arrival`.
+
+The [platformer replay](repo:tests/playtests/reward-discovery.json)
+records the position and deliberately fails the broad rule on frame 254.
+After that expected failure, compare two widths on the saved recording.
+
+```sh
+./cw test tests/playtests/reward-discovery.json --out out/landings
+./cw check out/landings tests/playtests/reward-zones.json
+jq '.rewardLoops[0].returnBuckets["player.pos[2]"] = 20' tests/playtests/reward-zones.json > out/wide.json
+./cw check out/landings out/wide.json
+```
+
+The eight-unit check passes. The second jump goes from about −15.24 to
+−18.71, crossing into a new zone. At width 20 both jumps start and end
+in index −1, so the last command reproduces the warning. For offline
+checks, record the relevant coordinates in advance. A live rule adds
+them automatically.
 
 ### Exclude earned payments
 

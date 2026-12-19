@@ -72,11 +72,13 @@ try {
 // Fork after one profitable return. The second landing on one branch
 // must not consume the streak at the checkpoint or leak into a sibling.
 const rewardPlan=loadPlan('tests/playtests/reward-discovery.json');
+rewardPlan.rewardLoops[0].returnBuckets={'player.pos[2]':20};
 const rewards=await timeline(rewardPlan);
 try {
   const expected=(await reference(rewardPlan)).failure;
   assert.deepEqual(expected.returnTo,{'player.floor':1,checkpoint:0});
   assert.equal(expected.frame,254);
+  assert.deepEqual(expected.returnBuckets,{'player.pos[2]':{width:20,index:-1}});
   await rewards.request({op:'push',frame:222});
   assert.deepEqual((await rewards.request({op:'push',frame:254})).failure,expected);
   await rewards.request({op:'pop'});

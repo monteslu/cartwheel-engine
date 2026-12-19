@@ -49,31 +49,33 @@ export function branchWindows(windows) {
   return windows.map(w=>w instanceof Map ? new Map(w) : w);
 }
 
-function validReturn({field:balance,returnTo,returnFields}) {
+function validReturn({field:balance,returnTo,returnFields,returnBuckets}) {
   if (returnTo!==undefined && (!object(returnTo) || !Object.keys(returnTo).length ||
       !Object.entries(returnTo).every(([k,n])=>field(k) && k!==balance && Number.isFinite(n)))) return false;
-  if (returnFields===undefined) return returnTo!==undefined;
-  return Array.isArray(returnFields) && returnFields.length>0 &&
-    new Set(returnFields).size===returnFields.length &&
-    returnFields.every(k=>field(k) && k!==balance && !Object.hasOwn(returnTo??{},k));
+  if (returnFields!==undefined && (!Array.isArray(returnFields) || !returnFields.length ||
+      !returnFields.every(field))) return false;
+  if (returnBuckets!==undefined && (!object(returnBuckets) || !Object.keys(returnBuckets).length ||
+      !Object.entries(returnBuckets).every(([k,w])=>field(k) && Number.isFinite(w) && w>0))) return false;
+  const keys=[...Object.keys(returnTo??{}),...returnFields??[],...Object.keys(returnBuckets??{})];
+  return keys.length>0 && new Set(keys).size===keys.length && !keys.includes(balance);
 }
 
 export function rewardFields(rules=[]) {
   if (!Array.isArray(rules) || !rules.every(r=>object(r) && field(r.field) &&
-      Object.keys(r).every(k=>['field','returnTo','returnFields','minGain','cycles','from','flows'].includes(k)) &&
+      Object.keys(r).every(k=>['field','returnTo','returnFields','returnBuckets','minGain','cycles','from','flows'].includes(k)) &&
       validReturn(r) && (r.flows===undefined || validFlows(r)) &&
       Number.isSafeInteger(r.minGain) && r.minGain>0 &&
       Number.isSafeInteger(r.cycles) && r.cycles>=2 && r.cycles<=256 &&
       (r.from===undefined || Number.isSafeInteger(r.from) && r.from>0)))
     throw Error('Invalid reward loop rule');
-  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo??{}),...r.returnFields??[],...Object.keys(r.flows??{})]);
+  return rules.flatMap(r=>[r.field,...Object.keys(r.returnTo??{}),...r.returnFields??[],...Object.keys(r.returnBuckets??{}),...Object.keys(r.flows??{})]);
 }
 
 // Compare with both the last payout and the balance before departure.
 // Payments while stationary and simple spend/refund trips cannot build a streak.
 export function rewardFailure(row,rules,windows,offset=0) {
   if (!rules) return;
-  for (const [i,{field,returnTo={},returnFields,flows,minGain,cycles,from=1}] of rules.entries()) {
+  for (const [i,{field,returnTo={},returnFields=[],returnBuckets,flows,minGain,cycles,from=1}] of rules.entries()) {
     if (row.frame<from) continue;
     const actual=value(row,field);
     if (!Number.isSafeInteger(actual)) throw Error('Expected integer balance for '+field+' at frame '+row.frame);
@@ -90,15 +92,23 @@ export function rewardFailure(row,rules,windows,offset=0) {
     for (const [key,n] of Object.entries(returnTo)) if (value(row,key)!==n) home=false;
     if (!home) continue;
     const slot=offset+i;
-    let prior=windows[slot],index,key,values;
-    if (returnFields) {
+    let prior=windows[slot],index,key,values,position;
+    if (returnFields.length || returnBuckets) {
       index=windows[slot]??=new Map();
       values=returnFields.map(k=>value(row,k));
+      if (returnBuckets) {
+        // Group coordinates for lookup. Retain raw observations for the replay.
+        position=Object.fromEntries(Object.keys(returnBuckets).map(name=>{
+          const n=value(row,name);
+          values.push(integer(Math.floor(n/returnBuckets[name]),name,row.frame));
+          return [name,n];
+        }));
+      }
       key=JSON.stringify(values);
       prior=index.get(key);
       if (!prior && index.size>=rewardStateLimit)
         throw Error('Reward loop exceeded '+rewardStateLimit+' states for '+field+' at frame '+row.frame+
-          '. Use fewer returnFields or constrain returnTo.');
+          '. Use fewer fields, wider buckets or constrain returnTo.');
     }
     let trips=prior?.trips??[];
     if (prior && row.frame>prior.frame+1) {
@@ -107,12 +117,15 @@ export function rewardFailure(row,rules,windows,offset=0) {
       const baseline=integer(peak+accounted,field,row.frame);
       const gain=actual-baseline;
       if (!Number.isSafeInteger(gain)) throw Error('Unsafe loop gain for '+field+' at frame '+row.frame);
-      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain,...(flows?{net,accounted}:{})}];
+      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain,
+        ...(flows?{net,accounted}:{}),...(position?{departure:prior.position,arrival:position}:{})}];
       if (trips.length===cycles) return {frame:row.frame,tick:row.tick,field,op:'rewardLoop',
-        returnTo:returnFields ? {...returnTo,...Object.fromEntries(returnFields.map((k,j)=>[k,values[j]]))} : returnTo,
+        returnTo:returnFields.length ? {...returnTo,...Object.fromEntries(returnFields.map((k,j)=>[k,values[j]]))} : returnTo,
+        ...(returnBuckets?{returnBuckets:Object.fromEntries(Object.entries(returnBuckets).map(([name,width],j)=>
+          [name,{width,index:values[returnFields.length+j]}]))}:{}),
         minGain,cycles,from:trips[0].from,actual,trips,...(flows?{flows}:{})};
     }
-    const current={frame:row.frame,balance:actual,net,trips};
+    const current={frame:row.frame,balance:actual,net,trips,position};
     if (index) index.set(key,current);
     else windows[slot]=current;
   }

@@ -215,7 +215,7 @@ const save=s=>writeFileSync(file,JSON.stringify(s));
 const rewardStudy={version:1,seeds:[3,7],variants:[{
   name:'landings',win:{field:'score',atLeast:90},
   plan:{version:1,app:'platformer3d',frames:300,input:read('tests/platformer3d-input.json').filter(e=>e.frame<=300),
-    rewardLoops:read('tests/explore/reward-loop.json').rewardLoops,
+    rewardLoops:[{...read('tests/explore/reward-loop.json').rewardLoops[0],returnBuckets:{'player.pos[2]':20}}],
     limits:[{field:'score',flows:{coins:10,gems:50}}],
     progress:[{field:'cw.tick',within:2,delta:1}],
     assertions:[{frame:1,through:300,field:'coins',equalsField:'gems',tolerance:100,maxMismatchFrames:2}]}
@@ -227,6 +227,7 @@ const loopReplay=run('ASSERTION_FAILED','run',join(profits.dir,'failure.json'));
 for (const trial of read(profits.report).groups[0].results) {
   assert.deepEqual(trial.failure,loopReplay.failure);
   assert.equal(trial.failure.op,'rewardLoop');
+  assert.deepEqual(trial.failure.returnBuckets,{'player.pos[2]':{width:20,index:-1}});
   assert.deepEqual(trial.failure.trips.map(t=>t.gain),[10,50]);
 }
 // Reject a stale host before starting any game process.
