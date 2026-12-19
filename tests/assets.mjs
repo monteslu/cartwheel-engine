@@ -98,9 +98,15 @@ try {
     assert.equal(sha(join(run(true,{},source).dir,'game.cwpak')),o.sha256);
     save('profiles.txt',roots);
     const hero=r=>readFileSync(join(r.dir,'assets/hero.glb'));
-    const plain=hero(run(true,{},source));
+    const rig=['--ragdoll','hero.glb'];
+    const baseFit=run(true,{},source,rig);
+    const plain=hero(baseFit);
     save('profiles.txt',roots+'set mesh.compress true\nset mesh.exact_indices true\n');
-    const exact=hero(run(true,{},source));
+    const encodedFit=run(true,{},source,rig);
+    assert.deepEqual(encodedFit.ragdoll,baseFit.ragdoll);
+    for(const file of ['ragdoll.h','ragdoll.png'])
+      assert.equal(sha(join(encodedFit.dir,file)),sha(join(baseFit.dir,file)));
+    const exact=hero(encodedFit);
     const doc=b=>JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
     const modes=doc(exact).bufferViews.map(v=>v.extensions?.EXT_meshopt_compression?.mode);
     assert(modes.filter(m=>m==='INDICES').length>1 && !modes.includes('TRIANGLES'));
