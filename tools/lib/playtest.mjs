@@ -1,4 +1,4 @@
-import { temporalFailure, temporalFields } from './temporal.mjs';
+import { pendingTemporal, temporalFailure, temporalFields, temporalPrefix } from './temporal.mjs';
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
 import { execFile, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -241,7 +241,7 @@ export async function inspect(dir,frame) {
 }
 export function trimPlan(p,frame) {
   return {...p,frames:frame,input:p.input.filter(e=>e.frame<=frame),
-    temporal:p.temporal?.filter(r=>r.op!=='sequence'||r.by<=frame),
+    temporal:temporalPrefix(p,frame),
     placements:p.placements?.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)})),
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
@@ -385,12 +385,12 @@ export async function record(p,dir,{reference,prefix,allowChange=false,decisions
   }
   check(state['cw.simulation']===1 && state['cw.frame']===p.frames && !Object.hasOwn(state,'cw.gpu.api'),
     'Expected a completed CPU simulation','INCOMPLETE_RUN');
-  const {failure,last}=await evaluateTrace(p,file('trace.jsonl'));
+  const {failure,last,pendingTemporal:pending}=await evaluateTrace(p,file('trace.jsonl'));
   const comparison = reference && prefix !== 0 ? await compare(reference.trace,file('trace.jsonl'),prefix) : undefined;
   const hashes = Object.fromEntries(['plan.json','trace.jsonl','events.json','state.json'].map(k=>[k,sha(file(k))]));
   if (history.stream) hashes['decisions.jsonl']=sha(file('decisions.jsonl'));
   if (controls) hashes['actions.json']=sha(file('actions.json'));
-  const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,comparison,prefix,elapsedMs:performance.now()-start};
+  const result={version:1,dir,app:p.app,mode:dev?'module':undefined,compiler:dev && tcc?'tcc':undefined,binary,hashes,last,controls,failure,pendingTemporal:pending,comparison,prefix,elapsedMs:performance.now()-start};
   if (decisions && comparison) {
     const {decisionParity}=await import('./explain.mjs');
     const parity=await decisionParity(reference,{dir,report:result},prefix??p.frames);
@@ -416,7 +416,8 @@ async function evaluateTrace(p,trace) {
     last=row;
   }
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
-  return {failure,last,observation:observation??last};
+  return {failure,last,observation:observation??last,
+    pendingTemporal:failure?undefined:pendingTemporal(p,windows,last.frame)};
 }
 
 // Evaluate independent rules on immutable evidence. No executable, input,
@@ -430,9 +431,9 @@ export async function checkRecording(run,rules) {
   const plan=parsePlan({version:1,app,frames,...rules},run.dir);
   const missing=plan.fields.filter(k=>!run.plan.fields.includes(k));
   check(!missing.length,'Recording lacks required fields','MISSING_FIELD',{missing});
-  const {failure,observation}=await evaluateTrace(plan,run.trace);
+  const {failure,observation,pendingTemporal:pending}=await evaluateTrace(plan,run.trace);
   const summary={offline:true,run:run.dir,trace:run.report.hashes['trace.jsonl'],
-    frames,fields:plan.fields,failure,observation};
+    frames,fields:plan.fields,failure,observation,pendingTemporal:pending};
   check(!failure,'Recorded gameplay failed the supplied checks','ASSERTION_FAILED',summary);
   return summary;
 }

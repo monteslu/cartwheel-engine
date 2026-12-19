@@ -287,6 +287,18 @@ const beforeCheck=readFileSync(join(bad.dir,'report.json'));
   ];
   const test=(ok,dir,temporal)=>run(ok,'check',dir,save('temporal.json',{temporal}));
   assert(test(true,good.dir,rules).offline);
+  const pending=test(true,good.dir,[
+    {...rules[0],when:jump,then:idle,within:40},
+    {...rules[3],when:jump,min:40,max:50},
+    {...rules[4],from:201}
+  ]);
+  assert.deepEqual(pending.pendingTemporal,[
+    {rule:0,op:'response',trigger:168,by:208},
+    {rule:1,op:'dwell',since:168,through:207},
+    {rule:2,op:'cooldown',from:201}
+  ]);
+  assert.equal(test(true,good.dir,[{...rules[2],from:168,allow:[]}]).pendingTemporal,undefined);
+  assert.equal(test(false,good.dir,[{...rules[1],from:168}]).code,'INVALID_PLAN');
   assert.equal(test(false,bad.dir,rules).failure.trigger,167);
   assert.equal(test(false,bad.dir,[rules[1]]).failure.step,1);
   assert.equal(test(false,good.dir,[{...rules[2],allow:[]}]).failure.from,0);

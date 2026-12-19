@@ -1,3 +1,4 @@
+import { pendingTemporal, temporalFields, temporalOps, temporalPrefix } from './temporal.mjs';
 import { discoveredInputs } from './action-inputs.mjs';
 import { debugField } from './limits.mjs';
 // Bounded search over input sequences. Use --timeline to reuse single-threaded Linux simulations.
@@ -38,7 +39,7 @@ function expandCatalogue(controls,{pairs,frames,hold}) {
 }
 
 function validateActions(target,actions,out) {
-  parsePlan({...target,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
+  parsePlan({...target,temporal:undefined,frames:actions.length,input:actions.map(({frames,hold,...event},i)=>({...event,frame:i+1}))},out);
 }
 
 // Turn scene destinations into the same command and field names used by
@@ -159,7 +160,11 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const limits=plan.limits??[];
   if (!Array.isArray(limits)) throw Error('Invalid limits');
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
-  const projection=coverageTracker({...plan,limits:guards});
+  // Validate before applying the search start so an invalid from cannot be masked.
+  temporalFields(plan.temporal,maxFrames);
+  const temporal=plan.temporal?.map(r=>({...r,from:Math.max(start,r.from??1)}));
+  check(!temporal?.some(r=>r.from>maxFrames),'Temporal rule starts after the search horizon');
+  const projection=coverageTracker({...plan,temporal,limits:guards},maxFrames);
   const fields = [...new Set([...projection.fields, ...objective.fields,
     ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(debugField)) throw Error('Invalid debug field');
@@ -177,6 +182,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   }
   check(against===undefined || seeds,'Use --against with a seeded search','USAGE');
   const baseline=against===undefined ? undefined : read(against);
+  if(temporal) target.temporal=temporal;
   const generation=generationCheck(plan,target,against,baseline);
   check(!replayBaseline || against,'Baseline replay requires --against','USAGE');
   const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
@@ -248,7 +254,7 @@ async function runSearch(plan,target,out,context) {
     const seat=plan.discover.seat??0, frames=Math.max(1,start-1);
     const dir=path('controls');
     mkdirSync(dir);
-    const probe=parsePlan({...target,input:setup,frames},out);
+    const probe=parsePlan({...target,temporal:undefined,input:setup,frames},out);
     const recorded=await record(probe,dir,{module,tcc,seat});
     checkBuild();
     actions=expandCatalogue(recorded.controls,plan.discover);
@@ -257,7 +263,10 @@ async function runSearch(plan,target,out,context) {
     runs++;
     ticks+=frames;
   }
-  const tracker=coverageTracker({...plan,actions,limits:target.limits});
+  const tracker=coverageTracker({...plan,actions,limits:target.limits,temporal:target.temporal},maxFrames);
+  function prefixPlan(frames) {
+    return {...target,frames,temporal:temporalPrefix(target,frames)};
+  }
   const attempts=[];
   function script(route) {
     const input = setup.slice();
@@ -269,6 +278,10 @@ async function runSearch(plan,target,out,context) {
       frame += frames;
     }
     return { input, frames: Math.max(1, frame - 1) };
+  }
+  function routePlan(route) {
+    const {frames,input}=script(route);
+    return {...prefixPlan(frames),input};
   }
   function observe(result, row) {
     for (const k of fields) if (!Number.isFinite(row.state[k])) throw Error('Expected scalar ' + k);
@@ -420,7 +433,7 @@ async function runSearch(plan,target,out,context) {
         // Keep this exact prefix even if the global minimizer can remove it.
         const name='escape-'+index;
         mkdirSync(path(name));
-        const test=parsePlan({...target,frames:hit.frame,input:input.filter(e=>e.frame<=hit.frame),
+        const test=parsePlan({...prefixPlan(hit.frame),input:input.filter(e=>e.frame<=hit.frame),
           assertions:objective.assertions(hit,result.milestones)},out);
         const verified=await capture(test,path(name));
         runs++;
@@ -433,10 +446,10 @@ async function runSearch(plan,target,out,context) {
       for (const [i,item] of recoveryReport.routes.entries()) {
         if (recovery.cycles) item.cycle=cycleByPrefix.get(item.prefix.join(','));
         item.plan='stall-'+i+'.json';
-        save(item.plan,{...target,...script(item.prefix)});
+        save(item.plan,routePlan(item.prefix));
         if (item.nextSuffix) {
           item.nextPlan='continue-'+i+'.json';
-          save(item.nextPlan,{...target,...script([...item.prefix,...item.nextSuffix])});
+          save(item.nextPlan,routePlan([...item.prefix,...item.nextSuffix]));
         }
       }
     }
@@ -472,7 +485,7 @@ async function runSearch(plan,target,out,context) {
       const dir=path(name);
       mkdirSync(dir);
       const assertions=key==='hit'?objective.assertions(row,candidate.milestones):[];
-      const test=parsePlan({...target,frames:row.frame,input,assertions},out);
+      const test=parsePlan({...prefixPlan(row.frame),input,assertions},out);
       const confirmed=await capture(test,dir);
       runs++;
       ticks+=row.frame;
@@ -483,6 +496,16 @@ async function runSearch(plan,target,out,context) {
         : confirmed.failure) throw Error('Regression plan diverged for '+name);
       if (!isDeepStrictEqual(replay[key], row) || (key === 'hit' && (replay.failure || !isDeepStrictEqual(replay.milestones,candidate.milestones))))
         throw Error('Replay diverged for ' + name);
+      // Future deadlines are removed from a short recording. A
+      // sequence earlier in the rule list can therefore shift its index.
+      let recordedRule;
+      if(key==='failure' && Object.hasOwn(temporalOps,row.violation.op)) {
+        const {reason,rule,...detail}=row.violation;
+        const index=temporalPrefix(target,row.frame).indexOf(target.temporal[rule]);
+        if(index<0 || !isDeepStrictEqual(confirmed.failure,{...detail,rule:index}))
+          throw Error('Temporal replay diverged for '+name);
+        if(index!==rule) recordedRule=index;
+      }
       if (test.project) {
         // This copy is meant for tests/playtests/ in the game repository.
         // The recording keeps absolute paths for immediate local diagnosis.
@@ -490,7 +513,8 @@ async function runSearch(plan,target,out,context) {
         save(name+'/suite-plan.json',{...portable,project:'../..'});
       }
       save(name + '.json', input);
-      return { ...row, milestones:candidate.milestones, recording:name, ...stats };
+      return { ...row, recordedRule, pendingTemporal:key==='hit'?pendingTemporal(target,replay.windows,row.frame):undefined,
+        milestones:candidate.milestones, recording:name, ...stats };
     }
     const failure = await reduce('failure', bug, 'failure');
     const success = await reduce('replay', solution, 'hit');
@@ -514,7 +538,7 @@ async function runSearch(plan,target,out,context) {
       const assertions=[{field:goal.field,equals:value,frame}];
       const dir=path('nearest');
       mkdirSync(dir);
-      const confirmed=await capture(parsePlan({...target,frames:frame,input,assertions},out),dir);
+      const confirmed=await capture(parsePlan({...prefixPlan(frame),input,assertions},out),dir);
       runs++;
       ticks+=frame;
       const replay={};
@@ -539,7 +563,7 @@ async function runSearch(plan,target,out,context) {
       for (const field of observed) assertions.push({field,equals:row.state[field],frame:row.frame});
       const dir=path('partial');
       mkdirSync(dir);
-      const confirmed=await capture(parsePlan({...target,frames:row.frame,input,assertions},out),dir);
+      const confirmed=await capture(parsePlan({...prefixPlan(row.frame),input,assertions},out),dir);
       runs++;
       ticks+=row.frame;
       const replay={};

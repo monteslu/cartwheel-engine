@@ -1,3 +1,4 @@
+import { temporalPrefix } from './temporal.mjs';
 // Compare the selected route for each seed. Worker order and timing are irrelevant.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -70,7 +71,7 @@ async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFram
   const {frames,input}=reference.plan;
   check(frames<=maxFrames && equal(reference.report.hashes,prior.hashes) &&
     reference.report.binary===prior.binary,'Baseline recording changed','ARTIFACT_CHANGED',{seed:target.seed});
-  const plan=parsePlan({...target,frames,input},dir);
+  const plan=parsePlan({...target,frames,input,temporal:temporalPrefix(target,frames)},dir);
   const recording=resolve(dir,'baseline');
   mkdirSync(recording);
   const result=await record(plan,recording,{reference,allowChange:true,module,tcc});

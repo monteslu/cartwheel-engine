@@ -1980,8 +1980,8 @@ Try these rules with the recording from `./cw test tests/playtests/jump.json`.
 ```
 
 Each predicate compares a numeric field using one of `equals`, `atLeast` or
-`atMost`. A true predicate on frame one counts as a start. Times are positive
-integer replay frames. Plan fields are collected automatically.
+`atMost`. A true predicate on the first observed frame counts as a start.
+Use `from` to start a rule later. Times are positive integer replay frames. Plan fields are collected automatically.
 
 - **response** checks for a match on the start frame or through the inclusive
   deadline. A second start leaves the oldest pending deadline in place.
@@ -1999,6 +1999,35 @@ deadlines and unfinished minimum durations then remain unchecked. Use a
 sequence to require that an event actually happens before the recording ends.
 Failures identify the frame, zero-based rule index and field. A missed
 sequence includes the zero-based index of the first missing step.
+
+### Find timing violations during search
+
+Use the same `temporal` rules in a `cw explore` plan. Search begins checking
+at `start`, after setup inputs. Each rule accepts an optional `from` frame
+that can delay its start further. A sequence's `by` remains an absolute frame.
+Use `--validate` to catch impossible sequence deadlines before launching.
+
+```sh
+./cw explore tests/explore/jump-response.json --validate
+./cw explore tests/explore/jump-response.json --out out/landing
+./cw diagnose out/landing/failure --offline
+```
+
+The example deliberately allows only two frames to land. The search
+returns `LIMIT_VIOLATION` at frame 92. The trigger at 90 and the observed
+floor flag identify the failed check. On Linux, add `--timeline --jobs 2`
+to the second command with a fresh output directory to try checkpoint
+branches. Each branch inherits only the timing history of its own prefix.
+
+The search report's `failure.violation.rule` indexes the search plan.
+The saved replay omits sequences with deadlines beyond its final frame.
+If the failing rule moves, `failure.recordedRule` gives its replay index.
+
+A goal can be reached before a check finishes. Inspect
+`success.pendingTemporal` on the reduced route, or `pendingTemporal` on a
+passing replay or offline check. Entries identify unfinished responses,
+minimum dwell times, sequences or rules whose start frame lies ahead.
+Extend the recording through the reported deadline to check the outcome.
 
 ## Retest a search result
 

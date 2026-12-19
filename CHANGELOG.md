@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find timing violations during search](docs/guides/playtesting.md#find-timing-violations-during-search).
+  `cw explore` checks temporal rules on each route and confirms failures
+  in a reduced replay. Use `from` to skip setup and `pendingTemporal` to
+  identify checks that still need more frames.
+
 ## v0.232.0 (2026-12-18)
 
 - [Check gameplay over time](docs/guides/playtesting.md#check-gameplay-over-time).

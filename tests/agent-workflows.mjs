@@ -694,6 +694,54 @@ const payment={seed:3,goal:{field:'coins',atLeast:1},rewards:{},depth:2,
   actions:[{buttons:['start'],frames:20,hold:6},{axes:{ly:-1},frames:60}],
   limits:[{field:'score',flows:{coins:5,gems:50}}]};
 const overpaid=search('overpaid',payment,1);
+// A jump at frame 90 should still be airborne at 92. Deliberately demand
+// an impossibly fast landing to exercise search, reduction and the saved run.
+{
+  const spec=JSON.parse(readFileSync('tests/explore/jump-response.json'));
+  const found=search('jump-response',spec,1);
+  assert.equal(found.failure.violation.trigger,90);
+  assert.equal(found.failure.frame,92);
+  assert.equal(found.failure.violation.rule,1);
+  assert.equal(found.failure.recordedRule,0);
+  const dir=out+'/jump-response/failure';
+  const recorded=JSON.parse(readFileSync(dir+'/plan.json'));
+  assert.deepEqual(recorded.temporal,[{...spec.temporal[1],from:40}]);
+  assert(recorded.fields.includes('player.floor'));
+  const checked=JSON.parse(run(1,'tools/cw.mjs','check',dir,saveTemporal(recorded.temporal)).stdout);
+  assert.equal(checked.failure.trigger,90);
+  assert.equal(checked.failure.frame,92);
+  const open=search('open-timing',{...spec,temporal:[
+    {...spec.temporal[0],steps:[{field:'player.jumps',equals:2}]},
+    {...spec.temporal[1],within:50}
+  ]},0);
+  assert.deepEqual(open.success.pendingTemporal,[
+    {rule:0,op:'sequence',step:0,by:189},{rule:1,op:'response',trigger:90,by:140}
+  ]);
+  const saved=JSON.parse(readFileSync(out+'/open-timing/replay/report.json'));
+  assert.deepEqual(saved.pendingTemporal,[{rule:0,op:'response',trigger:90,by:140}]);
+  function saveTemporal(temporal) {
+    const file=out+'/rules-temporal.json';
+    writeFileSync(file,JSON.stringify({temporal}));
+    return file;
+  }
+  const jumped={field:'player.jumps',equals:1};
+  const checks=[
+    [{op:'sequence',steps:[jumped],by:89},89],
+    [{op:'transitions',field:jumped.field,allow:[]},90],
+    [{op:'dwell',when:{...jumped,equals:0},min:1,max:50},90],
+    [{op:'cooldown',when:jumped,spacing:60},undefined]
+  ];
+  for(const [rule,frame] of checks) {
+    const result=search('timing-'+rule.op,{...spec,temporal:[rule]},frame?1:0);
+    assert.equal(result.failure?.frame,frame);
+    if(!frame) assert.equal(result.success.frame,90);
+  }
+  if(process.platform==='linux') {
+    const branched=search('jump-response-fast',spec,1,'--timeline');
+    assert.deepEqual(branched.failure,found.failure);
+    assert(branched.reusedFrames>0);
+  }
+}
 assert.equal(overpaid.failure.frame,83);
 assert.deepEqual(overpaid.failure.violation,{field:'score',reason:'balance',before:0,actual:10,limit:5,
   changes:[{field:'coins',before:0,actual:1,rate:5,amount:5}]});

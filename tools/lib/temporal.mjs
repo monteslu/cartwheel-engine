@@ -12,11 +12,12 @@ export function temporalFields(rules=[],frames) {
   return rules.flatMap((r,i)=>{
     const invalid=()=>{throw Error('Invalid temporal rule '+i)};
     if(!r || !Object.hasOwn(temporalOps,r.op) ||
-        !Object.keys(r).every(k=>k==='op'||temporalOps[r.op].includes(k))) invalid();
+        (r.from!==undefined && !positive(r.from)) ||
+        !Object.keys(r).every(k=>k==='op'||k==='from'||temporalOps[r.op].includes(k))) invalid();
     switch(r.op) {
       case 'sequence':
         if(!Array.isArray(r.steps)||!r.steps.length||!r.steps.every(condition)||
-            !positive(r.by)||r.by>frames||r.by<r.steps.length) invalid();
+            !positive(r.by)||r.by>frames||r.by-(r.from??1)+1<r.steps.length) invalid();
         return r.steps.map(s=>s.field);
       case 'transitions':
         if(!debugField(r.field)||!Array.isArray(r.allow)||!r.allow.every(pair=>
@@ -50,6 +51,7 @@ export function temporalFailure(row,rules,windows,offset) {
     return 'equals' in p?n===p.equals:'atLeast' in p?n>=p.atLeast:n<=p.atMost;
   }
   for(const [rule,r] of rules.entries()) {
+    if(frame<(r.from??1)) continue;
     const slot=offset+rule, prior=windows[slot];
     const fail=(field,expected,actual,extra)=>({op:r.op,rule,frame,tick,field,expected,actual,...extra});
     if(r.op==='sequence') {
@@ -85,4 +87,29 @@ export function temporalFailure(row,rules,windows,offset) {
       }
     }
   }
+}
+
+// Prefix recordings cannot certify a sequence whose deadline is still ahead.
+// Retain the complete set of fields so a shorter recording can be rechecked.
+export function temporalPrefix(plan,frames) {
+  return plan.temporal?.filter(r=>r.op!=='sequence'||r.by<=frames);
+}
+
+// A truncated recording can end with an active obligation. Report only
+// observations made through this prefix, even if a longer route was tried.
+export function pendingTemporal(plan,windows,frame) {
+  if(!plan.temporal?.length) return;
+  const offset=(plan.progress?.length??0)+(plan.assertions?.length??0)+(plan.rewardLoops?.length??0);
+  const pending=[];
+  for(const [rule,r] of plan.temporal.entries()) {
+    const state=windows?.[offset+rule], op=r.op;
+    if(frame<r.from) pending.push({rule,op,from:r.from});
+    else if(op==='sequence' && (state??0)<r.steps.length)
+      pending.push({rule,op,step:state??0,by:r.by});
+    else if(op==='response' && state?.pending!==undefined)
+      pending.push({rule,op,trigger:state.pending,by:state.pending+r.within});
+    else if(op==='dwell' && state?.active && frame-state.since+1<r.min)
+      pending.push({rule,op,since:state.since,through:state.since+r.min-1});
+  }
+  if(pending.length) return pending;
 }
