@@ -1,5 +1,8 @@
 // Cartwheel Chrome traces store microseconds. GPU timestamps are laid out
 // for display, so only args.frame can attribute a sample to an engine frame.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { writePng } from './png.mjs';
 import { check } from './playtest.mjs';
 
 const ms=us=>Math.round(us*1000)/1e6;
@@ -68,7 +71,7 @@ function advice(name,lane) {
   return 'Add CW_PROFILE_SCOPE inside this zone and repeat the same input to isolate the remaining self time.';
 }
 
-function parseTrace(trace) {
+function parseTrace(trace,tiles=false) {
   valid(trace?.otherData?.engine==='cartwheel' && Array.isArray(trace.traceEvents),'Expected a Cartwheel profile trace');
   const frames=[],byId=new Map(),threads=new Map(),names=new Map(),gpu=[],counters=[];
   for (const e of trace.traceEvents) {
@@ -85,6 +88,7 @@ function parseTrace(trace) {
     valid(e.ph==='X' && time(e.dur) && time(e.ts+e.dur),'Expected complete duration events');
     if (e.cat==='frame') {
       const a=e.args;
+      check(tiles || a?.tile===undefined,'Use timing TRACE tiles for a scissored scan','INVALID_TRACE');
       valid(e.tid===0 && id(a?.frame) && !byId.has(a.frame) && time(a.cpu_ms) && time(a.wall_ms) &&
         Math.abs(a.cpu_ms*1000-e.dur)<0.1 && a.wall_ms*1000>=e.dur-0.1 &&
         (a.wall_complete===undefined||typeof a.wall_complete==='boolean') &&
@@ -275,4 +279,112 @@ function compareStalls(before,after,budgetMs) {
   const largestDecrease=changes.find(c=>c.excessDeltaMs<0)??null;
   return {...a,comparison:{...b,recovered,regressed,worstIncrease,largestDecrease,
     excessDeltaMs:ms(1000*(b.window.excessMs-a.window.excessMs)),changes:changes.slice(0,stallLimit)}};
+}
+
+export const tileSpec={env:'CW_PROFILE_TILES',grid:[2,8],minSamples:5,pass:'scene',map:'tiles.png',chart:'tiles.svg'};
+
+// A tile run includes the fixed cost of submitting the scene. Compare
+// each distribution to the one-pixel control without summing the tiles.
+export function tileTimings(trace) {
+  const {frames}=parseTrace(trace,true);
+  const first=frames[0].args.tile;
+  check(first,'Record a native trace with CW_PROFILE_TILES=2..8','MISSING_TILES');
+  const {grid,width,height,camera,draws,triangles}=first;
+  valid(id(grid) && grid>=2 && grid<=8 && id(width) && id(height) && width>=grid && height>=grid &&
+    id(camera) && id(draws) && draws>0 && id(triangles),'Invalid tile dimensions or empty scene');
+  const groups=Array.from({length:grid*grid+2},()=>[]);
+  let missing=0;
+  const seen=new Set();
+  for(const [i,f] of frames.entries()) {
+    const t=f.args.tile;
+    check(t && t.grid===grid && t.width===width && t.height===height && t.camera===camera &&
+      t.draws===draws && t.triangles===triangles,'Keep one camera, resolution and draw workload for the entire tile scan',
+      'UNPAIRED',{frame:f.number,expected:first,actual:t});
+    if(i%groups.length===0) seen.clear();
+    valid(f.number===frames[0].number+i && Number.isInteger(t.slot) && t.slot>=-2 && t.slot<grid*grid && !seen.has(t.slot),
+      'Missing frame, invalid slot or repeated tile in a sweep');
+    seen.add(t.slot);
+    const pass=f.gpu.get(tileSpec.pass);
+    valid(!f.args.gpu_truncated && (!pass || pass.calls===1),'Dropped or duplicate GPU passes');
+    if(!pass) { missing++; continue; }
+    groups[t.slot+2].push(pass.total);
+  }
+  const counts=groups.map(g=>g.length);
+  check(counts.every(n=>n>=tileSpec.minSamples),'Record a longer scan on a GPU with timestamp queries',
+    'INCOMPLETE_REPORT',{minimum:tileSpec.minSamples,counts,missing});
+  function stats(group) {
+    group.sort(sortNumbers);
+    return {samples:group.length,p25Ms:percentile(group,.25),medianMs:percentile(group,.5),
+      p75Ms:percentile(group,.75),p95Ms:percentile(group,.95)};
+  }
+  const [full,control,...regions]=groups.map(stats);
+  check(full.medianMs>0,'Full scene has no measurable GPU duration','INCOMPLETE_REPORT');
+  const tiles=regions.map((r,slot)=>{
+    const x=slot%grid,y=Math.floor(slot/grid);
+    const left=Math.floor(x*width/grid),top=Math.floor(y*height/grid);
+    const box=[left,top,Math.floor((x+1)*width/grid)-left,Math.floor((y+1)*height/grid)-top];
+    return {slot,box,...r,deltaMs:ms(1000*(r.medianMs-control.medianMs)),aboveControl:r.p25Ms>control.p75Ms};
+  });
+  const peak=tiles.reduce((a,b)=>b.deltaMs>a.deltaMs?b:a);
+  const scaleMs=Math.max(0,peak.deltaMs);
+  for(const t of tiles) {
+    const v=scaleMs?Math.max(0,t.deltaMs)/scaleMs:0;
+    t.rgb=[Math.round(16+239*v),Math.round(32+170*v*v),Math.round(100-80*v)];
+  }
+  const warnings=['Scissored scene timings overlap in fixed work. Do not add the tiles or use this trace for frame budgets.'];
+  if(missing) warnings.push('Absent GPU timestamps were excluded from sample counts.');
+  if(!peak.aboveControl) warnings.push('The peak interquartile range overlaps or falls below the one-pixel control.');
+  return {grid,width,height,camera,draws,triangles,frames:frames.length,missing,full,control,scaleMs,
+    peakSlot:scaleMs>0?peak.slot:null,tiles,warnings};
+}
+
+export function writeTileMap(result,dir) {
+  const {grid,width,height,tiles}=result;
+  const scale=Math.min(1,1024/Math.max(width,height));
+  const w=Math.max(grid,Math.round(width*scale)),h=Math.max(grid,Math.round(height*scale));
+  const rgba=Buffer.alloc(w*h*4);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const {rgb}=tiles[(Math.ceil((y+1)*grid/h)-1)*grid+Math.ceil((x+1)*grid/w)-1];
+    const i=4*(y*w+x);
+    rgba[i]=rgb[0]; rgba[i+1]=rgb[1]; rgba[i+2]=rgb[2]; rgba[i+3]=255;
+  }
+  const path=join(dir,tileSpec.map);
+  writePng(path,w,h,rgba);
+  const chart=join(dir,tileSpec.chart);
+  writeFileSync(chart,tileChart(result));
+  return {path,w,h,chart};
+}
+
+// The PNG has no annotations and shares the target's orientation. Give
+// reviewers a second view that also shows the magnitude and sample counts.
+function tileChart({grid,width,height,tiles,full,control,missing,frames}) {
+  const w=1080,h=Math.round(Math.max(104*grid,Math.min(1080,w*height/width)));
+  const cw=w/grid,ch=h/grid,fs=Math.round(Math.min(40,cw/5.8,ch/3.2));
+  const fmt=n=>n.toFixed(3);
+  const parts=[
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 ${h+254}" width="1160" height="${h+254}" role="img">`,
+    '<title>GPU scene timing by region</title>',
+    '<rect width="100%" height="100%" fill="#0d1424"/>',
+    '<g font-family="system-ui,sans-serif" fill="#f2f6ff">',
+    '<text x="40" y="47" font-size="28" font-weight="700">GPU scene time by region</text>',
+    `<text x="1120" y="45" text-anchor="end" fill="#b5c6e5" font-size="18">${width} × ${height}  ·  ${frames} frames  ·  ${missing} missing samples</text>`,
+    `<text x="40" y="88" font-size="19">Full scene ${fmt(full.medianMs)} ms   ·   One pixel ${fmt(control.medianMs)} ms   ·   Median difference from one pixel (ms)</text>`,
+    '<g transform="translate(40 118)" text-anchor="middle">'
+  ];
+  for(const {slot,rgb,deltaMs,samples,p25Ms,p75Ms,aboveControl} of tiles) {
+    const [r,g,b]=rgb;
+    const label=(deltaMs>0?'+':'')+fmt(deltaMs);
+    parts.push(
+      `<g transform="translate(${slot%grid*cw} ${Math.floor(slot/grid)*ch})" fill="${r+g>308?'#10192a':'#fff'}">`,
+      `<title>Tile ${slot}, middle 50% of scene times ${fmt(p25Ms)}–${fmt(p75Ms)} ms</title>`,
+      `<rect width="${cw}" height="${ch}" fill="rgb(${r},${g},${b})" stroke="#0d1424" stroke-width="3"/>`,
+      `<text x="${cw/2}" y="${ch/2}" font-weight="700" font-size="${fs}">${label}</text>`,
+      `<text x="${cw/2}" y="${ch/2+fs*.9}" font-size="${Math.min(17,fs*.64)}">${samples} samples${aboveControl?'':' *'}</text></g>`
+    );
+  }
+  parts.push('</g>',
+    `<text x="40" y="${h+164}" font-size="18">Brighter tiles have larger positive differences. Fixed GPU work repeats in each tile.</text>`,
+    `<text x="40" y="${h+199}" font-size="17" fill="#b5c6e5">* The tile’s lower quartile is at or below the one-pixel control’s upper quartile.</text>`,
+    '</g></svg>');
+  return parts.join('\n');
 }

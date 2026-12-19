@@ -32,8 +32,10 @@
  * Carts never issue GPU timer queries, so a cart's trace has no GPU lane.
  *
  * Turning it on: cw_profile_set_enabled, `profile on` over the debug channel,
- * CW_PROFILE=1, or a trace request (below). Profiling never changes what the
- * game simulates: it reads clocks and writes its own buffers only.
+ * CW_PROFILE=1, or a trace request (below). Ordinary profiling reads clocks
+ * and writes its own buffers. Native CW_PROFILE_TILES=2..8 with CW_PROFILE_TRACE
+ * enables GPU timing and deliberately clips the scene for regional comparisons.
+ * Use a fixed camera and scene. Run cw timing TRACE tiles to read the scan.
  *
  * Trace files (Chrome trace event JSON: open in ui.perfetto.dev,
  * chrome://tracing or speedscope):
@@ -105,6 +107,10 @@ void cw__profile_shutdown(void);                              /* platform: a pen
 const char *cw__profile_job_name(void);
 /* A finished zone, recorded after the fact (any thread; times from cw_profile_now_ns). */
 void cw__profile_push(const char *name, uint64_t t0, uint64_t t1);
+/* Native diagnostic. Returns the display-space scissor for this scene render. */
+bool cw__profile_tile(int w, int h, const float *projection, const float *view, int rect[4]);
+/* Record the draw and triangle counts of the diagnostic scene pass. */
+void cw__profile_tile_work(unsigned draws, unsigned triangles);
 /* A render pass's GPU time for engine frame `frame` (main thread). */
 void cw__profile_gpu(const char *pass, uint64_t frame, float ms);
 /* "<prefix><name>" interned for zone names (any thread; cached by both pointers). */

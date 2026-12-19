@@ -44,6 +44,8 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if(result.command==='timing' && result.code==='MISSING_TILES') return {action:'run',argv:['capabilities','timing']};
+  if(result.command==='timing' && result.counts) return {action:'inspect',field:'counts'};
   if(result.command==='budget' && result.culling) {
     const mismatch=result.culling.samples.find(s=>s.firstPixel);
     if(mismatch) {

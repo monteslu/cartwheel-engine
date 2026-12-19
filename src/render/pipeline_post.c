@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cartwheel/debug.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/lighting.h"
 #include "cartwheel/gpu.h"
 #include "cartwheel/math.h"
@@ -300,8 +301,44 @@ static void scene_render(cw_pass_ctx *ctx, t3_renderer *r) {
   bool loaded = ctx->pipeline->prepass_ran && prepass_active(ctx, NULL) && !prepass_shift();
   if (loaded) t3_renderer_set_prepass_loaded(r, true);
 #endif
+#if !CW_CART
+  int old[4], tile[4], vx, vy, w, h;
+  bool clip = false, scissor = false;
+  if (CW_PROFILE_ON() && !ctx->view_count && ctx->pipeline->nviews < 2) {
+    scissor = t3_renderer_get_scissor(r, old, old+1, old+2, old+3);
+    t3_renderer_get_viewport(r, &vx, &vy, &w, &h);
+    bool full = !scissor || (!old[0] && !old[1] && old[2] == w && old[3] == h);
+    clip = full && !vx && !vy && cw__profile_tile(w, h, ctx->camera->projection_matrix.e,
+                                                   ctx->camera->matrix_world_inverse.e, tile);
+    if (clip) {
+      /* A GL clear obeys the scissor. Clear the other pixels first so
+       * a diagnostic capture cannot retain geometry from older tiles. */
+      if (cw_gpu_backend() == CW_GPU_GL) {
+        const float black[4] = { 0, 0, 0, 1 };
+        glDisable(GL_SCISSOR_TEST);
+        glClearBufferfv(GL_COLOR, 0, black);
+        t3_renderer_reset_bindings(r);
+      }
+      /* WebGPU scene targets store the display's top row last. */
+      int y = cw_gpu_backend() == CW_GPU_WEBGPU ? h - tile[1] - tile[3] : tile[1];
+      t3_renderer_set_scissor(r, tile[0], y, tile[2], tile[3]);
+      t3_renderer_set_scissor_test(r, true);
+    }
+  }
+#endif
   if (ctx->pipeline->defer_trans) t3_renderer_render_opaque(r, ctx->scene3d, ctx->camera);
   else t3_renderer_render(r, ctx->scene3d, ctx->camera);
+#if !CW_CART
+  if (CW_PROFILE_ON()) cw__profile_tile_work(t3_renderer_info(r)->calls, t3_renderer_info(r)->triangles);
+  if (clip) {
+    t3_renderer_set_scissor(r, old[0], old[1], old[2], old[3]);
+    t3_renderer_set_scissor_test(r, scissor);
+    if (cw_gpu_backend() == CW_GPU_GL && !scissor) {
+      glDisable(GL_SCISSOR_TEST);
+      t3_renderer_reset_bindings(r);
+    }
+  }
+#endif
 #ifdef T3_PREPASS_LOADED
   if (loaded) t3_renderer_set_prepass_loaded(r, false);
   static bool pl_field;

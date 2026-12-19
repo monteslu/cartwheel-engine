@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {timing,compareTiming} from '../tools/lib/frame-timing.mjs';
@@ -115,6 +115,59 @@ try {
   }
   assert.equal(cli(true,'capabilities').timing.offline,true);
   assert.equal(cli(true,'timing',file,'worst','--budget-ms','30').overBudget,false);
+  assert.equal(cli(false,'timing',file,'tiles').code,'MISSING_TILES');
+  for(const args of [['app.wasc','--tiles','2'],['--session','x','--tiles','3'],['app','--tiles','9'],
+      ['app','--tiles','4','--frames','8'],['app','--tiles','2','--frames','1025']])
+    assert.equal(spawnSync(process.execPath,['tools/cwtrace.mjs',...args]).status,2);
+  assert.equal(cli(false,'timing',file,'tiles','--against',file).code,'USAGE');
+  assert.equal(cli(false,'timing',file,'tiles','--budget-ms','16').code,'USAGE');
+  assert.equal(cli(false,'timing',file,'worst','--out',dir).code,'USAGE');
+  const scan=makeTrace(Array(36).fill(10));
+  const tileFile=join(dir,'tiles.json');
+  const scanFrames=scan.traceEvents.slice();
+  for(const [i,f] of scanFrames.entries()) {
+    const slot=i%6-2;
+    f.args.tile={slot,grid:2,width:101,height:57,camera:32,draws:5,triangles:200};
+    // Timers arrive late. A zero reading is a real sample. Frame 5 has none.
+    if(i!==5) scan.traceEvents.push(event('scene',f.ts+36000,[700,100,200,0,450,230][slot+2],1000,'gpu',{frame:i}));
+  }
+  writeFileSync(tileFile,JSON.stringify(scan));
+  const result=cli(true,'timing',tileFile,'tiles','--out',join(dir,'map'));
+  assert.equal(result.full.medianMs,.7);
+  assert.equal(result.control.medianMs,.1);
+  assert.equal(result.peakSlot,2);
+  assert.equal(result.missing,1);
+  assert.equal(result.tiles[3].samples,5);
+  assert.equal(result.tiles[1].deltaMs,-.1);
+  assert.equal(result.tiles[2].deltaMs,.35);
+  assert.deepEqual(result.tiles.map(t=>t.box),[[0,0,50,28],[50,0,51,28],[0,28,50,29],[50,28,51,29]]);
+  const {readImage}=await import('../tools/lib/png.mjs');
+  const map=readImage(result.map.path);
+  const chart=readFileSync(result.map.chart,'utf8');
+  assert.match(chart,/Full scene 0.700 ms/);
+  assert.match(chart,/>[+]0.350</);
+  assert.match(chart,/>-0.100</);
+  assert.equal((chart.match(/<title>Tile /g)??[]).length,4);
+  for(const {box:[x,y],rgb} of result.tiles) {
+    const i=(y*map.w+x)*4;
+    assert.deepEqual([...map.rgba.slice(i,i+3)],rgb);
+  }
+  assert.equal(cli(false,'timing',tileFile,'worst').code,'INVALID_TRACE');
+  assert.equal(cli(false,'timing',tileFile,'stalls').code,'INVALID_TRACE');
+  assert.equal(cli(false,'timing',tileFile,'tiles','--out',join(dir,'map')).code,'EEXIST');
+  function rejects(mutate,code) {
+    const changed=structuredClone(scan);
+    mutate(changed.traceEvents,changed.traceEvents[2].args.tile);
+    writeFileSync(tileFile,JSON.stringify(changed));
+    assert.equal(cli(false,'timing',tileFile,'tiles').code,code);
+  }
+  for(const field of ['camera','width','height','draws','triangles','grid'])
+    rejects((events,tile)=>tile[field]++,'UNPAIRED');
+  rejects((events,tile)=>tile.slot=-1,'INVALID_TRACE');
+  rejects(events=>events[0].args.gpu_truncated=true,'INVALID_TRACE');
+  rejects(events=>events.push(events.at(-1)),'INVALID_TRACE');
+  rejects(events=>events.pop(),'INCOMPLETE_REPORT');
+  rejects(events=>events.splice(36),'INCOMPLETE_REPORT');
   const second=join(dir,'after.json'),after=structuredClone(trace);
   after.traceEvents=after.traceEvents.filter(e=>!(e.cat==='gpu'&&e.args.frame===13) && e.name!=='draw');
   const target=after.traceEvents.find(e=>e.cat==='frame' && e.args.frame===13);

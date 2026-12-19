@@ -1,7 +1,7 @@
 // Capture a profiler trace (cartwheel/profile.h) and write it as a Chrome
 // trace JSON file: open it in ui.perfetto.dev, chrome://tracing or speedscope.
 //
-//   node tools/cwtrace.mjs <app.wasc | native executable> [-o trace.json] [--frames 60] [--start 60] [--gpu]
+//   node tools/cwtrace.mjs <app.wasc | native executable> [-o trace.json] [--frames 60] [--start 60] [--gpu] [--tiles 2..8]
 //   node tools/cwtrace.mjs --session <romdev session> [-o trace.json] [--frames 60]
 //
 // A cart is loaded in romdev (ROMDEV_PORT, default 7331), run to --start, and
@@ -30,14 +30,21 @@ const flag = (name) => {
   return i >= 0;
 };
 const out = resolve(opt('-o', 'trace.json'));
-const frames = +opt('--frames', '60');
+const tiles = opt('--tiles', null);
+const frames = +opt('--frames', tiles === null ? '60' : 15 * (Number(tiles) ** 2 + 2));
 const start = +opt('--start', '60');
 const session = opt('--session', '');
 const gpu = flag('--gpu');
 const port = ROMDEV_PORT;
 const target = argv[0];
+if (tiles !== null && (!/^[2-8]$/.test(tiles) || !target || session || target.endsWith('.wasc') ||
+    !Number.isInteger(frames) || frames > 1024 || frames < 5 * (Number(tiles) ** 2 + 2) ||
+    !Number.isSafeInteger(start) || start < 0)) {
+  console.error('Use --tiles 2..8 on a native executable with at least five complete sweeps and at most 1024 frames.');
+  process.exit(2);
+}
 if ((!target && !session) || !(frames >= 1)) {
-  console.error('usage: cwtrace.mjs <app.wasc | native executable> [-o trace.json] [--frames 60] [--start 60] [--gpu]\n'
+  console.error('usage: cwtrace.mjs <app.wasc | native executable> [-o trace.json] [--frames 60] [--start 60] [--gpu] [--tiles 2..8]\n'
     + '       cwtrace.mjs --session <romdev session> [-o trace.json] [--frames 60]');
   process.exit(2);
 }
@@ -100,7 +107,7 @@ if (session) {
   const r = spawnSync(resolve(target), [], {
     encoding: 'utf8',
     env: { SDL_VIDEODRIVER: 'offscreen', ...process.env, CW_FRAMES: String(start + frames + 2), CW_PROFILE_TRACE: out,
-      CW_PROFILE_TRACE_START: String(start), CW_PROFILE_TRACE_FRAMES: String(frames), ...(gpu ? { CW_PROFILE_GPU: '1' } : {}) },
+      ...(tiles ? { CW_PROFILE_TILES: tiles } : {}), CW_PROFILE_TRACE_START: String(start), CW_PROFILE_TRACE_FRAMES: String(frames), ...(gpu ? { CW_PROFILE_GPU: '1' } : {}) },
   });
   if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
 }

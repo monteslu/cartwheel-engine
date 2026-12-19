@@ -3178,6 +3178,10 @@
     "note": "Compare glyph fills on a busy background. The replay must match for all three captures and flag an empty label."
   },
   {
+    "name": "timing-tiles", "script": "tests/timing-tiles.mjs", "gpuArg": "--gpu",
+    "note": "On hardware with GPU timestamps, check tile orientation, interleaved controls, coverage, timing map and restoration of full-scene rendering."
+  },
+  {
     "name": "timing-canyon", "script": "tests/timing-canyon.mjs", "gpuArg": "--gpu",
     "note": "Trace the first snag prompt and check that warmup eliminates gameplay glyph bakes without changing the image."
   },

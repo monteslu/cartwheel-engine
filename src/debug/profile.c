@@ -12,6 +12,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "cartwheel/core.h"
@@ -53,6 +54,8 @@ typedef struct {
   uint64_t t0, t_render, t_end, t_next; /* t_next 0 while it is the latest frame */
   uint32_t ticks;
   bool gpu_truncated;
+  int grid, slot, width, height;
+  uint32_t camera, draws, triangles;
   int gpu_n; /* the render passes' GPU times, in the order they arrived */
   struct { const char *pass; float ms; } gpu[MAX_GPU];
   bool done;
@@ -274,7 +277,49 @@ static struct {
   const char *path;
   uint64_t start, frames;
   bool armed, written;
+  int grid;
 } envtrace;
+/* Interleave a full view and a one-pixel control with an NxN sweep.
+ * Shuffle every round so dropped timer queries do not starve a slot. */
+bool cw__profile_tile(int w, int h, const float *projection, const float *view, int rect[4]) {
+  int n = envtrace.grid;
+  if (!cur || !envtrace.armed || !n || cur->index < envtrace.start || w < n || h < n) return false;
+  if (cur->grid) { cur->grid = -1; return false; } /* multiple scene passes */
+  cur->grid = n;
+  cur->width = w;
+  cur->height = h;
+  uint32_t hash = 2166136261u;
+  for (int i = 0; i < 16; i++) {
+    uint32_t a, b;
+    memcpy(&a, projection + i, sizeof a);
+    memcpy(&b, view + i, sizeof b);
+    hash = ((hash ^ a) * 16777619u ^ b) * 16777619u;
+  }
+  cur->camera = hash;
+  uint64_t k = cur->index - envtrace.start;
+  int count = n * n + 2, order[66];
+  uint32_t seed = (uint32_t)(k / count) + 1u;
+  for (int i = 0; i < count; i++) {
+    seed = seed * 1664525u + 1013904223u;
+    int j = (int)(((uint64_t)seed * (i + 1)) >> 32);
+    if (j != i) order[i] = order[j];
+    order[j] = i - 2;
+  }
+  cur->slot = order[k % count];
+  if (cur->slot == -2) return false; /* unmodified full scene */
+  int x = cur->slot < 0 ? 0 : cur->slot % n;
+  int y = cur->slot < 0 ? 0 : cur->slot / n;
+  rect[0] = w * x / n;
+  rect[1] = h * y / n;
+  rect[2] = cur->slot < 0 ? 1 : w * (x + 1) / n - rect[0];
+  rect[3] = cur->slot < 0 ? 1 : h * (y + 1) / n - rect[1];
+  return true;
+}
+
+void cw__profile_tile_work(unsigned draws, unsigned triangles) {
+  if (cur && cur->grid) cur->draws = draws, cur->triangles = triangles;
+}
+
 static void write_env_trace(void);
 void cw__profile_register_commands(void);
 
@@ -295,6 +340,11 @@ void cw__profile_frame_begin(uint64_t frame, uint64_t tick) {
       envtrace.path = t;
       envtrace.frames = n && atoi(n) > 0 ? (uint64_t)atoi(n) : 120;
       envtrace.start = s && atoi(s) > 0 ? (uint64_t)atoi(s) : 0;
+      const char *grid = getenv("CW_PROFILE_TILES");
+      if (grid && grid[0] >= '2' && grid[0] <= '8' && !grid[1]) {
+        envtrace.grid = grid[0] - '0';
+        cw_profile_gpu(true);
+      }
       envtrace.armed = true;
     }
 #endif
@@ -479,10 +529,14 @@ char *cw_profile_trace_json(int nframes, size_t *out_len) {
       sb_event_sep(&b, &n);
       sb_printf(&b,
                 "{\"name\":\"frame\",\"cat\":\"frame\",\"ph\":\"X\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"dur\":%.3f,"
-                "\"args\":{\"frame\":%llu,\"tick\":%llu,\"ticks\":%u,\"cpu_ms\":%.4f,\"wall_ms\":%.4f,\"wall_complete\":%s,\"gpu_truncated\":%s}}",
+                "\"args\":{\"frame\":%llu,\"tick\":%llu,\"ticks\":%u,\"cpu_ms\":%.4f,\"wall_ms\":%.4f,\"wall_complete\":%s,\"gpu_truncated\":%s",
                 (double)(f->t0 - base) / 1e3, (double)(f->t_end - f->t0) / 1e3, (unsigned long long)f->index,
                 (unsigned long long)f->tick, f->ticks, cpu_ms(f), wall_ms(f),
                 f->t_next ? "true" : "false", f->gpu_truncated ? "true" : "false");
+      if (f->grid)
+        sb_printf(&b, ",\"tile\":{\"grid\":%d,\"slot\":%d,\"width\":%d,\"height\":%d,\"camera\":%u,\"draws\":%u,\"triangles\":%u}",
+                  f->grid, f->slot, f->width, f->height, f->camera, f->draws, f->triangles);
+      sb_printf(&b, "}}");
       sb_event_sep(&b, &n);
       sb_printf(&b, "{\"name\":\"frame cpu ms\",\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"args\":{\"ms\":%.4f}}",
                 (double)(f->t0 - base) / 1e3, cpu_ms(f));

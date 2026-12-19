@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.257.0 (2026-12-19)
+
+- [Map GPU scene time by region](docs/guides/profiling.md#map-gpu-scene-time-by-region).
+  Use `cwtrace.mjs --tiles 3` on a stationary native scene, then
+  `cw timing TRACE tiles --out DIR` for a labeled SVG, a PNG and JSON.
+  The profiler interleaves full-scene and one-pixel controls. The report
+  checks frame coverage, camera stability and geometry counts, and excludes
+  missing GPU timestamps.
+
 ## v0.256.0 (2026-12-19)
 
 - [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)

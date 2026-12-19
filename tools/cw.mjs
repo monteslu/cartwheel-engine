@@ -12,7 +12,7 @@ import { validateInput } from './lib/input-script.mjs';
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
-  capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls|tiles', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netbench:'PLAN', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -21,7 +21,7 @@ const usage = {
 const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
 const optionGroups={
   'plan':[...planCommands,'netbench'],
-  'out':['dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
+  'out':['timing','dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netbench','netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
   'tile-size':['texture'],
   'max-bytes':['texture','geometry'],
@@ -180,7 +180,7 @@ async function main() {
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control] [--timeline]',caseBase:0,maxTrials:128,timeline:{platform:'linux',maxCheckpoints:15,confirmations:2}},
       explain:{caseBase:0,selection:['changesThroughFailure','totalChanges','index'],usage:'(FAILED_RUN --against PASSING_RUN | BATCH --case N [--against-case M|auto] [--build-dir DIR]) [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
-      timing:{maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:usage.timing+' [--budget-ms N] [--against AFTER_TRACE]',offline:true,defaultBudgetMs:1000/60},
+      timing:{tiles:(await import('./lib/frame-timing.mjs')).tileSpec,maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:'TRACE FRAME|worst|stalls [--budget-ms N] [--against AFTER_TRACE] | TRACE tiles [--out DIR]',offline:true,defaultBudgetMs:1000/60},
       optimize:{targets,assetOwners:{path:'cases[].measurements[].assetPeak.largest',max:4,order:'bytes descending, then UTF-8 path ascending'},peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:(await import('./lib/optimize.mjs')).memoryLimits,stallLimits:(await import('./lib/optimize.mjs')).stallLimits,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
@@ -372,10 +372,21 @@ async function main() {
     return searchVerdict(summary);
   }
   if (command==='timing') {
-    const {timing,compareTiming}=await import('./lib/frame-timing.mjs');
+    const {timing,compareTiming,tileTimings,writeTileMap}=await import('./lib/frame-timing.mjs');
     const budgetMs=Number(values['budget-ms']??1000/60);
     check(values.against===undefined||values.against.trim(),'Expected --against AFTER_TRACE','USAGE');
     try {
+      if(frame==='tiles') {
+        check(values.against===undefined && values['budget-ms']===undefined,'Tile scans use --out DIR only','USAGE');
+        const report=tileTimings(read(source));
+        if(values.out!==undefined) {
+          check(values.out.trim(),'Expected --out DIR','USAGE');
+          dir=artifact(values.out);
+          report.map=writeTileMap(report,dir);
+        }
+        return report;
+      }
+      check(values.out===undefined,'Use --out with timing TRACE tiles','USAGE');
       return values.against?compareTiming(read(source),read(values.against),frame,budgetMs):timing(read(source),frame,budgetMs);
     } catch (error) {
       if (error instanceof SyntaxError) error.code='INVALID_TRACE';

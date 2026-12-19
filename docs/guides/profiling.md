@@ -150,6 +150,53 @@ Natively, `CW_PROFILE_GPU=1` (or `profile on gpu`, `profile trace <frames> gpu`)
 
 In split screen each view's run of a pass is its own entry, named for its view (`scene@v0` ... `scene@v3`, `ssao@v2`), so a pass that costs more in one view than the others shows, and the pipeline's own GPU work between passes is timed as steps: `views` (the views laid into the frame) and `resolve` (the multisampled scene resolved, and the depth copies the sky, effect and post passes sample). On WebGPU each pass is timed whole, from its first command to its last on the frame's encoder, so the renders three.c records for it (shadow maps, the screen-space G-buffer, probe captures, the volumetric fog's shadow tiles) count in its time.
 
+### Map GPU scene time by region
+
+When the scene pass is slow, check which parts of a still view take more
+GPU time. Build `gi_room` on a native GL or WebGPU host with GPU timers.
+Run the first command there. The second command also works offline.
+
+```sh
+GI_NONE=1 node tools/cwtrace.mjs build/native/samples/gi_room --tiles 3 --frames 240 --start 60 -o room.json
+./cw timing room.json tiles --out out/room-times
+```
+
+Open `out/room-times/tiles.svg` to see the measurements. Each label shows
+the region's median scene time minus the median for a one-pixel draw, in
+milliseconds. Brighter cells have larger positive differences. An asterisk
+marks a lower quartile at or below the one-pixel control's upper quartile.
+The PNG has the same colors without labels. Omit `--out` for JSON alone.
+
+During the scan, the profiler deliberately clips the scene draw to one
+region per frame. Each sweep also includes a normal full draw and a
+one-pixel draw. The engine shuffles their order to reduce the effects
+of periodic stalls and missing timers. `--tiles N` selects an N by N grid
+from 2 through 8 and enables GPU timing. It defaults to 15 sweeps. With
+a custom launcher set `CW_PROFILE_TILES=N` alongside `CW_PROFILE_TRACE`
+and allow enough frames for the scan. The profiler retains 1024 frames.
+
+Keep one camera, fixed resolution, still objects and steady lighting.
+Turn off camera jitter, temporal effects and adaptive quality. The checker
+rejects changes to the camera matrices, viewport dimensions, draw count
+or triangle count. Animation, material changes and shader work can still
+vary at the same counts. Use a separate full render for visual checks
+and ordinary frame timing. Split screen and cart captures are unsupported.
+
+The JSON includes `full` and `control` distributions, plus a row per tile
+in top-to-bottom, left-to-right order. Each `box` gives x, y, width and
+height in scene pixels from the top left. `peakSlot` identifies the largest
+positive median difference, or is null if there is none. Compare quartiles
+and p95 before deciding whether a small difference warrants investigation.
+Missing GPU timestamps are excluded and counted. Every tile and both controls
+need five or more measurements. If coverage falls short, use more frames
+or a smaller grid.
+
+Submission, vertex processing and shadow work can recur in each draw.
+GL also clears the color attachment before clipped draws. Keep the tile
+times separate. To investigate a region, run the same view at the same
+resolution with [overdraw and light counts](playtesting.md#inspect-the-captured-pixel).
+Check a change with a fresh [full-frame replay](#compare-stalls-over-a-replay).
+
 ### Other profile requests
 
 | Request | Reply |

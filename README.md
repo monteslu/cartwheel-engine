@@ -219,6 +219,10 @@ with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
 Use `minEdgeGapP10` to catch low contrast along part of an outline.
 
+[Map GPU scene time by region](docs/guides/profiling.md#map-gpu-scene-time-by-region)
+with `cw timing TRACE tiles --out DIR`. A native scan measures a stationary
+view on GL or WebGPU and produces a labeled heatmap and JSON report.
+
 [Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame) with
 `./cw timing trace.json worst --budget-ms 16.7`. Add `--against after.json`
 to check the same frame after an edit. [Compare stalls over the whole replay](docs/guides/profiling.md#compare-stalls-over-a-replay)
