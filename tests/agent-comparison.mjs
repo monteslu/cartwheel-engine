@@ -45,23 +45,31 @@ import {writePng} from '../tools/lib/png.mjs';
   assert.equal(failed.scoreGap.estimate,25);
 }
 
-for(let n=2;n<=7;n++) {
+for(let n=2;n<=7;n++) for(const trials of [3,4,5,10,99,100]) {
   const grid=()=>Array.from({length:n},()=>Array(n).fill(0));
   const positions=grid(),pairs=grid(),neighbors=grid();
-  for(let block=0;block<36;block++) {
-    const row=orderFor(n,block);
+  let perTask;
+  for(let block=0;block<12*trials;block++) {
+    if(block%trials===0) perTask=grid();
+    const row=orderFor(n,block,trials);
     assert.deepEqual([...row].sort(),Array.from({length:n},(_,i)=>i));
     for(const [i,side] of row.entries()) {
       positions[side][i]++;
-      for(const other of row.slice(i+1)) pairs[side][other]++;
+      for(const other of row.slice(i+1)) {
+        pairs[side][other]++;
+        perTask[side][other]++;
+      }
       if(i>0) neighbors[row[i-1]][side]++;
     }
+    if(trials>3 && (block+1)%trials===0)
+      for(let i=0;i<n;i++) for(let j=0;j<i;j++)
+        assert(Math.abs(perTask[i][j]-perTask[j][i])<=1);
   }
   for(let i=0;i<n;i++) for(let j=0;j<n;j++) {
     assert(Math.max(...positions[i])-Math.min(...positions[i])<=2);
     if(i===j) continue;
-    assert.equal(pairs[i][j],18);
-    assert(Math.abs(neighbors[i][j]-36/n)<1);
+    assert.equal(pairs[i][j],6*trials);
+    assert(Math.abs(neighbors[i][j]-12*trials/n)<1);
   }
 }
 

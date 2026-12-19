@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Budget a benchmark study](docs/guides/testing.md#budget-a-benchmark-study)
+  with `node tools/agent-benchmark.mjs estimate protocol.json`. Choose 3 to
+  100 trials per task. Track recorded usage and remaining allowances while
+  reviews are pending. Existing three-trial schedules still work.
+
 ## v0.248.0 (2026-12-19)
 
 - [Reduce locked borders](docs/guides/streaming.md#reduce-locked-borders)

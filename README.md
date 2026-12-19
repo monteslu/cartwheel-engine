@@ -347,6 +347,8 @@ median. [See the earlier v0.180.0 timings](benchmarks/edit-0.180.0/) or
 [verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing results.
 
 [Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
+[Estimate session time, tokens and tool calls](docs/guides/testing.md#budget-a-benchmark-study)
+before scheduling 3 to 100 trials per task.
 [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels) and check the grades against the original evidence.
 [Count time and tokens spent on failures](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
 and inspect paired intervals for acceptance rates, scores and cost per success.

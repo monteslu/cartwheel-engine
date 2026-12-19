@@ -4,7 +4,7 @@ import {crc32} from 'node:zlib';
 import {pairedGains} from '../tools/lib/agent-optimize.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {cpSync,mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {reference as placement,names as placements} from '../tools/lib/agent-feature.mjs';
@@ -21,7 +21,7 @@ let invocation=0;
 function run(...args) {
   invocation++;
   const result=spawnSync(process.execPath,['tools/agent-benchmark.mjs',...args],
-    {encoding:'utf8',timeout:30000,killSignal:'SIGKILL'});
+    {encoding:'utf8',maxBuffer:8<<20,timeout:30000,killSignal:'SIGKILL'});
   if(result.error) throw Error('Benchmark '+args[0]+' call '+invocation+' failed: '+result.error.message);
   return result;
 }
@@ -128,6 +128,72 @@ try {
       writeFileSync(join(target,'failure.log'),grade.reason);
     }
     write(join(target,'grade.json'),grade);
+  }
+  // A longer study must score the final trial against its own hidden maps.
+  {
+    const study=join(root,'extended'),settings=join(root,'extended.json');
+    const initStudy=opts=>{
+      write(settings,{...config,...opts});
+      return run('init',study,settings);
+    };
+    for(const trialsPerTask of [2,4.5,'10',null,101])
+      assert.match(initStudy({trialsPerTask}).stderr,/trialsPerTask/);
+    write(settings,{...config,trialsPerTask:10,tokenLimit:Number.MAX_SAFE_INTEGER});
+    assert.match(run('estimate',settings).stderr,/safe integer/);
+    write(settings,{...config,trialsPerTask:10});
+    const estimate=JSON.parse(run('estimate',settings).stdout);
+    assert.deepEqual(estimate,{tasks:12,engines:2,trialsPerTask:10,attempts:240,
+      budget:{sessions:240,elapsedMs:48000,tokens:48000,tools:2400}});
+    const generated=initStudy({trialsPerTask:10});
+    assert.deepEqual(JSON.parse(generated.stdout).budget,estimate.budget);
+    assert.equal(generated.status,0,generated.stderr);
+    const maps=JSON.parse(readFileSync(join(study,'schedule.json'))).config.dungeonSeeds;
+    assert.equal(new Set(maps.flat()).size,30);
+    rmSync(study,{recursive:true});
+    const dungeonSeeds=Array.from({length:9},()=>[]);
+    // Keep generated pilot seeds distinct from the other nine groups.
+    const used=new Set(seeds);
+    let next=1;
+    for(const group of dungeonSeeds) for(let i=0;i<3;i++) {
+      while(used.has(next)) next++;
+      group[i]=next;
+      used.add(next);
+    }
+    dungeonSeeds.push(seeds);
+    assert.match(initStudy({trialsPerTask:10,dungeonSeeds:maps.slice(0,9)}).stderr,/dungeon seeds/);
+    assert.match(initStudy({trialsPerTask:10,dungeonSeeds:[...dungeonSeeds.slice(0,9),dungeonSeeds[0]]}).stderr,/dungeon seeds/);
+    const result=initStudy({trialsPerTask:10,dungeonSeeds});
+    assert.equal(result.status,0,result.stderr);
+    const extended=JSON.parse(readFileSync(join(study,'schedule.json')));
+    assert.equal(extended.attempts.length,240);
+    assert.notEqual(extended.protocol,plan.protocol);
+    assert.match(run('progress',study,plan.protocol).stderr,/Protocol digest changed/);
+    const first=extended.attempts[0].expected;
+    write(join(study,first.id,'usage.json'),{expected:first,session:first.id,inputTokens:20,outputTokens:15,
+      elapsedMs:201,tools:11,interventions:2});
+    const pending=JSON.parse(run('progress',study,extended.protocol).stdout);
+    assert.equal(pending.remaining,240);
+    assert.equal(pending.next.usageRecorded,true);
+    assert.deepEqual(pending.recorded,{sessions:1,elapsedMs:201,tokens:35,tools:11,interventions:2});
+    assert.deepEqual(pending.unrecordedBudget,{sessions:239,elapsedMs:47800,tokens:47800,tools:2390});
+    for(const {expected,checks,side} of extended.attempts) {
+      const target=join(study,expected.id);
+      if(expected.task==='dungeon' && expected.trial===10 && side===0)
+        cpSync(join(dir,plan.attempts[dungeon].expected.id),target,{recursive:true});
+      else {
+        write(join(target,'grade.json'),{checks:checks.map(()=>false),reason:'fixture'});
+        writeFileSync(join(target,'failure.log'),'fixture');
+      }
+      write(join(target,'usage.json'),{expected,session:expected.id,inputTokens:60,outputTokens:40,
+        elapsedMs:100,tools:2,interventions:1});
+    }
+    const scored=run('score',study,extended.protocol);
+    assert.equal(scored.status,0,scored.stderr);
+    const report=JSON.parse(scored.stdout);
+    assert.deepEqual(report.sides.map(s=>[s.attempts,s.accepted,s.tokens]),[[120,1,12000],[120,0,12000]]);
+    assert.equal(report.comparisons[0].paired.acceptanceGap.estimate,1/120);
+    assert.equal(report.byTask.find(t=>t.task==='dungeon').sides[0].accepted,1);
+    assert.equal(report.sensitivity[0].without.find(t=>t.task==='dungeon').gap,0);
   }
   // A PNG text chunk can disclose the engine even with a random filename.
   const named=join(dir,plan.attempts[accepted].expected.id,'start.png');

@@ -578,6 +578,7 @@ that bundle separately. Set the limits before seeing any submissions.
 ```
 
 ```sh
+node tools/agent-benchmark.mjs estimate protocol.json
 node tools/agent-benchmark.mjs init ../extended protocol.json
 # Run and review each fresh session in schedule order.
 node tools/agent-benchmark.mjs progress ../extended
@@ -592,20 +593,46 @@ Keep the original schedule and protocol digest outside the trial tree.
 Pass the saved digest after the directory in either `progress` or `score`
 to reject a replacement protocol. Version 2 requires jump and race
 observations. Use the original scorer revision for older schedules.
-Each engine gets three trials on each of 12 tasks. Two engines take
-72 sessions and use alternating order. For larger comparisons add
-entries to `engines`. A study of {{name}}, Godot, Bevy, direct three.js,
-Talos, Unity and Unreal takes 252 fresh sessions. Use only engines you
-can actually run. The scheduler rotates the order across trials and
-reverses it for the next task. Each engine runs before each other
-engine exactly 18 times. Give each agent its exact prompt and project.
-Keep grading data outside its workspace.
+### Budget a benchmark study
+
+Set `trialsPerTask` in the protocol before collecting results. Use an
+integer from 3 to 100. Omitting it preserves the original three-trial
+pilot and its schedule. Each engine gets the same number of fresh
+sessions on each of the 12 tasks. Use only engines you can run.
+
+```sh
+jq '.trialsPerTask = 10' protocol.json > ten.json
+node tools/agent-benchmark.mjs estimate ten.json
+```
+
+`estimate` checks the protocol without creating a directory or starting
+sessions. With the example limits, the allowances are as follows.
+
+| Engines | Trials per task | Sessions | Session hours | Tokens | Tool calls |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 3 | 72 | 36 | 14,400,000 | 21,600 |
+| 2 | 10 | 240 | 120 | 48,000,000 | 72,000 |
+| 7 | 3 | 252 | 126 | 50,400,000 | 75,600 |
+
+`budget.elapsedMs` sums session limits. Parallel sessions can overlap.
+Review and setup time are separate. The evaluator enforces the limits.
+`init` returns the same budget and a digest that binds the trial count,
+seeds and protocol to the schedule. Keep grading data outside the agent's
+workspace and give each agent its exact prompt and project.
+
+Each engine runs before each other engine on half the trials across
+the study. The pilot keeps its original rotations. With four or more
+trials the scheduler reverses consecutive orders so each pair's counts
+within a task differ by at most one.
 
 The `progress` command audits every attempt with a `grade.json` and
 lists unfinished attempts in schedule order. Its `next` field gives the
 first pending attempt or `null` when all are graded. If `usageRecorded`
 is true, check the existing session before starting another. Write the
 grade last so missing evidence in a graded attempt fails immediately.
+`recorded` totals actual usage, including overages, failures and sessions
+waiting for a grade. `unrecordedBudget` sums the full allowances of sessions
+without usage records. An active session may have spent part of that sum.
 Only `score` computes the rankings and it requires every attempt.
 Use identical time, token and tool limits. Save these files in each
 attempt directory next to the original `prompt.txt`.
@@ -649,7 +676,7 @@ traces, checker results and images using the same field names and units.
 | Human interventions | 5 | One divided by one plus intervention count |
 | Deployment | 5 | Clean-target launch verified |
 
-Each engine's score averages all 36 attempts. The `comparisons` array
+Each engine's score averages all attempts (36 in the pilot). The `comparisons` array
 has one entry per pair of engines. It counts identical task and trial
 pairs accepted by both, by the left or right engine alone, or by neither.
 For pairs accepted by both, `medianLeftOverRight` reports the median
@@ -682,14 +709,14 @@ jq '.comparisons[] | {left,right,both,leftOnly,rightOnly,neither,paired}' report
 ```
 
 The scorer makes 10,000 deterministic bootstrap draws. Within each task it
-samples three trial IDs with replacement, using the same IDs for both
+samples the scheduled number of trial IDs with replacement, using the same IDs for both
 engines. This keeps all 12 tasks equally represented and preserves paired
 successes and failures. If either engine has no acceptances in any draw,
 the cost intervals are `null`. The original estimate remains available if
 both engines had successes in the actual run.
 
-With only three trials per task, these intervals describe variation in the
-recorded trials. Identical outcomes can produce a zero-width interval. They
+The intervals describe variation in the recorded trials. Small samples
+can give misleadingly narrow intervals. Identical outcomes can produce a zero-width interval. They
 do not establish a universal advantage across models, hardware or other
 tasks. Report the paired success counts and the task sensitivity alongside
 the intervals.
@@ -699,7 +726,7 @@ the intervals.
 Use `sensitivity` to see how the score gap changes if you omit one task.
 Each engine pair has a `gap` in weighted points, left minus right. Each
 entry in `without` drops the named task for both engines and recomputes
-the gap over the other 33 attempts per engine. Failures still score zero.
+the gap over the other 11 tasks (33 attempts per engine in the pilot). Failures still score zero.
 `orderChanged` marks a reversal or a move into or out of a tie. Differences
 under 1e-10 points count as ties.
 
@@ -714,7 +741,7 @@ estimate uncertainty from running a new set of agent sessions.
 
 Use `byTask` to see which tasks account for differences in the overall
 score. Each task includes the same pairwise comparisons and per-engine
-scores over its three trials. `failedChecks` counts misses for each
+scores over its trials. `failedChecks` counts misses for each
 rubric item. `overBudget` counts trials exceeding each limit. A trial may
 exceed several limits or pass every check and still exceed a limit.
 Use `failures` to look up the distinct attempt IDs and open their logs.
@@ -1108,11 +1135,11 @@ fixtures. These fixtures have no art and earn no benchmark score.
 
 ### Grade an autonomous dungeon run
 
-The evaluator keeps `schedule.json` private. Initialization generates three
-groups of three different positive 31-bit seeds in `config.dungeonSeeds`.
-Each engine receives the same group for a given trial. Use group 0 for
-trial 1, group 1 for trial 2 and group 2 for trial 3. To reuse a protocol
-include all nine values as three arrays in the initial configuration.
+The evaluator keeps `schedule.json` private. Initialization generates one
+group of three positive 31-bit seeds per trial in `config.dungeonSeeds`.
+All seeds must be distinct across the study. Each engine receives the same
+group for a given trial. Use group 0 for trial 1 and group N−1 for trial N.
+To repeat a study, copy the full array of groups into the configuration.
 
 Give the participant the generated prompt and their engine's input and
 observation interface. {{name}} projects use the app name

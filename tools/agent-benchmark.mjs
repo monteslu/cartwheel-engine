@@ -28,7 +28,18 @@ const verification=['Agent supplied a repeatable success check','Agent demonstra
 const positive=n=>Number.isSafeInteger(n) && n>0;
 const label=s=>typeof s==='string' && !!s.trim();
 function check(ok,message) { if(!ok) throw Error(message); }
+function trialCount({trialsPerTask=3}) {
+  check(Number.isInteger(trialsPerTask) && trialsPerTask>=3 && trialsPerTask<=100,
+    'Expected trialsPerTask to be an integer from 3 to 100');
+  return trialsPerTask;
+}
+function budget({limitMs,tokenLimit,toolLimit},sessions) {
+  const total={sessions,elapsedMs:sessions*limitMs,tokens:sessions*tokenLimit,tools:sessions*toolLimit};
+  check(Object.values(total).every(Number.isSafeInteger),'Study budget exceeds safe integer range');
+  return total;
+}
 function schedule(config) {
+  const trials=trialCount(config);
   const {engines,limitMs,tokenLimit,toolLimit,frameBudgetMs}=config;
   check(['model','machine','tools','cache','grading','fixtures'].every(k=>label(config[k])) &&
     [limitMs,tokenLimit,toolLimit].every(positive) && Number.isFinite(frameBudgetMs) && frameBudgetMs>0,
@@ -37,15 +48,15 @@ function schedule(config) {
     engines.every(e=>label(e?.name) && label(e.revision)) &&
     new Set(engines.map(e=>e.name.trim().toLowerCase())).size===engines.length,
     'Specify two to seven distinct engines and their revisions');
-  check(Array.isArray(config.dungeonSeeds) && config.dungeonSeeds.length===3 &&
-    config.dungeonSeeds.every(validSeeds) && new Set(config.dungeonSeeds.flat()).size===9,
-    'Expected three sets of three distinct dungeon seeds');
+  check(Array.isArray(config.dungeonSeeds) && config.dungeonSeeds.length===trials &&
+    config.dungeonSeeds.every(validSeeds) && new Set(config.dungeonSeeds.flat()).size===3*trials,
+    'Expected one group of three globally distinct dungeon seeds per trial');
   const protocol=digest(JSON.stringify({version,config,tasks,weights,visual,verification}));
   const attempts=[];
-  for(const task of tasks) for(let trial=1;trial<=3;trial++) {
-    const order=orderFor(engines.length,attempts.length/engines.length);
+  for(const task of tasks) for(let trial=1;trial<=trials;trial++) {
+    const order=orderFor(engines.length,attempts.length/engines.length,trials);
     for(const side of order) {
-      const id=String(attempts.length+1).padStart(String(tasks.length*3*engines.length).length,'0')+'-'+task.task+'-'+trial;
+      const id=String(attempts.length+1).padStart(String(tasks.length*trials*engines.length).length,'0')+'-'+task.task+'-'+trial;
       const expected={id,protocol,engine:engines[side].name,revision:engines[side].revision,task:task.task,trial,promptHash:digest(task.prompt)};
       attempts.push({expected,side,prompt:task.prompt,checks:task.checks});
     }
@@ -56,6 +67,7 @@ function schedule(config) {
 async function score(root,plan,progress) {
   const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
   const sessions=new Set(),attempts=[],pending=[];
+  const recorded={sessions:0,elapsedMs:0,tokens:0,tools:0,interventions:0};
   for(const {expected,checks} of plan.attempts) {
     const dir=inside(root,expected.id);
     const hashes={};
@@ -79,6 +91,11 @@ async function score(root,plan,progress) {
       [tools,interventions,inputTokens,outputTokens].every(v=>Number.isSafeInteger(v) && v>=0) &&
       Number.isSafeInteger(tokens) && positive(elapsedMs),'Invalid usage or reused session in '+dir);
     sessions.add(session);
+    recorded.sessions++;
+    for(const [key,value] of Object.entries({elapsedMs,tokens,tools,interventions})) {
+      recorded[key]+=value;
+      check(Number.isSafeInteger(recorded[key]),'Study usage exceeds safe integer range in '+dir);
+    }
     if(waiting) continue;
     const grade=await load('grade.json');
     check(Array.isArray(grade.checks) && grade.checks.length===checks.length &&
@@ -202,6 +219,7 @@ async function score(root,plan,progress) {
     attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,points,hashes});
   }
   if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
+    recorded,unrecordedBudget:budget(plan.config,plan.attempts.length-recorded.sessions),
     audited:attempts.length,remaining:pending.length,next:pending[0]??null,pending};
   function summarize(rows,checks) {
     const sides=engines.map(({name,revision})=>{
@@ -230,17 +248,25 @@ async function score(root,plan,progress) {
 async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
   const review=action==='blind'||action==='ratings';
-  check(['init','progress','score','blind','ratings'].includes(action) && path &&
+  const estimate=action==='estimate';
+  check(['estimate','init','progress','score','blind','ratings'].includes(action) && path && (!estimate || config===undefined) &&
     (extra.length===(action==='ratings'?1:0) || (action==='score'&&config&&extra.length===2)) && (!(action==='init'||review)||config),
-    'Usage: agent-benchmark.mjs init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
-  if(action==='init') {
-    const settings=read(config);
+    'Usage: agent-benchmark.mjs estimate CONFIG.json | init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
+  if(action==='init' || estimate) {
+    const settings=read(estimate?path:config);
     if (settings.dungeonSeeds===undefined) {
-      const seeds=new Set();
-      while(seeds.size<9) seeds.add(randomInt(1,0x80000000));
-      settings.dungeonSeeds=[0,3,6].map(i=>[...seeds].slice(i,i+3));
+      const trials=trialCount(settings),seeds=new Set();
+      while(seeds.size<3*trials) seeds.add(randomInt(1,0x80000000));
+      const values=[...seeds];
+      settings.dungeonSeeds=Array.from({length:trials},(_,i)=>values.slice(3*i,3*i+3));
     }
     const plan=schedule(settings);
+    const summary={trialsPerTask:trialCount(settings),tasks:tasks.length,engines:settings.engines.length,
+      attempts:plan.attempts.length,budget:budget(settings,plan.attempts.length)};
+    if(estimate) {
+      console.log(JSON.stringify(summary));
+      return;
+    }
     mkdirSync(path);
     writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
     for(const {expected,prompt} of plan.attempts) {
@@ -248,7 +274,7 @@ async function main() {
       mkdirSync(dir);
       writeFileSync(join(dir,'prompt.txt'),prompt,{flag:'wx'});
     }
-    console.log(JSON.stringify({protocol:plan.protocol,attempts:plan.attempts.length}));
+    console.log(JSON.stringify({protocol:plan.protocol,...summary}));
   } else {
     const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
     check(plan.version===version,'Use the original scorer revision for this schedule version');

@@ -1,17 +1,20 @@
 import {pairedScores} from './paired-trials.mjs';
 
 // Reverse each permutation once. Every pair then runs in both orders,
-// even when 36 trials cannot divide evenly across all starting positions.
-export function orderFor(count,block) {
+// even when the trial count cannot divide evenly across starting positions.
+export function orderFor(count,block,trials=3) {
   if(count===2) return block%2?[1,0]:[0,1]; // preserve existing schedule IDs
-  const task=Math.floor(block/3),trial=block%3;
-  const shift=(Math.floor(task/2)*3+trial)%count;
+  // Keep the original pilot schedule byte-compatible. Larger studies
+  // reverse consecutive trials, balancing each task to within one trial.
+  const span=trials===3?3:1;
+  const group=Math.floor(block/span);
+  const shift=(Math.floor(group/2)*span+block%span)%count;
   const order=Array.from({length:count},(_,slot)=>{
     // Williams design. Alternate forward and backward from the start.
     const index=slot%2?(slot+1)/2:count-slot/2;
     return (index+shift)%count;
   });
-  return task%2?order.reverse():order;
+  return group%2?order.reverse():order;
 }
 
 function median(values) {
@@ -51,7 +54,7 @@ export function compareEngines(engines,attempts,{intervals=false}={}) {
   return comparisons;
 }
 
-// Every task has the same trial count. Keep the three paired trials
+// Every task has the same trial count. Keep all paired trials
 // together and retain zero scores for failures when omitting a task.
 export function scoreSensitivity(byTask) {
   const results=[];
