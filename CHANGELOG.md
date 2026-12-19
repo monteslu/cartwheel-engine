@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.235.0 (2026-12-18)
+
+- [Check a geometry budget](docs/guides/streaming.md#check-a-geometry-budget).
+  `cw geometry` measures exact root and total sizes before writing GLB pages.
+  The packer reuses partition buffers and streams coarse pages directly
+  into the root file. Existing CWG1 and CWG2 assets remain compatible.
 
 - [Plan and pack large virtual textures](docs/guides/streaming.md#plan-and-pack-large-virtual-textures).
   `cw texture` reports mip sizes and checks an optional output budget.

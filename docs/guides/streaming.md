@@ -197,6 +197,38 @@ What keeps frames flat:
 
 `tests/stream-perf.mjs` fails on any stall or on memory still growing over the last third; the 620 m load radius control must stall. The 4096 MiB control must exceed the normal 16 MiB residency budget and grow by over 5% in the last third, measured in `mem.cache_mb` so unrelated driver allocations cannot hide retained cells.
 
+## Check a geometry budget
+
+Run `cw geometry` without `--out` to calculate exact packed sizes. It decodes
+the GLB and simplifies each region in memory. Locked borders can prevent a
+region from reaching the target triangle count, so the command measures
+each resulting page. It writes no files.
+
+```sh
+cw geometry cliff.glb --mesh 0 --primitive 0 --triangles 8192 --levels 4
+cw geometry grove.glb --scene default --max-root-bytes 2097152 --max-bytes 67108864 --out assets/grove
+```
+
+The first command selects the first primitive of the first mesh. The second
+packs the default scene with a 2 MiB root and 64 MiB total limit. Use
+`--scene N` for a specific zero-based scene. Omit mesh and primitive options
+when selecting a scene. Run `cw capabilities geometry` for defaults.
+
+- `rootBytes` counts the complete `geometry.bin`, including metadata,
+  transforms and the coarsest pages. `rootTriangles` counts coarse triangles
+  once per stored region, even if a scene draws it many times.
+- `detailBytes` sums the finer pages. `largestDetailBytes` measures the
+  largest single detail file and is zero for a root-only pack.
+- `totalBytes` adds root, detail and `sceneBytes` (the scene's JSON manifest).
+  `files` includes that manifest when present. These are file lengths before
+  archive compression. Measure GPU residency separately at runtime.
+
+Limits are inclusive. On failure, `GEOMETRY_BUDGET` lists each exceeded
+limit in `violations` with its `key`, `value`, `limit` and `overBytes`.
+With a limit and `--out`, the packer checks the entire scene before creating
+the directory, then repeats simplification to write the pages. Without
+limits it can write in one pass. Always supply a new output directory.
+
 ## Stream a static mesh
 
 Use geometry pages when a single cliff, building or scanned model needs more

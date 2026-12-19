@@ -1,4 +1,4 @@
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -108,6 +108,48 @@ try {
   writeFileSync(input,glb());
   const output=execFileSync(process.execPath,['tools/geometry-pages.mjs',input,cli,'--scene','--levels','4']);
   assert.equal(JSON.parse(output).scene,1);
+  function run(status,...args) {
+    const child=spawnSync(process.execPath,['tools/cw.mjs','geometry',input,...args],{encoding:'utf8'});
+    assert.equal(child.status,status,child.stderr+child.stdout);
+    return JSON.parse(child.stdout);
+  }
+  const plan=run(0,'--scene','default');
+  assert.equal(plan.path,undefined);
+  const files=readdirSync(scene);
+  const size=f=>readFileSync(join(scene,f)).length;
+  assert.equal(plan.files,files.length);
+  assert.equal(plan.totalBytes,files.reduce((n,f)=>n+size(f),0));
+  assert.equal(plan.rootBytes,size('geometry.bin'));
+  assert.equal(plan.sceneBytes,size('scene.json'));
+  assert.equal(plan.largestDetailBytes,Math.max(...files.filter(f=>f.startsWith('geometry.bin.')).map(size)));
+  const dest=join(d,'budgeted');
+  const denied=run(1,'--scene','1','--out',dest,'--max-root-bytes',String(plan.rootBytes-2),'--max-bytes',String(plan.totalBytes-1));
+  assert.equal(denied.code,'GEOMETRY_BUDGET');
+  assert.deepEqual(denied.violations.map(v=>[v.key,v.overBytes]),[['totalBytes',1],['rootBytes',2]]);
+  assert.ok(!readdirSync(d).includes('budgeted'));
+  const packed=run(0,'--scene','1','--out',dest,'--max-root-bytes',String(plan.rootBytes),'--max-bytes',String(plan.totalBytes));
+  assert.deepEqual(packed,{...plan,path:join(dest,'geometry.bin')});
+  assert.equal(run(1,'--out',dest).code,'EEXIST');
+  for(const f of files) assert.deepEqual(readFileSync(join(dest,f)),readFileSync(join(scene,f)));
+  assert.equal(run(1,'--scene','default','--mesh','0').code,'USAGE');
+  assert.equal(run(1,'--scene','0').code,'INVALID_GEOMETRY');
+  assert.equal(run(1,'--levels','9').code,'USAGE');
+  assert.equal(run(1,'--max-bytes','1.1').code,'USAGE');
+  const single=run(0,'--primitive','1','--levels','1','--triangles','15');
+  assert.equal(single.files,1);
+  assert.equal(single.totalBytes,single.rootBytes);
+  assert.equal(single.rootTriangles,128);
+  // Odd counts and coincident centroids force median ties down both sides.
+  const tied=glb(g=>{g.accessors[2].count-=3;});
+  const start=28+tied.readUInt32LE(12);
+  tied.fill(0,start,start+17*9*12);
+  for(const triangles of [1,2,7,15,31,42,63,64,126,127]) {
+    const predicted=await packGeometry(tied,undefined,{triangles,levels:1});
+    const actual=await packGeometry(tied,join(d,'ties'+triangles),{triangles,levels:1});
+    assert.equal(predicted.totalBytes,readFileSync(actual.path).length);
+    assert.equal(actual.rootTriangles,127);
+  }
+
   for (const f of readdirSync(scene)) {
     const bytes=readFileSync(join(scene,f));
     assert.ok(bytes.equals(readFileSync(join(explicit,f))));

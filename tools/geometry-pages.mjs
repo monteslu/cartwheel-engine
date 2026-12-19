@@ -1,6 +1,6 @@
 // Split a GLB scene or static primitive into spatial regions. The root contains
 // every region's coarsest page. Finer pages have independent asset paths.
-import {readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,rmSync,openSync,writeSync,closeSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {MeshoptSimplifier as simplifier} from '../deps/meshoptimizer/js/meshopt_simplifier.js';
@@ -30,10 +30,12 @@ function compact(indices,attrs) {
   return {ix,buffers};
 }
 
+function pageSize({ix,buffers}) { return 16+ix.length*2+buffers.reduce((v,a)=>v+(a?.byteLength??0),0); }
+
 function page({ix,buffers}) {
   const n=buffers[0].length/3;
   check(n<=65535,'Page exceeds 16-bit indices');
-  const b=Buffer.alloc(16+ix.length*2+buffers.reduce((v,a)=>v+(a?.byteLength??0),0));
+  const b=Buffer.alloc(pageSize({ix,buffers}));
   b.write('T3P1');
   b.writeUInt32LE(buffers.reduce((m,a,i)=>a?m|(1<<i):m,0),4);
   b.writeUInt32LE(n,8); b.writeUInt32LE(ix.length,12);
@@ -54,25 +56,64 @@ function bounds(pos) {
   return [...center,Math.fround(r*1.000001+1e-7)];
 }
 
-// Median splits by triangle centroid, retaining source order within a page.
-function* regions(indices,pos,limit) {
+// Select the median without sorting both halves. Three-way partitioning also
+// gives the exact number of ties that must go left in source order.
+function median(a,n) {
+  const mid=n>>>1;
+  let lo=0, hi=n;
+  for(let pass=0;pass<32;pass++) {
+    const x=a[lo],y=a[(lo+hi)>>>1],z=a[hi-1];
+    const pivot=Math.max(Math.min(x,y),Math.min(Math.max(x,y),z));
+    let lt=lo, gt=hi, i=lo;
+    while(i<gt) {
+      const v=a[i];
+      if(v<pivot) {a[i++]=a[lt]; a[lt++]=v;}
+      else if(v>pivot) {a[i]=a[--gt]; a[gt]=v;}
+      else i++;
+    }
+    if(mid<lt) hi=lt;
+    else if(mid>=gt) lo=gt;
+    else return [pivot,mid-lt];
+  }
+  // Bound work on adversarial input.
+  a.subarray(lo,hi).sort();
+  let first=mid;
+  while(first>lo&&a[first-1]===a[mid]) first--;
+  return [a[mid],mid-first];
+}
+
+function centroid(ix,pos,i,k) {
+  return pos[3*ix[i]+k]+pos[3*ix[i+1]+k]+pos[3*ix[i+2]+k];
+}
+
+// Siblings own disjoint slices. Swap the source and destination at each depth.
+function* regions(indices,pos,limit,scratch,values) {
   const count=indices.length/3;
-  if (count<=limit) {yield indices;return;}
-  const c=new Float64Array(count*3), lo=[Infinity,Infinity,Infinity],hi=lo.map(v=>-v);
-  for (let i=0;i<indices.length;i+=3) for (let k=0;k<3;k++) {
-    const v=c[i+k]=pos[3*indices[i]+k]+pos[3*indices[i+1]+k]+pos[3*indices[i+2]+k];
-    lo[k]=Math.min(lo[k],v); hi[k]=Math.max(hi[k],v);
+  if(count<=limit) {yield indices;return;}
+  scratch??=new Uint32Array(indices.length);
+  values??=new Float64Array(count);
+  let axis=0, spread=-1;
+  for(let k=0;k<3;k++) {
+    let lo=Infinity,hi=-Infinity;
+    for(let i=0;i<indices.length;i+=3) {
+      const v=centroid(indices,pos,i,k);
+      lo=Math.min(lo,v); hi=Math.max(hi,v);
+    }
+    if(hi-lo>spread) {axis=k; spread=hi-lo;}
   }
-  const ranges=hi.map((v,i)=>v-lo[i]), axis=ranges.indexOf(Math.max(...ranges));
-  const ids=Uint32Array.from({length:count},(_,i)=>i);
-  ids.sort((a,b)=>c[a*3+axis]-c[b*3+axis]||a-b);
-  const mid=count>>>1;
-  for (const side of [ids.subarray(0,mid),ids.subarray(mid)]) {
-    side.sort();
-    const sub=new Uint32Array(3*side.length);
-    for (let j=0;j<side.length;j++) sub.set(indices.subarray(side[j]*3,side[j]*3+3),j*3);
-    yield* regions(sub,pos,limit);
+  for(let i=0;i<count;i++) values[i]=centroid(indices,pos,i*3,axis);
+  let [pivot,ties]=median(values,count);
+  const split=(count>>>1)*3;
+  let left=0,right=split;
+  for(let i=0;i<indices.length;i+=3) {
+    const v=centroid(indices,pos,i,axis);
+    let dest;
+    if(v<pivot||(v===pivot&&ties-->0)) {dest=left; left+=3;}
+    else {dest=right; right+=3;}
+    scratch[dest]=indices[i]; scratch[dest+1]=indices[i+1]; scratch[dest+2]=indices[i+2];
   }
+  yield* regions(scratch.subarray(0,split),pos,limit,indices.subarray(0,split),values);
+  yield* regions(scratch.subarray(split),pos,limit,indices.subarray(split),values);
 }
 
 function vector(value,n) {
@@ -153,12 +194,22 @@ function readPrimitive(g,read,{mesh,primitive}) {
     if (id===undefined) return null;
     const width=widths[s], rgb=s===4&&g.accessors[id].type==='VEC3';
     const get=read(id,'VEC'+(rgb?3:width),n);
-    return Float32Array.from({length:n*width},(_,i)=>rgb&&i%4===3?1:get(Math.floor(i/width),i%width));
+    const a=new Float32Array(n*width);
+    for(let i=0;i<n;i++) for(let k=0;k<width;k++) {
+      a[i*width+k]=rgb&&k===3?1:get(i,k);
+      check(Number.isFinite(a[i*width+k]),'Component exceeds float range');
+    }
+    return a;
   });
   const count=p.indices===undefined?n:g.accessors[p.indices]?.count;
   check(Number.isSafeInteger(count)&&count>0&&count%3===0,'Incomplete triangles');
   const get=p.indices===undefined?i=>i:read(p.indices,'SCALAR',count);
-  const ix=Uint32Array.from({length:count},(_,i)=>{const v=get(i,0);check(v<n,'Invalid index');return v;});
+  const ix=new Uint32Array(count);
+  for(let i=0;i<count;i++) {
+    const v=get(i,0);
+    check(Number.isInteger(v)&&v>=0&&v<n,'Invalid index');
+    ix[i]=v;
+  }
   return {attrs,ix};
 }
 
@@ -173,67 +224,108 @@ export async function packGeometry(bytes,out,options={}) {
   check(!whole||(options.mesh===undefined&&options.primitive===undefined),'Choose --scene or one primitive');
   const index=scene===true ? g.scene??0 : scene;
   const {parts,matrices}=whole ? sceneParts(g,index) : {parts:[{mesh,primitive,copies:1}],matrices:[]};
+  const head=Buffer.alloc(whole?16:12), stride=20+12*levels+(whole?12:0);
+  let count=0, draws=0;
+  // At the last complete depth only groups larger than the limit split again.
+  for(const item of parts) {
+    const p=g.meshes?.[item.mesh]?.primitives?.[item.primitive];
+    check(p&&(p.mode??4)===4,'Expected a static triangle primitive');
+    const n=g.accessors[p.indices===undefined?p.attributes.POSITION:p.indices]?.count/3;
+    check(Number.isSafeInteger(n)&&n>0,'Incomplete triangles');
+    let groups=1;
+    while(groups*2*triangles<=n) groups*=2;
+    item.start=count;
+    item.regions=groups+Math.min(groups,Math.max(0,n-groups*triangles));
+    count+=item.regions;
+    draws+=item.regions*item.copies;
+    check(draws<=1048576,'Too many placed regions');
+  }
   const read=await meshAccessors(g,bytes);
   await simplifier.ready;
-  const records=[], roots=[];
-  let detailBytes=0, pages=0, unique=0, placed=0, draws=0;
-  const path=join(out,'geometry.bin');
-  mkdirSync(out,{recursive:false});
+  const writing=out!==undefined, path=writing?join(out,'geometry.bin'):undefined;
+  let fd, rootBytes=head.length+stride*count+matrices.length*64;
+  let detailBytes=0, pages=0, unique=0, placed=0, region=0, largestDetailBytes=0, rootTriangles=0;
+  function writeAt(b,offset) {
+    for(let i=0;i<b.length;) {
+      const n=writeSync(fd,b,i,b.length-i,offset+i);
+      check(n>0,'Short geometry write');
+      i+=n;
+    }
+  }
+  if(writing) mkdirSync(out,{recursive:false});
   try {
-    for (const item of parts) {
+    if(writing) {
+      fd=openSync(path,'wx');
+      head.write(whole?'CWG2':'CWG1');
+      head.writeUInt32LE(count,4); head.writeUInt32LE(levels,8);
+      if(whole) head.writeUInt32LE(matrices.length,12);
+      writeAt(head,0);
+      const transform=Buffer.alloc(64);
+      matrices.forEach((m,i)=>{
+        m.forEach((v,k)=>transform.writeFloatLE(v,4*k));
+        writeAt(transform,head.length+stride*count+i*64);
+      });
+    }
+    for(const item of parts) {
       const {attrs,ix}=readPrimitive(g,read,item);
-      item.start=records.length;
       unique+=ix.length/3;
       placed+=ix.length/3*item.copies;
-      for (const part of regions(ix,attrs[0],triangles)) {
+      for(const part of regions(ix,attrs[0],triangles)) {
         let local=compact(part,attrs), error=0;
-        const record=Buffer.alloc(20+12*levels+(whole?12:0));
-        if (whole) {
-          record.writeUInt32LE(item.first,record.length-12);
-          record.writeUInt32LE(item.copies,record.length-8);
-          record.writeInt32LE(item.material,record.length-4);
+        const record=writing?Buffer.alloc(stride):null;
+        if(record&&whole) {
+          record.writeUInt32LE(item.first,stride-12);
+          record.writeUInt32LE(item.copies,stride-8);
+          record.writeInt32LE(item.material,stride-4);
         }
-        bounds(local.buffers[0]).forEach((v,i)=>record.writeFloatLE(v,4*i));
-        for (let l=0;l<levels;l++) {
-          const b=page(local), at=20+l*12;
-          record.writeFloatLE(error,at);
-          record.writeUInt32LE(b.length,at+4);
-          record.writeUInt32LE(hash(b),at+8);
-          record.writeUInt32LE(l+1,16);
+        if(record) bounds(local.buffers[0]).forEach((v,i)=>record.writeFloatLE(v,4*i));
+        for(let l=0;l<levels;l++) {
+          const size=pageSize(local), b=writing?page(local):null;
+          if(record) {
+            const at=20+l*12;
+            record.writeFloatLE(error,at);
+            record.writeUInt32LE(size,at+4);
+            record.writeUInt32LE(hash(b),at+8);
+            record.writeUInt32LE(l+1,16);
+          }
           pages++;
           const target=3*Math.max(1,Math.floor(local.ix.length/12));
           const [next,err]=l+1===levels?[local.ix,0]:simplifier.simplify(local.ix,local.buffers[0],3,target,1e30,['LockBorder','ErrorAbsolute']);
-          if (!next.length||next.length>=local.ix.length) { roots.push(b); break; }
-          writeFileSync(path+'.'+records.length+'.'+l+'.bin',b);
-          detailBytes+=b.length;
+          if(!next.length||next.length>=local.ix.length) {
+            if(writing) writeAt(b,rootBytes);
+            rootBytes+=size;
+            rootTriangles+=local.ix.length/3;
+            break;
+          }
+          if(writing) writeFileSync(path+'.'+region+'.'+l+'.bin',b);
+          detailBytes+=size;
+          largestDetailBytes=Math.max(largestDetailBytes,size);
           error+=err;
           local=compact(next,local.buffers);
         }
-        records.push(record);
+        if(record) writeAt(record,head.length+region*stride);
+        region++;
       }
-      item.regions=records.length-item.start;
-      draws+=item.regions*item.copies;
-      check(draws<=1048576,'Too many placed regions');
+      check(region===item.start+item.regions,'Geometry region count mismatch');
     }
-    const head=Buffer.alloc(whole?16:12);
-    head.write(whole?'CWG2':'CWG1');
-    head.writeUInt32LE(records.length,4); head.writeUInt32LE(levels,8);
-    const transforms=Buffer.alloc(matrices.length*64);
-    if (whole) head.writeUInt32LE(matrices.length,12);
-    matrices.forEach((m,i)=>m.forEach((v,k)=>transforms.writeFloatLE(v,64*i+4*k)));
-    const root=Buffer.concat([head,...records,transforms,...roots]);
-    writeFileSync(path,root);
-    const result={triangles:unique,regions:records.length,pages,rootBytes:root.length,detailBytes};
-    if (whole) {
+    const result={triangles:unique,regions:count,pages,rootBytes,detailBytes};
+    let sceneBytes=0;
+    if(whole) {
       Object.assign(result,{scene:index,placedTriangles:placed,draws,parts});
-      writeFileSync(join(out,'scene.json'),JSON.stringify(result,null,2)+'\n');
+      const json=JSON.stringify(result,null,2)+'\n';
+      sceneBytes=Buffer.byteLength(json);
+      if(writing) writeFileSync(join(out,'scene.json'),json);
     }
-    return {path,...result};
-  } catch (error) {
-    rmSync(out,{recursive:true,force:true});
+    if(writing) {const file=fd; fd=undefined; closeSync(file);}
+    return {path,...result,sceneBytes,totalBytes:rootBytes+detailBytes+sceneBytes,
+      files:1+pages-count+Number(whole),largestDetailBytes,rootTriangles};
+  } catch(error) {
+    try {if(fd!==undefined) closeSync(fd);}
+    finally {if(writing) rmSync(out,{recursive:true,force:true});}
     throw error;
   }
 }
+
 if (process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   const [src,out,...args]=process.argv.slice(2);
   check(src&&out,'Usage: node tools/geometry-pages.mjs model.glb NEW_DIR [--scene [N] | --mesh N --primitive N] [--triangles N] [--levels N]');

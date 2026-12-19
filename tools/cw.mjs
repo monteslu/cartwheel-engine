@@ -10,7 +10,7 @@ import { validateInput } from './lib/input-script.mjs';
 import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
-  capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
+  capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
   check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
@@ -19,9 +19,11 @@ const usage = {
 const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
 const optionGroups={
   'plan':planCommands,
-  'out':['dev','package','assets','texture','scan','balance','explore','actions','capture','simulate','build','run','test',
+  'out':['dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
-  'tile-size max-bytes':['texture'],
+  'tile-size':['texture'],
+  'max-bytes':['texture','geometry'],
+  'mesh primitive triangles levels scene max-root-bytes':['geometry'],
   'case':['replay','inspect','check'],
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
@@ -171,6 +173,8 @@ async function main() {
       verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
+      geometry:{usage:'MODEL.glb [--scene default|N | --mesh N --primitive N] [--triangles N] [--levels N] [--max-bytes N] [--max-root-bytes N] [--out NEW_DIR]',
+        formats:['CWG1','CWG2'],defaults:{mesh:0,primitive:0,triangles:8192,levels:4},exactSizeWithoutOutput:true},
       texture:{usage:'PNG [--tile-size N] [--max-bytes N] [--out NEW_DIR]',format:'CVT1',
         tileSizes:(await import('./texture-pages.mjs')).textureSizes,defaultTileSize:128,headerOnlyWithoutOutput:true},
       assets:{textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
@@ -244,6 +248,36 @@ async function main() {
     return await (await import('./lib/project.mjs')).packageProject(source,dir,values);
   }
   if (command==='new') return (await import('./lib/project.mjs')).createProject(source,values.template,values.app);
+  if(command==='geometry') {
+    const {packGeometry}=await import('./geometry-pages.mjs');
+    const opts={}, limits={};
+    for(const key of ['mesh','primitive','triangles','levels','scene','max-bytes','max-root-bytes']) {
+      const v=values[key];
+      if(v===undefined) continue;
+      if(key==='scene'&&v==='default') {opts.scene=true;continue;}
+      check(/^\d+$/.test(v)&&Number.isSafeInteger(Number(v)),'Expected nonnegative integer --'+key,'USAGE');
+      if(key==='max-bytes') limits.totalBytes=Number(v);
+      else if(key==='max-root-bytes') limits.rootBytes=Number(v);
+      else opts[key]=Number(v);
+    }
+    check(opts.scene===undefined||(opts.mesh===undefined&&opts.primitive===undefined),'Choose --scene or one primitive','USAGE');
+    check(opts.levels===undefined||(opts.levels>=1&&opts.levels<=8),'Use --levels 1..8','USAGE');
+    check(opts.triangles===undefined||(opts.triangles>=1&&opts.triangles<=21845),'Use --triangles 1..21845','USAGE');
+    const bytes=(await import('node:fs')).readFileSync(source);
+    try {
+      if(!values.out||Object.keys(limits).length) {
+        const plan=await packGeometry(bytes,undefined,opts);
+        const violations=Object.entries(limits).filter(([key,limit])=>plan[key]>limit)
+          .map(([key,limit])=>({key,value:plan[key],limit,overBytes:plan[key]-limit}));
+        check(!violations.length,'Geometry pack exceeds storage budget','GEOMETRY_BUDGET',{...plan,violations});
+        if(!values.out) return plan;
+      }
+      return await packGeometry(bytes,values.out,opts);
+    } catch(e) {
+      e.code??='INVALID_GEOMETRY';
+      throw e;
+    }
+  }
   if (command==='texture') {
     const {textureSizes,texturePages}=await import('./texture-pages.mjs');
     const n=Number(values['tile-size']??128), limit=values['max-bytes'];
