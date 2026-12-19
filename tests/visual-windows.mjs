@@ -61,6 +61,55 @@ try {
     assert.equal(result.status,report.ok?0:1,result.stderr);
     return report;
   }
+  // Three screen sizes, a quarter turn, a reflection and a nonzero crop.
+  {
+    const w=544,h=240,box=[9,13,515,220],scales=[1,2,4];
+    const pixels=Buffer.alloc(w*h*4,90),baseline=Buffer.from(pixels),sparse=Buffer.from(pixels);
+    const positions=[[26,33,1],[112,92,2],[285,29,4]];
+    for(const [left,top,step] of positions) {
+      for(let y=0;y<48*step;y++) for(let x=0;x<48*step;x++) {
+        const u=Math.floor(x/step),v=Math.floor(y/step);
+        const [a,b]=step===1?[u,v]:step===2?[v,47-u]:[47-u,v];
+        for(let c=0;c<3;c++) {
+          const i=((top+y)*w+left+x)*4+c;
+          pixels[i]=48+(rgba[(b*48+a)*4+c]>>1);
+          if((left+x-box[0])%step===0 && (top+y-box[1])%step===0) sparse[i]=pixels[i];
+        }
+      }
+    }
+    const sample={w,h,rgba:pixels};
+    assert.equal(repeatedMotif(sample,box),null);
+    assert.equal(repeatedMotif(sample,box,[1,2]),null);
+    assert.equal(repeatedMotif({w,h,rgba:sparse},box,scales),null);
+    const checkScaled=match=>{
+      assert.equal(match.score,1);
+      assert.deepEqual(match.scales,scales);
+      for(const [i,[x,y]] of match.points.entries()) {
+        const s=scales[i],r=12*s;
+        assert.deepEqual(match.boxes[i],[x-r,y-r,2*r+1,2*r+1]);
+        const [a,b,c,d]=match.transforms[i],[ox,oy]=match.points[0];
+        for(let u=-12;u<=12;u++) for(let v=-12;v<=12;v++) {
+          const p=4*((oy+v)*w+ox+u),q=4*((y+s*(c*u+d*v))*w+x+s*(a*u+b*v));
+          assert(pixels.subarray(p,p+3).equals(pixels.subarray(q,q+3)));
+        }
+      }
+    };
+    checkScaled(repeatedMotif(sample,box,scales));
+    checkScaled(movingMotif(sample,{w,h,rgba:baseline},box,scales));
+    writePng(join(dir,'scaled.png'),w,h,pixels);
+    writePng(join(dir,'base.png'),w,h,baseline);
+    const pair=[{frame:1,actual:'base.png'},{frame:2,actual:'scaled.png'}];
+    const options={motionTiling:false,motifs:true,motionMotifs:true,regions:[{name:'shore',box}]};
+    const result=scan(pair,{...options,motifScales:scales});
+    assert.equal(result.code,'VISUAL_REGRESSION');
+    assert.deepEqual(result.issues.map(r=>r.scales),[scales,scales]);
+    for(const issue of result.issues) assert.deepEqual(issue.points,issue.evidence.map(p=>[p.x,p.y]));
+    assert(scan(pair,{...options,motifScales:scales,regions:[{name:'shore',box,motifScales:[1]}]}).ok);
+    for(const motifScales of [[],[0],[1.5],[2,1],[1,1],[5],null])
+      assert.equal(scan(pair,{...options,motifScales}).code,'INVALID_PLAN');
+    assert.equal(scan(pair,{...options,regions:[{name:'tiny',box:[0,0,96,96],motifScales:[4]}]}).code,'INVALID_REGION');
+    console.log('ok   scaled static and moving scenery, orientation, signed deltas and sub-grid control');
+  }
   const drift=scan(motionFrames,{tiling:true});
   assert.deepEqual(drift.issues.map(i=>i.issue),['possible moving tiling']);
   const {from,peak}=drift.frames[1].regions[0].motionRepetition;

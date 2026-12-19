@@ -594,9 +594,16 @@ export function audit(file) {
   return auditPlan(read(file),dirname(file));
 }
 
+function validMotifScales(scales) {
+  return Array.isArray(scales) && scales.length>0 && scales.length<=4 &&
+    scales.every((n,i)=>Number.isInteger(n) && n>=1 && n<=4 && (!i || n>scales[i-1]));
+}
+
 export function auditPlan(plan,base,load=readImage) {
   check(plan?.version===1 && Array.isArray(plan.frames) && plan.frames.length,'Expected version 1 and frame pairs');
   check(plan.motionMotifs===undefined || typeof plan.motionMotifs==='boolean','Expected boolean motionMotifs');
+  check(plan.motifScales===undefined || validMotifScales(plan.motifScales),
+    'Expected motifScales in increasing order from 1 to 4');
   check(plan.motifs===undefined || typeof plan.motifs==='boolean','Expected boolean motifs');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.seams===undefined || typeof plan.seams==='boolean','Expected boolean seams');
@@ -767,6 +774,10 @@ export function auditPlan(plan,base,load=readImage) {
         'Seams expects a boolean and at least 32 pixels per side','INVALID_REGION',{frame,name});
       const motifs=region.motifs===undefined ? plan.motifs??false : region.motifs;
       const moving=region.motionMotifs===undefined ? plan.motionMotifs??false : region.motionMotifs;
+      const scales=region.motifScales===undefined?plan.motifScales:region.motifScales;
+      check(scales===undefined || (validMotifScales(scales) &&
+        (!(motifs || moving) || Math.min(box[2],box[3])>=24*scales.at(-1)+1)),
+        'Expected increasing motifScales from 1 to 4 fitting the region','INVALID_REGION',{frame,name});
       check(typeof motifs==='boolean' && typeof moving==='boolean' && (!(motifs || moving) || Math.min(box[2],box[3])>=25),
         'Motifs expects a boolean and at least 25 pixels per side','INVALID_REGION',{frame,name});
       const tiling=region.tiling===undefined ? plan.tiling??false : region.tiling;
@@ -866,9 +877,9 @@ export function auditPlan(plan,base,load=readImage) {
       }
       function flagMotif(issue,motif,from) {
         if(motif) issues.push({frame,name,issue,from,observed:motif.score,
-          limit:motifLimit,points:motif.points,boxes:motif.boxes,transforms:motif.transforms});
+          limit:motifLimit,points:motif.points,boxes:motif.boxes,transforms:motif.transforms,scales:motif.scales});
       }
-      if(motifs) flagMotif('possible repeated motif',result.motif=repeatedMotif(a,box));
+      if(motifs) flagMotif('possible repeated motif',result.motif=repeatedMotif(a,box,scales));
       if(tiling) {
         const peak=result.repetition=localizedRepetition(a,box);
         flagRepetition('possible tiling',peak);
@@ -883,7 +894,7 @@ export function auditPlan(plan,base,load=readImage) {
             flagRepetition('possible moving tiling',peak,prev.frame);
           }
           if(moving) {
-            const motif=movingMotif(a,prev.a,box);
+            const motif=movingMotif(a,prev.a,box,scales);
             result.motionMotif={from:prev.frame,motif};
             flagMotif('possible repeated moving motif',motif,prev.frame);
           }

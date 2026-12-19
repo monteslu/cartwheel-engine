@@ -4236,6 +4236,7 @@ foam, grass, rocks or ground. Keep intentional grids and HUD elements out.
 ```json
 {
   "version": 1,
+  "motifScales": [1, 2, 3, 4],
   "regions": [{"name": "river", "box": [320, 450, 800, 300], "tiling": true, "motionTiling": true, "motifs": true, "motionMotifs": true}],
   "frames": [
     {"frame": 60, "actual": "river-60.png"},
@@ -4253,7 +4254,8 @@ These times exclude PNG decoding, motif matching and startup.
 
 Set `motifs` on the manifest or a region to find repeated details even
 when their spacing varies. This check needs only the actual image. It
-looks for three non-overlapping 25 × 25 patches inside the same region.
+looks for three non-overlapping patches inside the same region. By default
+each patch is 25 × 25 pixels.
 For example, try it on a bank of rocks or a field of grass with a few
 distinctive tufts. Leave room around the details in your selection.
 
@@ -4267,11 +4269,26 @@ the corresponding center. With `[a,b,c,d]`, sample the other patch at
 `[0,-1,1,0]` indicates a clockwise quarter turn in screen coordinates.
 The first entry is always the identity `[1,0,0,1]`.
 
+Use `motifScales` with `motifs` or `motionMotifs` to compare copies at
+different sizes. Supply an increasing list of integer pixel spacings from
+1 to 4, either on the manifest or per region. The default is `[1]`. Each
+spacing samples a 25 × 25 grid. The four footprints measure 25, 49, 73
+and 97 pixels per side. The largest must fit in the region. For example,
+`[1, 2, 3]` can find one rock repeated at twice and three times its original
+size. Spacings 2 and 3 can also match copies with a 1.5× size ratio.
+
+When a larger spacing contributes, the issue includes `scales` in the
+same order as `points`. Multiply each transformed grid offset by the
+corresponding spacing before adding it to the center pixel. Check the
+full-resolution boxes. The scan rejects coarse samples whose immediate
+neighbors vary almost as much as pixels a full step apart. This reduces
+matches caused by unrelated detail between sampled pixels.
+
 The score is the lowest RGB gradient correlation among the three pairs,
-measured at both one and two pixels. Each must reach 0.94. The check
+measured at both one and two grid steps. Each must reach 0.94. The check
 allows brightness shifts and discounts isolated straight edges.
 Repeated icons and deliberate architectural features can also match.
-Weak texture, other angles, scale changes, partial occlusion and differences
+Weak texture, other angles, intermediate scales, partial occlusion and differences
 in perspective can hide copies. Inspect the scene in motion and at
 multiple zoom levels even when the scan passes.
 
@@ -4325,7 +4342,7 @@ use smaller boxes around suspect areas.
 To repeat the ocean check on a graphics host, build the native
 `water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
 ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
-checks for frozen frames, tiling, repeated motifs, moving patterns and
+checks for frozen frames, tiling, motifs at all four spacings, moving patterns and
 seams at 1920 × 1080. Review the
 six sequences with their plans and reports under `out/gate/water-motion/`.
 

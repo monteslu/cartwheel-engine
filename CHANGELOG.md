@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Detect repeated scenery at different sizes](docs/guides/playtesting.md#find-repeating-scenery)
+  with `cw visual`. Set `motifScales` for stills and motion. Inspect each
+  copy's location, scale, rotation and reflection in the report.
+
 - [Search stalled routes in parallel](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
   with `cw explore --timeline --jobs N` on Linux. Reuse shared action
   sequences, keep the same recovery order and budget, and report simulated,
