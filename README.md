@@ -201,6 +201,8 @@ with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
 binaries at each device's resolution and identify the tightest frame budget.
 [Catch isolated stalls](docs/guides/playtesting.md#reject-isolated-stalls)
 with `peakFrameMs` and `maxConsecutiveOverBudget` limits.
+[Explain the slowest measured frame](docs/guides/playtesting.md#explain-the-slowest-measured-frame)
+with its phase times, render work and browser scheduling gaps.
 [Limit render target memory](docs/guides/playtesting.md#limit-render-target-memory)
 in the same measurement window with `peakTargetBytes`.
 

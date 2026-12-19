@@ -213,6 +213,31 @@ mkdir -p out
 node tools/run-cart.mjs --app alpine_lake --host native --gpu webgpu --frames 361 --end-cmds 'perf samples 300' --end-out out/intervals.json --state out/lake.json
 ```
 
+### Inspect one completed frame
+
+Use `perf frame 42` to inspect frame 42 while it is still in the timing
+ring. Omit the number for the latest completed frame with a work record.
+The open frame has no final duration. Paused intervals without a frame
+number cannot be looked up by number.
+
+```sh
+node tools/run-cart.mjs --app water_open_sea --host native --gpu gl --frames 121 --end-cmds 'perf frame 85' --end-out out/frame.json --state out/sea.json
+```
+
+The reply pairs `work` from that frame with its `frame_ms` and six
+`phases`. Input, simulation, update, rendering, presentation and audio
+each report elapsed `ms`. When the host has a thread clock, each phase
+also reports `main_thread_ms`. A long presentation phase with little
+CPU time suggests waiting. Inspect GPU timestamps and display pacing
+before deciding what to optimize.
+
+To get the aggregate and a single interval in one reply, use
+`perf 60 detail worst` for the earliest maximum or `perf 60 detail 0`
+for the oldest interval in those 60. The selected sample is under
+`detail`. Offsets start at zero and must be less than the requested
+count. Both forms require the full window of 1 to 2,048 intervals.
+An interval without a frame number has null `work`.
+
 ### Inspect render work
 
 `perf render` returns the most recent render sample, including the last

@@ -3905,6 +3905,30 @@ percentiles and maximum. Older reports without samples still support
 median limits. Rebuild the game with sample support and collect fresh
 reports to enforce either stall limit.
 
+### Explain the slowest measured frame
+
+With a matching engine and profiler, inspect the worst interval for each
+build in the [comparison](#compare-build-performance).
+
+```sh
+./cw optimize timings.json --against baseline --visual views/visual.json > comparison.json
+jq '.cases[] | .measurements[] | {build,peak:.stalls.peak}' comparison.json
+```
+
+`peak.explanation` includes [phase times and render work](debug-channel.md#inspect-one-completed-frame)
+from that frame. Use `phase` and `suggestion` to choose a follow-up check.
+`unmeasuredMs` is engine wall time outside the six phase marks. For
+example, if rendering dominates, compare draw calls, triangles and
+shadow work at the same tick. Use a GPU trace to separate GPU execution
+from CPU submission.
+
+Chromium selects the slowest browser interval. Its `host.callMs` measures
+the synchronous game call and `host.betweenCallsMs` measures the gap until
+the next call. The engine's own `engineMs` can differ because it samples
+at a different point in that interval. The two clocks cover overlapping
+work. Adding the two breakdowns would double count it. Earlier profiles
+without a detail sample still report the peak frame and duration.
+
 ### Limit render target memory
 
 Add `"peakTargetBytes": 134217728` to the same limits file to allow up

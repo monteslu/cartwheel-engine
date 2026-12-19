@@ -152,6 +152,20 @@ static void reply_work(cw_reply *r, const render_work *w) {
   cw_reply_raw(r, "}");
 }
 
+/* The phase rings and work snapshot close together at the next frame start. */
+static void reply_detail(cw_reply *r, unsigned index) {
+  cw_reply_printf(r, "{\"frame_ms\":%.9g,\"phases\":{", P.ring[PH_FRAME][index]);
+  for (int k = 0; k < PH_FRAME; k++) {
+    cw_reply_printf(r, "%s\"%s\":{\"ms\":%.9g", k ? "," : "", ph_names[k], P.ring[k][index]);
+    if (P.cring[k][index] >= 0)
+      cw_reply_printf(r, ",\"main_thread_ms\":%.9g", P.cring[k][index]);
+    cw_reply_raw(r, "}");
+  }
+  cw_reply_raw(r, "},\"work\":");
+  reply_work(r, &history[index]);
+  cw_reply_raw(r, "}");
+}
+
 static void reply_peaks(cw_reply *r) {
   cw_reply_printf(r, "{\"rendered_frames\":%llu,\"last_frame\":%llu,\"metrics\":{", rendered_frames, last_frame);
   for (int i = 0; rendered_frames && i < METRICS; i++) {
@@ -194,21 +208,26 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     return;
   }
   if (argc == 2 && !strcmp(argv[1], "peaks")) { reply_peaks(r); return; }
-  if (argc > 1 && !strcmp(argv[1], "render")) {
+  bool detail = argc > 1 && !strcmp(argv[1], "frame");
+  if (detail || (argc > 1 && !strcmp(argv[1], "render"))) {
     unsigned long long frame = 0;
     if (argc > 2) {
       char *end;
       errno = 0;
       frame = strtoull(argv[2], &end, 10);
       if (argc != 3 || !frame || errno || *end || strspn(argv[2], "0123456789") != strlen(argv[2])) {
-        cw_reply_error(r, "expected perf render [positive frame]");
+        cw_reply_error(r, detail ? "expected perf frame [positive frame]" : "expected perf render [positive frame]");
         return;
       }
     }
-    if (live.frame && (!frame || live.frame == frame)) { reply_work(r, &live); return; }
+    if (!detail && live.frame && (!frame || live.frame == frame)) { reply_work(r, &live); return; }
     for (unsigned i = 0; i < P.n && i < RING; i++) {
       const render_work *w = &history[(P.n - 1 - i) % RING];
-      if (w->frame && (!frame || w->frame == frame)) { reply_work(r, w); return; }
+      if (w->frame && (!frame || w->frame == frame)) {
+        if (detail) reply_detail(r, (P.n - 1 - i) % RING);
+        else reply_work(r, w);
+        return;
+      }
     }
     cw_reply_error(r, "frame unavailable");
     return;
@@ -260,7 +279,33 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     cw_reply_raw(r, "}}");
     return;
   }
+  /* The web host can select its own slowest interval by offset. */
+  bool inspect = argc > 2 && !strcmp(argv[2], "detail");
+  unsigned offset = 0;
+  if (inspect) {
+    if (argc != 4 || !n || strspn(argv[1], "0123456789") != strlen(argv[1]) ||
+        strtoul(argv[1], NULL, 10) != n) {
+      cw_reply_error(r, "expected perf N detail worst|offset for N completed frames");
+      return;
+    }
+    if (!strcmp(argv[3], "worst")) {
+      for (unsigned i = 1; i < n; i++)
+        if (P.ring[PH_FRAME][(P.n - n + i) % RING] > P.ring[PH_FRAME][(P.n - n + offset) % RING])
+          offset = i;
+    } else {
+      unsigned long requested = strtoul(argv[3], NULL, 10);
+      if (!*argv[3] || strspn(argv[3], "0123456789") != strlen(argv[3]) || requested >= n) {
+        cw_reply_error(r, "expected offset in 0..N-1");
+        return;
+      }
+      offset = (unsigned)requested;
+    }
+  }
   cw_reply_printf(r, "{\"frames\":%u", n);
+  if (inspect) {
+    cw_reply_raw(r, ",\"detail\":");
+    reply_detail(r, (P.n - n + offset) % RING);
+  }
   static float tmp[RING];
   for (int k = 0; k < PH_COUNT; k++) {
     double sum = 0;
@@ -322,7 +367,7 @@ void cw__perf_mark(int k) {
 void cw__perf_frame_begin(void) {
   if (!P.registered) {
     P.registered = true;
-    cw_debug_command("perf", "perf render [FRAME] and perf peaks report render work. perf samples N returns completed frame intervals in order. perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
+    cw_debug_command("perf", "perf frame [FRAME] gives completed phase timings and work. perf N detail worst|offset adds one interval to the summary. perf render [FRAME] and perf peaks report render work. perf samples N returns completed frame intervals in order. perf slow [N] gives the largest phase. perf [N|reset]: CPU ms per frame phase (input, sim, update, render, present, audio, frame): avg, p50, p95, p99, max over the last N frames (default: all since the last reset); the 3D draw counters", cmd_perf);
   }
   double now = cw__perf_now_ms(), cnow = thread_cpu_ms();
   if (P.last_start > 0) {

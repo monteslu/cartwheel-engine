@@ -944,6 +944,36 @@ for(const host of ['native','chromium']) {
   raw.results[5].perf.rendered_frames--;
   assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
   raw.results[5].perf.rendered_frames++;
+  // The browser can have a long wall interval despite a short engine frame.
+  for(const r of raw.results) {
+    if(host==='chromium') r.hostCalls=r.intervals.map(()=>2);
+    const max=Math.max(...r.intervals);
+    const phases=Object.fromEntries(['input','sim','update','render','present','audio'].map(k=>[k,{ms:0}]));
+    phases.present={ms:host==='native'?max-1:1,main_thread_ms:.25};
+    r.perf.detail={frame_ms:host==='native'?max:4,phases,
+      work:{frame:r.first+r.intervals.indexOf(max),tick:80,rendered:true,draw_calls:21}};
+  }
+  const explanation=compare(true,{}).cases[0].measurements[1].stalls.peak.explanation;
+  assert.equal(explanation.phase,host==='native'?'present':'unmeasured');
+  assert.equal(explanation.unmeasuredMs,host==='native'?1:3);
+  assert.equal(explanation.work.frame,299);
+  assert.equal(explanation.work.draw_calls,21);
+  if(host==='chromium') {
+    assert.deepEqual(explanation.host,{callMs:2,betweenCallsMs:40});
+    assert.match(explanation.suggestion,/browser scheduling/);
+    raw.results[1].hostCalls[179]=43;
+    assert.equal(compare(false,{}).field,'hostCalls');
+    raw.results[1].hostCalls[179]=2;
+  }
+  const detail=raw.results[1].perf.detail;
+  detail.work.frame--;
+  assert.equal(compare(false,{}).field,'frame');
+  detail.work.frame++;
+  detail.phases.sim.ms=50;
+  assert.equal(compare(false,{}).field,'phases');
+  delete raw.results[1].perf.detail;
+  assert.equal(compare(false,{}).field,'frame');
+  for(const r of raw.results) delete r.perf.detail;
   raw.results[1].intervals[179]=6;
   assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
   delete raw.results[1].intervals;

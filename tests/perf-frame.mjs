@@ -32,6 +32,9 @@ try {
       assert.equal(r.intervals.length,24);
       assert.deepEqual([r.perf.first,r.perf.last,r.perf.rendered_frames],[16,39,24]);
       assert(r.perf.target_peak.bytes>0);
+      assert.equal(r.perf.detail.work.frame,r.first+r.intervals.indexOf(Math.max(...r.intervals)));
+      assert.equal(r.perf.detail.work.rendered,true);
+      assert(r.perf.detail.phases.render.ms>=0);
       assert.equal(r.display.mode,0);
       assert.equal(r.display.api,r.gpu==='gl'?1:2);
       assert(r.display.renderer);
@@ -41,6 +44,14 @@ try {
     assert.deepEqual(summary.cases.map(c=>c.gpu),['gl','webgpu']);
     for(const c of summary.cases) for(const m of c.measurements) {
       assert(m.stalls.peak.frame>=16 && m.stalls.peak.frame<=39);
+      const detail=m.stalls.peak.explanation;
+      assert.equal(detail.work.frame,m.stalls.peak.frame);
+      assert(detail.phase && detail.suggestion);
+      if(host==='chromium') {
+        const {callMs,betweenCallsMs}=detail.host;
+        assert(callMs>=0 && betweenCallsMs>=0);
+        assert(Math.abs(callMs+betweenCallsMs-m.stalls.peak.ms)<1e-7);
+      } else assert.equal(detail.host,undefined);
       assert(m.targetPeak.frame>=16 && m.targetPeak.frame<=39);
       assert(m.targetPeak.bytes>0);
       assert(m.stalls.peak.run>=1 && m.stalls.peak.run<=3);

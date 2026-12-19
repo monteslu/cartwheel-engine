@@ -157,7 +157,7 @@ async function main() {
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       timing:{maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:usage.timing+' [--budget-ms N] [--against AFTER_TRACE]',offline:true,defaultBudgetMs:1000/60},
-      optimize:{targets,memoryLimits:['peakTargetBytes'],stallLimits:['peakFrameMs','maxConsecutiveOverBudget'],matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
+      optimize:{targets,peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:['peakTargetBytes'],stallLimits:['peakFrameMs','maxConsecutiveOverBudget'],matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
       verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},

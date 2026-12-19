@@ -148,7 +148,7 @@ const debugDir=tempDir(OUT,'native-state-');
 function runNative(app, gpu, BUILD, capture) {
   const exe = nativeExe(app, BUILD), end = capture?.frame ?? endOf(app);
   const env = { ...process.env, CW_FRAMES: String(end), SDL_AUDIODRIVER: 'dummy',
-    CW_DEBUG_CMDS: `perf ${WINDOW};perf samples ${WINDOW};pipeline`, CW_WGPU_VALIDATION: '0' };
+    CW_DEBUG_CMDS: `perf ${WINDOW} detail worst;perf samples ${WINDOW};pipeline`, CW_WGPU_VALIDATION: '0' };
   env.CW_DEBUG_DUMP=join(debugDir,'state.json');
   rmSync(env.CW_DEBUG_DUMP,{force:true});
   if (capture) {
@@ -213,7 +213,11 @@ window.__cwHost = host;
   host.runFrame = function (...a) { // a GL / WebGPU cart's frame is synchronous: wc_render and everything it calls
     if (P && P.last === host.frameCount && P.close === undefined) {
       P.close = performance.now();
-      const reply = window.cwDebug.command('perf ${WINDOW}');
+      // Select the same interval as the host report. A browser pause
+      // can move the peak away from the engine's longest interval.
+      const elapsed=P.rafStarts.map((t,i)=>(P.rafStarts[i+1]??P.close)-t);
+      const offset=elapsed.indexOf(Math.max(...elapsed));
+      const reply = window.cwDebug.command('perf ${WINDOW} detail '+offset);
       P.finish(reply.then(perf => {
         const state = window.cwDebug.fields();
         P.display = Object.fromEntries(['cw.view','cw.quality','cw.quality_mode','cw.gpu.api',
@@ -526,6 +530,7 @@ async function runChromium(app, gpu, BUILD, mode) {
     const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
     const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
     result.intervals=intervals;
+    result.hostCalls=cpu;
     result.frames = frames;
     result.wall = { avg: r2(avg(intervals)), p50: r2(pct(intervals, 0.5)), p95: r2(pct(intervals, 0.95)), p99: r2(pct(intervals, 0.99)), max: r2(Math.max(...intervals)) };
     result.frame_cpu = { avg: r2(avg(cpu)), p50: r2(pct(cpu, 0.5)), p95: r2(pct(cpu, 0.95)), p99: r2(pct(cpu, 0.99)) };

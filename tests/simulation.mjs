@@ -58,6 +58,24 @@ assert.deepEqual([windowStats.first,windowStats.last,windowStats.rendered_frames
 assert.deepEqual(windowTimes.ms,allTimes.ms.slice(-300));
 assert(windowTimes.ms.every(ms=>Number.isFinite(ms)&&ms>=0));
 assert(Math.abs(windowTimes.ms[299-bottleneck.slowest.frames_ago]-bottleneck.slowest.frame_ms)<.000051);
+{
+const detailRun=run('hot_demo',{CW_FRAMES:'2052',CW_DEBUG_CMDS:[
+  'perf samples 2048','perf 2048 detail worst','perf 2048 detail 0','perf frame 4','perf frame',
+  'perf frame 3','perf frame 2052','perf frame 4x','perf 300 detail 300','perf 300 detail -1',
+  'perf 2049 detail worst','perf reset','perf frame 4'].join(';')});
+assert.equal(detailRun.status,0,detailRun.stderr);
+const [times,max,first,absolute,recent,...errors]=detailRun.stdout.trim().split('\n').map(JSON.parse);
+assert.deepEqual(first.detail,absolute);
+assert.equal(absolute.frame_ms,times.ms[0]);
+assert.equal(recent.frame_ms,times.ms.at(-1));
+assert.equal(recent.work.frame,2051);
+assert.equal(max.detail.frame_ms,Math.max(...times.ms));
+assert.equal(max.detail.work.frame,4+times.ms.indexOf(max.detail.frame_ms));
+assert.deepEqual(Object.keys(max.detail.phases),['input','sim','update','render','present','audio']);
+for(const phase of Object.values(max.detail.phases)) assert(phase.ms>=0);
+assert.equal(errors.length,8);
+assert(errors.every((e,i)=>i===6?e.reset:e.error));
+}
 assert.equal(badCounts.length,6);
 for(const bad of badCounts) assert.match(bad.error,/expected perf samples/);
 assert.match(resetWork.error,/unavailable/);

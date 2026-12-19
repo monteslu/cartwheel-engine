@@ -12,12 +12,53 @@ import { check, read } from './playtest.mjs';
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
 const stallLimits=['peakFrameMs','maxConsecutiveOverBudget'];
 
+// The browser measures host intervals, the engine measures its own clock.
+// Match the frame number, without treating the two durations as interchangeable.
+function explainPeak(r,frame,wall,details) {
+  const d=r.perf.detail;
+  const valid=value=>Number.isFinite(value) && value>=0;
+  const requireDetail=(ok,field)=>check(ok,'Invalid peak frame evidence','INCOMPLETE_REPORT',{...details,frame,field});
+  requireDetail(d?.work?.rendered===true && d.work.frame===frame && Number.isSafeInteger(d.work.tick) &&
+    d.work.tick>=0 && valid(d.frame_ms) && (r.host!=='native' || d.frame_ms===wall),'frame');
+  let host;
+  if(r.host==='chromium' && r.hostCalls!==undefined) {
+    requireDetail(Array.isArray(r.hostCalls) && r.hostCalls.length===r.intervals.length &&
+      r.hostCalls.every((v,i)=>valid(v) && v<=r.intervals[i]),'hostCalls');
+    const callMs=r.hostCalls[frame-r.first];
+    host={callMs,betweenCallsMs:wall-callMs};
+  }
+  const advice={
+    input:'Inspect event dispatch and input processing.',
+    sim:'Check fixed steps, physics and gameplay decisions at this tick.',
+    update:'Inspect variable-step updates and animation work.',
+    render:'Check visibility, draw submissions and shader builds in the frame trace.',
+    present:'Check presentation waits, frame pacing and GPU timestamps.',
+    audio:'Check mixing and audio delivery.',
+    unmeasured:'Inspect scheduling and work between the last phase and the next frame start.'
+  };
+  let phase='unmeasured',largest=0,total=0;
+  for(const key of ['input','sim','update','render','present','audio']) {
+    const item=d.phases?.[key];
+    requireDetail(valid(item?.ms) && (item.main_thread_ms===undefined || valid(item.main_thread_ms)),key);
+    total+=item.ms;
+    if(item.ms>largest) { largest=item.ms; phase=key; }
+  }
+  requireDetail(total<=d.frame_ms+Math.max(.00001,d.frame_ms*1e-6),'phases');
+  const unmeasuredMs=Math.max(0,d.frame_ms-total);
+  if(unmeasuredMs>largest) phase='unmeasured';
+  // Host and engine clocks can overlap. Never add the two breakdowns.
+  const suggestion=host && host.betweenCallsMs>host.callMs ?
+    'Most host time elapsed between game calls. Check browser scheduling and frame pacing.' : advice[phase];
+  return {engineMs:d.frame_ms,phases:d.phases,unmeasuredMs,work:d.work,phase,host,suggestion};
+}
+
 // Ordered samples expose isolated stalls and their duration. Rebuild the
 // original summary before trusting either the order or the frame labels.
 function frameStalls(series,records,limits,violations) {
   const budgetMs=limits.wall??16.7;
   const runs=series.map(row=>records.get(row));
-  if(!runs.some(r=>r.intervals!==undefined) && !stallLimits.some(k=>k in limits)) return;
+  const detailed=runs.some(r=>r.perf.detail!==undefined);
+  if(!detailed && !runs.some(r=>r.intervals!==undefined) && !stallLimits.some(k=>k in limits)) return;
   let peak=null,longest=null,over=0;
   for(const [i,r] of runs.entries()) {
     const ms=r.intervals, run=i+1;
@@ -34,10 +75,12 @@ function frameStalls(series,records,limits,violations) {
       check(Number.isFinite(measured[field]) && Math.abs(measured[field]-value)<=tolerance,
         'Frame intervals disagree with timing summary','INCOMPLETE_REPORT',{...details,field});
     }
+    const worst=ms.indexOf(computed.max);
+    const explanation=detailed?explainPeak(r,r.first+worst,computed.max,details):undefined;
     let consecutive=0;
     for(const [index,value] of ms.entries()) {
       const frame=r.first+index;
-      if(!peak || value>peak.ms) peak={run,frame,ms:value};
+      if(index===worst && (!peak || value>peak.ms)) peak={run,frame,ms:value,...(detailed?{explanation}:{})};
       if(value<=budgetMs) { consecutive=0; continue; }
       over++;
       consecutive++;

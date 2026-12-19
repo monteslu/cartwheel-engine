@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Explain the slowest measured frame](docs/guides/playtesting.md#explain-the-slowest-measured-frame).
+  `cw optimize` pairs the peak interval with the same frame's phase times
+  and render counters. Chromium also reports time between game calls.
+  Query a retained interval directly with `perf frame 42`.
+
 ## v0.231.0 (2026-12-18)
 
 - [Budget render target memory](docs/guides/playtesting.md#limit-render-target-memory).
