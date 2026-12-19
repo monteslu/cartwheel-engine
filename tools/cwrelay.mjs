@@ -245,6 +245,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       }
       client.socket = socket;
       client.send = send;
+      client.compact = compact;
       if (resumeMs) {
         client.ticket = randomBytes(ticketBytes);
         const key = client.ticket.toString('hex');

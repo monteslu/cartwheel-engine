@@ -26,7 +26,7 @@ export function worldAuthority(game, spatial, hz) {
     packet.writeUInt32LE(tick, 9);
     packet.writeUInt32LE(sequence, 13);
     player.state.copy(packet, 17, 9);
-    player.send(packet);
+    spatial.self(player,packet);
   }
   return {
     join(player) {
@@ -52,12 +52,14 @@ export function worldAuthority(game, spatial, hz) {
       for (const [id, entry] of entries)
         players.push({ id, state: entry.state, online: !!entry.player.send, input: entry.pending?.data ?? null });
       if (game.step(players, tick, 1 / hz) !== undefined) throw TypeError('step must be synchronous and return void');
+      spatial.beginStep();
       for (const entry of entries.values()) {
         const command = entry.pending;
         if (command) entry.sequence = command.sequence;
         entry.pending = null;
         publish(entry, !!command);
       }
+      spatial.endStep();
     },
   };
 }

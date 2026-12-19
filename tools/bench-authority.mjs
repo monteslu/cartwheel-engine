@@ -93,7 +93,9 @@ if (server) {
   const failed = Promise.withResolvers();
   signal.onabort = () => failed.reject(signal.reason);
   failed.promise.catch(()=>{});
-  const sent = new Map(), deliveries = new Map(), owners = [];
+  const strideSlots=rounds+1;
+  const sent=new Float64Array((count+1)*strideSlots);
+  const deliveries=new Uint16Array(sent.length), owners=[];
   // Age covers every scheduled input, including those replaced before
   // a tick. Each receiver must reach at least that sequence.
   const age = createHistogram();
@@ -106,59 +108,66 @@ if (server) {
       const ws = new WebSocket('ws://127.0.0.1:'+port+'/dense'+(compact?'?batch=2':batch?'?batch=1':''));
       ws.binaryType = 'arraybuffer';
       clients.push(ws);
-      const states = new Map();
-      views.push(states);
+      // This isolated relay allocates IDs 1..count without reconnects.
+      // Keep all 32 bytes of each sender in one slab per receiver.
+      const states = Buffer.alloc((count+1)*32);
+      const seen = new Uint8Array(count+1);
+      views.push(seen);
       let own, tick;
       ws.onerror = () => failed.reject(Error('WebSocket error'));
       ws.onclose = () => failed.reject(Error('unexpected disconnect'));
-      function receive(packet,arrived,kind=packet[0]) {
-        const id = packet.readUInt32LE(1);
-        if (kind === 9) {
-          assert(!own && id && !ids.has(id));
+      function receive(packet,arrived,pos,end,kind) {
+        assert(end-pos>=5);
+        const id = packet.readUInt32LE(pos+1);
+        assert(id>0 && id<=count);
+        if (kind===9) {
+          assert(!own && !ids.has(id) && end-pos===5);
           ids.add(id);
-          owners[i] = id;
-          sent.set(id,new Float64Array(rounds+1));
-          deliveries.set(id,new Uint16Array(rounds+1));
-          own = id;
+          owners[i]=own=id;
           return;
         }
-        assert(own && id);
-        let state = states.get(id);
-        const previous = state?.readUInt32LE();
-        const updates = state?.readUInt32LE(4);
-        if (id === own) {
+        assert(own);
+        const base=id*32;
+        const previous=states.readUInt32LE(base);
+        const updates=states.readUInt32LE(base+4);
+        if (id===own) {
           assert.equal(kind,10);
-          assert.equal(packet.readUInt32LE(13),packet.readUInt32LE(17));
-          const step = packet.readUInt32LE(9);
-          if (round) assert(step > tick);
-          tick = step;
-          state = packet.subarray(17);
+          assert.equal(end-pos,49);
+          assert.equal(packet.readUInt32LE(pos+13),packet.readUInt32LE(pos+17));
+          const step=packet.readUInt32LE(pos+9);
+          if (round) assert(step>tick);
+          tick=step;
+          packet.copy(states,base,pos+17,end);
         } else if (!round) {
           assert.equal(kind,1);
-          assert(!state);
-          state = packet.subarray(9);
+          assert.equal(end-pos,41);
+          packet.copy(states,base,pos+9,end);
         } else {
           assert.equal(kind,7);
-          assert.equal(packet.readUInt16LE(7),32);
-          assert(packet.length>9 && packet.readUInt16LE(5)+packet.length-9<=32);
-          packet.copy(state,packet.readUInt16LE(5),9);
+          assert(end-pos>9);
+          assert.equal(packet.readUInt16LE(pos+7),32);
+          const offset=packet.readUInt16LE(pos+5);
+          assert(offset+end-pos-9<=32);
+          // Avoid constructing a Buffer view per neighbor in a group.
+          for(let src=pos+9,dst=base+offset;src<end;src++) states[dst++]=packet[src];
         }
-        assert.equal(state.length,32);
-        const sequence = state.readUInt32LE();
+        const sequence=states.readUInt32LE(base);
         if (!round) {
           assert.equal(sequence,0);
-          assert(!states.has(id));
+          assert(!seen[id]);
+          seen[id]=1;
         } else {
           assert(sequence>previous && sequence<=round);
-          if (rate) assert.equal(state.readUInt32LE(4),updates+1);
+          if (rate) assert.equal(states.readUInt32LE(base+4),updates+1);
           else assert.equal(sequence,round);
-          const start = sent.get(id)[sequence];
+          const slot=id*strideSlots+sequence;
+          const start=sent[slot];
           assert(start>0 && start<=arrived);
           if (id===own) {
             acknowledgements++;
             sample(ack,arrived-start);
           }
-          const received = ++deliveries.get(id)[sequence];
+          const received=++deliveries[slot];
           assert(received<=count);
           if (received===count) {
             sample(last,arrived-start);
@@ -166,7 +175,6 @@ if (server) {
               sample(age,arrived-(scheduleStart+(n-1)*1000/rate));
           }
         }
-        states.set(id,state);
         if ((!round || !rate || sequence===rounds) && !--remaining) done.resolve();
       }
       ws.onmessage = ({data}) => {
@@ -180,16 +188,16 @@ if (server) {
             assert(compact && stride>=8 && packet.length>=3+2*stride && (packet.length-3)%stride===0);
             const kind=packet[0]===12?1:7;
             for(let pos=3;pos<packet.length;pos+=stride)
-              receive(packet.subarray(pos-1,pos+stride),arrived,kind);
+              receive(packet,arrived,pos-1,pos+stride,kind);
             return;
           }
-          if (packet[0] !== 11) return receive(packet,arrived);
+          if (packet[0] !== 11) return receive(packet,arrived,0,packet.length,packet[0]);
           assert(batch);
           for (let pos = 1; pos < packet.length;) {
             const size = packet.readUInt16LE(pos);
             pos += 2;
             assert(size >= 5 && pos + size <= packet.length);
-            receive(packet.subarray(pos,pos+size),arrived);
+            receive(packet,arrived,pos,pos+size,packet[pos]);
             pos += size;
           }
         } catch (error) { failed.reject(error); }
@@ -197,10 +205,7 @@ if (server) {
     }
     await Promise.race([done.promise,failed.promise]);
     assert.equal(ids.size,count);
-    for (const states of views) {
-      assert.equal(states.size,count);
-      for (const id of ids) assert(states.has(id));
-    }
+    for (const seen of views) for (const id of ids) assert(seen[id]);
     child.send('start');
     assert.equal(await response(),'ready');
     const cpu = process.cpuUsage(), start = performance.now();
@@ -223,7 +228,7 @@ if (server) {
       if(rate) input.writeUInt32LE(sequence,5);
       const began = performance.now();
       for (const [i,ws] of clients.entries()) {
-        sent.get(owners[i])[sequence]=performance.now();
+        sent[owners[i]*strideSlots+sequence]=performance.now();
         ws.send(input);
       }
       if (!rate) {
@@ -238,12 +243,10 @@ if (server) {
     // Strict per-recipient sequence order plus N copies rules out gaps
     // masked by duplicate deliveries. Superseded inputs must have zero.
     let accepted=0;
-    for (const counts of deliveries.values()) {
-      assert.equal(counts[rounds],count);
-      for (const n of counts) if (n) {
-        assert.equal(n,count);
-        accepted++;
-      }
+    for (const id of ids) assert.equal(deliveries[id*strideSlots+rounds],count);
+    for (const n of deliveries) if (n) {
+      assert.equal(n,count);
+      accepted++;
     }
     assert.equal(accepted,stats.consumed);
     assert.equal(acknowledgements,accepted);

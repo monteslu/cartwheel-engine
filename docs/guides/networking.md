@@ -1111,6 +1111,55 @@ behind by more than two simulation ticks at p95. This dense test cannot
 establish sustainable 512-player gameplay or isolate server capacity.
 Different game rules, network paths and client hardware need separate runs.
 
+#### Share authoritative updates in dense cells
+
+With `?batch=2`, the relay can encode a group of stationary updates
+once and send it to multiple players and cameras. This applies during
+an authoritative step in a cell with at least 256 players. The senders
+must use compact groups and produce consecutive updates of the same
+kind and size. Movement across cells flushes the group before the
+neighborhood changes. Each sender still receives its own acknowledgement
+in order, in place of its own update. Other clients keep their negotiated
+packet format. No game or protocol changes are required.
+
+The benchmark also reuses storage for each receiver's view of the room
+and decodes grouped packets directly from their original buffer. It still
+reconstructs every delta and verifies every recipient. To separate the
+client and relay costs, run both workloads from the engine checkout.
+
+```sh
+node tools/bench-authority.mjs 512 24 --compact
+node tools/bench-authority.mjs 512 120 --compact --rate 30
+```
+
+These are medians of three runs per configuration on Linux with Node
+24.16.0 and a Ryzen AI 9 HX 370. Each configuration ran first once.
+The middle row uses the updated `bench-authority.mjs` with the v0.239.0
+relay. The first workload waits for all clients after every round.
+Every run verified 6,279,168 neighbor updates and 12,288 acknowledgements.
+
+| Configuration | Relay CPU ms | Client CPU ms | Round p95 ms | Elapsed ms | Relay RSS MiB |
+|---|---:|---:|---:|---:|---:|
+| v0.239.0 | 641 | 1,837 | 109.5 | 2,396 | 129 |
+| Updated clients only | 598 | 811 | 63.6 | 1,070 | 124 |
+| Updated clients and shared groups | 353 | 832 | 48.2 | 867 | 116 |
+
+The paced workload schedules 61,440 inputs over four seconds. New inputs
+can replace earlier ones, so the amount of work varies. Compare CPU
+cost at equal delivery counts using the first table.
+
+| Configuration | Consumed | Neighbor deliveries | Send lag p95 ms | State age p95 ms |
+|---|---:|---:|---:|---:|
+| v0.239.0 | 31,929 | 16,315,719 | 74.6 | 222.0 |
+| Updated clients only | 61,440 | 31,395,840 | 6.9 | 70.9 |
+| Updated clients and shared groups | 60,643 | 30,988,573 | 14.1 | 54.0 |
+
+Sharing reduced state age in these trials, but two of the three shared
+runs superseded some inputs. The client loop and server tick can drift
+relative to each other even at the same nominal rate. These results
+describe one dense loopback cell with counter rules. Measure your game's
+input cadence, rules and network separately.
+
 ### Watch a spatial world
 
 Spectators have read-only cameras in the same world. To reserve up to 32
