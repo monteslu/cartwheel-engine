@@ -3257,6 +3257,31 @@ frame automatically. Each view has a PNG, state dump, trace, log and
 pipeline report. The manifest uses relative paths so you can copy the
 capture directory to another machine.
 
+### Measure triangle rejection
+
+Build `procedural_lod` and run this on a native WebGPU graphics host.
+
+```sh
+./cw capture tests/playtests/meshlet-canyon.json --gpu webgpu --culling --at 12,24,36,48,72,96 --out out/meshlets
+jq '.images[] | {frames,culling}' out/meshlets/capture.json
+```
+
+Each sampled directory and the final frame have a `capture.json`. The WebGPU
+color image records `culling` for the last scene pass. With no indirect draws,
+`active` is false and the result omits GPU counts. Otherwise `tested` and
+`kept` count triangles before and after all rejection stages. Their difference
+is `rejected`. The report also gives draw, tile and empty tile counts.
+`depthTested` counts meshlets submitted with hierarchical depth among the
+`meshlets` tested. Some frames can see no benefit from depth testing.
+
+To isolate the effect of depth, repeat with `PL_HIZ` set to `"0"` in a copy
+of the plan. Compare `kept` at matching frames and check for identical images
+and traces. The `meshlet-occlusion` gate does this with still and moving cameras.
+
+The diagnostic blocks for GPU results, so leave it off for timing runs.
+It defaults to color alone. Supply `--post` and `--views` for additional
+views. With `--gpu both`, GL images omit the readback.
+
 ### Enforce rendering budgets throughout a replay
 
 Save `{"triangles":500000,"grid_updates":75,"lod_peak_px":4}` as

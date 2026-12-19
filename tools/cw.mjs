@@ -42,7 +42,7 @@ const optionGroups={
   'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
   'trials by-control':['test','explain','explore','minimize'],
   'attempts replay-baseline refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
-  'seat':['actions'],'labels post light caster occluder views at':['capture'],
+  'seat':['actions'],'culling labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['netbench','publish','simulate'],
@@ -51,7 +51,7 @@ const optionGroups={
   'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
-const flags=new Set(['optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const flags=new Set(['culling','optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
 const options={};
 for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
@@ -119,7 +119,7 @@ async function main() {
   else check(args.length===(usage[command] ? usage[command].split(' ').length : 0),'Expected cw '+command+' '+usage[command],'USAGE');
   const [source,frame,changes] = args;
   check(values.labels===undefined || (command==='capture' && values.labels.trim() &&
-    ['views','post','light','caster','occluder','limits','at'].every(key=>values[key]===undefined)),
+    ['culling','views','post','light','caster','occluder','limits','at'].every(key=>values[key]===undefined)),
     'Use capture --labels FILE with --gpu and no scene views or budget options','USAGE');
   check(values.page===undefined || (!source.startsWith('node:') && /^[1-9]\d*$/.test(values.page) && Number.isSafeInteger(Number(values.page))),
     '--page requires a symbol, search or guide and a positive page number','USAGE');
@@ -200,7 +200,7 @@ async function main() {
       desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
-      capture:{labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both --post PATH [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
+      capture:{culling:{backend:'webgpu',view:'color',blocking:true},labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both [--culling] [--post PATH] [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},

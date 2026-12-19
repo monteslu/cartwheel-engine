@@ -7034,7 +7034,7 @@
     "name": "meshlet-occlusion",
     "script": "tests/meshlet-occlusion.mjs",
     "gpuArg": "--gpu",
-    "note": "Canyon walk and held camera with object-only depth versus meshlet depth, exact pixels on WebGPU and unchanged GL fallback."
+    "note": "Canyon walk and held camera with object-only depth versus meshlet depth, exact pixels and fewer surviving triangles in both native WebGPU sequences, unchanged GL fallback."
   },
   {
     "name": "procedural-lod",

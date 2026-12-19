@@ -112,9 +112,27 @@ function checkedImage(dir,entry) {
   return decodeImage(bytes,path);
 }
 
-function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
+// The readback describes the last compute dispatch, even on a later
+// frame with no indirect draws. Never attribute it to an idle pass.
+export function cullingSample(state,stats,frame) {
+  const draws=state['render.triangle_cull_draws'],tested=state['render.triangle_cull_tested'];
+  const meshlets=state['render.meshlets_tested'],depthTested=state['render.meshlets_hiz'];
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  check([draws,tested,meshlets,depthTested].every(count) && depthTested<=meshlets,
+    'Missing or inconsistent culling counters','VIEW_FAILED',{frame});
+  if(!draws) return {active:false,draws,tested,meshlets,depthTested};
+  check(stats?.ok===true && stats.tested===tested && tested>0 && count(stats.kept) &&
+    stats.kept<=tested && count(stats.tiles) && count(stats.empty_tiles) && stats.empty_tiles<=stats.tiles,
+    'Triangle readback does not match the scene pass','VIEW_FAILED',{frame,tested,stats});
+  return {active:true,draws,tested,meshlets,depthTested,kept:stats.kept,rejected:tested-stats.kept,
+    tiles:stats.tiles,emptyTiles:stats.empty_tiles};
+}
+
+function inspectView(base,backend,view,mode,post,frame,settings,occluder,readback) {
   const key=backend+'-'+view;
-  const [property,pipeline,work,peaks,...extra]=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+  const replies=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
+  const property=post?replies.shift():undefined;
+  const [pipeline,work,peaks,...extra]=replies;
   const index=extra[0];
   const blocker=mode==='OBJECT_ID' && occluder ? '/root/'+occluder : undefined;
   if(blocker) check(extra[1]?.type==='bool' && extra[1].value===String(view==='object_id'),
@@ -127,7 +145,7 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
   })):undefined;
   if(lightingViews.includes(view)) check(values?.[view]===settings[0].value,
     'Lighting override did not hold','VIEW_FAILED',{key,frame,settings,values});
-  check(property.value===mode && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,frame,property});
+  check((!post || property?.value===mode) && Array.isArray(pipeline?.passes),'Expected '+mode+' on '+post,'VIEW_FAILED',{key,frame,property});
   const pass=name=>pipeline.passes.some(v=>v.name===name && v.ran);
   for(const source of ['ssgi','bloom']) if(settings.some(s=>s.view===source+'_off'))
     check(pass(source)===(view==='color'),source.toUpperCase()+
@@ -136,6 +154,9 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
+  if(!post) check(!pass('debug_view'),'Expected an unmodified color view','VIEW_FAILED',{key,frame});
+  if(readback) check(pass('scene') && work?.rendered && work.frame===frame,
+    'Expected a scene pass for triangle readback','VIEW_FAILED',{key,frame});
   if (['roughness','metalness','diffuse','object_id','occluder_off','material_id','overdraw'].includes(view))
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
   if(view==='light_count') check(state['render.light_count_ready']===1,
@@ -151,13 +172,15 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder) {
   if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
     'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
   return {w:image.w,h:image.h,backend,view,blocker,settings:values,objects,materials,frames:frame,sha256:digest(bytes),
+    culling:readback?cullingSample(state,extra.at(-1),frame):undefined,
     overdraw:view==='overdraw'?coverage(image):undefined,
     lightCount:lights,lighting:lights?index:undefined,
     work:work?.rendered===true?work:null,peaks:peaks?.metrics?peaks:null,shot:key+'.png',passes:key+'.passes.jsonl'};
 }
 
-export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limits,at,views:list='depth,world_normals,velocity'}) {
+export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limits,at,culling=false,views:list=culling?'color':'depth,world_normals,velocity'}) {
   check(['gl','webgpu','both'].includes(gpu),'Specify --gpu gl, webgpu or both','USAGE');
+  check(!culling || gpu!=='gl','Use --culling with --gpu webgpu or both','USAGE');
   if (labels!==undefined) return captureLabels(p,dir,gpu,read(labels));
   const budget=limits===undefined?{}:readBudget(limits,p.frames), violations=[];
   const backends=gpu==='both'?['gl','webgpu']:[gpu];
@@ -176,7 +199,7 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
   check(commands.length<32 || modes.length===1,
     'Reserve one command slot for diagnostic views','USAGE');
   check(modes.every(v=>views.includes(v)),'Unknown view. Choose '+views.join(', '),'USAGE');
-  check(p.frames>=3 && typeof post==='string' && /^[\w./-]+$/.test(post),
+  check(p.frames>=3 && ((culling && modes.length===1 && post===undefined) || (typeof post==='string' && /^[\w./-]+$/.test(post))),
     'Use at least three frames and --post PATH to a PostProcess node','USAGE');
   const needsLight=modes.includes('light_off') || modes.includes('shadow_off');
   check(needsLight ? typeof light==='string' && /^[\w./-]+$/.test(light) : light===undefined,
@@ -207,13 +230,15 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
     const command=control?'@3 set '+control.target+' '+control.value:view==='color'?'':'@3 set '+post+' debug_view '+mode+
       (view==='occluder_off'?';@3 set '+occluder+' visible false':'');
     const meshIds=';mesh_ids'+(unmask?';get '+occluder+' visible':'');
+    const readback=culling && view==='color' && backend==='webgpu';
     const inspect=settings.map(c=>';get '+c.target).join('');
     const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+(repeat?'.repeat.save':'.save'),
       CW_CAPTURE_AT:samples.map(s=>s.frame).join(','),CW_TRACE_EVENTS:'1',CW_TRACE_RENDER:view==='color'?'1':'0',CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' ')};
     const r=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app',p.app,
       '--exe',executable(p),'--gpu',backend,'--frames',String(p.frames),'--seed',String(p.seed),
       '--input',join(cpu,'input.json'),'--start-cmds',[p.commands,command].filter(Boolean).join(';'),
-      '--end-cmds','get '+post+' debug_view;pipeline;perf render;perf peaks'+(mode==='OBJECT_ID'?meshIds:view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':inspect),'--end-out',base+'.passes.jsonl',
+      '--end-cmds',(post?'get '+post+' debug_view;':'')+'pipeline;perf render;perf peaks'+(mode==='OBJECT_ID'?meshIds:view==='material_id'?';mesh_ids materials':view==='light_count'?';lighting':inspect)+
+        (readback?';pipeline_test triangle_cull_stats':''),'--end-out',base+'.passes.jsonl',
       '--log',base+'.log','--shot',shot,'--state',base+'.json'],{env,encoding:'utf8',maxBuffer:8*1024*1024});
     check(r.status===0,r.error?.message || r.stderr?.slice(-900) || 'Render failed','RENDER_FAILED',{key});
     const selected=[];
@@ -224,9 +249,9 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
         check(existsSync(source),'Intermediate capture missing. Rebuild the native game.','VIEW_FAILED',{key,frame:sample.frame});
         renameSync(source,dest+ext);
       }
-      selected.push(inspectView(dest,backend,view,mode,post,sample.frame,settings,occluder));
+      selected.push(inspectView(dest,backend,view,mode,post,sample.frame,settings,occluder,readback));
     }
-    const final=inspectView(base,backend,view,mode,post,p.frames,settings,occluder);
+    const final=inspectView(base,backend,view,mode,post,p.frames,settings,occluder,readback);
     const {peaks}=final;
     const measured=view==='color'?await measure(dir,{backend,frames:p.frames,peaks},budget):null;
     const comparison=measured?.comparison??await compare(join(cpu,'trace.jsonl'),base+'.jsonl');

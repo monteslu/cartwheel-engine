@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { cullingSample } from '../tools/lib/capture.mjs';
 import { writePng } from "../tools/lib/png.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -28,6 +29,19 @@ function save(file,value) {
 }
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
+assert.deepEqual(caps.capture.culling,{backend:'webgpu',view:'color',blocking:true});
+{
+  const counters={'render.triangle_cull_draws':2,'render.triangle_cull_tested':100,
+    'render.meshlets_tested':6,'render.meshlets_hiz':4};
+  const stats={ok:true,tested:100,kept:37,tiles:6,empty_tiles:2};
+  assert.deepEqual(cullingSample(counters,stats,12),{active:true,draws:2,tested:100,
+    meshlets:6,depthTested:4,kept:37,rejected:63,tiles:6,emptyTiles:2});
+  const idle={'render.triangle_cull_draws':0,'render.triangle_cull_tested':0,
+    'render.meshlets_tested':0,'render.meshlets_hiz':0};
+  assert.deepEqual(cullingSample(idle,stats,13),{active:false,draws:0,tested:0,meshlets:0,depthTested:0});
+  for(const bad of [{ok:false},{tested:99},{kept:101},{empty_tiles:7}])
+    assert.throws(()=>cullingSample(counters,{...stats,...bad},12),{code:'VIEW_FAILED'});
+}
 assert.equal(caps.lookup,'capabilities [COMMAND]');
 {
   const schema=caps.configuration.schema.properties.commands.properties;
@@ -116,7 +130,7 @@ writeFileSync(stale,'CW_SIMULATE');
 assert.equal(compiledDigest(stale,true).toString('hex'),createHash('sha256').update('CW_SIMULATE').digest('hex'));
 writeFileSync(stale,'stale again after rebuild');
 assert.throws(()=>compiledDigest(stale,true),{code:'UNSUPPORTED'});
-for(const options of [['--views','occluder_off'],['--views','occluder_off','--occluder','Room/Box;quit'],
+for(const options of [['--culling'],['--views','occluder_off'],['--views','occluder_off','--occluder','Room/Box;quit'],
     ['--views','color','--occluder','Room/Box'],['--views','caster_off'],['--views','caster_off','--caster','Room/Box;quit'],
     ['--views','color','--caster','Room/Box'],['--views','light_off'],['--views','shadow_off','--light','Room/Lamp;quit'],
     ['--views','ssgi_off','--light','Room/Lamp'],['--at','violations']])

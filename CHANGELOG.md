@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.254.0 (2026-12-19)
+
+- [Measure triangle rejection](docs/guides/playtesting.md#measure-triangle-rejection)
+  with `cw capture --culling`. Native WebGPU color captures report tested,
+  surviving and rejected triangles at each requested frame.
+- [Cull hidden geometry during camera travel](docs/guides/rendering-3d.md)
+  with three.c v0.187.91. Queue depth reads as soon as the grid is ready
+  and use local depth to account for camera movement. The canyon test checks
+  for fewer surviving triangles and identical pixels both at rest and in motion.
+
 ## v0.253.0 (2026-12-19)
 
 - [Inspect an action at a stall](docs/guides/playtesting.md#inspect-an-action-at-a-stall)

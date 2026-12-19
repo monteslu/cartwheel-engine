@@ -2456,13 +2456,18 @@ For a static canyon or city, enable `meshlet_occlusion` with both
 `meshlet_culling` and `occlusion_cull` on PostProcess. The WebGPU pass
 checks individual clusters of a partly visible mesh against a pyramid of
 farthest depths from the view's previous grid. Holes and sky keep the
-geometry behind them. Camera travel expands the test. Clear or disable
+geometry behind them. The renderer queues an asynchronous read as soon as
+it finishes the grid and skips the read if all slots are busy. Camera travel
+expands each cluster's test according to nearby depth. Clear or disable
 occlusion if large moving objects can uncover hidden surfaces before
 the depth grid updates. GL and split-screen views skip this test.
 
 Check `render.meshlets_hiz` for the number of clusters submitted with
 depth data. This is a coverage count. To measure actual triangle savings,
-use `pipeline_test triangle_cull_stats` on native WebGPU. A full draw
+compare
+[`cw capture --culling`](playtesting.md#measure-triangle-rejection) results
+on native WebGPU with the switch off and on. The capture uses the blocking
+`pipeline_test triangle_cull_stats` diagnostic. A full draw
 table can leave no space for depth levels. In that case regular meshlet
 culling still runs.
 

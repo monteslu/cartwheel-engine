@@ -48,11 +48,8 @@ typedef struct occl_read {
 
 typedef struct occl_state {
   cw_rt *rt, *mid; /* the grid; the first level (OCCL_BLOCK1 pixels a side) */
-  int w, h, src_w, src_h, mw, mh;
+  int w, h, mw, mh;
   occl_read reads[OCCL_READS];
-  /* the frame the grid holds now (its pass ran last frame) */
-  bool have_prev;
-  occl_read prev;
   /* the newest grid read back */
   float *depth;
   uint8_t *rgba;
@@ -160,21 +157,13 @@ static void hiz_exec(cw_pass_ctx *ctx, void *u) {
     free(s->depth), free(s->rgba);
     s->depth = malloc(sizeof(float) * (size_t)(w * h));
     s->rgba = malloc((size_t)(w * h * 4));
-    s->valid = s->have_prev = false;
+    s->valid = false;
     for (int i = 0; i < OCCL_READS; i++) {
       if (s->reads[i].ticket) cw_gpu_read_drop(s->reads[i].ticket);
       s->reads[i].ticket = 0;
     }
   }
   poll(s);
-  /* the grid as the last frame's pass left it: a read submitted now copies it before this frame's work */
-  if (s->have_prev)
-    for (int i = 0; i < OCCL_READS; i++)
-      if (!s->reads[i].ticket) {
-        s->reads[i] = s->prev;
-        s->reads[i].ticket = cw_gpu_read_rt(s->rt, 0, 0, w, h);
-        break;
-      }
   if (!s->prog) s->prog = cw_pass_program_wgsl("occlusion.hiz", WGSL_HIZ);
   if (!s->prog2) s->prog2 = cw_pass_program_wgsl("occlusion.hiz2", WGSL_HIZ2);
   if (!s->prog || !s->prog2) return;
@@ -188,13 +177,19 @@ static void hiz_exec(cw_pass_ctx *ctx, void *u) {
   cw_pass_bind_texture(0, s->mid->tex);
   cw_pass_uniform4f(s->prog2, "u_src", (float)s->mw, (float)s->mh, (float)(OCCL_BLOCK / OCCL_BLOCK1), 0);
   cw_pass_fullscreen();
-  /* what this frame's grid is of */
-  t3_mat4_multiply(&s->prev.vp, &ctx->camera->projection_matrix, &ctx->camera->matrix_world_inverse);
-  s->prev.eye = t3_mat4_get_position(&ctx->camera->base.matrix_world);
-  s->prev.frame = ctx->frame;
-  s->prev.p00 = ctx->camera->projection_matrix.e[0];
-  s->have_prev = true;
-  s->src_w = ctx->width, s->src_h = ctx->height;
+  /* The target read submits the pending writes. Queue this grid now so
+   * camera travel does not include an extra frame of avoidable latency.
+   * Skip a busy ring instead of waiting for a ticket. */
+  for (int i = 0; i < OCCL_READS; i++) {
+    occl_read *rd = &s->reads[i];
+    if (rd->ticket) continue;
+    rd->ticket = cw_gpu_read_rt(s->rt, 0, 0, w, h);
+    t3_mat4_multiply(&rd->vp, &ctx->camera->projection_matrix, &ctx->camera->matrix_world_inverse);
+    rd->eye = t3_mat4_get_position(&ctx->camera->base.matrix_world);
+    rd->frame = ctx->frame;
+    rd->p00 = ctx->camera->projection_matrix.e[0];
+    break;
+  }
   unsigned tested = 0, culled = 0;
   if (ctx->renderer) t3_renderer_occlusion_stats(ctx->renderer, &tested, &culled);
   s->tested = (int32_t)tested, s->culled = (int32_t)culled;
