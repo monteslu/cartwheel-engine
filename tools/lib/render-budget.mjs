@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
+import { compareCulling } from './culling.mjs';
 import { compare } from '../state-trace.mjs';
 import { check, read } from './playtest.mjs';
 
@@ -64,7 +65,7 @@ function difference(metric) {
   return {summary,observe};
 }
 
-export async function measure(dir,image,budget,baseline,inspect=[]) {
+export async function measure(dir,image,budget,baseline,inspect=[],sampledWork) {
   const {backend,frames,peaks}=image;
   const counters=Object.entries(budget).map(([metric,spec])=>({
     metric,delta:spec.maxIncrease!==undefined,limit:spec.maxIncrease??spec.max??spec,from:spec.from??1,to:spec.to??frames,over:0,first:null,peak:null
@@ -98,6 +99,7 @@ export async function measure(dir,image,budget,baseline,inspect=[]) {
     }
     hash.update(JSON.stringify(work)+'\n');
     if (baseHash) {
+      if(sampledWork?.has(frame)) sampledWork.set(frame,{before:reference.work,after:work});
       baseHash.update(JSON.stringify(reference.work)+'\n');
       for (const d of differences) d.observe(frame,tick,work,reference.work);
     }
@@ -157,7 +159,11 @@ async function verified(dir,data,backend,budget) {
   return {image,violations:result.violations,metrics:result.metrics};
 }
 
-export async function rebudget(dir,limits,against) {
+export async function rebudget(dir,limits,against,culling=false,gain) {
+  const minGain=gain===undefined?undefined:Number(gain);
+  check(!culling || against?.trim(),'Use --culling with --against CAPTURE','USAGE');
+  check(minGain===undefined || (culling && minGain>0 && minGain<=100),
+    'Use --min-gain with --culling and a percentage above 0 and at most 100','USAGE');
   check((limits || against) && limits!=='' && against!=='','Supply --limits FILE or --against CAPTURE','USAGE');
   const data=manifest(dir), {backends,frames}=data;
   const budget=limits?readBudget(limits,frames,!!against):{}, violations=[];
@@ -178,13 +184,17 @@ export async function rebudget(dir,limits,against) {
       isDeepStrictEqual(base.backends,backends) && isDeepStrictEqual(settings(dir),settings(against)),
       'Expected matching game, seed, commands, input, dimensions, backends and frame count','UNPAIRED');
   }
+  const sampledWork=culling?new Map([[frames,null]]):undefined;
+  if(culling && Array.isArray(data.samples))
+    for(const s of data.samples) sampledWork.set(s?.frame,null);
   for (const backend of backends) {
     const current=await verified(dir,data,backend,base?{}:budget);
     if (base) {
       const prior=await verified(against,base,backend,{});
       check(prior.image.trace===current.image.trace,'Selected gameplay traces differ','DIVERGED',{backend});
       const common=current.metrics.filter(k=>prior.metrics.includes(k));
-      const paired=await measure(dir,current.image,budget,against,differences?common:[]);
+      const paired=await measure(dir,current.image,budget,against,differences?common:[],
+        backend==='webgpu'?sampledWork:undefined);
       check(paired.digest===current.image.workSha256 && paired.baselineDigest===prior.image.workSha256 &&
         paired.comparison.sha256===current.image.trace,'Capture changed during comparison','INVALID_CAPTURE',{backend});
       if (differences) differences[backend]={metrics:common,changes:paired.changes};
@@ -192,6 +202,7 @@ export async function rebudget(dir,limits,against) {
     } else violations.push(...current.violations);
   }
   const report={budget,backends,frames,against,violations,differences};
+  if(culling) report.culling=compareCulling(dir,data,against,base,minGain,violations,sampledWork);
   check(!violations.length,'Replay exceeded render limits','RENDER_BUDGET',report);
   return report;
 }

@@ -44,6 +44,14 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if(result.command==='budget' && result.culling) {
+    const mismatch=result.culling.samples.find(s=>s.firstPixel);
+    if(mismatch) {
+      const {x,y}=mismatch.firstPixel;
+      const dir=mismatch.frame===result.frames?result.culling.dir:join(result.culling.dir,'frame-'+mismatch.frame);
+      return {action:'run',argv:['probe',dir,String(x),String(y)]};
+    }
+  }
   if (result.code==='EARLY_EXIT' && result.reproduction)
     return {action:'run',argv:['run',result.reproduction]};
   if (result.code==='DOC_NOT_FOUND' && result.suggestions?.length) return {action:'inspect',field:'suggestions'};

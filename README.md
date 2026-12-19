@@ -323,6 +323,10 @@ On a graphics test host, [capture diagnostic images](docs/guides/playtesting.md#
 with `./cw capture`. [Identify a visible mesh and check its screen coverage](docs/guides/playtesting.md#identify-the-object-at-a-pixel) with `--views object_id`, including unlit geometry in River Canyon. Use `--views overdraw` to [find overlapping opaque geometry](docs/guides/playtesting.md#find-opaque-overdraw) and limit it with `maxOverdraw`. Use `--views light_count` to [inspect clustered lights per pixel](docs/guides/playtesting.md#inspect-clustered-lighting).
 Use `--at 3,12,23` to inspect several frames in one playback per view and backend. Add `--limits FILE` to catch geometry spikes, shadow redraws and [dropped lights between screenshots](docs/guides/playtesting.md#catch-a-dropped-light-between-screenshots).
 Use `--at violations` with limits to [save the first and worst frames automatically](docs/guides/playtesting.md#save-the-frames-that-exceed-a-budget).
+[Verify triangle savings offline](docs/guides/playtesting.md#verify-triangle-savings-offline)
+with `./cw budget CURRENT --against BASELINE --culling --min-gain 5`. Check
+each sampled image for changed pixels and each GPU readback for regressions.
+
 Compare rendering work offline with `./cw budget CURRENT --against BASELINE` to find the largest and longest changes in either direction.
 Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
 Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`. Compare a pixel with its surroundings using `./cw probe CAPTURE X Y`.

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, executable, read, record, root } from './playtest.mjs';
+import { cullingSample } from './culling.mjs';
 import { readBudget, measure } from './render-budget.mjs';
 import { compare } from '../state-trace.mjs';
 import { decodeImage, writePng } from './png.mjs';
@@ -110,22 +111,6 @@ function checkedImage(dir,entry) {
   const path=join(dir,entry.shot), bytes=readFileSync(path);
   check(entry.sha256===undefined || digest(bytes)===entry.sha256,'Capture image changed','ARTIFACT_CHANGED',{path});
   return decodeImage(bytes,path);
-}
-
-// The readback describes the last compute dispatch, even on a later
-// frame with no indirect draws. Never attribute it to an idle pass.
-export function cullingSample(state,stats,frame) {
-  const draws=state['render.triangle_cull_draws'],tested=state['render.triangle_cull_tested'];
-  const meshlets=state['render.meshlets_tested'],depthTested=state['render.meshlets_hiz'];
-  const count=n=>Number.isSafeInteger(n) && n>=0;
-  check([draws,tested,meshlets,depthTested].every(count) && depthTested<=meshlets,
-    'Missing or inconsistent culling counters','VIEW_FAILED',{frame});
-  if(!draws) return {active:false,draws,tested,meshlets,depthTested};
-  check(stats?.ok===true && stats.tested===tested && tested>0 && count(stats.kept) &&
-    stats.kept<=tested && count(stats.tiles) && count(stats.empty_tiles) && stats.empty_tiles<=stats.tiles,
-    'Triangle readback does not match the scene pass','VIEW_FAILED',{frame,tested,stats});
-  return {active:true,draws,tested,meshlets,depthTested,kept:stats.kept,rejected:tested-stats.kept,
-    tiles:stats.tiles,emptyTiles:stats.empty_tiles};
 }
 
 function inspectView(base,backend,view,mode,post,frame,settings,occluder,readback) {

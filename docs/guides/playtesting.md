@@ -3274,13 +3274,38 @@ is `rejected`. The report also gives draw, tile and empty tile counts.
 `depthTested` counts meshlets submitted with hierarchical depth among the
 `meshlets` tested. Some frames can see no benefit from depth testing.
 
-To isolate the effect of depth, repeat with `PL_HIZ` set to `"0"` in a copy
-of the plan. Compare `kept` at matching frames and check for identical images
-and traces. The `meshlet-occlusion` gate does this with still and moving cameras.
-
 The diagnostic blocks for GPU results, so leave it off for timing runs.
 It defaults to color alone. Supply `--post` and `--views` for additional
 views. With `--gpu both`, GL images omit the readback.
+
+### Verify triangle savings offline
+
+Use the canyon capture above as the candidate. Capture the same walk with
+object occlusion alone as the baseline. Keep both directories intact.
+
+```sh
+jq '.env.PL_HIZ="0"' tests/playtests/meshlet-canyon.json > out/objects.json
+./cw capture out/objects.json --gpu webgpu --culling --at 12,24,36,48,72,96 --out out/objects
+./cw budget out/meshlets --against out/objects --culling --min-gain 5
+```
+
+Only the capture steps need a GPU. The last command checks gameplay parity
+throughout the replay and compares WebGPU color at each requested frame and
+the final frame. It checks each saved image hash, matches render counters
+to the full trace and reconstructs culling counts from the state dump and
+GPU reply. Both runs must test the same number of triangles at each sample.
+
+The check fails if any RGBA pixel changes, any sample keeps more triangles,
+or the total fails to improve. A pixel failure includes the first changed
+coordinate and a `next.argv` command for `cw probe`. Read `culling.samples`
+for each pair of counts and the number of changed pixels. Frames with no
+indirect draws in either capture still get a pixel check.
+
+`--min-gain 5` requires at least 5% fewer surviving triangles summed over
+the samples. Omit it to require any positive reduction. The baseline needs
+at least one surviving triangle. These results describe sampled geometry
+work. Measure frame timing separately and sample additional frames to check
+for transient artifacts between checkpoints.
 
 ### Enforce rendering budgets throughout a replay
 

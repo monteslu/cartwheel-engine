@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cullingSample } from '../tools/lib/capture.mjs';
+import { cullingSample } from '../tools/lib/culling.mjs';
 import { writePng } from "../tools/lib/png.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -1411,6 +1411,80 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
 
 // Check the first breach, a larger peak with ties, and multiple frames per
 // fixed tick across a longer replay than the engine's timing ring.
+{
+  const {measure,renderMetrics}=await import('../tools/lib/render-budget.mjs');
+  const frames=4,size={w:2,h:2},samples=[{frame:3,path:'frame-3'}];
+  async function fixture(name,early,late,pixel=false,tested=100) {
+    const dir=join(root,name);
+    for(const sub of ['cpu','frame-3']) mkdirSync(join(dir,sub),{recursive:true});
+    const cpu=[],color=[];
+    for(let frame=1;frame<=frames;frame++) {
+      const row={frame,tick:frame,state:{score:frame}};
+      cpu.push(JSON.stringify(row));
+      const work={frame,tick:frame,rendered:true,...Object.fromEntries(renderMetrics.map(k=>[k,0]))};
+      color.push(JSON.stringify({...row,work}));
+    }
+    save(name+'/cpu/plan.json',{app:'test',seed:1,frames,input:[]});
+    save(name+'/cpu/input.json',[]);
+    writeFileSync(join(dir,'cpu/trace.jsonl'),cpu.join('\n'));
+    writeFileSync(join(dir,'webgpu-color.jsonl'),color.join('\n'));
+    const image={backend:'webgpu',view:'color',frames,peaks:{rendered_frames:frames,last_frame:frames,metrics:{}}};
+    const {comparison,digest}=await measure(dir,image,{});
+    for(const [frame,kept] of [[3,early],[4,late]]) {
+      const folder=name+(frame===3?'/frame-3/':'/');
+      const state={'cw.frame':frame,'render.triangle_cull_draws':1,'render.triangle_cull_tested':tested,
+        'render.meshlets_tested':2,'render.meshlets_hiz':2};
+      const stats={ok:true,tested,kept,tiles:2,empty_tiles:0};
+      const shot='webgpu-color.png',passes='webgpu-color.passes.jsonl';
+      const pixels=new Uint8Array(16).fill(255);
+      if(frame===3 && pixel) pixels[8]=254;
+      writePng(join(root,folder+shot),2,2,pixels);
+      const sha256=createHash('sha256').update(readFileSync(join(root,folder+shot))).digest('hex');
+      save(folder+'webgpu-color.json',state);
+      const {work}=JSON.parse(color[frame-1]);
+      writeFileSync(join(root,folder+passes),JSON.stringify(work)+'\n'+JSON.stringify(stats));
+      save(folder+'capture.json',{version:1,size,binary:'test',backends:['webgpu'],frames:frame,
+        ...(frame===frames?{samples}:{traceFrames:frames}),
+        images:[{...image,work,frames:frame,trace:comparison.sha256,workSha256:digest,shot,passes,sha256,
+          culling:cullingSample(state,stats,frame)}]});
+    }
+  }
+  await fixture('before',80,80);
+  await fixture('after',80,40);
+  const compare=(ok,...args)=>run(ok,'budget','after','--against','before','--culling',...args);
+  assert.deepEqual(caps.budget.culling,{backend:'webgpu',pixels:'exact',metric:'kept',offline:true});
+  assert.equal(compare(true,'--min-gain','25').culling.saved,40);
+  assert.equal(compare(false,'--min-gain','26').violations[0].minimum,42);
+  assert.equal(compare(false,'--min-gain','0').code,'USAGE');
+  assert.equal(run(false,'budget','after','--culling').code,'USAGE');
+  assert.equal(run(false,'budget','after','--against','before','--min-gain','5').code,'USAGE');
+  await fixture('after',80,80);
+  assert.equal(compare(false).violations[0].metric,'saved');
+  await fixture('after',81,40);
+  assert.deepEqual(compare(false).violations,[{backend:'webgpu',metric:'kept',frame:3,value:81,limit:80}]);
+  await fixture('after',80,40,true);
+  const mismatch=compare(false);
+  assert.equal(mismatch.code,'RENDER_BUDGET');
+  assert.deepEqual(mismatch.violations[0].firstPixel,{x:0,y:1});
+  assert.equal(mismatch.culling.samples[0].changedPixels,1);
+  assert.deepEqual(mismatch.next.argv,['probe',join(root,'after/frame-3'),'0','1']);
+  assert.deepEqual(run(true,...mismatch.next.argv).backends.webgpu.rgb.color,[254,255,255]);
+  await fixture('after',80,40,false,101);
+  assert.equal(compare(false).code,'UNPAIRED');
+  await fixture('after',80,40);
+  const passes=join(root,'after/frame-3/webgpu-color.passes.jsonl');
+  const original=readFileSync(passes,'utf8');
+  writeFileSync(passes,original.replace('"kept":80','"kept":79'));
+  assert.equal(compare(false).code,'ARTIFACT_CHANGED');
+  writeFileSync(passes,original.replace('"triangles":0','"triangles":1'));
+  assert.equal(compare(false).code,'ARTIFACT_CHANGED');
+  writeFileSync(join(root,'after/frame-3/webgpu-color.passes.jsonl'),'truncated');
+  assert.equal(compare(false).code,'INVALID_CAPTURE');
+  const file='after/capture.json';
+  save(file,{...JSON.parse(readFileSync(join(root,file))),samples:[]});
+  assert.equal(compare(false).code,'UNPAIRED');
+  console.log('ok   paired culling readbacks, exact pixels, per-frame regressions and aggregate savings');
+}
 {
   const {measure,renderMetrics}=await import('../tools/lib/render-budget.mjs');
   const dir=join(root,'render');

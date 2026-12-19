@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.255.0 (2026-12-19)
+
+- [Verify triangle savings offline](docs/guides/playtesting.md#verify-triangle-savings-offline)
+  with `cw budget --against BASELINE --culling`. Compare saved WebGPU
+  readbacks, render traces and exact color pixels at matching frames.
+  Require a percentage reduction with `--min-gain`. If a pixel changes,
+  the report suggests a probe at its coordinates in the affected frame.
+
 ## v0.254.0 (2026-12-19)
 
 - [Measure triangle rejection](docs/guides/playtesting.md#measure-triangle-rejection)

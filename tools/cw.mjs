@@ -42,14 +42,14 @@ const optionGroups={
   'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
   'trials by-control':['test','explain','explore','minimize'],
   'attempts replay-baseline refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
-  'seat':['actions'],'culling labels post light caster occluder views at':['capture'],
+  'seat':['actions'],'culling':['capture','budget'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['netbench','publish','simulate'],
   'workers max-frames':['simulate'],
   'field':['why'],
   'matrix':['optimize'],
-  'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
+  'min-gain':['optimize','budget'],'target visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
 const flags=new Set(['culling','optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
@@ -199,7 +199,7 @@ async function main() {
       netreplay:{usage:'TRACE.jsonl [--used] [--edits FILE] [--out DIR]',format:'CWR1',branch:{format:'CWB1',fields:['tick','player','hex'],maxEdits:65536},defaultSource:'known'},
       desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
-      budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE'},
+      budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE [--culling [--min-gain PERCENT]]',culling:{backend:'webgpu',pixels:'exact',metric:'kept',offline:true}},
       capture:{culling:{backend:'webgpu',view:'color',blocking:true},labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both [--culling] [--post PATH] [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
@@ -389,7 +389,7 @@ async function main() {
   if (command==='optimize') return (await import('./lib/optimize.mjs')).optimize(source,values.against,values.limits,values.visual,values['min-gain'],values.target);
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return (await import('./lib/docs.mjs')).docs(source,values.page);
-  if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against);
+  if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against,values.culling,values['min-gain']);
   if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);

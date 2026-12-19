@@ -56,5 +56,11 @@ for(const stop of [5,0]) {
     }
     console.log(host,gpu,stop,on.frame,'changed pixels',diff.any,...(on.stats?['kept',off.stats.kept,on.stats.kept]:[]));
   }
-  if(readback) assert(saved>0,'Depth tests must reject additional triangles');
+  if(readback) {
+    assert(saved>0,'Depth tests must reject additional triangles');
+    const comparison=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','budget',join(root,stop+'-1'),
+      '--against',join(root,stop+'-0'),'--culling'],{encoding:'utf8'}));
+    assert.equal(comparison.culling.saved,saved);
+    assert.deepEqual(comparison.culling.samples.map(s=>s.frame),after.map(s=>s.frame));
+  }
 }
