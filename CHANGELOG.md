@@ -4,12 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.252.0 (2026-12-19)
 
 - [Reduce failed replays](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
   with `cw minimize --timeline` or `cw test --minimize --timeline` on Linux.
   Reuse unchanged frames across edits, report the frames saved and confirm
   the smaller reproduction twice in fresh processes.
+- Use `minimize --timeline` and `explain --timeline` directly on
+  [gameplay module recordings](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording),
+  including TinyCC builds. The worker checks the host, module and packed
+  assets against the recording before replaying the edits.
 
 ## v0.251.0 (2026-12-19)
 

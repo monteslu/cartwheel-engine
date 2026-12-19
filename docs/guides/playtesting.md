@@ -515,8 +515,19 @@ and defaults to 128. Two final runs confirm the result outside this budget.
 
 For long stretches of identical play before the failure, try
 `cw minimize FAILED_RUN --by-control --timeline`. This also works with
-`cw minimize BATCH --case 0 --timeline`. Use a Linux executable built
-with CPU timeline support. Module recordings require the default mode.
+`cw minimize BATCH --case 0 --timeline`. Use a Linux executable or
+gameplay module with CPU timeline support. For a failed `cw dev` recording,
+run the following before rebuilding the gameplay code.
+
+```sh
+./cw minimize out/failed-edit --timeline --by-control --out out/small-edit
+./cw replay out/small-edit
+```
+
+Replay uses the recorded compiler choice, including TinyCC. The engine
+checks the host, module and packed asset hashes before starting the
+worker. If a rebuild changed them, use `cw retest RUN --dev` to record
+the current result. Add `--tcc` for a new TinyCC build.
 
 The worker first checks the saved trace through the failing frame against
 a fresh replay. It keeps up to 15 checkpoints before the earliest changed
@@ -682,8 +693,9 @@ verdict on frame 120. Each saved trial costs one additional full run and
 its disk space outside the search budget. If `complete` is false, only
 edits individually tested after the last improvement have saved runs.
 
-On Linux, add `--timeline` for executable recordings to reuse a checkpoint
-before the first changed input. The engine checks both original traces
+On Linux, add `--timeline` to reuse a checkpoint before the first changed
+input. Both recordings must come from the same executable or the same
+gameplay module build. The engine checks both original traces
 against the checkpoint worker before trying edits. It still confirms
 the final plan in fresh processes. For short searches the extra checkpoint
 checks can cost more than replaying each trial from the start.

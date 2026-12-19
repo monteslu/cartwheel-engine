@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
-import { hashRow, timeline } from './timeline.mjs';
+import { hashRow, recordingTimeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { check, confirmedTrace, loadPlan, middleDecisions, openEvidence, openRun, read, record, trimPlan } from './playtest.mjs';
 
@@ -431,9 +431,8 @@ async function reduce(edits,budget,test,settled) {
 }
 
 async function checkpointSearch(failed,passing,changes,budget,settled) {
-  check(!failed.report.mode,'Timeline requires executable recordings','UNSUPPORTED');
   const p=failed.plan, prefix=changes[0].frame-1;
-  const worker=await timeline(p);
+  const worker=await recordingTimeline(failed);
   try {
     const history=createHash('sha256');
     if(prefix) await worker.request({op:'push',frame:prefix},row=>hashRow(history,row));

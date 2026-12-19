@@ -86,7 +86,9 @@ even when all observed fields still match.
 with `./cw minimize FAILED_RUN --by-control`. Keep a reproducible failure
 while removing unnecessary frames, buttons and axes from the input script.
 On Linux, add `--timeline` to reuse unchanged frames between trials.
-Two fresh runs confirm the smaller reproduction.
+Two fresh runs confirm the smaller reproduction. Recordings from
+`cw dev` and `cw dev --tcc` also support `minimize` and `explain` with
+`--timeline` before the next rebuild.
 
 [Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
 with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a

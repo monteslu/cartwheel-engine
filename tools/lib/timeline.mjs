@@ -122,12 +122,20 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
   return {request,close,pid:child.pid};
 }
 
+// A dev recording identifies the host, gameplay library and packed assets
+// together. Reopen that exact combination without invoking the compiler.
+export async function recordingTimeline(original,plan=original.plan) {
+  const {mode,compiler,binary}=original.report;
+  check(!mode || mode==='module','Unknown recording mode','UNSUPPORTED');
+  const files=mode==='module'?(await import('./dev.mjs')).moduleFiles(plan,compiler==='tcc'):undefined;
+  const current=files?.binary??compiledDigest(executable(plan),true).toString('hex');
+  check(current===binary,'Build changed. Use verify for a new build.','BINARY_CHANGED');
+  return timeline(plan,{files});
+}
+
 // Every checkpoint precedes the edit, so it stays valid whether we keep
 // the candidate or revert it. Reserve the last depth for a disposable trial.
 export async function reductionTimeline(original,plan,failure,target) {
-  check(!original.report.mode,'Timeline requires executable recordings','UNSUPPORTED');
-  check(compiledDigest(executable(plan),true).toString('hex')===original.report.binary,
-    'Executable changed. Use verify for a new build.','BINARY_CHANGED');
   const matches=r=>isDeepStrictEqual(r.failure,failure) && r.frame===target.frame &&
     r.tick===target.tick && !!r.quit===!!target.quit && isDeepStrictEqual(r.state,target.state);
   const saved=createHash('sha256'), replay=createHash('sha256');
@@ -135,7 +143,7 @@ export async function reductionTimeline(original,plan,failure,target) {
     hashRow(saved,row);
     if(row.frame===plan.frames) break;
   }
-  const worker=await timeline(plan);
+  const worker=await recordingTimeline(original,plan);
   try {
     const baseline=await worker.request({op:'push',frame:plan.frames},row=>hashRow(replay,row));
     check(matches(baseline) && saved.digest().equals(replay.digest()),

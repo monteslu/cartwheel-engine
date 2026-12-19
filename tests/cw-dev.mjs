@@ -110,6 +110,24 @@ try {
   assert.equal(failures.first.index,0);
   assert.equal(failures.first.failure.actual,60);
   assert(failures.results[1].ok);
+  // A shared, held input before the wrong turn must survive a checkpoint.
+  const end=[{frame:12,field:'game.x',equals:112}];
+  const pair=await request('ASSERTION_FAILED',{cases:[
+    {assertions:end,input:[...config.input,{frame:5,buttons:['left','south']}]},
+    {assertions:end,input:config.input}
+  ]});
+  const [miss,hit]=pair.results;
+  const fast=run('minimize',miss.dir,undefined,'--timeline','--by-control');
+  const cold=run('minimize',miss.dir,undefined,'--by-control');
+  assert.equal(fast.timeline.verifiedFrames,12);
+  assert(fast.timeline.reusedFrames>0);
+  assert.deepEqual(JSON.parse(readFileSync(fast.plan)),JSON.parse(readFileSync(cold.plan)));
+  const replay=run('replay',fast.dir,'ASSERTION_FAILED');
+  assert.equal(replay.binary,first.binary);
+  assert.deepEqual(replay.failure,miss.failure);
+  const fix=run('explain',miss.dir,undefined,'--against',hit.dir,'--timeline');
+  assert.equal(fix.prefix,4);
+  assert.equal(run('replay',fix.dir).binary,first.binary);
   const identicalFailures=run('verify',failures.dir,'ASSERTION_FAILED','--jobs','2');
   assert.equal(identicalFailures.failed,2);
   assert(identicalFailures.results.every(r=>r.comparison.match));
@@ -145,6 +163,8 @@ int game_start(void) {
   writeFileSync(source,'extern int game_start(void);\n'+original.replace('cw_project_load_input();',
     'cw_project_load_input(); x = game_start();'));
   const extra=await request();
+  run('minimize',miss.dir,'BINARY_CHANGED','--timeline');
+  run('explain',miss.dir,'BINARY_CHANGED','--against',hit.dir,'--timeline');
   assert.equal(extra.last.state['game.x'],112);
   assert(run('verify',extra.dir).comparison.match);
   writeFileSync(helper+'.tmp',definition(4900));

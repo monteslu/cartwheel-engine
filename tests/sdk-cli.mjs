@@ -163,6 +163,14 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     const fast=call('dev','sdk-check.json');
     assert.equal(fast.mode,'module');
     assert.equal(fast.last.tick,30);
+    const failedModule=invoke(false,'dev','miss.json');
+    assert.equal(failedModule.code,'ASSERTION_FAILED');
+    const smaller=call('minimize',failedModule.dir,'--timeline');
+    assert.equal(smaller.timeline.verifiedFrames,7);
+    assert.equal(smaller.retained,0);
+    const replayed=invoke(false,'replay',smaller.dir);
+    assert.equal(replayed.binary,failedModule.binary);
+    assert.deepEqual(replayed.failure,failedModule.failure);
     call('verify',fast.dir);
     assert.deepEqual(call('explore','ordered.json','--dev').success.milestones,[8,13]);
   }
