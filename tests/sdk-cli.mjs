@@ -13,6 +13,12 @@ const world=JSON.parse(load.stdout);
 assert.equal(world.forwarded,16*19*3);
 assert.equal(world.deliveryMs.lastRecipient.samples,16*3);
 assert.equal(world.resumed,5);
+const race=spawnSync(process.execPath,[join(sdk,'tools/bench-arena.mjs'),'16','8'],
+  {cwd,encoding:'utf8',timeout:30000});
+assert.equal(race.status,0,race.error?.message || race.stderr);
+const arena=JSON.parse(race.stdout);
+assert(arena.ok && arena.awards && arena.departures && arena.deltas);
+assert.equal(arena.checks,16*16*8);
 const call=(...args)=>invoke(true,...args);
 function invoke(ok,...args) {
   const r = spawnSync(process.execPath, [join(sdk, 'tools/cw.mjs'), ...args],

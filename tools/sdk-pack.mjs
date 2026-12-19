@@ -168,7 +168,7 @@ engineFile('tools/check-prompts.mjs');
 engineFile('deploy/cartwheel-relay@.service');
 // Relay and load drivers run on the developer's host for every target.
 for (const name of ['cwrelay','relay-select','spatial-world','world-authority','arena-rules','matchmaker',
-  'bench-world','bench-authority','bench-relay']) engineFile('tools/'+name+'.mjs');
+  'bench-world','bench-authority','bench-arena','bench-relay']) engineFile('tools/'+name+'.mjs');
 // the launcher art check a game runs over its built cart (node <sdk>/tools/check-art.mjs <cart.wasc>), with its zip
 // reader, also a dev cart's fast pack (cart-version.mjs --reuse-assets)
 engineFile('tools/check-art.mjs');

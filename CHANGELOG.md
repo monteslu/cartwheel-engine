@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.244.0 (2026-12-19)
+
+- [Check movement and scoring under load](docs/guides/networking.md#check-movement-and-scoring-under-load)
+  with the pickup race in every SDK. Verify each client's view after
+  every move. The relay now compares cells directly when a player crosses
+  a boundary, reducing CPU time in crowded matches.
 
 - [Run up to 1,024 simulated clients](docs/guides/networking.md#split-simulated-clients-across-threads)
   in one authoritative cell. `bench-authority.mjs --workers N` splits sockets

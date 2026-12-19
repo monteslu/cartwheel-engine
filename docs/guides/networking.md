@@ -1111,6 +1111,61 @@ a different tie breaker. Rules run in the relay process with its privileges.
 Use only operator-provided modules. This sample uses plaintext WebSockets
 and in-memory rooms without accounts or persistent saves.
 
+#### Check movement and scoring under load
+
+Run the [pickup race](repo:tools/arena-rules.mjs) through a 30 Hz relay
+in a separate process. From an engine checkout or the SDK directory, use
+
+```sh
+node tools/bench-arena.mjs 32 24
+node tools/bench-arena.mjs 128 24
+node tools/bench-arena.mjs 512 24
+node tools/bench-arena.mjs 1024 24
+```
+
+Choose 2–1,024 players and 8–256 moves. Two groups pursue opposite
+pickup locations and exchange roles every eight moves. Every fifth
+player holds the center. Each client applies full snapshots, departures
+and deltas to its local scoreboard over an ordered WebSocket.
+
+After every player receives an acknowledgement, the clients send a
+neutral command. Its reply follows all updates from the previous move.
+The checker reconstructs positions and scores from the controls, the
+server tick of each acknowledgement and the join order for ties. It
+checks each player's view of each other player and itself, including
+who should have disappeared. One wrong score or stale neighbor fails
+the run. At 1,024 players and 24 moves that gives 25,165,824 checks.
+
+`ackMs` measures individual acknowledgements. `moveMs` times the whole
+group from its first send until the last acknowledgement. `syncMs`
+times the neutral round separately. CPU, elapsed time and bandwidth
+include neutral rounds and validation. Setup traffic is excluded.
+
+These are medians of three loopback runs per size on Linux, Node 24.16.0,
+Ryzen AI 9 HX 370. P95 columns use the median of the three p95 values.
+The client process handles every socket on one event loop. The rules
+run at 30 Hz, but each group waits for both replies before its next
+move. At 1,024 clients even the first set of replies took over 200 ms
+at p95. This workload cannot establish real-time multiplayer capacity.
+
+| Players | Move p95 ms | Sync p95 ms | Rule p95 ms | Relay CPU ms | Relay MiB | Input kB/s | Output MB/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 34.7 | 33.8 | 0.035 | 107 | 69 | 5.83 | 0.153 |
+| 128 | 36.2 | 31.6 | 0.064 | 217 | 76 | 23.3 | 2.25 |
+| 512 | 69.6 | 37.8 | 0.073 | 760 | 115 | 62.0 | 22.4 |
+| 1,024 | 232.3 | 45.9 | 0.055 | 2,396 | 187 | 44.8 | 30.7 |
+
+The relay now compares overlapping cells directly when players move.
+Previously it built two sets of neighbors per move. With the previous
+relay at `3acefbc1`, CPU milliseconds per million neighbor deliveries
+were 203 at 512 players and 164 at 1,024. The new relay measured 153
+and 120 respectively. Each value is a median of per-run ratios.
+Inputs sometimes arrived on different ticks, changing the winners and
+delivery counts. We ran the previous relay first, then the new one.
+See [all 24 reports](repo:benchmarks/authority/arena.jsonl) and run
+`node benchmarks/authority/check.mjs` from the checkout to check the
+counts and recalculate the summaries.
+
 #### Measure dense authoritative rooms
 
 Run `node tools/bench-authority.mjs 128 90` for 128 players in one cell

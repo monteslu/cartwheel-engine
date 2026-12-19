@@ -46,6 +46,26 @@ export function spatialWorld(stats, delta = false) {
     if (includeCameras && cameras.size) nearby(cameras, player, packet, result);
     return result;
   }
+  // Membership changes by whole cells. Walk departing cells before
+  // arrivals, preserving row order, then camera order within each pass.
+  // NaN for the old center on spawn makes every cell newly visible.
+  function exchange(index, player, cx, cy, otherX, otherY, leaving) {
+    for (let y = cy - 1; y <= cy + 1; ++y)
+      for (let x = cx - 1; x <= cx + 1; ++x) {
+        const overlap = Math.abs(x-otherX) <= 1 && Math.abs(y-otherY) <= 1;
+        if (overlap && (leaving || player.spectator)) continue;
+        const cell = index.get(x + ',' + y);
+        if (cell) for (const other of cell) if (other !== player) {
+          if (leaving) {
+            if (!player.spectator) deliver(other, player.gone);
+            if (!other.spectator) deliver(player, other.gone);
+          } else {
+            if (!other.spectator && !overlap) deliver(player, other.state);
+            if (!player.spectator) deliver(other, player.state);
+          }
+        }
+      }
+  }
   function remove(player) {
     const index = player.spectator ? cameras : cells;
     const cell = index.get(player.key);
@@ -136,13 +156,13 @@ export function spatialWorld(stats, delta = false) {
       const key = x + ',' + y;
       const previous = player.state;
       player.state = message(1, player.slot, data);
-      // A stationary sender needs no before/after sets.
+      // A stationary sender can use the previous state as a delta base.
       if (key === player.key) {
         if (player.spectator) return player.send(message(6, player.slot));
         return stationary(player, delta ? difference(previous, player.state) : player.state);
       }
       flushGroup();
-      const before = player.key ? neighbors(player, null, !player.spectator) : new Set();
+      const oldX = player.key ? player.x : NaN, oldY = player.key ? player.y : NaN;
       if (player.key) remove(player);
       player.x = x;
       player.y = y;
@@ -150,15 +170,13 @@ export function spatialWorld(stats, delta = false) {
       const index = player.spectator ? cameras : cells;
       if (!index.has(key)) index.set(key, new Set());
       index.get(key).add(player);
-      const after = neighbors(player, null, !player.spectator);
-      for (const other of before) if (!after.has(other)) {
-        if (!player.spectator) deliver(other, player.gone);
-        if (!other.spectator) deliver(player, other.gone);
+      const withCameras = !player.spectator && cameras.size;
+      if (previous) {
+        exchange(cells, player, oldX, oldY, x, y, true);
+        if (withCameras) exchange(cameras, player, oldX, oldY, x, y, true);
       }
-      for (const other of after) {
-        if (!other.spectator && !before.has(other)) deliver(player, other.state);
-        if (!player.spectator) deliver(other, player.state);
-      }
+      exchange(cells, player, x, y, oldX, oldY, false);
+      if (withCameras) exchange(cameras, player, x, y, oldX, oldY, false);
       if (player.spectator) player.send(message(6, player.slot));
     },
     leave(player) {

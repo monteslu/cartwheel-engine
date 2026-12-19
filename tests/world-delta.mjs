@@ -73,3 +73,41 @@ for (let step = 0; step < 10000; step++) {
 assert(patches > 1000 && updates > 1000 && leaves > 1000);
 assert.equal(patches + updates + leaves, stats.forwarded);
 console.log('ok   spatial snapshot delivery', {patches, updates, leaves});
+
+// One cell to the right beside the minimum signed coordinate. The moving
+// player loses the left column, keeps the middle and gains the right.
+// Cameras see movements without appearing in anyone else's view.
+{
+  const events=[];
+  const scene=spatialWorld({forwarded:0,bytes:0});
+  function add(slot,x,spectator=false) {
+    const actor={slot,spectator,send(bytes){
+      events.push([slot,bytes[0],bytes.readUInt32LE(1)]);
+    }};
+    scene.join(actor);
+    move(actor,x);
+    return actor;
+  }
+  function move(actor,x) {
+    const data=Buffer.alloc(4);
+    data.writeInt16LE(x);
+    data.writeInt16LE(-32768,2);
+    scene.update(actor,data);
+  }
+  const mover=add(1,-32767);
+  add(2,-32768);
+  add(3,-32766);
+  add(4,-32765);
+  add(5,-32768,true);
+  const camera=add(6,-32765,true);
+  events.length=0;
+  move(mover,-32766);
+  assert.deepEqual(events,[
+    [2,2,1],[1,2,2],[5,2,1],
+    [3,1,1],[1,1,4],[4,1,1],[6,1,1]
+  ]);
+  events.length=0;
+  move(camera,32767);
+  assert.deepEqual(events,[[6,2,3],[6,2,1],[6,2,4],[6,6,6]]);
+  console.log('ok   departures, retained players, arrivals and cameras stay in order at cell boundaries');
+}
