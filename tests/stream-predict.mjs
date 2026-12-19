@@ -1,3 +1,4 @@
+import { captureTimeout } from './lib/native-run-timeout.mjs';
 // Replay the same flight with no margin between loading and activation.
 // Give one run 120 ticks of lookahead. Only preparation timing may change.
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ const host=process.argv.includes('--cart')?'romdev':'native';
 function flight(ticks) {
   const state='out/gate/flight-'+host+'-'+gpu+'-'+ticks+'.json';
   execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--gpu',gpu,'--app','open_world',
-    '--frames','1200','--start-cmds','ow fly;ow radius 600;ow predict '+ticks,'--state',state],{timeout:240000});
+    '--frames','1200','--start-cmds','ow fly;ow radius 600;ow predict '+ticks,'--state',state],{timeout:captureTimeout(host,240000)});
   const s=JSON.parse(readFileSync(state));
   console.log(host,gpu,ticks,Object.fromEntries(Object.entries(s).filter(([k])=>k.startsWith('stream.'))));
   assert.equal(s['cw.gpu.errors'],0);

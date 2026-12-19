@@ -1,5 +1,6 @@
 // Fast feedback uses the same controls, native host filters and watchdog as the full run.
 const areas = [
+  [/shading|extensions\//, ['shading-names-list']],
   [/^(src|include)\/.*(physics|box[23]d|jobs)|^patches\/box/, ['physics-determinism', 'physics2d-joints']],
   [/render2d|r2d_|font|text\./, ['r2d-text', 'r2d-camera']],
   [/render|shader|gpu|lighting|terrain|water|visibility|\/gi\//, ['lighting-index']],

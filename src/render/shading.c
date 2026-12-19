@@ -185,7 +185,7 @@ static const struct { const char *part, *module; bool lights; } ENGINE_PARTS[] =
   { "cluster", "render", true }, { "clusteries", "render", true }, { "clusterns", "render", true }, { "csm", "render", true }, { "plain", "render", true },
   { "cwfiber", "fibers" }, { "cwhair", "fibers" }, { "cwlayers", "materials" }, { "foliage", "render" }, { "folalpha", "render" }, { "rim", "render" }, { "skinshade", "render", true },
   { "skinsss", "subsurface", true }, { "cwoptics", "optics" }, { "cwweather", "weathering" }, { "cwvirtual", "stream" },
-  { "velbuf", "render" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
+  { "velbuf", "render" }, { "velmorph", "motion" }, { "hfog", "fog" }, { "meshdecal", "fx", true }, { "gi", "gi" }, { "gibuf", "gi" },
   { "gimrt", "gi" }, { "gimrta", "gi" }, { "gimrtn", "gi" }, { "gimrtna", "gi" }, { "giproj", "gi" }, { "givis", "gi" }, { "terrain", "terrain" },
   { "terrainlow", "terrain" }, { "terrainmin", "terrain" }, { "terrainfx", "terrain" }, { "terrainfxlow", "terrain" },
   { "terrainfxmin", "terrain" }, { "terrainfxuv", "terrain" }, { "terrainfxlowuv", "terrain" }, { "terrainfxminuv", "terrain" },

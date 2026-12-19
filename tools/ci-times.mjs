@@ -3,7 +3,7 @@
 // shares. A gate's time is the gap between its result line and the line before
 // it (gate.mjs runs gates one after another and prints one line per gate).
 //
-//   node tools/ci-times.mjs [run-id ...]     default: the last 3 successful CI runs on main (each run's finished jobs)
+//   node tools/ci-times.mjs [run-id ...]     default: the last 3 successful scheduled CI runs on main (each run's finished jobs)
 //   node tools/ci-times.mjs --print [run-id] print the table, write nothing
 //
 // Needs the GitHub CLI (gh), logged in. Several runs are averaged per gate.
@@ -21,7 +21,7 @@ const repo = JSON.parse(gh('repo', 'view', '--json', 'nameWithOwner')).nameWithO
 
 let runs = args.filter((a) => /^\d+$/.test(a));
 if (!runs.length) {
-  runs = JSON.parse(gh('run', 'list', '-R', repo, '-w', 'CI', '-b', 'main', '-s', 'success', '-L', '3', '--json', 'databaseId'))
+  runs = JSON.parse(gh('run', 'list', '-R', repo, '-w', 'CI', '-b', 'main', '--event', 'schedule', '-s', 'success', '-L', '3', '--json', 'databaseId'))
     .map((r) => String(r.databaseId));
 }
 if (!runs.length) { console.error('ci-times: no successful CI runs found'); process.exit(1); }
@@ -32,8 +32,7 @@ const T = (line) => Date.parse(line.slice(0, 28));
 for (const run of runs) {
   const jobs = JSON.parse(gh('api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`)).jobs;
   for (const job of jobs) {
-    // a failed or cancelled job's result lines time its gates as well as a passing one's (a new slow gate shows up
-    // first in the run it made too long)
+    // Keep completed gates even when a later gate caused the job to fail.
     if (!['success', 'failure', 'cancelled'].includes(job.conclusion)) continue;
     const log = gh('api', `repos/${repo}/actions/jobs/${job.id}/logs`).split('\n');
     let prev = 0;
@@ -43,7 +42,8 @@ for (const run of runs) {
       const m = /^(ok|FAIL) {1,3}(\S+)( \[webgpu\])?/.exec(body);
       if (!m || !prev) continue;
       const t = T(line), kind = m[3] ? 'webgpu' : 'gl';
-      (samples[kind][m[2]] ||= []).push((t - prev) / 1000);
+      // Timeouts give only a lower bound. Advance the clock without recording them.
+      if (m[1] === 'ok') (samples[kind][m[2]] ||= []).push((t - prev) / 1000);
       prev = t;
     }
   }

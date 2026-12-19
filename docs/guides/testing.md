@@ -425,7 +425,9 @@ The first build warms a private target directory. Subsequent builds
 use Cargo's incremental development profile with compiler wrappers
 disabled. The report records Rust and Cargo versions and the lockfile
 hash. The ratios divide {{name}} time by Bevy time. Choose one peer
-per run and use a separate directory for each.
+per run and use a separate directory for each. See the
+[two 60-pair Bevy runs](repo:benchmarks/edit-0.242.0/README.md) for raw
+measurements and replayable checks.
 
 Use results only when `report.json` has `complete` set to true. A failed
 measurement records its engine, round, source hash, expected frame and log
@@ -1652,7 +1654,15 @@ CW_TEST_GPU=software CW_CI_CHANGED=/tmp/cartwheel-changes node tests/ci.mjs quic
 
 Full CI runs nightly at 08:23 UTC. To test a branch before merging, use
 `gh workflow run ci.yml --ref BRANCH`. Only full runs pack the native build
-and send it to the 22 graphics jobs. They run `tests/ci.mjs` with `CW_TEST_GPU=software`: every app gate on the native host through Mesa's llvmpipe (GL), every gate with a `webgpu` entry through lavapipe (WebGPU), and the scripted gates that need no other host. The GL gates are split over fourteen jobs (`node tests/ci.mjs gl-<k>of14`) and the WebGPU gates over eight (`webgpu-<k>of8`), balanced by each gate's measured CI time in `tests/ci-times.json` so that each job holds about 50 minutes of gates under its 90 minute limit (`node tests/ci.mjs gl-<k>of14 --list` prints a share and its seconds); after adding gates or making one slower, refresh it from the latest runs with `node tools/ci-times.mjs` (needs the GitHub CLI; it reads failed and cancelled jobs' result lines too).
+and send it to 22 graphics jobs. With `CW_TEST_GPU=software`, 16 jobs
+run native GL through llvmpipe and the scripts that need no other host.
+Six jobs run native WebGPU through lavapipe. List a share and its expected
+seconds with `node tests/ci.mjs gl-1of16 --list` or
+`node tests/ci.mjs webgpu-1of6 --list`. Refresh `tests/ci-times.json` with
+`node tools/ci-times.mjs` and the GitHub CLI. It averages passing gates
+from the last three successful scheduled runs by default. Supply run IDs
+to include completed gates from a partial run. Until measured, the forest
+and prediction checks use frame counts and timings from the same scenes.
 
 Each gate runs in its own `tests/gate.mjs` process under a watchdog (`tools/lib/gate-watchdog.mjs`): a limit of 300 s plus four times its measured time (an hour for a gate not yet measured), and the whole share under `CW_CI_DEADLINE_S` (84 minutes in CI, counted from the job's start, `CW_CI_JOB_T0`, so time a slow setup took comes out of the gates' share and a share out of time is a named failure, never a job cancelled at its limit).
 
@@ -1669,6 +1679,7 @@ In software mode nothing is pinned, sandboxed or guarded, and the renderer check
 Local only (they need GPU hardware or a host CI does not have; `LOCAL_ONLY` in `tests/ci.mjs` gives the reason for each):
 
 - the romdev, Chromium, wasmcart-native (`wcnative`) and wasmcart-libretro legs of every gate;
+- `navigation-watch` needs a running romdev host. `warm-water` checks shader calls and startup commands in Chromium. Run both on GL and WebGPU with the corresponding hosts available.
 - `gpu-guard`, `fx-gpu-report`, `pipeline-perf`, `motion-vectors`, `auto-exposure`, `backdrop-checks`, `viewmodel-blur`, `fx-perf-report`, `vis-perf-report`, `showcase-perf`, `nav-perf-report`, `tiles2d-perf-report`, `profile-lighting`: GPU guards, timings and frame-time budgets;
 - `gpu-no-display`, `gpu-cleanup`, `wcnative-pads`, `editor-channel`, `editor-play`, `editor-import`, `a11y-channel`, `screen-track`, `net`, `plugins`, `project-templates`, `tutorials`, `docs`, `nav-determinism`, `noise-gpu`, `water-surface`, `water-see-through`, `water-contact`, `waterline`, `warm-states`, `shadow-hold-warm`, `text-floor`, `fx-distort-fringe`, `overlay-full-res`, `fsr1`, `loading-phase`, `decal-first-image`, `hud-determinism`, `r2d-stream-pieces`, `surface-inputs`, `gpu-first-error`: they drive romdev, Chromium or wasmcart-native;
 - `export`, `project-export`: the export toolchains, Wine and an Android emulator.

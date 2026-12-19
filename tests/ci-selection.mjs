@@ -6,6 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { quickGates } from './ci-quick.mjs';
 
+import { captureTimeout } from './lib/native-run-timeout.mjs';
+
+const env = { CW_RUN_TIMEOUT_MS: '1800000' };
+assert.equal(captureTimeout('native', 90000, env), 1815000);
+assert.equal(captureTimeout('native', 240000, {...env, CW_RUN_KILL_GRACE_MS:'0'}), 1810000);
+assert.equal(captureTimeout('native', 90000, {CW_RUN_TIMEOUT_MS:'bad'}), 90000);
+assert.equal(captureTimeout('native', 90000, {}), 90000);
+assert.equal(captureTimeout('romdev', 90000, env), 90000);
+
 const dir = mkdtempSync(join(tmpdir(), 'cw-selection-'));
 const file = join(dir, 'paths');
 function inventory(mode, paths = []) {
@@ -17,6 +26,9 @@ function inventory(mode, paths = []) {
 }
 try {
   const full = inventory('gl');
+  for (const name of ['navigation-watch','warm-water']) assert(!full.has(name), name);
+  for (const name of ['forest','forest-branches','stream-predict','shading-names-list']) assert(full.has(name), name);
+  assert(inventory('quick', ['src/motion/extensions/velmorph.mjs']).has('shading-names-list'));
   const base = inventory('quick', ['docs/guides/networking.md']);
   assert(full.has('physics-scaling') && !base.has('physics-scaling'));
   assert(!base.has('net-arena'));

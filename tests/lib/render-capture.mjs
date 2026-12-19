@@ -1,3 +1,4 @@
+import { captureTimeout } from './native-run-timeout.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ export function captureApp(app, prefix, name, env, frame=25, backend=host, comma
   execFileSync(process.execPath, ['tools/run-cart.mjs', '--host', backend, '--gpu', gpu, '--app', app,
     ...(backend === 'romdev' && gpu === 'gl' ? ['--dual-gl'] : []),
     ...(commands.length ? ["--start-cmds", commands.join(";")] : []),
-    '--frames', String(frame), '--shot', file+'.png', '--state', file+'.json', '--env', JSON.stringify(env)], { timeout:90000 });
+    '--frames', String(frame), '--shot', file+'.png', '--state', file+'.json', '--env', JSON.stringify(env)], { timeout:captureTimeout(backend,90000) });
   const state = JSON.parse(readFileSync(file+'.json'));
   assert.equal(state['cw.gpu.errors'], 0);
   assert.equal(state['cw.three.missing'], 0);

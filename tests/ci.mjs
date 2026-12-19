@@ -67,6 +67,8 @@ export const LOCAL_ONLY = {
   'gpu-no-display': 'runs wasmcart-native',
   'quality-lock': 'Chromium and wasmcart-native',
   'display-resolution': 'Chromium and romdev',
+  'warm-water': 'Chromium (Playwright) loading and shader traces',
+  'navigation-watch': 'live navigation commands in romdev',
   'wcnative-pads': 'runs wasmcart-native',
   'gpu-cleanup': 'runs wasmcart-native',
   'pipeline-perf': 'GPU timings, and romdev and Chromium legs',
@@ -141,6 +143,12 @@ export const LOCAL_ONLY = {
 
 /** measured seconds per gate in CI on llvmpipe / lavapipe (tools/ci-times.mjs), for balancing the shares */
 const TIMES = JSON.parse(readFileSync(join(ROOT, 'tests/ci-times.json'), 'utf8'));
+// Estimate unmeasured software captures from the same scene's frame cost.
+// Successful full runs replace these estimates on the next timing refresh.
+const scatterFrame = (TIMES.gl['scatter-layers'] ?? 354) / 80;
+TIMES.gl.forest ??= Math.ceil(520 * scatterFrame);
+TIMES.gl['forest-branches'] ??= Math.ceil(154 * scatterFrame);
+TIMES.gl['stream-predict'] ??= 2 * (TIMES.gl['open-world-fly'] ?? 1147);
 const DEFAULT_SECONDS = 30;
 
 const gates = JSON.parse(readFileSync(join(ROOT, 'tests/gates.json'), 'utf8'));

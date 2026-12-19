@@ -4,11 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.243.0 (2026-12-19)
+
+- Reserve the motion shader name `velmorph`. Software rendering checks now
+  respect the native runner timeout for forest and prediction captures.
+  Full CI distributes the work across the same 22 graphics jobs.
 
 - Compare [edit latency](docs/guides/testing.md#compare-free-engine-workflows) with
   Bevy using `tools/agent-edit.mjs --bevy`. Each measured round includes
   incremental Rust compilation, process startup and first-tick verification.
+  [Both 60-pair runs](benchmarks/edit-0.242.0/) include raw timings.
 
 - [Detect repeated scenery at different sizes](docs/guides/playtesting.md#find-repeating-scenery)
   with `cw visual`. Set `motifScales` for stills and motion. Inspect each
