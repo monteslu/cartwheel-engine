@@ -727,6 +727,10 @@ export function auditPlan(plan,base,load=readImage) {
         check(capture?.casterOff && capture.caster===region.node,
           'Capture caster_off with --caster matching the node','INVALID_CAPTURE',{frame,name});
       }
+      if(region?.maxLodLevel!==undefined)
+        check(!inspect && !shadow && typeof region.node==='string' && Number.isSafeInteger(region.maxLodLevel) &&
+          region.maxLodLevel>=0,'maxLodLevel expects a node and nonnegative integer without material or shadow filters',
+          'INVALID_REGION',{frame,name});
       if(region?.maxLodPop!==undefined) {
         check(!inspect && typeof region.node==='string' && Number.isFinite(region.maxLodPop) &&
           region.maxLodPop>=0 && region.maxLodPop<=1,'maxLodPop expects a node and a fraction from 0 to 1 without a material filter',
@@ -808,6 +812,27 @@ export function auditPlan(plan,base,load=readImage) {
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
       check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
+      if(region.maxLodLevel!==undefined) {
+        const levels=new Map();
+        for(const obj of objects) {
+          check(Number.isSafeInteger(obj.lod) && obj.lod>=0,
+            'Missing LOD for a visible mesh','MISSING_LOD',{frame,name,path:obj.path,id:obj.id});
+          levels.set(obj.lod,(levels.get(obj.lod)??0)+obj.pixels);
+          if(obj.lod>region.maxLodLevel) {
+            // A box may contain another mesh. Its first row has at least
+            // one verified pixel of this object, even for a hollow shape.
+            const [left,y,width]=obj.box,mask=capture.mask.rgba;
+            for(let x=left;x<left+width;x++) {
+              const i=4*(y*capture.w+x);
+              if(decodeId(mask[i],mask[i+1],mask[i+2])!==obj.id) continue;
+              issues.push({frame,name,issue:'coarse mesh',path:obj.path,id:obj.id,pixels:obj.pixels,
+                box:obj.box,observed:obj.lod,limit:region.maxLodLevel,hotspot:[x,y]});
+              break;
+            }
+          }
+        }
+        result.lodLevels=[...levels].sort(([a],[b])=>a-b).map(([level,pixels])=>({level,pixels}));
+      }
       if(blocked) result.obstruction=blocked;
       if(outline) result.silhouette=outline;
       if(sizes) result.sizes=sizes;

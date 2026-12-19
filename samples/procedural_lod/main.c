@@ -7,6 +7,7 @@
  * LOD gate measures in pixels.
  *
  * Switches (cw_test_env, read at the build on tick 2; the scene is built then):
+ *   PL_POST    1: expose World/Post for diagnostic captures (including per-chunk LOD)
  *   PL_MESHLETS 1: use variable meshlets in WebGPU triangle culling
  *   PL_HIZ     0: depth grid for objects only, 1: also test meshlets, unset: neither
  *   PL_CHUNKS  0: the walls as plain procedural meshes (the reference); 1 (default): chunked (cw_mesh3d_set_procedural_lod)
@@ -171,6 +172,13 @@ static void build(void) {
   cw_node root = cw_tree_root(tree);
   world = cw_node_new("Node3D", "World");
   cw_node_add_child(root, world);
+  if (env_i("PL_POST", 0)) {
+    cw_node post = cw_node_new("PostProcess", "Post");
+    cw_node_set(post, "meshlet_culling", cw_val_bool(env_i("PL_MESHLETS", 0) != 0));
+    cw_node_set(post, "occlusion_cull", cw_val_bool(hiz >= 0));
+    cw_node_set(post, "meshlet_occlusion", cw_val_bool(hiz > 0));
+    cw_node_add_child(world, post);
+  }
   cw_node env = cw_node_new("WorldEnvironment", "Env");
   if (flat) {
     cw_node_set(env, "background", cw_val_color(0, 0, 0, 1));

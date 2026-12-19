@@ -11,3 +11,16 @@ standard+ds+l1001
 standard+ds+l1001+xplain
 standard+shadow+l1001
 standard+shadow+l1001+xplain
+# surveyed (tools/programs.mjs): 2 state(s) the runs drew
+standard+l1001+xgibuf
+standard+shadow+ds+l1001+xgibuf
+# closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
+standard+ds+l1001+xgibuf
+standard+shadow+l1001+xgibuf
+# surveyed (tools/programs.mjs): 3 state(s) the runs drew
+standard+shadow+ds+l1001+xgi
+standard+l1001+xgi
+depth+xgi
+# closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
+standard+ds+l1001+xgi
+standard+shadow+l1001+xgi

@@ -5814,6 +5814,12 @@
     "note": "Compare signed pixel differences for a light, its shadows and screen-space bounce on GL and WebGPU. Reject skipped SSGI."
   },
   {
+    "name": "lod-chunks",
+    "script": "tests/lod-chunks.mjs",
+    "webgpu": false,
+    "note": "Compare visible detail levels within a procedural canyon wall, check the LOD palette and probe a failing pixel on GL and WebGPU."
+  },
+  {
     "name": "lod-switch",
     "script": "tests/lod-switch.mjs",
     "webgpu": false,

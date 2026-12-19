@@ -4245,6 +4245,48 @@ scale. `maxHighlights` limits the fraction at or above 254. Use
 `maxClipped` to bound their sum. These are measurements of the displayed
 image. Use a region that excludes intentionally black bars or white UI.
 
+### Inspect visible detail levels
+
+A distant part of a long wall may use fewer triangles than the part beside
+the camera. Build `procedural_lod` and capture the walk up to the canyon rim.
+
+```sh
+./cw capture tests/playtests/lod-canyon.json --gpu both --post World/Post --views lod --at 48,300,301,306 --out out/canyon
+jq '.images[] | select(.view=="lod") | {backend,shot,legend}' out/canyon/capture.json
+```
+
+Open `gl-lod.png` or `webgpu-lod.png`. Cyan means level 0, the finest
+geometry, and green means level 1. The legend gives the RGB value and
+visible pixel count for every level present. Black marks pixels outside
+the object mask. Gray marks visible objects without a recorded level.
+`cw capabilities capture` lists the palette in level order.
+
+The CLI automatically captures `object_id` and colors that mask from the
+mesh index. There is no separate LOD render pass. Each chunk has its own
+rendering ID, even when several share one node. The map covers the camera
+view and excludes separate shadow detail choices. `cw probe` reports
+`lod.level` and a status of `known`, `unknown` or `background`. Both
+`probe` and `visual` verify the map and legend against the recorded mask
+and mesh index.
+
+Save this check as `out/check-canyon.json` and run
+`./cw visual out/check-canyon.json`.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame": 312, "backend": "webgpu", "capture": "canyon"}],
+  "regions": [{"name": "east wall", "node": "/root/World/WallE", "maxLodLevel": 1}]
+}
+```
+
+The region's `lodLevels` groups visible pixels by detail level. Set
+`maxLodLevel` to 0 to flag every coarser chunk on the rim. Follow the
+suggested probe to inspect the first offending mesh. The limit also works
+with an existing `object_id` capture and a single frame. A visible mesh
+without a recorded level produces `MISSING_LOD`. Use a node without a
+material or shadow filter. For a change between frames, use `maxLodPop`.
+
 ### Measure LOD popping
 
 Capture consecutive frames with `object_id` to compare a mesh immediately

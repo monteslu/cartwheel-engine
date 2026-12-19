@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "app": "procedural_lod",
+  "frames": 312,
+  "fields": ["pl.tick"],
+  "env": {"PL_POST": "1", "PL_RIM": "1", "PL_BUDGET": "3", "PL_CHUNKS": "1"}
+}

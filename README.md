@@ -257,6 +257,10 @@ Clearcoat normals can use UV1 independently of the base color on GLES and WebGPU
 with `mesh.expand_instances` to share placements across rendering, height
 fitting, collision and geometry streaming.
 
+[Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
+with `cw capture --views lod`. Set a maximum level per scene subtree and
+probe a visible pixel on a mesh that exceeds it.
+
 [Measure triangle rejection](docs/guides/playtesting.md#measure-triangle-rejection)
 with `./cw capture --culling`. Compare the triangles that survive WebGPU
 culling at matching frames while checking the images for missing geometry.

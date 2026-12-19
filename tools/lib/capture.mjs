@@ -1,6 +1,7 @@
 // Re-render one verified playthrough with a different diagnostic pass each time.
 // Keep the CPU trace and per-pass counters so an image cannot silently describe a different run.
 import { spawnSync } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,7 +45,7 @@ function compareLight(dir,images,backend,control) {
     fraction:changed/(w*h),meanAbsolute:total/(w*h*3),sha256:digest(readFileSync(join(dir,shot)))};
 }
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','material_id','overdraw','light_count','occluder_off',...lightingViews];
+export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','lod','material_id','overdraw','light_count','occluder_off',...lightingViews];
 export function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -66,6 +67,42 @@ function visibility({w,rgba},index) {
     box[3]=y-box[1]+1;
   }
   return [...seen.values()].sort((a,b)=>b.pixels-a.pixels || a.id-b.id);
+}
+
+// The eight mesh and procedural detail levels are stored in the owner
+// index. Paint the exact ID mask so adjacent chunks can differ in level.
+export const lodPalette=[[0,216,255],[35,240,121],[198,242,54],[255,190,28],
+  [255,92,37],[250,57,137],[177,97,255],[67,92,255]];
+function lodMap({w,h,rgba},objects) {
+  const levels=lodPalette.map((rgb,level)=>({level,rgb,pixels:0}));
+  const background={rgb:[0,0,0],pixels:0},unknown={rgb:[110,110,110],pixels:0};
+  const owners=new Map();
+  for(const {id,lod} of objects) {
+    check(lod===undefined || (Number.isSafeInteger(lod) && levels[lod]),
+      'Invalid mesh level','INVALID_CAPTURE',{id,lod});
+    owners.set(id,levels[lod]??unknown);
+  }
+  const pixels=Buffer.allocUnsafe(w*h*4);
+  for(let i=0;i<rgba.length;i+=4) {
+    const id=decodeId(rgba[i],rgba[i+1],rgba[i+2]);
+    const bucket=id?owners.get(id)??unknown:background;
+    bucket.pixels++;
+    pixels[i]=bucket.rgb[0];
+    pixels[i+1]=bucket.rgb[1];
+    pixels[i+2]=bucket.rgb[2];
+    pixels[i+3]=255;
+  }
+  return {pixels,legend:{levels:levels.filter(l=>l.pixels),unknown,background}};
+}
+
+function saveLod(dir,images,backend) {
+  const entry=images.find(i=>i.backend===backend && i.view==='object_id');
+  const mask=checkedImage(dir,entry);
+  const {pixels,legend}=lodMap(mask,entry.objects);
+  const shot=backend+'-lod.png',path=join(dir,shot);
+  writePng(path,mask.w,mask.h,pixels);
+  images.push({backend,view:'lod',frames:entry.frames,trace:entry.trace,shot,
+    sha256:digest(readFileSync(path)),source:entry.shot,legend});
 }
 
 // One material can be bound to multiple slots, on the same mesh or
@@ -173,7 +210,7 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
   const unmask=modes.includes('occluder_off');
   check(unmask ? typeof occluder==='string' && /^(?:[\w-]+\/)*[\w-]+$/.test(occluder) : occluder===undefined,
     'Use --occluder PATH with occluder_off (relative to the scene tree root)','USAGE');
-  if((modes.includes('caster_off') || unmask) && !modes.includes('object_id')) modes.push('object_id');
+  if((modes.includes('caster_off') || unmask || modes.includes('lod')) && !modes.includes('object_id')) modes.push('object_id');
   const commands=p.commands?.split(';').filter(Boolean)??[];
   for(const [i,command] of commands.entries()) {
     const scheduled=command.startsWith('@')?parseInt(command.slice(1),10):i+2;
@@ -271,6 +308,7 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
   const diagnostic=samples.filter(s=>s.frame>=3);
   for (const backend of backends) {
     for (const view of modes) {
+      if(view==='lod') continue;
       const scan=view==='color' && scans.get(backend);
       const pass=scan && !samples.length ? scan :
         await render(backend,view,view==='color'?samples:diagnostic,!!scan);
@@ -279,6 +317,10 @@ export async function capture(p,dir,{gpu,labels,post,light,caster,occluder,limit
       if (pass.measured) violations.push(...pass.measured.violations);
       images.push(pass.image);
     }
+  }
+  if(modes.includes('lod')) for(const backend of backends) {
+    saveLod(dir,images,backend);
+    for(const sample of diagnostic) saveLod(join(dir,sample.path),sample.images,backend);
   }
   for(const backend of backends) for(const c of controls) {
     compareLight(dir,images,backend,c);
@@ -339,10 +381,20 @@ export function subjectCapture(dir,backend,frame,includeLighting=false) {
         'INVALID_CAPTURE',{frame,backend});
     }
     const objects=visibility(image,JSON.parse(lines.at(-1)));
-    check(JSON.stringify(objects)===JSON.stringify(entry.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
+    check(isDeepStrictEqual(objects,entry.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
     return image;
   }
   const mask=ids && objectMask(ids),objects=ids?.objects;
+  const level=find('lod');
+  let lod;
+  if(level) {
+    check(mask && level.source===ids.shot && level.sha256 && ids.sha256,
+      'Missing LOD source mask','INVALID_CAPTURE',{frame,backend});
+    lod=matching(level);
+    const {pixels,legend}=lodMap(mask,objects);
+    check(pixels.equals(lod.rgba) && isDeepStrictEqual(legend,level.legend),
+      'LOD view or legend differs from the mesh index','ARTIFACT_CHANGED',{frame,backend});
+  }
   const unblocked=clear && {mask:objectMask(clear),objects:clear.objects,blocker:clear.blocker};
   const entry=find('material_id'),materialMask=entry && matching(entry);
   const materials=entry && checkedMaterials(dir,entry,materialMask);
@@ -378,7 +430,7 @@ export function subjectCapture(dir,backend,frame,includeLighting=false) {
       controls.push({view,target:effect.target,image:view==='bloom_off'?bloomOff:view==='caster_off'?casterOff:matching(entry)});
     }
   }
-  return {image,backend,trace:color.trace,controls,objects,mask,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,backend,trace:color.trace,controls,objects,mask,lod,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside
@@ -501,10 +553,10 @@ export function probe(dir,x,y) {
   // Verify paired replay settings and ID indexes before naming a hidden
   // object. Reuse the decoded frames when probing this pair.
   const verified=new Map();
-  for(const {backend,view,blocker} of images) if(view==='occluder_off' || blocker || view==='bloom_off') {
+  for(const {backend,view,blocker} of images) if(view==='occluder_off' || blocker || view==='bloom_off' || view==='lod') {
     if(verified.has(backend)) continue;
     const c=subjectCapture(dir,backend,frames);
-    verified.set(backend,{color:c.image,object_id:c.mask,occluder_off:c.unblocked?.mask,bloom_off:c.bloomOff});
+    verified.set(backend,{color:c.image,object_id:c.mask,lod:c.lod,occluder_off:c.unblocked?.mask,bloom_off:c.bloomOff});
   }
   for (const entry of images) {
     const {backend,shot,view,objects}=entry;
@@ -550,6 +602,8 @@ export function probe(dir,x,y) {
     if (view==='ao') data.visibility=rgb[0]/255;
   }
   for (const data of Object.values(backends)) {
+    if(data.rgb.lod) data.lod={level:data.object?.lod??null,
+      status:!data.objectId?'background':data.object?.lod===undefined?'unknown':'known'};
     for(const view of lightingViews) if(data.rgb[view]) {
       check(data.rgb.color,'Missing original color','INVALID_CAPTURE');
       (data.lightingDelta??={})[view]=data.rgb.color.map((v,i)=>v-data.rgb[view][i]);

@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.256.0 (2026-12-19)
+
+- [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
+  with `cw capture --views lod`. Color the object mask by mesh level and
+  count visible pixels on GL and WebGPU. The canyon replay shows adjacent
+  chunks at different levels on the same wall.
+- Set `maxLodLevel` in a `cw visual` region to catch coarse geometry even
+  on a still frame. Probe the first offending mesh. Missing levels and
+  altered legends fail verification.
+
 ## v0.255.0 (2026-12-19)
 
 - [Verify triangle savings offline](docs/guides/playtesting.md#verify-triangle-savings-offline)
