@@ -103,6 +103,7 @@ jobs:
         run: |
           node tests/agent-benchmark.mjs
           node tests/agent-comparison.mjs
+          node benchmarks/edit-0.241.0/check.mjs
           node tests/agent-arena.mjs --native
           node tests/agent-render.mjs
       - name: Startup, networking and iteration controls

@@ -4,8 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.242.0 (2026-12-19)
 
+- [Inspect the v0.241.0 gameplay edit timings](benchmarks/edit-0.241.0/)
+  against Godot 4.4, Godot 4.8 and Three.js. Run the direct Three.js
+  comparison with `tools/agent-edit.mjs --three`.
 - [Count unsuccessful attempts](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
   in the extended benchmark's time and token costs per acceptance. Compare
   paired score gaps, acceptance rates and costs with 95% bootstrap intervals.
