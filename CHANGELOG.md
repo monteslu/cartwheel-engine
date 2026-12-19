@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check marker pixels](docs/guides/playtesting.md#check-marker-pixels) in `cw visual`
+  and `cw capture --labels`. Agents can flag a missing dot, a covered rim or
+  a wrong team color and inspect the affected pixels. The optional Lampline
+  gallery test covers 267 cities across seven maps.
+
 ## v0.245.0 (2026-12-19)
 
 - [Run multiplayer checks from a plan](docs/guides/networking.md#run-multiplayer-checks-from-a-plan)

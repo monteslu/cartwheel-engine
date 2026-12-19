@@ -555,7 +555,10 @@ export function probe(dir,x,y) {
 // Verify each pass against the same CPU replay before writing a visual plan.
 async function captureLabels(p,dir,gpu,spec) {
   check(p.frames>=2,'Text controls need at least two frames','INVALID_PLAN');
-  check(Array.isArray(spec?.labels) && spec.labels.length,'Supply label boxes in the labels file','INVALID_REGION');
+  const text=Array.isArray(spec?.labels) && spec.labels.length>0;
+  check((text || spec?.labels===undefined) &&
+    (spec?.markers===undefined || (Array.isArray(spec.markers) && spec.markers.length)) &&
+    (text || spec?.markers), 'Supply label boxes or markers in the labels file','INVALID_REGION');
   const cpu=join(dir,'cpu');
   mkdirSync(cpu);
   const reference=await record(p,cpu);
@@ -563,8 +566,8 @@ async function captureLabels(p,dir,gpu,spec) {
   const audits=[];
   let size;
   for (const backend of gpu==='both'?['gl','webgpu']:[gpu]) {
-    const pair={frame:p.frames,ink:{}};
-    for (const fill of ['color','black','white']) {
+    const pair={frame:p.frames,ink:text?{}:undefined};
+    for (const fill of text?['color','black','white']:['color']) {
       const key=backend+'-'+fill,base=join(dir,key);
       const env={...process.env,...p.env,CW_WORKERS:'0',CW_SAVE_FILE:base+'.save',
         CW_TEST_TEXT_INK:fill,CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:p.fields.join(' '),CW_TRACE_EVENTS:'1'};
@@ -587,7 +590,7 @@ async function captureLabels(p,dir,gpu,spec) {
       else pair.ink[fill]=key+'.png';
     }
     const file=join(dir,backend+'-labels.json');
-    writeFileSync(file,JSON.stringify({version:1,labels:spec.labels,expectedLabels:spec.expectedLabels,frames:[pair]},null,2)+'\n');
+    writeFileSync(file,JSON.stringify({version:1,labels:spec.labels,markers:spec.markers,expectedLabels:spec.expectedLabels,frames:[pair]},null,2)+'\n');
     audits.push({backend,file,next:{action:'run',argv:['visual',file]}});
   }
   return {...size,audits};

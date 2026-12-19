@@ -4149,6 +4149,59 @@ markers, markers further than one label height from their own box, and
 markers under any label. An empty frame-level `labels` list with a nonempty
 expected list reports all expected labels as missing.
 
+### Check marker pixels
+
+A city can have the right coordinates even when the renderer drops its dot.
+Run `./cw visual plan.json` with a composited PNG or P6 PPM at display size.
+The following plan checks a dark orange center against a lighter rim five
+pixels away. No reference screenshot is needed.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame": 1, "actual": "map.png"}],
+  "markers": [
+    {"name": "Dublin", "center": [516, 333], "radius": 5, "coreRadius": 1,
+     "polarity": "dark", "rgb": [200, 90, 15], "tolerance": 45}
+  ]
+}
+```
+
+Use a nonempty list with unique names and integer pixel centers. A frame's
+`markers` replaces the plan list when the camera moves. For a labeled dot,
+replace the standalone list with this `labels` entry to also check placement
+and text quality. A bare `marker` keeps the geometry checks alone.
+
+```json
+{"name": "Dublin", "box": [425, 318, 79, 30], "marker": [516, 333],
+ "markerCheck": {"radius": 5, "coreRadius": 1, "polarity": "dark"}}
+```
+
+Choose a `radius` from 2 to 128 pixels that lands on the outline or surrounding
+background. The check compares median linear luminance inside `coreRadius`
+(default 0, the center pixel, always smaller than `radius`) with the median
+in each of eight sectors of a one-pixel ring. All sampled pixels must be opaque.
+By default six sectors (`minSectors`) must reach a 3 to 1 contrast ratio
+(`minContrast`). Choose `dark` or `light` for the core. The default `either`
+uses whichever direction passes more sectors without combining opposites.
+Optional `rgb` checks the exact center in 8-bit sRGB with a per-channel
+`tolerance` of 32 by default.
+
+Inspect `frames[].markers` or `frames[].labels[].markerMetrics` for
+`visibleSectors` and the eight directional ratios clockwise from the right.
+Low contrast findings include evidence from the core and weakest sector.
+Clipped and offscreen markers also fail. A high-contrast background feature
+can mimic a dot, so inspect the screenshot if the shape matters.
+
+Both forms work in the annotation file for `cw capture --labels`. A file
+with just `markers` skips the black and white text passes. See
+`./cw capabilities visual` for the `markers` and `markerCheck` schemas.
+Run the [Lampline gallery check](repo:tests/lampline-markers.mjs) with
+`node tests/lampline-markers.mjs ../cartwheel-boardgames` from the engine
+checkout. It reads the pinned v0.13.0 commit from local Git history and
+uses ImageMagick with WebP support (`MAGICK=magick` for ImageMagick 7).
+It checks all seven maps and the Europe labels on both GL and WebGPU.
+
 ### Isolate text over detailed backgrounds
 
 Use `cw capture --labels` when map lines, scenery or a sharp border can

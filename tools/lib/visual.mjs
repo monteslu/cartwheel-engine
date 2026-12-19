@@ -1,4 +1,5 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
+import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
 import { obstruction, silhouette } from './visibility.mjs';
 import { dirname, resolve } from 'node:path';
@@ -332,6 +333,8 @@ function auditLabels(image,labels,expected,frame,issues,ink) {
       (marker===undefined || (Array.isArray(marker) && marker.length===2 && marker.every(Number.isSafeInteger))),
       'Invalid or duplicate label','INVALID_REGION',{frame,name});
     names.add(name);
+    const markerMetrics=item.markerCheck===undefined?undefined:
+      measureMarker(image,linear,marker,item.markerCheck,frame,name,issues);
     const [x,y,w,h]=box;
     if(x<0 || y<0 || x+w>image.w || y+h>image.h) {
       issues.push({frame,name,issue:'cropped label',box});
@@ -355,13 +358,15 @@ function auditLabels(image,labels,expected,frame,issues,ink) {
       metrics={sharpness,contrastRatio};
     }
     const {sharpness,contrastRatio}=metrics;
-    rows.push({name,box,marker,...metrics});
+    rows.push({name,box,marker,markerMetrics,...metrics});
     if(sharpness<66) issues.push({frame,name,issue:'soft label',observed:sharpness,limit:66});
     if(contrastRatio<4.5) issues.push({frame,name,issue:'low label contrast',observed:contrastRatio,limit:4.5});
     if(marker) {
       const [a,b]=marker;
       const distance=Math.hypot(Math.max(x-a,a-x-w,0),Math.max(y-b,b-y-h,0));
-      if(a<0 || b<0 || a>=image.w || b>=image.h) issues.push({frame,name,issue:'offscreen marker',marker});
+      if(a<0 || b<0 || a>=image.w || b>=image.h) {
+        if(!item.markerCheck) issues.push({frame,name,issue:'offscreen marker',marker});
+      }
       else if(distance>h) issues.push({frame,name,issue:'detached marker',observed:distance,limit:h});
     }
   }
@@ -639,9 +644,11 @@ export function auditPlan(plan,base,load=readImage) {
     }
     const labelRows=labels!==undefined || expected!==undefined ?
       auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues,ink) : undefined;
-    const onlyLabels=!b && !plan.motifs && !plan.motionMotifs && !plan.tiling && !plan.motionTiling && !plan.seams && labelRows && (labels?.length || expected?.length);
-    const regions=plan.regions ?? (onlyLabels ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
-    check(Array.isArray(regions) && (regions.length || (onlyLabels && plan.regions===undefined)),'Expected at least one region');
+    const markers=pair.markers===undefined?plan.markers:pair.markers;
+    const markerRows=markers===undefined?undefined:auditMarkers(a,linear,markers,frame,issues);
+    const annotationsOnly=!b && !plan.motifs && !plan.motionMotifs && !plan.tiling && !plan.motionTiling && !plan.seams && (markerRows?.length || labels?.length || expected?.length);
+    const regions=plan.regions ?? (annotationsOnly ? [] : [{name:'screen',box:[0,0,a.w,a.h]}]);
+    check(Array.isArray(regions) && (regions.length || (annotationsOnly && plan.regions===undefined)),'Expected at least one region');
     const boxes=pair.boxes===undefined ? {} : pair.boxes;
     check(boxes && typeof boxes==='object' && !Array.isArray(boxes),
       'Expected named region boxes','INVALID_REGION',{frame});
@@ -918,7 +925,7 @@ export function auditPlan(plan,base,load=readImage) {
     for(const name of Object.keys(boxes))
       check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
     if(issues.length>firstIssue) attachEvidence(issues.slice(firstIssue),capture,a,prev);
-    frames.push({frame,regions:results,labels:labelRows});
+    frames.push({frame,regions:results,labels:labelRows,markers:markerRows});
     prev={frame,a,b,backend:capture?.backend,trace:capture?.trace};
     if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,
       byId:new Map(capture.objects.map(o=>[o.id,o]))});

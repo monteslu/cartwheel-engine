@@ -30,6 +30,20 @@ function invoke(ok,...args) {
   return result;
 }
 const caps = call('capabilities');
+assert.deepEqual(caps.visual.markerCheck.required,['radius']);
+const dots=Buffer.alloc(32*32*3,255);
+const checkDot=()=>{
+  writeFileSync(join(cwd,'dot.ppm'),Buffer.concat([Buffer.from('P6\n32 32\n255\n'),dots]));
+};
+writeFileSync(join(cwd,'dot.json'),JSON.stringify({
+  version:1,markers:[{name:'Port',center:[16,16],radius:4}],
+  frames:[{frame:1,actual:'dot.ppm'}]
+}));
+checkDot();
+assert.equal(invoke(false,'visual','dot.json').issues[0].issue,'low marker contrast');
+dots.fill(0,(16*32+16)*3,(16*32+17)*3);
+checkDot();
+assert.equal(call('visual','dot.json').frames[0].markers[0].visibleSectors,8);
 assert.equal(caps.netbench.version,1);
 writeFileSync(join(cwd,'network-plan.json'),JSON.stringify({
   version:1,workload:'authority',players:8,workers:2,rounds:4,limits:{relayMiB:0}
