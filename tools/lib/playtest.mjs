@@ -492,36 +492,42 @@ export async function repairCase(original,dir,previousFailure,options={}) {
 }
 
 // Keep earlier assertions as guards. A similar value at another tick is not a reproduction.
-export async function minimize(original,dir,budget=128,byControl=false) {
+export async function minimize(original,dir,budget=128,byControl=false,useTimeline=false) {
   const {failure,observation:target}=await confirmedTrace(original);
   check(failure,'Expected a run with a failed assertion','NO_FAILURE');
   const p=trimPlan(original.plan,failure.frame);
   const initial=p.input.length;
   let trials=0;
-  async function test(input) {
+  async function coldTest(input) {
     const tmp=mkdtempSync(join(dir,'trial-'));
     try {
       const r=await record({...p,input},tmp,{reference:original,prefix:0});
-      trials++;
       return isDeepStrictEqual(r.failure,failure) && isDeepStrictEqual(r.last,target);
     } finally { rmSync(tmp,{recursive:true,force:true}); }
   }
-  // Cheap coarse pass first. Finish with a full, unchanged sweep so a
-  // later simplification cannot leave an earlier redundant input behind.
-  for (let width=Math.ceil(initial/2); width>1 && trials<budget; width=Math.ceil(width/2)) {
-    for (let i=0;i<p.input.length && trials<budget;) {
-      const smaller=p.input.slice(0,i).concat(p.input.slice(i+width));
-      if (await test(smaller)) p.input=smaller;
-      else i+=width;
-    }
+  const fast=useTimeline?await (await import('./timeline.mjs')).reductionTimeline(original,p,failure,target):undefined;
+  function test(input) {
+    trials++;
+    return fast?fast.test(input):coldTest(input);
   }
-  const {reduceInputs}=await import('./control-edits.mjs');
-  const reduction=await reduceInputs(p.input,0,test,()=>trials<budget,byControl);
-  p.input=reduction.input;
-  const attempts=trials;
+  let reduction;
+  try {
+    // Cheap coarse pass first. Finish with a full, unchanged sweep so a
+    // later simplification cannot leave an earlier redundant input behind.
+    for (let width=Math.ceil(initial/2); width>1 && trials<budget; width=Math.ceil(width/2)) {
+      for (let i=0;i<p.input.length && trials<budget;) {
+        const smaller=p.input.slice(0,i).concat(p.input.slice(i+width));
+        if (await test(smaller)) p.input=smaller;
+        else i+=width;
+      }
+    }
+    const {reduceInputs}=await import('./control-edits.mjs');
+    reduction=await reduceInputs(p.input,0,test,()=>trials<budget,byControl);
+    p.input=reduction.input;
+  } finally { await fast?.close(); }
   const result=await record(p,dir,{reference:original,prefix:0});
-  check(isDeepStrictEqual(result.failure,failure) && isDeepStrictEqual(result.last,target) && await test(p.input),
+  check(isDeepStrictEqual(result.failure,failure) && isDeepStrictEqual(result.last,target) && await coldTest(p.input),
     'Failed to confirm the reduced reproduction','DIVERGED');
-  return {failure,initial,retained:p.input.length,trials:attempts,complete:reduction.complete,
+  return {failure,initial,retained:p.input.length,trials,...(fast?{timeline:fast.stats}:{}),complete:reduction.complete,
     removedControls:reduction.removedControls,plan:join(dir,'plan.json')};
 }

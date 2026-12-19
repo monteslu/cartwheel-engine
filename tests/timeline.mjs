@@ -5,8 +5,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { renameSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { executable, loadPlan, record, read } from '../tools/lib/playtest.mjs';
-import { timeline } from '../tools/lib/timeline.mjs';
+import { executable, loadPlan, record, read, openRun } from '../tools/lib/playtest.mjs';
+import { timeline, reductionTimeline } from '../tools/lib/timeline.mjs';
 import { snapshots } from '../tools/state-trace.mjs';
 
 if (process.platform!=='linux') process.exit(0);
@@ -14,6 +14,30 @@ mkdirSync('out',{recursive:true});
 const dir=mkdtempSync(resolve('out/timeline-'));
 const plan=loadPlan('tests/playtests/jump.json');
 const frames=plan.frames;
+// Keep walking forward across more edits than fit in the process stack,
+// then invalidate every prefix with an edit on the first frame.
+{
+  const folder=mkdtempSync(join(dir,'prefix-'));
+  const input=Array.from({length:24},(_,i)=>({frame:i+1,buttons:[]}));
+  const p={...plan,input,frames:60,assertions:[{frame:60,field:'cw.tick',equals:61}]};
+  const {failure,last}=await record(p,folder);
+  const original=openRun(folder);
+  await assert.rejects(reductionTimeline({...original,report:{binary:'changed'}},p,failure,last),
+    {code:'BINARY_CHANGED'});
+  await assert.rejects(reductionTimeline(original,{...p,input:[{frame:40,buttons:['start']}]},failure,last),
+    {code:'DIVERGED'});
+  const fast=await reductionTimeline(original,p,failure,last);
+  try {
+    let current=input;
+    for(const event of input.slice(1)) {
+      current=current.filter(e=>e!==event);
+      assert(await fast.test(current));
+    }
+    assert.equal(fast.stats.peakCheckpoints,15);
+    assert.equal(await fast.test([{frame:40,buttons:['start']}]),false);
+    assert(await fast.test([]));
+  } finally { await fast.close(); }
+}
 // A clean Quit before a push target is a short branch. Preserve its
 // terminal state and its parent for inspection and rewind.
 const quitPlan={...plan,commands:'@5 quit',assertions:[],frames:20};
@@ -393,9 +417,12 @@ assert.equal(invoke(0,'inspect',pass.dir,'168').state['player.jumps'],1);
   writeFileSync(join(exact.dir,'traces','0.jsonl.gz'),'changed',{flag:'a'});
   assert.equal(diagnose(1,'--against-case','0').code,'ARTIFACT_CHANGED');
   assert.equal(diagnose(0).failure.frame,168);
-  const reduce=(status,index)=>invoke(status,'minimize',result.dir,'--case',String(index),
-    '--by-control','--trials','16','--build-dir',plan.build,'--out',join(dir,'reduce-'+index));
+  const reduce=(status,index,...args)=>invoke(status,'minimize',result.dir,...args,'--case',String(index),
+    '--by-control','--trials','16','--build-dir',plan.build,'--out',join(dir,'reduce-'+index+args.length));
   const reduced=reduce(0,2);
+  const fast=reduce(0,2,'--timeline');
+  assert.equal(fast.timeline.verifiedFrames,168);
+  assert.deepEqual(JSON.parse(readFileSync(fast.plan)),JSON.parse(readFileSync(reduced.plan)));
   assert(reduced.comparison.match && reduced.complete && reduced.retained<reduced.initial);
   assert.deepEqual(reduced.failure,report.failure);
   assert.deepEqual(invoke(1,'run',reduced.plan).failure,report.failure);

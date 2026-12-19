@@ -419,7 +419,8 @@ Include progress fields to avoid finding an unrelated failure in a menu.
 
 Add `--diagnose` and `--minimize` to `cw test` to investigate a failure
 before handing the result to another agent. Use either flag independently.
-A passing run skips both steps. A failed assertion still exits with
+On Linux, `cw test PLAN --minimize --timeline` can reuse CPU checkpoints
+during reduction. A passing run skips both steps. A failed assertion still exits with
 `ASSERTION_FAILED` and keeps its original trace and checks.
 
 ```sh
@@ -511,6 +512,23 @@ and whole text entries. It keeps the original frame numbers.
 plan for the final inputs, since a later pass can drop an edited frame.
 `trials` counts attempted reductions. The budget accepts 1 through 128
 and defaults to 128. Two final runs confirm the result outside this budget.
+
+For long stretches of identical play before the failure, try
+`cw minimize FAILED_RUN --by-control --timeline`. This also works with
+`cw minimize BATCH --case 0 --timeline`. Use a Linux executable built
+with CPU timeline support. Module recordings require the default mode.
+
+The worker first checks the saved trace through the failing frame against
+a fresh replay. It keeps up to 15 checkpoints before the earliest changed
+input and discards later checkpoints as edits move earlier. Both final
+confirmations still start from frame zero in separate processes.
+
+The `timeline` report separates initial verification (`verifiedFrames`)
+from the work of testing edits. Add `trialFrames` and `reusedFrames` to
+get the number of frames those trials would have simulated from scratch.
+`checkpoints` counts checkpoints created across trials and `peakCheckpoints`
+is the most retained at once. Short runs or edits near frame one may be
+faster with the default mode.
 
 `complete` means a full pass found no further individual deletion or
 enabled control simplification. Multiple changes together may still work.

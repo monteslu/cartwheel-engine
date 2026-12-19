@@ -122,6 +122,57 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
   return {request,close,pid:child.pid};
 }
 
+// Every checkpoint precedes the edit, so it stays valid whether we keep
+// the candidate or revert it. Reserve the last depth for a disposable trial.
+export async function reductionTimeline(original,plan,failure,target) {
+  check(!original.report.mode,'Timeline requires executable recordings','UNSUPPORTED');
+  check(compiledDigest(executable(plan),true).toString('hex')===original.report.binary,
+    'Executable changed. Use verify for a new build.','BINARY_CHANGED');
+  const matches=r=>isDeepStrictEqual(r.failure,failure) && r.frame===target.frame &&
+    r.tick===target.tick && !!r.quit===!!target.quit && isDeepStrictEqual(r.state,target.state);
+  const saved=createHash('sha256'), replay=createHash('sha256');
+  for await(const row of snapshots(original.trace)) {
+    hashRow(saved,row);
+    if(row.frame===plan.frames) break;
+  }
+  const worker=await timeline(plan);
+  try {
+    const baseline=await worker.request({op:'push',frame:plan.frames},row=>hashRow(replay,row));
+    check(matches(baseline) && saved.digest().equals(replay.digest()),
+      'Timeline diverged from the recorded failure','DIVERGED');
+    await worker.request({op:'pop'});
+  } catch(e) { await worker.close(); throw e; }
+
+  const stack=[0], stats={verifiedFrames:plan.frames,trialFrames:0,reusedFrames:0,checkpoints:0,peakCheckpoints:0};
+  let incumbent=plan.input;
+  async function test(input) {
+    // The reducer shares unchanged event objects and replaces edited ones.
+    let i=0;
+    while(i<input.length && input[i]===incumbent[i]) i++;
+    const prefix=Math.min(input[i]?.frame??plan.frames,incumbent[i]?.frame??plan.frames)-1;
+    while(stack.at(-1)>prefix) {
+      await worker.request({op:'pop'});
+      stack.pop();
+    }
+    const start=stack.at(-1);
+    stats.reusedFrames+=start;
+    stats.trialFrames+=plan.frames-start;
+    const push=frame=>worker.request({op:'push',frame,input:input.filter(e=>e.frame>stack.at(-1))});
+    if(prefix>start && stack.length<16) {
+      await push(prefix);
+      stack.push(prefix);
+      stats.checkpoints++;
+      stats.peakCheckpoints=Math.max(stats.peakCheckpoints,stack.length-1);
+    }
+    const result=await push(plan.frames);
+    await worker.request({op:'pop'});
+    if(!matches(result)) return false;
+    incumbent=input;
+    return true;
+  }
+  return {test,stats,close:worker.close};
+}
+
 export async function drive(plan) {
   const worker=await timeline(plan);
   try {

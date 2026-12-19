@@ -85,6 +85,8 @@ even when all observed fields still match.
 [Reduce one failed recording](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)
 with `./cw minimize FAILED_RUN --by-control`. Keep a reproducible failure
 while removing unnecessary frames, buttons and axes from the input script.
+On Linux, add `--timeline` to reuse unchanged frames between trials.
+Two fresh runs confirm the smaller reproduction.
 
 [Explain a missed input](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
 with `./cw explain FAILED_RUN --against PASSING_RUN`. The result includes a

@@ -712,6 +712,20 @@ assert.deepEqual(small.failure,jumping.failure);
 assert.deepEqual(JSON.parse(readFileSync(small.plan)).input,[
   {frame:40,buttons:['start']},{frame:168,buttons:['south']}
 ]);
+if(process.platform==='linux') {
+  const quick=run(true,'minimize',jumping.dir,'--by-control','--timeline');
+  for(const key of ['failure','trials','removedControls','complete','retained'])
+    assert.deepEqual(quick[key],small[key]);
+  assert.deepEqual(JSON.parse(readFileSync(quick.plan)),JSON.parse(readFileSync(small.plan)));
+  assert.equal(quick.timeline.verifiedFrames,168);
+  assert(quick.timeline.reusedFrames>0 && quick.timeline.peakCheckpoints<=caps.minimize.timeline.maxCheckpoints);
+  assert.equal(quick.timeline.trialFrames+quick.timeline.reusedFrames,168*small.trials);
+  assert.deepEqual(run(false,'run',quick.plan).failure,jumping.failure);
+  const auto=run(false,'test',resolve(root,'clutter.json'),'--minimize','--timeline','--trials','1');
+  assert.equal(auto.review.reduction.timeline.verifiedFrames,168);
+  assert.equal(auto.review.reduction.trials,1);
+  assert(!auto.review.reduction.complete);
+}
 const automatic=run(false,'test',resolve(root,'clutter.json'),'--diagnose','--minimize','--by-control');
 assert.equal(automatic.code,'ASSERTION_FAILED');
 assert.deepEqual(automatic.failure,jumping.failure);

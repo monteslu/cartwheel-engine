@@ -38,7 +38,7 @@ const optionGroups={
   'decisions':['verify','replay','retest'],
   'build-dir':['verify','replay','retest','minimize','explain'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
-  'save-removals':['test','explain'],'timeline':['test','explain','explore'],
+  'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
   'trials by-control':['test','explain','explore','minimize'],
   'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
@@ -141,7 +141,7 @@ async function main() {
   const maxTrials=intervention?64:command==='minimize'||values.minimize?128:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or --repair-input, or 1..128 with minimize alone','USAGE');
-  check(!values.timeline || command!=='test' || repairInput,'Use test --timeline with --repair-input','USAGE');
+  check(!values.timeline || command!=='test' || repairInput || values.minimize,'Use test --timeline with --repair-input or --minimize','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && (['retest','verify','replay'].includes(command) ||
@@ -171,13 +171,13 @@ async function main() {
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',returnBuckets:'field widths, floor(value / width)',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
-      test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
+      test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME]',offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]] | BATCH --case N --offline [--against-case M|auto]',caseBase:0,
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
-      minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control]',caseBase:0,maxTrials:128},
+      minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control] [--timeline]',caseBase:0,maxTrials:128,timeline:{platform:'linux',maxCheckpoints:15,confirmations:2}},
       explain:{caseBase:0,selection:['changesThroughFailure','totalChanges','index'],usage:'(FAILED_RUN --against PASSING_RUN | BATCH --case N [--against-case M|auto] [--build-dir DIR]) [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       timing:{maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:usage.timing+' [--budget-ms N] [--against AFTER_TRACE]',offline:true,defaultBudgetMs:1000/60},
       optimize:{targets,assetOwners:{path:'cases[].measurements[].assetPeak.largest',max:4,order:'bytes descending, then UTF-8 path ascending'},peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:(await import('./lib/optimize.mjs')).memoryLimits,stallLimits:(await import('./lib/optimize.mjs')).stallLimits,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
@@ -418,7 +418,7 @@ async function main() {
       dir=artifact(values.out);
       const original=join(dir,'original');
       const replay=await timeline.replaySimulation(resolve(source),index,values['build-dir'],original,{allowFailure:true});
-      const reduction=await minimize(openRun(original),dir,Number(values.trials??128),values['by-control']);
+      const reduction=await minimize(openRun(original),dir,Number(values.trials??128),values['by-control'],values.timeline);
       return {...reduction,original,simulation:replay.simulation,comparison:replay.comparison};
     }
     if(command==='replay') return timeline.replaySimulation(resolve(source),index,values['build-dir'],values.out);
@@ -503,7 +503,7 @@ async function main() {
   }
   if (command==='minimize') {
     dir=artifact(values.out);
-    return await minimize(original,dir,Number(values.trials??128),values['by-control']);
+    return await minimize(original,dir,Number(values.trials??128),values['by-control'],values.timeline);
   }
   if (command==='diagnose') {
     const {failure,comparison}=original.report;
@@ -547,7 +547,7 @@ async function main() {
       }
       if (values.minimize) {
         const reduced=artifact(join(source,'reduced'));
-        review.reduction=await minimize(run,reduced,Number(values.trials??128),values['by-control']);
+        review.reduction=await minimize(run,reduced,Number(values.trials??128),values['by-control'],values.timeline);
       }
       if (repairInput) {
         const {inputControl,explain}=await import('./lib/explain.mjs');
