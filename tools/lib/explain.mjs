@@ -371,7 +371,7 @@ async function history(run,dir,first,last) {
       recovered:start!==saved,possiblyTruncated:missingStart(start,first)}};
 }
 
-async function reduce(edits,budget,test) {
+async function reduce(edits,budget,test,settled) {
   // Coarse deletions, then restart the single-edit sweep after each
   // improvement. Only the final unchanged sweep proves local necessity.
   let trials=0, complete=false;
@@ -382,14 +382,14 @@ async function reduce(edits,budget,test) {
       const candidate=edits.slice(0,i).concat(edits.slice(i+width));
       const trial=await test(candidate);
       trials++;
-      if(!trial.failure) {
+      if(!trial.failure && !(settled && trial.pendingTemporal)) {
         edits=candidate;
         controls.length=0;
         if(width===1) i=0;
       } else {
         if(width===1) {
           const {frame,control}=edits[i];
-          controls.push({without:frame,...(control?{control}:{}),failure:trial.failure});
+          controls.push({without:frame,...(control?{control}:{}),failure:trial.failure,pendingTemporal:trial.pendingTemporal});
         }
         i+=width;
       }
@@ -402,7 +402,7 @@ async function reduce(edits,budget,test) {
   return {edits,controls,trials,complete};
 }
 
-async function checkpointSearch(failed,passing,changes,budget) {
+async function checkpointSearch(failed,passing,changes,budget,settled) {
   check(!failed.report.mode,'Timeline requires executable recordings','UNSUPPORTED');
   const p=failed.plan, prefix=changes[0].frame-1;
   const worker=await timeline(p);
@@ -424,15 +424,16 @@ async function checkpointSearch(failed,passing,changes,budget) {
     }
     await trial(p,failed);
     await trial(passing.plan,passing);
-    const result=await reduce(changes,budget,edits=>trial(apply(p,edits)));
+    const result=await reduce(changes,budget,edits=>trial(apply(p,edits)),settled);
     return {...result,prefix};
   } finally { await worker.close(); }
 }
 
-export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false,saveRemovals=false}={}) {
+export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false,saveRemovals=false,simulation}={}) {
+  const settled=!!simulation;
   const {failure}=failed.report;
   check(failure,'Specify a failed recording first','NO_FAILURE');
-  check(!passing.report.failure,'The comparison recording must pass','NO_PASS');
+  check(!passing.report.failure && !(settled && passing.report.pendingTemporal),'The comparison recording must pass','NO_PASS');
   const p=failed.plan, q=passing.plan;
   check(failed.report.binary===passing.report.binary && failed.report.mode===passing.report.mode &&
     sameExceptInput(p,q),
@@ -453,14 +454,14 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   }
 
   const {edits,controls,trials,complete,prefix}=fast
-    ? await checkpointSearch(failed,passing,all,budget)
-    : await reduce(all,budget,edits=>temporary(apply(p,edits),failed,0));
+    ? await checkpointSearch(failed,passing,all,budget,settled)
+    : await reduce(all,budget,edits=>temporary(apply(p,edits),failed,0),settled);
   check(edits.length,'The original failure disappeared without edits','DIVERGED');
   const plan=apply(p,edits);
   const repaired=await record(plan,dir,{reference:failed,prefix:0});
-  check(!repaired.failure,'The edited run failed on confirmation','DIVERGED',{failure:repaired.failure});
+  check(!repaired.failure && !(settled && repaired.pendingTemporal),'The edited run failed on confirmation','DIVERGED',{failure:repaired.failure});
   const verified=await temporary(plan,openRun(dir),undefined);
-  check(verified.comparison.match && !verified.failure,'Edited trace is unstable','DIVERGED',{comparison:verified.comparison});
+  check(verified.comparison.match && !verified.failure && !(settled && verified.pendingTemporal),'Edited trace is unstable','DIVERGED',{comparison:verified.comparison});
   const edited=openRun(dir);
   const {firstDifference,onsets,observation}=await differences(snapshots(failed.trace),snapshots(edited.trace),failure.frame);
   check(firstDifference && firstDifference.frame>=edits[0].frame,
@@ -473,7 +474,8 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
       mkdirSync(path);
       const without=apply(p,edits.filter((_,j)=>j!==i));
       const removal=await record(without,path,{reference:failed,prefix:0});
-      check(equal(removal.failure,control.failure),'Removal failure changed on confirmation',
+      check(equal(removal.failure,control.failure) && equal(removal.pendingTemporal,control.pendingTemporal),
+        'Removal verdict changed on confirmation',
         'DIVERGED',{run,expected:control.failure,actual:removal.failure});
       const {comparison}=await diagnoseOffline(openRun(path),edited);
       check(comparison.firstDifference && comparison.firstDifference.frame>=control.without,
@@ -481,7 +483,7 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
       control.removal={run,decisions:comparison.decisions,firstDifference:comparison.firstDifference};
     }
   }
-  const result={version:1,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
+  const result={version:1,simulation,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
     initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
     interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
     onsets,observation,history:{

@@ -402,6 +402,59 @@ assert.equal(invoke(0,'inspect',pass.dir,'168').state['player.jumps'],1);
   assert.equal(reduce(1,'02').code,'USAGE');
 }
 console.log('ok   diagnose verified branch pairs offline and minimize untraced failures');
+{
+  const script=join(dir,'choices.json');
+  const jump={frame:168,buttons:['south']};
+  // Minimize changes through the failure first, then the full script.
+  // Keep the lowest case index when two candidates cost the same.
+  const tails=[[],[{frame:167},jump],[jump,{frame:180},{frame:184}],[jump],[jump]];
+  writeFileSync(script,JSON.stringify({prefix:166,tails}));
+  const choices=invoke(1,'simulate','tests/playtests/jump.json','--cases',script,'--traces');
+  const pick=invoke(0,'diagnose',choices.dir,'--case','0','--offline','--against-case','auto');
+  assert.deepEqual(pick.selection,{automatic:true,eligible:4,through:168,index:3,changesThroughFailure:1,totalChanges:1});
+  writeFileSync(script,JSON.stringify({prefix:166,tails:tails.slice(0,3)}));
+  const fewer=invoke(1,'simulate','tests/playtests/jump.json','--cases',script,'--traces');
+  const ranked=invoke(0,'diagnose',fewer.dir,'--case','0','--offline','--against-case','auto');
+  assert.equal(ranked.selection.index,2);
+  assert.equal(ranked.selection.totalChanges,3);
+  const fixed=invoke(0,...pick.repair.argv,'--by-control','--save-removals','--build-dir',plan.build);
+  assert.equal(fixed.simulation.selection.automatic,false);
+  assert.equal(fixed.interventions[0].control,'buttons.south');
+  assert.equal(fixed.controls[0].failure.frame,168);
+  assert.equal(read(fixed.report).simulation.selection.index,3);
+  assert.equal(invoke(0,'replay',fixed.dir).comparison.match,true);
+  assert.equal(invoke(1,'explain',choices.dir,'--case','3').code,'NO_FAILURE');
+  for(const args of [['--against-case','2'],['--case','0','--against',pass.dir],
+    ['--case','0','--against-case','05'],['--case','0','--against-case','7']])
+    assert.equal(invoke(1,'explain',choices.dir,...args).code,'USAGE');
+
+  // The shorter jump script misses the second jump deadline beyond
+  // the run. Neither partner selection nor edit removal may accept it.
+  const timed=join(dir,'double.json');
+  writeFileSync(timed,JSON.stringify({...plan,temporal:[{op:'response',when:active,
+    then:{field:'player.double_jumps',equals:1},within:50}]}));
+  const pair=[[],[jump],[jump,{frame:169},{...jump,frame:180}]];
+  writeFileSync(script,JSON.stringify({prefix:167,tails:pair}));
+  const batch=invoke(1,'simulate',timed,'--cases',script);
+  assert.equal(batch.pendingCases,1);
+  const repair=batch.inputRepair.argv;
+  assert.deepEqual(repair,['explain',batch.dir,'--case','0']);
+  assert.equal(invoke(1,...repair,'--against-case','1').code,'NO_PASS');
+  for(const flags of [[],['--timeline']]) {
+    const verified=invoke(0,...repair,...flags,'--save-removals');
+    assert.equal(verified.simulation.selection.index,2);
+    assert(verified.complete);
+    assert.equal(verified.retained,3);
+    assert.equal(verified.controls[2].pendingTemporal[0].by,218);
+    assert.equal(invoke(0,'replay',verified.dir).pendingTemporal,undefined);
+  }
+  writeFileSync(script,JSON.stringify({prefix:167,tails:pair.slice(0,2)}));
+  const none=invoke(1,'simulate',timed,'--cases',script,'--traces');
+  assert.equal(none.inputRepair,undefined);
+  assert.equal(invoke(1,'explain',none.dir,'--case','0').code,'NO_PASS');
+  assert.equal(invoke(1,'diagnose',none.dir,'--case','0','--offline','--against-case','auto').code,'NO_PASS');
+}
+console.log('ok   automatic branch selection and verified repairs reject pending obligations');
 const late=invoke(0,'replay',report.dir,'--case','32');
 assert.equal(late.pendingTemporal[0].trigger,169);
 assert(late.comparison.match);
@@ -476,6 +529,7 @@ try {
   assert.equal(diagnosis.comparison.firstInput.frame,6);
   assert.equal(diagnosis.comparison.firstDifference.frame,6);
   assert.equal(diagnosis.failure.frame,32);
+  assert.equal(invoke(1,'explain',before.dir,'--case','1').code,'BINARY_CHANGED');
   assert.equal(invoke(1,'minimize',before.dir,'--case','1',...output('stale')).code,'BINARY_CHANGED');
   const rules=join(repair,'checks.json');
   const review=(status,batch,...args)=>invoke(status,'check',batch,rules,...args);

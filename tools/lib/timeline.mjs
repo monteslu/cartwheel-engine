@@ -11,7 +11,7 @@ import { branch, traceWriter, firstChange, traceSegment, verifiedSegment } from 
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, loadPlan, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, validatePlanInput, workspace } from './playtest.mjs';
+import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, openRun, loadPlan, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, validatePlanInput, workspace } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
@@ -337,6 +337,8 @@ export async function runSimulation(plan,cases,work,dir,traces=false,pool) {
   const summary={version:1,kind:'simulation',binary,hashes,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
     pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
     prefix,executedFrames,...(pool?{reusedWorkers:work.reusedWorkers,plannedFrames:work.plannedFrames}:{}),report:join(dir,'batch.json')};
+  if(failed.length && failed.length+pending.length<results.length)
+    summary.inputRepair={argv:['explain',dir,'--case',String(failed[0].index)]};
   save('batch.json',{...summary,traces:writer?.receipt,results});
   return summary;
 }
@@ -374,15 +376,18 @@ function openSimulation(source,buildDir,batch=read(join(source,'batch.json'))) {
   return {batch,cases,plan:parsePlan(plan,source)};
 }
 
-// A branch has a digest but no full trace. Reproduce it in a fresh process
-// and preserve the usual recording so inspect, diagnose and minimize work.
+// Replay from a single batch snapshot, with or without saved traces.
 export async function replaySimulation(source,index,buildDir,out,{allowFailure=false}={}) {
-  const {batch,cases:{prefix,tails},plan}=openSimulation(source,buildDir);
+  return replayCase(openSimulation(source,buildDir),source,index,out,allowFailure);
+}
+
+async function replayCase(evidence,source,index,out,allowFailure=false) {
+  const {batch,cases:{prefix,tails},plan}=evidence;
   check(Number.isSafeInteger(index) && index>=0 && index<batch.count,
     'Case index outside the simulation batch','USAGE',{count:batch.count});
   const expected=batch.results[index];
-  plan.input=plan.input.filter(e=>e.frame<=prefix).concat(tails[index]);
-  const p=parsePlan(plan,source);
+  const input=plan.input.filter(e=>e.frame<=prefix).concat(tails[index]);
+  const p=parsePlan({...plan,input},source);
   const binary=()=>compiledDigest(executable(p),true).toString('hex');
   check(binary()===batch.binary,'Simulation executable changed','BINARY_CHANGED');
   const dir=artifact(out);
@@ -553,6 +558,48 @@ export async function reviewSimulation(dir,{index,frame,rules,strict,diagnose=fa
   return summary;
 }
 
+// Rank sparse input records, not observed outcomes. Count a replacement as
+// one edit. Start with every failed record deleted, then account for each
+// candidate record once, even when the failed script is very long.
+function selectPassingCase({batch,cases},index,against) {
+  const failed=batch.results[index];
+  check(failed,'Case index outside the simulation batch','USAGE',{count:batch.count});
+  check(failed.failure,'Choose a failed case','NO_FAILURE',{index});
+  const through=failed.failure.frame;
+  const target=new Map(cases.tails[index].map(e=>[e.frame,e]));
+  const initial=cases.tails[index].filter(e=>e.frame<=through).length;
+  const automatic=against==='auto';
+  check(automatic || batch.results[against],'Comparison index outside the simulation batch','USAGE',{count:batch.count});
+  let best,eligible=0;
+  for(const row of automatic?batch.results:[batch.results[against]]) {
+    if(row.failure || row.pendingTemporal) continue;
+    let before=initial,total=target.size;
+    for(const event of cases.tails[row.index]) {
+      const other=target.get(event.frame);
+      const delta=!other?1:isDeepStrictEqual(event,other)?-1:0;
+      total+=delta;
+      if(event.frame<=through) before+=delta;
+    }
+    if(!before) continue;
+    eligible++;
+    if(!best || before<best.changesThroughFailure ||
+      (before===best.changesThroughFailure && total<best.totalChanges))
+      best={index:row.index,changesThroughFailure:before,totalChanges:total};
+  }
+  check(best,'No completed passing case with different inputs through the failure','NO_PASS',{index,through});
+  return {automatic,eligible,through,...best};
+}
+
+export async function explainSimulation(source,index,against,buildDir,dir,options) {
+  const evidence=openSimulation(source,buildDir);
+  const selection=selectPassingCase(evidence,index,against);
+  const failed=join(dir,'failed'), passing=join(dir,'passing');
+  await replayCase(evidence,source,index,failed,true);
+  await replayCase(evidence,source,selection.index,passing);
+  const {explain}=await import('./explain.mjs');
+  return explain(openRun(failed),openRun(passing),dir,{...options,simulation:{source,index,selection}});
+}
+
 // Both full paths must agree with the batch before comparing even an early
 // failure. Reading a second time keeps the comparison bounded in memory.
 export async function diagnoseSimulation(dir,index,against) {
@@ -564,8 +611,13 @@ export async function diagnoseSimulation(dir,index,against) {
   const summary={...result,offline:true,run:dir,inputs:input.filter(e=>e.frame<=at).slice(-8),
     decisionsRecorded:false,next:{action:'run',argv:['replay',dir,'--case',String(index)]}};
   if(against!==undefined) {
+    if(against==='auto') {
+      summary.selection=selectPassingCase(evidence,index,against);
+      against=summary.selection.index;
+    }
     const other=await review(against);
     check(!other.failure && !other.pendingTemporal,'Choose a passing case with no unfinished checks','NO_PASS');
+    if(result.failure) summary.repair={argv:['explain',dir,'--case',String(index),'--against-case',String(against)]};
     const {compareSimulationInputs}=await import('./explain.mjs');
     summary.comparison={index:against,trace:other.trace,through:at,...await compareSimulationInputs(
       input,other.input,branch(dir,batch,index),branch(dir,batch,against),at)};

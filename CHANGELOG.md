@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find and verify a passing input change](docs/guides/playtesting.md#find-and-verify-a-passing-input-change).
+  Compare a failed branch to a nearby passing case offline, then test
+  individual input changes on the original executable. Batch repairs
+  exclude scripts that leave timing checks unfinished.
+
 ## v0.238.0 (2026-12-18)
 
 - [Reuse simulation checkpoints](docs/guides/playtesting.md#reuse-simulation-checkpoints).

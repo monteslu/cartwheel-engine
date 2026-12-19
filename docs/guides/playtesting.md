@@ -2693,6 +2693,46 @@ and verifies the failure and observed state again. In this example the
 reduced plan still fails at frame 168. Check `complete` to see whether the
 final removal sweep finished within the trial limit.
 
+### Find and verify a passing input change
+
+Use the [missed jump batch](#diagnose-and-minimize-a-simulation-branch)
+to find a passing case automatically. For a batch with both failed and
+completed passing cases, the simulation reply includes `inputRepair.argv`
+for the first failure. Run the arguments after `cw`.
+
+```sh
+./cw diagnose out/pair --case 0 --offline --against-case auto
+./cw explain out/pair --case 0 --by-control --timeline --save-removals --out out/jump-fix
+./cw replay out/jump-fix
+```
+
+The first command compares saved traces. Its `repair.argv` names the
+specific pair. The second command tests edits on the original executable
+and works even if the batch was saved without traces. Use `--build-dir DIR`
+to locate a relocated build and omit `--timeline` to run each trial in a
+fresh process. The saved repair is a new input script. Game code and the
+source batch stay unchanged.
+
+With `explain`, omitting `--against-case` selects automatically. Supply a
+zero-based index to choose a specific passing case. Candidates must finish
+all checks and differ in input by the failed frame. Automatic selection
+ranks candidates by the fewest changed input records through that frame,
+then the fewest across the full run, then the lowest index. A replacement
+at the same frame counts as one change. This ranking counts input records
+even when `--by-control` later separates buttons and axes. The
+`simulation.selection` field in `explanation.json` records the choice.
+`NO_PASS` means no eligible comparison was available.
+
+Both original paths must replay with matching state hashes and verdicts.
+The agent then tests subsets of the changes and verifies the final script
+twice. A trial with pending timing checks cannot replace a completed pass.
+With `--save-removals`, each tested omission from the final sweep has a
+recording under `without-N/`. Check `controls` for the resulting failure
+or pending deadline. `complete` means every retained edit was tested for
+individual removal. It does not establish a globally minimal solution.
+Set `--trials 1..64` to limit reduction attempts. Replays, confirmations
+and saved removal recordings are additional work.
+
 ### Compare simulation branches across builds
 
 Save a baseline before editing the game. On Linux, add `--traces` to

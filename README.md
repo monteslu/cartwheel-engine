@@ -108,6 +108,7 @@ requests for frame checkpoints and rewind. Run a batch with
 [Inspect an early exit](docs/guides/playtesting.md#inspect-an-interrupted-simulation) offline or rerun the saved `failure.json` to reproduce it.
 [Replay any branch](docs/guides/playtesting.md#replay-one-simulation-case) with `./cw replay BATCH --case 2` and inspect its full trace.
 [Diagnose a failed branch](docs/guides/playtesting.md#diagnose-and-minimize-a-simulation-branch) with `cw diagnose BATCH --case 0 --offline --against-case 1` or reduce it with `cw minimize BATCH --case 0`.
+[Find a passing input change](docs/guides/playtesting.md#find-and-verify-a-passing-input-change) with `cw explain BATCH --case 0 --by-control --save-removals`.
 [Compare all branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds) with `cw verify` or confirm repairs with `cw retest`.
 [Inspect saved branches offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline) or apply new rules to every branch with `cw check BATCH RULES.json`.
 
