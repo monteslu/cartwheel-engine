@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Compare [edit latency](docs/guides/testing.md#compare-free-engine-workflows) with
+  Bevy using `tools/agent-edit.mjs --bevy`. Each measured round includes
+  incremental Rust compilation, process startup and first-tick verification.
+
 - [Detect repeated scenery at different sizes](docs/guides/playtesting.md#find-repeating-scenery)
   with `cw visual`. Set `motifScales` for stills and motion. Inspect each
   copy's location, scale, rotation and reflection in the report.

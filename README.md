@@ -324,7 +324,7 @@ hidden sections of large meshes against the depth pyramid.
 ## Benchmark agent workflows
 
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
-in Cartwheel Engine and Godot using the included CPU replay fixtures. Paired reports separate time to the first
+in Cartwheel Engine and Godot using the included CPU replay fixtures. For paired edits against Bevy or direct Three.js, pass `--bevy` or `--three` to `tools/agent-edit.mjs`. Paired reports separate time to the first
 verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.
 
 [Run Bevy gameplay controls](docs/guides/testing.md#compare-bevy-gameplay) across all twelve benchmark tasks, including [WebAssembly deployment](docs/guides/testing.md#grade-a-web-port), [forest optimization](docs/guides/testing.md#run-the-bevy-forest), [1080p rendering repairs](docs/guides/testing.md#grade-a-rendering-repair), a GPU-rendered race and a [live multiplayer match](docs/guides/testing.md#grade-a-multiplayer-arena) with Cartwheel Engine, Godot and Three.js.

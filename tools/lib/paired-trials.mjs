@@ -58,7 +58,7 @@ export function pairedScores(pairs) {
 // The runner alternates engine order. Preserve that mix in each draw,
 // while always dividing Cartwheel time by the matched peer time.
 export function pairedEdits(rounds,peer='godot') {
-  if(!['godot','three'].includes(peer)) throw Error('Unknown peer');
+  if(!['godot','three','bevy'].includes(peer)) throw Error('Unknown peer');
   if (rounds.length<2) throw Error('Need at least two edit rounds');
   const orders = [[],[]];
   for (const round of rounds) {

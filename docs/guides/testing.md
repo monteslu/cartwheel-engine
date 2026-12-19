@@ -409,6 +409,24 @@ the denominator. Use `--session` separately for a persistent driver.
 node tools/agent-edit.mjs out/edits-three 60 --three --dev --tcc --sdk "$SDK"
 ```
 
+For Bevy, use Rust stable and fetch the locked dependencies once. Run
+this on a trusted checkout. Cargo can execute build scripts.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+cargo fetch --locked --manifest-path tests/agent-bevy/Cargo.toml
+node tools/agent-edit.mjs out/edits-bevy 60 --bevy --dev --tcc --sdk "$SDK"
+```
+
+The runner edits the starting position in the [Rust pickup game](repo:tests/agent-bevy/regression.rs).
+Each fresh `cargo run --locked --offline` rebuilds the edited crate,
+launches the binary and advances the Bevy app with the same input.
+The first build warms a private target directory. Subsequent builds
+use Cargo's incremental development profile with compiler wrappers
+disabled. The report records Rust and Cargo versions and the lockfile
+hash. The ratios divide {{name}} time by Bevy time. Choose one peer
+per run and use a separate directory for each.
+
 Use results only when `report.json` has `complete` set to true. A failed
 measurement records its engine, round, source hash, expected frame and log
 in `failure`. Check `reason` before investigating gameplay. For instance,

@@ -1,6 +1,7 @@
 // Warm edit -> verified first tick. Paired CLI processes start afresh.
 // --session measures one persistent Cartwheel driver separately.
 // Run from the source checkout. Original projects are never modified.
+import { prepareBevy } from './lib/agent-replay.mjs';
 import { pairedEdits } from './lib/paired-trials.mjs';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
@@ -12,7 +13,8 @@ import { root } from './lib/playtest.mjs';
 import { createHash } from 'node:crypto';
 
 const three=process.argv.includes('--three');
-const peer=three?'three':'godot';
+const bevy=process.argv.includes('--bevy');
+const peer=bevy?'bevy':three?'three':'godot';
 const tiny=process.argv.includes('--tcc');
 const session=process.argv.includes('--session');
 const driver=session?'session':process.argv.includes('--dev')?'dev':'test';
@@ -20,22 +22,28 @@ const argv=process.argv.slice(2);
 const flag=argv.indexOf('--sdk');
 const sdk=flag<0?null:resolve(argv.splice(flag,2)[1] || '');
 const cli=join(sdk??root,'tools/cw.mjs');
-const [dest,count='20',...extra]=argv.filter(k=>k!=='--three' && k!=='--tcc' && k!=='--dev' && k!=='--session');
+const [dest,count='20',...extra]=argv.filter(k=>k!=='--three' && k!=='--bevy' && k!=='--tcc' && k!=='--dev' && k!=='--session');
 const runs=Number(count);
-if ((tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && (three || process.argv.includes('--dev'))))
-  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--three] [--tcc] [--sdk DIR]');
+if ((bevy && three) || (tiny && driver==='test') || !dest || extra.length || !Number.isInteger(runs) || runs<2 || runs>500 || (session && (three || bevy || process.argv.includes('--dev'))))
+  throw Error('Usage: node tools/agent-edit.mjs NEW_DIR [RUNS_PER_ENGINE] [--dev|--session] [--three|--bevy] [--tcc] [--sdk DIR]');
 const compiler=tiny ? spawnSync('tcc',['-v'],{encoding:'utf8'}):null;
 const versionLine=tiny?(compiler.stdout+compiler.stderr).split('\n').find(line=>line.startsWith('tcc version')):undefined;
 if (tiny && !versionLine) throw Error('Set PATH to a TinyCC installation');
 const out=resolve(dest), starters=join(root,'tests/agent-repair');
 const godot=process.env.GODOT_BIN||'godot';
-const version=session||three?null:spawnSync(godot,['--version'],{encoding:'utf8',timeout:10000});
+const version=session||three||bevy?null:spawnSync(godot,['--version'],{encoding:'utf8',timeout:10000});
 if (version && version.status!==0) throw Error('Set GODOT_BIN to a Godot 4 executable');
+function toolVersion(tool) {
+  const r=spawnSync(tool,['--version'],{encoding:'utf8',timeout:10000});
+  if (r.status!==0) throw Error('Install Rust and Cargo for --bevy: '+tool+' --version failed');
+  return r.stdout.trim();
+}
+const rust=bevy?{cargo:toolVersion('cargo'),rustc:toolVersion('rustc')}:undefined;
 mkdirSync(out);
 const temp=mkdtempSync(join(tmpdir(),'relay-edit-'));
 const cp=join(temp,'cartwheel'),other=join(temp,peer);
-const peerSource=three?join(root,'tests/agent-three/regression.mjs'):join(starters,'godot/main.gd');
-const peerPlan=join(temp,'three.json');
+const peerSource=bevy?join(root,'tests/agent-bevy/regression.rs'):three?join(root,'tests/agent-three/regression.mjs'):join(starters,'godot/main.gd');
+const peerPlan=join(temp,peer+'.json');
 const plan=join(temp,'plan.json');
 const tracked=spawnSync('git',['status','--porcelain','--untracked-files=no'],{cwd:root,encoding:'utf8'});
 const report={version:1,complete:false,runs,driver,tcc:versionLine,trackedChanges:tracked.status===0?!!tracked.stdout.trim():null,cpu:cpus()[0]?.model,platform:platform(),arch:arch(),ldflags:process.env.LDFLAGS??'',timedCompilerCache:false,node:process.version,
@@ -49,9 +57,9 @@ async function measure(engine,i) {
   let x=16+(48+i)%506;
   if (x>=164) x+=49;
   if (x>=420) x+=49;
-  const file=cw?join(cp,'src/main.c'):join(other,three?'game.mjs':'main.gd');
+  const file=cw?join(cp,'src/main.c'):join(other,bevy?'src/game.rs':three?'game.mjs':'main.gd');
   const original=readFileSync(cw?join(starters,'cartwheel/src/main.c'):peerSource,'utf8');
-  const prefix=cw?'x = ':three?'0x27ecd5,':'x := ';
+  const prefix=cw?'x = ':bevy?'x: ':three?'0x27ecd5,':'x := ';
   const text=original.replace(prefix+'64',prefix+x);
   const sourceHash=createHash('sha256').update(text).digest('hex');
   const expected=[1,x+4,599,0];
@@ -63,11 +71,19 @@ async function measure(engine,i) {
   }
   const run=join(out,'run-'+i);
   const args=cw?[cli,driver,plan,...(tiny?['--tcc']:[]),'--out',run]:
+    bevy?['run','--quiet','--locked','--offline','--',peerPlan]:
     three?[join(root,'tools/lib/agent-three.mjs'),peerPlan]:
     ['--headless','--disable-render-loop','--fixed-fps','60','--path',other,'--script',join(starters,'replay.gd'),'--',plan];
   const env={...process.env};
   delete env.RACE_SCREENSHOT;
   if (i) env.CCACHE_DISABLE='1';
+  if (bevy && !cw) {
+    // A private target keeps the same dependency graph warm inside this
+    // run without sharing a final executable across different edits.
+    env.CARGO_TARGET_DIR=join(other,'target');
+    env.RUSTC_WRAPPER=env.RUSTC_WORKSPACE_WRAPPER='';
+    env.CARGO_INCREMENTAL='1';
+  }
   writeFileSync(file,text);
   const start=performance.now();
   if (session) {
@@ -95,7 +111,7 @@ async function measure(engine,i) {
     if (!valid) fail('session-validation',{observed,ms});
     return {engine,sourceHash,observed,buildMs:result.compilation.ms,ms};
   }
-  const child=spawn(cw||three?process.execPath:godot,args,{env,timeout:i?30000:600000});
+  const child=spawn(cw||three?process.execPath:bevy?'cargo':godot,args,{env,cwd:bevy&&!cw?other:undefined,timeout:i?30000:600000});
   let stdout='',stderr='',observed,buildMs,ms,invalid=false;
   child.stderr.setEncoding('utf8').on('data',chunk=>{stderr+=chunk;});
   // The message is usable before shutdown. Time both milestones so a
@@ -135,7 +151,13 @@ async function measure(engine,i) {
 }
 try {
   cpSync(join(starters,'cartwheel'),cp,{recursive:true});
-  if(three) mkdirSync(other);
+  if(bevy) {
+    prepareBevy('regression',other);
+    const lock=readFileSync(join(other,'Cargo.lock'),'utf8');
+    const version=lock.match(/^name = "bevy"\r?\nversion = "([^"]+)"/m)?.[1];
+    if (!version) throw Error('Missing Bevy dependency in Cargo.lock');
+    report.bevy={version,...rust,profile:'dev',incremental:true,lockHash:createHash('sha256').update(lock).digest('hex')};
+  } else if(three) mkdirSync(other);
   else cpSync(join(starters,'godot'),other,{recursive:true});
   if (sdk) {
     const {target,version,commit}=JSON.parse(readFileSync(join(sdk,'manifest.json'),'utf8'));
@@ -149,7 +171,7 @@ try {
   }
   const route={frames:1,fields:['game.x','game.remaining','game.score'],input:[{frame:1,buttons:['right']}]};
   writeFileSync(plan,JSON.stringify({version:1,...(sdk?{build:join(cp,'build/native')}:{project:cp}),app:'relay_pickups',...route}));
-  if(three) writeFileSync(peerPlan,JSON.stringify({project:other,...route}));
+  if(three || bevy) writeFileSync(peerPlan,JSON.stringify(three?{project:other,...route}:route));
   if (session) {
     worker=spawn(process.execPath,[cli,'dev',plan,...(tiny?['--tcc']:[]),'--stdio','--out',join(out,'runs')],
       {stdio:['pipe','pipe','inherit'],env:{...process.env,CCACHE_DISABLE:'1'},timeout:900000});
