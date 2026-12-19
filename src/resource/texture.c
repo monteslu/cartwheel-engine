@@ -615,6 +615,7 @@ static void *tex_finish(void *decoded, cw_res self, const cw_res *deps, int n, v
   int c = claim_find(cw_res_path(self));
   if (c >= 0 ? claims[c].srgb : cpu->srgb) p->tex->color_space = T3_SRGB_COLOR_SPACE;
   p->info.gpu_bytes = cw__tex_upload(p->tex, cpu);
+  cw__res_account_assets((int64_t)p->info.gpu_bytes, 0);
   p->info.width = cpu->width;
   p->info.height = cpu->height;
   p->info.levels = cpu->levels;
@@ -628,6 +629,7 @@ static void *tex_finish(void *decoded, cw_res self, const cw_res *deps, int n, v
 
 static void tex_unload(void *payload, void *u) {
   tex_payload *p = payload;
+  cw__res_account_assets(-(int64_t)p->info.gpu_bytes, 0);
   cw__tex_release(p->tex);
   cw_free(p);
 }

@@ -13,7 +13,9 @@ const lightingMetrics=['clustered_lights','lights_dropped','cluster_references',
   'shadow_faces','shadow_cascades'];
 const litMetrics=[...originalMetrics,...lightingMetrics];
 const targetMetrics=['target_bytes','target_excess_bytes','target_trim_bytes'];
-export const renderMetrics=[...litMetrics,...targetMetrics];
+const attachments=[...litMetrics,...targetMetrics];
+const assetMetrics=['texture_bytes','geometry_bytes','asset_bytes'];
+export const renderMetrics=[...attachments,...assetMetrics];
 
 const maximum=n=>Number.isFinite(n) && n>=0;
 export function readBudget(file,frames,paired=false) {
@@ -72,7 +74,8 @@ export async function measure(dir,image,budget,baseline,inspect=[]) {
   const baseHash=baseline && createHash('sha256');
   // Older captures remain usable for their original counters. A new
   // limit always requires that counter in every compared frame.
-  const schema=row=>targetMetrics.some(k=>Object.hasOwn(row??{},k)) ? renderMetrics :
+  const schema=row=>assetMetrics.some(k=>Object.hasOwn(row??{},k)) ? renderMetrics :
+    targetMetrics.some(k=>Object.hasOwn(row??{},k)) ? attachments :
     lightingMetrics.some(k=>Object.hasOwn(row??{},k)) ? litMetrics : originalMetrics;
   let metrics=schema({...peaks?.metrics,...budget});
   let complete=peaks?.rendered_frames===frames && peaks.last_frame===frames;
@@ -87,6 +90,8 @@ export async function measure(dir,image,budget,baseline,inspect=[]) {
     }
     if (work?.rendered!==true || work.frame!==frame || work.tick!==tick ||
         !metrics.every(k=>maximum(work[k])) ||
+        (metrics===renderMetrics && (!assetMetrics.every(k=>Number.isSafeInteger(work[k])) ||
+          work.asset_bytes!==work.texture_bytes+work.geometry_bytes)) ||
         counters.some(row=>row.delta && !maximum(reference?.work?.[row.metric]))) {
       complete=false;
       return;

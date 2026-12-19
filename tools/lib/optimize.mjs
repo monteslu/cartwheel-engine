@@ -146,20 +146,27 @@ function pacing(series,base,records,{stalls,violations},limits) {
   return {misses:misses.slice(0,5),excess,swing,gap,regressions:paired?regressions.slice(0,5):undefined};
 }
 
-function targetPeak(series,records,limits,violations) {
+export const memoryLimits=['peakTargetBytes','peakAssetBytes'];
+function memoryPeak(series,records,limits,violations,assets) {
+  const key=assets?'peakAssetBytes':'peakTargetBytes';
   const runs=series.map(row=>records.get(row));
-  if(!runs.some(r=>r.perf.rendered_frames!==undefined) && !('peakTargetBytes' in limits)) return;
+  const present=r=>assets?r.perf.asset_peak!==undefined:r.perf.rendered_frames!==undefined;
+  if(!runs.some(present) && !(key in limits)) return;
   let worst;
   for(const [i,r] of runs.entries()) {
-    const {target_peak:peak,rendered_frames,first,last,frames}=r.perf;
+    const {rendered_frames,first,last,frames}=r.perf;
+    const peak=assets?r.perf.asset_peak:r.perf.target_peak;
+    const bytes=v=>Number.isSafeInteger(v) && v>=0;
     check(rendered_frames===frames && first===r.first && last===r.last &&
-      Number.isSafeInteger(peak?.bytes) && peak.bytes>=0 && Number.isSafeInteger(peak.frame) &&
-      peak.frame>=first && peak.frame<=last,'Missing or mismatched render target measurements',
+      bytes(peak?.bytes) && Number.isSafeInteger(peak.frame) && peak.frame>=first && peak.frame<=last &&
+      (!assets || (bytes(peak.textures) && bytes(peak.geometry) && peak.textures+peak.geometry===peak.bytes)),
+      'Missing or mismatched '+(assets?'asset':'render target')+' measurements',
       'INCOMPLETE_REPORT',{app:r.app,host:r.host,gpu:r.gpu,build:r.build,run:i+1,first,last,rendered_frames});
-    if(!worst || peak.bytes>worst.bytes) worst={run:i+1,frame:peak.frame,bytes:peak.bytes};
+    if(!worst || peak.bytes>worst.bytes) worst={run:i+1,frame:peak.frame,bytes:peak.bytes,
+      ...(assets?{textures:peak.textures,geometry:peak.geometry}:{})};
   }
-  if(worst.bytes>limits.peakTargetBytes)
-    violations.push({key:'peakTargetBytes',value:worst.bytes,limit:limits.peakTargetBytes,run:worst.run,frame:worst.frame});
+  if(worst.bytes>limits[key])
+    violations.push({key,value:worst.bytes,limit:limits[key],run:worst.run,frame:worst.frame});
   return worst;
 }
 
@@ -312,8 +319,8 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
   check(Array.isArray(report.results) && report.results.every(r=>r && !r.error) &&
     report.results.filter(r=>r.mode==='clean').length===report.rows.length,'Failed or missing measurements','INCOMPLETE_REPORT');
   check(limits && typeof limits==='object' && !Array.isArray(limits) &&
-    Object.entries(limits).every(([k,v])=>(metrics.includes(k) || stallLimits.includes(k) || k==='peakTargetBytes') &&
-      (!['maxConsecutiveOverBudget','maxMissesPerFrame','peakTargetBytes'].includes(k) || Number.isSafeInteger(v)) && Number.isFinite(v) && v>=0),'Invalid performance limits');
+    Object.entries(limits).every(([k,v])=>(metrics.includes(k) || stallLimits.includes(k) || memoryLimits.includes(k)) &&
+      (!['maxConsecutiveOverBudget','maxMissesPerFrame',...memoryLimits].includes(k) || Number.isSafeInteger(v)) && Number.isFinite(v) && v>=0),'Invalid performance limits');
   if(target) {
     for(const metric of ['wall','p95']) limits[metric]=Math.min(target.ms,limits[metric]??Infinity);
     check(!visualFile||report.stateFields,'Target comparisons require measured screenshot states','INCOMPLETE_VISUAL');
@@ -367,7 +374,8 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
       const quality=visual?.get(caseKey(series[0]))(build);
       if(quality?.issues.length) violations.push({key:'visual',count:quality.issues.length});
       const stalls=frameStalls(series,records,limits,violations);
-      return {build,stats,stalls,targetPeak:targetPeak(series,records,limits,violations),violations,visual:quality};
+      return {build,stats,stalls,targetPeak:memoryPeak(series,records,limits,violations,false),
+        assetPeak:memoryPeak(series,records,limits,violations,true),violations,visual:quality};
     });
     for(const [i,m] of measurements.entries()) m.pacing=pacing(perBuild[i],base,records,m,limits);
     // Only guard a switch if keeping the reference is itself feasible.

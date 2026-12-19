@@ -7,6 +7,12 @@
 
 #define CW_RES_PATH_MAX 1024
 
+/* Main thread only. Charge complete payloads to their owner, never to
+ * borrowed sub-resources, external references or scene instances. */
+typedef struct { int64_t textures, geometry; } cw_asset_footprint;
+void cw__res_account_assets(int64_t textures, int64_t geometry);
+cw_asset_footprint cw__res_asset_footprint(void);
+
 /* "res://a/./b.png" -> "a/b.png"; false for "..", empty or too long. */
 bool cw__res_canon(const char *in, char *out, size_t cap);
 

@@ -2,7 +2,7 @@
 // comparison contract without making a speed claim on a shared host.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,readFileSync,symlinkSync,unlinkSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,symlinkSync,unlinkSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {optimize} from '../tools/lib/optimize.mjs';
 
@@ -32,6 +32,9 @@ try {
       assert.equal(r.intervals.length,24);
       assert.deepEqual([r.perf.first,r.perf.last,r.perf.rendered_frames],[16,39,24]);
       assert(r.perf.target_peak.bytes>0);
+      const peak=r.perf.asset_peak;
+      assert(peak.frame>=r.first && peak.frame<=r.last);
+      assert(peak.bytes>0 && peak.textures===peak.bytes && peak.geometry===0);
       assert.equal(r.perf.detail.work.frame,r.first+r.intervals.indexOf(Math.max(...r.intervals)));
       assert.equal(r.perf.detail.work.rendered,true);
       assert(r.perf.detail.phases.render.ms>=0);
@@ -54,6 +57,9 @@ try {
       } else assert.equal(detail.host,undefined);
       assert(m.targetPeak.frame>=16 && m.targetPeak.frame<=39);
       assert(m.targetPeak.bytes>0);
+      assert.equal(m.assetPeak.bytes,detail.work.asset_bytes);
+      assert.equal(m.assetPeak.textures,detail.work.texture_bytes);
+      assert.equal(m.assetPeak.geometry,detail.work.geometry_bytes);
       assert(m.stalls.peak.run>=1 && m.stalls.peak.run<=3);
     }
     if(host==='native') {
@@ -65,6 +71,26 @@ try {
     }
     console.log('ok   '+host+' GL and WebGPU, frames 16 through 39, three paired runs per backend');
   }
+  // The same resident texture must be visible to offline replay budgets.
+  const plan=dir+'/plan.json',limits=dir+'/limits.json',output=dir+'/water';
+  writeFileSync(plan,JSON.stringify({version:1,app:'water_open_sea',frames:6,fields:['water.tick']}));
+  const cli=(status,...args)=>{
+    const r=spawnSync(process.execPath,['tools/cw.mjs',...args],{encoding:'utf8'});
+    assert.equal(r.status,status,r.stderr+r.stdout.slice(-450));
+    return JSON.parse(r.stdout);
+  };
+  const shot=cli(0,'capture',plan,'--post','Root/Post','--views','color','--gpu','both','--out',output);
+  const native=JSON.parse(readFileSync(dir+'/native.json'));
+  for(const image of shot.images) {
+    const peak=native.results.find(r=>r.gpu===image.backend).perf.asset_peak;
+    assert.equal(image.work.texture_bytes,peak.textures);
+    assert.equal(image.peaks.metrics.asset_bytes.value,peak.bytes);
+  }
+  writeFileSync(limits,JSON.stringify({asset_bytes:{max:0,from:4,to:5}}));
+  const result=cli(1,'budget',output,'--limits',limits);
+  assert.equal(result.code,'RENDER_BUDGET');
+  assert.deepEqual(result.violations.map(v=>[v.backend,v.first.frame,v.over]),[['gl',4,2],['webgpu',4,2]]);
+  console.log('ok   matched texture memory across timing and capture, bounded offline asset budget');
 } finally {
   for(const path of created) unlinkSync(path);
 }

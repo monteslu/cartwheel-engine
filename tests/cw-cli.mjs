@@ -1079,6 +1079,23 @@ for(const host of ['native','chromium']) {
   assert.equal(memory.selected,'base');
   assert.deepEqual(memory.measurements[1].targetPeak,{run:3,frame:237,bytes:2048});
   assert.equal(memory.measurements[1].violations[0].key,'peakTargetBytes');
+  assert.equal(compare(false,{peakAssetBytes:1024}).code,'INCOMPLETE_REPORT');
+  assert.equal(compare(false,{peakAssetBytes:0.1}).code,'INVALID_PLAN');
+  for(const [i,r] of raw.results.entries()) r.perf.asset_peak={frame:239,bytes:i===3?2050:1024,
+    textures:i===3?1538:512,geometry:512};
+  const assets=compare(true,{peakAssetBytes:1024}).cases[0];
+  assert.equal(assets.selected,'base');
+  assert.deepEqual(assets.measurements[1].assetPeak,{run:2,frame:239,bytes:2050,textures:1538,geometry:512});
+  assert.deepEqual(assets.measurements[1].violations,[{key:'peakAssetBytes',value:2050,limit:1024,run:2,frame:239}]);
+  assert.equal(compare(true,{peakAssetBytes:2050}).cases[0].selected,'fast');
+  const goodPeak=raw.results[3].perf.asset_peak;
+  for(const edit of [{textures:1},{frame:300},{geometry:-1,textures:2051},{bytes:NaN}]){
+    raw.results[3].perf.asset_peak={...goodPeak,...edit};
+    assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  }
+  delete raw.results[3].perf.asset_peak;
+  assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  for(const r of raw.results) delete r.perf.asset_peak;
   raw.results[5].perf.target_peak.frame=300;
   assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
   raw.results[5].perf.target_peak.frame=237;
@@ -1416,7 +1433,20 @@ console.log('ok   paired performance comparisons, missing runs and budget limits
   save('baseline/cpu/input.json',[]);
   writeFileSync(join(ref,'gl-color.jsonl'),color.join('\n'));
   assert.equal(run(false,'budget',dir,'--against',ref).code,'INVALID_CAPTURE');
-  const lit=color.map(line=>{
+  const inconsistent=JSON.parse(color[0]);
+  inconsistent.work.texture_bytes=42;
+  writeFileSync(join(dir,'gl-color.jsonl'),[JSON.stringify(inconsistent),...color.slice(1)].join('\n'));
+  await assert.rejects(measure(dir,image,{asset_bytes:0}),{code:'INCOMPLETE_REPORT'});
+  const attachments=color.map(line=>{
+    const row=JSON.parse(line);
+    for(const field of ['texture_bytes','geometry_bytes','asset_bytes']) delete row.work[field];
+    return JSON.stringify(row);
+  });
+  writeFileSync(join(dir,'gl-color.jsonl'),attachments.join('\n'));
+  const oldTargets=await measure(dir,image,{triangles:200});
+  assert(oldTargets.metrics.includes('target_bytes') && !oldTargets.metrics.includes('texture_bytes'));
+  await assert.rejects(measure(dir,image,{asset_bytes:0}),{code:'INCOMPLETE_REPORT'});
+  const lit=attachments.map(line=>{
     const row=JSON.parse(line);
     for (const field of ['target_bytes','target_excess_bytes','target_trim_bytes']) delete row.work[field];
     return JSON.stringify(row);

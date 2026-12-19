@@ -111,7 +111,16 @@ static struct {
   CW_ARRAY(cw_res_cache_ent) cache; /* release order; stale entries skipped */
   int64_t cached_bytes;
   uint64_t cache_stamp, evicted, cancelled_n;
+  cw_asset_footprint assets;
 } R;
+
+void cw__res_account_assets(int64_t textures, int64_t geometry) {
+  R.assets.textures += textures;
+  R.assets.geometry += geometry;
+  CW_ASSERT(R.assets.textures >= 0 && R.assets.geometry >= 0, "resource payload accounting underflow");
+}
+
+cw_asset_footprint cw__res_asset_footprint(void) { return R.assets; }
 
 static void ensure_init(void);
 static void finish_slot(uint64_t id, res_slot *s);
@@ -1396,6 +1405,7 @@ void cw_res_shutdown(void) {
     if (!s || s->owned_sub) continue;
     free_slot(cw_pool_id_of(&R.slots, s), s);
   }
+  CW_ASSERT(!R.assets.textures && !R.assets.geometry, "resource payloads left at shutdown");
   cw__gltf_shutdown();
   cw__skin_shading_shutdown();
   cw__rim_light_shutdown();

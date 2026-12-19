@@ -64,6 +64,7 @@ typedef struct gltf_payload {
   int material_n;
   cw_tex_payload **textures; /* per glTF texture (NULL: unused) */
   int texture_n;
+  int64_t texture_bytes;
   CW_ARRAY(t3_texture *) views; /* additional UV views, retained for upload cleanup */
   CW_ARRAY(t3_object *) instances;
 } gltf_payload;
@@ -716,6 +717,8 @@ static void *gltf_finish(void *decoded, cw_res self, const cw_res *deps, int dep
   p->pub.texture_count = p->texture_n;
   p->pub.mesh_hash = h;
   p->pub.bytes = geo_bytes + tex_bytes;
+  p->texture_bytes = tex_bytes;
+  cw__res_account_assets(tex_bytes, geo_bytes);
   dec_free(d);
   /* sub-resources */
   char nm[64];
@@ -777,6 +780,7 @@ static void gltf_unload(void *payload, void *u) {
   }
   if (p->instances.count && cw__res_shutting_down()) cw_fatal(__FILE__, __LINE__, "a glTF scene freed with %d live instances", p->instances.count);
   CW_ASSERT(!p->instances.count, "a glTF scene freed with %d live instances", p->instances.count);
+  cw__res_account_assets(-p->texture_bytes, p->texture_bytes - p->pub.bytes);
   payload_free_internals(p);
   cw_array_free(&p->instances);
   cw_free(p);

@@ -28,6 +28,7 @@ for (const {work,peaks} of fail.images) {
   assert.equal(work.grid_deferred,1);
   assert.equal(work.tick,8);
   assert.ok(work.target_bytes>0);
+  assert.equal(work.asset_bytes,work.texture_bytes+work.geometry_bytes);
   assert.equal(work.target_excess_bytes,0);
   assert.equal(work.target_trim_bytes,0);
   assert(work.draw_calls>0 && work.triangles>0);

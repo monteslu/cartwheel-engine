@@ -222,7 +222,9 @@ with `peakFrameMs` and `maxConsecutiveOverBudget` limits.
 [Explain the slowest measured frame](docs/guides/playtesting.md#explain-the-slowest-measured-frame)
 with its phase times, render work and browser scheduling gaps.
 [Limit render target memory](docs/guides/playtesting.md#limit-render-target-memory)
-in the same measurement window with `peakTargetBytes`.
+in the same measurement window with `peakTargetBytes`. Use
+[`peakAssetBytes`](docs/guides/playtesting.md#limit-texture-and-geometry-memory)
+to see how much of a scene's peak asset payload comes from textures and glTF geometry.
 
 [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)
 with `./cw scan model.ply --out out/scan`. Preserve vertex colors or an

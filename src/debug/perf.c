@@ -28,6 +28,7 @@
 #include <errno.h>
 #include <math.h>
 #include "perf_internal.h"
+#include "../resource/resource_internal.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/visibility.h"
 #include "cartwheel/lighting.h"
@@ -61,12 +62,14 @@ static struct {
  * The timing ring closes one frame later. Peaks also cover the final render
  * and survive ring eviction in long replays. */
 enum { CALLS, TRIS, VISIBLE, FRUSTUM, OCCLUSION, CAPTURES, UPDATES, DEFERRED, LOD,
-       CLUSTERED, LIGHT_DROPS, LIGHT_REFS, CELL_MAX, CELL_DROPS, ATLAS_FACES, CASCADES, TARGET_BYTES, TARGET_EXCESS, TARGET_TRIM, METRICS };
+       CLUSTERED, LIGHT_DROPS, LIGHT_REFS, CELL_MAX, CELL_DROPS, ATLAS_FACES, CASCADES, TARGET_BYTES, TARGET_EXCESS, TARGET_TRIM,
+       TEXTURE_BYTES, GEOMETRY_BYTES, ASSET_BYTES, METRICS };
 static const char *const metrics[METRICS] = {
   "draw_calls", "triangles", "visible", "frustum_culled", "occlusion_culled",
   "reflection_captures", "grid_updates", "grid_deferred", "lod_peak_px",
   "clustered_lights", "lights_dropped", "cluster_references", "cluster_peak", "cluster_dropped",
-  "shadow_faces", "shadow_cascades", "target_bytes", "target_excess_bytes", "target_trim_bytes"
+  "shadow_faces", "shadow_cascades", "target_bytes", "target_excess_bytes", "target_trim_bytes",
+  "texture_bytes", "geometry_bytes", "asset_bytes"
 };
 typedef struct {
   unsigned long long frame, tick, mesh;
@@ -124,6 +127,10 @@ void cw__perf_render_end(bool rendered) {
   live.tick = cw_tick_index();
   live.rendered = rendered;
   if (!rendered) return;
+  cw_asset_footprint assets = cw__res_asset_footprint();
+  live.values[TEXTURE_BYTES] = (double)assets.textures;
+  live.values[GEOMETRY_BYTES] = (double)assets.geometry;
+  live.values[ASSET_BYTES] = (double)(assets.textures + assets.geometry);
   for (int i = 0; i < METRICS; i++)
     if (!rendered_frames || live.values[i] > peaks[i].values[i]) peaks[i] = live;
   rendered_frames++;
@@ -325,15 +332,21 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
    * peaks can belong to warmup, and the live frame is still open. */
   if (n) {
     unsigned rendered = 0;
-    const render_work *peak = NULL;
+    const render_work *peak = NULL, *assets = NULL;
     for (unsigned i = 0; i < n; i++) {
       const render_work *w = &history[(P.n - n + i) % RING];
       if (!w->rendered) continue;
       rendered++;
+      if (!assets || w->values[ASSET_BYTES] > assets->values[ASSET_BYTES]) assets = w;
       if (!peak || w->values[TARGET_BYTES] > peak->values[TARGET_BYTES]) peak = w;
     }
     cw_reply_printf(r, ",\"rendered_frames\":%u,\"first\":%llu,\"last\":%llu", rendered,
                     history[(P.n - n) % RING].frame, history[(P.n - 1) % RING].frame);
+    if (assets) {
+      long long textures = (long long)assets->values[TEXTURE_BYTES], geometry = (long long)assets->values[GEOMETRY_BYTES];
+      cw_reply_printf(r, ",\"asset_peak\":{\"frame\":%llu,\"bytes\":%lld,\"textures\":%lld,\"geometry\":%lld}",
+                      assets->frame, textures + geometry, textures, geometry);
+    }
     if (peak) {
       cw_reply_printf(r, ",\"target_peak\":{\"frame\":%llu,\"bytes\":", peak->frame);
       reply_metric(r, peak->values[TARGET_BYTES]);

@@ -3181,6 +3181,12 @@ its own configured ceiling. `target_trim_bytes` counts bytes evicted
 under pressure across pipelines per frame. Frequent evictions suggest
 that effects keep rebuilding scratch images.
 
+For [loaded assets](#limit-texture-and-geometry-memory), try
+`{"asset_bytes":33554432,"texture_bytes":29360128,"geometry_bytes":4194304}`.
+`cw capture` and `cw budget` check each frame. The three counters can reach
+their maxima at different times. Look at the same frame when attributing
+a combined peak.
+
 ### Recheck a capture offline
 
 Run `./cw budget out/room --limits limits.json` on a saved capture.
@@ -4561,6 +4567,38 @@ allocations can consume additional memory.
 Run a game built with v0.231.0 or later to collect the peak. Every
 interval in the window must have a corresponding rendered frame.
 The optimizer rejects missing peaks when this limit is requested.
+
+### Limit texture and geometry memory
+
+Use `peakAssetBytes` for a ceiling on the combined payload of textures
+and glTF geometry loaded through the resource system. Build the
+[glTF example](repo:samples/gltf_scene/main.c) in each build tree.
+This example allows 32 MiB after the initial loads.
+
+```sh
+node tools/perf-frame.mjs --apps gltf_scene --hosts native --gpus gl,webgpu \
+  --builds baseline,build --runs 3 --window 24 --end 40 --json scene.json
+echo '{"peakAssetBytes":33554432}' > memory.json
+./cw optimize scene.json --against baseline --limits memory.json
+```
+
+Each measurement's `assetPeak` gives the run, frame, total `bytes` and
+the `textures` and `geometry` portions on that frame. Even one frame over
+budget rules out a build. The first occurrence wins ties. `perf N` reports
+`asset_peak` over the last N completed intervals. If the peak is missing,
+outside the window or inconsistent with the two portions, collect fresh
+reports before applying this limit.
+
+- Textures include the loader's upload estimates for standalone images and
+  private glTF textures. Several models borrowing one external texture
+  share its charge. A separate upload for a different sampler counts again.
+- Geometry includes glTF vertex attributes, indices and generated LOD
+  indices. Scene instances share the model's payload.
+- The sample is taken at render end. Cached and deferred releases count
+  until unload. A temporary allocation released before the sample can
+  escape it. Procedural meshes, third-party GPU allocations, driver overhead
+  and CPU staging buffers are outside this estimate. Check pipeline
+  attachments separately with [`peakTargetBytes`](#limit-render-target-memory).
 
 ### Check a hardware target
 

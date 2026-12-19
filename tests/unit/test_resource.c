@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "cartwheel/resource.h"
+#include "../../src/resource/resource_internal.h"
 #include "test.h"
 #include "three.h"
 #include "lz4.h"
@@ -344,6 +345,7 @@ static void test_textures(void) {
 
 static void test_gltf_external_and_lods(void) {
   for (int i = 0; i < CW_RES_FREE_DELAY_FRAMES; i++) cw_res_frame(); /* test_textures' checker.png is gone */
+  cw_asset_footprint initial = cw__res_asset_footprint();
   /* quad.gltf shows checker.png as its base colour: loaded first, it claims
    * the image's texture resource sRGB */
   cw_res q = cw_res_load("models/quad.gltf", 0);
@@ -359,6 +361,11 @@ static void test_gltf_external_and_lods(void) {
   /* the external image is the texture resource itself: shared, not a copy */
   cw_res ts = cw_res_load("models/quad.gltf#texture/0", 0);
   CHECK(cw_res_texture(ts) == cw_res_texture(tex));
+  cw_texture_info shared;
+  CHECK(cw_res_texture_info(tex, &shared));
+  cw_asset_footprint owned = cw__res_asset_footprint();
+  CHECK(owned.textures == initial.textures + (int64_t)shared.gpu_bytes);
+  CHECK(owned.geometry == initial.geometry + g->bytes && g->bytes > 0);
   cw_res ms = cw_res_load("models/quad.gltf#mesh/0/0", 0);
   const cw_mesh *m = cw_res_mesh(ms);
   CHECK(m && m->lod_count == 3);
@@ -381,6 +388,7 @@ static void test_gltf_external_and_lods(void) {
   CHECK(ct && ct != cw_res_texture(tex) && ct->wrap_s == T3_CLAMP_TO_EDGE && ct->mag_filter == T3_NEAREST);
   cw_texture_info cti;
   CHECK(cw_res_texture_info(cs, &cti) && cti.width == 64);
+  CHECK(cw__res_asset_footprint().textures == owned.textures + (int64_t)cti.gpu_bytes);
   CHECK(cw_res_texture(tex)->wrap_s == T3_REPEAT); /* the shared one is untouched */
   cw_res_release(cs);
   /* the same image as data (an occlusion map), while the shared one is sRGB:
@@ -552,6 +560,9 @@ static void test_reload(void) {
   /* textures reload in place: materials holding the t3_texture see it */
   cw_res t = cw_res_load("textures/checker.png", 0);
   t3_texture *before = cw_res_texture(t);
+  cw_texture_info old;
+  CHECK(cw_res_texture_info(t, &old));
+  int64_t prior = cw__res_asset_footprint().textures;
   size_t len;
   void *png = cw_asset_load("textures/small.png", &len);
   CHECK(png && cw_res_reload_from_memory(t, png, len));
@@ -559,6 +570,7 @@ static void test_reload(void) {
   cw_texture_info ti;
   cw_res_texture_info(t, &ti);
   CHECK(cw_res_texture(t) == before && before->width == 16 && ti.width == 16);
+  CHECK(cw__res_asset_footprint().textures == prior - (int64_t)old.gpu_bytes + (int64_t)ti.gpu_bytes);
   cw_res_release(t);
   /* a glTF reload re-links its instances (the Group stays) */
   cw_res box = cw_res_load("models/box.glb", 0);
