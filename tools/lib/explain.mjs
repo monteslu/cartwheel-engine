@@ -161,7 +161,74 @@ async function whyFrame(run,frame) {
     actions,ui,events,previousTick:previous?.tick??null,changed:previous?changed:null,state:row.state};
 }
 
-export async function why(run,frame,other) {
+// Retain a bounded tail of field changes or divergence intervals. Two
+// recordings can agree at the requested frame after diverging earlier.
+async function fieldHistory(run,other,through,field) {
+  check(run.plan.fields.includes(field),'Field was not recorded: '+field,'MISSING_FIELD',{field});
+  const right=other && snapshots(other.trace);
+  let previous,active,total=0;
+  const recent=[];
+  try {
+    for await(const row of snapshots(run.trace)) {
+      const reference=right && (await right.next()).value;
+      check(!right || reference?.frame===row.frame,'Missing reference frame','ARTIFACT_CHANGED');
+      check(Object.hasOwn(row.state,field) && (!right || Object.hasOwn(reference.state,field)),
+        'Missing recorded field','ARTIFACT_CHANGED',{frame:row.frame,field});
+      const value=row.state[field];
+      const differs=right ? !equal(value,reference.state[field]) : previous && !equal(previous.state[field],value);
+      if(differs && (!right || !active)) {
+        active={frame:row.frame,tick:row.tick,value,...(right ?
+          {reference:reference.state[field],referenceTick:reference.tick,through:row.frame} :
+          {previous:previous.state[field]})};
+        if(recent.length===8) recent.shift();
+        recent.push(active);
+        total++;
+      }
+      if(right && active) {
+        if(differs) active.through=row.frame;
+        else active=undefined;
+      }
+      previous=row;
+      if(row.frame===through) break;
+    }
+  } finally { if(right) await right.return(); }
+  const history={field,mode:right?'differences':'changes',total,recent};
+  const last=recent.at(-1);
+  if(!last) return history;
+
+  // Find the most recent uninterrupted sequence of script edits before
+  // this observation. A release may commit a click begun on the prior tick.
+  const left=run.plan.input, reference=other?.plan.input??[];
+  let i=left.findLastIndex(e=>e.frame<=last.frame),j=reference.findLastIndex(e=>e.frame<=last.frame);
+  const frames=new Set([last.frame]);
+  while(i>=0 || j>=0) {
+    const frame=Math.max(left[i]?.frame??0,reference[j]?.frame??0);
+    const a=left[i]?.frame===frame?left[i--]:null;
+    const b=reference[j]?.frame===frame?reference[j--]:null;
+    if(history.inputRange && frame!==history.inputRange.first-1) break;
+    if(equal(a,b)) {
+      if(history.inputRange) break;
+      continue;
+    }
+    history.inputRange??={first:frame,last:frame};
+    history.inputRange.first=frame;
+  }
+  if(history.inputRange) {
+    frames.add(history.inputRange.first);
+    frames.add(history.inputRange.last);
+  }
+  history.routes=[];
+  for(const frame of [...frames].sort((a,b)=>a-b)) {
+    const route=await why(run,frame,other);
+    const select=r=>({tick:r.tick,input:r.input,inputRecorded:r.inputRecorded,complete:r.complete,
+      actions:r.actions,ui:r.ui,events:r.events});
+    history.routes.push({frame,...select(route),...(other?{comparison:select(route.comparison),
+      sameTick:route.comparison.sameTick,firstEvent:route.comparison.firstEvent}:{})});
+  }
+  return history;
+}
+
+export async function why(run,frame,other,field) {
   const result=await whyFrame(run,frame);
   if (other) {
     check(run.plan.app===other.plan.app && equal([...run.plan.fields].sort(),[...other.plan.fields].sort()),
@@ -183,6 +250,7 @@ export async function why(run,frame,other) {
     }
     result.comparison={...comparison,differences,firstEvent,sameTick:result.tick===comparison.tick};
   }
+  if(field!==undefined) result.history=await fieldHistory(run,other,frame,field);
   return result;
 }
 
@@ -246,6 +314,10 @@ export async function diagnoseOffline(run,passing) {
   const {failure,observation}=await confirmedTrace(run);
   const p=run.plan, at=observation.frame;
   const result={offline:true,failure,observation,inputs:p.input.filter(e=>e.frame<=at).slice(-8)};
+  if(failure && p.fields.includes(failure.field)) {
+    result.next={action:'run',argv:['why',run.dir,String(at),'--field',failure.field,
+      ...(passing?['--against',passing.dir]:[])]};
+  }
   const history=savedHistory(run,at);
   let edit;
   if (passing) {

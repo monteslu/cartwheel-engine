@@ -37,6 +37,7 @@ const optionGroups={
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo dry-run':['publish'],
+  'field':['why'],
   'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
@@ -151,7 +152,7 @@ async function main() {
       test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR]'},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
-      why:{usage:'RUN FRAME [--against OTHER_RUN]',offline:true,maxEvents:256},
+      why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME]',offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
@@ -313,7 +314,7 @@ async function main() {
   if (command==='drift') return (await import('./lib/drift.mjs')).drift(openEvidence(source),frame,changes,Number(values.tolerance??0));
   if (command==='why') {
     check(values.against===undefined || values.against.trim(),'Expected --against OTHER_RUN','USAGE');
-    return (await import('./lib/explain.mjs')).why(openEvidence(source),Number(frame),values.against && openEvidence(values.against));
+    return (await import('./lib/explain.mjs')).why(openEvidence(source),Number(frame),values.against && openEvidence(values.against),values.field);
   }
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {

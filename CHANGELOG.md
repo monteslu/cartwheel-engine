@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Trace delayed field changes](docs/guides/playtesting.md#trace-a-delayed-field-change).
+  `cw why --field` finds earlier differences between runs and shows the
+  nearby device events, action decisions and UI handling.
+
 - [Explain the slowest measured frame](docs/guides/playtesting.md#explain-the-slowest-measured-frame).
   `cw optimize` pairs the peak interval with the same frame's phase times
   and render counters. Chromium also reports time between game calls.

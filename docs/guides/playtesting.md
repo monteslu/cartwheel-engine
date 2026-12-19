@@ -533,7 +533,9 @@ The command checks artifact hashes, streams the entire trace and verifies
 the reported failure against the recorded checks. It returns the first
 failed observation or the final frame for a passing run. No files are
 written. An exit code of zero means the analysis succeeded. Read
-`failure` for the gameplay result.
+`failure` for the gameplay result. For a failed check naming a recorded
+field, pass `next.argv` to `cw` to [trace the field history](#trace-a-delayed-field-change).
+The arguments preserve the passing reference when one was supplied.
 
 The optional reference must pass the same checks on the same game,
 fields and frame count. Builds and inputs can differ. The comparison
@@ -2522,6 +2524,37 @@ The report retains up to 256 events per frame. A missing history segment
 or overflow sets `complete` to false and suppresses the event difference.
 The report links observations by frame and name. Use `cw explain` to test
 whether changing a particular control changes the outcome.
+
+### Trace a delayed field change
+
+Take the recordings from [the jump example](#run-an-agent-playtest).
+Inspect the end of the run and trace the missing jump back to its input.
+
+```sh
+./cw why out/jump/original 200 --field player.jumps
+./cw why out/jump/miss 200 --field player.jumps --against out/jump/original
+```
+
+With one recording, `history.recent` lists the last eight changes to the
+field. With two, it lists the last eight intervals in which the recordings
+disagree. Each interval includes its first frame, inclusive `through`
+frame, both initial values and both ticks. A difference that disappeared
+before frame 200 still appears. `history.total` counts all changes or
+intervals up to the requested frame. The field must have been recorded.
+
+For the latest change or start of a difference, `history.inputRange`
+identifies the most recent consecutive group of scripted input frames
+at or before that point. With two recordings only differing entries
+count. `history.routes` shows the first and last input frames in that
+group and the observation frame, dropping duplicates. In the jump
+example the reference has a south button press, a jump binding and
+a ground jump decision at frame 168.
+
+A pointer press can go to one widget and the release to another.
+Inspect both routes and each side's `complete` flag. Missing event history
+can leave a route incomplete while the field trace remains available.
+Nearby input is a lead. Test its effect with `cw explain --by-control`
+before assigning a cause.
 
 ## Try a C edit in the running game
 
