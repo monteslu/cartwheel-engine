@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Count unsuccessful attempts](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
+  in the extended benchmark's time and token costs per acceptance. Compare
+  paired score gaps, acceptance rates and costs with 95% bootstrap intervals.
 - [Share command defaults across a project](docs/guides/playtesting.md#share-command-defaults-across-a-project)
   with `--config FILE`. Discover the schema in `cw capabilities`, override
   defaults on the command line and trace each result to its settings file.

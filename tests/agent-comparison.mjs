@@ -8,6 +8,7 @@ import {plan as sweep,frame} from './agent-sign-fixture.mjs';
 import {controlFixture} from './agent-control-fixture.mjs';
 import {reference} from '../tools/lib/agent-regression.mjs';
 import {surfaceAt} from '../tools/lib/agent-swim.mjs';
+import {pairedScores} from '../tools/lib/paired-trials.mjs';
 import {orderFor,scoreSensitivity} from '../tools/lib/agent-comparison.mjs';
 import {writePng} from '../tools/lib/png.mjs';
 
@@ -22,6 +23,26 @@ import {writePng} from '../tools/lib/png.mjs';
     {task:1,gap:25,orderChanged:false},
     {task:2,gap:25,orderChanged:false}
   ]);
+}
+
+{
+  const row=(task,trial,accepted,elapsedMs)=>({task,trial,accepted,elapsedMs,
+    points:{completion:accepted?25:0},inputTokens:elapsedMs,outputTokens:10});
+  const pairs=['easy','hard'].flatMap(task=>[1,2,3].map(trial=>[
+    row(task,trial,true,trial*100),row(task,trial,task==='easy',trial*50)]));
+  const result=pairedScores(pairs);
+  assert.equal(result.repeats,10000);
+  assert.deepEqual(result,pairedScores([...pairs].reverse()));
+  // Each draw keeps exactly three failures. Pairing preserves the time
+  // ratio even when the individual observations vary by a factor of three.
+  assert.deepEqual(result.scoreGap.interval95,[12.5,12.5]);
+  assert.deepEqual(result.acceptanceGap.interval95,[.5,.5]);
+  assert.deepEqual(result.msPerAccepted,{estimate:1,interval95:[1,1],undefinedSamples:0});
+  assert.equal(result.tokensPerAccepted.estimate,210/220);
+  const failed=pairedScores(pairs.slice(3));
+  assert.deepEqual(failed.tokensPerAccepted,{estimate:null,interval95:null,undefinedSamples:10000});
+  assert.equal(failed.msPerAccepted.estimate,null);
+  assert.equal(failed.scoreGap.estimate,25);
 }
 
 for(let n=2;n<=7;n++) {
@@ -183,7 +204,20 @@ try {
   assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,1,1,1,2,2]);
   assert.equal(report.sides[6].tokens,7200);
   assert.equal(report.sides[6].score,2*(25+13.5+9+15+10+10+5)/36);
-  assert.deepEqual(report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),{
+  for(const {left,right,paired} of report.comparisons) {
+    const [a,b]=[left,right].map(name=>report.sides.find(s=>s.name===name));
+    assert.equal(paired.repeats,10000);
+    assert.ok(Math.abs(paired.scoreGap.estimate-(a.score-b.score))<1e-10);
+    assert.equal(paired.acceptanceGap.estimate,(a.accepted-b.accepted)/36);
+    assert.equal(paired.msPerAccepted.estimate,a.perAccepted.elapsedMs/b.perAccepted.elapsedMs);
+    assert.equal(paired.tokensPerAccepted.estimate,a.perAccepted.tokens/b.perAccepted.tokens);
+  }
+  const {paired,...summary}=report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6');
+  assert.equal(report.sides[6].perAccepted.tokens,3600);
+  assert(paired.tokensPerAccepted.undefinedSamples>0);
+  assert.equal(paired.tokensPerAccepted.interval95,null);
+  assert.equal(report.byTask.find(t=>t.task==='jump').sides[6].perAccepted,null);
+  assert.deepEqual(summary,{
     left:'fixture0',right:'fixture6',both:2,leftOnly:1,rightOnly:0,neither:33,
     medianLeftOverRight:{elapsedMs:2.5,tokens:.5,p95Ms:.5}});
   assert.equal(report.byTask.length,12);
@@ -203,7 +237,7 @@ try {
   const swim=report.byTask.find(t=>t.task==='swim');
   assert.equal(swim.comparisons.length,21);
   assert.deepEqual(swim.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),
-    {...report.comparisons.find(p=>p.left==='fixture0'&&p.right==='fixture6'),neither:0});
+    {...summary,neither:0});
   assert.ok(Math.abs(swim.sides[6].score-report.sides[6].score*12)<1e-10);
   assert.deepEqual(swim.sides[2].overBudget,{time:1,tokens:1,tools:1});
   assert.deepEqual(swim.sides[2].failedChecks.map(c=>c.count),[2,2,2,2]);

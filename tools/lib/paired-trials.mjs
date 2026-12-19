@@ -1,15 +1,18 @@
 // Percentile intervals for the ratio of total spend per accepted task.
 // Sample whole matched trials, preserving each task's original sample size.
-export function pairedTrials(pairs) {
+function matchedGroups(pairs) {
   const strata = new Map();
   for (const pair of pairs) {
     const task = pair[0].task;
     if (!strata.has(task)) strata.set(task,[]);
     strata.get(task).push(pair);
   }
-  const groups = [...strata.keys()].sort().map(k=>strata.get(k)
+  return [...strata.keys()].sort().map(k=>strata.get(k)
     .sort(([a],[b])=>a.trial<b.trial?-1:a.trial>b.trial?1:0));
-  return bootstrap(groups, sample);
+}
+
+export function pairedTrials(pairs) {
+  return bootstrap(matchedGroups(pairs), sample);
   function sample(draw) {
     const accepted=[0,0], ms=[0,0], usd=[0,0], tokens=[0,0];
     for (const chosen of draw) {
@@ -25,6 +28,31 @@ export function pairedTrials(pairs) {
       (v[0]/accepted[0])/(v[1]/accepted[1]) : null;
     return {chargedMs:ratio(ms),costUSD:ratio(usd),tokens:ratio(tokens)};
   }
+}
+
+// Include observed spend even on timeouts and rejected submissions.
+// Resample the same task/trial IDs on both sides, including failed pairs.
+export function pairedScores(pairs) {
+  const groups=matchedGroups(pairs).map(group=>group.map(pair=>pair.map(a=>({
+    score:Object.values(a.points).reduce((sum,n)=>sum+n,0),
+    accepted:Number(a.accepted),ms:a.elapsedMs,tokens:a.inputTokens+a.outputTokens
+  }))));
+  const {repeats,ratios:metrics}=bootstrap(groups,draw=>{
+    let gap=0,left=0,right=0,lms=0,rms=0,lt=0,rt=0;
+    for(const [a,b] of draw) {
+      gap+=a.score-b.score;
+      left+=a.accepted;
+      right+=b.accepted;
+      lms+=a.ms;
+      rms+=b.ms;
+      lt+=a.tokens;
+      rt+=b.tokens;
+    }
+    return {scoreGap:gap/draw.length,acceptanceGap:(left-right)/draw.length,
+      msPerAccepted:left&&right?(lms/left)/(rms/right):null,
+      tokensPerAccepted:left&&right?(lt/left)/(rt/right):null};
+  });
+  return {repeats,...metrics};
 }
 
 // The runner alternates engine order. Preserve that mix in each draw,

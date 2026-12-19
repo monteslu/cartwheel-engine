@@ -626,6 +626,42 @@ duration. A ratio of 0.75 means the left side used 25 percent less on
 the median matched trial. No shared successes yields `null`. Always
 publish the counts with the ratios so failed tasks remain visible.
 
+### Count the cost of unsuccessful attempts
+
+For each engine, `sides[].perAccepted` divides total measured milliseconds
+and total tokens across **all** attempts by the number accepted. The same
+calculation appears for each task in `byTask`. For example, two successful
+trials taking 40 seconds each and a failed 100-second trial cost 90 seconds
+per acceptance. The extended benchmark uses the elapsed time recorded for
+each failure, including overruns. Zero acceptances gives `null`.
+
+Read `comparisons[].paired` for the full suite. Each metric reports an
+`estimate`, a percentile `interval95` and an `undefinedSamples` count.
+
+| Metric | Meaning |
+| --- | --- |
+| `scoreGap` | Left minus right in weighted points |
+| `acceptanceGap` | Left minus right as a fraction of attempts |
+| `msPerAccepted` | Left divided by right for elapsed time per acceptance |
+| `tokensPerAccepted` | Left divided by right for tokens per acceptance |
+
+```sh
+jq '.comparisons[] | {left,right,both,leftOnly,rightOnly,neither,paired}' report.json
+```
+
+The scorer makes 10,000 deterministic bootstrap draws. Within each task it
+samples three trial IDs with replacement, using the same IDs for both
+engines. This keeps all 12 tasks equally represented and preserves paired
+successes and failures. If either engine has no acceptances in any draw,
+the cost intervals are `null`. The original estimate remains available if
+both engines had successes in the actual run.
+
+With only three trials per task, these intervals describe variation in the
+recorded trials. Identical outcomes can produce a zero-width interval. They
+do not establish a universal advantage across models, hardware or other
+tasks. Report the paired success counts and the task sensitivity alongside
+the intervals.
+
 ### Check whether one task decides the result
 
 Use `sensitivity` to see how the score gap changes if you omit one task.

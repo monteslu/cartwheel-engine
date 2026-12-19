@@ -211,6 +211,8 @@ async function score(root,plan,progress) {
       const result={name,revision,accepted:sum(a=>a.accepted),elapsedMs:sum(a=>a.elapsedMs),
         tokens:sum(a=>a.inputTokens+a.outputTokens),interventions:sum(a=>a.interventions),
         points,attempts:runs.length,score:Object.values(points).reduce((total,n)=>total+n,0)};
+      result.perAccepted=result.accepted?{elapsedMs:result.elapsedMs/result.accepted,
+        tokens:result.tokens/result.accepted}:null;
       if(checks) {
         result.failedChecks=checks.map((check,i)=>({check,count:sum(a=>!a.grade.checks[i])}));
         result.overBudget={time:sum(a=>a.elapsedMs>limitMs),tokens:sum(a=>a.inputTokens+a.outputTokens>tokenLimit),
@@ -219,7 +221,7 @@ async function score(root,plan,progress) {
       }
       return result;
     });
-    return {sides,comparisons:compareEngines(engines,rows)};
+    return {sides,comparisons:compareEngines(engines,rows,{intervals:!checks})};
   }
   const byTask=tasks.map(({task,checks})=>({task,...summarize(attempts.filter(a=>a.task===task),checks)}));
   return {version,protocol:plan.protocol,config:plan.config,weights,...summarize(attempts),byTask,sensitivity:scoreSensitivity(byTask),attempts};
