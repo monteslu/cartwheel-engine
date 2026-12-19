@@ -29,6 +29,48 @@ function save(file,value) {
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
 assert.equal(caps.lookup,'capabilities [COMMAND]');
+{
+  const schema=caps.configuration.schema.properties.commands.properties;
+  assert.equal(schema.validate.properties.jobs.type,'string');
+  assert.equal(schema.simulate.properties.stdio,undefined);
+  assert.equal(schema.publish,undefined);
+  assert.equal(run(true,'capabilities','validate').configuration.pathBase,'cwd');
+  save('batch-default.json',[{},{}]);
+  const defaults={version:1,commands:{
+    validate:{plan:sample,cases:'batch-default.json',jobs:'2',strict:false},
+    assets:{optimize:true},simulate:{workers:'2'},dev:{plan:sample}
+  }};
+  const file=save('defaults.json',defaults);
+  const result=run(true,'validate','--config',file);
+  assert.equal(result.jobs,2);
+  assert.equal(result.totalFrames,400);
+  assert.deepEqual(result.configuration.applied,['plan','cases','jobs']);
+  assert.equal(result.configuration.sha256,createHash('sha256').update(readFileSync(file)).digest('hex'));
+  for(const command of ['dev','simulate']) {
+    const reply=spawnSync(process.execPath,[cw,command,sample,'--config',file,'--stdio','--out',join(root,command+'-stream')],
+      {input:'bad request\n',cwd:root,encoding:'utf8',timeout:10000});
+    assert.equal(reply.status,0,reply.stderr);
+    const response=JSON.parse(reply.stdout);
+    assert.equal(response.ok,false);
+    assert.equal(response.configuration.sha256,result.configuration.sha256);
+  }
+  defaults.commands.validate.plan='missing.json';
+  save('defaults.json',defaults);
+  const override=run(true,'validate',sample,'--config',file,'--jobs','1');
+  assert.equal(override.jobs,1);
+  assert.deepEqual(override.configuration.applied,['cases']);
+  assert.equal(run(true,'validate','--plan',sample,'--config',file).jobs,2);
+  assert.equal(run(false,'validate',sample,'--config',file,'--jobs','0').code,'USAGE');
+  for(const bad of [{version:2,commands:{}},{version:1,commands:{assets:{optimize:true}}},
+    ...[{strict:'true'},{cases:' '},{gpu:'gl'},{config:file},{jobs:2}].map(validate=>({version:1,commands:{validate}})),
+    ...[{simulate:{stdio:true}},{publish:{}},{constructor:{}},{assets:{optimize:1}}].map(extra=>({version:1,commands:{validate:{},...extra}}))]) {
+    const err=run(false,'validate',sample,'--config',save('bad.json',bad));
+    assert.equal(err.code,'INVALID_CONFIG');
+    assert.equal(err.category,'invalid');
+  }
+  assert.equal(run(false,'publish','unused','--config',file).code,'USAGE');
+  console.log('ok   command defaults, digest, positional and flag precedence, reserved settings and type checks');
+}
 for(const name of Object.keys(caps.commands)) {
   const info=run(true,'capabilities',name);
   assert.equal(info.subject,name);

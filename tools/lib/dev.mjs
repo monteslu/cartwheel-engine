@@ -190,7 +190,7 @@ export function retestModule(original,dir,tcc=false,target,decisions=false) {
 
 // One request per line. The driver persists. The game starts clean on each
 // request, including after a failed compile, bad plan or failed assertion.
-export async function session(source,base,tcc=false) {
+export async function session(source,base,tcc=false,configuration) {
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
   for await (const line of lines) {
     let id,dir;
@@ -221,9 +221,9 @@ export async function session(source,base,tcc=false) {
         dir=mkdtempSync(join(base,'run-'));
         data=await dev(p,dir,batch,tcc);
       }
-      console.log(JSON.stringify({...data,version,command:'dev',id,ok:true,totalMs:performance.now()-started}));
+      console.log(JSON.stringify({configuration,...data,version,command:'dev',id,ok:true,totalMs:performance.now()-started}));
     } catch(e) {
-      console.log(JSON.stringify(cliFailure(e,{command:'dev',id,dir})));
+      console.log(JSON.stringify({configuration,...cliFailure(e,{command:'dev',id,dir})}));
     }
   }
 }

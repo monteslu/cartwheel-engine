@@ -193,7 +193,7 @@ function assetStamp(plan,exe) {
 
 // A session owns a bounded set of root or prefix checkpoints. Each branch
 // executes in a fresh child, then pops to its worker's retained checkpoint.
-export async function simulationSession(source,base,{jobs,maxFrames,traces,strict}) {
+export async function simulationSession(source,base,{configuration,jobs,maxFrames,traces,strict}) {
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
   const pool={slots:[],cache:traces?mkdtempSync(join(tmpdir(),'cw-prefix-')):undefined};
   async function reset() {
@@ -237,9 +237,9 @@ export async function simulationSession(source,base,{jobs,maxFrames,traces,stric
           }
           simulationVerdict(data,strict);
         }
-        console.log(JSON.stringify({version,command:'simulate',id,ok:true,dir,...data}));
+        console.log(JSON.stringify({configuration,version,command:'simulate',id,ok:true,dir,...data}));
       } catch(e) {
-        console.log(JSON.stringify(failure(e,{command:'simulate',id,dir})));
+        console.log(JSON.stringify({configuration,...failure(e,{command:'simulate',id,dir})}));
       }
     }
   } finally {

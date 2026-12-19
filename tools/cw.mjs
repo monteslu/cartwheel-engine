@@ -1,3 +1,4 @@
+import { applyConfig, configSpec, configSchema } from './lib/command-config.mjs';
 import { temporalOps } from './lib/temporal.mjs';
 // One JSON result per command. stdout is the protocol, logs belong to the run directory.
 import { parseArgs } from 'node:util';
@@ -56,6 +57,11 @@ for(const [group,commands] of Object.entries(optionGroups)) for(const key of gro
   options[key]={type:flags.has(key)?'boolean':'string'};
   for(const name of commands) optionsByCommand[name][key]=options[key].type;
 }
+// A config supplies existing options only. Keep stream mode and publication explicit.
+options.config={type:'string'};
+for(const [name,accepted] of Object.entries(optionsByCommand))
+  if(name!=='publish' && Object.keys(accepted).length) accepted.config='string';
+let configuration;
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
@@ -70,6 +76,7 @@ async function main() {
     check(Object.hasOwn(optionsByCommand[command],name),'Option --'+name+' does not apply to '+command,'USAGE',{option:name});
   }
   const args = positionals.slice(1);
+  if(values.config) configuration=applyConfig(values,command,optionsByCommand,args);
   check(values.attempts===undefined || (command==='explore' && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
     '--attempts N requires explore and a positive integer','USAGE');
   const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
@@ -149,7 +156,7 @@ async function main() {
     const {previewLimits,minTimingSamples}=await import('./lib/turntable.mjs');
     const {rewardStateLimit}=await import('./lib/progress.mjs');
     const capabilities={
-      protocol,lookup:'capabilities [COMMAND]',
+      protocol,configuration:source===undefined?{...configSpec,schema:configSchema(optionsByCommand)}:undefined,lookup:'capabilities [COMMAND]',
       docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
       commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
@@ -215,7 +222,7 @@ async function main() {
       if(sdk && source==='verify') for(const name of ['all','limits','provenance']) delete accepted[name];
       if(!canDev) { delete accepted.dev; delete accepted.tcc; }
       const plan=planCommands.includes(source);
-      return {subject:source,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,
+      return {subject:source,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,configuration:accepted.config?configSpec:undefined,
         ...(plan?{defaultPlan:capabilities.defaultPlan,plan:capabilities.plan,predicates:assertionOps}:{}),
         ...(source==='new'?{templates:capabilities.templates}:{}),
         ...(source==='simulate'?{maxWorkers:capabilities.timeline.maxWorkers}:{}),
@@ -418,7 +425,7 @@ async function main() {
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);
-    await (await import('./lib/dev.mjs')).session(source,dir,values.tcc);
+    await (await import('./lib/dev.mjs')).session(source,dir,values.tcc,configuration);
     return;
   }
   if (['validate','dev','test'].includes(command) && values.cases) {
@@ -461,7 +468,7 @@ async function main() {
     const maxFrames=limit===undefined?undefined:Number(limit);
     if(values.stdio) {
       dir=artifact(values.out);
-      return simulationSession(source,dir,{jobs:Number(jobs),maxFrames,traces:values.traces,strict:values.strict});
+      return simulationSession(source,dir,{configuration,jobs:Number(jobs),maxFrames,traces:values.traces,strict:values.strict});
     }
     const cases=read(values.cases);
     const work=simulationWork(p,cases,Number(jobs),maxFrames);
@@ -554,8 +561,8 @@ async function main() {
 }
 try {
   const data=await main();
-  if (data) console.log(JSON.stringify({dir,...data,version,command,ok:true}));
+  if (data) console.log(JSON.stringify({dir,configuration,...data,version,command,ok:true}));
 } catch (e) {
-  console.log(JSON.stringify(failure(e,{command,dir})));
+  console.log(JSON.stringify({configuration,...failure(e,{command,dir})}));
   process.exitCode=1;
 }

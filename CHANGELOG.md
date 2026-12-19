@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Share command defaults across a project](docs/guides/playtesting.md#share-command-defaults-across-a-project)
+  with `--config FILE`. Discover the schema in `cw capabilities`, override
+  defaults on the command line and trace each result to its settings file.
+
 ## v0.241.0 (2026-12-18)
 
 - [Choose a smaller verified pack](docs/guides/resources.md#choose-a-smaller-verified-pack)

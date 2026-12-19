@@ -17,6 +17,7 @@ with a native CPU simulation. The same recording can drive a rendered game.
 Use `./cw capabilities` to discover commands, schemas and performance targets.
 For [one command](docs/guides/playtesting.md#look-up-one-command), run
 `./cw capabilities test` to get its options, defaults and plan fields.
+Share [project defaults](docs/guides/playtesting.md#share-command-defaults-across-a-project) with `--config FILE` and check the configuration hash in each response.
 An agent can build a game, play it with recorded input, explain a failure
 and check a fix from the command line. [Start a project](#start-a-project),
 [inspect a replay](#inspect-a-replay) or [compare agent workflows](#benchmark-agent-workflows).

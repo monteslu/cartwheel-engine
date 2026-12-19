@@ -892,6 +892,47 @@ option belonging to another command fails before any build or recording.
 Use the returned `option` and `next.argv` to look up the command and
 correct the arguments.
 
+## Share command defaults across a project
+
+Save a versioned JSON file alongside the project and pass it explicitly with
+`--config FILE`. This example runs from the engine checkout. Save it as
+`agent.json` to validate a jump plan and optimize an animation pack.
+
+```json
+{
+  "version": 1,
+  "commands": {
+    "validate": {"plan": "tests/playtests/jump.json"},
+    "assets": {"optimize": true},
+    "simulate": {"workers": "4", "max-frames": "100000"}
+  }
+}
+```
+
+```sh
+./cw validate --config agent.json
+./cw assets samples/anim_retarget/project/roots.txt --config agent.json --out out/packed
+./cw capabilities | jq '.configuration.schema'
+```
+
+Paths resolve from the working directory, exactly like command-line paths.
+Use option names without leading dashes. Value options take strings, even
+for numbers. Flags take booleans and `false` leaves a flag unset. Explicit
+command-line values win. A positional plan also overrides a configured
+`plan`. Other positional arguments always come from the invocation.
+
+The file must include the selected command. Unknown names, wrong types,
+recursive `config` entries and `stdio` entries fail with `INVALID_CONFIG`.
+Every entry gets these structural checks. The selected command also checks
+its mode, available SDK features and combined options. Use
+`cw capabilities COMMAND` to check for `options.config`. Commands without
+options and `publish` do not read defaults.
+
+After loading a configuration, results include `configuration.path`, the
+SHA-256 of the exact file in `configuration.sha256` and the list of applied
+keys in `configuration.applied`. Persistent sessions read the file once
+at startup and return the same fingerprint on each response.
+
 ## Failure recovery
 
 Read `protocol.response` from `cw capabilities`. This JSON Schema (draft
