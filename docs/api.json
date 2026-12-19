@@ -17776,6 +17776,12 @@
      "inline": false
     },
     {
+     "name": "cw_geometry_stream_triangles",
+     "signature": "uint64_t cw_geometry_stream_triangles(const cw_geometry_stream *s)",
+     "doc": "Triangle count of the currently selected pages across all placements,\nbefore culling. Includes offscreen regions, counts each instance and\nexcludes hidden fallback pages. Constant time. Returns zero for NULL.",
+     "inline": false
+    },
+    {
      "name": "cw_geometry_stream_set_hysteresis",
      "signature": "bool cw_geometry_stream_set_hysteresis(cw_geometry_stream *s, float margin)",
      "doc": "Delay coarsening a visible region until the coarser error is at most\n(1 - margin) times the pixel target. Retain resident or pending detail\nonly from spare budget. Zero disables this (default). Returns false for\nNULL or a margin outside [0,1), leaving the previous setting unchanged.",

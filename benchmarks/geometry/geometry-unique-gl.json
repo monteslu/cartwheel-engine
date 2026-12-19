@@ -1,0 +1,108 @@
+{
+  "frames": 180,
+  "measuredFrames": 150,
+  "triangles": 100000000,
+  "regions": 12800,
+  "rootBytes": 145012196,
+  "rootTriangles": 4787962,
+  "totalBytes": 2680618100,
+  "generateAndPackMs": 70821.349758,
+  "runs": [
+    {
+      "gpu": "gl",
+      "budget": 0,
+      "peakDetailBytes": 0,
+      "frameMs": {
+        "median": 0.213567,
+        "p95": 0.33134600000000003,
+        "p99": 0.544591,
+        "max": 0.982995
+      },
+      "wallMs": {
+        "median": 0.2842,
+        "p95": 0.9206,
+        "p99": 1.021,
+        "max": 1.1969
+      },
+      "streamMs": {
+        "median": 0.013635,
+        "p95": 0.01614,
+        "p99": 0.019867,
+        "max": 0.034163
+      },
+      "pages": {
+        "pages.submitted": 12729,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 13481,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 0,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 0,
+        "pages.tick": 180,
+        "pages.refined": 0,
+        "pages.pending": 0,
+        "pages.installed": 0,
+        "pages.bytes": 0,
+        "pages.max_bytes": 0,
+        "pages.failures": 0,
+        "pages.evictions": 0,
+        "pages.triangles": 4787962,
+        "pages.count_mismatches": 0
+      }
+    },
+    {
+      "gpu": "gl",
+      "budget": 4194304,
+      "peakDetailBytes": 4143318,
+      "frameMs": {
+        "median": 1.283725,
+        "p95": 1.6822249999999999,
+        "p99": 2.1763220000000003,
+        "max": 2.265277
+      },
+      "wallMs": {
+        "median": 1.3941,
+        "p95": 2.2109,
+        "p99": 2.5008,
+        "max": 2.8964
+      },
+      "streamMs": {
+        "median": 0.316668,
+        "p95": 0.40687599999999996,
+        "p99": 0.416303,
+        "max": 0.417686
+      },
+      "pages": {
+        "pages.submitted": 42483,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 213636,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 358,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 56,
+        "pages.tick": 180,
+        "pages.refined": 4,
+        "pages.pending": 2,
+        "pages.installed": 300,
+        "pages.bytes": 870810,
+        "pages.max_bytes": 4143318,
+        "pages.failures": 0,
+        "pages.evictions": 296,
+        "pages.triangles": 4817716,
+        "pages.count_mismatches": 0
+      }
+    }
+  ]
+}

@@ -262,6 +262,7 @@ if (cliff) t3_object_add(&scene->base, cw_geometry_stream_group(cliff));
 // On the main thread before drawing, after moving the camera
 cw_geometry_stream_stats stats = cw_geometry_stream_update(
     cliff, camera, drawable_height, 1.5f);
+uint64_t selected = cw_geometry_stream_triangles(cliff);
 
 // At shutdown
 cw_geometry_stream_close(cliff);
@@ -364,6 +365,21 @@ includes pending reads.
   after warmup. The 265.6 million placed triangles measure reuse. GPU time
   and the cost of loading that much unique geometry require separate tests.
 
+## Count selected triangles
+
+Call [cw_geometry_stream_triangles](api:cw_geometry_stream_triangles) after
+the update to check how much geometry the current level choices represent.
+The stream updates a 64-bit total when it switches pages. Reading it costs
+the same for ten regions or ten thousand. A coarse page counts until its
+replacement is installed. Evicting detail restores the coarse count.
+
+Each placement counts once, even inside an instance batch. Offscreen
+regions still have selected pages. Compare the total with the renderer's
+submitted triangles to see how much work the camera actually draws.
+`PAGE_VERIFY_COUNTS=1` in the [sample](repo:samples/geometry_stream/main.c)
+also counts the mesh indices directly every frame. Check that
+`pages.count_mismatches` stays zero. Leave this cross-check off when timing.
+
 ## Traverse a large mesh
 
 For a mesh with many unique regions, the stream builds a bounding sphere
@@ -378,20 +394,35 @@ checks the block bounds once per view. Move the parent group to reposition
 the whole mesh. A region that leaves every view releases its outstanding
 request and drops back to the coarse page.
 
-For an opt-in stress run, build the native `geometry_stream` sample, then
-run `node tests/geometry-unique.mjs` on a host with GL and WebGPU. Allow
-several GiB of free RAM and at least 4 GiB of temporary disk space. The
-test generates a single relief with 100 million source triangles across
-100 sections, each with its own positions and normals. It uses the same
-index pattern for each section. Every region has one placement.
+Build the native `geometry_stream` sample and run either stress test
+on a host with GL and WebGPU. Both generate a continuous relief, with
+unique positions and normals for each section and the same index pattern.
+Every region has one placement. Use a 64-bit Node process and point
+`TMPDIR` at a volume with room for the generated pages.
 
-The camera travels for 180 frames with detail disabled, then repeats with
-a 4 MiB budget. The test checks submitted triangles, individual sphere
-tests, page installs, evictions and the combined size of pending and
-installed detail. The coarse root stays loaded outside that budget.
-`out/gate/geometry-unique-{gl,webgpu}.json` reports main-thread frame and
-streaming times over 150 frames after warmup. Those times exclude initial
-loading and do not measure GPU execution.
+| Command | Source triangles | Camera | Frames measured | Free temporary disk |
+| --- | ---: | --- | ---: | ---: |
+| `node tests/geometry-unique.mjs` | 100 million | Horizontal sweep | 150 of 180 | 4 GiB |
+| `node tests/geometry-unique.mjs --200m` | 200 million | Figure eight | 690 of 720 | 8 GiB |
+
+Allow several GiB of free RAM for the generator and packer. The larger
+case builds a 2.4 GB GLB in memory. The camera runs with detail disabled,
+then repeats with a 4 MiB budget. The test checks submissions, sphere
+tests, page installs, evictions and the peak size of pending and installed
+detail over the whole run. The root is always resident outside that budget.
+
+Read `out/gate/geometry-unique-{gl,webgpu}.json` or
+`out/gate/geometry-unique-200m-{gl,webgpu}.json`. Compare p95 and p99
+in `wallMs` for start-to-start intervals, `frameMs` for main-thread
+frame work and `streamMs` for the streaming update within that work.
+The trace includes one extra frame to close the final interval. These
+measurements exclude initial loading and do not measure GPU execution.
+
+See the [recorded traversal results](repo:benchmarks/geometry/README.md)
+for both sizes. Check the recorded summaries with
+`node benchmarks/geometry/check.mjs` or pass `out/gate` to check fresh
+runs. The two camera paths differ, so use the coarse control within
+each size to measure the cost of loading detail.
 
 ## Share mesh pages across cameras
 

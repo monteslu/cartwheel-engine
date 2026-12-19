@@ -131,6 +131,7 @@ jobs:
           node tests/bench-arena.mjs
           node tests/netbench.mjs
           node benchmarks/authority/check.mjs
+          node benchmarks/geometry/check.mjs
           node tools/bench-world.mjs 96 4 --dense --delta --recover
           node tools/bench-world.mjs 96 4 --dense --delta --recover --batch
           node tools/bench-world.mjs 96 4 --dense --delta --recover --compact --spectators 8

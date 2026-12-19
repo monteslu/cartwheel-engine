@@ -3,9 +3,10 @@ import {captureApp, gpu, host} from './lib/render-capture.mjs';
 
 function scene(mode,budget) {
   const image=captureApp('geometry_stream','geometry-scene',mode+'-'+budget,
-    {PAGE_SCENE:String(mode),PAGE_BYTES:String(budget)},10);
+    {PAGE_VERIFY_COUNTS:'1',PAGE_SCENE:String(mode),PAGE_BYTES:String(budget)},10);
   const s=image.state;
   assert.equal(s['pages.failures'],0);
+  assert.equal(s['pages.count_mismatches'],0);
   assert.equal(s['pages.placements'],mode>=3?512:4);
   assert.equal(s['pages.visible'],2);
   assert.equal(s['pages.pending'],0);

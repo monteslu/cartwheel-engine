@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import {captureApp} from './lib/render-capture.mjs';
 
 function view(frame, budget) {
-  const {state:s}=captureApp('geometry_stream','geometry-motion',frame+'-'+budget,{PAGE_BYTES:String(budget)},frame);
+  const {state:s}=captureApp('geometry_stream','geometry-motion',frame+'-'+budget,{PAGE_VERIFY_COUNTS:'1',PAGE_BYTES:String(budget)},frame);
   assert.equal(s['pages.tick'],frame);
   assert.equal(s['pages.failures'],0);
+  assert.equal(s['pages.count_mismatches'],0);
   assert.ok(s['pages.pending']<=2);
   assert.ok(s['pages.bytes']<=budget);
   console.log(frame,budget,s['pages.bytes'],s['pages.triangles'],s['pages.evictions']);
@@ -23,8 +24,9 @@ for (const frame of [12,45,90]) {
 // With a release margin the first refinement should survive every cycle.
 function oscillate(margin) {
   const {state:s}=captureApp('geometry_stream','geometry-motion','oscillate-'+margin,
-    {PAGE_OSCILLATE:String(margin),PAGE_BYTES:'180000'},34);
+    {PAGE_VERIFY_COUNTS:'1',PAGE_OSCILLATE:String(margin),PAGE_BYTES:'180000'},34);
   assert.equal(s['pages.failures'],0);
+  assert.equal(s['pages.count_mismatches'],0);
   assert.ok(s['pages.bytes']<=180000);
   console.log('margin',margin,'requests',s['pages.requests'],'evictions',s['pages.evictions']);
   return s;

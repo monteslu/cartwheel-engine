@@ -43,6 +43,7 @@ struct cw_geometry_stream {
   t3_sphere *blocks;
   placement *draws;
   size_t budget;
+  uint64_t triangles;
   int max_pending;
   float hysteresis;
   cw_geometry_stream_stats stats;
@@ -265,6 +266,7 @@ static cw_geometry_stream *open_geometry(const char *path, t3_material *const *m
     if (!material) material=fallback;
     if (!material) goto fail;
     r->copies=scene ? (int)u32(p+stride-8) : 1;
+    s->triangles += (uint64_t)r->copies * (r->root->index->count / 3);
     r->draws=s->draws+s->stats.placements;
     bool batchable=limit && r->copies>1 && !material->transparent;
     for (int j=0;j<r->copies;j++) {
@@ -339,7 +341,15 @@ static int priority_order(const void *lhs, const void *rhs) {
   return a->id - b->id;
 }
 
-static void use_page(region *r, t3_geometry *g, int l) {
+uint64_t cw_geometry_stream_triangles(const cw_geometry_stream *s) {
+  return s ? s->triangles : 0;
+}
+
+static void use_page(cw_geometry_stream *s, region *r, t3_geometry *g, int l) {
+  /* All copies switch as one, even when grouped in spatial batches. */
+  t3_mesh *first = r->batches ? r->groups[0].mesh : r->draws[0].mesh;
+  s->triangles -= (uint64_t)r->copies * (first->geometry->index->count / 3);
+  s->triangles += (uint64_t)r->copies * (g->index->count / 3);
   int count=r->batches ? r->batches : r->copies;
   for (int i=0;i<count;i++) {
     t3_mesh *mesh=r->batches ? r->groups[i].mesh : r->draws[i].mesh;
@@ -487,7 +497,7 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
   for (int i = 0; i < s->previous_count; i++) {
     region *r = s->previous[i];
     if (r->current != r->wanted && r->current != r->coarse && !r->transition) {
-      use_page(r,r->root,r->coarse);
+      use_page(s,r,r->root,r->coarse);
       st->evictions++;
     }
     if (!r->request.id) continue;
@@ -504,7 +514,7 @@ cw_geometry_stream_stats cw_geometry_stream_update_views(cw_geometry_stream *s, 
       t3_geometry *g = blob ? decode(e,blob->data,blob->len) : NULL;
       if (g) {
         if (r->current != r->coarse) st->evictions++;
-        use_page(r,g,r->reading);
+        use_page(s,r,g,r->reading);
         t3_release(g);
         st->installs++;
       } else {

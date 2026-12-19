@@ -1,0 +1,47 @@
+// Cross-check a pair of native GL/WebGPU stress runs. Timing is descriptive.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
+
+const dir=process.argv[2]??fileURLToPath(new URL('.',import.meta.url));
+for(const millions of [100,200]){
+  const large=millions===200,frames=large?720:180;
+  const reports=['gl','webgpu'].map(gpu=>{
+    const file=join(dir,'geometry-unique-'+(large?'200m-':'')+gpu+'.json');
+    const r=JSON.parse(readFileSync(file));
+    assert.equal(r.triangles,millions*1e6);
+    assert.equal(r.frames,frames);
+    assert.equal(r.measuredFrames,frames-30);
+    assert(r.rootBytes>0 && r.totalBytes>r.rootBytes);
+    assert(r.rootTriangles>0 && r.rootTriangles<r.triangles);
+    assert.equal(r.regions,millions*128);
+    assert.deepEqual(r.runs.map(row=>row.budget),[0,4194304]);
+    for(const row of r.runs){
+      const p=row.pages;
+      assert.equal(row.gpu,gpu);
+      assert.equal(p['pages.tick'],frames);
+      assert.equal(p['pages.placements'],r.regions);
+      assert.equal(p['pages.failures'],0);
+      assert(p['pages.max_tests']>0 && p['pages.max_tests']<r.regions/10);
+      assert(p['pages.max_submitted']>0 && p['pages.max_submitted']<r.triangles/50);
+      assert.equal(row.peakDetailBytes,p['pages.max_bytes']);
+      assert(p['pages.bytes']>=0 && p['pages.bytes']<=row.peakDetailBytes && row.peakDetailBytes<=row.budget);
+      if(row.budget){
+        assert(row.peakDetailBytes>0 && p['pages.installed']>0 && p['pages.evictions']>0);
+        assert(p['pages.max_submitted']>r.runs[0].pages['pages.max_submitted']);
+      }else{
+        assert.equal(p['pages.triangles'],r.rootTriangles);
+        assert.equal(p['pages.requests'],0);
+      }
+      for(const metric of [row.frameMs,row.wallMs,row.streamMs]){
+        const ms=[metric.median,metric.p95,metric.p99,metric.max];
+        assert(ms.every((v,i)=>Number.isFinite(v)&&v>0&&(!i||v>=ms[i-1])));
+      }
+      console.log(millions+'M',gpu,row.budget,'peak',row.peakDetailBytes,'p95',row.wallMs.p95,'p99',row.wallMs.p99);
+    }
+    return r;
+  });
+  for(const k of ['rootBytes','totalBytes','rootTriangles','regions'])
+    assert.equal(reports[0][k],reports[1][k],k);
+}

@@ -1,4 +1,4 @@
-// Opt-in stress test. Generate 100 separate sections of a continuous relief.
+// Opt-in stress test. Generate 100 or 200 separate sections of a continuous relief.
 // Only the index buffer is shared. No placement reuses another section's mesh.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -7,14 +7,17 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {packGeometry} from '../tools/geometry-pages.mjs';
 
+const large=process.argv[2]==='--200m';
+assert(process.argv.length===(large?3:2),'usage: node tests/geometry-unique.mjs [--200m]');
+const sections=large?200:100,frames=large?720:180,window=frames-30;
 function relief() {
   const width=1000,height=500,vertices=(width+1)*(height+1),indices=width*height*6;
-  const binSize=indices*4+100*vertices*24;
+  const binSize=indices*4+sections*vertices*24;
   const g={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],
     materials:[{}],meshes:[{primitives:[]}],buffers:[{byteLength:binSize}],
     bufferViews:[{buffer:0,byteLength:indices*4}],
     accessors:[{bufferView:0,componentType:5125,type:'SCALAR',count:indices}]};
-  for(let i=0;i<100;i++) {
+  for(let i=0;i<sections;i++) {
     const view=g.bufferViews.length,position=g.accessors.length;
     g.bufferViews.push({buffer:0,byteOffset:indices*4+i*vertices*24,byteLength:vertices*24,byteStride:24});
     for(const byteOffset of [0,12])
@@ -22,7 +25,7 @@ function relief() {
     g.meshes[0].primitives.push({indices:0,material:0,attributes:{POSITION:position,NORMAL:position+1}});
   }
   // Leave room for the POSITION extrema, computed as float32 values below.
-  const len=Math.ceil(JSON.stringify(g).length/4)*4+100*256;
+  const len=Math.ceil(JSON.stringify(g).length/4)*4+sections*256;
   const buf=Buffer.alloc(28+len+binSize);
   buf.write('glTF'); buf.writeUInt32LE(2,4); buf.writeUInt32LE(buf.length,8);
   buf.writeUInt32LE(len,12); buf.write('JSON',16);
@@ -36,11 +39,11 @@ function relief() {
   }
   const v=new Float32Array(buf.buffer,buf.byteOffset+28+len+indices*4);
   at=0;
-  for(let k=0;k<100;k++) {
+  for(let k=0;k<sections;k++) {
     let low=Infinity,high=-Infinity;
     const start=at;
     for(let j=0;j<=height;j++) for(let i=0;i<=width;i++) {
-      const x=((k%10-5)*width+i)*0.05,y=((Math.floor(k/10)-5)*height+j)*0.05;
+      const x=((k%10-5)*width+i)*0.05,y=((Math.floor(k/10)-sections/20)*height+j)*0.05;
       const a=0.13*x+0.19*y,b=1.1*x-0.47*y,c=3.1*x+4.13*y;
       const z=Math.sin(a)+0.25*Math.cos(b)+0.08*Math.sin(c);
       const dx=0.13*Math.cos(a)-0.275*Math.sin(b)+0.248*Math.cos(c);
@@ -65,28 +68,44 @@ mkdirSync('out/gate',{recursive:true});
 function traverse(gpu,budget,info) {
   const state=join(dir,'state.json'),trace=join(dir,'trace.json');
   execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--gpu',gpu,
-    '--app','geometry_stream','--assets',assets,'--frames','180','--state',state,
-    '--env',JSON.stringify({PAGE_SCENE:'5',PAGE_BYTES:String(budget),
-      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:'150'})],
+    '--app','geometry_stream','--assets',assets,'--frames',String(frames),'--state',state,
+    '--env',JSON.stringify({PAGE_SCENE:large?'6':'5',PAGE_BYTES:String(budget),
+      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:String(window+1)})],
     {timeout:180000});
   const s=JSON.parse(readFileSync(state));
   const events=JSON.parse(readFileSync(trace)).traceEvents;
-  function timing(name) {
-    const a=events.filter(e=>e.ph==='X'&&e.tid===0&&e.name===name).map(e=>e.dur/1000).sort((a,b)=>a-b);
-    assert.equal(a.length,150);
-    return {median:a[75],p95:a[142],max:a.at(-1)};
+  // The next frame start closes the previous wall interval. Discard
+  // only the extra frame, keeping all counters aligned with the timings.
+  function series(phase,name) {
+    const a=events.filter(e=>e.ph===phase&&e.tid===0&&e.name===name);
+    assert.equal(a.length,window+1,name);
+    return a.slice(0,window);
   }
-  const samples=events.filter(e=>e.ph==='C'&&e.name==='geometry.detail_bytes').map(e=>e.args.value);
-  assert.equal(samples.length,150);
-  const result={gpu,budget,peakDetailBytes:Math.max(...samples),frameMs:timing('frame'),
+  function timing(name,wall=false) {
+    const a=series('X',name).map(e=>{
+      if(!wall) return e.dur/1000;
+      assert(e.args.wall_complete);
+      return e.args.wall_ms;
+    }).sort((a,b)=>a-b);
+    assert.equal(a.length,window);
+    assert(a.every(ms=>Number.isFinite(ms)&&ms>=0));
+    return {median:a[Math.floor(window/2)],p95:a[Math.floor(window*.95)],
+      p99:a[Math.floor(window*.99)],max:a.at(-1)};
+  }
+  const samples=series('C','geometry.detail_bytes').map(e=>e.args.value);
+  assert.equal(samples.length,window);
+  const result={gpu,budget,peakDetailBytes:s['pages.max_bytes'],frameMs:timing('frame'),wallMs:timing('frame',true),
     streamMs:timing('geometry.stream'),pages:Object.fromEntries(Object.entries(s).filter(([k])=>k.startsWith('pages.')))};
   console.log(JSON.stringify(result));
   for(const key of ['cw.gpu.errors','cw.three.missing','pages.failures']) assert.equal(s[key],0,key);
-  assert.equal(s['pages.tick'],180);
+  assert.equal(s['pages.tick'],frames);
   assert.equal(s['pages.placements'],info.regions);
   assert.ok(s['pages.max_tests']>0&&s['pages.max_tests']<info.regions/10);
   assert.ok(s['pages.submitted']>0&&s['pages.max_submitted']<info.triangles/50);
-  assert.ok(samples.every(n=>n>=0&&n<=budget));
+  assert.ok(Number.isInteger(result.peakDetailBytes)&&result.peakDetailBytes>=0&&result.peakDetailBytes<=budget);
+  // Counter events round to six significant digits. The high-water mark
+  // above is exact and includes startup and the tail outside the trace.
+  assert.ok(samples.every(n=>n>=0&&n<=Number(result.peakDetailBytes.toPrecision(6))));
   if(budget) {
     assert.ok(s['pages.installed']>0&&s['pages.evictions']>0);
     assert.ok(result.peakDetailBytes>0);
@@ -99,16 +118,16 @@ function traverse(gpu,budget,info) {
 try {
   const start=performance.now();
   const info=await packGeometry(relief(),assets,{scene:true,levels:4});
-  assert.equal(info.triangles,100000000);
+  assert.equal(info.triangles,sections*1000000);
   assert.equal(info.placedTriangles,info.triangles);
   assert.equal(info.draws,info.regions);
-  const summary={triangles:info.triangles,regions:info.regions,rootBytes:info.rootBytes,
+  const summary={frames,measuredFrames:window,triangles:info.triangles,regions:info.regions,rootBytes:info.rootBytes,
     rootTriangles:info.rootTriangles,totalBytes:info.totalBytes,generateAndPackMs:performance.now()-start};
   console.log(summary);
   for(const gpu of ['gl','webgpu']) {
     const runs=[0,4*1024*1024].map(budget=>traverse(gpu,budget,info));
     assert.ok(runs[1].pages['pages.max_submitted']>runs[0].pages['pages.max_submitted']);
-    writeFileSync('out/gate/geometry-unique-'+gpu+'.json',JSON.stringify({...summary,runs},null,2)+'\n');
+    writeFileSync('out/gate/geometry-unique-'+(large?'200m-':'')+gpu+'.json',JSON.stringify({...summary,runs},null,2)+'\n');
   }
 } finally {
   rmSync(dir,{recursive:true,force:true});

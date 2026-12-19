@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Count selected triangles](docs/guides/streaming.md#count-selected-triangles)
+  without visiting every mesh. The geometry stream maintains the total
+  across page swaps, evictions and instance batches.
+- [Traverse 200 million source triangles](docs/guides/streaming.md#traverse-a-large-mesh)
+  on a two-axis camera route. Both stress tests report p95 and p99 wall
+  intervals and track the peak detail budget across the whole run.
+
 ## v0.247.0 (2026-12-19)
 
 - [Identify the largest assets](docs/guides/playtesting.md#find-the-largest-assets-at-a-memory-peak)
