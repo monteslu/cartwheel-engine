@@ -6,6 +6,7 @@
  *                   the vertex buffer the primitives share
  *   animation.rotation_error_degrees: local rotation tolerance for linear quaternion tracks
  *   animation.translation_error, animation.scale_error: linear key reduction per axis (off by default)
+ *   mesh.expand_instances false: convert EXT_mesh_gpu_instancing transforms to child nodes
  *   mesh.prune_unused false: remove unreachable materials, textures, images and samplers
  *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
@@ -77,6 +78,124 @@ static double comp_value(const uint8_t *p, int ct) {
   case 5125: { uint32_t v; memcpy(&v, p, 4); return v; }
   default: { float v; memcpy(&v, p, 4); return v; }
   }
+}
+
+/* The parent keeps its original index, transform, animations and children.
+ * Append one placement per row so the renderer, bounds and collision baker
+ * all consume the same hierarchy. Never copy the mesh data. */
+static bool expand_node(cw_gltf_doc *d, cwj *nodes, cwj *node, cwj *attrs, const char *name, int id) {
+  static const char *const keys[] = {"TRANSLATION", "ROTATION", "SCALE"};
+  static const char *const props[] = {"translation", "rotation", "scale"};
+  cwj *accessors = cwj_get(d->root, "accessors"), *meshes = cwj_get(d->root, "meshes");
+  cwj *children = cwj_get(node, "children");
+  double mesh = cwj_num_or(cwj_get(node, "mesh"), -1);
+  if (!meshes || !(mesh >= 0 && mesh < meshes->count && floor(mesh) == mesh) ||
+      cwj_get(node, "skin") || cwj_get(node, "weights") || (children && children->type != CWJ_ARR)) {
+    cwp_report("%s: mesh.expand_instances needs an unskinned mesh without node weights at node %d", name, id);
+    return false;
+  }
+  if (!attrs || attrs->type != CWJ_OBJ || !attrs->count || !accessors) {
+    cwp_report("%s: mesh.expand_instances needs transform attributes at node %d", name, id);
+    return false;
+  }
+  acc_view streams[3] = {0};
+  int types[3] = {0}, count = 0;
+  for (int j = 0; j < attrs->count; j++) {
+    int k = 0;
+    while (k < 3 && strcmp(keys[k], attrs->keys[j])) k++;
+    double ai = cwj_num_or(attrs->items[j], -1);
+    if (k == 3 || types[k]) {
+      cwp_report("%s: mesh.expand_instances unsupported or duplicate attribute %s at node %d", name, attrs->keys[j], id);
+      return false;
+    }
+    if (!(ai >= 0 && ai < accessors->count && floor(ai) == ai) ||
+        !acc_resolve(d, accessors, (int)ai, &streams[k])) {
+      cwp_report("%s: mesh.expand_instances needs a dense accessor for %s at node %d", name, keys[k], id);
+      return false;
+    }
+    cwj *acc = streams[k].acc, *norm = cwj_get(acc, "normalized");
+    const char *shape = cwj_string(acc, "type");
+    int ct = (int)cwj_int(acc, "componentType", 0);
+    bool plain = ct == 5126 && (!norm || (norm->type == CWJ_BOOL && !norm->b));
+    bool packed = k == 1 && (ct == 5120 || ct == 5122) && norm && norm->type == CWJ_BOOL && norm->b;
+    if (!shape || strcmp(shape, k == 1 ? "VEC4" : "VEC3") || (!plain && !packed)) {
+      cwp_report("%s: mesh.expand_instances needs %s for %s at node %d", name,
+                 k == 1 ? "float or normalized signed byte/short VEC4" : "float VEC3", keys[k], id);
+      return false;
+    }
+    if (count && count != streams[k].count) {
+      cwp_report("%s: mesh.expand_instances %s at node %d has %d rows, expected %d", name, keys[k], id, streams[k].count, count);
+      return false;
+    }
+    types[k] = ct;
+    count = streams[k].count;
+  }
+  if (!children) {
+    children = cwj_arr();
+    cwj_set(node, "children", children);
+  }
+  for (int i = 0; i < count; i++) {
+    cwj *copy = cwj_obj();
+    cwj_set(copy, "mesh", cwj_num(mesh));
+    cwj_push(children, cwj_num(nodes->count));
+    cwj_push(nodes, copy);
+    for (int k = 0; k < 3; k++) {
+      if (!types[k]) continue;
+      const acc_view *v = &streams[k];
+      const int lanes = k == 1 ? 4 : 3;
+      double x[4], length2 = 0;
+      for (int c = 0; c < lanes; c++) {
+        double value = comp_value(v->data + i*v->stride + c*(v->es/lanes), types[k]);
+        if (!isfinite(value)) {
+          cwp_report("%s: mesh.expand_instances nonfinite %s at node %d row %d", name, keys[k], id, i);
+          return false;
+        }
+        if (types[k] != 5126) value = fmax(-1, value / (types[k] == 5120 ? 127 : 32767));
+        x[c] = value;
+        length2 += value * value;
+      }
+      /* Signed byte quantization has up to 1/254 error per lane.
+       * Restore unit length before collision and height fitting. */
+      if (k == 1 && fabs(length2 - 1) > (types[k] == 5120 ? 0.02 : 0.001)) {
+        cwp_report("%s: mesh.expand_instances invalid ROTATION quaternion at node %d row %d", name, id, i);
+        return false;
+      }
+      double factor = k == 1 ? 1 / sqrt(length2) : 1;
+      cwj *vector = cwj_arr();
+      for (int c = 0; c < lanes; c++) cwj_push(vector, cwj_numf((float)(x[c] * factor)));
+      cwj_set(copy, props[k], vector);
+    }
+  }
+  cwj_remove(node, "mesh");
+  return true;
+}
+
+static bool expand_instances(cw_gltf_doc *d, const char *name) {
+  const char *ext = "EXT_mesh_gpu_instancing";
+  cwj *nodes = cwj_get(d->root, "nodes"), *clips = cwj_get(d->root, "animations");
+  int original = nodes ? nodes->count : 0;
+  for (int i = 0; clips && i < clips->count; i++) {
+    cwj *channels = cwj_get(clips->items[i], "channels");
+    for (int j = 0; channels && j < channels->count; j++) {
+      cwj *target = cwj_get(channels->items[j], "target");
+      const char *path = cwj_string(target, "path");
+      int id = (int)cwj_int(target, "node", -1);
+      if (path && !strcmp(path, "weights") && cwj_get(cwj_get(cwj_at(nodes, id), "extensions"), ext)) {
+        cwp_report("%s: mesh.expand_instances cannot move animated morph weights at node %d", name, id);
+        return false;
+      }
+    }
+  }
+  for (int i = 0; i < original; i++) {
+    cwj *node = nodes->items[i], *extensions = cwj_get(node, "extensions");
+    cwj *instances = cwj_get(extensions, ext);
+    if (!instances) continue;
+    if (!expand_node(d, nodes, node, cwj_get(instances, "attributes"), name, i)) return false;
+    cwj_remove(extensions, ext);
+    if (!extensions->count) cwj_remove(node, "extensions");
+  }
+  cw_gltf_doc_drop_extension(d->root, ext);
+  return true;
 }
 
 /* Measure referenced vertices in the default scene. A parent transform leaves
@@ -1328,7 +1447,8 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
   cwp_prune_stats compact;
-  if (!fit_scene(&d, set, name) ||
+  if ((cwp_settings_bool(set, "mesh.expand_instances", false) && !expand_instances(&d, name)) ||
+      !fit_scene(&d, set, name) ||
       (cwp_settings_bool(set, "mesh.reduce_skin", false) && !reduce_skins(&d, name)) ||
       (cwp_settings_bool(set, "mesh.generate_uvs", false) && !generate_uvs(&d, name)) ||
       !cwp_compact_materials(d.root, name, set, &compact)) {

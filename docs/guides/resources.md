@@ -204,8 +204,8 @@ that metric in each listed model. Indices refer to the packed glTF.
 The loader places one base mesh at each ordinary mesh node. To catch
 models relying on `EXT_mesh_gpu_instancing`, set `unsupportedInstanceNodes`
 to zero. The loader does not expand the extension's transform streams.
-The repair identifies the first affected node. Export ordinary nodes
-or create instances in game code.
+The repair identifies the first affected node. [Expand the placements
+during import](#expand-gltf-instance-transforms) or create instances in game code.
 
 Use `--turntable` to measure a rendered model. Visibility, LOD selection,
 batching and extra passes affect actual submissions. For example, the
@@ -219,6 +219,46 @@ counters. Run the test on a graphics host with both backends available.
 ninja -C build/native cwpack cwpreview
 node tests/turntable-placements.mjs out/placed-model
 ```
+
+### Expand glTF instance transforms
+
+When a model uses `EXT_mesh_gpu_instancing`, set
+`mesh.expand_instances = true` in its `.cwimport` file or put
+`set mesh.expand_instances true` in the pack manifest. This option is off
+by default. The packer creates a child mesh node for each transform row,
+keeping the parent transform, existing children and original node indices.
+Each copy references the same mesh. The renderer can still batch eligible
+copies. The additional nodes increase scene size and traversal work.
+
+In a source checkout, generate a [small example](repo:tests/lib/instance-model.mjs)
+with three instances and one existing child. Compare the packed scene,
+collision mesh and streaming counts.
+
+```sh
+ninja -C build/native cwpack
+mkdir -p out/stand
+node --input-type=module -e "import {instanceModel} from './tests/lib/instance-model.mjs'; instanceModel('out/stand')"
+printf 'set mesh.expand_instances true\ninstances.gltf\n' > out/stand/roots.txt
+echo '{"unsupportedInstanceNodes":0,"sceneTriangles":48}' > out/stand/limits.json
+./cw assets out/stand/roots.txt --limits out/stand/limits.json --collision instances.gltf --out out/stand-pack
+./cw geometry out/stand-pack/assets/instances.gltf --scene default
+```
+
+The source mesh has 12 triangles. Both commands count 48 placed triangles.
+Without expansion, the zero limit flags the unsupported node. Expansion
+runs before height fitting and grounding. On a graphics host, build
+`cwpreview` and run `node tests/turntable-instances.mjs out/instance-views`
+to compare 12 views against ordinary nodes on GL and WebGPU.
+
+Supply dense streams with the same positive count. Translation and scale
+use float VEC3. Rotation uses float VEC4 or normalized signed byte or
+short VEC4. The packer restores unit length after quantization. Omitted
+components use identity defaults. Interleaved data is supported. Skinned
+nodes, node morph weight overrides, animated weight channels on the
+instanced node, sparse streams and custom instance attributes fail import.
+Read the `PACK_FAILED` message for the zero-based node and, for a bad
+transform value, the attribute and row. See `cw capabilities assets` for
+the setting and supported attribute names.
 
 ### Choose a smaller verified pack
 

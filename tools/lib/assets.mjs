@@ -138,7 +138,7 @@ function repairs(inventory,textures,errors,violations) {
     missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
     sceneTriangles:'Inspect geometry.scene.meshes by placed triangle count. Simplify frequently placed meshes or remove extra nodes.',
     scenePrimitives:'Inspect primitive counts per placement and merge compatible primitives before export.',
-    unsupportedInstanceNodes:'Expand EXT_mesh_gpu_instancing to ordinary mesh nodes before export or create instances in game code.',
+    unsupportedInstanceNodes:'Set mesh.expand_instances true to convert EXT_mesh_gpu_instancing transforms to ordinary mesh nodes, or create instances in game code.',
     triangles:'Simplify the source geometry. Extra LODs leave the base triangle count unchanged.',
     vertices:'Check seams and duplicate vertices. Try mesh.deduplicate with mesh.optimize on meshes with normals.',
     invalidTangents:'Repair zero or nonfinite tangents at source. For skew alone try mesh.orthogonalize_tangents.',

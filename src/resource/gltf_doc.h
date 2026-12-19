@@ -41,6 +41,9 @@ bool cw_gltf_doc_open(cw_gltf_doc *d, const void *file, size_t len, cw_gltf_read
                       size_t err_cap);
 void cw_gltf_doc_free(cw_gltf_doc *d);
 
+/* Remove a converted extension from both declaration lists. */
+void cw_gltf_doc_drop_extension(cwj *root, const char *name);
+
 /* Decode every EXT_meshopt_compression bufferView in place and drop the
  * extension (and the fallback buffer it implies). A no-op without it. */
 bool cw_gltf_doc_meshopt_decode(cw_gltf_doc *d, char *err, size_t err_cap);

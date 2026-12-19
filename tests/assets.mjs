@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {instanceModel} from './lib/instance-model.mjs';
 import { checkOrbit, compareOrbit, orbitSamples } from '../tools/lib/turntable.mjs';
 import { readImage } from '../tools/lib/png.mjs';
 import { spawnSync } from 'node:child_process';
@@ -985,6 +986,63 @@ try {
   assert(maps.some(t=>t.format==='jpeg' && t.width===1024));
   assert(maps.some(t=>t.transfer==='linear' && t.uses.length===2));
   const bake=(path,lod=0)=>['--collision',path,'--lod',String(lod)];
+  {
+    const inst='instances.gltf',roots=join(dir,'instance-roots.txt');
+    const manifest=options=>writeFileSync(roots,options+inst+'\n');
+    const baked=()=>run(true,{unsupportedInstanceNodes:0},roots,bake(inst));
+    const expanded='set mesh.expand_instances true\n';
+    manifest('');
+    instanceModel(dir,{ordinary:true});
+    const baseline=baked();
+    assert.deepEqual(baseline.collision.min,[0.5,1,0.5]);
+    assert.deepEqual(baseline.collision.max,[5.5,4.25,2.5]);
+    instanceModel(dir);
+    const problem=run(false,{unsupportedInstanceNodes:0},roots);
+    assert.match(problem.repairs[0].action,/mesh.expand_instances/);
+    manifest(expanded);
+    for(const rotation of [5120,5122,5126]) {
+      instanceModel(dir,{rotation});
+      const converted=baked();
+      assert.equal(converted.totals.sceneTriangles,48);
+      assert.equal(converted.totals.triangles,12);
+      assert.equal(converted.totals.meshBytes,baseline.totals.meshBytes);
+      assert.equal(converted.collision.sha256,baseline.collision.sha256);
+      const bytes=readFileSync(join(converted.dir,'assets',inst));
+      const doc=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+      assert.equal(doc.nodes.length,5);
+      assert.deepEqual(doc.nodes[0],{name:'Stand',translation:[3,2,1],children:[1,2,3,4]});
+      for(const key of ['extensionsRequired','extensionsUsed'])
+        assert(!doc[key]?.includes('EXT_mesh_gpu_instancing'));
+    }
+    manifest(expanded+'set mesh.height 6.5\nset mesh.ground true\nset mesh.compress true\n');
+    const fitted=baked();
+    assert.deepEqual(fitted.collision.min,[1,0,1]);
+    assert.deepEqual(fitted.collision.max,[11,6.5,5]);
+    manifest(expanded);
+    instanceModel(dir,{modify(g,a){delete a.ROTATION; delete a.SCALE;}});
+    assert.equal(baked().totals.sceneTriangles,48);
+    for(const modify of [
+      (g,a)=>a._COLOR=0,
+      (g,a)=>a.SCALE=-1,
+      (g,a)=>g.accessors[a.SCALE].count=2,
+      (g,a)=>g.accessors[a.ROTATION].normalized=false,
+      (g,a,b)=>b.writeFloatLE(NaN,0),
+      (g,a,b)=>b.fill(0,24,32),
+      g=>g.nodes[0].weights=[1],
+      g=>g.nodes[0].skin=0,
+      g=>g.animations=[{channels:[{target:{node:0,path:'weights'}}]}]
+    ]) {
+      instanceModel(dir,{modify});
+      const bad=run(false,{},roots);
+      assert.equal(bad.code,'PACK_FAILED');
+      assert.match(bad.message,/mesh.expand_instances.*node 0/);
+    }
+    instanceModel(dir,{modify(g,a,b){b.fill(0,64,72);}});
+    assert.match(run(false,{},roots).message,/ROTATION quaternion at node 0 row 1/);
+    instanceModel(dir,{modify(g,a){g.accessors[a.SCALE].count=2;}});
+    assert.match(run(false,{},roots).message,/SCALE at node 0 has 2 rows, expected 3/);
+    console.log('ok   expanded GPU instances, interleaved transforms, packed rotations, collision, scale and rejected data');
+  }
   const manifest='samples/gltf_scene/project/roots.txt';
   const character=['--ragdoll','models/CesiumMan.glb'];
   const reduced=run(true,{},manifest,[...character,'--parts','8']);

@@ -243,6 +243,10 @@ with `cw assets`. Check for unsupported material maps, missing UV channels and
 zero texture scales. Budget extra uploads when several slots sample different parts of an atlas.
 Clearcoat normals can use UV1 independently of the base color on GLES and WebGPU.
 
+[Expand glTF instance transforms](docs/guides/resources.md#expand-gltf-instance-transforms)
+with `mesh.expand_instances` to share placements across rendering, height
+fitting, collision and geometry streaming.
+
 [Budget placed geometry](docs/guides/resources.md#budget-placed-geometry)
 with `sceneTriangles` and `scenePrimitives`. Identify the mesh and node
 behind an overrun and check the result on a rendered turntable.

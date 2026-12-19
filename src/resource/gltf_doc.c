@@ -211,6 +211,11 @@ static void drop_ext_name(cwj *root, const char *list, const char *name) {
   if (!a->count) cwj_remove(root, list);
 }
 
+void cw_gltf_doc_drop_extension(cwj *root, const char *name) {
+  drop_ext_name(root, "extensionsUsed", name);
+  drop_ext_name(root, "extensionsRequired", name);
+}
+
 bool cw_gltf_doc_meshopt_decode(cw_gltf_doc *d, char *err, size_t err_cap) {
   cwj *views = cwj_get(d->root, "bufferViews");
   for (int i = 0; i < d->view_count; i++) {
@@ -246,8 +251,7 @@ bool cw_gltf_doc_meshopt_decode(cw_gltf_doc *d, char *err, size_t err_cap) {
     cwj_remove(exts, "EXT_meshopt_compression");
     if (!exts->count) cwj_remove(views->items[i], "extensions");
   }
-  drop_ext_name(d->root, "extensionsUsed", "EXT_meshopt_compression");
-  drop_ext_name(d->root, "extensionsRequired", "EXT_meshopt_compression");
+  cw_gltf_doc_drop_extension(d->root, "EXT_meshopt_compression");
   return true;
 }
 

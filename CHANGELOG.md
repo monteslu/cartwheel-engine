@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.251.0 (2026-12-19)
+
+- [Expand glTF instance transforms](docs/guides/resources.md#expand-gltf-instance-transforms)
+  with `mesh.expand_instances`. Turn dense translation, rotation and scale
+  streams into child nodes sharing one mesh before height fitting and
+  collision baking. Invalid transforms identify their node and row.
+- Update three.c to [v0.187.90](https://github.com/monteslu/three.c/releases/tag/v0.187.90)
+  for faster name lookup when loading repeated placements.
+
 ## v0.250.0 (2026-12-19)
 
 - [Budget placed geometry](docs/guides/resources.md#budget-placed-geometry)

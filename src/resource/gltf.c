@@ -303,19 +303,6 @@ static uint8_t *b64(const char *s, size_t *n) {
   return o;
 }
 
-static void drop_ext_name(cwj *root, const char *list, const char *name) {
-  cwj *a = cwj_get(root, list);
-  if (!a || a->type != CWJ_ARR) return;
-  for (int i = 0; i < a->count; i++)
-    if (a->items[i]->type == CWJ_STR && !strcmp(a->items[i]->text, name)) {
-      cwj_free(a->items[i]);
-      memmove(a->items + i, a->items + i + 1, (size_t)(a->count - i - 1) * sizeof *a->items);
-      a->count--;
-      i--;
-    }
-  if (!a->count) cwj_remove(root, list);
-}
-
 static uint64_t hash_floats(const float *f, size_t n) { return cw_hash_bytes(f, n * sizeof *f, 0x6c6f64); }
 
 static void *gltf_decode(const cw_res_decode_args *a, size_t *cost) {
@@ -385,8 +372,7 @@ static void *gltf_decode(const cw_res_decode_args *a, size_t *cost) {
   }
   if (d->tex_count) cwj_set(root, "images", nimgs);
   else { cwj_free(nimgs); cwj_remove(root, "images"); }
-  drop_ext_name(root, "extensionsUsed", "KHR_texture_basisu");
-  drop_ext_name(root, "extensionsRequired", "KHR_texture_basisu");
+  cw_gltf_doc_drop_extension(root, "KHR_texture_basisu");
   /* LOD records come from the document (accessor indices survive the write) */
   cwj *meshes = cwj_get(root, "meshes");
   d->mesh_count = meshes ? meshes->count : 0;
