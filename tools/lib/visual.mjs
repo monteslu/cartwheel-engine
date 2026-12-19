@@ -1,4 +1,5 @@
 // Compare aligned screenshots. All tests operate on the original pixel grid.
+import { strokeGroups, strokeSpec } from './strokes.mjs';
 import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
 import { obstruction, silhouette } from './visibility.mjs';
@@ -282,7 +283,8 @@ const linear=Array.from({length:256},(_,i)=>{
 
 // A black and a white render of the same glyphs cancel the backdrop,
 // including the outline and shadow. Sample contrast in the normal image.
-function measureInk(image,ink,box,frame,name) {
+function measureInk(image,ink,box,frame,name,rule,issues) {
+  const core=160;
   const [x,y,w,h]=box;
   const coverage=new Uint8Array(w*h);
   const lum=i=>.2126*linear[image.rgba[i]]+.7152*linear[image.rgba[i+1]]+.0722*linear[image.rgba[i+2]];
@@ -299,40 +301,52 @@ function measureInk(image,ink,box,frame,name) {
     variation+=dx+dy;
     energy+=dx*dx+dy*dy;
     peak=Math.max(peak,value);
-    if (value>=160) corePixels++;
+    if (value>=core) corePixels++;
   }
+  const groups=rule && strokeGroups(coverage,box,core);
   const ratios=[];
   for (let v=0;v<h;v++) for (let u=0;u<w;u++) {
-    if (coverage[v*w+u]<160) continue;
+    if (coverage[v*w+u]<core) continue;
     const i=((y+v)*image.w+x+u)*4,fg=lum(i);
     for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       for (let d=1;d<=3;d++) {
         const r=v+d*dy,s=u+d*dx;
         if (r<0 || r>=h || s<0 || s>=w) break;
         const value=coverage[r*w+s];
-        if (value>=160) break;
+        if (value>=core) break;
         if (value>16) continue;
         const bg=lum(i+4*d*(dy*image.w+dx));
-        ratios.push((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05));
+        const ratio=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+        ratios.push(ratio);
+        groups?.sample(v*w+u,r*w+s,ratio);
         break;
       }
     }
   }
   ratios.sort((a,b)=>a-b);
   return {sharpness:energy/Math.max(variation,1),contrastRatio:ratios[Math.floor(ratios.length/2)]??1,
-    ink:{corePixels,edgeSamples:ratios.length,peak}};
+    ink:{corePixels,edgeSamples:ratios.length,peak,
+      ...(groups?{strokes:groups.report(rule,frame,name,issues)}:{})}};
 }
 
 function auditLabels(image,labels,expected,frame,issues,ink) {
   const names=new Set(),rows=[];
   check(Array.isArray(labels),'Expected a label list','INVALID_REGION',{frame});
   for(const item of labels) {
-    const {name,box,marker}=item??{};
+    const {name,box,marker,strokeCheck}=item??{};
     check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) &&
       box.length===4 && box.every(Number.isSafeInteger) && box[2]>=10 && box[3]>=10 &&
       (marker===undefined || (Array.isArray(marker) && marker.length===2 && marker.every(Number.isSafeInteger))),
       'Invalid or duplicate label','INVALID_REGION',{frame,name});
     names.add(name);
+    if(strokeCheck!==undefined){
+      const {minEdges=12,minContrast=4.5}=strokeCheck??{};
+      check(strokeCheck && typeof strokeCheck==='object' && !Array.isArray(strokeCheck) &&
+        Object.keys(strokeCheck).every(k=>Object.hasOwn(strokeSpec.properties,k)) &&
+        Number.isSafeInteger(minEdges) && minEdges>0 && Number.isFinite(minContrast) &&
+        minContrast>1 && minContrast<=21,'Invalid strokeCheck','INVALID_REGION',{frame,name});
+      check(ink,'strokeCheck requires black and white text controls','INVALID_INK',{frame,name});
+    }
     const markerMetrics=item.markerCheck===undefined?undefined:
       measureMarker(image,linear,marker,item.markerCheck,frame,name,issues);
     const [x,y,w,h]=box;
@@ -342,7 +356,7 @@ function auditLabels(image,labels,expected,frame,issues,ink) {
     }
     let metrics;
     if (ink) {
-      metrics=measureInk(image,ink,box,frame,name);
+      metrics=measureInk(image,ink,box,frame,name,strokeCheck,issues);
       if (!metrics.ink.corePixels) issues.push({frame,name,issue:metrics.ink.peak?'weak glyphs':'missing glyphs',box});
     } else {
       // Ignore box borders, which can look sharp even around blurred glyphs.

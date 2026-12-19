@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.246.0 (2026-12-19)
+
+- [Find a faint digit in a bright score](docs/guides/playtesting.md#find-a-faint-digit-in-a-bright-score)
+  with `strokeCheck`. The text audit shows where contrast drops within a
+  label and reports the colors on each side of the weakest stroke.
 
 - [Check marker pixels](docs/guides/playtesting.md#check-marker-pixels) in `cw visual`
   and `cw capture --labels`. Agents can flag a missing dot, a covered rim or

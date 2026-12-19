@@ -51,4 +51,39 @@ try {
   assert.equal(r.status,0,r.stdout+r.stderr);
   assert.deepEqual(JSON.parse(r.stdout).frames[0].labels[0].ink,label.ink);
 } finally { rmSync(dir,{recursive:true,force:true}); }
+// An entire score digit can disappear against the background while the
+// other two keep the full label's median above 4.5. Offset both axes.
+const score={name:'score',box:[5,2,68,28]};
+const inspect=(rule,pair=frame)=>auditPlan({...plan,frames:[pair],
+  labels:[{...score,strokeCheck:rule}]},'.',file=>images[basename(file)]);
+for(const [key,{rgba}] of Object.entries(images)){
+  const value=key==='black.png'?0:255;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const digit=y>=6 && y<26 && [12,32,52].some(start=>x>=start && x<start+6);
+    const v=!digit?16:key==='actual.png' && x>=52?43:value;
+    rgba.set([v,v,v,255],4*(y*w+x));
+  }
+}
+assert(inspect(undefined).frames[0].labels[0].contrastRatio>15);
+assert.throws(()=>inspect({}),e=>{
+  const [i]=e.details.issues;
+  assert.equal(i.issue,'low stroke contrast');
+  assert.equal(i.failed,1);
+  assert.deepEqual(i.box,[52,6,6,20]);
+  assert.deepEqual(i.evidence.map(p=>p.rgb),[[43,43,43],[16,16,16]]);
+  assert.equal(i.edgeSamples,52);
+  assert(i.observed<1.5);
+  return true;
+});
+const strokes=inspect({minContrast:1.1,minEdges:52}).frames[0].labels[0].ink.strokes;
+assert.equal(strokes.components,3);
+assert.equal(strokes.checked,3);
+assert.equal(strokes.failed,0);
+assert.deepEqual(strokes.weakest.box,[52,6,6,20]);
+assert.throws(()=>inspect({minEdges:53}),issue('insufficient stroke samples'));
+assert.throws(()=>inspect({},{...frame,ink:undefined}),{code:'INVALID_INK'});
+for(const invalid of [null,[],false,{minEdges:0},{minEdges:1.2},{minContrast:1},
+  {minContrast:22},{minContrast:'4.5'},{minEdge:2}])
+  assert.throws(()=>inspect(invalid),{code:'INVALID_REGION'});
+console.log('ok   local stroke contrast, samples, evidence and missing controls');
 console.log('ok   isolated glyph contrast, missing fills, blurred edges and CLI controls');

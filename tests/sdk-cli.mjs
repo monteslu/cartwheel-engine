@@ -30,6 +30,7 @@ function invoke(ok,...args) {
   return result;
 }
 const caps = call('capabilities');
+assert.equal(caps.visual.strokeCheck.properties.minContrast.default,4.5);
 assert.deepEqual(caps.visual.markerCheck.required,['radius']);
 const dots=Buffer.alloc(32*32*3,255);
 const checkDot=()=>{

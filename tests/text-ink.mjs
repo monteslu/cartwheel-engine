@@ -16,6 +16,9 @@ for (const row of result.frames[0].labels) {
   console.log(gpu,row);
   assert(row.ink.corePixels>10);
   assert(row.ink.edgeSamples>10);
+  assert(row.ink.strokes.checked>=5);
+  assert(row.ink.strokes.weakest.contrastRatio>=4.5);
+  assert.equal(row.ink.strokes.failed,0);
 }
 const plan=JSON.parse(readFileSync(file));
 plan.labels.push({name:'empty',box:[560,690,100,40]});

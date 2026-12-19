@@ -4243,6 +4243,33 @@ texture lettering and custom mesh fonts need their own matching controls.
 Review flagged captures for motion, exposure changes or overlapping
 letters before attributing a failure to the font.
 
+### Find a faint digit in a bright score
+
+A single digit can blend into the scenery while the rest of a score keeps
+its median contrast high. Add `strokeCheck` to a label with black and white
+text controls. The [text size example](repo:tests/playtests/text-labels.json)
+above enables this for the title and score.
+
+```json
+{"name": "score", "box": [19, 21, 230, 48],
+ "strokeCheck": {"minEdges": 12, "minContrast": 4.5}}
+```
+
+The audit groups core pixels that touch along an edge or a corner. Each
+group with at least `minEdges` foreground and background pairs must reach
+`minContrast` at its median. An empty object uses the defaults shown.
+If no group has enough samples, the check fails. Smaller groups are skipped
+when others qualify. The whole label still has to pass its own checks.
+
+Look at `ink.strokes` on the label for component, checked and failed counts.
+The weakest component includes its box, contrast ratio and a sample pair at
+the median. A `low stroke contrast` finding includes the actual pixel colors
+at that pair. Use `./cw capabilities visual` for the `strokeCheck` schema.
+
+Touching letters can share one component. A dotted letter can have two.
+A digit absent from both controls has no core to measure. Use a separate
+box for each required digit if you need to catch a missing one.
+
 ### Locate texture seams
 
 Use `./cw visual joints.json` to find isolated horizontal, vertical or diagonal
