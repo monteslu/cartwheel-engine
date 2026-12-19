@@ -430,6 +430,14 @@ Shapes and what each picture is for: wasmcart's [art guide](https://github.com/w
     (`cw_gltf_instantiate` shares geometry), swap what is shown; place and pose a spawned body before its first
     visible frame.
 
+## Multiplayer load tests
+
+Run `./cw capabilities netbench` for the arena, authority and world plan schema.
+Preview `./cw netbench tests/playtests/netbench.json --dry-run` and omit
+`--dry-run` to measure the pickup race. See the
+[networking guide](docs/guides/networking.md#run-multiplayer-checks-from-a-plan)
+for baseline comparisons and offline budget checks.
+
 ## More
 
 Run `./cw docs 'search:waterfall spray'` for relevant sections and follow a result's

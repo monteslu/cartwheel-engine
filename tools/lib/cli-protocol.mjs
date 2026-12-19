@@ -52,6 +52,8 @@ function suggestion(result,error) {
     if (result.review.reduction) return {action:'run',argv:['run',result.review.reduction.plan]};
     return {action:'inspect',field:'review.diagnosis'};
   }
+  if(result.command==='netbench' && result.code==='ARTIFACT_CHANGED') return {action:'inspect',field:'path'};
+  if(result.command==='netbench' && result.code==='INVALID_PLAN') return {action:'run',argv:['capabilities','netbench']};
   if(result.command==='netsearch'&&result.best) return {action:'inspect',field:'best'};
   if(result.command==='desync'&&result.difference) return {action:'inspect',field:'difference'};
   if (result.category==='usage' && result.option)

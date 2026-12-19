@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync,appendFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+
+const cwd=mkdtempSync(join(tmpdir(),'cw-netbench-'));
+const file=name=>join(cwd,name);
+function run(code,...args){
+  const r=spawnSync(process.execPath,[resolve('tools/cw.mjs'),...args],{cwd,encoding:'utf8',timeout:25000});
+  if(r.error) throw r.error;
+  const out=JSON.parse(r.stdout);
+  assert.equal(r.status,code?1:0,r.stdout+r.stderr);
+  assert.equal(out.code,code,r.stdout);
+  assert.equal(out.ok,!code);
+  return out;
+}
+const write=(value,name='netbench.json')=>writeFileSync(file(name),JSON.stringify(value));
+try{
+  const recorded=resolve('benchmarks/authority/world-5000');
+  const example=run(undefined,'netbench',join(recorded,'plan.json'),'--offline','--against',recorded);
+  assert.equal(example.connections,5000);
+  assert.equal(example.trials[0].counts.resumed,1250);
+  assert.equal(example.trials[0].counts.forwarded,391540);
+  const spec=run(undefined,'capabilities','netbench');
+  assert.equal(spec.details.schema.oneOf.length,3);
+  assert.equal(spec.options.offline,'boolean');
+  const base={version:1,workload:'arena',players:8,rounds:8,trials:2};
+  write(base);
+  write({version:1,commands:{netbench:{plan:'netbench.json','dry-run':true}}},'config.json');
+  const dry=run(undefined,'netbench','--config','config.json');
+  assert(dry.dryRun && !dry.dir);
+  assert.deepEqual(dry.argv,['tools/bench-arena.mjs','8','8']);
+  for(const options of [
+    {players:1},{rounds:null},{trials:21},{unknown:true},{limits:{ageP95Ms:5}},
+    {workload:'world',players:5000,spectators:1},{workload:'world',dense:true,players:513},
+    {workload:'world',limits:{recoveryMs:1}},{workload:'authority',workers:9},
+    {workload:'authority',rounds:1000,ratePerPlayer:1},{workload:'authority',limits:{ageP95Ms:1}}
+  ]){
+    write({...base,...options});
+    assert.deepEqual(run('INVALID_PLAN','netbench','--out','bad').next.argv,['capabilities','netbench']);
+    assert(!existsSync(file('bad')));
+  }
+  write({...base,limits:{moveP95Ms:0}});
+  const bad=run('NETWORK_BUDGET','netbench','--out','before');
+  assert.equal(bad.category,'budget');
+  assert.equal(bad.next.field,'violations');
+  assert.deepEqual(bad.violations.map(v=>v.trial),[0,1]);
+  assert(bad.complete);
+  run('USAGE','netbench','--offline');
+  run('USAGE','netbench','--dry-run','--out','bad');
+  write({...base,players:9});
+  assert.equal(run('TARGET_MISMATCH','netbench','--against','before','--out','bad').observed.players,8);
+  assert(!existsSync(file('bad')));
+  write(base);
+  const offline=run(undefined,'netbench','--against','before','--offline');
+  assert(offline.offline && !offline.dir);
+  assert.deepEqual(offline.median,bad.median);
+  assert.equal(offline.trials[0].counts.checks,512);
+  assert.equal(offline.median.moveP95Ms,offline.trials.reduce((a,b)=>a+b.metrics.moveP95Ms,0)/2);
+  const limit=offline.median.moveP95Ms;
+  write({...base,limits:{moveP95Ms:limit}});
+  const slow=offline.trials.filter(t=>t.metrics.moveP95Ms>limit);
+  const recheck=run(slow.length?'NETWORK_BUDGET':undefined,'netbench','--against','before','--offline');
+  assert.equal(recheck.violations.length,slow.length);
+  write(base);
+  const after=run(undefined,'netbench','--against','before','--out','after');
+  assert.equal(after.comparison.moveP95Ms.change,after.median.moveP95Ms-bad.median.moveP95Ms);
+  appendFileSync(file('before/trial-0.json'),' ');
+  assert.equal(run('ARTIFACT_CHANGED','netbench','--against','before','--offline').next.field,'path');
+  for(const [name,options] of Object.entries({
+    world:{workload:'world',spectators:2,delta:true,recover:true},
+    paced:{workload:'authority',workers:2,ratePerPlayer:60},
+    rounds:{workload:'authority',encoding:'plain'}
+  })){
+    write({...base,...options,trials:1});
+    const {median}=run(undefined,'netbench','--out',name);
+    assert(median.lastRecipientP95Ms>=0 && median.outputMBps>0);
+    assert(median[{world:'recoveryMs',paced:'ageP95Ms',rounds:'roundP95Ms'}[name]]>=0);
+    const trial=JSON.parse(readFileSync(file(name+'/trial-0.json')));
+    assert.equal(trial.players,8);
+  }
+  console.log('ok   netbench workloads, schema, config, offline budgets, report integrity and comparisons');
+} finally {rmSync(cwd,{recursive:true,force:true});}

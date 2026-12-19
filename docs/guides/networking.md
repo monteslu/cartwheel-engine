@@ -1048,6 +1048,91 @@ at least eight bytes each and ends exactly on a body boundary. For example,
 delta retains its own offset and snapshot size. A change of kind or size
 flushes a compact group before the next event.
 
+### Run multiplayer checks from a plan
+
+Use `cw netbench` to run repeatable loopback trials from a checkout or
+desktop SDK. Node 24 starts a separate relay for each trial. There is
+no external server to configure. To inspect the version 1 schema or
+preview the commands without opening any sockets, run
+
+```sh
+./cw capabilities netbench
+./cw netbench netbench.json --dry-run
+```
+
+Save the following as `netbench.json` in the working directory, or copy
+the [example plan](repo:tests/playtests/netbench.json). Choose limits for
+the machine that will run the test.
+
+```json
+{
+  "version": 1,
+  "workload": "arena",
+  "players": 32,
+  "rounds": 24,
+  "trials": 3,
+  "limits": {"moveP95Ms": 80, "relayMiB": 256}
+}
+```
+
+Run a baseline, compare a change and check different limits offline.
+Use fresh output directories for live measurements.
+
+```sh
+./cw netbench --out out/before
+./cw netbench --against out/before --out out/after
+./cw netbench --against out/after --offline
+```
+
+Choose one workload per plan. All require `version`, `workload`,
+`players` and `rounds`. Set `trials` to 1–20 sequential runs (default 1).
+The optional `limits` object accepts nonnegative upper bounds.
+
+| Workload | Settings | Additional limits |
+|---|---|---|
+| [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` |
+| [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `ruleP95Ms`, `ackP95Ms`, `lastRecipientP95Ms`, `superseded`. Paced runs add `ageP95Ms` and `sendLagP95Ms`. Unpaced runs add `roundP95Ms`. |
+| [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms` and, with recovery, `recoveryMs` |
+
+For authority and world, `encoding` accepts `plain`, `batch` or `compact`
+(default). Flags default to false, workers to one and rates and spectators
+to zero. All workloads support `relayCpuMs`, `clientCpuMs`, `relayMiB`,
+`clientMiB` and `outputMBps`. CPU time covers the timed workload.
+Memory is end-of-run RSS. Output is application payload bytes per second
+divided by one million, excluding transport headers.
+
+The JSON reply has individual `trials` with counts and metrics, a
+`median` per metric and all `violations`. A single trial over budget
+returns `NETWORK_BUDGET` and exit 1, even when the median passes.
+`complete` means every trial finished. Inspect `violations[].trial`
+(zero based) and the corresponding `trial-N.json` in `dir`. A driver
+failure returns `NETBENCH_FAILED` with the log and completed trial count.
+
+`--against DIR` verifies each raw report against the saved hashes and
+requires identical settings except for limits. It returns the median
+values before and after plus `change` (after minus before). With
+`--offline`, the command recomputes the original metrics and applies
+the current plan's limits without running clients or writing files.
+Keep the manifest and raw files together. A changed trial returns
+`ARTIFACT_CHANGED`. To reproduce a run, pass its saved `plan.json`.
+Configure the plan path under `commands.netbench.plan` with
+[command defaults](playtesting.md#share-command-defaults-across-a-project).
+
+Try the [5,000-player plan](repo:benchmarks/authority/world-5000/plan.json)
+without opening sockets. In the checkout run
+
+```sh
+dir=benchmarks/authority/world-5000
+./cw netbench "$dir/plan.json" --against "$dir" --offline
+```
+
+One Linux loopback trial with Node 24.16.0 on a Ryzen AI 9 HX 370
+delivered 391,540 neighbor updates from 50,000 inputs at 9,000 inputs
+per second. The last recipient saw each update within 1.014 ms at p95.
+The separate recovery test reconnected 1,250 clients in 208 ms. This
+spatial test sends only to nearby players. To repeat it live, allow
+enough file descriptors for 5,000 connections in each process.
+
 ### Server-authoritative worlds
 
 When players compete for a pickup, the server should decide who gets it.

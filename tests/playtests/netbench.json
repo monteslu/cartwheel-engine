@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "workload": "arena",
+  "players": 32,
+  "rounds": 24,
+  "trials": 3,
+  "limits": {
+    "moveP95Ms": 80,
+    "relayMiB": 256
+  }
+}

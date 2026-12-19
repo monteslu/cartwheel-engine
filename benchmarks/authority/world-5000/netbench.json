@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "kind": "netbench",
+  "complete": true,
+  "offline": false,
+  "settings": {
+    "version": 1,
+    "workload": "world",
+    "players": 5000,
+    "rounds": 10,
+    "spectators": 0,
+    "inputsPerSecond": 9000,
+    "dense": false,
+    "delta": false,
+    "recover": true,
+    "encoding": "compact",
+    "trials": 1
+  },
+  "limits": {
+    "recoveryMs": 30000
+  },
+  "connections": 5000,
+  "argv": [
+    "tools/bench-world.mjs",
+    "5000",
+    "10",
+    "9000",
+    "--spectators",
+    "0",
+    "--recover",
+    "--compact"
+  ],
+  "median": {
+    "relayCpuMs": 1281.746,
+    "clientCpuMs": 1582.62,
+    "relayMiB": 227.18359375,
+    "clientMiB": 397.01171875,
+    "outputMBps": 2.6183168432063644,
+    "lastRecipientP95Ms": 1.014,
+    "recoveryMs": 208.081142
+  },
+  "trials": [
+    {
+      "metrics": {
+        "relayCpuMs": 1281.746,
+        "clientCpuMs": 1582.62,
+        "relayMiB": 227.18359375,
+        "clientMiB": 397.01171875,
+        "outputMBps": 2.6183168432063644,
+        "lastRecipientP95Ms": 1.014,
+        "recoveryMs": 208.081142
+      },
+      "counts": {
+        "forwarded": 391540,
+        "payloadBytes": 14546445,
+        "resumed": 1250
+      }
+    }
+  ],
+  "violations": [],
+  "hashes": [
+    "3c3736862548c6752e30e2e0a97f16cde4f02bb5f5602a3bca07ccd875c40df9"
+  ],
+  "node": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64"
+}

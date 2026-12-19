@@ -1,0 +1,188 @@
+// Only the bundled loopback drivers run here. Plans contain data, never shell commands.
+import {spawnSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {check,read,root,sha} from './playtest.mjs';
+
+const integer=(minimum,maximum,value)=>({type:'integer',minimum,maximum,default:value});
+const flag={type:'boolean',default:false};
+const grouped={encoding:{enum:['plain','batch','compact'],default:'compact'}};
+const options={
+  arena:{players:integer(2,1024),rounds:integer(8,256)},
+  authority:{players:integer(2,1024),rounds:integer(1,1000),workers:integer(1,16,1),
+    ratePerPlayer:integer(0,120,0),...grouped},
+  world:{players:integer(2,5000),rounds:integer(1,100),spectators:integer(0,4998,0),
+    inputsPerSecond:integer(0,Number.MAX_SAFE_INTEGER,0),dense:flag,delta:flag,recover:flag,...grouped}
+};
+const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
+const metrics={
+  arena:['moveP95Ms','ruleP95Ms','ackP95Ms','syncP95Ms'],
+  authority:['ruleP95Ms','ackP95Ms','lastRecipientP95Ms','roundP95Ms','ageP95Ms','sendLagP95Ms','superseded'],
+  world:['lastRecipientP95Ms','recoveryMs']
+};
+const limitNames=kind=>[...common,...metrics[kind]];
+const required=['version','workload','players','rounds'];
+export const spec={
+  version:1,defaultPlan:'netbench.json',report:'netbench.json',
+  usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
+  aggregation:'median of trials, limits enforced per trial',
+  constraints:{authority:'workers <= players, paced duration <= 90 s. ageP95Ms and sendLagP95Ms require pacing, roundP95Ms requires unpaced rounds.',
+    world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
+  schema:{$schema:'https://json-schema.org/draft/2020-12/schema',oneOf:Object.entries(options).map(([kind,fields])=>({
+    type:'object',additionalProperties:false,required,
+    properties:{version:{const:1},workload:{const:kind},...fields,trials:integer(1,20,1),
+      limits:{type:'object',additionalProperties:false,
+        properties:Object.fromEntries(limitNames(kind).map(key=>[key,{type:'number',minimum:0}]))}}
+  }))}
+};
+const object=v=>v && typeof v==='object' && !Array.isArray(v);
+function plan(value){
+  const fields=spec.schema.oneOf.find(v=>v.properties.workload.const===value?.workload)?.properties;
+  check(object(value) && fields,'Expected an arena, authority or world plan');
+  for(const key of Object.keys(value)) check(Object.hasOwn(fields,key),'Unknown netbench field '+key);
+  const normalized={};
+  for(const [key,field] of Object.entries(fields)){
+    if(key==='limits') continue;
+    const v=Object.hasOwn(value,key)?value[key]:field.default;
+    check(field.const!==undefined?v===field.const:field.enum?field.enum.includes(v):
+      field.type==='boolean'?typeof v==='boolean':Number.isSafeInteger(v) && v>=field.minimum && v<=field.maximum,
+      'Invalid netbench '+key,'INVALID_PLAN',{field:key,expected:field});
+    normalized[key]=v;
+  }
+  const {players,workers,rounds,spectators,ratePerPlayer,inputsPerSecond,dense}=normalized;
+  if(workers){
+    check(workers<=players,'Each worker needs a player');
+    check(!ratePerPlayer || rounds/ratePerPlayer<=90,'Authority pacing exceeds 90 seconds');
+  }
+  if(spectators!==undefined){
+    check(players+spectators<=(dense?512:5000),'Too many world connections');
+    check(!inputsPerSecond || players*rounds/inputsPerSecond<65,'World pacing must be under 65 seconds');
+  }
+  const limits=value.limits===undefined?{}:value.limits;
+  check(object(limits),'Expected a limits object');
+  for(const [key,bound] of Object.entries(limits)){
+    check(Object.hasOwn(fields.limits.properties,key) && Number.isFinite(bound) && bound>=0,'Invalid limit '+key);
+    if(['ageP95Ms','sendLagP95Ms'].includes(key)) check(ratePerPlayer>0,key+' requires ratePerPlayer');
+    if(key==='roundP95Ms') check(!ratePerPlayer,'roundP95Ms requires unpaced rounds');
+    if(key==='recoveryMs') check(normalized.recover,'recoveryMs requires recover');
+  }
+  return {settings:normalized,limits};
+}
+
+function invocation(s){
+  const args=['tools/bench-'+s.workload+'.mjs',String(s.players),String(s.rounds)];
+  if(s.workload==='world'){
+    args.push(String(s.inputsPerSecond),'--spectators',String(s.spectators));
+    for(const name of ['dense','delta','recover']) if(s[name]) args.push('--'+name);
+  }
+  if(s.workload==='authority'){
+    args.push('--workers',String(s.workers));
+    if(s.ratePerPlayer) args.push('--rate',String(s.ratePerPlayer));
+  }
+  if(s.encoding && s.encoding!=='plain') args.push('--'+s.encoding);
+  return args;
+}
+
+function numbers(s,r){
+  const valid=(condition)=>check(condition,'Unexpected '+s.workload+' benchmark report','INVALID_REPORT');
+  valid(object(r) && r.players===s.players && r.rounds===s.rounds && r.ms>0);
+  const result={relayCpuMs:r.relayCpuMs,clientCpuMs:r.clientCpuMs,relayMiB:r.relayRssBytes/2**20,
+    clientMiB:r.clientRssBytes/2**20,outputMBps:r.payloadBytes/r.ms/1000};
+  if(s.encoding) valid(r.compact===(s.encoding==='compact') && r.batch===(s.encoding!=='plain'));
+  if(s.workload==='world'){
+    valid(r.spectators===s.spectators && r.delta===s.delta && r.dense===s.dense &&
+      r.targetRate===s.inputsPerSecond && r.deliveryMs?.lastRecipient?.samples===s.players*s.rounds);
+    result.lastRecipientP95Ms=r.deliveryMs.lastRecipient.p95;
+    if(s.recover){
+      valid(r.resumed===Math.ceil(s.players/4)+Math.ceil(s.spectators/4));
+      result.recoveryMs=r.recoveryMs;
+    }
+  } else {
+    valid(r.ok===true);
+    result.ruleP95Ms=r.ruleStepMs?.p95;
+    result.ackP95Ms=r.ackMs?.p95;
+    if(s.workload==='arena'){
+      valid(r.checks===s.players*s.players*s.rounds && r.forwarded===r.snapshots+r.departures+r.deltas);
+      result.moveP95Ms=r.moveMs?.p95;
+      result.syncP95Ms=r.syncMs?.p95;
+    } else {
+      valid(r.workers===s.workers && r.rate===s.ratePerPlayer && r.submitted===s.players*s.rounds &&
+        r.consumed+r.superseded===r.submitted && r.acknowledgements===r.consumed && r.forwarded===r.consumed*(s.players-1));
+      result.lastRecipientP95Ms=r.lastRecipientMs?.p95;
+      result.superseded=r.superseded;
+      if(s.ratePerPlayer) {
+        result.ageP95Ms=r.ageMs?.p95;
+        result.sendLagP95Ms=r.sendLagMs?.p95;
+      } else result.roundP95Ms=r.p95RoundMs;
+    }
+  }
+  valid(Object.values(result).every(n=>Number.isFinite(n) && n>=0));
+  const counts={forwarded:r.forwarded,payloadBytes:r.payloadBytes};
+  if(s.workload==='arena') Object.assign(counts,{checks:r.checks,awards:r.awards});
+  if(s.workload==='authority') Object.assign(counts,{submitted:r.submitted,consumed:r.consumed});
+  if(s.recover) counts.resumed=r.resumed;
+  valid(Object.values(counts).every(n=>Number.isSafeInteger(n) && n>=0));
+  return {metrics:result,counts};
+}
+function medians(rows){
+  return Object.fromEntries(Object.keys(rows[0].metrics).map(key=>{
+    const a=rows.map(row=>row.metrics[key]).sort((a,b)=>a-b), i=Math.floor(a.length/2);
+    return [key,a.length%2?a[i]:(a[i-1]+a[i])/2];
+  }));
+}
+function load(dir,settings){
+  const report=read(join(dir,spec.report));
+  check(report?.version===1 && report.kind==='netbench' && report.complete===true &&
+    Array.isArray(report.hashes) && report.hashes.length===settings.trials,'Incomplete netbench report','INVALID_REPORT');
+  check(isDeepStrictEqual(report.settings,settings),'Use matching workload settings and trial count','TARGET_MISMATCH',{expected:settings,observed:report.settings});
+  return report.hashes.map((hash,i)=>{
+    const path=join(dir,'trial-'+i+'.json');
+    check(sha(path)===hash,'Changed trial '+i,'ARTIFACT_CHANGED',{path});
+    return numbers(settings,read(path));
+  });
+}
+
+export function prepare(path,values){
+  const {offline=false,against,out}=values;
+  check(!offline || (against && !out && !values['dry-run']),'Use --offline with --against DIR only','USAGE');
+  check(!values['dry-run'] || !out,'--dry-run writes no output directory','USAGE');
+  const {settings,limits}=plan(read(path));
+  const baseline=against?resolve(against):undefined;
+  const previous=baseline?load(baseline,settings):undefined;
+  const connections=settings.players+(settings.spectators??0);
+  return {preview:{settings,limits,connections,argv:invocation(settings)},offline,baseline,previous};
+}
+
+export function measure({preview,offline,baseline,previous},dir){
+  const {settings,limits,argv}=preview;
+  const rows=offline?previous:[], hashes=[];
+  if(!offline){
+    const write=(file,value)=>writeFileSync(join(dir,file),JSON.stringify(value,null,2)+'\n');
+    write('plan.json',{...settings,limits});
+    for(let i=0;i<settings.trials;i++){
+      const run=spawnSync(process.execPath,[join(root,argv[0]),...argv.slice(1)],
+        {encoding:'utf8',timeout:200000,maxBuffer:4*1024*1024});
+      const log=join(dir,'trial-'+i+'.log');
+      writeFileSync(log,run.stderr??'');
+      check(!run.error && run.status===0,run.error?.message??'Network trial failed','NETBENCH_FAILED',{trial:i,log,completed:i});
+      const file='trial-'+i+'.json';
+      writeFileSync(join(dir,file),run.stdout);
+      hashes.push(sha(join(dir,file)));
+      rows.push(numbers(settings,read(join(dir,file))));
+    }
+  }
+  const violations=[];
+  for(const [trial,{metrics:row}] of rows.entries()) for(const [key,limit] of Object.entries(limits))
+    if(row[key]>limit) violations.push({trial,key,value:row[key],limit});
+  const median=medians(rows);
+  let comparison;
+  if(previous && !offline){
+    const before=medians(previous);
+    comparison=Object.fromEntries(Object.keys(median).map(k=>[k,{before:before[k],after:median[k],change:median[k]-before[k]}]));
+  }
+  const result={kind:'netbench',complete:true,offline,baseline,...preview,median,trials:rows,violations,comparison};
+  if(!offline) writeFileSync(join(dir,spec.report),JSON.stringify({version:1,...result,hashes,node:process.version,platform:process.platform,arch:process.arch},null,2)+'\n');
+  check(!violations.length,'Multiplayer limits exceeded','NETWORK_BUDGET',result);
+  return result;
+}

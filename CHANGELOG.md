@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.245.0 (2026-12-19)
+
+- [Run multiplayer checks from a plan](docs/guides/networking.md#run-multiplayer-checks-from-a-plan)
+  with `cw netbench`. Discover the schema, run repeated matches, compare
+  medians and recheck individual trials against new limits offline.
 
 - [Set budgets for the pickup race](docs/guides/networking.md#limit-pickup-race-costs)
   with `--max-move-ms`, `--max-rule-ms` and `--max-relay-mib`. A failed

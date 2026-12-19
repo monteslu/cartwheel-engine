@@ -30,6 +30,15 @@ function invoke(ok,...args) {
   return result;
 }
 const caps = call('capabilities');
+assert.equal(caps.netbench.version,1);
+writeFileSync(join(cwd,'network-plan.json'),JSON.stringify({
+  version:1,workload:'authority',players:8,workers:2,rounds:4,limits:{relayMiB:0}
+}));
+const network=invoke(false,'netbench','network-plan.json');
+assert.equal(network.code,'NETWORK_BUDGET');
+assert.equal(network.trials[0].counts.consumed,32);
+const stored=invoke(false,'netbench','network-plan.json','--against',network.dir,'--offline');
+assert.deepEqual(stored.trials,network.trials);
 assert.equal(caps.validate.version,1);
 assert.equal(caps.sdk.target, target);
 assert.equal(caps.timing.offline,true);

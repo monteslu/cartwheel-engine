@@ -12,16 +12,16 @@ import { failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
-  check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
+  check:'RUN RULES.json', inspect:'RUN FRAME', why:'RUN FRAME', stance:'RUN CONFIG', drift:'RUN LEFT RIGHT', desync:'LEFT.jsonl RIGHT.jsonl', netbench:'PLAN', netsearch:'PLAN', netreplay:'TRACE.jsonl', replay:'RUN', retest:'RUN', verify:'RUN', diagnose:'RUN', explain:'RUN',
   branch:'RUN FRAME INPUT.json', minimize:'RUN'
 };
 // Each option belongs to one or more commands. More specific constraints
 // (for instance, --parts requires --ragdoll) are checked after parsing.
 const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
 const optionGroups={
-  'plan':planCommands,
+  'plan':[...planCommands,'netbench'],
   'out':['dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
-    'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
+    'netbench','netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
   'tile-size':['texture'],
   'max-bytes':['texture','geometry'],
   'mesh primitive triangles levels scene max-root-bytes':['geometry'],
@@ -30,7 +30,7 @@ const optionGroups={
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
   'require-new':['art'],
-  'against':['art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
+  'against':['netbench','art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
   'limits':['capture','budget','assets','optimize','verify'],
   'strict':['validate','explore','balance','simulate','check','verify','retest'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev','simulate'],
@@ -40,11 +40,11 @@ const optionGroups={
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore'],
   'trials by-control':['test','explain','explore','minimize'],
-  'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['diagnose'],
+  'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
-  'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['publish','simulate'],
+  'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['netbench','publish','simulate'],
   'workers max-frames':['simulate'],
   'field':['why'],
   'matrix':['optimize'],
@@ -97,8 +97,8 @@ async function main() {
   check(values.parts===undefined || (values.ragdoll && /^(?:[1-9]|[12][0-9]|3[0-2])$/.test(values.parts)),
     '--parts 1..32 requires --ragdoll','USAGE');
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
-  check(!values.offline || (command==='diagnose' && values.out===undefined),
-    '--offline requires diagnose without --out','USAGE');
+  check(!values.offline || command==='netbench' || (command==='diagnose' && values.out===undefined),
+    '--offline requires diagnose without --out or netbench --against DIR','USAGE');
   const strictBatch=values.strict && ['verify','retest'].includes(command);
   check(!values.strict || strictBatch || ['validate','simulate','check'].includes(command) || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires check, simulate, verify/retest of a simulation batch, validate, explore --validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
@@ -107,8 +107,8 @@ async function main() {
   check(values.tolerance===undefined || (command==='drift' && values.tolerance.trim() &&
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
     '--tolerance requires drift and a nonnegative number','USAGE');
-  const needsPlan = planCommands.includes(command);
-  if (needsPlan && !args.length) args.push(values.plan ?? 'cw.json');
+  const needsPlan = planCommands.includes(command) || command==='netbench';
+  if (needsPlan && !args.length) args.push(values.plan ?? (command==='netbench'?'netbench.json':'cw.json'));
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
   check(values.provenance===undefined || ((command==='assets' || projectCheck) && values.provenance.trim()),
@@ -127,8 +127,8 @@ async function main() {
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
     '--decisions requires replay, verify or retest on recordings','USAGE');
-  check(command==='art' || (command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
-    '--against requires art, assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
+  check(command==='netbench' || command==='art' || (command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
+    '--against requires netbench, art, assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
     '--replay-baseline requires explore --against REPORT','USAGE');
   const repairInput=values['repair-input'];
@@ -191,6 +191,7 @@ async function main() {
       assets:{optimization:(await import('./lib/pack-optimization.mjs')).packProfiles,textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--optimize] [--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
       actions:{usage:'[--seat 0..7]'},explore:{temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxDepth:64,maxBudget:10000,cycles:true,parallelPrefixes:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw'],tiltedSupport:['y','supportX','supportY','supportZ','rotation'],rotationOrder:'xyzw',height:['y','planeY','maxLift','maxPenetration']},
+      netbench:(await import('./lib/netbench.mjs')).spec,
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096,requirements:{max:16,at:'state tick',bounds:['min','max'],inclusive:true}},
       netreplay:{usage:'TRACE.jsonl [--used] [--edits FILE] [--out DIR]',format:'CWR1',branch:{format:'CWB1',fields:['tick','player','hex'],maxEdits:65536},defaultSource:'known'},
       desync:{usage:'LEFT.jsonl RIGHT.jsonl',traceVersion:1,reasons:['input','prediction','state'],gzip:true},
@@ -229,6 +230,13 @@ async function main() {
         details:capabilities[source]??{},sdk:capabilities.sdk};
     }
     return capabilities;
+  }
+  if (command==='netbench') {
+    const {prepare,measure}=await import('./lib/netbench.mjs');
+    const job=prepare(source,values);
+    if(values['dry-run']) return {dryRun:true,...job.preview};
+    if(!values.offline) dir=artifact(values.out);
+    return measure(job,dir);
   }
   if (command==='netsearch') {
     dir=artifact(values.out);
