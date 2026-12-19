@@ -121,6 +121,9 @@ requests for frame checkpoints and rewind. Run a batch with
 with `./cw explore`. Read the bindings after menu setup and find a jump in one command.
 [Try pairs](docs/guides/playtesting.md#discover-simultaneous-inputs) to
 dive while swimming downstream in River Canyon.
+[Check a suspected softlock](docs/guides/playtesting.md#inspect-an-action-at-a-stall)
+with `./cw explore tests/explore/hidden-jump.json --diagnose`. Compare
+the input decisions and state changes behind two apparently identical outcomes.
 [Catch stalled gameplay](docs/guides/playtesting.md#detect-stalled-gameplay) by setting a deadline for the next move, even while the clock keeps ticking.
 [Validate generated positions](docs/guides/playtesting.md#validate-generated-positions)
 with `./cw explore tests/explore/placements.json --jobs 4`. Check spawn

@@ -2264,6 +2264,47 @@ gives the arguments for running its first untested suffix after the prefix.
 This checks gameplay without asserting the goal or changing the saved
 search. An exhausted result only covers the specified actions and depth.
 
+### Inspect an action at a stall
+
+A game can respond correctly while a search sees no progress. In this
+example, the search groups jump counts from zero through nine together
+and treats both floor contact values as one state.
+
+```sh
+./cw explore tests/explore/hidden-jump.json --diagnose --out out/hidden
+./cw why out/hidden/stall-review/action-1 55 --against out/hidden/stall-review/action-0
+./cw replay out/hidden/stall-review/action-1
+```
+
+The first command exits with `RECOVERY_INCOMPLETE`. Inspect
+`review.stall.probes[1]`. Pressing South produces a ground jump at frame
+55. The jump count rises from zero to one and `player.floor` drops from
+one to zero. By frame 114 the player has landed. Both changes have
+`withinBucket: true` because neither field crossed a coverage boundary.
+Set both coverage widths to 1 and rerun in a new directory. This removes
+the apparent stalls. The five-jump goal still exceeds this search's reach.
+
+For a required recovery failure, diagnosis replays the first eight
+one-action branches in plan order, or all branches if fewer. Each
+recording verifies the shared prefix, final state and whether coverage
+changed against the search. These extra runs are outside the search
+budget and `recoveryWork`. Check `omittedActions` for branches left out.
+
+- `first` and `last` bound the action in one-based replay frames.
+  `events` uses the same numbering and includes up to 16 input and game
+  events. Check `omitted` for additional events and `incomplete` for a
+  gap in recorded history.
+- `changes` shows each field's first change from the stalled state and
+  its final value in `end`. Up to 16 fields appear. `omittedFields`
+  counts the rest. A clock can advance under every control.
+- Each later branch compares its trace with action zero through the
+  shorter branch's last frame. `comparison.firstDifference` is null
+  when all measured states and ticks matched. Pass `comparison.why`
+  to `cw` to inspect the first difference or, for a match, the first
+  action frame. Pass `replay` to reproduce the entire branch.
+
+### Read recovery results
+
 Read `recovery.routes` in `report.json`. Prefixes and suffixes contain
 zero-based indices into `actions`. The plan file reproduces the prefix.
 

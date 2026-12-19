@@ -1,0 +1,14 @@
+{
+  "app": "platformer3d",
+  "start": 40,
+  "depth": 2,
+  "budget": 6,
+  "sweep": true,
+  "goal": {"field": "player.jumps", "atLeast": 5},
+  "coverage": {"player.jumps": 10, "player.floor": 2},
+  "actions": [
+    {"buttons": ["start"], "frames": 15, "hold": 2},
+    {"buttons": ["south"], "frames": 60, "hold": 2}
+  ],
+  "recovery": {"depth": 2, "budget": 1, "required": true}
+}

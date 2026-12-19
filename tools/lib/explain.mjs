@@ -6,7 +6,9 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, recordingTimeline } from './timeline.mjs';
-import { snapshots } from '../state-trace.mjs';
+import { appendAction, maxStallProbes, searchTemporal } from './recovery.mjs';
+import { temporalPrefix } from './temporal.mjs';
+import { compare, snapshots } from '../state-trace.mjs';
 import { check, confirmedTrace, loadPlan, middleDecisions, openEvidence, openRun, read, record, trimPlan } from './playtest.mjs';
 
 function changes(p,q) {
@@ -273,6 +275,67 @@ export function sameChecks(p,q) {
   return equal(checks(p),checks(q));
 }
 
+// Replay one action at a time from the same stall. A coverage bucket can
+// hide movement, and an action may return to its starting value mid-route.
+async function reviewActions(report,item,actions,plan,reference) {
+  const first=plan.frames+1, probes=[];
+  const children=new Map(report.attempts.filter(a=>a.route.length===item.prefix.length+1 &&
+    item.prefix.every((v,i)=>a.route[i]===v)).map(a=>[a.route.at(-1),a]));
+  const temporal=searchTemporal(report.plan);
+  let baseline;
+  for (const [index,action] of actions.slice(0,maxStallProbes).entries()) {
+    const expected=children.get(index);
+    const input=plan.input.slice();
+    const frames=appendAction(input,first,action)-1;
+    check(expected?.frames===frames,'Missing action at stalled prefix','DIVERGED');
+    const dir=join(reference.dir,'action-'+index);
+    mkdirSync(dir);
+    const branch={...plan,input,frames,temporal:temporalPrefix({temporal},frames)};
+    const result=await record(branch,dir,{reference,prefix:plan.frames});
+    check(result.comparison.match && !result.failure && !result.last.quit &&
+      result.last.frame===frames && equal(result.last.state,expected.state),
+      'Stalled action did not reproduce','DIVERGED',{index,dir});
+    const run=openEvidence(dir);
+    const before=reference.report.last.state;
+    const changes=[], crossed=new Set();
+    const widths=Object.entries(report.plan.coverage);
+    const pending=new Set([...widths.map(([field])=>field),...Object.keys(before)]);
+    for await(const row of snapshots(run.trace)) {
+      if(row.frame<first) continue;
+      for(const field of pending) if(!equal(row.state[field],before[field])) {
+        changes.push({field,frame:row.frame,before:before[field],after:row.state[field],end:result.last.state[field]});
+        pending.delete(field);
+      }
+      for(const [field,width] of widths)
+        if(Math.floor(row.state[field]/width)!==Math.floor(before[field]/width)) crossed.add(field);
+    }
+    check(!!crossed.size===expected.changed,'Coverage changed during stall replay','DIVERGED',{index,dir});
+    for(const change of changes) if(Object.hasOwn(report.plan.coverage,change.field))
+      change.withinBucket=!crossed.has(change.field);
+    const history=savedHistory(run,frames),events=[];
+    let omitted=0;
+    for await(const event of history.events()) {
+      if(event.frame<first-1) continue;
+      if(events.length<16) events.push({...event,frame:event.frame+1});
+      else omitted++;
+    }
+    // Shared clocks can advance under every control. Locate the first
+    // actual state difference over the common interval, even if transient.
+    let comparison;
+    if(!index) baseline=run;
+    else {
+      const through=Math.min(frames,baseline.plan.frames);
+      const diff=await compare(run.trace,baseline.trace,through);
+      comparison={against:0,through,firstDifference:diff.frame??null,
+        why:['why',dir,String(diff.frame??first),'--against',baseline.dir]};
+    }
+    probes.push({index,action,first,last:frames,comparison,coverageChanged:expected.changed,
+      changes:changes.slice(0,16),omittedFields:Math.max(0,changes.length-16),
+      events,omitted,incomplete:history.incomplete,replay:['replay',dir]});
+  }
+  return {probes,omittedActions:actions.length-probes.length};
+}
+
 // Reproduce the prefix separately. Exhausting a bounded action set
 // does not prove the game cannot progress from this state.
 async function reviewRecovery(file,report) {
@@ -296,7 +359,8 @@ async function reviewRecovery(file,report) {
   return {kind:'recovery',seed:plan.seed,evidence:summary,source,
     stall:{index,status,frame,prefix:item.prefix,cycle:item.cycle,actions:item.prefix.map(i=>actions[i]),
       trials:item.trials.length,quitTrials:item.trials.filter(t=>t.quit).length,
-      remaining:item.remaining,nextSuffix:item.nextSuffix,continuation},
+      remaining:item.remaining,nextSuffix:item.nextSuffix,continuation,
+      ...await reviewActions(report,item,actions,plan,recording)},
     diagnosis:await diagnoseOffline(recording),route:await why(recording,frame),replay:['replay',source]};
 }
 

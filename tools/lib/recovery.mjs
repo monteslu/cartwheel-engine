@@ -1,3 +1,16 @@
+export const maxStallProbes=8;
+
+// Keep standalone diagnostic branches aligned with the search script.
+export function appendAction(input,frame,{frames,hold=frames,...event}) {
+  input.push({...event,frame});
+  if(hold<frames) input.push({frame:frame+hold});
+  return frame+frames;
+}
+
+export function searchTemporal({start=1,temporal}) {
+  return temporal?.map(r=>({...r,from:Math.max(start,r.from??1)}));
+}
+
 // Enumerate continuations by action count. Single actions have already
 // been tested by coverageTracker before it reports a stalled prefix.
 export function recoveryOptions(plan) {

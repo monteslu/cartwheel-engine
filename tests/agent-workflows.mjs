@@ -1066,6 +1066,11 @@ for(const seeded of [false,true]) {
   assert.equal(review.seed,seeded?9:1);
   assert.equal(review.stall.status,seeded?'exhausted':'incomplete');
   assert.equal(review.stall.frame,24);
+  assert.equal(review.stall.omittedActions,0);
+  assert.deepEqual(review.stall.probes.map(p=>p.action),noEscape.actions);
+  assert(review.stall.probes.every(p=>p.first===25 && p.last===39 && !p.coverageChanged));
+  assert.deepEqual(review.stall.probes[1].changes,[]);
+  assert.equal(review.stall.probes[1].comparison.firstDifference,null);
   assert.deepEqual(review.stall.actions,[noEscape.actions[0]]);
   assert.equal(review.diagnosis.observation.state['player.jumps'],0);
   assert.deepEqual(result.next.argv,review.replay);
@@ -1078,6 +1083,42 @@ for(const seeded of [false,true]) {
     const candidate=JSON.parse(run(0,'tools/cw.mjs',...review.stall.continuation).stdout);
     assert.equal(candidate.last.frame,54);
   }
+}
+// A ten-jump bucket hides a successful jump. Check the decision frame,
+// the control release and the exact replay, even though recovery ran out.
+{
+  const dir=out+'/hidden-jump';
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/hidden-jump.json',
+    '--out',dir,'--diagnose').stdout);
+  assert.equal(result.code,'RECOVERY_INCOMPLETE');
+  const [start,jump]=result.review.stall.probes;
+  assert.deepEqual(start.changes,[]);
+  assert.deepEqual(jump.changes,[
+    {field:'player.jumps',frame:55,before:0,after:1,end:1,withinBucket:true},
+    {field:'player.floor',frame:55,before:1,after:0,end:1,withinBucket:true}
+  ]);
+  assert.equal(jump.coverageChanged,false);
+  assert.equal(jump.comparison.through,69);
+  assert.equal(jump.comparison.firstDifference,55);
+  const why=JSON.parse(run(0,'tools/cw.mjs',...jump.comparison.why).stdout);
+  assert.deepEqual(why.comparison.differences,{'player.jumps':[1,0],'player.floor':[0,1]});
+  assert(jump.events.some(e=>e.frame===55 && e.subject==='jump' && e.detail==='ground jump'));
+  assert(jump.events.some(e=>e.frame===57 && e.subject==='jump' && e.detail==='released'));
+  assert.equal(jump.incomplete,false);
+  const replay=JSON.parse(run(0,'tools/cw.mjs',...jump.replay).stdout);
+  assert.equal(replay.comparison.frames,114);
+  assert.equal(replay.last.state['player.jumps'],1);
+}
+{
+  const dir=out+'/review-cycle';
+  const loop=JSON.parse(readFileSync('tests/explore/cycle.json'));
+  loop.recovery.budget=1;
+  writeFileSync(dir+'.json',JSON.stringify(loop));
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore',dir+'.json','--out',dir,'--diagnose').stdout);
+  assert.equal(result.review.stall.cycle,0);
+  const [click]=result.review.stall.probes;
+  assert(click.coverageChanged);
+  assert.deepEqual(click.changes[0],{field:'check_on',frame:6,before:1,after:0,end:0,withinBucket:false});
 }
 recoveryCheck('invalid-cycles',{recovery:{depth:2,budget:2,cycles:1}},'INVALID_PLAN');
 recoveryCheck('invalid-recovery',{recovery:{depth:1,budget:2}},'INVALID_PLAN');

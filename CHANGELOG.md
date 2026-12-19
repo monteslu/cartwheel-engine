@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Inspect an action at a stall](docs/guides/playtesting.md#inspect-an-action-at-a-stall)
+  with `cw explore --diagnose`. Replay up to eight controls from a stalled
+  route, compare their traces and find movement hidden by coarse coverage
+  settings, even when the player returns to the starting state.
+
 ## v0.252.0 (2026-12-19)
 
 - [Reduce failed replays](docs/guides/playtesting.md#isolate-controls-in-a-failed-recording)

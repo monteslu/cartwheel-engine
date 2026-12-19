@@ -8,7 +8,7 @@ import { resolve, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
 import { generationCheck } from './generation.mjs';
-import { recover, recoveryOptions } from './recovery.mjs';
+import { appendAction, recover, recoveryOptions, searchTemporal } from './recovery.mjs';
 import { searchComparison, seedOutcome } from './search-comparison.mjs';
 import { further, improves, searchGoal } from './search-goal.mjs';
 import { actionCycles, coverageTracker } from './search-coverage.mjs';
@@ -162,7 +162,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const guards=avoid?[...limits,{field:avoid.field,below:avoid.atLeast}]:limits;
   // Validate before applying the search start so an invalid from cannot be masked.
   temporalFields(plan.temporal,maxFrames);
-  const temporal=plan.temporal?.map(r=>({...r,from:Math.max(start,r.from??1)}));
+  const temporal=searchTemporal(plan);
   check(!temporal?.some(r=>r.from>maxFrames),'Temporal rule starts after the search horizon');
   const projection=coverageTracker({...plan,temporal,limits:guards},maxFrames);
   const fields = [...new Set([...projection.fields, ...objective.fields,
@@ -271,12 +271,7 @@ async function runSearch(plan,target,out,context) {
   function script(route) {
     const input = setup.slice();
     let frame = start;
-    for (const index of route) {
-      const { frames, hold = frames, ...event } = actions[index];
-      input.push({ ...event, frame });
-      if (hold < frames) input.push({ frame: frame + hold });
-      frame += frames;
-    }
+    for (const index of route) frame=appendAction(input,frame,actions[index]);
     return { input, frames: Math.max(1, frame - 1) };
   }
   function routePlan(route) {
