@@ -1,16 +1,17 @@
 // Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
+import { failure, version } from './cli-protocol.mjs';
 import { pendingTemporal } from './temporal.mjs';
 import { branchWindows } from './progress.mjs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { readdirSync, statSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { traceWriter, firstChange, traceSegment, verifiedSegment } from './simulation-traces.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, validatePlanInput, workspace } from './playtest.mjs';
+import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, loadPlan, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, validatePlanInput, workspace } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
@@ -140,7 +141,7 @@ export async function drive(plan) {
 
 // Each lane materializes the common prefix once. Never mutate a shared prefix
 // while evaluating alternatives. Emit results by case index, independent of scheduling.
-export function simulationWork(plan,cases,jobs,maxFrames) {
+export function simulationWork(plan,cases,jobs,maxFrames,available=0) {
   check(Number.isSafeInteger(jobs) && jobs>0 && jobs<=32,'Use 1..32 workers');
   const {prefix,tails}=cases??{};
   check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<plan.frames &&
@@ -153,38 +154,125 @@ export function simulationWork(plan,cases,jobs,maxFrames) {
   }
   const lanes=Math.min(jobs,tails.length);
   const tailFrames=(plan.frames-prefix)*tails.length;
-  const plannedFrames=prefix*lanes+tailFrames;
-  const work={jobs:lanes,count:tails.length,prefix,prefixFrames:prefix*lanes,tailFrames,
-    plannedFrames,savedFrames:prefix*(tails.length-lanes)};
+  const reusedWorkers=Math.min(lanes,available);
+  const prefixFrames=prefix*(lanes-reusedWorkers), plannedFrames=prefixFrames+tailFrames;
+  const work={jobs:lanes,reusedWorkers,count:tails.length,prefix,prefixFrames,tailFrames,
+    plannedFrames,savedFrames:prefix*tails.length-prefixFrames};
   if(maxFrames!==undefined && plannedFrames>maxFrames) {
-    const maxWorkers=prefix?Math.max(0,Math.floor((maxFrames-tailFrames)/prefix)):0;
+    const maxWorkers=prefix && maxFrames>=tailFrames?reusedWorkers+Math.floor((maxFrames-tailFrames)/prefix):0;
     check(false,'Simulation exceeds frame budget','SIMULATION_BUDGET',{...work,maxWorkers,
       violations:[{key:'plannedFrames',value:plannedFrames,limit:maxFrames,overFrames:plannedFrames-maxFrames}]});
   }
   return work;
 }
 
+export function simulationVerdict(summary,strict) {
+  check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
+  check(!strict || !summary.pendingCases,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
+  return summary;
+}
+
+// The native host reads both the adjacent pack and loose files. Walk
+// directory identities only once per scan, including symlinked assets.
+function assetStamp(plan,exe) {
+  const env={}, seen=new Set(), hash=createHash('sha256');
+  simulationAssets(env,plan,exe);
+  function visit(path) {
+    const s=statSync(path,{bigint:true,throwIfNoEntry:false});
+    if(!s) return;
+    const id=s.dev+':'+s.ino;
+    hash.update(JSON.stringify([path,id,String(s.size),String(s.mtimeNs),String(s.ctimeNs)]));
+    if(!s.isDirectory() || seen.has(id)) return;
+    seen.add(id);
+    for(const name of readdirSync(path).sort()) visit(join(path,name));
+  }
+  visit(exe+'.cwpak');
+  visit(env.CW_ASSETS);
+  return hash.digest('hex');
+}
+
+// A session owns a bounded set of root or prefix checkpoints. Each branch
+// executes in a fresh child, then pops to its worker's retained checkpoint.
+export async function simulationSession(source,base,{jobs,maxFrames,traces,strict}) {
+  const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
+  const pool={slots:[],cache:traces?mkdtempSync(join(tmpdir(),'cw-prefix-')):undefined};
+  async function reset() {
+    const slots=pool.slots.splice(0);
+    await Promise.all(slots.map(slot=>slot.worker.close()));
+    pool.trace=undefined;
+  }
+  try {
+    for await(const line of lines) {
+      let id,dir;
+      try {
+        let req;
+        try {req=JSON.parse(line);} catch {check(false,'Expected a JSON request','USAGE');}
+        check(req && typeof req==='object' && !Array.isArray(req) &&
+          (req.id===undefined || typeof req.id==='string' || Number.isSafeInteger(req.id)),
+          'Use an object with optional integer or string id','USAGE');
+        id=req.id;
+        check(Object.keys(req).every(k=>['id','cases','reset','dryRun','maxFrames'].includes(k)) &&
+          [req.reset,req.dryRun].every(v=>v===undefined || typeof v==='boolean') &&
+          (req.maxFrames===undefined || (Number.isSafeInteger(req.maxFrames) && req.maxFrames>=0)),
+          'Expected cases and optional reset, dryRun and maxFrames','USAGE');
+        const plan=loadPlan(source),exe=executable(plan);
+        const binary=compiledDigest(exe,true).toString('hex');
+        const assets=assetStamp(plan,exe);
+        const prefix=req.cases?.prefix;
+        const reuse=!req.reset && prefix===pool.prefix && binary===pool.binary &&
+          assets===pool.assets && isDeepStrictEqual(plan,pool.plan);
+        const limit=Math.min(maxFrames??Infinity,req.maxFrames??Infinity);
+        const work=simulationWork(plan,req.cases,jobs,limit,reuse?pool.slots.length:0);
+        let data;
+        if(req.dryRun) data={dryRun:true,...work};
+        else {
+          if(!reuse) await reset();
+          Object.assign(pool,{plan,prefix,binary,assets});
+          dir=mkdtempSync(join(base,'run-'));
+          try {
+            data=await runSimulation(plan,req.cases,work,dir,traces,pool);
+          } catch(e) {
+            await reset();
+            throw e;
+          }
+          simulationVerdict(data,strict);
+        }
+        console.log(JSON.stringify({version,command:'simulate',id,ok:true,dir,...data}));
+      } catch(e) {
+        console.log(JSON.stringify(failure(e,{command:'simulate',id,dir})));
+      }
+    }
+  } finally {
+    await reset();
+    if(pool.cache) rmSync(pool.cache,{recursive:true,force:true});
+  }
+}
+
 export function simulate(plan,cases,jobs,dir,traces=false) {
   return runSimulation(plan,cases,simulationWork(plan,cases,jobs),dir,traces);
 }
 
-export async function runSimulation(plan,cases,work,dir,traces=false) {
+export async function runSimulation(plan,cases,work,dir,traces=false,pool) {
   const {prefix,tails}=cases,lanes=work.jobs;
   const start=performance.now(), results=new Array(tails.length);
   let next=0,abort=false,baseline,executedFrames=0;
   const save=(name,value)=>writeFileSync(join(dir,name),JSON.stringify(value,null,2)+'\n');
   const digest=()=>compiledDigest(executable(plan),true).toString('hex');
   const binary=digest();
+  check(!pool || pool.binary===binary,'Executable changed before simulation','BINARY_CHANGED');
   save('plan.json',plan);
   save('cases.json',cases);
   const hashes=Object.fromEntries(['plan.json','cases.json'].map(name=>[name,sha(join(dir,name))]));
   const writer=traces?traceWriter(dir,tails.length):undefined;
+  if(writer && prefix && pool?.trace) writer.copyPrefix(pool.trace);
   async function lane(_,laneIndex) {
     let worker,terminal;
     try {
-      worker=await timeline(plan,{stopAtQuit:true});
-      const history=createHash('sha256');
-      if(prefix) {
+      const slot=pool?.slots[laneIndex];
+      worker=slot?.worker??await timeline(plan,{stopAtQuit:true});
+      const history=slot?.history??createHash('sha256');
+      if(pool && !slot) pool.slots[laneIndex]={worker,history};
+      if(prefix && !slot) {
         const shared=laneIndex===0?writer?.begin('prefix'):undefined;
         terminal=await worker.request({op:'push',frame:prefix},row=>{
           hashRow(history,row);
@@ -216,12 +304,13 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
     } catch(e) {
       abort=true;
       throw e;
-    } finally { await worker?.close(); }
+    } finally { if(!pool) await worker?.close(); }
   }
   const settled=await Promise.allSettled(Array.from({length:lanes},lane));
   const error=settled.find(r=>r.status==='rejected');
   if (error) throw error.reason;
   check(digest()===binary,'Executable changed during simulation','BINARY_CHANGED');
+  check(!pool || assetStamp(plan,executable(plan))===pool.assets,'Assets changed during simulation','ASSETS_CHANGED');
   // Workers finish in arbitrary order. Retain the lowest affected case
   // after the in-flight pushes settle, even if a later case quit first.
   const stopped=settled.map(r=>r.value).filter(Boolean)
@@ -237,6 +326,7 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
     save('early-exit.json',{version:1,binary,hashes,prefix,traces,trace:stopped.trace,...details});
     check(false,'Game quit at frame '+frame+' before frame '+plan.frames,'EARLY_EXIT',details);
   }
+  if(writer && prefix && pool && !pool.trace) pool.trace=writer.cachePrefix(join(pool.cache,'prefix.gz'));
   const failed=results.filter(r=>r.failure);
   const pending=results.filter(r=>r.pendingTemporal);
   function saveCase(file,{index}) {
@@ -246,7 +336,7 @@ export async function runSimulation(plan,cases,work,dir,traces=false) {
   if (pending.length) saveCase('pending.json',pending[0]);
   const summary={version:1,kind:'simulation',binary,hashes,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
     pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
-    prefix,executedFrames,report:join(dir,'batch.json')};
+    prefix,executedFrames,...(pool?{reusedWorkers:work.reusedWorkers,plannedFrames:work.plannedFrames}:{}),report:join(dir,'batch.json')};
   save('batch.json',{...summary,traces:writer?.receipt,results});
   return summary;
 }

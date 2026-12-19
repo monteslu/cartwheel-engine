@@ -2538,6 +2538,51 @@ Files, network state and external services do not rewind. Use fresh
 `cw branch` runs for projects that cannot use process snapshots.
 A request times out after 30 seconds.
 
+### Reuse simulation checkpoints
+
+On Linux, keep a native game open while an agent tries different inputs after
+the same frame. Build the game first. This example sends two batches to one
+process and saves each batch in its own directory under a new output path.
+
+```sh
+node -e 'const cases = require("./tests/playtests/jump-cases.json")
+  console.log(JSON.stringify({id:"first", cases}))
+  cases.tails[1][1].frame = 180
+  console.log(JSON.stringify({id:"next", cases, maxFrames:99}))' |
+  ./cw simulate tests/playtests/jump.json --stdio --workers 2 --traces --out out/reuse-jump
+```
+
+The first request runs 433 frames. Each worker plays the 167-frame opening
+once, then the workers split three 33-frame branches. The second request
+runs 99 frames because both workers rewind to the checkpoint. Check
+`reusedWorkers`, `plannedFrames` and `executedFrames` in the reply.
+
+Send one JSON object per line with `cases` containing `prefix` and `tails`,
+just like the file for `--cases`. The optional `id` can be a string or safe
+integer. Read one JSON reply per request in order. Check each reply's `ok`
+and error `code`. A failed request leaves the session open. Close stdin to
+release the workers. A clean shutdown returns zero even after failed requests.
+
+- Set `dryRun:true` to preview work against the current pool without changing
+  it. A request's `maxFrames` may lower the command's `--max-frames` limit.
+  A rejected budget leaves the previous checkpoints intact.
+- Set `reset:true` for a fresh run. A different prefix, resolved plan,
+  executable digest or asset file metadata also forces a fresh run.
+  Keep the build and assets stable during each batch. The session checks
+  the adjacent pack and loose asset tree before and after execution.
+- Assertion failures preserve the checkpoint. If the game quits early or
+  a worker fails, the next run starts fresh. Each `dir` stands alone.
+  With `--traces`, use `cw inspect DIR FRAME --case INDEX` even after
+  deleting earlier runs or closing the session.
+
+From the engine source checkout, run `node tools/bench-simulation.mjs`
+to compare 40 pairs after warmup. Within each pair the driver first resets
+both workers, then reuses their checkpoints with identical inputs. The
+movement release frame varies across pairs. The benchmark checks recorded
+positions, verdicts and trace hashes for agreement. It reports individual
+round trips, median and p95 in milliseconds, including output files and
+excluding driver startup and subsequent result verification.
+
 ### Inspect an interrupted simulation
 
 A game that quits before the requested final frame stops the batch with

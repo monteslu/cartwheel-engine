@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { spawn, spawnSync } from 'node:child_process';
+import { renameSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { loadPlan, record, read } from '../tools/lib/playtest.mjs';
+import { executable, loadPlan, record, read } from '../tools/lib/playtest.mjs';
 import { timeline } from '../tools/lib/timeline.mjs';
 import { snapshots } from '../tools/state-trace.mjs';
 
@@ -146,7 +148,7 @@ assert.equal(denied.category,'budget');
 assert.equal(denied.maxWorkers,2);
 assert.equal(denied.violations[0].overFrames,1);
 assert(!existsSync(deniedPath));
-for(const options of [['--workers','2','--jobs','2'],['--workers','33'],['--max-frames','0.5'],
+for(const options of [['--stdio'],['--workers','2','--jobs','2'],['--workers','33'],['--max-frames','0.5'],
   ['--dry-run','--out',deniedPath],['--dry-run','--traces'],['--dry-run','--strict']])
   assert.equal(invoke(1,...simulation,...options).code,'USAGE');
 const emptyPrefix=join(dir,'no-prefix.json');
@@ -264,6 +266,88 @@ const typo=join(dir,'typo.json');
 writeFileSync(typo,JSON.stringify({prefix:0,tails:[[{frame:1,button:'east'}]]}));
 assert.equal(invoke(1,'simulate',earlyPlan,'--cases',typo,'--dry-run').code,'INVALID_PLAN');
 console.log('ok   interrupted simulations retain the replay, work count and verified terminal trace');
+{
+  const file=join(dir,'session.json'), exe=join(dir,'host'), original=executable(plan);
+  cpSync(original,exe);
+  if(existsSync(original+'.cwpak')) cpSync(original+'.cwpak',exe+'.cwpak');
+  mkdirSync(exe+'.assets');
+  const save=changes=>writeFileSync(file,JSON.stringify({...plan,exe,fields:[...plan.fields,'player.pos'],...changes}));
+  save();
+  const cases=read('tests/playtests/jump-cases.json');
+  const child=spawn(process.execPath,['tools/cw.mjs','simulate',file,'--stdio','--workers','2',
+    '--traces','--max-frames','600','--out',join(dir,'pool')],{stdio:['pipe','pipe','inherit']});
+  const closed=once(child,'close');
+  const replies=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  let id=0;
+  async function request(options={},code) {
+    const timer=setTimeout(()=>child.kill(),30000);
+    try {
+      ++id;
+      child.stdin.write((options===null?'invalid':JSON.stringify({id,cases,...options}))+'\n');
+      const reply=JSON.parse((await replies.next()).value);
+      if(options) assert.equal(reply.id,id);
+      assert.equal(reply.code,code,JSON.stringify(reply));
+      assert.equal(reply.ok,!code);
+      return reply;
+    } finally {clearTimeout(timer);}
+  }
+  try {
+    const cold=await request();
+    assert.equal(cold.executedFrames,433);
+    const results=read(cold.report).results;
+    rmSync(cold.dir,{recursive:true});
+    await request(null,'USAGE');
+    await request({maxFrames:-1},'USAGE');
+    const over={prefix:0,tails:[[],[],[],[]]};
+    await request({maxFrames:800,cases:over},'SIMULATION_BUDGET');
+    const preview=await request({dryRun:true,maxFrames:99});
+    assert.equal(preview.plannedFrames,99);
+    assert.equal(preview.reusedWorkers,2);
+    assert.equal(preview.dir,undefined);
+    assert.equal((await request({maxFrames:98},'SIMULATION_BUDGET')).maxWorkers,0);
+    const warm=await request({maxFrames:99});
+    assert.equal(warm.executedFrames,99);
+    assert.deepEqual(read(warm.report).results,results);
+    assert.equal(invoke(0,'inspect',warm.dir,'168','--case','1').state['player.jumps'],1);
+    assert(invoke(0,'replay',warm.dir,'--case','2','--out',join(dir,'warm-replay')).comparison.match);
+    const changed=structuredClone(cases);
+    changed.tails[1][1].frame=180;
+    const varied=await request({cases:changed});
+    assert.equal(varied.reusedWorkers,2);
+    const variedResults=read(varied.report).results;
+    assert.deepEqual(variedResults[0],results[0]);
+    assert.notEqual(variedResults[1].hash,results[1].hash);
+    assert(invoke(0,'verify',varied.dir,'--out',join(dir,'varied-cold')).comparison.match);
+    await request({cases:{prefix:167,tails:[[]]}},'ASSERTION_FAILED');
+    assert.equal((await request()).reusedWorkers,2);
+    assert.equal((await request({reset:true,cases:{prefix:167,tails:[cases.tails[0]]}})).executedFrames,200);
+    assert.equal((await request({maxFrames:265},'SIMULATION_BUDGET')).maxWorkers,1);
+    assert.equal((await request()).executedFrames,266);
+    assert.equal((await request({cases:{...cases,prefix:166}})).executedFrames,434);
+    save({commands:'@5 quit'});
+    assert.equal((await request({},'EARLY_EXIT')).frame,5);
+    save();
+    assert.equal((await request()).reusedWorkers,0);
+    writeFileSync(join(exe+'.assets','probe'),'new');
+    assert.equal((await request()).reusedWorkers,0);
+    assert.equal((await request()).reusedWorkers,2);
+    const replacement=exe+'.new';
+    cpSync(original,replacement);
+    writeFileSync(replacement,'changed',{flag:'a'});
+    renameSync(replacement,exe);
+    assert.equal((await request()).reusedWorkers,0);
+    const full={prefix:0,tails:cases.tails.map(tail=>plan.input.filter(e=>e.frame<=167).concat(tail))};
+    assert.equal((await request({cases:full})).executedFrames,600);
+    const replay=await request({cases:full});
+    assert.equal(replay.reusedWorkers,2);
+    assert.deepEqual(read(replay.report).results,results);
+  } finally {
+    child.stdin.end();
+    assert.deepEqual(await closed,[0,null]);
+  }
+  console.log('ok   persistent simulations reuse only matching checkpoints and retain independent traces');
+}
+
 function replay(status,index,...args) {
   return invoke(status,'replay',result.dir,'--case',String(index),...args);
 }

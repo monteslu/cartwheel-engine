@@ -1,6 +1,6 @@
 // Store a shared prefix once. Buffer at most one block per active lane and
 // concatenate gzip members so long branches never require a full trace in RAM.
-import { appendFileSync, mkdirSync, statSync } from 'node:fs';
+import { copyFileSync, appendFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { check, sha } from './playtest.mjs';
@@ -30,7 +30,17 @@ export function traceWriter(dir,count) {
       }
     };
   }
-  return {begin,receipt};
+  function copyPrefix(previous) {
+    const path=segment(dir,'prefix');
+    copyFileSync(previous.path,path);
+    check(sha(path)===previous.hash,'Shared simulation trace changed','ARTIFACT_CHANGED',{segment:'prefix'});
+    receipt.prefix=previous.hash;
+  }
+  function cachePrefix(path) {
+    copyFileSync(segment(dir,'prefix'),path);
+    return {path,hash:receipt.prefix};
+  }
+  return {begin,receipt,copyPrefix,cachePrefix};
 }
 
 export async function* traceSegment(dir,batch,id) {

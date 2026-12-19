@@ -31,7 +31,7 @@ const optionGroups={
   'against':['art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
   'limits':['capture','budget','assets','optimize','verify'],
   'strict':['validate','explore','balance','simulate','check','verify','retest'],
-  'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev'],
+  'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev','simulate'],
   'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
   'decisions build-dir':['verify','replay','retest'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
@@ -190,7 +190,7 @@ async function main() {
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
-      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
+      simulate:{maxCases:10000,maxWorkers:32,stdio:{request:['id','cases','reset','maxFrames','dryRun'],checkpoint:'prefix'},usage:'PLAN (--cases FILE | --stdio) [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };
@@ -427,23 +427,26 @@ async function main() {
     return await (await import('./lib/capture.mjs')).capture(p,dir,values);
   }
   if (command==='simulate') {
-    check(values.cases,'Specify --cases FILE and optionally --workers N','USAGE');
+    check(!!values.cases!==!!values.stdio,'Choose --cases FILE or --stdio','USAGE');
     check(values.jobs===undefined||values.workers===undefined,'Choose --jobs or --workers','USAGE');
     const jobs=values.workers??values.jobs??'1', limit=values['max-frames'];
     check(/^[1-9]\d*$/.test(jobs)&&Number(jobs)<=32,'Use 1..32 workers','USAGE');
     check(limit===undefined||(/^\d+$/.test(limit)&&Number.isSafeInteger(Number(limit))),
       'Use a nonnegative integer --max-frames','USAGE');
-    check(!values['dry-run']||(!values.out&&!values.traces&&!values.strict),
+    check(!values['dry-run']||(!values.out&&!values.traces&&!values.strict&&!values.stdio),
       'Simulation --dry-run cannot write output, save traces or check verdicts','USAGE');
-    const {simulationWork,runSimulation}=await import('./lib/timeline.mjs');
+    const {simulationWork,runSimulation,simulationSession,simulationVerdict}=await import('./lib/timeline.mjs');
+    const maxFrames=limit===undefined?undefined:Number(limit);
+    if(values.stdio) {
+      dir=artifact(values.out);
+      return simulationSession(source,dir,{jobs:Number(jobs),maxFrames,traces:values.traces,strict:values.strict});
+    }
     const cases=read(values.cases);
-    const work=simulationWork(p,cases,Number(jobs),limit===undefined?undefined:Number(limit));
+    const work=simulationWork(p,cases,Number(jobs),maxFrames);
     if(values['dry-run']) return {dryRun:true,...work};
     dir=artifact(values.out);
     const summary=await runSimulation(p,cases,work,dir,values.traces);
-    check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
-    check(!values.strict || !summary.pendingCases,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
-    return summary;
+    return simulationVerdict(summary,values.strict);
   }
   if (command==='timeline') {
     await (await import('./lib/timeline.mjs')).drive(p);

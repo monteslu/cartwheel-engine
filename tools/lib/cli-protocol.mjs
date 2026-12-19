@@ -36,7 +36,7 @@ function category(code) {
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
   if (['ASSERTION_FAILED','PENDING_TEMPORAL','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
-  if (['ARTIFACT_CHANGED','BINARY_CHANGED'].includes(code)) return 'integrity';
+  if (['ARTIFACT_CHANGED','BINARY_CHANGED','ASSETS_CHANGED'].includes(code)) return 'integrity';
   if (code.includes('BUDGET')||code==='BALANCE_REGRESSION') return 'budget';
   if (code==='UNSUPPORTED') return 'unsupported';
   if (code.startsWith('INVALID_')||code.endsWith('_INVALID')) return 'invalid';
