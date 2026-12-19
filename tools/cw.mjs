@@ -26,7 +26,7 @@ const optionGroups={
   'require-new':['art'],
   'against':['art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
   'limits':['capture','budget','assets','optimize','verify'],
-  'strict':['validate','explore','balance'],
+  'strict':['validate','explore','balance','simulate','check'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev'],
   'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
   'decisions build-dir':['verify','replay','retest'],
@@ -85,7 +85,7 @@ async function main() {
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
   check(!values.offline || (command==='diagnose' && values.out===undefined),
     '--offline requires diagnose without --out','USAGE');
-  check(!values.strict || command==='validate' || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires validate, explore --validate or balance --against','USAGE');
+  check(!values.strict || ['validate','simulate','check'].includes(command) || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires check, simulate, validate, explore --validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
     '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
@@ -146,7 +146,7 @@ async function main() {
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','temporal','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,version:1,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       art:(await import('./check-art.mjs')).artSpec,
-      check:{usage:usage.check,offline:true,groups:checkGroups,temporal:temporalOps},
+      check:{usage:usage.check+' [--strict]',offline:true,groups:checkGroups,temporal:temporalOps},
       temporal:temporalOps,
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
@@ -178,6 +178,7 @@ async function main() {
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
+      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N] [--strict]',pendingPlan:'pending.json',failurePlan:'failure.json'},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };
@@ -311,7 +312,11 @@ async function main() {
     check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
     return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
   }
-  if (command==='check') return await checkRecording(openEvidence(source),read(frame));
+  if (command==='check') {
+    const summary=await checkRecording(openEvidence(source),read(frame));
+    check(!values.strict || !summary.pendingTemporal,'Recording ends with unfinished checks','PENDING_TEMPORAL',summary);
+    return summary;
+  }
   if (command==='stance') return (await import('./lib/stance.mjs')).stance(openEvidence(source),read(frame));
   if (command==='drift') return (await import('./lib/drift.mjs')).drift(openEvidence(source),frame,changes,Number(values.tolerance??0));
   if (command==='why') {
@@ -357,6 +362,7 @@ async function main() {
     dir=artifact(values.out);
     const summary=await (await import('./lib/timeline.mjs')).simulate(p,cases,Number(values.jobs??1),dir);
     check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
+    check(!values.strict || !summary.pendingCases,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
     return summary;
   }
   if (command==='timeline') {

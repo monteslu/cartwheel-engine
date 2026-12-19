@@ -1,4 +1,5 @@
 // Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
+import { pendingTemporal } from './temporal.mjs';
 import { branchWindows } from './progress.mjs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -49,7 +50,10 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
         if (frame && windows) failure ??= replayFailure(row,plan,windows,previous);
         previous=row.state;
         if (observe) observe(row);
-        if (frame===end || row.quit) return {...row,failure};
+        if (frame===end || row.quit) {
+          const pending=frame && windows && !failure && pendingTemporal(plan,windows,frame);
+          return pending?{...row,failure,pendingTemporal:pending}:{...row,failure};
+        }
       }
     } catch(e) {
       await close();
@@ -81,7 +85,12 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
       try {
         child.stdin.write('pop\n');
         stack.pop();
-        return await receive(stack.length-1,stack.at(-1).row.frame,undefined,stack.at(-1).row.failure);
+        const parent=stack.at(-1).row;
+        const restored=await receive(stack.length-1,parent.frame,undefined,parent.failure);
+        // Pop echoes a previously processed frame. Restore the original
+        // obligations without advancing any of the checkpoint's rules.
+        if(parent.pendingTemporal) restored.pendingTemporal=parent.pendingTemporal;
+        return restored;
       } finally { busy=false; }
     }
     check(!top.row.quit,'The game quit at frame '+top.row.frame+'. Pop or seek back first.','EARLY_EXIT');
@@ -155,8 +164,8 @@ export async function simulate(plan,cases,jobs,dir) {
       check(baseline===digest,'Workers disagree before the branch','DIVERGED');
       while (!abort && next<tails.length) {
         const index=next++, input=tails[index], trace=history.copy();
-        const {frame,tick,state,failure,quit}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
-        results[index]={index,frame,tick,state,failure,quit,hash:trace.digest('hex')};
+        const {frame,tick,state,failure,quit,pendingTemporal}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
+        results[index]={index,frame,tick,state,failure,quit,pendingTemporal,hash:trace.digest('hex')};
         await worker.request({op:'pop'});
       }
     } catch(e) {
@@ -168,8 +177,14 @@ export async function simulate(plan,cases,jobs,dir) {
   const error=settled.find(r=>r.status==='rejected');
   if (error) throw error.reason;
   const failed=results.filter(r=>r.failure);
-  if (failed.length) save('failure.json',{...plan,input:plan.input.filter(e=>e.frame<=prefix).concat(tails[failed[0].index])});
-  const summary={version:1,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],elapsedMs:performance.now()-start,
+  const pending=results.filter(r=>r.pendingTemporal);
+  function saveCase(file,{index}) {
+    save(file,{...plan,input:plan.input.filter(e=>e.frame<=prefix).concat(tails[index])});
+  }
+  if (failed.length) saveCase('failure.json',failed[0]);
+  if (pending.length) saveCase('pending.json',pending[0]);
+  const summary={version:1,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
+    pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
     prefix,executedFrames:prefix*lanes+(plan.frames-prefix)*results.length,report:join(dir,'batch.json')};
   save('batch.json',{...summary,results});
   return summary;

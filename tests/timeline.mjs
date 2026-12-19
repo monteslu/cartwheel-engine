@@ -145,3 +145,39 @@ for (const row of read(result.report).results) {
 }
 assert.deepEqual(loadPlan(join(result.dir,'failure.json')).input,plan.input.filter(e=>e.frame<=167));
 console.log('ok   nested rewind and held inputs, 36 parallel branches agree with cold runs',result.elapsedMs,'ms');
+const active={field:'player.jumps',equals:1};
+const deadline={...plan,assertions:[],temporal:[
+  {op:'response',when:active,then:{...active,equals:2},within:40}
+]};
+const worker=await timeline(deadline);
+try {
+  const initial=await worker.request({op:'push',frame:167});
+  assert.equal(initial.pendingTemporal,undefined);
+  const jump=await worker.request({op:'push',frame:168});
+  assert.deepEqual(jump.pendingTemporal,[{rule:0,op:'response',trigger:168,by:208}]);
+  await worker.request({op:'push',frame:200});
+  assert.deepEqual(await worker.request({op:'pop'}),jump);
+  assert.deepEqual(await worker.request({op:'seek',frame:167}),initial);
+  assert.equal((await worker.request({op:'push',input:[],frame:200})).pendingTemporal,undefined);
+} finally { await worker.close(); }
+const jobs=join(dir,'timed.json');
+writeFileSync(jobs,JSON.stringify(deadline));
+const timed=spawnSync(process.execPath,['tools/cw.mjs','simulate',jobs,'--cases',file,'--jobs','3'],
+  {encoding:'utf8',timeout:30000});
+assert.equal(timed.status,0,timed.stderr+timed.stdout);
+const report=JSON.parse(timed.stdout);
+assert.equal(report.pendingCases,24);
+assert.equal(report.failed,0);
+assert.equal(report.firstPending.index,0);
+for(const row of read(report.report).results)
+  assert.equal(row.pendingTemporal?.[0].trigger,[168,undefined,169][row.index%3]);
+const outstanding=loadPlan(join(report.dir,'pending.json'));
+assert.deepEqual(outstanding.input,plan.input.filter(e=>e.frame<=167).concat(tails[0]));
+const strict=spawnSync(process.execPath,['tools/cw.mjs','simulate',jobs,'--cases',file,'--strict'],
+  {encoding:'utf8',timeout:30000});
+assert.equal(strict.status,1,strict.stderr+strict.stdout);
+const refused=JSON.parse(strict.stdout);
+assert.equal(refused.code,'PENDING_TEMPORAL');
+assert.equal(refused.next.field,'firstPending');
+assert.deepEqual(refused.firstPending,report.firstPending);
+console.log('ok   pending deadlines survive rewind and match across one and three lanes');

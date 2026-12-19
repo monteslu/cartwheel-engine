@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Inspect unfinished timing checks when rewinding or running parallel
+  simulations. `cw simulate` saves the first pending case as `pending.json`.
+  `cw check` and `cw simulate` accept `--strict` to reject incomplete evidence.
+  Plan validation warns about checks outside the available frames.
+
 - [Find timing violations during search](docs/guides/playtesting.md#find-timing-violations-during-search).
   `cw explore` checks temporal rules on each route and confirms failures
   in a reduced replay. Use `from` to skip setup and `pendingTemporal` to

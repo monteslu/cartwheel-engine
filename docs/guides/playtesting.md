@@ -49,6 +49,7 @@ indices count semicolon-separated slots from zero.
 | Code | What to check |
 | --- | --- |
 | `INPUT_AFTER_END` | The input occurs after the last simulated frame. |
+| `RULE_AFTER_END` | A temporal rule begins after the last simulated frame. |
 | `COMMAND_AFTER_END` | A timed command falls outside the simulation. |
 | `UNUSED_AXIS` | Native replay reads lx, ly, rx, ry, lt and rt on pad one and only lx and ly on pads two through four. |
 
@@ -939,6 +940,10 @@ action lasts 50 frames and the plan allows one action per route.
 `SHORT_SEARCH` reports the 11-frame shortfall. The setup before frame 90
 does not count. Extending the action to 61 frames gives the search enough
 time to try the goal.
+
+`SHORT_RULE_WINDOW` reports a temporal rule whose start or sequence deadline
+is beyond the last frame reachable with the attempt budget. Its `path`
+points to the setting and `shortfall` counts the extra frames needed.
 
 `availableFrames` is an upper bound on action frames in one route. It
 accounts for the depth, attempt budget, action order in a partial batch
@@ -2028,6 +2033,9 @@ A goal can be reached before a check finishes. Inspect
 passing replay or offline check. Entries identify unfinished responses,
 minimum dwell times, sequences or rules whose start frame lies ahead.
 Extend the recording through the reported deadline to check the outcome.
+Use `cw check RUN RULES.json --strict` to return `PENDING_TEMPORAL` for
+unfinished checks. A response that was never triggered has no pending
+deadline. Use a sequence if the trigger itself is required.
 
 ## Retest a search result
 
@@ -2492,6 +2500,15 @@ per case. Run `cw test` on the saved `failure.json` to reproduce the
 first failing case independently. Start with a small worker count.
 The limit is 32 concurrent lanes. Memory grows with pages modified by
 each child. Design for the actual memory budget of the game.
+
+For a timeline, `push`, `seek`, `inspect` and `pop` report any
+`pendingTemporal` entries at the selected checkpoint. For a simulation,
+`pendingCases` counts branches that reached the end with an unfinished
+check and no failure. `firstPending` identifies the lowest such case
+index. The directory includes `pending.json`, a standalone replay plan
+for that case. Extend its `frames` to observe the remaining deadline.
+Use `cw simulate PLAN --cases FILE --strict` to reject pending cases with
+`PENDING_TEMPORAL`. A gameplay failure takes precedence.
 
 Use these commands for single-threaded, CPU-only games with no external
 side effects. The host disables job workers and the SDL timer thread,

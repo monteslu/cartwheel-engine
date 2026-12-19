@@ -163,6 +163,7 @@ with `rewardLoops[].flows` to flag only the unexplained surplus.
 with `./cw check RUN RULES.json` on an existing recording.
 [Check gameplay over time](docs/guides/playtesting.md#check-gameplay-over-time) with deadlines, ordered steps, legal transitions, dwell times and cooldowns.
 [Find timing violations during search](docs/guides/playtesting.md#find-timing-violations-during-search) and save a reduced input sequence for replay.
+Use `cw check` or `cw simulate` with `--strict` to reject recordings that end with unfinished timing checks.
 [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
 and replay the exact inputs that worked. If the search runs out of trials, inspect the first untested continuation with `./cw test`. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
 with `./cw test out/search/failure/plan.json` after a fix.

@@ -76,6 +76,20 @@ try {
   const search={app:'unbuilt',start:90,depth:1,budget:16,actions:[{frames:50}],
     goal:{sequence:[{all:[{field:'x',equals:1}]},{frames:60,all:[{field:'x',equals:2}]}]}};
   const scene={region:'World/Grid',body:'Player One',target:[42,-5]};
+  const when={field:'x',equals:1};
+  const later={op:'cooldown',when,spacing:5,from:201};
+  save('indexed.json',{...indexed,temporal:[later]});
+  assert.deepEqual(run(true,'validate','indexed.json').warnings,
+    [{code:'RULE_AFTER_END',index:0,frame:201,path:'/temporal/0/from'}]);
+  assert.equal(run(false,'validate','indexed.json','--strict').code,'PLAN_WARNINGS');
+  rmSync(join(cwd,'indexed.json'));
+  save('search.json',{...search,depth:4,budget:2,goal:{field:'x',equals:1},
+    temporal:[later,{op:'sequence',steps:[when],by:190},{op:'sequence',steps:[when],by:189}]});
+  assert.deepEqual(review(true).warnings,[
+    {code:'SHORT_RULE_WINDOW',path:'/temporal/0/from',shortfall:12},
+    {code:'SHORT_RULE_WINDOW',path:'/temporal/1/by',shortfall:1}
+  ]);
+  assert.equal(review(false,'--strict').code,'PLAN_WARNINGS');
   const node={...scene,target:'World/Guard'};
   const watched={...search,navigation:{distance:scene},goal:{sequence:[scene,node,scene].map(distance=>({
     distance,all:[{field:'room.east',equals:1}]

@@ -6,7 +6,7 @@ import {nativeAxisNames} from './input-script.mjs';
 const maxWarnings=64;
 const integer={type:'integer',minimum:0};
 const positive={type:'integer',minimum:1};
-const warningCodes=['INPUT_AFTER_END','COMMAND_AFTER_END','UNUSED_AXIS'];
+const warningCodes=['INPUT_AFTER_END','COMMAND_AFTER_END','UNUSED_AXIS','RULE_AFTER_END'];
 export const validation={
   usage:'[PLAN] [--cases FILE [--jobs N]] [--strict]',offline:true,version:1,maxWarnings,
   schema:{
@@ -53,11 +53,13 @@ export function reviewPlans({plans,jobs},strict) {
       const frame=Number(/^@(\d+)/.exec(command)?.[1]);
       if (frame>p.frames) warn('COMMAND_AFTER_END',frame,'/commands/'+i);
     }
+    for(const [i,rule] of (p.temporal??[]).entries())
+      if(rule.from>p.frames) warn('RULE_AFTER_END',rule.from,'/temporal/'+i+'/from');
     return {index,frames:p.frames,seed:p.seed,fields:p.fields,assertions:p.assertions.length,
       inputs:p.input.length,activeInputs};
   });
   const summary={app:plans[0].app,jobs,totalFrames:cases.reduce((n,c)=>n+c.frames,0),cases,warningCount,warnings};
-  check(!strict || !warnings.length,'Replay plan has unused controls','PLAN_WARNINGS',summary);
+  check(!strict || !warnings.length,'Replay plan has unused controls or rules','PLAN_WARNINGS',summary);
   return summary;
 }
 
@@ -74,7 +76,7 @@ export const searchValidation={
       fields:{type:'array',items:{type:'string'}},requiredFrames:positive,availableFrames:positive,
       warningCount:integer,warnings:{type:'array',maxItems:maxWarnings,items:{
         type:'object',required:['code','path'],properties:{
-          code:{enum:['SHORT_SEARCH','CONFLICTING_GOAL']},path:{type:'string'},field:{type:'string'},shortfall:positive
+          code:{enum:['SHORT_SEARCH','CONFLICTING_GOAL','SHORT_RULE_WINDOW']},path:{type:'string'},field:{type:'string'},shortfall:positive
         }
       }}
     }
@@ -104,6 +106,13 @@ export function reviewSearchPlan(plan,fields,jobs,strict) {
   }
   if (requiredFrames>availableFrames)
     warn({code:'SHORT_SEARCH',path:'/goal/sequence',shortfall:requiredFrames-availableFrames});
+  // The declared depth can exceed what the attempt budget can execute.
+  // Only warn about fixed deadlines. A response may match immediately.
+  const last=start+availableFrames-1;
+  for(const [i,r] of (plan.temporal??[]).entries()) {
+    const key=r.op==='sequence'?'by':'from';
+    if(r[key]>last) warn({code:'SHORT_RULE_WINDOW',path:'/temporal/'+i+'/'+key,shortfall:r[key]-last});
+  }
   for (const [i,stage] of stages.entries()) {
     const groups=new Map();
     for (const c of stage.all) {

@@ -297,6 +297,10 @@ const beforeCheck=readFileSync(join(bad.dir,'report.json'));
     {rule:1,op:'dwell',since:168,through:207},
     {rule:2,op:'cooldown',from:201}
   ]);
+  const strictPending=run(false,'check',good.dir,join(root,'temporal.json'),'--strict');
+  assert.equal(strictPending.code,'PENDING_TEMPORAL');
+  assert.equal(strictPending.next.field,'pendingTemporal');
+  assert.deepEqual(strictPending.pendingTemporal,pending.pendingTemporal);
   assert.equal(test(true,good.dir,[{...rules[2],from:168,allow:[]}]).pendingTemporal,undefined);
   assert.equal(test(false,good.dir,[{...rules[1],from:168}]).code,'INVALID_PLAN');
   assert.equal(test(false,bad.dir,rules).failure.trigger,167);

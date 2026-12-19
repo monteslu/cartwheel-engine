@@ -35,7 +35,7 @@ function category(code) {
   if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
-  if (['ASSERTION_FAILED','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
+  if (['ASSERTION_FAILED','PENDING_TEMPORAL','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
   if (['ARTIFACT_CHANGED','BINARY_CHANGED'].includes(code)) return 'integrity';
   if (code.includes('BUDGET')||code==='BALANCE_REGRESSION') return 'budget';
   if (code==='UNSUPPORTED') return 'unsupported';
@@ -90,6 +90,8 @@ function suggestion(result,error) {
     if (point?.recording && point.frame)
       return {action:'run',argv:['inspect',join(result.dir,point.recording),String(point.frame)]};
   }
+  if (result.code==='PENDING_TEMPORAL')
+    return {action:'inspect',field:result.command==='simulate'?'firstPending':'pendingTemporal'};
   if (result.command==='check' && result.failure)
     return {action:'run',argv:['inspect',result.run,String(result.failure.frame)]};
   if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])
