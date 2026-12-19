@@ -124,6 +124,9 @@ counts, bounds, spacing and obstacle clearance on each seed.
 [Check for loops](docs/guides/playtesting.md#check-for-loops-between-states)
 with `./cw explore tests/explore/cycle.json`. The search finds a two-state
 loop and replays the longer input sequences that reach the goal.
+[Search stalled routes in parallel](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
+with `./cw explore tests/explore/recovery.json --timeline --jobs 2`.
+Inspect `recoveryWork` for skipped frames and fresh escape verification.
 [Target one player](docs/guides/playtesting.md#target-a-player-in-an-array)
 with `sim.hp[1]` in a search goal or replay assertion.
 [Discover bindings and explore gameplay states](docs/guides/playtesting.md#discover-inputs-and-search-for-new-gameplay-states)

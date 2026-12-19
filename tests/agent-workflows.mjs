@@ -985,6 +985,21 @@ for (let budget=1;budget<=9;budget++) {
     assert.deepEqual(route.nextSuffix,[[0,0],[0,1],[1,0],[1,1]][n]);
   }
 }
+// Finish the second simulation first. Commits must stay in prefix order
+// and the recovered prefix must never receive a speculative second trial.
+{
+  const events=[];
+  let release;
+  const ready=new Promise(resolve=>{release=resolve;});
+  const result=await recover({depth:2,budget:3},[[0],[1]],2,async(prefix,suffix,i,lane)=>{
+    if(i===0) await ready;
+    else release();
+    events.push('finish'+i);
+    return {frames:1,escape:i===0?{frame:1}:undefined};
+  },{workers:2,commit:(r,i)=>{events.push('commit'+i);return r;}});
+  assert.deepEqual(events,['finish1','finish0','commit0','commit1','finish1','commit1']);
+  assert.deepEqual(result.routes.map(r=>r.trials.length),[1,2]);
+}
 const large=await recover({depth:64,budget:1},[[]],2,async()=>({frames:1}));
 assert.equal(large.routes[0].remaining,String(2n**65n-5n));
 const mixed=recoveryCheck('mixed',{recovery:{depth:2,budget:7,required:true}},'RECOVERY_EXHAUSTED');
@@ -1001,6 +1016,31 @@ assert.equal(complete.recovery.incomplete,0);
 const incomplete=recoveryCheck('cut-short',{},'RECOVERY_INCOMPLETE');
 assert.equal(incomplete.recovery.incomplete,2);
 assert.deepEqual(JSON.parse(readFileSync(incomplete.report)).recovery.routes.map(r=>r.trials.length),[2,2]);
+for(const seeded of [false,true]) {
+  const dir=out+'/review-stall-'+seeded;
+  const config=seeded?{...noEscape,seeds:[9,11],recovery:{...noEscape.recovery,budget:7}}:noEscape;
+  writeFileSync(dir+'.json',JSON.stringify(config));
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore',dir+'.json','--out',dir,'--diagnose',
+    ...(process.platform==='linux'?['--timeline','--jobs','2']:[])).stdout);
+  assert.equal(result.code,seeded?'SEED_SEARCH_FAILED':'RECOVERY_INCOMPLETE');
+  const {review}=result;
+  assert.equal(review.kind,'recovery');
+  assert.equal(review.seed,seeded?9:1);
+  assert.equal(review.stall.status,seeded?'exhausted':'incomplete');
+  assert.equal(review.stall.frame,24);
+  assert.deepEqual(review.stall.actions,[noEscape.actions[0]]);
+  assert.equal(review.diagnosis.observation.state['player.jumps'],0);
+  assert.deepEqual(result.next.argv,review.replay);
+  const replay=JSON.parse(run(0,'tools/cw.mjs',...result.next.argv).stdout);
+  assert(replay.comparison.match);
+  if(seeded) assert.equal(review.stall.continuation,undefined);
+  else {
+    assert.deepEqual(review.stall.nextSuffix,[1,0]);
+    assert.equal(review.stall.remaining,'2');
+    const candidate=JSON.parse(run(0,'tools/cw.mjs',...review.stall.continuation).stdout);
+    assert.equal(candidate.last.frame,54);
+  }
+}
 recoveryCheck('invalid-cycles',{recovery:{depth:2,budget:2,cycles:1}},'INVALID_PLAN');
 recoveryCheck('invalid-recovery',{recovery:{depth:1,budget:2}},'INVALID_PLAN');
 const forbidden=search('escape-limit',{...escape,avoid:plan.goal},1);
@@ -1021,6 +1061,46 @@ if (process.platform==='linux') {
   const fast=search('escape-fast',escape,0,'--timeline');
   for (const key of ['success','recovery','coverage','attempts'])
     assert.deepEqual(fast[key],recovered[key]);
+  const concurrent=(name,config,status)=>{
+    const dir=out+'/'+name;
+    writeFileSync(dir+'.json',JSON.stringify({...plan,...config}));
+    const response=JSON.parse(run(status,'tools/cw.mjs','explore',dir+'.json','--timeline','--jobs','2','--out',dir).stdout);
+    const report=JSON.parse(readFileSync(response.report));
+    assert.deepEqual(response.recoveryWork,report.recoveryWork);
+    return report;
+  };
+  const parallel=concurrent('escape-parallel',escape,0);
+  assert.deepEqual(parallel.recoveryWork,{workers:2,trialFrames:216,savedFrames:96,executedFrames:120,verificationFrames:80});
+  assert.equal(recovered.recoveryWork.executedFrames,216);
+  assert(parallel.recoveryWork.executedFrames<fast.recoveryWork.executedFrames);
+  for(const [name,config,baseline,status] of [
+    ['escape-parallel',escape,recovered,0],
+    ['escape-parallel-limit',{...escape,avoid:plan.goal},forbidden,1],
+    ['escape-parallel-ordered',ordered.plan,ordered,0],
+    ['escape-parallel-mixed',{...noEscape,recovery:{depth:2,budget:7,required:true}},JSON.parse(readFileSync(mixed.report)),1],
+    ['escape-parallel-cycle',cycle,escaped,0]
+  ]) {
+    const result=name==='escape-parallel'?parallel:concurrent(name,config,status);
+    for(const key of ['success','failure','recovery','coverage','attempts','partial','nearest'])
+      assert.deepEqual(result[key],baseline[key],name+' '+key);
+    for(const route of result.recovery.routes) if(route.escape) {
+      const playback=run(0,'tools/cw.mjs','replay',out+'/'+name+'/'+route.escape.recording);
+      assert(JSON.parse(playback.stdout).comparison.match);
+    }
+  }
+  const long={...JSON.parse(readFileSync('tests/explore/recovery-exhausted.json')),rewards:{}};
+  const serial=search('escape-serial-long',long,1,'--timeline');
+  const branched=concurrent('escape-parallel-long',long,1);
+  assert.equal(branched.recovery.summary.trials,56);
+  assert.equal(branched.recovery.summary.exhausted,2);
+  assert.equal(branched.recoveryWork.trialFrames,50476);
+  assert(branched.recoveryWork.executedFrames<serial.recoveryWork.executedFrames/2);
+  for(const key of ['attempts','coverage','recovery','nearest']) assert.deepEqual(branched[key],serial[key]);
+  const stopped={...noEscape,commands:'@45 quit',recovery:{depth:3,budget:12,required:true}};
+  const early=concurrent('escape-parallel-stop',stopped,1);
+  assert.deepEqual(early.recovery,search('escape-serial-stop',stopped,1).recovery);
+  assert.equal(early.recoveryWork.trialFrames,12*45);
+  assert(early.recovery.routes.every(r=>r.trials.every(t=>t.quit===45)));
 }
 
 const menu={...escape,start:1,commands:'@5 quit'};

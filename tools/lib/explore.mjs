@@ -295,7 +295,7 @@ async function runSearch(plan,target,out,context) {
 
   const pool=[];
   let reusedFrames = 0, discarded = 0;
-  async function branch({worker,checkpoints}, input, frames) {
+  async function branch({worker,checkpoints}, input, frames, splits=[]) {
     // Only skip a prefix if every transition that could affect it is identical.
     while (checkpoints.length>1) {
       const top=checkpoints.at(-1);
@@ -304,21 +304,30 @@ async function runSearch(plan,target,out,context) {
       await worker.request({op:'pop'});
     }
     const base=checkpoints.at(-1);
+    // Count only the work skipped at entry. Intermediate checkpoints
+    // saved during this trial may benefit subsequent trials.
     reusedFrames+=base.frame;
-    const result={...base.result,windows:base.result.windows && branchWindows(base.result.windows)};
-    await worker.request({op:'push',frame:frames,input:input.filter(e=>e.frame>base.frame)},
-      ({depth,...row})=>observe(result,row));
-    if (!result.quit && checkpoints.length<16) checkpoints.push({frame:frames,input:input.filter(e=>e.frame<=frames),result});
-    else await worker.request({op:'pop'});
-    return result;
+    let prior=base;
+    for(const end of [...splits,frames]) {
+      if(end<=prior.frame || (end<frames && checkpoints.length>=16)) continue;
+      const result={...prior.result,windows:prior.result.windows && branchWindows(prior.result.windows)};
+      const events=input.filter(e=>e.frame<=end);
+      await worker.request({op:'push',frame:end,input:events.filter(e=>e.frame>prior.frame)},
+        ({depth,...row})=>observe(result,row));
+      prior={frame:end,input:events,result};
+      if (!result.quit && checkpoints.length<16) checkpoints.push(prior);
+      else await worker.request({op:'pop'});
+      if(result.quit) break;
+    }
+    return prior.result;
   }
-  async function play(input, frames, lane=0) {
+  async function play(input, frames, lane=0, splits) {
     runs++;
     ticks += frames;
     if (pool.length) {
       if (!lane) save('trial.json',input);
       try {
-        const result=await branch(pool[lane],input,frames);
+        const result=await branch(pool[lane],input,frames,splits);
         ticks-=frames-result.last.frame;
         return result;
       }
@@ -348,7 +357,9 @@ async function runSearch(plan,target,out,context) {
       const batch=await Promise.allSettled(Array.from({length:Math.min(width,end-base)},async(_,lane)=>{
         const index=base+lane, next=[...route,index];
         const {input,frames}=script(next);
-        return {index,next,input,frames,result:await play(input,frames,lane)};
+        // A worker that will see another sibling can reuse the parent.
+        const splits=index+width<end?[frames-actions[index].frames]:[];
+        return {index,next,input,frames,result:await play(input,frames,lane,splits)};
       }));
       const failed=batch.find(item=>item.status==='rejected');
       if (failed) throw failed.reason;
@@ -407,7 +418,7 @@ async function runSearch(plan,target,out,context) {
       orderRoutes(queue);
     }
     const cycles=plan.coverage && actionCycles(attempts,plan.coverage,actions.length);
-    let recoveryReport;
+    let recoveryReport,recoveryWork;
     if (recovery) {
       const prefixes=tracker.report().stalledRoutes.slice();
       const cycleByPrefix=new Map();
@@ -418,10 +429,23 @@ async function runSearch(plan,target,out,context) {
           if (!known.has(prefix.join(','))) prefixes.push(prefix);
         }
       }
-      recoveryReport=await recover(recovery,prefixes,actions.length,async(prefix,suffix,index)=>{
+      const beforeTicks=ticks,beforeReuse=reusedFrames;
+      let verificationFrames=0;
+      const workers=Math.min(pool.length||1,prefixes.length,recovery.budget);
+      async function probe(prefix,suffix,index,lane,retain) {
         const route=[...prefix,...suffix];
         const {input,frames}=script(route);
-        const result=await play(input,frames);
+        // Consecutive continuations often share all but their last action.
+        // Keep earlier boundaries too, so a carry can reuse a shorter path.
+        const splits=[];
+        if(pool.length && retain && actions.length>1) {
+          let frame=frames;
+          for(let i=suffix.length-1;i>=0;i--) splits.push(frame-=actions[suffix[i]].frames);
+          splits.reverse();
+        }
+        return {input,frames,route,result:await play(input,frames,lane,splits)};
+      }
+      async function commit({input,frames,route,result},index) {
         tracker.sample(route,result,frames-actions[route.at(-1)].frames+1);
         considerPartial(result,route);
         const {hit,failure}=result;
@@ -438,11 +462,16 @@ async function runSearch(plan,target,out,context) {
         const verified=await capture(test,path(name));
         runs++;
         ticks+=hit.frame;
+        verificationFrames+=hit.frame;
         if (verified.failure || !isDeepStrictEqual(verified.last,hit))
           throw Error('Recovery replay diverged at '+name);
         if (!solution || hit.frame<solution.row.frame) solution={input,row:hit,milestones:result.milestones};
         return {frames,escape:{frame:hit.frame,milestones:result.milestones,recording:name}};
-      });
+      }
+      recoveryReport=await recover(recovery,prefixes,actions.length,probe,{workers:workers||1,commit});
+      const trialFrames=ticks-beforeTicks-verificationFrames,savedFrames=reusedFrames-beforeReuse;
+      recoveryWork={workers,trialFrames,savedFrames,
+        executedFrames:trialFrames-savedFrames,verificationFrames};
       for (const [i,item] of recoveryReport.routes.entries()) {
         if (recovery.cycles) item.cycle=cycleByPrefix.get(item.prefix.join(','));
         item.plan='stall-'+i+'.json';
@@ -579,9 +608,9 @@ async function runSearch(plan,target,out,context) {
       success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     if (coverage) coverage.cycles=cycles;
-    save('report.json', { ...report, attempts, coverage, recovery:recoveryReport });
+    save('report.json', { ...report, attempts, coverage, recoveryWork, recovery:recoveryReport });
     return { app, discovery, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
-      report:path('report.json'), attempts:attempts.length, recovery:recoveryReport?.summary, coverage:coverage && {
+      report:path('report.json'), attempts:attempts.length, recoveryWork, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, cycles:cycles.length, stalledRoutes:coverage.stalledRoutes.length
       } };
   }

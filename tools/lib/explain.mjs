@@ -2,12 +2,12 @@
 // held state, which is different from sending an empty record to release it.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { controlEdits, records } from './control-edits.mjs';
 import { hashRow, timeline } from './timeline.mjs';
 import { snapshots } from '../state-trace.mjs';
-import { check, confirmedTrace, middleDecisions, openEvidence, openRun, read, record, trimPlan } from './playtest.mjs';
+import { check, confirmedTrace, loadPlan, middleDecisions, openEvidence, openRun, read, record, trimPlan } from './playtest.mjs';
 
 function changes(p,q) {
   const map = plan => new Map(plan.input.filter(e=>e.frame<=plan.frames).map(e=>[e.frame,e]));
@@ -273,6 +273,33 @@ export function sameChecks(p,q) {
   return equal(checks(p),checks(q));
 }
 
+// Reproduce the prefix separately. Exhausting a bounded action set
+// does not prove the game cannot progress from this state.
+async function reviewRecovery(file,report) {
+  const {routes,summary}=report.recovery;
+  const status=summary.exhausted?'exhausted':'incomplete';
+  const index=routes.findIndex(item=>item.status===status);
+  const item=routes[index],base=dirname(file);
+  const attempt=report.attempts.find(a=>equal(a.route,item.prefix));
+  const plan=loadPlan(join(base,item.plan));
+  const source=join(base,'stall-review');
+  mkdirSync(source);
+  const confirmed=await record(plan,source,{module:report.mode==='module',tcc:report.compiler==='tcc'});
+  check(confirmed.binary===report.binary,'Build changed after recovery search','BINARY_CHANGED');
+  check(!confirmed.failure && confirmed.last.frame===attempt.frames && equal(confirmed.last.state,attempt.state),
+    'Stalled prefix did not reproduce','DIVERGED');
+  const recording=openEvidence(source);
+  const frame=attempt.frames;
+  const actions=report.resolvedActions??report.plan.actions;
+  const continuation=item.nextPlan && [report.mode==='module'?'dev':'run',join(base,item.nextPlan),
+    ...(report.compiler==='tcc'?['--tcc']:[])];
+  return {kind:'recovery',seed:plan.seed,evidence:summary,source,
+    stall:{index,status,frame,prefix:item.prefix,cycle:item.cycle,actions:item.prefix.map(i=>actions[i]),
+      trials:item.trials.length,quitTrials:item.trials.filter(t=>t.quit).length,
+      remaining:item.remaining,nextSuffix:item.nextSuffix,continuation},
+    diagnosis:await diagnoseOffline(recording),route:await why(recording,frame),replay:['replay',source]};
+}
+
 // A near miss passes its replay checks. Explain the original objective
 // separately so a verified observation never becomes a gameplay failure.
 export async function reviewSearch(summary,dir) {
@@ -296,7 +323,7 @@ export async function reviewSearch(summary,dir) {
     const run=seed===undefined?summary:read(summary.firstFailure.report);
     const recovery=run.recovery?.summary??run.recovery;
     if (!run.failure && recovery?.required && (recovery.exhausted || recovery.incomplete))
-      return {kind:'recovery',seed,evidence:recovery};
+      return seed===undefined?reviewRecovery(run.report,read(run.report)):reviewRecovery(summary.firstFailure.report,run);
     if (run.success && !run.failure) return;
     const point=run.failure??run.partial??run.nearest;
     if (!point) return {kind:'unobserved',seed,report:run.report??summary.firstFailure?.report};

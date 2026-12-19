@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Search stalled routes in parallel](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
+  with `cw explore --timeline --jobs N` on Linux. Reuse shared action
+  sequences, keep the same recovery order and budget, and report simulated,
+  skipped and verification frames separately. Add `--diagnose` to record a
+  stalled prefix and retrieve the next untested continuation if one remains.
+
 ## v0.242.0 (2026-12-19)
 
 - [Inspect the v0.241.0 gameplay edit timings](benchmarks/edit-0.241.0/)

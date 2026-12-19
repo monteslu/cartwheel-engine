@@ -82,6 +82,8 @@ function suggestion(result,error) {
       const frame=loss.failure?.frame??loss.firstMissing?.frame??loss.comparison.frame??loss.frames;
       return {action:'run',argv:['inspect',loss.recording,String(frame)]};
     }
+    if (result.review?.kind==='recovery' && result.review.replay)
+      return {action:'run',argv:result.review.replay};
     if (result.code==='SEED_SEARCH_FAILED') {
       const point=result.firstFailure;
       if (point?.status==='missed' && point.recording && point.frame)

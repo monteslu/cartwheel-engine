@@ -27,29 +27,40 @@ function* continuations(count,depth) {
   }
 }
 
-export async function recover(options,stalls,count,probe) {
+export async function recover(options,stalls,count,probe,{workers=1,commit=value=>value}={}) {
+  if(!Number.isInteger(workers) || workers<1 || workers>32) throw Error('Invalid recovery worker count');
   const routes=stalls.map(prefix=>({prefix,status:'incomplete',trials:[]}));
   const work=routes.map(()=>continuations(count,options.depth));
-  let trials=0;
+  let trials=0,active=routes.map((_,i)=>i);
   // Share a single budget round-robin so one hard prefix cannot monopolise it.
-  while (trials<options.budget) {
-    let advanced=false;
-    for (let i=0;i<routes.length && trials<options.budget;i++) {
-      const item=routes[i];
-      if (item.status!=='incomplete') continue;
-      const next=work[i].next();
-      if (next.done) { item.status='exhausted'; continue; }
-      advanced=true;
-      const suffix=next.value;
-      const result=await probe(item.prefix,suffix,i);
-      trials++;
-      item.trials.push({suffix,frames:result.frames,quit:result.quit,violation:result.violation});
-      if (result.escape) {
-        item.status='recovered';
-        item.escape={suffix,...result.escape};
+  while (active.length && trials<options.budget) {
+    // Never launch a later suffix before determining if this prefix escaped.
+    const fits=active.length<=workers;
+    for (let i=0;i<active.length && trials<options.budget;) {
+      const batch=[];
+      while(i<active.length && batch.length<workers && trials+batch.length<options.budget) {
+        const index=active[i++],item=routes[index];
+        const next=work[index].next();
+        if (next.done) { item.status='exhausted'; continue; }
+        batch.push({item,index,suffix:next.value});
+      }
+      if(!batch.length) break;
+      // Drain outstanding simulations on error before closing any workers.
+      const results=await Promise.allSettled(batch.map(async({item,index,suffix},lane)=>
+        probe(item.prefix,suffix,index,lane,fits && trials+batch.length<options.budget)));
+      for(const [lane,{item,index,suffix}] of batch.entries()) {
+        const output=results[lane];
+        if(output.status==='rejected') throw output.reason;
+        const result=await commit(output.value,index);
+        trials++;
+        item.trials.push({suffix,frames:result.frames,quit:result.quit,violation:result.violation});
+        if (result.escape) {
+          item.status='recovered';
+          item.escape={suffix,...result.escape};
+        }
       }
     }
-    if (!advanced) break;
+    active=active.filter(i=>routes[i].status==='incomplete');
   }
   // Only look ahead after the shared budget stops the entire round.
   // The product can exceed the safe integer range even for two actions.

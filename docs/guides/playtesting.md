@@ -1676,9 +1676,10 @@ why the game missed it.
 
 The review follows the command's failure order. It checks generated
 layouts and lost baseline routes before the first failing seed in plan
-order. If no recording represents the issue, look for the generation or
-recovery summary in `review.evidence` or an `unobserved` result with the
-search report. A review error leaves the original failure intact.
+order. For required recovery failures, inspect the reproduced
+[stalled route](#search-for-a-way-out-of-a-stall) in `review.stall`.
+If no recording represents the issue, look for a generation summary in
+`review.evidence` or an `unobserved` result with the search report. A review error leaves the original failure intact.
 
 `--minimize` tries to remove whole input events from a near miss.
 Add `--by-control` to remove individual controls too. Setup events stay
@@ -2123,7 +2124,7 @@ jump on frame 40.
 
 ```sh
 ninja -C build/native platformer3d
-./cw explore tests/explore/recovery.json --timeline --out out/escape
+./cw explore tests/explore/recovery.json --timeline --jobs 2 --out out/escape
 ./cw test out/escape/stall-0.json --out out/before-escape
 ./cw replay out/escape/escape-0
 ```
@@ -2141,6 +2142,53 @@ up to `depth` (2–64 actions after the prefix). The shared `budget`
 full route, keeping the original goal, limits and progress deadlines.
 A violation anywhere in the trial still fails the search. Fresh playback
 confirms every escape through its first goal frame.
+
+On Linux, use `--timeline --jobs 2` to try independent stalled routes
+concurrently. Results count in prefix order even if a later simulation
+finishes first. Each prefix gets one continuation per round until it
+escapes, exhausts its choices or reaches the shared budget. A single
+prefix runs on one worker. With a `seeds` array the workers split seeds
+and each seed handles its own recoveries serially.
+
+When the active prefixes fit on the available workers, each worker can
+retain intermediate action boundaries. A later continuation with the same
+inputs can resume at a saved boundary. Check `recoveryWork` in the command
+result or the seed's `report.json` for the cost of recovery alone.
+
+| Field | What it counts |
+| --- | --- |
+| `workers` | Maximum concurrent recovery probes, zero when no route was flagged |
+| `trialFrames` | Sum of trial lengths including repeated prefixes, through actual quit frames |
+| `savedFrames` | Frames skipped by restoring checkpoints |
+| `executedFrames` | Trial frames actually simulated after reuse |
+| `verificationFrames` | Additional frames in fresh replays confirming escapes |
+
+The two-worker example runs 120 of 216 recovery frames and verifies two
+40-frame escapes. To check a failure, try the same search with no jump
+action and longer moves. Both commands below should return
+`RECOVERY_EXHAUSTED` after 56 trials. Compare the routes and frame counts
+in the two reports. A shorter run time depends on the cost of each tick
+and the overhead of making checkpoints.
+
+```sh
+./cw explore tests/explore/recovery-exhausted.json --timeline --jobs 1 --out out/stuck-one
+./cw explore tests/explore/recovery-exhausted.json --timeline --jobs 2 --diagnose --out out/stuck-two
+jq '{recoveryWork,summary:.recovery.summary}' out/stuck-{one,two}/report.json
+```
+
+Add `--diagnose` to reproduce a required recovery failure. The review picks
+the first exhausted route, or the first incomplete route when none were
+exhausted. For a seed batch it reviews the first failing seed in plan
+order. It records the prefix in `stall-review` and checks the binary, final
+frame and observed fields against the original attempt. This extra run
+happens after the search and is separate from `recoveryWork`.
+
+Read `review.stall` for the prefix, concrete actions, trial count, number
+of early exits and remaining suffix count. Pass `next.argv` to `cw` to
+replay the prefix. For an incomplete route, `review.stall.continuation`
+gives the arguments for running its first untested suffix after the prefix.
+This checks gameplay without asserting the goal or changing the saved
+search. An exhausted result only covers the specified actions and depth.
 
 Read `recovery.routes` in `report.json`. Prefixes and suffixes contain
 zero-based indices into `actions`. The plan file reproduces the prefix.
