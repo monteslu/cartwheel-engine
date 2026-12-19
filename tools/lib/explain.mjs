@@ -389,7 +389,8 @@ async function reduce(edits,budget,test,settled) {
       } else {
         if(width===1) {
           const {frame,control}=edits[i];
-          controls.push({without:frame,...(control?{control}:{}),failure:trial.failure,pendingTemporal:trial.pendingTemporal});
+          const reason=trial.failure?{failure:trial.failure}:{pendingTemporal:trial.pendingTemporal};
+          controls.push({without:frame,...(control?{control}:{}),...reason});
         }
         i+=width;
       }
@@ -483,7 +484,7 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
       control.removal={run,decisions:comparison.decisions,firstDifference:comparison.firstDifference};
     }
   }
-  const result={version:1,simulation,failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
+  const result={version:1,...(simulation?{simulation}:{}),failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
     initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
     interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
     onsets,observation,history:{
