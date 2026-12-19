@@ -1040,6 +1040,77 @@ p95 round times was 114.1 ms individually and 36.2 ms grouped. Each run
 verified 2,937,600 neighbor updates and 11,520 acknowledgements. Results
 depend on client load, hardware, command arrival and state size.
 
+#### Measure authoritative input under sustained load
+
+Use `--rate N` to schedule N inputs per player per second, even if an
+earlier update is still in flight. The authority advances at 30 Hz and
+uses each player's newest command at each step. The first two arguments
+are players and commands per player. Use 1–120 inputs per second for at
+most 90 seconds and up to 1,000 commands per player.
+
+```sh
+node tools/bench-authority.mjs 32 180 --compact --rate 30
+node tools/bench-authority.mjs 128 180 --compact --rate 30
+node tools/bench-authority.mjs 128 360 --compact --rate 60
+node tools/bench-authority.mjs 512 60 --compact --rate 30
+```
+
+The scripted players share one cell and one client event loop. A separate
+process runs the authority. Every accepted command increments a counter
+and writes its sequence into the player's 32-byte public state. Each
+receiver reconstructs deltas and checks that the sequence rises and the
+counter advances by one. The benchmark requires all players to observe
+every consumed sequence, including the sender's acknowledgement. It also
+checks the final command from each player. A superseded input was replaced
+before a simulation step. It contributes no snapshot.
+
+- `ackMs` and `lastRecipientMs` measure from the actual send to the
+  sender's acknowledgement and to the last receiver, respectively.
+  Only accepted commands contribute samples.
+- `ageMs` covers **all scheduled inputs**. For each input, measure from
+  its planned send time until everyone has seen that sequence or a newer
+  one. If sequence 7 replaces sequence 6, both samples end when everyone
+  sees 7. This measures freshness, not execution of the skipped command.
+- `sendLagMs` measures how late the client starts each group of sends.
+  A busy client can miss its schedule and send several groups together.
+- `ruleStepMs` times the counter rule per server tick, including idle
+  ticks. Relay CPU also includes socket handling, replication and encoding.
+  `inputBytes` and `payloadBytes` cover client and server application
+  messages, including group headers and excluding transport framing.
+
+For an automated limit, append `--max-age-ms 50 --max-superseded 0` to
+a paced command. This example requires p95 age at most 50 ms and every
+input consumed. The command prints the measured values, sets `ok` to
+false and exits 1 on any budget violation. Choose a supersession limit
+that fits the input and tick rates.
+
+The tables show medians of three loopback runs per command above, using
+Node 24.16.0 on Linux with a Ryzen AI 9 HX 370. Each latency column
+reports the median of three run-level p95 values in milliseconds. The
+first three workloads schedule six seconds of input each. The 512-player
+workload schedules two seconds. The relay measures elapsed time through final delivery.
+
+| Players | Inputs/s each | Submitted | Consumed | Neighbor deliveries | Ack | Last recipient | Age | Send lag |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 30 | 5,760 | 5,760 | 178,560 | 14.2 | 14.5 | 15.1 | 1.1 |
+| 128 | 30 | 23,040 | 23,040 | 2,926,080 | 22.7 | 24.4 | 25.3 | 1.1 |
+| 128 | 60 | 46,080 | 23,168 | 2,942,336 | 14.8 | 16.4 | 33.4 | 1.1 |
+| 512 | 30 | 30,720 | 18,123 | 9,260,853 | 119.1 | 143.3 | 195.0 | 70.7 |
+
+| Players | Inputs/s each | Elapsed s | Rule p95 ms | Relay CPU ms | Client CPU ms | Relay RSS MiB | Server payload MB/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 30 | 5.98 | 0.028 | 269 | 361 | 73.5 | 0.49 |
+| 128 | 30 | 5.99 | 0.041 | 663 | 1,215 | 88.8 | 7.16 |
+| 128 | 60 | 6.02 | 0.040 | 788 | 1,318 | 87.1 | 7.16 |
+| 512 | 30 | 2.11 | 0.168 | 992 | 2,259 | 142.2 | 57.99 |
+
+All three 128-player runs at 30 Hz consumed every command. Doubling the
+send rate resulted in faster acknowledgements for the commands that
+survived, while p95 age increased. At 512 players the client loop fell
+behind by more than two simulation ticks at p95. This dense test cannot
+establish sustainable 512-player gameplay or isolate server capacity.
+Different game rules, network paths and client hardware need separate runs.
+
 ### Watch a spatial world
 
 Spectators have read-only cameras in the same world. To reserve up to 32

@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.238.0
+version=0.239.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -180,6 +180,10 @@ node "$SDK/tools/cwrelay.mjs" --world --delta --slots 64
 Connect to `ws://127.0.0.1:47731/arena?batch=2` and call
 `cw_net_world_unpack` on each message. The sample uses plain WebSockets
 and trusts client updates. Keep it on a trusted network.
+
+Measure [authoritative input under sustained load](guides/networking.md#measure-authoritative-input-under-sustained-load)
+with `node "$SDK/tools/bench-authority.mjs" 128 180 --compact --rate 30`.
+The benchmark starts its own local relay and checks every accepted update.
 
 ## Preview a packed model
 

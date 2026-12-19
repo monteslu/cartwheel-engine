@@ -4,12 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.239.0 (2026-12-18)
 
 - [Find and verify a passing input change](docs/guides/playtesting.md#find-and-verify-a-passing-input-change).
   Compare a failed branch to a nearby passing case offline, then test
   individual input changes on the original executable. Batch repairs
   exclude scripts that leave timing checks unfinished.
+
+- [Measure authoritative input under sustained load](docs/guides/networking.md#measure-authoritative-input-under-sustained-load).
+  Run the SDK benchmark at a fixed input cadence, verify every recipient
+  and set budgets for state age and superseded commands.
 
 ## v0.238.0 (2026-12-18)
 

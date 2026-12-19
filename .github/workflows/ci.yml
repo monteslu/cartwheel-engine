@@ -122,6 +122,7 @@ jobs:
           node tests/world-authority.mjs
           node tools/bench-authority.mjs 16 4
           node tools/bench-authority.mjs 128 4 --batch
+          node tests/bench-authority.mjs
           node tools/bench-world.mjs 96 4 --dense --delta --recover
           node tools/bench-world.mjs 96 4 --dense --delta --recover --batch
           node tools/bench-world.mjs 96 4 --dense --delta --recover --compact --spectators 8
