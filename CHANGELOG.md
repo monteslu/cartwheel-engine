@@ -4,12 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.253.0 (2026-12-19)
 
 - [Inspect an action at a stall](docs/guides/playtesting.md#inspect-an-action-at-a-stall)
   with `cw explore --diagnose`. Replay up to eight controls from a stalled
   route, compare their traces and find movement hidden by coarse coverage
   settings, even when the player returns to the starting state.
+- [Refine coverage after a stall](docs/guides/playtesting.md#refine-coverage-after-a-stall)
+  with `--diagnose --refine-coverage`. Use differences between controls
+  to select narrower buckets and repeat the original search once. Keep
+  the original verdict and compare the retry across all seeds.
 
 ## v0.252.0 (2026-12-19)
 

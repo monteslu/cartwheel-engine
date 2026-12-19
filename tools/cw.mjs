@@ -41,7 +41,7 @@ const optionGroups={
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
   'trials by-control':['test','explain','explore','minimize'],
-  'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
+  'attempts replay-baseline refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
@@ -51,7 +51,7 @@ const optionGroups={
   'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
-const flags=new Set(['optimize','matrix','repair-input','diagnose','minimize','used','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const flags=new Set(['optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
 const options={};
 for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
@@ -192,7 +192,7 @@ async function main() {
       texture:{usage:'PNG [--tile-size N] [--max-bytes N] [--out NEW_DIR]',format:'CVT1',
         tileSizes:(await import('./texture-pages.mjs')).textureSizes,defaultTileSize:128,headerOnlyWithoutOutput:true},
       assets:{instances:{setting:'mesh.expand_instances',extension:'EXT_mesh_gpu_instancing',attributes:['TRANSLATION','ROTATION','SCALE']},sceneLimits:(await import('./lib/scene-cost.mjs')).sceneLimits,optimization:(await import('./lib/pack-optimization.mjs')).packProfiles,textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--optimize] [--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
-      actions:{usage:'[--seat 0..7]'},explore:{temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxStallProbes,maxDepth:64,maxBudget:10000,cycles:true,parallelPrefixes:true,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose [--refine-coverage]] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxStallProbes,refinement:{maxRetries:1,requires:"diagnose"},maxDepth:64,maxBudget:10000,cycles:true,parallelPrefixes:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw'],tiltedSupport:['y','supportX','supportY','supportZ','rotation'],rotationOrder:'xyzw',height:['y','planeY','maxLift','maxPenetration']},
       netbench:(await import('./lib/netbench.mjs')).spec,
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096,requirements:{max:16,at:'state tick',bounds:['min','max'],inclusive:true}},
@@ -338,12 +338,21 @@ async function main() {
     return summary;
   }
   if (command==='explore') {
+    check(!values['refine-coverage'] || (values.diagnose && !values.against),
+      'Use --refine-coverage with --diagnose and without --against','USAGE');
     check(!values.validate || !(values.out!==undefined || values.minimize || values.diagnose || values['by-control'] || values['replay-baseline']),
       'Search validation writes no recordings and cannot reduce, diagnose or replay','USAGE');
     if (!values.validate) dir=artifact(values.out);
-    const summary=await (await import('./lib/explore.mjs')).explore(source,dir,values.timeline,
-      {validate:values.validate,strict:values.strict,minimize:values.minimize,trials:values.trials===undefined?undefined:Number(values.trials),
-        attempts:values.attempts===undefined?undefined:Number(values.attempts),module:values.dev,tcc:values.tcc,byControl:values['by-control'],replayBaseline:values['replay-baseline'],against:values.against,jobs:values.jobs===undefined?undefined:Number(values.jobs)});
+    const searchOptions={
+      validate:values.validate,strict:values.strict,minimize:values.minimize,
+      trials:values.trials===undefined?undefined:Number(values.trials),
+      attempts:values.attempts===undefined?undefined:Number(values.attempts),
+      module:values.dev,tcc:values.tcc,byControl:values['by-control'],
+      replayBaseline:values['replay-baseline'],against:values.against,
+      jobs:values.jobs===undefined?undefined:Number(values.jobs)
+    };
+    const {explore,searchVerdict,retryCoverage}=await import('./lib/explore.mjs');
+    const summary=await explore(source,dir,values.timeline,searchOptions);
     if (values.validate) return summary;
     if (values.diagnose) {
       try {
@@ -353,19 +362,14 @@ async function main() {
         summary.review={error:{code:error.code??'REVIEW_FAILED',message:error.message}};
       }
     }
-    if (summary.count!==undefined) {
-      check(summary.generation?.passed!==false,'Generated layouts failed validation','GENERATION_FAILED',summary);
-      check(!summary.comparison?.replays?.firstLoss,'A previous winning route failed on the current build','BASELINE_ROUTE_LOST',summary);
-      check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);
-      return summary;
+    if(values['refine-coverage'] && summary.review?.kind==='recovery') {
+      try {
+        summary.review.retry=await retryCoverage(summary,searchOptions,values.timeline);
+      } catch(error) {
+        summary.review.retry={ok:false,code:error.code??'REVIEW_FAILED',message:error.message};
+      }
     }
-    check(!summary.failure,'Search found a violation','LIMIT_VIOLATION',summary);
-    if (summary.recovery?.required) {
-      check(!summary.recovery.exhausted,'No safe recovery within the action depth','RECOVERY_EXHAUSTED',summary);
-      check(!summary.recovery.incomplete,'Recovery budget ran out','RECOVERY_INCOMPLETE',summary);
-    }
-    check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
-    return summary;
+    return searchVerdict(summary);
   }
   if (command==='timing') {
     const {timing,compareTiming}=await import('./lib/frame-timing.mjs');

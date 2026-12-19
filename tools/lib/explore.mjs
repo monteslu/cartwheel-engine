@@ -6,7 +6,7 @@ import { branchWindows } from './progress.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { build, check, compiledDigest, executable, parsePlan, record, simulateTrial } from './playtest.mjs';
+import { build, check, compiledDigest, executable, openRun, parsePlan, record, simulateTrial } from './playtest.mjs';
 import { generationCheck } from './generation.mjs';
 import { appendAction, recover, recoveryOptions, searchTemporal } from './recovery.mjs';
 import { searchComparison, seedOutcome } from './search-comparison.mjs';
@@ -94,7 +94,7 @@ function resolveDestinations(plan) {
   }
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false}={}) {
+export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false,expectedBinary}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -194,6 +194,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     const exe=files?.host??executable(target);
     const digest=()=>dev ? dev.moduleFiles(target,tcc).binary : compiledDigest(exe,true).toString('hex');
     const binary=files?.binary??digest();
+    check(expectedBinary===undefined || binary===expectedBinary,'Build changed before coverage retry','BINARY_CHANGED');
     function checkBuild() {
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
@@ -624,4 +625,45 @@ async function runSearch(plan,target,out,context) {
     }
     return await search(compilation);
   } finally { await Promise.all(pool.map(({worker})=>worker.close())); }
+}
+
+export function searchVerdict(summary) {
+  if (summary.count!==undefined) {
+    check(summary.generation?.passed!==false,'Generated layouts failed validation','GENERATION_FAILED',summary);
+    check(!summary.comparison?.replays?.firstLoss,'A previous winning route failed on the current build','BASELINE_ROUTE_LOST',summary);
+    check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);
+    return summary;
+  }
+  check(!summary.failure,'Search found a violation','LIMIT_VIOLATION',summary);
+  if (summary.recovery?.required) {
+    check(!summary.recovery.exhausted,'No safe recovery within the action depth','RECOVERY_EXHAUSTED',summary);
+    check(!summary.recovery.incomplete,'Recovery budget ran out','RECOVERY_INCOMPLETE',summary);
+  }
+  check(summary.success,'Goal not reached','GOAL_NOT_REACHED',summary);
+  return summary;
+}
+
+// Keep the first result and its evidence intact. Use the top-level plan
+// so a diagnosis of one seed still repeats the entire original seed set.
+export async function retryCoverage(summary,options,useTimeline) {
+  const {source,stall}=summary.review;
+  if(!stall.refinements.length) return {skipped:'no-separating-width'};
+  const {plan,binary}=JSON.parse(readFileSync(summary.report,'utf8'));
+  const original=openRun(source);
+  check(original.report.binary===binary,'Stall recording build differs from search','BINARY_CHANGED');
+  // Named bindings and scene destinations have already been resolved.
+  // Live discovery stays live for every seed.
+  delete plan.controls;
+  for(const key of ['project','exe','build']) if(plan[key]!==undefined) plan[key]=original.plan[key];
+  for(const {field,proposed} of stall.refinements) plan.coverage[field]=proposed;
+  const config=resolve(source,'refined.json'),dir=resolve(source,'retry');
+  writeFileSync(config,JSON.stringify(plan,null,2)+'\n');
+  mkdirSync(dir);
+  const result=await explore(config,dir,useTimeline,{...options,expectedBinary:binary});
+  try {
+    searchVerdict(result);
+    return {ok:true,config,...result};
+  } catch(error) {
+    return {ok:false,config,code:error.code,message:error.message,...result};
+  }
 }

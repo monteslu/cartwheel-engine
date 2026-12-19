@@ -13,7 +13,7 @@ import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
 import { placementFailure, placementFields } from '../tools/lib/placements.mjs';
 import { actionCycles } from '../tools/lib/search-coverage.mjs';
-import { recover } from '../tools/lib/recovery.mjs';
+import { recover, separatingWidth } from '../tools/lib/recovery.mjs';
 import { searchGoal } from '../tools/lib/search-goal.mjs';
 import { pairedEdits } from '../tools/lib/paired-trials.mjs';
 
@@ -1070,6 +1070,7 @@ for(const seeded of [false,true]) {
   assert.deepEqual(review.stall.probes.map(p=>p.action),noEscape.actions);
   assert(review.stall.probes.every(p=>p.first===25 && p.last===39 && !p.coverageChanged));
   assert.deepEqual(review.stall.probes[1].changes,[]);
+  assert.equal(review.retry,undefined);
   assert.equal(review.stall.probes[1].comparison.firstDifference,null);
   assert.deepEqual(review.stall.actions,[noEscape.actions[0]]);
   assert.equal(review.diagnosis.observation.state['player.jumps'],0);
@@ -1089,8 +1090,17 @@ for(const seeded of [false,true]) {
 {
   const dir=out+'/hidden-jump';
   const result=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/hidden-jump.json',
-    '--out',dir,'--diagnose').stdout);
+    '--out',dir,'--diagnose','--refine-coverage').stdout);
   assert.equal(result.code,'RECOVERY_INCOMPLETE');
+  const {retry,stall}=result.review;
+  assert.deepEqual(stall.refinements.map(r=>[r.field,r.frame,r.proposed]),[
+    ['player.jumps',55,1],['player.floor',55,1]]);
+  assert.equal(retry.ok,false);
+  assert.equal(retry.code,'GOAL_NOT_REACHED');
+  assert.equal(retry.coverage.stalledRoutes,0);
+  const original=JSON.parse(readFileSync('tests/explore/hidden-jump.json'));
+  assert.deepEqual(JSON.parse(readFileSync(result.report)).plan,original);
+  assert.deepEqual(JSON.parse(readFileSync(retry.config)),{...original,coverage:{'player.jumps':1,'player.floor':1}});
   const [start,jump]=result.review.stall.probes;
   assert.deepEqual(start.changes,[]);
   assert.deepEqual(jump.changes,[
@@ -1114,12 +1124,45 @@ for(const seeded of [false,true]) {
   const loop=JSON.parse(readFileSync('tests/explore/cycle.json'));
   loop.recovery.budget=1;
   writeFileSync(dir+'.json',JSON.stringify(loop));
-  const result=JSON.parse(run(1,'tools/cw.mjs','explore',dir+'.json','--out',dir,'--diagnose').stdout);
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore',dir+'.json','--out',dir,'--diagnose','--refine-coverage').stdout);
   assert.equal(result.review.stall.cycle,0);
+  assert.deepEqual(result.review.stall.refinements,[]);
+  assert.deepEqual(result.review.retry,{skipped:'no-separating-width'});
   const [click]=result.review.stall.probes;
   assert(click.coverageChanged);
   assert.deepEqual(click.changes[0],{field:'check_on',frame:6,before:1,after:0,end:0,withinBucket:false});
 }
+// A retry can pass while the original still fails. Clock changes shared
+// by both actions must not affect the proposed widths.
+{
+  const dir=out+'/refine-seeds';
+  const config=JSON.parse(readFileSync('tests/explore/hidden-jump.json'));
+  config.seeds=[19,7];
+  config.coverage['cw.tick']=1000;
+  config.goal.atLeast=2;
+  config.start=50;
+  config.setup=[{frame:40,buttons:['start']},{frame:41}];
+  writeFileSync(dir+'.json',JSON.stringify(config));
+  const result=JSON.parse(run(1,'tools/cw.mjs','explore',dir+'.json','--diagnose','--refine-coverage',
+    '--out',dir,'--jobs','2',...(process.platform==='linux'?['--timeline']:[])).stdout);
+  assert.equal(result.code,'SEED_SEARCH_FAILED');
+  assert.equal(result.recoveryFailed,2);
+  assert.equal(result.review.seed,19);
+  const {retry}=result.review;
+  assert.equal(retry.ok,true);
+  assert.equal(retry.reached,2);
+  const refined=JSON.parse(readFileSync(retry.report));
+  assert.deepEqual(refined.results.map(r=>[r.seed,r.frame]),[[19,110],[7,110]]);
+  assert.deepEqual(refined.plan,{...config,coverage:{'player.jumps':1,'player.floor':1,'cw.tick':1000}});
+}
+assert.equal(separatingWidth(10,-2,-1),1.25);
+assert.equal(separatingWidth(1,0.25,0.375),0.125);
+assert.equal(separatingWidth(1,-1,0),undefined);
+assert.equal(separatingWidth(5,3,3),undefined);
+assert.equal(separatingWidth(4,2**53,2**53+2),2);
+assert.equal(separatingWidth(8,2**54,2**54+4),4);
+assert.equal(separatingWidth(1,2**52,2**52+1),undefined);
+assert.equal(JSON.parse(run(1,'tools/cw.mjs','explore','unused.json','--refine-coverage').stdout).code,'USAGE');
 recoveryCheck('invalid-cycles',{recovery:{depth:2,budget:2,cycles:1}},'INVALID_PLAN');
 recoveryCheck('invalid-recovery',{recovery:{depth:1,budget:2}},'INVALID_PLAN');
 const forbidden=search('escape-limit',{...escape,avoid:plan.goal},1);

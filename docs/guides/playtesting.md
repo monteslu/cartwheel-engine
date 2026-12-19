@@ -2303,6 +2303,42 @@ budget and `recoveryWork`. Check `omittedActions` for branches left out.
   to `cw` to inspect the first difference or, for a match, the first
   action frame. Pass `replay` to reproduce the entire branch.
 
+### Refine coverage after a stall
+
+When a required recovery fails, `--diagnose` reports candidate changes
+in `review.stall.refinements`. Each entry gives two action indices, the
+first frame where that field differs, both values, the original width
+and a proposed width. Only fields that stayed in one bucket throughout
+both probes qualify. A clock that advances identically on both branches
+provides no evidence for changing its width.
+
+To try the proposals once, run the following command.
+
+```sh
+./cw explore tests/explore/hidden-jump.json --diagnose --refine-coverage --out out/refine
+```
+
+The **original** search still exits with `RECOVERY_INCOMPLETE`. Inspect
+`review.retry` separately. This example narrows the jump and floor widths
+to 1, finds four states and zero stalled routes, and returns
+`GOAL_NOT_REACHED` for the retry. The five-jump goal is unchanged.
+To reproduce that result, use `cw explore out/refine/stall-review/refined.json`.
+
+The search halves each width until the observed values separate. For
+integer counts with integer widths it tries 1 before going below 1.
+If several probes suggest a change for a field, the widest demonstrated
+split wins. Values that would need unsafe bucket indices are skipped.
+When no split qualifies, `review.retry.skipped` is `no-separating-width`.
+
+The retry gets its own full search and recovery budgets on the same build,
+including every original seed and any setup inputs. A single seed supplies
+the evidence in a batch. The retry can visit different routes because
+coverage affects search order. Check `review.retry.ok`, `report` and
+`config` before adopting the new widths. The engine writes a separate
+resolved plan under `stall-review` and leaves the source plan alone.
+Use this option without `--against` because changing coverage would
+invalidate the baseline comparison.
+
 ### Read recovery results
 
 Read `recovery.routes` in `report.json`. Prefixes and suffixes contain

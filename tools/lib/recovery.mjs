@@ -92,3 +92,17 @@ export async function recover(options,stalls,count,probe,{workers=1,commit=value
   for (const item of routes) summary[item.status]++;
   return {summary,routes};
 }
+
+// Find a subdivision separating a pair of simultaneous observations.
+// Prefer unit buckets for counters before subdividing below one. Preserve
+// the safe-integer bucket invariant even for fields with a large offset.
+export function separatingWidth(width,a,b) {
+  if(a===b || Math.floor(a/width)!==Math.floor(b/width)) return;
+  const integer=Number.isInteger(width) && Number.isInteger(a) && Number.isInteger(b);
+  while(width>0) {
+    width=integer && width>1 && width<2 ? 1 : width/2;
+    const left=Math.floor(a/width),right=Math.floor(b/width);
+    if(!Number.isSafeInteger(left) || !Number.isSafeInteger(right)) return;
+    if(left!==right) return width;
+  }
+}
