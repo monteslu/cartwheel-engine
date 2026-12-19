@@ -161,6 +161,7 @@ with `rewardLoops[].returnFields` to find recurring states and inspect each trip
 with `rewardLoops[].flows` to flag only the unexplained surplus.
 [Try new checks offline](docs/guides/playtesting.md#check-a-recording-against-new-rules)
 with `./cw check RUN RULES.json` on an existing recording.
+[Check gameplay over time](docs/guides/playtesting.md#check-gameplay-over-time) with deadlines, ordered steps, legal transitions, dwell times and cooldowns.
 [Search for a way out of a suspected softlock](docs/guides/playtesting.md#search-for-a-way-out-of-a-stall)
 and replay the exact inputs that worked. If the search runs out of trials, inspect the first untested continuation with `./cw test`. [Turn a search failure into a regression test](docs/guides/playtesting.md#retest-a-search-result)
 with `./cw test out/search/failure/plan.json` after a fix.
@@ -203,6 +204,7 @@ with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
 binaries at each device's resolution and identify the tightest frame budget.
 [Catch isolated stalls](docs/guides/playtesting.md#reject-isolated-stalls)
 with `peakFrameMs` and `maxConsecutiveOverBudget` limits.
+[Check frame pacing across runs](docs/guides/playtesting.md#check-frame-pacing-across-runs) for recurring hitches, excess time, sudden swings, regressions and browser delays.
 [Explain the slowest measured frame](docs/guides/playtesting.md#explain-the-slowest-measured-frame)
 with its phase times, render work and browser scheduling gaps.
 [Limit render target memory](docs/guides/playtesting.md#limit-render-target-memory)

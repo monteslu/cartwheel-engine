@@ -29,7 +29,7 @@ export function generationCheck(plan,target,against,baseline) {
     Number.isInteger(spec.minDistinct) && spec.minDistinct>=1 && spec.minDistinct<=seeds.length,
     'Generation needs seeds, unique fields, frame 1..start and minDistinct 1..seed count');
   const {fields,frame,minDistinct}=spec;
-  const {limits,progress,rewardLoops,...base}=target;
+  const {limits,progress,rewardLoops,temporal,...base}=target;
   const input=(plan.setup??[]).filter(event=>event.frame<=frame);
   if (spec.placements!==undefined)
     check(Array.isArray(spec.placements) && spec.placements.length && spec.placements.every(r=>

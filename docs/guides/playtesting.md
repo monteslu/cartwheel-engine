@@ -1952,7 +1952,7 @@ Continue with the second command after the expected `ASSERTION_FAILED`.
 The second check passes because the player has a gem after landing.
 Only the new rules contribute to this verdict. The original failure and
 recording stay intact. The rules file accepts one or more checks in
-`assertions`, `limits`, `progress`, `placements` and `rewardLoops` using the replay plan
+`assertions`, `limits`, `progress`, `temporal`, `placements` and `rewardLoops` using the replay plan
 syntax. It cannot supply inputs or change the length of the run.
 
 The command verifies the recording hashes and reads the full state trace.
@@ -1961,6 +1961,44 @@ failure frame or the final frame on success. On failure, `next.argv`
 opens the frame with `cw inspect`. A `MISSING_FIELD` result lists fields
 to include in a new recording under `missing`. To make a check permanent,
 add it to the source plan and rerun `cw test`.
+
+### Check gameplay over time
+
+A replay plan or a separate `cw check` file can contain a `temporal` array.
+Try these rules with the recording from `./cw test tests/playtests/jump.json`.
+
+```json
+{
+  "temporal": [
+    {"op":"response","when":{"field":"level.ticks","equals":127},"then":{"field":"player.jumps","equals":1},"within":1},
+    {"op":"sequence","steps":[{"field":"player.jumps","equals":0},{"field":"player.jumps","equals":1}],"by":168},
+    {"op":"transitions","field":"player.jumps","allow":[[0,1]]},
+    {"op":"dwell","when":{"field":"player.jumps","equals":0},"min":167,"max":167},
+    {"op":"cooldown","when":{"field":"player.jumps","equals":1},"spacing":30}
+  ]
+}
+```
+
+Each predicate compares a numeric field using one of `equals`, `atLeast` or
+`atMost`. A true predicate on frame one counts as a start. Times are positive
+integer replay frames. Plan fields are collected automatically.
+
+- **response** checks for a match on the start frame or through the inclusive
+  deadline. A second start leaves the oldest pending deadline in place.
+  One match clears all pending starts.
+- **sequence** requires every step in order by the specified frame. Gaps are
+  fine. Each frame can advance only one step.
+- **transitions** allows only the listed changes from one value to another.
+  Holding a value always passes. An empty list freezes the initial value.
+- **dwell** checks the minimum when the predicate becomes false and fails
+  on the first active frame beyond the maximum.
+- **cooldown** measures start to start. Holding the predicate true counts once.
+
+A recording can end before a response deadline or during a dwell. Pending
+deadlines and unfinished minimum durations then remain unchecked. Use a
+sequence to require that an event actually happens before the recording ends.
+Failures identify the frame, zero-based rule index and field. A missed
+sequence includes the zero-based index of the first missing step.
 
 ## Retest a search result
 
@@ -3937,6 +3975,32 @@ frame starts. The optimizer checks them against the recorded average,
 percentiles and maximum. Older reports without samples still support
 median limits. Rebuild the game with sample support and collect fresh
 reports to enforce either stall limit.
+
+### Check frame pacing across runs
+
+Use `cw optimize --limits FILE` with ordered intervals. Each measurement's
+`pacing` object includes evidence for these optional limits. Comparisons stay
+within one scene, host and backend. A budget violation disqualifies the build.
+
+| Limit | What it catches |
+| --- | --- |
+| `maxMissesPerFrame` | How many runs exceeded the wall budget at the same frame. Set to 1 to catch a repeat. |
+| `maxExcessMs` | Largest sum of time above the wall budget in any single run. Fast frames give no credit. |
+| `maxFrameSwingMs` | Largest absolute duration change between adjacent frames in a run. |
+| `maxFrameRegressionMs` | Largest positive median of candidate minus reference durations, pairing the same frame and run number. |
+| `maxBrowserGapMs` | Largest Chromium interval minus time inside the game call. Requires Chromium call timings. |
+
+For example, this file allows one isolated miss per frame and 30 ms of
+cumulative excess in a run.
+
+```json
+{"wall":16.7,"maxMissesPerFrame":1,"maxExcessMs":30,"maxFrameSwingMs":15,"maxFrameRegressionMs":4}
+```
+
+Inspect `misses` and `regressions` for the top five frames in each ranking.
+`swing`, `excess` and browser `gap` identify the worst run. The wall budget
+defaults to 16.7 ms and a hardware target can tighten it. Measure identical
+binaries first to estimate timing noise before setting a regression threshold.
 
 ### Explain the slowest measured frame
 

@@ -276,6 +276,36 @@ assert.equal(run(false,'replay',bad.dir,'--offline').code,'USAGE');
 // A proposed rule set is independent of the recorded verdict and cannot
 // inject a plan or change inputs. The original receipt remains intact.
 const beforeCheck=readFileSync(join(bad.dir,'report.json'));
+{
+  const jump={field:'player.jumps',equals:1}, idle={...jump,equals:0};
+  const rules=[
+    {op:'response',when:{field:'level.ticks',equals:127},then:jump,within:1},
+    {op:'sequence',steps:[idle,jump],by:168},
+    {op:'transitions',field:jump.field,allow:[[0,1]]},
+    {op:'dwell',when:idle,min:167,max:167},
+    {op:'cooldown',when:jump,spacing:30}
+  ];
+  const test=(ok,dir,temporal)=>run(ok,'check',dir,save('temporal.json',{temporal}));
+  assert(test(true,good.dir,rules).offline);
+  assert.equal(test(false,bad.dir,rules).failure.trigger,167);
+  assert.equal(test(false,bad.dir,[rules[1]]).failure.step,1);
+  assert.equal(test(false,good.dir,[{...rules[2],allow:[]}]).failure.from,0);
+  assert.equal(test(false,good.dir,[{...rules[3],min:168,max:200}]).failure.actual,167);
+  assert.equal(test(false,bad.dir,[rules[3]]).failure.frame,168);
+  assert.equal(test(false,good.dir,[{...rules[4],spacing:0}]).code,'INVALID_PLAN');
+  assert.equal(test(false,good.dir,[{...rules[1],by:201}]).code,'INVALID_PLAN');
+  const evaluate=(rule,values,windows=[])=>{
+    const plan={assertions:[],temporal:[rule]};
+    for(const [i,v] of values.entries()) {
+      const failure=replayFailure({frame:i+1,tick:i+1,state:{'player.jumps':v,'level.ticks':0}},plan,windows);
+      if(failure) return failure;
+    }
+  };
+  assert.equal(evaluate(rules[4],[1,1,0,1]).actual,3);
+  assert.equal(evaluate({...rules[4],spacing:3},[1,1,0,1]),undefined);
+  assert.equal(evaluate({...rules[0],when:jump,within:2,then:rules[0].when},[1,0,1]).trigger,1);
+  assert.equal(evaluate({...rules[1],steps:[jump,jump],by:2},[1,0]).step,1);
+}
 const noJump=save('no-jump.json',{assertions:[{frame:168,field:'player.jumps',equals:0}]});
 const checked=run(true,'check',bad.dir,noJump);
 assert(checked.offline && !checked.dir && checked.frames===200);
@@ -965,6 +995,20 @@ for(const host of ['native','chromium']) {
   const strict=compare(true,{wall:16,peakFrameMs:40,maxConsecutiveOverBudget:1}).cases[0];
   assert.equal(strict.selected,'base');
   const fast=strict.measurements[1];
+  assert.equal(compare(false,{maxBrowserGapMs:20}).code,'INCOMPLETE_REPORT');
+  assert.equal(compare(false,{maxMissesPerFrame:1.1}).code,'INVALID_PLAN');
+  assert.equal(compare(true,{wall:16,maxExcessMs:35,maxFrameSwingMs:36,maxMissesPerFrame:1,
+    maxFrameRegressionMs:0}).cases[0].selected,'fast');
+  raw.results[1].intervals.reverse();
+  const paced=compare(true,{wall:16,maxExcessMs:34,maxFrameSwingMs:35,maxMissesPerFrame:1,
+    maxFrameRegressionMs:33}).cases[0].measurements[1];
+  assert.deepEqual(paced.pacing.misses[0],{frame:120,count:2});
+  assert.deepEqual(paced.pacing.regressions,[{frame:120,ms:34,slowerRuns:2}]);
+  assert.deepEqual(paced.pacing.excess,{run:2,ms:35});
+  assert.equal(paced.pacing.swing.frame,121);
+  assert.deepEqual(paced.violations.map(v=>v.key),
+    ['maxMissesPerFrame','maxExcessMs','maxFrameSwingMs','maxFrameRegressionMs']);
+  raw.results[1].intervals.reverse();
   assert.deepEqual(fast.stalls,{budgetMs:16,over:3,peak:{run:1,frame:299,ms:42},
     longest:{run:2,first:120,last:121,count:2}});
   assert.deepEqual(fast.violations.map(v=>v.key),['peakFrameMs','maxConsecutiveOverBudget']);
@@ -998,6 +1042,8 @@ for(const host of ['native','chromium']) {
   assert.equal(explanation.work.frame,299);
   assert.equal(explanation.work.draw_calls,21);
   if(host==='chromium') {
+    assert.equal(compare(true,{maxBrowserGapMs:39}).cases[0].selected,"base");
+    assert.equal(compare(true,{maxBrowserGapMs:40}).cases[0].selected,"fast");
     assert.deepEqual(explanation.host,{callMs:2,betweenCallsMs:40});
     assert.match(explanation.suggestion,/browser scheduling/);
     raw.results[1].hostCalls[179]=43;

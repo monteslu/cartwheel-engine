@@ -10,7 +10,12 @@ import { auditPlan } from './visual.mjs';
 import { check, read } from './playtest.mjs';
 
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
-const stallLimits=['peakFrameMs','maxConsecutiveOverBudget'];
+export const stallLimits=['peakFrameMs','maxConsecutiveOverBudget','maxMissesPerFrame',
+  'maxExcessMs','maxFrameSwingMs','maxBrowserGapMs','maxFrameRegressionMs'];
+function validCalls(r) {
+  return Array.isArray(r.hostCalls) && r.hostCalls.length===r.intervals.length &&
+    r.hostCalls.every((v,i)=>Number.isFinite(v) && v>=0 && v<=r.intervals[i]);
+}
 
 // The browser measures host intervals, the engine measures its own clock.
 // Match the frame number, without treating the two durations as interchangeable.
@@ -22,8 +27,7 @@ function explainPeak(r,frame,wall,details) {
     d.work.tick>=0 && valid(d.frame_ms) && (r.host!=='native' || d.frame_ms===wall),'frame');
   let host;
   if(r.host==='chromium' && r.hostCalls!==undefined) {
-    requireDetail(Array.isArray(r.hostCalls) && r.hostCalls.length===r.intervals.length &&
-      r.hostCalls.every((v,i)=>valid(v) && v<=r.intervals[i]),'hostCalls');
+    requireDetail(validCalls(r),'hostCalls');
     const callMs=r.hostCalls[frame-r.first];
     host={callMs,betweenCallsMs:wall-callMs};
   }
@@ -93,6 +97,53 @@ function frameStalls(series,records,limits,violations) {
   if((longest?.count??0)>limits.maxConsecutiveOverBudget)
     violations.push({key:'maxConsecutiveOverBudget',value:longest.count,limit:limits.maxConsecutiveOverBudget,...longest});
   return {budgetMs,over,peak,longest};
+}
+
+// Compare only validated, aligned windows. Pair the nth candidate run with
+// the nth reference run before taking a median at each simulation frame.
+function pacing(series,base,records,{stalls,violations},limits) {
+  if(!stalls) return;
+  const runs=series.map(row=>records.get(row)), refs=base.map(row=>records.get(row));
+  const {first,host,build}=runs[0], {budgetMs}=stalls;
+  const gaps=host==='chromium' && ('maxBrowserGapMs' in limits || runs.some(r=>r.hostCalls!==undefined));
+  const misses=[],regressions=[];
+  let swing,excess,gap;
+  for(const [i,r] of runs.entries()) {
+    const run=i+1;
+    if(gaps) check(validCalls(r),'Collect browser call durations with perf-frame','INCOMPLETE_REPORT',{build,run});
+    let total=0;
+    for(const [j,ms] of r.intervals.entries()) {
+      const frame=first+j, previous=r.intervals[j-1];
+      total+=Math.max(0,ms-budgetMs);
+      if(j && (!swing || Math.abs(ms-previous)>swing.ms))
+        swing={run,frame,previous,current:ms,ms:Math.abs(ms-previous)};
+      if(gaps && (!gap || ms-r.hostCalls[j]>gap.ms))
+        gap={run,frame,callMs:r.hostCalls[j],intervalMs:ms,ms:ms-r.hostCalls[j]};
+    }
+    if(!excess || total>excess.ms) excess={run,ms:total};
+  }
+  const paired=refs.every(r=>Array.isArray(r.intervals));
+  for(const j of runs[0].intervals.keys()) {
+    const frame=first+j;
+    const count=runs.filter(r=>r.intervals[j]>budgetMs).length;
+    if(count) misses.push({frame,count});
+    if(paired && build!==refs[0].build) {
+      const deltas=runs.map((r,i)=>r.intervals[j]-refs[i].intervals[j]);
+      const ms=median(deltas);
+      if(ms>0) regressions.push({frame,ms,slowerRuns:deltas.filter(v=>v>0).length});
+    }
+  }
+  misses.sort((a,b)=>b.count-a.count);
+  regressions.sort((a,b)=>b.ms-a.ms);
+  function budget(key,value,evidence) {
+    if(value>limits[key]) violations.push({key,value,limit:limits[key],...evidence});
+  }
+  budget('maxMissesPerFrame',misses[0]?.count??0,misses[0]);
+  budget('maxExcessMs',excess.ms,excess);
+  budget('maxFrameSwingMs',swing?.ms??0,swing);
+  budget('maxBrowserGapMs',gap?.ms??0,gap);
+  budget('maxFrameRegressionMs',regressions[0]?.ms??0,regressions[0]);
+  return {misses:misses.slice(0,5),excess,swing,gap,regressions:paired?regressions.slice(0,5):undefined};
 }
 
 function targetPeak(series,records,limits,violations) {
@@ -262,11 +313,13 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
     report.results.filter(r=>r.mode==='clean').length===report.rows.length,'Failed or missing measurements','INCOMPLETE_REPORT');
   check(limits && typeof limits==='object' && !Array.isArray(limits) &&
     Object.entries(limits).every(([k,v])=>(metrics.includes(k) || stallLimits.includes(k) || k==='peakTargetBytes') &&
-      (!['maxConsecutiveOverBudget','peakTargetBytes'].includes(k) || Number.isSafeInteger(v)) && Number.isFinite(v) && v>=0),'Invalid performance limits');
+      (!['maxConsecutiveOverBudget','maxMissesPerFrame','peakTargetBytes'].includes(k) || Number.isSafeInteger(v)) && Number.isFinite(v) && v>=0),'Invalid performance limits');
   if(target) {
     for(const metric of ['wall','p95']) limits[metric]=Math.min(target.ms,limits[metric]??Infinity);
     check(!visualFile||report.stateFields,'Target comparisons require measured screenshot states','INCOMPLETE_VISUAL');
   }
+  check(!('maxBrowserGapMs' in limits) || report.rows.some(r=>r?.host==='chromium'),
+    'Browser gap budget requires Chromium measurements','INCOMPLETE_REPORT');
   const ends=verifyRows(report,target,displays);
   const binaries=new Map();
   if(matrix) for(const run of report.results) if(run.mode==='clean') {
@@ -316,6 +369,7 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
       const stalls=frameStalls(series,records,limits,violations);
       return {build,stats,stalls,targetPeak:targetPeak(series,records,limits,violations),violations,visual:quality};
     });
+    for(const [i,m] of measurements.entries()) m.pacing=pacing(perBuild[i],base,records,m,limits);
     // Only guard a switch if keeping the reference is itself feasible.
     const reference=measurements[builds.indexOf(against)];
     if(minGain!==undefined && !reference.violations.length) {

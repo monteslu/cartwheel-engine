@@ -263,8 +263,8 @@ export function inputControl(p,q) {
 }
 
 export function sameChecks(p,q) {
-  const checks=({app,frames,fields,assertions,limits,progress,rewardLoops,placements})=>
-    ({app,frames,fields:[...fields].sort(),assertions,limits,progress,rewardLoops,placements});
+  const checks=({app,frames,fields,assertions,limits,progress,rewardLoops,temporal,placements})=>
+    ({app,frames,fields:[...fields].sort(),assertions,limits,progress,rewardLoops,temporal,placements});
   return equal(checks(p),checks(q));
 }
 

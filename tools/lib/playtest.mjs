@@ -1,3 +1,4 @@
+import { temporalFailure, temporalFields } from './temporal.mjs';
 // CPU replay plans are trusted local projects. Paths in a plan belong to the plan directory.
 import { execFile, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -52,7 +53,7 @@ export function loadPlan(file) {
 export function parsePlan(p,base) {
   check(object(p) && p.version === 1 && typeof p.app === 'string' && /^[a-zA-Z0-9_][\w.-]*$/.test(p.app),
     'Expected version 1 and a CMake app target');
-  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','placements','limits','commands','env'];
+  const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','temporal','placements','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
     check(!sdk,'SDK plans use build and exe in a configured CMake game. Project plans require an engine checkout.','UNSUPPORTED');
@@ -109,7 +110,7 @@ export function parsePlan(p,base) {
       a.frame <= (a.through ?? a.frame) && (a.through ?? a.frame) <= p.frames, 'Invalid assertion frame range');
   }
   const assertionFields = p.assertions.flatMap(a => Object.hasOwn(a,'equalsField') ? [a.field,a.equalsField] : [a.field]);
-  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops), ...placementFields(p.placements,p.frames)])];
+  p.fields = [...new Set([...p.fields, ...assertionFields, ...limitFields(p.limits), ...progressFields(p.progress), ...rewardFields(p.rewardLoops), ...temporalFields(p.temporal,p.frames), ...placementFields(p.placements,p.frames)])];
   check(p.fields.length && p.fields.every(debugField) &&
     p.fields.join(' ').length < 2040, 'Expected named debug fields');
   return p;
@@ -205,7 +206,8 @@ export function replayFailure(row,p,windows,previous) {
     return {frame:row.frame,tick:row.tick,op,expected,...detail};
   }
   return placementFailure(row,p.placements) ?? progressFailure(row,p.progress,windows) ??
-    rewardFailure(row,p.rewardLoops,windows,(p.progress?.length??0)+p.assertions.length);
+    rewardFailure(row,p.rewardLoops,windows,(p.progress?.length??0)+p.assertions.length) ??
+    temporalFailure(row,p.temporal,windows,(p.progress?.length??0)+p.assertions.length+(p.rewardLoops?.length??0));
 }
 export function openRun(dir,buildDir) {
   const r = read(join(dir,'report.json'));
@@ -239,6 +241,7 @@ export async function inspect(dir,frame) {
 }
 export function trimPlan(p,frame) {
   return {...p,frames:frame,input:p.input.filter(e=>e.frame<=frame),
+    temporal:p.temporal?.filter(r=>r.op!=='sequence'||r.by<=frame),
     placements:p.placements?.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)})),
     assertions:p.assertions.filter(a=>a.frame<=frame).map(a=>({...a,through:Math.min(a.through??a.frame,frame)}))};
 }
@@ -418,7 +421,7 @@ async function evaluateTrace(p,trace) {
 
 // Evaluate independent rules on immutable evidence. No executable, input,
 // or original assertion can be replaced through the rule file.
-export const checkGroups=['assertions','limits','progress','rewardLoops','placements'];
+export const checkGroups=['assertions','limits','progress','rewardLoops','temporal','placements'];
 export async function checkRecording(run,rules) {
   check(object(rules) && Object.keys(rules).every(k=>checkGroups.includes(k) &&
     Array.isArray(rules[k])) && Object.values(rules).some(group=>group.length),

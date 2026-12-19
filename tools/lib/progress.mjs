@@ -2,7 +2,7 @@
 // windows. Checkpoints share immutable observations and copy mutable indexes.
 import { debugField as field, validFlows, integer } from './limits.mjs';
 const object=o=>o && typeof o==='object' && !Array.isArray(o);
-function condition(c) {
+export function condition(c) {
   return object(c) && field(c.field) && Object.keys(c).length===2 &&
     ['equals','atLeast','atMost'].some(k=>Number.isFinite(c[k]));
 }

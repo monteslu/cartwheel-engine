@@ -4,7 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.232.0 (2026-12-18)
+
+- [Check gameplay over time](docs/guides/playtesting.md#check-gameplay-over-time).
+  Replay and `cw check` can enforce response deadlines, sequences, legal
+  transitions, dwell times and cooldowns.
+
+- [Check frame pacing across runs](docs/guides/playtesting.md#check-frame-pacing-across-runs).
+  Budget recurring misses, cumulative excess, adjacent frame swings,
+  paired frame regressions and time between Chromium game calls.
 
 - [Trace delayed field changes](docs/guides/playtesting.md#trace-a-delayed-field-change).
   `cw why --field` finds earlier differences between runs and shows the
