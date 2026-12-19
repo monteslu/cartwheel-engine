@@ -51,21 +51,47 @@ for(const [offset,relay] of [[0,'3acefbc1'],[12,'cell walk']]){
   for(const players of [32,128,512,1024]){
     const group=series.filter(r=>r.players===players);
     assert.equal(group.length,3);
-    for(const r of group){
-      assert(r.ok && r.hz===30 && r.rounds===24 && r.awards>0);
-      assert(r.snapshots>0 && r.departures>0 && r.deltas>0);
-      assert.equal(r.forwarded,r.snapshots+r.departures+r.deltas);
-      assert.equal(r.inputBytes,players*r.rounds*12);
-      assert.equal(r.checks,players*players*r.rounds);
-      assert.equal(r.ackMs.samples,players*r.rounds);
-      assert.equal(r.moveMs.samples,r.rounds);
-      assert.equal(r.syncMs.samples,r.rounds);
-      assert(r.ruleStepMs.samples>=2*r.rounds);
-    }
-    const mid=f=>+median(group.map(f)).toFixed(3);
-    console.log({relay,players,awards:group.map(r=>r.awards),relayCpuMs:mid(r=>r.relayCpuMs),
-      cpuMsPerMillion:mid(r=>1e6*r.relayCpuMs/r.forwarded),relayMiB:mid(r=>r.relayRssBytes/2**20),
-      stepP95:mid(r=>r.ruleStepMs.p95),ackP95:mid(r=>r.ackMs.p95),moveP95:mid(r=>r.moveMs.p95),
-      syncP95:mid(r=>r.syncMs.p95),inputKBps:mid(r=>r.inputBytes/r.ms),outputMBps:mid(r=>r.payloadBytes/r.ms/1000)});
+    summarizeRace(group,relay,players);
   }
+}
+
+const order=['baseline','client','relay','both'];
+function compare(path) {
+  const rows=readFileSync(path,'utf8').trim().split('\n').map(s=>JSON.parse(s));
+  assert.equal(rows.length,16);
+  for(let i=0;i<rows.length;i+=4)
+    assert.deepEqual(new Set(rows.slice(i,i+4).map(r=>r.configuration)),new Set(order));
+  for(const configuration of order){
+    const positions=rows.flatMap((r,i)=>r.configuration===configuration?[i%4]:[]);
+    assert.equal(new Set(positions).size,4);
+  }
+  return rows;
+}
+
+const paths=process.argv.length>2?process.argv.slice(2):
+  ['storage.jsonl','repeat.jsonl'].map(name=>new URL(name,import.meta.url));
+const comparisons=paths.flatMap(compare);
+for(const configuration of order)
+  summarizeRace(comparisons.filter(r=>r.configuration===configuration),configuration,1024);
+
+function summarizeRace(group,configuration,players){
+  for(const r of group){
+    assert.equal(r.players,players);
+    assert(r.clientCpuMs>0 && r.relayCpuMs>0 && r.clientRssBytes>0 && r.relayRssBytes>0);
+    assert(r.ok && r.hz===30 && r.rounds===24 && r.awards>0);
+    assert(r.snapshots>0 && r.departures>0 && r.deltas>0);
+    assert.equal(r.forwarded,r.snapshots+r.departures+r.deltas);
+    assert.equal(r.inputBytes,players*r.rounds*12);
+    assert.equal(r.checks,players*players*r.rounds);
+    assert.equal(r.ackMs.samples,players*r.rounds);
+    assert.equal(r.moveMs.samples,r.rounds);
+    assert.equal(r.syncMs.samples,r.rounds);
+    assert(r.ruleStepMs.samples>=2*r.rounds);
+  }
+  const mid=f=>+median(group.map(f)).toFixed(3);
+  console.log({configuration,players,awards:group.map(r=>r.awards),clientMiB:mid(r=>r.clientRssBytes/2**20),
+    clientCpuMs:mid(r=>r.clientCpuMs),relayCpuMs:mid(r=>r.relayCpuMs),
+    cpuMsPerMillion:mid(r=>1e6*r.relayCpuMs/r.forwarded),relayMiB:mid(r=>r.relayRssBytes/2**20),
+    stepP95:mid(r=>r.ruleStepMs.p95),ackP95:mid(r=>r.ackMs.p95),moveP95:mid(r=>r.moveMs.p95),
+    syncP95:mid(r=>r.syncMs.p95),inputKBps:mid(r=>r.inputBytes/r.ms),outputMBps:mid(r=>r.payloadBytes/r.ms/1000)});
 }

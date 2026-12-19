@@ -184,6 +184,8 @@ and trusts client updates. Keep it on a trusted network.
 Run `node "$SDK/tools/bench-arena.mjs" 32 24` to
 [check the pickup race](guides/networking.md#check-movement-and-scoring-under-load).
 After each move the driver verifies positions, scores and visible neighbors.
+Add [performance limits](guides/networking.md#limit-pickup-race-costs) to
+check simulation cost, acknowledgement time and relay memory in CI.
 
 Measure [authoritative input under sustained load](guides/networking.md#measure-authoritative-input-under-sustained-load)
 with `node "$SDK/tools/bench-authority.mjs" 128 180 --compact --rate 30`.

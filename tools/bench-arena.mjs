@@ -3,16 +3,22 @@
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
 import {once} from 'node:events';
+import {parseArgs} from 'node:util';
 import {startRelay} from './cwrelay.mjs';
 import arena from './arena-rules.mjs';
 
-const [n='32',r='24',role,...extra]=process.argv.slice(2);
+const {values,positionals}=parseArgs({allowPositionals:true,options:{
+  'max-move-ms':{type:'string'},'max-rule-ms':{type:'string'},'max-relay-mib':{type:'string'}
+}});
+for(const [name,value] of Object.entries(values))
+  assert(Number.isFinite(Number(value)) && Number(value)>0,'Expected a positive limit for --'+name);
+const [n='32',r='24',role,...extra]=positionals;
 const count=Number(n), rounds=Number(r);
 const server=process.send && role==='server';
 assert(!extra.length && (server || role===undefined) && Number.isInteger(count) &&
   count>=2 && count<=1024 && Number.isInteger(rounds) && rounds>=8 && rounds<=256,
-  'Usage: node tools/bench-arena.mjs [players 2..1024] [moves 8..256]');
-const hz=30;
+  'Usage: node tools/bench-arena.mjs [players 2..1024] [moves 8..256] [--max-move-ms N] [--max-rule-ms N] [--max-relay-mib N]');
+const hz=30, absent=32767; // Arena coordinates are restricted to -4..4.
 function timing(samples) {
   samples.sort((a,b)=>a-b);
   const at=q=>samples[Math.ceil(samples.length*q)-1];
@@ -87,7 +93,11 @@ async function play() {
       const ws=new WebSocket('ws://127.0.0.1:'+port+'/race?batch=2');
       sockets.push(ws);
       ws.binaryType='arraybuffer';
-      const client={ws,view:new Map(),tick:-1,sequence:0,x:0,score:0};
+      // This private room assigns contiguous IDs from 1. Keep one position
+      // and two public bytes per player instead of retaining packet buffers.
+      const positions=new Int16Array(count+1).fill(absent);
+      const state=Buffer.alloc((count+1)*2);
+      const client={ws,positions,state,tick:-1,sequence:0,x:0,score:0};
       ws.onerror=()=>fail(Error('WebSocket error'));
       ws.onclose=()=>fail(Error('Disconnected'));
       ws.onmessage=({data})=>{
@@ -104,18 +114,18 @@ async function play() {
               return;
             }
             assert(client.id);
-            const {view}=client;
-            const old=view.get(id);
+            const known=positions[id]!==absent;
             if(kind===2){
-              assert(sequence && size===4 && id!==client.id && view.delete(id));
+              assert(sequence && size===4 && id!==client.id && known);
+              positions[id]=absent;
               departures++;
               return;
             }
             if(kind===7){
-              assert(sequence && old && id!==client.id && size>=9);
+              assert(sequence && known && id!==client.id && size>=9);
               const offset=packet.readUInt16LE(pos+4);
               assert(packet.readUInt16LE(pos+6)===2 && offset+size-8<=2);
-              packet.copy(old.data,offset,pos+8,pos+size);
+              for(let j=8;j<size;j++) state[2*id+offset+j-8]=packet[pos+j];
               deltas++;
               return;
             }
@@ -124,10 +134,12 @@ async function play() {
             assert.equal(size,self?18:10);
             assert.equal(packet.readInt16LE(pos+6),0);
             const x=packet.readInt16LE(pos+4);
-            const bytes=packet.subarray(pos+size-2,pos+size);
-            view.set(id,{x,data:bytes});
+            assert(x>=-4 && x<=4);
+            positions[id]=x;
+            state[2*id]=packet[pos+size-2];
+            state[2*id+1]=packet[pos+size-1];
             if(!sequence){
-              assert(!old && x===0 && bytes[0]===0 && bytes[1]===2);
+              assert(!known && x===0 && state[2*id]===0 && state[2*id+1]===2);
               arrive();
             } else if(!self) snapshots++;
             if(!self) return;
@@ -195,10 +207,10 @@ async function play() {
         }
       }
       for(const p of players) for(const other of players){
-        const state=p.view.get(other.id);
+        const id=other.id, x=p.positions[id];
         const visible=Math.abs(p.x-other.x)<=1;
-        if(visible?(!state || state.x!==other.x || state.data[0]!==other.score ||
-          state.data.readInt8(1)!==target):state!==undefined)
+        if(visible?(x!==other.x || p.state[2*id]!==other.score ||
+          p.state.readInt8(2*id+1)!==target):x!==absent)
           throw Error('Incorrect view at move '+(round+1)+', observer '+p.id+', player '+other.id);
         checks++;
       }
@@ -209,10 +221,19 @@ async function play() {
     assert.equal(stats.forwarded,snapshots+departures+deltas);
     assert.equal(ack.length,count*rounds);
     assert(awards>0 && departures>0 && snapshots>0);
-    console.log(JSON.stringify({ok:true,players:count,rounds,hz,awards,checks,
+    const moveMs=timing(move), violations=[];
+    function check(option,key,value) {
+      const limit=Number(values[option]);
+      if(values[option]!==undefined && value>limit) violations.push({key,value,limit});
+    }
+    check('max-move-ms','moveMs.p95',moveMs.p95);
+    check('max-rule-ms','ruleStepMs.p95',stats.ruleStepMs.p95);
+    check('max-relay-mib','relayRssMiB',stats.relayRssBytes/2**20);
+    if(violations.length) process.exitCode=1;
+    console.log(JSON.stringify({ok:!violations.length,violations,players:count,rounds,hz,awards,checks,
       snapshots,departures,deltas,inputBytes:sequence*count*6,payloadBytes,
       clientCpuMs:(usage.user+usage.system)/1000,clientRssBytes:process.memoryUsage.rss(),
-      ackMs:timing(ack),moveMs:timing(move),syncMs:timing(sync),...stats}));
+      ackMs:timing(ack),moveMs,syncMs:timing(sync),...stats}));
   } finally {
     clearTimeout(timer);
     if(relay.connected) relay.disconnect();

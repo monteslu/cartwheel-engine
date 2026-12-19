@@ -163,6 +163,31 @@ try {
   assert.equal(grid.stats.left, 1);
   assert.equal(grid.stats.joined, 4);
   console.log('ok   spatial recovery, current neighborhood, rotation, room isolation, capacity and expiry');
+  // Reuse one connection's staging area before any queued writes flush.
+  // Cross both sides of the WebSocket length boundary and fill a group.
+  const reader=await enter([0],0,'/frames?batch=1');
+  const peer=grid.rooms.get('/frames').get(reader.id);
+  const expected=[];
+  for(const length of [125,126,1200,125]){
+    const left=Buffer.alloc(10,17), right=Buffer.alloc(length-15,expected.length+1);
+    left[0]=right[0]=1;
+    const bytes=Buffer.alloc(length);
+    bytes[0]=11;
+    bytes.writeUInt16LE(left.length,1);
+    left.copy(bytes,3);
+    bytes.writeUInt16LE(right.length,13);
+    right.copy(bytes,15);
+    expected.push(bytes);
+    peer.send(left);
+    peer.send(right);
+    peer.send(Buffer.from([6,0,0,0,0]));
+  }
+  for(const bytes of expected){
+    assert.deepEqual(await reader.read(11),bytes);
+    await reader.read(6,0);
+  }
+  await reader.close();
+  console.log('ok   grouped frames preserve 125, 126 and 1200 bytes across staging buffer reuse');
   const path='/cameras', url=path+'?spectate=1';
   const player=await enter([0],0,path);
   const cam=await enter([0],8,url), other=await enter([0],8,url);

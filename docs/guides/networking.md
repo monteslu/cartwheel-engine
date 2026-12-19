@@ -1141,7 +1141,7 @@ group from its first send until the last acknowledgement. `syncMs`
 times the neutral round separately. CPU, elapsed time and bandwidth
 include neutral rounds and validation. Setup traffic is excluded.
 
-These are medians of three loopback runs per size on Linux, Node 24.16.0,
+These v0.244.0 measurements are medians of three loopback runs per size on Linux, Node 24.16.0,
 Ryzen AI 9 HX 370. P95 columns use the median of the three p95 values.
 The client process handles every socket on one event loop. The rules
 run at 30 Hz, but each group waits for both replies before its next
@@ -1165,6 +1165,77 @@ delivery counts. We ran the previous relay first, then the new one.
 See [all 24 reports](repo:benchmarks/authority/arena.jsonl) and run
 `node benchmarks/authority/check.mjs` from the checkout to check the
 counts and recalculate the summaries.
+
+#### Limit pickup race costs
+
+Set limits for the machine and player count you intend to support.
+For example, to run all checks before deciding whether to fail CI, use
+
+```sh
+node tools/bench-arena.mjs 32 24 --max-move-ms 80 --max-rule-ms 2 --max-relay-mib 256
+```
+
+Each option accepts a positive finite number. Omit any limit to leave
+that metric unrestricted. The limits apply to these measurements.
+
+| Option | Measured value |
+|---|---|
+| `--max-move-ms` | `moveMs.p95` from the first send to the last player's acknowledgement |
+| `--max-rule-ms` | `ruleStepMs.p95` for the server's simulation work per tick |
+| `--max-relay-mib` | `relayRssBytes` divided by 1,048,576 at the end of the run |
+
+The report retains its timings and gameplay counts on a budget failure.
+The command exits 1 with `ok: false` and lists each exceeded limit in
+`violations` with its key, measured value and limit. Memory is a final
+sample. A higher transient peak can go undetected.
+
+#### Separate client and relay costs
+
+The pickup race stores each simulated player's visible positions, scores
+and target in reusable arrays. Previously the client held on to packet
+buffers and allocated an object per snapshot. On the server, the relay
+now writes the WebSocket header and payload into one buffer and skips the
+shared frame cache for groups assembled for just one socket.
+
+From a checkout with the v0.244.0 tag, run the following with Node 24.
+The first command runs 16 matches. The second checks the published
+reports offline.
+
+```sh
+node benchmarks/authority/compare.mjs > local-races.jsonl
+node benchmarks/authority/check.mjs
+```
+
+To summarize a local series instead, pass its file path to the checker.
+The final four summaries use your series. Earlier summaries cover the
+historical counter and race checks.
+
+```sh
+node benchmarks/authority/check.mjs local-races.jsonl
+```
+
+We ran two series on Linux with Node 24.16.0 and a Ryzen AI 9 HX 370.
+Each configuration ran eight times, twice in each running order position.
+Each match checked 25,165,824 observations across 1,024 players and 24
+moves. All columns give medians across the eight reports per configuration.
+Memory is the client process's resident size at the end of the run.
+Relay cost divides CPU milliseconds by millions of neighbor deliveries
+within each run.
+
+| Configuration | Move p95 ms | Client MiB | Client CPU ms | Relay CPU ms | Relay cost |
+|---|---:|---:|---:|---:|---:|
+| v0.244.0 | 227.6 | 1,230 | 7,763 | 2,531 | 124.7 |
+| Reusable client storage only | 123.6 | 326 | 1,923 | 2,354 | 113.5 |
+| Relay framing only | 224.9 | 1,164 | 7,655 | 2,329 | 114.3 |
+| Both changes | 112.3 | 325 | 2,088 | 2,130 | 102.8 |
+
+Most of the latency improvement came from the simulated clients. The
+relay change alone reduced median CPU cost per million deliveries by
+about 8% with the original clients. Inputs can cross tick boundaries,
+changing winners and message counts. These measurements include the
+cost of driving every socket from one client thread on loopback.
+See the [first series](repo:benchmarks/authority/storage.jsonl) and
+[repeat](repo:benchmarks/authority/repeat.jsonl) for all reports.
 
 #### Measure dense authoritative rooms
 

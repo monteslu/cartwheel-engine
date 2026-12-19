@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Set budgets for the pickup race](docs/guides/networking.md#limit-pickup-race-costs)
+  with `--max-move-ms`, `--max-rule-ms` and `--max-relay-mib`. A failed
+  budget lists all violations alongside the completed gameplay checks.
+- The relay frames grouped WebSocket messages in one allocation. Simulated
+  players reuse storage for their local scoreboards. The [comparison](docs/guides/networking.md#separate-client-and-relay-costs)
+  measures both changes independently.
+
 ## v0.244.0 (2026-12-19)
 
 - [Check movement and scoring under load](docs/guides/networking.md#check-movement-and-scoring-under-load)

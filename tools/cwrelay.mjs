@@ -27,12 +27,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
-function frame(opcode, payload) {
-  const n = payload.length;
-  const head = n < 126 ? Buffer.from([0x80 | opcode, n])
-    : n < 65536 ? Buffer.from([0x80 | opcode, 126, n >> 8, n & 255])
-    : (() => { const b = Buffer.alloc(10); b[0] = 0x80 | opcode; b[1] = 127; b.writeBigUInt64BE(BigInt(n), 2); return b; })();
-  return Buffer.concat([head, payload]);
+function frame(opcode, payload, n = payload.length) {
+  const header = n < 126 ? 2 : n < 65536 ? 4 : 10;
+  const wire = Buffer.allocUnsafe(header + n);
+  wire[0] = 0x80 | opcode;
+  wire[1] = header === 2 ? n : header === 4 ? 126 : 127;
+  if (header === 4) wire.writeUInt16BE(n, 2);
+  if (header === 10) wire.writeBigUInt64BE(BigInt(n), 2);
+  payload.copy(wire, header, 0, n);
+  return wire;
 }
 
 /** Start a relay. Resolves once listening; `port` is the bound port. */
@@ -140,15 +143,21 @@ export function startRelay({ region, deployment, port = 47731, host = '127.0.0.1
     const accept = createHash('sha1').update(key + GUID).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.setNoDelay(true);
-    function transmit(bytes) {
+    function transmit(bytes, groupLength) {
       if (socket.destroyed) return;
       if (socket.writableLength > 1024 * 1024) return socket.destroy();
       if (!world) return socket.write(frame(2, bytes));
+      // A group assembled for one socket has no other recipients.
+      // Copy just its occupied bytes before the staging buffer is reused.
+      if (groupLength !== undefined) return writeWire(frame(2, bytes, groupLength));
       let wire = frames.get(bytes);
       if (!wire) {
         wire = frame(2, bytes);
         frames.set(bytes, wire);
       }
+      writeWire(wire);
+    }
+    function writeWire(wire) {
       // Group writes within one event-loop turn. Keep each WebSocket
       // message intact, including every intervening update and leave.
       if (!corked.has(socket)) {
@@ -167,7 +176,8 @@ export function startRelay({ region, deployment, port = 47731, host = '127.0.0.1
     let first, buffer, used = 1, stride = 0, scheduled = false;
     function drain() {
       if (!first) return;
-      transmit(used === 1 ? first : buffer.subarray(0, used));
+      if (used === 1) transmit(first);
+      else transmit(buffer, used);
       first = null;
       stride = 0;
       used = 1;

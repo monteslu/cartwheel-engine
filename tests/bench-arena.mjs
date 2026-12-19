@@ -11,8 +11,8 @@ function install(name,edit=s=>s){
   const file=name+'.mjs';
   writeFileSync(join(dir,file),edit(readFileSync('tools/'+file,'utf8')));
 }
-function run(){
-  const result=spawnSync(process.execPath,['bench-arena.mjs','32','16'],
+function run(...args){
+  const result=spawnSync(process.execPath,['bench-arena.mjs','32','16',...args],
     {cwd:dir,encoding:'utf8',timeout:20000});
   if(result.error) throw result.error;
   return result;
@@ -32,6 +32,20 @@ try {
   assert.equal(r.forwarded,r.snapshots+r.departures+r.deltas);
   assert(r.awards && r.snapshots && r.departures && r.deltas && r.payloadBytes);
   assert(r.ruleStepMs.samples>=32 && r.relayCpuMs>0 && r.clientCpuMs>0);
+  assert.deepEqual(r.violations,[]);
+  const over=run('--max-move-ms','1e-9','--max-rule-ms','1e-9','--max-relay-mib','1');
+  assert.equal(over.status,1,over.stderr);
+  const missed=JSON.parse(over.stdout);
+  assert.equal(missed.ok,false);
+  assert.equal(missed.checks,r.checks);
+  assert.deepEqual(missed.violations,[
+    {key:'moveMs.p95',value:missed.moveMs.p95,limit:1e-9},
+    {key:'ruleStepMs.p95',value:missed.ruleStepMs.p95,limit:1e-9},
+    {key:'relayRssMiB',value:missed.relayRssBytes/2**20,limit:1}
+  ]);
+  const invalid=run('--max-move-ms','Infinity');
+  assert.equal(invalid.status,1);
+  assert.match(invalid.stderr,/positive limit for --max-move-ms/);
   install('arena-rules',s=>s.replace('winner.data[0] + 1','winner.data[0] + 2'));
   const inflated=run();
   assert.equal(inflated.status,1);
@@ -42,7 +56,11 @@ try {
   const stale=run();
   assert.equal(stale.status,1);
   assert.match(stale.stderr,/Incorrect view at move 1,/);
-  console.log('ok   pickup race checks every view and rejects wrong scores and stale neighbors');
+  install('spatial-world',s=>s.replace('  return packet;', '  packet[9]^=1; return packet;'));
+  const corrupt=run();
+  assert.equal(corrupt.status,1);
+  assert.match(corrupt.stderr,/Incorrect view at move 2,/);
+  console.log('ok   pickup race enforces budgets and rejects wrong scores, stale neighbors and corrupted deltas');
 } finally {
   rmSync(dir,{recursive:true,force:true});
 }
