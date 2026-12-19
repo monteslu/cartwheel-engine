@@ -408,6 +408,53 @@ try {
     console.log('ok   shared key times, cubic rotation derivatives, morph weights, duplicate channels and clip budgets');
   }
   const original = run(true);
+  {
+    // Two scenes share a definition. Only the selected scene contributes,
+    // and its three placements share the same decoded vertex streams.
+    const g=structuredClone(model);
+    g.nodes=[{mesh:0},{children:[2,3]},{mesh:0,children:[4]},{mesh:0},{mesh:0}];
+    g.scenes=[{nodes:[0]},{nodes:[1]}];
+    g.scene=1;
+    save('quad.gltf',JSON.stringify(g));
+    const placed=run(true,{sceneTriangles:6,scenePrimitives:3});
+    assert.equal(placed.totals.triangles,2);
+    assert.equal(placed.totals.meshBytes,original.totals.meshBytes);
+    const geometry=JSON.parse(readFileSync(join(placed.dir,'assets.json'))).inventory.find(i=>i.geometry).geometry;
+    assert.deepEqual(geometry.scene,{index:1,meshes:[
+      {mesh:0,firstNode:2,placements:3,primitives:1,triangles:2,sceneTriangles:6,scenePrimitives:3}
+    ]});
+    const limited=run(false,{sceneTriangles:5,scenePrimitives:2});
+    assert.equal(limited.code,'ASSET_BUDGET');
+    assert.deepEqual(limited.repairs.map(r=>[r.field,r.contributors[0].path,r.contributors[0].amount]),
+      [['sceneTriangles','quad.gltf',6],['scenePrimitives','quad.gltf',3]]);
+    assert.deepEqual(limited.repairs.map(r=>r.contributors[0].largestMesh),
+      [6,3].map(amount=>({mesh:0,firstNode:2,placements:3,amount})));
+    delete g.scene;
+    save('quad.gltf',JSON.stringify(g));
+    assert.equal(run(true).totals.sceneTriangles,2);
+    g.nodes[0].extensions={EXT_mesh_gpu_instancing:{attributes:{TRANSLATION:0}}};
+    g.extensionsUsed=['EXT_mesh_gpu_instancing'];
+    save('quad.gltf',JSON.stringify(g));
+    const unsupported=run(false,{unsupportedInstanceNodes:0});
+    assert.equal(unsupported.totals.sceneTriangles,2);
+    assert.equal(unsupported.totals.unsupportedInstanceNodes,1);
+    assert.match(unsupported.repairs[0].action,/EXT_mesh_gpu_instancing/);
+    assert.equal(unsupported.repairs[0].contributors[0].firstNode,0);
+    delete g.scenes;
+    save('quad.gltf',JSON.stringify(g));
+    assert.equal(run(true).totals.sceneTriangles,0);
+    const {sceneCost}=await import('../tools/lib/scene-cost.mjs');
+    const errors=[];
+    sceneCost({nodes:[{children:[0]}],scenes:[{nodes:[0]}]},[],'loop',errors);
+    assert.equal(errors[0].code,'SCENE_DATA');
+    const modes=[0,1,2,3,4,5,6].map(mode=>({mesh:0,mode,triangles:mode<4?0:2}));
+    const count=sceneCost(model,modes,'modes',errors);
+    assert.equal(count.scenePrimitives,3);
+    assert.equal(count.sceneTriangles,6);
+    assert.equal(errors.length,1);
+    fixture();
+    console.log('ok   default scene placement budgets, shared streams, missing scenes and unsupported instancing');
+  }
   assert.equal(original.turntable,undefined);
   assert.equal(run(false,{previewCalls:1}).code,'USAGE');
   for(const limits of [{previewGpuMs:-1},{previewGpuMs:"2"},{previewTriangles:1.25}])

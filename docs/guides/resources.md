@@ -147,6 +147,9 @@ Every limit is an optional nonnegative integer maximum.
 | `meshBytes` | Decoded payload of unique mesh accessors, including morphs and LOD indices |
 | `materials` | Material definitions across all packed glTF models |
 | `triangles` | Base geometry across packed models, before scene instancing |
+| `sceneTriangles` | Base triangles across every placement in each model's default scene |
+| `scenePrimitives` | Triangle, strip and fan primitives across those placements |
+| `unsupportedInstanceNodes` | Default scene nodes using `EXT_mesh_gpu_instancing` |
 | `vertices` | Elements of distinct position accessors within each model |
 | `degenerateTriangles` | Base triangles with zero geometric area |
 | `collapsedUvTriangles` | Nondegenerate base triangles with zero area in a texture coordinate set used by the material |
@@ -175,6 +178,47 @@ base positions before skinning or morphing. UV checks use the coordinates
 selected by each texture slot before its transform. A triangle counts once
 even when several slots have collapsed UVs. Artists sometimes deliberately
 sample a single texel, so review these counts before setting limits.
+
+### Budget placed geometry
+
+A tree with 400 triangles placed 50 times contributes 400 to
+`triangles` and 20,000 to `sceneTriangles`. Its vertex data still counts
+once in `meshBytes`. Use the placed counts to find meshes worth simplifying
+and the payload to budget decoded mesh data. The audit sums one default scene per
+packed model, even if the game loads them at different times.
+
+```sh
+echo '{"sceneTriangles":10000,"scenePrimitives":10,"unsupportedInstanceNodes":0}' > scene-limits.json
+./cw assets samples/gltf_scene/project/roots.txt --limits scene-limits.json --out out/scene-check
+jq '.inventory[] | select(.geometry) | {path, scene:.geometry.scene}' out/scene-check/assets.json
+```
+
+The loader uses scene zero if the file omits the default index. Files
+without scenes contribute zero placements. Within a scene, follow
+`meshes` in descending order of placed triangles. Each row includes
+the mesh index, first node index, placement count, per-copy triangles
+and primitives, and their placed totals. If a limit fails, look at
+`repairs[].contributors[].largestMesh` for the biggest contributor to
+that metric in each listed model. Indices refer to the packed glTF.
+
+The loader places one base mesh at each ordinary mesh node. To catch
+models relying on `EXT_mesh_gpu_instancing`, set `unsupportedInstanceNodes`
+to zero. The loader does not expand the extension's transform streams.
+The repair identifies the first affected node. Export ordinary nodes
+or create instances in game code.
+
+Use `--turntable` to measure a rendered model. Visibility, LOD selection,
+batching and extra passes affect actual submissions. For example, the
+[placement test](repo:tests/turntable-placements.mjs) loads two copies of
+a mesh with 70 triangle primitives and one attached triangle. All 141
+triangles fit in view. Automatic instancing reduces the model to 71
+calls. The sRGB output pass adds one triangle and one call to the preview
+counters. Run the test on a graphics host with both backends available.
+
+```sh
+ninja -C build/native cwpack cwpreview
+node tests/turntable-placements.mjs out/placed-model
+```
 
 ### Choose a smaller verified pack
 

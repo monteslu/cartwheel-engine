@@ -10,12 +10,13 @@ import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { animationAudit, animationLimits, emptyAnimationCounts } from './animation-audit.mjs';
 import { skinAudit, skinLimits, emptySkinCounts } from './skin-audit.mjs';
+import { sceneCost, sceneLimits, emptySceneCounts } from './scene-cost.mjs';
 import { meshAccessors, meshReader, meshLimits, emptyMeshCounts } from './mesh-audit.mjs';
 import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs';
 import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...animationLimits,...skinLimits,...meshLimits];
+const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...animationLimits,...skinLimits,...meshLimits,...sceneLimits];
 
 // Logical payload of unique mesh accessors after decompression. Keep this
 // independent of interleaved padding, host allocations and GPU conversions.
@@ -119,7 +120,7 @@ async function geometry(bytes, path, errors, audit, select) {
     }
     result.primitives.push({mesh,primitive,mode,triangles,lods,quality});
   }
-  return result;
+  return Object.assign(result,sceneCost(g,result.primitives,path,errors));
 }
 
 // Point to individual packed resources. Never apply lossy changes automatically.
@@ -135,6 +136,9 @@ function repairs(inventory,textures,errors,violations) {
     meshBytes:'Inspect meshPayload. Remove unused morphs or reduce the base mesh. Compression alone keeps the decoded size.',
     materials:'Check for index-based lookups before trying mesh.prune_unused or mesh.merge_materials on this model.',
     missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
+    sceneTriangles:'Inspect geometry.scene.meshes by placed triangle count. Simplify frequently placed meshes or remove extra nodes.',
+    scenePrimitives:'Inspect primitive counts per placement and merge compatible primitives before export.',
+    unsupportedInstanceNodes:'Expand EXT_mesh_gpu_instancing to ordinary mesh nodes before export or create instances in game code.',
     triangles:'Simplify the source geometry. Extra LODs leave the base triangle count unchanged.',
     vertices:'Check seams and duplicate vertices. Try mesh.deduplicate with mesh.optimize on meshes with normals.',
     invalidTangents:'Repair zero or nonfinite tangents at source. For skew alone try mesh.orthogonalize_tangents.',
@@ -162,6 +166,7 @@ function repairs(inventory,textures,errors,violations) {
     assetBytes:'Check the largest files for unneeded data and review compression settings.'
   };
   const review={
+    SCENE_DATA:'Check default scene roots, child links and mesh references. Give each node a single parent.',
     ANIMATION_DATA:'Check the target, key times, interpolation and output shape for the listed channel.',
     SKIN_DATA:'Check the listed skin palette, inverse bind matrices and paired JOINTS and WEIGHTS streams.',
     INPUT_CHANGED:'Review the source or import settings and regenerate the input digest after approval.',
@@ -197,7 +202,14 @@ function repairs(inventory,textures,errors,violations) {
         case 'textureTransferConflicts': amount=Number(Boolean(item.transferConflict)); break;
         default: amount=item.geometry?.[field];
       }
-      if(amount>0) candidates.push({path:item.path,amount});
+      if(!(amount>0)) continue;
+      const contributor={path:item.path,amount};
+      if(field==='sceneTriangles' || field==='scenePrimitives') {
+        const top=item.geometry.scene.meshes.reduce((a,b)=>a[field]>=b[field]?a:b);
+        contributor.largestMesh={mesh:top.mesh,firstNode:top.firstNode,placements:top.placements,amount:top[field]};
+      }
+      if(field==='unsupportedInstanceNodes') contributor.firstNode=item.geometry.scene.firstUnsupportedInstanceNode;
+      candidates.push(contributor);
     }
     candidates.sort((a,b)=>b.amount-a.amount);
     if(candidates.length) advice.push({field,action:help[field],contributors:candidates.slice(0,5)});
@@ -232,7 +244,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const audit=textureAudit();
   let bake;
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {...emptyMeshCounts(),...emptyAnimationCounts(),...emptySkinCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptySceneCounts(),...emptyMeshCounts(),...emptyAnimationCounts(),...emptySkinCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -245,7 +257,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
         bake=()=>bakeCollision(g,measure,path,lod,dir);
       } : undefined);
-      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...animationLimits,...skinLimits,...meshLimits]) totals[key] += item.geometry[key];
+      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...animationLimits,...skinLimits,...meshLimits,...sceneLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;

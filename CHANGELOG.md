@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.250.0 (2026-12-19)
+
+- [Budget placed geometry](docs/guides/resources.md#budget-placed-geometry)
+  in `cw assets`. Find the largest mesh contribution to a default scene
+  and flag nodes using unsupported GPU instance transforms.
+- Update three.c to [v0.187.89](https://github.com/monteslu/three.c/releases/tag/v0.187.89).
+  Large glTF meshes retain triangle primitives past 64. Shared mesh nodes
+  keep independent transforms, child hierarchies and morph weights.
+
 ## v0.249.0 (2026-12-19)
 
 - [Check for repeated rewards in the same area](docs/guides/playtesting.md#distinguish-return-trips-from-forward-progress)
