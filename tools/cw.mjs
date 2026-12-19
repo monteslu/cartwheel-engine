@@ -21,7 +21,7 @@ const optionGroups={
   'plan':planCommands,
   'out':['dev','package','assets','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
-  'case':['replay'],
+  'case':['replay','inspect','check'],
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
   'require-new':['art'],
@@ -149,7 +149,8 @@ async function main() {
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','temporal','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,version:1,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       art:(await import('./check-art.mjs')).artSpec,
-      check:{usage:usage.check+' [--strict]',offline:true,groups:checkGroups,temporal:temporalOps},
+      inspect:{usage:'RUN FRAME | BATCH FRAME --case N',offline:true,caseBase:0},
+      check:{usage:'RUN RULES.json [--strict] | BATCH RULES.json [--case N] [--strict]',offline:true,caseBase:0,groups:checkGroups,temporal:temporalOps},
       temporal:temporalOps,
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
@@ -317,6 +318,15 @@ async function main() {
     check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
     return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
   }
+  if(values.case!==undefined || (command==='check' && existsSync(join(source,'batch.json')))) {
+    check(!values.decisions && (values.case===undefined || /^(0|[1-9]\d*)$/.test(values.case)),
+      'Use --case with a zero-based simulation index and no --decisions','USAGE');
+    const index=values.case===undefined?undefined:Number(values.case);
+    const timeline=await import('./lib/timeline.mjs');
+    if(command==='replay') return timeline.replaySimulation(resolve(source),index,values['build-dir'],values.out);
+    return timeline.reviewSimulation(resolve(source),{index,strict:values.strict,
+      frame:command==='inspect'?Number(frame):undefined,rules:command==='check'?read(frame):undefined});
+  }
   if (command==='check') {
     const summary=await checkRecording(openEvidence(source),read(frame));
     check(!values.strict || !summary.pendingTemporal,'Recording ends with unfinished checks','PENDING_TEMPORAL',summary);
@@ -341,11 +351,6 @@ async function main() {
     dir=artifact(values.out);
     if (command==='test') return await testBatch(batch,dir,reviewFailure);
     return await dev(batch.plans[0],dir,batch,values.tcc);
-  }
-  if(command==='replay' && values.case!==undefined) {
-    check(!values.decisions && /^(0|[1-9]\d*)$/.test(values.case),
-      'Use --case with a zero-based simulation index and no --decisions','USAGE');
-    return (await import('./lib/timeline.mjs')).replaySimulation(resolve(source),Number(values.case),values['build-dir'],values.out);
   }
   const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
   const p = original?.plan ?? loadPlan(source);

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.234.0 (2026-12-18)
+
+- [Inspect a simulation batch offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline).
+  `cw inspect BATCH FRAME --case N` reads saved state after a rebuild.
+  `cw check BATCH RULES.json` tests new rules on one or all traced branches
+  and evaluates their shared prefix once.
 
 - [Compare simulation branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds).
   `cw verify` checks every branch in a simulation batch. `cw retest` repeats

@@ -406,24 +406,29 @@ export async function record(p,dir,{reference,prefix,allowChange=false,decisions
   return result;
 }
 
-async function evaluateTrace(p,trace) {
-  const windows=[];
-  let failure,last,observation;
-  for await (const row of snapshots(trace)) {
-    for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
-    failure ??= replayFailure(row,p,windows,last?.state);
-    if (failure && !observation) observation=row;
-    last=row;
-  }
+export function observeCheck(p,state,row) {
+  for (const key of p.fields) check(Object.hasOwn(row.state,key),'Missing field '+key,'MISSING_FIELD',{frame:row.frame});
+  state.failure ??= replayFailure(row,p,state.windows,state.last?.state);
+  if (state.failure && !state.observation) state.observation=row;
+  state.last=row;
+}
+
+export function finishCheck(p,{failure,last,observation,windows}) {
   check(last.frame===p.frames,'Incomplete trace','INCOMPLETE_RUN');
   return {failure,last,observation:observation??last,
     pendingTemporal:failure?undefined:pendingTemporal(p,windows,last.frame)};
 }
 
+async function evaluateTrace(p,trace) {
+  const state={windows:[]};
+  for await(const row of snapshots(trace)) observeCheck(p,state,row);
+  return finishCheck(p,state);
+}
+
 // Evaluate independent rules on immutable evidence. No executable, input,
 // or original assertion can be replaced through the rule file.
 export const checkGroups=['assertions','limits','progress','rewardLoops','temporal','placements'];
-export async function checkRecording(run,rules) {
+export function recordedChecks(run,rules) {
   check(object(rules) && Object.keys(rules).every(k=>checkGroups.includes(k) &&
     Array.isArray(rules[k])) && Object.values(rules).some(group=>group.length),
     'Expected one or more checks in '+checkGroups.join(', '));
@@ -431,6 +436,12 @@ export async function checkRecording(run,rules) {
   const plan=parsePlan({version:1,app,frames,...rules},run.dir);
   const missing=plan.fields.filter(k=>!run.plan.fields.includes(k));
   check(!missing.length,'Recording lacks required fields','MISSING_FIELD',{missing});
+  return plan;
+}
+
+export async function checkRecording(run,rules) {
+  const plan=recordedChecks(run,rules);
+  const {frames}=plan;
   const {failure,observation,pendingTemporal:pending}=await evaluateTrace(plan,run.trace);
   const summary={offline:true,run:run.dir,trace:run.report.hashes['trace.jsonl'],
     frames,fields:plan.fields,failure,observation,pendingTemporal:pending};

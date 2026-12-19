@@ -275,6 +275,47 @@ try {
   assert.equal(first.frame,32);
   assert.deepEqual(first.fields,{'game.score':[2,1]});
   assert.deepEqual(after.comparison.repeat.indices,[1,3]);
+  // The original executable no longer exists. Check both sides of the fix
+  // and verify that a rule started inside the prefix forks at the first tail.
+  const rules=join(repair,'checks.json');
+  const review=(status,batch,...args)=>invoke(status,'check',batch,rules,...args);
+  const saveRules=value=>writeFileSync(rules,JSON.stringify(value));
+  saveRules({limits:[{field:'game.score',max:1}]});
+  const regraded=review(1,before.dir);
+  assert.equal(regraded.checkedFrames,5+4*45);
+  assert.deepEqual(regraded.failedCases,[1,3]);
+  assert.equal(regraded.first.failure.frame,32);
+  assert.equal(invoke(0,...regraded.next.argv).state['game.score'],2);
+  assert.equal(review(0,after.dir).failed,0);
+  assert.equal(review(1,before.dir,'--case','3').failure.frame,33);
+  assert.equal(review(0,before.dir,'--case','0').count,1);
+  assert.equal(invoke(0,'inspect',before.dir,'5','--case','3').state['game.x'],64);
+  assert.equal(invoke(0,'inspect',before.dir,'6','--case','1').state['game.x'],68);
+  assert.equal(invoke(1,'inspect',before.dir,'6','--case','4').code,'USAGE');
+  assert.equal(invoke(1,'inspect',before.dir,'6','--case','01').code,'USAGE');
+  assert.equal(review(1,result.dir).code,'NO_TRACES');
+  saveRules({temporal:[{op:'response',when:{field:'game.remaining',equals:595},
+    then:{field:'game.x',atLeast:68},within:1}]});
+  const response=review(1,before.dir);
+  assert.deepEqual(response.failedCases,[0,2,3]);
+  assert.equal(response.first.failure.trigger,5);
+  saveRules({temporal:[{op:'response',when:{field:'game.x',atLeast:68},
+    then:{field:'game.score',equals:99},within:100}]});
+  assert.deepEqual(review(0,before.dir).pendingIndices,[1,3]);
+  assert.equal(review(1,before.dir,'--strict').code,'PENDING_TEMPORAL');
+  saveRules({limits:[{field:'game.x',maxGain:0}]});
+  assert.equal(review(1,before.dir).first.failure.frame,6);
+  saveRules({limits:[{field:'game.missing',max:1}]});
+  assert.equal(review(1,before.dir).code,'MISSING_FIELD');
+  saveRules({input:[]});
+  assert.equal(review(1,before.dir).code,'INVALID_PLAN');
+  saveRules({limits:[{field:'game.score',max:100}]});
+  // Select a frame before the tail. A corrupted later segment still
+  // invalidates that branch, but leaves other branches available.
+  writeFileSync(join(after.dir,'traces/2.jsonl.gz'),'broken');
+  assert.equal(invoke(1,'inspect',after.dir,'1','--case','2').code,'ARTIFACT_CHANGED');
+  assert.equal(review(1,after.dir).code,'ARTIFACT_CHANGED');
+  assert.equal(review(0,after.dir,'--case','1').failed,0);
   assert.equal(read(after.comparison.repeat.report).count,2);
   assert.equal(invoke(1,'retest',after.dir,...output('clean')).code,'NO_FAILURE');
   assert(invoke(0,'verify',after.dir,'--jobs','3',...output('repeat')).comparison.match);

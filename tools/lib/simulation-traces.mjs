@@ -33,19 +33,24 @@ export function traceWriter(dir,count) {
   return {begin,receipt};
 }
 
-async function* branch(dir,batch,index) {
-  const pieces=batch.prefix?['prefix',index]:[index];
-  let frame=0;
-  for(const id of pieces) {
-    const path=segment(dir,id);
-    const expected=id==='prefix'?batch.traces.prefix:batch.traces.tails[id];
-    check(statSync(path,{throwIfNoEntry:false})?.isFile() && sha(path)===expected,
-      'Simulation trace changed','ARTIFACT_CHANGED',{index,segment:id});
-    for await(const row of snapshots(path,frame)) {
-      frame=row.frame;
-      yield row;
-    }
+export async function* traceSegment(dir,batch,id) {
+  const path=segment(dir,id);
+  const shared=id==='prefix';
+  const expected=shared?batch.traces.prefix:batch.traces.tails[id];
+  check(statSync(path,{throwIfNoEntry:false})?.isFile() && sha(path)===expected,
+    'Simulation trace changed','ARTIFACT_CHANGED',{segment:id});
+  let frame=shared?0:batch.prefix;
+  for await(const row of snapshots(path,frame)) {
+    frame=row.frame;
+    yield row;
   }
+  check(frame===(shared?batch.prefix:batch.results[id].frame),
+    'Incorrect simulation trace length','ARTIFACT_CHANGED',{segment:id});
+}
+
+async function* branch(dir,batch,index) {
+  if(batch.prefix) yield* traceSegment(dir,batch,'prefix');
+  yield* traceSegment(dir,batch,index);
 }
 
 export async function firstChange(source,before,dir,after,index) {

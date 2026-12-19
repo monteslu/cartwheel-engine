@@ -29,7 +29,7 @@ export const protocol={
 
 function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';
-  if (['ENOENT','NO_EXECUTABLE','MISSING_TOOL','DOC_NOT_FOUND'].includes(code)) return 'missing';
+  if (['ENOENT','NO_EXECUTABLE','NO_TRACES','MISSING_TOOL','DOC_NOT_FOUND'].includes(code)) return 'missing';
   if (code==='TARGET_MISMATCH' || code==='PLAN_WARNINGS') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
   if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
@@ -95,8 +95,10 @@ function suggestion(result,error) {
     if(index!==undefined) return {action:'run',argv:['replay',result.dir,'--case',String(index)]};
     if(result.firstPending) return {action:'inspect',field:'firstPending'};
   }
+  if (result.command==='check' && result.first?.failure)
+    return {action:'run',argv:['inspect',result.run,String(result.first.failure.frame),'--case',String(result.first.index)]};
   if (result.code==='PENDING_TEMPORAL')
-    return {action:'inspect',field:result.command==='simulate'?'firstPending':'pendingTemporal'};
+    return {action:'inspect',field:result.firstPending?'firstPending':'pendingTemporal'};
   if (result.command==='check' && result.failure)
     return {action:'run',argv:['inspect',result.run,String(result.failure.frame)]};
   if (result.code==='ASSERTION_FAILED' && result.dir && result.failure && result.hashes?.['trace.jsonl'])

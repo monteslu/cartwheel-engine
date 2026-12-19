@@ -105,6 +105,7 @@ requests for frame checkpoints and rewind. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
 [Replay any branch](docs/guides/playtesting.md#replay-one-simulation-case) with `./cw replay BATCH --case 2` and inspect its full trace.
 [Compare all branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds) with `cw verify` or confirm repairs with `cw retest`.
+[Inspect saved branches offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline) or apply new rules to every branch with `cw check BATCH RULES.json`.
 
 [Discover controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
 with `./cw explore`. Read the bindings after menu setup and find a jump in one command.

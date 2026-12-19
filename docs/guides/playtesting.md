@@ -2591,6 +2591,35 @@ affected case from the new build. Use `--build-dir DIR` to select another
 configured native build. Simulation batches use native state observations
 and do not support `--decisions`, `--dev` or `--tcc`.
 
+### Inspect a simulation batch offline
+
+Use a batch saved with `cw simulate --traces` to investigate a build
+after its executable is gone. For example, the three jump variations
+above all leave the ground on frame 168. Check the recorded jump counter
+on that frame, then try a rule on all branches or just one.
+
+```sh
+./cw inspect out/before-jump 168 --case 2
+echo '{"assertions":[{"frame":168,"field":"player.jumps","equals":1}]}' > out/jump-rule.json
+./cw check out/before-jump out/jump-rule.json
+./cw check out/before-jump out/jump-rule.json --case 2 --strict
+```
+
+Both commands read the saved files without launching the game or changing
+the recording. They check the plan and input hashes, the selected trace
+segments, the complete branch hash and the final state. Even an early
+inspection checks the rest of that case. A compact batch without saved
+traces returns `NO_TRACES`. If you still have its executable, use
+`cw replay BATCH --case N` and check the resulting recording.
+
+The rules file uses the same [checks as an individual recording](#check-gameplay-over-time).
+`cw check` evaluates the shared prefix once and carries its history into
+each selected tail. For three 200-frame cases with a shared 167-frame
+prefix, `checkedFrames` is 266. `failedCases` and `pendingIndices` contain
+zero-based indices from the original batch. Use `first.failure` for the
+earliest failure in the lowest failing case and `next.argv` to inspect it.
+Use `--strict` to reject unfinished checks as well.
+
 ## Compare a jump with a missed input
 
 The [recording](repo:tests/platformer3d-input.json) starts the game, moves

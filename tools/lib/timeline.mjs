@@ -6,11 +6,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { traceWriter, firstChange } from './simulation-traces.mjs';
+import { traceWriter, firstChange, traceSegment } from './simulation-traces.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { artifact, build, check, compiledDigest, executable, parsePlan, read, record, replayFailure, sha, simulationAssets } from './playtest.mjs';
+import { artifact, build, check, compiledDigest, executable, finishCheck, observeCheck, parsePlan, read, record, recordedChecks, replayFailure, sha, simulationAssets, workspace } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
@@ -329,4 +329,59 @@ export async function verifySimulation(source,dir,jobs,{buildDir,retest,strict},
       'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
     return summary;
   });
+}
+
+// Read the shared history once, then fork the rule windows and digest for
+// each tail. Always verify the entire selected trace, even for an early frame.
+export async function reviewSimulation(dir,{index,frame,rules,strict}) {
+  const {batch,plan}=openSimulation(dir,workspace);
+  check(batch.traces,'Record the simulation with --traces for offline review','NO_TRACES');
+  check(batch.traces.version===1 && Array.isArray(batch.traces.tails) &&
+    batch.traces.tails.length===batch.count,'Invalid simulation trace list','ARTIFACT_CHANGED');
+  check(index===undefined || (Number.isSafeInteger(index) && index>=0 && index<batch.count),
+    'Case index outside the simulation batch','USAGE',{count:batch.count});
+  const inspect=frame!==undefined;
+  if(inspect) check(index!==undefined && Number.isSafeInteger(frame) && frame>0 && frame<=plan.frames,
+    'Frame outside simulation case','USAGE');
+  const test=inspect?undefined:recordedChecks({dir,plan},rules);
+  const common={windows:[],hash:createHash('sha256')};
+  async function consume(part,state) {
+    for await(const row of traceSegment(dir,batch,part)) {
+      hashRow(state.hash,row);
+      if(row.frame===frame) state.selected=row;
+      if(test) observeCheck(test,state,row);
+      else state.last=row;
+    }
+  }
+  if(batch.prefix) await consume('prefix',common);
+  const failed=[],pending=[];
+  let first,firstPending,single;
+  const cases=index===undefined?batch.results:[batch.results[index]];
+  for(const expected of cases) {
+    const state={...common,windows:branchWindows(common.windows),hash:common.hash.copy()};
+    await consume(expected.index,state);
+    const {last}=state;
+    check(state.hash.digest('hex')===expected.hash && last.frame===plan.frames &&
+      last.tick===expected.tick && !!last.quit===!!expected.quit && isDeepStrictEqual(last.state,expected.state),
+      'Simulation trace disagrees with case result','ARTIFACT_CHANGED',{index:expected.index});
+    if(inspect) return {offline:true,run:dir,index,trace:expected.hash,...state.selected};
+    const {failure,observation,pendingTemporal:pendingChecks}=finishCheck(test,state);
+    const result={index:expected.index,trace:expected.hash,failure,observation,pendingTemporal:pendingChecks};
+    if(index!==undefined) single=result;
+    if(failure) {
+      first??=result;
+      failed.push(expected.index);
+    }
+    if(pendingChecks) {
+      firstPending??=result;
+      pending.push(expected.index);
+    }
+  }
+  const summary={offline:true,run:dir,frames:plan.frames,fields:test.fields,count:cases.length,
+    checkedFrames:batch.prefix+(plan.frames-batch.prefix)*cases.length,
+    failed:failed.length,failedCases:failed,pendingCases:pending.length,pendingIndices:pending,
+    first,firstPending,...single};
+  check(!failed.length,'Simulation failed the supplied checks','ASSERTION_FAILED',summary);
+  check(!strict || !pending.length,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
+  return summary;
 }
