@@ -1,4 +1,5 @@
 {
+  "partition": "median",
   "frames": 180,
   "measuredFrames": 150,
   "triangles": 100000000,
@@ -6,29 +7,33 @@
   "rootBytes": 145012196,
   "rootTriangles": 4787962,
   "totalBytes": 2680618100,
-  "generateAndPackMs": 70821.349758,
+  "generateAndPackMs": 71225.227524,
   "runs": [
     {
       "gpu": "webgpu",
       "budget": 0,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
       "peakDetailBytes": 0,
       "frameMs": {
-        "median": 0.288977,
-        "p95": 0.338258,
-        "p99": 0.399532,
-        "max": 1.0410139999999999
+        "median": 0.265123,
+        "p95": 0.32220800000000005,
+        "p99": 0.37128,
+        "max": 0.9684389999999999
       },
       "wallMs": {
-        "median": 0.2946,
-        "p95": 0.344,
-        "p99": 0.4057,
-        "max": 1.0484
+        "median": 0.2705,
+        "p95": 0.3281,
+        "p99": 0.3872,
+        "max": 0.9755
       },
       "streamMs": {
-        "median": 0.014407,
-        "p95": 0.01613,
-        "p99": 0.017963999999999997,
-        "max": 0.022291000000000002
+        "median": 0.013906,
+        "p95": 0.016050000000000002,
+        "p99": 0.018615,
+        "max": 0.023684
       },
       "pages": {
         "pages.submitted": 12729,
@@ -59,24 +64,28 @@
     {
       "gpu": "webgpu",
       "budget": 4194304,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
       "peakDetailBytes": 4143318,
       "frameMs": {
-        "median": 1.327326,
-        "p95": 1.724083,
-        "p99": 1.9277,
-        "max": 2.16929
+        "median": 1.290808,
+        "p95": 1.6599739999999998,
+        "p99": 2.50318,
+        "max": 2.624676
       },
       "wallMs": {
-        "median": 1.3346,
-        "p95": 1.7328,
-        "p99": 1.9364,
-        "max": 2.1802
+        "median": 1.2982,
+        "p95": 1.6689,
+        "p99": 2.5149,
+        "max": 2.635
       },
       "streamMs": {
-        "median": 0.318211,
-        "p95": 0.380056,
-        "p99": 0.390515,
-        "max": 0.39333999999999997
+        "median": 0.31703899999999996,
+        "p95": 0.37846300000000005,
+        "p99": 0.38251,
+        "max": 0.392309
       },
       "pages": {
         "pages.submitted": 42483,

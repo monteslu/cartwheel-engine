@@ -3698,6 +3698,7 @@
     "maxGt16": 0.003,
     "note": "A 5 by 5 atlas streams sixteen tiles. One slot keeps only the root."
   },
+  { "name": "geometry-boundary", "gpuArg": "--gpu", "script": "tests/geometry-boundary.mjs", "note": "Compare the full-detail relief pixel for pixel after reducing the number of shared border vertices." },
   { "name": "geometry-scene", "gpuArg": "--gpu", "script": "tests/geometry-scene.mjs", "note": "Verify transformed material slots and shared detail reads against a single-material control." },
   {
     "name": "geometry-placements",

@@ -7,8 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {packGeometry} from '../tools/geometry-pages.mjs';
 
-const large=process.argv[2]==='--200m';
-assert(process.argv.length===(large?3:2),'usage: node tests/geometry-unique.mjs [--200m]');
+const flags=process.argv.slice(2),large=flags.includes('--200m'),boundary=flags.includes('--boundary');
+assert(flags.length===Number(large)+Number(boundary),'usage: node tests/geometry-unique.mjs [--200m] [--boundary]');
+const partition=boundary?'boundary':'median';
 const sections=large?200:100,frames=large?720:180,window=frames-30;
 function relief() {
   const width=1000,height=500,vertices=(width+1)*(height+1),indices=width*height*6;
@@ -94,7 +95,9 @@ function traverse(gpu,budget,info) {
   }
   const samples=series('C','geometry.detail_bytes').map(e=>e.args.value);
   assert.equal(samples.length,window);
-  const result={gpu,budget,peakDetailBytes:s['pages.max_bytes'],frameMs:timing('frame'),wallMs:timing('frame',true),
+  const [logicalWidth,logicalHeight,width,height]=s['cw.view'];
+  assert(width>0 && height>0);
+  const result={gpu,budget,logicalWidth,logicalHeight,width,height,peakDetailBytes:s['pages.max_bytes'],frameMs:timing('frame'),wallMs:timing('frame',true),
     streamMs:timing('geometry.stream'),pages:Object.fromEntries(Object.entries(s).filter(([k])=>k.startsWith('pages.')))};
   console.log(JSON.stringify(result));
   for(const key of ['cw.gpu.errors','cw.three.missing','pages.failures']) assert.equal(s[key],0,key);
@@ -117,17 +120,17 @@ function traverse(gpu,budget,info) {
 }
 try {
   const start=performance.now();
-  const info=await packGeometry(relief(),assets,{scene:true,levels:4});
+  const info=await packGeometry(relief(),assets,{scene:true,levels:4,partition});
   assert.equal(info.triangles,sections*1000000);
   assert.equal(info.placedTriangles,info.triangles);
   assert.equal(info.draws,info.regions);
-  const summary={frames,measuredFrames:window,triangles:info.triangles,regions:info.regions,rootBytes:info.rootBytes,
+  const summary={partition,frames,measuredFrames:window,triangles:info.triangles,regions:info.regions,rootBytes:info.rootBytes,
     rootTriangles:info.rootTriangles,totalBytes:info.totalBytes,generateAndPackMs:performance.now()-start};
   console.log(summary);
   for(const gpu of ['gl','webgpu']) {
     const runs=[0,4*1024*1024].map(budget=>traverse(gpu,budget,info));
     assert.ok(runs[1].pages['pages.max_submitted']>runs[0].pages['pages.max_submitted']);
-    writeFileSync('out/gate/geometry-unique-'+(large?'200m-':'')+gpu+'.json',JSON.stringify({...summary,runs},null,2)+'\n');
+    writeFileSync('out/gate/geometry-unique-'+(large?'200m-':'')+(boundary?'boundary-':'')+gpu+'.json',JSON.stringify({...summary,runs},null,2)+'\n');
   }
 } finally {
   rmSync(dir,{recursive:true,force:true});

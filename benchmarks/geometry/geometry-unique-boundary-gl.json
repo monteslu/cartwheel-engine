@@ -1,0 +1,117 @@
+{
+  "partition": "boundary",
+  "frames": 180,
+  "measuredFrames": 150,
+  "triangles": 100000000,
+  "regions": 12800,
+  "rootBytes": 97862420,
+  "rootTriangles": 3218130,
+  "totalBytes": 2576905123,
+  "generateAndPackMs": 80458.067774,
+  "runs": [
+    {
+      "gpu": "gl",
+      "budget": 0,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
+      "peakDetailBytes": 0,
+      "frameMs": {
+        "median": 0.20807599999999998,
+        "p95": 0.316178,
+        "p99": 0.446149,
+        "max": 0.934356
+      },
+      "wallMs": {
+        "median": 0.265,
+        "p95": 0.8919,
+        "p99": 0.9801,
+        "max": 1.0558
+      },
+      "streamMs": {
+        "median": 0.013435,
+        "p95": 0.01611,
+        "p99": 0.034624,
+        "max": 0.038832
+      },
+      "pages": {
+        "pages.submitted": 8553,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 8809,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 0,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 0,
+        "pages.tick": 180,
+        "pages.refined": 0,
+        "pages.pending": 0,
+        "pages.installed": 0,
+        "pages.bytes": 0,
+        "pages.max_bytes": 0,
+        "pages.failures": 0,
+        "pages.evictions": 0,
+        "pages.triangles": 3218130,
+        "pages.count_mismatches": 0
+      }
+    },
+    {
+      "gpu": "gl",
+      "budget": 4194304,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
+      "peakDetailBytes": 4182480,
+      "frameMs": {
+        "median": 1.193958,
+        "p95": 1.689097,
+        "p99": 2.127712,
+        "max": 2.326272
+      },
+      "wallMs": {
+        "median": 1.3002,
+        "p95": 2.179,
+        "p99": 2.5389,
+        "max": 2.8419
+      },
+      "streamMs": {
+        "median": 0.31215,
+        "p95": 0.402508,
+        "p99": 0.427665,
+        "max": 0.794205
+      },
+      "pages": {
+        "pages.submitted": 53925,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 219751,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 358,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 64,
+        "pages.tick": 180,
+        "pages.refined": 6,
+        "pages.pending": 2,
+        "pages.installed": 292,
+        "pages.bytes": 1149356,
+        "pages.max_bytes": 4182480,
+        "pages.failures": 0,
+        "pages.evictions": 286,
+        "pages.triangles": 3263502,
+        "pages.count_mismatches": 0
+      }
+    }
+  ]
+}

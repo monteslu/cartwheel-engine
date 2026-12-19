@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.248.0 (2026-12-19)
+
+- [Reduce locked borders](docs/guides/streaming.md#reduce-locked-borders)
+  with `cw geometry --partition boundary`. On the 200-million-triangle
+  relief this reduced the always-loaded root file from 290.0 to 195.7 MB.
+  Median partitioning remains the default.
 
 - [Count selected triangles](docs/guides/streaming.md#count-selected-triangles)
   without visiting every mesh. The geometry stream maintains the total

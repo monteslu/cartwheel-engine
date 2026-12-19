@@ -24,7 +24,7 @@ const optionGroups={
     'netbench','netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
   'tile-size':['texture'],
   'max-bytes':['texture','geometry'],
-  'mesh primitive triangles levels scene max-root-bytes':['geometry'],
+  'mesh primitive triangles levels scene partition max-root-bytes':['geometry'],
   'case':['replay','inspect','check','diagnose','minimize','explain'],
   'against-case':['diagnose','explain'],
   'cases':['validate','dev','test','simulate'],
@@ -186,8 +186,8 @@ async function main() {
       verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
-      geometry:{usage:'MODEL.glb [--scene default|N | --mesh N --primitive N] [--triangles N] [--levels N] [--max-bytes N] [--max-root-bytes N] [--out NEW_DIR]',
-        formats:['CWG1','CWG2'],defaults:{mesh:0,primitive:0,triangles:8192,levels:4},exactSizeWithoutOutput:true},
+      geometry:{usage:'MODEL.glb [--scene default|N | --mesh N --primitive N] [--triangles N] [--levels N] [--partition median|boundary] [--max-bytes N] [--max-root-bytes N] [--out NEW_DIR]',
+        formats:['CWG1','CWG2'],partitions:['median','boundary'],defaults:{mesh:0,primitive:0,triangles:8192,levels:4,partition:'median'},exactSizeWithoutOutput:true},
       texture:{usage:'PNG [--tile-size N] [--max-bytes N] [--out NEW_DIR]',format:'CVT1',
         tileSizes:(await import('./texture-pages.mjs')).textureSizes,defaultTileSize:128,headerOnlyWithoutOutput:true},
       assets:{optimization:(await import('./lib/pack-optimization.mjs')).packProfiles,textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--optimize] [--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
@@ -272,6 +272,10 @@ async function main() {
   if(command==='geometry') {
     const {packGeometry}=await import('./geometry-pages.mjs');
     const opts={}, limits={};
+    if(values.partition!==undefined) {
+      check(['median','boundary'].includes(values.partition),'Expected --partition median or boundary','USAGE');
+      opts.partition=values.partition;
+    }
     for(const key of ['mesh','primitive','triangles','levels','scene','max-bytes','max-root-bytes']) {
       const v=values[key];
       if(v===undefined) continue;

@@ -1,0 +1,117 @@
+{
+  "partition": "boundary",
+  "frames": 180,
+  "measuredFrames": 150,
+  "triangles": 100000000,
+  "regions": 12800,
+  "rootBytes": 97862420,
+  "rootTriangles": 3218130,
+  "totalBytes": 2576905123,
+  "generateAndPackMs": 80458.067774,
+  "runs": [
+    {
+      "gpu": "webgpu",
+      "budget": 0,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
+      "peakDetailBytes": 0,
+      "frameMs": {
+        "median": 0.27807600000000005,
+        "p95": 0.349038,
+        "p99": 0.46249900000000005,
+        "max": 0.947831
+      },
+      "wallMs": {
+        "median": 0.2849,
+        "p95": 0.3549,
+        "p99": 0.4691,
+        "max": 0.9561
+      },
+      "streamMs": {
+        "median": 0.014296,
+        "p95": 0.016801,
+        "p99": 0.019516,
+        "max": 0.021019
+      },
+      "pages": {
+        "pages.submitted": 8553,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 8809,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 0,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 0,
+        "pages.tick": 180,
+        "pages.refined": 0,
+        "pages.pending": 0,
+        "pages.installed": 0,
+        "pages.bytes": 0,
+        "pages.max_bytes": 0,
+        "pages.failures": 0,
+        "pages.evictions": 0,
+        "pages.triangles": 3218130,
+        "pages.count_mismatches": 0
+      }
+    },
+    {
+      "gpu": "webgpu",
+      "budget": 4194304,
+      "logicalWidth": 960,
+      "logicalHeight": 540,
+      "width": 1920,
+      "height": 1080,
+      "peakDetailBytes": 4182480,
+      "frameMs": {
+        "median": 1.45332,
+        "p95": 1.924134,
+        "p99": 2.1203290000000004,
+        "max": 2.129276
+      },
+      "wallMs": {
+        "median": 1.4608,
+        "p95": 1.9317,
+        "p99": 2.1286,
+        "max": 2.1378
+      },
+      "streamMs": {
+        "median": 0.31608800000000004,
+        "p95": 0.38254000000000005,
+        "p99": 0.43149200000000004,
+        "max": 0.461878
+      },
+      "pages": {
+        "pages.submitted": 53925,
+        "pages.calls": 35,
+        "pages.max_tests": 128,
+        "pages.max_submitted": 219751,
+        "pages.batches": 0,
+        "pages.tests": 128,
+        "pages.batch_tests": 0,
+        "pages.placements": 12800,
+        "pages.requests": 358,
+        "pages.ahead": 0,
+        "pages.prepared": 0,
+        "pages.visible": 34,
+        "pages.cancelled": 64,
+        "pages.tick": 180,
+        "pages.refined": 6,
+        "pages.pending": 2,
+        "pages.installed": 292,
+        "pages.bytes": 1149356,
+        "pages.max_bytes": 4182480,
+        "pages.failures": 0,
+        "pages.evictions": 286,
+        "pages.triangles": 3263502,
+        "pages.count_mismatches": 0
+      }
+    }
+  ]
+}

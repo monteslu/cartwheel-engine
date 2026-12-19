@@ -1,15 +1,16 @@
-// Cross-check a pair of native GL/WebGPU stress runs. Timing is descriptive.
+// Cross-check paired native GL/WebGPU stress runs. Timing is descriptive.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 
 const dir=process.argv[2]??fileURLToPath(new URL('.',import.meta.url));
-for(const millions of [100,200]){
+function checkReports(millions,partition){
   const large=millions===200,frames=large?720:180;
   const reports=['gl','webgpu'].map(gpu=>{
-    const file=join(dir,'geometry-unique-'+(large?'200m-':'')+gpu+'.json');
+    const file=join(dir,'geometry-unique-'+(large?'200m-':'')+(partition==='boundary'?'boundary-':'')+gpu+'.json');
     const r=JSON.parse(readFileSync(file));
+    assert.equal(r.partition,partition);
     assert.equal(r.triangles,millions*1e6);
     assert.equal(r.frames,frames);
     assert.equal(r.measuredFrames,frames-30);
@@ -20,6 +21,9 @@ for(const millions of [100,200]){
     for(const row of r.runs){
       const p=row.pages;
       assert.equal(row.gpu,gpu);
+      assert.deepEqual([row.logicalWidth,row.logicalHeight],[960,540]);
+      assert(row.width>0 && row.height>0);
+      assert.deepEqual([row.width,row.height],[r.runs[0].width,r.runs[0].height]);
       assert.equal(p['pages.tick'],frames);
       assert.equal(p['pages.placements'],r.regions);
       assert.equal(p['pages.failures'],0);
@@ -38,10 +42,19 @@ for(const millions of [100,200]){
         const ms=[metric.median,metric.p95,metric.p99,metric.max];
         assert(ms.every((v,i)=>Number.isFinite(v)&&v>0&&(!i||v>=ms[i-1])));
       }
-      console.log(millions+'M',gpu,row.budget,'peak',row.peakDetailBytes,'p95',row.wallMs.p95,'p99',row.wallMs.p99);
+      console.log(millions+'M',partition,gpu,row.budget,'peak',row.peakDetailBytes,'p95',row.wallMs.p95,'p99',row.wallMs.p99);
     }
     return r;
   });
   for(const k of ['rootBytes','totalBytes','rootTriangles','regions'])
     assert.equal(reports[0][k],reports[1][k],k);
+  return reports;
+}
+for(const millions of [100,200]){
+  const median=checkReports(millions,'median'),boundary=checkReports(millions,'boundary');
+  for(const [i,r] of boundary.entries()){
+    for(const k of ['rootBytes','rootTriangles','totalBytes'])
+      assert(r[k]<median[i][k],millions+'M relief did not reduce '+k);
+    for(const k of ['width','height']) assert.equal(r.runs[0][k],median[i].runs[0][k]);
+  }
 }

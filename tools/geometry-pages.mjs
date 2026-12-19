@@ -86,8 +86,53 @@ function centroid(ix,pos,i,k) {
   return pos[3*ix[i]+k]+pos[3*ix[i+1]+k]+pos[3*ix[i+2]+k];
 }
 
+function regionCount(n,limit) {
+  let groups=1;
+  while(groups*2*limit<=n) groups*=2;
+  return groups+Math.min(groups,Math.max(0,n-groups*limit));
+}
+
+// Compare the median with cuts at either end of a triangle it intersects.
+// Count vertices used on both sides, since simplification must retain seams.
+// Each cut has two bits per vertex (left and right), reused at every depth.
+function boundarySplit(ix,pos,axis,pivot,ties,limit,mask) {
+  const n=ix.length/3,mid=n>>>1;
+  let lo,hi;
+  for(let i=0;i<ix.length;i+=3) {
+    if(centroid(ix,pos,i,axis)!==pivot) continue;
+    const a=pos[3*ix[i]+axis],b=pos[3*ix[i+1]+axis],c=pos[3*ix[i+2]+axis];
+    lo=3*Math.min(a,b,c);
+    hi=3*Math.max(a,b,c);
+    break;
+  }
+  if(lo===hi) return [mid,pivot,ties];
+  let low=0, high=0, left=ties;
+  for(let i=0;i<ix.length;i+=3) {
+    const v=centroid(ix,pos,i,axis);
+    let bits=v<pivot || (v===pivot && left-- > 0) ? 1 : 2;
+    if(v<lo) {low++;bits|=4;} else bits|=8;
+    if(v<hi) {high++;bits|=16;} else bits|=32;
+    mask[ix[i]]|=bits; mask[ix[i+1]]|=bits; mask[ix[i+2]]|=bits;
+  }
+  let shared=0,lower=0,upper=0;
+  for(const id of ix) {
+    const bits=mask[id];
+    if(!bits) continue;
+    mask[id]=0;
+    if((bits&3)===3) shared++;
+    if((bits&12)===12) lower++;
+    if((bits&48)===48) upper++;
+  }
+  const pages=regionCount(n,limit);
+  const valid=k=>k>0 && k<n && Math.abs(2*k-n)<=n*.05 &&
+    regionCount(k,limit)+regionCount(n-k,limit)===pages;
+  if(lower<shared && valid(low) && (lower<=upper || !valid(high))) return [low,lo,0];
+  if(upper<shared && valid(high)) return [high,hi,0];
+  return [mid,pivot,ties];
+}
+
 // Siblings own disjoint slices. Swap the source and destination at each depth.
-function* regions(indices,pos,limit,scratch,values) {
+function* regions(indices,pos,limit,mask,scratch,values) {
   const count=indices.length/3;
   if(count<=limit) {yield indices;return;}
   scratch??=new Uint32Array(indices.length);
@@ -103,17 +148,19 @@ function* regions(indices,pos,limit,scratch,values) {
   }
   for(let i=0;i<count;i++) values[i]=centroid(indices,pos,i*3,axis);
   let [pivot,ties]=median(values,count);
-  const split=(count>>>1)*3;
+  let leftCount=count>>>1;
+  if(mask) [leftCount,pivot,ties]=boundarySplit(indices,pos,axis,pivot,ties,limit,mask);
+  const split=leftCount*3;
   let left=0,right=split;
   for(let i=0;i<indices.length;i+=3) {
     const v=centroid(indices,pos,i,axis);
     let dest;
-    if(v<pivot||(v===pivot&&ties-->0)) {dest=left; left+=3;}
+    if(v<pivot||(v===pivot&&ties-- > 0)) {dest=left; left+=3;}
     else {dest=right; right+=3;}
     scratch[dest]=indices[i]; scratch[dest+1]=indices[i+1]; scratch[dest+2]=indices[i+2];
   }
-  yield* regions(scratch.subarray(0,split),pos,limit,indices.subarray(0,split),values);
-  yield* regions(scratch.subarray(split),pos,limit,indices.subarray(split),values);
+  yield* regions(scratch.subarray(0,split),pos,limit,mask,indices.subarray(0,split),values);
+  yield* regions(scratch.subarray(split),pos,limit,mask,indices.subarray(split),values);
 }
 
 function vector(value,n) {
@@ -214,7 +261,8 @@ function readPrimitive(g,read,{mesh,primitive}) {
 }
 
 export async function packGeometry(bytes,out,options={}) {
-  const {mesh=0,primitive=0,triangles=8192,levels=4,scene}=options;
+  const {mesh=0,primitive=0,triangles=8192,levels=4,scene,partition='median'}=options;
+  check(['median','boundary'].includes(partition),'Expected median or boundary partition');
   check(Number.isInteger(triangles)&&triangles>=1&&triangles<=21845,'Use 1..21845 triangles per page');
   check(Number.isInteger(levels)&&levels>=1&&levels<=8,'Use 1..8 levels');
   check(bytes.length>=28&&bytes.toString('ascii',0,4)==='glTF'&&bytes.readUInt32LE(4)===2&&
@@ -232,10 +280,8 @@ export async function packGeometry(bytes,out,options={}) {
     check(p&&(p.mode??4)===4,'Expected a static triangle primitive');
     const n=g.accessors[p.indices===undefined?p.attributes.POSITION:p.indices]?.count/3;
     check(Number.isSafeInteger(n)&&n>0,'Incomplete triangles');
-    let groups=1;
-    while(groups*2*triangles<=n) groups*=2;
     item.start=count;
-    item.regions=groups+Math.min(groups,Math.max(0,n-groups*triangles));
+    item.regions=regionCount(n,triangles);
     count+=item.regions;
     draws+=item.regions*item.copies;
     check(draws<=1048576,'Too many placed regions');
@@ -270,7 +316,8 @@ export async function packGeometry(bytes,out,options={}) {
       const {attrs,ix}=readPrimitive(g,read,item);
       unique+=ix.length/3;
       placed+=ix.length/3*item.copies;
-      for(const part of regions(ix,attrs[0],triangles)) {
+      const mask=partition==='boundary' && ix.length>triangles*3 ? new Uint8Array(attrs[0].length/3) : null;
+      for(const part of regions(ix,attrs[0],triangles,mask)) {
         let local=compact(part,attrs), error=0;
         const record=writing?Buffer.alloc(stride):null;
         if(record&&whole) {
@@ -317,7 +364,7 @@ export async function packGeometry(bytes,out,options={}) {
       if(writing) writeFileSync(join(out,'scene.json'),json);
     }
     if(writing) {const file=fd; fd=undefined; closeSync(file);}
-    return {path,...result,sceneBytes,totalBytes:rootBytes+detailBytes+sceneBytes,
+    return {path,...result,...(partition==='boundary'?{partition}:{}),sceneBytes,totalBytes:rootBytes+detailBytes+sceneBytes,
       files:1+pages-count+Number(whole),largestDetailBytes,rootTriangles};
   } catch(error) {
     try {if(fd!==undefined) closeSync(fd);}
@@ -328,10 +375,15 @@ export async function packGeometry(bytes,out,options={}) {
 
 if (process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
   const [src,out,...args]=process.argv.slice(2);
-  check(src&&out,'Usage: node tools/geometry-pages.mjs model.glb NEW_DIR [--scene [N] | --mesh N --primitive N] [--triangles N] [--levels N]');
+  check(src&&out,'Usage: node tools/geometry-pages.mjs model.glb NEW_DIR [--scene [N] | --mesh N --primitive N] [--triangles N] [--levels N] [--partition median|boundary]');
   const opts={};
   for (let i=0;i<args.length;) {
     const flag=args[i++];
+    if (flag==='--partition') {
+      check(['median','boundary'].includes(args[i]),'Expected median or boundary partition');
+      opts.partition=args[i++];
+      continue;
+    }
     if (flag==='--scene' && (args[i]===undefined || args[i].startsWith('--'))) {
       opts.scene=true;
       continue;

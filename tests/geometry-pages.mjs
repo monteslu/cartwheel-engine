@@ -4,42 +4,7 @@ import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {packGeometry} from '../tools/geometry-pages.mjs';
-
-// Original relief surface, packed through the same GLB reader as a game.
-function relief(nx,ny) {
-  const pos=[], normal=[], ix=[];
-  let state=463;
-  const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
-  const bumps=Array.from({length:115},(_,i)=>[16*random()-8,8*random()-4,0.1+random()*0.76,(random()-0.4)*(i<15?1.3:0.43)]);
-  function z(x,y) {
-    let value=1.6*Math.exp(-0.4*((x+0.8*y)**2+0.4*y*y));
-    for(const [a,b,r,h] of bumps) value+=h*Math.exp(-((x-a)**2+(y-b)**2)/(r*r));
-    return value;
-  }
-  for(let j=0;j<=ny;j++) for(let i=0;i<=nx;i++) {
-    const x=16*i/nx-8,y=8*j/ny-4;
-    pos.push(x,y,z(x,y));
-    const a=z(x-0.03,y)-z(x+0.03,y),b=z(x,y-0.03)-z(x,y+0.03),d=Math.hypot(a,b,0.06);
-    normal.push(a/d,b/d,0.06/d);
-    const k=j*(nx+1)+i;
-    if(i<nx&&j<ny) ix.push(k,k+1,k+nx+1,k+1,k+nx+2,k+nx+1);
-  }
-  const bin=Buffer.alloc((pos.length+normal.length+ix.length)*4);
-  let off=0;
-  for(const v of [pos,normal]) for(const f of v) off=bin.writeFloatLE(f,off);
-  for(const i of ix) off=bin.writeUInt32LE(i,off);
-  const doc={asset:{version:'2.0'},buffers:[{byteLength:bin.length}],
-    bufferViews:[pos,normal,ix].map((v,i)=>({buffer:0,byteOffset:i*pos.length*4,byteLength:v.length*4})),
-    accessors:[pos,normal,ix].map((v,i)=>({bufferView:i,count:i===2?v.length:v.length/3,componentType:i===2?5125:5126,type:i===2?'SCALAR':'VEC3'})),
-    meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1},indices:2}]}]};
-  let json=JSON.stringify(doc);
-  while(json.length%4) json+=' ';
-  const b=Buffer.alloc(28+json.length+bin.length);
-  b.write('glTF'); b.writeUInt32LE(2,4); b.writeUInt32LE(b.length,8); b.writeUInt32LE(json.length,12);
-  b.write('JSON',16); b.write(json,20); b.writeUInt32LE(bin.length,20+json.length); b.write('BIN',24+json.length);
-  bin.copy(b,28+json.length);
-  return b;
-}
+import {relief} from './lib/geometry-relief.mjs';
 
 const d=mkdtempSync(join(tmpdir(),'cw-pages-'));
 try {
@@ -115,6 +80,10 @@ try {
   }
   const plan=run(0,'--scene','default');
   assert.equal(plan.path,undefined);
+  const multi=run(0,'--scene','default','--partition','boundary','--triangles','70');
+  assert.equal(multi.placedTriangles,plan.placedTriangles);
+  assert.equal(multi.partition,'boundary');
+  assert.equal(multi.draws,2*multi.regions);
   const files=readdirSync(scene);
   const size=f=>readFileSync(join(scene,f)).length;
   assert.equal(plan.files,files.length);
@@ -139,6 +108,63 @@ try {
   assert.equal(single.files,1);
   assert.equal(single.totalBytes,single.rootBytes);
   assert.equal(single.rootTriangles,128);
+  {
+    // An odd number of columns forces a median cut through a row of quads.
+    // Compare every oriented triangle with the input, including its normals.
+    const grid=relief(125,63);
+    writeFileSync(input,grid);
+    const original=run(0);
+    assert.deepEqual(run(0,'--partition','median'),original);
+    assert.equal(run(1,'--partition','unknown').code,'USAGE');
+    const fit=run(0,'--partition','boundary');
+    assert.equal(fit.partition,'boundary');
+    assert.equal(fit.regions,2);
+    assert.equal(fit.regions,original.regions);
+    assert(fit.rootBytes<original.rootBytes && fit.rootTriangles<original.rootTriangles);
+    const cap=['--max-root-bytes',String(fit.rootBytes)];
+    assert.equal(run(1,...cap).code,'GEOMETRY_BUDGET');
+    const reduced=join(d,'reduced');
+    const fitted=run(0,...cap,'--partition','boundary','--out',reduced);
+    assert.deepEqual(fitted,{...fit,path:join(reduced,'geometry.bin')});
+    const direct=join(d,'direct');
+    execFileSync(process.execPath,['tools/geometry-pages.mjs',input,direct,'--partition','boundary']);
+    assert.deepEqual(readdirSync(direct).sort(),readdirSync(reduced).sort());
+    for(const name of readdirSync(direct))
+      assert.deepEqual(readFileSync(join(direct,name)),readFileSync(join(reduced,name)));
+    const root=readFileSync(fitted.path);
+    assert.equal(root.length,fit.rootBytes);
+    function vertices(b,base,n) {
+      return Array.from({length:n},(_,i)=>[i,i+n].map(k=>
+        b.toString('hex',base+12*k,base+12*(k+1))).join(''));
+    }
+    const base=28+grid.readUInt32LE(12),nv=126*64;
+    const sourceVertices=vertices(grid,base,nv);
+    const expected=[],actual=[],borders=[];
+    for(let i=base+24*nv;i<grid.length;i+=12)
+      expected.push([0,4,8].map(j=>sourceVertices[grid.readUInt32LE(i+j)]).join(''));
+    let offset=12+2*(20+12*4);
+    for(let i=0;i<2;i++){
+      const fine=readFileSync(fitted.path+'.'+i+'.0.bin');
+      const n=fine.readUInt32LE(8),ni=fine.readUInt32LE(12),v=vertices(fine,16,n);
+      assert(ni<=8192*3);
+      for(let k=16+24*n;k<fine.length;k+=6)
+        actual.push([0,2,4].map(j=>v[fine.readUInt16LE(k+j)]).join(''));
+      const coarse=root.readUInt32LE(offset+8);
+      borders.push({fine:new Set(v),coarse:new Set(vertices(root,offset+16,coarse))});
+      offset+=16+24*coarse+2*root.readUInt32LE(offset+12);
+    }
+    assert.equal(offset,root.length);
+    assert.deepEqual(actual.sort(),expected.sort());
+    const seam=[...borders[0].fine].filter(v=>borders[1].fine.has(v));
+    assert.equal(seam.length,64);
+    assert(seam.every(v=>borders.every(side=>side.coarse.has(v))));
+    // With no slack, splitting along the seam would exceed the page cap.
+    const tight={triangles:125*63,levels:1};
+    const fallback=await packGeometry(grid,undefined,{...tight,partition:'boundary'});
+    assert.equal(fallback.rootBytes,(await packGeometry(grid,undefined,tight)).rootBytes);
+    assert.equal(fallback.regions,2);
+    writeFileSync(input,glb());
+  }
   // Odd counts and coincident centroids force median ties down both sides.
   const tied=glb(g=>{g.accessors[2].count-=3;});
   const start=28+tied.readUInt32LE(12);
@@ -148,6 +174,8 @@ try {
     const actual=await packGeometry(tied,join(d,'ties'+triangles),{triangles,levels:1});
     assert.equal(predicted.totalBytes,readFileSync(actual.path).length);
     assert.equal(actual.rootTriangles,127);
+    const constrained=await packGeometry(tied,undefined,{triangles,levels:1,partition:'boundary'});
+    assert.equal(constrained.rootBytes,predicted.rootBytes);
   }
 
   for (const f of readdirSync(scene)) {

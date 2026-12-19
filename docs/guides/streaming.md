@@ -229,6 +229,29 @@ With a limit and `--out`, the packer checks the entire scene before creating
 the directory, then repeats simplification to write the pages. Without
 limits it can write in one pass. Always supply a new output directory.
 
+### Reduce locked borders
+
+When the root is too large, compare these estimates before writing pages.
+
+```sh
+cw geometry cliff.glb --scene default
+cw geometry cliff.glb --scene default --partition boundary
+```
+
+The default `median` split divides triangles evenly by centroid. That can
+cut through a row of quads, leaving extra vertices locked on both sides.
+The `boundary` option also tries the two ends of a triangle at the median.
+It moves the cut only when fewer vertex indices cross it, each side gets
+47.5% to 52.5% of the triangles and the region count stays the same.
+The per-region triangle limit still applies.
+
+Compare `rootBytes`, `totalBytes` and `largestDetailBytes` on your asset.
+The extra passes cost packing time and use one scratch byte per vertex.
+Savings depend on topology. Full detail keeps the source triangles, but
+coarse shapes and which regions refine can change. Review a camera pass
+with your usual budget before shipping. Add `--out assets/cliff` to the
+chosen command and replace the root and its detail files together.
+
 ## Stream a static mesh
 
 Use geometry pages when a single cliff, building or scanned model needs more
@@ -412,14 +435,18 @@ tests, page installs, evictions and the peak size of pending and installed
 detail over the whole run. The root is always resident outside that budget.
 
 Read `out/gate/geometry-unique-{gl,webgpu}.json` or
-`out/gate/geometry-unique-200m-{gl,webgpu}.json`. Compare p95 and p99
+`out/gate/geometry-unique-200m-{gl,webgpu}.json`. Repeat both commands with
+`--boundary` to insert `boundary-` before the backend in each filename.
+Each run records the requested logical dimensions in `logicalWidth` and
+`logicalHeight` and the drawable dimensions in `width` and `height`.
+Compare p95 and p99
 in `wallMs` for start-to-start intervals, `frameMs` for main-thread
 frame work and `streamMs` for the streaming update within that work.
 The trace includes one extra frame to close the final interval. These
 measurements exclude initial loading and do not measure GPU execution.
 
 See the [recorded traversal results](repo:benchmarks/geometry/README.md)
-for both sizes. Check the recorded summaries with
+for both sizes and partition modes. Check the recorded summaries with
 `node benchmarks/geometry/check.mjs` or pass `out/gate` to check fresh
 runs. The two camera paths differ, so use the coarse control within
 each size to measure the cost of loading detail.
