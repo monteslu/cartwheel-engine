@@ -4,12 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.238.0 (2026-12-18)
 
 - [Reuse simulation checkpoints](docs/guides/playtesting.md#reuse-simulation-checkpoints).
   Linux agents can send multiple input batches to `cw simulate PLAN --stdio`.
   Frame budgets account for retained workers and each batch keeps an
   independent replay and optional traces.
+
+- [Diagnose and minimize a simulation branch](docs/guides/playtesting.md#diagnose-and-minimize-a-simulation-branch).
+  Compare saved input and state changes against a passing case offline.
+  Reduce a failed case directly after verifying a fresh replay.
 
 ## v0.237.0 (2026-12-18)
 

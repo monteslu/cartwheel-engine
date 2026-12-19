@@ -24,7 +24,8 @@ const optionGroups={
   'tile-size':['texture'],
   'max-bytes':['texture','geometry'],
   'mesh primitive triangles levels scene max-root-bytes':['geometry'],
-  'case':['replay','inspect','check'],
+  'case':['replay','inspect','check','diagnose','minimize'],
+  'against-case':['diagnose'],
   'cases':['validate','dev','test','simulate'],
   'jobs':['validate','dev','test','simulate','balance','explore','verify','retest'],
   'require-new':['art'],
@@ -33,7 +34,8 @@ const optionGroups={
   'strict':['validate','explore','balance','simulate','check','verify','retest'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev','simulate'],
   'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
-  'decisions build-dir':['verify','replay','retest'],
+  'decisions':['verify','replay','retest'],
+  'build-dir':['verify','replay','retest','minimize'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore'],
   'trials by-control':['test','explain','explore','minimize'],
@@ -135,8 +137,9 @@ async function main() {
   check(!values.timeline || command!=='test' || repairInput,'Use test --timeline with --repair-input','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
-  check(values['build-dir']===undefined || (values['build-dir'] && ['retest','verify','replay'].includes(command) &&
-    !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
+  check(values['build-dir']===undefined || (values['build-dir'] && (['retest','verify','replay'].includes(command) ||
+    (command==='minimize' && values.case!==undefined)) &&
+    !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify, replay or minimize BATCH --case N','USAGE');
   check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
   check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
   check(!strictBatch || batchCheck,'--strict requires a simulation batch','USAGE');
@@ -163,9 +166,9 @@ async function main() {
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME]',offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
-      diagnose:{usage:'RUN [--offline [--against PASSING_RUN]]',
+      diagnose:{usage:'RUN [--offline [--against PASSING_RUN]] | BATCH --case N --offline [--against-case M]',caseBase:0,
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
-      minimize:{usage:'FAILED_RUN [--trials N] [--by-control]',maxTrials:128},
+      minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control]',caseBase:0,maxTrials:128},
       explain:{usage:'FAILED_RUN --against PASSING_RUN [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       timing:{maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:usage.timing+' [--budget-ms N] [--against AFTER_TRACE]',offline:true,defaultBudgetMs:1000/60},
       optimize:{targets,peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:['peakTargetBytes'],stallLimits:(await import('./lib/optimize.mjs')).stallLimits,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
@@ -364,6 +367,14 @@ async function main() {
   if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
+  if(command==='diagnose' && (values.case!==undefined || values['against-case']!==undefined)) {
+    const valid=n=>/^(0|[1-9]\d*)$/.test(n);
+    const other=values['against-case'];
+    check(values.offline && !values.against && valid(values.case) && (other===undefined || valid(other)),
+      'Use diagnose BATCH --case N --offline [--against-case M] with zero-based indices','USAGE');
+    return (await import('./lib/timeline.mjs')).diagnoseSimulation(resolve(source),Number(values.case),
+      other===undefined?undefined:Number(other));
+  }
   if (values.offline) {
     check(values.against===undefined || values.against.trim(),'Expected a comparison recording','USAGE');
     return (await import('./lib/explain.mjs')).diagnoseOffline(openEvidence(source),values.against && openEvidence(values.against));
@@ -378,6 +389,13 @@ async function main() {
       'Use --case with a zero-based simulation index and no --decisions','USAGE');
     const index=values.case===undefined?undefined:Number(values.case);
     const timeline=await import('./lib/timeline.mjs');
+    if(command==='minimize') {
+      dir=artifact(values.out);
+      const original=join(dir,'original');
+      const replay=await timeline.replaySimulation(resolve(source),index,values['build-dir'],original,{allowFailure:true});
+      const reduction=await minimize(openRun(original),dir,Number(values.trials??128),values['by-control']);
+      return {...reduction,original,simulation:replay.simulation,comparison:replay.comparison};
+    }
     if(command==='replay') return timeline.replaySimulation(resolve(source),index,values['build-dir'],values.out);
     return timeline.reviewSimulation(resolve(source),{index,strict:values.strict,
       frame:command==='inspect'?Number(frame):undefined,rules:command==='check'?read(frame):undefined});

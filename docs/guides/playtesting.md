@@ -2646,6 +2646,53 @@ Use a simulation batch from v0.233.0 or newer. Older batches lack the
 input and executable hashes. Simulation batches record state only, so
 `--decisions` is unavailable with `--case`.
 
+### Diagnose and minimize a simulation branch
+
+A simulation batch can reveal a missed input long after the original build
+has been replaced. Save traces when you want to compare cases offline.
+In this Linux example case 0 jumps a frame late. The simulation deliberately
+returns `ASSERTION_FAILED` and saves the batch.
+
+```sh
+mkdir -p out
+echo '{"prefix":167,"tails":[[{"frame":169,"buttons":["south"]}],[{"frame":168,"buttons":["south"]}]]}' > out/jump-pair.json
+./cw simulate tests/playtests/jump.json --cases out/jump-pair.json --traces --out out/pair
+```
+
+Compare the failed case to case 1. Both indices start at zero.
+
+```sh
+./cw diagnose out/pair --case 0 --offline --against-case 1
+```
+
+The comparison stops at the failed check. At frame 168, `firstInput`
+shows only the passing branch pressed jump and `firstDifference` shows
+`player.jumps` at 0 versus 1. The `onsets` array lists the first observed
+change per field. These observations alone cannot establish causality.
+Omit `--against-case` for a single branch. A comparison case must pass
+with no pending checks.
+
+Offline diagnosis checks both complete trace hashes, endpoints and verdicts,
+including frames after the failure. It needs no game executable. The batch
+contains state and input records only. Follow `next.argv` to replay a case
+with decision history on the original build.
+
+To reduce the failure, use the original binary. This also works for
+batches saved without `--traces`.
+
+```sh
+./cw minimize out/pair --case 0 --by-control --trials 32 --out out/reduced
+./cw diagnose out/reduced/original --offline
+./cw run out/reduced/plan.json
+```
+
+The command first replays the branch in `original/` and requires a matching
+binary, trace, endpoint and verdict. Use `--build-dir DIR` for a relocated
+build. Reduction trims the recording to the failure frame, removes inputs
+and verifies the failure and observed state again. In this example the
+reduced plan still fails at frame 168. Check `complete` to see whether the
+final removal sweep finished within the trial limit.
+
 ### Compare simulation branches across builds
 
 Save a baseline before editing the game. On Linux, add `--traces` to

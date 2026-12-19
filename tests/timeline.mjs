@@ -156,7 +156,7 @@ writeFileSync(emptyPrefix,JSON.stringify({prefix:0,tails:[[],[]]}));
 const cold=['simulate','tests/playtests/jump.json','--cases',emptyPrefix,'--dry-run','--workers','32'];
 assert.equal(invoke(0,...cold).jobs,2);
 assert.equal(invoke(1,...cold,'--max-frames','399').maxWorkers,0);
-const exact=invoke(1,...simulation,'--workers','3','--max-frames',String(preview.plannedFrames),'--out',deniedPath);
+const exact=invoke(1,...simulation,'--traces','--workers','3','--max-frames',String(preview.plannedFrames),'--out',deniedPath);
 assert.equal(exact.code,'ASSERTION_FAILED');
 assert.equal(exact.executedFrames,preview.plannedFrames);
 const child=spawnSync(process.execPath,['tools/cw.mjs','simulate','tests/playtests/jump.json','--cases',file,'--jobs','3'],
@@ -364,6 +364,44 @@ assert.deepEqual(invoke(0,...selected.next.argv).failure,selected.failure);
 const pass=replay(0,0,'--build-dir',plan.build);
 assert(pass.comparison.match && pass.comparison.verdict && pass.comparison.endpoint);
 assert.equal(invoke(0,'inspect',pass.dir,'168').state['player.jumps'],1);
+{
+  const diagnose=(status,...args)=>invoke(status,'diagnose',exact.dir,'--offline','--case','2',...args);
+  const report=diagnose(0,'--against-case','0');
+  assert.equal(report.offline,true);
+  assert.equal(report.decisionsRecorded,false);
+  assert.deepEqual(report.failure,baseline[2].failure);
+  assert.equal(report.observation.frame,168);
+  assert.equal(report.comparison.firstInput.frame,168);
+  assert.equal(report.comparison.inputChanges,1);
+  assert.deepEqual(report.comparison.firstDifference.fields,{'player.jumps':[0,1]});
+  assert.equal(report.comparison.onsets[0].frame,168);
+  assert.equal(report.comparison.observation.state['player.jumps'],1);
+  assert.equal(diagnose(1,'--against-case','1').code,'NO_PASS');
+  assert.equal(diagnose(1,'--against-case','00').code,'USAGE');
+  assert.equal(diagnose(1,'--against',pass.dir).code,'USAGE');
+  assert.equal(invoke(1,'diagnose',exact.dir,'--case','2').code,'USAGE');
+  assert.equal(invoke(1,'diagnose',result.dir,'--case','2','--offline').code,'NO_TRACES');
+  assert.equal(invoke(1,'diagnose',exact.dir,'--offline','--against-case','0').code,'USAGE');
+  const saved=read(exact.report);
+  saved.results[0].failure={frame:5};
+  writeFileSync(exact.report,JSON.stringify(saved));
+  assert.equal(diagnose(1,'--against-case','0').code,'ARTIFACT_CHANGED');
+  delete saved.results[0].failure;
+  writeFileSync(exact.report,JSON.stringify(saved));
+  writeFileSync(join(exact.dir,'traces','0.jsonl.gz'),'changed',{flag:'a'});
+  assert.equal(diagnose(1,'--against-case','0').code,'ARTIFACT_CHANGED');
+  assert.equal(diagnose(0).failure.frame,168);
+  const reduce=(status,index)=>invoke(status,'minimize',result.dir,'--case',String(index),
+    '--by-control','--trials','16','--build-dir',plan.build,'--out',join(dir,'reduce-'+index));
+  const reduced=reduce(0,2);
+  assert(reduced.comparison.match && reduced.complete && reduced.retained<reduced.initial);
+  assert.deepEqual(reduced.failure,report.failure);
+  assert.deepEqual(invoke(1,'run',reduced.plan).failure,report.failure);
+  assert.deepEqual(invoke(0,'diagnose',reduced.original,'--offline').failure,report.failure);
+  assert.equal(reduce(1,0).code,'NO_FAILURE');
+  assert.equal(reduce(1,'02').code,'USAGE');
+}
+console.log('ok   diagnose verified branch pairs offline and minimize untraced failures');
 const late=invoke(0,'replay',report.dir,'--case','32');
 assert.equal(late.pendingTemporal[0].trigger,169);
 assert(late.comparison.match);
@@ -434,6 +472,11 @@ try {
   assert.deepEqual(after.comparison.repeat.indices,[1,3]);
   // The original executable no longer exists. Check both sides of the fix
   // and verify that a rule started inside the prefix forks at the first tail.
+  const diagnosis=invoke(0,'diagnose',before.dir,'--offline','--case','1','--against-case','0');
+  assert.equal(diagnosis.comparison.firstInput.frame,6);
+  assert.equal(diagnosis.comparison.firstDifference.frame,6);
+  assert.equal(diagnosis.failure.frame,32);
+  assert.equal(invoke(1,'minimize',before.dir,'--case','1',...output('stale')).code,'BINARY_CHANGED');
   const rules=join(repair,'checks.json');
   const review=(status,batch,...args)=>invoke(status,'check',batch,rules,...args);
   const saveRules=value=>writeFileSync(rules,JSON.stringify(value));

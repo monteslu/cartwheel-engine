@@ -27,12 +27,11 @@ function apply(p,edits) {
 
 // Stream the two traces so a delayed effect can be distinguished from
 // the first observed difference, even if the field later converges again.
-async function differences(a,b,through) {
-  const right=snapshots(b);
+async function differences(rows,right,through) {
   const seen=new Set(), onsets=[];
   let firstDifference;
   try {
-    for await(const left of snapshots(a)) {
+    for await(const left of rows) {
       const {value:row}=await right.next();
       const tick=[left.tick,row.tick];
       const fields=Object.keys(left.state).filter(k=>!seen.has(k) && !equal(left.state[k],row.state[k]));
@@ -47,6 +46,12 @@ async function differences(a,b,through) {
     }
   } finally { await right.return(); }
   throw Error('Incomplete failure trace');
+}
+
+export async function compareSimulationInputs(input,other,left,right,through) {
+  const delta=changes({input,frames:through},{input:other,frames:through});
+  const diff=await differences(left,right,through);
+  return {inputChanges:delta.length,firstInput:delta[0]??null,...diff,firstDifference:diff.firstDifference??null};
 }
 
 // "why recent 64" can drop events before the 256-entry engine ring overflows.
@@ -328,7 +333,7 @@ export async function diagnoseOffline(run,passing) {
     check(!(await confirmedTrace(passing)).failure,'The comparison recording must pass','NO_PASS');
     const delta=changes(p,q).filter(change=>change.frame<=at);
     edit=delta[0]?.frame;
-    const diff=await differences(run.trace,passing.trace,at);
+    const diff=await differences(snapshots(run.trace),snapshots(passing.trace),at);
     const other=savedHistory(passing,at);
     result.comparison={through:at,decisions:await compareDecisions(history,other),sameBinary:run.report.binary===passing.report.binary,
       changedSettings:['seed','commands','env'].filter(k=>!equal(p[k],q[k])),
@@ -457,7 +462,7 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   const verified=await temporary(plan,openRun(dir),undefined);
   check(verified.comparison.match && !verified.failure,'Edited trace is unstable','DIVERGED',{comparison:verified.comparison});
   const edited=openRun(dir);
-  const {firstDifference,onsets,observation}=await differences(failed.trace,edited.trace,failure.frame);
+  const {firstDifference,onsets,observation}=await differences(snapshots(failed.trace),snapshots(edited.trace),failure.frame);
   check(firstDifference && firstDifference.frame>=edits[0].frame,
     'State changes do not follow the edited inputs','DIVERGED',{firstDifference});
   if (saveRemovals) {

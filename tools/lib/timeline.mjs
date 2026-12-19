@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { readdirSync, statSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { traceWriter, firstChange, traceSegment, verifiedSegment } from './simulation-traces.mjs';
+import { branch, traceWriter, firstChange, traceSegment, verifiedSegment } from './simulation-traces.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -376,7 +376,7 @@ function openSimulation(source,buildDir,batch=read(join(source,'batch.json'))) {
 
 // A branch has a digest but no full trace. Reproduce it in a fresh process
 // and preserve the usual recording so inspect, diagnose and minimize work.
-export async function replaySimulation(source,index,buildDir,out) {
+export async function replaySimulation(source,index,buildDir,out,{allowFailure=false}={}) {
   const {batch,cases:{prefix,tails},plan}=openSimulation(source,buildDir);
   check(Number.isSafeInteger(index) && index>=0 && index<batch.count,
     'Case index outside the simulation batch','USAGE',{count:batch.count});
@@ -401,7 +401,7 @@ export async function replaySimulation(source,index,buildDir,out) {
   const report={...result,simulation:{source,index},comparison};
   writeFileSync(join(dir,'report.json'),JSON.stringify(report,null,2)+'\n');
   check(comparison.match,'Simulation branch diverged','DIVERGED',report);
-  check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',report);
+  check(allowFailure || !result.failure,'Gameplay assertion failed','ASSERTION_FAILED',report);
   return report;
 }
 
@@ -494,8 +494,8 @@ export async function inspectEarlyExit(dir,frame,index) {
 
 // Read the shared history once, then fork the rule windows and digest for
 // each tail. Always verify the entire selected trace, even for an early frame.
-export async function reviewSimulation(dir,{index,frame,rules,strict}) {
-  const {batch,plan}=openSimulation(dir,workspace);
+export async function reviewSimulation(dir,{index,frame,rules,strict,diagnose=false},evidence=openSimulation(dir,workspace)) {
+  const {batch,plan}=evidence;
   check(batch.traces,'Record the simulation with --traces for offline review','NO_TRACES');
   check(batch.traces.version===1 && Array.isArray(batch.traces.tails) &&
     batch.traces.tails.length===batch.count,'Invalid simulation trace list','ARTIFACT_CHANGED');
@@ -504,7 +504,7 @@ export async function reviewSimulation(dir,{index,frame,rules,strict}) {
   const inspect=frame!==undefined;
   if(inspect) check(index!==undefined && Number.isSafeInteger(frame) && frame>0 && frame<=plan.frames,
     'Frame outside simulation case','USAGE');
-  const test=inspect?undefined:recordedChecks({dir,plan},rules);
+  const test=inspect?undefined:diagnose?plan:recordedChecks({dir,plan},rules);
   const common={windows:[],hash:createHash('sha256')};
   async function consume(part,state) {
     for await(const row of traceSegment(dir,batch,part)) {
@@ -527,6 +527,12 @@ export async function reviewSimulation(dir,{index,frame,rules,strict}) {
       'Simulation trace disagrees with case result','ARTIFACT_CHANGED',{index:expected.index});
     if(inspect) return {offline:true,run:dir,index,trace:expected.hash,...state.selected};
     const {failure,observation,pendingTemporal:pendingChecks}=finishCheck(test,state);
+    if(diagnose) {
+      check(isDeepStrictEqual(failure,expected.failure) && isDeepStrictEqual(pendingChecks,expected.pendingTemporal),
+        'Simulation verdict disagrees with recorded state','ARTIFACT_CHANGED',{index});
+      const input=plan.input.filter(e=>e.frame<=batch.prefix).concat(evidence.cases.tails[index]);
+      return {index,trace:expected.hash,failure,observation,pendingTemporal:pendingChecks,input};
+    }
     const result={index:expected.index,trace:expected.hash,failure,observation,pendingTemporal:pendingChecks};
     if(index!==undefined) single=result;
     if(failure) {
@@ -544,5 +550,25 @@ export async function reviewSimulation(dir,{index,frame,rules,strict}) {
     first,firstPending,...single};
   check(!failed.length,'Simulation failed the supplied checks','ASSERTION_FAILED',summary);
   check(!strict || !pending.length,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
+  return summary;
+}
+
+// Both full paths must agree with the batch before comparing even an early
+// failure. Reading a second time keeps the comparison bounded in memory.
+export async function diagnoseSimulation(dir,index,against) {
+  const evidence=openSimulation(dir,workspace);
+  const {batch}=evidence;
+  const review=index=>reviewSimulation(dir,{index,diagnose:true},evidence);
+  const {input,...result}=await review(index);
+  const at=result.observation.frame;
+  const summary={...result,offline:true,run:dir,inputs:input.filter(e=>e.frame<=at).slice(-8),
+    decisionsRecorded:false,next:{action:'run',argv:['replay',dir,'--case',String(index)]}};
+  if(against!==undefined) {
+    const other=await review(against);
+    check(!other.failure && !other.pendingTemporal,'Choose a passing case with no unfinished checks','NO_PASS');
+    const {compareSimulationInputs}=await import('./explain.mjs');
+    summary.comparison={index:against,trace:other.trace,through:at,...await compareSimulationInputs(
+      input,other.input,branch(dir,batch,index),branch(dir,batch,against),at)};
+  }
   return summary;
 }

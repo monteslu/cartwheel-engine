@@ -62,7 +62,7 @@ export async function* verifiedSegment(dir,id,expected,start,end) {
     'Incorrect simulation trace length','ARTIFACT_CHANGED',{segment:id});
 }
 
-async function* branch(dir,batch,index) {
+export async function* branch(dir,batch,index) {
   if(batch.prefix) yield* traceSegment(dir,batch,'prefix');
   yield* traceSegment(dir,batch,index);
 }
