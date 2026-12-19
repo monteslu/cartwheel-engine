@@ -115,6 +115,7 @@ jobs:
           node tests/websocket.mjs
           node tests/desync.mjs
           node tests/matchmaker.mjs
+          node tests/relay-regions.mjs
           node tools/bench-world.mjs 128 5 --recover
           node tools/bench-world.mjs 64 4 --spectators 16 --recover --delta
           node tools/bench-world.mjs 64 4 --spectators 16 --recover --delta --batch

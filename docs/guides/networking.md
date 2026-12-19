@@ -74,6 +74,103 @@ updates. Keep the session's reliable and ordered transport flags clear
 because a mixed link can lose or reorder packets. Test concurrent senders
 and network loss before using the approach in a game.
 
+## Deploy and select a regional relay
+
+Use Node 24 and a trusted network. Choose a deployment label for each
+compatible set of game and relay builds. The operator assigns this label.
+The relay does not verify the game binary. To try two regions locally,
+run each command in a separate terminal from a source checkout or SDK.
+
+```sh
+node tools/cwrelay.mjs --region west --deployment race-v7 --port 47731 --match 2 --resume-ms 10000
+node tools/cwrelay.mjs --region east --deployment race-v7 --port 47732 --match 2 --resume-ms 10000
+```
+
+Save the following as `regions.json`. Use addresses reachable by all
+players when the relays run on different hosts.
+
+```json
+{
+  "deployment": "race-v7",
+  "mode": "match",
+  "players": 2,
+  "room": "race-42",
+  "timeoutMs": 1500,
+  "maxRttMs": 100,
+  "regions": [
+    {"region": "west", "url": "ws://127.0.0.1:47731"},
+    {"region": "east", "url": "ws://127.0.0.1:47732"}
+  ]
+}
+```
+
+Run `node tools/relay-select.mjs regions.json` once from the party leader
+or matchmaking service. Share the returned `url` with the group. Independent
+selections can split players across servers. For `match`, the room names
+a waiting pool. Use a unique pool per party if strangers should not pair
+with it. Keep the selected endpoint for reconnects. Tickets and game state
+live on that process. Reselect only for a new session.
+
+- Use a trusted list of 1–16 distinct WebSocket origins. The selector
+  probes the corresponding HTTP or HTTPS origins concurrently without
+  following redirects. Use `ws://` for the native client. The bundled
+  relay speaks plain WebSockets.
+- Specify `mesh`, `match`, `world` or `authority`. The selector checks
+  the region, deployment, mode, readiness and configured player count.
+  Match size must agree exactly. Other modes require at least the requested
+  capacity for a fresh room. Selection does not reserve seats or check
+  occupancy of an existing room.
+- The lowest median of three HTTP readiness round trips wins. This includes
+  connection setup on the first request. It estimates proximity from the
+  selector host. Measure actual gameplay delivery separately. Each probe
+  defaults to a 1,500 ms timeout. The optional `maxRttMs` limits the median.
+  Inspect `results` for exclusions. If all regions fail, the command exits
+  1 with `NO_RELAY`.
+
+### Drain a deployment
+
+Supplying both labels enables `GET /.well-known/cartwheel-relay`.
+The endpoint returns 200 when ready and 503 when draining. It reports
+aggregate room and pending handshake counts without room paths or tickets.
+On Unix send `SIGUSR2` to the labelled CLI process to begin draining.
+Embedded hosts can call `relay.drain()` and inspect `relay.readiness()`.
+
+Draining closes waiting lobbies and rejects new admissions. Active games
+continue. With recovery enabled, a player may still present a valid ticket.
+Wait until `rooms` and `pending` both reach zero before stopping the
+process. Disconnected slots can keep a room alive until the resume deadline.
+A drain lasts until process exit. Start a replacement on a separate host
+or port before draining the old instance.
+
+### Run a Linux relay as a user service
+
+The SDK includes `deploy/cartwheel-relay@.service`. Place the extracted SDK
+at `~/cartwheel-sdk`, make Node 24 available on the service path and copy
+the template to `~/.config/systemd/user/`. Create
+`~/.config/cartwheel-relay/west.env` with these settings. Replace the
+loopback host with the machine's private interface for a shared test.
+
+```ini
+DEPLOYMENT=race-v7
+HOST=127.0.0.1
+PORT=47731
+PLAYERS=2
+RESUME_MS=10000
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start cartwheel-relay@west
+curl -fsS http://127.0.0.1:47731/.well-known/cartwheel-relay
+```
+
+For a planned rollout use
+`systemctl --user kill --signal=SIGUSR2 cartwheel-relay@west`.
+Read the 503 response body with `curl -sS` while draining. Once empty,
+run `systemctl --user stop cartwheel-relay@west`. A crash restart starts
+with empty rooms. The example does not provide persistent sessions or
+player authentication.
+
 ## Matchmaking and ready checks
 
 Start a relay that pairs players in ready order. For example, to run

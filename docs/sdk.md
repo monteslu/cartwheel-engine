@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.239.0
+version=0.240.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -184,6 +184,10 @@ and trusts client updates. Keep it on a trusted network.
 Measure [authoritative input under sustained load](guides/networking.md#measure-authoritative-input-under-sustained-load)
 with `node "$SDK/tools/bench-authority.mjs" 128 180 --compact --rate 30`.
 The benchmark starts its own local relay and checks every accepted update.
+
+Use [regional deployment](guides/networking.md#deploy-and-select-a-regional-relay)
+with `tools/relay-select.mjs` and the optional Linux user service in
+`deploy/cartwheel-relay@.service`.
 
 ## Preview a packed model
 

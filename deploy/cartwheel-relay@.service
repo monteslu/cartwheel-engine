@@ -1,0 +1,16 @@
+# Example systemd user service. Place the SDK at ~/cartwheel-sdk and the
+# instance configuration at ~/.config/cartwheel-relay/REGION.env.
+[Unit]
+Description=Cartwheel Engine match relay (%i)
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/cartwheel-relay/%i.env
+WorkingDirectory=%h/cartwheel-sdk
+ExecStart=/usr/bin/env node tools/cwrelay.mjs --region %i --deployment ${DEPLOYMENT} --host ${HOST} --port ${PORT} --match ${PLAYERS} --resume-ms ${RESUME_MS}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

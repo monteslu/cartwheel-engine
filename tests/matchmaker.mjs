@@ -150,6 +150,11 @@ try {
   await (await request(first,'/other')).read(null);
   const waiting = await request();
   await waiting.queue(1,1,true);
+  recovery.drain();
+  assert.equal(recovery.readiness().ready,false);
+  await waiting.read(null);
+  await (await request()).read(null);
+  assert.equal(recovery.readiness().rooms,1);
   const returning = await request(first);
   const rotated = await welcome(returning,0,2,true);
   assert.notDeepEqual(first,rotated);
@@ -175,6 +180,5 @@ try {
   assert.equal(recovery.stats.joined,2);
   assert.equal(recovery.stats.resumed,3);
   await solo.close(); // no duplicate leave on expiry
-  await waiting.close();
-  console.log('ok   match recovery, rotation, pool binding, empty rooms, expiry and queue isolation');
+  console.log('ok   drained match recovery, rotation, pool binding, empty rooms, expiry and queue isolation');
 } finally { await recovery.close(); }

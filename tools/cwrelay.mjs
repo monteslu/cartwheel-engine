@@ -36,7 +36,7 @@ function frame(opcode, payload) {
 }
 
 /** Start a relay. Resolves once listening; `port` is the bound port. */
-export function startRelay({ port = 47731, host = '127.0.0.1', world = false, match = 0, waitMs = 120000, authority, hz = 30, delta = false, resumeMs = 0, spectators = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
+export function startRelay({ region, deployment, port = 47731, host = '127.0.0.1', world = false, match = 0, waitMs = 120000, authority, hz = 30, delta = false, resumeMs = 0, spectators = 0, slots = world ? 5000 : 8, verbose = false } = {}) {
   if (!Number.isInteger(slots) || slots < 1 || slots > (world ? 65535 : 254))
     throw RangeError('invalid slot count');
   if (!Number.isInteger(resumeMs) || resumeMs < 0 || resumeMs > 2147483647 || (resumeMs && !world && !match))
@@ -51,6 +51,13 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
     throw RangeError('match requires a mesh relay and 2..8 players within slot capacity');
   if (!Number.isInteger(waitMs) || waitMs < 1 || waitMs > 2147483647)
     throw RangeError('waitMs must be a positive 32-bit duration');
+  if (region!==undefined || deployment!==undefined) {
+    for (const label of [region,deployment])
+      if (typeof label!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(label))
+        throw TypeError('Use both --region and --deployment with short names');
+  }
+  let draining=false;
+  const waiting=new Set();
   const wait = match ? matchmaker(match) : null;
   let nextId = 1, closing = false;
   const pending = new Set();
@@ -91,7 +98,25 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
   const log = (...a) => { if (verbose) console.error('cwrelay:', ...a); };
   const stats = { joined: 0, left: 0, forwarded: 0, bytes: 0 };
   if (resumeMs) stats.resumed = 0;
-  const server = createServer((req, res) => { res.statusCode = 426; res.end('cwrelay: WebSocket only\n'); });
+  function readiness() {
+    return {version:1,region,deployment,mode:authority?'authority':world?'world':match?'match':'mesh',
+      players:match || slots,rooms:rooms.size,pending:pending.size,draining,
+      ready:!closing && !draining && pending.size<65535 && (!world || nextId<=0xffffffff)};
+  }
+  function drainRelay() {
+    draining=true;
+    for (const socket of waiting) socket.destroy();
+  }
+  const server = createServer((req,res) => {
+    if (region && req.method==='GET' && req.url==='/.well-known/cartwheel-relay') {
+      const info=readiness(), body=JSON.stringify(info);
+      res.writeHead(info.ready?200:503,{'content-type':'application/json','cache-control':'no-store',
+        'content-length':Buffer.byteLength(body)});
+      return res.end(body);
+    }
+    res.statusCode=426;
+    res.end('cwrelay: WebSocket only\n');
+  });
   server.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
     if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
@@ -109,7 +134,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       return (spectator ? cameras >= spectators : (current?.size ?? 0) - cameras >= slots) ||
         (world && nextId > 0xffffffff);
     };
-    if (closing || ((resumeMs || match) ? pending.size >= 65535 : full())) {
+    if (closing || (draining && !resumeMs) || ((resumeMs || match) ? pending.size >= 65535 : full())) {
       socket.end('HTTP/1.1 503 Room Full\r\n\r\n'); return;
     }
     const accept = createHash('sha1').update(key + GUID).digest('base64');
@@ -208,6 +233,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
     function finishHandshake() {
       clearTimeout(deadline);
       pending.delete(socket);
+      waiting.delete(socket);
     }
     function admit(request) {
       finishHandshake();
@@ -225,7 +251,7 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
         slot = client.slot;
         stats.resumed++;
       } else {
-        if ((request && (request.length !== 1 || request[0] !== 0)) || full()) return socket.destroy();
+        if (draining || (request && (request.length !== 1 || request[0] !== 0)) || full()) return socket.destroy();
         if (!room) {
           room = new Map();
           room.spectators = 0;
@@ -273,6 +299,8 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
       log(`${path}: slot ${slot} connected (${room.size} in the room)`);
     }
     function queue() {
+      if (draining) return socket.destroy();
+      waiting.add(socket);
       clearTimeout(deadline);
       pending.add(socket);
       deadline = setTimeout(() => {
@@ -397,6 +425,8 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
         port: server.address().port,
         stats,
         rooms,
+        readiness,
+        drain:drainRelay,
         close: () => new Promise((res) => {
           closing = true;
           clearTimeout(timer);
@@ -417,13 +447,17 @@ export function startRelay({ port = 47731, host = '127.0.0.1', world = false, ma
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const opt = (name, def) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : def);
+  for (const flag of ['--region','--deployment'])
+    if (argv.includes(flag) && !opt(flag)) throw TypeError('Missing value for '+flag);
   let authority;
   if (argv.includes('--authority')) {
     authority = (await import(pathToFileURL(opt('--authority')).href)).default;
     if (typeof authority !== 'function') throw TypeError('expected default game factory');
   }
-  const r = await startRelay({ authority, match: +opt('--match', 0), waitMs: +opt('--wait-ms', 120000), hz: +opt('--hz', 30), port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
+  const r = await startRelay({ region:opt('--region'), deployment:opt('--deployment'), authority, match: +opt('--match', 0), waitMs: +opt('--wait-ms', 120000), hz: +opt('--hz', 30), port: +opt('--port', 47731), host: opt('--host', '127.0.0.1'),
     world: argv.includes('--world'), delta: argv.includes('--delta'), resumeMs: +opt('--resume-ms', 0), slots: argv.includes('--slots') ? +opt('--slots') : undefined,
     spectators: +opt('--spectators', 0), verbose: argv.includes('--verbose') });
+  if (r.readiness().region && process.platform!=='win32')
+    process.on('SIGUSR2',r.drain);
   console.log(`cwrelay: ws://${opt('--host', '127.0.0.1')}:${r.port}/<room>`);
 }
