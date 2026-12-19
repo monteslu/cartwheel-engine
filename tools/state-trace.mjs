@@ -6,12 +6,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-export async function* snapshots(file) {
+export async function* snapshots(file,start=0) {
   const source = createReadStream(file);
   const input = String(file).endsWith('.gz') ? source.pipe(createGunzip()) : source;
   if (input!==source) source.on('error',err=>input.destroy(err));
   const lines = createInterface({ input, crlfDelay: Infinity });
-  let frame = 0, tick = 0;
+  let frame = start, tick = 0;
   try {
     for await (const line of lines) {
       const record = JSON.parse(line);
@@ -23,7 +23,7 @@ export async function* snapshots(file) {
       tick = record.tick;
       yield record;
     }
-    if (!frame) throw Error('Empty trace ' + file);
+    if (frame===start) throw Error('Empty trace ' + file);
   } finally {
     lines.close();
     input.destroy();
@@ -32,7 +32,10 @@ export async function* snapshots(file) {
 }
 
 export async function compare(a, b, limit = Infinity, onMatch) {
-  const first = snapshots(a), second = snapshots(b);
+  return compareSnapshots(snapshots(a),snapshots(b),limit,onMatch);
+}
+
+export async function compareSnapshots(first,second,limit=Infinity,onMatch) {
   const digest = createHash('sha256');
   let frames = 0, ticks = 0;
   try {

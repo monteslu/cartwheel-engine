@@ -27,14 +27,14 @@ const optionGroups={
   'require-new':['art'],
   'against':['art','assets','diagnose','explore','budget','explain','balance','timing','optimize','publish','why','verify'],
   'limits':['capture','budget','assets','optimize','verify'],
-  'strict':['validate','explore','balance','simulate','check'],
+  'strict':['validate','explore','balance','simulate','check','verify','retest'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev'],
   'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
   'decisions build-dir':['verify','replay','retest'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore'],
   'trials by-control':['test','explain','explore','minimize'],
-  'attempts replay-baseline':['explore'],'traces':['balance'],'offline':['diagnose'],
+  'attempts replay-baseline':['explore'],'traces':['balance','simulate'],'offline':['diagnose'],
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
@@ -86,7 +86,8 @@ async function main() {
   check(values.lod===undefined || (values.collision && /^(0|[1-9][0-9]?)$/.test(values.lod)),'--lod 0..99 requires --collision','USAGE');
   check(!values.offline || (command==='diagnose' && values.out===undefined),
     '--offline requires diagnose without --out','USAGE');
-  check(!values.strict || ['validate','simulate','check'].includes(command) || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires check, simulate, validate, explore --validate or balance --against','USAGE');
+  const strictBatch=values.strict && ['verify','retest'].includes(command);
+  check(!values.strict || strictBatch || ['validate','simulate','check'].includes(command) || (command==='explore' && values.validate) || (command==='balance' && values.against),'--strict requires check, simulate, verify/retest of a simulation batch, validate, explore --validate or balance --against','USAGE');
   check(!values.dev || (command==='explore' || (command==='retest' && (sdk || values['build-dir']===undefined))),
     '--dev requires explore or retest. Combining it with --build-dir requires a Linux SDK','USAGE');
   check(!values.tcc || command==='dev' || values.dev,'--tcc requires dev, explore --dev or retest --dev','USAGE');
@@ -134,6 +135,7 @@ async function main() {
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify or replay of gameplay recordings','USAGE');
   check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore seeds, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
   check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
+  check(!strictBatch || batchCheck,'--strict requires a simulation batch','USAGE');
   if (command==='capabilities') {
     const {regionSize,views}=await import('./lib/capture.mjs');
     const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
@@ -179,10 +181,12 @@ async function main() {
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
-      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N] [--strict]',pendingPlan:'pending.json',failurePlan:'failure.json'},
+      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N] [--strict] [--traces]',pendingPlan:'pending.json',failurePlan:'failure.json'},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };
+    for(const name of ['verify','retest'])
+      capabilities[name].simulation='BATCH [--jobs N] [--build-dir DIR] [--strict]';
     if(sdk) {
       const {version,commit,target}=read(join(root,'manifest.json'));
       capabilities.sdk={version,commit,target};
@@ -229,7 +233,7 @@ async function main() {
   if (batchCheck) {
     dir=artifact(values.out);
     return await (await import('./lib/dev.mjs')).verifyBatch(resolve(source),dir,Number(values.jobs??1),
-      {retest:command==='retest',decisions:values.decisions,buildDir:values['build-dir'],module:values.dev,tcc:values.tcc});
+      {retest:command==='retest',strict:values.strict,decisions:values.decisions,buildDir:values['build-dir'],module:values.dev,tcc:values.tcc});
   }
   if (command==='package') {
     dir=artifact(values.out);
@@ -366,7 +370,7 @@ async function main() {
     check(values.cases,'Specify --cases FILE and optionally --jobs N','USAGE');
     const cases=read(values.cases);
     dir=artifact(values.out);
-    const summary=await (await import('./lib/timeline.mjs')).simulate(p,cases,Number(values.jobs??1),dir);
+    const summary=await (await import('./lib/timeline.mjs')).simulate(p,cases,Number(values.jobs??1),dir,values.traces);
     check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
     check(!values.strict || !summary.pendingCases,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
     return summary;

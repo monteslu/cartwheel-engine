@@ -2546,6 +2546,51 @@ Use a simulation batch from v0.233.0 or newer. Older batches lack the
 input and executable hashes. Simulation batches record state only, so
 `--decisions` is unavailable with `--case`.
 
+### Compare simulation branches across builds
+
+Save a baseline before editing the game. On Linux, add `--traces` to
+keep the field values needed to locate a difference. Each worker reuses
+the same input prefix. The batch stores that prefix once and writes one
+compressed trace per tail.
+
+```sh
+./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2 --traces --out out/before-jump
+./cw verify out/before-jump --jobs 3 --out out/after-jump
+```
+
+`verify` builds once and runs every original branch. It checks the hash
+of every frame's selected fields, frame and tick numbers, quit status,
+final state, first failure and pending timing checks. Changing the worker
+count preserves the zero-based case indices. A changed case returns
+`DIVERGED`, even when a later frame restores the original state.
+An unchanged gameplay failure still returns `ASSERTION_FAILED`.
+
+For a baseline with at least one gameplay failure, use
+`./cw retest BATCH --jobs 2` after editing. Previously passing cases must
+still match. A failed case can change, but it must pass all checks, have
+no pending timing obligations and reproduce its new result on a fresh
+worker. The repeat batch contains only candidate repairs.
+
+Read these fields under `comparison` in the command result or `batch.json`.
+
+| Field | Meaning |
+| --- | --- |
+| `changed` | All case indices with a different result, including intentional repairs. |
+| `match` | Every case matched the baseline. A successful repair can set this to false. |
+| `diverged` | Unexpected changes or repairs that failed to repeat. |
+| `repaired` | Originally failing cases that passed twice during retest. |
+| `unresolved` | Originally failing cases that still fail or have pending checks. |
+| `repeat.indices` | Maps each repeat row back to the original case index. |
+| `firstDifference` | With traces, the first different frame in the first changed case, prioritizing unexpected changes. Field pairs show baseline and current values. |
+
+Use `--strict` on either command to reject pending checks on any branch.
+Without `--traces`, compact batches from v0.233.0 onward still support
+case comparison. A comparison of a traced baseline saves traces for the
+new batch automatically. Use `next.argv` on a divergence to replay the
+affected case from the new build. Use `--build-dir DIR` to select another
+configured native build. Simulation batches use native state observations
+and do not support `--decisions`, `--dev` or `--tcc`.
+
 ## Compare a jump with a missed input
 
 The [recording](repo:tests/platformer3d-input.json) starts the game, moves

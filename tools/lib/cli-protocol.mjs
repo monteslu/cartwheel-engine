@@ -90,8 +90,11 @@ function suggestion(result,error) {
     if (point?.recording && point.frame)
       return {action:'run',argv:['inspect',join(result.dir,point.recording),String(point.frame)]};
   }
-  if (result.command==='simulate' && result.first && result.dir)
-    return {action:'run',argv:['replay',result.dir,'--case',String(result.first.index)]};
+  if (result.kind==='simulation' && result.dir) {
+    const index=result.comparison?.diverged?.[0]??result.first?.index;
+    if(index!==undefined) return {action:'run',argv:['replay',result.dir,'--case',String(index)]};
+    if(result.firstPending) return {action:'inspect',field:'firstPending'};
+  }
   if (result.code==='PENDING_TEMPORAL')
     return {action:'inspect',field:result.command==='simulate'?'firstPending':'pendingTemporal'};
   if (result.command==='check' && result.failure)

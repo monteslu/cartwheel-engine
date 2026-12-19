@@ -63,9 +63,14 @@ function checkTarget(plan,target) {
     'Recording belongs to another game or build','PROJECT_MISMATCH');
 }
 
-export async function verifyBatch(source,dir,jobs,{retest=false,decisions=false,buildDir,module=false,tcc=false,target}={}) {
+export async function verifyBatch(source,dir,jobs,{retest=false,strict=false,decisions=false,buildDir,module=false,tcc=false,target}={}) {
   check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32,'Use 1..32 workers','USAGE');
   const batch=read(join(source,'batch.json'));
+  if(batch?.kind==='simulation') {
+    check(!decisions && !module && !tcc && !target,'Simulation batches use native state traces only','USAGE');
+    return (await import('./timeline.mjs')).verifySimulation(source,dir,jobs,{buildDir,retest,strict},batch);
+  }
+  check(!strict,'--strict requires a simulation batch','USAGE');
   check(batch.version===1 && Array.isArray(batch.results) && batch.count===batch.results.length &&
     batch.count>=1 && batch.count<=256,'Expected a cw dev or test batch','INVALID_BATCH');
   let first;

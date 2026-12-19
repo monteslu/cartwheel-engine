@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Compare simulation branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds).
+  `cw verify` checks every branch in a simulation batch. `cw retest` repeats
+  repaired branches and protects passing ones. Add `--traces` to `cw simulate`
+  to see which frame and fields changed.
+
 ## v0.233.0 (2026-12-18)
 
 - [Replay one simulation case](docs/guides/playtesting.md#replay-one-simulation-case).

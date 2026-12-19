@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { loadPlan, record, read } from '../tools/lib/playtest.mjs';
@@ -232,3 +232,70 @@ for(const name of ['cases.json','plan.json']) {
   writeFileSync(path,original);
 }
 console.log('ok   individual case replay checks inputs, executable, trace, final state and verdict');
+
+// A changed executable may fix a failing branch, but must preserve every
+// passing observation, even when the change does not break an assertion.
+const repair=mkdtempSync(join(dir,'repair-'));
+try {
+  const game=join(repair,'game'), code=join(game,'src/main.c');
+  cpSync('tests/agent-repair/cartwheel',game,{recursive:true});
+  const sample=join(repair,'plan.json'), cases=join(repair,'cases.json');
+  writeFileSync(sample,JSON.stringify({version:1,app:'relay_pickups',project:'game',frames:50,
+    fields:['game.x','game.remaining'],limits:[{field:'game.score',max:1}]}));
+  writeFileSync(cases,JSON.stringify({prefix:5,tails:[
+    [],[{frame:6,keys:['right']}],[{frame:6,keys:['left']}],[{frame:7,keys:['right']}]
+  ]}));
+  const output=name=>['--out',join(repair,name)];
+  invoke(0,'build',sample,...output('build'));
+  const before=invoke(1,'simulate',sample,'--cases',cases,'--jobs','2','--traces',...output('before'));
+  assert.equal(before.failed,2);
+  assert.equal(read(before.report).traces.tails.length,4);
+  assert(existsSync(join(before.dir,'traces/prefix.jsonl.gz')));
+  const old=invoke(1,'verify',before.dir,'--jobs','3',...output('same'));
+  assert.equal(old.code,'ASSERTION_FAILED');
+  assert(old.comparison.match);
+  const unfixed=invoke(1,'retest',before.dir,...output('unfixed'));
+  assert.deepEqual(unfixed.comparison.unresolved,[1,3]);
+  const original=readFileSync(code,'utf8');
+  const fixed=original.replace('static int32_t x','static int seen[2];\nstatic int32_t x')
+    .replace('if (abs(x - pickups[i]) <= 24) score++;',
+      'if (!seen[i] && abs(x - pickups[i]) <= 24) { seen[i] = 1; score++; }');
+  writeFileSync(code,fixed);
+  const after=invoke(0,'retest',before.dir,'--jobs','2',...output('fixed'));
+  assert.notEqual(before.binary,after.binary);
+  assert.deepEqual(after.comparison.changed,[1,3]);
+  assert.deepEqual(after.comparison.repaired,[1,3]);
+  const first=after.comparison.firstDifference;
+  assert.equal(first.index,1);
+  assert.equal(first.frame,32);
+  assert.deepEqual(first.fields,{'game.score':[2,1]});
+  assert.deepEqual(after.comparison.repeat.indices,[1,3]);
+  assert.equal(read(after.comparison.repeat.report).count,2);
+  assert.equal(invoke(1,'retest',after.dir,...output('clean')).code,'NO_FAILURE');
+  assert(invoke(0,'verify',after.dir,'--jobs','3',...output('repeat')).comparison.match);
+  const drift=invoke(1,'verify',before.dir,...output('drift'));
+  assert.equal(drift.code,'DIVERGED');
+  assert.deepEqual(drift.comparison.diverged,[1,3]);
+  assert(invoke(0,...drift.next.argv,...output('replay')).comparison.match);
+  // One tick changes and recovers inside the shared prefix. Comparing
+  // only the end state would approve this build.
+  writeFileSync(code,fixed.replace('remaining--;',
+    'remaining--; if (remaining==598) x++; if (remaining==597) x--;'));
+  const regression=invoke(1,'retest',before.dir,...output('regressed'));
+  assert.equal(regression.code,'DIVERGED');
+  assert.equal(regression.failed,0);
+  assert.deepEqual(regression.comparison.diverged,[0,2]);
+  assert.deepEqual(regression.comparison.repaired,[1,3]);
+  assert.deepEqual(regression.next.argv,['replay',regression.dir,'--case','0']);
+  assert.deepEqual(read(before.report).results[0].state,read(regression.report).results[0].state);
+  assert.equal(regression.comparison.firstDifference.frame,2);
+  assert.deepEqual(regression.comparison.firstDifference.fields,{'game.x':[64,65]});
+  writeFileSync(join(before.dir,'traces/prefix.jsonl.gz'),'broken');
+  assert.equal(invoke(1,'verify',before.dir,...output('corrupt')).code,'ARTIFACT_CHANGED');
+  writeFileSync(join(before.dir,'cases.json'),'{}');
+  assert.equal(invoke(1,'verify',before.dir,...output('tampered')).code,'ARTIFACT_CHANGED');
+} finally { rmSync(repair,{recursive:true,force:true}); }
+assert.equal(invoke(1,'verify',report.dir,'--strict').code,'PENDING_TEMPORAL');
+assert.equal(invoke(1,'verify',report.dir,'--decisions').code,'USAGE');
+assert.equal(invoke(1,'retest',report.dir,'--dev').code,'USAGE');
+console.log('ok   simulation builds, sparse repairs, repeat confirmation and changed passing cases');

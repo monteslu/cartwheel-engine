@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { traceWriter, firstChange } from './simulation-traces.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { artifact, check, compiledDigest, executable, parsePlan, read, record, replayFailure, sha, simulationAssets } from './playtest.mjs';
+import { artifact, build, check, compiledDigest, executable, parsePlan, read, record, replayFailure, sha, simulationAssets } from './playtest.mjs';
 import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
@@ -139,7 +140,7 @@ export async function drive(plan) {
 
 // Each lane materializes the common prefix once. Never mutate a shared prefix
 // while evaluating alternatives. Emit results by case index, independent of scheduling.
-export async function simulate(plan,cases,jobs,dir) {
+export async function simulate(plan,cases,jobs,dir,traces=false) {
   check(Number.isSafeInteger(jobs) && jobs>0 && jobs<=32,'Use 1..32 workers');
   const {prefix,tails}=cases;
   check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<plan.frames &&
@@ -158,18 +159,31 @@ export async function simulate(plan,cases,jobs,dir) {
   save('plan.json',plan);
   save('cases.json',cases);
   const hashes=Object.fromEntries(['plan.json','cases.json'].map(name=>[name,sha(join(dir,name))]));
-  async function lane() {
+  const writer=traces?traceWriter(dir,tails.length):undefined;
+  async function lane(_,laneIndex) {
     let worker;
     try {
       worker=await timeline(plan);
       const history=createHash('sha256');
-      if (prefix) await worker.request({op:'push',frame:prefix},row=>hashRow(history,row));
+      if(prefix) {
+        const shared=laneIndex===0?writer?.begin('prefix'):undefined;
+        await worker.request({op:'push',frame:prefix},row=>{
+          hashRow(history,row);
+          shared?.add(row);
+        });
+        shared?.end();
+      }
       const digest=history.copy().digest('hex');
       baseline ??= digest;
       check(baseline===digest,'Workers disagree before the branch','DIVERGED');
       while (!abort && next<tails.length) {
         const index=next++, input=tails[index], trace=history.copy();
-        const {frame,tick,state,failure,quit,pendingTemporal}=await worker.request({op:'push',frame:plan.frames,input},row=>hashRow(trace,row));
+        const tail=writer?.begin(index);
+        const {frame,tick,state,failure,quit,pendingTemporal}=await worker.request({op:'push',frame:plan.frames,input},row=>{
+          hashRow(trace,row);
+          tail?.add(row);
+        });
+        tail?.end();
         results[index]={index,frame,tick,state,failure,quit,pendingTemporal,hash:trace.digest('hex')};
         await worker.request({op:'pop'});
       }
@@ -192,7 +206,7 @@ export async function simulate(plan,cases,jobs,dir) {
   const summary={version:1,kind:'simulation',binary,hashes,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
     pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
     prefix,executedFrames:prefix*lanes+(plan.frames-prefix)*results.length,report:join(dir,'batch.json')};
-  save('batch.json',{...summary,results});
+  save('batch.json',{...summary,traces:writer?.receipt,results});
   return summary;
 }
 
@@ -201,35 +215,41 @@ export function hashRow(hash,{frame,tick,state,quit}) {
   hash.update(JSON.stringify([frame,tick,state])+'\n');
 }
 
-// A branch has a digest but no full trace. Reproduce it in a fresh process
-// and preserve the usual recording so inspect, diagnose and minimize work.
-export async function replaySimulation(source,index,buildDir,out) {
+function openSimulation(source,buildDir,batch=read(join(source,'batch.json'))) {
   const file=name=>join(source,name);
-  const batch=read(file('batch.json'));
   check(batch?.version===1 && batch.kind==='simulation',
     'Expected a simulation batch with case replay evidence','UNSUPPORTED');
   check(Number.isSafeInteger(batch.count) && Array.isArray(batch.results) &&
     batch.results.length===batch.count && batch.count>0 && batch.count<=10000,
     'Invalid simulation case list','ARTIFACT_CHANGED');
-  check(Number.isSafeInteger(index) && index>=0 && index<batch.count,
-    'Case index outside the simulation batch','USAGE',{count:batch.count});
   function input(name) {
     const data=readFileSync(file(name));
     check(createHash('sha256').update(data).digest('hex')===batch.hashes?.[name],
       'Simulation input changed','ARTIFACT_CHANGED',{file:name});
     return JSON.parse(data);
   }
-  const plan=input('plan.json'), {prefix,tails}=input('cases.json');
-  const expected=batch.results[index];
+  const plan=input('plan.json'), cases=input('cases.json'), {prefix,tails}=cases;
   check(Array.isArray(plan.input) && Array.isArray(tails) && tails.length===batch.count &&
     Number.isSafeInteger(prefix) && prefix===batch.prefix && prefix>=0 && prefix<plan.frames &&
-    expected?.index===index && expected.frame===plan.frames && /^[0-9a-f]{64}$/.test(expected.hash),
-    'Invalid simulation evidence','ARTIFACT_CHANGED',{index});
+    /^[0-9a-f]{64}$/.test(batch.binary) && batch.results.every((row,i)=>
+      row?.index===i && row.frame===plan.frames && Number.isSafeInteger(row.tick) &&
+      row.state && typeof row.state==='object' && /^[0-9a-f]{64}$/.test(row.hash)),
+    'Invalid simulation evidence','ARTIFACT_CHANGED');
   if(buildDir) {
     delete plan.project;
     delete plan.exe;
     plan.build=resolve(buildDir);
   }
+  return {batch,cases,plan:parsePlan(plan,source)};
+}
+
+// A branch has a digest but no full trace. Reproduce it in a fresh process
+// and preserve the usual recording so inspect, diagnose and minimize work.
+export async function replaySimulation(source,index,buildDir,out) {
+  const {batch,cases:{prefix,tails},plan}=openSimulation(source,buildDir);
+  check(Number.isSafeInteger(index) && index>=0 && index<batch.count,
+    'Case index outside the simulation batch','USAGE',{count:batch.count});
+  const expected=batch.results[index];
   plan.input=plan.input.filter(e=>e.frame<=prefix).concat(tails[index]);
   const p=parsePlan(plan,source);
   const binary=()=>compiledDigest(executable(p),true).toString('hex');
@@ -252,4 +272,61 @@ export async function replaySimulation(source,index,buildDir,out) {
   check(comparison.match,'Simulation branch diverged','DIVERGED',report);
   check(!result.failure,'Gameplay assertion failed','ASSERTION_FAILED',report);
   return report;
+}
+
+// Reuse the batch's original plan and case order. The only option that
+// changes the build target is the same relocation supported by replay.
+export async function verifySimulation(source,dir,jobs,{buildDir,retest,strict},batch) {
+  const {plan,cases}=openSimulation(source,buildDir,batch);
+  if(batch.traces!==undefined) check(batch.traces?.version===1 && Array.isArray(batch.traces.tails) &&
+    batch.traces.tails.length===batch.count,'Invalid simulation trace list','ARTIFACT_CHANGED');
+  const previous=batch.results;
+  const failed=previous.filter(r=>r.failure);
+  check(failed.length===batch.failed && isDeepStrictEqual(batch.first,failed[0]) &&
+    previous.filter(r=>r.pendingTemporal).length===batch.pendingCases &&
+    isDeepStrictEqual(batch.firstPending,previous.find(r=>r.pendingTemporal)),
+    'Inconsistent simulation verdicts','ARTIFACT_CHANGED');
+  check(!retest || failed.length,'Expected a failed simulation case','NO_FAILURE');
+  return build(plan,dir,async compilation=>{
+    const current=await simulate(plan,cases,jobs,dir,!!batch.traces);
+    const report=read(current.report);
+    const comparison={source,previousBinary:batch.binary,mode:retest?'retest':'verify',
+      changed:[],diverged:[],repaired:[],unresolved:[]};
+    const candidates=[];
+    for(const row of report.results) {
+      const i=row.index, before=previous[i];
+      const changed=!isDeepStrictEqual(row,before);
+      if(changed) comparison.changed.push(i);
+      if(retest && before.failure) {
+        if(row.failure || row.pendingTemporal) comparison.unresolved.push(i);
+        else candidates.push(i);
+      } else if(changed) comparison.diverged.push(i);
+    }
+    if(candidates.length) {
+      // Repeat only candidate repairs on newly launched workers. Keep the
+      // original case numbers in the outer receipt, even for sparse repairs.
+      const subset={prefix:cases.prefix,tails:candidates.map(i=>cases.tails[i])};
+      const repeat=await simulate(plan,subset,jobs,artifact(join(dir,'repeat')));
+      check(repeat.binary===current.binary,'Build changed before confirmation','BINARY_CHANGED');
+      comparison.repeat={indices:candidates,report:repeat.report,executedFrames:repeat.executedFrames};
+      for(const row of read(repeat.report).results) {
+        const index=candidates[row.index];
+        if(isDeepStrictEqual({...row,index},report.results[index])) comparison.repaired.push(index);
+        else comparison.diverged.push(index);
+      }
+      comparison.diverged.sort((a,b)=>a-b);
+    }
+    if(batch.traces && comparison.changed.length) {
+      const index=comparison.diverged.find(i=>comparison.changed.includes(i))??comparison.changed[0];
+      comparison.firstDifference=await firstChange(source,batch,dir,report,index);
+    }
+    comparison.match=comparison.changed.length===0;
+    const summary={...current,compilation,comparison};
+    writeFileSync(current.report,JSON.stringify({...summary,traces:report.traces,results:report.results},null,2)+'\n');
+    check(!comparison.diverged.length,'Simulation cases diverged','DIVERGED',summary);
+    check(!current.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
+    check(!comparison.unresolved.length && (!strict || !current.pendingCases),
+      'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
+    return summary;
+  });
 }
