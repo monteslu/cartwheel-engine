@@ -62,7 +62,10 @@ jobs:
         run: scripts/fetch-deps.sh
       - name: Build native
         run: |
-          cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+          # Compile the disposable scoring game against this engine build.
+          mkdir -p build/native
+          cp -R tests/agent-repair/cartwheel build/native/scoring-fixture
+          cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCW_PROJECT_DIR="$PWD/build/native/scoring-fixture"
           ninja -C build/native
       - name: API and docs checks
         run: |
@@ -88,7 +91,7 @@ jobs:
           node tests/visual-ink.mjs
           node tests/visibility.mjs
           node tests/cw-project.mjs
-          node tests/timeline.mjs
+          node tests/timeline.mjs --native-fixture
           node tests/dispatch.mjs
       - name: Agent workflow evidence
         timeout-minutes: 5

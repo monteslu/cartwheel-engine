@@ -185,7 +185,9 @@ console.log('ok   pending deadlines survive rewind and match across one and thre
 // Materialize a later failure with a distinct input, then diagnose it
 // using the regular recording tools. The producer did not save this trace.
 function invoke(status,...args) {
-  const child=spawnSync(process.execPath,['tools/cw.mjs',...args],{encoding:'utf8',timeout:30000});
+  const child=spawnSync(process.execPath,['tools/cw.mjs',...args],
+    {encoding:'utf8',timeout:args[0]==='build'?600000:30000});
+  if(child.error) throw child.error;
   assert.equal(child.status,status,child.stderr+child.stdout);
   return JSON.parse(child.stdout);
 }
@@ -236,11 +238,15 @@ console.log('ok   individual case replay checks inputs, executable, trace, final
 // A changed executable may fix a failing branch, but must preserve every
 // passing observation, even when the change does not break an assertion.
 const repair=mkdtempSync(join(dir,'repair-'));
+const nativeFixture=process.argv.includes('--native-fixture');
+const game=nativeFixture?resolve('build/native/scoring-fixture'):join(repair,'game');
+const code=join(game,'src/main.c');
+const original=readFileSync('tests/agent-repair/cartwheel/src/main.c','utf8');
+if(nativeFixture) assert.equal(readFileSync(code,'utf8'),original);
+else cpSync('tests/agent-repair/cartwheel',game,{recursive:true});
 try {
-  const game=join(repair,'game'), code=join(game,'src/main.c');
-  cpSync('tests/agent-repair/cartwheel',game,{recursive:true});
   const sample=join(repair,'plan.json'), cases=join(repair,'cases.json');
-  writeFileSync(sample,JSON.stringify({version:1,app:'relay_pickups',project:'game',frames:50,
+  writeFileSync(sample,JSON.stringify({version:1,app:'relay_pickups',project:nativeFixture?undefined:'game',frames:50,
     fields:['game.x','game.remaining'],limits:[{field:'game.score',max:1}]}));
   writeFileSync(cases,JSON.stringify({prefix:5,tails:[
     [],[{frame:6,keys:['right']}],[{frame:6,keys:['left']}],[{frame:7,keys:['right']}]
@@ -256,7 +262,6 @@ try {
   assert(old.comparison.match);
   const unfixed=invoke(1,'retest',before.dir,...output('unfixed'));
   assert.deepEqual(unfixed.comparison.unresolved,[1,3]);
-  const original=readFileSync(code,'utf8');
   const fixed=original.replace('static int32_t x','static int seen[2];\nstatic int32_t x')
     .replace('if (abs(x - pickups[i]) <= 24) score++;',
       'if (!seen[i] && abs(x - pickups[i]) <= 24) { seen[i] = 1; score++; }');
@@ -294,7 +299,13 @@ try {
   assert.equal(invoke(1,'verify',before.dir,...output('corrupt')).code,'ARTIFACT_CHANGED');
   writeFileSync(join(before.dir,'cases.json'),'{}');
   assert.equal(invoke(1,'verify',before.dir,...output('tampered')).code,'ARTIFACT_CHANGED');
-} finally { rmSync(repair,{recursive:true,force:true}); }
+} finally {
+  if(nativeFixture) {
+    writeFileSync(code,original);
+    invoke(0,'build',join(repair,'plan.json'),'--out',join(repair,'restore'));
+  }
+  rmSync(repair,{recursive:true,force:true});
+}
 assert.equal(invoke(1,'verify',report.dir,'--strict').code,'PENDING_TEMPORAL');
 assert.equal(invoke(1,'verify',report.dir,'--decisions').code,'USAGE');
 assert.equal(invoke(1,'retest',report.dir,'--dev').code,'USAGE');
