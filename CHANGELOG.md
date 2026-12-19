@@ -4,7 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.231.0 (2026-12-18)
+
+- [Budget render target memory](docs/guides/playtesting.md#limit-render-target-memory).
+  `perf N` reports the largest pipeline attachment set over the measured
+  frames. `cw optimize` checks its peak across every run.
+
+- [Find stalls across repeated runs](docs/guides/playtesting.md#reject-isolated-stalls).
+  Native and Chromium profiles retain ordered frame times. Enforce peak
+  and consecutive frame limits and locate the run and frames that failed.
 
 - [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus).
   `cw optimize --matrix` checks binary hashes and requires every target to

@@ -199,6 +199,10 @@ with `./cw timing trace.json stalls --against after.json`.
 [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus)
 with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
 binaries at each device's resolution and identify the tightest frame budget.
+[Catch isolated stalls](docs/guides/playtesting.md#reject-isolated-stalls)
+with `peakFrameMs` and `maxConsecutiveOverBudget` limits.
+[Limit render target memory](docs/guides/playtesting.md#limit-render-target-memory)
+in the same measurement window with `peakTargetBytes`.
 
 [Import a reconstructed scan](docs/guides/resources.md#import-a-reconstructed-scan)
 with `./cw scan model.ply --out out/scan`. Preserve vertex colors or an

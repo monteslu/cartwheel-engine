@@ -28,6 +28,8 @@ assert.equal(replies[9].frames, 5);
 assert(replies[9].phase && replies[9].phase_ms >= 0);
 const spike = replies[9].slowest;
 assert(spike.phase && spike.frames_ago >= 0 && spike.frames_ago < 5);
+assert.equal(replies[10].rendered_frames,0);
+assert(!replies[10].target_peak);
 assert.equal(spike.frame_ms, replies[10].frame.max);
 assert.equal(spike.frame_ms, replies[10].frame.p99);
 assert(spike.phase_ms <= spike.frame_ms);
@@ -46,12 +48,13 @@ assert.match(invalid.error,/positive frame/);
 assert.equal(peaks.rendered_frames,0);
 assert.match(JSON.parse(history.stdout.trim().split('\n').at(-1)).error,/not enough/);
 const samples=run('hot_demo',{CW_FRAMES:'2052',CW_DEBUG_CMDS:[
-  'perf samples 2048','perf samples 300','perf slow 300','perf samples 2049',
+  'perf samples 2048','perf samples 300','perf 300','perf slow 300','perf samples 2049',
   'perf samples -3','perf samples 10x','perf samples','perf samples 0','perf samples 2 3'].join(';')});
 assert.equal(samples.status,0,samples.stderr);
-const [allTimes,windowTimes,bottleneck,...badCounts]=samples.stdout.trim().split('\n').map(JSON.parse);
+const [allTimes,windowTimes,windowStats,bottleneck,...badCounts]=samples.stdout.trim().split('\n').map(JSON.parse);
 assert.deepEqual([allTimes.first,allTimes.last,allTimes.ms.length],[4,2051,2048]);
 assert.deepEqual([windowTimes.first,windowTimes.last],[1752,2051]);
+assert.deepEqual([windowStats.first,windowStats.last,windowStats.rendered_frames],[1752,2051,0]);
 assert.deepEqual(windowTimes.ms,allTimes.ms.slice(-300));
 assert(windowTimes.ms.every(ms=>Number.isFinite(ms)&&ms>=0));
 assert(Math.abs(windowTimes.ms[299-bottleneck.slowest.frames_ago]-bottleneck.slowest.frame_ms)<.000051);

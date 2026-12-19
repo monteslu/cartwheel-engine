@@ -3871,11 +3871,53 @@ Among builds meeting every limit, the lowest median p95 wins, then p99,
 then the baseline. Check the number of faster runs before acting on a
 small difference. The command leaves the game and build settings unchanged.
 
-Limits are optional upper bounds on medians. Times use milliseconds
+The following limits are optional upper bounds on medians. Times use milliseconds
 (`wall`, `p95`, `p99`, `gpu_ms`, `sim`, `update`, `render`, `present`).
 Counts are `draws` and `tris`. Missing required metrics and incomplete
 runs fail the comparison. If every build misses a budget in any case,
 the command returns `PERFORMANCE_BUDGET` with per-build violations.
+
+### Reject isolated stalls
+
+Use ordered frame samples to catch a hitch even if median p95 passes.
+Save these limits in `budgets.json` and pass `--limits budgets.json`
+to `cw optimize` or set `limits` for each matrix entry.
+
+```json
+{"wall":16.7,"peakFrameMs":40,"maxConsecutiveOverBudget":2}
+```
+
+This rejects a build if any frame exceeds 40 ms or if three consecutive
+frames exceed 16.7 ms in one run. The streak threshold uses the effective
+`wall` limit, defaulting to the device budget or 16.7 ms without a target.
+An interval exactly at the threshold ends the streak. Each run starts
+with a fresh count.
+
+In `cases[].measurements[].stalls`, `peak` gives the one-based run, frame
+number and duration of the largest interval. `over` counts all missed
+frames. `longest` gives the run, start, end and count of the longest
+streak or null if every frame met budget. Only the measured window is
+covered. Include the loading transition in that window to measure it.
+
+The profiler saves `intervals` from native `perf samples` or Chromium
+frame starts. The optimizer checks them against the recorded average,
+percentiles and maximum. Older reports without samples still support
+median limits. Rebuild the game with sample support and collect fresh
+reports to enforce either stall limit.
+
+### Limit render target memory
+
+Add `"peakTargetBytes": 134217728` to the same limits file to allow up
+to 128 MiB for the largest pipeline attachment set. Each measurement's
+`targetPeak` gives the run, frame and bytes of the largest peak across
+all measured windows. A single violation can rule out a build. Use
+[`pipeline memory`](rendering-3d.md#render-target-budgets) to inspect
+the attachments. Other pipelines, model textures, buffers and driver
+allocations can consume additional memory.
+
+Run a game built with v0.231.0 or later to collect the peak. Every
+interval in the window must have a corresponding rendered frame.
+The optimizer rejects missing peaks when this limit is requested.
 
 ### Check a hardware target
 

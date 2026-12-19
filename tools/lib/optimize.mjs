@@ -10,6 +10,65 @@ import { auditPlan } from './visual.mjs';
 import { check, read } from './playtest.mjs';
 
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
+const stallLimits=['peakFrameMs','maxConsecutiveOverBudget'];
+
+// Ordered samples expose isolated stalls and their duration. Rebuild the
+// original summary before trusting either the order or the frame labels.
+function frameStalls(series,records,limits,violations) {
+  const budgetMs=limits.wall??16.7;
+  const runs=series.map(row=>records.get(row));
+  if(!runs.some(r=>r.intervals!==undefined) && !stallLimits.some(k=>k in limits)) return;
+  let peak=null,longest=null,over=0;
+  for(const [i,r] of runs.entries()) {
+    const ms=r.intervals, run=i+1;
+    const details={app:r.app,host:r.host,gpu:r.gpu,build:r.build,run};
+    check(Array.isArray(ms) && ms.length===r.perf.frames && ms.length<=2048 &&
+      ms.every(v=>Number.isFinite(v) && v>=0) && r.first===r.end-ms.length && r.last===r.end-1,
+      'Collect ordered frame intervals with perf-frame','INCOMPLETE_REPORT',details);
+    const sorted=ms.slice().sort((a,b)=>a-b);
+    const at=q=>sorted[Math.floor(q*ms.length)];
+    const measured=r.host==='native'?r.perf.frame:r.wall;
+    const computed={avg:ms.reduce((sum,v)=>sum+v,0)/ms.length,p50:at(.5),p95:at(.95),p99:at(.99),max:sorted.at(-1)};
+    for(const [field,value] of Object.entries(computed)) {
+      const tolerance=r.host==='native'?.000051+value*1e-8:.005001;
+      check(Number.isFinite(measured[field]) && Math.abs(measured[field]-value)<=tolerance,
+        'Frame intervals disagree with timing summary','INCOMPLETE_REPORT',{...details,field});
+    }
+    let consecutive=0;
+    for(const [index,value] of ms.entries()) {
+      const frame=r.first+index;
+      if(!peak || value>peak.ms) peak={run,frame,ms:value};
+      if(value<=budgetMs) { consecutive=0; continue; }
+      over++;
+      consecutive++;
+      if(!longest || consecutive>longest.count)
+        longest={run,first:frame-consecutive+1,last:frame,count:consecutive};
+    }
+  }
+  if(peak.ms>limits.peakFrameMs)
+    violations.push({key:'peakFrameMs',value:peak.ms,limit:limits.peakFrameMs,run:peak.run,frame:peak.frame});
+  if((longest?.count??0)>limits.maxConsecutiveOverBudget)
+    violations.push({key:'maxConsecutiveOverBudget',value:longest.count,limit:limits.maxConsecutiveOverBudget,...longest});
+  return {budgetMs,over,peak,longest};
+}
+
+function targetPeak(series,records,limits,violations) {
+  const runs=series.map(row=>records.get(row));
+  if(!runs.some(r=>r.perf.rendered_frames!==undefined) && !('peakTargetBytes' in limits)) return;
+  let worst;
+  for(const [i,r] of runs.entries()) {
+    const {target_peak:peak,rendered_frames,first,last,frames}=r.perf;
+    check(rendered_frames===frames && first===r.first && last===r.last &&
+      Number.isSafeInteger(peak?.bytes) && peak.bytes>=0 && Number.isSafeInteger(peak.frame) &&
+      peak.frame>=first && peak.frame<=last,'Missing or mismatched render target measurements',
+      'INCOMPLETE_REPORT',{app:r.app,host:r.host,gpu:r.gpu,build:r.build,run:i+1,first,last,rendered_frames});
+    if(!worst || peak.bytes>worst.bytes) worst={run:i+1,frame:peak.frame,bytes:peak.bytes};
+  }
+  if(worst.bytes>limits.peakTargetBytes)
+    violations.push({key:'peakTargetBytes',value:worst.bytes,limit:limits.peakTargetBytes,run:worst.run,frame:worst.frame});
+  return worst;
+}
+
 function median(values) {
   const v=values.slice().sort((a,b)=>a-b);
   return (v[Math.floor((v.length-1)/2)]+v[Math.floor(v.length/2)])/2;
@@ -159,7 +218,8 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
   check(Array.isArray(report.results) && report.results.every(r=>r && !r.error) &&
     report.results.filter(r=>r.mode==='clean').length===report.rows.length,'Failed or missing measurements','INCOMPLETE_REPORT');
   check(limits && typeof limits==='object' && !Array.isArray(limits) &&
-    Object.entries(limits).every(([k,v])=>metrics.includes(k) && Number.isFinite(v) && v>=0),'Invalid performance limits');
+    Object.entries(limits).every(([k,v])=>(metrics.includes(k) || stallLimits.includes(k) || k==='peakTargetBytes') &&
+      (!['maxConsecutiveOverBudget','peakTargetBytes'].includes(k) || Number.isSafeInteger(v)) && Number.isFinite(v) && v>=0),'Invalid performance limits');
   if(target) {
     for(const metric of ['wall','p95']) limits[metric]=Math.min(target.ms,limits[metric]??Infinity);
     check(!visualFile||report.stateFields,'Target comparisons require measured screenshot states','INCOMPLETE_VISUAL');
@@ -174,6 +234,7 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
       'Build changed between measurements','BINARY_CHANGED',{key});
     binaries.set(key,run.binarySha256);
   }
+  const records=new Map(report.results.filter(r=>r.mode==='clean').map((r,i)=>[report.rows[i],r]));
   const groups=new Map(), builds=[];
   for (const row of report.rows) {
     check(row && ['app','host','gpu','build'].every(k=>typeof row[k]==='string' && row[k].length),'Invalid measurement labels');
@@ -209,7 +270,8 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
       const build=series[0].build;
       const quality=visual?.get(caseKey(series[0]))(build);
       if(quality?.issues.length) violations.push({key:'visual',count:quality.issues.length});
-      return {build,stats,violations,visual:quality};
+      const stalls=frameStalls(series,records,limits,violations);
+      return {build,stats,stalls,targetPeak:targetPeak(series,records,limits,violations),violations,visual:quality};
     });
     // Only guard a switch if keeping the reference is itself feasible.
     const reference=measurements[builds.indexOf(against)];

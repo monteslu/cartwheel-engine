@@ -193,6 +193,12 @@ Inspect device, binding, action, focus, ui, transition, animation, contact, phys
 
 ### Record frame intervals
 
+`perf 300` summarizes up to 300 completed intervals. For a nonempty
+window it includes `first`, `last` and `rendered_frames`. If any frames
+rendered, `target_peak` gives the largest single pipeline attachment set
+in `bytes` and the first `frame` reaching it. Earlier warmup frames and
+the open frame cannot contribute to this peak.
+
 `perf samples N` returns the last N completed wall-clock intervals from
 oldest to newest in `ms`, with inclusive frame numbers `first` and `last`.
 Request 1 to 2,048 intervals. If fewer are available after startup or

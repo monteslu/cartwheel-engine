@@ -29,6 +29,9 @@ try {
       if(host==='chromium') assert.equal(r.frames,24);
       assert.equal(r.display.errors,0);
       assert.equal(r.display.preset,4);
+      assert.equal(r.intervals.length,24);
+      assert.deepEqual([r.perf.first,r.perf.last,r.perf.rendered_frames],[16,39,24]);
+      assert(r.perf.target_peak.bytes>0);
       assert.equal(r.display.mode,0);
       assert.equal(r.display.api,r.gpu==='gl'?1:2);
       assert(r.display.renderer);
@@ -36,6 +39,12 @@ try {
     }
     const summary=optimize(file,'base',undefined,host==='native'?views+'/visual.json':undefined);
     assert.deepEqual(summary.cases.map(c=>c.gpu),['gl','webgpu']);
+    for(const c of summary.cases) for(const m of c.measurements) {
+      assert(m.stalls.peak.frame>=16 && m.stalls.peak.frame<=39);
+      assert(m.targetPeak.frame>=16 && m.targetPeak.frame<=39);
+      assert(m.targetPeak.bytes>0);
+      assert(m.stalls.peak.run>=1 && m.stalls.peak.run<=3);
+    }
     if(host==='native') {
       assert(summary.stateFields.includes('water.tick'));
       for(const c of summary.cases) for(const m of c.measurements) {

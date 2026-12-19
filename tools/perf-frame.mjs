@@ -148,7 +148,7 @@ const debugDir=tempDir(OUT,'native-state-');
 function runNative(app, gpu, BUILD, capture) {
   const exe = nativeExe(app, BUILD), end = capture?.frame ?? endOf(app);
   const env = { ...process.env, CW_FRAMES: String(end), SDL_AUDIODRIVER: 'dummy',
-    CW_DEBUG_CMDS: `perf ${WINDOW};pipeline`, CW_WGPU_VALIDATION: '0' };
+    CW_DEBUG_CMDS: `perf ${WINDOW};perf samples ${WINDOW};pipeline`, CW_WGPU_VALIDATION: '0' };
   env.CW_DEBUG_DUMP=join(debugDir,'state.json');
   rmSync(env.CW_DEBUG_DUMP,{force:true});
   if (capture) {
@@ -179,10 +179,13 @@ function runNative(app, gpu, BUILD, capture) {
   const lines = r.stdout.split('\n').filter((l) => l.startsWith('{'));
   const perf = JSON.parse(lines.find((l) => l.includes('"frames"')));
   if (perf.frames!==WINDOW) throw Error('Incomplete native timing window: '+perf.frames+' of '+WINDOW);
+  const samples=JSON.parse(lines.find(l=>l.startsWith('{"first":') && l.includes('"ms":'))??'null');
+  if(samples && (samples.first!==end-WINDOW || samples.last!==end-1 || samples.ms?.length!==WINDOW))
+    throw Error('Native samples do not match the requested window');
   const pipe = lines.find((l) => l.includes('"passes"'));
   const pipeline = pipe ? JSON.parse(pipe) : null;
   const state=JSON.parse(readFileSync(env.CW_DEBUG_DUMP));
-  return { host: 'native', display:display(renderer,state), gpu, app, end, first:end-WINDOW, last:end-1, mode: 'clean', build: BUILD.split('/').pop(), secs: (Date.now() - t0) / 1000, perf, pipeline,
+  return { host: 'native', intervals:samples?.ms, display:display(renderer,state), gpu, app, end, first:end-WINDOW, last:end-1, mode: 'clean', build: BUILD.split('/').pop(), secs: (Date.now() - t0) / 1000, perf, pipeline,
     gpu_ms: pipeline && pipeline.gpu_ms > 0 ? pipeline.gpu_ms : null };
 }
 
@@ -522,6 +525,7 @@ async function runChromium(app, gpu, BUILD, mode) {
     const cpu = P.e.map((t, i) => t - P.s[i]);
     const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
     const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
+    result.intervals=intervals;
     result.frames = frames;
     result.wall = { avg: r2(avg(intervals)), p50: r2(pct(intervals, 0.5)), p95: r2(pct(intervals, 0.95)), p99: r2(pct(intervals, 0.99)), max: r2(Math.max(...intervals)) };
     result.frame_cpu = { avg: r2(avg(cpu)), p50: r2(pct(cpu, 0.5)), p95: r2(pct(cpu, 0.95)), p99: r2(pct(cpu, 0.99)) };

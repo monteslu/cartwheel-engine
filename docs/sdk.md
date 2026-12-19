@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.230.0
+version=0.231.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -275,6 +275,11 @@ Starting with v0.187.0, desktop SDKs support
 Collect the measurements with `tools/perf-frame.mjs` in the matching
 source checkout. Refresh the web host when rebuilding browser profiles
 to pick up the fix for unused WebGPU timestamp indices.
+
+With v0.231.0, [choose a build across GPUs](guides/playtesting.md#choose-one-build-across-gpus)
+with `"$SDK/cw" optimize matrix.json --matrix --against baseline`. Rebuild
+the game before collecting render target peaks and use the matching
+profiler for binary hashes and ordered frame times.
 
 Starting with v0.186.0 send [`perf samples 300`](guides/debug-channel.md#record-frame-intervals)
 to a running debug build to record 300 consecutive frame intervals.

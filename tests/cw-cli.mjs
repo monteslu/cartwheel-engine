@@ -904,6 +904,51 @@ function optimize(ok,series,limits) {
   return run(ok,'optimize',report,'--against','base','--limits',save('limits.json',limits));
 }
 const measured=timings(rows);
+// One slow streak on an otherwise fast build. No median or p95 can
+// expose it, and adjacent misses across a run boundary must stay separate.
+for(const host of ['native','chromium']) {
+  const raw=timings(rows.map(r=>({...r,host,wall:r.build==='base'?8:6,p95:r.build==='base'?8:6,p99:r.build==='base'?8:6})));
+  for(const [i,r] of raw.results.entries()) {
+    const measured=host==='native'?r.perf.frame:r.wall;
+    const ms=r.intervals=Array(raw.window).fill(measured.avg);
+    measured.p50=measured.max=measured.avg;
+    if(i===1 || i===3) {
+      const start=i===1?179:0;
+      ms[start]=measured.max=42;
+      if(i===3) ms[1]=measured.p99=raw.rows[i].p99=25;
+      measured.avg=ms.reduce((sum,v)=>sum+v,0)/ms.length;
+      raw.rows[i].wall=Math.round(measured.avg*100)/100;
+      if(host==='chromium') measured.avg=raw.rows[i].wall;
+    }
+  }
+  const compare=(ok,limits)=>run(ok,'optimize',save('stalls.json',raw),'--against','base',
+    '--limits',save('stall-budget.json',limits));
+  const strict=compare(true,{wall:16,peakFrameMs:40,maxConsecutiveOverBudget:1}).cases[0];
+  assert.equal(strict.selected,'base');
+  const fast=strict.measurements[1];
+  assert.deepEqual(fast.stalls,{budgetMs:16,over:3,peak:{run:1,frame:299,ms:42},
+    longest:{run:2,first:120,last:121,count:2}});
+  assert.deepEqual(fast.violations.map(v=>v.key),['peakFrameMs','maxConsecutiveOverBudget']);
+  assert.equal(compare(true,{peakFrameMs:42,maxConsecutiveOverBudget:2}).cases[0].selected,'fast');
+  assert.equal(compare(false,{maxConsecutiveOverBudget:1.5}).code,'INVALID_PLAN');
+  assert.equal(compare(false,{peakTargetBytes:1024}).code,'INCOMPLETE_REPORT');
+  for(const [i,r] of raw.results.entries()) Object.assign(r.perf,{first:r.first,last:r.last,
+    rendered_frames:r.perf.frames,target_peak:{frame:237,bytes:i===5?2048:1024}});
+  const memory=compare(true,{peakTargetBytes:1024}).cases[0];
+  assert.equal(memory.selected,'base');
+  assert.deepEqual(memory.measurements[1].targetPeak,{run:3,frame:237,bytes:2048});
+  assert.equal(memory.measurements[1].violations[0].key,'peakTargetBytes');
+  raw.results[5].perf.target_peak.frame=300;
+  assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  raw.results[5].perf.target_peak.frame=237;
+  raw.results[5].perf.rendered_frames--;
+  assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  raw.results[5].perf.rendered_frames++;
+  raw.results[1].intervals[179]=6;
+  assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
+  delete raw.results[1].intervals;
+  assert.equal(compare(false,{peakFrameMs:25}).code,'INCOMPLETE_REPORT');
+}
 for(const r of measured.results) r.display={renderer:'AMD Radeon RX 7600 (RADV NAVI33)',view:[960,540,1920,1080,0,0],
   preset:4,mode:0,api:1,errors:0,skipped:0,simulation:0};
 function targetRun(ok,data,target,...extra) {

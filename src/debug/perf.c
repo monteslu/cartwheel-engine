@@ -276,6 +276,25 @@ static void cmd_perf(int argc, const char **argv, cw_reply *r) {
     cw_reply_printf(r, ",\"%s\":{\"avg\":%.4f,\"p50\":%.4f,\"p95\":%.4f,\"p99\":%.4f,\"max\":%.4f}", ph_names[k], n ? sum / n : 0.0, p50, p95, p99, mx);
   }
   /* the main thread's CPU time per phase (averages) */
+  /* Use the same completed frames as the timing percentiles. Lifetime
+   * peaks can belong to warmup, and the live frame is still open. */
+  if (n) {
+    unsigned rendered = 0;
+    const render_work *peak = NULL;
+    for (unsigned i = 0; i < n; i++) {
+      const render_work *w = &history[(P.n - n + i) % RING];
+      if (!w->rendered) continue;
+      rendered++;
+      if (!peak || w->values[TARGET_BYTES] > peak->values[TARGET_BYTES]) peak = w;
+    }
+    cw_reply_printf(r, ",\"rendered_frames\":%u,\"first\":%llu,\"last\":%llu", rendered,
+                    history[(P.n - n) % RING].frame, history[(P.n - 1) % RING].frame);
+    if (peak) {
+      cw_reply_printf(r, ",\"target_peak\":{\"frame\":%llu,\"bytes\":", peak->frame);
+      reply_metric(r, peak->values[TARGET_BYTES]);
+      cw_reply_raw(r, "}");
+    }
+  }
   if (n && P.cring[PH_FRAME][(P.n - 1) % RING] >= 0) {
     cw_reply_raw(r, ",\"thread_cpu\":{");
     for (int k = 0; k < PH_COUNT; k++) {
