@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.258.0 (2026-12-19)
+
+- [Compare GPU regions after an edit](docs/guides/profiling.md#compare-gpu-regions-after-an-edit).
+  `cw timing BEFORE tiles --against AFTER --out DIR` pairs matching frames
+  and removes the change in one-pixel time from each sweep. The chart
+  marks regions whose middle 50% includes zero. JSON keeps the raw times
+  and paired changes. New scans record the backend and WebGPU adapter IDs.
+- Native WebGPU profiling now allows six pending timestamp reads so that
+  callbacks arriving several frames later lose fewer samples.
+
 ## v0.257.0 (2026-12-19)
 
 - [Map GPU scene time by region](docs/guides/profiling.md#map-gpu-scene-time-by-region).

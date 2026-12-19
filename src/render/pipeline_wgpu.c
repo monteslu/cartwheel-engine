@@ -507,8 +507,14 @@ static struct {
   bool frame_ok; /* the frame began with the last read back done: every pass of it is timed */
   int whole;     /* cw__pw_timing_whole: the begin query of the span round the whole pass (-1 none) */
 } T;
-/* the frames being read back: two, so every frame is timed (with one, the frame after a read back went untimed while
- * the map was in flight, and work that runs every other frame, a probe capture, could fall only on untimed frames) */
+/* Native map callbacks can lag several frames. Allow six outstanding
+ * readbacks so periodic work is still sampled without waiting for the GPU.
+ * Cart callbacks run between frames and keep the smaller memory budget. */
+#if CW_CART
+#define TS_READS 2
+#else
+#define TS_READS 6
+#endif
 typedef struct ts_read {
   WGPUBuffer buf;
   bool mapping, requested;
@@ -518,7 +524,7 @@ typedef struct ts_read {
   int rpairs;
   int rnslots; /* the read back frame's passes (rslots[0..rnslots)) */
 } ts_read;
-static ts_read RB[2];
+static ts_read RB[TS_READS];
 static int rb_wr; /* the one the next frame resolves into */
 
 /* The query set, resolve and readback map cost every frame: made and used
@@ -534,7 +540,7 @@ static void timing_check(void) {
   T.qs = wgpuDeviceCreateQuerySet(W.dev, &qd);
   T.resolve = wgpuDeviceCreateBuffer(W.dev, &(WGPUBufferDescriptor){ .usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc,
                                                                     .size = TS_MAX * 8 });
-  for (int b = 0; b < 2; b++)
+  for (int b = 0; b < TS_READS; b++)
     RB[b].buf = wgpuDeviceCreateBuffer(W.dev, &(WGPUBufferDescriptor){ .usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst,
                                                                      .size = TS_MAX * 8 });
   T.cur = -1;
@@ -561,7 +567,7 @@ void cw__pw_timing_pass(cw_pipeline *p, const char *name, const char *lane) {
 void cw__pw_forget(cw_pipeline *p) {
   for (int i = 0; i < TS_MAX / 2; i++) {
     if (T.slots[i].p == p) T.slots[i].p = NULL;
-    for (int b = 0; b < 2; b++)
+    for (int b = 0; b < TS_READS; b++)
       if (RB[b].rslots[i].p == p) RB[b].rslots[i].p = NULL;
   }
 }
@@ -722,7 +728,7 @@ static void timing_resolve(void) {
   }
   wgpuCommandEncoderResolveQuerySet(W.enc, T.qs, 0, (uint32_t)T.used, T.resolve, 0);
   ts_read *r = &RB[rb_wr];
-  rb_wr ^= 1;
+  rb_wr = (rb_wr + 1) % TS_READS;
   wgpuCommandEncoderCopyBufferToBuffer(W.enc, T.resolve, 0, r->buf, 0, (uint64_t)T.used * 8);
   memcpy(r->rslots, T.slots, sizeof T.slots);
   memcpy(r->rslot_of, T.slot_of, sizeof T.slot_of);
@@ -740,7 +746,7 @@ void cw__pw_timing_poll(void) {
    * map it now (results arrive while the instance processes events) */
   if (!T.on) return;
   T.frame_ok = !RB[rb_wr].mapping; /* a frame timed only in part would read short */
-  for (int b = 0; b < 2; b++) {
+  for (int b = 0; b < TS_READS; b++) {
     ts_read *r = &RB[b];
     if (r->mapping && !r->requested && !W.enc) {
       r->requested = true;

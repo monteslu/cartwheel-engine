@@ -119,7 +119,7 @@ try {
   for(const args of [['app.wasc','--tiles','2'],['--session','x','--tiles','3'],['app','--tiles','9'],
       ['app','--tiles','4','--frames','8'],['app','--tiles','2','--frames','1025']])
     assert.equal(spawnSync(process.execPath,['tools/cwtrace.mjs',...args]).status,2);
-  assert.equal(cli(false,'timing',file,'tiles','--against',file).code,'USAGE');
+  assert.equal(cli(false,'timing',file,'tiles','--against',file).code,'MISSING_TILES');
   assert.equal(cli(false,'timing',file,'tiles','--budget-ms','16').code,'USAGE');
   assert.equal(cli(false,'timing',file,'worst','--out',dir).code,'USAGE');
   const scan=makeTrace(Array(36).fill(10));
@@ -155,6 +155,46 @@ try {
   assert.equal(cli(false,'timing',tileFile,'worst').code,'INVALID_TRACE');
   assert.equal(cli(false,'timing',tileFile,'stalls').code,'INVALID_TRACE');
   assert.equal(cli(false,'timing',tileFile,'tiles','--out',join(dir,'map')).code,'EEXIST');
+  const candidate=join(dir,'candidate.json');
+  const edited=structuredClone(scan);
+  for(const e of edited.traceEvents) {
+    if(e.cat==='frame') e.args.tile.draws++;
+    // Fixed work varies by sweep. Two tiles change independently of it.
+    if(e.cat==='gpu') e.dur+=Math.floor(e.args.frame/6)*10+[0,0,-50,80,0,0][e.args.frame%6];
+  }
+  writeFileSync(candidate,JSON.stringify(edited));
+  const delta=cli(true,'timing',tileFile,'tiles','--against',candidate,'--out',join(dir,'diff')).comparison;
+  assert.deepEqual(delta.tiles.map(t=>t.medianMs),[-.05,.08,0,0]);
+  assert.deepEqual(delta.tiles.map(t=>t.direction),['faster','slower','overlap','overlap']);
+  assert.equal(delta.control.medianMs,.02);
+  assert.equal(delta.full.medianMs,.02);
+  assert.equal(delta.adjustedFull.medianMs,0);
+  assert.equal(delta.tiles[0].raw.medianMs,-.03);
+  assert.equal(delta.tiles[3].samples,5);
+  assert.equal(delta.missing,1);
+  assert.ok(delta.warnings.some(s=>s.includes('Geometry')));
+  assert.match(readFileSync(delta.map.chart,'utf8'),/After minus before/);
+  const diffImage=readImage(delta.map.path);
+  assert.deepEqual([...diffImage.rgba.slice(200,203)],[255,148,65]);
+  function compareScan(mutate,code) {
+    const change=structuredClone(scan);
+    mutate(change.traceEvents);
+    writeFileSync(candidate,JSON.stringify(change));
+    const value=cli(!code,'timing',tileFile,'tiles','--against',candidate);
+    if(code) assert.equal(value.code,code);
+    return value.comparison;
+  }
+  compareScan(events=>events[3].args.tick++,'INVALID_COMPARISON');
+  compareScan(events=>[events[2].args.tile,events[3].args.tile]=[events[3].args.tile,events[2].args.tile],'INVALID_COMPARISON');
+  for(const field of ['camera','width','height','gpu'])
+    compareScan(events=>events.slice(0,36).forEach(e=>e.args.tile[field]=field==='gpu'?'gl:0:0:0':12),'INVALID_COMPARISON');
+  // A missing control invalidates all adjusted samples in this sweep.
+  // Losing it in sweep 2 leaves just four paired readings for tile 3.
+  compareScan(events=>events.splice(events.findIndex(e=>e.cat==='gpu'&&e.args.frame===7),1),'INCOMPLETE_REPORT');
+  const lost=compareScan(events=>events.splice(37,1));
+  assert.equal(lost.tiles[2].samples,5);
+  assert.equal(lost.tiles[2].raw.samples,6);
+  assert.equal(lost.tiles[3].samples,5);
   function rejects(mutate,code) {
     const changed=structuredClone(scan);
     mutate(changed.traceEvents,changed.traceEvents[2].args.tile);

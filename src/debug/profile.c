@@ -18,6 +18,7 @@
 #include "cartwheel/core.h"
 #include "cartwheel/debug.h"
 #include "cartwheel/jobs.h"
+#include "cartwheel/gpu.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/profile.h"
 
@@ -56,6 +57,8 @@ typedef struct {
   bool gpu_truncated;
   int grid, slot, width, height;
   uint32_t camera, draws, triangles;
+  uint32_t vendor, device, driver_api;
+  bool webgpu;
   int gpu_n; /* the render passes' GPU times, in the order they arrived */
   struct { const char *pass; float ms; } gpu[MAX_GPU];
   bool done;
@@ -286,6 +289,11 @@ bool cw__profile_tile(int w, int h, const float *projection, const float *view, 
   if (!cur || !envtrace.armed || !n || cur->index < envtrace.start || w < n || h < n) return false;
   if (cur->grid) { cur->grid = -1; return false; } /* multiple scene passes */
   cur->grid = n;
+  const cw_gpu_adapter *adapter = cw_gpu_adapter_info();
+  cur->webgpu = cw_gpu_backend() == CW_GPU_WEBGPU;
+  cur->vendor = adapter->vendor_id;
+  cur->device = adapter->device_id;
+  cur->driver_api = adapter->backend;
   cur->width = w;
   cur->height = h;
   uint32_t hash = 2166136261u;
@@ -534,8 +542,10 @@ char *cw_profile_trace_json(int nframes, size_t *out_len) {
                 (unsigned long long)f->tick, f->ticks, cpu_ms(f), wall_ms(f),
                 f->t_next ? "true" : "false", f->gpu_truncated ? "true" : "false");
       if (f->grid)
-        sb_printf(&b, ",\"tile\":{\"grid\":%d,\"slot\":%d,\"width\":%d,\"height\":%d,\"camera\":%u,\"draws\":%u,\"triangles\":%u}",
-                  f->grid, f->slot, f->width, f->height, f->camera, f->draws, f->triangles);
+        sb_printf(&b, ",\"tile\":{\"grid\":%d,\"slot\":%d,\"width\":%d,\"height\":%d,\"camera\":%u,\"draws\":%u,\"triangles\":%u,"
+                      "\"gpu\":\"%s:%u:%u:%u\"}",
+                  f->grid, f->slot, f->width, f->height, f->camera, f->draws, f->triangles,
+                  f->webgpu ? "webgpu" : "gl", f->vendor, f->device, f->driver_api);
       sb_printf(&b, "}}");
       sb_event_sep(&b, &n);
       sb_printf(&b, "{\"name\":\"frame cpu ms\",\"ph\":\"C\",\"pid\":1,\"tid\":0,\"ts\":%.3f,\"args\":{\"ms\":%.4f}}",

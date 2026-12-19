@@ -222,6 +222,8 @@ Use `minEdgeGapP10` to catch low contrast along part of an outline.
 [Map GPU scene time by region](docs/guides/profiling.md#map-gpu-scene-time-by-region)
 with `cw timing TRACE tiles --out DIR`. A native scan measures a stationary
 view on GL or WebGPU and produces a labeled heatmap and JSON report.
+Add `--against AFTER_TRACE` to [compare regions after an edit](docs/guides/profiling.md#compare-gpu-regions-after-an-edit)
+using paired GPU measurements and a one-pixel control in each sweep.
 
 [Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame) with
 `./cw timing trace.json worst --budget-ms 16.7`. Add `--against after.json`

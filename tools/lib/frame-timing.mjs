@@ -281,15 +281,25 @@ function compareStalls(before,after,budgetMs) {
     excessDeltaMs:ms(1000*(b.window.excessMs-a.window.excessMs)),changes:changes.slice(0,stallLimit)}};
 }
 
-export const tileSpec={env:'CW_PROFILE_TILES',grid:[2,8],minSamples:5,pass:'scene',map:'tiles.png',chart:'tiles.svg'};
+export const tileSpec={env:'CW_PROFILE_TILES',grid:[2,8],comparison:'paired-sweeps',minSamples:5,pass:'scene',map:'tiles.png',chart:'tiles.svg'};
 
 // A tile run includes the fixed cost of submitting the scene. Compare
 // each distribution to the one-pixel control without summing the tiles.
 export function tileTimings(trace) {
-  const {frames}=parseTrace(trace,true);
+  return scanTiles(parseTrace(trace,true).frames);
+}
+
+function tileStats(group) {
+  group.sort(sortNumbers);
+  return {samples:group.length,p25Ms:percentile(group,.25),medianMs:percentile(group,.5),
+    p75Ms:percentile(group,.75),p95Ms:percentile(group,.95)};
+}
+
+function scanTiles(frames) {
   const first=frames[0].args.tile;
   check(first,'Record a native trace with CW_PROFILE_TILES=2..8','MISSING_TILES');
-  const {grid,width,height,camera,draws,triangles}=first;
+  const {grid,width,height,camera,draws,triangles,gpu}=first;
+  valid(gpu===undefined || (typeof gpu==='string' && /^(gl|webgpu):[0-9]+:[0-9]+:[0-9]+$/.test(gpu)),'Invalid GPU identity');
   valid(id(grid) && grid>=2 && grid<=8 && id(width) && id(height) && width>=grid && height>=grid &&
     id(camera) && id(draws) && draws>0 && id(triangles),'Invalid tile dimensions or empty scene');
   const groups=Array.from({length:grid*grid+2},()=>[]);
@@ -298,7 +308,7 @@ export function tileTimings(trace) {
   for(const [i,f] of frames.entries()) {
     const t=f.args.tile;
     check(t && t.grid===grid && t.width===width && t.height===height && t.camera===camera &&
-      t.draws===draws && t.triangles===triangles,'Keep one camera, resolution and draw workload for the entire tile scan',
+      t.gpu===gpu && t.draws===draws && t.triangles===triangles,'Keep one camera, resolution and draw workload for the entire tile scan',
       'UNPAIRED',{frame:f.number,expected:first,actual:t});
     if(i%groups.length===0) seen.clear();
     valid(f.number===frames[0].number+i && Number.isInteger(t.slot) && t.slot>=-2 && t.slot<grid*grid && !seen.has(t.slot),
@@ -312,12 +322,7 @@ export function tileTimings(trace) {
   const counts=groups.map(g=>g.length);
   check(counts.every(n=>n>=tileSpec.minSamples),'Record a longer scan on a GPU with timestamp queries',
     'INCOMPLETE_REPORT',{minimum:tileSpec.minSamples,counts,missing});
-  function stats(group) {
-    group.sort(sortNumbers);
-    return {samples:group.length,p25Ms:percentile(group,.25),medianMs:percentile(group,.5),
-      p75Ms:percentile(group,.75),p95Ms:percentile(group,.95)};
-  }
-  const [full,control,...regions]=groups.map(stats);
+  const [full,control,...regions]=groups.map(tileStats);
   check(full.medianMs>0,'Full scene has no measurable GPU duration','INCOMPLETE_REPORT');
   const tiles=regions.map((r,slot)=>{
     const x=slot%grid,y=Math.floor(slot/grid);
@@ -334,8 +339,58 @@ export function tileTimings(trace) {
   const warnings=['Scissored scene timings overlap in fixed work. Do not add the tiles or use this trace for frame budgets.'];
   if(missing) warnings.push('Absent GPU timestamps were excluded from sample counts.');
   if(!peak.aboveControl) warnings.push('The peak interquartile range overlaps or falls below the one-pixel control.');
-  return {grid,width,height,camera,draws,triangles,frames:frames.length,missing,full,control,scaleMs,
+  return {grid,width,height,camera,gpu,draws,triangles,frames:frames.length,missing,full,control,scaleMs,
     peakSlot:scaleMs>0?peak.slot:null,tiles,warnings};
+}
+
+// Compare the same scheduled frames. A missing one-pixel timestamp
+// invalidates the adjusted differences for its sweep, never a later one.
+export function compareTiles(before,after) {
+  const a=parseTrace(before,true).frames,b=parseTrace(after,true).frames;
+  const base=scanTiles(a),next=scanTiles(b);
+  const {grid,width,height,camera}=base;
+  check(grid===next.grid && width===next.width && height===next.height && camera===next.camera && a.length===b.length,
+    'Use the same grid, resolution, camera and number of frames','INVALID_COMPARISON');
+  check(base.gpu===next.gpu,'Use the same GPU backend and adapter for both scans','INVALID_COMPARISON',
+    {before:base.gpu,after:next.gpu});
+  const count=grid*grid+2;
+  const raw=Array.from({length:count},()=>[]),adjusted=raw.map(()=>[]);
+  for(let start=0;start<a.length;start+=count) {
+    const sweep=new Map();
+    for(let i=start;i<Math.min(start+count,a.length);i++) {
+      const f=a[i],g=b[i],slot=f.args.tile.slot;
+      check(f.number===g.number && id(f.args.tick) && f.args.tick===g.args.tick &&
+        id(f.args.ticks) && f.args.ticks===g.args.ticks && slot===g.args.tile.slot,
+        'Use the same frame, tick and tile schedule','INVALID_COMPARISON',{frame:f.number});
+      const x=f.gpu.get(tileSpec.pass),y=g.gpu.get(tileSpec.pass);
+      if(!x || !y) continue;
+      const diff=y.total-x.total;
+      sweep.set(slot,diff);
+      raw[slot+2].push(diff);
+    }
+    if(sweep.has(-1)) for(const [slot,diff] of sweep)
+      if(slot!==-1) adjusted[slot+2].push(diff-sweep.get(-1));
+  }
+  const counts=adjusted.map((g,i)=>i===1?raw[i].length:g.length);
+  check(counts.every(n=>n>=tileSpec.minSamples),'Record longer scans for matching tile and control readings',
+    'INCOMPLETE_REPORT',{minimum:tileSpec.minSamples,counts});
+  const tiles=base.tiles.map(({slot,box},i)=>{
+    const stats=tileStats(adjusted[i+2]);
+    return {slot,box,...stats,raw:tileStats(raw[i+2]),direction:stats.p25Ms>0?'slower':stats.p75Ms<0?'faster':'overlap'};
+  });
+  const scaleMs=Math.max(...tiles.map(t=>Math.abs(t.medianMs)));
+  for(const t of tiles) {
+    const v=scaleMs?Math.abs(t.medianMs)/scaleMs:0;
+    const target=t.medianMs>0?[255,148,65]:[62,210,248];
+    t.rgb=[24,35,56].map((c,i)=>Math.round(c+(target[i]-c)*v));
+  }
+  const warnings=['Verify the same scene inputs and hardware. Quartiles describe variation across sweeps.'];
+  if(!base.gpu) warnings.push('These traces lack GPU identity. Verify the backend and adapter separately.');
+  else if(base.gpu.startsWith('gl:')) warnings.push('GL does not report adapter identity.');
+  if(base.draws!==next.draws || base.triangles!==next.triangles) warnings.push('Geometry workload changed between scans.');
+  return {...base,comparison:{grid,width,height,frames:a.length,draws:next.draws,triangles:next.triangles,
+    missing:a.length-raw.reduce((sum,g)=>sum+g.length,0),full:tileStats(raw[0]),control:tileStats(raw[1]),
+    adjustedFull:tileStats(adjusted[0]),scaleMs,tiles,warnings}};
 }
 
 export function writeTileMap(result,dir) {
@@ -357,33 +412,42 @@ export function writeTileMap(result,dir) {
 
 // The PNG has no annotations and shares the target's orientation. Give
 // reviewers a second view that also shows the magnitude and sample counts.
-function tileChart({grid,width,height,tiles,full,control,missing,frames}) {
+function tileChart({grid,width,height,tiles,full,control,missing,frames,adjustedFull}) {
+  const diff=!!adjustedFull;
   const w=1080,h=Math.round(Math.max(104*grid,Math.min(1080,w*height/width)));
   const cw=w/grid,ch=h/grid,fs=Math.round(Math.min(40,cw/5.8,ch/3.2));
-  const fmt=n=>n.toFixed(3);
+  const fmt=n=>n!==0 && Math.abs(n)<.0005?n.toPrecision(2):n.toFixed(3);
   const parts=[
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 ${h+254}" width="1160" height="${h+254}" role="img">`,
     '<title>GPU scene timing by region</title>',
     '<rect width="100%" height="100%" fill="#0d1424"/>',
     '<g font-family="system-ui,sans-serif" fill="#f2f6ff">',
+    diff ? '<text x="40" y="47" font-size="28" font-weight="700">GPU scene time change by region</text>' :
     '<text x="40" y="47" font-size="28" font-weight="700">GPU scene time by region</text>',
     `<text x="1120" y="45" text-anchor="end" fill="#b5c6e5" font-size="18">${width} × ${height}  ·  ${frames} frames  ·  ${missing} missing samples</text>`,
+    diff ? `<text x="40" y="88" font-size="19">After minus before (ms)   ·   Full scene ${fmt(full.medianMs)}   ·   One pixel ${fmt(control.medianMs)}   ·   Adjusted full scene ${fmt(adjustedFull.medianMs)}</text>` :
     `<text x="40" y="88" font-size="19">Full scene ${fmt(full.medianMs)} ms   ·   One pixel ${fmt(control.medianMs)} ms   ·   Median difference from one pixel (ms)</text>`,
     '<g transform="translate(40 118)" text-anchor="middle">'
   ];
-  for(const {slot,rgb,deltaMs,samples,p25Ms,p75Ms,aboveControl} of tiles) {
+  for(const tile of tiles) {
+    const {slot,rgb,samples,p25Ms,p75Ms}=tile;
+    const deltaMs=diff?tile.medianMs:tile.deltaMs;
+    const mark=diff?tile.direction==='overlap':!tile.aboveControl;
     const [r,g,b]=rgb;
+    const darkText=diff?(.2126*r+.7152*g+.0722*b>117):r+g>308;
     const label=(deltaMs>0?'+':'')+fmt(deltaMs);
     parts.push(
-      `<g transform="translate(${slot%grid*cw} ${Math.floor(slot/grid)*ch})" fill="${r+g>308?'#10192a':'#fff'}">`,
-      `<title>Tile ${slot}, middle 50% of scene times ${fmt(p25Ms)}–${fmt(p75Ms)} ms</title>`,
+      `<g transform="translate(${slot%grid*cw} ${Math.floor(slot/grid)*ch})" fill="${darkText?'#10192a':'#fff'}">`,
+      `<title>Tile ${slot}, middle 50% of ${diff?'adjusted changes':'scene times'} ${fmt(p25Ms)}–${fmt(p75Ms)} ms</title>`,
       `<rect width="${cw}" height="${ch}" fill="rgb(${r},${g},${b})" stroke="#0d1424" stroke-width="3"/>`,
       `<text x="${cw/2}" y="${ch/2}" font-weight="700" font-size="${fs}">${label}</text>`,
-      `<text x="${cw/2}" y="${ch/2+fs*.9}" font-size="${Math.min(17,fs*.64)}">${samples} samples${aboveControl?'':' *'}</text></g>`
+      `<text x="${cw/2}" y="${ch/2+fs*.9}" font-size="${Math.min(17,fs*.64)}">${samples} samples${mark?' *':''}</text></g>`
     );
   }
   parts.push('</g>',
+    diff ? `<text x="40" y="${h+164}" font-size="18">Orange is slower, blue is faster. Each pair subtracts the change in one-pixel time from the same sweep.</text>` :
     `<text x="40" y="${h+164}" font-size="18">Brighter tiles have larger positive differences. Fixed GPU work repeats in each tile.</text>`,
+    diff ? `<text x="40" y="${h+199}" font-size="17" fill="#b5c6e5">* The middle 50% of paired changes includes zero.</text>` :
     `<text x="40" y="${h+199}" font-size="17" fill="#b5c6e5">* The tile’s lower quartile is at or below the one-pixel control’s upper quartile.</text>`,
     '</g></svg>');
   return parts.join('\n');

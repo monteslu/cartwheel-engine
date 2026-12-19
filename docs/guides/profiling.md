@@ -197,6 +197,43 @@ times separate. To investigate a region, run the same view at the same
 resolution with [overdraw and light counts](playtesting.md#inspect-the-captured-pixel).
 Check a change with a fresh [full-frame replay](#compare-stalls-over-a-replay).
 
+### Compare GPU regions after an edit
+
+Record the same stationary view twice with matching frame numbers, ticks,
+grid, resolution, camera and tile order. Use the same machine, GPU, driver,
+backend, scene inputs and warmup. Change just the setting you want to test.
+
+```sh
+./cw timing before.json tiles --against after.json --out out/room-change
+```
+
+Open `out/room-change/tiles.svg`. Orange means a higher adjusted time and
+blue means a lower one. The chart scales both colors to the largest absolute
+median change in this comparison. Check the numbers before interpreting
+strong colors. An asterisk means the middle half of the changes includes zero.
+
+For each matching frame, the profiler subtracts the earlier scene duration
+from the later one. It then subtracts the change in one-pixel time in the
+same sweep. For example, if a tile takes 0.08 ms longer and the control takes
+0.06 ms longer, that sweep contributes +0.02 ms to the tile. A higher cost
+across the whole scene can disappear in this adjustment. Check the raw
+full-scene times and run an ordinary replay before claiming an improvement.
+
+The top-level report describes the first scan. Under `comparison`, `full`
+and `control` summarize raw paired changes. `adjustedFull` and `tiles` give
+the adjusted distributions. Each tile keeps its `raw` distribution too.
+The `direction` field uses the quartiles as a descriptive check. Repeat the
+experiment to measure run-to-run variation.
+
+A missing timestamp in either scan drops that pair. A missing control pair
+also drops that sweep from all adjusted measurements. Every distribution
+needs at least five samples. Try `--frames 720` on both runs if WebGPU
+readbacks are sparse. New traces record the backend and WebGPU adapter
+IDs. GL lacks adapter IDs. Two older scans can still be compared with a
+warning. A different recorded GPU identity or a mix of old and new traces
+fails the comparison. Draw counts and triangle counts may change between
+runs, with a warning, but must stay constant within each scan.
+
 ### Other profile requests
 
 | Request | Reply |

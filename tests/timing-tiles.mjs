@@ -9,13 +9,17 @@ import {readImage} from '../tools/lib/png.mjs';
 
 const dir=mkdtempSync(resolve('out/gate/tiles-'+gpu+'-'));
 const trace=join(dir,'scan.json');
-const env={GI_NONE:'1',CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:'120',CW_PROFILE_TILES:'2'};
-const image=captureApp('gi_room','tiles','sample',env,140);
+// A paired result needs four timestamps per sample. WebGPU can miss
+// every third readback, so collect 120 shuffled sweeps there.
+const length=gpu==='webgpu'?720:120;
+const env={GI_NONE:'1',CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:String(length),CW_PROFILE_TILES:'2'};
+const image=captureApp('gi_room','tiles','sample',env,length+20);
 const {traceEvents:events}=JSON.parse(readFileSync(trace));
 const frames=events.filter(e=>e.cat==='frame');
-assert.equal(frames.length,120);
+assert.equal(frames.length,length);
 const report=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','timing',trace,'tiles','--out',join(dir,'map')]));
 const {width,height,tiles,full,control}=report;
+assert.equal(report.gpu.split(':')[0],gpu);
 assert.equal(width,image.w);
 assert.equal(height,image.h);
 assert.equal(tiles.length,4);
@@ -31,10 +35,15 @@ for(const {slot,rgb,box,samples} of tiles) {
 }
 const last=frames.at(-1).args.tile.slot;
 assert.ok(last>=0);
-const reference=captureApp('gi_room','tiles','reference',{GI_NONE:'1'},140);
+const repeat=join(dir,'repeat.json');
+captureApp('gi_room','tiles','repeat',{...env,CW_PROFILE_TRACE:repeat},length+20);
+const {comparison}=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','timing',trace,'tiles','--against',repeat]));
+assert.ok(comparison.tiles.every(t=>t.samples>=5 && t.samples<=t.raw.samples));
+assert.equal(comparison.tiles.length,4);
+const reference=captureApp('gi_room','tiles','reference',{GI_NONE:'1'},length+20);
 assert.equal(reference.state['gi.tick'],image.state['gi.tick']);
 const restored=captureApp('gi_room','tiles','restored',{...env,CW_PROFILE_TRACE:join(dir,'short.json'),
-  CW_PROFILE_TRACE_FRAMES:'114'},140);
+  CW_PROFILE_TRACE_FRAMES:'114'},length+20);
 assert.deepEqual(restored.rgba,reference.rgba);
 for(const {slot,box:[x,y,w,h]} of tiles) {
   let changed=0;
