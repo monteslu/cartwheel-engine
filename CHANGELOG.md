@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Plan and pack large virtual textures](docs/guides/streaming.md#plan-and-pack-large-virtual-textures).
+  `cw texture` reports mip sizes and checks an optional output budget.
+  The PNG packer streams rows through the mip levels and preserves the
+  existing CVT1 tile format.
+
 ## v0.234.0 (2026-12-18)
 
 - [Inspect a simulation batch offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline).

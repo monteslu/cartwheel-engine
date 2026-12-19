@@ -443,6 +443,38 @@ The `virtual-texture-pan` gate compares a tiled image against a single
 resident tile on both sides of a pan. The `texture-pages` gate checks
 every edge and corner in the source tiles.
 
+### Plan and pack large virtual textures
+
+Use `cw texture` to estimate the size of a virtual texture before writing
+any files. Start with a square, non-interlaced 8-bit RGB or RGBA PNG.
+The image must be opaque. The input width divided by the tile size must
+be a power of two from 1 through 256.
+
+```sh
+./cw texture map.png --tile-size 128
+./cw texture map.png --tile-size 128 --max-bytes 100000000 --out assets/map
+```
+
+Without `--out`, the command reads the PNG header and reports
+`packed: false`. It checks the dimensions and format. Pixel opacity,
+scanline decoding and the remaining chunk checksums are checked during
+packing. Choose 32, 64, 128 or 256 for `--tile-size`. The default is 128.
+
+| Field | Meaning |
+| --- | --- |
+| `levels` | Width and page count for each mip, starting at full resolution. |
+| `pages` | Number of output files, including the permanent root. |
+| `tileBytes` | RGBA bytes in a single tile, including its border. |
+| `totalBytes` | Sum of file sizes, including checksums and the root header. Filesystem allocation can be higher. |
+
+For example, a 4096 × 4096 image at tile size 128 produces 1,365 files
+totaling 92,279,472 bytes. A lower budget returns `TEXTURE_BUDGET` with
+`overBytes`. Choose a new output directory inside an existing parent.
+The packer processes successive rows and keeps a band of tiles at each
+mip level. It publishes the directory only after the full PNG has
+decoded and all tiles have been written. The output uses the same CVT1
+format as `tools/texture-pages.mjs`.
+
 ## Share a texture atlas across views
 
 Call `cw_virtual_texture_update_views` once before drawing the material.

@@ -26,6 +26,20 @@ function readPpm(buf, path) {
   return { w, h, rgba };
 }
 
+export function unfilterRow(row,prev,bpp,f) {
+  const stride=row.length, cur = new Uint8Array(stride);
+  for (let i = 0; i < stride; i++) {
+    const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+    let v = row[i];
+    if (f === 1) v += a;
+    else if (f === 2) v += b;
+    else if (f === 3) v += (a + b) >> 1;
+    else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+    cur[i] = v & 255;
+  }
+  return cur;
+}
+
 function readPng(buf, path, maxPixels) {
   if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error(`${path}: not a PNG`);
   let off = 8, w = 0, h = 0, ct = 0, depth = 0;
@@ -59,16 +73,7 @@ function readPng(buf, path, maxPixels) {
     const f = raw[y * (stride + 1)];
     if (maxPixels && f>4) throw Error(path+': unknown scanline filter');
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    const cur = new Uint8Array(stride);
-    for (let i = 0; i < stride; i++) {
-      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-      let v = row[i];
-      if (f === 1) v += a;
-      else if (f === 2) v += b;
-      else if (f === 3) v += (a + b) >> 1;
-      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
-      cur[i] = v & 255;
-    }
+    const cur=unfilterRow(row,prev,bpp,f);
     for (let x = 0; x < w; x++) {
       for (let k = 0; k < 3; k++) rgba[4 * (y * w + x) + k] = cur[x * bpp + k];
       rgba[4 * (y * w + x) + 3] = bpp === 4 ? cur[x * bpp + 3] : 255;
