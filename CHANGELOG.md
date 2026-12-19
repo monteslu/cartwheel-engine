@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Run up to 1,024 simulated clients](docs/guides/networking.md#split-simulated-clients-across-threads)
+  in one authoritative cell. `bench-authority.mjs --workers N` splits sockets
+  across client threads and checks every receiver against acknowledgements.
+  Reports include client RSS and the slowest group's scheduling lag.
+
 ## v0.243.0 (2026-12-19)
 
 - Reserve the motion shader name `velmorph`. Software rendering checks now

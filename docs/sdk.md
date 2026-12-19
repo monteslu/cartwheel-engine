@@ -184,6 +184,8 @@ and trusts client updates. Keep it on a trusted network.
 Measure [authoritative input under sustained load](guides/networking.md#measure-authoritative-input-under-sustained-load)
 with `node "$SDK/tools/bench-authority.mjs" 128 180 --compact --rate 30`.
 The benchmark starts its own local relay and checks every accepted update.
+Add `--workers 4` to [split the clients across threads](guides/networking.md#split-simulated-clients-across-threads)
+in the same room.
 
 Use [regional deployment](guides/networking.md#deploy-and-select-a-regional-relay)
 with `tools/relay-select.mjs` and the optional Linux user service in

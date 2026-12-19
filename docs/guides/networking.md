@@ -1152,7 +1152,7 @@ node tools/bench-authority.mjs 128 360 --compact --rate 60
 node tools/bench-authority.mjs 512 60 --compact --rate 30
 ```
 
-The scripted players share one cell and one client event loop. A separate
+The scripted players share one cell and, by default, one client event loop. A separate
 process runs the authority. Every accepted command increments a counter
 and writes its sequence into the player's 32-byte public state. Each
 receiver reconstructs deltas and checks that the sequence rises and the
@@ -1256,6 +1256,70 @@ runs superseded some inputs. The client loop and server tick can drift
 relative to each other even at the same nominal rate. These results
 describe one dense loopback cell with counter rules. Measure your game's
 input cadence, rules and network separately.
+
+#### Split simulated clients across threads
+
+Use `--workers N` to divide 2–1,024 WebSocket clients across up to 16
+client threads, with at least one client per thread. The default of one
+runs the sockets on the main thread. The relay always runs in a separate
+process. All clients occupy the same cell, so every client receives every
+other player's accepted updates.
+
+```sh
+node tools/bench-authority.mjs 512 24 --compact --workers 4
+node tools/bench-authority.mjs 512 120 --compact --workers 4 --rate 30
+node tools/bench-authority.mjs 1024 24 --compact --workers 4
+node tools/bench-authority.mjs 1024 60 --compact --workers 4 --rate 10
+```
+
+Each worker reconstructs each socket's view independently. The benchmark
+checks that every group saw every acknowledged sequence, counts partial
+deliveries as errors and uses the last arrival across groups for state
+age. `sendLagMs` uses the last group to begin each scheduled round.
+`clientCpuMs` includes all threads in the client process. `clientRssBytes`
+and `relayRssBytes` sample resident memory at the end of delivery.
+
+The following measurements used Linux, Node 24.16.0 and a Ryzen AI 9 HX 370.
+We ran four pairs at 512 players, reversing worker order between pairs,
+then three trials at 1,024 players. The tables report medians across runs.
+Each p95 column takes the median of the individual runs' p95 values.
+[Inspect the raw measurements](repo:benchmarks/authority/dense.jsonl)
+and run `node benchmarks/authority/check.mjs` in the engine checkout.
+
+With 24 rounds waiting for all replies, every run delivered 6,279,168
+neighbor updates at 512 players or 25,141,248 at 1,024. CPU columns
+give total CPU milliseconds over the measured rounds.
+
+| Players | Workers | Round p95 ms | Client CPU ms | Relay CPU ms | Client MiB | Relay MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 1 | 53.6 | 779 | 373 | 200 | 106 |
+| 512 | 4 | 37.3 | 953 | 397 | 254 | 113 |
+| 1,024 | 4 | 67.5 | 2,672 | 840 | 392 | 146 |
+
+The paced tests all scheduled 61,440 inputs. At 512 players, four workers
+reduced median scheduling lag but used more CPU and memory. One of the
+four runs still superseded 3,611 commands. The 1,024-player test used a
+lower input rate. Its simulation still advanced at 30 Hz.
+
+| Players | Workers | Inputs/player/s | Runs consuming all inputs | Send lag p95 ms | State age p95 ms | Rule p95 ms | Input MB/s | Output MB/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 1 | 30 | 0/4 | 5.53 | 56.8 | 0.129 | 0.138 | 97.8 |
+| 512 | 4 | 30 | 3/4 | 1.21 | 42.2 | 0.181 | 0.138 | 104.9 |
+| 1,024 | 4 | 10 | 3/3 | 1.20 | 74.1 | 0.253 | 0.093 | 139.2 |
+
+Bandwidth divides application bytes by elapsed relay time. The paced
+1,024-player runs consumed 1,941 ms of relay CPU and 7,394 ms of client
+CPU over about six seconds, with 158 MiB and 405 MiB resident respectively.
+These scripted counter updates exercise loopback fan-out. A game with
+physics, Internet clients or a different interest radius needs its own test.
+
+For a longer check, run
+`node tools/bench-authority.mjs 1024 600 --compact --workers 4 --rate 10`.
+One 60-second trial consumed all 614,400 inputs and verified 628,531,200
+neighbor updates. State age reached 62.5 ms at p95 and 65.8 ms at p99.
+The relay used 16.8 CPU seconds and 212 MiB RSS, with 0.289 ms p95
+rule time and 138.5 MB/s of outgoing application data. The clients used
+69.4 CPU seconds and 438 MiB RSS. This trial is separate from the medians.
 
 ### Watch a spatial world
 
