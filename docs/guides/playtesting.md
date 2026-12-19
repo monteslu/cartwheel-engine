@@ -2486,13 +2486,34 @@ and advances from the nearest saved frame if needed. Request frame
 numbers refer to updates. Read tick separately for games whose physics
 clock differs from the update rate.
 
+### Budget a simulation batch
+
 For parallel alternatives, provide a common prefix frame and an array
 of replacement tails. Each lane plays the prefix once. The example
 tries three variations of the same jump across two workers.
 
 ```sh
-./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2
+./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --workers 2 --dry-run
+./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --workers 2 --max-frames 433
 ```
+
+Use either `--workers` or `--jobs`. The default is one. The preview
+validates the plan and cases without starting the game or writing files.
+It reports `jobs` as the smaller of the worker count and the case count.
+Omit `--out`, `--traces` and `--strict` during preview.
+
+Here each worker runs the first 167 frames, then the three branches
+each run 33 more. That gives 334 `prefixFrames` and 99 `tailFrames`.
+The 433 `plannedFrames` save 167 frames compared with three full runs.
+With one worker the batch needs 266 frames. More workers repeat the
+prefix, so start small when most frames are shared.
+
+`--max-frames` limits total simulated frames, including repeated prefixes.
+A batch exactly at the limit runs. When the estimate exceeds the limit,
+`SIMULATION_BUDGET` reports `violations` and the highest `maxWorkers`
+that can fit. Zero means even one worker exceeds the limit. The CLI
+leaves the output path untouched. This budget measures work in update
+frames. Use elapsed time from a completed run to compare throughput.
 
 The report preserves case order and hashes the selected fields for
 every frame, including the shared prefix. It records the first failure

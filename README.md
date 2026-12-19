@@ -102,7 +102,8 @@ in a fresh game process. Pass the returned batch directory to `./cw retest` afte
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
 requests for frame checkpoints and rewind. Run a batch with
-`./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --jobs 2`.
+`./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --workers 2`.
+[Preview the frame count](docs/guides/playtesting.md#budget-a-simulation-batch) with `--dry-run` or limit the work with `--max-frames 433`.
 [Replay any branch](docs/guides/playtesting.md#replay-one-simulation-case) with `./cw replay BATCH --case 2` and inspect its full trace.
 [Compare all branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds) with `cw verify` or confirm repairs with `cw retest`.
 [Inspect saved branches offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline) or apply new rules to every branch with `cw check BATCH RULES.json`.

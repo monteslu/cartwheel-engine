@@ -41,7 +41,8 @@ const optionGroups={
   'seat':['actions'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
-  'template app':['new'],'preset version':['package'],'tag repo dry-run':['publish'],
+  'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['publish','simulate'],
+  'workers max-frames':['simulate'],
   'field':['why'],
   'matrix':['optimize'],
   'target min-gain visual':['optimize'],'budget-ms':['timing'],'page':['docs']
@@ -189,7 +190,7 @@ async function main() {
       visibility:{usage:usage.visibility,requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
-      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N] [--strict] [--traces]',pendingPlan:'pending.json',failurePlan:'failure.json'},
+      simulate:{maxCases:10000,maxWorkers:32,usage:'PLAN --cases FILE [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
     };
@@ -421,10 +422,20 @@ async function main() {
     return await (await import('./lib/capture.mjs')).capture(p,dir,values);
   }
   if (command==='simulate') {
-    check(values.cases,'Specify --cases FILE and optionally --jobs N','USAGE');
+    check(values.cases,'Specify --cases FILE and optionally --workers N','USAGE');
+    check(values.jobs===undefined||values.workers===undefined,'Choose --jobs or --workers','USAGE');
+    const jobs=values.workers??values.jobs??'1', limit=values['max-frames'];
+    check(/^[1-9]\d*$/.test(jobs)&&Number(jobs)<=32,'Use 1..32 workers','USAGE');
+    check(limit===undefined||(/^\d+$/.test(limit)&&Number.isSafeInteger(Number(limit))),
+      'Use a nonnegative integer --max-frames','USAGE');
+    check(!values['dry-run']||(!values.out&&!values.traces&&!values.strict),
+      'Simulation --dry-run cannot write output, save traces or check verdicts','USAGE');
+    const {simulationWork,runSimulation}=await import('./lib/timeline.mjs');
     const cases=read(values.cases);
+    const work=simulationWork(p,cases,Number(jobs),limit===undefined?undefined:Number(limit));
+    if(values['dry-run']) return {dryRun:true,...work};
     dir=artifact(values.out);
-    const summary=await (await import('./lib/timeline.mjs')).simulate(p,cases,Number(values.jobs??1),dir,values.traces);
+    const summary=await runSimulation(p,cases,work,dir,values.traces);
     check(!summary.failed,'One or more simulation cases failed','ASSERTION_FAILED',summary);
     check(!values.strict || !summary.pendingCases,'Simulation ends with unfinished checks','PENDING_TEMPORAL',summary);
     return summary;

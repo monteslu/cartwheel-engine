@@ -131,12 +131,39 @@ const tails=[[{frame:168,buttons:['south']}],[],[{frame:169,buttons:['south']}]]
 const baseline=await Promise.all(tails.map(t=>reference({...plan,input:plan.input.filter(e=>e.frame<=167).concat(t)})));
 const file=join(dir,'cases.json');
 writeFileSync(file,JSON.stringify({prefix:167,tails:Array.from({length:36},(_,i)=>tails[i%3])}));
+const simulation=['simulate','tests/playtests/jump.json','--cases',file];
+const preview=invoke(0,...simulation,'--workers','3','--dry-run');
+assert.equal(preview.jobs,3);
+assert.equal(preview.prefixFrames,501);
+assert.equal(preview.tailFrames,36*33);
+assert.equal(preview.savedFrames,33*167);
+assert.equal(preview.plannedFrames,preview.prefixFrames+preview.tailFrames);
+assert.equal(preview.dir,undefined);
+const deniedPath=join(dir,'denied');
+const denied=invoke(1,...simulation,'--workers','3','--max-frames',String(preview.plannedFrames-1),'--out',deniedPath);
+assert.equal(denied.code,'SIMULATION_BUDGET');
+assert.equal(denied.category,'budget');
+assert.equal(denied.maxWorkers,2);
+assert.equal(denied.violations[0].overFrames,1);
+assert(!existsSync(deniedPath));
+for(const options of [['--workers','2','--jobs','2'],['--workers','33'],['--max-frames','0.5'],
+  ['--dry-run','--out',deniedPath],['--dry-run','--traces'],['--dry-run','--strict']])
+  assert.equal(invoke(1,...simulation,...options).code,'USAGE');
+const emptyPrefix=join(dir,'no-prefix.json');
+writeFileSync(emptyPrefix,JSON.stringify({prefix:0,tails:[[],[]]}));
+const cold=['simulate','tests/playtests/jump.json','--cases',emptyPrefix,'--dry-run','--workers','32'];
+assert.equal(invoke(0,...cold).jobs,2);
+assert.equal(invoke(1,...cold,'--max-frames','399').maxWorkers,0);
+const exact=invoke(1,...simulation,'--workers','3','--max-frames',String(preview.plannedFrames),'--out',deniedPath);
+assert.equal(exact.code,'ASSERTION_FAILED');
+assert.equal(exact.executedFrames,preview.plannedFrames);
 const child=spawnSync(process.execPath,['tools/cw.mjs','simulate','tests/playtests/jump.json','--cases',file,'--jobs','3'],
   {encoding:'utf8',timeout:30000});
 assert.equal(child.status,1,child.stderr);
 const result=JSON.parse(child.stdout);
 assert.equal(result.code,'ASSERTION_FAILED',child.stdout);
 assert.equal(result.failed,24);
+assert.deepEqual(read(exact.report).results,read(result.report).results);
 assert.equal(result.executedFrames,167*3+36*(frames-167));
 for (const row of read(result.report).results) {
   const ref=baseline[row.index%3];

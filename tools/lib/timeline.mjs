@@ -140,9 +140,9 @@ export async function drive(plan) {
 
 // Each lane materializes the common prefix once. Never mutate a shared prefix
 // while evaluating alternatives. Emit results by case index, independent of scheduling.
-export async function simulate(plan,cases,jobs,dir,traces=false) {
+export function simulationWork(plan,cases,jobs,maxFrames) {
   check(Number.isSafeInteger(jobs) && jobs>0 && jobs<=32,'Use 1..32 workers');
-  const {prefix,tails}=cases;
+  const {prefix,tails}=cases??{};
   check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<plan.frames &&
     Array.isArray(tails) && tails.length && tails.length<=10000,'Expected prefix frame and 1..10000 input tails');
   for (const tail of tails) {
@@ -150,9 +150,27 @@ export async function simulate(plan,cases,jobs,dir,traces=false) {
     check(tail.every((e,i)=>e.frame>prefix && e.frame<=plan.frames && (!i || e.frame>tail[i-1].frame)),
       'Use increasing input frames after the common prefix');
   }
+  const lanes=Math.min(jobs,tails.length);
+  const tailFrames=(plan.frames-prefix)*tails.length;
+  const plannedFrames=prefix*lanes+tailFrames;
+  const work={jobs:lanes,count:tails.length,prefix,prefixFrames:prefix*lanes,tailFrames,
+    plannedFrames,savedFrames:prefix*(tails.length-lanes)};
+  if(maxFrames!==undefined && plannedFrames>maxFrames) {
+    const maxWorkers=prefix?Math.max(0,Math.floor((maxFrames-tailFrames)/prefix)):0;
+    check(false,'Simulation exceeds frame budget','SIMULATION_BUDGET',{...work,maxWorkers,
+      violations:[{key:'plannedFrames',value:plannedFrames,limit:maxFrames,overFrames:plannedFrames-maxFrames}]});
+  }
+  return work;
+}
+
+export function simulate(plan,cases,jobs,dir,traces=false) {
+  return runSimulation(plan,cases,simulationWork(plan,cases,jobs),dir,traces);
+}
+
+export async function runSimulation(plan,cases,work,dir,traces=false) {
+  const {prefix,tails}=cases,lanes=work.jobs;
   const start=performance.now(), results=new Array(tails.length);
   let next=0,abort=false,baseline;
-  const lanes=Math.min(jobs,tails.length);
   const save=(name,value)=>writeFileSync(join(dir,name),JSON.stringify(value,null,2)+'\n');
   const digest=()=>compiledDigest(executable(plan),true).toString('hex');
   const binary=digest();
@@ -205,7 +223,7 @@ export async function simulate(plan,cases,jobs,dir,traces=false) {
   if (pending.length) saveCase('pending.json',pending[0]);
   const summary={version:1,kind:'simulation',binary,hashes,jobs:lanes,count:results.length,failed:failed.length,first:failed[0],
     pendingCases:pending.length,firstPending:pending[0],elapsedMs:performance.now()-start,
-    prefix,executedFrames:prefix*lanes+(plan.frames-prefix)*results.length,report:join(dir,'batch.json')};
+    prefix,executedFrames:work.plannedFrames,report:join(dir,'batch.json')};
   save('batch.json',{...summary,traces:writer?.receipt,results});
   return summary;
 }
