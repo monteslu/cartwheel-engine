@@ -6,6 +6,7 @@ at the corresponding git tag for the closest match to its API.
 
 | Task | Guide | Working example |
 |---|---|---|
+| Port a Three.js game | [Three.js to native](guides/threejs-to-native.md) | [Empty 3D](../editor/templates/empty_3d/src/main.c) |
 | Build from source | [Getting started](guides/getting-started.md) | [Hello](../samples/hello/main.c) |
 | Reproduce a missed input | [Playtesting and replay](guides/playtesting.md) | [Platformer3D](../games/platformer3d/main.c) |
 | Inspect a running game | [Debug channel](guides/debug-channel.md) | [Input and decision checks](../tests/diagnostics.mjs) |

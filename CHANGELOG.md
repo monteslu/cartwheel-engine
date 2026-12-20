@@ -4,6 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added a [Three.js to native guide](docs/guides/threejs-to-native.md) with a GLB export example, a C interaction and a desktop SDK replay.
+
 ## v0.263.0 (2026-12-20)
 
 - [Keep submerged objects visible](docs/guides/water.md#keeping-submerged-objects-visible)

@@ -8,6 +8,7 @@
       "guides": [
         "overview",
         "getting-started",
+        "threejs-to-native",
         "playtesting",
         "architecture",
         "templates"
