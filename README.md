@@ -190,6 +190,7 @@ and gained seeds, changed finish frames and different winning inputs.
 [Locate a delayed or missing stage](docs/guides/playtesting.md#find-a-delayed-or-missing-stage)
 even when the finish time stays the same.
 
+[Reach the second platform](docs/guides/playtesting.md#reach-the-second-platform) with eight workers and replay the minimized inputs.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Find where a multi-step search stalls](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
 with `./cw explore tests/explore/two-pickups.json --timeline --workers 4`.

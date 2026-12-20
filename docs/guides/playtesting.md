@@ -1148,6 +1148,36 @@ platforms omit `--timeline --workers 3` for a serial search. With a seed
 list, workers each take a seed. Use either `--workers` or `--jobs` with
 a count from 1 to 32.
 
+### Reach the second platform
+
+Try a complete crossing in the Linux checkout. The
+[Meadow plan](repo:tests/explore/meadow.json) starts the level, runs
+toward the gap and hands control to the search at frame 180. The
+agent can vary the jump timing, continue forward or release the controls.
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/meadow.json --objective "reach the second platform" \
+  --attempts 100 --timeline --workers 8 --diagnose --minimize --out out/meadow
+./cw replay out/meadow/replay
+```
+
+The first stage requires an airborne jump. The second requires eight
+consecutive grounded frames inside Meadow's bounds at floor height with
+zero deaths. A brief contact with a crate on the starting island fails
+the position checks. Death is a condition on the winning route. Other
+attempts may fall while the search explores the gap.
+
+In a Linux x64 run the search used 41 attempts and finished on frame
+251. The minimized replay kept six input events. Repeat with
+`--attempts 8 --out out/short` in place of the original limits and path
+to get `GOAL_NOT_REACHED`. Run the returned `next.argv` with `cw` to
+inspect the closest recorded attempt. Read `partial.progress.unmet` for
+the measured gaps. They describe this attempt, not a proof that the
+platform is unreachable.
+
+### Define an objective
+
 To author a plan, replace `goal` with an `objectives` object mapping each
 task name to an ordinary goal or sequence. Use up to 256 names, each
 1 to 128 characters long, without control characters or surrounding spaces.

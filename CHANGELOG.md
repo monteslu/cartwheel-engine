@@ -6,6 +6,9 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added a [platform crossing example](docs/guides/playtesting.md#reach-the-second-platform)
+  with serial and parallel route checks, replay verification and a
+  reduced search budget that exposes the missing distance.
 - Report [time and token savings on the same trial](docs/guides/testing.md#compare-time-and-tokens-on-the-same-trial)
   across engines and per task. Count tradeoffs, ties and shared successes
   that use half or a third of both resources.

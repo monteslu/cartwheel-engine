@@ -548,6 +548,29 @@ if (process.platform==='linux') {
     assert.ok(parallel.attempts.length+parallel.discarded<=options.budget);
     if (parallel.success) run(0,'tools/cw.mjs','replay',path+'/replay');
   }
+  // A jump in place or a brief contact with a crate must not count as
+  // reaching Meadow. Serial and parallel search should keep the same win.
+  const meadow=(workers,budget,exit)=>JSON.parse(run(exit,'tools/cw.mjs','explore','tests/explore/meadow.json',
+    '--objective','reach the second platform','--attempts',String(budget),'--timeline','--workers',String(workers),
+    '--diagnose','--minimize','--out',out+'/meadow-'+workers+'-'+budget).stdout);
+  const crossed=meadow(8,100,0),singleCrossing=meadow(1,100,0);
+  assert.equal(crossed.workers,8);
+  assert.equal(crossed.attempts,singleCrossing.attempts);
+  assert.deepEqual(crossed.success,singleCrossing.success);
+  assert.equal(crossed.success.state.deaths,0);
+  assert.equal(crossed.success.state['player.floor'],1);
+  assert.ok(crossed.success.state['player.pos[2]']<=-13.1);
+  assert.ok(crossed.success.complete && crossed.success.events<=crossed.success.originalEvents);
+  for (const win of [crossed,singleCrossing])
+    assert.ok(JSON.parse(run(0,'tools/cw.mjs','replay',win.dir+'/replay').stdout).comparison.match);
+  const short=meadow(8,8,1);
+  assert.equal(short.code,'GOAL_NOT_REACHED');
+  assert.equal(short.review.kind,'partial');
+  const gap=short.partial.progress.unmet.find(u=>u.field==='player.pos[2]');
+  assert.ok(gap.gap>0);
+  const seen=JSON.parse(run(0,'tools/cw.mjs',...short.next.argv).stdout);
+  assert.equal(seen.frame,short.partial.frame);
+  assert.equal(seen.state[gap.field],gap.actual);
   const named=['tools/cw.mjs','explore','tests/explore/jump-objectives.json'];
   for(const args of [[],['--objective','constructor'],['--objective','land']]) {
     const unknown=JSON.parse(run(1,...named,'--validate',...args).stdout);

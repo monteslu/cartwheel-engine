@@ -1,0 +1,29 @@
+{
+  "app": "platformer3d", "start": 180, "budget": 100, "depth": 5,
+  "setup": [{"frame":40,"buttons":["start"]},{"frame":44},{"frame":90,"buttons":["up"]}],
+  "objectives": {
+    "reach the second platform": {"sequence":[
+      {"all":[{"field":"player.jumps","equals":1},{"field":"player.floor","equals":0}]},
+      {"frames":8,"all":[
+        {"field":"player.floor","equals":1},
+        {"field":"deaths","equals":0},
+        {"field":"player.pos[1]","atLeast":-0.1},
+        {"field":"player.pos[1]","atMost":0.1},
+        {"field":"player.pos[2]","atMost":-13.1},
+        {"field":"player.pos[2]","atLeast":-22},
+        {"field":"player.pos[0]","atLeast":-3.5},
+        {"field":"player.pos[0]","atMost":3.5}
+      ]}
+    ]}
+  },
+  "actions":[
+    {"buttons":["up"],"frames":12},
+    {"buttons":["up","south"],"frames":12},
+    {"buttons":["up","south"],"frames":24},
+    {"buttons":["up"],"frames":24},
+    {"frames":18},
+    {"buttons":["up"],"frames":6},
+    {"buttons":["up"],"frames":18},
+    {"buttons":["up","south"],"frames":18}
+  ]
+}
