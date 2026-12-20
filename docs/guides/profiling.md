@@ -159,7 +159,7 @@ Check `sampledFrames` and `truncatedGpuFrames` before drawing conclusions.
 An empty GPU ranking can mean insufficient coverage. Zone and pass deltas
 can exceed the change in wall time because work overlaps or shifts elsewhere.
 
-For example, in one RX 7600 run, `comparison.work.decreased.main` pointed
+For example, in one RX 7600M XT run, `comparison.work.decreased.main` pointed
 to `text.glyph_bake` on frame 38. The frame comparison below showed 16 calls
 before preloading and zero afterwards. The glyph work took 8.07 ms on GL
 and 6.29 ms on WebGPU. The test also compares the images and race state.
