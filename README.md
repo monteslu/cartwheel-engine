@@ -253,6 +253,9 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
 with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
+[Identify adjacent objects](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)
+whose colors blend into a character or vehicle. Test a specific border
+with `edgeAgainst`.
 Use `minEdgeGapP10` to catch weak brightness contrast and
 `minChannelGapP10` to check RGB separation along the same outline.
 

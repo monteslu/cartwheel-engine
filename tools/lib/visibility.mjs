@@ -35,7 +35,10 @@ export function obstruction(capture,region,frame) {
 
 // Compare each four-connected boundary pair once. Exclude both internal
 // boundaries between child meshes and edges outside the picture.
-export function silhouette({mask,w,h,image,controls=[]},objects) {
+export const neighborLimit=8;
+export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{neighbors,edgeAgainst}={}) {
+  const filter=edgeAgainst===undefined ? null : edgeAgainst===0 ? new Set([0]) :
+    new Set(scene.filter(o=>under(o.path,edgeAgainst)).map(o=>o.id));
   const member=new Set(objects.map(o=>o.id)),inside=new Uint8Array(w*h);
   const ids=mask.rgba;
   for(let i=0;i<inside.length;i++)
@@ -46,14 +49,32 @@ export function silhouette({mask,w,h,image,controls=[]},objects) {
   const luma=(b,i)=>(54*b[i]+183*b[i+1]+19*b[i+2]+128)>>8;
   function edge(i,j) {
     if(inside[j]) return;
-    edges++;
     const a=4*i,b=4*j;
+    const id=(filter || neighbors) ? decodeId(ids[b],ids[b+1],ids[b+2]) : 0;
+    if(filter && !filter.has(id)) return;
+    edges++;
+    let adjacent;
+    if(neighbors) {
+      adjacent=neighbors.get(id);
+      if(!adjacent) {
+        adjacent={objectId:id,edges:0,sums:new Float64Array(rows.length*2),weakest:null};
+        neighbors.set(id,adjacent);
+      }
+      adjacent.edges++;
+    }
+    let offset=0;
     for(const row of rows) {
       const c=row.rgba;
       const gap=Math.abs(luma(c,a)-luma(c,b));
       row.gaps[gap]++;
       row.sum+=gap;
       const channelGap=Math.max(Math.abs(c[a]-c[b]),Math.abs(c[a+1]-c[b+1]),Math.abs(c[a+2]-c[b+2]));
+      if(adjacent) {
+        adjacent.sums[offset++]+=gap;
+        adjacent.sums[offset++]+=channelGap;
+        if(row===rows[0] && (!adjacent.weakest || gap<adjacent.weakest.gap))
+          adjacent.weakest={gap,inside:point(i),outside:point(j)};
+      }
       row.rgb+=channelGap;
       row.channelGaps[channelGap]++;
       if(row===rows[0] && (!weakestChannel || channelGap<weakestChannel.gap))
@@ -79,7 +100,7 @@ export function silhouette({mask,w,h,image,controls=[]},objects) {
   }
   const measure=row=>({p10LumaGap:p10(row.gaps),meanLuma:pixels?row.luma/pixels:null,meanLumaGap:edges?row.sum/edges:null,
     p10MaxChannelGap:p10(row.channelGaps),meanMaxChannelGap:edges?row.rgb/edges:null});
-  return {pixels,borderPixels,edges,weakest,weakestChannel,...measure(rows[0]),
+  return {pixels,borderPixels,edgeAgainst,edges,weakest,weakestChannel,...measure(rows[0]),
     controls:rows.slice(1).map(row=>({view:row.view,target:row.target,...measure(row),
       channelGapChangeWhenDisabled:edges?(row.rgb-rows[0].rgb)/edges:null,
       gapChangeWhenDisabled:edges?(row.sum-rows[0].sum)/edges:null}))};
@@ -101,14 +122,25 @@ export function explainVisibility(dir,node) {
     const blocker=capture.unblocked?.blocker;
     const blocked=blocker && !under(blocker,node) && !under(node,blocker) && (objects.length || revealed)?
       obstruction(capture,{node,occluder:blocker,name:node,maxObstruction:1},frames):null;
-    const outline=silhouette(capture,objects);
+    const adjacent=new Map();
+    const outline=silhouette(capture,objects,{neighbors:adjacent});
+    const owners=new Map(capture.objects.map(o=>[o.id,o.path]));
+    const neighbors=[...adjacent.values()].sort((a,b)=>b.edges-a.edges || a.objectId-b.objectId)
+      .slice(0,neighborLimit).map(({objectId,edges,sums,weakest})=>({
+        objectId,path:owners.get(objectId)??null,edges,fraction:edges/outline.edges,
+        meanLumaGap:sums[0]/edges,meanMaxChannelGap:sums[1]/edges,weakest,
+        probe:['probe',dir,...weakest.outside.map(String)],
+        controls:outline.controls.map(({view,target},i)=>({view,target,
+          gapChangeWhenDisabled:(sums[2*i+2]-sums[0])/edges,
+          channelGapChangeWhenDisabled:(sums[2*i+3]-sums[1])/edges}))
+      }));
     const box=objects.reduce((a,{box:[x,y,w,h]})=>[Math.min(a[0],x),Math.min(a[1],y),
       Math.max(a[2],x+w),Math.max(a[3],y+h)],[capture.w,capture.h,0,0]);
     box[2]-=box[0]; box[3]-=box[1];
     const point=blocked?.pixel??outline.weakest?.inside;
     result[backend]={state:objects.length?'visible':blocked?'obstructed':'unobserved',
       box:objects.length?box:null,screenFraction:outline.pixels/(capture.w*capture.h),
-      silhouette:outline,obstruction:blocked,probe:point?['probe',dir,...point.map(String)]:null};
+      silhouette:outline,neighborCount:adjacent.size,neighbors,obstruction:blocked,probe:point?['probe',dir,...point.map(String)]:null};
   }
   return {node,frames,backends:result};
 }

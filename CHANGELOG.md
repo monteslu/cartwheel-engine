@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Inspect outline contrast by adjacent object](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)
+  with `cw visibility`. Compare the effects of lighting on individual
+  borders and probe the weakest pixel pair. In `cw visual`, use
+  `edgeAgainst` to test a specific border.
+
 - [Measure arena tail latency](docs/guides/networking.md#check-arena-tail-latency)
   and relay CPU with `cw netbench`. Recheck 12 recorded trials offline
   and set separate p99 limits for simulation, moves, acknowledgements

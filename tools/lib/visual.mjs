@@ -850,6 +850,12 @@ export function auditPlan(plan,base,load=readImage) {
       for(const [key] of edgeChecks) check(!inspect && !shadow && typeof region.node==='string' &&
         Number.isFinite(region[key]) && region[key]>=0 && region[key]<=255,
         key+' expects an object subtree and a displayed edge gap from 0 to 255','INVALID_REGION',{frame,name});
+      const edgeAgainst=region?.edgeAgainst;
+      if(edgeAgainst!==undefined)
+        check(edgeChecks.length && (edgeAgainst===0 || (typeof edgeAgainst==='string' &&
+          edgeAgainst.startsWith('/root/') && !edgeAgainst.endsWith('/') && edgeAgainst!==region.node &&
+          !edgeAgainst.startsWith(region.node+'/') && !region.node.startsWith(edgeAgainst+'/'))),
+          'edgeAgainst requires an outline limit and a separate node path or background ID 0','INVALID_REGION',{frame,name});
       if(obstructionCheck) check(!inspect && !shadow && typeof region.node==='string',
         'Obstruction requires a node without a material or shadow filter','INVALID_REGION',{frame,name});
       if(inspect || region?.node!==undefined || region?.minPixels!==undefined) {
@@ -876,11 +882,11 @@ export function auditPlan(plan,base,load=readImage) {
         }
         if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues,sizeAnchor);
         if(edgeChecks.length && pixels) {
-          outline=silhouette(capture,objects);
+          outline=silhouette(capture,objects,{edgeAgainst});
           for(const [key,field,issue,point='weakest'] of edgeChecks) {
             const pair=outline[point];
             if(!outline.edges || outline[field]<region[key])
-              issues.push({frame,name,node,issue:outline.edges?issue:'no visible boundary',
+              issues.push({frame,name,node,edgeAgainst,issue:outline.edges?issue:'no visible boundary',
                 observed:outline[field],limit:region[key],hotspot:pair?.inside,neighbor:pair?.outside});
             if(!outline.edges) break;
           }

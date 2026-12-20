@@ -18,7 +18,7 @@ try {
   function add(view,row) {
     const shot='gl-'+view+'.png';
     const bytes=Uint8Array.from([...row,...row].flatMap(n=>[n&255,n>>8&255,n>>16&255,255]));
-    writePng(file(shot),5,2,bytes);
+    writePng(file(shot),row.length,2,bytes);
     const entry={view,shot,backend:'gl',frames:5,trace:'e'.repeat(64),
       sha256:createHash('sha256').update(readFileSync(file(shot))).digest('hex')};
     images.push(entry);
@@ -36,14 +36,22 @@ try {
   const light=add('light_off',gray([10,10,210,230,0]));
   light.settings={light_off:0};
   light.effect={target:'Key energy',original:5,disabled:0};
-  function save() {
-    writeFileSync(file('capture.json'),JSON.stringify({version:1,frames:5,size:{w:5,h:2},images,backends:['gl']}));
+  function save(w=5) {
+    writeFileSync(file('capture.json'),JSON.stringify({version:1,frames:5,size:{w,h:2},images,backends:['gl']}));
   }
   save();
   const subject=run(true,'visibility',dir,node).backends.gl;
   assert.equal(subject.state,'visible');
   assert.equal(subject.screenFraction,.4);
   assert.deepEqual(subject.box,[1,0,2,2]);
+  assert.equal(subject.neighborCount,2);
+  assert.deepEqual(subject.neighbors.map(n=>[n.objectId,n.path,n.edges,n.fraction,n.meanLumaGap,n.meanMaxChannelGap]),
+    [[0,null,2,.5,10,10],[3,node+'2',2,.5,30,30]]);
+  assert.deepEqual(subject.neighbors[1].weakest,{inside:[2,0],outside:[3,0],gap:30});
+  assert.equal(subject.neighbors[0].controls[0].gapChangeWhenDisabled,-10);
+  assert.equal(subject.neighbors[1].controls[0].channelGapChangeWhenDisabled,-10);
+  assert.equal(run(true,...subject.neighbors[1].probe).backends.gl.objectId,3);
+  assert.equal(run(true,'capabilities','visibility').details.neighbors.limit,8);
   const s=subject.silhouette;
   assert.equal(s.pixels,4);
   assert.equal(s.edges,4);
@@ -58,6 +66,8 @@ try {
   assert.equal(run(true,...subject.probe).backends.gl.objectId,1);
   const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
   assert.equal(missing.state,'unobserved');
+  assert.equal(missing.neighborCount,0);
+  assert.deepEqual(missing.neighbors,[]);
   assert.equal(missing.silhouette.meanLumaGap,null);
   const audit=(ok,minEdgeGap,minEdgeGapP10,maxWorldSize,sizeRatio)=>{
     writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
@@ -120,6 +130,18 @@ try {
       regions:[{name:'ship',node,...limits}]}));
     return run(ok,'visual',file('edges.json'));
   }
+  const border=checkColor(true,{minChannelGap:255,edgeAgainst:0}).frames[0].regions[0].silhouette;
+  assert.equal(border.edges,2);
+  assert.equal(border.pixels,4);
+  assert.equal(border.meanLumaGap,0);
+  const wing=checkColor(false,{minChannelGapP10:6,edgeAgainst:node+'2'}).issues[0];
+  assert.equal(wing.observed,5);
+  assert.equal(wing.edgeAgainst,node+'2');
+  assert.deepEqual(wing.evidence.map(p=>p.objectId),[2,3]);
+  assert.equal(checkColor(false,{minEdgeGap:0,edgeAgainst:'/root/Away'}).issues[0].issue,'no visible boundary');
+  for(const edgeAgainst of [null,false,1,'0',node,node+'/Wing','/root/'])
+    assert.equal(checkColor(false,{edgeAgainst,minEdgeGap:1}).code,'INVALID_REGION');
+  assert.equal(checkColor(false,{edgeAgainst:0}).code,'INVALID_REGION');
   checkColor(true,{minChannelGap:130,minChannelGapP10:5});
   const weakColor=checkColor(false,{minChannelGapP10:6});
   assert.deepEqual(weakColor.issues[0].neighbor,[3,0]);
@@ -138,5 +160,23 @@ try {
   save();
   writeFileSync(file(light.shot),'changed');
   assert.equal(run(false,'visibility',dir,node).code,'ARTIFACT_CHANGED');
+  // Ten touching objects. The outermost two have half as many edge
+  // pairs. Retain the eight longest borders in stable ID order.
+  images.length=0;
+  const strip=Array.from({length:19},(_,x)=>x%2?1:2+x/2);
+  add('color',gray(strip));
+  const outline=add('object_id',strip.map(i=>i*0x3779b1));
+  const owners=[{id:1,path:node},...strip.filter(id=>id!==1).map(id=>({id,path:'/root/Tree'+id}))];
+  outline.objects=owners.map(({id,path})=>({id,path,pixels:id===1?18:2,
+    box:id===1?[1,0,17,2]:[2*(id-2),0,1,2]}));
+  writeFileSync(file('gl-object_id.passes.jsonl'),JSON.stringify({meshes:owners}));
+  save(strip.length);
+  const crowded=run(true,'visibility',dir,node).backends.gl;
+  assert.equal(crowded.neighborCount,10);
+  assert.deepEqual(crowded.neighbors.map(n=>n.objectId),[3,4,5,6,7,8,9,10]);
+  assert(crowded.neighbors.every(n=>n.edges===4 && n.fraction===4/36 && n.controls.length===0));
+  // A contact omitted from the eight-entry summary can still be gated.
+  const small=checkColor(true,{edgeAgainst:'/root/Tree2',minEdgeGap:1});
+  assert.equal(small.frames[0].regions[0].silhouette.edges,2);
   console.log('ok   silhouette edges, subtree separation, controls, probe, budget and tamper checks');
 } finally {rmSync(dir,{recursive:true,force:true});}

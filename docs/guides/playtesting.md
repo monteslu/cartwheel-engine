@@ -4145,6 +4145,46 @@ For each backend, inspect the following fields.
 - Pass `probe` to `cw` as an argument array for the first blocked pixel,
   or a weakest boundary pixel when the subject is unobstructed.
 
+### Find which object blends into the subject
+
+The overall average can hide opposite changes along two sides of the
+same outline. On the GL capture above, switching off the lamp increased
+the mean luma gap against the back wall by 3.39 display levels. The gap
+against the gold sphere fell by 1.31. Inspect the wall before changing
+the lighting for the entire room.
+
+```sh
+./cw visibility out/sight /root/Room/Chrome | jq '.backends.gl.neighbors'
+./cw probe out/sight 842 474
+```
+
+Each entry identifies the adjacent object ID, its path when available,
+the count and fraction of visible boundary pairs, and their mean luma
+and maximum-channel gaps. The lighting controls measure changes over
+those same pairs. Run the entry's `probe` argument array to inspect the
+outside pixel of its weakest luma pair in your own capture.
+
+`neighborCount` includes every adjacent ID. The report lists up to
+eight, longest border first, with smaller IDs first on ties. ID zero
+means the outer pixel has no opaque object ID. Adjacent pixels do not
+prove an object blocks the subject. Use the occluder control for that.
+
+Use `edgeAgainst` to require contrast where two specific subtrees meet.
+For example, this region tests the chrome sphere against the wall alone.
+
+```json
+{"name":"wall","node":"/root/Room/Chrome","edgeAgainst":"/root/Room/Back","minEdgeGap":14}
+```
+
+At frame 5 the wall contributed 329 of 934 boundary pairs. Mean luma
+gaps were 14.56 on GL and 14.33 on WebGPU. Raising the limit to 15
+failed both runs and identified the two pixels across the wall boundary.
+Set `edgeAgainst` to the number `0` to test against unassigned pixels.
+All four luma and RGB outline limits use the selected pairs, even for
+a neighbor outside the top eight. A missing boundary fails the check.
+The subject's visible pixel count and bounding box still cover the whole
+subtree. Omit `edgeAgainst` to measure the entire outline.
+
 To guard against regressions, set `minEdgeGap` on an object region in
 a `cw visual` plan. Add `minEdgeGapP10` to guard the lower end of the
 distribution. For example, this region passes a mean gap of 21.5 but
