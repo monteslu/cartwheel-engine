@@ -348,7 +348,7 @@ function checkedMaterials(dir,{backend,materials:expected},img) {
 }
 
 // Derive visible pixels from the mask itself, never from caller-supplied boxes.
-export function subjectCapture(dir,backend,frame,includeLighting=false) {
+export function subjectCapture(dir,backend,frame,includeLighting=false,includeVelocity=false) {
   const manifest=read(join(dir,'capture.json'));
   const entries=manifest.images?.filter(i=>i.backend===backend);
   check(entries && new Set(entries.map(i=>i.view)).size===entries.length,
@@ -385,6 +385,12 @@ export function subjectCapture(dir,backend,frame,includeLighting=false) {
     return image;
   }
   const mask=ids && objectMask(ids),objects=ids?.objects;
+  let velocity;
+  if(includeVelocity) {
+    const entry=find('velocity');
+    check(mask && ids.sha256 && entry?.sha256,'Capture object_id and velocity together','INVALID_CAPTURE',{frame,backend});
+    velocity=matching(entry);
+  }
   const level=find('lod');
   let lod;
   if(level) {
@@ -430,7 +436,7 @@ export function subjectCapture(dir,backend,frame,includeLighting=false) {
       controls.push({view,target:effect.target,image:view==='bloom_off'?bloomOff:view==='caster_off'?casterOff:matching(entry)});
     }
   }
-  return {image,backend,trace:color.trace,controls,objects,mask,lod,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,backend,trace:color.trace,controls,objects,mask,velocity,lod,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside

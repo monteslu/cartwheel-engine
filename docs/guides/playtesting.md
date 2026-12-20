@@ -4552,6 +4552,51 @@ with an existing `object_id` capture and a single frame. A visible mesh
 without a recorded level produces `MISSING_LOD`. Use a node without a
 material or shadow filter. For a change between frames, use `maxLodPop`.
 
+### Check motion vectors against visible objects
+
+If a moving subject leaves a trail, check whether its motion vectors
+point back to the previous silhouette. Capture consecutive frames of
+one replay with both diagnostic views. The sample moves a gold ball
+diagonally and then reverses direction.
+
+```sh
+./cw capture tests/playtests/velocity-audit.json --gpu both --post Room/Post --views object_id,velocity --at 4,5,6 --out out/ball
+```
+
+Save this as `out/check-ball.json` and run `./cw visual out/check-ball.json`.
+Change all three backend values to `webgpu` to inspect the second run.
+
+```json
+{
+  "version": 1,
+  "regions": [{"name": "ball", "node": "/root/Room/Gold", "maxVelocityMismatch": 0.02}],
+  "frames": [
+    {"frame": 4, "backend": "gl", "capture": "ball/frame-4"},
+    {"frame": 5, "backend": "gl", "capture": "ball/frame-5"},
+    {"frame": 6, "backend": "gl", "capture": "ball"}
+  ]
+}
+```
+
+For each visible pixel in the subtree, the check follows its vector
+backward and looks for the same object ID within one pixel on either
+axis. `velocity.fraction` is the number of misses divided by the number
+compared. The report counts saturated vectors (`clipped`), projections
+outside the image (`outside`) and pixels lacking a matching mesh identity
+(`unmatched`) separately and excludes them from the fraction. A plan
+with no comparable pixels for the region fails with
+`MISSING_VELOCITY_WINDOW`. Mark cuts with `"cut": true` on the first
+frame after each cut.
+
+The 2% limit fits this unobstructed example. Run the capture again in a
+fresh directory with `CW_TEST_VELOCITY_OBJECTS=0` to leave only camera
+motion. With that control, about 9–10% of the ball's pixels miss at
+1920 × 1080. Inspect `issues[].samples` for the current pixel, projected
+previous position and object IDs. Use the first issue's `probe` arguments
+to inspect the current surface. Disocclusion can produce real misses,
+and motion entirely inside a silhouette can escape detection. Use
+reference frames to check the final image for ghosting.
+
 ### Measure LOD popping
 
 Capture consecutive frames with `object_id` to compare a mesh immediately

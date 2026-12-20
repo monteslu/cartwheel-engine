@@ -216,6 +216,40 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
     box:pixels?[x+left,y+top,right-left+1,bottom-top+1]:null};
 }
 
+// The debug pass stores current minus previous UV, positive Y up. Check
+// membership in the previous silhouette, allowing a pixel for rasterization.
+function velocityMismatch(prev,{mask,velocity,w,h},objects) {
+  const id=(rgba,i)=>decodeId(rgba[i],rgba[i+1],rgba[i+2]);
+  const samples=[],v=velocity.rgba;
+  let compared=0,misses=0,clipped=0,outside=0,unmatched=0;
+  function covered(x,y,target) {
+    if(id(prev.mask.rgba,4*(y*w+x))===target) return true;
+    for(let j=Math.max(0,y-1);j<=Math.min(h-1,y+1);j++)
+      for(let i=Math.max(0,x-1);i<=Math.min(w-1,x+1);i++)
+        if(id(prev.mask.rgba,4*(j*w+i))===target) return true;
+    return false;
+  }
+  for(const obj of objects) {
+    const old=prev.byId.get(obj.id);
+    if(!old || old.uid!==obj.uid || old.path!==obj.path) { unmatched+=obj.pixels; continue; }
+    const [left,top,width,height]=obj.box;
+    for(let y=top;y<top+height;y++) for(let x=left;x<left+width;x++) {
+      const i=4*(y*w+x);
+      if(id(mask.rgba,i)!==obj.id) continue;
+      const r=v[i],g=v[i+1];
+      if(!r || !g || r===255 || g===255) { clipped++; continue; }
+      const px=Math.round(x-(r/255-.5)*w/20),py=Math.round(y+(g/255-.5)*h/20);
+      if(px<0 || py<0 || px>=w || py>=h) { outside++; continue; }
+      compared++;
+      if(covered(px,py,obj.id)) continue;
+      misses++;
+      if(samples.length<8) samples.push({x,y,id:obj.id,previous:[px,py],
+        previousId:id(prev.mask.rgba,4*(py*w+px))});
+    }
+  }
+  return {from:prev.frame,compared,misses,clipped,outside,unmatched,fraction:compared?misses/compared:null,samples};
+}
+
 // Measure changes only at a verified switch of the same visible mesh.
 // The union includes pixels lost or gained around the silhouette.
 function lodChanges(prev,capture,objects) {
@@ -637,6 +671,8 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
   const frames=[],issues=[];
   const histories=new Map(),alternations=new Map(),lodChecked=new Map();
+  const velocityChecked=new Map();
+  const velocityRequested=Array.isArray(plan.regions) && plan.regions.some(r=>r?.maxVelocityMismatch!==undefined);
   let needsMotion=false,checkedMotion=false;
   let prev;
   for(const pair of plan.frames) {
@@ -646,7 +682,7 @@ export function auditPlan(plan,base,load=readImage) {
     if(pair?.capture!==undefined) {
       check(load===readImage && typeof pair.capture==='string' && pair.actual===undefined,
         'Use a capture directory instead of actual for a scene check','INVALID_CAPTURE',{frame});
-      capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame);
+      capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame,false,velocityRequested);
     }
     check(Number.isSafeInteger(frame) && frame>=0 && (!prev || prev.frame<frame) &&
       (capture || typeof pair.actual==='string') && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
@@ -739,6 +775,14 @@ export function auditPlan(plan,base,load=readImage) {
         check(!inspect && !shadow && typeof region.node==='string' && Number.isSafeInteger(region.maxLodLevel) &&
           region.maxLodLevel>=0,'maxLodLevel expects a node and nonnegative integer without material or shadow filters',
           'INVALID_REGION',{frame,name});
+      if(region?.maxVelocityMismatch!==undefined) {
+        check(!inspect && !shadow && typeof region.node==='string' && Number.isFinite(region.maxVelocityMismatch) &&
+          region.maxVelocityMismatch>=0 && region.maxVelocityMismatch<=1,
+          'maxVelocityMismatch expects a node and a fraction from 0 to 1 without material or shadow filters',
+          'INVALID_REGION',{frame,name});
+        check(capture?.velocity,'Capture object_id and velocity together','INVALID_CAPTURE',{frame,name});
+        if(!velocityChecked.has(name)) velocityChecked.set(name,false);
+      }
       if(region?.maxLodPop!==undefined) {
         check(!inspect && typeof region.node==='string' && Number.isFinite(region.maxLodPop) &&
           region.maxLodPop>=0 && region.maxLodPop<=1,'maxLodPop expects a node and a fraction from 0 to 1 without a material filter',
@@ -895,6 +939,14 @@ export function auditPlan(plan,base,load=readImage) {
           issues.push({frame,name,node:region.node,issue:contact.gap===null?'no measurable shadow':'possible detached shadow',
             observed:contact.gap,limit:region.maxShadowGap,hotspot:contact.pixel,...contact});
       }
+      if(region.maxVelocityMismatch!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
+          prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
+        const motion=result.velocity=velocityMismatch(prev,capture,objects);
+        if(motion.compared) velocityChecked.set(name,true);
+        if(motion.fraction>region.maxVelocityMismatch)
+          issues.push({frame,name,node:region.node,issue:'motion vector misses previous silhouette',
+            observed:motion.fraction,limit:region.maxVelocityMismatch,from:prev.frame,samples:motion.samples});
+      }
       if(region.maxLodPop!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
         const objects=capture.objects.filter(o=>o.path===region.node || o.path?.startsWith(region.node+'/'));
@@ -984,9 +1036,12 @@ export function auditPlan(plan,base,load=readImage) {
     if(issues.length>firstIssue) attachEvidence(issues.slice(firstIssue),capture,a,prev);
     frames.push({frame,regions:results,labels:labelRows,markers:markerRows});
     prev={frame,a,b,backend:capture?.backend,trace:capture?.trace};
-    if(lodChecked.size && capture?.objects) Object.assign(prev,{mask:capture.mask,
+    if((lodChecked.size || velocityRequested) && capture?.objects) Object.assign(prev,{mask:capture.mask,
       byId:new Map(capture.objects.map(o=>[o.id,o]))});
   }
+  for(const [name,checked] of velocityChecked)
+    check(checked,'Velocity checks need comparable pixels in adjacent captures of the same replay and backend without a cut',
+      'MISSING_VELOCITY_WINDOW',{name});
   for(const [name,checked] of lodChecked)
     check(checked,'LOD checks need a mesh with recorded levels visible in two consecutive frames of the same replay and backend',
       'MISSING_LOD_WINDOW',{name});

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.270.0 (2026-12-20)
+
+- Added [motion vector checks](docs/guides/playtesting.md#check-motion-vectors-against-visible-objects)
+  to `cw visual`. Agents can locate pixels that project outside the
+  previous silhouette using two captures of a replay.
 
 - Track the shared shape of CPU-deformed instanced meshes alongside
   independent instance movement. Each batch keeps one vertex history.
