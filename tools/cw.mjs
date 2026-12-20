@@ -4,8 +4,7 @@ import { temporalOps } from './lib/temporal.mjs';
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan } from './lib/playtest.mjs';
-import { validateInput } from './lib/input-script.mjs';
+import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan, validatePlanInput } from './lib/playtest.mjs';
 
 import { checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
 
@@ -44,7 +43,7 @@ const optionGroups={
   'seat':['actions'],'culling':['capture','budget'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
-  'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['netbench','publish','simulate'],
+  'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['branch','netbench','publish','simulate'],
   'workers':['simulate','explore'],'max-frames':['simulate'],'objective':['explore'],
   'field from':['why'],
   'matrix':['optimize'],
@@ -215,6 +214,11 @@ async function main() {
       protocol,configuration:source===undefined?{...configSpec,schema:configSchema(optionsByCommand)}:undefined,lookup:'capabilities [COMMAND]',
       docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
+      capabilities:{usage:'[COMMAND]',aliases:['help','--help','-h'],offline:true},
+      build:{usage:'[PLAN] [--out DIR]',compile:true,record:false},
+      run:{usage:'[PLAN] [--out DIR]',compile:false,record:true},
+      branch:{usage:'RUN FRAME INPUT.json [--dry-run | --out DIR]',prefix:'inclusive',frameBase:1,
+        minPrefix:0,tail:'absolute',dryRun:{offline:true,unit:'frames',source:'script',impulses:['text','wheel']}},
       commands:{...usage},templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','temporal','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,velocity:{views:['object_id','velocity'],alternative:'velocity_packed',limits:['maxVelocityMismatch','minVelocityCoverage','maxReprojectedChange'],colorThreshold:16,minFrames:2,consecutive:true},outline:{view:'object_id',limits:['minEdgeGap','minEdgeGapP10','minChannelGap','minChannelGapP10'],range:[0,255]},lod:{view:'object_id',limits:['maxLodLevel','maxLodPop']},version:1,strokeCheck:strokeSpec,markerCheck:markerSpec,markers:markersSpec,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{motifScales:[1,2,3,4],tiling:{minSide:24},tilingWindows:{sizes:(await import('./lib/repetition.mjs')).tilingWindows,default:[256]},tilingPlane:{regionOnly:true,corners:'clockwise screen pixels',size:[24,1024]},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
@@ -520,7 +524,8 @@ async function main() {
     if (command==='test') return await testBatch(batch,dir,reviewFailure);
     return await dev(batch.plans[0],dir,batch,values.tcc);
   }
-  const original = needsPlan ? undefined : openRun(resolve(source),values['build-dir']);
+  const preview=command==='branch' && values['dry-run'];
+  const original = needsPlan ? undefined : preview ? openEvidence(source) : openRun(resolve(source),values['build-dir']);
   const p = original?.plan ?? loadPlan(source);
   if (command==='validate') return (await import('./lib/plan-review.mjs')).reviewPlans({plans:[p],jobs:1},values.strict);
   if (values['build-dir']) {
@@ -588,9 +593,16 @@ async function main() {
   if (command==='branch') {
     prefix=Number(frame);
     check(Number.isSafeInteger(prefix) && prefix>=0 && prefix<p.frames,'Expected a frame before the end of the run');
-    const tail=validateInput(read(changes));
+    check(!values['dry-run'] || !values.out,'Branch --dry-run cannot write output','USAGE');
+    const tail=read(changes);
+    try { validatePlanInput(tail); }
+    catch(error) { check(false,error.message); }
     check(tail.every((v,i)=>v.frame>prefix && v.frame<=p.frames && (!i || v.frame>tail[i-1].frame)),
       'Branch events must increase strictly after the prefix and end within the run');
+    if(values['dry-run']) {
+      const {previewBranch}=await import('./lib/control-edits.mjs');
+      return {dryRun:true,...previewBranch(p.input,prefix,tail,p.frames)};
+    }
     p.input=p.input.filter(e=>e.frame<=prefix).concat(tail);
   }
   dir = artifact(values.out);

@@ -3,7 +3,7 @@ import { cullingSample } from '../tools/lib/culling.mjs';
 import { writePng } from "../tools/lib/png.mjs";
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { progressFields, progressFailure } from '../tools/lib/progress.mjs';
 import { compiledDigest, replayFailure, openRun, record } from '../tools/lib/playtest.mjs';
@@ -151,7 +151,8 @@ for(const name of Object.keys(caps.commands)) {
   const info=run(true,'capabilities',name);
   assert.equal(info.subject,name);
   assert.equal(info.command,'capabilities');
-  assert.deepEqual(info.details,caps[name]??{});
+  assert(Object.keys(info.details).length,name);
+  assert.deepEqual(info.details,caps[name]);
   assert.equal(info.options['elapsed-budget-ms'],'string');
   assert.deepEqual(info.elapsedBudgetSpec,caps.protocol.elapsedBudget);
   assert(Object.values(info.options).every(t=>['string','boolean'].includes(t)));
@@ -372,6 +373,35 @@ assert.equal(run(false,'test',sample,'--build-dir','x').code,'USAGE');
 assert.equal(run(false,'replay',good.dir,'--build-dir','unknown').code,'NO_EXECUTABLE');
 assert.equal(run(true,'verify',good.dir).comparison.match,true);
 assert(run(true,'diagnose',good.dir).events.some(e=>e.detail==='ground jump'));
+{
+  const preview=(tail,...extra)=>run(true,'branch',good.dir,'167',save('preview.json',tail),'--dry-run',...extra);
+  const miss=preview([]);
+  assert.equal(miss.dir,undefined);
+  const remote=join(root,'foreign');
+  cpSync(good.dir,remote,{recursive:true});
+  const file=join(remote,'plan.json'),report=join(remote,'report.json');
+  save("foreign/plan.json",{...JSON.parse(readFileSync(file)),project:'/remote',build:'/remote/.cwbuild/sdk-linux-x64',exe:'/remote/game'});
+  assert.equal(run(false,'branch',remote,167,'preview.json','--dry-run').code,'ARTIFACT_CHANGED');
+  const data=JSON.parse(readFileSync(report));
+  data.hashes['plan.json']=createHash('sha256').update(readFileSync(file)).digest('hex');
+  save("foreign/report.json",data);
+  assert.deepEqual(run(true,'branch',remote,167,'preview.json','--dry-run'),miss);
+  assert.equal(miss.changedFrames,22);
+  assert.equal(miss.lastFrame,189);
+  assert.deepEqual(miss.held,{'axes.ly':{since:60,value:-1}});
+  assert.deepEqual(miss.first,{frame:168,controls:[{key:'buttons.south',entry:null,reference:{value:true,since:168}}]});
+  const same=[{frame:168,buttons:['south'],axes:{ly:-1}},{frame:190,axes:{ly:-1}}];
+  assert.equal(preview(same).changedFrames,0);
+  const impulse=preview([...same,{frame:191,axes:{ly:-1},text:'x',wheel:1}]);
+  assert.equal(impulse.changedFrames,1);
+  assert.equal(impulse.first.impulses.entry.wheel.y,1);
+  assert.equal(impulse.first.impulses.entry.text,'x');
+  assert.equal(preview([{frame:168}]).changedFrames,33);
+  for(const event of [{frame:167},{frame:201},{frame:168,typo:true},{frame:168,buttons:['typo']}])
+    for(const mode of [[],['--dry-run']])
+      assert.equal(run(false,'branch',good.dir,167,save('preview.json',[event]),...mode).code,'INVALID_PLAN');
+  assert.equal(run(false,'branch',good.dir,0,'preview.json','--dry-run','--out','invalid').code,'USAGE');
+}
 const bad=run(false,'branch',good.dir,'167',save('tail.json',[]));
 assert.equal(bad.code,'ASSERTION_FAILED');
 assert.deepEqual(bad.next,{action:'run',argv:['diagnose',bad.dir,'--offline']});

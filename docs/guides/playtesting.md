@@ -451,10 +451,28 @@ expected failure.
 
 ```sh
 echo '[]' > out/jump/tail.json
+./cw branch out/jump/original 167 out/jump/tail.json --dry-run
 ./cw branch out/jump/original 167 out/jump/tail.json --out out/jump/miss
 ./cw diagnose out/jump/miss
 ./cw minimize out/jump/miss
 ```
+
+The offline preview checks the recording hashes and replacement events without
+launching the game or writing a run directory. It reports the scripted controls
+before the game applies dead zones or routes events. Here, `held` shows the
+forward axis held since frame 60. Removing the jump changes 22 frames.
+`first.frame` is 168, `first.controls[0].key` is `buttons.south` and
+`lastFrame` is 189. The original script releases the button on frame 190.
+Use `changedFrames` to skip equivalent input before spending a replay.
+A zero count gives null `first` and `lastFrame`. Text and wheel impulses
+count only on the frame they occur, with details in `first.impulses` if
+they differ on the first affected frame.
+
+The prefix includes the selected frame. Use 0 to replace the entire script.
+`retained`, `replaced` and `inserted` count input records within the run.
+An empty tail keeps holding the prefix controls. To release them instead,
+supply an event such as `[{"frame":168}]`. Omit `--out` with `--dry-run`.
+Only a real branch can establish the effect on gameplay.
 
 The branch starts a new process and checks all selected fields up to
 the branch frame. Replacement events use absolute frame numbers. Inputs

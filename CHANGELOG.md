@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.276.0 (2026-12-20)
+
+- Preview replacement input offline with `cw branch --dry-run`. See the first
+  changed control and how many frames differ. Both branch modes now reject
+  unknown input fields before starting a game. Added command details for
+  `build`, `run`, `branch` and `capabilities`.
 
 - Added [authority p99 latency limits](docs/guides/networking.md#check-authoritative-simulation-latency)
   and `relayCores` to `cw netbench`. Replay the three recorded 512-player trials

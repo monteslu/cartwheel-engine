@@ -181,3 +181,33 @@ export async function reduceInputs(input,start,test,available,byControl) {
   }
   return {input,complete,removedControls:byControl?removed:undefined};
 }
+
+// Walk event boundaries only. Text and wheel expire after one frame even
+// when the next persistent control change is millions of ticks away.
+export function previewBranch(input,prefix,tail,frames) {
+  let i=0,j=0,held={},changedFrames=0,first=null,lastFrame=null;
+  while(i<input.length && input[i].frame<=prefix) held=heldControls(input[i++],held);
+  const retained=i;
+  let entry=held,reference=held;
+  const impulse=e=>{
+    const w=wheelOf(e?.wheel);
+    return {text:e?.text||null,wheel:w?.x||w?.y?w:null};
+  };
+  for(;;) {
+    const frame=Math.min(input[i]?.frame??Infinity,tail[j]?.frame??Infinity);
+    if(frame>frames) break;
+    const a=tail[j]?.frame===frame?tail[j++]:null;
+    const b=input[i]?.frame===frame?input[i++]:null;
+    if(a) entry=heldControls(a,entry);
+    if(b) reference=heldControls(b,reference);
+    const keys=new Set([...Object.keys(entry),...Object.keys(reference)]);
+    const controls=[...keys].filter(k=>!equal(entry[k]?.value,reference[k]?.value));
+    const x=impulse(a),y=impulse(b);
+    if(!controls.length && equal(x,y)) continue;
+    first??={frame,controls:controls.map(key=>({key,entry:entry[key]??null,reference:reference[key]??null})),
+      ...(equal(x,y)?{}:{impulses:{entry:x,reference:y}})};
+    lastFrame=controls.length?Math.min(input[i]?.frame??Infinity,tail[j]?.frame??Infinity,frames+1)-1:frame;
+    changedFrames+=lastFrame-frame+1;
+  }
+  return {prefix,frames,held,retained,replaced:i-retained,inserted:j,changedFrames,first,lastFrame};
+}
