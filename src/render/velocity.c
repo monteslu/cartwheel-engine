@@ -372,7 +372,15 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
     e->before = e->now;
     if (memcmp(&e->now, &m, sizeof m) != 0) moved = true;
   }
-  if (o->type != T3_INSTANCED_MESH && (v->track_positions || e->morph || ((t3_mesh *)o)->geometry->morph_count))
+  /* Per-instance morph weights cannot be represented by one shared shape. */
+  bool targets = ((t3_mesh *)o)->geometry->morph_count != 0;
+  if (o->type == T3_INSTANCED_MESH && targets) {
+    if (e->morph) {
+      morph_free(e->morph);
+      e->morph = NULL;
+      fresh = true;
+    }
+  } else if (v->track_positions || e->morph || targets)
     moved |= morph_update(e, (t3_mesh *)o, &fresh, moved, v->track_positions);
   e->now = m;
   e->seen = v->frame;

@@ -498,7 +498,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - Animation with skinning, tweens, inverse kinematics, cloth, ropes and
   [motion vectors for morph targets and changing instance pools](docs/guides/rendering-3d.md#motion-vectors).
   [Track CPU vertex animation](docs/guides/rendering-3d.md#track-cpu-vertex-animation)
-  when a mesh changes shape without moving its scene node.
+  for cloth, ropes and groups of instances that share a changing shape.
 - Navigation: navmeshes, paths, obstacles and crowds (Recast and Detour).
 - [Shader warmup budgets](docs/guides/rendering-3d.md#shader-warmup-budgets) spread compilation across loading frames on GL and WebGPU.
 - [Native GL program caching](docs/guides/rendering-3d.md#native-gl-program-cache) lets agents reuse compiled materials and post effects across runs.

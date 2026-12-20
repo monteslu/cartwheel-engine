@@ -16,3 +16,5 @@ basic+morph+ds+xvelmorph
 basic+morph+morphn+ds+xvelmorph
 basic+instbig+ds+xvelbuf
 basic+instbig+ds+icol+xvelbuf
+basic+instbig+ds+xvelmorph
+basic+instbig+ds+icol+xvelmorph

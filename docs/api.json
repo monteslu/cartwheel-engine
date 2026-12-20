@@ -10901,13 +10901,13 @@
     {
      "name": "cw_velocity_track_dynamic_positions",
      "signature": "void cw_velocity_track_dynamic_positions(cw_tree *tree, bool enabled)",
-     "doc": "Opt in to motion vectors for CPU-deformed positions on opaque Mesh\nand SkinnedMesh objects. Off by default. Mark the Float32 xyz position\nattribute T3_DYNAMIC_DRAW, keep vertex order stable and bump its version\nafter writing. A new geometry or attribute starts with no prior motion.\nUses 12 CPU bytes per vertex plus the previous shape texture on movement.\nSet before rendering. Requires a pass reading velocity.",
+     "doc": "Opt in to motion vectors for CPU-deformed positions on opaque Mesh,\nSkinnedMesh and InstancedMesh objects. Instances must share one shape\nwithout morph targets. Off by default. Mark the Float32 xyz position\nattribute T3_DYNAMIC_DRAW, keep vertex order stable and bump its version\nafter writing. A new geometry or attribute starts with no prior motion.\nUses 12 CPU bytes per vertex plus the previous shape texture on movement.\nSet before rendering. Requires a pass reading velocity.",
      "inline": false
     },
     {
      "name": "cw_velocity_remap_instances",
      "signature": "bool cw_velocity_remap_instances(cw_tree *tree, const t3_object *mesh, const int *previous, int count)",
-     "doc": "Match each active slot of an instanced mesh to its slot in the previous\nrendered frame for motion vectors. Use -1 for a spawn or teleport, which\ninherits only the mesh's world motion. Call before rendering, after setting\nthe active count. Copies count entries. The last valid call applies to the\nnext velocity update only. Keep indices stable when omitting this call.\nReturns false for absent pose history, scale-only terrain cells, a count\nmismatch or invalid indices. No simulation state is changed.",
+     "doc": "Match each active slot of an instanced mesh to its slot in the previous\nrendered frame for motion vectors. Use -1 for a spawn or teleport, which\ninherits the mesh's world motion and any shared shape change.\nCall before rendering, after setting\nthe active count. Copies count entries. The last valid call applies to the\nnext velocity update only. Keep indices stable when omitting this call.\nReturns false for absent pose history, scale-only terrain cells, a count\nmismatch or invalid indices. No simulation state is changed.",
      "inline": false
     },
     {

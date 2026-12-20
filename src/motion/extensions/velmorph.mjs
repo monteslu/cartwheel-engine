@@ -4,7 +4,7 @@
 export const name = 'velmorph';
 
 export async function apply({ TSL, THREE, mat, props, sentinel, features }) {
-  const { uniform, sharedUniformGroup, textureLoad, attribute, positionLocal, vertexIndex,
+  const { uniform, sharedUniformGroup, textureLoad, attribute, positionLocal, vertexIndex, instanceIndex,
     varying, vec4, mat4, ivec2, int } = TSL;
   const frame = sharedUniformGroup('velFrame', 0, THREE.NodeUpdateType.RENDER);
   function matrix(n, group) {
@@ -24,19 +24,26 @@ export async function apply({ TSL, THREE, mat, props, sentinel, features }) {
   }
   const index = int(vertexIndex);
   let previous = textureLoad(texture('velMorph'), ivec2(index.mod(1024), index.div(1024))).xyz;
-  if (features.includes('skin')) {
+  const instanced = features.includes('instbig') || features.includes('inst');
+  if (instanced || features.includes('skin')) {
     const value = [sentinel(), sentinel(), sentinel(), sentinel()];
     props['ext.velInfo'] = {kind:'vec4', value};
     const info = uniform(new THREE.Vector4(...value)).setName('velInfo');
-    const bones = texture('velBones'), width = int(info.x);
-    const column = k => textureLoad(bones, ivec2(k.mod(width), k.div(width)));
-    const rest = matrix('velBind').mul(vec4(previous,1));
-    const indices = attribute('skinIndex','uvec4'), weights = attribute('skinWeight','vec4');
-    const joint = component => {
-      const k = int(info.y).add(int(info.z)).add(int(indices[component]).mul(4));
-      return mat4(column(k),column(k.add(1)),column(k.add(2)),column(k.add(3))).mul(rest).mul(weights[component]);
-    };
-    previous = joint('x').add(joint('y')).add(joint('z')).add(joint('w')).xyz;
+    const transforms = texture(instanced ? 'velInst' : 'velBones'), width = int(info.x);
+    const column = k => textureLoad(transforms, ivec2(k.mod(width), k.div(width)));
+    const pose = k => mat4(column(k),column(k.add(1)),column(k.add(2)),column(k.add(3)));
+    if (instanced) {
+      const k = int(info.y).add(int(instanceIndex).mul(4));
+      previous = pose(k).mul(vec4(previous, 1)).xyz;
+    } else {
+      const rest = matrix('velBind').mul(vec4(previous,1));
+      const indices = attribute('skinIndex','uvec4'), weights = attribute('skinWeight','vec4');
+      const joint = component => {
+        const k = int(info.y).add(int(info.z)).add(int(indices[component]).mul(4));
+        return pose(k).mul(rest).mul(weights[component]);
+      };
+      previous = joint('x').add(joint('y')).add(joint('z')).add(joint('w')).xyz;
+    }
   }
   const now = matrix('velModel').mul(vec4(positionLocal, 1));
   const then = matrix('velPrevModel').mul(vec4(previous, 1));

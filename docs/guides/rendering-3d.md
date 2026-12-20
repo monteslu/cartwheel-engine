@@ -473,13 +473,23 @@ skinned meshes with dynamic positions on this tree. It also works alongside
 position morphs. Each participating mesh keeps 12 CPU bytes per vertex in
 addition to the previous shape texture described above. The renderer
 needs a velocity consumer such as TAA or the VELOCITY debug view.
-Instanced geometry, transparent surfaces and displacement computed only
-in a vertex shader are outside this path.
+For an InstancedMesh, edit the shared position attribute once per batch.
+Each copy uses its own previous instance transform with the same previous
+vertex positions. A batch of 200 flags waving in unison stores one copy
+of the previous cloth shape. If slots change order, call
+[cw_velocity_remap_instances](api:cw_velocity_remap_instances) before drawing.
+Use separate batches for flags with different deformations.
+
+Instanced geometry with morph targets, transparent surfaces and
+displacement computed only in a vertex shader are outside this path.
 
 Run `node tests/gate.mjs velocity-morph --gpu both` after building
 [the motion sample](repo:samples/motion_vectors/main.c). Its `MV_MORPH=12`
 case bends the upper half of a subdivided box by editing vertex positions.
 The reference case (`MV_MORPH=11`) uses an equivalent morph target.
+Cases 13–16 compare moving a pair of instances with applying part or
+all of the same translation through their shared vertices. Case 17 swaps
+their slots during the movement and remaps the previous transforms.
 
 The [cloth demo](repo:samples/cloth_demo/main.c) already uses dynamic
 positions for its flag, cape and rope. Run the following check to compare

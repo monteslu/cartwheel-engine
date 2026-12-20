@@ -29,3 +29,12 @@ const bent=shot(11,12);
 assert.ok(diffImages(bent,ref).any>0.005);
 assert.equal(diffImages(bent,shot(12,12)).max,0);
 assert.equal(diffImages(rest,shot(12,20)).max,0);
+
+// Two copies of one dynamic geometry. Matrix motion and local translation
+// must compose exactly, including the case with no matrix updates at all.
+const pair = shot(13,12), shared = shot(15,12);
+assert.ok(diffImages(pair,shared).any>0.005);
+for (const [expected,mode] of [[pair,14],[shared,16],[pair,17]]) {
+  assert.equal(diffImages(expected,shot(mode,12)).max,0);
+  assert.equal(diffImages(rest,shot(mode,20)).max,0);
+}

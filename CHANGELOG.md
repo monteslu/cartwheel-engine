@@ -4,6 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Track the shared shape of CPU-deformed instanced meshes alongside
+  independent instance movement. Each batch keeps one vertex history.
+
 ## v0.269.0 (2026-12-20)
 
 - Added opt-in [motion vectors for CPU vertex animation](docs/guides/rendering-3d.md#track-cpu-vertex-animation).

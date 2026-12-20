@@ -139,12 +139,14 @@ static void init(void *u) {
  * The bend uses more than 1024 vertices to cross texture row boundaries. */
 static float bend(float y) { return y > 0 ? y : 0; }
 static void morph_pose(int variant) {
-  bool dynamic = variant >= 4 && variant != 11;
+  bool instanced = variant >= 13;
+  bool dynamic = variant >= 4 && variant != 11 && variant != 13 && variant != 15;
   bool morph = (variant >= 1 && variant <= 3) || variant == 6 || variant == 11;
   if (dynamic) cw_velocity_track_dynamic_positions(cw_scene_app_tree(), variant != 7);
   static t3_mesh *box;
   static t3_object *bone;
-  if (!box) {
+  bool creating = !box;
+  if (creating) {
     int segments = variant >= 11 ? 16 : 1;
     t3_geometry *g = t3_box_geometry_new(1, 1, 1, segments, segments, segments);
     if (dynamic) g->attributes[T3_ATTR_POSITION]->usage = T3_DYNAMIC_DRAW;
@@ -173,12 +175,33 @@ static void morph_pose(int variant) {
       t3_skeleton *sk = t3_skeleton_new(&bone, 1, NULL);
       t3_skinned_mesh_bind(skin, sk, NULL);
       t3_release(sk); t3_release(bone);
-    } else box = t3_mesh_new(g, mat);
+    } else if (instanced) box = &t3_instanced_mesh_new(g, mat, 2)->mesh;
+    else box = t3_mesh_new(g, mat);
     if (morph) t3_mesh_update_morph_targets(box);
     t3_object_add(cw_node3d_object(yard), box);
     t3_release(box); t3_release(mat); t3_release(g);
   }
   float x = frame_no < 8 ? 0 : frame_no > 16 ? 1 : (float)(frame_no - 8) / 8;
+  if (instanced) {
+    /* 13/14 combine opposing instance movement with common translation.
+     * 15/16 leave both matrices still when translation is in the vertices. */
+    t3_instanced_mesh *im = (t3_instanced_mesh *)box;
+    if (creating || (variant != 16 && frame_no > 8 && frame_no <= 16)) {
+      for (int i = 0; i < 2; i++) {
+        float sign = i ? 1 : -1;
+        if (variant == 17 && frame_no >= 12) sign = -sign;
+        float dx = (dynamic ? 0 : x) + (variant <= 14 || variant == 17 ? sign * x * 0.25f : 0);
+        t3_mat4 mtx;
+        t3_mat4_compose(&mtx, (t3_vec3){sign + dx, 0, 0}, (t3_quat){0,0,0,1}, (t3_vec3){1,1,1});
+        t3_instanced_mesh_set_matrix_at(im, i, &mtx);
+      }
+      im->instance_matrix->version++;
+      if (variant == 17 && frame_no == 12) {
+        int previous[] = {1,0};
+        remap = cw_velocity_remap_instances(cw_scene_app_tree(), &im->mesh.base, previous, 2);
+      }
+    }
+  }
   if (bone) t3_object_set_position(bone, 0.5f * x, 0, 0);
   if (morph) box->morph_influences[0] = variant == 6 ? 0.25f * x : bone ? 0.5f * x : x;
   float local = variant == 5 ? 0.5f * x : variant == 6 ? 0.25f * x : variant == 10 && x > 0.375f ? 0.375f : x;
