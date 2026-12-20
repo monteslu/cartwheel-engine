@@ -158,6 +158,39 @@ try {
     assert.equal(result.changedPixels,2);
     assert.deepEqual(result.changes,[{degrees:210,actual:join(cur,'7.png'),reference:join(path,'7.png'),
       changed:2,peak:128,hotspot:[3,4],box:[3,4,9,6]}]);
+    assert.equal(run(false,{previewCallsGrowth:0}).code,'USAGE');
+    for(const report of [baseline,candidate]) {
+      report.turntable.timerSupported=true;
+      for(const [i,v] of report.turntable.views.entries()) {
+        // The most expensive angle is unchanged. A cheaper view got slower.
+        v.calls=i===1?50:2;
+        v.triangles=15;
+        v.samples=[1,1,10].map((gpuMs,k)=>({renderFrame:12*k+i+1,gpuMs:i===1?20:gpuMs}));
+      }
+    }
+    record();
+    const view=candidate.turntable.views[3];
+    view.calls++;
+    view.samples[0].gpuMs+=0.25;
+    const compare=(previewGpuMsGrowth,previewCallsGrowth)=>{
+      candidate.violations=[]; candidate.repairs=[];
+      return compareOrbit(candidate,cur,path,{previewGpuMsGrowth,previewCallsGrowth,previewResourceBytesGrowth:0,previewTrianglesGrowth:0});
+    };
+    const growth=compare(0.25,1).growth;
+    assert.equal(growth.previewResourceBytesGrowth.actual,-20);
+    assert.equal(growth.previewGpuMsGrowth.actual,0.25);
+    assert.deepEqual(candidate.violations,[]);
+    compare(0.2,0);
+    assert.deepEqual(candidate.violations.map(v=>[v.field,v.actual,v.views.map(r=>r.degrees)]),
+      [['previewCallsGrowth',1,[90]],['previewGpuMsGrowth',0.25,[90]]]);
+    view.samples.push(view.samples[0]);
+    compare(100,1);
+    assert.equal(candidate.violations[0].actual,null);
+    view.samples.length=2;
+    compare(100,1);
+    assert.equal(candidate.violations[0].reason,'incompleteComparison');
+    assert.equal(candidate.violations[0].actual,null);
+    assert.equal(candidate.violations[0].views[0].degrees,90);
     baseline.turntable.gpu='webgpu';
     record();
     assert.throws(()=>compareOrbit(candidate,cur,path),{code:'INVALID_REFERENCE'});

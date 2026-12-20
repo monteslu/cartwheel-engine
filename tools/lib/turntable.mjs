@@ -8,7 +8,8 @@ import { assetHostEnv } from './asset-host.mjs';
 import { readImage, writePng } from './png.mjs';
 
 const count=12, passes=9, warmup=count, measured=count*passes, frames=warmup+measured+5;
-export const previewLimits=['previewResourceBytes','previewCalls','previewTriangles','previewClippedViews','previewBlankViews','previewGpuMs'];
+export const growthLimits=['previewCallsGrowth','previewTrianglesGrowth','previewGpuMsGrowth','previewResourceBytesGrowth'];
+export const previewLimits=['previewResourceBytes','previewCalls','previewTriangles','previewClippedViews','previewBlankViews','previewGpuMs',...growthLimits];
 export const minTimingSamples=3;
 
 export function checkOrbit(orbit,limits,summary) {
@@ -144,7 +145,7 @@ export function turntable(dir,build,model,gpu) {
 
 // Verify the PNGs against the recorded digests before using them as evidence.
 // The view paths come from the fixed orbit, never from the supplied report.
-export function compareOrbit(summary,dir,against) {
+export function compareOrbit(summary,dir,against,limits={}) {
   const before=read(join(against,'assets.json'));
   const a=before.turntable,b=summary.turntable;
   check(before.version===1 && Array.isArray(a?.views) && a.views.length===count &&
@@ -180,5 +181,34 @@ export function compareOrbit(summary,dir,against) {
     comparison.changedPixels+=changed;
     comparison.changes.push({degrees,reference,actual,changed,peak,hotspot,box:[left,top,right-left+1,bottom-top+1]});
   }
+  // Compare like angles before taking peaks. A regression in a cheap view
+  // can be hidden by the unchanged peak cost of a more expensive view.
+  const growth=comparison.growth={};
+  function compare(field,readValue,action,resource=false) {
+    const rows=(resource?[b.load]:b.views).map((view,i)=>{
+      const previous=readValue(resource?a.load:a.views[i],a),current=readValue(view,b);
+      const delta=previous===null || current===null?null:current-previous;
+      return {...(resource?{}:{degrees:view.degrees,file:view.file}),previous,current,delta};
+    });
+    const missing=rows.filter(v=>v.delta===null);
+    const actual=missing.length?null:Math.max(...rows.map(v=>v.delta));
+    growth[field]={actual,rows};
+    if(!Object.hasOwn(limits,field) || (actual!==null && actual<=limits[field])) return;
+    summary.violations.push({field,limit:limits[field],actual,path:b.model,
+      ...(missing.length?{reason:'incompleteComparison'}:{}),
+      views:resource?[]:rows.filter(v=>v.delta===null || v.delta>limits[field])});
+    summary.repairs.push({field,path:b.model,action:missing.length?
+      'Recapture both turntables with complete counts and GPU timers on the same adapter.':action});
+  }
+  const integer=n=>Number.isSafeInteger(n) && n>=0?n:null;
+  compare('previewCallsGrowth',v=>integer(v.calls),'Merge compatible primitives and compare draw calls at the affected angles.');
+  compare('previewTrianglesGrowth',v=>integer(v.triangles),'Inspect added geometry and repeated instances at the affected angles.');
+  compare('previewGpuMsGrowth',(v,orbit)=>{
+    if(orbit.timerSupported!==true || !Array.isArray(v.samples) || v.samples.length<minTimingSamples ||
+      !v.samples.every(s=>Number.isSafeInteger(s?.renderFrame) && s.renderFrame>0 && Number.isFinite(s.gpuMs) && s.gpuMs>=0) ||
+      new Set(v.samples.map(s=>s.renderFrame)).size!==v.samples.length) return null;
+    return median(v.samples.map(s=>s.gpuMs));
+  },'Repeat on an idle GPU and check overlapping surfaces and material costs at the affected angles.');
+  compare('previewResourceBytesGrowth',v=>integer(v.resourceBytes),'Review added texture and mesh payloads.',true);
   return comparison;
 }

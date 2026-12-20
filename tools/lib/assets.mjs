@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { auditProvenance } from './provenance.mjs';
-import { checkOrbit, compareOrbit, previewLimits, turntable } from './turntable.mjs';
+import { checkOrbit, compareOrbit, growthLimits, previewLimits, turntable } from './turntable.mjs';
 import { fitRig } from './rig.mjs';
 import { bakeCollision } from './collision.mjs';
 import { animationAudit, animationLimits, emptyAnimationCounts } from './animation-audit.mjs';
@@ -222,9 +222,10 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   check(limits && typeof limits==='object' && !Array.isArray(limits),'Expected a limits object');
   for (const [key,value] of Object.entries(limits)) {
     const rendered=previewLimits.includes(key);
+    check(!growthLimits.includes(key) || against,key+' requires --against DIR','USAGE');
     check(!rendered || preview!==undefined,key+' requires --turntable MODEL','USAGE');
     check((keys.includes(key) || rendered) && value>=0 &&
-      (key==='previewGpuMs'?Number.isFinite(value):Number.isSafeInteger(value)),'Invalid asset limit '+key);
+      ((key==='previewGpuMs' || key==='previewGpuMsGrowth')?Number.isFinite(value):Number.isSafeInteger(value)),'Invalid asset limit '+key);
   }
   const tool = join(sdk?root:nativeBuild,(sdk?'bin/cwpack':'tools/cwpack/cwpack')+(process.platform==='win32'?'.exe':''));
   check(existsSync(tool),'Build cwpack with ninja -C build/native cwpack','MISSING_TOOL');
@@ -285,7 +286,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
     check(inventory.some(i=>i.path===preview && i.geometry),'Expected a packed model path','PREVIEW_INVALID');
     summary.turntable=turntable(dir,nativeBuild,preview,gpu);
     checkOrbit(summary.turntable,limits,summary);
-    if(against) summary.comparison=compareOrbit(summary,dir,against);
+    if(against) summary.comparison=compareOrbit(summary,dir,against,limits);
   }
   writeFileSync(join(dir,'assets.json'),JSON.stringify({version:1,...summary,limits,inventory,textures},null,2)+'\n');
   return summary;

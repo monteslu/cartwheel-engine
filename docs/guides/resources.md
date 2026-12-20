@@ -667,6 +667,45 @@ Run `node tests/turntable-prune.mjs out/gate/prune-check` in a source
 checkout on a graphics host. It checks GL and WebGPU against a model
 with unused resources and a control with a deliberately changed tint.
 
+### Compare rendering costs by angle
+
+Use a reference turntable to catch more expensive draws even when all
+pixels match. In the duplicate geometry test, both GL and WebGPU draw
+12 extra triangles in one extra call at each angle. All 12 views match
+the reference exactly.
+
+Save these limits as `growth.json` and replace the sample model between
+runs to test an edit.
+
+```json
+{
+  "previewCallsGrowth": 0,
+  "previewTrianglesGrowth": 0,
+  "previewResourceBytesGrowth": 0,
+  "previewGpuMsGrowth": 0.1
+}
+```
+
+```sh
+./cw assets samples/gltf_scene/project/roots.txt --turntable models/WaterBottle.glb --gpu gl --out out/before
+./cw assets samples/gltf_scene/project/roots.txt --turntable models/WaterBottle.glb --gpu gl --against out/before --limits growth.json --out out/after
+```
+
+Each `comparison.growth` entry reports the largest signed increase
+(`actual`) and the previous value, current value and difference in
+`rows`. Calls, triangles and median GPU milliseconds are subtracted at
+matching angles before taking the largest difference. An increase at
+90 degrees can fail even if the most expensive view at 180 degrees
+stays unchanged. Resource bytes cover the whole loaded model once.
+A negative value indicates savings.
+
+These optional limits require `--against`. An overrun produces
+`ASSET_BUDGET` with the affected angles and suggested repairs. A requested
+metric without complete data fails with `incompleteComparison`. GPU timing
+requires at least three distinct timed frames per angle on both runs.
+Calibrate the time allowance with repeated unchanged runs on an idle
+adapter. Omit the time limit on machines without timestamp queries.
+
 The `turntable` report in `assets.json` lists the draw calls and submitted
 triangles at each angle. `visible` counts pixels differing from the corner
 background. `clipped` flags any such pixels in the outer three rows or

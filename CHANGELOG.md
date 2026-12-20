@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- `cw assets --turntable MODEL --against DIR` now compares draw calls,
+  triangles and median GPU time at matching angles, plus loaded resource
+  bytes. [Set growth limits](docs/guides/resources.md#compare-rendering-costs-by-angle)
+  to reject regressions even when the rendered views match.
+
 ## v0.274.0 (2026-12-20)
 
 - `cw new` now writes [a runnable search plan](docs/guides/playtesting.md#search-a-new-project)
