@@ -1,0 +1,15 @@
+{
+  "app":"jetski", "build":"build/campaign", "exe":"build/campaign/project/games/jetski/jetski",
+  "commands":"course 0;race", "start":150,
+  "goal":{"sequence":[
+    {"all":[{"field":"race.clock","atMost":-0.1},{"field":"race.state","equals":1}]},
+    {"frames":12,"all":[
+      {"field":"race.level","equals":0},{"field":"race.rocket","equals":1},{"field":"race.bog","equals":0},
+      {"field":"race.state","equals":2},{"field":"race.clock","atLeast":1},{"field":"p0.speed","atLeast":12},
+      {"field":"p0.wall_hits","equals":0},{"field":"p0.misses","equals":0},
+      {"field":"p0.dq","equals":0}
+    ]}
+  ]},
+  "budget":12,"depth":2,
+  "actions":[{"buttons":["south"],"frames":160},{"frames":45},{"frames":160}]
+}

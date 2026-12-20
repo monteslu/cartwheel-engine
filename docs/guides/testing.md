@@ -2198,6 +2198,46 @@ configure a separate CPU simulation build with
 `-DCW_PROGRAM_TABLE_CHECK=OFF`. Keep table checks enabled in rendering
 and shipping builds.
 
+### Find a rocket start on five courses
+
+Use the Linux campaign build above with the
+[Jetski sources from v0.70.8](https://github.com/monteslu/more-cartwheel-examples/tree/v0.70.8).
+Keep the shared headers in `games/` alongside `games/jetski/`. The
+[search plan](repo:tests/explore/jetski.json) selects the course and
+starts a race with a human rider. The search can wait or hold the throttle.
+
+```sh
+ninja -C build/campaign jetski
+node tests/explore/jetski.mjs out/jetski-starts
+```
+
+Each course gets a fresh-process search and a three-worker search.
+The test compares their attempts, winning inputs and trace hashes, then
+replays the win. The first observation checks the starting grid because
+the current in Red Reach can move an idle craft. The next stage requires
+a rocket start and 12 consecutive frames at or above 12 m/s after the
+first race second, without bogging, hitting a wall, missing a buoy or
+being disqualified.
+
+Inspect `out/jetski-starts/2/parallel/replay` for Red Reach. Its sibling
+directories `idle` and `early` preserve the same assertions and end tick.
+Both controls must miss the boost and finish the sample slower. Only
+early throttle should cause the engine to bog.
+
+In v0.70.8 the tenth attempt on each course found a single throttle
+press at frame 195. The table shows speed in m/s at frame 290, about
+1.2 seconds after the start signal. Early throttle begins at frame 150.
+
+| Course | Timed throttle | Idle | Early throttle |
+| --- | ---: | ---: | ---: |
+| Crater Atoll | 17.60 | 0.05 | 6.72 |
+| Cold Sound | 16.97 | 0.27 | 7.67 |
+| Red Reach | 19.42 | 7.04 | 8.79 |
+| Iron Quay | 17.64 | 1.16 | 6.19 |
+| Gale Bank | 16.81 | 5.30 | 9.25 |
+
+### Check a generated world
+
 For an additional generated-world check, place `cartwheel-examples-4`
 beside the four repositories before configuring the campaign build.
 On Linux run

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Search for a rocket start](docs/guides/testing.md#find-a-rocket-start-on-five-courses)
+  on all five Jetski courses. Compare fresh processes, parallel checkpoints
+  and replay against two throttle timing controls.
+
 - [Validate command arguments and responses](docs/guides/playtesting.md#look-up-one-command)
   with `cw capabilities COMMAND --schema`. The schemas reflect the options
   available in the running SDK.

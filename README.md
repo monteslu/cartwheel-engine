@@ -196,6 +196,8 @@ and gained seeds, changed finish frames and different winning inputs.
 even when the finish time stays the same.
 
 [Reach the second platform](docs/guides/playtesting.md#reach-the-second-platform) with eight workers and replay the minimized inputs.
+[Find a rocket start on five Jetski courses](docs/guides/testing.md#find-a-rocket-start-on-five-courses)
+and compare the same race tick with idle and early throttle.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Find where a multi-step search stalls](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
 with `./cw explore tests/explore/two-pickups.json --workers 4`.
