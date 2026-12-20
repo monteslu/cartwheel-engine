@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.281.0 (2026-12-20)
 
 - [Steer a running Linux simulation](docs/guides/playtesting.md#steer-a-live-game)
   with `cw timeline` and `advance`. A new Jetski campaign drives all five
