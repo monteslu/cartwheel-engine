@@ -237,10 +237,14 @@ typedef enum {
  * Blue stores the count in bytes (255 means at least 255). Green shows
  * low counts, red shows high counts. Black means no participating surface.
  * LIGHT_COUNT stores the number of candidate clustered lights at scene
- * depth in the blue byte, before per-light range and normal tests. */
+ * depth in the blue byte, before per-light range and normal tests.
+ * VELOCITY_PACKED stores current minus previous UV (Y up). R and G
+ * hold the low bytes of X and Y, B holds the high nibbles (X first,
+ * least significant). Decode each axis as (code - 2048) / 2047.
+ * Codes 0 and 4095 indicate saturation. Overlays are excluded. */
 typedef enum {
   CW_VIEW_NONE, CW_VIEW_DEPTH, CW_VIEW_NORMALS, CW_VIEW_AO, CW_VIEW_VELOCITY, CW_VIEW_BLOOM, CW_VIEW_WORLD_NORMALS,
-  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_OBJECT_ID, CW_VIEW_OVERDRAW, CW_VIEW_LIGHT_COUNT, CW_VIEW_MATERIAL_ID, CW_VIEW_COUNT
+  CW_VIEW_ROUGHNESS, CW_VIEW_METALNESS, CW_VIEW_DIFFUSE, CW_VIEW_OBJECT_ID, CW_VIEW_OVERDRAW, CW_VIEW_LIGHT_COUNT, CW_VIEW_MATERIAL_ID, CW_VIEW_VELOCITY_PACKED, CW_VIEW_COUNT
 } cw_debug_view;
 
 /* Every post setting, with its default. The PostProcess node (docs/nodes.json)

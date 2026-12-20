@@ -15,7 +15,7 @@ typedef struct post_node {
 static const char *const tonemap_names[] = { "NONE", "LINEAR", "REINHARD", "CINEON", "ACES_FILMIC", "AGX", "NEUTRAL", NULL };
 static const char *const aa_names[] = { "NONE", "FXAA", "SMAA", NULL };
 static const char *const ssgi_presets_names[] = { "ULTRA_ONLY", "FROM_HIGH", "FROM_MEDIUM", "FROM_LOW", "EVERY_PRESET", NULL };
-static const char *const view_names[] = { "NONE", "DEPTH", "NORMALS", "AO", "VELOCITY", "BLOOM", "WORLD_NORMALS", "ROUGHNESS", "METALNESS", "DIFFUSE", "OBJECT_ID", "OVERDRAW", "LIGHT_COUNT", "MATERIAL_ID", NULL };
+static const char *const view_names[] = { "NONE", "DEPTH", "NORMALS", "AO", "VELOCITY", "BLOOM", "WORLD_NORMALS", "ROUGHNESS", "METALNESS", "DIFFUSE", "OBJECT_ID", "OVERDRAW", "LIGHT_COUNT", "MATERIAL_ID", "VELOCITY_PACKED", NULL };
 
 static void post_init(cw_node n, void *data) {
   (void)n;

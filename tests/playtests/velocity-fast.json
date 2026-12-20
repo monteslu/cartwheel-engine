@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "app": "gi_room",
+  "frames": 6,
+  "env": {"GI_NONE": "1"},
+  "fields": ["gi.tick"],
+  "commands": "@3 set Room/Gold position vec3(1.5, 1.5, 4.3);@5 set Room/Gold position vec3(1.59, 1.57, 4.3);@6 set Room/Gold position vec3(0.6, 2.1, 4.3)",
+  "assertions": [{"frame": 6, "field": "gi.tick", "equals": 6}]
+}

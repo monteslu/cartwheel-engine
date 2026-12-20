@@ -4597,6 +4597,34 @@ to inspect the current surface. Disocclusion can produce real misses,
 and motion entirely inside a silhouette can escape detection. Use
 reference frames to check the final image for ghosting.
 
+#### Fast motion and coverage
+
+A fast turn can saturate the display view. Its red and green channels
+cover only ±2.5% of the image dimensions. For a jump or a chase camera,
+capture `velocity_packed` alongside `object_id`. This view stores 12 bits
+per axis and can represent motion across the full image. UI and debug
+overlays are excluded. If both velocity views are present, `cw visual`
+uses the packed version.
+
+```sh
+./cw capture tests/playtests/velocity-fast.json --gpu both --post Room/Post --views object_id,velocity_packed --at 4,5,6 --out out/fast
+```
+
+Use the plan above with `fast` in place of `ball` in each capture path.
+Add `"minVelocityCoverage": 0.9` beside `maxVelocityMismatch` in the
+region. The first limit requires at least 90% of visible pixels to have
+a comparable vector on each eligible pair. The second limits the share
+of those vectors that miss. A frame with no usable vectors fails the
+coverage check even if another pair passed. Inspect `velocity.coverage`,
+`velocity.clipped`, `velocity.outside` and `velocity.unmatched` to
+distinguish saturated motion from a subject entering the frame.
+
+On frame 6 the ball moves left and up. At its center, `cw probe` reports
+`packedVelocityUV` near `[-0.148, 0.144]`. Positive Y points up. Check
+`packedVelocityAtLimit` before trusting the magnitude. Repeat in a fresh
+directory with `--views object_id,velocity` to see the coverage failure.
+The display view clips both axes at the center of the ball.
+
 ### Measure LOD popping
 
 Capture consecutive frames with `object_id` to compare a mesh immediately

@@ -5838,6 +5838,12 @@
     "note": "Compare visible detail levels within a procedural canyon wall, check the LOD palette and probe a failing pixel on GL and WebGPU."
   },
   {
+    "name": "velocity-fast",
+    "script": "tests/velocity-fast.mjs",
+    "webgpu": false,
+    "note": "Compare full-screen velocity and display velocity over slow and rapid motion, with camera-only controls on GL and WebGPU."
+  },
+  {
     "name": "velocity-audit",
     "script": "tests/velocity-audit.mjs",
     "webgpu": false,

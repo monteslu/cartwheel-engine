@@ -2046,7 +2046,7 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
     if (r->d.phase == CW_PHASE_SKY || r->d.phase == CW_PHASE_EFFECTS || r->d.phase == CW_PHASE_POST) post_or_fx = true;
     if (r->d.phase == CW_PHASE_PREPASS) any_prepass = true;
   }
-  if (s->debug_view == CW_VIEW_VELOCITY ||
+  if (s->debug_view == CW_VIEW_VELOCITY || s->debug_view == CW_VIEW_VELOCITY_PACKED ||
       (s->ssr_object_motion && s->ssr_history > 0 && active_index(p, "ssr") >= 0))
     reads |= CW_RES_VELOCITY;
   p->taa_opaque = NULL;
@@ -2524,9 +2524,9 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         continue;
       }
       if (ph == CW_PHASE_OVERLAY) { /* layers: app = UI (HUDs), order >= 500 = DEBUG draw */
-        /* Diagnostic IDs and layer counts are packed bytes. UI or debug draws would create
-         * spurious objects in the capture. */
-        if (cw__diagnostic_mask(s->debug_view) || s->debug_view == CW_VIEW_LIGHT_COUNT) continue;
+        /* UI and debug draws would corrupt the packed diagnostic bytes. */
+        if (cw__diagnostic_mask(s->debug_view) || s->debug_view == CW_VIEW_LIGHT_COUNT ||
+            s->debug_view == CW_VIEW_VELOCITY_PACKED) continue;
         if (r->d.order >= 500 ? !(layers & CW_LAYER_DEBUG) : !(layers & CW_LAYER_UI) && r->name == cw_intern("app")) continue;
       }
       ctx.src = ctx.dst = NULL;

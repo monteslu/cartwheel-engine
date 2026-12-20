@@ -378,6 +378,7 @@ Compare rendering work offline with `./cw budget CURRENT --against BASELINE` to 
 Recheck saved frames offline with `./cw budget CAPTURE --limits FILE` to find the first breach, peak and number of frames over budget.
 Combine `object_id` with either `overdraw` or `light_count` to [rank visible meshes and find the busiest 64 by 64 pixel region](docs/guides/playtesting.md#rank-visible-meshes-by-screen-work) with `./cw hotspots CAPTURE`. Compare a pixel with its surroundings using `./cw probe CAPTURE X Y`.
 [Check motion vectors against visible objects](docs/guides/playtesting.md#check-motion-vectors-against-visible-objects) with `maxVelocityMismatch`.
+For fast turns, [capture full-screen motion](docs/guides/playtesting.md#fast-motion-and-coverage) with `velocity_packed` and require `minVelocityCoverage`.
 [Measure silhouette and color changes at LOD switches](docs/guides/playtesting.md#measure-lod-popping) with `maxLodPop`.
 Check consecutive object masks for [alternating visible surfaces](docs/guides/playtesting.md#find-alternating-surfaces) with `maxObjectFlicker`.
 Use [`flickerHold`](docs/guides/playtesting.md#find-shimmer-and-clipped-tones) to catch changes in color or object ID across repeated frames. Follow the four pixel probes to see which surfaces alternated.

@@ -45,7 +45,7 @@ function compareLight(dir,images,backend,control) {
     fraction:changed/(w*h),meanAbsolute:total/(w*h*3),sha256:digest(readFileSync(join(dir,shot)))};
 }
 
-export const views=['color','depth','normals','world_normals','velocity','ao','bloom','roughness','metalness','diffuse','object_id','lod','material_id','overdraw','light_count','occluder_off',...lightingViews];
+export const views=['color','depth','normals','world_normals','velocity','velocity_packed','ao','bloom','roughness','metalness','diffuse','object_id','lod','material_id','overdraw','light_count','occluder_off',...lightingViews];
 export function decodeId(r,g,b) {
   return Math.imul(r | g<<8 | b<<16,0x8b2f51)&0xffffff;
 }
@@ -173,6 +173,7 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder,readbac
     check(pass(source)===(view==='color'),source.toUpperCase()+
       ' must run in the original image and stop in the control. Check the quality preset.','VIEW_FAILED',{key,frame});
   check(mode==='NONE' || pass('debug_view'),'Diagnostic pass did not run','VIEW_FAILED',{key,frame});
+  if(view==='velocity_packed') check(pass('velocity'),'Velocity pass unavailable','VIEW_FAILED',{key,frame});
   if (view==='ao' || view==='bloom') check(pass(view==='ao'?'ssao':'bloom'),
     'Enable the source pass in the scene before capturing '+view,'VIEW_FAILED',{key,frame});
   const state=read(base+'.json');
@@ -387,9 +388,9 @@ export function subjectCapture(dir,backend,frame,includeLighting=false,includeVe
   const mask=ids && objectMask(ids),objects=ids?.objects;
   let velocity;
   if(includeVelocity) {
-    const entry=find('velocity');
-    check(mask && ids.sha256 && entry?.sha256,'Capture object_id and velocity together','INVALID_CAPTURE',{frame,backend});
-    velocity=matching(entry);
+    const entry=find('velocity_packed')??find('velocity');
+    check(mask && ids.sha256 && entry?.sha256,'Capture object_id with velocity or velocity_packed','INVALID_CAPTURE',{frame,backend});
+    velocity={...matching(entry),view:entry.view};
   }
   const level=find('lod');
   let lod;
@@ -577,6 +578,11 @@ export function probe(dir,x,y) {
       data[view==='world_normals'?'worldNormal':'viewNormal']=rgb.every(n=>n===0)?null:rgb.map(n=>2*n/255-1);
     }
     if (view==='depth') data.viewDepth=rgb[0]?4*(255/rgb[0]-1):null;
+    if(view==='velocity_packed') {
+      const codes=[rgb[0]+(rgb[2]&15)*256,rgb[1]+(rgb[2]>>4)*256];
+      data.packedVelocityUV=codes.map(n=>(n-2048)/2047);
+      data.packedVelocityAtLimit=codes.some(n=>n===0 || n===4095);
+    }
     if (view==='velocity') {
       data.velocityUV=rgb.slice(0,2).map(n=>(n/255-.5)/20);
       data.velocityAtLimit=rgb.slice(0,2).some(n=>n===0 || n===255);

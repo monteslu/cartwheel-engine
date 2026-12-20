@@ -3734,6 +3734,10 @@ static const char *VIEW_FS = S(
       o = vec4(N * 0.5 + 0.5, 1.0);
     } else if (u_view == 3) o = vec4(vec3(texture(u_buf, v_uv).r), 1.0);
     else if (u_view == 4) o = vec4(texture(u_buf, v_uv).xy * 20.0 + 0.5, 0.5, 1.0);
+    else if (u_view == 14) {
+      ivec2 code = ivec2(clamp(floor(texture(u_buf, v_uv).xy * 2047.0 + 2048.5), 0.0, 4095.0));
+      o = vec4(float(code.x & 255), float(code.y & 255), float((code.x >> 8) + (code.y >> 8) * 16), 255.0) / 255.0;
+    }
     else if (u_view == 7) o = vec4(vec3(texture(u_buf, v_uv).b), 1.0);
     else if (u_view == 8) o = vec4(vec3(texture(u_buf, v_uv).a), 1.0);
     else if (u_view == 12) {
@@ -3784,7 +3788,7 @@ static void view_exec(cw_pass_ctx *ctx, void *u) {
   } else if (v == CW_VIEW_AO) {
     const cw_rt *t = cw_pipeline_rt_persistent(ctx->pipeline, "ssao.ao", (ctx->width + 1) / 2, (ctx->height + 1) / 2, CW_RT_RG16F, NULL);
     buf = t ? t->tex : 0;
-  } else if (v == CW_VIEW_VELOCITY) buf = ctx->velocity ? ctx->velocity->tex : 0;
+  } else if (v == CW_VIEW_VELOCITY || v == CW_VIEW_VELOCITY_PACKED) buf = ctx->velocity ? ctx->velocity->tex : 0;
   else if (v == CW_VIEW_BLOOM) {
     /* what the bloom pass kept this frame, at its size and format (its chain's
      * finest summed level and the scene's format): asking for any other size

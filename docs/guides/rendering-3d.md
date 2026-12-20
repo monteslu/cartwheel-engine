@@ -436,6 +436,13 @@ Following the motion was not enough on its own: on a fast mover TAA was still tw
 
 The test holds TAA at or under no TAA on every mover (its control, TAA without the moving-pixel terms, `CW_TEST_TAA_STILL_ONLY=1`, must fail that) and the still yard under TAA as sharp as before (error within 2 %, mean gradient at least 98 %; its control treats every pixel as moving and must fail). The velocity pass keeps the last frame's velocity target (two targets by frame parity) for the uncovered-ground test.
 
+Use `CW_VIEW_VELOCITY_PACKED` for [fast motion checks](playtesting.md#fast-motion-and-coverage).
+The velocity pass runs on demand. The packed view stores two signed UV
+offsets in three bytes, with no overlay. Decode the X code as
+`R + 256 * (B & 15)` and the Y code as `G + 256 * (B >> 4)`. Each
+component is `(code - 2048) / 2047`. Use the raw PNG without resizing
+or color correction. For a human-readable picture use `CW_VIEW_VELOCITY`.
+
 #### Track CPU vertex animation
 
 For cloth, bending signs or another mesh reshaped on the CPU, enable

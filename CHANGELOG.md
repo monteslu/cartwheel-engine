@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added the [packed velocity view](docs/guides/playtesting.md#fast-motion-and-coverage)
+  for fast movement on GL and WebGPU. Probe each axis and check how
+  much of the subject has usable motion with `minVelocityCoverage`.
+
 ## v0.270.0 (2026-12-20)
 
 - Added [motion vector checks](docs/guides/playtesting.md#check-motion-vectors-against-visible-objects)

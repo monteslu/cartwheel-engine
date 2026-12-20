@@ -220,7 +220,9 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
 // membership in the previous silhouette, allowing a pixel for rasterization.
 function velocityMismatch(prev,{mask,velocity,w,h},objects) {
   const id=(rgba,i)=>decodeId(rgba[i],rgba[i+1],rgba[i+2]);
-  const samples=[],v=velocity.rgba;
+  const samples=[],v=velocity.rgba,packed=velocity.view==='velocity_packed';
+  const scale=packed?2047:5100,zero=packed?2048:127.5,limit=packed?4095:255;
+  let excluded;
   let compared=0,misses=0,clipped=0,outside=0,unmatched=0;
   function covered(x,y,target) {
     if(id(prev.mask.rgba,4*(y*w+x))===target) return true;
@@ -236,10 +238,10 @@ function velocityMismatch(prev,{mask,velocity,w,h},objects) {
     for(let y=top;y<top+height;y++) for(let x=left;x<left+width;x++) {
       const i=4*(y*w+x);
       if(id(mask.rgba,i)!==obj.id) continue;
-      const r=v[i],g=v[i+1];
-      if(!r || !g || r===255 || g===255) { clipped++; continue; }
-      const px=Math.round(x-(r/255-.5)*w/20),py=Math.round(y+(g/255-.5)*h/20);
-      if(px<0 || py<0 || px>=w || py>=h) { outside++; continue; }
+      const r=v[i]+(packed?(v[i+2]&15)*256:0),g=v[i+1]+(packed?(v[i+2]>>4)*256:0);
+      if(!r || !g || r===limit || g===limit) { clipped++; excluded??=[x,y]; continue; }
+      const px=Math.round(x-(r-zero)*w/scale),py=Math.round(y+(g-zero)*h/scale);
+      if(px<0 || py<0 || px>=w || py>=h) { outside++; excluded??=[x,y]; continue; }
       compared++;
       if(covered(px,py,obj.id)) continue;
       misses++;
@@ -247,7 +249,9 @@ function velocityMismatch(prev,{mask,velocity,w,h},objects) {
         previousId:id(prev.mask.rgba,4*(py*w+px))});
     }
   }
-  return {from:prev.frame,compared,misses,clipped,outside,unmatched,fraction:compared?misses/compared:null,samples};
+  const total=compared+clipped+outside+unmatched;
+  return {from:prev.frame,view:velocity.view,compared,misses,clipped,outside,unmatched,excluded,
+    coverage:total?compared/total:0,fraction:compared?misses/compared:null,samples};
 }
 
 // Measure changes only at a verified switch of the same visible mesh.
@@ -775,12 +779,16 @@ export function auditPlan(plan,base,load=readImage) {
         check(!inspect && !shadow && typeof region.node==='string' && Number.isSafeInteger(region.maxLodLevel) &&
           region.maxLodLevel>=0,'maxLodLevel expects a node and nonnegative integer without material or shadow filters',
           'INVALID_REGION',{frame,name});
+      if(region?.minVelocityCoverage!==undefined)
+        check(region.maxVelocityMismatch!==undefined && Number.isFinite(region.minVelocityCoverage) &&
+          region.minVelocityCoverage>=0 && region.minVelocityCoverage<=1,
+          'minVelocityCoverage needs maxVelocityMismatch and a fraction from 0 to 1','INVALID_REGION',{frame,name});
       if(region?.maxVelocityMismatch!==undefined) {
         check(!inspect && !shadow && typeof region.node==='string' && Number.isFinite(region.maxVelocityMismatch) &&
           region.maxVelocityMismatch>=0 && region.maxVelocityMismatch<=1,
           'maxVelocityMismatch expects a node and a fraction from 0 to 1 without material or shadow filters',
           'INVALID_REGION',{frame,name});
-        check(capture?.velocity,'Capture object_id and velocity together','INVALID_CAPTURE',{frame,name});
+        check(capture?.velocity,'Capture object_id with velocity or velocity_packed','INVALID_CAPTURE',{frame,name});
         if(!velocityChecked.has(name)) velocityChecked.set(name,false);
       }
       if(region?.maxLodPop!==undefined) {
@@ -942,7 +950,11 @@ export function auditPlan(plan,base,load=readImage) {
       if(region.maxVelocityMismatch!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
         const motion=result.velocity=velocityMismatch(prev,capture,objects);
-        if(motion.compared) velocityChecked.set(name,true);
+        if(motion.compared || motion.coverage<region.minVelocityCoverage) velocityChecked.set(name,true);
+        if(motion.coverage<region.minVelocityCoverage)
+          issues.push({frame,name,node:region.node,issue:'insufficient motion vector coverage',
+            observed:motion.coverage,limit:region.minVelocityCoverage,from:prev.frame,hotspot:motion.excluded,
+            view:motion.view,clipped:motion.clipped,outside:motion.outside,unmatched:motion.unmatched});
         if(motion.fraction>region.maxVelocityMismatch)
           issues.push({frame,name,node:region.node,issue:'motion vector misses previous silhouette',
             observed:motion.fraction,limit:region.maxVelocityMismatch,from:prev.frame,samples:motion.samples});

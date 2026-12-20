@@ -1117,6 +1117,10 @@ WGSL_DECL WGSL_VIEW = S(
     }
     if (u.u_view == 3) { return vec4f(vec3f(buf.r), 1.0); }
     if (u.u_view == 4) { return vec4f(buf.xy * 20.0 + 0.5, 0.5, 1.0); }
+    if (u.u_view == 14) {
+      let code = vec2u(clamp(floor(buf.xy * 2047.0 + 2048.5), vec2f(0.0), vec2f(4095.0)));
+      return vec4f(f32(code.x & 255u), f32(code.y & 255u), f32((code.x >> 8u) + (code.y >> 8u) * 16u), 255.0) / 255.0;
+    }
     if (u.u_view == 7) { return vec4f(vec3f(buf.b), 1.0); }
     if (u.u_view == 8) { return vec4f(vec3f(buf.a), 1.0); }
     if (u.u_view == 12) {
