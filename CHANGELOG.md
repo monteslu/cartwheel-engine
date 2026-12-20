@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Check performance evidence across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus).
+  Hardware comparisons count the measurements available on each target.
+  Specify `requiredEvidence` to reject incomplete comparisons before ranking builds.
+
 - [Recover from a mistyped command or flag](docs/guides/playtesting.md#look-up-one-command).
   `cw` suggests matching names and points to command-specific help. Ambiguous
   matches offer a choice of read-only lookups. Worker counts outside 1–32

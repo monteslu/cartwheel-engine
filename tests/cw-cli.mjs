@@ -1395,6 +1395,42 @@ const invalidGPU=structuredClone(measured);
   high(16.7,14);
   const winner=matrix(true);
   assert.equal(winner.selected,'fast');
+  const requireMeasurements=(ok,requiredEvidence,targets=devices)=>run(ok,'optimize',
+    save('hardware/requirements.json',{version:1,targets,requiredEvidence}),'--against','base','--matrix');
+  assert.deepEqual(winner.evidence[0],{target:'610m',total:2,counts:{
+    intervals:0,peakDetail:0,targetMemory:0,assetMemory:0,visual:0}});
+  const all=run(true,'capabilities','optimize').details.matrix.requiredEvidence;
+  const missing=requireMeasurements(false,all);
+  assert.equal(missing.code,'INCOMPLETE_REPORT');
+  assert.equal(missing.matrixTarget,'610m');
+  assert.deepEqual(missing.first,{app:'arena',host:'native',gpu:'gl',build:'base',missing:all});
+  assert.deepEqual(missing.next,{action:'inspect',field:'first'});
+  for(const bad of [null,'visual',['visual','visual'],['unknown']])
+    assert.equal(requireMeasurements(false,bad).code,'INVALID_PLAN');
+  for(const {report} of devices) {
+    const data=JSON.parse(readFileSync(join(matrixDir,report)));
+    for(const [i,r] of data.results.entries()) {
+      const value=r.perf.frame.p95;
+      r.intervals=Array(180).fill(value);
+      Object.assign(r.perf.frame,{avg:value,p50:value,p99:value,max:value});
+      Object.assign(data.rows[i],{wall:value,p99:value});
+      const phases=Object.fromEntries(['input','sim','update','render','present','audio'].map(k=>[k,{ms:0}]));
+      phases.render.ms=value;
+      r.perf.detail={frame_ms:value,phases,work:{frame:r.first,tick:120,rendered:true}};
+      Object.assign(r.perf,{first:r.first,last:r.last,rendered_frames:180,
+        target_peak:{frame:237,bytes:0}});
+      if(report==='low.json'||r.build==='base') r.perf.asset_peak={frame:238,bytes:64,textures:32,geometry:32};
+    }
+    save('hardware/'+report,data);
+  }
+  const partial=requireMeasurements(false,['assetMemory']);
+  assert.equal(partial.matrixTarget,'rx7900xtx');
+  assert.equal(partial.first.build,'fast');
+  assert.equal(partial.evidence[1].counts.assetMemory,1);
+  const timed=requireMeasurements(true,['intervals','targetMemory','peakDetail']);
+  assert.deepEqual(timed.evidence[0].counts,{intervals:2,peakDetail:2,targetMemory:2,assetMemory:2,visual:0});
+  low(30,32);
+  high(16.7,14);
   assert.equal(winner.candidates[1].worst.target,'610m');
   assert.equal(winner.candidates[1].worst.ratio,32/33.3);
   assert.deepEqual(winner.reports.map(r=>r.cases[0].selected),['base','fast']);
@@ -1465,6 +1501,7 @@ const invalidGPU=structuredClone(measured);
   addViews(0,2);
   addViews(1,2);
   assert.equal(matrix(true,visualTargets).selected,'base');
+  assert.equal(requireMeasurements(true,['visual'],visualTargets).evidence[1].counts.visual,2);
   addViews(0,3);
   assert.equal(matrix(false,visualTargets).field,'game.keys');
   addViews(0,2,true);

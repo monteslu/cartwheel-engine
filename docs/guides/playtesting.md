@@ -5183,6 +5183,32 @@ the timed window. The matrix rejects missing hashes and reports
 machines. Keep external assets, drivers and settings recorded separately.
 Use a separate matrix for each binary platform.
 
+To require the same measurements everywhere, add a top-level
+`"requiredEvidence": ["intervals","targetMemory","assetMemory","visual"]`
+alongside `targets`. Omit this list for comparisons that only need
+the timing summaries. Read `details.matrix.requiredEvidence` from
+`cw capabilities optimize` for the available names.
+
+| Name | Evidence checked for each build and case |
+| --- | --- |
+| `intervals` | Ordered frame durations matching the timing summary for every run |
+| `peakDetail` | An explanation of the slowest frame from recorded phase timings |
+| `targetMemory` | Peak render target bytes and frame within the measured window |
+| `assetMemory` | Peak asset bytes with texture and geometry subtotals |
+| `visual` | Screenshot and gameplay state comparisons at the device's resolution |
+
+Read `evidence` for one row per target. Each row counts build and case
+pairs. For two builds of one game on GL and WebGPU, `total` is four.
+If `counts.assetMemory` is three, one pair lacks measurements. A measured
+zero bytes counts. The two memory peaks can occur on different frames
+and cover only the resources tracked by the engine.
+
+When a required measurement is absent, `INCOMPLETE_REPORT` names
+`matrixTarget` and the `first` affected app, host, backend and build.
+Collect the measurements in `first.missing` and rerun the comparison.
+The counts describe coverage. A measured build can still fail its
+performance limits or visual checks.
+
 Only builds that pass every case on every target qualify. For each build,
 `candidates[].worst` identifies the case with the largest median p95
 divided by the device frame budget. The smallest such ratio wins, with

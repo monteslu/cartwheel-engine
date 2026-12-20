@@ -254,6 +254,8 @@ with `./cw timing trace.json stalls --against after.json`.
 [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus)
 with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
 binaries at each device's resolution and identify the tightest frame budget.
+Set `requiredEvidence` in the matrix to require ordered timings, memory
+measurements or visual checks across every build and device.
 [Catch isolated stalls](docs/guides/playtesting.md#reject-isolated-stalls)
 with `peakFrameMs` and `maxConsecutiveOverBudget` limits.
 [Check frame pacing across runs](docs/guides/playtesting.md#check-frame-pacing-across-runs) for recurring hitches, excess time, sudden swings, regressions and browser delays.

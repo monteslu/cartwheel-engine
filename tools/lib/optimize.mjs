@@ -405,13 +405,36 @@ export function optimize(file,against,limitsFile,visualFile,gain,targetName,matr
   return summary;
 }
 
+// Count verified build/case combinations, not raw rows or filenames.
+// Each measurement has already checked its complete series of repetitions.
+export const matrixEvidence=['intervals','peakDetail','targetMemory','assetMemory','visual'];
+function evidenceFor({target,cases},required) {
+  const counts=Object.fromEntries(matrixEvidence.map(k=>[k,0]));
+  let total=0,firstMissing;
+  for(const {app,host,gpu,measurements} of cases) for(const m of measurements) {
+    total++;
+    const present={intervals:m.stalls,peakDetail:m.stalls?.peak.explanation,
+      targetMemory:m.targetPeak,assetMemory:m.assetPeak,visual:m.visual?.shots.length};
+    for(const key of matrixEvidence) if(present[key]) counts[key]++;
+    if(!firstMissing) {
+      const missing=required.filter(key=>!present[key]);
+      if(missing.length) firstMissing={app,host,gpu,build:m.build,missing};
+    }
+  }
+  return {target:target.name,total,counts,firstMissing};
+}
+
 // Compare the same workloads on every device. A fast run on a desktop
 // must never cancel out a missed budget on an integrated GPU.
 export function optimizeMatrix(file,against,gain) {
   const plan=read(file), seen=new Set(), reports=[];
   const path=value=>value===undefined?undefined:resolve(dirname(file),value);
-  check(object(plan) && plan.version===1 && Object.keys(plan).length===2 &&
+  check(object(plan) && plan.version===1 && Object.keys(plan).every(k=>['version','targets','requiredEvidence'].includes(k)) &&
     Array.isArray(plan.targets) && plan.targets.length>=2,'Expected version 1 and at least two hardware targets');
+  const required=plan.requiredEvidence===undefined?[]:plan.requiredEvidence;
+  check(Array.isArray(required) && required.length===new Set(required).size &&
+    required.every(k=>matrixEvidence.includes(k)),'Expected distinct evidence names','INVALID_PLAN',
+    {available:matrixEvidence});
   for(const entry of plan.targets) {
     check(object(entry) && Object.entries(entry).every(([k,v])=>
       ['target','report','limits','visual'].includes(k) && typeof v==='string' && v.trim()) &&
@@ -429,6 +452,10 @@ export function optimizeMatrix(file,against,gain) {
       }
     }
   }
+  const evidence=reports.map(report=>evidenceFor(report,required));
+  const incomplete=evidence.find(row=>row.firstMissing);
+  if(incomplete) check(false,'Collect the required measurements on every target','INCOMPLETE_REPORT',
+    {matrixTarget:incomplete.target,first:incomplete.firstMissing,evidence,requiredEvidence:required});
   const [first]=reports;
   const builds=first.cases[0].measurements.map(m=>m.build);
   const coverage=report=>new Map(report.cases.map(c=>[caseKey(c),{
@@ -465,7 +492,7 @@ export function optimizeMatrix(file,against,gain) {
   const eligible=candidates.filter(c=>!c.violations.length);
   eligible.sort((a,b)=>a.worst.ratio-b.worst.ratio || Number(b.build===against)-Number(a.build===against));
   const selected=eligible[0]?.build??null;
-  const summary={against,selected,candidates,reports};
+  const summary={against,selected,candidates,evidence,requiredEvidence:required,reports};
   check(selected,'No single build meets every hardware target','PERFORMANCE_BUDGET',
     {...summary,violations:candidates.flatMap(c=>c.violations.map(v=>({build:c.build,...v})))});
   return summary;
