@@ -6,7 +6,7 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
-- Added a [three.js to three.c guide](docs/guides/threejs-to-native.md) with a GLB export example, a C interaction and a desktop SDK replay.
+- Added a [three.js to three.c guide](docs/guides/threejs-to-native.md) with a GLB export example, a C interaction a desktop SDK replay and a Steam publishing checklist.
 
 ## v0.263.0 (2026-12-20)
 

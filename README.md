@@ -11,7 +11,7 @@ in a native player and in RetroArch.
 with a prebuilt SDK (v0.259.1 or later). Choose a 2D or 3D starter, run its first gameplay
 test and package a WebAssembly cartridge.
 
-[Porting from three.js to three.c](docs/guides/threejs-to-native.md). Bring over a GLB, translate one interaction to C and replay it on a desktop build.
+[Porting from three.js to three.c for native games](docs/guides/threejs-to-native.md). Bring over a GLB, translate one interaction to C and replay it on a desktop build. Follow the Steam checklist to test a private beta.
 
 [Explore Alpine Lake](docs/guides/water.md#explore-alpine-lake). Press Space to rise above the shallows and see how 1,700 procedural spruces reflect across the lake. Follow the guide to capture the six-second flight. [Read the sample](samples/alpine_lake/main.c).
 
