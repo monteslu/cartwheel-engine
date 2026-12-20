@@ -218,12 +218,40 @@ function alternatingObjects(history,capture,box,frame,cut,hold=0) {
 
 // The debug pass stores current minus previous UV, positive Y up. Check
 // membership in the previous silhouette, allowing a pixel for rasterization.
-function velocityMismatch(prev,{mask,velocity,w,h},objects) {
+function velocityMismatch(prev,{mask,velocity,w,h,image},objects,checkColor) {
   const id=(rgba,i)=>decodeId(rgba[i],rgba[i+1],rgba[i+2]);
   const samples=[],v=velocity.rgba,packed=velocity.view==='velocity_packed';
   const scale=packed?2047:5100,zero=packed?2048:127.5,limit=packed?4095:255;
   let excluded;
   let compared=0,misses=0,clipped=0,outside=0,unmatched=0;
+  // Compare only matching surface IDs. A one-pixel neighborhood tolerates
+  // rasterization and velocity quantization without blurring the source.
+  const color=checkColor?{compared:0,changed:0,threshold:16,samples:[]}:undefined;
+  function matchColor(x,y,px,py,i,target) {
+    const a=image.rgba,b=prev.a.rgba;
+    let best=Infinity,nearest;
+    for(let j=Math.max(0,py-1);j<=Math.min(h-1,py+1) && best;j++)
+      for(let k=Math.max(0,px-1);k<=Math.min(w-1,px+1) && best;k++) {
+        const q=4*(j*w+k);
+        if(id(prev.mask.rgba,q)!==target) continue;
+        const delta=Math.max(Math.abs(a[i]-b[q]),Math.abs(a[i+1]-b[q+1]),Math.abs(a[i+2]-b[q+2]));
+        if(delta<best) {
+          best=delta;
+          nearest=q;
+        }
+      }
+    if(!Number.isFinite(best)) return false;
+    color.compared++;
+    if(best>color.threshold) {
+      color.changed++;
+      if(color.samples.length<8) {
+        const q=nearest,previous=[(q/4)%w,Math.floor(q/(4*w))];
+        color.samples.push({x,y,id:target,previous,delta:best,
+          rgb:Array.from(a.subarray(i,i+3)),matchedRgb:Array.from(b.subarray(q,q+3))});
+      }
+    }
+    return true;
+  }
   function covered(x,y,target) {
     if(id(prev.mask.rgba,4*(y*w+x))===target) return true;
     for(let j=Math.max(0,y-1);j<=Math.min(h-1,y+1);j++)
@@ -243,14 +271,15 @@ function velocityMismatch(prev,{mask,velocity,w,h},objects) {
       const px=Math.round(x-(r-zero)*w/scale),py=Math.round(y+(g-zero)*h/scale);
       if(px<0 || py<0 || px>=w || py>=h) { outside++; excluded??=[x,y]; continue; }
       compared++;
-      if(covered(px,py,obj.id)) continue;
+      if(checkColor?matchColor(x,y,px,py,i,obj.id):covered(px,py,obj.id)) continue;
       misses++;
       if(samples.length<8) samples.push({x,y,id:obj.id,previous:[px,py],
         previousId:id(prev.mask.rgba,4*(py*w+px))});
     }
   }
   const total=compared+clipped+outside+unmatched;
-  return {from:prev.frame,view:velocity.view,compared,misses,clipped,outside,unmatched,excluded,
+  if(color) color.fraction=color.compared?color.changed/color.compared:null;
+  return {from:prev.frame,view:velocity.view,color,compared,misses,clipped,outside,unmatched,excluded,
     coverage:total?compared/total:0,fraction:compared?misses/compared:null,samples};
 }
 
@@ -779,6 +808,10 @@ export function auditPlan(plan,base,load=readImage) {
         check(!inspect && !shadow && typeof region.node==='string' && Number.isSafeInteger(region.maxLodLevel) &&
           region.maxLodLevel>=0,'maxLodLevel expects a node and nonnegative integer without material or shadow filters',
           'INVALID_REGION',{frame,name});
+      if(region?.maxReprojectedChange!==undefined)
+        check(region.maxVelocityMismatch!==undefined && Number.isFinite(region.maxReprojectedChange) &&
+          region.maxReprojectedChange>=0 && region.maxReprojectedChange<=1,
+          'maxReprojectedChange needs maxVelocityMismatch and a fraction from 0 to 1','INVALID_REGION',{frame,name});
       if(region?.minVelocityCoverage!==undefined)
         check(region.maxVelocityMismatch!==undefined && Number.isFinite(region.minVelocityCoverage) &&
           region.minVelocityCoverage>=0 && region.minVelocityCoverage<=1,
@@ -949,7 +982,7 @@ export function auditPlan(plan,base,load=readImage) {
       }
       if(region.maxVelocityMismatch!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {
-        const motion=result.velocity=velocityMismatch(prev,capture,objects);
+        const motion=result.velocity=velocityMismatch(prev,capture,objects,region.maxReprojectedChange!==undefined);
         if(motion.compared || motion.coverage<region.minVelocityCoverage) velocityChecked.set(name,true);
         if(motion.coverage<region.minVelocityCoverage)
           issues.push({frame,name,node:region.node,issue:'insufficient motion vector coverage',
@@ -958,6 +991,11 @@ export function auditPlan(plan,base,load=readImage) {
         if(motion.fraction>region.maxVelocityMismatch)
           issues.push({frame,name,node:region.node,issue:'motion vector misses previous silhouette',
             observed:motion.fraction,limit:region.maxVelocityMismatch,from:prev.frame,samples:motion.samples});
+        if(motion.color && (!motion.color.compared || motion.color.fraction>region.maxReprojectedChange))
+          issues.push({frame,name,node:region.node,issue:motion.color.compared?
+            'surface color changed after reprojection':'no matching surface for color reprojection',
+            observed:motion.color.fraction,limit:region.maxReprojectedChange,from:prev.frame,
+            samples:motion.color.samples.length?motion.color.samples:motion.samples});
       }
       if(region.maxLodPop!==undefined && prev?.byId && !pair.cut && prev.frame+1===frame &&
           prev.backend===capture.backend && prev.trace===capture.trace && prev.a.w===a.w && prev.a.h===a.h) {

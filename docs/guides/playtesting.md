@@ -4682,6 +4682,38 @@ to inspect the current surface. Disocclusion can produce real misses,
 and motion entirely inside a silhouette can escape detection. Use
 reference frames to check the final image for ghosting.
 
+#### Check color after reprojection
+
+A vector can land inside the correct silhouette but on the wrong
+part of a moving surface. To check the appearance of those pixels,
+use this region in the ball example above.
+
+```json
+{"name":"ball","node":"/root/Room/Gold","maxVelocityMismatch":0.02,
+ "minVelocityCoverage":0.95,"maxReprojectedChange":0.05}
+```
+
+For each matching pixel, `cw visual` searches the same three-by-three
+neighborhood in the previous frame. Only pixels of the same object
+qualify. The closest color minimizes the largest absolute difference
+among the three 8-bit RGB channels. A difference above 16 counts as a
+change. The limit applies to `velocity.color.fraction`, the share of
+matched pixels that changed. A pair without any matched pixels cannot
+pass the color check. Silhouette misses and excluded vectors have
+separate limits. Samples include the current RGB, matched RGB and
+previous pixel coordinates. Use the issue's `probe` to inspect the
+current surface.
+
+At 1080p on GL and WebGPU, about 0.8% of matched ball pixels changed.
+With camera motion alone about 29% changed. Set `maxVelocityMismatch`
+to 1 to isolate the color check on this control. Run
+`node tests/gate.mjs velocity-audit` on a graphics host to compare both.
+
+Calibrate the limit on approved gameplay. Reflections, animated lighting,
+transparency and motion blur can change the appearance of a correctly
+tracked surface. A uniform material can hide incorrect motion. This
+check runs on captured images and adds no rendering passes.
+
 #### Fast motion and coverage
 
 A fast turn can saturate the display view. Its red and green channels

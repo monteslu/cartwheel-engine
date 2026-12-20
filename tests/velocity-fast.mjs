@@ -15,8 +15,8 @@ for(const enabled of [1,0]) {
     {env:{...process.env,CW_TEST_VELOCITY_OBJECTS:String(enabled)}});
   for(const backend of ['gl','webgpu']) {
     const frames=[4,5,6].map(frame=>({frame,backend,capture:frame===6?'.':'frame-'+frame}));
-    const audit=(maxVelocityMismatch,minVelocityCoverage)=>auditPlan({version:1,frames,
-      regions:[{name:'ball',node,maxVelocityMismatch,minVelocityCoverage}]},dir);
+    const audit=(maxVelocityMismatch,minVelocityCoverage,maxReprojectedChange)=>auditPlan({version:1,frames,
+      regions:[{name:'ball',node,maxVelocityMismatch,minVelocityCoverage,maxReprojectedChange}]},dir);
     const result=audit(1,.99);
     for(const {frame,regions:[{box:[x,y,w,h],velocity}]} of result.frames) {
       const center=probe(dir+'/'+frames[frame-4].capture,Math.floor(x+w/2),Math.floor(y+h/2)).backends[backend];
@@ -48,6 +48,19 @@ for(const enabled of [1,0]) {
     }
     assert.throws(()=>audit(.02,1.01),{code:'INVALID_REGION'});
     assert.throws(()=>audit(undefined,.9),{code:'INVALID_REGION'});
+    // The large jump changes lighting on the ball even though the vectors
+    // still point inside the silhouette. Isolate this signal from missed IDs.
+    assert.throws(()=>audit(.02,.9,.05),e=>{
+      assert.equal(e.code,'VISUAL_REGRESSION');
+      assert.equal(e.details.issues.length,1);
+      const [issue]=e.details.issues;
+      assert.equal(issue.frame,6);
+      assert.equal(issue.issue,'surface color changed after reprojection');
+      assert.ok(issue.observed>.1);
+      assert.equal(issue.evidence[0].path,node);
+      return true;
+    });
+    assert.throws(()=>audit(undefined,undefined,.05),{code:'INVALID_REGION'});
     // A low-speed frame must not mask a clipped frame later in the sequence.
     const file=dir+'/capture.json',original=readFileSync(file);
     const manifest=JSON.parse(original);

@@ -23,6 +23,33 @@ for(const enabled of [1,0]) {
       assert.ok(enabled ? m.fraction<.01 : m.fraction>.05);
       console.log(backend,enabled,m.from,m.misses,m.compared,m.fraction);
     }
+    // Isolate appearance changes among pixels that passed the silhouette check.
+    const color=(maxReprojectedChange,maxVelocityMismatch=1)=>auditPlan({version:1,frames,
+      regions:[{name:'ball',node,maxVelocityMismatch,maxReprojectedChange}]},dir);
+    const colored=color(1).frames.slice(1);
+    for(const [i,f] of colored.entries()) {
+      const m=f.regions[0].velocity;
+      assert.equal(m.misses,measured[i].misses);
+      assert.equal(m.color.compared,m.compared-m.misses);
+      assert.ok(enabled ? m.color.fraction<.03 : m.color.fraction>.15);
+      assert.equal(measured[i].color,undefined);
+    }
+    if(enabled) {
+      color(.05);
+      for(const value of [-.1,1.1,'0']) assert.throws(()=>color(value),{code:'INVALID_REGION'});
+    } else {
+      assert.throws(()=>color(.05),e=>{
+        assert.equal(e.code,'VISUAL_REGRESSION');
+        assert.deepEqual(e.details.issues.map(i=>i.frame),[5,6]);
+        const first=e.details.issues[0],sample=first.samples[0];
+        assert.equal(first.issue,'surface color changed after reprojection');
+        assert.deepEqual(first.evidence[0].rgb,sample.rgb);
+        assert.equal(Math.max(...sample.rgb.map((v,i)=>Math.abs(v-sample.matchedRgb[i]))),sample.delta);
+        assert.ok(sample.delta>16);
+        assert.deepEqual(first.probe.slice(-2),[String(sample.x),String(sample.y)]);
+        return true;
+      });
+    }
     if(!enabled) {
       assert.throws(()=>audit(.02),e=>{
         assert.equal(e.code,'VISUAL_REGRESSION');

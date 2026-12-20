@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added an optional [surface color check](docs/guides/playtesting.md#check-color-after-reprojection)
+  to `cw visual`. Inspect changes inside moving objects even when their
+  motion vectors land inside the previous silhouette.
+
 ## v0.272.0 (2026-12-20)
 
 - Check [intermediate stage deadlines](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)
