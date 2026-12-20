@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Wind Arch](docs/guides/streaming.md#stream-a-density-field) now sits in
+  a mountain basin with grounded boulders, grass, mineral grain and
+  snow lines. The landscape bakes lighting once at startup. The sample
+  ships its own six shader variants for GL and WebGPU.
+
 ## v0.262.0 (2026-12-19)
 
 - [Check decision history during input repair](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)

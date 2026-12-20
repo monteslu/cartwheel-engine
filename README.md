@@ -273,8 +273,8 @@ with `mesh.expand_instances` to share placements across rendering, height
 fitting, collision and geometry streaming.
 
 [Explore Wind Arch](docs/guides/streaming.md#stream-a-density-field).
-Run `scripts/build.sh wind_arch` to build a procedural overhang and
-track nearby detail as the camera moves through a 720-tick orbit.
+Run `scripts/build.sh wind_arch` to build a sandstone arch in a mountain basin.
+Track nearby detail as the camera moves through a 720-tick orbit.
 Compare predictive terrain sampling with on-demand sampling using
 `node tests/gate.mjs wind-arch-orbit --gpu both`. Then
 [measure replacement costs](docs/guides/streaming.md#measure-replacement-costs)

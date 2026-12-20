@@ -3,6 +3,7 @@
  * nearby detail, evicting distant blocks before allocating new buffers. */
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include "cartwheel/debug.h"
 #include "cartwheel/input.h"
 #include "cartwheel/platform.h"
@@ -85,6 +86,8 @@ static float visibility(t3_vec3 p) {
   return sun;
 }
 
+#include "basin.h"
+
 /* Share scratch storage between the initial coarse pass, speculative
  * work and the demand path. A cut can invalidate at most one block. */
 static float grid[33*33*33];
@@ -147,15 +150,19 @@ static t3_instanced_mesh *extract(brick *b,int n) {
     t3_vec3 up=fabsf(normal.y)<.9f?t3_v3(0,1,0):t3_v3(1,0,0);
     t3_vec3 u=t3_vec3_scale(t3_vec3_normalize(t3_vec3_cross(up,normal)),radius);
     t3_vec3 v=t3_vec3_cross(normal,u);
+    /* Vary the tangent direction to break up the mineral grain. */
+    float angle=3.14f*value(s.cell+14043);
+    u=t3_vec3_add(t3_vec3_scale(u,cosf(angle)),t3_vec3_scale(v,sinf(angle)));
+    v=t3_vec3_cross(normal,u);
     t3_mat4 m={{u.x,u.y,u.z,0,v.x,v.y,v.z,0,normal.x,normal.y,normal.z,0,p.x,p.y,p.z,1}};
     t3_instanced_mesh_set_matrix_at(mesh,i,&m);
     float direct=fmaxf(0,t3_vec3_dot(normal,t3_v3(-.74f,.55f,.39f)))*visibility(w);
-    float ambient=.22f+.1f*normal.y;
+    float ambient=.137f+.107f*normal.y;
     float strata=.5f+.3f*noise3(.27f*x,3.2f*y+.21f*x,.4f*z)+.2f*noise3(.4f*y,.9f*z,.8f*x);
-    float dust=fmaxf(0,normal.y-.6f);
-    t3_color c={(.41f+.52f*strata+dust)*(ambient+direct),
-                (.066f+.29f*strata+.63f*dust)*(ambient+.89f*direct),
-                (.035f+.092f*strata+.45f*dust)*(ambient+.15f+.57f*direct)};
+    float dust=.46f*fmaxf(0,normal.y-.6f);
+    t3_color c={(.29f+.64f*strata+dust)*(ambient+direct),
+                (.061f+.34f*strata+.63f*dust)*(ambient+.89f*direct),
+                (.036f+.13f*strata+.45f*dust)*(ambient+.23f+.62f*direct)};
     t3_instanced_mesh_set_color_at(mesh,i,c);
     if (n==16) b->cells[s.cell]=(uint16_t)(i+1);
     else {
@@ -213,18 +220,27 @@ static void init(void *user) {
   uint8_t sky[256*4];
   for(int i=0;i<256;i++) {
     float u=(float)i/255;
-    sky[i*4]=(uint8_t)(32+212*u);
-    sky[i*4+1]=(uint8_t)(80+126*u);
-    sky[i*4+2]=(uint8_t)(135+77*u+21*u*(1-u));
+    sky[i*4]=(uint8_t)(42+201*ramp(u,-.09f,.39f));
+    sky[i*4+1]=(uint8_t)(108+129*ramp(u,-.09f,.4f));
+    sky[i*4+2]=(uint8_t)(174+55*ramp(u,-.09f,.4f));
     sky[i*4+3]=255;
   }
   t3_texture *background=t3_texture_new(1,256,sky);
   background->color_space=T3_SRGB_COLOR_SPACE;
   t3_scene_set_background_texture(scene,background);
   t3_release(background);
-  camera=t3_perspective_camera_new(52,(float)w/h,.1f,130);
+  camera=t3_perspective_camera_new(52,(float)w/h,.1f,780);
   disc=t3_circle_geometry_new(1,10);
   sand=t3_mesh_basic_material_new(0xffffff);
+  uint8_t pores[64*64*4];
+  for(int i=0;i<64*64;i++) {
+    float f=.81f+.082f*value(i+7141)+.045f*noise3(.4f*(i%64),.4f*(i/64),1);
+    pores[4*i]=pores[4*i+1]=pores[4*i+2]=(uint8_t)(255*clamp01(f));
+    pores[4*i+3]=255;
+  }
+  t3_texture *mineral=t3_texture_new(64,64,pores);
+  t3_material_set_map(sand,mineral);
+  t3_release(mineral);
   for(int y=0;y<49;y++) for(int z=0;z<65;z++) for(int x=0;x<65;x++)
     base[y][z][x]=field(.5f*x-16,.5f*y-8,.5f*z-16);
   for(int i=0;i<BLOCKS;i++) {
@@ -233,6 +249,7 @@ static void init(void *user) {
     b->coarse=extract(b,16);
     if (b->coarse) live++;
   }
+  add_basin();
   pause_turn=cw_action_add("pause",.5f);
   zoom=cw_action_add("inspect",.5f);
   cw_action_bind_text(pause_turn,"key:space, pad:south");

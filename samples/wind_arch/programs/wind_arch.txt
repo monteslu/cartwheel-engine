@@ -1,0 +1,6 @@
+basic
+basic+instbig
+basic+instbig+icol
+basic+vcol
+basic+map+vcol+rep
+basic+map+instbig+icol

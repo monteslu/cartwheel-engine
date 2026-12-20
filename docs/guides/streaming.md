@@ -258,7 +258,18 @@ chosen command and replace the root and its detail files together.
 its underside and the ground beneath it with a single scalar field.
 Negative samples are inside the rock. Where a cell crosses zero,
 three.c v0.187.92 produces an oriented surface element. The sample
-renders these as opaque instanced discs on GL and WebGPU.
+renders these as opaque instanced discs on GL and WebGPU. The extractor
+also accepts a signed distance field (SDF). Here the values indicate
+which side of the surface a point lies on. Using their magnitude for
+collision clearance or a ray step could skip a feature.
+
+[The surrounding basin](repo:samples/wind_arch/basin.h) uses a fixed mesh
+with closer spacing near the arch. The sample bakes shadow, haze and
+snow cover at startup, then draws the terrain, rocks and grass in three
+batches. Only the sandstone field streams. Change the lighting or
+reshape the field before building the basin to keep the baked shadows
+aligned. For games, keep collision independent of the camera's visual
+detail budget.
 
 ```sh
 scripts/build.sh wind_arch
