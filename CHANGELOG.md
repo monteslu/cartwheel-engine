@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Published [five edit benchmarks](benchmarks/edit-0.266.0/) for the v0.266.0
+  Linux SDK and source checkout. CI checks the recorded edits, build times,
+  tick results and paired statistics.
+
 ## v0.266.0 (2026-12-20)
 
 - [Retry a named search](docs/guides/playtesting.md#choose-a-named-objective)

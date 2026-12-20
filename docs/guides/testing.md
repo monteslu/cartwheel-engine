@@ -429,6 +429,12 @@ per run and use a separate directory for each. See the
 [two 60-pair Bevy runs](repo:benchmarks/edit-0.242.0/README.md) for raw
 measurements and replayable checks.
 
+[Compare the v0.266.0 SDK with a source checkout](repo:benchmarks/edit-0.266.0/README.md).
+On this small CPU fixture the Linux SDK and Godot 4.4 both took about 79 ms
+to reach the first verified tick at the median. In a separate run direct
+Three.js took 53 ms and the SDK took 81 ms. A persistent SDK session took
+34 ms. Compare fresh launches separately from sessions that reuse a driver.
+
 Use results only when `report.json` has `complete` set to true. A failed
 measurement records its engine, round, source hash, expected frame and log
 in `failure`. Check `reason` before investigating gameplay. For instance,

@@ -406,6 +406,10 @@ verified tick from total process time and include 95% bootstrap intervals. Check
 
 [Compare direct Three.js](docs/guides/testing.md#compare-direct-threejs) with Cartwheel Engine and Godot on double jumps, eight-driver races, swimming, tabletop rules, procedural dungeons, projectile collisions, undo and replay repairs. Check a flickering sign at two distances, replay a web port after reload and test reconnects in a shared multiplayer match. [Measure a forest optimization](docs/guides/testing.md#run-the-threejs-forest) with five paired runs and separate 1080p captures.
 
+[Compare the v0.266.0 Linux SDK and source checkout](benchmarks/edit-0.266.0/).
+The SDK reached the first verified tick in under 100 ms on all 120 fresh-process edits.
+The checkout did so on 57 of 60. Keeping the SDK session open brought the median to 34 ms.
+
 [Inspect 60 paired edits against Godot 4.4, Godot 4.8 and Three.js](benchmarks/edit-0.241.0/).
 [Inspect both 60-pair Bevy runs](benchmarks/edit-0.242.0/).
 The v0.241.0 Linux SDK reached the first verified tick in under 100 ms on all

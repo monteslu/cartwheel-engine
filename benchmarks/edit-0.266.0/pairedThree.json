@@ -1,0 +1,1708 @@
+{
+  "version": 1,
+  "complete": true,
+  "runs": 60,
+  "driver": "dev",
+  "tcc": "tcc version 0.9.27 (x86_64 Linux)",
+  "trackedChanges": false,
+  "cpu": "AMD Ryzen AI 9 HX 370 w/ Radeon 890M",
+  "platform": "linux",
+  "arch": "x64",
+  "ldflags": "",
+  "timedCompilerCache": false,
+  "node": "v24.16.0",
+  "three": "0.187.0",
+  "revision": "87dbbc5ca9e60e7b5c4563ddab8a208eddd1db4e",
+  "rounds": [
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "ea7a0974dd606f1a4b2cd8caa07ea8312648f377bb25db7a90b7ed27d5f89ad8",
+        "observed": [
+          1,
+          69,
+          599,
+          0
+        ],
+        "buildMs": 32.078649,
+        "ms": 87.17326400000007,
+        "exitMs": 91.01792800000004
+      },
+      {
+        "engine": "three",
+        "sourceHash": "1d401224d668682924a29a25fb9e41499b349bc16f7e2f3b40de9dea32b3fbc1",
+        "observed": [
+          1,
+          69,
+          599,
+          0
+        ],
+        "ms": 67.32491700000003,
+        "exitMs": 71.944928
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "2188dd8c6eea0ccde85e4f1ee408bf41c86e4c5103831f22312017d713a6ab6c",
+        "observed": [
+          1,
+          70,
+          599,
+          0
+        ],
+        "ms": 60.513056000000006,
+        "exitMs": 65.11298899999997
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "4750a9a9591a5594fcbc6993a4c7ae6939c2fb652cdfd14d5b007e9844e35d69",
+        "observed": [
+          1,
+          70,
+          599,
+          0
+        ],
+        "buildMs": 33.75330300000001,
+        "ms": 83.91460299999994,
+        "exitMs": 87.528998
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "3cabd64d0522dc55ec5dc3128e8a3f26904d2d3311bfba21886c4526ce2b85b5",
+        "observed": [
+          1,
+          71,
+          599,
+          0
+        ],
+        "buildMs": 29.656258,
+        "ms": 77.27206799999999,
+        "exitMs": 80.97351500000002
+      },
+      {
+        "engine": "three",
+        "sourceHash": "b907c566c5ec986b9f1eed178140159e8bb65cf9f63bda65c6128bffd7cb6562",
+        "observed": [
+          1,
+          71,
+          599,
+          0
+        ],
+        "ms": 53.447001,
+        "exitMs": 57.774135
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "617f3b36d6425aaa91804494bfaff9ddfccc0552faab7c46eb27a0a0bfce4a61",
+        "observed": [
+          1,
+          72,
+          599,
+          0
+        ],
+        "ms": 52.79351200000008,
+        "exitMs": 56.89045700000008
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "60093e4d561e6fefc7b01f9ed1b44aef9030eb39cb318716d9f4e1b69d64357a",
+        "observed": [
+          1,
+          72,
+          599,
+          0
+        ],
+        "buildMs": 29.252545000000005,
+        "ms": 76.43159000000003,
+        "exitMs": 79.644185
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "61d0f1270ef7b3220ee4c3e9bb7cdcef0e6a600052e0d12983031ae72859ea86",
+        "observed": [
+          1,
+          73,
+          599,
+          0
+        ],
+        "buildMs": 30.787238000000002,
+        "ms": 74.20963400000005,
+        "exitMs": 78.163452
+      },
+      {
+        "engine": "three",
+        "sourceHash": "f2ee6b9c7dea8e0f263b90315a3cc68e4541d622e873301c5e201d7b08f299e7",
+        "observed": [
+          1,
+          73,
+          599,
+          0
+        ],
+        "ms": 48.84499400000004,
+        "exitMs": 54.82721599999991
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "6443a4ed37a572cfdcfc680f9f87062d7b0647a54865aac2502c4a826b634f58",
+        "observed": [
+          1,
+          74,
+          599,
+          0
+        ],
+        "ms": 58.602080000000115,
+        "exitMs": 62.051197
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a47af6d3d6f74712d61d1dea78d27262b163b84c44c08d33e3521801f453a112",
+        "observed": [
+          1,
+          74,
+          599,
+          0
+        ],
+        "buildMs": 32.680922,
+        "ms": 71.84753599999999,
+        "exitMs": 75.43280600000003
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9394a481dfd5a92a10389b51862b2614977643d5217f7bfd311d37e792114ce2",
+        "observed": [
+          1,
+          75,
+          599,
+          0
+        ],
+        "buildMs": 30.575153000000007,
+        "ms": 81.32509100000016,
+        "exitMs": 85.49666500000012
+      },
+      {
+        "engine": "three",
+        "sourceHash": "c1398271d427c222c69565bdac36405aec1fc2dddea264a66e331e991409019f",
+        "observed": [
+          1,
+          75,
+          599,
+          0
+        ],
+        "ms": 44.69068200000015,
+        "exitMs": 48.49613199999999
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "73d45348bd82210df46f0ef1d50e76be8f7dee5c6fbc5e26190eb6d9384b22df",
+        "observed": [
+          1,
+          76,
+          599,
+          0
+        ],
+        "ms": 52.85544700000014,
+        "exitMs": 56.85580200000004
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "69eafa147375e6f8a29438589669627579c987cbe293bb8e6b383c2abff2d98e",
+        "observed": [
+          1,
+          76,
+          599,
+          0
+        ],
+        "buildMs": 30.631628999999997,
+        "ms": 81.997476,
+        "exitMs": 85.24592799999982
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a14fb4579efc64551b011bb06bdff0d439505ee077dfcf38327d496d732d3ca7",
+        "observed": [
+          1,
+          77,
+          599,
+          0
+        ],
+        "buildMs": 32.034786,
+        "ms": 86.03573200000005,
+        "exitMs": 89.22733700000003
+      },
+      {
+        "engine": "three",
+        "sourceHash": "dce514f64e4abebb93d06e844e60e0f211e9009e5fa219db2dfbbf0d847a4ff8",
+        "observed": [
+          1,
+          77,
+          599,
+          0
+        ],
+        "ms": 55.97465800000009,
+        "exitMs": 59.32267500000012
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "303e2df16f59cda6a41c745f3e5a4ababac65217a45ba9f867464625193cb17b",
+        "observed": [
+          1,
+          78,
+          599,
+          0
+        ],
+        "ms": 42.970361999999795,
+        "exitMs": 46.59984499999996
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c1434d51af96255bc40186520e82432dc68364fe2d9a43bfb34e811278f731c5",
+        "observed": [
+          1,
+          78,
+          599,
+          0
+        ],
+        "buildMs": 30.854143999999998,
+        "ms": 76.15412200000014,
+        "exitMs": 80.17072700000017
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a82699241421a0fe209536b40366c9e8f8f56931a258b5a4547c56a645c2dbe6",
+        "observed": [
+          1,
+          79,
+          599,
+          0
+        ],
+        "buildMs": 30.007293,
+        "ms": 73.22784199999978,
+        "exitMs": 77.29279699999984
+      },
+      {
+        "engine": "three",
+        "sourceHash": "587067a0f671d1913c337ebd55822f9ff6185a1f4fd8b0dbba14839db749e3e5",
+        "observed": [
+          1,
+          79,
+          599,
+          0
+        ],
+        "ms": 50.54669899999999,
+        "exitMs": 54.2414040000001
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "040f2c432180b3cde216ab8444a65761d96a7303b74a46e2ca2e5cdf9de6ee38",
+        "observed": [
+          1,
+          80,
+          599,
+          0
+        ],
+        "ms": 57.8520410000001,
+        "exitMs": 61.283444000000145
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "ee9e83e041c5e8b8d8520a2b7858b2b4931b0e8d58c6f1366365ebb93c57a8ea",
+        "observed": [
+          1,
+          80,
+          599,
+          0
+        ],
+        "buildMs": 32.22270699999999,
+        "ms": 87.91864400000031,
+        "exitMs": 91.65048800000022
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "f4588b560b2f662920a613f63a8ac6cd235280760d7646635f26c382983124c2",
+        "observed": [
+          1,
+          81,
+          599,
+          0
+        ],
+        "buildMs": 32.45213499999999,
+        "ms": 89.04643900000019,
+        "exitMs": 92.46543900000006
+      },
+      {
+        "engine": "three",
+        "sourceHash": "17aa336b54c714fbb1fa90ccd2ca7e7be844bd775ac1b02c30bbc568b00c7f90",
+        "observed": [
+          1,
+          81,
+          599,
+          0
+        ],
+        "ms": 47.29525199999989,
+        "exitMs": 51.48884700000008
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "0fd65329e130752cb3113e2e25bd55f645b2dd2efb177a57f934215c7de8ac1b",
+        "observed": [
+          1,
+          82,
+          599,
+          0
+        ],
+        "ms": 48.40899099999979,
+        "exitMs": 52.36896999999999
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9ca544973a255f2eb52fc62dfa965e62310a343bce6b6b8b7d3691a91de92e3d",
+        "observed": [
+          1,
+          82,
+          599,
+          0
+        ],
+        "buildMs": 31.62021200000001,
+        "ms": 84.4172410000001,
+        "exitMs": 87.94609600000013
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "96daee20a5846f8497f422e110c342887cb09f7f7b0469bd26b605b341a4a96e",
+        "observed": [
+          1,
+          83,
+          599,
+          0
+        ],
+        "buildMs": 28.707908999999994,
+        "ms": 79.08332799999971,
+        "exitMs": 82.72361099999989
+      },
+      {
+        "engine": "three",
+        "sourceHash": "fc2171ff9d20ce24e0864a8c6ae3bd8bf403fdfa97e91adde523a2e77f0aa580",
+        "observed": [
+          1,
+          83,
+          599,
+          0
+        ],
+        "ms": 52.7289310000001,
+        "exitMs": 57.3178240000002
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "d2acd3317c5169c11120af9a3710bcdd1a7070eacd9fcf02d270949c0d4d998b",
+        "observed": [
+          1,
+          84,
+          599,
+          0
+        ],
+        "ms": 61.59675900000002,
+        "exitMs": 66.0219659999998
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "61af55c2c3168dc07dd87d5b832b5233c99e742212a1be61736f4f3c8d7767ed",
+        "observed": [
+          1,
+          84,
+          599,
+          0
+        ],
+        "buildMs": 30.516964,
+        "ms": 77.25920399999995,
+        "exitMs": 80.94609300000002
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "11d5888e096d1aaf4610d48be4594b894d6c442133294f0fdaf8c83f89817be8",
+        "observed": [
+          1,
+          85,
+          599,
+          0
+        ],
+        "buildMs": 30.8629,
+        "ms": 74.10493899999983,
+        "exitMs": 78.20233499999995
+      },
+      {
+        "engine": "three",
+        "sourceHash": "6ca089e6f949bf159ca27f9441e1ca74b9715116a912f08c370ce857f1a296c7",
+        "observed": [
+          1,
+          85,
+          599,
+          0
+        ],
+        "ms": 50.77024600000004,
+        "exitMs": 55.02404299999989
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "0afce42ff0bdbae9a5c18666136f1a88e20865a4ae37e15fbd0201427b51814d",
+        "observed": [
+          1,
+          86,
+          599,
+          0
+        ],
+        "ms": 63.80225500000006,
+        "exitMs": 68.31102800000008
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "66c2241284eedf224b8ec0c60e425682f7db3a1edd4a96af9885b6f8cf24c6b8",
+        "observed": [
+          1,
+          86,
+          599,
+          0
+        ],
+        "buildMs": 34.729915000000005,
+        "ms": 87.6668139999997,
+        "exitMs": 91.40546099999983
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "457fb7780229975def4ed7b14257a3a566522e1aaef2935c564e391aba4ec405",
+        "observed": [
+          1,
+          87,
+          599,
+          0
+        ],
+        "buildMs": 31.700563000000002,
+        "ms": 81.31921999999986,
+        "exitMs": 84.99957799999993
+      },
+      {
+        "engine": "three",
+        "sourceHash": "15f5704dc9b634ecb51ed19985ee5b5cd299996632815fd890a8cc12f52ea5c3",
+        "observed": [
+          1,
+          87,
+          599,
+          0
+        ],
+        "ms": 46.22346200000038,
+        "exitMs": 49.96994300000006
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "fa40f0956b7a54c898594fe1cbddd434626334db38797601392783d028a4775d",
+        "observed": [
+          1,
+          88,
+          599,
+          0
+        ],
+        "ms": 65.89900699999998,
+        "exitMs": 69.84479999999985
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "09609d82dd045b5df8878cddef3f21b535770dcaf448aaefaaec813276a909f7",
+        "observed": [
+          1,
+          88,
+          599,
+          0
+        ],
+        "buildMs": 30.883537999999998,
+        "ms": 75.17099800000005,
+        "exitMs": 78.80495800000017
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "01d4e781ddffd6f8299776b7ff710e2eb84bacf72fd949ecefc24401772422f7",
+        "observed": [
+          1,
+          89,
+          599,
+          0
+        ],
+        "buildMs": 32.029967,
+        "ms": 84.77660199999991,
+        "exitMs": 87.62658999999985
+      },
+      {
+        "engine": "three",
+        "sourceHash": "3738b2337b3ae0cdda2231ce382ca929d9747bd6170c16ac89f5cc115146d005",
+        "observed": [
+          1,
+          89,
+          599,
+          0
+        ],
+        "ms": 50.91724000000022,
+        "exitMs": 54.93354499999987
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "ceda559839eec94da70f100a1330c8f777fa976b8527abca48cba127132ae0d2",
+        "observed": [
+          1,
+          90,
+          599,
+          0
+        ],
+        "ms": 57.31645099999969,
+        "exitMs": 61.439926000000014
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "99c8fe2d1e61fb0f133dec1c699db0d6e737eb2b6f640973954c5f897966bcf5",
+        "observed": [
+          1,
+          90,
+          599,
+          0
+        ],
+        "buildMs": 31.392136999999998,
+        "ms": 77.96002199999975,
+        "exitMs": 81.8973689999998
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9839cb77c85fa92dfd4e77b15819b41d156624604f82e14be90b7f209bfe2952",
+        "observed": [
+          1,
+          91,
+          599,
+          0
+        ],
+        "buildMs": 31.862775999999997,
+        "ms": 78.96253300000035,
+        "exitMs": 82.70752100000027
+      },
+      {
+        "engine": "three",
+        "sourceHash": "bb52d332cf3d71c8929ca10ba247686a1fa4d247ae18634755914e3e24c49d13",
+        "observed": [
+          1,
+          91,
+          599,
+          0
+        ],
+        "ms": 59.731517999999596,
+        "exitMs": 64.27652899999975
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "d0af952d4937eb2d793d8cc6c5d03a3d696ea7262730c57a96bd54616e242d9b",
+        "observed": [
+          1,
+          92,
+          599,
+          0
+        ],
+        "ms": 48.097087999999985,
+        "exitMs": 51.402426000000105
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "b7f20a3eae7700b684cc057508dc6ed41dbdc5b0106af5219bb783e4c3cee4fc",
+        "observed": [
+          1,
+          92,
+          599,
+          0
+        ],
+        "buildMs": 31.824734,
+        "ms": 84.95814100000007,
+        "exitMs": 88.95373599999994
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "55cefa7db64ca28740ba1a1d578f9be2d8bbc67b5388e702d685b65f2515d209",
+        "observed": [
+          1,
+          93,
+          599,
+          0
+        ],
+        "buildMs": 31.191363,
+        "ms": 76.38674700000001,
+        "exitMs": 80.333482
+      },
+      {
+        "engine": "three",
+        "sourceHash": "4ef19290a3b1458bb5ea66b3b964e619f37a6003e13ec3cdf14178d460d303a3",
+        "observed": [
+          1,
+          93,
+          599,
+          0
+        ],
+        "ms": 54.17423800000006,
+        "exitMs": 57.74450999999999
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "684c78057fb931e42580cd14410f9e7b0b473358e6904bfab87036690f3e6ea5",
+        "observed": [
+          1,
+          94,
+          599,
+          0
+        ],
+        "ms": 48.64958999999999,
+        "exitMs": 52.33984499999997
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "b7e58757c0923103a74586dc4b2ba4a8d0d0ac452f5b745ddf696e4829fe8de3",
+        "observed": [
+          1,
+          94,
+          599,
+          0
+        ],
+        "buildMs": 31.370596999999997,
+        "ms": 84.93036900000016,
+        "exitMs": 89.10913599999958
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "cc1be6c1c6c44e45e3c74874d5493d911d6b4bab2313936d5b1dac924f300632",
+        "observed": [
+          1,
+          95,
+          599,
+          0
+        ],
+        "buildMs": 31.551112999999994,
+        "ms": 84.03984700000001,
+        "exitMs": 87.78833099999974
+      },
+      {
+        "engine": "three",
+        "sourceHash": "177917bf770ae540eb4420e60b75c6940048188678153e41d5c5d1f22b04e8b4",
+        "observed": [
+          1,
+          95,
+          599,
+          0
+        ],
+        "ms": 42.846370999999635,
+        "exitMs": 46.68131599999924
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "35d7b0450b7971d31b316d58f63fb44e33194eafbe3102ff9582bcb221ffc92b",
+        "observed": [
+          1,
+          96,
+          599,
+          0
+        ],
+        "ms": 55.341827000000194,
+        "exitMs": 59.12843299999986
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c40787c3a0f336fc67375cf2edfa34d2bf5fed832dda575fdbe5d6e0545d7043",
+        "observed": [
+          1,
+          96,
+          599,
+          0
+        ],
+        "buildMs": 31.447891,
+        "ms": 76.84459100000004,
+        "exitMs": 80.44204300000001
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "187f2e6d72adb8ef0ffd5e35731f52d68414eeae975b2ea90b2aa9e9acb69b07",
+        "observed": [
+          1,
+          97,
+          599,
+          0
+        ],
+        "buildMs": 31.690794999999998,
+        "ms": 74.11643999999978,
+        "exitMs": 77.82989999999972
+      },
+      {
+        "engine": "three",
+        "sourceHash": "721cc5add81a45e2b4817fb5d8516adc720e04d63bf44994934787be86b7686c",
+        "observed": [
+          1,
+          97,
+          599,
+          0
+        ],
+        "ms": 47.74535199999991,
+        "exitMs": 51.47052299999996
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "924cba963e73f6c24184048872d22a01ab3dd285af718d33a2adc974049c6096",
+        "observed": [
+          1,
+          98,
+          599,
+          0
+        ],
+        "ms": 53.69891100000041,
+        "exitMs": 57.30862700000034
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "f6da0bf7a6a5b700a9f35c2ee41d43c071fb6a89446dc5b3648587cc3f0db821",
+        "observed": [
+          1,
+          98,
+          599,
+          0
+        ],
+        "buildMs": 30.397911999999998,
+        "ms": 79.98450899999989,
+        "exitMs": 83.56806599999982
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "32b2332936793c34168e14a08e34dc5515ee4daa57cb17e61333fec97d013448",
+        "observed": [
+          1,
+          99,
+          599,
+          0
+        ],
+        "buildMs": 31.252246000000007,
+        "ms": 82.14429999999993,
+        "exitMs": 85.96356699999978
+      },
+      {
+        "engine": "three",
+        "sourceHash": "371f218af1661b55578c5123dc4f685b57ac89d63e709f95c3956f9b5cd705d6",
+        "observed": [
+          1,
+          99,
+          599,
+          0
+        ],
+        "ms": 53.39061700000002,
+        "exitMs": 56.932174999999916
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "a385b715affd4c7e7e7158fd29d69b914b263fcd86bf9aba82d224eebaa76ac5",
+        "observed": [
+          1,
+          100,
+          599,
+          0
+        ],
+        "ms": 42.42581599999994,
+        "exitMs": 45.94822899999963
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "70811ac5d68ca532c2421cee4d02369c5e41451dd5630936dde8205dc0a5c436",
+        "observed": [
+          1,
+          100,
+          599,
+          0
+        ],
+        "buildMs": 31.388791000000005,
+        "ms": 85.64369999999963,
+        "exitMs": 89.18144099999972
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a956abe71b2f50756c5148939bc256500d29e0247d0fbba4fc1b5726844ef4c7",
+        "observed": [
+          1,
+          101,
+          599,
+          0
+        ],
+        "buildMs": 29.269907000000003,
+        "ms": 82.63904199999979,
+        "exitMs": 86.61785699999928
+      },
+      {
+        "engine": "three",
+        "sourceHash": "c65dbccc5fd062d33f19caae3140c736c8cb8bbc17c558e747f3f7caded618c6",
+        "observed": [
+          1,
+          101,
+          599,
+          0
+        ],
+        "ms": 55.03160800000023,
+        "exitMs": 58.839013000000705
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "c5b4c55e69effe5a4801eb297b39b72b4379e32fefc7faa7ac3ba00a64e41669",
+        "observed": [
+          1,
+          102,
+          599,
+          0
+        ],
+        "ms": 54.60737700000027,
+        "exitMs": 58.321907999999894
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "e753ce4d5194c57b4911371b4f048372304a19a03d168dfaae948407dc58f6ac",
+        "observed": [
+          1,
+          102,
+          599,
+          0
+        ],
+        "buildMs": 31.697187000000007,
+        "ms": 81.47282799999994,
+        "exitMs": 85.00366599999961
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "767bd56663a49665bca5f7ea2a7111d2dac919bc25ca3f6b167a5eaa042fd8a5",
+        "observed": [
+          1,
+          103,
+          599,
+          0
+        ],
+        "buildMs": 29.365736000000002,
+        "ms": 72.8403789999993,
+        "exitMs": 76.96843199999967
+      },
+      {
+        "engine": "three",
+        "sourceHash": "91deee29b7dec25211a86a6f476a787d60434d6a9ed55e2105b8e1eb1ff1da2a",
+        "observed": [
+          1,
+          103,
+          599,
+          0
+        ],
+        "ms": 43.20922799999971,
+        "exitMs": 45.69046799999978
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "bd77ab58b031b63380a79c85f7fcf5bf57765917dad44dc7518c3a4cdececf96",
+        "observed": [
+          1,
+          104,
+          599,
+          0
+        ],
+        "ms": 60.39492599999994,
+        "exitMs": 64.57802100000026
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "a5982b23e46b52e245b948010f81359b48ae1eb160042d2c0a15b70c17b8f9c3",
+        "observed": [
+          1,
+          104,
+          599,
+          0
+        ],
+        "buildMs": 31.611345999999998,
+        "ms": 82.09018900000046,
+        "exitMs": 86.09096399999999
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c70daca4414a24a24465c108eee7be3f7241fa2301ded609d92da620de157614",
+        "observed": [
+          1,
+          105,
+          599,
+          0
+        ],
+        "buildMs": 31.216058000000004,
+        "ms": 83.56170500000007,
+        "exitMs": 87.42461300000014
+      },
+      {
+        "engine": "three",
+        "sourceHash": "a1d74bc305ff66dae274fdddd6bca86d30dd101c1ede8fa8c66e6cc98f5f5e22",
+        "observed": [
+          1,
+          105,
+          599,
+          0
+        ],
+        "ms": 49.94860400000016,
+        "exitMs": 54.99431900000036
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "ebc858d4f2ab0d032d4560b250facd07fff604fa7ce8c039804a296d947c26d9",
+        "observed": [
+          1,
+          106,
+          599,
+          0
+        ],
+        "ms": 65.64519300000029,
+        "exitMs": 69.86708100000033
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "081484fd15f35c227b7c69debf236a9dfe76a256a778a05c1e3a0278786a8bd5",
+        "observed": [
+          1,
+          106,
+          599,
+          0
+        ],
+        "buildMs": 30.880832999999996,
+        "ms": 84.7579169999999,
+        "exitMs": 88.23134800000025
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "5dc84245b9895ab234a4ee34fd9f49ed597c221b2a08e887e8d9f3430a5c497c",
+        "observed": [
+          1,
+          107,
+          599,
+          0
+        ],
+        "buildMs": 30.064749999999997,
+        "ms": 71.43370400000003,
+        "exitMs": 75.02237000000059
+      },
+      {
+        "engine": "three",
+        "sourceHash": "641e53375eb3f0a094cb63c40aad91ab7dca6dd2852b3ddcc1b051636f83946f",
+        "observed": [
+          1,
+          107,
+          599,
+          0
+        ],
+        "ms": 43.72001099999943,
+        "exitMs": 47.050514999999905
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "df653a1ec205a253bd2dc8df063fa3dc1adbf6e24fb4d7b519afe8a059ff9158",
+        "observed": [
+          1,
+          108,
+          599,
+          0
+        ],
+        "ms": 52.863993999999366,
+        "exitMs": 56.604011999999784
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "7eeab07c6450791f635f78410a7f979e88ae7c5e866fd589823e605c62541420",
+        "observed": [
+          1,
+          108,
+          599,
+          0
+        ],
+        "buildMs": 30.504810999999997,
+        "ms": 81.64916599999924,
+        "exitMs": 85.06203499999992
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "21f6ebdf411a5ac33805c3eac0a960fe72d62ded9a6baba73f16eb935da895f0",
+        "observed": [
+          1,
+          109,
+          599,
+          0
+        ],
+        "buildMs": 28.548471000000003,
+        "ms": 68.1255200000005,
+        "exitMs": 72.41887200000019
+      },
+      {
+        "engine": "three",
+        "sourceHash": "a6542673315a7fbbd87dc9e735ad94e3377f831eecdcb197ab2c1dafc7bb8eca",
+        "observed": [
+          1,
+          109,
+          599,
+          0
+        ],
+        "ms": 42.67769600000065,
+        "exitMs": 45.167232000000695
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "593c868648ea33d13071760f58bd48449a1b25f9ceaa4d0c52abb573ab4c7740",
+        "observed": [
+          1,
+          110,
+          599,
+          0
+        ],
+        "ms": 42.860867000000326,
+        "exitMs": 45.229997999999796
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c57673e8382b2215bfd3e438d3e885d7b439ae3dd94b19a00322b0492dff7a1f",
+        "observed": [
+          1,
+          110,
+          599,
+          0
+        ],
+        "buildMs": 31.488997999999995,
+        "ms": 83.22259300000042,
+        "exitMs": 86.22721900000033
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "c33f7df0bdd1b8633ba08bc025d6a894958ac0b1ba2b7564df8e353a55277f03",
+        "observed": [
+          1,
+          111,
+          599,
+          0
+        ],
+        "buildMs": 31.936702999999994,
+        "ms": 84.55646099999922,
+        "exitMs": 88.43144199999915
+      },
+      {
+        "engine": "three",
+        "sourceHash": "c893865f6cc98ce70664a9371128b46616cd33d269e93108c2310f1153b653f4",
+        "observed": [
+          1,
+          111,
+          599,
+          0
+        ],
+        "ms": 42.58327999999983,
+        "exitMs": 46.3685430000005
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "201699083d3ffaa20c286873401947a5a95281ca3be5af5dd139439a222bcfbc",
+        "observed": [
+          1,
+          112,
+          599,
+          0
+        ],
+        "ms": 42.23620200000005,
+        "exitMs": 45.929714000000786
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "5d06c2146783796863052a0848c02b6f8f0a656d5bf6058f02e360244ea8f6b2",
+        "observed": [
+          1,
+          112,
+          599,
+          0
+        ],
+        "buildMs": 30.00857599999999,
+        "ms": 81.49461700000029,
+        "exitMs": 84.54059099999995
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "d7b429ce9b7a9fef1315b956572b441d042a2aa826cce071d87aae743ab2ed2c",
+        "observed": [
+          1,
+          113,
+          599,
+          0
+        ],
+        "buildMs": 31.32795699999999,
+        "ms": 86.86587999999938,
+        "exitMs": 90.41274900000008
+      },
+      {
+        "engine": "three",
+        "sourceHash": "5fdbe89cf0d3fe717e3bfd7f53f20d244ae5045ce1e12a035c9493e856d00d3f",
+        "observed": [
+          1,
+          113,
+          599,
+          0
+        ],
+        "ms": 58.63821699999971,
+        "exitMs": 61.972208999999566
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "881d160913c76d8d7daa845e41eccbdd8e9bde0de49b98410026a761fa7e75f6",
+        "observed": [
+          1,
+          114,
+          599,
+          0
+        ],
+        "ms": 56.2526969999999,
+        "exitMs": 61.26101199999994
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "b8b187cdeb885702b3168c0d64bc08bcb09df97b6c669ece39eb990bda3dfc5e",
+        "observed": [
+          1,
+          114,
+          599,
+          0
+        ],
+        "buildMs": 33.538713,
+        "ms": 94.83816599999955,
+        "exitMs": 97.6173919999992
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "cf3038de4db9b82fb25dd972dee59787cb8abc6c901e32fb13248aedb1912ba6",
+        "observed": [
+          1,
+          115,
+          599,
+          0
+        ],
+        "buildMs": 33.102058,
+        "ms": 91.83666600000015,
+        "exitMs": 94.87414399999943
+      },
+      {
+        "engine": "three",
+        "sourceHash": "feff3236787cb10c7945dae9af37eb792a66fd7a6c831bf3beb9c85f43192abb",
+        "observed": [
+          1,
+          115,
+          599,
+          0
+        ],
+        "ms": 53.90785099999994,
+        "exitMs": 57.91554900000028
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "826542951ed416c1eb245e8e1573aa89d4472bb9042676733a53dff846425243",
+        "observed": [
+          1,
+          116,
+          599,
+          0
+        ],
+        "ms": 47.35160799999994,
+        "exitMs": 51.29926400000022
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "1d014528c36580b635fd28f0eeedcfeb1692b25fe31a1c41009d8888675972a1",
+        "observed": [
+          1,
+          116,
+          599,
+          0
+        ],
+        "buildMs": 30.232352999999996,
+        "ms": 74.27386399999978,
+        "exitMs": 78.07589899999948
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "ffff4f2b489ae44f5d0854674183328b9018118ebbdd1c350b3d52a3da5aa726",
+        "observed": [
+          1,
+          117,
+          599,
+          0
+        ],
+        "buildMs": 32.17442700000001,
+        "ms": 83.84085500000037,
+        "exitMs": 87.27851999999984
+      },
+      {
+        "engine": "three",
+        "sourceHash": "59a1edc3827bb5c10e157c9b9321afd4b4bc756bcfe91e7ebd56b407cb852c96",
+        "observed": [
+          1,
+          117,
+          599,
+          0
+        ],
+        "ms": 47.06247799999983,
+        "exitMs": 50.89900699999998
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "b2d0dc9161d9bd0df7bf47c8775e86caa1c1fef133ff46ddca51638824d8d421",
+        "observed": [
+          1,
+          118,
+          599,
+          0
+        ],
+        "ms": 67.29197599999952,
+        "exitMs": 71.5333700000001
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "eec9a1397538a2a627b2a3d2531b309bff580ba24b04c69da769279f8dab1d17",
+        "observed": [
+          1,
+          118,
+          599,
+          0
+        ],
+        "buildMs": 31.216980000000003,
+        "ms": 71.00228900000002,
+        "exitMs": 74.38803699999971
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "4265015710fd25a83a6ead427bd981b4041eaa6c87b64bd1e4a982d84421a2af",
+        "observed": [
+          1,
+          119,
+          599,
+          0
+        ],
+        "buildMs": 30.605299000000002,
+        "ms": 78.30096799999956,
+        "exitMs": 81.35633899999993
+      },
+      {
+        "engine": "three",
+        "sourceHash": "4fc342bb498a20f5f553dcea258636e100934468baf05e15393729c0a01c7782",
+        "observed": [
+          1,
+          119,
+          599,
+          0
+        ],
+        "ms": 63.47147700000005,
+        "exitMs": 67.0487119999998
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "acab99e85337018993ba41dfecaf073a93b2fb444c546e140fd246e99668f48a",
+        "observed": [
+          1,
+          120,
+          599,
+          0
+        ],
+        "ms": 57.22255599999971,
+        "exitMs": 61.95296299999973
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "de5befe28ce2003d1f110306d98afe03d7dfcb7fcd21e352e023aa54f263ea12",
+        "observed": [
+          1,
+          120,
+          599,
+          0
+        ],
+        "buildMs": 31.339539000000002,
+        "ms": 82.60679299999993,
+        "exitMs": 86.14827100000002
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "7767ae7c4532cf7377eb42f3b50b4231dcacd6f197de41a0223c54c7b6db5dc3",
+        "observed": [
+          1,
+          121,
+          599,
+          0
+        ],
+        "buildMs": 31.413857999999998,
+        "ms": 84.03776300000027,
+        "exitMs": 87.99343399999998
+      },
+      {
+        "engine": "three",
+        "sourceHash": "05f93b95b21737a915d4316724476a27796657d02590ebf7287adbb402d17bfc",
+        "observed": [
+          1,
+          121,
+          599,
+          0
+        ],
+        "ms": 52.84505700000045,
+        "exitMs": 56.08508400000028
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "8dd94fc448da8c47424ee30fc4c94842f7c1d2d23740f9b00d80308899b6a691",
+        "observed": [
+          1,
+          122,
+          599,
+          0
+        ],
+        "ms": 51.064345000000685,
+        "exitMs": 53.55657500000052
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "47b26241064febe2b80793f030247a5300c65e49fef633c212ed36b1fa989ead",
+        "observed": [
+          1,
+          122,
+          599,
+          0
+        ],
+        "buildMs": 32.320859999999996,
+        "ms": 74.61464899999919,
+        "exitMs": 78.46092599999974
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "9d8242d20ea4b5ffe408aa51581ff20b944a61160874dc0ca182d0c1002fefe2",
+        "observed": [
+          1,
+          123,
+          599,
+          0
+        ],
+        "buildMs": 30.673706999999997,
+        "ms": 69.05580700000064,
+        "exitMs": 73.30098799999905
+      },
+      {
+        "engine": "three",
+        "sourceHash": "dc4596e855964a6c8bfc951bf4fd8ed6ec7bcb49b13e2314f51e05ede8cafb49",
+        "observed": [
+          1,
+          123,
+          599,
+          0
+        ],
+        "ms": 51.064565999999104,
+        "exitMs": 54.57183099999929
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "50dd4e1326070e8efe25c4420d1af0573d0c365a05b029f388f0f1c744d92c44",
+        "observed": [
+          1,
+          124,
+          599,
+          0
+        ],
+        "ms": 59.21223899999859,
+        "exitMs": 63.136851999999635
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "fe8aa2e323b5a1e947e3bd3282f2769499d3236d4454ac1ead78505220523912",
+        "observed": [
+          1,
+          124,
+          599,
+          0
+        ],
+        "buildMs": 31.202804000000004,
+        "ms": 70.41463300000032,
+        "exitMs": 73.85125499999958
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "e723e2de585c670993ee3406820031a57077f4dffcc9e3c991e0865a84b2ee7a",
+        "observed": [
+          1,
+          125,
+          599,
+          0
+        ],
+        "buildMs": 30.476228,
+        "ms": 77.41006600000037,
+        "exitMs": 81.38422100000025
+      },
+      {
+        "engine": "three",
+        "sourceHash": "cc87b9ae0a5c63200ea150506b45970e0e5e3e2360c61ee71c0038bec1acd9a3",
+        "observed": [
+          1,
+          125,
+          599,
+          0
+        ],
+        "ms": 46.04557999999997,
+        "exitMs": 49.539098999999624
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "5441fc3165eac9e6f8263410570b40875ee8fcb1b82cb68f8e941fe95be96882",
+        "observed": [
+          1,
+          126,
+          599,
+          0
+        ],
+        "ms": 44.546283000001495,
+        "exitMs": 47.020840000001044
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "1d753cf5f2a5bcb6840deaa49b1b58d0e039c5acfc8d113a3fa30cfa70dea248",
+        "observed": [
+          1,
+          126,
+          599,
+          0
+        ],
+        "buildMs": 30.654821,
+        "ms": 82.87384100000054,
+        "exitMs": 86.40879700000005
+      }
+    ],
+    [
+      {
+        "engine": "cartwheel",
+        "sourceHash": "95e12e00feca326558f4df363fe0d0874bd1eb8c68b4f0c7d264fe53008b32e7",
+        "observed": [
+          1,
+          127,
+          599,
+          0
+        ],
+        "buildMs": 31.438533999999997,
+        "ms": 80.879719999999,
+        "exitMs": 84.90325800000028
+      },
+      {
+        "engine": "three",
+        "sourceHash": "955fb68ea4bf9fe533e01718da662e22a7700b282f31250df4145b3ad2cc7f43",
+        "observed": [
+          1,
+          127,
+          599,
+          0
+        ],
+        "ms": 62.022643000000244,
+        "exitMs": 65.91903300000013
+      }
+    ],
+    [
+      {
+        "engine": "three",
+        "sourceHash": "71740907082af08ee49701fa7addf93b217351ff2fbc3119dadeda500bd03c04",
+        "observed": [
+          1,
+          128,
+          599,
+          0
+        ],
+        "ms": 56.08576600000015,
+        "exitMs": 60.010269000000335
+      },
+      {
+        "engine": "cartwheel",
+        "sourceHash": "e40581b72b2aa25719a81254950b06797be285a8c18324fd7c40230153ea0074",
+        "observed": [
+          1,
+          128,
+          599,
+          0
+        ],
+        "buildMs": 33.274589999999996,
+        "ms": 90.09505600000011,
+        "exitMs": 93.06102000000101
+      }
+    ]
+  ],
+  "sdk": {
+    "target": "linux-x64",
+    "version": "0.266.0",
+    "commit": "87dbbc5ca9e60e7b5c4563ddab8a208eddd1db4e",
+    "configureMs": 243.87532699999997
+  },
+  "warmup": [
+    {
+      "engine": "cartwheel",
+      "sourceHash": "2fb3ead2ef4cb02da4ec54e6426db6b3bda2894336a541af5cbe4ee29c95fd33",
+      "observed": [
+        1,
+        68,
+        599,
+        0
+      ],
+      "buildMs": 49.714195999999994,
+      "ms": 101.158029,
+      "exitMs": 105.63721800000002
+    },
+    {
+      "engine": "three",
+      "sourceHash": "722d3f9d6eced5dc8980f9c71d18b03b5fdc9d88666109564d435b487beb0178",
+      "observed": [
+        1,
+        68,
+        599,
+        0
+      ],
+      "ms": 55.63455299999998,
+      "exitMs": 59.80703900000003
+    }
+  ],
+  "paired": {
+    "repeats": 10000,
+    "ratios": {
+      "firstTick": {
+        "estimate": 1.524028107593294,
+        "interval95": [
+          1.469841512485378,
+          1.5804846256171405
+        ],
+        "undefinedSamples": 0
+      },
+      "throughExit": {
+        "estimate": 1.4852017968203324,
+        "interval95": [
+          1.4347159961083154,
+          1.538432732302133
+        ],
+        "undefinedSamples": 0
+      }
+    }
+  },
+  "summary": [
+    {
+      "engine": "cartwheel",
+      "exitP50": 85.00366599999961,
+      "p50": 81.47282799999994,
+      "p95": 89.04643900000019,
+      "max": 94.83816599999955
+    },
+    {
+      "engine": "three",
+      "exitP50": 56.85580200000004,
+      "p50": 52.84505700000045,
+      "p95": 65.64519300000029,
+      "max": 67.32491700000003
+    }
+  ]
+}
