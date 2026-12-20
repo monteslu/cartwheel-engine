@@ -25,9 +25,15 @@ export function sdkFor(platform) {
   const t = SDK_TARGET[platform];
   if (!t) throw new ExportError(`${platform}: no SDK target builds it`);
   const env = process.env[`CW_SDK_${t.toUpperCase().replace(/-/g, '_')}`];
-  const dir = env ? resolve(env) : join(dirname(ROOT), t);
+  const host = IN_SDK ? JSON.parse(readFileSync(join(ROOT,'manifest.json'),'utf8')) : null;
+  const dir = env ? resolve(env) : host?.target===t ? ROOT : join(dirname(ROOT), t);
   if (!existsSync(join(dir, 'lib/cmake/cartwheel/cartwheelConfig.cmake')))
     throw new ExportError(`no cartwheel SDK for ${t} at ${dir} (unpack cartwheel-sdk-<version>-${t}.tar.gz beside ${ROOT}, or set CW_SDK_${t.toUpperCase().replace(/-/g, '_')})`);
+  if(host) {
+    const target=JSON.parse(readFileSync(join(dir,'manifest.json'),'utf8'));
+    if(target.target!==t || host.version!==target.version || host.commit!==target.commit)
+      throw new ExportError(`Use the ${t} SDK from the same release as the desktop SDK`);
+  }
   return dir;
 }
 /** 1980-01-02: the timestamp every archive member gets (zip cannot store earlier). */
@@ -212,7 +218,15 @@ export async function buildApp(ctx, platform) {
   // one build of a tree at a time (tools/lib/build-lock.mjs): the dev cart tree
   // is scripts/build.sh's too, and a project's is its editor's
   await withBuildLock(buildDir, async () => {
-    if (IN_SDK && !existsSync(join(buildDir, 'CMakeCache.txt'))) {
+    const cache=join(buildDir,'CMakeCache.txt');
+    if (IN_SDK && !(ctx.buildDir && own) && existsSync(cache)) {
+      const text=readFileSync(cache,'utf8');
+      const installed=/^cartwheel_DIR:[^=]+=([^\r\n]+)/m.exec(text)?.[1];
+      const expected=join(sdkFor(platform),'lib/cmake/cartwheel');
+      if (!installed || resolve(installed)!==expected)
+        throw new ExportError(`Different SDK or source build in ${buildDir}. Move that build directory aside and retry.`);
+    }
+    if (IN_SDK && !existsSync(cache)) {
       // the project against the target's SDK: a generated top-level CMakeLists
       // that finds the package and adds the project, as the engine's own does
       if (!ctx.isProject) throw new ExportError('an SDK exports projects (a directory with project.cwproj and CMakeLists.txt)');
@@ -278,8 +292,8 @@ async function buildDualOrNull(ctx) {
     const app = await buildApp(ctx, 'cart-wgpu').catch((e) => e);
     if (!(app instanceof Error)) return app;
     const dir = ctx.buildDir ? resolve(ctx.buildDir) : join(ctx.projectDir, '.cwbuild', 'cart-wgpu');
-    const listed = existsSync(join(dir, 'carts.txt')) && readFileSync(join(dir, 'carts.txt'), 'utf8').split('\n').includes(ctx.app);
-    if (listed) throw app;
+    const list=join(dir,'carts.txt');
+    if (!existsSync(list) || readFileSync(list,'utf8').split('\n').includes(ctx.app)) throw app;
     return null;
   }
   const tag = ctx.threeBuilder ? '-builder' : '';

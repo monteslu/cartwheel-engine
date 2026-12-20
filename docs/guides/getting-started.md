@@ -1,6 +1,11 @@
 # Getting started
 
-Use this Linux walkthrough to build the engine, run a sample and create a project. For a first test without a GPU, follow [Playtesting and replay](guide:playtesting). If you already have a game and want prebuilt libraries, start with [the SDK guide](guide:sdk).
+On Windows, macOS or Linux, [create and test a game with a desktop SDK](guide:sdk#create-a-game-with-a-desktop-sdk).
+The SDK includes four editable templates and prebuilt engine libraries.
+
+This Linux walkthrough builds the engine from source, runs a sample and
+creates a project. For a first test without a GPU, follow
+[Playtesting and replay](guide:playtesting).
 
 ## Requirements
 

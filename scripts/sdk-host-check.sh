@@ -63,6 +63,7 @@ cmake -S "$W/game" -B "$W/build/native" -G Ninja -DCMAKE_BUILD_TYPE=Release -Dca
   ${TOOLCHAIN[@]+"${TOOLCHAIN[@]}"} >/dev/null
 ninja -C "$W/build/native"
 node "$ROOT/tests/sdk-cli.mjs" "$NATIVE" "$W" "$T"
+node "$ROOT/tests/sdk-starters.mjs" "$NATIVE" "$CART"
 st="$W/build/native/state.json"
 if [ "${CW_HOST_CHECK_RUN:-1}" = 0 ]; then echo "sdk-host-check $T: native game built, not run (CW_HOST_CHECK_RUN=0)"; else
 (cd "$W/build/native" && CW_FRAMES=30 CW_DEBUG_DUMP="$st" "./hostcheck$EXE") > "$W/run.log" 2>&1 ||

@@ -13,6 +13,10 @@ renderer is three.c, the three.js r187 API in C: materials, lights, cameras and 
 Do not start from a blank file. Start from the template, or from the example game closest to what you were asked
 for, and replace its gameplay and art.
 
+- **Desktop SDKs** from v0.259.0 include four editable projects. Run
+  `node "$SDK/tools/cw.mjs" new launch-pad --template platformer_3d`, then
+  `node "$SDK/tools/cw.mjs" test launch-pad/cw.json`. Check `last.state` for a jump and pickup.
+  See [the SDK guide](docs/sdk.md#create-a-game-with-a-desktop-sdk) for prerequisites and cart packaging.
 - **The template:** <https://github.com/monteslu/cartwheel-starter>. A small four-player game with the title,
   join, pause and settings screens, saves, button prompts, an autopilot build, tests on GL and WebGPU and release
   CI already wired. It builds against the prebuilt SDK, so only the game compiles. Its `AGENTS.md` describes its

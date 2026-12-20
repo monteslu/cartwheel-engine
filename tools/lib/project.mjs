@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { exportPresets, readProject } from '../cwexport/index.mjs';
 import { createReadStream, realpathSync, lstatSync, readdirSync, readlinkSync, appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative, sep, basename, dirname, join, resolve } from 'node:path';
-import { artifact, build, check, root, parsePlan, read, record, openRun } from './playtest.mjs';
+import { artifact, build, check, root, sdkTarget, projectBinary, parsePlan, read, record, openRun } from './playtest.mjs';
 
 export const templates=['empty_2d','empty_3d','platformer_2d','platformer_3d'];
 
@@ -40,7 +40,10 @@ export function createProject(path,template='empty_2d',app) {
   }
   const settings=join(project,'project.cwproj');
   const text=readFileSync(settings,'utf8').replace(/^app = .*$/m,'app = '+app).replace(/^name = .*$/m,'name = '+app);
-  writeFileSync(settings,text.trimEnd()+'\ngame_exe = .cwbuild/native/project/'+app+'\ngame_cart = .cwbuild/cart-wgpu/carts/'+app+'.wasc\n');
+  // The exporter uses one macOS preset name for its Apple silicon bundle.
+  const platform=sdkTarget?.startsWith('macos-')?'macos':sdkTarget;
+  const native=platform?text.replace(/^export\.native\.platform = .*$/m,'export.native.platform = '+platform):text;
+  writeFileSync(settings,native.trimEnd()+'\ngame_exe = '+projectBinary(app)+'\ngame_cart = .cwbuild/cart-wgpu/carts/'+app+'.wasc\n');
   const plan=join(project,'cw.json');
   writeFileSync(plan,JSON.stringify(starter(app,template),null,2)+'\n',{flag:'wx'});
   return {project,template,app,plan,next:['cw','test',plan]};

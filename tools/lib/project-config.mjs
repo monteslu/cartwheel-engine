@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, statSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, statSync, existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Warm Linux replays only need to discover executables. Starting ccache
@@ -22,7 +22,23 @@ const launcher = hasCache
 
 // Caller owns the project's build lock. Return false on configure failure.
 export async function configureProject(ROOT,dir,bdir,target,reuse,run,log) {
-  const args = ['-S', ROOT, '-B', bdir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', `-DCW_PROJECT_DIR=${dir}`, '-DCW_ENGINE_ONLY=ON', ...launcher];
+  const sdk=join(ROOT,'lib/cmake/cartwheel');
+  const installed=existsSync(join(sdk,'cartwheel-sdk-info.cmake'));
+  // A stable source directory lets CMake reconfigure after moving the SDK.
+  // Keep this driver under the game's build lock.
+  const source=installed?join(bdir,'driver'):ROOT;
+  if(installed) {
+    const file=join(source,'CMakeLists.txt');
+    const driver=['cmake_minimum_required(VERSION 3.20)','project(CartwheelGame LANGUAGES C CXX)',
+      'find_package(cartwheel REQUIRED CONFIG)','add_subdirectory("${CW_PROJECT_DIR}" project)',''].join('\n');
+    mkdirSync(source,{recursive:true});
+    if(!existsSync(file) || readFileSync(file,'utf8')!==driver) writeFileSync(file,driver);
+  }
+  const args = ['-S', source, '-B', bdir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', `-DCW_PROJECT_DIR:PATH=${dir}`, ...launcher];
+  if(installed) {
+    args.push(`-Dcartwheel_DIR:PATH=${sdk}`);
+    if(process.platform==='win32') args.push(`-DCMAKE_TOOLCHAIN_FILE=${join(ROOT,'cmake/export/windows-x64.cmake')}`);
+  } else args.push('-DCW_ENGINE_ONLY=ON');
   if (target !== 'native') {
     const cwpack = join(dir, '.cwbuild', 'native', 'tools', 'cwpack', 'cwpack');
     args.push(`-DCMAKE_TOOLCHAIN_FILE=${join(ROOT, 'cmake', 'cart.cmake')}`, `-DCW_CWPACK=${cwpack}`);

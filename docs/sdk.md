@@ -97,14 +97,14 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.258.0
+version=0.259.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
 ```
 
 Check the commit in `manifest.json` when reproducing a problem from an
-installed SDK. Use the matching engine tag for source-only tools such as the project generator. Desktop SDKs include the playtest explorer.
+installed SDK. Use the matching engine tag for source-only tools such as the editor. Desktop SDKs include the playtest explorer.
 See [Playtesting and replay](guide:playtesting) for a native example.
 
 ## Versions
@@ -122,6 +122,63 @@ the game's configure and, since the SDK's identity is in every compile line,
 recompiles every object built against the old one, even though the archive
 keeps file times older than those objects. Games on SDKs up to v0.18.0 need a
 clean build after an SDK bump.
+
+## Create a game with a desktop SDK
+
+From v0.259.0, start with the SDK for your [development host](#development-hosts).
+You need Node.js 24, CMake 3.20 or newer, Ninja and a native C and C++
+compiler. Use Git Bash on Windows and Terminal on macOS or Linux. Run
+these commands in a writable folder with a fresh `cw-sdk` directory
+containing the unpacked SDK. Check that `cw-sdk/manifest.json` is there.
+
+- **Windows x64** uses LLVM-MinGW. Fetch it once with
+  `bash cw-sdk/scripts/fetch-deps.sh --only export/llvm-mingw`.
+- **macOS on Apple silicon or Intel** uses the Xcode command line tools.
+  Run `xcode-select --install` if needed.
+- **Linux x64 or ARM64** uses the system compiler. For example, install
+  `build-essential` on Ubuntu.
+
+```sh
+SDK="$PWD/cw-sdk"
+node "$SDK/tools/cw.mjs" capabilities new
+node "$SDK/tools/cw.mjs" new launch-pad --template platformer_3d
+cd launch-pad
+node "$SDK/tools/cw.mjs" test
+```
+
+Read `last.state` in the JSON result. The player jumps once and collects
+at least one gem in 300 ticks. Edit `src/main.c` or `main.cwscene`, then
+repeat the test. Run the binary named by `game_exe` in `project.cwproj`
+to play. Use `empty_2d`, `empty_3d` or `platformer_2d` for other starters.
+A new project includes a [replay plan](guide:playtesting#create-and-verify-a-project)
+and keeps the engine libraries prebuilt. The first build configures Ninja
+in `.cwbuild/sdk-<target>`. Source builds use `.cwbuild/native`.
+Keep the SDK outside the project. Build only trusted projects.
+
+### Package the game as a cartridge
+
+Unpack the matching `cart-wgpu` SDK beside `cw-sdk` in a directory called
+`cart-wgpu`. To use another path, set `CW_SDK_CART_WGPU` to that SDK's
+absolute path. From the game directory above, run the following.
+
+```sh
+export CW_SDK_CART_WGPU="$PWD/../cart-wgpu"
+bash "$CW_SDK_CART_WGPU/scripts/fetch-deps.sh" --only wasi-sdk,binaryen
+node "$SDK/tools/cw.mjs" package --preset cart --version 1.0.0 --out out/cart
+node "$SDK/tools/cw.mjs" verify out/cart
+node "$SDK/tools/cw.mjs" publish out/cart --repo example/launch-pad --tag v1.0.0 --dry-run
+```
+
+The cartridge is in `out/cart/packages/cart/`. Use a new output directory
+on each run. The dry run lists the files and hashes without contacting
+GitHub. To publish, follow the [release steps](guide:playtesting#package-and-check-a-build).
+
+`verify --all` repeats each project playtest, audits the assets and
+validates every configured export. `package --all` builds those exports.
+Install the [export tools](guide:export) for each preset first.
+The macOS export creates an Apple silicon bundle, including when developing
+on an Intel Mac. Supply the macOS ARM64 SDK for that preset. Web page
+export requires the engine source checkout.
 
 ## Building a game against an SDK
 
@@ -417,8 +474,9 @@ run `"$SDK/cw" balance study.json --against out/before/balance.json --strict`
 to [check for gameplay changes across seeds](guide:playtesting#find-the-first-changed-frame-across-seeds).
 Pass the first changed recording to `"$SDK/cw" retest` after a fix.
 On Windows use Git Bash or `node "$SDK/tools/cw.mjs"`.
-Project creation, live editing, packaging, publishing, `verify --all` and
-plans with a `project` field still require the engine source tree.
+For SDKs through v0.258.0, use the engine source tree for `cw new`,
+`cw package`, `cw publish`, `cw verify --all` and plans with a `project`
+field. Live editing through `cw dev` requires Linux.
 
 ## Packaging
 
@@ -431,8 +489,7 @@ from a tree already configured and built for that platform.
 ## What an SDK does not carry
 
 - The editor and its plugins' project editors (`<app>_editor`), the hot-reload
-  host (`cwhot`) and three.c's runtime program builder: they need the engine's
-  sources. Build the engine from source for those (a game repository keeps
-  that as an option).
+  host on platforms other than Linux, and three.c's runtime program builder.
+  Use a source checkout for the editor and runtime program builder.
 - The web export's player (wasmcart's web host): the web export runs from the
   engine's checkout.

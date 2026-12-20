@@ -5,7 +5,7 @@ import { temporalOps } from './lib/temporal.mjs';
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
-import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, workspace, minimize, trimPlan } from './lib/playtest.mjs';
+import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan } from './lib/playtest.mjs';
 import { targets } from './lib/perf-report.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
@@ -82,10 +82,8 @@ async function main() {
     '--attempts N requires explore and a positive integer','USAGE');
   const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
     read(join(root,'manifest.json')).target==='linux-'+process.arch);
-  const sourceOnly=['new','package','publish'];
-  if (!canDev) sourceOnly.push('dev');
-  check(!sdk || (!sourceOnly.includes(command) && !values.all && (canDev || !values.dev)),
-    'This command requires a Cartwheel Engine source checkout','UNSUPPORTED');
+  check(canDev || (command!=='dev' && !values.dev),
+    'Live editing needs a matching Linux desktop SDK with cwhot','UNSUPPORTED');
   check(values['budget-ms']===undefined || (command==='timing' && Number.isFinite(Number(values['budget-ms'])) &&
     Number(values['budget-ms'])>0),'--budget-ms requires timing and a positive number','USAGE');
   if (command==='scan') {
@@ -162,7 +160,7 @@ async function main() {
       protocol,configuration:source===undefined?{...configSpec,schema:configSchema(optionsByCommand)}:undefined,lookup:'capabilities [COMMAND]',
       docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
-      commands:{...usage},templates:sdk?[]:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
+      commands:{...usage},templates:(await import('./lib/project.mjs')).templates,defaultPlan:'cw.json',predicates:assertionOps,
       plan:{version,selector:{syntax:'name[index]',base:0,arrays:'numeric'},required:['app','frames'],observe:['fields','assertions','progress','rewardLoops','temporal','placements','limits'],optional:['seed','input','env','commands','build','exe','project']},
       visual:{usage:usage.visual,lod:{view:'object_id',limits:['maxLodLevel','maxLodPop']},version:1,strokeCheck:strokeSpec,markerCheck:markerSpec,markers:markersSpec,offline:true,flicker:{limits:['maxShimmer','maxObjectFlicker'],minFrames:4,flickerHold:[0,15],observations:'issues[].sequence.observations'},rigidMeshes:{view:'object_id',bounds:['minWorldSize','maxWorldSize'],sizeRatio:['reference','axis','referenceAxis','min','max'],axes:'local XYZ in world units'},ink:['black','white'],scenery:{motifScales:[1,2,3,4],tiling:{minSide:24},motionTiling:{minSide:24,minFrames:2},motionMotifs:{minSide:25,minFrames:2,copies:3,quarterTurns:true,reflections:true},motifs:{minSide:25,copies:3,quarterTurns:true,reflections:true},seams:{minSide:32}}},
       art:(await import('./check-art.mjs')).artSpec,
@@ -206,24 +204,21 @@ async function main() {
       probe:{usage:usage.probe,origin:'top-left',region},
       simulate:{maxCases:10000,maxWorkers:32,stdio:{request:['id','cases','reset','maxFrames','dryRun'],checkpoint:'prefix'},usage:'PLAN (--cases FILE | --stdio) [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
       timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
-      configured:existsSync(join(workspace,'build/native/CMakeCache.txt'))
+      configured:existsSync(join(workspace,'build/native/CMakeCache.txt')) || existsSync(join(workspace,projectBuild,'CMakeCache.txt'))
     };
     for(const name of ['verify','retest'])
       capabilities[name].simulation='BATCH [--jobs N] [--build-dir DIR] [--strict]';
     if(sdk) {
       const {version,commit,target}=read(join(root,'manifest.json'));
       capabilities.sdk={version,commit,target};
-      capabilities.plan.optional=capabilities.plan.optional.filter(k=>k!=='project');
-      for(const name of sourceOnly) {
-        delete capabilities.commands[name];
-        delete capabilities[name];
+      if(!canDev) {
+        delete capabilities.commands.dev;
+        delete capabilities.dev;
       }
-      capabilities.verify.usage='RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR]';
     }
     if(source!==undefined) {
       check(Object.hasOwn(capabilities.commands,source),'Unknown or unavailable command. Run cw capabilities.','USAGE');
       const accepted={...optionsByCommand[source]};
-      if(sdk && source==='verify') for(const name of ['all','limits','provenance']) delete accepted[name];
       if(!canDev) { delete accepted.dev; delete accepted.tcc; }
       const plan=planCommands.includes(source);
       return {subject:source,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,configuration:accepted.config?configSpec:undefined,

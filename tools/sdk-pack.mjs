@@ -235,6 +235,7 @@ if (CART) {
   // Desktop playtests use the game's configured CMake tree and the
   // shipped packer. No engine checkout or package installation needed.
   if (TARGET !== 'android-arm64') {
+    engineTree('editor/templates', r=>!r.split('/').some(part=>['.cwbuild','.cwcache','exports'].includes(part)));
     writeFileSync(join(OUT,'docs/sections.json'),JSON.stringify(sections(SRC)));
     for (const f of ['cw','tools/gen-api.mjs','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',
       'tools/texture-pages.mjs','tools/geometry-pages.mjs','deps/meshoptimizer/js/meshopt_simplifier.js','deps/meshoptimizer/js/package.json',

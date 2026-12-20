@@ -61,7 +61,9 @@ version 1 summary format.
 
 ## Create and verify a project
 
-After fetching the engine dependencies, choose a new directory. The four
+Use a [desktop SDK](guide:sdk#create-a-game-with-a-desktop-sdk) from
+v0.259.0 onward or fetch the engine dependencies in a source checkout.
+Choose a new directory. The four
 templates are `empty_2d` (default), `empty_3d`, `platformer_2d` and
 `platformer_3d`. The app name comes from the directory. Use `--app NAME`
 to supply a C identifier instead. Existing directories are left untouched.
@@ -73,7 +75,8 @@ to supply a C identifier instead. Existing directories are left untouched.
 ```
 
 The generated `cw.json` includes `"project": "."`. On a build, the CLI
-configures the project's native tree in `.cwbuild/native`, compiles the
+configures the project's native tree in `.cwbuild/native` for source builds
+or `.cwbuild/sdk-<target>` for desktop SDKs, compiles the
 target named in `project.cwproj` and leaves the project settings untouched.
 The empty scenes test an action press. The platformers check a jump and
 at least one pickup. Change the assertions as you change the game.

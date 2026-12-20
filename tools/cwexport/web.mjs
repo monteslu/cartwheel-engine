@@ -7,7 +7,7 @@
 // Also the .wasc cart export (platform "wasc"), the same dual cart on its own.
 import { readFileSync, existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { buildCart, write, freshDir, copy, zipDir, slug, run, ROOT, ExportError } from './util.mjs';
+import { buildCart, IN_SDK, sdkFor, write, freshDir, copy, zipDir, slug, run, ROOT, ExportError } from './util.mjs';
 import { writeIcon } from './icon.mjs';
 
 const TEMPLATE = join(ROOT, 'tools/cwexport/templates/web');
@@ -32,6 +32,14 @@ export function wcFiles(wc = WC) {
 }
 
 export function validate(ctx) {
+  if(IN_SDK && ctx.platform==='wasc') {
+    const cart=sdkFor('cart-wgpu');
+    const exe=process.platform==='win32'?'.exe':'';
+    for(const tool of ['wasi-sdk/bin/clang','binaryen/bin/wasm-opt'])
+      if(!existsSync(join(cart,'deps',tool+exe)))
+        throw new ExportError('In the cart SDK run scripts/fetch-deps.sh --only wasi-sdk,binaryen');
+    return;
+  }
   wcFiles();
   if (!existsSync(join(WC, 'node_modules/fflate/esm/browser.js'))) throw new ExportError('deps/wasmcart/node_modules is missing: run scripts/fetch-deps.sh');
   if (!existsSync(join(ROOT, 'deps/wasi-sdk'))) throw new ExportError('deps/wasi-sdk is missing: run scripts/fetch-deps.sh');

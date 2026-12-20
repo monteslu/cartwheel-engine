@@ -20,6 +20,9 @@ export const root = resolve(import.meta.dirname, '../..');
 export const sdk = !!statSync(join(root,'lib/cmake/cartwheel/cartwheel-sdk-info.cmake'),{throwIfNoEntry:false});
 export const workspace = sdk ? process.cwd() : root;
 export const read = path => JSON.parse(readFileSync(path, 'utf8'));
+export const sdkTarget=sdk?read(join(root,'manifest.json')).target:null;
+export const projectBuild=sdk?'.cwbuild/sdk-'+sdkTarget:'.cwbuild/native';
+export const projectBinary=app=>projectBuild+'/project/'+app+(process.platform==='win32'?'.exe':'');
 const write = (path, obj) => writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
 // Verify large traces without first materializing the entire recording.
 export function sha(path) {
@@ -63,10 +66,9 @@ export function parsePlan(p,base) {
   const allowed = ['version','app','project','build','exe','frames','seed','input','fields','assertions','progress','rewardLoops','temporal','placements','limits','commands','env'];
   for (const k of Object.keys(p)) check(allowed.includes(k), 'Unknown plan key '+k);
   if (p.project!==undefined) {
-    check(!sdk,'SDK plans use build and exe in a configured CMake game. Project plans require an engine checkout.','UNSUPPORTED');
     check(typeof p.project==='string' && p.project.length && /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.app),'Invalid project plan');
     p.project=resolve(base,p.project);
-    const build=join(p.project,'.cwbuild/native'), exe=join(build,'project',p.app);
+    const build=join(p.project,projectBuild), exe=join(p.project,projectBinary(p.app));
     check((p.build===undefined || resolve(base,p.build)===build) && (p.exe===undefined || resolve(base,p.exe)===exe),
       'Project plans use the native project build and executable');
     p.build=build;

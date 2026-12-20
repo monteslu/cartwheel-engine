@@ -4,7 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.259.0 (2026-12-19)
+
+- [Create a game with a desktop SDK](docs/sdk.md#create-a-game-with-a-desktop-sdk).
+  On Windows, macOS and Linux, use `cw new` to start a 2D or 3D project
+  and `cw test` to build it and check gameplay. Desktop SDKs now support
+  project plans, `verify --all`, `package` and `publish`. Cartridge exports
+  use the matching cart SDK and its toolchains.
+- Both 3D starters link their shader tables even when the game has a new
+  name. Source and SDK playtests use separate native build directories.
 
 - [Check tabletop readability in the agent benchmark](docs/guides/testing.md#grade-a-tabletop-game).
   Schedule version 3 selects the same winning tick across engines. The
