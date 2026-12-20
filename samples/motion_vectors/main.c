@@ -135,24 +135,30 @@ static void init(void *u) {
   cw_node3d_set_object(cw_node_get(yard, "Swarm"), (t3_object *)swarm);
 }
 
-/* A translating box, by a morph target or by the equivalent model
- * transform. The velocity pass must agree on the two paths. */
+/* Compare equivalent model, bone, morph and CPU vertex motion.
+ * The bend uses more than 1024 vertices to cross texture row boundaries. */
+static float bend(float y) { return y > 0 ? y : 0; }
 static void morph_pose(int variant) {
+  bool dynamic = variant >= 4 && variant != 11;
+  bool morph = (variant >= 1 && variant <= 3) || variant == 6 || variant == 11;
+  if (dynamic) cw_velocity_track_dynamic_positions(cw_scene_app_tree(), variant != 7);
   static t3_mesh *box;
   static t3_object *bone;
   if (!box) {
-    t3_geometry *g = t3_box_geometry_new(1, 1, 1, 1, 1, 1);
-    if (variant != 0) {
+    int segments = variant >= 11 ? 16 : 1;
+    t3_geometry *g = t3_box_geometry_new(1, 1, 1, segments, segments, segments);
+    if (dynamic) g->attributes[T3_ATTR_POSITION]->usage = T3_DYNAMIC_DRAW;
+    if (morph) {
       const t3_attribute *pos = g->attributes[T3_ATTR_POSITION];
       t3_attribute *target = t3_attribute_new(T3_FLOAT32, pos->array, pos->count, 3);
       float *xyz = t3_attribute_f32(target);
-      if (variant == 1) memset(xyz, 0, sizeof(float) * 3 * (size_t)pos->count);
-      for (int i = 0; i < pos->count; i++) xyz[3*i] += 1;
-      t3_geometry_set_morph_attributes(g, &target, NULL, 1, variant == 1);
+      if (variant == 1 || variant == 6) memset(xyz, 0, sizeof(float) * 3 * (size_t)pos->count);
+      for (int i = 0; i < pos->count; i++) xyz[3*i] += variant == 11 ? bend(xyz[3*i+1]) : 1;
+      t3_geometry_set_morph_attributes(g, &target, NULL, 1, variant == 1 || variant == 6);
       t3_release(target);
     }
     t3_material *mat = t3_mesh_standard_material_new(0xcf4724);
-    if (variant == 3) {
+    if (variant == 3 || variant == 5 || variant == 6) {
       int n = g->attributes[T3_ATTR_POSITION]->count;
       t3_attribute *indices = t3_attribute_new(T3_UINT16, NULL, n, 4);
       t3_attribute *weights = t3_attribute_new(T3_FLOAT32, NULL, n, 4);
@@ -168,14 +174,32 @@ static void morph_pose(int variant) {
       t3_skinned_mesh_bind(skin, sk, NULL);
       t3_release(sk); t3_release(bone);
     } else box = t3_mesh_new(g, mat);
-    if (variant) t3_mesh_update_morph_targets(box);
+    if (morph) t3_mesh_update_morph_targets(box);
     t3_object_add(cw_node3d_object(yard), box);
     t3_release(box); t3_release(mat); t3_release(g);
   }
   float x = frame_no < 8 ? 0 : frame_no > 16 ? 1 : (float)(frame_no - 8) / 8;
   if (bone) t3_object_set_position(bone, 0.5f * x, 0, 0);
-  if (variant) box->morph_influences[0] = bone ? 0.5f * x : x;
-  t3_object_set_position(box, variant ? -0.5f : x - 0.5f, 1, 1);
+  if (morph) box->morph_influences[0] = variant == 6 ? 0.25f * x : bone ? 0.5f * x : x;
+  float local = variant == 5 ? 0.5f * x : variant == 6 ? 0.25f * x : variant == 10 && x > 0.375f ? 0.375f : x;
+  if (dynamic) {
+    static float last;
+    t3_geometry *g = box->geometry;
+    t3_attribute *a = g->attributes[T3_ATTR_POSITION];
+    float *xyz = t3_attribute_f32(a);
+    for (int i=0; i<a->count; i++) xyz[3*i] += (local-last) * (variant == 12 ? bend(xyz[3*i+1]) : 1);
+    last = local;
+    a->version++; /* also mark unchanged data after motion stops */
+    if (variant == 8) box->base.visible = frame_no != 11;
+    if (variant == 9 && frame_no == 12) {
+      t3_attribute *next = t3_attribute_new(T3_FLOAT32, xyz, a->count, 3);
+      next->usage = T3_DYNAMIC_DRAW;
+      t3_geometry_set_attribute(g, T3_ATTR_POSITION, next);
+      t3_release(next);
+    }
+  }
+  float world = variant == 0 ? x : variant == 10 ? x-local : 0;
+  t3_object_set_position(box, world - 0.5f, 1, 1);
 }
 
 static void update(void *u, double dt) {

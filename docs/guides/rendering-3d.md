@@ -436,6 +436,64 @@ Following the motion was not enough on its own: on a fast mover TAA was still tw
 
 The test holds TAA at or under no TAA on every mover (its control, TAA without the moving-pixel terms, `CW_TEST_TAA_STILL_ONLY=1`, must fail that) and the still yard under TAA as sharp as before (error within 2 %, mean gradient at least 98 %; its control treats every pixel as moving and must fail). The velocity pass keeps the last frame's velocity target (two targets by frame parity) for the uncovered-ground test.
 
+#### Track CPU vertex animation
+
+For cloth, bending signs or another mesh reshaped on the CPU, enable
+[cw_velocity_track_dynamic_positions](api:cw_velocity_track_dynamic_positions)
+on the scene tree. Set the geometry's position attribute to
+`T3_DYNAMIC_DRAW` before its first draw. This example bends the top
+of a vertical mesh with a fixed base and a changing horizontal offset.
+Use a separate, unchanged array of rest positions for `rest`.
+
+```c
+#include "cartwheel/pipeline.h"
+
+void bend_panel(cw_tree *tree, t3_mesh *panel, const float *rest, float offset) {
+  cw_velocity_track_dynamic_positions(tree, true);
+  t3_attribute *a = panel->geometry->attributes[T3_ATTR_POSITION];
+  a->usage = T3_DYNAMIC_DRAW;
+  float *xyz = t3_attribute_f32(a);
+  for (int i = 0; i < a->count; i++) {
+    float y = rest[3*i+1];
+    xyz[3*i] = rest[3*i] + (y > 0 ? y * offset : 0);
+  }
+  a->version++;
+}
+```
+
+Use Float32 positions with three components and keep vertex indices
+stable. Update normals and culling bounds as needed for your deformation.
+The pass compares the rendered positions when the attribute version
+changes. Rewriting identical values requires no extra velocity draw.
+Changing the geometry or replacing its position attribute resets the
+history. The first frame after a gap also starts fresh.
+
+Tracking is off by default. When enabled, it covers opaque meshes and
+skinned meshes with dynamic positions on this tree. It also works alongside
+position morphs. Each participating mesh keeps 12 CPU bytes per vertex in
+addition to the previous shape texture described above. The renderer
+needs a velocity consumer such as TAA or the VELOCITY debug view.
+Instanced geometry, transparent surfaces and displacement computed only
+in a vertex shader are outside this path.
+
+Run `node tests/gate.mjs velocity-morph --gpu both` after building
+[the motion sample](repo:samples/motion_vectors/main.c). Its `MV_MORPH=12`
+case bends the upper half of a subdivided box by editing vertex positions.
+The reference case (`MV_MORPH=11`) uses an equivalent morph target.
+
+The [cloth demo](repo:samples/cloth_demo/main.c) already uses dynamic
+positions for its flag, cape and rope. Run the following check to compare
+their motion with tracking on and off on identical simulation ticks.
+
+```sh
+scripts/build.sh cloth_demo
+node tests/gate.mjs velocity-cloth --gpu both
+```
+
+The test enables the velocity debug view with `CLOTH_VELOCITY=1`.
+The `CLOTH_VELOCITY=0` control uses the same view with tracking disabled.
+Expect three additional velocity draws and identical physics hashes.
+
 #### Temporal upscaling
 
 At reduced scene resolution, set both properties on PostProcess to keep

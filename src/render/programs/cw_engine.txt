@@ -8,6 +8,8 @@ basic+map+trans+xmeshdecal
 basic+map+trans+skin+xmeshdecal
 basic+ds+xvelbuf
 basic+skin+ds+xvelbuf
+basic+ds+xvelmorph
+basic+skin+ds+xvelmorph
 basic+skin+morph+ds+xvelmorph
 basic+skin+morph+morphn+ds+xvelmorph
 basic+morph+ds+xvelmorph

@@ -703,6 +703,13 @@ void cw_object_set_views(t3_object *o, uint32_t views);
 uint32_t cw_object_views(const t3_object *o);
 /* cw_object_set_views on a Node3D's object (cw_node3d_object): a node that changes its object later loses it */
 void cw_node3d_set_views(cw_node n, uint32_t views);
+/* Opt in to motion vectors for CPU-deformed positions on opaque Mesh
+ * and SkinnedMesh objects. Off by default. Mark the Float32 xyz position
+ * attribute T3_DYNAMIC_DRAW, keep vertex order stable and bump its version
+ * after writing. A new geometry or attribute starts with no prior motion.
+ * Uses 12 CPU bytes per vertex plus the previous shape texture on movement.
+ * Set before rendering. Requires a pass reading velocity. */
+void cw_velocity_track_dynamic_positions(cw_tree *tree, bool enabled);
 /* Match each active slot of an instanced mesh to its slot in the previous
  * rendered frame for motion vectors. Use -1 for a spawn or teleport, which
  * inherits only the mesh's world motion. Call before rendering, after setting

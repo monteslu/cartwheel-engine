@@ -21,6 +21,7 @@
 #include "cartwheel/debug.h"
 #include "cartwheel/physics_nodes.h"
 #include "cartwheel/platform.h"
+#include "cartwheel/pipeline.h"
 #include "cartwheel/scene_file.h"
 
 static struct {
@@ -91,6 +92,16 @@ static void fixed(void *u, double dt) {
   (void)dt;
   cw_tree *t = cw_scene_app_tree();
   cw_node root = cw_tree_root(t);
+  if (G.tick == 1) {
+    /* Cloth and rope meshes already mark their position buffers dynamic. */
+    const char *velocity = cw_test_env("CLOTH_VELOCITY");
+    if (velocity) {
+      cw_velocity_track_dynamic_positions(t, *velocity == '1');
+      cw_node post = cw_node_new("PostProcess", "Post");
+      cw_node_set(post, "debug_view", cw_val_enum("VELOCITY"));
+      cw_node_add_child(cw_node_get(root, "Level"), post);
+    }
+  }
   cw_node crate = cw_node_get(root, "Level/Crate"), weight = cw_node_get(root, "Level/Weight");
   cw_node hero = cw_node_get(root, "Level/Hero"), cape = cw_node_get(hero, "Cape");
   /* #region shove */

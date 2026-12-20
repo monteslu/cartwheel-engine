@@ -8,6 +8,7 @@
  *
  * What counts as moved (compared bit for bit, once a frame):
  *   a mesh           its world matrix changed
+ *   dynamic positions  opted-in CPU positions changed at a stable vertex index
  *   a morph target  its influence changed (also when combined with bones)
  *   a skinned mesh   its world matrix, its bind matrices or any bone matrix changed
  *   an instanced mesh  its world matrix changed, or its instance matrices were written (the attribute's
@@ -44,6 +45,10 @@
 typedef struct vel_morph {
   int targets;
   uint32_t geom_id, geom_version;
+  float *positions; /* optional packed xyz snapshot from the last rendered frame */
+  int vertices;
+  uint32_t attr_id, attr_version;
+  bool shape_stale;
   t3_texture *shape;
   t3_mat4 prev_bind;
   float weights[]; /* previous frame, followed by the weights baked into shape */
@@ -51,6 +56,7 @@ typedef struct vel_morph {
 
 static void morph_free(vel_morph *m) {
   if (m && m->shape) t3_release(m->shape);
+  if (m) cw_free(m->positions);
   cw_free(m);
 }
 
@@ -82,6 +88,7 @@ typedef struct vel_obj {
 typedef struct vel_fbo { unsigned fbo, color, depth, gen; int w, h; bool ok; } vel_fbo;
 
 typedef struct vel_state {
+  bool track_positions;
   cw_map objs; /* object id -> vel_obj* */
   t3_material *mat, *morph_mat;
   t3_renderer *hook;
@@ -153,6 +160,10 @@ static vel_state *state_of(cw_tree *t) {
   return v;
 }
 
+void cw_velocity_track_dynamic_positions(cw_tree *tree, bool enabled) {
+  if (tree) state_of(tree)->track_positions = enabled;
+}
+
 /* the instanced meshes cw__velocity_scale_only names (object ids) */
 static cw_map scale_only;
 static bool scale_only_init;
@@ -205,35 +216,48 @@ static bool test_on(const char *name) {
 /* Store the previous local position at the vertex index. The standard
  * morph shader still places the current vertex, including its depth.
  * New or replaced geometry has no valid vertex correspondence. */
-static bool morph_update(vel_obj *e, const t3_mesh *mesh, bool *fresh, bool moving) {
+static bool morph_update(vel_obj *e, const t3_mesh *mesh, bool *fresh, bool moving, bool track) {
   const t3_geometry *g = mesh->geometry;
   int count = g->morph_position ? g->morph_count : 0;
+  const t3_attribute *attr = g->attributes[T3_ATTR_POSITION];
+  bool dynamic = track && attr && attr->usage == T3_DYNAMIC_DRAW && attr->type == T3_FLOAT32 &&
+                 attr->item_size == 3 && attr->count > 0 && attr->array;
   vel_morph *m = e->morph;
-  if (!m || count != m->targets || m->geom_id != g->id || m->geom_version != g->version) {
+  if (!m && !dynamic && !count) return false;
+  if (!m || count != m->targets || m->geom_id != g->id || m->geom_version != g->version ||
+      dynamic != (m->positions != NULL) || (dynamic && (attr->id != m->attr_id || attr->count != m->vertices))) {
     morph_free(m);
     e->morph = NULL;
     *fresh = true;
-    if (!count) return false;
+    if (!count && !dynamic) return false;
     m = e->morph = cw_calloc(1, sizeof *m + (size_t)count * 2 * sizeof(float), CW_MEM_RENDER);
     m->targets = count;
     m->geom_id = g->id;
     m->geom_version = g->version;
+    if (dynamic) {
+      m->vertices = attr->count;
+      m->attr_id = attr->id;
+      m->positions = cw_calloc((size_t)attr->count, 3 * sizeof(float), CW_MEM_RENDER);
+    }
   }
   float *prior = m->weights, *baked = prior + count;
   const float *weights = mesh->morph_influences;
   bool changed = false;
   for (int k = 0; k < count; k++)
     if (prior[k] != (weights && k < mesh->morph_influence_count ? weights[k] : 0)) { changed = true; break; }
-  if (!changed && !moving) return false;
-  if (!*fresh && (!m->shape || memcmp(prior, baked, (size_t)count * sizeof(float)))) {
-    const t3_attribute *attr = g->attributes[T3_ATTR_POSITION];
+  size_t bytes = (size_t)m->vertices * 3 * sizeof(float);
+  bool rewritten = dynamic && (*fresh || attr->version != m->attr_version);
+  bool deformed = rewritten && (*fresh || memcmp(m->positions, attr->array, bytes) != 0);
+  if (rewritten) m->attr_version = attr->version;
+  if (!changed && !moving && !deformed) return false;
+  if (!*fresh && (!m->shape || m->shape_stale || memcmp(prior, baked, (size_t)count * sizeof(float)))) {
     int n = attr->count;
     if (!m->shape) m->shape = t3_data_texture_new_typed(CW_MIN(n, VEL_INST_W), (n + VEL_INST_W - 1) / VEL_INST_W, NULL, T3_FLOAT_TYPE);
     float *dst = (float *)m->shape->pixels;
     float base = 1;
     if (!g->morph_relative) for (int k = 0; k < count; k++) base -= prior[k];
     for (int i = 0; i < n; i++) {
-      const float *src = (const float *)attr->array + (size_t)i * attr->item_size;
+      const float *src = (dynamic ? m->positions : (const float *)attr->array) + (size_t)i * attr->item_size;
       for (int j = 0; j < 3; j++) dst[4*i+j] = base * src[j];
     }
     for (int k = 0; k < count; k++) {
@@ -246,9 +270,14 @@ static bool morph_update(vel_obj *e, const t3_mesh *mesh, bool *fresh, bool movi
     }
     memcpy(baked, prior, (size_t)count * sizeof(float));
     m->shape->version++;
+    m->shape_stale = false;
+  }
+  if (deformed) {
+    memcpy(m->positions, attr->array, bytes);
+    m->shape_stale = true;
   }
   if (changed) for (int k = 0; k < count; k++) prior[k] = weights && k < mesh->morph_influence_count ? weights[k] : 0;
-  return changed;
+  return changed || deformed;
 }
 
 /* this frame's pose of a mesh into its record; true when it differs from the last frame's */
@@ -343,8 +372,8 @@ static bool obj_update(vel_state *v, vel_obj *e, t3_object *o) {
     e->before = e->now;
     if (memcmp(&e->now, &m, sizeof m) != 0) moved = true;
   }
-  if (o->type != T3_INSTANCED_MESH && (e->morph || ((t3_mesh *)o)->geometry->morph_count))
-    moved |= morph_update(e, (t3_mesh *)o, &fresh, moved);
+  if (o->type != T3_INSTANCED_MESH && (v->track_positions || e->morph || ((t3_mesh *)o)->geometry->morph_count))
+    moved |= morph_update(e, (t3_mesh *)o, &fresh, moved, v->track_positions);
   e->now = m;
   e->seen = v->frame;
   return moved && !fresh;
