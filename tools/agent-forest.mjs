@@ -9,16 +9,18 @@ import {readImage} from './lib/png.mjs';
 import {tmpdir} from 'node:os';
 import {buildBevy} from './lib/agent-replay.mjs';
 import {prepareForest,measureForest} from './lib/agent-forest-bevy.mjs';
+import {prepareCartwheel,compileCartwheel,measureCartwheel} from './lib/agent-forest-cartwheel.mjs';
 import {root} from './lib/playtest.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
 const bevy=engine==='bevy';
-const split=bevy && action==='grade' && extra.length===3 && extra[0]==='--binaries' && extra[1] && extra[2];
-if (!['prepare','grade',...(bevy?['build']:[])].includes(action) || !['bevy','three'].includes(engine) ||
+const cw=engine==='cartwheel',native=cw||bevy;
+const split=native && action==='grade' && extra.length===3 && extra[0]==='--binaries' && extra[1] && extra[2];
+if (!['prepare','grade',...(native?['build']:[])].includes(action) || !['cartwheel','bevy','three'].includes(engine) ||
     !path || (action!=='prepare')!==!!destination || (extra.length&&!split))
-  throw Error('Usage: agent-forest.mjs prepare ENGINE NEW_PROJECT | build bevy PROJECT NEW_DIR | grade ENGINE PROJECT NEW_DIR [--binaries BASELINE CANDIDATE]');
+  throw Error('Usage: agent-forest.mjs prepare ENGINE NEW_PROJECT | build cartwheel|bevy PROJECT NEW_DIR | grade ENGINE PROJECT NEW_DIR [--binaries BASELINE CANDIDATE]');
 const pkg=process.env.THREE_JS_DIR || join(root,'deps/three.c/build/three-r187/package');
-if(!split && (bevy || action==='grade')) {
+if(!split && (native || action==='grade')) {
   const {name,version}=JSON.parse(readFileSync(join(pkg,'package.json')));
   assert(name==='three' && version==='0.187.0');
 }
@@ -76,6 +78,10 @@ async function compile(out) {
   const scratch=mkdtempSync(join(tmpdir(),'cw-forest-'));
   try {
     const dir=join(scratch,'baseline');
+    if(cw) {
+      await prepareCartwheel(dir,pkg,input);
+      return await compileCartwheel(dir,resolve(path),out);
+    }
     await prepareForest(dir,pkg,input);
     return [buildBevy(dir,out,'baseline',true),buildBevy(resolve(path),out,'candidate',true)];
   } finally { rmSync(scratch,{recursive:true,force:true}); }
@@ -91,8 +97,8 @@ async function grade() {
     writeFileSync(join(out,name),bytes,{flag:'wx'});
     hashes[name]=createHash('sha256').update(bytes).digest('hex');
   }
-  const binaries=bevy?(split?extra.slice(1).map(file=>resolve(file)):await compile(out)):null;
-  const builds=bevy?{baseline:readFileSync(binaries[0]),candidate:readFileSync(binaries[1])}:
+  const binaries=native?(split?extra.slice(1).map(file=>resolve(file)):await compile(out)):null;
+  const builds=native?{baseline:readFileSync(binaries[0]),candidate:readFileSync(binaries[1])}:
     {baseline:original,candidate:readFileSync(join(path,'game.mjs'))};
   save('build',builds.candidate);
   save('optimize/baseline',builds.baseline);
@@ -114,9 +120,10 @@ async function grade() {
       for(const [i,file] of files.entries()) save((variant==='baseline'?'optimize/':'')+file,images[i]);
     }
   }
-  if(bevy) {
+  if(native) {
     await collect((variant,capture)=>{
       const exe=binaries[variant==='baseline'?0:1];
+      if(cw) return measureCartwheel(exe,input,capture);
       const replay=join(out,'optimize/input.json');
       if(!capture) return measureForest(exe,replay);
       const dir=mkdtempSync(join(tmpdir(),'cw-captures-'));
@@ -166,7 +173,8 @@ if(action==='build') {
   mkdirSync(destination);
   console.log(JSON.stringify(await compile(resolve(destination))));
 } else if (action==='prepare') {
-  if(bevy) await prepareForest(path,pkg,input);
+  if(cw) await prepareCartwheel(path,pkg,input);
+  else if(bevy) await prepareForest(path,pkg,input);
   else {
     mkdirSync(path);
     writeFileSync(join(path,'game.mjs'),original);

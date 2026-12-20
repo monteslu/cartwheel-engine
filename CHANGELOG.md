@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.290.0 (2026-12-20)
+
+- [Benchmark native forest rendering](docs/guides/testing.md#run-the-native-forest)
+  on GL and WebGPU with the same scene data as Bevy and Three.js.
+  Recompute six paired comparisons from the published frame times.
+  Studies can pin each API’s exact renderer string for one physical GPU.
 
 - [Freeze benchmark inputs](docs/guides/testing.md#freeze-benchmark-inputs)
   for all 12 tasks from a source checkout. Pin starter and evaluator

@@ -104,6 +104,7 @@ jobs:
         run: |
           node tests/agent-benchmark.mjs
           node tests/agent-fixtures.mjs
+          node benchmarks/forest/check.mjs
           node tests/agent-comparison.mjs
           node benchmarks/edit-0.241.0/check.mjs
           node benchmarks/edit-0.242.0/check.mjs

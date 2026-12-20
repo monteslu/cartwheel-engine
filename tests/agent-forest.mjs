@@ -1,7 +1,7 @@
 // Graphics host only. Control for the grader, never an agent score.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {pairedGains} from '../tools/lib/agent-optimize.mjs';
 
@@ -10,10 +10,12 @@ const base=mkdtempSync('out/gate/forest-'),project=join(base,'project'),out=join
 console.log(base);
 const tool=(...args)=>execFileSync(process.execPath,['tools/agent-forest.mjs',...args],{encoding:'utf8',timeout:1800000});
 const [engine='three',...binaries]=process.argv.slice(2);
-assert(['bevy','three'].includes(engine));
-assert(!binaries.length || (engine==='bevy' && binaries.length===2));
+assert(['cartwheel','bevy','three'].includes(engine));
+assert(!binaries.length || (engine!=='three' && binaries.length===2));
 if (!binaries.length) tool('prepare',engine,project);
-if (engine==='bevy') {
+if(engine==='cartwheel') {
+  if(!binaries.length) copyFileSync('tests/agent-forest/control.c',join(project,'src/game.c'));
+} else if (engine==='bevy') {
   if(!binaries.length) {
     const {pieces,shapes,colors}=JSON.parse(readFileSync(join(project,'forest.json')));
     assert.deepEqual([pieces.length,shapes.length,colors.length],[10661,13,17]);
@@ -47,6 +49,11 @@ const report=JSON.parse(tool('grade',engine,project,out,...(binaries.length?['--
 console.log(JSON.stringify(report));
 for (const image of Object.values(report.images)) assert(image.comparable && image.gt16<.001);
 const runs=JSON.parse(readFileSync(join(out,'optimize/runs.json')));
+if(engine==='cartwheel') {
+  const [a,b]=runs.runs;
+  console.log('draws at checkpoints',a.calls,b.calls);
+  assert(a.calls.every((n,i)=>n>1000 && b.calls[i]<n/2));
+}
 const hashes={build:runs.runs[1].build,'optimize/baseline':runs.runs[0].build,'optimize/input.json':runs.runs[0].input};
 runs.runs[4].states[1].distance++;
 assert.throws(()=>pairedGains(runs,hashes,runs.runs.at(-1).ms),/state changed/);

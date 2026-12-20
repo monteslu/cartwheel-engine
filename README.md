@@ -449,6 +449,11 @@ hidden sections of large meshes against the depth pyramid.
 
 ## Benchmark agent workflows
 
+[Run the native forest benchmark](docs/guides/testing.md#run-the-native-forest)
+on GL or WebGPU. Compare separate draws, default automatic instancing and
+explicit instancing in the same 10,661-piece scene. Recompute all six
+paired results offline with `node benchmarks/forest/check.mjs`.
+
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
 in Cartwheel Engine and Godot using the included CPU replay fixtures. For paired edits against Bevy or direct Three.js, pass `--bevy` or `--three` to `tools/agent-edit.mjs`. Paired reports separate time to the first
 verified tick from total process time and include 95% bootstrap intervals. Check `complete` before using a report. Failed measurements retain the observed tick and exit status when available.

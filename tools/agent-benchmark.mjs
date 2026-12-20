@@ -53,6 +53,12 @@ function schedule(config,bundle) {
     engines.every(e=>label(e?.name) && label(e.revision)) &&
     new Set(engines.map(e=>e.name.trim().toLowerCase())).size===engines.length,
     'Specify two to seven distinct engines and their revisions');
+  if(config.optimizationDevice!==undefined) {
+    const pin=config.optimizationDevice;
+    check(label(pin?.hardware) && Array.isArray(pin.renderers) &&
+      pin.renderers.length===engines.length && pin.renderers.every(label),
+      'Specify optimization hardware and one renderer per engine');
+  }
   check(Array.isArray(config.dungeonSeeds) && config.dungeonSeeds.length===trials &&
     config.dungeonSeeds.every(validSeeds) && new Set(config.dungeonSeeds.flat()).size===3*trials,
     'Expected one group of three globally distinct dungeon seeds per trial');
@@ -76,7 +82,7 @@ async function score(root,plan,progress) {
   const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
   const sessions=new Set(),attempts=[],pending=[];
   const recorded={sessions:0,elapsedMs:0,tokens:0,tools:0,interventions:0};
-  for(const {expected,checks} of plan.attempts) {
+  for(const {expected,checks,side} of plan.attempts) {
     const dir=inside(root,expected.id);
     const hashes={};
     async function load(name) {
@@ -222,9 +228,10 @@ async function score(root,plan,progress) {
       if(expected.task==='optimize') {
         optimization=await gradeOptimization(load,hashes,times,captures,readFrame);
         const previous=attempts.find(a=>a.optimization);
-        check(!previous || (optimization.device===previous.optimization.device &&
-          hashes['optimize/input.json']===previous.hashes['optimize/input.json']),
-          'Optimization device or input changed across attempts in '+dir);
+        const renderer=plan.config.optimizationDevice?.renderers[side] ?? previous?.optimization.device;
+        check(!renderer || optimization.device===renderer,'Unexpected optimization renderer in '+dir);
+        check(!previous || hashes['optimize/input.json']===previous.hashes['optimize/input.json'],
+          'Optimization input changed across attempts in '+dir);
       }
       p95Ms=times.sort((a,b)=>a-b)[284];
       const fraction=a=>a.filter(Boolean).length/a.length;

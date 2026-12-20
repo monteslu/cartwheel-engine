@@ -29,6 +29,10 @@ const score=()=>run('score',dir);
 try {
   const config={model:'fixture',machine:'local',tools:'fixture',cache:'cold',grading:'test',fixtures:'abc',
     engines:[{name:'a',revision:'1'},{name:'b',revision:'2'}],limitMs:200,tokenLimit:200,toolLimit:10,frameBudgetMs:10};
+  config.optimizationDevice={hardware:'fixture GPU',renderers:['gpu']};
+  write(file,config);
+  assert.match(run('init',join(root,'bad-pins'),file).stderr,/one renderer per engine/);
+  config.optimizationDevice.renderers.push('different API');
   write(file,config);
   const init=run('init',dir,file);
   assert.equal(init.status,0,init.stderr);
@@ -335,6 +339,11 @@ try {
   assert.equal(opt.optimization.images['start.png'].max,128);
   const perfFile=join(performance,'runs.json');
   const raw=JSON.parse(readFileSync(perfFile));
+  const swappedRenderer=structuredClone(raw);
+  for(const run of swappedRenderer.runs) run.device='different API';
+  write(perfFile,swappedRenderer);
+  assert.match(score().stderr,/Unexpected optimization renderer/);
+  write(perfFile,raw);
   for(const change of [
     r=>r[0].device='another', r=>r.reverse(), r=>r[2].height=720,
     r=>r[8].build='other',r=>r[3].input='changed',r=>r[4].states[2].x++,

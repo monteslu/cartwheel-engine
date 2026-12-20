@@ -1392,6 +1392,15 @@ five pairs in order AB, BA, AB, BA, AB. A is the baseline and B is the
 candidate. Capture screenshots and state separately from timing so
 readback does not distort the measurements.
 
+By default all attempts must report the same device string. When graphics
+APIs name the same adapter differently, set `optimizationDevice.hardware`
+in the study config to the host, PCI address and driver revision. Set
+`optimizationDevice.renderers` to an array of the exact device strings
+from preflight in `engines` order. Review the adapter logs to establish
+physical identity before freezing the protocol. The scorer checks every
+renderer string against its entry and requires identical replay bytes
+across engines. Strings alone cannot prove hardware identity.
+
 In addition to the usual attempt files, save these under `optimize/`.
 
 - `baseline` is the original build archive. The candidate is the
@@ -1417,6 +1426,59 @@ must reach 10. The report includes individual gains and pixel differences
 for all three views. Review the images and motion yourself. A matching
 state and faster run cannot establish that all trees are still visible.
 Verify the recorded settings against the machine logs and pinned fixtures.
+
+#### Run the native forest
+
+Use a Linux source build with hardware graphics and the unpacked Three.js
+0.187.0 package at `deps/three.c/build/three-r187/package` or `THREE_JS_DIR`.
+The starter imports the same shapes, materials and transforms as the Bevy
+fixture from the Three.js forest. It draws 10,661 pieces including 1,250
+trees. The baseline deliberately disables automatic instancing to give
+the participant a slow scene to repair.
+
+```sh
+node tools/agent-forest.mjs prepare cartwheel forest
+# Give the participant forest/ and accept edits only to src/game.c.
+node tools/agent-forest.mjs build cartwheel forest pair
+CW_FOREST_GPU=gl node tools/agent-forest.mjs grade cartwheel forest result-gl \
+  --binaries pair/baseline.bin pair/candidate.bin
+CW_FOREST_GPU=webgpu node tools/agent-forest.mjs grade cartwheel forest result-webgpu \
+  --binaries pair/baseline.bin pair/candidate.bin
+```
+
+The build regenerates the reviewer harness, copies only the submitted
+`src/game.c` and compiles both versions. Omit `--binaries` to compile during
+grading. With that flag the reviewer supplies both executables and must
+verify their provenance. Run submissions in an isolated environment.
+Choose a single API before a scored study. Use fresh output directories.
+
+After 30 warmup draws, the native harness measures each input update
+through GPU completion, excluding presentation. The replay moves forward
+300 steps, turns left for 60 steps and returns to center. Check distance
+and lateral offset, draw counts and the three pairs of screenshots at
+ticks 1, 150 and 300. Inspect foliage coverage, lighting and silhouettes
+before accepting an optimization.
+
+To reproduce the controls below, start with two fresh projects. For
+`auto`, change `false` to `true` in the starter's
+`t3_renderer_set_auto_instancing` call. For `manual`, replace its
+`src/game.c` with `tests/agent-forest/control.c`. Build each pair as above.
+For the direct comparison use the two candidate binaries, automatic first,
+as the arguments to `--binaries`.
+
+| Change | GL median frame time reduction | WebGPU median frame time reduction |
+| --- | ---: | ---: |
+| Separate draws to automatic instancing | 73.64% | 81.38% |
+| Separate draws to explicit instancing | 83.45% | 84.44% |
+| Default automatic to explicit instancing | 35.61% | 15.69% |
+
+These are independent five-pair measurements on one Radeon RX 7600M XT
+at 1920 × 1080. Both instancing methods issued 168 draws at each checkpoint.
+The explicit version builds groups once for this static scene. These results
+measure a hand-written control and say nothing about agent rankings or
+speedups in moving scenes. Run `node benchmarks/forest/check.mjs` offline
+to recompute the table from 18,000 frame times. The archive includes raw
+timings, input, state, draw counts and binary hashes. Rebuild to inspect images.
 
 #### Run the Three.js forest
 
