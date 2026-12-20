@@ -3120,6 +3120,14 @@ events and trace offline. Frame numbers in the command are one-based.
   press. Apps that skip input initialization can have script entries
   without device events. Held buttons
   persist. A previous wheel or text event is not replayed every tick.
+- `held` lists persistent script values after applying that frame's entry.
+  Each `since` is the first frame of the current uninterrupted value. For
+  example, look up `held["buttons.south"].since` and run `cw why` on
+  that frame to inspect the press. Keys use numeric scancodes so aliases
+  such as `return` and `enter` share one history. Zero axes, released
+  buttons, text and wheel impulses are absent. Mouse and touch positions
+  are tracked separately from button and finger presses. The values
+  describe script requests before quantization, dead zones and UI routing.
 - `actions` groups binding presses, effective edges and gameplay decisions
   by seat and action name. Binding records list IDs of matching device
   events observed on the same frame. Multiple devices can supply the
@@ -3160,7 +3168,12 @@ these appear as frames 167, 189 and 190.
 
 - `window.input` counts explicit script entries, or entries that differ
   between runs. Inspect `first` and `last` to see the requests. A button
-  held from before the interval may have no entry.
+  held from before the interval may have no entry. Check `heldAtStart`
+  and `referenceHeldAtStart` for the controls at the first frame.
+- With `--against`, `window.input.heldDifferences` counts frames with
+  different persistent values. It gives the first such frame, the
+  controls that differed there and the last affected frame. Matching
+  values with different start times count as equal.
 - `window.observations` gives the count, first and last change per
   field. It compares the start frame with its predecessor when one
   exists. With `--against`, the count is the number of frames where the
@@ -3179,6 +3192,17 @@ these appear as frames 167, 189 and 190.
 
 The window shows sequence and timing. Use `cw explain` to test whether
 a control change alters the outcome.
+
+Try an interval after the jump press and before the release.
+
+```sh
+./cw why out/jump/miss 189 --from 180 --against out/jump/original
+```
+
+Neither run edits the script in these ten frames. The original still
+holds the south button from frame 168. Both runs hold the same movement
+axis from frame 60. The missed jump enters the fall animation at frame
+181. Inspect frame 168 for the earlier gameplay decision.
 
 ### Trace a delayed field change
 

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
-import { controlEdits, records } from './control-edits.mjs';
+import { controlEdits, heldControls, records } from './control-edits.mjs';
 import { hashRow, recordingTimeline } from './timeline.mjs';
 import { appendAction, maxStallProbes, searchTemporal, separatingWidth } from './recovery.mjs';
 import { temporalPrefix } from './temporal.mjs';
@@ -164,8 +164,13 @@ async function whyFrame(run,frame) {
     id:e.id,path:e.subject,result:['handled','passed','stopped by mouse filter','consumed by popup','missed all controls']
       .find(result=>e.detail.endsWith(' '+result))??'unknown'
   }));
-  const input=run.plan.input.findLast(e=>e.frame<=frame)??null;
-  return {frame,tick:row.tick,input,inputRecorded:input?.frame===frame,complete:!possiblyTruncated,
+  let input=null,held={};
+  for(const entry of run.plan.input) {
+    if(entry.frame>frame) break;
+    input=entry;
+    held=heldControls(entry,held);
+  }
+  return {frame,tick:row.tick,input,held,inputRecorded:input?.frame===frame,complete:!possiblyTruncated,
     actions,ui,events,previousTick:previous?.tick??null,changed:previous?changed:null,state:row.state};
 }
 
@@ -228,7 +233,7 @@ async function fieldHistory(run,other,through,field) {
   history.routes=[];
   for(const frame of [...frames].sort((a,b)=>a-b)) {
     const route=await why(run,frame,other);
-    const select=r=>({tick:r.tick,input:r.input,inputRecorded:r.inputRecorded,complete:r.complete,
+    const select=r=>({tick:r.tick,input:r.input,held:r.held,inputRecorded:r.inputRecorded,complete:r.complete,
       actions:r.actions,ui:r.ui,events:r.events});
     history.routes.push({frame,...select(route),...(other?{comparison:select(route.comparison),
       sameTick:route.comparison.sameTick,firstEvent:route.comparison.firstEvent}:{})});
@@ -291,14 +296,33 @@ async function whyWindow(run,other,from,through,field) {
   // An input record can be absent even when the game is holding a button.
   // Report edits separately from the device and binding events they produced.
   const input={count:0};
-  let previous,firstTickMismatch,i=0,j=0;
+  let held={},against={},different=[],previous,firstTickMismatch,i=0,j=0;
+  if(other) input.heldDifferences={count:0};
   try {
     for await(const row of snapshots(run.trace)) {
       const reference=right && (await right.next()).value;
       check(!right || reference?.frame===row.frame,'Missing reference frame','ARTIFACT_CHANGED');
       const a=run.plan.input[i]?.frame===row.frame ? run.plan.input[i++] : null;
       const b=other?.plan.input[j]?.frame===row.frame ? other.plan.input[j++] : null;
+      if(a) held=heldControls(a,held);
+      if(b) against=heldControls(b,against);
+      if(row.frame===from) {
+        input.heldAtStart=held;
+        if(right) input.referenceHeldAtStart=against;
+      }
       if(row.frame>=from) {
+        if(right && (row.frame===from || a || b)) {
+          const keys=new Set([...Object.keys(held),...Object.keys(against)]);
+          different=[...keys].filter(k=>!equal(held[k]?.value,against[k]?.value));
+        }
+        if(different.length) {
+          const diff=input.heldDifferences;
+          diff.count++;
+          diff.first??={frame:row.frame,controls:different.map(key=>({
+            key,entry:held[key]??null,reference:against[key]??null
+          }))};
+          diff.lastFrame=row.frame;
+        }
         if(!equal(a,b)) {
           const point={frame:row.frame,entry:a,...(right?{reference:b}:{})};
           input.count++;

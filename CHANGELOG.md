@@ -9,7 +9,8 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 - [Follow a decision across frames](docs/guides/playtesting.md#follow-a-decision-across-frames)
   with `cw why RUN END --from START`. Inspect recorded input, physics and
   animation together. Compare two runs to find a temporary disagreement
-  even when the final states match.
+  even when the final states match. Trace held controls to the frame
+  when each value began, including presses before the selected range.
 
 ## v0.261.0 (2026-12-19)
 

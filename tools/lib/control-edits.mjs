@@ -2,7 +2,40 @@
 // recording's state at that frame. A missing record means "keep holding".
 // Text and wheel impulses only live for one frame.
 import {isDeepStrictEqual as equal} from 'node:util';
-import {scancodes,wheelOf} from './input-script.mjs';
+import {nativeAxisNames,scancodes,wheelOf} from './input-script.mjs';
+
+// Script entries replace the entire persistent state. Keep each value's
+// first uninterrupted frame even when a later entry changes another device.
+// These are requests before native quantization, routing and dead zones.
+export function heldControls(entry,previous={}) {
+  const held=Object.create(null);
+  const set=(name,value)=>{
+    held[name]=equal(previous[name]?.value,value) ? previous[name] : {value,since:entry.frame};
+  };
+  for(const code of scancodes(entry.keys)) set('keys.'+code,true);
+  for(const name of ['', 'pad2','pad3','pad4']) {
+    const pad=name?entry[name]:entry;
+    if(!pad) continue;
+    const prefix=name?name+'.':'';
+    if(name) set(prefix+'connected',true);
+    for(const button of pad.buttons??[]) set(prefix+'buttons.'+button,true);
+    for(const axis of nativeAxisNames(!!name)) {
+      const value=pad.axes?.[axis];
+      if(value) set(prefix+'axes.'+axis,value);
+    }
+  }
+  if(entry.mouse) {
+    set('mouse.x',entry.mouse.x);
+    set('mouse.y',entry.mouse.y);
+    for(const button of entry.mouse.buttons??[]) set('mouse.buttons.'+button,true);
+  }
+  for(const {id,x,y} of entry.touches??[]) {
+    set('touches.'+id+'.down',true);
+    set('touches.'+id+'.x',x);
+    set('touches.'+id+'.y',y);
+  }
+  return held;
+}
 
 function split(edit,held) {
   const {frame,before,after}=edit;

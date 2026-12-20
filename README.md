@@ -66,7 +66,8 @@ to examine a frame or `./cw capabilities` to discover the available commands.
 with `./cw why DIR 168`. Check device events, UI handling, action bindings
 and gameplay decisions alongside state changes.
 [Follow the jump into the fall animation](docs/guides/playtesting.md#follow-a-decision-across-frames)
-with `./cw why DIR 200 --from 168`.
+with `./cw why DIR 200 --from 168`. Check `held` to find when each
+control took its current value, even before the selected range.
 [Trace a delayed field change](docs/guides/playtesting.md#trace-a-delayed-field-change)
 with `./cw why DIR 200 --field player.jumps --against OTHER_DIR`.
 Agents can validate replies against `protocol.response` and use the

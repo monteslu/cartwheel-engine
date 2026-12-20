@@ -173,7 +173,7 @@ async function main() {
       test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
-      why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME] [--from START]',window:{inclusive:true,maxEventsPerRun:64},offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
+      why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME] [--from START]',held:{source:'script',keys:'scancodes',since:'one-based frame'},window:{inclusive:true,maxEventsPerRun:64,heldDifferences:true},offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
       diagnose:{usage:'RUN [--offline [--against PASSING_RUN]] | BATCH --case N --offline [--against-case M|auto]',caseBase:0,
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control] [--timeline]',caseBase:0,maxTrials:128,timeline:{platform:'linux',maxCheckpoints:15,confirmations:2}},

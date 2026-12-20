@@ -292,6 +292,19 @@ assert.equal(run(true,'diagnose',bad.dir).observation.frame,168);
 assert.equal(run(true,'capabilities','why').details.window.maxEventsPerRun,64);
 for(const from of [0,201,'invalid','1.5'])
   assert.equal(run(false,'why',good.dir,200,'--from',from).code,'FRAME_NOT_FOUND');
+// No new scripted inputs here. The press predates the window.
+const heldRange=run(true,'why',bad.dir,189,'--against',good.dir,'--from',180);
+assert.equal(heldRange.window.input.count,0);
+assert.equal(heldRange.window.firstEvent.frame,181);
+assert.equal(heldRange.window.firstEvent.before.kind,"transition");
+assert.match(heldRange.window.firstEvent.before.detail,/ground -> fall/);
+assert.deepEqual(heldRange.held,{'axes.ly':{value:-1,since:60}});
+assert.deepEqual(heldRange.comparison.held,heldRange.window.input.referenceHeldAtStart);
+assert.deepEqual(heldRange.window.input.heldDifferences,{
+  count:10,first:{frame:180,controls:[{key:'buttons.south',entry:null,reference:{since:168,value:true}}]},
+  lastFrame:189
+});
+assert.equal(run(true,'why',bad.dir,200,'--against',good.dir,'--from',180).window.input.heldDifferences.count,10);
 const arc=run(true,'why',good.dir,200,'--from',168,'--field','player.jumps').window;
 assert.equal(arc.input.count,2);
 assert.equal(arc.input.first.frame,168);
@@ -508,6 +521,22 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   assert.deepEqual(devices(2),[]);
   assert.deepEqual(devices(3),['axis:rx-']);
   assert.equal(run(false,'why',good.dir,1,'--against',hit.dir).code,'INCOMPATIBLE_RUNS');
+  const persistent=run(true,'why',deviceTest.dir,2).held;
+  assert.deepEqual(Object.keys(persistent).sort(),['axes.rx','keys.20','mouse.buttons.left','mouse.x','mouse.y',
+    'touches.1.down','touches.1.x','touches.1.y']);
+  assert.deepEqual(run(true,'why',deviceTest.dir,4).held,{'axes.rx':{value:-1,since:3}});
+  const heldDevices=(name,key)=>run(true,'run',save(name,{version:1,app:'ui_interact',frames:5,fields:['pressed'],
+    input:[{frame:1,keys:['enter'],pad2:{buttons:['east'],axes:{lx:.5}},text:'test',wheel:2},
+      {frame:2,keys:[key],pad2:{buttons:['east'],axes:{lx:.5}},touches:[{id:1,x:8,y:7}]},
+      {frame:3,keys:[40],pad2:{},touches:[{id:1,x:9,y:7}]},{frame:5}]}));
+  const named=heldDevices('named-held.json','return'),numbered=heldDevices('numeric-held.json',40);
+  const alias=run(true,'why',named.dir,4,'--from',1,'--against',numbered.dir);
+  assert.equal(alias.window.input.count,1);
+  assert.equal(alias.window.input.heldDifferences.count,0);
+  assert.deepEqual(alias.held,{'keys.40':{value:true,since:1},'pad2.connected':{value:true,since:1},
+    'touches.1.down':{value:true,since:2},'touches.1.x':{value:9,since:3},'touches.1.y':{value:7,since:2}});
+  assert.deepEqual(alias.window.input.heldAtStart['pad2.axes.lx'],{value:.5,since:1});
+  assert.deepEqual(run(true,'why',named.dir,5).held,{});
   const whyClick=run(true,'why',miss.dir,120,'--against',hit.dir,'--field','pressed').history;
   assert.equal(whyClick.mode,'differences');
   assert.equal(whyClick.total,1);
