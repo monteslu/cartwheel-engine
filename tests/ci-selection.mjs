@@ -22,7 +22,11 @@ function inventory(mode, paths = []) {
   const output = execFileSync(process.execPath, ['tests/ci.mjs', mode, '--list'], {
     encoding: 'utf8', env: { ...process.env, CW_TEST_GPU: 'software', CW_CI_CHANGED: file }
   });
-  return new Set([...output.matchAll(/^ +\d+ s  (.+)$/gm)].map(m => m[1]));
+  const entries = [...output.matchAll(/^ +\d+ s  (.+)$/gm)].map(m => m[1]);
+  const counts = [...output.matchAll(/^(?:GL|WebGPU): (\d+) gates,/gm)];
+  assert.equal(counts.length, mode === 'quick' ? 2 : 1, mode+' inventory headers');
+  assert.equal(entries.length, counts.reduce((n,m) => n+Number(m[1]), 0), mode+' inventory truncated');
+  return new Set(entries);
 }
 try {
   const full = inventory('gl');

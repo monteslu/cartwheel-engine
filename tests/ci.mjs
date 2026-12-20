@@ -195,12 +195,17 @@ const runs = [
   ['WebGPU', [...wgpuNames, '--gpu', 'webgpu', '--hosts', 'native']],
 ].filter(([what]) => !part || quick || (what === 'GL' ? kind === 'gl' : kind === 'webgpu'));
 if (list) {
+  const lines = [];
   for (const [what, args] of runs) {
     const names = args.filter((a) => !a.startsWith('--') && !['native', 'webgpu'].includes(a));
     const t = what === 'GL' ? TIMES.gl : TIMES.webgpu;
-    console.log(`${what}: ${names.length} gates, about ${names.reduce((a, n) => a + (t[n] ?? DEFAULT_SECONDS), 0)} s`);
-    for (const n of names) console.log(`  ${String(t[n] ?? DEFAULT_SECONDS).padStart(5)} s  ${n}`);
+    lines.push(`${what}: ${names.length} gates, about ${names.reduce((a, n) => a + (t[n] ?? DEFAULT_SECONDS), 0)} s`);
+    for (const n of names) lines.push(`  ${String(t[n] ?? DEFAULT_SECONDS).padStart(5)} s  ${n}`);
   }
+  // The CI reader may be slower than a pipe's buffer. Flush the full
+  // inventory before exiting, including the last GL and WebGPU gates.
+  await new Promise((resolve, reject) =>
+    process.stdout.write(lines.join('\n')+'\n', error => error ? reject(error) : resolve()));
   process.exit(0);
 }
 /** a gate's limit in seconds: generous over its measured time (a slow runner took 3.7 x once); a gate with no measured
