@@ -252,6 +252,67 @@ coarse shapes and which regions refine can change. Review a camera pass
 with your usual budget before shipping. Add `--out assets/cliff` to the
 chosen command and replace the root and its detail files together.
 
+## Stream a density field
+
+[Wind Arch](repo:samples/wind_arch/main.c) represents a sandstone shelf,
+its underside and the ground beneath it with a single scalar field.
+Negative samples are inside the rock. Where a cell crosses zero,
+three.c v0.187.92 produces an oriented surface element. The sample
+renders these as opaque instanced discs on GL and WebGPU.
+
+```sh
+scripts/build.sh wind_arch
+build/native/samples/wind_arch
+```
+
+Press Space or the south button to pause the orbit. Hold Up or the
+north button to look closer. The camera returns to its initial angle
+every 720 ticks. The cartridge is `build/cart-wgpu/carts/wind_arch.wasc`.
+
+### Set a detail budget
+
+The sample divides the field into 48 blocks, each eight metres on a
+side. It keeps the half-metre samples and coarse meshes resident.
+Only the 38 blocks with a coarse crossing can request detail. Thin
+features missed by the coarse grid can therefore be absent. Use
+smaller cells or conservative bounds for a different field.
+
+The closest eight eligible blocks can refine to quarter-metre samples.
+The cache gives existing detail a 0.75 m distance advantage to reduce
+churn. Each tick can generate one new block. A replacement waits for
+the departing block to finish its eight-tick transition. New elements
+interpolate from the matching coarse disc or grow in place when the
+parent cell has no surface. The sun visibility calculation uses the
+coarse grid at both levels.
+
+Each slot holds up to 4,096 detail instances. Each matrix and color
+pair consumes 76 bytes, so eight full slots have at most 2,490,368
+bytes of detail attributes. This excludes the coarse meshes, CPU
+interpolation data, field, scratch space and driver allocations.
+The extractor runs synchronously on the CPU. This sample measures a
+finite volume with fixed lighting. It has no collision representation.
+
+### Check an orbit
+
+```sh
+node tests/gate.mjs wind-arch wind-arch-orbit --gpu both
+```
+
+The first gate compares an intermediate transition across hosts.
+It also checks a paused close view and a WebGPU control with
+`ARCH_COARSE=1`. The second gate traces every tick and compares
+neighboring frames as detail changes. A second camera stays still
+to isolate the size of each refinement step. Inspect the saved
+`out/gate/wind-orbit-*.jsonl` files for the following fields.
+
+| Field | Interpretation |
+| --- | --- |
+| `arch.builds`, `arch.drops` | Completed detail allocations and evictions |
+| `arch.resident`, `arch.peak` | Current and maximum occupied slots |
+| `arch.instances`, `arch.max_detail` | Selected surface elements and peak detailed element count |
+| `arch.transitions`, `arch.waits` | Block interpolation steps and ticks waiting for a free slot |
+| `arch.failures` | Extraction errors, including over-capacity blocks |
+
 ## Stream a static mesh
 
 Use geometry pages when a single cliff, building or scanned model needs more

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.260.0 (2026-12-19)
+
+- [Stream a density field](docs/guides/streaming.md#stream-a-density-field)
+  with three.c v0.187.92. The Wind Arch sample refines up to eight
+  blocks on GL and WebGPU. Its tests check the detail budget, image
+  changes during refinement and agreement across hosts.
 
 - [Review benchmark motion offline](docs/guides/testing.md#review-motion-offline).
   Schedule version 4 includes anonymous full-resolution clips. The scorer

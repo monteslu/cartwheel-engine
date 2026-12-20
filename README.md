@@ -267,6 +267,10 @@ Clearcoat normals can use UV1 independently of the base color on GLES and WebGPU
 with `mesh.expand_instances` to share placements across rendering, height
 fitting, collision and geometry streaming.
 
+[Explore Wind Arch](docs/guides/streaming.md#stream-a-density-field).
+Run `scripts/build.sh wind_arch` to build a procedural overhang and
+track nearby detail as the camera moves through a 720-tick orbit.
+
 [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
 with `cw capture --views lod`. Set a maximum level per scene subtree and
 probe a visible pixel on a mesh that exceeds it.

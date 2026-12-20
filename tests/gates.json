@@ -3702,6 +3702,19 @@
     "maxGt16": 0.003,
     "note": "A 5 by 5 atlas streams sixteen tiles. One slot keeps only the root."
   },
+  {
+    "name":"wind-arch",
+    "app":"wind_arch",
+    "frames":40,
+    "webgpu":{"hosts":["native","romdev","chromium","wcnative"],"vsGl":0.003,"controls":[{"env":{"ARCH_COARSE":"1"}}]},
+    "fields":["arch.tick","arch.turn","arch.blocks","arch.resident","arch.builds","arch.drops","arch.transitions","arch.peak","arch.instances","arch.max_detail","arch.waits","arch.failures","cw.three.missing"],
+    "expect":{"arch.tick":40,"arch.turn":40,"arch.blocks":38,"arch.resident":8,"arch.builds":9,"arch.drops":1,"arch.transitions":83,"arch.peak":8,"arch.failures":0,"cw.three.missing":0},
+    "controlFrames":40,
+    "controlInput":"wind-arch-pause.json",
+    "maxGt16":0.003,
+    "note":"Refine a density field under an eight-block cap. Pause and zoom for the input control, then disable detail for the WebGPU image control."
+  },
+  { "name": "wind-arch-orbit", "gpuArg":"--gpu", "script":"tests/wind-arch.mjs", "note":"Check 720 ticks of block residency and 16 adjacent frames through detail replacement." },
   { "name": "geometry-boundary", "gpuArg": "--gpu", "script": "tests/geometry-boundary.mjs", "note": "Compare the full-detail relief pixel for pixel after reducing the number of shared border vertices." },
   { "name": "geometry-scene", "gpuArg": "--gpu", "script": "tests/geometry-scene.mjs", "note": "Verify transformed material slots and shared detail reads against a single-material control." },
   {
