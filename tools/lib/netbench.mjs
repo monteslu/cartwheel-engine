@@ -17,7 +17,7 @@ const options={
 };
 const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
 const metrics={
-  arena:['moveP95Ms','ruleP95Ms','ackP95Ms','syncP95Ms'],
+  arena:['moveP95Ms','moveP99Ms','ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','syncP95Ms','syncP99Ms','relayCores'],
   authority:['ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','lastRecipientP95Ms','lastRecipientP99Ms',
     'roundP95Ms','ageP95Ms','ageP99Ms','sendLagP95Ms','sendLagP99Ms','superseded','relayCores'],
   world:['lastRecipientP95Ms','lastRecipientP99Ms','relayCores','recoveryMs']
@@ -85,9 +85,9 @@ function invocation(s){
   return args;
 }
 
-function numbers(s,r){
+function numbers(s,r,recorded=false){
   const valid=(condition)=>check(condition,'Unexpected '+s.workload+' benchmark report','INVALID_REPORT');
-  valid(object(r) && r.players===s.players && r.rounds===s.rounds && r.ms>0);
+  valid(object(r) && r.players===s.players && r.rounds===s.rounds && Number.isFinite(r.ms) && r.ms>0);
   const result={relayCpuMs:r.relayCpuMs,clientCpuMs:r.clientCpuMs,relayMiB:r.relayRssBytes/2**20,
     clientMiB:r.clientRssBytes/2**20,outputMBps:r.payloadBytes/r.ms/1000};
   if(s.encoding) valid(r.compact===(s.encoding==='compact') && r.batch===(s.encoding!=='plain'));
@@ -104,21 +104,27 @@ function numbers(s,r){
     }
   } else {
     valid(r.ok===true);
-    result.ruleP95Ms=r.ruleStepMs?.p95;
-    result.ackP95Ms=r.ackMs?.p95;
+    function percentiles(name,histogram,samples,legacy=false) {
+      valid(Number.isSafeInteger(samples) && samples>0 && histogram?.samples===samples &&
+        Number.isFinite(histogram.max) && histogram.p95<=histogram.max);
+      result[name+'P95Ms']=histogram.p95;
+      if(legacy) return;
+      valid(histogram.p95<=histogram.p99 && histogram.p99<=histogram.max);
+      result[name+'P99Ms']=histogram.p99;
+    }
     if(s.workload==='arena'){
-      valid(r.checks===s.players*s.players*s.rounds && r.forwarded===r.snapshots+r.departures+r.deltas);
-      result.moveP95Ms=r.moveMs?.p95;
-      result.syncP95Ms=r.syncMs?.p95;
+      valid(r.checks===s.players*s.players*s.rounds && r.forwarded===r.snapshots+r.departures+r.deltas &&
+        r.ruleStepMs?.samples>=2*s.rounds && r.awards>0);
+      // Old arena receipts have no p99 on any timing series.
+      const legacy=recorded && [r.moveMs,r.syncMs,r.ruleStepMs,r.ackMs].every(h=>h?.p99===undefined);
+      result.relayCores=r.relayCpuMs/r.ms;
+      percentiles('move',r.moveMs,s.rounds,legacy);
+      percentiles('sync',r.syncMs,s.rounds,legacy);
+      percentiles('rule',r.ruleStepMs,r.ruleStepMs?.samples,legacy);
+      percentiles('ack',r.ackMs,s.players*s.rounds,legacy);
     } else {
       valid(r.workers===s.workers && r.rate===s.ratePerPlayer && r.submitted===s.players*s.rounds &&
         r.consumed+r.superseded===r.submitted && r.acknowledgements===r.consumed && r.forwarded===r.consumed*(s.players-1));
-      function percentiles(name,histogram,samples) {
-        valid(Number.isSafeInteger(samples) && samples>0 && histogram?.samples===samples &&
-          histogram.p95<=histogram.p99 && histogram.p99<=histogram.max);
-        result[name+'P95Ms']=histogram.p95;
-        result[name+'P99Ms']=histogram.p99;
-      }
       result.relayCores=r.relayCpuMs/r.ms;
       percentiles('rule',r.ruleStepMs,r.ruleStepMs?.samples);
       percentiles('ack',r.ackMs,r.consumed);
@@ -150,11 +156,14 @@ function load(dir,settings){
   check(report?.version===1 && report.kind==='netbench' && report.complete===true &&
     Array.isArray(report.hashes) && report.hashes.length===settings.trials,'Incomplete netbench report','INVALID_REPORT');
   check(isDeepStrictEqual(report.settings,settings),'Use matching workload settings and trial count','TARGET_MISMATCH',{expected:settings,observed:report.settings});
-  return report.hashes.map((hash,i)=>{
+  const rows=report.hashes.map((hash,i)=>{
     const path=join(dir,'trial-'+i+'.json');
     check(sha(path)===hash,'Changed trial '+i,'ARTIFACT_CHANGED',{path});
-    return numbers(settings,read(path));
+    return numbers(settings,read(path),true);
   });
+  check(rows.every(r=>isDeepStrictEqual(Object.keys(r.metrics),Object.keys(rows[0].metrics))),
+    'Inconsistent trial metrics','INVALID_REPORT');
+  return rows;
 }
 
 export function prepare(path,values){
@@ -164,6 +173,8 @@ export function prepare(path,values){
   const {settings,limits}=plan(read(path));
   const baseline=against?resolve(against):undefined;
   const previous=baseline?load(baseline,settings):undefined;
+  if(offline) for(const key of Object.keys(limits))
+    check(Object.hasOwn(previous[0].metrics,key),'Missing recorded metric '+key,'INVALID_REPORT',{key});
   const connections=settings.players+(settings.spectators??0);
   return {preview:{settings,limits,connections,argv:invocation(settings)},offline,baseline,previous};
 }
@@ -193,7 +204,7 @@ export function measure({preview,offline,baseline,previous},dir){
   let comparison;
   if(previous && !offline){
     const before=medians(previous);
-    comparison=Object.fromEntries(Object.keys(median).map(k=>[k,{before:before[k],after:median[k],change:median[k]-before[k]}]));
+    comparison=Object.fromEntries(Object.keys(median).filter(k=>Object.hasOwn(before,k)).map(k=>[k,{before:before[k],after:median[k],change:median[k]-before[k]}]));
   }
   const result={kind:'netbench',complete:true,offline,baseline,...preview,median,trials:rows,violations,comparison};
   if(!offline) writeFileSync(join(dir,spec.report),JSON.stringify({version:1,...result,hashes,node:process.version,platform:process.platform,arch:process.arch},null,2)+'\n');

@@ -23,7 +23,7 @@ function timing(samples) {
   samples.sort((a,b)=>a-b);
   const at=q=>samples[Math.ceil(samples.length*q)-1];
   assert(samples.length);
-  return {samples:samples.length,p50:at(.5),p95:at(.95),max:at(1)};
+  return {samples:samples.length,p50:at(.5),p95:at(.95),p99:at(.99),max:at(1)};
 }
 
 if(server) {

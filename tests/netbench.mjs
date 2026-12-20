@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync,appendFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -74,6 +75,13 @@ try{
   assert.deepEqual(offline.median,bad.median);
   assert.equal(offline.trials[0].counts.checks,512);
   assert.equal(offline.median.moveP95Ms,offline.trials.reduce((a,b)=>a+b.metrics.moveP95Ms,0)/2);
+  const keys=['ackP99Ms','ruleP99Ms','moveP99Ms','syncP99Ms','relayCores'];
+  for(const key of keys) {
+    assert.ok(offline.median[key]>0);
+    write({...base,limits:{[key]:0}});
+    const failure=run('NETWORK_BUDGET','netbench','--against','before','--offline');
+    assert.deepEqual(failure.violations.map(v=>v.key),[key,key]);
+  }
   const limit=offline.median.moveP95Ms;
   write({...base,limits:{moveP95Ms:limit}});
   const slow=offline.trials.filter(t=>t.metrics.moveP95Ms>limit);
@@ -82,6 +90,28 @@ try{
   write(base);
   const after=run(undefined,'netbench','--against','before','--out','after');
   assert.equal(after.comparison.moveP95Ms.change,after.median.moveP95Ms-bad.median.moveP95Ms);
+  const report=JSON.parse(readFileSync(file('before/netbench.json')));
+  function changeTrial(i,change) {
+    const path='before/trial-'+i+'.json';
+    const trial=JSON.parse(readFileSync(file(path)));
+    change(trial);
+    write(trial,path);
+    report.hashes[i]=createHash('sha256').update(readFileSync(file(path))).digest('hex');
+    write(report,'before/netbench.json');
+  }
+  const replay=()=>['netbench','--against','before','--offline'];
+  changeTrial(0,r=>{r.moveMs.p99=r.moveMs.max+1;});
+  run('INVALID_REPORT',...replay());
+  changeTrial(0,r=>{delete r.moveMs.p99;});
+  run('INVALID_REPORT',...replay());
+  const legacy=r=>{for(const key of ['ruleStepMs','moveMs','ackMs','syncMs']) delete r[key].p99;};
+  changeTrial(0,legacy);
+  run('INVALID_REPORT',...replay());
+  changeTrial(1,legacy);
+  assert.equal(run(undefined,...replay()).median.moveP95Ms,offline.median.moveP95Ms);
+  write({...base,limits:{moveP99Ms:500}});
+  run('INVALID_REPORT',...replay());
+  write(base);
   appendFileSync(file('before/trial-0.json'),' ');
   assert.equal(run('ARTIFACT_CHANGED','netbench','--against','before','--offline').next.field,'path');
   for(const [name,options] of Object.entries({

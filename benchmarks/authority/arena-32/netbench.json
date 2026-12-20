@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "kind": "netbench",
+  "complete": true,
+  "offline": false,
+  "settings": {
+    "version": 1,
+    "workload": "arena",
+    "players": 32,
+    "rounds": 120,
+    "trials": 3
+  },
+  "limits": {},
+  "connections": 32,
+  "argv": [
+    "tools/bench-arena.mjs",
+    "32",
+    "120"
+  ],
+  "median": {
+    "relayCpuMs": 269.968,
+    "clientCpuMs": 298.953,
+    "relayMiB": 73.33984375,
+    "clientMiB": 89.06640625,
+    "outputMBps": 0.15119074087130957,
+    "relayCores": 0.03383876931176636,
+    "moveP95Ms": 34.434212000000116,
+    "moveP99Ms": 34.61011399999995,
+    "syncP95Ms": 33.917663000000175,
+    "syncP99Ms": 34.094882999999754,
+    "ruleP95Ms": 0.013424999999983811,
+    "ruleP99Ms": 0.04288899999998819,
+    "ackP95Ms": 34.09283700000003,
+    "ackP99Ms": 34.361087999999654
+  },
+  "trials": [
+    {
+      "metrics": {
+        "relayCpuMs": 269.366,
+        "clientCpuMs": 278.972,
+        "relayMiB": 72.109375,
+        "clientMiB": 89.06640625,
+        "outputMBps": 0.15122290490186194,
+        "relayCores": 0.03377049518889326,
+        "moveP95Ms": 34.434212000000116,
+        "moveP99Ms": 34.61011399999995,
+        "syncP95Ms": 33.924290000000155,
+        "syncP99Ms": 34.094882999999754,
+        "ruleP95Ms": 0.014666999999917607,
+        "ruleP99Ms": 0.04394999999999527,
+        "ackP95Ms": 34.09283700000003,
+        "ackP99Ms": 34.334168999999974
+      },
+      "counts": {
+        "forwarded": 99000,
+        "payloadBytes": 1206210,
+        "checks": 122880,
+        "awards": 30
+      }
+    },
+    {
+      "metrics": {
+        "relayCpuMs": 269.968,
+        "clientCpuMs": 298.953,
+        "relayMiB": 73.33984375,
+        "clientMiB": 89.08203125,
+        "outputMBps": 0.15119074087130957,
+        "relayCores": 0.03383876931176636,
+        "moveP95Ms": 34.60736700000007,
+        "moveP99Ms": 35.13644999999997,
+        "syncP95Ms": 33.90640799999983,
+        "syncP99Ms": 34.13012499999968,
+        "ruleP95Ms": 0.013424999999983811,
+        "ruleP99Ms": 0.04288899999998819,
+        "ackP95Ms": 34.20144200000004,
+        "ackP99Ms": 34.91950300000002
+      },
+      "counts": {
+        "forwarded": 99000,
+        "payloadBytes": 1206210,
+        "checks": 122880,
+        "awards": 30
+      }
+    },
+    {
+      "metrics": {
+        "relayCpuMs": 270.24,
+        "clientCpuMs": 303.253,
+        "relayMiB": 73.3671875,
+        "clientMiB": 88.859375,
+        "outputMBps": 0.15114781093890778,
+        "relayCores": 0.03386324473195417,
+        "moveP95Ms": 34.37802499999998,
+        "moveP99Ms": 34.51514900000075,
+        "syncP95Ms": 33.917663000000175,
+        "syncP99Ms": 34.05206799999996,
+        "ruleP95Ms": 0.012112000000001899,
+        "ruleP99Ms": 0.03905099999997219,
+        "ackP95Ms": 34.07590000000073,
+        "ackP99Ms": 34.361087999999654
+      },
+      "counts": {
+        "forwarded": 99000,
+        "payloadBytes": 1206210,
+        "checks": 122880,
+        "awards": 30
+      }
+    }
+  ],
+  "violations": [],
+  "hashes": [
+    "4e40477108edaf42041b481c1ec56fbce22e8f7a3d495f9d5a1e10e7d82033f0",
+    "be5650fbed1195a6ba484cee58d43af67ff07311d688146f7840d4463b1d0a70",
+    "419f11497a43cd32f23047d375d5c807d31fdf2c772094e7d9a20e34e2bd30ec"
+  ],
+  "node": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64"
+}

@@ -26,6 +26,10 @@ try {
   assert(r.ok && r.players===32 && r.rounds===16);
   assert.equal(r.checks,32*32*16);
   assert.equal(r.ackMs.samples,32*16);
+  for(const metric of [r.ackMs,r.ruleStepMs,r.moveMs,r.syncMs]) {
+    assert(metric.p95<=metric.p99 && metric.p99<=metric.max);
+    if(metric.samples<100) assert.equal(metric.p99,metric.max);
+  }
   assert.equal(r.inputBytes,32*16*12);
   assert.equal(r.moveMs.samples,16);
   assert.equal(r.syncMs.samples,16);

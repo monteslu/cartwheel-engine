@@ -1090,7 +1090,7 @@ The optional `limits` object accepts nonnegative upper bounds.
 
 | Workload | Settings | Additional limits |
 |---|---|---|
-| [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` |
+| [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `relayCores`, `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` and their p99 equivalents |
 | [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `relayCores`, `superseded`, p95 and p99 for rules, acknowledgements and last delivery. Paced runs add state age and send lag. Unpaced runs add `roundP95Ms`. |
 | [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
 
@@ -1323,6 +1323,43 @@ delivery counts. We ran the previous relay first, then the new one.
 See [all 24 reports](repo:benchmarks/authority/arena.jsonl) and run
 `node benchmarks/authority/check.mjs` from the checkout to check the
 counts and recalculate the summaries.
+
+#### Check arena tail latency
+
+These Linux loopback runs used Node 24.16.0 on a Ryzen AI 9 HX 370.
+Each row shows the median of three trials with 120 moves per player.
+Times are milliseconds. Relay RSS is measured at the end of each trial.
+Output counts application payload bytes received by the clients.
+
+| Players | Move p95 | Move p99 | Ack p99 | Sync p99 | Rule p99 | Relay cores | Relay MiB | Output MB/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [32](repo:benchmarks/authority/arena-32/plan.json) | 34.43 | 34.61 | 34.36 | 34.09 | 0.043 | 0.034 | 73.3 | 0.15 |
+| [128](repo:benchmarks/authority/arena-128/plan.json) | 35.47 | 36.05 | 35.23 | 33.49 | 0.057 | 0.083 | 82.4 | 2.23 |
+| [512](repo:benchmarks/authority/arena-512/plan.json) | 52.15 | 55.17 | 49.78 | 23.83 | 0.115 | 0.380 | 130.7 | 33.22 |
+| [1,024](repo:benchmarks/authority/arena-1024/plan.json) | 118.09 | 122.87 | 110.89 | 43.87 | 0.111 | 0.688 | 188.3 | 66.41 |
+
+At 1,024 players each trial checked 125,829,120 scoreboard entries.
+The pickup rule itself took 0.111 ms at p99. The group waited 122.87 ms
+at p99 for movement acknowledgements. This includes the wait for a tick,
+relay processing, delivery and the client event loop. The separate sync
+round adds time before the next move. The batch result does not establish
+30 moves per second per player or predict internet latency.
+
+Use the recorded plans to check all four sizes without opening sockets.
+
+```sh
+for players in 32 128 512 1024; do
+  dir=benchmarks/authority/arena-$players
+  ./cw netbench "$dir/plan.json" --against "$dir" --offline
+done
+```
+
+To set a budget, copy a plan and change `limits`. For example,
+`{"moveP99Ms":40,"syncP99Ms":40,"ackP99Ms":40,"ruleP99Ms":1,"relayCores":0.25}`
+checks every trial. Percentiles use nearest rank. Below 100 samples
+p99 equals the maximum. Older recordings with only p95 still work for
+p95 budgets. A p99 check requires a new recording. Comparisons include
+only metrics available in both runs.
 
 #### Limit pickup race costs
 

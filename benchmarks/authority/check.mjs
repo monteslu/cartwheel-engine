@@ -1,4 +1,6 @@
 // Recalculate the published loopback summaries from every complete run.
+import {fileURLToPath} from 'node:url';
+import {prepare,measure} from '../../tools/lib/netbench.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const rows=readFileSync(new URL('dense.jsonl',import.meta.url),'utf8').trim().split('\n').map(line=>JSON.parse(line));
@@ -94,4 +96,30 @@ function summarizeRace(group,configuration,players){
     cpuMsPerMillion:mid(r=>1e6*r.relayCpuMs/r.forwarded),relayMiB:mid(r=>r.relayRssBytes/2**20),
     stepP95:mid(r=>r.ruleStepMs.p95),ackP95:mid(r=>r.ackMs.p95),moveP95:mid(r=>r.moveMs.p95),
     syncP95:mid(r=>r.syncMs.p95),inputKBps:mid(r=>r.inputBytes/r.ms),outputMBps:mid(r=>r.payloadBytes/r.ms/1000)});
+}
+
+// The arena series stores raw trials. Re-read each hash, budget and
+// percentile with the CLI's offline path before checking the summary.
+for(const players of [32,128,512,1024]){
+  const dir=new URL('arena-'+players+'/',import.meta.url);
+  const path=fileURLToPath(dir);
+  const saved=JSON.parse(readFileSync(new URL('netbench.json',dir),'utf8'));
+  const plan=prepare(fileURLToPath(new URL('plan.json',dir)),{offline:true,against:path});
+  const result=measure(plan);
+  assert.deepEqual(result.settings,{version:1,workload:'arena',players,rounds:120,trials:3});
+  assert.deepEqual(result.trials,saved.trials);
+  assert.deepEqual(result.median,saved.median);
+  for(const [i,row] of result.trials.entries()){
+    const r=JSON.parse(readFileSync(new URL('trial-'+i+'.json',dir),'utf8'));
+    assert.equal(r.hz,30);
+    assert.equal(r.inputBytes,players*120*12);
+    assert.equal(row.counts.checks,players*players*120);
+    assert.equal(row.metrics.relayCores,r.relayCpuMs/r.ms);
+    for(const metric of ['ack','sync','rule','move']){
+      const h=r[metric==='rule'?'ruleStepMs':metric+'Ms'];
+      assert.equal(row.metrics[metric+'P99Ms'],h.p99);
+      assert(h.p50<=h.p95 && h.p95<=h.p99 && h.p99<=h.max);
+    }
+  }
+  console.log({players,...result.median});
 }
