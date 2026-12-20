@@ -16,7 +16,9 @@ typedef struct {
   t3_mat4 matrix[CAP];
   t3_color color[CAP];
 } detail;
-static detail cache[LIMIT];
+/* A CPU-only ninth slot prepares a replacement without touching the
+ * eight resident meshes. Promote it by pointer when a slot opens. */
+static detail cache[LIMIT+1], *work=cache+LIMIT;
 typedef struct {
   t3_vec3 origin;
   uint16_t cells[16*16*16];
@@ -93,8 +95,9 @@ static float visibility(t3_vec3 p) {
 static float grid[33*33*33];
 static t3_surfel points[CAP];
 static brick *pending;
-static int planes;
-static bool reactive;
+static int planes, prepared;
+static int32_t shaded_ahead, shaded_sync;
+static bool reactive, planes_only;
 static int32_t ahead, synchronous, hits, canceled, staged, predictions;
 
 static void sample_planes(brick *b,int n,int first,int end) {
@@ -108,38 +111,9 @@ static void sample_planes(brick *b,int n,int first,int end) {
   }
 }
 
-static void stage(brick *target,int ticks_left) {
-  if (target!=pending) {
-    if (pending) canceled++;
-    pending=target;
-    planes=0;
-  }
-  if (!target) return;
-  int slice=ticks_left ? (33-planes+ticks_left-1)/ticks_left : 33;
-  if (ticks_left && slice>5) slice=5;
-  int end=planes+slice;
-  if (end>33) end=33;
-  sample_planes(target,32,planes,end);
-  if (!ticks_left) synchronous+=end-planes;
-  else ahead+=end-planes;
-  planes=end;
-}
-
-static t3_instanced_mesh *extract(brick *b,int n) {
+static void shade(brick *b,int n,t3_instanced_mesh *mesh,int count) {
   t3_vec3 o=b->origin;
   float step=8.f/n;
-  if (n==16) sample_planes(b,n,0,17);
-  else {
-    if (pending==b && planes==33) hits++;
-    stage(b,0);
-    pending=NULL;
-    planes=0;
-  }
-  int count=t3_density_surfels(grid,(n+1)*(n+1)*(n+1),n,points,CAP);
-  if (count<0 || count>CAP) { failures++; return NULL; }
-  if (!count) return NULL;
-  t3_instanced_mesh *mesh=t3_instanced_mesh_new(disc,sand,count);
-  t3_object_set_position(mesh,o.x,o.y,o.z);
   for (int i=0;i<count;i++) {
     t3_surfel s=points[i];
     t3_vec3 p=t3_vec3_scale(s.center,step), w=t3_vec3_add(o,p);
@@ -155,7 +129,6 @@ static t3_instanced_mesh *extract(brick *b,int n) {
     u=t3_vec3_add(t3_vec3_scale(u,cosf(angle)),t3_vec3_scale(v,sinf(angle)));
     v=t3_vec3_cross(normal,u);
     t3_mat4 m={{u.x,u.y,u.z,0,v.x,v.y,v.z,0,normal.x,normal.y,normal.z,0,p.x,p.y,p.z,1}};
-    t3_instanced_mesh_set_matrix_at(mesh,i,&m);
     float direct=fmaxf(0,t3_vec3_dot(normal,t3_v3(-.74f,.55f,.39f)))*visibility(w);
     float ambient=.137f+.107f*normal.y;
     float strata=.5f+.3f*noise3(.27f*x,3.2f*y+.21f*x,.4f*z)+.2f*noise3(.4f*y,.9f*z,.8f*x);
@@ -163,14 +136,72 @@ static t3_instanced_mesh *extract(brick *b,int n) {
     t3_color c={(.29f+.64f*strata+dust)*(ambient+direct),
                 (.061f+.34f*strata+.63f*dust)*(ambient+.89f*direct),
                 (.036f+.13f*strata+.45f*dust)*(ambient+.23f+.62f*direct)};
-    t3_instanced_mesh_set_color_at(mesh,i,c);
-    if (n==16) b->cells[s.cell]=(uint16_t)(i+1);
-    else {
+    if (n==16) {
+      t3_instanced_mesh_set_matrix_at(mesh,i,&m);
+      t3_instanced_mesh_set_color_at(mesh,i,c);
+      b->cells[s.cell]=(uint16_t)(i+1);
+    } else {
       int cell=s.cell, parent=cell%32/2+16*(cell/32%32/2+16*(cell/2048));
-      b->slot->parent[i]=b->cells[parent];
-      b->slot->matrix[i]=m;
-      b->slot->color[i]=c;
+      work->parent[prepared+i]=b->cells[parent];
+      work->matrix[prepared+i]=m;
+      work->color[prepared+i]=c;
     }
+  }
+}
+
+static void stage(brick *target,int ticks_left) {
+  if (target!=pending) {
+    if (pending) canceled++;
+    pending=target;
+    planes=prepared=0;
+  }
+  if (!target) return;
+  int slice=ticks_left ? (33-planes+ticks_left-1)/ticks_left : 33;
+  if (ticks_left && slice>5) slice=5;
+  int end=planes+slice;
+  if (end>33) end=33;
+  sample_planes(target,32,planes,end);
+  if (!ticks_left) synchronous+=end-planes;
+  else ahead+=end-planes;
+  /* Adjacent slices share the last sample plane. No cell is shaded twice. */
+  int first=planes && !planes_only ? planes-1 : 0;
+  if ((!planes_only || !ticks_left) && prepared>=0 && end-1>first) {
+    int n=t3_density_surfels_range(grid,33*33*33,32,first,end-1,points,CAP-prepared);
+    if (n<0 || n>CAP-prepared) prepared=-1;
+    else {
+      shade(target,32,NULL,n);
+      prepared+=n;
+      if (ticks_left) shaded_ahead+=n;
+      else shaded_sync+=n;
+    }
+  }
+  planes=end;
+}
+
+static t3_instanced_mesh *extract(brick *b,int n) {
+  int count;
+  if (n==16) {
+    sample_planes(b,n,0,17);
+    count=t3_density_surfels(grid,17*17*17,16,points,CAP);
+  } else {
+    if (pending==b && planes==33) hits++;
+    stage(b,0);
+    count=prepared;
+    pending=NULL;
+    planes=prepared=0;
+  }
+  if (count<0 || count>CAP) { failures++; return NULL; }
+  if (!count) return NULL;
+  t3_instanced_mesh *mesh=t3_instanced_mesh_new(disc,sand,count);
+  t3_vec3 o=b->origin;
+  t3_object_set_position(mesh,o.x,o.y,o.z);
+  if (n==16) shade(b,n,mesh,count);
+  else {
+    /* blend() fills the new mesh from the promoted slot this tick. */
+    int slot=0;
+    while (cache+slot==work || cache[slot].used) slot++;
+    b->slot=work;
+    work=cache+slot;
   }
   t3_object_add(&scene->base,mesh);
   t3_release(mesh);
@@ -256,6 +287,8 @@ static void init(void *user) {
   cw_action_bind_text(zoom,"key:up, pad:north");
   cw_debug_i32("arch.predictions",&predictions);
   cw_debug_i32("arch.ahead_planes",&ahead);
+  cw_debug_i32("arch.shaded_ahead",&shaded_ahead);
+  cw_debug_i32("arch.shaded_sync",&shaded_sync);
   cw_debug_i32("arch.sync_planes",&synchronous);
   cw_debug_i32("arch.staged",&staged);
   cw_debug_i32("arch.hits",&hits);
@@ -347,6 +380,7 @@ static void fixed(void *user,double dt) {
   (void)user; (void)dt;
   if (tick==1) {
     coarse_only=cw_test_env("ARCH_COARSE")!=NULL;
+    planes_only=cw_test_env("ARCH_PLANES_ONLY")!=NULL;
     reactive=cw_test_env("ARCH_REACTIVE")!=NULL;
   }
   if (cw_action_just_pressed(0,pause_turn)) paused=!paused;
@@ -375,9 +409,6 @@ static void fixed(void *user,double dt) {
   }
   if (next && occupied==LIMIT) blocked++;
   if (next && occupied<LIMIT) {
-    int slot=0;
-    while(cache[slot].used) slot++;
-    next->slot=cache+slot;
     next->fine=extract(next,32);
     if (next->fine) {
       next->slot->used=true;

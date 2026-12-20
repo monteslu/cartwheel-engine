@@ -9,7 +9,7 @@ import {readImage,diffImages} from '../tools/lib/png.mjs';
 const base=resolve('out/gate/wind-orbit-'+gpu);
 const fields='arch.instances arch.tick arch.turn arch.peak arch.builds arch.resident arch.drops arch.max_detail arch.failures arch.transitions arch.waits cw.three.missing cw.gpu.errors';
 const frames=Array.from({length:16},(_,i)=>28+i);
-const metrics='arch.predictions arch.sync_planes arch.ahead_planes arch.staged arch.hits arch.canceled';
+const metrics='arch.shaded_ahead arch.shaded_sync arch.predictions arch.sync_planes arch.ahead_planes arch.staged arch.hits arch.canceled';
 function orbit(path,env={},ticks=720,input=[]) {
   execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--app','wind_arch',
     '--gpu',gpu,'--frames',String(ticks),...input,'--shot',path+'.png','--state',path+'.json'],{
@@ -26,6 +26,12 @@ for(const [i,s] of trace.entries()) {
   for(const key of fields.split(' ')) assert.equal(s[key],control[i][key],key+' at '+(i+1));
   assert.equal(control[i]['arch.sync_planes'],33*control[i]['arch.builds']);
   assert.equal(control[i]['arch.ahead_planes'],0);
+  assert.equal(control[i]['arch.shaded_ahead'],0);
+  if(s['arch.builds']!==builds) {
+    assert.equal(s['arch.shaded_ahead']+s['arch.shaded_sync'],control[i]['arch.shaded_sync']);
+    if(s['arch.hits']>(trace[i-1]?.['arch.hits']??0))
+      assert.equal(s['arch.shaded_sync'],trace[i-1]['arch.shaded_sync']);
+  }
   const delta=s['arch.ahead_planes']-(trace[i-1]?.['arch.ahead_planes']??0);
   assert.ok(delta>=0 && delta<=5 && s['arch.staged']<=33);
   if(s['arch.builds']!==builds) assert.equal(delta,0);
@@ -39,6 +45,8 @@ for(const [i,s] of trace.entries()) {
 }
 const last=trace.at(-1);
 assert.ok(last['arch.hits']>=25);
+assert.ok(last['arch.shaded_ahead']>0);
+assert.ok(last['arch.shaded_sync']<control.at(-1)['arch.shaded_sync']*.5);
 assert.equal(control.at(-1)['arch.predictions'],0);
 assert.ok(last['arch.predictions']>0 && last['arch.predictions']<=720+16);
 assert.ok(last['arch.sync_planes']<control.at(-1)['arch.sync_planes']*.3);

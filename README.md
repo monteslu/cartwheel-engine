@@ -295,10 +295,10 @@ fitting, collision and geometry streaming.
 [Explore Wind Arch](docs/guides/streaming.md#stream-a-density-field).
 Run `scripts/build.sh wind_arch` to build a sandstone arch in a mountain basin.
 Track nearby detail as the camera moves through a 720-tick orbit.
-Compare predictive terrain sampling with on-demand sampling using
+Compare predictive terrain sampling and lighting with on-demand work using
 `node tests/gate.mjs wind-arch-orbit --gpu both`. Then
 [measure replacement costs](docs/guides/streaming.md#measure-replacement-costs)
-across four matched orbits.
+across six matched orbits. [Compare frame intervals across three GPUs](docs/guides/streaming.md#wind-arch-timing-results).
 
 [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
 with `cw capture --views lod`. Set a maximum level per scene subtree and

@@ -257,7 +257,7 @@ chosen command and replace the root and its detail files together.
 [Wind Arch](repo:samples/wind_arch/main.c) represents a sandstone shelf,
 its underside and the ground beneath it with a single scalar field.
 Negative samples are inside the rock. Where a cell crosses zero,
-three.c v0.187.92 produces an oriented surface element. The sample
+three.c produces an oriented surface element. The sample
 renders these as opaque instanced discs on GL and WebGPU. The extractor
 also accepts a signed distance field (SDF). Here the values indicate
 which side of the surface a point lies on. Using their magnitude for
@@ -316,10 +316,19 @@ five of its 33 depth planes in the existing CPU scratch grid. A change
 of direction or input can invalidate the prediction. The next real
 request always takes priority and fills any missing planes immediately.
 
-Set `ARCH_REACTIVE=1` to sample all planes on demand. The comparison
-counts the work moved to earlier ticks. Surface extraction, lighting
-and mesh creation still happen when the block enters the cache. These
-counts alone cannot establish a frame time improvement.
+As each pair of sample planes becomes ready, the sample uses
+`t3_density_surfels_range` from three.c v0.187.93 to extract the cell
+layers between them. It computes normals, sunlight, mineral color and
+coarse parent indices for those elements immediately. The next slice
+shares the final sample plane. A CPU staging slot holds 4,096 elements
+(312 KiB of matrices, colors and parent indices). A successful forecast
+hands that slot to the resident block without copying its arrays. The
+GPU mesh is still allocated on demand. An interrupted forecast discards
+its partial count before starting the replacement.
+
+Set `ARCH_PLANES_ONLY=1` to predict the samples and defer extraction and
+lighting until the block enters the cache. Set `ARCH_REACTIVE=1` to do
+all three steps on demand. Compare timings on the same machine.
 
 ### Check an orbit
 
@@ -344,6 +353,7 @@ to isolate the size of each refinement step. Inspect the saved
 | `arch.instances`, `arch.max_detail` | Selected surface elements and peak detailed element count |
 | `arch.transitions`, `arch.waits` | Block interpolation steps and ticks waiting for a free slot |
 | `arch.ahead_planes`, `arch.sync_planes` | Total detail planes prepared early and on demand |
+| `arch.shaded_ahead`, `arch.shaded_sync` | Detail elements extracted and lit ahead of time and on demand |
 | `arch.predictions` | Total future views evaluated by the selection policy |
 | `arch.staged` | Planes ready for the pending block |
 | `arch.hits`, `arch.canceled` | Fully prepared requests and discarded predictions |
@@ -359,20 +369,50 @@ node tests/wind-arch-timing.mjs --gpu gl
 node tests/wind-arch-timing.mjs --gpu webgpu
 ```
 
-Each command runs four orbits in order, first on demand, twice with
-prediction and once more on demand. The test matches each profiler
+Each command runs six orbits. The first three use on-demand work,
+predicted planes alone and predicted planes with surface shading.
+The final three repeat those modes in reverse order. The test matches each profiler
 frame to its fixed update and checks the same sequence of camera angles,
 builds, drops and instance counts. It measures ticks 21 to 720, excluding
 initial fills and the final screenshot. Open `out/gate/wind-timing-gl.json`
 or `out/gate/wind-timing-webgpu.json` for individual runs and pooled
 statistics. The adjacent numbered JSON files are Perfetto traces.
 
-Compare `replacementFrameMs` for spikes when a new mesh arrives,
-`otherFixedMs` for the cost moved to other ticks and `frameMs` for the
-whole route. These are elapsed times on the CPU including any waits
-inside the measured scopes. A lower replacement median can come with a
-higher 95th percentile across all ticks. Review both before choosing
-a budget. The timing test has no machine-specific performance threshold.
+Use `wallMs` for start-to-start frame intervals and `replacementWallMs`
+for the subset that loads a new block. The last trace frame has no next
+timestamp, so each orbit contributes 699 complete intervals. The report
+checks them against successive profiler timestamps. To repeat the checks
+without a GPU, keep each numbered trace beside its JSONL state file and run
+
+```sh
+node tests/wind-arch-timing.mjs --gpu webgpu --from out/gate
+```
+
+Compare `replacementFixedMs` for time spent in the simulation update
+when a new mesh arrives, `otherFixedMs` for work moved to other ticks and
+`frameMs` for the CPU frame scope. These times include waits inside each
+scope. They cannot isolate GPU execution time.
+
+### Wind Arch timing results
+
+Native Linux runs on December 20, 2026. Each pair below gives milliseconds
+with plane prediction alone followed by prediction with surface shading.
+Each mode combines 1,398 complete frame intervals and 68 block replacements
+from two orbits. The Radeon 780M and RX 7600M XT used high clocks.
+The Steam Machine used automatic clock selection.
+
+| Machine and backend | Replacement update p95 | Frame interval p95 | Frame interval p99 |
+| --- | ---: | ---: | ---: |
+| Radeon 780M GL | 4.39 → 2.08 | 4.07 → 4.01 | 5.68 → 4.43 |
+| Radeon 780M WebGPU | 3.75 → 1.62 | 1.21 → 1.21 | 3.20 → 1.62 |
+| RX 7600M XT GL | 2.64 → 1.34 | 1.22 → 1.25 | 2.60 → 1.55 |
+| RX 7600M XT WebGPU | 2.35 → 1.11 | 0.49 → 0.64 | 1.96 → 1.05 |
+| Steam Machine GL | 3.32 → 1.67 | 1.90 → 1.92 | 3.34 → 2.41 |
+| Steam Machine WebGPU | 2.40 → 1.14 | 0.51 → 0.69 | 1.96 → 1.14 |
+
+Spreading the work reduced the 99th percentile on all three GPUs, with a
+higher 95th percentile on the Steam Machine and RX 7600M XT. Choose based on the frame
+budget for your scene. The timing test has no machine-specific threshold.
 
 ## Stream a static mesh
 
