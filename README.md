@@ -271,7 +271,9 @@ fitting, collision and geometry streaming.
 Run `scripts/build.sh wind_arch` to build a procedural overhang and
 track nearby detail as the camera moves through a 720-tick orbit.
 Compare predictive terrain sampling with on-demand sampling using
-`node tests/gate.mjs wind-arch-orbit --gpu both`.
+`node tests/gate.mjs wind-arch-orbit --gpu both`. Then
+[measure replacement costs](docs/guides/streaming.md#measure-replacement-costs)
+across four matched orbits.
 
 [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
 with `cw capture --views lod`. Set a maximum level per scene subtree and

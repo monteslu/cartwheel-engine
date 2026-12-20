@@ -8,7 +8,7 @@
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 
-enum { BLOCKS=48, LIMIT=8, CAP=4096, STEPS=8 };
+enum { BLOCKS=48, LIMIT=8, CAP=4096, STEPS=8, LOOKAHEAD=16 };
 typedef struct {
   bool used;
   uint16_t parent[CAP];
@@ -92,7 +92,7 @@ static t3_surfel points[CAP];
 static brick *pending;
 static int planes;
 static bool reactive;
-static int32_t ahead, synchronous, hits, canceled, staged;
+static int32_t ahead, synchronous, hits, canceled, staged, predictions;
 
 static void sample_planes(brick *b,int n,int first,int end) {
   t3_vec3 o=b->origin;
@@ -105,17 +105,19 @@ static void sample_planes(brick *b,int n,int first,int end) {
   }
 }
 
-static void stage(brick *target,bool demand) {
+static void stage(brick *target,int ticks_left) {
   if (target!=pending) {
     if (pending) canceled++;
     pending=target;
     planes=0;
   }
   if (!target) return;
-  int end=demand?33:planes+5;
+  int slice=ticks_left ? (33-planes+ticks_left-1)/ticks_left : 33;
+  if (ticks_left && slice>5) slice=5;
+  int end=planes+slice;
   if (end>33) end=33;
   sample_planes(target,32,planes,end);
-  if (demand) synchronous+=end-planes;
+  if (!ticks_left) synchronous+=end-planes;
   else ahead+=end-planes;
   planes=end;
 }
@@ -126,7 +128,7 @@ static t3_instanced_mesh *extract(brick *b,int n) {
   if (n==16) sample_planes(b,n,0,17);
   else {
     if (pending==b && planes==33) hits++;
-    stage(b,true);
+    stage(b,0);
     pending=NULL;
     planes=0;
   }
@@ -235,6 +237,7 @@ static void init(void *user) {
   zoom=cw_action_add("inspect",.5f);
   cw_action_bind_text(pause_turn,"key:space, pad:south");
   cw_action_bind_text(zoom,"key:up, pad:north");
+  cw_debug_i32("arch.predictions",&predictions);
   cw_debug_i32("arch.ahead_planes",&ahead);
   cw_debug_i32("arch.sync_planes",&synchronous);
   cw_debug_i32("arch.staged",&staged);
@@ -289,13 +292,38 @@ static brick *advance(int levels[BLOCKS],t3_vec3 eye,int *occupied) {
   return next;
 }
 
-static brick *forecast(int levels[BLOCKS],bool close) {
-  for(int t=1;t<=STEPS;t++) {
-    int count;
-    brick *next=advance(levels,viewpoint(paused?turn:(turn+t)%720,close),&count);
-    if (next && count<LIMIT) return next;
+/* A continuous orbit only exposes one new future view per tick. Reuse
+ * the last simulated levels until the camera changes or a mesh loads.
+ * If the forecast already found a request, it stays first in line. */
+static void forecast(const int levels[BLOCKS],bool close) {
+  static int future[BLOCKS], last_tick, horizon;
+  static bool was_paused, was_close;
+  if (!last_tick || tick-last_tick!=1 || paused!=was_paused || close!=was_close) {
+    memcpy(future,levels,sizeof future);
+    horizon=0;
+    was_paused=paused;
+    was_close=close;
+  } else {
+    horizon--;
+    if (pending && horizon>0) {
+      last_tick=tick;
+      stage(pending,horizon);
+      return;
+    }
   }
-  return NULL;
+  last_tick=tick;
+  while (horizon<LOOKAHEAD) {
+    int count;
+    horizon++;
+    predictions++;
+    t3_vec3 eye=viewpoint(paused?turn:(turn+horizon)%720,close);
+    brick *next=advance(future,eye,&count);
+    if (next && count<LIMIT) {
+      stage(next,horizon);
+      return;
+    }
+  }
+  stage(NULL,horizon);
 }
 
 static void fixed(void *user,double dt) {
@@ -342,7 +370,7 @@ static void fixed(void *user,double dt) {
       resident++; builds++;
     } else failures++;
   } else if (!coarse_only && !reactive) {
-    stage(forecast(levels,close),false);
+    forecast(levels,close);
   }
   staged=planes;
   int detailed=0;

@@ -295,9 +295,12 @@ finite volume with fixed lighting. It has no collision representation.
 ### Prepare the next block
 
 On ticks without a new detail mesh, Wind Arch runs the same selection
-and fade rules up to eight ticks ahead. It assumes the current zoom and
-pause inputs stay held at their current values. The forecast stops at
-the first block that would get a free slot. Each tick prepares up to
+and fade rules up to 16 ticks ahead. While zoom and pause stay
+unchanged, the forecast reuses simulated levels and advances only the
+newly visible end of the time window. A mesh load or a control change
+starts a fresh forecast. The forecast stops at
+the first block that would get a free slot. It divides the remaining
+work across the ticks before that deadline. Each tick prepares up to
 five of its 33 depth planes in the existing CPU scratch grid. A change
 of direction or input can invalidate the prediction. The next real
 request always takes priority and fills any missing planes immediately.
@@ -330,9 +333,35 @@ to isolate the size of each refinement step. Inspect the saved
 | `arch.instances`, `arch.max_detail` | Selected surface elements and peak detailed element count |
 | `arch.transitions`, `arch.waits` | Block interpolation steps and ticks waiting for a free slot |
 | `arch.ahead_planes`, `arch.sync_planes` | Total detail planes prepared early and on demand |
+| `arch.predictions` | Total future views evaluated by the selection policy |
 | `arch.staged` | Planes ready for the pending block |
 | `arch.hits`, `arch.canceled` | Fully prepared requests and discarded predictions |
 | `arch.failures` | Extraction errors, including over-capacity blocks |
+
+### Measure replacement costs
+
+Build the native sample with optimizations enabled and run each command
+on the same idle machine.
+
+```sh
+node tests/wind-arch-timing.mjs --gpu gl
+node tests/wind-arch-timing.mjs --gpu webgpu
+```
+
+Each command runs four orbits in order, first on demand, twice with
+prediction and once more on demand. The test matches each profiler
+frame to its fixed update and checks the same sequence of camera angles,
+builds, drops and instance counts. It measures ticks 21 to 720, excluding
+initial fills and the final screenshot. Open `out/gate/wind-timing-gl.json`
+or `out/gate/wind-timing-webgpu.json` for individual runs and pooled
+statistics. The adjacent numbered JSON files are Perfetto traces.
+
+Compare `replacementFrameMs` for spikes when a new mesh arrives,
+`otherFixedMs` for the cost moved to other ticks and `frameMs` for the
+whole route. These are elapsed times on the CPU including any waits
+inside the measured scopes. A lower replacement median can come with a
+higher 95th percentile across all ticks. Review both before choosing
+a budget. The timing test has no machine-specific performance threshold.
 
 ## Stream a static mesh
 

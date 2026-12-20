@@ -7,9 +7,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 ## Unreleased
 
 - [Wind Arch](docs/guides/streaming.md#prepare-the-next-block) now
-  samples terrain up to eight ticks ahead using the same scratch grid
+  samples terrain up to 16 ticks ahead using the same scratch grid
   and eight detail slots. Compare the two schedules in the orbit test
-  and inspect how much work remains on demand.
+  and inspect how much work remains on demand. Reuse forecast results
+  between ticks and [profile the tradeoff](docs/guides/streaming.md#measure-replacement-costs)
+  between replacement cost and work on the intervening frames.
 
 ## v0.260.0 (2026-12-19)
 

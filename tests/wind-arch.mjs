@@ -9,7 +9,7 @@ import {readImage,diffImages} from '../tools/lib/png.mjs';
 const base=resolve('out/gate/wind-orbit-'+gpu);
 const fields='arch.instances arch.tick arch.turn arch.peak arch.builds arch.resident arch.drops arch.max_detail arch.failures arch.transitions arch.waits cw.three.missing cw.gpu.errors';
 const frames=Array.from({length:16},(_,i)=>28+i);
-const metrics='arch.sync_planes arch.ahead_planes arch.staged arch.hits arch.canceled';
+const metrics='arch.predictions arch.sync_planes arch.ahead_planes arch.staged arch.hits arch.canceled';
 function orbit(path,env={},ticks=720,input=[]) {
   execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--app','wind_arch',
     '--gpu',gpu,'--frames',String(ticks),...input,'--shot',path+'.png','--state',path+'.json'],{
@@ -39,6 +39,8 @@ for(const [i,s] of trace.entries()) {
 }
 const last=trace.at(-1);
 assert.ok(last['arch.hits']>=25);
+assert.equal(control.at(-1)['arch.predictions'],0);
+assert.ok(last['arch.predictions']>0 && last['arch.predictions']<=720+16);
 assert.ok(last['arch.sync_planes']<control.at(-1)['arch.sync_planes']*.3);
 assert.equal(last['arch.canceled'],0);
 assert.equal(last['arch.sync_planes']+last['arch.ahead_planes'],33*builds+last['arch.staged']);
@@ -56,10 +58,10 @@ for (const tick of frames) {
 console.log(gpu,last,changes);
 assert.ok(changes.every(v=>v>0 && v<.15),'Frozen or discontinuous frames during replacement');
 
-// Stop after the first predicted slice, then resume the orbit. Compare
+// Stop partway through the first prediction, then resume the orbit. Compare
 // the resumed result to the equivalent camera angle without a pause.
 const interrupted=orbit(base+'-interrupt',{},43,['--input','tests/wind-arch-interrupt.json']);
-assert.equal(interrupted[26]['arch.staged'],5);
+assert.ok(interrupted[26]['arch.staged']>0 && interrupted[26]['arch.staged']<33);
 assert.equal(interrupted[27]['arch.staged'],0);
 assert.equal(interrupted.at(-1)['arch.canceled'],1);
 assert.equal(interrupted.at(-1)['arch.hits'],1);
