@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.275.0 (2026-12-20)
+
+- Updated three.c to v0.187.94. [Large-world traversals](docs/guides/streaming.md#separate-gpu-work-from-streaming)
+  and asset turntables collect all completed GPU queries on GL and WebGPU.
+  Traversals report missing measurements and identify the slowest render.
+- Fixed the geometry sample reading `PAGE_VERIFY_COUNTS` before the host
+  supplied the setting. The optional direct triangle count now runs when requested.
 
 - `cw explore --replay-baseline --max-segment-delay N` flags slower
   [segments of winning routes](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)

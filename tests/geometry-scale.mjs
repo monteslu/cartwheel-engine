@@ -2,10 +2,11 @@
 // placement order. Keep the generated GLB and page files out of the SDK.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {packGeometry} from '../tools/geometry-pages.mjs';
+import {drain,gpuTraversal} from './lib/geometry-timing.mjs';
 import {gpu} from './lib/render-capture.mjs';
 
 const count=100000;
@@ -35,8 +36,8 @@ try {
   const state='out/gate/geometry-scale-'+gpu+'.json';
   execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--gpu',gpu,
     '--app','geometry_stream','--assets',assets,'--frames','180','--state',state,
-    '--env',JSON.stringify({PAGE_SCENE:'5',PAGE_BYTES:String(finest),
-      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:'150'})],{timeout:90000});
+    '--env',JSON.stringify({PAGE_TIMING:'1',PAGE_SCENE:'5',PAGE_BYTES:String(finest),
+      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:String(150+drain)})],{timeout:90000});
   const s=JSON.parse(readFileSync(state));
   console.log(gpu,Object.fromEntries(Object.entries(s).filter(([key])=>key.startsWith('pages.'))));
   for (const key of ['cw.gpu.errors','cw.three.missing','pages.failures']) assert.equal(s[key],0,key);
@@ -50,12 +51,15 @@ try {
   assert.ok(s['pages.max_tests']>0 && s['pages.max_tests']<count/20);
   assert.ok(s['pages.submitted']>0 && s['pages.max_submitted']<info.placedTriangles/40);
   const events=JSON.parse(readFileSync(trace)).traceEvents;
+  const gpuMs=gpuTraversal(events,150);
+  console.log(gpu,'GPU ms',gpuMs);
+  writeFileSync('out/gate/geometry-scale-'+gpu+'-timing.json',JSON.stringify({gpu,gpuMs},null,2)+'\n');
   for (const name of ['frame','geometry.stream']) {
-    const times=events.filter(e=>e.ph==='X' && e.tid===0 && e.name===name).map(e=>e.dur/1000).sort((a,b)=>a-b);
+    const times=events.filter(e=>e.ph==='X' && e.tid===0 && e.name===name).slice(0,150).map(e=>e.dur/1000).sort((a,b)=>a-b);
     assert.equal(times.length,150);
     console.log(gpu,name,'main thread ms',{median:times[75],p95:times[142],max:times.at(-1)});
   }
-  const values=name=>events.filter(e=>e.ph==='C' && e.name==='geometry.'+name).map(e=>e.args.value);
+  const values=name=>events.filter(e=>e.ph==='C' && e.name==='geometry.'+name).slice(0,150).map(e=>e.args.value);
   const samples=values('placement_tests');
   assert.equal(samples.length,150);
   assert.ok(new Set(samples).size>1,'camera never crossed a batch boundary');

@@ -727,6 +727,11 @@ To check the preview in CI, save a file such as `limits.json` and add
 }
 ```
 
+The preview collects every timer result in a batch, including older
+results returned alongside a newer one. Each `samples` entry is assigned
+to its original angle using `renderFrame`. Missing timestamps do not
+count as zero.
+
 Compare `turntable.costs` across runs. Calls and triangles use the largest
 count in any view. The loader estimates the combined CPU and GPU payload
 added by the model and its dependencies in `load.resourceBytes`. Texture

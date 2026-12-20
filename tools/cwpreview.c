@@ -15,6 +15,8 @@ static t3_light *key;
 static uint32_t calls, triangles, render_frame, gpu_frame, view;
 static double gpu_ms, resource_bytes, file_bytes, read_ms, decode_ms, finish_ms;
 static int32_t gpu_supported;
+static uint32_t gpu_sources[T3_GPU_SAMPLE_CAP];
+static double gpu_times[T3_GPU_SAMPLE_CAP];
 static cw_res model;
 static t3_vec3 center;
 static float distance;
@@ -67,6 +69,8 @@ static void init(void *user) {
   cw_debug_u32("preview.gpu_frame",&gpu_frame);
   cw_debug_f64("preview.gpu_ms",&gpu_ms);
   cw_debug_i32("preview.gpu_supported",&gpu_supported);
+  cw_debug_field("preview.sources",gpu_sources,CW_DBG_U32,T3_GPU_SAMPLE_CAP);
+  cw_debug_field("preview.times",gpu_times,CW_DBG_F64,T3_GPU_SAMPLE_CAP);
   scene = t3_scene_new();
   cw_res_stats before, after;
   cw_res_get_stats(&before);
@@ -118,6 +122,10 @@ static void render(void *user, double alpha) {
   gpu_frame = info->gpu_frame;
   gpu_ms = info->gpu_ms;
   gpu_supported = info->gpu_timer_supported;
+  for (unsigned i=0;i<T3_GPU_SAMPLE_CAP;i++) {
+    gpu_sources[i] = i<info->gpu_sample_count ? info->gpu_samples[i].frame : 0;
+    gpu_times[i] = i<info->gpu_sample_count ? info->gpu_samples[i].ms : 0;
+  }
   if (info->skipped || !info->calls) CW_FATAL("Preview draw failed, check the three.c program table");
 }
 

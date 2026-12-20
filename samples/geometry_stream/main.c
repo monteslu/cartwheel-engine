@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "cartwheel/debug.h"
+#include "cartwheel/profile.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/render3d.h"
 #include "cartwheel/stream.h"
@@ -20,7 +21,7 @@ static bool oscillate, placed, traverse, sweep;
 static int32_t submitted, calls, max_tests, max_submitted, max_bytes;
 static int32_t placements, batches, tests, batch_tests;
 static float target_px;
-static int32_t missing, count_mismatches;
+static int32_t missing, count_mismatches, count_checks;
 static bool verify_counts;
 
 static void init(void *user) {
@@ -62,10 +63,12 @@ static void init(void *user) {
   cw_debug_i32("pages.evictions",&evictions);
   cw_debug_i32("pages.triangles",&triangles);
   cw_debug_i32("pages.count_mismatches",&count_mismatches);
-  verify_counts = cw_test_env("PAGE_VERIFY_COUNTS") != NULL;
+  cw_debug_i32("pages.count_checks",&count_checks);
 }
 
 static void open_pages(void) {
+  if (cw_test_env("PAGE_TIMING")) t3_renderer_set_gpu_timing(renderer,true);
+  verify_counts = cw_test_env("PAGE_VERIFY_COUNTS") != NULL;
   t3_material *m = t3_mesh_standard_material_new(0xd16832);
   const char *budget = cw_test_env("PAGE_BYTES");
   size_t limit=budget ? (size_t)atoi(budget) : 180000;
@@ -153,6 +156,18 @@ static void render(void *user, double alpha) {
     t3_renderer_set_viewport(renderer,0,0,width,height);
   } else t3_renderer_render(renderer,scene,cam);
   const t3_render_info *info=t3_renderer_info(renderer);
+  CW_PROFILE_COUNTER("geometry.render_frame",info->frame);
+  CW_PROFILE_COUNTER("geometry.timer_supported",info->gpu_timer_supported);
+  if (CW_PROFILE_ON()) {
+    static const char *const frames[]={"geometry.source0","geometry.source1","geometry.source2","geometry.source3"};
+    static const char *const times[]={"geometry.ms0","geometry.ms1","geometry.ms2","geometry.ms3"};
+    _Static_assert(T3_GPU_SAMPLE_CAP == 4, "update geometry trace slots");
+    for (unsigned i=0;i<T3_GPU_SAMPLE_CAP;i++) {
+      cw_profile_counter(frames[i],i<info->gpu_sample_count ? info->gpu_samples[i].frame : 0);
+      cw_profile_counter(times[i],i<info->gpu_sample_count ? info->gpu_samples[i].ms : 0);
+    }
+  }
+  CW_PROFILE_COUNTER("geometry.submitted",info->triangles);
   submitted=(int32_t)info->triangles;
   calls=(int32_t)info->calls;
   if (submitted>max_submitted) max_submitted=submitted;
@@ -162,6 +177,7 @@ static void render(void *user, double alpha) {
   uint64_t selected = cw_geometry_stream_triangles(pages);
   triangles = (int32_t)selected;
   if (verify_counts) {
+    count_checks++;
     uint64_t reference = 0;
     t3_object *group = cw_geometry_stream_group(pages);
     for (int i=0; group && i<group->child_count; i++) {

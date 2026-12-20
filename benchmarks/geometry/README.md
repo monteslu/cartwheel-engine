@@ -61,3 +61,27 @@ count comparisons with the smaller motion and scene fixtures.
 ```sh
 node tests/gate.mjs geometry-scene geometry-motion geometry-boundary --hosts native --gpu both
 ```
+
+## Measuring the GPU during traversal
+
+The [timed reports](timed/) use a separate Linux Steam Machine run on
+the Radeon 7600 lane. Run `node tests/geometry-unique.mjs --200m --boundary`
+to regenerate the pair. The 1920 × 1080 figure eight covers 200 million
+unique source triangles. The detailed path submitted up to 159,895 in
+one frame. The coarse control submitted up to 8,827. Both exclude the
+initial load and use the same camera. The 4 MiB limit covers streamed
+detail. The coarse mesh and other GPU resources have separate costs.
+
+| Backend | Detail | Wall p95 (ms) | Wall p99 (ms) | GPU p95 (ms) | GPU p99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GL | Off | 1.030 | 1.298 | 0.247 | 0.431 |
+| GL | 4 MiB | 3.571 | 3.827 | 0.275 | 0.441 |
+| WebGPU | Off | 1.084 | 1.216 | 0.328 | 0.524 |
+| WebGPU | 4 MiB | 3.806 | 4.107 | 0.328 | 0.328 |
+
+Each run recovered 690 of 690 measured renders using three.c v0.187.94.
+Delayed queries were joined by render ID. Clock granularity can produce
+identical GPU percentiles. The higher wall times with detail correlate
+with higher main-thread time. These measurements alone cannot identify
+which CPU operations account for the increase. This is a single traversal
+per configuration of a synthetic relief with simple shading.

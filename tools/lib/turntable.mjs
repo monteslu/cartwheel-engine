@@ -45,8 +45,9 @@ function median(values) {
   return sorted.length?(sorted[(sorted.length-1)>>1]+sorted[sorted.length>>1])/2:null;
 }
 
-// Timestamps arrive late and may be repeated or skipped. Join by renderer
+// Timestamps arrive late, in batches, and may be skipped. Join by renderer
 // frame ID before assigning a measurement to a camera angle.
+const timerSlots=[0,1,2,3].map(i=>[`preview.sources[${i}]`,`preview.times[${i}]`]);
 export function orbitSamples(rows) {
   const times=new Map(), ids=new Set();
   const samples=Array.from({length:count},()=>[]);
@@ -56,8 +57,13 @@ export function orbitSamples(rows) {
     check(frame===i+1 && s?.['preview.view']===i%count && Number.isSafeInteger(id) && !ids.has(id) &&
       s['cw.gpu.errors']===0,'Unexpected preview frame '+frame+'. Rebuild cwpreview.','RENDER_FAILED');
     ids.add(id);
-    const source=s['preview.gpu_frame'],ms=s['preview.gpu_ms'];
-    if(source>0 && ids.has(source) && Number.isFinite(ms) && ms>=0) times.set(source,ms);
+    for(const [frameKey,timeKey] of timerSlots) {
+      const source=s[frameKey],ms=s[timeKey];
+      if(source===0) continue;
+      check(source!==id && ids.has(source) && !times.has(source) && Number.isFinite(ms) && ms>=0,
+        'Invalid preview timer batch. Rebuild cwpreview.','RENDER_FAILED',{frame,source});
+      times.set(source,ms);
+    }
   }
   for(const {state:s} of rows.slice(warmup,warmup+measured)) {
     const renderFrame=s['preview.render_frame'];
@@ -77,7 +83,7 @@ export function turntable(dir,build,model,gpu) {
   const missing=join(dest,'missing-programs.txt');
   const env={...assetHostEnv(),T3_MISSING_LOG:missing,CW_PAK:join(dir,'game.cwpak'),CW_PREVIEW_MODEL:model,CW_WORKERS:'0',
     CW_PREVIEW_STEPS:String(count),CW_STATE_TRACE:trace,
-    CW_TRACE_FIELDS:'preview.view preview.render_frame preview.gpu_frame preview.gpu_ms cw.gpu.errors',
+    CW_TRACE_FIELDS:'preview.view preview.render_frame cw.gpu.errors '+timerSlots.flat().join(' '),
     CW_CAPTURE_AT:Array.from({length:count},(_,i)=>capture(i)).join(',')};
   const run=spawnSync(process.execPath,[join(root,'tools/run-cart.mjs'),'--host','native','--app','cwpreview',
     '--exe',exe,'--assets',join(dir,'assets'),'--gpu',gpu,'--frames',String(frames),'--seed','1',

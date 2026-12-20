@@ -5,6 +5,7 @@ function view(frame, budget) {
   const {state:s}=captureApp('geometry_stream','geometry-motion',frame+'-'+budget,{PAGE_VERIFY_COUNTS:'1',PAGE_BYTES:String(budget)},frame);
   assert.equal(s['pages.tick'],frame);
   assert.equal(s['pages.failures'],0);
+  assert.ok(s['pages.count_checks']>0);
   assert.equal(s['pages.count_mismatches'],0);
   assert.ok(s['pages.pending']<=2);
   assert.ok(s['pages.bytes']<=budget);
@@ -26,6 +27,7 @@ function oscillate(margin) {
   const {state:s}=captureApp('geometry_stream','geometry-motion','oscillate-'+margin,
     {PAGE_VERIFY_COUNTS:'1',PAGE_OSCILLATE:String(margin),PAGE_BYTES:'180000'},34);
   assert.equal(s['pages.failures'],0);
+  assert.ok(s['pages.count_checks']>0);
   assert.equal(s['pages.count_mismatches'],0);
   assert.ok(s['pages.bytes']<=180000);
   console.log('margin',margin,'requests',s['pages.requests'],'evictions',s['pages.evictions']);

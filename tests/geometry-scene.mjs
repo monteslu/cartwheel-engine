@@ -6,6 +6,7 @@ function scene(mode,budget) {
     {PAGE_VERIFY_COUNTS:'1',PAGE_SCENE:String(mode),PAGE_BYTES:String(budget)},10);
   const s=image.state;
   assert.equal(s['pages.failures'],0);
+  assert.ok(s['pages.count_checks']>0);
   assert.equal(s['pages.count_mismatches'],0);
   assert.equal(s['pages.placements'],mode>=3?512:4);
   assert.equal(s['pages.visible'],2);

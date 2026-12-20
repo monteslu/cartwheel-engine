@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {drain,gpuTraversal} from './lib/geometry-timing.mjs';
 import {packGeometry} from '../tools/geometry-pages.mjs';
 
 const flags=process.argv.slice(2),large=flags.includes('--200m'),boundary=flags.includes('--boundary');
@@ -70,16 +71,16 @@ function traverse(gpu,budget,info) {
   const state=join(dir,'state.json'),trace=join(dir,'trace.json');
   execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--gpu',gpu,
     '--app','geometry_stream','--assets',assets,'--frames',String(frames),'--state',state,
-    '--env',JSON.stringify({PAGE_SCENE:large?'6':'5',PAGE_BYTES:String(budget),
-      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:String(window+1)})],
+    '--env',JSON.stringify({PAGE_TIMING:'1',PAGE_SCENE:large?'6':'5',PAGE_BYTES:String(budget),
+      CW_PROFILE_TRACE:trace,CW_PROFILE_TRACE_START:'20',CW_PROFILE_TRACE_FRAMES:String(window+drain)})],
     {timeout:180000});
   const s=JSON.parse(readFileSync(state));
   const events=JSON.parse(readFileSync(trace)).traceEvents;
   // The next frame start closes the previous wall interval. Discard
-  // only the extra frame, keeping all counters aligned with the timings.
+  // the extra query frames, keeping all counters aligned with the timings.
   function series(phase,name) {
     const a=events.filter(e=>e.ph===phase&&e.tid===0&&e.name===name);
-    assert.equal(a.length,window+1,name);
+    assert.equal(a.length,window+drain,name);
     return a.slice(0,window);
   }
   function timing(name,wall=false) {
@@ -98,7 +99,7 @@ function traverse(gpu,budget,info) {
   const [logicalWidth,logicalHeight,width,height]=s['cw.view'];
   assert(width>0 && height>0);
   const result={gpu,budget,logicalWidth,logicalHeight,width,height,peakDetailBytes:s['pages.max_bytes'],frameMs:timing('frame'),wallMs:timing('frame',true),
-    streamMs:timing('geometry.stream'),pages:Object.fromEntries(Object.entries(s).filter(([k])=>k.startsWith('pages.')))};
+    streamMs:timing('geometry.stream'),gpuMs:gpuTraversal(events,window),pages:Object.fromEntries(Object.entries(s).filter(([k])=>k.startsWith('pages.')))};
   console.log(JSON.stringify(result));
   for(const key of ['cw.gpu.errors','cw.three.missing','pages.failures']) assert.equal(s[key],0,key);
   assert.equal(s['pages.tick'],frames);

@@ -506,6 +506,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   [Plan large texture packs](docs/guides/streaming.md#plan-and-pack-large-virtual-textures) with `cw texture` to check file sizes before writing tiles.
   [Check a geometry budget](docs/guides/streaming.md#check-a-geometry-budget) with `cw geometry` to size coarse meshes and detail pages before packing a GLB scene. Try [boundary splits](docs/guides/streaming.md#reduce-locked-borders) when locked vertices keep the coarse mesh large.
   [Measure stream traversal](docs/guides/streaming.md#traverse-a-large-mesh) on 100 or 200 million unique triangles with and without detail loading.
+  [Separate GPU time from streaming](docs/guides/streaming.md#separate-gpu-work-from-streaming) with frame-matched timer results.
   [Count selected triangles](docs/guides/streaming.md#count-selected-triangles) across all placements in constant time.
   [Reduce repeated mesh loads](docs/guides/streaming.md#keep-detail-near-a-threshold)
   when a moving camera repeatedly crosses a detail threshold.

@@ -547,8 +547,9 @@ includes pending reads.
 - `geometry-scale` traverses 100,000 placements of one 2,656-triangle tree
   for 180 native frames. It checks peak submitted triangles, placement tests,
   detail bytes and reads. It reports main-thread timings for 150 frames
-  after warmup. The 265.6 million placed triangles measure reuse. GPU time
-  and the cost of loading that much unique geometry require separate tests.
+  after warmup. See `out/gate/geometry-scale-{gl,webgpu}-timing.json` for
+  renderer GPU time and sample coverage. The 265.6 million placed triangles
+  measure reuse. Use the unique geometry tests below to measure page loading.
 
 ## Count selected triangles
 
@@ -563,7 +564,7 @@ regions still have selected pages. Compare the total with the renderer's
 submitted triangles to see how much work the camera actually draws.
 `PAGE_VERIFY_COUNTS=1` in the [sample](repo:samples/geometry_stream/main.c)
 also counts the mesh indices directly every frame. Check that
-`pages.count_mismatches` stays zero. Leave this cross-check off when timing.
+`pages.count_checks` rises and `pages.count_mismatches` stays zero. Leave this cross-check off when timing.
 
 ## Traverse a large mesh
 
@@ -604,8 +605,35 @@ Each run records the requested logical dimensions in `logicalWidth` and
 Compare p95 and p99
 in `wallMs` for start-to-start intervals, `frameMs` for main-thread
 frame work and `streamMs` for the streaming update within that work.
-The trace includes one extra frame to close the final interval. These
-measurements exclude initial loading and do not measure GPU execution.
+The trace includes nine extra frames to close the final interval and
+collect late GPU results. These measurements exclude initial loading.
+
+### Separate GPU work from streaming
+
+Both traversal tests set `PAGE_TIMING=1` on the native sample. With
+three.c v0.187.94 or newer the renderer can return up to four results
+in one frame. The trace matches every completed query to the render
+that issued it, including results that arrive out of order. Normal play
+leaves the queries disabled.
+
+Read `gpuMs.measured` and `gpuMs.missing` before comparing runs. A device
+without timers reports `available: false`. With less than 95% coverage
+the report omits the percentiles. Otherwise `gpuMs.slowest` gives the
+source render frame, submitted triangles, GPU milliseconds and the
+number of frames before the measurement arrived. GPU timestamps cover
+renderer commands. Presentation and CPU page loading are outside that
+interval. Frame, streaming and GPU work can overlap.
+
+```sh
+node tests/gate.mjs --gpu both geometry-scale
+node tests/geometry-unique.mjs --200m --boundary
+jq '.runs[] | {budget, wallMs, streamMs, gpuMs}' out/gate/geometry-unique-200m-boundary-webgpu.json
+```
+
+Compare coarse and detailed runs on the same adapter. If wall time rises
+while both streaming and GPU time remain steady, inspect the main-thread
+trace for submission cost or waits. Run `node tests/geometry-timing.mjs`
+for controls covering delayed, missing and duplicate results.
 
 See the [recorded traversal results](repo:benchmarks/geometry/README.md)
 for both sizes and partition modes. Check the recorded summaries with

@@ -19,6 +19,7 @@ function draw(partition,frame,budget) {
   const s=JSON.parse(readFileSync(prefix+'.json'));
   for(const k of ['cw.gpu.errors','cw.three.missing','pages.failures','pages.count_mismatches'])
     assert.equal(s[k],0,k);
+  assert.ok(s['pages.count_checks']>0);
   assert.equal(s['pages.tick'],frame);
   assert.equal(s['pages.pending'],0);
   assert.equal(s['pages.refined'],budget?2:0);

@@ -116,6 +116,7 @@ jobs:
           python3 tests/sdk-archive.py
           node tools/bench-relay.mjs 2 8
           node tests/webgpu-timestamps.mjs
+          node tests/geometry-timing.mjs
           node tests/websocket.mjs
           node tests/desync.mjs
           node tests/matchmaker.mjs

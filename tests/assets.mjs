@@ -8,14 +8,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // Late results are matched to the draw that issued the query. Ignore
-// warmup, a repeated result, and results for the collection frames.
+// warmup, an empty slot, and results for the collection frames.
 {
   const rows=Array.from({length:125},(_,i)=>({frame:i+1,state:{
     'preview.view':i%12,'preview.render_frame':i+101,'cw.gpu.errors':0,
-    'preview.gpu_frame':i+99,'preview.gpu_ms':i===13?100:i===121?0:1
+    'preview.sources[0]':i<2?0:i+99,'preview.times[0]':i===13?100:i===121?0:1,
+    'preview.sources[1]':0,'preview.sources[2]':0,'preview.sources[3]':0
   }}));
-  rows[15].state['preview.gpu_frame']=113;
+  rows[15].state['preview.sources[0]']=0;
+  rows[16].state['preview.sources[0]']=0;
+  rows[17].state['preview.sources[1]']=115;
+  rows[17].state['preview.times[1]']=0.25;
   const samples=orbitSamples(rows);
+  assert.deepEqual(samples[2][0],{renderFrame:115,gpuMs:0.25});
+  rows[16].state['preview.sources[0]']=115;
+  assert.throws(()=>orbitSamples(rows),{code:'RENDER_FAILED'});
+  rows[16].state['preview.sources[0]']=0;
   assert.equal(samples[0].length,9);
   assert.equal(samples[1].length,8);
   assert.equal(samples[1][0].renderFrame,126);
