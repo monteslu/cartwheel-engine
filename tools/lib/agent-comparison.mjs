@@ -24,6 +24,25 @@ function median(values) {
   return values.length%2?values[i]:(values[i-1]+values[i])/2;
 }
 
+// Two marginal medians can come from disjoint successes. Require both
+// resource savings in the very same trial, with both submissions accepted.
+function jointCounts() {
+  const side=()=>({lower:0,halfOrLess:0,thirdOrLess:0});
+  return {left:side(),right:side(),tradeoff:0,tied:0};
+}
+
+function countResources(summary,a,b) {
+  const x=a.elapsedMs,y=b.elapsedMs;
+  const m=a.inputTokens+a.outputTokens,n=b.inputTokens+b.outputTokens;
+  if(x===y || m===n) { summary.tied++; return; }
+  if((x<y)!==(m<n)) { summary.tradeoff++; return; }
+  const side=x<y?summary.left:summary.right;
+  side.lower++;
+  const time=Math.min(x,y),tokens=Math.min(m,n);
+  if(time*2<=Math.max(x,y) && tokens*2<=Math.max(m,n)) side.halfOrLess++;
+  if(time*3<=Math.max(x,y) && tokens*3<=Math.max(m,n)) side.thirdOrLess++;
+}
+
 // Each trial is one paired observation. Never pair a best run with an
 // unrelated trial, and never treat a fast rejection as a speedup.
 export function compareEngines(engines,attempts,{intervals=false}={}) {
@@ -32,13 +51,14 @@ export function compareEngines(engines,attempts,{intervals=false}={}) {
   const comparisons=[];
   for(let i=0;i<engines.length;i++) for(let j=i+1;j<engines.length;j++) {
     const left=byEngine[i],right=byEngine[j];
-    const elapsed=[],tokens=[],frame=[],pairs=[];
+    const elapsed=[],tokens=[],frame=[],pairs=[],jointSavings=jointCounts();
     let leftOnly=0,rightOnly=0,neither=0;
     for(const [id,a] of left) {
       const b=right.get(id);
       if(!b || b.promptHash!==a.promptHash) throw Error('Unmatched observation '+id);
       if(intervals) pairs.push([a,b]);
       if(a.accepted && b.accepted) {
+        countResources(jointSavings,a,b);
         elapsed.push(a.elapsedMs/b.elapsedMs);
         tokens.push((a.inputTokens+a.outputTokens)/(b.inputTokens+b.outputTokens));
         frame.push(a.p95Ms/b.p95Ms);
@@ -48,7 +68,7 @@ export function compareEngines(engines,attempts,{intervals=false}={}) {
     }
     comparisons.push({left:engines[i].name,right:engines[j].name,
       ...(intervals?{paired:pairedScores(pairs)}:{}),
-      both:elapsed.length,leftOnly,rightOnly,neither,
+      both:elapsed.length,leftOnly,rightOnly,neither,jointSavings,
       medianLeftOverRight:{elapsedMs:median(elapsed),tokens:median(tokens),p95Ms:median(frame)}});
   }
   return comparisons;

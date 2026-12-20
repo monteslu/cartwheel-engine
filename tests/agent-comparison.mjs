@@ -9,8 +9,28 @@ import {controlFixture} from './agent-control-fixture.mjs';
 import {reference} from '../tools/lib/agent-regression.mjs';
 import {surfaceAt} from '../tools/lib/agent-swim.mjs';
 import {pairedScores} from '../tools/lib/paired-trials.mjs';
-import {orderFor,scoreSensitivity} from '../tools/lib/agent-comparison.mjs';
+import {orderFor,scoreSensitivity,compareEngines} from '../tools/lib/agent-comparison.mjs';
 import {writePng} from '../tools/lib/png.mjs';
+
+{
+  const engines=[{name:'a'},{name:'b'}];
+  const observations=[[50,50],[33,34],[33,33],[80,110],[110,80],[100,10],[1,100],[300,300],[1,1]];
+  const attempts=observations.flatMap(([ms,tokens],trial)=>engines.map(({name},index)=>({
+    engine:name,trial,task:'test',promptHash:'fixed',accepted:trial!==8 || index===1,
+    elapsedMs:index?100:ms,inputTokens:index?99:tokens-1,outputTokens:1,p95Ms:16
+  })));
+  const [pair]=compareEngines(engines,attempts);
+  assert.equal(pair.both,8);
+  assert.equal(pair.rightOnly,1);
+  const left={lower:3,halfOrLess:3,thirdOrLess:1};
+  const right={lower:1,halfOrLess:1,thirdOrLess:1};
+  assert.deepEqual(pair.jointSavings,{left,right,tradeoff:2,tied:2});
+  assert.deepEqual(compareEngines([...engines].reverse(),attempts)[0].jointSavings,
+    {left:right,right:left,tradeoff:2,tied:2});
+  const [split]=compareEngines(engines,attempts.filter(a=>[3,4].includes(a.trial)));
+  assert.ok(split.medianLeftOverRight.tokens<1 && split.medianLeftOverRight.elapsedMs<1);
+  assert.equal(split.jointSavings.left.lower,0);
+}
 
 {
   const tasks=[[90,10],[20,50],[0,30]].map((scores,task)=>({
@@ -227,6 +247,7 @@ try {
   assert.equal(report.byTask.find(t=>t.task==='jump').sides[6].perAccepted,null);
   assert.deepEqual(summary,{
     left:'fixture0',right:'fixture6',both:2,leftOnly:1,rightOnly:0,neither:33,
+    jointSavings:{left:{lower:0,halfOrLess:0,thirdOrLess:0},right:{lower:0,halfOrLess:0,thirdOrLess:0},tradeoff:2,tied:0},
     medianLeftOverRight:{elapsedMs:2.5,tokens:.5,p95Ms:.5}});
   assert.equal(report.byTask.length,12);
   assert.equal(report.sensitivity.length,21);

@@ -433,6 +433,7 @@ median. [See the earlier v0.180.0 timings](benchmarks/edit-0.180.0/) or
 `node tools/agent-suite.mjs audit GRADER_DIR` and
 [verify the full suite](docs/guides/testing.md#verify-trial-evidence) before publishing results.
 
+[Count matched trials that save both time and tokens](docs/guides/testing.md#compare-time-and-tokens-on-the-same-trial).
 [Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
 [Estimate session time, tokens and tool calls](docs/guides/testing.md#budget-a-benchmark-study)
 before scheduling 3 to 100 trials per task.

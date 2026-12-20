@@ -694,6 +694,31 @@ duration. A ratio of 0.75 means the left side used 25 percent less on
 the median matched trial. No shared successes yields `null`. Always
 publish the counts with the ratios so failed tasks remain visible.
 
+### Compare time and tokens on the same trial
+
+Read `jointSavings` in each engine comparison and each task comparison.
+The denominator is `both`, the number of matched trials accepted on
+both sides. Always include the other outcomes when publishing results.
+
+```sh
+jq '.comparisons[] | {left,right,both,leftOnly,rightOnly,neither,jointSavings}' report.json
+```
+
+For each side, `lower` counts trials using strictly less wall time **and**
+fewer total tokens than the other side. The nested counts `halfOrLess`
+and `thirdOrLess` require both resources to be at most the stated
+fraction of the other side's use. A trial qualifying for one third also
+counts toward one half and `lower`. A tie on either metric counts as
+`tied`. If each side wins one metric, the pair counts as `tradeoff`.
+The two `lower` counts plus `tied` and `tradeoff` sum to `both`.
+
+For example, suppose the left engine uses 80% of the time and 110% of
+the tokens in one trial, then 110% of the time and 80% of the tokens in
+the next. Both median ratios are 0.95, yet neither trial saved both
+resources. The report shows two tradeoffs. Run
+`node tests/agent-comparison.mjs` to verify this example with synthetic
+measurements. These counts leave the scoring weights unchanged.
+
 ### Count the cost of unsuccessful attempts
 
 For each engine, `sides[].perAccepted` divides total measured milliseconds

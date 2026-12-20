@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Report [time and token savings on the same trial](docs/guides/testing.md#compare-time-and-tokens-on-the-same-trial)
+  across engines and per task. Count tradeoffs, ties and shared successes
+  that use half or a third of both resources.
+
 ## v0.273.0 (2026-12-20)
 
 - Added [relay CPU and tail latency limits](docs/guides/networking.md#budget-relay-cpu-and-tail-latency)
