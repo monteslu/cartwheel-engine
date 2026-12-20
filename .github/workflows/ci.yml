@@ -83,6 +83,7 @@ jobs:
           node tests/scan.mjs
           node tests/balance.mjs
           node tests/cw-cli.mjs
+          node tests/compiler-edits.mjs
           node tests/plan-review.mjs
           node tests/docs-cli.mjs
           node tests/stance.mjs
@@ -109,6 +110,7 @@ jobs:
           node benchmarks/edit-0.241.0/check.mjs
           node benchmarks/edit-0.242.0/check.mjs
           node benchmarks/edit-0.266.0/check.mjs
+          node benchmarks/edit-0.291.0/check.mjs
           node tests/agent-arena.mjs --native
           node tests/agent-render.mjs
       - name: Startup, networking and iteration controls

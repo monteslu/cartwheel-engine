@@ -232,6 +232,60 @@ run directory under the session directory. Check `ok` on every reply.
 A failed compile returns diagnostics without running old game code.
 Correct the error and send the next line. Close stdin to end the session.
 
+### Review compiler edits
+
+When `cw build`, `cw test` or `cw dev` reports `BUILD_FAILED`, read
+`diagnostics` first. Up to 24 located diagnostics are returned, with
+errors first. The full output is in `log`. Use
+`cw capabilities build --schema` to inspect the versioned response.
+
+For example, a misspelled variable in `return scor;` can produce this
+entry in `diagnostics[].edits` with GCC or Clang.
+
+```json
+{"file":"src/game.c","start":{"line":5,"byteColumn":8},"end":{"line":5,"byteColumn":12},"replacement":"score"}
+```
+
+Both positions use one-based line numbers and UTF-8 byte columns in the
+original file. The end is exclusive. Identical positions describe an
+insertion. An empty replacement deletes the range. The diagnostic's
+own `column` follows the compiler's display convention.
+
+Review the entire group. Confirm the path belongs to the project, the
+file still matches the failed build and the ranges do not overlap.
+Apply accepted edits from the end of each file toward the start and
+rerun the failed command. The CLI leaves the source untouched. An edit
+may be unavailable, especially inside macros and with TinyCC. Check
+`suggestion` and `message` in that case.
+
+### Precompile common headers for edits
+
+On Linux, list stable headers shared by all source files in the
+`cw_add_app` call. The [3D platformer](repo:games/CMakeLists.txt) uses
+its shared game header. A standalone project's declaration could be
+
+```cmake
+cw_add_app(my_game SOURCES src/main.c src/player.c EDIT_HEADERS src/game.h)
+```
+
+CMake includes the headers first in each translation unit in the
+code-only edit and native development modules. Keep the same includes
+in the source for the ordinary executable, full reloads, TinyCC and
+carts. Avoid headers that depend on macros defined in individual source
+files. A header change rebuilds the cache and dependent objects.
+Verify the final result with `cw verify RUN` against the ordinary build.
+
+With the [iteration targets](guide:testing#cpu-simulation-and-c-iteration)
+built on Linux with GCC, run
+`node tests/platformer-iteration.mjs 60 --compare-headers`. The test
+alternates which build goes first, reloads each edit into the running
+platformer and checks its tick counters. On one Linux x64 host with
+GCC 15.2 the median fell from 80.8 to 71.0 ms and p95 from 93.8 to
+82.6 ms across 60 pairs. This measures a warm single-file compile, link,
+reload and CPU verification. It excludes initial header creation, Ninja
+startup and rendering. [Recompute the measurements](repo:benchmarks/edit-0.291.0/check.mjs)
+with `node benchmarks/edit-0.291.0/check.mjs`.
+
 ### Try TinyCC for gameplay edits
 
 On Linux x64, put TinyCC (`tcc`) on your PATH and add

@@ -4,7 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.291.0 (2026-12-20)
+
+- [Review exact GCC and Clang fixes](docs/guides/playtesting.md#review-compiler-edits)
+  in build failures. Diagnostics put errors first and preserve grouped
+  replacements with one-based byte ranges. The CLI leaves source files alone.
+- [Precompile shared headers](docs/guides/playtesting.md#precompile-common-headers-for-edits)
+  with `EDIT_HEADERS` in Linux development modules. The 3D platformer
+  includes a paired benchmark for code-only reloads.
 
 - [Prepare up to 48 starter projects](docs/guides/testing.md#freeze-benchmark-inputs)
   from reviewed blank projects and the six supplied benchmark scenarios.

@@ -1,9 +1,22 @@
 import { join } from 'node:path';
+import {diagnosticLimit} from './compiler.mjs';
 
 // Shared stdout contract. Command payloads may add fields to this envelope.
 export const version=1;
 const categories=['usage','missing','conflict','build','gameplay','integrity','budget','unsupported','invalid','execution'];
 const string={type:'string'};
+const coordinate={type:'integer',minimum:1};
+const position={type:'object',required:['line','byteColumn'],properties:{line:coordinate,byteColumn:coordinate}};
+const diagnostics={
+  type:'array',maxItems:diagnosticLimit,
+  items:{type:'object',required:['file','line','severity','message'],properties:{
+    file:string,line:{type:'integer',minimum:0},column:{type:'integer',minimum:0},
+    severity:{enum:['fatal error','error','warning','note']},message:string,suggestion:string,
+    edits:{type:'array',minItems:1,description:'Compiler suggestions against the original files. One-based UTF-8 bytes, exclusive end. Review the whole group before changing files.',
+      items:{type:'object',required:['file','start','end','replacement'],
+        properties:{file:string,start:position,end:position,replacement:string}}}
+  }}
+};
 export const protocol={
   version,
   elapsedBudget:{option:'elapsed-budget-ms',unit:'ms',minimumExclusive:0,
@@ -12,7 +25,7 @@ export const protocol={
     $schema:'https://json-schema.org/draft/2020-12/schema',
     type:'object',required:['version','command','ok'],
     properties:{
-      version:{const:version},command:string,
+      version:{const:version},command:string,diagnostics,
       elapsedBudget:{type:'object',required:['scope','limitMs','elapsedMs','met'],properties:{
         scope:{enum:['process','request']},limitMs:{type:'number',exclusiveMinimum:0},
         elapsedMs:{type:'number',minimum:0},met:{type:'boolean'}

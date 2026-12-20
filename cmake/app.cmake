@@ -29,6 +29,9 @@ endfunction()
 
 # ── cw_add_app(name SOURCES ... [ASSETS dir] [NET domain...] [PLUGINS dir] [NO_PLUGINS] [PROGRAMS table.txt...]
 #               [ART dir] [TITLE text] [DESCRIPTION text] [AUTHOR text] [VERSION semver] [CONTROLS token... | none] [PLAYERS n]) ──
+# EDIT_HEADERS lists stable common headers to precompile for Linux
+# code-only swaps and dev modules. Each translation unit includes them
+# first. Full builds, carts and TinyCC keep the normal include order.
 # Native: an executable. Cart: <name>.wasm packed into <name>.wasc (with the
 # asset directory) by wasmcart-pack, after the import audit. Every cart is
 # the dual GL + WebGPU one, and every app draws through the engine on both
@@ -61,7 +64,7 @@ endfunction()
 # Plugins (cmake/plugins.cmake): the runtime plugins of PLUGINS <dir>,
 # default <the calling directory>/plugins when it exists, are compiled in.
 function(cw_add_app name)
-  cmake_parse_arguments(A "NO_PLUGINS;QUIET_PLUGINS;NO_PROJECT_EDITOR" "ASSETS;PACK;PLUGINS;ART;TITLE;DESCRIPTION;AUTHOR;VERSION;PLAYERS" "SOURCES;NET;PROGRAMS;CONTROLS" ${ARGN})
+  cmake_parse_arguments(A "NO_PLUGINS;QUIET_PLUGINS;NO_PROJECT_EDITOR" "ASSETS;PACK;PLUGINS;ART;TITLE;DESCRIPTION;AUTHOR;VERSION;PLAYERS" "SOURCES;NET;PROGRAMS;CONTROLS;EDIT_HEADERS" ${ARGN})
   if(A_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "cw_add_app(${name}): unknown arguments ${A_UNPARSED_ARGUMENTS} (every app is a dual GL + WebGPU cart: there is no opt-out)")
   endif()
@@ -179,6 +182,11 @@ function(cw_add_app name)
       endif()
     endif()
   endif()
+  # Keep the normal build log and include exact source edits for cw's
+  # structured errors. Development modules inherit the same options.
+  target_compile_options(${name} PRIVATE
+    $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-fdiagnostics-parseable-fixits>
+    $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fdiagnostics-parseable-fixits>)
   # three.c program tables (cmake/programs.cmake): PROGRAMS, or programs/<name>.txt beside the call
   cw__app_programs(${name} ${A_PROGRAMS})
   if(NOT A_PLUGINS AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/plugins)
@@ -283,6 +291,13 @@ function(cw_add_app name)
         target_link_libraries(${name}_tiny PRIVATE ${_plibs})
       endif()
     endif()
+  endif()
+  if(A_EDIT_HEADERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(_target IN ITEMS ${name}_edit ${name}_dev)
+      if(TARGET ${_target})
+        target_precompile_headers(${_target} PRIVATE ${A_EDIT_HEADERS})
+      endif()
+    endforeach()
   endif()
   set(_files "")
   if(A_PACK)

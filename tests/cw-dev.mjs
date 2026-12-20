@@ -192,6 +192,22 @@ int game_start(void) {
   // A fresh replay must accept the new record and reject the old one.
   const cmake=join(project,'CMakeLists.txt');
   const unmodified=readFileSync(cmake,'utf8');
+  // A cached header must be invalidated on a header-only change. The
+  // standalone target must still compile with ordinary include order.
+  if(!tiny) {
+    writeFileSync(cmake,unmodified.replace(' SOURCES ',' EDIT_HEADERS src/initial.h SOURCES '));
+    writeFileSync(header,'#pragma once\n#define INITIAL_X 64\n');
+    writeFileSync(source,'#include "initial.h"\n'+original.replace('x = 64','x = INITIAL_X'));
+    const cached=await request();
+    assert.match(readFileSync(cached.compilation.log,'utf8'),/cmake_pch/);
+    assert(run('verify',cached.dir).comparison.match);
+    writeFileSync(header,'#pragma once\n#define INITIAL_X 70\n');
+    const changedHeader=await request('ASSERTION_FAILED');
+    assert.equal(changedHeader.failure.actual,74);
+    assert.match(readFileSync(changedHeader.compilation.log,'utf8'),/cmake_pch/);
+    writeFileSync(cmake,unmodified);
+    writeFileSync(source,original);
+  }
   // Like BoardKit, add shared gameplay code outside src/ after cw_add_app.
   const shared=join(project,'shared.c');
   writeFileSync(shared,'int shared_start(void) { return 64; }\n');
@@ -225,6 +241,22 @@ endif()
   assert.equal(bad.category,'build');
   assert.equal(bad.next.field,'diagnostics');
   assert(bad.diagnostics.some(d=>d.message.includes('broken_edit')));
+  if(!tiny) {
+    const broken=original.replace('if (!remaining)', 'if (!remainng)');
+    assert.notEqual(broken,original);
+    writeFileSync(source,broken);
+    const result=await request('BUILD_FAILED');
+    const edit=result.diagnostics.flatMap(d=>d.edits??[]).find(e=>e.replacement==='remaining');
+    assert(edit,JSON.stringify(result.diagnostics));
+    assert.equal(edit.file,source);
+    const lines=broken.split('\n'),row=edit.start.line-1;
+    assert.equal(edit.start.line,edit.end.line);
+    const line=lines[row];
+    lines[row]=line.slice(0,edit.start.byteColumn-1)+edit.replacement+line.slice(edit.end.byteColumn-1);
+    assert.equal(lines.join('\n'),original);
+    writeFileSync(source,original);
+    assert((await request()).ok);
+  }
   writeFileSync(source,original.replace('x = 64','x = 80'));
   const mismatch=await request('ASSERTION_FAILED');
   assert.equal(mismatch.failure.actual,84);

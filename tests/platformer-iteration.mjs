@@ -18,13 +18,21 @@ assert(argv.indexOf('-o')>0);
 const [cc,...flags] = argv.slice(0,argv.indexOf('-o'));
 if (process.platform==='linux' && flags.includes('-O3'))
   assert.equal(flags.filter(f=>f.startsWith('-O')).at(-1),'-O0','Expected the code-only edit flags');
+const compare=process.argv.includes('--compare-headers');
+const plain=[...flags];
+if(compare) {
+  const index=plain.findIndex((flag,i)=>flag==='-include' && plain[i+1]?.endsWith('/cmake_pch.h'));
+  assert(index>=0 && !plain.includes('-Xclang'),'Header comparison requires GCC with EDIT_HEADERS enabled');
+  plain.splice(index,2);
+  flags.push('-Werror=invalid-pch');
+}
 const original = readFileSync(entry.file,'utf8');
 const out = resolve('out/iteration');
 mkdirSync(out,{recursive:true});
 const tmp = mkdtempSync(join(out,'platform-'));
 const source = join(tmp,'main.c'), module = join(tmp,'platformer.so');
 const binary = join(build,'games/platformer3d');
-const samples = [];
+const samples = [],baseline=[];
 let app;
 try {
   app = await launch(join(build,'cwhot'),[binary+'_hot.so'],{ CW_SIMULATE:'1', CW_START_PAUSED:'1',
@@ -32,26 +40,35 @@ try {
   const state = () => app.call('fields cw.tick level.ticks');
   await app.call('step 1');
   let prev = await state();
-  for (let i=0; i<count; i++) {
+  async function edit(i,options,results) {
     const delta = 1 + i % 2;
     const begin = performance.now();
     writeFileSync(source,original.replace('G.level_ticks++;','G.level_ticks += '+delta+';'));
-    execFileSync(cc,[...flags, '-I'+dirname(entry.file), '-shared',source,
+    execFileSync(cc,[...options, '-I'+dirname(entry.file), '-shared',source,
       join(build,'games/CMakeFiles/platformer3d_edit.dir/platformer3d/nodes.c.o'),'-o',module]);
     const compiled = performance.now();
     const reload = await app.call('hot_code '+module);
-    assert.equal(reload.generation,i+1);
+    assert.equal(reload.generation,samples.length+baseline.length+1);
     await app.call('step 1');
     const next = await state();
     assert.equal(next['cw.tick'],prev['cw.tick']+1);
     assert.equal(next['level.ticks'],prev['level.ticks']+delta);
     const verified=performance.now();
-    samples.push({compileMs:compiled-begin,loadMs:reload.load_ms,verifyMs:verified-compiled,elapsedMs:verified-begin});
+    results.push({compileMs:compiled-begin,loadMs:reload.load_ms,verifyMs:verified-compiled,elapsedMs:verified-begin});
     prev = next;
   }
-  const times = samples.map(s => s.elapsedMs).sort((a,b)=>a-b);
-  const summary = {count, p50:times[Math.ceil(.5*count)-1],p95:times[Math.ceil(.95*count)-1]};
-  writeFileSync(join(out,'platformer.json'),JSON.stringify({...summary,samples},null,2)+'\n');
+  for(let i=0;i<count;i++) {
+    if(compare && i%2===0) await edit(i,plain,baseline);
+    await edit(i,flags,samples);
+    if(compare && i%2===1) await edit(i,plain,baseline);
+  }
+  function quantiles(rows) {
+    const times=rows.map(s=>s.elapsedMs).sort((a,b)=>a-b);
+    return {count,p50:times[Math.ceil(.5*count)-1],p95:times[Math.ceil(.95*count)-1]};
+  }
+  const summary=quantiles(samples);
+  if(compare) summary.withoutHeaders=quantiles(baseline);
+  writeFileSync(join(out,'platformer.json'),JSON.stringify({...summary,samples,baseline:compare?baseline:undefined},null,2)+'\n');
   console.log(summary);
   assert(summary.p95 < 1000);
 } finally {

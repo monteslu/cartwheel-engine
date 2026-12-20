@@ -6,6 +6,7 @@ shift
 args=()
 while (( $# )); do
   case "$1" in
+    -fdiagnostics-parseable-fixits) shift ;;
     -MT|-MQ) shift 2 ;;
     *) args+=("$1"); shift ;;
   esac
