@@ -94,10 +94,25 @@ function resolveDestinations(plan) {
   }
 }
 
-export async function explore(config,directory,useTimeline,{module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false,expectedBinary}={}) {
+export async function explore(config,directory,useTimeline,{objectiveName,module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false,expectedBinary}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
+  // Resolve before navigation watches, validation and baseline comparison.
+  // Persist only the selected predicate so unrelated edits cannot affect a replay.
+  if(plan.objectives!==undefined) {
+    const choices=plan.objectives;
+    check(choices && typeof choices==='object' && !Array.isArray(choices) && plan.goal===undefined,
+      'Use either goal or an objectives object');
+    const objectives=Object.keys(choices);
+    check(objectives.length>0 && objectives.length<=256 &&
+      objectives.every(name=>name.trim()===name && name.length>0 && name.length<=128 && !/[\x00-\x1f]/.test(name)),
+      'Use 1..256 objective names of 1..128 characters without surrounding whitespace or controls');
+    check(objectiveName!==undefined && Object.hasOwn(choices,objectiveName),
+      'Choose an exact name with --objective','USAGE',{objectives});
+    plan.goal=choices[objectiveName];
+    delete plan.objectives;
+  } else check(objectiveName===undefined,'--objective requires a plan with objectives','USAGE');
   if (attempts!==undefined) plan.budget=attempts;
   const {seeds}=plan;
   if (seeds!==undefined) {
@@ -188,7 +203,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
   const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
   // Validate every candidate up front, including actions the budget may never reach.
   if (!plan.discover) validateActions(target,actions,out);
-  if (validate) return (await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict);
+  if (validate) return {objective:objectiveName,...(await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict)};
   async function launch(compilation) {
     const files=dev?.moduleFiles(target,tcc);
     const exe=files?.host??executable(target);
@@ -198,7 +213,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
     function checkBuild() {
       check(digest()===binary,'Build changed during search','BINARY_CHANGED');
     }
-    const context={files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl,minimize,trials};
+    const context={objectiveName,files,exe,binary,checkBuild,module,tcc,compilation,objective,recovery,maxFrames,fields,useTimeline,byControl,minimize,trials};
     if (!seeds) return runSearch(plan,target,out,{...context,lanes:Math.min(jobs??1,budget)});
     // All workers share one build lock and identity, never a simulation or tracker.
     const began=performance.now(), results=new Array(seeds.length);
@@ -230,7 +245,7 @@ export async function explore(config,directory,useTimeline,{module=false,tcc=fal
       totals[r.status]++;
       for (const key of ['attempts','runs','ticks']) totals[key]+=r[key];
     }
-    const summary={app,binary,compilation,workers,count:results.length,...totals,
+    const summary={objective:objectiveName,app,binary,compilation,workers,count:results.length,...totals,
       generation:generation?.summarize(results),
       comparison:await study?.compare(results,out,binary),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};
@@ -600,12 +615,12 @@ async function runSearch(plan,target,out,context) {
     checkBuild();
     const mode=module?{mode:'module',compiler:tcc?'tcc':undefined}:{};
     const parallel=pool.length>1 ? {workers:pool.length,discarded} : {};
-    const report = { plan, discovery, resolvedActions:discovery?actions:undefined, executable:exe, compilation, binary, ...mode, ...parallel,
+    const report = { objective:context.objectiveName, plan, discovery, resolvedActions:discovery?actions:undefined, executable:exe, compilation, binary, ...mode, ...parallel,
       success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: performance.now() - time };
     const coverage=tracker.report();
     if (coverage) coverage.cycles=cycles;
     save('report.json', { ...report, attempts, coverage, recoveryWork, recovery:recoveryReport });
-    return { app, discovery, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
+    return { objective:context.objectiveName, app, discovery, compilation, ...mode, ...parallel, success, failure, partial, nearest, runs, ticks, reusedFrames, elapsedMs: report.elapsedMs,
       report:path('report.json'), attempts:attempts.length, recoveryWork, recovery:recoveryReport?.summary, coverage:coverage && {
         states:coverage.states.length, transitions:coverage.transitions, cycles:cycles.length, stalledRoutes:coverage.stalledRoutes.length
       } };
@@ -659,7 +674,7 @@ export async function retryCoverage(summary,options,useTimeline) {
   const config=resolve(source,'refined.json'),dir=resolve(source,'retry');
   writeFileSync(config,JSON.stringify(plan,null,2)+'\n');
   mkdirSync(dir);
-  const result=await explore(config,dir,useTimeline,{...options,expectedBinary:binary});
+  const result=await explore(config,dir,useTimeline,{...options,objectiveName:undefined,expectedBinary:binary});
   try {
     searchVerdict(result);
     return {ok:true,config,...result};

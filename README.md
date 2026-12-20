@@ -20,9 +20,9 @@ test and package a WebAssembly cartridge.
 [Browse the documentation](docs/README.md) or [reproduce a missed jump](docs/guides/playtesting.md)
 with a native CPU simulation. The same recording can drive a rendered game.
 
-Use `./cw capabilities` to discover commands, schemas and performance targets.
+Use `./cw --help` or `./cw capabilities` to discover commands, schemas and performance targets.
 For [one command](docs/guides/playtesting.md#look-up-one-command), run
-`./cw capabilities test` to get its options, defaults and plan fields.
+`./cw test --help` or `./cw capabilities test` to get its options, defaults and plan fields.
 Share [project defaults](docs/guides/playtesting.md#share-command-defaults-across-a-project) with `--config FILE` and check the configuration hash in each response.
 An agent can build a game, play it with recorded input, explain a failure
 and check a fix from the command line. [Start a project](#start-a-project),
@@ -127,6 +127,10 @@ requests for frame checkpoints and rewind. Run a batch with
 [Find a passing input change](docs/guides/playtesting.md#find-and-verify-a-passing-input-change) with `cw explain BATCH --case 0 --by-control --save-removals`.
 [Compare all branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds) with `cw verify` or confirm repairs with `cw retest`.
 [Inspect saved branches offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline) or apply new rules to every branch with `cw check BATCH RULES.json`.
+
+[Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)
+with `./cw explore tests/explore/jump-objectives.json --objective "land a jump" --diagnose --minimize`.
+The search records the inputs and checks eight consecutive frames on the ground.
 
 [Discover controls](docs/guides/playtesting.md#read-controls-from-a-running-game)
 with `./cw explore`. Read the bindings after menu setup and find a jump in one command.

@@ -29,6 +29,15 @@ function save(file,value) {
 }
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
+for(const alias of ['help','--help','-h']) {
+  assert.deepEqual(run(true,alias),caps);
+  assert.deepEqual(run(true,alias,'new'),run(true,'capabilities','new'));
+}
+for(const flag of ['--help','-h']) {
+  assert.deepEqual(run(true,'publish',flag),run(true,'capabilities','publish'));
+  assert.equal(run(false,'new','unwanted',flag).category,'usage');
+}
+assert.equal(run(false,'missing-command','--help').code,'USAGE');
 assert.deepEqual(caps.capture.culling,{backend:'webgpu',view:'color',blocking:true});
 {
   const counters={'render.triangle_cull_draws':2,'render.triangle_cull_tested':100,

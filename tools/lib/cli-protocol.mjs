@@ -66,6 +66,7 @@ function suggestion(result,error) {
   if(result.command==='netbench' && result.code==='INVALID_PLAN') return {action:'run',argv:['capabilities','netbench']};
   if(result.command==='netsearch'&&result.best) return {action:'inspect',field:'best'};
   if(result.command==='desync'&&result.difference) return {action:'inspect',field:'difference'};
+  if (result.category==='usage' && result.objectives) return {action:'inspect',field:'objectives'};
   if (result.category==='usage' && result.option)
     return {action:'run',argv:['capabilities',result.command]};
   if (result.category==='usage'||result.category==='unsupported')

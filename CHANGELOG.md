@@ -4,9 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.264.0 (2026-12-20)
 
-- Added a [three.js to three.c guide](docs/guides/threejs-to-native.md) with a GLB export example, a C interaction a desktop SDK replay and a Steam publishing checklist.
+- [Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)
+  with `cw explore PLAN --objective NAME`. Share one set of controls across
+  tasks, list available names on a missed lookup and replay the selected goal.
+  Exploration accepts `--workers` as an alias for `--jobs`.
+
+- [Discover commands](docs/guides/playtesting.md#look-up-one-command) with
+  `cw --help` or `cw COMMAND --help`. Both return the versioned JSON from
+  `cw capabilities` without running a game or changing a project.
+
+- Added a [three.js to three.c guide](docs/guides/threejs-to-native.md) with a GLB export example, a C interaction, a desktop SDK replay and a Steam publishing checklist.
 
 ## v0.263.0 (2026-12-20)
 

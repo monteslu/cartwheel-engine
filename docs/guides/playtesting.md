@@ -920,6 +920,10 @@ same target first. Single-run `verify` accepts the same override. Native
 
 ## Look up one command
 
+Run `cw --help` for the full JSON command list. Use `cw test --help`,
+`cw test -h` or `cw help test` for the same JSON as `cw capabilities test`.
+Help queries take the command name alone and never start that operation.
+
 Use `cw capabilities COMMAND` when an agent already knows which operation
 to run. For example, check whether a build supports input repair before
 asking it to compare failed cases with a passing control.
@@ -1018,6 +1022,35 @@ This reads the saved failure without launching the game. Check that the
 path belongs to the run you requested. Pass the argument array directly
 to a process API with shell expansion disabled. A `capabilities` suggestion
 asks the agent to check command availability and usage before retrying.
+
+## Choose a named objective
+
+Give an agent several tasks in one search plan. In an engine checkout with
+`platformer3d` built, try the two objectives in `tests/explore/jump-objectives.json`.
+The first checks takeoff. The second checks takeoff followed by eight
+consecutive frames on the ground. Both share the same inputs and death limit.
+
+```sh
+PLAN=tests/explore/jump-objectives.json
+./cw explore "$PLAN" --objective jump --validate
+./cw explore "$PLAN" --objective "land a jump" --attempts 12 --timeline --workers 3 --diagnose --minimize --out out/landed
+./cw replay out/landed/replay
+```
+
+On Linux the timeline workers try sibling inputs in parallel. On other
+platforms omit `--timeline --workers 3` for a serial search. With a seed
+list, workers each take a seed. Use either `--workers` or `--jobs` with
+a count from 1 to 32.
+
+To author a plan, replace `goal` with an `objectives` object mapping each
+task name to an ordinary goal or sequence. Use up to 256 names, each
+1 to 128 characters long, without control characters or surrounding spaces.
+The CLI matches names exactly. If the name is missing or unknown, the
+`USAGE` response lists the available names in `objectives`. Use `--validate`
+for discovery without writing files. Validation checks only the selected goal.
+The report stores the name in `objective` and the resolved predicate in
+`plan.goal`. Replay uses the recorded inputs and assertions even after you
+edit the list.
 
 ## Check a search before building
 

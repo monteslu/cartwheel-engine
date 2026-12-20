@@ -46,7 +46,7 @@ const optionGroups={
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['netbench','publish','simulate'],
-  'workers max-frames':['simulate'],
+  'workers':['simulate','explore'],'max-frames':['simulate'],'objective':['explore'],
   'field from':['why'],
   'matrix':['optimize'],
   'min-gain':['optimize','budget'],'target visual':['optimize'],'budget-ms':['timing'],'page':['docs']
@@ -66,7 +66,14 @@ let configuration;
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
-  const {positionals,values,tokens} = parseArgs({allowPositionals:true,options,tokens:true});
+  // Only exact help forms are queries. Never drop extra arguments or execute
+  // the requested operation while an agent is discovering its options.
+  const raw=process.argv.slice(2);
+  const help=arg=>arg==='--help'||arg==='-h';
+  let input=raw;
+  if(raw[0]==='help'||help(raw[0])) input=['capabilities',...raw.slice(1)];
+  else if(raw.length===2 && !raw[0].startsWith('-') && help(raw[1])) input=['capabilities',raw[0]];
+  const {positionals,values,tokens} = parseArgs({args:input,allowPositionals:true,options,tokens:true});
   [command='capabilities']=positionals;
   check(Object.hasOwn(usage,command),'Unknown command. Run cw capabilities.','USAGE');
   const seen=new Set();
@@ -78,6 +85,11 @@ async function main() {
   }
   const args = positionals.slice(1);
   if(values.config) configuration=applyConfig(values,command,optionsByCommand,args);
+  if(command==='explore' && values.workers!==undefined) {
+    check(values.jobs===undefined,'Choose --jobs or --workers','USAGE');
+    check(/^[1-9]\d*$/.test(values.workers),'Use --workers 1..32','USAGE');
+    values.jobs=values.workers;
+  }
   check(values.attempts===undefined || (command==='explore' && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
     '--attempts N requires explore and a positive integer','USAGE');
   const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
@@ -190,7 +202,7 @@ async function main() {
       texture:{usage:'PNG [--tile-size N] [--max-bytes N] [--out NEW_DIR]',format:'CVT1',
         tileSizes:(await import('./texture-pages.mjs')).textureSizes,defaultTileSize:128,headerOnlyWithoutOutput:true},
       assets:{instances:{setting:'mesh.expand_instances',extension:'EXT_mesh_gpu_instancing',attributes:['TRANSLATION','ROTATION','SCALE']},sceneLimits:(await import('./lib/scene-cost.mjs')).sceneLimits,optimization:(await import('./lib/pack-optimization.mjs')).packProfiles,textureLimits:(await import('./lib/texture-audit.mjs')).textureLimits,previewLimits,minTimingSamples,pruneUnused:{setting:'mesh.prune_unused',resources:['materials','textures','images','samplers']},animationLimits:(await import('./lib/animation-audit.mjs')).animationLimits,animationReduction:['animation.translation_error','animation.scale_error','animation.rotation_error_degrees'],skinLimits:(await import('./lib/skin-audit.mjs')).skinLimits,skinReduction:{setting:'mesh.reduce_skin',maxInfluences:4},provenance:(await import('./lib/provenance.mjs')).provenanceSpec,usage:'[--optimize] [--provenance FILE] [--turntable MODEL [--gpu gl|webgpu] [--against DIR]] [--limits FILE] [--collision MODEL [--lod N]] [--ragdoll MODEL [--parts N]]'},balance:{usage:'[--jobs N] [--traces] [--against balance.json [--strict]]',traceComparison:['first','byField'],tournament:{seats:2,seatRange:[2,7],orders:'all permutations',maxGames:10000,limits:['minPairedRate','maxSeatGap','rejectDominant']},stages:{max:64,rates:['minReach','minRetention']}},
-      actions:{usage:'[--seat 0..7]'},explore:{temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose [--refine-coverage]] [--minimize [--trials N]] [--attempts N] [--jobs N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxStallProbes,refinement:{maxRetries:1,requires:"diagnose"},maxDepth:64,maxBudget:10000,cycles:true,parallelPrefixes:true,requires:'coverage'}},
+      actions:{usage:'[--seat 0..7]'},explore:{objectives:{source:'objectives',selection:'exact name',flag:'--objective',maxNames:256},temporal:temporalOps,discover:{source:'controls file or live seat',fields:['frames','hold','pairs','seat'],seats:[0,7],maxPairInputs:(await import('./lib/action-inputs.mjs')).maxPairInputs,selection:'first choice per action, unique inputs'},validate:(await import('./lib/plan-review.mjs')).searchValidation,usage:'[--validate [--strict]] [--diagnose [--refine-coverage]] [--minimize [--trials N]] [--objective NAME] [--attempts N] [--jobs N | --workers N] [--against REPORT [--replay-baseline]] [--timeline] [--by-control]'+(canDev?' [--dev [--tcc]]':''),maxSeeds:256,maxWorkers:32,parallelism:{seeds:'seeds',single:'sibling actions with --timeline',order:'action index'},byControl:["success","failure","nearest","partial"],comparison:{requires:'same seeded plan',fields:['lost','gained','changes','replays'],missDirections:['closer','farther','changed','observed','unobserved']},setup:'inputs before start',goalGap:{predicates:['equals','atLeast','atMost'],scope:'single-field sequence stage'},goalGaps:{ordering:'pareto',requires:'multiple fields and at least one bound',equalityOnly:'binary'},partial:{progress:['matched','unmet','remainingFrames','distanceField','distance']},generation:{placements:{dimensions:[2,3],checks:['min','max','minCount','maxCount','minSpacing','clearance']},fields:['coins.xz'],frame:1,minDistinct:2},goal:{predicates,reach:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40],within:50},sequence:[{all:[{field:'score',atLeast:1}],frames:1,distance:'nav.post_distance'}]},navigation:{distance:'nav.post_distance',sceneDistance:{region:'Room/Map/Nav',body:'Room/Hero',target:[440,40]},targetDimensions:[2,3],movingTargets:true,maxDestinations:4},recovery:{maxStallProbes,refinement:{maxRetries:1,requires:"diagnose"},maxDepth:64,maxBudget:10000,cycles:true,parallelPrefixes:true,requires:'coverage'}},
       stance:{usage:'RUN CONFIG',version:1,required:['feet','maxSlide'],optional:['minStances'],foot:['name','x','z'],contact:[['contact'],['clearance','plantBelow','releaseAbove']],optionalSegment:'segment',support:['supportX','supportZ','yaw'],tiltedSupport:['y','supportX','supportY','supportZ','rotation'],rotationOrder:'xyzw',height:['y','planeY','maxLift','maxPenetration']},
       netbench:(await import('./lib/netbench.mjs')).spec,
       netsearch:{usage:'PLAN [--out DIR]',version:1,operations:['add','set','xor'],maxTrials:4096,requirements:{max:16,at:'state tick',bounds:['min','max'],inclusive:true}},
@@ -339,6 +351,7 @@ async function main() {
       'Search validation writes no recordings and cannot reduce, diagnose or replay','USAGE');
     if (!values.validate) dir=artifact(values.out);
     const searchOptions={
+      objectiveName:values.objective,
       validate:values.validate,strict:values.strict,minimize:values.minimize,
       trials:values.trials===undefined?undefined:Number(values.trials),
       attempts:values.attempts===undefined?undefined:Number(values.attempts),

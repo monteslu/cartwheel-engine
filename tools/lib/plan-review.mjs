@@ -69,7 +69,7 @@ export const searchValidation={
     $schema:'https://json-schema.org/draft/2020-12/schema',type:'object',
     required:['app','jobs','seeds','actions','budget','depth','start','fields','requiredFrames','availableFrames','warnings','warningCount'],
     properties:{
-      app:{type:'string'},jobs:positive,seeds:positive,actions:{anyOf:[positive,{type:'null'}]},budget:positive,depth:positive,start:positive,
+      app:{type:'string'},objective:{type:'string'},jobs:positive,seeds:positive,actions:{anyOf:[positive,{type:'null'}]},budget:positive,depth:positive,start:positive,
       discovery:{type:'object',required:['seat','frames','live'],properties:{
         seat:{type:'integer',minimum:0,maximum:7},frames:positive,live:{const:true}
       }},

@@ -49,7 +49,9 @@ export function applyConfig(values,command,options,positionals) {
     }
   }
   const applied=[];
+  const explicitParallelism=values.jobs!==undefined || values.workers!==undefined;
   for(const [key,value] of Object.entries(data.commands[command])) {
+    if(explicitParallelism && (key==='jobs' || key==='workers')) continue;
     if(value===false || Object.hasOwn(values,key) || (key==='plan' && positionals.length)) continue;
     values[key]=value;
     applied.push(key);

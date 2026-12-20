@@ -523,6 +523,29 @@ if (process.platform==='linux') {
     assert.ok(parallel.attempts.length+parallel.discarded<=options.budget);
     if (parallel.success) run(0,'tools/cw.mjs','replay',path+'/replay');
   }
+  const named=['tools/cw.mjs','explore','tests/explore/jump-objectives.json'];
+  for(const args of [[],['--objective','constructor'],['--objective','land']]) {
+    const unknown=JSON.parse(run(1,...named,'--validate',...args).stdout);
+    assert.equal(unknown.code,'USAGE');
+    assert.deepEqual(unknown.objectives,['jump','land a jump']);
+    assert.deepEqual(unknown.next,{action:'inspect',field:'objectives'});
+  }
+  const takeoff=JSON.parse(run(0,...named,'--objective','jump','--validate').stdout);
+  assert.equal(takeoff.requiredFrames,1);
+  assert(!takeoff.fields.includes('player.floor'));
+  const selected=[...named,'--objective','land a jump','--timeline','--workers','3'];
+  assert.equal(JSON.parse(run(1,...selected,'--jobs','2','--validate').stdout).code,'USAGE');
+  const namedConfig=out+'/objective-landing-config.json';
+  writeFileSync(namedConfig,JSON.stringify({version:1,commands:{explore:{jobs:'2',objective:'jump'}}}));
+  const namedRoute=JSON.parse(run(0,...selected,'--config',namedConfig,'--out',out+'/objective-landing').stdout);
+  assert.equal(namedRoute.workers,3);
+  assert.equal(namedRoute.objective,'land a jump');
+  const saved=JSON.parse(readFileSync(namedRoute.report));
+  assert.deepEqual(saved.plan.goal,landing.goal);
+  assert.equal(saved.plan.objectives,undefined);
+  assert.equal(saved.objective,namedRoute.objective);
+  assert.deepEqual(namedRoute.success,landed.success);
+  run(0,'tools/cw.mjs','replay',out+'/objective-landing/replay');
   const capped=JSON.parse(run(1,'tools/cw.mjs','explore','tests/explore/landing.json',
     '--timeline','--jobs','8','--attempts','4','--out',out+'/capped').stdout);
   assert.equal(capped.attempts,4);
