@@ -151,6 +151,8 @@ Every limit is an optional nonnegative integer maximum.
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
 | `meshBytes` | Decoded payload of unique mesh accessors, including morphs and LOD indices |
 | `materials` | Material definitions across all packed glTF models |
+| `maskedOutPrimitives` | Packed primitives whose base alpha is below the mask cutoff |
+| `zeroOpacityPrimitives` | Packed primitives with a blended material and zero base alpha |
 | `triangles` | Base geometry across packed models, before scene instancing |
 | `sceneTriangles` | Base triangles across every placement in each model's default scene |
 | `scenePrimitives` | Triangle, strip and fan primitives across those placements |
@@ -612,6 +614,29 @@ the predicted and loaded payloads matched in each run.
 
 Run `node tests/turntable-textures.mjs out/gate/texture-check` on a
 WebGPU host to compare the estimates with your own uploads.
+
+### Check material opacity
+
+If part of a model disappears, check the packed material before rebuilding
+textures. Save the following limits as `opacity.json` and run
+`./cw assets roots.txt --limits opacity.json`.
+
+```json
+{"maskedOutPrimitives":0,"zeroOpacityPrimitives":0}
+```
+
+For a `MASK` material, vertex and texture alpha can only lower the base
+alpha. A factor of 0.4 fails even with a solid white texture at the default
+cutoff of 0.5. Equality passes the base-factor check. For `BLEND`, a base
+alpha of zero starts the surface fully transparent. The check skips
+`OPAQUE` materials and counts each packed primitive once across placements.
+
+Each failing model in `repairs[].contributors` includes a `first` example
+with mesh, primitive and material indices. In `assets.json`, inspect
+`inventory[].geometry.primitives[].alphaRisk` for every finding.
+These optional limits check the imported factors only. Review intentional
+runtime fades before enforcing zero. Texture pixels, shader overrides,
+visibility and camera culling still need a rendered check.
 
 ### Inspect texture mappings
 

@@ -465,6 +465,31 @@ try {
   }
   const original = run(true);
   {
+    const g=structuredClone(model);
+    const mat=(alphaMode,a,alphaCutoff)=>({alphaMode,alphaCutoff,pbrMetallicRoughness:{baseColorFactor:[1,1,1,a]}});
+    g.materials=[mat('OPAQUE',0),mat('MASK',0.49),mat('MASK',0.5),mat('MASK',0,0),
+      mat('BLEND',0),mat('BLEND',0.01),mat('MASK',0.499999999),mat('MASK',0.75,0.8),mat('BLEND',0)];
+    const source=g.meshes[0].primitives[0];
+    g.meshes=[{primitives:[0,1,2,3,4,5,6].map(material=>({...source,material}))},
+      {primitives:[{...source,material:7}]}];
+    g.nodes.push({mesh:1},{mesh:0});
+    g.scenes[0].nodes.push(1,2);
+    save('quad.gltf',JSON.stringify(g));
+    const risk=run(false,{maskedOutPrimitives:0,zeroOpacityPrimitives:0});
+    assert.equal(risk.code,'ASSET_BUDGET');
+    assert.equal(risk.totals.maskedOutPrimitives,2);
+    assert.equal(risk.totals.zeroOpacityPrimitives,1);
+    const first=field=>risk.repairs.find(r=>r.field===field).contributors[0].first;
+    assert.deepEqual(first('maskedOutPrimitives'),{mesh:0,primitive:1,field:'maskedOutPrimitives',
+      material:1,mode:'MASK',alpha:Math.fround(0.49),cutoff:0.5});
+    assert.equal(first('zeroOpacityPrimitives').primitive,4);
+    const geom=JSON.parse(readFileSync(join(risk.dir,'assets.json'))).inventory.find(i=>i.geometry).geometry;
+    assert.equal(geom.primitives.at(-1).alphaRisk.cutoff,Math.fround(0.8));
+    run(true,{maskedOutPrimitives:2,zeroOpacityPrimitives:1});
+    fixture();
+    console.log('ok   packed material alpha, default and explicit cutoffs, float rounding and shared placements');
+  }
+  {
     // Two scenes share a definition. Only the selected scene contributes,
     // and its three placements share the same decoded vertex streams.
     const g=structuredClone(model);

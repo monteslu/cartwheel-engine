@@ -16,7 +16,20 @@ import { materialSlots, textureAudit, textureLimits } from './texture-audit.mjs'
 import { check, read, root, sdk, workspace } from './playtest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...animationLimits,...skinLimits,...meshLimits,...sceneLimits];
+export const materialLimits = ['maskedOutPrimitives','zeroOpacityPrimitives'];
+
+// glTF texture and vertex alpha can only reduce the base factor. Match the
+// float precision of the loader before comparing against the shader cutoff.
+function alphaRisk(material,index) {
+  const mode=material?.alphaMode;
+  if(mode!=='MASK' && mode!=='BLEND') return;
+  const alpha=Math.fround(material.pbrMetallicRoughness?.baseColorFactor?.[3]??1);
+  const cutoff=mode==='MASK'?Math.fround(material.alphaCutoff??0.5):undefined;
+  if(mode==='MASK'?alpha<cutoff:alpha===0)
+    return {field:mode==='MASK'?'maskedOutPrimitives':'zeroOpacityPrimitives',material:index,mode,alpha,cutoff};
+}
+
+const keys = ['packBytes','assetBytes','triangles','vertices','materials','meshBytes','duplicateBytes','missingNotices','missingLods',...textureLimits,...animationLimits,...skinLimits,...meshLimits,...materialLimits,...sceneLimits];
 
 // Logical payload of unique mesh accessors after decompression. Keep this
 // independent of interleaved padding, host allocations and GPU conversions.
@@ -54,7 +67,7 @@ async function geometry(bytes, path, errors, audit, select) {
   const measure=await meshReader(g,bytes,accessors);
   select?.(g,measure);
   const positions = new Set();
-  const result = {...emptyMeshCounts(),...animationAudit(g,accessors,path,errors),...skinAudit(g,accessors,path,errors),...meshPayload(g,path,errors),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
+  const result = {...emptyMeshCounts(),maskedOutPrimitives:0,zeroOpacityPrimitives:0,...animationAudit(g,accessors,path,errors),...skinAudit(g,accessors,path,errors),...meshPayload(g,path,errors),triangles:0,vertices:0,primitives:[],materials:g.materials?.length??0,
     skins:g.skins?.length??0,animations:g.animations?.length??0,missingLods:0};
   for (const [mesh,m] of (g.meshes??[]).entries()) for (const [primitive,p] of m.primitives.entries()) {
     const fail = (code, detail) => errors.push({path,mesh,primitive,code,detail});
@@ -118,7 +131,9 @@ async function geometry(bytes, path, errors, audit, select) {
         result.unmeasuredPrimitives++;
       }
     }
-    result.primitives.push({mesh,primitive,mode,triangles,lods,quality});
+    const alpha=alphaRisk(material,p.material);
+    if(alpha) result[alpha.field]++;
+    result.primitives.push({mesh,primitive,mode,triangles,lods,quality,alphaRisk:alpha});
   }
   return Object.assign(result,sceneCost(g,result.primitives,path,errors));
 }
@@ -137,6 +152,8 @@ function repairs(inventory,textures,errors,violations) {
     materials:'Check for index-based lookups before trying mesh.prune_unused or mesh.merge_materials on this model.',
     missingLods:'Set mesh.lods on the source and check the resulting triangle counts and screen errors.',
     sceneTriangles:'Inspect geometry.scene.meshes by placed triangle count. Simplify frequently placed meshes or remove extra nodes.',
+    maskedOutPrimitives:'Check baseColorFactor alpha against alphaCutoff. Raise the factor or lower the cutoff if this surface should show.',
+    zeroOpacityPrimitives:'Check whether a runtime fade sets opacity. Otherwise raise baseColorFactor alpha on the blended material.',
     scenePrimitives:'Inspect primitive counts per placement and merge compatible primitives before export.',
     unsupportedInstanceNodes:'Set mesh.expand_instances true to convert EXT_mesh_gpu_instancing transforms to ordinary mesh nodes, or create instances in game code.',
     triangles:'Simplify the source geometry. Extra LODs leave the base triangle count unchanged.',
@@ -214,6 +231,10 @@ function repairs(inventory,textures,errors,violations) {
       }
       if(!(amount>0)) continue;
       const contributor={path:item.path,amount};
+      if(materialLimits.includes(field)) {
+        const {mesh,primitive,alphaRisk}=item.geometry.primitives.find(p=>p.alphaRisk?.field===field);
+        contributor.first={mesh,primitive,...alphaRisk};
+      }
       if(field==='bc7Fallbacks') contributor.reasons=item.webgpu.fallback;
       if(field==='sceneTriangles' || field==='scenePrimitives') {
         const top=item.geometry.scene.meshes.reduce((a,b)=>a[field]>=b[field]?a:b);
@@ -256,7 +277,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
   const audit=textureAudit();
   let bake;
   const inventory = [], seen = new Map(), errors = [];
-  const totals = {...emptySceneCounts(),...emptyMeshCounts(),...emptyAnimationCounts(),...emptySkinCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
+  const totals = {...emptySceneCounts(),...emptyMeshCounts(),maskedOutPrimitives:0,zeroOpacityPrimitives:0,...emptyAnimationCounts(),...emptySkinCounts(),packBytes:statSync(pak).size,assetBytes:0,triangles:0,vertices:0,materials:0,meshBytes:0,duplicateBytes:0,missingNotices:0,missingLods:0};
   for (const path of files) {
     const bytes = readFileSync(join(dir,'assets',path));
     const sha256 = digest(bytes), item = {path,bytes:bytes.length,sha256};
@@ -269,7 +290,7 @@ export async function assets(manifest, dir, limitsFile, nativeBuild=join(root,'b
       item.geometry = await geometry(bytes,path,errors,audit,path===collisionModel ? (g,measure)=>{
         bake=()=>bakeCollision(g,measure,path,lod,dir);
       } : undefined);
-      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...animationLimits,...skinLimits,...meshLimits,...sceneLimits]) totals[key] += item.geometry[key];
+      for (const key of ['vertices','triangles','materials','meshBytes','missingLods',...animationLimits,...skinLimits,...meshLimits,...materialLimits,...sceneLimits]) totals[key] += item.geometry[key];
       const stem = path.replace(/\.[^.]+$/,'');
       item.notice = files.find(file=>[stem+'.LICENSE.md',stem+'.LICENSE.txt'].includes(file)
         && readFileSync(join(dir,'assets',file),'utf8').trim())??null;

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check packed glTF opacity](docs/guides/resources.md#check-material-opacity)
+  with optional `cw assets` budgets. Reports identify the mesh, primitive
+  and material when the base alpha fails a mask cutoff or starts a blended
+  surface at zero opacity.
+
 ## v0.291.0 (2026-12-20)
 
 - [Review exact GCC and Clang fixes](docs/guides/playtesting.md#review-compiler-edits)

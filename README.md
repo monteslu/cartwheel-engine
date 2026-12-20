@@ -326,6 +326,8 @@ by passing the same flag.
 [Inspect glTF texture mappings](docs/guides/resources.md#inspect-texture-mappings)
 with `cw assets`. Check for unsupported material maps, missing UV channels,
 zero texture scales and normal maps assigned to occlusion or metallic-roughness slots.
+[Check material opacity](docs/guides/resources.md#check-material-opacity) to find
+primitives hidden by their imported alpha settings.
 Budget extra uploads when several slots sample different parts of an atlas.
 Clearcoat normals can use UV1 independently of the base color on GLES and WebGPU.
 
