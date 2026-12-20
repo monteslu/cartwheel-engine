@@ -62,7 +62,7 @@ version 1 summary format.
 ## Create and verify a project
 
 Use a [desktop SDK](guide:sdk#create-a-game-with-a-desktop-sdk) from
-v0.259.0 onward or fetch the engine dependencies in a source checkout.
+v0.259.1 onward or fetch the engine dependencies in a source checkout.
 Choose a new directory. The four
 templates are `empty_2d` (default), `empty_3d`, `platformer_2d` and
 `platformer_3d`. The app name comes from the directory. Use `--app NAME`

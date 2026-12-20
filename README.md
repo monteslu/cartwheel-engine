@@ -8,7 +8,7 @@ cart (`.wasc`), a sandboxed WebAssembly game that runs in a browser, in Node,
 in a native player and in RetroArch.
 
 [Create a game on Windows, macOS or Linux](docs/sdk.md#create-a-game-with-a-desktop-sdk)
-with a prebuilt SDK. Choose a 2D or 3D starter, run its first gameplay
+with a prebuilt SDK (v0.259.1 or later). Choose a 2D or 3D starter, run its first gameplay
 test and package a WebAssembly cartridge.
 
 [Explore Alpine Lake](docs/guides/water.md#explore-alpine-lake). Press Space to rise above the shallows and see how 1,700 procedural spruces reflect across the lake. Follow the guide to capture the six-second flight. [Read the sample](samples/alpine_lake/main.c).

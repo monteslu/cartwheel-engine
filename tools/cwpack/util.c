@@ -11,6 +11,9 @@
 #endif
 
 #include "cwpack.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 /* ── settings ────────────────────────────────────────────────────── */
 void cwp_settings_set(cwp_settings *s, const char *key, const char *value) {
@@ -119,7 +122,12 @@ bool cwp_write_file(const char *path, const void *data, size_t len) {
   if (!f) return false;
   bool ok = fwrite(data, 1, len, f) == len;
   ok &= fclose(f) == 0;
+#ifdef _WIN32
+  /* CRT rename refuses to replace an existing asset on incremental builds. */
+  if (ok) ok = MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
   if (ok) ok = rename(tmp, path) == 0;
+#endif
   if (!ok) remove(tmp);
   return ok;
 }

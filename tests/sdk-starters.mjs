@@ -52,6 +52,8 @@ try {
     // A cart-only project can check every preset without native cross tools.
     writeFileSync(settings,original.replace(/^export\.native\..*$/gm,''));
     const suite=call(project,'verify','--all');
+    const packed=join(build,"packs",app,"assets/project.cwproj");
+    assert.equal(readFileSync(packed,"utf8"),readFileSync(settings,"utf8"));
     assert.equal(suite.trials[0].match,true);
     assert.deepEqual(suite.exports.results.map(r=>r.platform),['wasc']);
     if(mode==='--package') {

@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.259.0
+version=0.259.1
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -125,7 +125,7 @@ clean build after an SDK bump.
 
 ## Create a game with a desktop SDK
 
-From v0.259.0, start with the SDK for your [development host](#development-hosts).
+From v0.259.1, start with the SDK for your [development host](#development-hosts).
 You need Node.js 24, CMake 3.20 or newer, Ninja and a native C and C++
 compiler. Use Git Bash on Windows and Terminal on macOS or Linux. Run
 these commands in a writable folder with a fresh `cw-sdk` directory
