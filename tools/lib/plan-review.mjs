@@ -116,6 +116,7 @@ export function reviewSearchPlan(plan,fields,jobs,strict) {
   for (const [i,stage] of stages.entries()) {
     const groups=new Map();
     for (const c of stage.all) {
+      if(c.equalsField) continue; // The target is only known at runtime.
       const range=groups.get(c.field)??{low:-Infinity,high:Infinity,conditions:[]};
       range.low=Math.max(range.low,c.atLeast??c.equals??-Infinity);
       range.high=Math.min(range.high,c.atMost??c.equals??Infinity);

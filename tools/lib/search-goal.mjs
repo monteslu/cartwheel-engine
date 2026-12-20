@@ -4,7 +4,18 @@ import { debugField } from './limits.mjs';
 import { check, operators, predicates } from './playtest.mjs';
 
 const object=x=>x && typeof x==='object' && !Array.isArray(x);
+const fieldsOf=c=>c.equalsField?[c.field,c.equalsField]:[c.field];
+function movingGap(c,state) {
+  return Math.max(0,Math.abs(state[c.field]-state[c.equalsField])-(c.tolerance??0));
+}
 function condition(c) {
+  if(object(c) && Object.hasOwn(c,'equalsField')) {
+    check(debugField(c.field) && debugField(c.equalsField) && c.field!==c.equalsField &&
+      Object.keys(c).every(k=>['field','equalsField','tolerance'].includes(k)) &&
+      (c.tolerance===undefined || Number.isFinite(c.tolerance) && c.tolerance>=0),
+      'Expected distinct goal fields and optional nonnegative tolerance');
+    return state=>c.tolerance===undefined?operators.equals(state[c.field],state[c.equalsField]):movingGap(c,state)===0;
+  }
   const op=predicates.find(k=>Object.hasOwn(c??{},k));
   check(object(c) && typeof c.field==='string' && Object.keys(c).length===2 &&
     op && Number.isFinite(c[op]),'Expected a goal field and one numeric '+predicates.join(', '));
@@ -20,13 +31,18 @@ function interval(all) {
     low=Math.max(low,c.atLeast??c.equals??-Infinity);
     high=Math.min(high,c.atMost??c.equals??Infinity);
   }
-  if (low<=high) return state=>Math.max(0,low-state[field],state[field]-high);
+  const moving=all.filter(c=>c.equalsField);
+  if (low<=high) return state=>{
+    let gap=Math.max(0,low-state[field],state[field]-high);
+    for(const c of moving) gap=Math.max(gap,movingGap(c,state));
+    return gap;
+  };
 }
 // A conjunction can mix clocks, counters and flags. Compare each range in
 // its own units. Equality-only fields can be enum values, so a miss costs
 // one regardless of the enum's numeric encoding.
 function ranges(all) {
-  if (!all.some(c=>'atLeast' in c || 'atMost' in c)) return;
+  if (!all.some(c=>'atLeast' in c || 'atMost' in c || c.equalsField)) return;
   const groups=new Map();
   for (const c of all) {
     if (!groups.has(c.field)) groups.set(c.field,[]);
@@ -73,14 +89,17 @@ export function searchGoal(goal,start,navigation) {
   check(object(goal),'Expected a search goal');
   if (!Object.hasOwn(goal,'sequence')) {
     const matches=condition(goal);
-    const target=goal.atLeast??goal.atMost??goal.equals;
+    const fixed=goal.atLeast??goal.atMost??goal.equals;
     return {
-      fields:[goal.field],
+      fields:fieldsOf(goal),
+      nearestDetail:({value,target,distance})=>({field:goal.field,value,target,distance,
+        ...(goal.equalsField?{targetField:goal.equalsField,tolerance:goal.tolerance}:{})}),
       observe(result,row) {
+        const target=goal.equalsField?row.state[goal.equalsField]:fixed;
         if (matches(row.state)) result.hit=row;
         else if (row.frame>=start && target!==undefined) {
           const value=row.state[goal.field];
-          const distance=Math.abs(value-target);
+          const distance=goal.equalsField?movingGap(goal,row.state):Math.abs(value-target);
           if (Number.isFinite(distance) && (!result.nearest || distance<result.nearest.distance))
             result.nearest={row,distance,value,target};
         }
@@ -89,6 +108,7 @@ export function searchGoal(goal,start,navigation) {
       // their target from above or either side.
       score(state) {
         const value=state[goal.field];
+        if (goal.equalsField) return -movingGap(goal,state);
         if ('atLeast' in goal) return value;
         if ('atMost' in goal) return -value;
         return 'equals' in goal ? -Math.abs(value-goal.equals) : Number(matches(state));
@@ -113,7 +133,7 @@ export function searchGoal(goal,start,navigation) {
     return matched;
   }
   return {
-    fields:goal.sequence.flatMap(s=>s.all.map(c=>c.field).concat(s.distance??[])),
+    fields:goal.sequence.flatMap(s=>s.all.flatMap(fieldsOf).concat(s.distance??[])),
     // A branch may advance several stages before the next action boundary.
     distanceField:completed=>stages[completed]?.distance,
     gap:(completed,state)=>stages[completed]?.gap?.(state),
@@ -148,6 +168,9 @@ export function searchGoal(goal,start,navigation) {
       if(stage.distance!==undefined) distance=row.state[stage.distance];
       const unmet=goal.sequence[milestones.length].all.flatMap((c,i)=>{
         if (stage.tests[i](row.state)) return [];
+        if(c.equalsField) return [{field:c.field,op:'equalsField',actual:row.state[c.field],
+          expectedField:c.equalsField,expected:row.state[c.equalsField],gap:movingGap(c,row.state),
+          ...(c.tolerance===undefined?{}:{tolerance:c.tolerance})}];
         const op=predicates.find(k=>Object.hasOwn(c,k));
         const actual=row.state[c.field],expected=c[op];
         return [{field:c.field,op,actual,expected,...(op==='differs'?{}:{gap:Math.abs(expected-actual)})}];

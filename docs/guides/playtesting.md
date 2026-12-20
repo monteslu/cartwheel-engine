@@ -2248,7 +2248,7 @@ in a stage must hold together on every frame of its run. A miss resets
 only that stage’s streak. A completed stage stays complete and the next
 one starts watching on the following frame. Omit `frames` for a single
 frame. Each condition takes one numeric `equals`, `differs`, `atLeast` or
-`atMost`. For a single observation you can also put a condition directly
+`atMost`, or compares two live fields with `equalsField`. For a single observation you can also put a condition directly
 in `goal`. That form checks from frame 1, including the wait before input.
 
 The planner prefers routes with more completed stages, then a longer
@@ -2268,6 +2268,35 @@ frames by frame 139. Inspect `partial.next` for the remaining requirement
 and run `./cw replay out/landing/partial` to reproduce the progress.
 The search still fails. A violation, no evidence of progress or only
 terminal routes may leave no partial recording.
+
+### Track a moving target
+
+Use `equalsField` when the target can move during the search. For example,
+the [camera tracking plan](repo:tests/explore/camera-track.json) moves
+the player at least 1.5 metres to the right. The camera must then follow
+within 10 centimetres for six consecutive frames while the player stays
+grounded inside the landing zone.
+
+```sh
+ninja -C build/native platformer3d
+./cw explore tests/explore/camera-track.json --workers 3 --minimize --out out/follow
+./cw replay out/follow/replay
+```
+
+The second stage includes this condition.
+
+```json
+{"field":"cam.pos[0]","equalsField":"player.pos[0]","tolerance":0.1}
+```
+
+Choose two distinct numeric fields with the same units. The planner samples
+both on every frame. Omit `tolerance` for exact equality or set it to the
+maximum allowed absolute error. Search ranks a miss by how far the error
+exceeds that tolerance. On an ordered miss, inspect `expectedField`,
+`expected`, `actual` and `gap` in `partial.progress.unmet`. A single
+condition reports `nearest.targetField`, `target`, `value` and `distance`.
+The saved miss checks both values at the closest frame. A winning replay
+checks the relation over the entire hold, even after input minimization.
 
 ### Guide a search with a numeric target
 
@@ -2293,7 +2322,7 @@ break ties after stage count, streak, navigation, coverage and rewards,
 before comparing route lengths. A better value earlier in the action
 can still be saved for replay if the search misses.
 
-This applies to `equals`, `atLeast` and `atMost` conditions on a single
+This applies to `equals`, `equalsField`, `atLeast` and `atMost` conditions on a single
 field in a sequence stage. The report omits the gap for completed
 sequences, conflicting bounds, `differs` or mixed fields.
 
@@ -2329,10 +2358,10 @@ attempts. The same comparison helps select a replay on a missed stage
 before comparing the number of matching conditions and the frame.
 
 The planner reports one gap per field for a mixed stage with at least
-one `atLeast` or `atMost` bound. Each range retains its own units. For
+one `atLeast`, `atMost` or `equalsField` condition. Each range retains its own units. For
 a field tested only by `equals`, a match gives zero and a miss gives one.
 This lets an agent use a state ID without treating adjacent IDs as
-similar states. Stages with conflicting bounds, `differs` or only equality
+similar states. Stages with conflicting bounds, `differs` or only literal equality
 checks skip this comparison. Supply a navigation field or rewards to
 guide those stages.
 

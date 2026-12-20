@@ -1,0 +1,15 @@
+{
+  "app":"platformer3d", "start":90, "depth":5, "budget":60,
+  "setup":[{"frame":40,"buttons":["start"]},{"frame":44}],
+  "goal":{"sequence":[
+    {"all":[{"field":"player.pos[0]","atLeast":1.5}]},
+    {"frames":6,"all":[
+      {"field":"cam.pos[0]","equalsField":"player.pos[0]","tolerance":0.1},
+      {"field":"player.pos[0]","atLeast":1.5},
+      {"field":"player.pos[0]","atMost":3.5},
+      {"field":"player.floor","equals":1}
+    ]}
+  ]},
+  "limits":[{"field":"deaths","max":0}],
+  "actions":[{"buttons":["right"],"frames":16},{"frames":16},{"buttons":["left"],"frames":8}]
+}

@@ -155,6 +155,8 @@ with `cw test harbor --objective "press twice" --diagnose --minimize` after
 [Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)
 with `./cw explore tests/explore/jump-objectives.json --objective "land a jump" --diagnose --minimize`.
 A misspelled objective can return a validation command for a close match.
+[Track a moving target](docs/guides/playtesting.md#track-a-moving-target)
+with `equalsField` to search for routes where two live values stay within tolerance.
 Correct the name and retry with the same output path.
 The search records the inputs and checks eight consecutive frames on the ground.
 

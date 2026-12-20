@@ -35,7 +35,8 @@ function stageProgress(sequence,results,out) {
       if (!progress) unobserved++;
       else if (!progress.unmet.length) hold++;
       else for (const [i,c] of all.entries()) {
-        if (progress.unmet.some(u=>u.field===c.field && Object.hasOwn(c,u.op) && c[u.op]===u.expected)) blocked[i]++;
+        if (progress.unmet.some(u=>u.field===c.field && Object.hasOwn(c,u.op) &&
+          (u.op==='equalsField'?c.equalsField===u.expectedField && c.tolerance===u.tolerance:c[u.op]===u.expected))) blocked[i]++;
       }
       if (!firstMiss || (!firstMiss.inspect && recording))
         firstMiss={seed,frame,progress,inspect:recording?['inspect',resolve(out,'seed-'+seed,recording),String(frame)]:undefined};
@@ -629,6 +630,7 @@ async function runSearch(plan,target,out,context) {
       const point={row,distance,value,target:threshold};
       const {input,...stats}=await missInputs('nearest',point,route);
       const assertions=[{field:goal.field,equals:value,frame}];
+      if(goal.equalsField) assertions.push({field:goal.equalsField,equals:threshold,frame});
       const dir=path('nearest');
       mkdirSync(dir);
       const confirmed=await capture(parsePlan({...prefixPlan(frame),input,assertions},out),dir);
@@ -638,7 +640,7 @@ async function runSearch(plan,target,out,context) {
       for await (const snapshot of snapshots(resolve(dir,'trace.jsonl'))) observe(replay,snapshot);
       if (confirmed.failure || replay.hit || replay.quit || replay.failure || !isDeepStrictEqual(replay.nearest,point))
         throw Error('Replay diverged for nearest observed value');
-      nearest={recording:'nearest',field:goal.field,frame,value,target:threshold,distance,...stats};
+      nearest={recording:'nearest',frame,...objective.nearestDetail(point),...stats};
     }
     if (!solution && !bug && closest) {
       const {route,...point}=closest;
@@ -652,6 +654,10 @@ async function runSearch(plan,target,out,context) {
       // Pin the observed values, including a distance reached between
       // action boundaries. Never assert the requested goal on a miss.
       const observed=new Set(streak?[]:next.all.map(c=>c.field));
+      for(const c of next.all) if(c.equalsField) {
+        observed.add(c.field);
+        observed.add(c.equalsField);
+      }
       if (progress.distanceField) observed.add(progress.distanceField);
       for (const field of observed) assertions.push({field,equals:row.state[field],frame:row.frame});
       const dir=path('partial');

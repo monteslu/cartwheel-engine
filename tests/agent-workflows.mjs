@@ -434,6 +434,8 @@ const stage={all:[high,low,ready],frames:2};
 for (const goal of [{sequence:[]},{sequence:[{}]},{sequence:[{all:[]}]},
   {sequence:[{...stage,distance:3}]},{sequence:[{...stage,distance:'not a field'}]},
   {sequence:[{...stage,frames:0}]},{sequence:[{...stage,frame:2}]},
+  {field:'x',equalsField:'x'},{field:'x',equalsField:'y',tolerance:-1},
+  {field:'x',equalsField:'y',equals:0},{field:'x',equalsField:5},
   {sequence:[stage],...high},{...high,equals:1},{field:'x',atMost:'3'}])
   assert.throws(()=>searchGoal(goal,1));
 const seek=searchGoal({sequence:[{distance:'path',all:[{field:'key',equals:1}]}]},2);
@@ -553,6 +555,51 @@ if (process.platform==='linux') {
     assert.ok(parallel.attempts.length+parallel.discarded<=options.budget);
     if (parallel.success) run(0,'tools/cw.mjs','replay',path+'/replay');
   }
+  const camera='tests/explore/camera-track.json';
+  const follow=JSON.parse(readFileSync(camera));
+  const tracking=(path,name,status,...args)=>JSON.parse(run(status,'tools/cw.mjs','explore',path,
+    '--out',out+'/'+name,'--minimize',...args).stdout);
+  const parallelFollow=tracking(camera,'camera',0,'--workers','3');
+  const serialFollow=tracking(camera,'camera-one',0,'--timeline');
+  assert.deepEqual(parallelFollow.success,serialFollow.success);
+  const {frame:aligned,state:pose}=serialFollow.success;
+  assert(Math.abs(pose['cam.pos[0]']-pose['player.pos[0]'])<=0.1);
+  assert(pose['player.pos[0]']>=1.5 && pose['player.floor']===1);
+  const witness=JSON.parse(readFileSync(serialFollow.dir+'/replay/plan.json'));
+  const held=witness.assertions.find(a=>a.equalsField==='player.pos[0]');
+  assert.equal(held.tolerance,0.1);
+  assert.equal(held.frame,aligned-5);
+  assert.equal(held.through,aligned);
+  assert(JSON.parse(run(0,'tools/cw.mjs','replay',serialFollow.dir+'/replay').stdout).comparison.match);
+  const missPlan=out+'/camera-miss.json';
+  writeFileSync(missPlan,JSON.stringify({...follow,budget:6,seeds:[3,7]}));
+  const missed=tracking(missPlan,'camera-miss',1,'--workers','2');
+  const blocked=missed.stageProgress.stages[1];
+  assert.equal(blocked.conditions[0].unmet,2);
+  const issue=blocked.firstMiss.progress.unmet.find(c=>c.op==='equalsField');
+  assert.equal(issue.expectedField,'player.pos[0]');
+  assert.equal(issue.gap,Math.abs(issue.actual-issue.expected)-0.1);
+  const missWitness=JSON.parse(readFileSync(missed.dir+'/seed-3/partial/plan.json'));
+  for(const field of ['cam.pos[0]','player.pos[0]'])
+    assert(missWitness.assertions.some(a=>a.field===field && a.frame===missWitness.frames && 'equals' in a));
+  writeFileSync(missPlan,JSON.stringify({...follow,goal:{field:'timer',equalsField:'cw.tick',tolerance:0.25},
+    depth:1,budget:1}));
+  const scalar=tracking(missPlan,'clock-miss',1);
+  assert.equal(scalar.nearest.targetField,'cw.tick');
+  assert.equal(scalar.nearest.distance,Math.abs(scalar.nearest.value-scalar.nearest.target)-0.25);
+  const clocks=JSON.parse(readFileSync(scalar.dir+'/nearest/plan.json'));
+  assert.deepEqual(clocks.assertions.map(a=>a.field),['timer','cw.tick']);
+  const seededClocks={...JSON.parse(readFileSync(missPlan)),seeds:[3,7]};
+  writeFileSync(missPlan,JSON.stringify(seededClocks));
+  const base=tracking(missPlan,'clock-base',1);
+  const repeat=tracking(missPlan,'clock-repeat',1,'--against',base.report);
+  assert.deepEqual(repeat.comparison.changes,[]);
+  const receipt=base.dir+'/seed-3/report.json';
+  const edited=JSON.parse(readFileSync(receipt));
+  edited.nearest.targetField='wrong';
+  writeFileSync(receipt,JSON.stringify(edited));
+  assert.equal(tracking(missPlan,'clock-edited',1,'--against',base.report).code,'ARTIFACT_CHANGED');
+  console.log('ok   track a moving player, reproduce six aligned frames and retain live targets on misses');
   // A jump in place or a brief contact with a crate must not count as
   // reaching Meadow. Serial and parallel search should keep the same win.
   const project=out+'/platformer3d';

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.292.0 (2026-12-20)
+
+- [Search for moving targets](docs/guides/playtesting.md#track-a-moving-target)
+  with `equalsField` and an optional tolerance. Replays verify the relation
+  on every required frame. Misses retain both field values.
 
 - [Preview compiler corrections](docs/guides/playtesting.md#verify-a-proposed-correction)
   with byte offsets and SHA-256 hashes before and after a proposed edit

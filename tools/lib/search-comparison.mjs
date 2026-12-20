@@ -33,8 +33,7 @@ async function missedPoint(run,objective,saved,seed) {
     const {milestones,streak}=point;
     detail={milestones,streak,progress:objective.describe(point)};
   } else {
-    const {value,target,distance}=point;
-    detail={field:objective.fields[0],value,target,distance};
+    detail=objective.nearestDetail(point);
   }
   for(const [key,value] of Object.entries(detail))
     check(equal(saved[key],value),'Closest observation differs from its recording','ARTIFACT_CHANGED',{seed,key});
