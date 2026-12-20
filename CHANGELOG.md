@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Follow a decision across frames](docs/guides/playtesting.md#follow-a-decision-across-frames)
+  with `cw why RUN END --from START`. Inspect recorded input, physics and
+  animation together. Compare two runs to find a temporary disagreement
+  even when the final states match.
+
 ## v0.261.0 (2026-12-19)
 
 - [Check tiling in perspective](docs/guides/playtesting.md#check-tiling-in-perspective)

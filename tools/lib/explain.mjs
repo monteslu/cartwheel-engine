@@ -86,6 +86,7 @@ function savedHistory(run,frame) {
   }
   return {
     events,incomplete,
+    overlapsGap:from=>incomplete && saved.events[0].frame>=from-1,
     async summary(edit,limit=32,from=1) {
       const recent=[],atEdit=[];
       let count=0,editOverflow=false;
@@ -235,7 +236,101 @@ async function fieldHistory(run,other,through,field) {
   return history;
 }
 
-export async function why(run,frame,other,field) {
+// Compare only events inside the requested interval. A prior extra event
+// shifts all subsequent IDs. Keep IDs for probes but ignore them for equality.
+async function windowEvents(run,other,from,through) {
+  function side(source) {
+    const history=savedHistory(source,through);
+    const result={complete:!history.overlapsGap(from),count:0,omitted:0,kinds:Object.create(null),events:[]};
+    const tail=[];
+    async function* selected() {
+      for await(const e of history.events()) {
+        if(e.frame<from-1) continue;
+        result.count++;
+        result.kinds[e.kind]=(result.kinds[e.kind]??0)+1;
+        if(result.events.length<32) result.events.push(e);
+        else {
+          if(tail.length===32) tail.shift();
+          tail.push(e);
+        }
+        yield e;
+      }
+    }
+    return {stream:selected(),result,finish() {
+      result.events.push(...tail);
+      result.omitted=result.count-result.events.length;
+      return result;
+    }};
+  }
+  const left=side(run),right=other && side(other);
+  let firstEvent=null;
+  try {
+    for(;;) {
+      const a=(await left.stream.next()).value,b=right && (await right.stream.next()).value;
+      if(!a && !b) break;
+      if(right && !firstEvent && left.result.complete && right.result.complete &&
+         !equal(a && {...a,id:0},b && {...b,id:0})) {
+        const at=Math.min(a?.frame??Infinity,b?.frame??Infinity);
+        firstEvent={frame:at+1,before:a?.frame===at?a:null,after:b?.frame===at?b:null};
+      }
+    }
+  } finally {
+    await left.stream.return();
+    if(right) await right.stream.return();
+  }
+  return {recording:left.finish(),...(right?{comparison:right.finish(),firstEvent}:{})};
+}
+
+// Keep one summary per field even when a value changes every tick. A
+// comparison counts differing frames, including differences that resolve
+// before the end of the interval. A single run counts transitions.
+async function whyWindow(run,other,from,through,field) {
+  const fields=field===undefined?run.plan.fields:[field];
+  const right=other && snapshots(other.trace);
+  const observations=Object.create(null);
+  // An input record can be absent even when the game is holding a button.
+  // Report edits separately from the device and binding events they produced.
+  const input={count:0};
+  let previous,firstTickMismatch,i=0,j=0;
+  try {
+    for await(const row of snapshots(run.trace)) {
+      const reference=right && (await right.next()).value;
+      check(!right || reference?.frame===row.frame,'Missing reference frame','ARTIFACT_CHANGED');
+      const a=run.plan.input[i]?.frame===row.frame ? run.plan.input[i++] : null;
+      const b=other?.plan.input[j]?.frame===row.frame ? other.plan.input[j++] : null;
+      if(row.frame>=from) {
+        if(!equal(a,b)) {
+          const point={frame:row.frame,entry:a,...(right?{reference:b}:{})};
+          input.count++;
+          input.first??=point;
+          input.last=point;
+        }
+        if(right && reference.tick!==row.tick)
+          firstTickMismatch??={frame:row.frame,ticks:[row.tick,reference.tick]};
+        const before=reference??previous;
+        if(before) for(const key of fields) {
+          check(Object.hasOwn(before.state,key) && Object.hasOwn(row.state,key),
+            'Missing recorded field','ARTIFACT_CHANGED',{frame:row.frame,field:key});
+          const value=row.state[key],prior=before.state[key];
+          if(equal(value,prior)) continue;
+          const point={frame:row.frame,tick:row.tick,value,...(right ?
+            {reference:prior,referenceTick:before.tick}:{previous:prior})};
+          const item=observations[key]??={count:0,first:point};
+          item.count++;
+          item.last=point;
+        }
+      }
+      if(row.frame===through) break;
+      previous=row;
+    }
+  } finally { if(right) await right.return(); }
+  return {from,through,mode:right?'differences':'changes',input,observations,firstTickMismatch,
+    ...await windowEvents(run,other,from,through)};
+}
+
+export async function why(run,frame,other,field,from) {
+  if(from!==undefined) check(Number.isSafeInteger(from) && from>=1 && from<=frame,
+    'Expected --from between 1 and the requested frame','FRAME_NOT_FOUND');
   const result=await whyFrame(run,frame);
   if (other) {
     check(run.plan.app===other.plan.app && equal([...run.plan.fields].sort(),[...other.plan.fields].sort()),
@@ -258,6 +353,7 @@ export async function why(run,frame,other,field) {
     result.comparison={...comparison,differences,firstEvent,sameTick:result.tick===comparison.tick};
   }
   if(field!==undefined) result.history=await fieldHistory(run,other,frame,field);
+  if(from!==undefined) result.window=await whyWindow(run,other,from,frame,field);
   return result;
 }
 

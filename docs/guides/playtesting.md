@@ -3142,6 +3142,44 @@ or overflow sets `complete` to false and suppresses the event difference.
 The report links observations by frame and name. Use `cw explain` to test
 whether changing a particular control changes the outcome.
 
+### Follow a decision across frames
+
+Use `--from` to include the events between a press and an observation.
+For example, inspect a jump after the character starts to fall.
+
+```sh
+./cw why out/jump/original 200 --from 168
+./cw why out/jump/miss 200 --from 160 --against out/jump/original --field player.jumps
+```
+
+The ordinary response still describes the end frame. Read `window` for
+the inclusive range. A single recording of the example shows a ground
+jump at frame 168, a release at 190 and a switch to the fall animation
+at 191. The window uses one-based frame numbers. In the raw event list
+these appear as frames 167, 189 and 190.
+
+- `window.input` counts explicit script entries, or entries that differ
+  between runs. Inspect `first` and `last` to see the requests. A button
+  held from before the interval may have no entry.
+- `window.observations` gives the count, first and last change per
+  field. It compares the start frame with its predecessor when one
+  exists. With `--against`, the count is the number of frames where the
+  two recorded values differ, even if they later agree. Unchanged or
+  matching fields are absent. Use `--field` to limit observations to one
+  field. The separate `history` still covers the run up to the end frame.
+- `window.recording` and, with a reference, `window.comparison` count
+  saved events by kind and keep the first and last 32 in order. Use
+  `omitted` to see how many recorded events were left out of the reply.
+  Narrow the interval to inspect the middle or run `cw why` on one frame.
+- `window.firstEvent` compares the complete interval in order, ignoring
+  event IDs. It includes events omitted from the reply. A recording gap
+  touching the interval sets that side's `complete` to false and suppresses
+  the first difference. State observations remain available. Check
+  `firstTickMismatch` before comparing runs by frame.
+
+The window shows sequence and timing. Use `cw explain` to test whether
+a control change alters the outcome.
+
 ### Trace a delayed field change
 
 Take the recordings from [the jump example](#run-an-agent-playtest).
