@@ -197,7 +197,7 @@ even when the finish time stays the same.
 [Reach the second platform](docs/guides/playtesting.md#reach-the-second-platform) with eight workers and replay the minimized inputs.
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
 [Find where a multi-step search stalls](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
-with `./cw explore tests/explore/two-pickups.json --timeline --workers 4`.
+with `./cw explore tests/explore/two-pickups.json --workers 4`.
 [Guard intermediate deadlines](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)
 on previous winning inputs with `--replay-baseline --max-stage-delay 1`
 and limit extra time between successive objectives with `--max-segment-delay 1`.

@@ -163,8 +163,11 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
       new Set(seeds).size===seeds.length && seeds.every(n=>Number.isInteger(n) && n>=0 && n<=0xffffffff),
       'Use 1..256 unique unsigned 32-bit seeds instead of seed');
   }
-  check(jobs===undefined || ((seeds || useTimeline) && Number.isInteger(jobs) && jobs>=1 && jobs<=32),
-    'Use --jobs 1..32 with an exploration seeds array or --timeline','USAGE');
+  check(jobs===undefined || (Number.isInteger(jobs) && jobs>=1 && jobs<=32),
+    'Use --jobs or --workers with a count from 1 to 32','USAGE');
+  // One world shares checkpoints between sibling inputs. Seed batches
+  // spend the worker budget across worlds and only checkpoint on request.
+  if (!seeds && jobs!==undefined) useTimeline=true;
   // Resolve named actions once and record the concrete input so saved replays
   // remain usable without a copy of the action catalogue.
   if (plan.discover!==undefined) {

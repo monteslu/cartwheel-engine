@@ -129,6 +129,11 @@ try {
   const capped=review(true,'--timeline','--jobs','8','--attempts','3');
   assert.equal(capped.availableFrames,90);
   assert.equal(capped.jobs,2);
+  assert.equal(caps.explore.workers.single,'linux-timeline');
+  for (const flag of caps.explore.workers.flags) {
+    assert.deepEqual(review(true,flag,'8','--attempts','3'),capped);
+    for (const count of ['0','33']) assert.equal(review(false,flag,count).code,'USAGE');
+  }
   assert.equal(capped.warningCount,0);
   assert.equal(review(true,'--attempts','1').availableFrames,10);
   save('search.json',{...search,coverage:{x:1},recovery:{depth:2,budget:2}});

@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.280.0 (2026-12-20)
+
+- [Search a single world in parallel](docs/guides/playtesting.md#reach-the-second-platform)
+  with `cw explore --workers 8` on Linux. The search automatically uses
+  timeline checkpoints. Seed batches still distribute workers across seeds.
 
 - [Inspect outline contrast by adjacent object](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)
   with `cw visibility`. Compare the effects of lighting on individual

@@ -1,3 +1,4 @@
+import { build } from '../tools/lib/playtest.mjs';
 import * as links from './navigation-links-fixture.mjs';
 import { compareRoutes } from '../tools/lib/search-comparison.mjs';
 import { controlFixture } from './agent-control-fixture.mjs';
@@ -47,6 +48,10 @@ function run(status, ...args) {
   assert.equal(result.status, status, result.stderr);
   return result;
 }
+// Source-tree exploration uses the existing binary, but standalone
+// verification rebuilds it. Refresh before recording either identity.
+if (process.platform==='linux')
+  await build({app:'platformer3d',build:resolve('build/native')},out);
 const plan = { app: 'platformer3d', start: 40, budget: 12, depth: 3,
   goal: { field: 'player.jumps', atLeast: 1 }, rewards: { 'level.ticks': .01 },
   actions: [{ buttons: ['start'], frames: 50, hold: 4 }, { buttons: ['south'], frames: 50, hold: 4 }] };
@@ -327,7 +332,7 @@ for (const [i,seeds] of [[],[1,1],[-1],[2**32],[null],Array.from({length:257},(_
   layoutStudy('bad-layouts-'+i,{seeds},'INVALID_PLAN');
 layoutStudy('bad-layout-seed',{seed:2},'INVALID_PLAN');
 layoutStudy('bad-layout-jobs',{},'USAGE','--jobs','33');
-layoutStudy('unseeded-jobs',{seeds:undefined},'USAGE','--jobs','2');
+layoutStudy('unseeded-generation',{seeds:undefined},'INVALID_PLAN','--jobs','2');
 // Preserve the fixed menu input, including redundant releases, when
 // reducing the planned route. The layout sample sees only earlier inputs.
 const setup=[{frame:40,buttons:['start']},{frame:43},{frame:46}];
@@ -551,7 +556,7 @@ if (process.platform==='linux') {
   // A jump in place or a brief contact with a crate must not count as
   // reaching Meadow. Serial and parallel search should keep the same win.
   const meadow=(workers,budget,exit)=>JSON.parse(run(exit,'tools/cw.mjs','explore','tests/explore/meadow.json',
-    '--objective','reach the second platform','--attempts',String(budget),'--timeline','--workers',String(workers),
+    '--objective','reach the second platform','--attempts',String(budget),...(workers===1?['--timeline']:[]),'--workers',String(workers),
     '--diagnose','--minimize','--out',out+'/meadow-'+workers+'-'+budget).stdout);
   const crossed=meadow(8,100,0),singleCrossing=meadow(1,100,0);
   assert.equal(crossed.workers,8);

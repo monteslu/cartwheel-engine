@@ -1177,14 +1177,16 @@ consecutive frames on the ground. Both share the same inputs and death limit.
 ```sh
 PLAN=tests/explore/jump-objectives.json
 ./cw explore "$PLAN" --objective jump --validate
-./cw explore "$PLAN" --objective "land a jump" --attempts 12 --timeline --workers 3 --diagnose --minimize --out out/landed
+./cw explore "$PLAN" --objective "land a jump" --attempts 12 --workers 3 --diagnose --minimize --out out/landed
 ./cw replay out/landed/replay
 ```
 
-On Linux the timeline workers try sibling inputs in parallel. On other
-platforms omit `--timeline --workers 3` for a serial search. With a seed
-list, workers each take a seed. Use either `--workers` or `--jobs` with
-a count from 1 to 32.
+For a single world, `--workers` automatically enables the Linux timeline.
+Workers branch from saved checkpoints to try sibling inputs in parallel.
+On other platforms omit the worker count for a serial search. With a
+`seeds` list, workers each take a seed on any platform. Add `--timeline`
+on Linux to reuse checkpoints within each seed. Use either `--workers`
+or `--jobs` with a count from 1 to 32.
 
 ### Reach the second platform
 
@@ -1196,7 +1198,7 @@ agent can vary the jump timing, continue forward or release the controls.
 ```sh
 ninja -C build/native platformer3d
 ./cw explore tests/explore/meadow.json --objective "reach the second platform" \
-  --attempts 100 --timeline --workers 8 --diagnose --minimize --out out/meadow
+  --attempts 100 --workers 8 --diagnose --minimize --out out/meadow
 ./cw replay out/meadow/replay
 ```
 
@@ -1288,7 +1290,7 @@ after success.
 
 `--attempts N` overrides the plan's `budget` for each seed. The report saves
 the effective budget. Replay verification, recovery and reduction have their
-own costs. Without a `seeds` array, `--jobs` requires `--timeline` and uses
+own costs. Without a `seeds` array, `--jobs` enables the Linux timeline and uses
 at most 32 workers, capped by action count and budget. With a `seeds` array,
 workers split seeds instead. For short actions the extra processes may cost
 more than they save. Start with one worker and compare `elapsedMs`.
