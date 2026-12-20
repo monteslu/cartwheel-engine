@@ -708,6 +708,7 @@ export function auditPlan(plan,base,load=readImage) {
   const frames=[],issues=[];
   const histories=new Map(),alternations=new Map(),lodChecked=new Map();
   const velocityChecked=new Map();
+  const weakRequested=Array.isArray(plan.regions) && plan.regions.some(r=>r?.weakOutline!==undefined);
   const velocityRequested=Array.isArray(plan.regions) && plan.regions.some(r=>r?.maxVelocityMismatch!==undefined);
   let needsMotion=false,checkedMotion=false;
   let prev;
@@ -718,7 +719,7 @@ export function auditPlan(plan,base,load=readImage) {
     if(pair?.capture!==undefined) {
       check(load===readImage && typeof pair.capture==='string' && pair.actual===undefined,
         'Use a capture directory instead of actual for a scene check','INVALID_CAPTURE',{frame});
-      capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame,false,velocityRequested);
+      capture=subjectCapture(resolve(base,pair.capture),pair.backend,frame,weakRequested,velocityRequested);
     }
     check(Number.isSafeInteger(frame) && frame>=0 && (!prev || prev.frame<frame) &&
       (capture || typeof pair.actual==='string') && (pair.reference===undefined || typeof pair.reference==='string'),'Expected increasing frames with actual and reference paths');
@@ -850,9 +851,15 @@ export function auditPlan(plan,base,load=readImage) {
       for(const [key] of edgeChecks) check(!inspect && !shadow && typeof region.node==='string' &&
         Number.isFinite(region[key]) && region[key]>=0 && region[key]<=255,
         key+' expects an object subtree and a displayed edge gap from 0 to 255','INVALID_REGION',{frame,name});
+      const weak=region?.weakOutline;
+      if(weak!==undefined) check(!inspect && !shadow && typeof region.node==='string' &&
+        weak && Number.isInteger(weak.below) && weak.below>=1 && weak.below<=255 &&
+        Number.isSafeInteger(weak.maxConnected) && weak.maxConnected>=0 &&
+        Object.keys(weak).every(k=>k==='below'||k==='maxConnected'),
+        'weakOutline needs a node, integer below from 1 to 255 and nonnegative integer maxConnected','INVALID_REGION',{frame,name});
       const edgeAgainst=region?.edgeAgainst;
       if(edgeAgainst!==undefined)
-        check(edgeChecks.length && (edgeAgainst===0 || (typeof edgeAgainst==='string' &&
+        check((weak || edgeChecks.length) && (edgeAgainst===0 || (typeof edgeAgainst==='string' &&
           edgeAgainst.startsWith('/root/') && !edgeAgainst.endsWith('/') && edgeAgainst!==region.node &&
           !edgeAgainst.startsWith(region.node+'/') && !region.node.startsWith(edgeAgainst+'/'))),
           'edgeAgainst requires an outline limit and a separate node path or background ID 0','INVALID_REGION',{frame,name});
@@ -881,8 +888,14 @@ export function auditPlan(plan,base,load=readImage) {
           box=[left,top,right-left,bottom-top];
         }
         if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues,sizeAnchor);
-        if(edgeChecks.length && pixels) {
-          outline=silhouette(capture,objects,{edgeAgainst});
+        if((weak || edgeChecks.length) && pixels) {
+          outline=silhouette(capture,objects,{edgeAgainst,weakGap:weak?.below});
+          if(weak && (outline.weakOutline.largest>weak.maxConnected || (!outline.edges && !edgeChecks.length))) {
+            const {largest,sample}=outline.weakOutline;
+            issues.push({frame,name,node,edgeAgainst,issue:outline.edges?'connected weak outline':'no visible boundary',
+              observed:outline.edges?largest:null,limit:weak.maxConnected,below:weak.below,
+              hotspot:sample?.inside,neighbor:sample?.outside});
+          }
           for(const [key,field,issue,point='weakest'] of edgeChecks) {
             const pair=outline[point];
             if(!outline.edges || outline[field]<region[key])

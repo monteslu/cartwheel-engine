@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Find connected sections of low contrast](docs/guides/playtesting.md#locate-a-weak-section-of-the-outline)
+  with `cw visibility --weak-gap`. Inspect the affected pixels, compare
+  lighting controls on those edges and set a `weakOutline` limit in `cw visual`.
+
 ## v0.292.0 (2026-12-20)
 
 - [Search for moving targets](docs/guides/playtesting.md#track-a-moving-target)

@@ -4456,6 +4456,56 @@ that callback to protect the diagnostic pixels. Explicit offscreen targets
 still draw. Avoid writing directly to the window with raw GPU calls in
 these views.
 
+### Locate a weak section of the outline
+
+A small section of a rider or vehicle can blend into the background even
+when the rest of the outline has excellent contrast. Use the object ID
+capture above to find the largest connected patch of weak edges.
+
+```sh
+./cw visibility out/sight /root/Room/Chrome --all --weak-gap 12
+```
+
+Each boundary edge separates a subject pixel from one of its four
+neighbors outside the subtree. An edge is weak when **every** red, green
+and blue channel changes by less than the threshold (integer 1–255).
+Edges sharing a corner belong to the same patch, including around a bend.
+Internal mesh boundaries and the screen border are excluded.
+
+Inspect `timeline[].backends.gl.weakOutline` or, on a single frame,
+`backends.gl.silhouette.weakOutline`. The report gives the total weak edge
+count, number of connected components and `largest` edge count. For the
+largest patch it includes the inside pixel bounds `[x,y,width,height]`,
+a sample pair and the mean maximum channel difference. A zero count
+can also mean the subject disappeared. Check visible pixels separately.
+
+With lighting controls, `restored` counts edges on this same patch that
+reach the threshold when the named effect is disabled. A positive
+`channelGapChangeWhenDisabled` means the patch gained contrast on average.
+In one GL and WebGPU run at frame 4, both measured 44 connected weak edges.
+Disabling screen-space global illumination restored 22. Disabling the lamp
+restored one. Use the controls to guide a local lighting or material edit
+and retest the rest of the scene.
+
+To enforce a limit, save this example as `out/outline.json` beside the
+`sight` directory and run `./cw visual out/outline.json`.
+
+```json
+{
+  "version": 1,
+  "frames": [{"frame":4,"backend":"gl","capture":"sight/frame-4"}],
+  "regions": [{
+    "name":"chrome","node":"/root/Room/Chrome","minPixels":100,
+    "weakOutline":{"below":12,"maxConnected":40}
+  }]
+}
+```
+
+This example flags the 44-edge patch and returns a `probe` for one of its
+pixels. Set `maxConnected` using a reviewed capture at the same resolution
+and camera distance. Add `edgeAgainst` to restrict the boundary to one
+neighbor or background ID 0. A missing boundary fails the check.
+
 ### Find which object blends into the subject
 
 The overall average can hide opposite changes along two sides of the

@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdirSync,copyFileSync,mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
 import {saveMissingPrograms} from '../tools/lib/capture.mjs';
+import {silhouette} from '../tools/lib/visibility.mjs';
 import {writePng} from '../tools/lib/png.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'cw-sight-'));
@@ -15,6 +16,21 @@ function run(ok,...args) {
   return JSON.parse(r.stdout);
 }
 try {
+  // Closed loops count their final edge. A corner joins two boundaries,
+  // but a single strong section must not bridge separated weak segments.
+  function patch(rows) {
+    const w=rows[0].length,h=rows.length;
+    const mask={rgba:Uint8Array.from([...rows.join('')].flatMap(c=>c==='#'?[177,121,55,255]:[0,0,0,255]))};
+    const image={rgba:Uint8Array.from([...rows.join('')].flatMap(c=>[c==='!'?12:0,0,0,255]))};
+    return silhouette({mask,w,h,image},[{id:1}],{weakGap:12}).weakOutline;
+  }
+  const loop=patch(['.....','.###.','.###.','.....']);
+  assert.equal(loop.largest,10);
+  assert.equal(loop.components,1);
+  assert.equal(patch(['....','.#..','..#.','....']).largest,8);
+  const split=patch(['.#.','.#.','!#!','.#.']);
+  assert.deepEqual([split.edges,split.components,split.largest],[6,4,2]);
+  assert.equal(patch(['###','###']).largest,0);
   const base=file('gl-object_id');
   assert.equal(saveMissingPrograms(base,{}),undefined);
   assert.equal(saveMissingPrograms(base,{missing_states:'\n'}),undefined);
@@ -138,6 +154,11 @@ try {
   const timeline=all(true,'.3');
   assert.deepEqual(timeline.skipped,[1]);
   assert.deepEqual(timeline.timeline.map(s=>s.frame),[3,4,5]);
+  const weakSeries=run(true,'visibility',dir,node,'--all','--weak-gap','11');
+  assert.deepEqual(weakSeries.timeline.map(f=>f.backends.gl.weakOutline.largest),[2,2,2]);
+  assert.equal(run(true,...weakSeries.timeline[0].inspect).backends.gl.silhouette.weakOutline.edges,2);
+  for(const value of ['0','1.5','256','bad'])
+    assert.equal(run(false,'visibility',dir,node,'--weak-gap',value).code,'USAGE');
   const failureAt=all(false,'.4');
   assert.equal(failureAt.code,'VISUAL_REGRESSION');
   assert.equal(failureAt.firstFailure.frame,3);
@@ -297,6 +318,24 @@ try {
       regions:[{name:'ship',node,...limits}]}));
     return run(ok,'visual',file('edges.json'));
   }
+  const weakOutline={below:6,maxConnected:1};
+  const lost=checkColor(false,{weakOutline,minChannelGap:130});
+  const patchReport=lost.frames[0].regions[0].silhouette.weakOutline;
+  assert.deepEqual(patchReport.box,[2,0,1,2]);
+  assert.equal(patchReport.meanMaxChannelGap,5);
+  assert.equal(patchReport.controls[0].restored,2);
+  assert.equal(patchReport.controls[0].channelGapChangeWhenDisabled,15);
+  assert.equal(lost.issues[0].issue,'connected weak outline');
+  assert.equal(lost.issues[0].observed,2);
+  assert.deepEqual(lost.issues[0].hotspot,[2,1]);
+  assert.deepEqual(lost.issues[0].neighbor,[3,1]);
+  assert.equal(run(true,...lost.next.argv).backends.gl.objectId,2);
+  checkColor(true,{weakOutline,edgeAgainst:0});
+  checkColor(true,{weakOutline:{below:5,maxConnected:0}});
+  checkColor(true,{weakOutline:{below:6,maxConnected:2}});
+  assert.equal(checkColor(false,{weakOutline,edgeAgainst:'/root/Away'}).issues[0].issue,'no visible boundary');
+  for(const invalid of [null,{}, {...weakOutline,below:256},{...weakOutline,maxConnected:-1},{...weakOutline,typo:true}])
+    assert.equal(checkColor(false,{weakOutline:invalid}).code,'INVALID_REGION');
   const border=checkColor(true,{minChannelGap:255,edgeAgainst:0}).frames[0].regions[0].silhouette;
   assert.equal(border.edges,2);
   assert.equal(border.pixels,4);

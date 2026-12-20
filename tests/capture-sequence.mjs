@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {explainVisibility} from '../tools/lib/visibility.mjs';
 import {auditPlan} from '../tools/lib/visual.mjs';
 import {probe} from '../tools/lib/capture.mjs';
 
@@ -40,11 +41,26 @@ for (const backend of ['gl','webgpu']) {
 }
 console.log('ok   temporary occlusion, reappearance and final frame parity');
 const river=run(JSON.parse(readFileSync('tests/playtests/canyon.json')),'Root/Post','river','3,12,23');
+const logNode='/root/Root/Driftwood0';
+const outline=explainVisibility(river.dir,logNode,undefined,true,{weakGap:32});
 for (const backend of ['gl','webgpu']) {
-  const regions=[{name:'log',node:'/root/Root/Driftwood0',minPixels:500}];
+  const regions=[{name:'log',node:logNode,minPixels:500,weakOutline:{below:32,maxConnected:100000}}];
   const plan={version:1,frames:frames(river,backend),regions};
   const tracked=auditPlan(plan,river.dir).frames.map(f=>f.regions[0]);
   assert.notDeepEqual(tracked[0].box,tracked.at(-1).box);
+  const patches=tracked.map(r=>r.silhouette.weakOutline);
+  assert.deepEqual(patches,outline.timeline.map(f=>f.backends[backend].weakOutline));
+  const peak=Math.max(...patches.map(p=>p.largest));
+  assert(peak>0);
+  console.log(backend,'driftwood weak boundary edges',patches.map(p=>p.largest));
+  assert.throws(()=>auditPlan({...plan,regions:[{...regions[0],weakOutline:{below:32,maxConnected:peak-1}}]},river.dir),e=>{
+    const issue=e.details.issues[0];
+    assert.equal(issue.issue,'connected weak outline');
+    assert.equal(issue.observed,peak);
+    const [,folder,x,y]=issue.probe;
+    assert(probe(folder,+x,+y).backends[backend].object.path.startsWith(logNode));
+    return e.code==='VISUAL_REGRESSION';
+  });
   for(const view of ['color','object_id']) {
     const path=join(river.dir,'frame-12',backend+'-'+view+'.png');
     const saved=readFileSync(path);

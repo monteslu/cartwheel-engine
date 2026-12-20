@@ -33,10 +33,52 @@ export function obstruction(capture,region,frame) {
   return {occluder,total,blocked,fraction:blocked/total,pixel};
 }
 
+// Grid vertices are the corners of pixels. Join below-threshold boundary
+// segments at shared endpoints, counting edges even when they close a loop.
+// Roots store -(1 + edge count). Positive entries point to parent index + 1.
+function weakOutline(w,h,below) {
+  const stride=w+1,links=new Int32Array(stride*(h+1));
+  const result={below,edges:0,components:0,largest:0,sample:null};
+  let largestRoot;
+  function root(v) {
+    while(links[v]>0) {
+      const parent=links[v]-1;
+      if(links[parent]>0) links[v]=links[parent];
+      v=parent;
+    }
+    if(!links[v]) { links[v]=-1; result.components++; }
+    return v;
+  }
+  function add(i,j,gap) {
+    const x=i%w,y=Math.floor(i/w),nx=j%w,ny=Math.floor(j/w);
+    const v=Math.max(x,nx)+Math.max(y,ny)*stride;
+    let a=root(v),b=root(v+(x===nx?1:stride));
+    if(a!==b) {
+      if(links[a]>links[b]) [a,b]=[b,a];
+      links[a]+=links[b]+1;
+      links[b]=a+1;
+      result.components--;
+    }
+    result.edges++;
+    links[a]--;
+    const count=-links[a]-1;
+    if(count>result.largest) {
+      largestRoot=a;
+      result.largest=count;
+      result.sample={gap,inside:[x,y],outside:[nx,ny]};
+    }
+  }
+  function inLargest(i,j) {
+    return root(Math.max(i%w,j%w)+Math.floor(Math.max(i,j)/w)*stride)===largestRoot;
+  }
+  return {add,result,inLargest};
+}
+
 // Compare each four-connected boundary pair once. Exclude both internal
 // boundaries between child meshes and edges outside the picture.
 export const neighborLimit=8;
-export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{neighbors,edgeAgainst,coverage}={}) {
+export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{neighbors,edgeAgainst,coverage,weakGap}={}) {
+  const weak=weakGap===undefined?null:weakOutline(w,h,weakGap);
   const filter=edgeAgainst===undefined ? null : edgeAgainst===0 ? new Set([0]) :
     new Set(scene.filter(o=>under(o.path,edgeAgainst)).map(o=>o.id));
   const member=new Set(objects.map(o=>o.id)),inside=coverage??new Uint8Array(w*h);
@@ -47,6 +89,7 @@ export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{n
   let pixels=0,edges=0,weakest=null,weakestChannel=null,borderPixels=0;
   const point=i=>[i%w,Math.floor(i/w)];
   const luma=(b,i)=>(54*b[i]+183*b[i+1]+19*b[i+2]+128)>>8;
+  const difference=(c,a,b)=>Math.max(Math.abs(c[a]-c[b]),Math.abs(c[a+1]-c[b+1]),Math.abs(c[a+2]-c[b+2]));
   function edge(i,j) {
     if(inside[j]) return;
     const a=4*i,b=4*j;
@@ -68,7 +111,8 @@ export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{n
       const gap=Math.abs(luma(c,a)-luma(c,b));
       row.gaps[gap]++;
       row.sum+=gap;
-      const channelGap=Math.max(Math.abs(c[a]-c[b]),Math.abs(c[a+1]-c[b+1]),Math.abs(c[a+2]-c[b+2]));
+      const channelGap=difference(c,a,b);
+      if(weak && row===rows[0] && channelGap<weakGap) weak.add(i,j,channelGap);
       if(adjacent) {
         adjacent.sums[offset++]+=gap;
         adjacent.sums[offset++]+=channelGap;
@@ -83,15 +127,44 @@ export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{n
         weakest={gap,inside:point(i),outside:point(j)};
     }
   }
+  function visit(i,x,fn) {
+    if(x) fn(i,i-1);
+    if(x<w-1) fn(i,i+1);
+    if(i>=w) fn(i,i-w);
+    if(i<inside.length-w) fn(i,i+w);
+  }
   for(let i=0;i<inside.length;i++) if(inside[i]) {
     pixels++;
     const x=i%w;
     if(!x || x===w-1 || i<w || i>=inside.length-w) borderPixels++;
     for(const row of rows) row.luma+=luma(row.rgba,4*i);
-    if(x) edge(i,i-1);
-    if(x<w-1) edge(i,i+1);
-    if(i>=w) edge(i,i-w);
-    if(i<inside.length-w) edge(i,i+w);
+    visit(i,x,edge);
+  }
+  // Revisit only the winning component for attribution. This keeps the
+  // comparison on the same edges even if disabling a light moves the
+  // lowest-contrast patch to the opposite side of the subject.
+  if(weak?.result.largest) {
+    const patch=weak.result,sums=new Float64Array(rows.length),restored=new Uint32Array(rows.length);
+    let left=w,top=h,right=0,bottom=0;
+    function measurePair(i,j) {
+      if(inside[j]) return;
+      const a=4*i,b=4*j;
+      if(filter && !filter.has(decodeId(ids[b],ids[b+1],ids[b+2]))) return;
+      if(difference(rows[0].rgba,a,b)>=weakGap || !weak.inLargest(i,j)) return;
+      const x=i%w,y=Math.floor(i/w);
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y);
+      for(let k=0;k<rows.length;k++) {
+        const gap=difference(rows[k].rgba,a,b);
+        sums[k]+=gap;
+        if(gap>=weakGap) restored[k]++;
+      }
+    }
+    for(let i=0;i<inside.length;i++) if(inside[i]) visit(i,i%w,measurePair);
+    patch.box=[left,top,right-left+1,bottom-top+1];
+    patch.meanMaxChannelGap=sums[0]/patch.largest;
+    patch.controls=rows.slice(1).map(({view,target},k)=>({view,target,
+      restored:restored[k+1],channelGapChangeWhenDisabled:(sums[k+1]-sums[0])/patch.largest}));
   }
   function p10(gaps) {
     if(!edges) return null;
@@ -100,7 +173,7 @@ export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{n
   }
   const measure=row=>({p10LumaGap:p10(row.gaps),meanLuma:pixels?row.luma/pixels:null,meanLumaGap:edges?row.sum/edges:null,
     p10MaxChannelGap:p10(row.channelGaps),meanMaxChannelGap:edges?row.rgb/edges:null});
-  return {pixels,borderPixels,edgeAgainst,edges,weakest,weakestChannel,...measure(rows[0]),
+  return {pixels,borderPixels,edgeAgainst,weakOutline:weak?.result,edges,weakest,weakestChannel,...measure(rows[0]),
     controls:rows.slice(1).map(row=>({view:row.view,target:row.target,...measure(row),
       channelGapChangeWhenDisabled:edges?(row.rgb-rows[0].rgb)/edges:null,
       gapChangeWhenDisabled:edges?(row.sum-rows[0].sum)/edges:null}))};
@@ -134,7 +207,7 @@ function compareCoverage(dir,gl,webgpu) {
   return {intersection,union,iou:union?intersection/union:null,only,probes};
 }
 
-export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelDrop}={}) {
+export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelDrop,weakGap}={}) {
   const manifest=read(join(dir,'capture.json'));
   const {frames,backends,images}=manifest;
   check(typeof node==='string' && node.startsWith('/root/') && !node.endsWith('/'),
@@ -152,7 +225,9 @@ export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelD
     'Use --min-pixels with a positive integer','USAGE');
   if(maxPixelDrop!==undefined) check(all && Number.isFinite(maxPixelDrop) && maxPixelDrop>=0 && maxPixelDrop<1,
     'Use --all and --max-pixel-drop with a fraction from zero up to but excluding one','USAGE');
-  if(all) return sequence(dir,node,minIou,manifest,minPixels,maxPixelDrop);
+  if(weakGap!==undefined) check(Number.isInteger(weakGap) && weakGap>=1 && weakGap<=255,
+    'Use --weak-gap with an integer from 1 to 255','USAGE');
+  if(all) return sequence(dir,node,minIou,manifest,minPixels,maxPixelDrop,weakGap);
   const result={},masks={};
   for(const backend of backends) {
     const capture=subjectCapture(dir,backend,frames,true);
@@ -165,7 +240,7 @@ export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelD
     const adjacent=new Map();
     const coverage=backends.length===2 ? new Uint8Array(capture.w*capture.h) : undefined;
     if(coverage) masks[backend]={bits:coverage,w:capture.w,trace:capture.trace};
-    const outline=silhouette(capture,objects,{neighbors:adjacent,coverage});
+    const outline=silhouette(capture,objects,{neighbors:adjacent,coverage,weakGap});
     const owners=new Map(capture.objects.map(o=>[o.id,o.path]));
     const neighbors=[...adjacent.values()].sort((a,b)=>b.edges-a.edges || a.objectId-b.objectId)
       .slice(0,neighborLimit).map(({objectId,edges,sums,weakest})=>({
@@ -179,7 +254,7 @@ export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelD
     const box=objects.reduce((a,{box:[x,y,w,h]})=>[Math.min(a[0],x),Math.min(a[1],y),
       Math.max(a[2],x+w),Math.max(a[3],y+h)],[capture.w,capture.h,0,0]);
     box[2]-=box[0]; box[3]-=box[1];
-    const point=blocked?.pixel??outline.weakest?.inside;
+    const point=blocked?.pixel??outline.weakOutline?.sample?.inside??outline.weakest?.inside;
     const meshes=meshVisibility(capture,node);
     const hidden=meshes?.indexed>0 && meshes.hidden===meshes.indexed;
     result[backend]={state:objects.length?'visible':blocked?'obstructed':hidden?'hidden':'unobserved',meshes,
@@ -208,7 +283,7 @@ export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelD
 
 // Read each sample independently. Retain only the counts and links so
 // a long replay does not keep a pair of full-resolution masks per frame.
-function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples},minPixels,maxPixelDrop) {
+function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples},minPixels,maxPixelDrop,weakGap) {
   check(Array.isArray(samples) && samples.length && new Set(samples.map(s=>s?.frame)).size===samples.length &&
     samples.every(s=>Number.isSafeInteger(s?.frame) && s.frame>0 && s.frame<frames && s.path==='frame-'+s.frame),
     'Use the root of a capture with distinct --at samples','INVALID_CAPTURE');
@@ -228,13 +303,14 @@ function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples},m
         'Sample differs from the parent capture','INVALID_CAPTURE',{frame});
       if(frame<3) { skipped.push(frame); continue; }
     }
-    const report=explainVisibility(folder,node);
+    const report=explainVisibility(folder,node,undefined,false,{weakGap});
     const previous=timeline.at(-1);
     const failures=[];
     const rows=Object.fromEntries(backends.map(b=>{
       const r=report.backends[b];
       const pixels=r.silhouette.pixels;
       const row={state:r.state,pixels};
+      if(weakGap!==undefined) row.weakOutline=r.silhouette.weakOutline;
       if(minPixels!==undefined && pixels<minPixels) failures.push({backend:b,metric:'minPixels',observed:pixels});
       if(previous && maxPixelDrop!==undefined) {
         const before=previous.backends[b].pixels;
@@ -247,6 +323,7 @@ function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples},m
     const comparison=report.comparison;
     const entry={frame,backends:rows,comparison,inspect:['visibility',folder,node]};
     if(minIou!==undefined && !(comparison?.iou>=minIou)) failures.push({metric:'minIou',observed:comparison?.iou});
+    if(weakGap!==undefined) entry.inspect.push('--weak-gap',String(weakGap));
     if(failures.length) {
       entry.failures=failures;
       firstFailure??=entry;
