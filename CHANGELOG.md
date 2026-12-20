@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.273.0 (2026-12-20)
 
 - Added [relay CPU and tail latency limits](docs/guides/networking.md#budget-relay-cpu-and-tail-latency)
   for `cw netbench` world trials. Recalculate the three recorded
