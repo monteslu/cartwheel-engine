@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.285.0 (2026-12-20)
+
+- [Compare a subject across GL and WebGPU](docs/guides/playtesting.md#compare-subject-visibility-across-backends)
+  with `cw visibility --min-iou`. Compare coverage even when object IDs
+  differ. Add `--all` to check each diagnostic sample, locate the first
+  failure and inspect a pixel that belongs to only one mask.
+
 ## v0.284.0 (2026-12-20)
 
 - [Diagnose missing meshes](docs/guides/playtesting.md#diagnose-a-missing-mesh)

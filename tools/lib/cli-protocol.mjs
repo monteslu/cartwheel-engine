@@ -101,6 +101,7 @@ function suggestion(result,error) {
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
   if (result.code==='VIEW_FAILED' && result.programs) return {action:'inspect',field:'programs'};
+  if (result.command==='visibility' && result.firstFailure) return {action:'run',argv:result.firstFailure.inspect};
   if (result.code==='VISUAL_REGRESSION' && result.comparison) return {action:'inspect',field:'comparison'};
   if (result.code==='VISUAL_REGRESSION' && result.issues?.length) {
     const argv=result.issues[0].probe??result.issues[0].visibility;

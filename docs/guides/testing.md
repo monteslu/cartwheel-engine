@@ -2201,7 +2201,7 @@ and shipping builds.
 ### Check a vehicle and rider separately
 
 Use a disposable copy of the
-[Jetski v0.70.11 sources](https://github.com/monteslu/more-cartwheel-examples/tree/v0.70.11)
+[Jetski v0.70.12 sources](https://github.com/monteslu/more-cartwheel-examples/tree/v0.70.12)
 with the Linux campaign build above. Keep the shared header
 `games/river.h`. Add the [diagnostic shader states](repo:tests/explore/jetski-diagnostics.txt)
 to that copy before building. Regeneration writes the program manifest and C files.
@@ -2211,14 +2211,18 @@ node tools/programs.mjs --table ../more-cartwheel-examples/games/jetski/programs
   --missing tests/explore/jetski-diagnostics.txt
 ninja -C build/campaign jetski
 node tests/explore/jetski-visibility.mjs out/stand-check
-./cw visibility out/stand-check/capture /root/Root/Props/Craft0/Stand0
+./cw visibility out/stand-check/capture /root/Root/Props/Craft0/Stand0 --all --min-iou 0.99
 ```
 
 The [test](repo:tests/explore/jetski-visibility.mjs) selects the stand-up
 craft on Crater Atoll. On frame 36 the near model and rider must each
 cover over 0.3% of the screen. All meshes in the far model must be hidden.
-At 1920 × 1080 the near model covered 43,530 pixels on GL and
-43,527 on WebGPU. The rider covered 67,553 and 67,558 respectively.
+The GL and WebGPU masks for each subject must overlap by at least 99%
+on frames 12, 24 and 36. On v0.70.11 the camera passed through a ramp
+and both subjects were missing on frame 12. With the camera cut in
+v0.70.12, overlap exceeded 99.98% in all six comparisons. At 1920 × 1080
+on frame 36 the near model covered 45,534 pixels on GL and 45,535 on
+WebGPU. The rider covered 67,433 and 67,432 respectively.
 Both backends identified the vest at (850, 815) and the hood at
 (1000, 890). All eight views recorded 35 pose updates. This checks
 the race start. Loading a saved selection still needs a separate game test.

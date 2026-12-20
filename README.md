@@ -261,6 +261,9 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
 with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
+[Compare the same subject across GL and WebGPU](docs/guides/playtesting.md#compare-subject-visibility-across-backends)
+with `--all --min-iou 0.99` to catch a disappearing or displaced mesh
+at any sampled frame.
 [Diagnose a missing mesh](docs/guides/playtesting.md#diagnose-a-missing-mesh)
 by checking the visibility flags on individual drawables and their parents.
 [Identify adjacent objects](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)

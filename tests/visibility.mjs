@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
+import {mkdirSync,copyFileSync,mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
 import {saveMissingPrograms} from '../tools/lib/capture.mjs';
 import {writePng} from '../tools/lib/png.mjs';
 
@@ -22,11 +22,11 @@ try {
   assert.deepEqual(programs,{file:base+'.missing.txt',first:'basic+xgibuf',count:2});
   assert.equal(readFileSync(programs.file,'utf8'),'basic+xgibuf\nstandard+xgi\n');
   const images=[],node='/root/Pilot';
-  function add(view,row) {
-    const shot='gl-'+view+'.png';
+  function add(view,row,backend="gl") {
+    const shot=backend+'-'+view+'.png';
     const bytes=Uint8Array.from([...row,...row].flatMap(n=>[n&255,n>>8&255,n>>16&255,255]));
     writePng(file(shot),row.length,2,bytes);
-    const entry={view,shot,backend:'gl',frames:5,trace:'e'.repeat(64),
+    const entry={view,shot,backend,frames:5,trace:'e'.repeat(64),
       sha256:createHash('sha256').update(readFileSync(file(shot))).digest('hex')};
     images.push(entry);
     return entry;
@@ -71,6 +71,78 @@ try {
   assert.equal(s.controls[0].gapChangeWhenDisabled,-10);
   assert.deepEqual(s.weakest,{inside:[1,0],outside:[0,0],gap:10});
   assert.equal(run(true,...subject.probe).backends.gl.objectId,1);
+  assert.equal(subject.comparison,undefined);
+  assert.equal(run(false,'visibility',dir,node,'--min-iou','1').code,'INVALID_CAPTURE');
+  for(const value of ['0','1.01','bad'])
+    assert.equal(run(false,'visibility',dir,node,'--min-iou',value).code,'USAGE');
+  const caps=run(true,'capabilities','visibility','--schema');
+  assert.equal(caps.schemas.input.properties.options.properties['min-iou'].type,'string');
+  assert.equal(run(true,'capabilities','visibility').details.comparison.maximum,1);
+
+  // Equal area but shifted by one pixel. IDs vary across processes.
+  const wc=add('color',gray([10,20,200,230,0]),'webgpu');
+  const wm=add('object_id',[0,0,4,4,0].map(i=>i*0x3779b1),'webgpu');
+  const webWing={id:4,path:node+'/Wing'};
+  wm.objects=[{...webWing,pixels:4,box:[2,0,2,2]}];
+  writeFileSync(file('webgpu-object_id.passes.jsonl'),JSON.stringify({meshes:[webWing]}));
+  const both=()=>writeFileSync(file('capture.json'),JSON.stringify({version:1,frames:5,
+    size:{w:5,h:2},images,backends:['webgpu','gl']}));
+  both();
+  const compare=(ok,path,min)=>run(ok,'visibility',dir,path,'--min-iou',String(min));
+  const shifted=compare(false,node,.34);
+  assert.equal(shifted.code,'VISUAL_REGRESSION');
+  assert.equal(shifted.next.field,'comparison');
+  assert.deepEqual(shifted.comparison,{intersection:2,union:6,iou:1/3,minIou:.34,only:{gl:2,webgpu:2},
+    probes:{gl:['probe',dir,'1','0'],webgpu:['probe',dir,'3','0']}});
+  assert.equal(run(true,...shifted.comparison.probes.gl).backends.webgpu.objectId,0);
+  assert.equal(run(true,...shifted.comparison.probes.webgpu).backends.webgpu.objectId,4);
+  assert.equal(compare(true,node,1/3).comparison.iou,1/3);
+  assert.equal(compare(false,node+'/Body',.01).comparison.iou,0);
+  assert.equal(compare(false,'/root/Absent',.01).comparison.iou,null);
+  const sequence=JSON.parse(readFileSync(file('capture.json')));
+  sequence.binary='d'.repeat(64);
+  sequence.samples=[4,1,3].map(frame=>({frame,path:'frame-'+frame}));
+  function sample(frame) {
+    const folder=file('frame-'+frame);
+    mkdirSync(folder);
+    const entries=images.filter(i=>frame>=3 || i.view==='color').map(i=>({...i,frames:frame}));
+    for(const entry of entries) {
+      copyFileSync(file(entry.shot),join(folder,entry.shot));
+      if(entry.view==='object_id') {
+        const path=entry.backend+'-object_id.passes.jsonl';
+        copyFileSync(file(path),join(folder,path));
+      }
+    }
+    const {samples,...common}=sequence;
+    const data={...common,frames:frame,traceFrames:5,images:entries};
+    writeFileSync(join(folder,'capture.json'),JSON.stringify(data));
+    return data;
+  }
+  const four=sample(4);
+  sample(1);
+  sample(3);
+  writeFileSync(file('capture.json'),JSON.stringify(sequence));
+  const all=(ok,value)=>run(ok,'visibility',dir,node,'--all','--min-iou',value);
+  const timeline=all(true,'.3');
+  assert.deepEqual(timeline.skipped,[1]);
+  assert.deepEqual(timeline.timeline.map(s=>s.frame),[3,4,5]);
+  const failureAt=all(false,'.4');
+  assert.equal(failureAt.code,'VISUAL_REGRESSION');
+  assert.equal(failureAt.firstFailure.frame,3);
+  assert.equal(run(true,...failureAt.next.argv).frames,3);
+  // A later foreign sample invalidates the run even after an earlier failure.
+  four.binary='a'.repeat(64);
+  writeFileSync(file('frame-4/capture.json'),JSON.stringify(four));
+  assert.equal(all(false,'.4').code,'INVALID_CAPTURE');
+  sequence.samples[0].path='../other';
+  writeFileSync(file('capture.json'),JSON.stringify(sequence));
+  assert.equal(all(false,'.4').code,'INVALID_CAPTURE');
+  wm.trace=wc.trace='a'.repeat(64);
+  both();
+  assert.equal(compare(false,node,.01).code,'INVALID_CAPTURE');
+  assert.equal(run(true,'visibility',dir,node).comparison,undefined);
+  images.splice(-2);
+  save();
   const missing=run(true,'visibility',dir,'/root/Absent').backends.gl;
   assert.equal(missing.state,'unobserved');
   assert.equal(missing.neighborCount,0);

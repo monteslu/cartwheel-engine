@@ -34,7 +34,7 @@ const optionGroups={
   'limits':['capture','budget','assets','optimize','verify'],
   'strict':['validate','explore','balance','simulate','check','verify','retest'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev','simulate'],
-  'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
+  'validate':['explore','package'],'all':['verify','package','visibility'],'provenance':['assets','verify'],
   'decisions':['verify','replay','retest','explain'],
   'build-dir':['verify','replay','retest','minimize','explain'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
@@ -43,7 +43,7 @@ const optionGroups={
   'attempts':['test','explore'],'replay-baseline max-stage-delay max-segment-delay refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'culling':['capture','budget'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
-  'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
+  'up scale texture':['scan'],'min-iou':['visibility'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['branch','netbench','publish','simulate'],
   'workers':['simulate','explore','test'],'max-frames':['simulate'],'objective':['explore','test'],
   'field from':['why'],
@@ -174,7 +174,7 @@ async function main() {
     'Use capture --labels FILE with --gpu and no scene views or budget options','USAGE');
   check(values.page===undefined || (!source.startsWith('node:') && /^[1-9]\d*$/.test(values.page) && Number.isSafeInteger(Number(values.page))),
     '--page requires a symbol, search or guide and a positive page number','USAGE');
-  check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
+  check(!values.all || projectCheck || command==='visibility' || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
   check(!values.decisions || (['verify','replay','retest','explain'].includes(command) && !projectCheck && !packageCheck),
@@ -264,7 +264,7 @@ async function main() {
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE [--culling [--min-gain PERCENT]]',culling:{backend:'webgpu',pixels:'exact',metric:'kept',offline:true}},
       capture:{lod:{source:'object_id',palette:lodPalette},culling:{backend:'webgpu',view:'color',blocking:true},labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both [--culling] [--post PATH] [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
-      visibility:{usage:usage.visibility,states:['visible','obstructed','hidden','unobserved'],hiddenLimit:(await import('./lib/visibility.mjs')).hiddenLimit,neighbors:{limit:(await import('./lib/visibility.mjs')).neighborLimit,order:'edges descending, objectId ascending'},requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
+      visibility:{usage:usage.visibility,sequence:{flag:'all',firstDiagnosticFrame:3},comparison:{option:'min-iou',minimumExclusive:0,maximum:1,requires:['gl','webgpu'],empty:null},states:['visible','obstructed','hidden','unobserved'],hiddenLimit:(await import('./lib/visibility.mjs')).hiddenLimit,neighbors:{limit:(await import('./lib/visibility.mjs')).neighborLimit,order:'edges descending, objectId ascending'},requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
       simulate:{maxCases:10000,maxWorkers:32,stdio:{request:['id','cases','reset','maxFrames','dryRun'],checkpoint:'prefix'},usage:'PLAN (--cases FILE | --stdio) [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
@@ -473,7 +473,8 @@ async function main() {
   if (command==='visual') return (await import('./lib/visual.mjs')).audit(resolve(source));
   if (command==='docs') return (await import('./lib/docs.mjs')).docs(source,values.page);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against,values.culling,values['min-gain']);
-  if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame);
+  if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame,
+    values['min-iou']===undefined?undefined:Number(values['min-iou']),values.all);
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if(['diagnose','explain'].includes(command) && (values.case!==undefined || values['against-case']!==undefined)) {

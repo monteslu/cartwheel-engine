@@ -36,10 +36,10 @@ export function obstruction(capture,region,frame) {
 // Compare each four-connected boundary pair once. Exclude both internal
 // boundaries between child meshes and edges outside the picture.
 export const neighborLimit=8;
-export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{neighbors,edgeAgainst}={}) {
+export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{neighbors,edgeAgainst,coverage}={}) {
   const filter=edgeAgainst===undefined ? null : edgeAgainst===0 ? new Set([0]) :
     new Set(scene.filter(o=>under(o.path,edgeAgainst)).map(o=>o.id));
-  const member=new Set(objects.map(o=>o.id)),inside=new Uint8Array(w*h);
+  const member=new Set(objects.map(o=>o.id)),inside=coverage??new Uint8Array(w*h);
   const ids=mask.rgba;
   for(let i=0;i<inside.length;i++)
     inside[i]=+member.has(decodeId(ids[4*i],ids[4*i+1],ids[4*i+2]));
@@ -117,14 +117,39 @@ export function meshVisibility(capture,node) {
     }))};
 }
 
-export function explainVisibility(dir,node) {
-  const {frames,backends,images}=read(join(dir,'capture.json'));
+// Object numbers can differ across processes. Compare pixels after each
+// backend has resolved its own IDs to the requested scene subtree.
+function compareCoverage(dir,gl,webgpu) {
+  let intersection=0,union=0;
+  const only={gl:0,webgpu:0},probes={};
+  for(let i=0;i<gl.bits.length;i++) {
+    const a=gl.bits[i],b=webgpu.bits[i];
+    if(!a && !b) continue;
+    union++;
+    if(a && b) { intersection++; continue; }
+    const backend=a?'gl':'webgpu';
+    only[backend]++;
+    probes[backend]??=['probe',dir,String(i%gl.w),String(Math.floor(i/gl.w))];
+  }
+  return {intersection,union,iou:union?intersection/union:null,only,probes};
+}
+
+export function explainVisibility(dir,node,minIou,all=false) {
+  const manifest=read(join(dir,'capture.json'));
+  const {frames,backends,images}=manifest;
   check(typeof node==='string' && node.startsWith('/root/') && !node.endsWith('/'),
     'Use an absolute scene node path, such as /root/Room/Chrome','USAGE');
   check(Number.isSafeInteger(frames) && frames>0 && Array.isArray(backends) && backends.length &&
     new Set(backends).size===backends.length && Array.isArray(images) && images.every(i=>backends.includes(i?.backend) &&
     /^[a-f0-9]{64}$/.test(i?.sha256)),'Expected a hashed diagnostic capture','INVALID_CAPTURE');
-  const result={};
+  const gate=minIou!==undefined;
+  if(gate) {
+    check(Number.isFinite(minIou) && minIou>0 && minIou<=1,
+      'Use --min-iou with a number above zero and at most one','USAGE');
+    check(backends.length===2,'Capture both backends with --gpu both and --views object_id','INVALID_CAPTURE');
+  }
+  if(all) return sequence(dir,node,minIou,manifest);
+  const result={},masks={};
   for(const backend of backends) {
     const capture=subjectCapture(dir,backend,frames,true);
     check(capture.mask,'Capture object_id with the color pass','INVALID_CAPTURE',{backend});
@@ -134,7 +159,9 @@ export function explainVisibility(dir,node) {
     const blocked=blocker && !under(blocker,node) && !under(node,blocker) && (objects.length || revealed)?
       obstruction(capture,{node,occluder:blocker,name:node,maxObstruction:1},frames):null;
     const adjacent=new Map();
-    const outline=silhouette(capture,objects,{neighbors:adjacent});
+    const coverage=backends.length===2 ? new Uint8Array(capture.w*capture.h) : undefined;
+    if(coverage) masks[backend]={bits:coverage,w:capture.w,trace:capture.trace};
+    const outline=silhouette(capture,objects,{neighbors:adjacent,coverage});
     const owners=new Map(capture.objects.map(o=>[o.id,o.path]));
     const neighbors=[...adjacent.values()].sort((a,b)=>b.edges-a.edges || a.objectId-b.objectId)
       .slice(0,neighborLimit).map(({objectId,edges,sums,weakest})=>({
@@ -155,5 +182,56 @@ export function explainVisibility(dir,node) {
       box:objects.length?box:null,screenFraction:outline.pixels/(capture.w*capture.h),
       silhouette:outline,neighborCount:adjacent.size,neighbors,obstruction:blocked,probe:point?['probe',dir,...point.map(String)]:null};
   }
-  return {node,frames,backends:result};
+  const report={node,frames,backends:result};
+  if(masks.gl && masks.webgpu) {
+    const matched=/^[a-f0-9]{64}$/.test(masks.gl.trace) && masks.gl.trace===masks.webgpu.trace;
+    if(gate) check(matched,'GL and WebGPU need the same replay trace','INVALID_CAPTURE',{node,frames});
+    if(matched) {
+      const comparison=report.comparison=compareCoverage(dir,masks.gl,masks.webgpu);
+      if(gate) {
+        comparison.minIou=minIou;
+        check(comparison.iou!==null && comparison.iou>=minIou,
+          comparison.union?'Subject masks differ beyond the permitted overlap loss':'Neither backend shows the subject',
+          'VISUAL_REGRESSION',report);
+      }
+    }
+  }
+  return report;
+}
+
+// Read each sample independently. Retain only the counts and links so
+// a long replay does not keep a pair of full-resolution masks per frame.
+function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples}) {
+  check(Array.isArray(samples) && samples.length && new Set(samples.map(s=>s?.frame)).size===samples.length &&
+    samples.every(s=>Number.isSafeInteger(s?.frame) && s.frame>0 && s.frame<frames && s.path==='frame-'+s.frame),
+    'Use the root of a capture with distinct --at samples','INVALID_CAPTURE');
+  const trace=images[0]?.trace;
+  check(/^[a-f0-9]{64}$/.test(binary) && /^[a-f0-9]{64}$/.test(trace) && images.every(i=>i.trace===trace),
+    'Expected a single replay and executable','INVALID_CAPTURE');
+  const timeline=[],skipped=[];
+  let firstFailure=null;
+  for(const {frame,path} of [...samples].sort((a,b)=>a.frame-b.frame).concat({frame:frames,path:'.'})) {
+    const folder=join(dir,path);
+    if(frame!==frames) {
+      const m=read(join(folder,'capture.json'));
+      check(m.version===1 && m.binary===binary && m.frames===frame && m.traceFrames===frames &&
+        m.size?.w===size?.w && m.size?.h===size?.h && Array.isArray(m.backends) &&
+        m.backends.length===backends.length && backends.every(b=>m.backends.includes(b)) &&
+        Array.isArray(m.images) && m.images.every(i=>i?.trace===trace),
+        'Sample differs from the parent capture','INVALID_CAPTURE',{frame});
+      if(frame<3) { skipped.push(frame); continue; }
+    }
+    const report=explainVisibility(folder,node);
+    const rows=Object.fromEntries(backends.map(b=>{
+      const r=report.backends[b];
+      return [b,{state:r.state,pixels:r.silhouette.pixels}];
+    }));
+    const comparison=report.comparison;
+    const entry={frame,backends:rows,comparison,inspect:['visibility',folder,node]};
+    timeline.push(entry);
+    if(minIou!==undefined && !(comparison?.iou>=minIou)) firstFailure??=entry;
+  }
+  const result={node,frames,timeline,skipped,minIou,firstFailure};
+  check(!firstFailure,'Subject overlap failed at frame '+firstFailure?.frame,'VISUAL_REGRESSION',result);
+  return result;
 }

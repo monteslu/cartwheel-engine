@@ -19,6 +19,14 @@ const args=(name,commands)=>{
 for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
   const result=JSON.parse(execFileSync(process.execPath,args(name,plan.commands.replace('0.65',String(x))),{encoding:'utf8'}));
   const reports=[explainVisibility(result.dir+'/frame-4',rule.node),explainVisibility(result.dir,rule.node)];
+  if(name==='full') {
+    assert.throws(()=>explainVisibility(result.dir,rule.node,.99,true),
+      e=>e.code==='VISUAL_REGRESSION' && e.details.firstFailure.frame===4 &&
+        e.details.timeline.every(row=>row.comparison.iou===null));
+  } else {
+    const sequence=explainVisibility(result.dir,rule.node,.99,true);
+    assert.deepEqual(sequence.timeline.map(row=>row.frame),[4,5]);
+  }
   for(const backend of ['gl','webgpu']) for(const frame of [4,5]) {
     const capture=name+(frame===5?'':'/frame-4');
     const audit=(region=rule)=>auditPlan({version:1,frames:[{frame,capture,backend}],regions:[region]},dir);

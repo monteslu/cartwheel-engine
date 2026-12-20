@@ -16,11 +16,17 @@ writeFileSync(file,JSON.stringify({version:1,app:'jetski',build,exe:join(build,'
   frames:36,commands:'craft 1;course 0;race',fields:['cw.tick','race.level'],
   assertions:[{frame:36,field:'race.level',equals:0}]}));
 const captured=spawnSync(process.execPath,[join(root,'tools/cw.mjs'),'capture',file,'--gpu','both',
-  '--post','Root/Post','--views','object_id,material_id,overdraw','--out',dir],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
+  '--at','12,24','--post','Root/Post','--views','object_id,material_id,overdraw','--out',dir],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
 assert.equal(captured.status,0,captured.error?.message || captured.stdout+captured.stderr);
 const craft='/root/Root/Props/Craft0/';
 for(const part of ['Stand0','Stand0Far','Rider0']) {
   const result=explainVisibility(dir,craft+part);
+  if(part==='Stand0Far') assert.equal(result.comparison.iou,null);
+  else {
+    const run=explainVisibility(dir,craft+part,.99,true);
+    assert.deepEqual(run.timeline.map(s=>s.frame),[12,24,36]);
+    console.log(part,run.timeline.map(s=>s.comparison.iou));
+  }
   for(const backend of ['gl','webgpu']) {
     const row=result.backends[backend];
     console.log(backend,part,row.state,row.silhouette.pixels,row.meshes?.hidden,row.meshes?.indexed);

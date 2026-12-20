@@ -4236,6 +4236,37 @@ For each backend, inspect the following fields.
 - Pass `probe` to `cw` as an argument array for the first blocked pixel,
   or a weakest boundary pixel when the subject is unobstructed.
 
+### Compare subject visibility across backends
+
+Two images can show the same number of rider pixels with the rider in
+different places. Capture both backends with `object_id` and compare
+the pixels that belong to the same scene subtree. Use the capture above.
+
+```sh
+./cw visibility out/sight /root/Room/Chrome --all --min-iou 0.99
+```
+
+For each backend the command resolves the requested path and descendants
+using that backend’s mesh index. Object numbers can differ. For matched
+replays, `comparison.iou` divides the pixels shared by both masks by the
+pixels in either mask. It measures coverage. Colors, lighting and internal
+material differences need separate checks. If only one backend sees the
+subject, overlap is zero. If both masks are empty, overlap is null.
+
+Set `--min-iou` above zero and at most one to require a visible subject and
+a minimum overlap. Both backends and matching trace hashes are required.
+A missing subject or low overlap fails with `VISUAL_REGRESSION`.
+Look at `comparison.only` for each backend’s unique pixel count. Run a
+`comparison.probes` argument list with `cw` to inspect the first such
+pixel on both backends. Pick a threshold for the size of the subject.
+A single edge pixel can account for a large fraction of a distant object.
+
+Use `--all` at the capture root to check the frames saved with `--at`
+and the final frame in time order. Frames 1 and 2 only have color and
+appear in `skipped`. Each `timeline` entry includes the state, pixel count
+and a command to inspect that sample. On failure, `next.argv` opens
+the first failing frame. Unsampled frames remain unchecked.
+
 ### Diagnose a missing mesh
 
 When a rider appears to float above a missing vehicle, check the hull
