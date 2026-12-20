@@ -292,6 +292,21 @@ interpolation data, field, scratch space and driver allocations.
 The extractor runs synchronously on the CPU. This sample measures a
 finite volume with fixed lighting. It has no collision representation.
 
+### Prepare the next block
+
+On ticks without a new detail mesh, Wind Arch runs the same selection
+and fade rules up to eight ticks ahead. It assumes the current zoom and
+pause inputs stay held at their current values. The forecast stops at
+the first block that would get a free slot. Each tick prepares up to
+five of its 33 depth planes in the existing CPU scratch grid. A change
+of direction or input can invalidate the prediction. The next real
+request always takes priority and fills any missing planes immediately.
+
+Set `ARCH_REACTIVE=1` to sample all planes on demand. The comparison
+counts the work moved to earlier ticks. Surface extraction, lighting
+and mesh creation still happen when the block enters the cache. These
+counts alone cannot establish a frame time improvement.
+
 ### Check an orbit
 
 ```sh
@@ -301,7 +316,10 @@ node tests/gate.mjs wind-arch wind-arch-orbit --gpu both
 The first gate compares an intermediate transition across hosts.
 It also checks a paused close view and a WebGPU control with
 `ARCH_COARSE=1`. The second gate traces every tick and compares
-neighboring frames as detail changes. A second camera stays still
+neighboring frames as detail changes. It repeats the orbit with
+prediction disabled, checks matching state every tick and checks exact
+pixels at ticks 28 through 43. A pause interrupts the first prediction
+and the resumed view must match the uninterrupted orbit. A second camera stays still
 to isolate the size of each refinement step. Inspect the saved
 `out/gate/wind-orbit-*.jsonl` files for the following fields.
 
@@ -311,6 +329,9 @@ to isolate the size of each refinement step. Inspect the saved
 | `arch.resident`, `arch.peak` | Current and maximum occupied slots |
 | `arch.instances`, `arch.max_detail` | Selected surface elements and peak detailed element count |
 | `arch.transitions`, `arch.waits` | Block interpolation steps and ticks waiting for a free slot |
+| `arch.ahead_planes`, `arch.sync_planes` | Total detail planes prepared early and on demand |
+| `arch.staged` | Planes ready for the pending block |
+| `arch.hits`, `arch.canceled` | Fully prepared requests and discarded predictions |
 | `arch.failures` | Extraction errors, including over-capacity blocks |
 
 ## Stream a static mesh

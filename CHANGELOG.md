@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Wind Arch](docs/guides/streaming.md#prepare-the-next-block) now
+  samples terrain up to eight ticks ahead using the same scratch grid
+  and eight detail slots. Compare the two schedules in the orbit test
+  and inspect how much work remains on demand.
+
 ## v0.260.0 (2026-12-19)
 
 - [Stream a density field](docs/guides/streaming.md#stream-a-density-field)

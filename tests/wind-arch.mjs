@@ -7,16 +7,28 @@ import {gpu} from './lib/render-capture.mjs';
 import {readImage,diffImages} from '../tools/lib/png.mjs';
 
 const base=resolve('out/gate/wind-orbit-'+gpu);
-const fields='arch.tick arch.turn arch.peak arch.builds arch.resident arch.drops arch.max_detail arch.failures arch.transitions arch.waits cw.three.missing cw.gpu.errors';
+const fields='arch.instances arch.tick arch.turn arch.peak arch.builds arch.resident arch.drops arch.max_detail arch.failures arch.transitions arch.waits cw.three.missing cw.gpu.errors';
 const frames=Array.from({length:16},(_,i)=>28+i);
-execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--app','wind_arch',
-  '--gpu',gpu,'--frames','720','--shot',base+'.png','--state',base+'.json'],{
-  env:{...process.env,CW_CAPTURE_AT:frames.join(','),CW_STATE_TRACE:base+'.jsonl',CW_TRACE_FIELDS:fields},
-  timeout:180000});
-const trace=readFileSync(base+'.jsonl','utf8').trim().split('\n').map(s=>JSON.parse(s).state);
+const metrics='arch.sync_planes arch.ahead_planes arch.staged arch.hits arch.canceled';
+function orbit(path,env={},ticks=720,input=[]) {
+  execFileSync(process.execPath,['tools/run-cart.mjs','--host','native','--app','wind_arch',
+    '--gpu',gpu,'--frames',String(ticks),...input,'--shot',path+'.png','--state',path+'.json'],{
+    env:{...process.env,...env,CW_CAPTURE_AT:frames.filter(t=>t<ticks).join(','),CW_STATE_TRACE:path+'.jsonl',CW_TRACE_FIELDS:fields+" "+metrics},
+    timeout:180000});
+  return readFileSync(path+'.jsonl','utf8').trim().split('\n').map(s=>JSON.parse(s).state);
+}
+const trace=orbit(base);
+const control=orbit(base+'-reactive',{ARCH_REACTIVE:'1'});
+assert.equal(control.length,720);
 assert.equal(trace.length,720);
 let builds=0;
 for(const [i,s] of trace.entries()) {
+  for(const key of fields.split(' ')) assert.equal(s[key],control[i][key],key+' at '+(i+1));
+  assert.equal(control[i]['arch.sync_planes'],33*control[i]['arch.builds']);
+  assert.equal(control[i]['arch.ahead_planes'],0);
+  const delta=s['arch.ahead_planes']-(trace[i-1]?.['arch.ahead_planes']??0);
+  assert.ok(delta>=0 && delta<=5 && s['arch.staged']<=33);
+  if(s['arch.builds']!==builds) assert.equal(delta,0);
   assert.equal(s['arch.tick'],i+1);
   assert.equal(s['arch.turn'],(i+1)%720);
   for(const key of ['arch.failures','cw.gpu.errors','cw.three.missing']) assert.equal(s[key],0);
@@ -26,6 +38,10 @@ for(const [i,s] of trace.entries()) {
   assert.ok(s['arch.resident']>=0 && s['arch.resident']<=8 && s['arch.max_detail']<=8*4096);
 }
 const last=trace.at(-1);
+assert.ok(last['arch.hits']>=25);
+assert.ok(last['arch.sync_planes']<control.at(-1)['arch.sync_planes']*.3);
+assert.equal(last['arch.canceled'],0);
+assert.equal(last['arch.sync_planes']+last['arch.ahead_planes'],33*builds+last['arch.staged']);
 assert.equal(last['arch.peak'],8);
 assert.ok(last['arch.drops']>=30 && last['arch.transitions']>500 && last['arch.waits']>0);
 assert.ok(trace[frames.at(-1)-1]['arch.drops']>trace[frames[0]-1]['arch.drops']);
@@ -33,11 +49,22 @@ let previous;
 const changes=[];
 for (const tick of frames) {
   const image=readImage(base+'.png.'+tick+'.png');
+  assert.equal(diffImages(image,readImage(base+'-reactive.png.'+tick+'.png')).any,0);
   if(previous) changes.push(diffImages(previous,image).gt16);
   previous=image;
 }
 console.log(gpu,last,changes);
 assert.ok(changes.every(v=>v>0 && v<.15),'Frozen or discontinuous frames during replacement');
+
+// Stop after the first predicted slice, then resume the orbit. Compare
+// the resumed result to the equivalent camera angle without a pause.
+const interrupted=orbit(base+'-interrupt',{},43,['--input','tests/wind-arch-interrupt.json']);
+assert.equal(interrupted[26]['arch.staged'],5);
+assert.equal(interrupted[27]['arch.staged'],0);
+assert.equal(interrupted.at(-1)['arch.canceled'],1);
+assert.equal(interrupted.at(-1)['arch.hits'],1);
+assert.equal(interrupted.at(-1)['arch.turn'],39);
+assert.equal(diffImages(readImage(base+'-interrupt.png'),readImage(base+'.png.39.png')).any,0);
 
 // Keep the camera still while the first eight bricks refine. A single
 // abrupt swap to the endpoint would change the whole measured area.

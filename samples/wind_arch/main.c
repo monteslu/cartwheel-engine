@@ -22,8 +22,6 @@ typedef struct {
   detail *slot;
   int level;
   t3_instanced_mesh *coarse, *fine;
-  float distance;
-  bool wanted;
 } brick;
 static brick bricks[BLOCKS];
 static t3_scene *scene;
@@ -87,18 +85,52 @@ static float visibility(t3_vec3 p) {
   return sun;
 }
 
-static t3_instanced_mesh *extract(brick *b,int n) {
+/* Share scratch storage between the initial coarse pass, speculative
+ * work and the demand path. A cut can invalidate at most one block. */
+static float grid[33*33*33];
+static t3_surfel points[CAP];
+static brick *pending;
+static int planes;
+static bool reactive;
+static int32_t ahead, synchronous, hits, canceled, staged;
+
+static void sample_planes(brick *b,int n,int first,int end) {
   t3_vec3 o=b->origin;
-  static float grid[33*33*33];
-  static t3_surfel points[CAP];
-  int index=0;
+  int i=32+(int)(o.x*2),j=16+(int)(o.y*2),k=32+(int)(o.z*2);
+  int index=first*(n+1)*(n+1);
   float step=8.f/n;
-  for (int z=0;z<=n;z++) for (int y=0;y<=n;y++) for (int x=0;x<=n;x++) {
-    int i=32+(int)(o.x*2),j=16+(int)(o.y*2),k=32+(int)(o.z*2);
+  for (int z=first;z<end;z++) for (int y=0;y<=n;y++) for (int x=0;x<=n;x++) {
     grid[index++]=n==16 ? base[j+y][k+z][i+x] :
       (x|y|z)&1 ? field(o.x+x*step,o.y+y*step,o.z+z*step) : base[j+y/2][k+z/2][i+x/2];
   }
-  int count=t3_density_surfels(grid,index,n,points,CAP);
+}
+
+static void stage(brick *target,bool demand) {
+  if (target!=pending) {
+    if (pending) canceled++;
+    pending=target;
+    planes=0;
+  }
+  if (!target) return;
+  int end=demand?33:planes+5;
+  if (end>33) end=33;
+  sample_planes(target,32,planes,end);
+  if (demand) synchronous+=end-planes;
+  else ahead+=end-planes;
+  planes=end;
+}
+
+static t3_instanced_mesh *extract(brick *b,int n) {
+  t3_vec3 o=b->origin;
+  float step=8.f/n;
+  if (n==16) sample_planes(b,n,0,17);
+  else {
+    if (pending==b && planes==33) hits++;
+    stage(b,true);
+    pending=NULL;
+    planes=0;
+  }
+  int count=t3_density_surfels(grid,(n+1)*(n+1)*(n+1),n,points,CAP);
   if (count<0 || count>CAP) { failures++; return NULL; }
   if (!count) return NULL;
   t3_instanced_mesh *mesh=t3_instanced_mesh_new(disc,sand,count);
@@ -203,6 +235,11 @@ static void init(void *user) {
   zoom=cw_action_add("inspect",.5f);
   cw_action_bind_text(pause_turn,"key:space, pad:south");
   cw_action_bind_text(zoom,"key:up, pad:north");
+  cw_debug_i32("arch.ahead_planes",&ahead);
+  cw_debug_i32("arch.sync_planes",&synchronous);
+  cw_debug_i32("arch.staged",&staged);
+  cw_debug_i32("arch.hits",&hits);
+  cw_debug_i32("arch.canceled",&canceled);
   cw_debug_i32("arch.tick",&tick);
   cw_debug_i32("arch.turn",&turn);
   cw_debug_i32("arch.blocks",&live);
@@ -218,38 +255,70 @@ static void init(void *user) {
   cw_debug_i32("cw.three.missing",&missing);
 }
 
+static t3_vec3 viewpoint(int angle_tick,bool close) {
+  float angle=angle_tick*.00872664626f-.44f;
+  float radius=close?18:33-5*cosf(angle*2);
+  return t3_v3(radius*sinf(angle),6+7*sinf(angle)*sinf(angle),radius*cosf(angle));
+}
+
+/* Run the identical residency policy on real and predicted views. Stop
+ * the forecast at the first admission, before it needs mesh data. */
+static brick *advance(int levels[BLOCKS],t3_vec3 eye,int *occupied) {
+  float distances[BLOCKS];
+  bool wanted[BLOCKS]={false};
+  for(int i=0;i<BLOCKS;i++)
+    distances[i]=t3_vec3_distance(eye,t3_vec3_add(bricks[i].origin,t3_v3(4,4,4)))-(levels[i]?.75f:0);
+  brick *next=NULL;
+  for(int j=0;!coarse_only && j<LIMIT;j++) {
+    int best=-1;
+    for(int i=0;i<BLOCKS;i++)
+      if (bricks[i].coarse && !wanted[i] && distances[i]<31 &&
+          (best<0 || distances[i]<distances[best])) best=i;
+    if (best<0) break;
+    wanted[best]=true;
+    if (!levels[best] && !next) next=bricks+best;
+  }
+  int count=0;
+  for(int i=0;i<BLOCKS;i++) {
+    if (!levels[i]) continue;
+    if (!wanted[i]) levels[i]--;
+    else if (levels[i]<STEPS) levels[i]++;
+    if (levels[i]) count++;
+  }
+  *occupied=count;
+  return next;
+}
+
+static brick *forecast(int levels[BLOCKS],bool close) {
+  for(int t=1;t<=STEPS;t++) {
+    int count;
+    brick *next=advance(levels,viewpoint(paused?turn:(turn+t)%720,close),&count);
+    if (next && count<LIMIT) return next;
+  }
+  return NULL;
+}
+
 static void fixed(void *user,double dt) {
   (void)user; (void)dt;
-  if (tick==1) coarse_only=cw_test_env("ARCH_COARSE")!=NULL;
+  if (tick==1) {
+    coarse_only=cw_test_env("ARCH_COARSE")!=NULL;
+    reactive=cw_test_env("ARCH_REACTIVE")!=NULL;
+  }
   if (cw_action_just_pressed(0,pause_turn)) paused=!paused;
   if (!paused) turn=(turn+1)%720;
   tick++;
-  float angle=turn*.00872664626f-.44f;
-  float radius=cw_action_pressed(0,zoom)?18:33-5*cosf(angle*2);
-  t3_vec3 eye=t3_v3(radius*sinf(angle),6+7*sinf(angle)*sinf(angle),radius*cosf(angle));
+  bool close=cw_action_pressed(0,zoom);
+  t3_vec3 eye=viewpoint(turn,close);
   t3_object_set_position(camera,eye.x,eye.y,eye.z);
   t3_object_look_at(camera,0,2.5f,0);
+  int levels[BLOCKS], occupied;
+  for(int i=0;i<BLOCKS;i++) levels[i]=bricks[i].level;
+  brick *next=advance(levels,eye,&occupied);
   for(int i=0;i<BLOCKS;i++) {
     brick *b=bricks+i;
-    b->wanted=false;
-    b->distance=t3_vec3_distance(eye,t3_vec3_add(b->origin,t3_v3(4,4,4)))-(b->fine?.75f:0);
-  }
-  brick *next=NULL;
-  for(int j=0;!coarse_only && j<LIMIT;j++) {
-    brick *best=NULL;
-    for(int i=0;i<BLOCKS;i++) {
-      brick *b=bricks+i;
-      if (b->coarse && !b->wanted && b->distance<31 && (!best || b->distance<best->distance)) best=b;
-    }
-    if (!best) break;
-    best->wanted=true;
-    if (!best->fine && !next) next=best;
-  }
-  for(int i=0;i<BLOCKS;i++) {
-    brick *b=bricks+i;
-    if (!b->fine) continue;
-    if (b->wanted && b->level<STEPS) { b->level++; blend(b); }
-    if (!b->wanted && --b->level>0) blend(b);
+    if (!b->fine || levels[i]==b->level) continue;
+    b->level=levels[i];
+    if (b->level) blend(b);
     if (!b->level) {
       b->slot->used=false;
       b->slot=NULL;
@@ -259,8 +328,8 @@ static void fixed(void *user,double dt) {
       resident--; drops++;
     }
   }
-  if (next && resident==LIMIT) blocked++;
-  if (next && resident<LIMIT) {
+  if (next && occupied==LIMIT) blocked++;
+  if (next && occupied<LIMIT) {
     int slot=0;
     while(cache[slot].used) slot++;
     next->slot=cache+slot;
@@ -272,7 +341,10 @@ static void fixed(void *user,double dt) {
       next->coarse->mesh.base.visible=false;
       resident++; builds++;
     } else failures++;
+  } else if (!coarse_only && !reactive) {
+    stage(forecast(levels,close),false);
   }
+  staged=planes;
   int detailed=0;
   instances=0;
   for(int i=0;i<BLOCKS;i++) {

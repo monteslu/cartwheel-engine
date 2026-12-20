@@ -270,6 +270,8 @@ fitting, collision and geometry streaming.
 [Explore Wind Arch](docs/guides/streaming.md#stream-a-density-field).
 Run `scripts/build.sh wind_arch` to build a procedural overhang and
 track nearby detail as the camera moves through a 720-tick orbit.
+Compare predictive terrain sampling with on-demand sampling using
+`node tests/gate.mjs wind-arch-orbit --gpu both`.
 
 [Inspect visible detail levels](docs/guides/playtesting.md#inspect-visible-detail-levels)
 with `cw capture --views lod`. Set a maximum level per scene subtree and
