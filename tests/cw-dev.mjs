@@ -21,7 +21,7 @@ const config={version:1,project:'game',app:'relay_pickups',frames:12,fields:['ga
   assertions:[{frame:1,field:'game.x',equals:68}],input:[{frame:1,buttons:['right']}]};
 const save=()=>writeFileSync(plan,JSON.stringify(config));
 save();
-const driver=spawn(process.execPath,[cli,'dev',plan,...flags,'--stdio','--out',join(dir,'runs')],{stdio:['pipe','pipe','inherit'],timeout:600000});
+const driver=spawn(process.execPath,[cli,'dev',plan,...flags,'--stdio','--elapsed-budget-ms','600000','--out',join(dir,'runs')],{stdio:['pipe','pipe','inherit'],timeout:600000});
 const closed=once(driver,'close');
 const lines=createInterface({input:driver.stdout})[Symbol.asyncIterator]();
 let seq=0;
@@ -29,6 +29,8 @@ async function request(code,options={}) {
   driver.stdin.write(JSON.stringify({id:++seq,...options})+'\n');
   const result=JSON.parse((await lines.next()).value);
   assert.equal(result.id,seq);
+  assert.equal(result.elapsedBudget.scope,'request');
+  assert.equal(result.elapsedBudget.met,true);
   assert.equal(result.code,code,JSON.stringify(result));
   assert.equal(result.ok,!code);
   return result;

@@ -6,11 +6,17 @@ const categories=['usage','missing','conflict','build','gameplay','integrity','b
 const string={type:'string'};
 export const protocol={
   version,
+  elapsedBudget:{option:'elapsed-budget-ms',unit:'ms',minimumExclusive:0,
+    scope:'process or individual stream request',enforcement:'after completion',code:'ELAPSED_BUDGET_EXCEEDED'},
   response:{
     $schema:'https://json-schema.org/draft/2020-12/schema',
     type:'object',required:['version','command','ok'],
     properties:{
-      version:{const:version},command:string,ok:{type:'boolean'},id:{type:['string','integer']}
+      version:{const:version},command:string,
+      elapsedBudget:{type:'object',required:['scope','limitMs','elapsedMs','met'],properties:{
+        scope:{enum:['process','request']},limitMs:{type:'number',exclusiveMinimum:0},
+        elapsedMs:{type:'number',minimum:0},met:{type:'boolean'}
+      }},ok:{type:'boolean'},id:{type:['string','integer']}
     },
     if:{properties:{ok:{const:false}}},
     then:{
@@ -26,6 +32,18 @@ export const protocol={
     }
   }
 };
+
+// Measure through completion, before serialization. A slow successful write
+// must retain its receipt. Never suggest blindly repeating a side effect.
+export function checkElapsed(result,limitMs,start) {
+  if(limitMs===undefined) return result;
+  const elapsedMs=performance.now()-(start??0);
+  const elapsedBudget={scope:start===undefined?'process':'request',limitMs,elapsedMs,met:elapsedMs<=limitMs};
+  if(elapsedBudget.met || !result.ok) return {...result,elapsedBudget};
+  return {...result,elapsedBudget,ok:false,category:'budget',code:protocol.elapsedBudget.code,
+    message:'Operation succeeded but exceeded its elapsed time budget. Any changes have already taken effect.',
+    next:{action:'inspect',field:'elapsedBudget'}};
+}
 
 function category(code) {
   if (code==='USAGE'||code.startsWith('ERR_PARSE_ARGS_')) return 'usage';

@@ -9,7 +9,7 @@ import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan,
 import { targets } from './lib/perf-report.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
-import { failure, protocol, version } from './lib/cli-protocol.mjs';
+import { checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls|tiles', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
@@ -20,6 +20,7 @@ const usage = {
 // (for instance, --parts requires --ragdoll) are checked after parsing.
 const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
 const optionGroups={
+  'elapsed-budget-ms':Object.keys(usage),
   'plan':[...planCommands,'netbench'],
   'out':['timing','dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netbench','netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
@@ -62,7 +63,7 @@ for(const [group,commands] of Object.entries(optionGroups)) for(const key of gro
 options.config={type:'string'};
 for(const [name,accepted] of Object.entries(optionsByCommand))
   if(name!=='publish' && Object.keys(accepted).length) accepted.config='string';
-let configuration,canDev;
+let configuration,canDev,elapsedLimit;
 const available=name=>canDev || (name!=='dev' && name!=='tcc');
 const lookup=name=>({action:'run',argv:['capabilities',name]});
 
@@ -117,6 +118,11 @@ async function main() {
   }
   const args = positionals.slice(1);
   if(values.config) configuration=applyConfig(values,command,optionsByCommand,args);
+  if(values['elapsed-budget-ms']!==undefined) {
+    const limit=Number(values['elapsed-budget-ms']);
+    check(Number.isFinite(limit) && limit>0,'--elapsed-budget-ms requires a positive number','USAGE',{option:'elapsed-budget-ms'});
+    elapsedLimit=limit;
+  }
   if(values.workers!==undefined || values.jobs!==undefined) {
     check(values.jobs===undefined || values.workers===undefined,'Choose --jobs or --workers','USAGE');
     const option=values.workers!==undefined?'workers':'jobs';
@@ -266,7 +272,7 @@ async function main() {
       const accepted={...optionsByCommand[source]};
       if(!canDev) { delete accepted.dev; delete accepted.tcc; }
       const plan=planCommands.includes(source);
-      return {subject:source,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,configuration:accepted.config?configSpec:undefined,
+      return {subject:source,elapsedBudgetSpec:protocol.elapsedBudget,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,configuration:accepted.config?configSpec:undefined,
         ...(plan?{defaultPlan:capabilities.defaultPlan,plan:capabilities.plan,predicates:assertionOps}:{}),
         ...(source==='new'?{templates:capabilities.templates}:{}),
         ...(source==='simulate'?{maxWorkers:capabilities.timeline.maxWorkers}:{}),
@@ -497,7 +503,7 @@ async function main() {
   if (command==='inspect') return await inspect(resolve(source),Number(frame));
   if (command==='dev' && values.stdio) {
     dir=artifact(values.out);
-    await (await import('./lib/dev.mjs')).session(source,dir,values.tcc,configuration);
+    await (await import('./lib/dev.mjs')).session(source,dir,values.tcc,configuration,elapsedLimit);
     return;
   }
   if (['validate','dev','test'].includes(command) && values.cases) {
@@ -538,7 +544,7 @@ async function main() {
     const maxFrames=limit===undefined?undefined:Number(limit);
     if(values.stdio) {
       dir=artifact(values.out);
-      return simulationSession(source,dir,{configuration,jobs:Number(jobs),maxFrames,traces:values.traces,strict:values.strict});
+      return simulationSession(source,dir,{elapsedLimit,configuration,jobs:Number(jobs),maxFrames,traces:values.traces,strict:values.strict});
     }
     const cases=read(values.cases);
     const work=simulationWork(p,cases,Number(jobs),maxFrames);
@@ -548,7 +554,7 @@ async function main() {
     return simulationVerdict(summary,values.strict);
   }
   if (command==='timeline') {
-    await (await import('./lib/timeline.mjs')).drive(p);
+    await (await import('./lib/timeline.mjs')).drive(p,elapsedLimit,configuration);
     return;
   }
   if (command==='explain') {
@@ -631,10 +637,14 @@ async function main() {
 }
 try {
   const data=await main();
-  if (data) console.log(JSON.stringify({dir,configuration,...data,version,command,ok:true}));
+  if (data) {
+    const result=checkElapsed({dir,configuration,...data,version,command,ok:true},elapsedLimit);
+    console.log(JSON.stringify(result));
+    if(!result.ok) process.exitCode=1;
+  }
 } catch (e) {
   const result=failure(e,{command,dir});
   if(result.category==='usage') await usageHelp(result);
-  console.log(JSON.stringify({configuration,...result}));
+  console.log(JSON.stringify(checkElapsed({configuration,...result},elapsedLimit)));
   process.exitCode=1;
 }

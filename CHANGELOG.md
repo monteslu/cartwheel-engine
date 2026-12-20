@@ -6,6 +6,11 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added `--elapsed-budget-ms` to every command. The CLI checks elapsed time
+  after completion and keeps the result or original error. Persistent sessions
+  measure requests independently. Timeline failures now include a category and
+  suggested next action.
+
 - Published [five edit benchmarks](benchmarks/edit-0.266.0/) for the v0.266.0
   Linux SDK and source checkout. CI checks the recorded edits, build times,
   tick results and paired statistics.

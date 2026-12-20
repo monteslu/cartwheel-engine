@@ -14,6 +14,20 @@ mkdirSync('out',{recursive:true});
 const dir=mkdtempSync(resolve('out/timeline-'));
 const plan=loadPlan('tests/playtests/jump.json');
 const frames=plan.frames;
+{
+  const reply=spawnSync(process.execPath,['tools/cw.mjs','timeline','tests/playtests/jump.json',
+    '--elapsed-budget-ms','0.000001'],{input:'bad request\n{"op":"push","frame":10}\n{"op":"pop"}\n',encoding:'utf8',timeout:30000});
+  assert.equal(reply.status,1,reply.stderr);
+  const [bad,push,pop]=reply.stdout.trim().split('\n').map(line=>JSON.parse(line));
+  assert.equal(bad.code,'INVALID_REQUEST');
+  assert.equal(bad.category,'invalid');
+  for(const result of [push,pop]) {
+    assert.equal(result.command,'timeline');
+    assert.equal(result.code,'ELAPSED_BUDGET_EXCEEDED',JSON.stringify(result));
+    assert.equal(result.elapsedBudget.scope,'request');
+    assert.equal(result.elapsedBudget.met,false);
+  }
+}
 // Keep walking forward across more edits than fit in the process stack,
 // then invalidate every prefix with an edit on the first frame.
 {
@@ -300,7 +314,7 @@ console.log('ok   interrupted simulations retain the replay, work count and veri
   const save=changes=>writeFileSync(file,JSON.stringify({...plan,exe,fields:[...plan.fields,'player.pos'],...changes}));
   save();
   const cases=read('tests/playtests/jump-cases.json');
-  const child=spawn(process.execPath,['tools/cw.mjs','simulate',file,'--stdio','--workers','2',
+  const child=spawn(process.execPath,['tools/cw.mjs','simulate',file,'--stdio','--elapsed-budget-ms','60000','--workers','2',
     '--traces','--max-frames','600','--out',join(dir,'pool')],{stdio:['pipe','pipe','inherit']});
   const closed=once(child,'close');
   const replies=createInterface({input:child.stdout})[Symbol.asyncIterator]();
@@ -311,6 +325,8 @@ console.log('ok   interrupted simulations retain the replay, work count and veri
       ++id;
       child.stdin.write((options===null?'invalid':JSON.stringify({id,cases,...options}))+'\n');
       const reply=JSON.parse((await replies.next()).value);
+      assert.equal(reply.elapsedBudget.scope,'request');
+      assert.equal(reply.elapsedBudget.met,true);
       if(options) assert.equal(reply.id,id);
       assert.equal(reply.code,code,JSON.stringify(reply));
       assert.equal(reply.ok,!code);

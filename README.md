@@ -27,6 +27,9 @@ When a command or flag is misspelled, check `suggestions` and follow `next.argv`
 to open the relevant help before retrying.
 When `./cw verify --all` fails, [find the first failed project test](docs/guides/playtesting.md#find-the-first-failed-project-test)
 and diagnose its recording offline.
+[Check command latency](docs/guides/playtesting.md#check-command-latency) with
+`--elapsed-budget-ms 100` on a warm edit or each request in a persistent session.
+The result keeps the recording even if the edit ran over budget.
 Share [project defaults](docs/guides/playtesting.md#share-command-defaults-across-a-project) with `--config FILE` and check the configuration hash in each response.
 An agent can build a game, play it with recorded input, explain a failure
 and check a fix from the command line. [Start a project](#start-a-project),

@@ -995,6 +995,56 @@ reading the plan or creating a run directory. Use a decimal integer from
 1 to 32. An invalid count returns `USAGE`, the option name and
 `range: {"min":1,"max":32}`.
 
+## Check command latency
+
+Use `--elapsed-budget-ms N` on any command to check a positive time
+budget in milliseconds. Start by timing validation, then measure a warm
+edit after the initial build.
+
+```sh
+./cw validate tests/playtests/jump.json --elapsed-budget-ms 250
+./cw dev tests/playtests/jump.json
+./cw dev tests/playtests/jump.json --elapsed-budget-ms 100
+```
+
+The numbers are example targets. The last two commands need a configured
+Linux source build with the platformer3d module. A single command measures from Node process startup through
+completion, before encoding the response. This includes loading the CLI,
+waiting for a build lock, compiling and verifying the replay. Time spent
+in the launcher, output transfer and process shutdown is excluded.
+
+For `dev --stdio`, `simulate --stdio` and `timeline`, each line gets its
+own budget from the start of request handling. Idle time and waiting in
+the queue for earlier requests are excluded. Read each response before
+sending dependent work. A successful operation that ran over budget
+returns a result like this abbreviated example.
+
+```json
+{
+  "version": 1,
+  "command": "dev",
+  "ok": false,
+  "category": "budget",
+  "code": "ELAPSED_BUDGET_EXCEEDED",
+  "message": "Operation succeeded but exceeded its elapsed time budget. Any changes have already taken effect.",
+  "elapsedBudget": {"scope":"request","limitMs":100,"elapsedMs":112,"met":false},
+  "next": {"action":"inspect","field":"elapsedBudget"}
+}
+```
+
+The check runs **after completion**. The response retains the completed
+operation's data. Use its recording or receipt. Avoid repeating a publish,
+a timeline push or another state change just because the budget was missed.
+A single command exits with status 1 on a miss. Stream clients should
+check every line's `ok` field. If the operation itself failed, handle the
+original error first and inspect `elapsedBudget.met` separately.
+
+Read `elapsedBudgetSpec` from `cw capabilities COMMAND`, or the schema
+at `protocol.response.properties.elapsedBudget` in `cw capabilities`.
+For a shared default, set `"elapsed-budget-ms": "100"` under `commands.dev`
+in the configuration file. Use `cw timing --budget-ms` for rendered frame
+durations.
+
 ## Share command defaults across a project
 
 Save a versioned JSON file alongside the project and pass it explicitly with

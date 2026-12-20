@@ -29,6 +29,32 @@ function save(file,value) {
 }
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
+{
+  const option='--elapsed-budget-ms';
+  for(const value of ['0','NaN','Infinity','-1']) {
+    const invalid=run(false,'validate',sample,option+'='+value);
+    assert.equal(invalid.code,'USAGE');
+    assert.equal(invalid.option,'elapsed-budget-ms');
+  }
+  const budgetFile=save('elapsed.json',{version:1,commands:{validate:{'elapsed-budget-ms':'0.000001'}}});
+  const slow=run(false,'validate',sample,'--config',budgetFile);
+  assert.equal(slow.code,'ELAPSED_BUDGET_EXCEEDED');
+  assert.equal(slow.category,'budget');
+  assert.equal(slow.totalFrames,200);
+  assert.equal(slow.elapsedBudget.scope,'process');
+  assert(slow.elapsedBudget.elapsedMs>slow.elapsedBudget.limitMs);
+  assert.equal(slow.elapsedBudget.met,false);
+  assert.deepEqual(slow.next,{action:'inspect',field:'elapsedBudget'});
+  const fast=run(true,'validate',sample,'--config',budgetFile,option,'60000');
+  assert.equal(fast.elapsedBudget.met,true);
+  assert.equal(fast.elapsedBudget.limitMs,60000);
+  const missing=run(false,'validate','missing.json',option,'0.000001');
+  assert.equal(missing.elapsedBudget.met,false);
+  assert.notEqual(missing.code,slow.code);
+  const created=run(false,'new','slow-project',option,'0.000001');
+  assert.equal(created.code,slow.code);
+  assert(readFileSync(join(root,'slow-project','project.cwproj')).length);
+}
 for(const alias of ['help','--help','-h']) {
   assert.deepEqual(run(true,alias),caps);
   assert.deepEqual(run(true,alias,'new'),run(true,'capabilities','new'));
@@ -99,6 +125,8 @@ for(const name of Object.keys(caps.commands)) {
   assert.equal(info.subject,name);
   assert.equal(info.command,'capabilities');
   assert.deepEqual(info.details,caps[name]??{});
+  assert.equal(info.options['elapsed-budget-ms'],'string');
+  assert.deepEqual(info.elapsedBudgetSpec,caps.protocol.elapsedBudget);
   assert(Object.values(info.options).every(t=>['string','boolean'].includes(t)));
   assert(!info.commands);
   for(const key of ['jobs','workers']) if(info.options[key]) {

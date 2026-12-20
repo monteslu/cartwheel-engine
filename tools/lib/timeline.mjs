@@ -1,5 +1,5 @@
 // Linux CPU checkpoints. A worker owns a stack of processes, one runnable at a time.
-import { failure, version } from './cli-protocol.mjs';
+import { checkElapsed, failure, version } from './cli-protocol.mjs';
 import { pendingTemporal } from './temporal.mjs';
 import { branchWindows } from './progress.mjs';
 import { createHash } from 'node:crypto';
@@ -181,17 +181,22 @@ export async function reductionTimeline(original,plan,failure,target) {
   return {test,stats,close:worker.close};
 }
 
-export async function drive(plan) {
+export async function drive(plan,elapsedLimit,configuration) {
   const worker=await timeline(plan);
   try {
     for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity})) {
       const start=performance.now();
       try {
         const r=await worker.request(JSON.parse(line));
-        if (r.failure) process.exitCode=1;
-        console.log(JSON.stringify({version:1,ok:!r.failure,code:r.failure?'ASSERTION_FAILED':undefined,...r,elapsedMs:performance.now()-start}));
+        const data={...r,elapsedMs:performance.now()-start};
+        const result=checkElapsed(r.failure
+          ? failure({code:'ASSERTION_FAILED',message:'Gameplay assertion failed',details:data},{command:'timeline'})
+          : {...data,version,command:'timeline',ok:true},elapsedLimit,start);
+        if(!result.ok) process.exitCode=1;
+        console.log(JSON.stringify({configuration,...result}));
       } catch(e) {
-        console.log(JSON.stringify({version:1,ok:false,code:e.code??'INVALID_REQUEST',message:e.message}));
+        const error={message:e.message,code:e.code??'INVALID_REQUEST',details:e.details};
+        console.log(JSON.stringify(checkElapsed({configuration,...failure(error,{command:'timeline'})},elapsedLimit,start)));
         process.exitCode=1;
       }
     }
@@ -252,7 +257,7 @@ function assetStamp(plan,exe) {
 
 // A session owns a bounded set of root or prefix checkpoints. Each branch
 // executes in a fresh child, then pops to its worker's retained checkpoint.
-export async function simulationSession(source,base,{configuration,jobs,maxFrames,traces,strict}) {
+export async function simulationSession(source,base,{elapsedLimit,configuration,jobs,maxFrames,traces,strict}) {
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
   const pool={slots:[],cache:traces?mkdtempSync(join(tmpdir(),'cw-prefix-')):undefined};
   async function reset() {
@@ -262,6 +267,7 @@ export async function simulationSession(source,base,{configuration,jobs,maxFrame
   }
   try {
     for await(const line of lines) {
+      const start=performance.now();
       let id,dir;
       try {
         let req;
@@ -296,9 +302,9 @@ export async function simulationSession(source,base,{configuration,jobs,maxFrame
           }
           simulationVerdict(data,strict);
         }
-        console.log(JSON.stringify({configuration,version,command:'simulate',id,ok:true,dir,...data}));
+        console.log(JSON.stringify(checkElapsed({configuration,version,command:'simulate',id,ok:true,dir,...data},elapsedLimit,start)));
       } catch(e) {
-        console.log(JSON.stringify({configuration,...failure(e,{command:'simulate',id,dir})}));
+        console.log(JSON.stringify(checkElapsed({configuration,...failure(e,{command:'simulate',id,dir})},elapsedLimit,start)));
       }
     }
   } finally {
