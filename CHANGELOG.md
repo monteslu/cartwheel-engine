@@ -4,12 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.267.0 (2026-12-20)
 
 - Added `--elapsed-budget-ms` to every command. The CLI checks elapsed time
   after completion and keeps the result or original error. Persistent sessions
   measure requests independently. Timeline failures now include a category and
   suggested next action.
+
+- Waiting CLI builds now wake on lock release with a polling fallback.
+  `cw dev` exposes lock and configuration timings, including on build failures.
 
 - Published [five edit benchmarks](benchmarks/edit-0.266.0/) for the v0.266.0
   Linux SDK and source checkout. CI checks the recorded edits, build times,

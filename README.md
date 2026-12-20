@@ -30,6 +30,8 @@ and diagnose its recording offline.
 [Check command latency](docs/guides/playtesting.md#check-command-latency) with
 `--elapsed-budget-ms 100` on a warm edit or each request in a persistent session.
 The result keeps the recording even if the edit ran over budget.
+When agents share a build directory, compare `compilation.lockMs` with
+`compilation.ms` in the `cw dev` response to separate waiting from building.
 Share [project defaults](docs/guides/playtesting.md#share-command-defaults-across-a-project) with `--config FILE` and check the configuration hash in each response.
 An agent can build a game, play it with recorded input, explain a failure
 and check a fix from the command line. [Start a project](#start-a-project),

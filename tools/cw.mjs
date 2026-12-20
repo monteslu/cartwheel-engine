@@ -1,4 +1,3 @@
-import { maxStallProbes } from './lib/recovery.mjs';
 import { applyConfig, configSpec, configSchema } from './lib/command-config.mjs';
 import { temporalOps } from './lib/temporal.mjs';
 // One JSON result per command. stdout is the protocol, logs belong to the run directory.
@@ -6,7 +5,6 @@ import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan } from './lib/playtest.mjs';
-import { targets } from './lib/perf-report.mjs';
 import { validateInput } from './lib/input-script.mjs';
 
 import { checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
@@ -201,6 +199,8 @@ async function main() {
   check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
   check(!strictBatch || batchCheck,'--strict requires a simulation batch','USAGE');
   if (command==='capabilities') {
+    const {maxStallProbes}=await import('./lib/recovery.mjs');
+    const {targets}=await import('./lib/perf-report.mjs');
     const {regionSize,views,lodPalette}=await import('./lib/capture.mjs');
     const region={size:regionSize,box:['x','y','width','height'],metrics:{extraLayers:'overdraw',lightCandidates:'light_count'}};
     const {previewLimits,minTimingSamples}=await import('./lib/turntable.mjs');

@@ -1,7 +1,29 @@
 // An exclusive lock on a build tree, the same one scripts/lib/build-lock.sh
 // takes (scripts/build.sh, build-sdk.sh, build-sdl2-cart.sh, sanitize.sh).
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { watch, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { basename, join, dirname } from 'node:path';
+
+// Watch the parent so removal of the lock directory works across platforms.
+// Notifications only wake contenders. mkdir still decides who owns the tree.
+// Poll too, for missed events, unsupported filesystems and dead owners.
+function waitForRelease(lock) {
+  const name=basename(lock);
+  return new Promise(resolve=>{
+    let watcher;
+    const timer=setTimeout(wake,250);
+    function wake() {
+      clearTimeout(timer);
+      watcher?.close();
+      resolve();
+    }
+    try {
+      watcher=watch(dirname(lock),(_event,file)=>{ if(file===name) wake(); });
+      watcher.on('error',()=>watcher.close());
+    } catch { /* use the timer */ }
+    // The owner could have finished between mkdir and installing the watch.
+    if(!existsSync(lock)) wake();
+  });
+}
 
 /**
  * Run fn holding an exclusive lock on a build tree. Two builds of one project
@@ -29,7 +51,7 @@ export async function withBuildLock(bdir, fn, log = console.log) {
       if (pid) try { process.kill(pid, 0); } catch (k) { alive = k.code === 'EPERM'; }
       if (pid && !alive) { rmSync(lock, { recursive: true, force: true }); continue; }
       if (!said) { log(`== waiting for another build of ${bdir} (pid ${pid || '?'})`); said = true; }
-      await new Promise((r) => setTimeout(r, 250));
+      await waitForRelease(lock);
     }
   }
   try { return await fn(); } finally { rmSync(lock, { recursive: true, force: true }); }

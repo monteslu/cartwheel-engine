@@ -145,8 +145,10 @@ export function buildModule(p,dir,tcc,after) {
   check(process.platform==='linux','cw dev needs the Linux native module host','UNSUPPORTED');
   check(!p.project || readProject(p.project).keys.app===p.app,'Plan app differs from project.cwproj','PROJECT_MISMATCH');
   check(!p.project || !existsSync(join(p.project,'plugins')),'Use cw test for projects with plugins','UNSUPPORTED');
+  const queued=performance.now();
   return withBuildLock(p.build,async()=>{
     const log=join(dir,'build.log'), start=performance.now();
+    const lockMs=start-queued;
     let output='';
     function run(command,args) {
       return new Promise(resolve=>{
@@ -157,6 +159,7 @@ export function buildModule(p,dir,tcc,after) {
       });
     }
     const configured=!p.project || await configureProject(root,p.project,p.build,'native',true,run,s=>{output+=s+'\n';});
+    const configureMs=performance.now()-start;
     let ok=false;
     if (configured) {
       const building=run('ninja',['-C',p.build,...(sdk?[]:['cwhot']),p.app+suffix(p,tcc)]);
@@ -167,8 +170,9 @@ export function buildModule(p,dir,tcc,after) {
       ok=await building===0;
     }
     writeFileSync(log,output);
-    check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
-    return after({log,ms:performance.now()-start});
+    const compilation={log,ms:performance.now()-start,lockMs,configureMs};
+    check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,compilation,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
+    return after(compilation);
   },console.error);
 }
 

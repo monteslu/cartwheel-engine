@@ -50,6 +50,9 @@ try {
     assert.deepEqual(error.next.argv,['capabilities']);
   }
   const first=await request();
+  assert(first.compilation.lockMs>=0);
+  assert(first.compilation.configureMs>=0 && first.compilation.configureMs<=first.compilation.ms);
+  assert(first.totalMs>=first.compilation.lockMs+first.compilation.ms);
   assert.equal(first.mode,'module');
   assert.equal(first.compiler,tiny?'tcc':undefined);
   if (tiny) {
@@ -217,6 +220,8 @@ endif()
   writeFileSync(cmake,unmodified);
   writeFileSync(source,original+'\n#error broken_edit\n');
   const bad=await request('BUILD_FAILED');
+  assert(bad.compilation.lockMs>=0 && bad.compilation.configureMs<=bad.compilation.ms);
+  assert.equal(bad.compilation.log,bad.log);
   assert.equal(bad.category,'build');
   assert.equal(bad.next.field,'diagnostics');
   assert(bad.diagnostics.some(d=>d.message.includes('broken_edit')));

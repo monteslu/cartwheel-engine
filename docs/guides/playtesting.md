@@ -1039,6 +1039,19 @@ A single command exits with status 1 on a miss. Stream clients should
 check every line's `ok` field. If the operation itself failed, handle the
 original error first and inspect `elapsedBudget.met` separately.
 
+If a warm `cw dev` run misses its budget, compare `compilation.lockMs`
+(time acquiring the build lock) with `compilation.ms` (time building
+after acquisition). The latter includes `compilation.configureMs` for
+configuration and reuse checks. The CLI reports these values on compiler
+errors too. For a single run, `elapsedMs` measures replay separately.
+
+Two agents sharing a build directory take turns through the replay so
+one cannot replace the other's game module or assets. Waiting drivers
+watch for the lock directory to disappear and retry the atomic lock.
+They also poll every 250 ms in case file notifications are unavailable.
+For many inputs on the same build, use `cw dev PLAN --cases FILE --jobs 4`
+to build once and run four cases concurrently.
+
 Read `elapsedBudgetSpec` from `cw capabilities COMMAND`, or the schema
 at `protocol.response.properties.elapsedBudget` in `cw capabilities`.
 For a shared default, set `"elapsed-budget-ms": "100"` under `commands.dev`

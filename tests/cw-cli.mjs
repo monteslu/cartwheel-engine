@@ -27,6 +27,33 @@ function save(file,value) {
   writeFileSync(path,JSON.stringify(value));
   return path;
 }
+// Agents using the same build tree must serialize, even when the first
+// replay rejects.
+{
+  const {withBuildLock}=await import('../tools/lib/build-lock.mjs');
+  const tree=join(root,'shared');
+  let active=0,waits=0;
+  const enter=async i=>{
+    assert.equal(++active,1);
+    try {
+      assert.equal(+readFileSync(tree+'.lock/pid','utf8'),process.pid);
+      await new Promise(done=>setTimeout(done,10));
+      if(i===0) throw Error('broken replay');
+      return i;
+    } finally { active--; }
+  };
+  const jobs=[0,1,2,3].map(i=>withBuildLock(tree,()=>enter(i),()=>waits++));
+  const results=await Promise.allSettled(jobs);
+  assert.equal(results[0].reason.message,'broken replay');
+  assert.deepEqual(results.slice(1).map(r=>r.value),[1,2,3]);
+  assert.equal(waits,3);
+  assert.equal(active,0);
+  // Release exactly between failed acquisition and watcher installation.
+  mkdirSync(tree+'.lock');
+  writeFileSync(tree+'.lock/pid',String(process.pid));
+  const {rmSync}=await import('node:fs');
+  assert.equal(await withBuildLock(tree,()=>enter(4),()=>rmSync(tree+'.lock',{recursive:true})),4);
+}
 const caps=run(true,'capabilities');
 assert(caps.commands.branch);
 {
