@@ -6,6 +6,7 @@ data/bad.json
 textures/checker.png
 textures/checker_k.png
 textures/small.png
+textures/strip.png
 models/quad.gltf
 models/box.glb = ../../../deps/three.c/test/assets/BoxTextured.glb
 models/man.glb = ../../../deps/three.c/test/assets/CesiumMan.glb

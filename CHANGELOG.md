@@ -4,6 +4,18 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.289.0 (2026-12-20)
+
+- [Budget WebGPU texture memory](docs/guides/resources.md#budget-webgpu-texture-memory)
+  with `cw assets`. Compare BC7 and RGBA8 profiles and see which KTX2
+  images fall back because of dimensions or missing mip levels.
+- Check texture and geometry payloads separately in rendered previews.
+  Set absolute or growth limits for each. Rebuild clients using the
+  expanded `cw_res_stats` structure and recapture memory baselines.
+- Resource totals count glTF mesh and texture payloads once across
+  subresource aliases. GL and WebGPU now sum generated mip levels
+  exactly, including long, narrow images.
+
 ## v0.288.0 (2026-12-20)
 
 - [Run rollback over local UDP](docs/guides/networking.md#run-rollback-over-local-udp)

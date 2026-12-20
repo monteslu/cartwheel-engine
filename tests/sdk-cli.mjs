@@ -31,7 +31,8 @@ function invoke(ok,...args) {
 }
 const caps = call('capabilities');
 assert.equal(caps.assets.instances.setting,'mesh.expand_instances');
-assert.deepEqual(caps.assets.growthLimits,['previewCallsGrowth','previewTrianglesGrowth','previewGpuMsGrowth','previewResourceBytesGrowth']);
+assert.deepEqual(caps.assets.growthLimits,['previewCallsGrowth','previewTrianglesGrowth','previewGpuMsGrowth','previewResourceBytesGrowth','previewTextureBytesGrowth','previewGeometryBytesGrowth']);
+assert(caps.assets.textureLimits.includes('webgpuBc7Bytes'));
 assert.deepEqual(caps.assets.sceneLimits,['sceneTriangles','scenePrimitives','unsupportedInstanceNodes']);
 assert.match(caps.rewardLoops.returnBuckets,/floor/);
 assert.equal(caps.optimize.assetOwners.max,4);

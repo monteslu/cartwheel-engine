@@ -153,6 +153,10 @@ function repairs(inventory,textures,errors,violations) {
     unmeasuredPrimitives:'Inspect the primitive data and export supported dense triangle streams.',
     duplicateBytes:'Replace duplicate references with a shared asset path.',
     missingNotices:'Add the source license as a same-stem .LICENSE.txt or .LICENSE.md file to the pack.',
+    webgpuRgbaBytes:'Reduce image dimensions to fit the full RGBA8 mip chain on adapters without BC7.',
+    webgpuBc7Bytes:'Check webgpu.bc7Format and fallback reasons. Pack large maps as KTX2 with mips and dimensions divisible by four.',
+    bc7Fallbacks:'Enable texture.mips for singleLevel and resize unaligned images to multiples of four before encoding.',
+    unmeasuredUploads:'Check image headers and use 2D PNG, JPEG or ETC1S/UASTC KTX2 for a WebGPU estimate.',
     textureEdge:'Resize the largest image dimension and inspect it at gameplay distance.',
     textureRgbaBytes:'Review dimensions, layers and mip chains. File compression alone keeps this RGBA footprint.',
     extraTextureViews:'Reuse UV channels and transforms across slots or bake the mapping into mesh UVs.',
@@ -197,6 +201,10 @@ function repairs(inventory,textures,errors,violations) {
         case 'missingNotices': amount=Number(Boolean(item.geometry && !item.notice)); break;
         case 'extraTextureViews': case 'extraTextureRgbaBytes':
         case 'collapsedTextureTransforms': case 'unsupportedUvSets': case 'unsupportedTextureSlots': amount=item[field]; break;
+        case 'webgpuRgbaBytes': amount=item.webgpu?.rgbaBytes; break;
+        case 'webgpuBc7Bytes': amount=item.webgpu?.bc7Bytes; break;
+        case 'bc7Fallbacks': amount=Number(Boolean(item.webgpu?.fallback.length)); break;
+        case 'unmeasuredUploads': amount=Number(!item.webgpu); break;
         case 'textureRgbaBytes': amount=item.rgbaBytes; break;
         case 'textureEdge': amount=item.format?Math.max(item.width,item.height,item.depth??1):0; break;
         case 'unknownTextures': amount=Number(!item.format); break;
@@ -206,6 +214,7 @@ function repairs(inventory,textures,errors,violations) {
       }
       if(!(amount>0)) continue;
       const contributor={path:item.path,amount};
+      if(field==='bc7Fallbacks') contributor.reasons=item.webgpu.fallback;
       if(field==='sceneTriangles' || field==='scenePrimitives') {
         const top=item.geometry.scene.meshes.reduce((a,b)=>a[field]>=b[field]?a:b);
         contributor.largestMesh={mesh:top.mesh,firstNode:top.firstNode,placements:top.placements,amount:top[field]};

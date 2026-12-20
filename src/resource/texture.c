@@ -432,6 +432,18 @@ static void upload_now(t3_texture *t) {
 }
 #endif
 
+/* Each generated RGBA8 mip halves each axis independently, down to 1.
+ * A long strip can need nearly twice its base size. */
+static size_t generated_bytes(int w, int h) {
+  size_t bytes = 0;
+  while (w > 1 || h > 1) {
+    if (w > 1) w /= 2;
+    if (h > 1) h /= 2;
+    bytes += (size_t)w * (size_t)h * 4;
+  }
+  return bytes;
+}
+
 size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   if (cw_gpu_backend() == CW_GPU_WEBGPU) {
     if (!cpu->levels || (cpu->compressed && cpu->gl_format != GL_COMPRESSED_RGBA_BPTC_UNORM_EXT_)) {
@@ -468,7 +480,7 @@ size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
       upload_now(t);
 #endif
     }
-    return t->generate_mipmaps ? n + n / 3 : n;
+    return t->generate_mipmaps ? n + generated_bytes(cpu->width, cpu->height) : n;
   }
   /* leave the binding and unpack state as three.c last set them: its
    * texture-unit cache must stay true */
@@ -493,7 +505,7 @@ size_t cw__tex_upload(t3_texture *t, cw_tex_cpu *cpu) {
   }
   if (cpu->gen_mips && mip_filter && t->generate_mipmaps) {
     glGenerateMipmap(GL_TEXTURE_2D);
-    bytes += bytes / 3;
+    bytes += generated_bytes(cpu->width, cpu->height);
   } else if (levels > 1 || !mip_filter) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
   }

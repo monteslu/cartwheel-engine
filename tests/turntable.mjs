@@ -21,6 +21,16 @@ for(const name of ['WaterBottle','CesiumMan','BoxTextured']) {
     assert.equal(result.views.length,12);
     assert(result.load.resourceBytes>0 && result.load.fileBytes>0);
     assert.equal(result.costs.previewResourceBytes,result.load.resourceBytes);
+    assert(result.load.geometryBytes>0 && result.load.textureBytes>0);
+    assert.equal(result.costs.previewTextureBytes,result.load.textureBytes);
+    assert.equal(result.costs.previewGeometryBytes,result.load.geometryBytes);
+    const {textures}=JSON.parse(readFileSync(join(output,'assets.json')));
+    const modelTextures=textures.filter(t=>t.uses.some(u=>u.model===result.model));
+    if(gpu==='webgpu') {
+      const key=result.ktx2Target==='bc7'?'bc7Bytes':'rgbaBytes';
+      assert.equal(result.load.textureBytes,modelTextures.reduce((n,t)=>n+t.webgpu[key],0));
+    }
+    assert.equal(result.load.resourceBytes,result.load.textureBytes+result.load.geometryBytes);
     assert(result.adapter);
     assert(result.ktx2Target);
     assert.equal(result.passes,9);
@@ -69,7 +79,7 @@ for(const name of ['WaterBottle','CesiumMan','BoxTextured']) {
 
 for(const gpu of ['gl','webgpu']) {
   const output=join(dir,'limit-'+gpu),limits=join(dir,'limits-'+gpu+'.json');
-  writeFileSync(limits,JSON.stringify({previewResourceBytes:1,previewCalls:0,previewGpuMs:100.5,previewBlankViews:0,previewClippedViews:0}));
+  writeFileSync(limits,JSON.stringify({previewResourceBytes:1,previewGeometryBytes:1,previewTextureBytes:1,previewCalls:0,previewGpuMs:100.5,previewBlankViews:0,previewClippedViews:0}));
   const r=spawnSync(process.execPath,[process.argv[3]??'tools/cw.mjs','assets','samples/gltf_scene/project/roots.txt',
     '--gpu',gpu,'--turntable','models/BoxTextured.glb','--limits',limits,'--out',output],{
     env:{...process.env,...(gpu==='webgpu'?{CW_WGPU_TIMESTAMPS:'0'}:{})},encoding:'utf8',timeout:180000});
@@ -77,7 +87,11 @@ for(const gpu of ['gl','webgpu']) {
   const result=JSON.parse(r.stdout);
   assert.equal(result.code,'ASSET_BUDGET',r.stdout);
   assert.deepEqual(result.violations,JSON.parse(readFileSync(join(output,'assets.json'))).violations);
-  const [memory,calls,time]=result.violations;
+  const [memory,texture,geometry,calls,time]=result.violations;
+  assert.equal(texture.field,'previewTextureBytes');
+  assert.equal(geometry.field,'previewGeometryBytes');
+  assert.equal(texture.actual,result.turntable.load.textureBytes);
+  assert.equal(geometry.actual,result.turntable.load.geometryBytes);
   assert.equal(memory.field,'previewResourceBytes');
   assert.equal(memory.actual,result.turntable.load.resourceBytes);
   assert.equal(calls.field,'previewCalls');

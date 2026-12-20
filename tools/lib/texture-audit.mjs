@@ -12,7 +12,8 @@ export function dimensions(b) {
     if (![1,6].includes(faces) || levels>32 || b.length<80+24*levels ||
         dfd<80 || u(52)<16 || dfd+u(52)>b.length) return;
     const transfer=({1:'linear',2:'srgb'})[b[dfd+14]];
-    return {format:'ktx2',width,height,depth,layers,faces,levels,transfer};
+    const basis=({163:'etc1s',166:'uastc'})[b[dfd+12]];
+    return {format:'ktx2',width,height,depth,layers,faces,levels,transfer,basis};
   }
   if (b.length>=24 && b.subarray(0,8).equals(png) && b.toString('ascii',12,16)==='IHDR')
     return {format:'png',width:b.readUInt32BE(16),height:b.readUInt32BE(20),levels:1};
@@ -31,11 +32,36 @@ export function dimensions(b) {
   }
 }
 
+// Model one upload per distinct packed image with the default mipmapped
+// sampler. Match basis_glue.cpp, texture.c and three.c's WebGPU mip generator.
+function webgpu(info) {
+  const {width,height,format,levels}=info;
+  const ktx=format==='ktx2';
+  if(ktx && (!info.basis || info.depth!==1 || info.faces!==1 || info.layers!==1)) return;
+  let rgbaBytes=0, blockBytes=0, count=0;
+  for(let w=width,h=height;;w=Math.max(1,Math.floor(w/2)),h=Math.max(1,Math.floor(h/2))) {
+    rgbaBytes+=w*h*4;
+    // A BC7 level smaller than a block still occupies one whole block.
+    if(count<Math.min(levels,16)) blockBytes+=Math.ceil(w/4)*Math.ceil(h/4)*16;
+    count++;
+    if(w===1 && h===1) break;
+  }
+  if(!Number.isSafeInteger(rgbaBytes) || levels>count) return;
+  const fallback=[];
+  if(ktx) {
+    if(width%4 || height%4) fallback.push('unaligned');
+    if(levels===1) fallback.push('singleLevel');
+  }
+  const compressed=ktx && !fallback.length;
+  return {rgbaBytes,rgbaLevels:count,bc7Bytes:compressed?blockBytes:rgbaBytes,
+    bc7Levels:compressed?Math.min(levels,16):count,bc7Format:compressed?'bc7':'rgba8',fallback};
+}
+
 export function materialSlots(material) {
   const coat=material?.extensions?.KHR_materials_clearcoat?.clearcoatNormalTexture;
   return [material,material?.pbrMetallicRoughness,coat?{clearcoatNormalTexture:coat}:undefined];
 }
-export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts','normalChannelConflicts',
+export const textureLimits=['webgpuRgbaBytes','webgpuBc7Bytes','bc7Fallbacks','unmeasuredUploads','textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts','normalChannelConflicts',
   'extraTextureViews','extraTextureRgbaBytes','unsupportedUvSets','unsupportedTextureSlots','collapsedTextureTransforms'];
 export function textureAudit() {
   const images=new Map(), references=[];
@@ -108,6 +134,13 @@ export function textureAudit() {
         totals.textureEdge=Math.max(totals.textureEdge,item.width,item.height,item.depth??1);
         totals.textureRgbaBytes+=item.rgbaBytes;
       }
+      item.webgpu=item.format?webgpu(item):undefined;
+      if(!item.webgpu) totals.unmeasuredUploads++;
+      else {
+        totals.webgpuRgbaBytes+=item.webgpu.rgbaBytes;
+        totals.webgpuBc7Bytes+=item.webgpu.bc7Bytes;
+        if(item.webgpu.fallback.length) totals.bc7Fallbacks++;
+      }
       const transfers=new Set(), views=new Map();
       item.collapsedTextureTransforms=item.unsupportedTextureSlots=item.unsupportedUvSets=item.extraTextureViews=0;
       for(const u of item.uses) {
@@ -149,7 +182,7 @@ export function textureAudit() {
         totals.textureTransferConflicts++;
       }
     }
-    if (![totals.textureRgbaBytes,totals.extraTextureRgbaBytes].every(Number.isSafeInteger)) throw Error('Texture footprint exceeds integer precision');
+    if (![totals.textureRgbaBytes,totals.extraTextureRgbaBytes,totals.webgpuRgbaBytes,totals.webgpuBc7Bytes].every(Number.isSafeInteger)) throw Error('Texture footprint exceeds integer precision');
     return textures.sort((a,b)=>(b.rgbaBytes??0)-(a.rgbaBytes??0));
   }
   return {add,model,report};

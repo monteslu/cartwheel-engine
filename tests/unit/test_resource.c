@@ -347,6 +347,7 @@ static void test_textures(void) {
   cw_texture_info ti;
   CHECK(cw_res_texture_info(t, &ti));
   CHECK(ti.width == 64 && ti.height == 64 && !ti.from_ktx2 && !strcmp(ti.format, "rgba8"));
+  CHECK(ti.gpu_bytes == 21844); /* complete RGBA8 chain, including 1x1 */
   /* Both loaders upload at load time and release the CPU pixels once
    * the backend has taken ownership. No first draw is needed. */
   if (cw_gpu_backend() == CW_GPU_WEBGPU) CHECK(tex && !tex->pixels && tex->_wgpu && !tex->_gl);
@@ -355,6 +356,15 @@ static void test_textures(void) {
   CHECK(cw_res_texture_info(k, &ti));
   CHECK(ti.width == 64 && ti.height == 64 && ti.from_ktx2 && ti.levels == 7);
   CHECK(!strcmp(ti.format, cw_res_ktx2_target()));
+  CHECK(ti.gpu_bytes == (!strcmp(ti.format, "rgba8") ? 21844u : 5488u));
+  /* An unaligned 17x3 KTX2 has five levels. WebGPU must use RGBA8
+   * even if the adapter supports BC7. GL can upload ten full blocks. */
+  cw_res strip = cw_res_load("textures/strip.png", 0);
+  CHECK(cw_res_texture_info(strip, &ti));
+  CHECK(ti.from_ktx2 && ti.width == 17 && ti.height == 3 && ti.levels == 5);
+  CHECK(!strcmp(ti.format, cw_gpu_backend() == CW_GPU_WEBGPU ? "rgba8" : cw_res_ktx2_target()));
+  CHECK(ti.gpu_bytes == (!strcmp(ti.format, "rgba8") ? 264u : 160u));
+  cw_res_release(strip);
   /* colour or data: a PNG is data, cwpack's KTX2 is sRGB (its DFD, texture.color's default) */
   CHECK(cw_res_texture(t) && cw_res_texture(t)->color_space == T3_NO_COLOR_SPACE);
   CHECK(cw_res_texture(k) && cw_res_texture(k)->color_space == T3_SRGB_COLOR_SPACE);
@@ -373,6 +383,8 @@ static void test_textures(void) {
 
 static void test_gltf_external_and_lods(void) {
   for (int i = 0; i < CW_RES_FREE_DELAY_FRAMES; i++) cw_res_frame(); /* test_textures' checker.png is gone */
+  cw_res_stats prior_stats;
+  cw_res_get_stats(&prior_stats);
   cw_asset_footprint initial = cw__res_asset_footprint();
   /* quad.gltf shows checker.png as its base colour: loaded first, it claims
    * the image's texture resource sRGB */
@@ -392,6 +404,10 @@ static void test_gltf_external_and_lods(void) {
   cw_texture_info shared;
   CHECK(cw_res_texture_info(tex, &shared));
   cw_asset_footprint owned = cw__res_asset_footprint();
+  cw_res_stats stats;
+  cw_res_get_stats(&stats);
+  CHECK(stats.bytes - prior_stats.bytes == g->bytes + (int64_t)shared.gpu_bytes);
+  CHECK(stats.texture_bytes == owned.textures && stats.geometry_bytes == owned.geometry);
   CHECK(owned.textures == initial.textures + (int64_t)shared.gpu_bytes);
   CHECK(owned.geometry == initial.geometry + g->bytes && g->bytes > 0);
   const cw_asset_owners *owners = cw__res_asset_owners();

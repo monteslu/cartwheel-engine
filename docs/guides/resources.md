@@ -140,6 +140,10 @@ Every limit is an optional nonnegative integer maximum.
 | `unsupportedTextureSlots` | Ignored texture bindings in KHR material extensions |
 | `textureEdge` | Largest width, height or depth among measured textures |
 | `textureRgbaBytes` | RGBA8 equivalent bytes for all measured images and stored mip levels |
+| `webgpuRgbaBytes` | One complete RGBA8 mip chain per measured 2D image |
+| `webgpuBc7Bytes` | Estimated WebGPU texture bytes on a BC7-capable adapter, including RGBA8 fallbacks |
+| `bc7Fallbacks` | Measured KTX2 images that require RGBA8 even when BC7 is enabled |
+| `unmeasuredUploads` | Images excluded from both WebGPU estimates |
 | `unknownTextures` | Image paths or embedded images without a known footprint |
 | `normalChannelConflicts` | Images used for normals and for occlusion or metallic-roughness |
 | `textureTransferConflicts` | Images with conflicting color and data roles or an incompatible KTX2 transfer function |
@@ -551,6 +555,64 @@ the position metric. Weighting can retain more triangles at the same
 UVs. Compare the LOD counts and inspect the result at its transition
 distance. This setting leaves the base geometry unchanged.
 
+### Budget WebGPU texture memory
+
+Run `cw assets` before rendering to check whether the packed images fit
+both target profiles. Save this example as `upload.json`.
+
+```json
+{
+  "webgpuRgbaBytes": 67108864,
+  "webgpuBc7Bytes": 33554432,
+  "bc7Fallbacks": 0,
+  "unmeasuredUploads": 0
+}
+```
+
+```sh
+./cw assets samples/gltf_scene/project/roots.txt --limits upload.json --out out/upload
+```
+
+This example deliberately returns `ASSET_BUDGET`. The sample pack fits
+the 32 MiB BC7 limit at 28,661,208 bytes. Its RGBA8 estimate reaches
+96,818,508 bytes. The four 2048 × 2048 WaterBottle maps lead the repair
+list at 22,369,620 bytes each. Raise `webgpuRgbaBytes` to 100663296 for
+a passing example on the same pack.
+
+Read `textures[].webgpu` in `out/upload/assets.json`. The two profiles
+are alternatives. Each counts one copy per distinct packed image, including
+unused images. The estimates exclude extra views, allocator padding, driver
+overhead and transient staging memory. Check the rendered model for the
+actual set of loaded textures.
+
+- `rgbaBytes` counts the full chain generated from level zero. Halve each
+  dimension separately, rounding down and stopping each at one pixel.
+  A 17 × 3 texture uses 264 bytes across five levels. `textureRgbaBytes`
+  still measures only the levels stored in the file.
+- `bc7Format` and `bc7Bytes` predict the upload when the device selects BC7.
+  Each stored mip uses whole 4 × 4 blocks of 16 bytes, up to the loader's
+  16-level cap. PNG and JPEG stay RGBA8. For ETC1S or UASTC KTX2,
+  `fallback` lists `unaligned` for dimensions indivisible by four and
+  `singleLevel` for a missing mip chain. Both force RGBA8. Review
+  `repairs[].contributors` for paths and reasons before resizing or
+  enabling `texture.mips`.
+- Keep `unmeasuredUploads` at zero to reject unknown formats, unsupported
+  KTX2 layouts and other images outside these estimates. The audit reads
+  headers. A successful upload still requires valid image data.
+
+The [texture upload test](repo:tests/turntable-textures.mjs) checks the
+same 256 × 256 box texture under three configurations. On a BC7-capable WebGPU device
+the predicted and loaded payloads matched in each run.
+
+| Configuration | Texture bytes | Geometry bytes |
+|---|---:|---:|
+| UASTC with mips, BC7 enabled | 87,408 | 840 |
+| Same pack, `CW_KTX2_TARGET=rgba8` | 349,524 | 840 |
+| UASTC without mips, BC7 enabled | 349,524 | 840 |
+
+Run `node tests/turntable-textures.mjs out/gate/texture-check` on a
+WebGPU host to compare the estimates with your own uploads.
+
 ### Inspect texture mappings
 
 Packed glTF materials support `KHR_texture_transform` on base color,
@@ -693,6 +755,8 @@ runs to test an edit.
   "previewCallsGrowth": 0,
   "previewTrianglesGrowth": 0,
   "previewResourceBytesGrowth": 0,
+  "previewTextureBytesGrowth": 0,
+  "previewGeometryBytesGrowth": 0,
   "previewGpuMsGrowth": 0.1
 }
 ```
@@ -730,6 +794,8 @@ To check the preview in CI, save a file such as `limits.json` and add
 ```json
 {
   "previewResourceBytes": 67108864,
+  "previewTextureBytes": 50331648,
+  "previewGeometryBytes": 16777216,
   "previewCalls": 8,
   "previewTriangles": 50000,
   "previewClippedViews": 0,
@@ -752,6 +818,19 @@ the same texture can take roughly four times as much space in RGBA8 as
 in BC7. Use `load.fileBytes` for
 bytes read and `readMs`, `decodeMs` and `finishMs` for loader timings.
 Measure peak VRAM separately.
+
+Use `load.textureBytes` and `load.geometryBytes` to see which payload
+grew, even if the other shrank. The preview takes differences of
+`cw_res_stats.texture_bytes` and `geometry_bytes` around the load. For
+your own game, call `cw_res_get_stats` before and after loading a model
+to capture the same counters. Already resident shared images add no bytes.
+The aggregate `bytes` counts glTF owners once. Individual subresource
+sizes remain available for inspection.
+
+Starting with v0.289, `load.accounting` is `gltf-owners-v1`. An older
+baseline can still compare images and draw statistics. Recapture it for
+memory comparisons. Otherwise `resourceBytesSaved` is null and a requested
+memory growth limit fails with `incompleteComparison`.
 
 After a 12-frame warmup, the preview renders nine orbits and saves the
 last one. It waits five more frames for delayed timer results. Each view

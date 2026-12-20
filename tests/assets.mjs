@@ -30,7 +30,7 @@ import { join } from 'node:path';
   assert.deepEqual(samples[11].at(-1),{renderFrame:220,gpuMs:0});
   assert(samples.flat().every(t=>t.gpuMs<100 && t.renderFrame>=113 && t.renderFrame<=220));
   assert.throws(()=>orbitSamples(rows.slice(1)),{code:'RENDER_FAILED'});
-  const orbit={model:'hero.glb',load:{resourceBytes:100},timerSupported:true,views:samples.map((group,i)=>({
+  const orbit={model:'hero.glb',load:{resourceBytes:100,textureBytes:64,geometryBytes:36},timerSupported:true,views:samples.map((group,i)=>({
     calls:1,triangles:i+1,degrees:i*30,file:i+'.png',samples:group,visible:i,clipped:i===1,gpuMs:i===4?1.5:0
   }))};
   const limits={previewCalls:1,previewTriangles:11,previewGpuMs:1.25,previewClippedViews:0,previewBlankViews:0};
@@ -188,6 +188,20 @@ try {
     assert.equal(growth.previewResourceBytesGrowth.actual,-20);
     assert.equal(growth.previewGpuMsGrowth.actual,0.25);
     assert.deepEqual(candidate.violations,[]);
+    candidate.turntable.load.accounting='gltf-owners-v1';
+    const legacy=compareOrbit(candidate,cur,path,{previewResourceBytesGrowth:0,previewTextureBytesGrowth:0});
+    assert.equal(legacy.resourceBytesSaved,null);
+    assert.equal(legacy.growth.previewResourceBytesGrowth.actual,null);
+    assert.equal(candidate.violations.length,2);
+    baseline.turntable.load.accounting=candidate.turntable.load.accounting;
+    assert.equal(candidate.violations[0].reason,'incompleteComparison');
+    Object.assign(baseline.turntable.load,{textureBytes:20,geometryBytes:60});
+    Object.assign(candidate.turntable.load,{textureBytes:40,geometryBytes:20});
+    record();
+    candidate.violations=[];
+    const split=compareOrbit(candidate,cur,path,{previewTextureBytesGrowth:0,previewGeometryBytesGrowth:0});
+    assert.equal(split.growth.previewGeometryBytesGrowth.actual,-40);
+    assert.deepEqual(candidate.violations.map(v=>[v.field,v.actual]),[['previewTextureBytesGrowth',20]]);
     compare(0.2,0);
     assert.deepEqual(candidate.violations.map(v=>[v.field,v.actual,v.views.map(r=>r.degrees)]),
       [['previewCallsGrowth',1,[90]],['previewGpuMsGrowth',0.25,[90]]]);
@@ -886,6 +900,10 @@ try {
   assert.equal(map.width,64);
   assert.equal(map.height,64);
   assert.equal(map.format,'png');
+  assert.equal(map.webgpu.bc7Format,'rgba8');
+  assert.equal(mixed.totals.webgpuRgbaBytes,21844);
+  assert.equal(mixed.totals.webgpuBc7Bytes,21844);
+  assert.equal(mixed.totals.bc7Fallbacks,0);
   // Linear transfer alone cannot catch a normal map wired to an ORM slot.
   model.materials=[{occlusionTexture:{index:0},pbrMetallicRoughness:{metallicRoughnessTexture:{index:0}}}];
   fixture();
@@ -952,6 +970,9 @@ try {
   assert.equal(normal.uses[0].slot,'clearcoatNormalTexture');
   assert.equal(normal.levels,7);
   assert.equal(coat.totals.textureRgbaBytes,21844);
+  assert.equal(coat.totals.webgpuBc7Bytes,5488);
+  assert.equal(normal.webgpu.bc7Format,'bc7');
+  assert.equal(normal.webgpu.bc7Levels,7);
   assert.equal(coat.totals.normalChannelConflicts,0);
   model.materials[0].occlusionTexture={index:0};
   save('quad.gltf',JSON.stringify(model));
@@ -1001,10 +1022,24 @@ try {
       assert.equal(kept,weight>0,JSON.stringify({integer,optimize,weight,kept}));
     }
   }
-  // Unsupported formats must be visible when enforcing a memory budget.
+  // Same KTX2 rule as unit_resource. One unaligned chain and one aligned
+  // image with no mips both require RGBA8 on a BC7-capable adapter.
+  copyFileSync('tests/unit/res_project/textures/strip.png',join(dir,'strip.png'));
+  copyFileSync('tests/unit/res_project/textures/strip.png.cwimport',join(dir,'strip.png.cwimport'));
+  save('roots.txt','set texture.format ktx2\nset texture.mips false\nstrip.png\nchecker.png\n');
+  const uploadBudget=run(false,{webgpuBc7Bytes:22000,webgpuRgbaBytes:22000,bc7Fallbacks:0,unmeasuredUploads:0});
+  assert.equal(uploadBudget.totals.bc7Fallbacks,2);
+  assert.equal(uploadBudget.totals.webgpuBc7Bytes,21844+264);
+  assert.equal(uploadBudget.totals.webgpuRgbaBytes,21844+264);
+  assert.equal(uploadBudget.violations.length,3);
+  assert.deepEqual(uploadBudget.repairs[0].contributors,[{path:'checker.png',amount:21844},{path:'strip.png',amount:264}]);
+  const reasons=uploadBudget.repairs.find(r=>r.field==='bc7Fallbacks').contributors;
+  assert.deepEqual(reasons.map(r=>r.reasons),[['singleLevel'],['unaligned']]);
+  // Unsupported formats must be visible when enforcing a memory uploadBudget.
   save('unknown.webp','unknown');
   save('roots.txt','unknown.webp\n');
   const unknown=run(false,{unknownTextures:0});
+  assert.equal(unknown.totals.unmeasuredUploads,1);
   assert.deepEqual(unknown.violations,[{field:'unknownTextures',limit:0,actual:1}]);
   save('bad.ies','invalid photometric data');
   save('roots.txt','bad.ies\n');

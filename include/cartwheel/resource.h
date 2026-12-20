@@ -231,7 +231,7 @@ void cw_res_set_residency_budget(size_t bytes);
 typedef struct cw_res_stats {
   int live;          /* slots in use (any state, pending free included) */
   int ready, loading, failed, pending_free;
-  int64_t bytes;     /* payload bytes of READY resources (CPU + GPU estimate) */
+  int64_t bytes;     /* READY payload estimate, excluding glTF sub-resource aliases */
   uint64_t loads;    /* load calls, cache hits included */
   uint64_t cache_hits;
   uint64_t decoded;  /* files decoded (sync + async) */
@@ -252,6 +252,8 @@ typedef struct cw_res_stats {
   int64_t cached_bytes; /* their size as the budget counts it */
   uint64_t evicted;  /* cached resources freed to fit the budget */
   uint64_t cancelled; /* async loads released before they finished */
+  int64_t texture_bytes;  /* uploaded texture payloads, including glTF images and generated mip levels */
+  int64_t geometry_bytes; /* tracked geometry payloads, including glTF meshes */
 } cw_res_stats;
 void cw_res_get_stats(cw_res_stats *out); /* walks every slot: O(live resources) */
 

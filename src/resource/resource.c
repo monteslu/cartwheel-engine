@@ -1369,6 +1369,8 @@ void cw_res_frame(void) {
 void cw_res_get_stats(cw_res_stats *o) {
   memset(o, 0, sizeof *o);
   if (!R.init) return;
+  o->texture_bytes = R.assets.textures;
+  o->geometry_bytes = R.assets.geometry;
   for (int i = 0; i < R.slots.slot_count; i++) {
     res_slot *s = cw_pool_at(&R.slots, i);
     if (!s) continue;
@@ -1378,7 +1380,10 @@ void cw_res_get_stats(cw_res_stats *o) {
     switch (s->state) {
     case CW_RES_STATE_READY:
       o->ready++;
-      o->bytes += s->bytes;
+      /* A glTF's mesh and texture handles alias payloads already charged
+       * to the model or an external image. Keep their individual sizes
+       * for inspection, but count the owners once in the aggregate. */
+      if (!s->owned_sub || cw_res_type_of(s->parent) != CW_RES_GLTF) o->bytes += s->bytes;
       if (s->type < 32) o->by_type[s->type]++;
       break;
     case CW_RES_STATE_LOADING: o->loading++; if (s->stage == ST_WAITING) o->waiting++;

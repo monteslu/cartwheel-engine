@@ -8,8 +8,8 @@ import { assetHostEnv } from './asset-host.mjs';
 import { readImage, writePng } from './png.mjs';
 
 const count=12, passes=9, warmup=count, measured=count*passes, frames=warmup+measured+5;
-export const growthLimits=['previewCallsGrowth','previewTrianglesGrowth','previewGpuMsGrowth','previewResourceBytesGrowth'];
-export const previewLimits=['previewResourceBytes','previewCalls','previewTriangles','previewClippedViews','previewBlankViews','previewGpuMs',...growthLimits];
+export const growthLimits=['previewCallsGrowth','previewTrianglesGrowth','previewGpuMsGrowth','previewResourceBytesGrowth','previewTextureBytesGrowth','previewGeometryBytesGrowth'];
+export const previewLimits=['previewResourceBytes','previewTextureBytes','previewGeometryBytes','previewCalls','previewTriangles','previewClippedViews','previewBlankViews','previewGpuMs',...growthLimits];
 export const minTimingSamples=3;
 
 export function checkOrbit(orbit,limits,summary) {
@@ -28,6 +28,8 @@ export function checkOrbit(orbit,limits,summary) {
     metric(field,max,views.filter(v=>v[key]===max),action);
   }
   metric('previewResourceBytes',orbit.load.resourceBytes,[],'Review loaded geometry, texture resolution and the texture format on this backend.');
+  metric('previewTextureBytes',orbit.load.textureBytes,[],'Check texture resolution, BC7 fallback and extra material views.');
+  metric('previewGeometryBytes',orbit.load.geometryBytes,[],'Check mesh attributes, morph targets and LOD indices.');
   peak('previewCalls','calls','Check the number of mesh primitives and merge compatible materials.');
   peak('previewTriangles','triangles','Inspect repeated instances and simplify the geometry used in the preview.');
   const clipped=views.filter(v=>v.clipped), blank=views.filter(v=>!v.visible);
@@ -129,9 +131,11 @@ export function turntable(dir,build,model,gpu) {
   const final=read(state);
   check(final['cw.gpu.errors']===0,'GPU error while collecting timings','RENDER_FAILED');
 
-  const load={resourceBytes:final['preview.resource_bytes'],fileBytes:final['preview.file_bytes'],
+  const load={textureBytes:final['preview.texture_bytes'],geometryBytes:final['preview.geometry_bytes'],
+    resourceBytes:final['preview.resource_bytes'],fileBytes:final['preview.file_bytes'],
     readMs:final['preview.read_ms'],decodeMs:final['preview.decode_ms'],finishMs:final['preview.finish_ms']};
   check(Object.values(load).every(v=>Number.isFinite(v) && v>=0),'Missing preview resource statistics. Rebuild cwpreview.','RENDER_FAILED');
+  load.accounting='gltf-owners-v1';
   const log=readFileSync(join(dest,'render.log'),'utf8');
   const ktx2Target=log.match(/textures: KTX2 transcodes to ([a-z0-9]+)/i)?.[1]??null;
   const adapter=log.match(/(?:WebGPU adapter|GL): ([^\r\n]+)/)?.[1]??null;
@@ -158,8 +162,9 @@ export function compareOrbit(summary,dir,against,limits={}) {
     a.model===b.model && a.gpu===b.gpu && a.adapter===b.adapter &&
     Number.isSafeInteger(before.totals?.packBytes) && Number.isSafeInteger(a.load?.resourceBytes),
     'Expected a complete turntable of the same model, backend and adapter','INVALID_REFERENCE');
+  const sameAccounting=a.load.accounting===b.load.accounting;
   const comparison={against,views:count,packBytesSaved:before.totals.packBytes-summary.totals.packBytes,
-    resourceBytesSaved:a.load.resourceBytes-b.load.resourceBytes,changedPixels:0,changes:[]};
+    resourceBytesSaved:sameAccounting?a.load.resourceBytes-b.load.resourceBytes:null,changedPixels:0,changes:[]};
   for(const [i,view] of b.views.entries()) {
     const prior=a.views[i],{degrees,file}=view;
     check(prior?.degrees===degrees && prior.file===file && typeof prior.sha256==='string',
@@ -204,7 +209,8 @@ export function compareOrbit(summary,dir,against,limits={}) {
       ...(missing.length?{reason:'incompleteComparison'}:{}),
       views:resource?[]:rows.filter(v=>v.delta===null || v.delta>limits[field])});
     summary.repairs.push({field,path:b.model,action:missing.length?
-      'Recapture both turntables with complete counts and GPU timers on the same adapter.':action});
+      (resource?'Recapture both turntables with the same current cwpreview and SDK.':
+        'Recapture both turntables with complete counts and GPU timers on the same adapter.'):action});
   }
   const integer=n=>Number.isSafeInteger(n) && n>=0?n:null;
   compare('previewCallsGrowth',v=>integer(v.calls),'Merge compatible primitives and compare draw calls at the affected angles.');
@@ -215,6 +221,8 @@ export function compareOrbit(summary,dir,against,limits={}) {
       new Set(v.samples.map(s=>s.renderFrame)).size!==v.samples.length) return null;
     return median(v.samples.map(s=>s.gpuMs));
   },'Repeat on an idle GPU and check overlapping surfaces and material costs at the affected angles.');
-  compare('previewResourceBytesGrowth',v=>integer(v.resourceBytes),'Review added texture and mesh payloads.',true);
+  compare('previewResourceBytesGrowth',v=>sameAccounting?integer(v.resourceBytes):null,'Review added texture and mesh payloads.',true);
+  compare('previewTextureBytesGrowth',v=>integer(v.textureBytes),'Inspect larger textures, extra views and fallback formats.',true);
+  compare('previewGeometryBytesGrowth',v=>integer(v.geometryBytes),'Inspect added vertices, attributes and LOD indices.',true);
   return comparison;
 }
