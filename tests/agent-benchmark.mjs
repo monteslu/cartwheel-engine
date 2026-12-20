@@ -196,7 +196,9 @@ try {
     dungeonSeeds.push(seeds);
     assert.match(initStudy({trialsPerTask:10,dungeonSeeds:maps.slice(0,9)}).stderr,/dungeon seeds/);
     assert.match(initStudy({trialsPerTask:10,dungeonSeeds:[...dungeonSeeds.slice(0,9),dungeonSeeds[0]]}).stderr,/dungeon seeds/);
-    const result=initStudy({trialsPerTask:10,dungeonSeeds});
+    for(const motion of [null,{}, {radius:31,fps:60},{radius:1,fps:0},{radius:1.5,fps:60}])
+      assert.match(initStudy({motion}).stderr,/Expected motion/);
+    const result=initStudy({trialsPerTask:10,dungeonSeeds,motion:{radius:1,fps:30}});
     assert.equal(result.status,0,result.stderr);
     const extended=JSON.parse(readFileSync(join(study,'schedule.json')));
     assert.equal(extended.attempts.length,240);
@@ -221,9 +223,37 @@ try {
       write(join(target,'usage.json'),{expected,session:expected.id,inputTokens:60,outputTokens:40,
         elapsedMs:100,tools:2,interventions:1});
     }
-    const scored=run('score',study,extended.protocol);
+    assert.equal(extended.version,4);
+    const id=extended.attempts.find(a=>a.expected.task==='dungeon'&&a.expected.trial===10&&a.side===0).expected.id;
+    const attempt=join(study,id),motion=join(attempt,'motion'),packet=join(root,'clips');
+    mkdirSync(motion);
+    cpSync(join(attempt,'start.png'),join(motion,'149.png'));
+    assert.match(run('score',study,extended.protocol).stderr,/151.png/);
+    cpSync(join(attempt,'end.png'),join(motion,'151.png'));
+    assert.match(run('score',study,extended.protocol).stderr,/requires blind ratings/);
+    const prepared=run('blind',study,packet);
+    assert.equal(prepared.status,0,prepared.stderr);
+    const {keyDigest,folder}=JSON.parse(prepared.stdout);
+    const sheet=join(folder,'ratings.json'),results=JSON.parse(readFileSync(sheet));
+    const [clip]=results.ratings;
+    const viewer=join(folder,clip.code,'play.html');
+    assert.match(readFileSync(viewer,'utf8'),/\["motion\/149.png","middle.png","motion\/151.png"\]/);
+    Object.assign(clip,{motionReviewed:true,reason:'fixture',visual:JSON.parse(readFileSync(join(attempt,'grade.json'))).visual});
+    write(sheet,results);
+    const scored=run('score',study,extended.protocol,packet,keyDigest);
     assert.equal(scored.status,0,scored.stderr);
     const report=JSON.parse(scored.stdout);
+    assert.equal(report.version,4);
+    const candidate=report.attempts.find(a=>a.id===id);
+    assert.ok(candidate.hashes['motion/149.png']);
+    assert.deepEqual(candidate.motion,{frames:3,distinct:1,longestHold:3});
+    const audit=()=>run('ratings',study,packet,keyDigest);
+    const publicFrame=join(folder,clip.code,'motion','151.png'),saved=readFileSync(publicFrame);
+    writeFileSync(publicFrame,'changed');
+    assert.match(audit().stderr,/Capture changed/);
+    writeFileSync(publicFrame,saved);
+    writeFileSync(viewer,'changed');
+    assert.match(audit().stderr,/Motion viewer changed/);
     assert.deepEqual(report.sides.map(s=>[s.attempts,s.accepted,s.tokens]),[[120,1,12000],[120,0,12000]]);
     assert.equal(report.comparisons[0].paired.acceptanceGap.estimate,1/120);
     assert.equal(report.byTask.find(t=>t.task==='dungeon').sides[0].accepted,1);

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Review benchmark motion offline](docs/guides/testing.md#review-motion-offline).
+  Schedule version 4 includes anonymous full-resolution clips. The scorer
+  verifies the original and public frames, checks the player and reports
+  repeated frames. Existing version 3 schedules keep their original rules.
+
 ## v0.259.1 (2026-12-19)
 
 - [Create a game with a desktop SDK](docs/sdk.md#create-a-game-with-a-desktop-sdk).

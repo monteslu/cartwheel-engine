@@ -530,7 +530,8 @@ Maintain the original client logs for that review.
 Use the extended benchmark to compare two to seven engines on the same machine
 with the same model and tools. The evaluator reviews the games and logs.
 The scorer checks the recorded decisions and measurements offline.
-Schedule version 3 adds tabletop camera and occupancy checks. Use the
+Schedule version 3 adds tabletop camera and occupancy checks. Version 4
+also requires [blind motion review](#review-motion-offline). Use the
 original scorer revision for existing version 2 schedules.
 Use the [four-task suite](#prepare-a-paired-agent-suite) for automated
 gameplay grading of the existing {{name}} and Godot projects.
@@ -762,6 +763,39 @@ session or assigned an appropriate visual grade. Review logs and
 publish failures with successes. `node tests/agent-benchmark.mjs` and
 `node tests/agent-comparison.mjs` use synthetic records to test the accounting and supply no engine results.
 
+### Review motion offline
+
+For a study with motion evidence, add this field to the protocol configuration
+**before** running `estimate` or `init`. It selects schedule version 4.
+Omit the field to continue using version 3.
+
+```json
+{"motion":{"radius":15,"fps":30}}
+```
+
+Capture the same deterministic route in a separate pass at the chosen sample
+rate. Keep image readback out of the 300 performance measurements. For the
+example above, count samples from 1, put sample 150 in `middle.png`, and
+save the 15 preceding and 15 following samples as `motion/135.png` through
+`motion/149.png` and `motion/151.png` through `motion/165.png`. Keep
+`start.png` and `end.png` as usual. Each capture must be 1920 × 1080.
+Choose an integer radius from 1 to 30 and an integer rate from 1 to 60.
+A radius of 30 can require about 483 MiB of decoded images per open clip.
+
+Run the blind review commands below. Each code folder contains a
+`play.html` that works offline. Open it to loop the clip, drag the frame
+slider or pause and step through a suspected flicker. Select **Actual
+pixels** for full resolution at 100% zoom. Browser playback speed can
+vary. Use the measured durations for performance comparisons.
+
+Final scoring with any accepted attempt requires the review directory
+and key digest. The scorer checks the player and both copies of every
+frame. In each accepted attempt, `motion.distinct` counts unique decoded
+RGBA images and `motion.longestHold` counts consecutive identical samples
+in the longest run. Investigate holds against the replay. A static camera
+or held pose can legitimately repeat, so the counters do not change the
+reviewer's grade. File checks cannot prove capture order or timing.
+
 ### Review captures without engine labels
 
 After collecting the three captures for each candidate and before
@@ -788,8 +822,8 @@ position as a failed tabletop check. An accepted blind score needs both
 readings to match the replay exactly. Keep the private corner coordinates
 and tick fixed after generating the packet.
 
-Use the codes to show the reviewer the corresponding motion separately.
-The packet contains stills only. Inspect the full-size frames and watch the
+For version 3, show the corresponding motion separately using the same
+codes. For version 4, include the offline clips. Inspect full-size frames and watch the
 same route on each build, including wide views for repeated scenery. In
 `public/ratings.json`, fill in each `visual` array with three booleans in
 rubric order, write a `reason` and set `motionReviewed` to true after

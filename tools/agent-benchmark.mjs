@@ -16,13 +16,14 @@ import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
 import {gradeRegression,routes} from './lib/agent-regression.mjs';
+import {motionFiles} from './lib/agent-motion.mjs';
 import {decodeImage} from './lib/png.mjs';
 
 const read=file=>JSON.parse(readFileSync(file));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const tasks=[...read(new URL('../tests/agent-tasks.json',import.meta.url)).filter(t=>['jump','race'].includes(t.task)),
   ...read(new URL('../tests/agent-extended.json',import.meta.url))];
-const version=3;
+const scheduleVersion=config=>config.motion===undefined?3:4;
 const weights={completion:25,time:15,tokens:15,visual:15,verification:10,runtime:10,interventions:5,deployment:5};
 const visual=['Legible targets and text','Material and lighting quality','Stable motion without distracting repeats or flicker'];
 const verification=['Agent supplied a repeatable success check','Agent demonstrated a failing control'];
@@ -40,6 +41,8 @@ function budget({limitMs,tokenLimit,toolLimit},sessions) {
   return total;
 }
 function schedule(config) {
+  motionFiles(config.motion);
+  const version=scheduleVersion(config);
   const trials=trialCount(config);
   const {engines,limitMs,tokenLimit,toolLimit,frameBudgetMs}=config;
   check(['model','machine','tools','cache','grading','fixtures'].every(k=>label(config[k])) &&
@@ -67,6 +70,7 @@ function schedule(config) {
 }
 
 async function score(root,plan,progress) {
+  const {version}=plan;
   const {limitMs,tokenLimit,toolLimit,frameBudgetMs,engines}=plan.config;
   const sessions=new Set(),attempts=[],pending=[];
   const recorded={sessions:0,elapsedMs:0,tokens:0,tools:0,interventions:0};
@@ -105,7 +109,7 @@ async function score(root,plan,progress) {
     const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
     const accepted=within && grade.checks.every(Boolean);
     const points=Object.fromEntries(Object.keys(weights).map(k=>[k,0]));
-    let p95Ms=null,optimization,boardViews;
+    let p95Ms=null,optimization,boardViews,motion;
     if(accepted) {
       check(tokens>0,'Missing token usage in '+dir);
       for(const [key,list] of Object.entries({visual,verification}))
@@ -195,6 +199,18 @@ async function score(root,plan,progress) {
       }
       const captures={};
       for(const file of ['start.png','middle.png','end.png']) captures[file]=await readFrame(file);
+      if(plan.config.motion) {
+        const clip=motionFiles(plan.config.motion),pixels=new Set();
+        let previous,held=0,longestHold=0;
+        for(const file of clip) {
+          const hash=digest((captures[file]??await readFrame(file)).rgba);
+          pixels.add(hash);
+          held=hash===previous?held+1:1;
+          longestHold=Math.max(longestHold,held);
+          previous=hash;
+        }
+        motion={frames:clip.length,distinct:pixels.size,longestHold};
+      }
       const times=await load('frames.json');
       check(Array.isArray(times) && times.length===300 && times.every(t=>Number.isFinite(t) && t>0),'Expected 300 frame times in '+dir);
       if(expected.task==='optimize') {
@@ -214,7 +230,7 @@ async function score(root,plan,progress) {
       check(label(grade.reason),'Document the failure in '+dir);
       await load('failure.log');
     }
-    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,boardViews,points,hashes});
+    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,boardViews,motion,points,hashes});
   }
   if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
     recorded,unrecordedBudget:budget(plan.config,plan.attempts.length-recorded.sessions),
@@ -275,7 +291,7 @@ async function main() {
     console.log(JSON.stringify({protocol:plan.protocol,...summary}));
   } else {
     const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
-    check(plan.version===version,'Use the original scorer revision for this schedule version');
+    check(plan.version===scheduleVersion(plan.config),'Use the original scorer revision for this schedule version');
     check(review || !config || config===plan.protocol,'Protocol digest changed');
     check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
     if(review) {
@@ -284,6 +300,8 @@ async function main() {
       return;
     }
     const report=await score(root,plan,action==='progress');
+    if(action==='score' && plan.config.motion && report.attempts.some(a=>a.accepted))
+      check(extra.length===2,'Motion study requires blind ratings and key digest');
     if(extra.length) {
       const {ratings}=await import('./lib/agent-review.mjs');
       const reviewed=await ratings(root,plan,...extra);
