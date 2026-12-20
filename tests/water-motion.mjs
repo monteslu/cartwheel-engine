@@ -36,7 +36,15 @@ for(const gpu of ['gl','webgpu']) {
       frames.push({frame,actual});
     }
     const file=join(dir,'plan.json');
-    writeFileSync(file,JSON.stringify({version:1,tiling:true,motifs:true,motifScales:[1,2,3,4],motionTiling:true,motionMotifs:true,seams:true,frames},null,2));
+    // Approximate the undisturbed sea left of the boat. The surface
+    // camera is too close to the swell for a planar approximation.
+    const plane=name==='wide' ?
+      {corners:[[373,200],[860,200],[800,1040],[20,1040]],size:[620,800]} :
+      {corners:[[501,650],[800,650],[634,1040],[26,1040]],size:[450,380]};
+    const box=[0,0,1920,1080],regions=[{name:'screen',box}];
+    if(name!=='surface') regions.push({name:'sea',box,tilingPlane:plane,
+      motifs:false,motionMotifs:false,seams:false});
+    writeFileSync(file,JSON.stringify({version:1,regions,tiling:true,motifs:true,motifScales:[1,2,3,4],motionTiling:true,motionMotifs:true,seams:true,frames},null,2));
     const save=report=>writeFileSync(join(dir,'report.json'),JSON.stringify(report,null,2));
     try {
       save(audit(file));

@@ -4671,11 +4671,54 @@ coordinates `[left, top, width, height]`. Perspective, sparse details and
 changing wave shapes can hide repeats. Review the sequence in motion and
 use smaller boxes around suspect areas.
 
+### Check tiling in perspective
+
+For a flat surface viewed at an angle, add `tilingPlane` to a region
+with `tiling`, `motionTiling` or both. Choose the four projected corners
+of a rectangle on the surface. Use absolute screenshot pixels clockwise
+from the far left, proceeding to far right, near right and near left.
+Run `./cw visual plan.json` on a sequence from a fixed camera.
+
+```json
+{
+  "version": 1,
+  "regions": [{
+    "name": "sea",
+    "box": [0, 0, 1920, 1080],
+    "tiling": true,
+    "motionTiling": true,
+    "tilingPlane": {
+      "corners": [[501,650],[800,650],[634,1040],[26,1040]],
+      "size": [450,380]
+    }
+  }],
+  "frames": [{"frame":39,"actual":"39.png"},{"frame":40,"actual":"40.png"}]
+}
+```
+
+Use a convex quadrilateral inside the region, with edges at least
+12 pixels long and each opposite vertex at least 12 pixels from the
+edge line. Set `size` to the scan width and height in pixels. Choose
+24 to 1024 samples per axis, with spacing no finer than half a source
+pixel on either bounding edge. Start near the average length of the
+two corresponding edges.
+
+The scan uses bilinear sampling to undo perspective before looking for
+repeats. Only the two tiling checks use this grid. Add a separate
+region without `tilingPlane` to keep the ordinary screen scan too.
+In `repetition` and `motionRepetition.peak`, `dx`, `dy` and `plane.box`
+refer to the straightened grid. The outer `box`, `points` and
+`plane.polygon` locate the match in the original screenshot for
+inspection. A steep angle can hide fine details and interpolation
+can introduce artifacts. Check the original frames before editing art.
+Use separate plans when camera movement changes the surface projection.
+
 To repeat the ocean check on a graphics host, build the native
 `water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
 ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
 checks for frozen frames, tiling, motifs at all four spacings, moving patterns and
-seams at 1920 × 1080. Review the
+seams at 1920 × 1080. The boat and wide views also check a patch of
+sea in perspective. Review the
 six sequences with their plans and reports under `out/gate/water-motion/`.
 
 ## Compare build performance

@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.261.0 (2026-12-19)
+
+- [Check tiling in perspective](docs/guides/playtesting.md#check-tiling-in-perspective)
+  with `cw visual`. Mark a flat surface with `tilingPlane` to find
+  repeated textures or animation at changing distances. Inspect
+  matching points in the original screenshots.
 
 - [Wind Arch](docs/guides/streaming.md#prepare-the-next-block) now
   samples terrain up to 16 ticks ahead using the same scratch grid

@@ -1,4 +1,4 @@
-// Compare aligned screenshots. All tests operate on the original pixel grid.
+// Compare aligned screenshots. Tiling can optionally use a rectified plane.
 import { strokeGroups, strokeSpec } from './strokes.mjs';
 import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { repeatedMotif, movingMotif, motifLimit } from './motifs.mjs';
-import { localizedRepetition } from './repetition.mjs';
+import { localizedRepetition, tilingPlane } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
 
 const maps=[
@@ -624,6 +624,7 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.motifScales===undefined || validMotifScales(plan.motifScales),
     'Expected motifScales in increasing order from 1 to 4');
   check(plan.motifs===undefined || typeof plan.motifs==='boolean','Expected boolean motifs');
+  check(plan.tilingPlane===undefined,'tilingPlane belongs on a region');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.seams===undefined || typeof plan.seams==='boolean','Expected boolean seams');
   check(plan.motionTiling===undefined || typeof plan.motionTiling==='boolean','Expected boolean motionTiling');
@@ -809,6 +810,10 @@ export function auditPlan(plan,base,load=readImage) {
       const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
+      const plane=region.tilingPlane===undefined ? null : tilingPlane(region.tilingPlane,box);
+      check(region.tilingPlane===undefined || (plane && (tiling || motion)),
+        'tilingPlane needs tiling or motionTiling, a clockwise convex quad inside the region (12px minimum clearance) and a size from 24 to 1024 per axis with at most 2x enlargement','INVALID_REGION',{frame,name});
+      const scan=plane ? plane(a) : previous=>localizedRepetition(a,box,previous);
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
       check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
@@ -919,7 +924,7 @@ export function auditPlan(plan,base,load=readImage) {
       }
       function flagRepetition(issue,peak,from) {
         if(peak?.score>=.4) issues.push({frame,name,issue,observed:peak.score,limit:.4,
-          from,box:peak.box,points:peak.points,hotspot:peak.points?.[0]});
+          from,box:peak.box,plane:peak.plane,points:peak.points,hotspot:peak.points?.[0]});
       }
       function flagMotif(issue,motif,from) {
         if(motif) issues.push({frame,name,issue,from,observed:motif.score,
@@ -927,7 +932,7 @@ export function auditPlan(plan,base,load=readImage) {
       }
       if(motifs) flagMotif('possible repeated motif',result.motif=repeatedMotif(a,box,scales));
       if(tiling) {
-        const peak=result.repetition=localizedRepetition(a,box);
+        const peak=result.repetition=scan();
         flagRepetition('possible tiling',peak);
       }
       if(motion || moving) {
@@ -935,7 +940,7 @@ export function auditPlan(plan,base,load=readImage) {
         if(prev && !pair.cut) {
           check(prev.a.w===a.w && prev.a.h===a.h,'Motion checks require matching resolutions or a cut','RESOLUTION',{frame,name});
           if(motion) {
-            const peak=localizedRepetition(a,box,prev.a);
+            const peak=scan(prev.a);
             result.motionRepetition={from:prev.frame,peak};
             flagRepetition('possible moving tiling',peak,prev.frame);
           }

@@ -157,3 +157,65 @@ export function localizedRepetition(image,box,previous) {
   }
   return best;
 }
+
+// Map a unit square to a clockwise screen quad by a homography. Axis
+// lengths and dx/dy refer to the rectified grid. Evidence must point
+// back to real screenshot pixels so a probe can identify the material.
+export function tilingPlane(spec,[left,top,width,height]) {
+  const {corners,size}=spec??{};
+  if(!Array.isArray(size) || size.length!==2 ||
+     !size.every(v=>Number.isInteger(v) && v>=24 && v<=1024) ||
+     !Array.isArray(corners) || corners.length!==4 ||
+     !corners.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isInteger) &&
+       p[0]>=left && p[0]<left+width && p[1]>=top && p[1]<top+height)) return null;
+  // Reject folds and thin slivers. Both opposite vertices must be at
+  // least 12 source pixels away from each directed edge.
+  for(let i=0;i<4;i++) {
+    const [x,y]=corners[i],[a,b]=corners[(i+1)%4];
+    const dx=a-x,dy=b-y,length=Math.hypot(dx,dy);
+    // Avoid synthesizing a periodic sampling grid by excessive enlargement.
+    if(length<12 || size[i%2]-1>2*length) return null;
+    for(const j of [2,3]) {
+      const [u,v]=corners[(i+j)%4];
+      if(dx*(v-y)-dy*(u-x)<12*length) return null;
+    }
+  }
+  const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=corners,[w,h]=size;
+  const ax=x1-x2,ay=y1-y2,bx=x3-x2,by=y3-y2;
+  const sx=x0-x1+x2-x3,sy=y0-y1+y2-y3,det=ax*by-ay*bx;
+  const g=(sx*by-sy*bx)/det,k=(ax*sy-ay*sx)/det;
+  function project(x,y) {
+    const u=x/(w-1),v=y/(h-1),d=1+g*u+k*v;
+    const a=(1+g)*u/d,b=(1+k)*v/d;
+    return [x0+a*(x1-x0)+b*(x3-x0),y0+a*(y1-y0)+b*(y3-y0)];
+  }
+  function rectify(image) {
+    const rgba=new Float32Array(w*h*4),stride=image.w*4;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+      const [px,py]=project(x,y);
+      const ix=Math.max(0,Math.min(image.w-2,Math.floor(px)));
+      const iy=Math.max(0,Math.min(image.h-2,Math.floor(py)));
+      const u=px-ix,v=py-iy;
+      for(let c=0;c<3;c++) {
+        const i=iy*stride+4*ix+c,p=image.rgba;
+        rgba[4*(y*w+x)+c]=(1-v)*((1-u)*p[i]+u*p[i+4])+v*((1-u)*p[i+stride]+u*p[i+stride+4]);
+      }
+    }
+    return {w,h,rgba};
+  }
+  return image=>{
+    const actual=rectify(image);
+    return previous=>{
+      const peak=localizedRepetition(actual,[0,0,w,h],previous && rectify(previous));
+      if(!peak) return null;
+      const [x,y,bw,bh]=peak.box;
+      const polygon=[[x,y],[x+bw-1,y],[x+bw-1,y+bh-1],[x,y+bh-1]]
+        .map(p=>project(...p).map(Math.round));
+      const xs=polygon.map(p=>p[0]),ys=polygon.map(p=>p[1]);
+      const l=Math.min(...xs),t=Math.min(...ys);
+      return {...peak,plane:{corners,size,box:peak.box,polygon},
+        box:[l,t,Math.max(...xs)-l+1,Math.max(...ys)-t+1],
+        points:peak.points?.map(p=>project(...p).map(Math.round))};
+    };
+  };
+}

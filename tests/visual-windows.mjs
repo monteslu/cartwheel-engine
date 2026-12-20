@@ -61,6 +61,48 @@ try {
     assert.equal(result.status,report.ok?0:1,result.stderr);
     return report;
   }
+  // The far edge of a projected surface is half as wide as its near
+  // edge. Generate directly from screen rays, independently of the scan.
+  {
+    const w=361,h=241,box=[10,10,341,221];
+    const plane={corners:[[100,20],[260,20],[340,220],[20,220]],size:[241,161]};
+    const capture=(frame,pattern)=>{
+      const p=Buffer.alloc(w*h*4,255);
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+        const scale=1+(y-20)/200;
+        const u=120+1.5*(x-180)/scale,v=1.6*(y-20)/scale;
+        const i=(y*w+x)*4;
+        const detail=rgba[(y*w+x)*4]%81;
+        const tile=rgba[4*(Math.floor(v/3+20)*100+Math.floor((u+400)%40/3))]%161;
+        for(let c=0;c<3;c++) p[i+c]=detail+(pattern && u>=0 && u<=240 && v>=0 && v<=160 ? tile : 80);
+      }
+      const actual='plane-'+frame+'.png';
+      writePng(join(dir,actual),w,h,p);
+      return {frame,actual};
+    };
+    const a=capture(1,false),b=capture(2,true);
+    const config=tilingPlane=>({tiling:true,regions:[{name:'floor',box,tilingPlane}]});
+    assert.equal(scan([a,b],config(undefined)).ok,true);
+    const result=scan([a,b],config(plane));
+    assert.deepEqual(result.issues.map(i=>i.issue),['possible tiling','possible moving tiling']);
+    for(const issue of result.issues) {
+      assert.deepEqual(issue.box,[20,20,321,201]);
+      assert.deepEqual(issue.plane.polygon,plane.corners);
+      assert.equal(issue.frame,2);
+      assert.equal(issue.points.length,3);
+      const xs=issue.points.map(([x,y])=>120+1.5*(x-180)/(1+(y-20)/200));
+      for(let i=1;i<3;i++) assert.ok(Math.abs(xs[i]-xs[i-1]-40)<2,JSON.stringify(issue));
+    }
+    assert.equal(result.issues[1].from,1);
+    assert.equal(result.frames[1].regions[0].repetition.dx,40);
+    assert.equal(scan([a,{...a,frame:3}],config(plane)).ok,true);
+    for(const invalid of [null,{...plane,size:[900,160]},{...plane,size:[23,40]},{...plane,size:[256,1025]},
+        {...plane,corners:plane.corners.slice().reverse()},
+        {...plane,corners:[[100,20],[260,20],[20,220],[340,220]]},
+        {...plane,corners:[[100,20],[260,20],[351,220],[20,220]]}])
+      assert.equal(scan([a,b],config(invalid)).code,'INVALID_REGION');
+  }
+  console.log('ok   projected static and moving tiles, screen evidence and invalid planes');
   // Three screen sizes, a quarter turn, a reflection and a nonzero crop.
   {
     const w=544,h=240,box=[9,13,515,220],scales=[1,2,4];
