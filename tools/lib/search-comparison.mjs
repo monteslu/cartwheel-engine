@@ -119,7 +119,8 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
     const {seeds,generation,...single}=plan;
     check(equal(saved.plan,{...single,seed}) && saved.binary===summary.binary &&
       row.status===status && row.frame===point?.frame && row.recording===point?.recording &&
-      equal(row.progress,saved.partial?.progress),
+      equal(row.progress,saved.partial?.progress) &&
+      (row.milestones===undefined || equal(row.milestones,point?.milestones??[])),
       'Seed result differs from its report','ARTIFACT_CHANGED',{seed});
     if(status!=='reached' && status!=='missed') return {};
     if(status==='missed' && !point) return {};

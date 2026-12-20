@@ -191,6 +191,8 @@ and gained seeds, changed finish frames and different winning inputs.
 even when the finish time stays the same.
 
 [Search generated layouts](docs/guides/playtesting.md#search-generated-layouts) in parallel with `./cw explore tests/explore/pickups.json --jobs 2`.
+[Find where a multi-step search stalls](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
+with `./cw explore tests/explore/two-pickups.json --timeline --workers 4`.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.
 [Find routes on 2D grids and 3D navigation meshes](docs/guides/playtesting.md#find-a-path-using-scene-nodes)
 by naming the character and a fixed or moving target in the search plan.

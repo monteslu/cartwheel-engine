@@ -1459,6 +1459,47 @@ Inspect `firstFailure` and replay the recording inside that seed's directory.
 A recovery failure can coexist with a successful route, so check the
 per-seed report for the stalled prefixes.
 
+### Find the stage where a search stalls
+
+Use `seeds` with an ordered goal to see how often each stage succeeds.
+This Arena example searches for two pickups across eight seeded layouts.
+Run it from a Linux source checkout with the native build configured.
+
+```sh
+ninja -C build/native arena_game
+./cw explore tests/explore/two-pickups.json --timeline --workers 4 --out out/two-pickups
+./cw inspect out/two-pickups/seed-6/partial 35
+```
+
+Expect `SEED_SEARCH_FAILED` with this search budget. All eight searches
+find the first pickup. Six find the second. The report records a median
+completion frame of 81.5 for the first stage and 131 for the second.
+The saved observation for seed 6 shows a score of 1 at frame 35. Run
+`stageProgress.stages[1].firstMiss.inspect` as arguments to `cw` to see
+that observation. The best observation may precede the last attempted
+action.
+
+Each seed contributes a single confirmed route. `stageProgress.eligible`
+counts reached and missed seeds. The report excludes violations and
+failed required recoveries from the stage counts and still reports those
+failures in the overall verdict. In `report.json`, each eligible seed's
+`milestones` lists completion frames in order.
+
+- `entered` counts seeds that completed every earlier stage.
+  `retention` is the fraction that completed this one, or null when none
+  entered. `medianFrame` uses only completions and counts from replay start.
+- A seed drops out at its first missed stage. `bottleneck` identifies the
+  stage with the most misses, preferring earlier stages on ties. It is
+  absent if no eligible seed missed.
+- `conditions[].unmet` counts failed predicates at the best saved
+  observation. One seed can miss several predicates. `hold` counts seeds
+  that met every predicate but still needed consecutive frames.
+  `unobserved` counts misses without a saved observation. When available,
+  `firstMiss.inspect` opens the first recorded miss in seed order.
+
+These counts measure what the current action set and search budget found.
+For a completion rate with fixed inputs, use [a balance study](#compare-difficulty-across-seeds).
+
 ## Compare search results across builds
 
 Keep the first search directory. After rebuilding, run the same search

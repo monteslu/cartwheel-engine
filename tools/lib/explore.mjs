@@ -15,6 +15,43 @@ import { further, improves, searchGoal } from './search-goal.mjs';
 import { actionCycles, coverageTracker } from './search-coverage.mjs';
 import { snapshots } from '../state-trace.mjs';
 
+// Count one confirmed route per seed. A violation or a failed required
+// recovery is a different outcome, even when another route reached the goal.
+function stageProgress(sequence,results,out) {
+  if (!sequence) return;
+  const eligible=results.filter(r=>r.status==='reached' || r.status==='missed');
+  let entered=eligible.length,bottleneck;
+  const stages=sequence.map(({all,frames=1},index)=>{
+    const stage=index+1;
+    const times=[],blocked=all.map(()=>0);
+    let firstMiss,hold=0,unobserved=0;
+    for (const r of eligible) {
+      if (r.milestones.length>index) {
+        times.push(r.milestones[index]);
+        continue;
+      }
+      if (r.milestones.length!==index) continue;
+      const {seed,frame,recording,progress}=r;
+      if (!progress) unobserved++;
+      else if (!progress.unmet.length) hold++;
+      else for (const [i,c] of all.entries()) {
+        if (progress.unmet.some(u=>u.field===c.field && Object.hasOwn(c,u.op) && c[u.op]===u.expected)) blocked[i]++;
+      }
+      if (!firstMiss || (!firstMiss.inspect && recording))
+        firstMiss={seed,frame,progress,inspect:recording?['inspect',resolve(out,'seed-'+seed,recording),String(frame)]:undefined};
+    }
+    times.sort((a,b)=>a-b);
+    const reached=times.length,missed=entered-reached;
+    const row={stage,frames,entered,reached,missed,retention:entered?reached/entered:null,
+      medianFrame:reached?(times[Math.floor((reached-1)/2)]+times[Math.floor(reached/2)])/2:null,
+      conditions:all.map((condition,i)=>({condition,unmet:blocked[i]})),hold,unobserved,firstMiss};
+    if (missed && (!bottleneck || missed>bottleneck.missed)) bottleneck={stage,missed};
+    entered=reached;
+    return row;
+  });
+  return {eligible:eligible.length,excluded:results.length-eligible.length,stages,bottleneck};
+}
+
 function priority(a,b) {
   return b.stages-a.stages || b.streak-a.streak ||
     (a.cost===b.cost ? 0 : a.cost-b.cost) || b.novelty-a.novelty || b.score-a.score;
@@ -242,7 +279,8 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
           results[index]={seed,status,layout,discovery:r.discovery,report:r.report,attempts:r.attempts,
             runs:r.runs+(generation?2:0)+(baselineReplay?1:0),
             ticks:r.ticks+2*(generation?.frame??0)+(baselineReplay?.frames??0),baselineReplay,
-            frame:point?.frame,recording:point?.recording,progress:r.partial?.progress};
+            frame:point?.frame,recording:point?.recording,progress:r.partial?.progress,
+            milestones:goal.sequence && (status==='reached' || status==='missed') ? point?.milestones??[] : undefined};
         } catch(e) { error??=e; }
       }
     }
@@ -255,6 +293,7 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
       for (const key of ['attempts','runs','ticks']) totals[key]+=r[key];
     }
     const summary={objective:objectiveName,app,binary,compilation,workers,count:results.length,...totals,
+      stageProgress:stageProgress(goal.sequence,results,out),
       generation:generation?.summarize(results),
       comparison:await study?.compare(results,out,binary),
       firstFailure:results.find(r=>r.status!=='reached'),elapsedMs:performance.now()-began,report:resolve(out,'report.json')};

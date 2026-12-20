@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.271.0 (2026-12-20)
+
+- Added [stage progress across seeds](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
+  to `cw explore`. Inspect the first recorded miss, unmet conditions,
+  hold times and completion frames for ordered goals.
 
 - Added the [packed velocity view](docs/guides/playtesting.md#fast-motion-and-coverage)
   for fast movement on GL and WebGPU. Probe each axis and check how

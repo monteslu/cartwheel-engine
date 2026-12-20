@@ -44,7 +44,21 @@ try {
       {all:[{field:'cw.tick',atLeast:6}]}
     ]}}));
   const early=run(undefined,'explore',timed);
+  assert.deepEqual(early.stageProgress.stages.map(s=>[s.entered,s.reached,s.medianFrame,s.retention]),
+    [[2,2,2,1],[2,2,6,1]]);
+  const summary=JSON.parse(readFileSync(early.report));
+  const earlyBytes=readFileSync(early.report);
+  summary.results[0].milestones[0]++;
+  writeFileSync(early.report,JSON.stringify(summary));
+  run('ARTIFACT_CHANGED','explore',timed,'--against',early.report);
+  writeFileSync(early.report,earlyBytes);
   const fast=plans.map(name=>study(name,'fast'));
+  assert.equal(fast[0].stageProgress,undefined);
+  const stopped=fast[1].stageProgress;
+  assert.deepEqual(stopped.bottleneck,{stage:2,missed:2});
+  assert.equal(stopped.stages[1].hold,2);
+  assert.equal(stopped.stages[1].conditions[0].unmet,0);
+  assert.equal(run(undefined,...stopped.stages[1].firstMiss.inspect).frame,5);
   writeFileSync(main,source);
   const later=run(undefined,'explore',timed,'--against',early.report,'--replay-baseline');
   assert.equal(later.comparison.changes.length,2);
@@ -66,6 +80,10 @@ try {
   for(const [i,name] of plans.entries()) {
     const slow=study(name,'slow',fast[i]);
     runs.push(slow);
+    if(name==='absent') {
+      assert.equal(slow.stageProgress.stages[0].unobserved,2);
+      assert.equal(slow.stageProgress.stages[0].firstMiss.inspect,undefined);
+    }
     assert.notEqual(slow.binary,fast[i].binary);
     assert.equal(slow.comparison.replays.checked,2);
     assert.deepEqual(slow.comparison.replays.diverged,[7,3]);

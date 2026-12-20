@@ -284,6 +284,31 @@ if (process.platform==='linux') {
 const repeated=out+'/layouts/seed-2/layout-repeat/trace.jsonl';
 writeFileSync(repeated,readFileSync(repeated)+'\n');
 layoutStudy('bad-evidence',{},'ARTIFACT_CHANGED','--against',layoutBaseline);
+{
+  const stages=JSON.parse(readFileSync('tests/explore/two-pickups.json'));
+  const study={generation:undefined,...stages};
+  const runStages=(label,jobs)=>layoutStudy(label,study,'SEED_SEARCH_FAILED','--timeline','--workers',jobs);
+  const parallel=runStages('stage-parallel','4'),serial=runStages('stage-serial','1');
+  const summary=parallel.stageProgress;
+  assert.equal(summary.eligible,8);
+  assert.equal(summary.excluded,0);
+  assert.deepEqual(summary.bottleneck,{stage:2,missed:2});
+  assert.deepEqual(summary.stages.map(s=>[s.entered,s.reached,s.missed,s.retention,s.medianFrame]),
+    [[8,8,0,1,81.5],[8,6,2,.75,131]]);
+  assert.equal(summary.stages[1].conditions[0].unmet,2);
+  const miss=summary.stages[1].firstMiss;
+  assert.equal(miss.seed,6);
+  assert.equal(JSON.parse(run(0,'tools/cw.mjs',...miss.inspect).stdout).state.score,1);
+  const portable=r=>JSON.stringify(r.stageProgress,(k,v)=>k==='inspect'?undefined:v);
+  assert.equal(portable(serial),portable(parallel));
+  assert.deepEqual(serial.results.map(r=>r.milestones),parallel.results.map(r=>r.milestones));
+  const unsafe=layoutStudy('stage-unsafe',{...study,seeds:[2,3],budget:1,limits:[{field:'cw.tick',max:3}]},
+    'SEED_SEARCH_FAILED','--jobs','2');
+  assert.equal(unsafe.stageProgress.excluded,2);
+  assert.equal(unsafe.stageProgress.eligible,0);
+  assert.equal(unsafe.stageProgress.stages[0].retention,null);
+  assert.equal(unsafe.stageProgress.bottleneck,undefined);
+}
 const mixedLayouts=layoutStudy('mixed-layouts',{seeds:[5,4,2],budget:40},'SEED_SEARCH_FAILED','--jobs','3','--diagnose');
 assert.deepEqual(mixedLayouts.results.map(r=>r.status),['missed','reached','missed']);
 assert.equal(mixedLayouts.firstFailure.seed,5);
