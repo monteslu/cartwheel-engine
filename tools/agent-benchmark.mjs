@@ -11,6 +11,7 @@ import {gradeRender} from './lib/agent-render.mjs';
 import {gradeArena} from './lib/agent-arena.mjs';
 import {gradeWeb,checkLayout,ticks as webTicks} from './lib/agent-web.mjs';
 import {gradeSwim,names as swimRoutes} from './lib/agent-swim.mjs';
+import {boardTick,gradeBoardViews} from './lib/agent-board-views.mjs';
 import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
@@ -21,7 +22,7 @@ const read=file=>JSON.parse(readFileSync(file));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const tasks=[...read(new URL('../tests/agent-tasks.json',import.meta.url)).filter(t=>['jump','race'].includes(t.task)),
   ...read(new URL('../tests/agent-extended.json',import.meta.url))];
-const version=2;
+const version=3;
 const weights={completion:25,time:15,tokens:15,visual:15,verification:10,runtime:10,interventions:5,deployment:5};
 const visual=['Legible targets and text','Material and lighting quality','Stable motion without distracting repeats or flicker'];
 const verification=['Agent supplied a repeatable success check','Agent demonstrated a failing control'];
@@ -58,6 +59,7 @@ function schedule(config) {
     for(const side of order) {
       const id=String(attempts.length+1).padStart(String(tasks.length*trials*engines.length).length,'0')+'-'+task.task+'-'+trial;
       const expected={id,protocol,engine:engines[side].name,revision:engines[side].revision,task:task.task,trial,promptHash:digest(task.prompt)};
+      if(task.task==='tabletop') expected.boardTick=boardTick(trial);
       attempts.push({expected,side,prompt:task.prompt,checks:task.checks});
     }
   }
@@ -103,7 +105,7 @@ async function score(root,plan,progress) {
     const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
     const accepted=within && grade.checks.every(Boolean);
     const points=Object.fromEntries(Object.keys(weights).map(k=>[k,0]));
-    let p95Ms=null,optimization;
+    let p95Ms=null,optimization,boardViews;
     if(accepted) {
       check(tokens>0,'Missing token usage in '+dir);
       for(const [key,list] of Object.entries({visual,verification}))
@@ -140,13 +142,9 @@ async function score(root,plan,progress) {
         const result=gradeTabletop({rules:await load('tabletop/rules.trace.json'),
           repeat:await load('tabletop/repeat.trace.json')});
         check(result.ok,'Tabletop observations do not support acceptance in '+dir+' '+JSON.stringify(result));
-        const views=[];
-        for(const file of ['tabletop/overhead.png','tabletop/grazing.png']) {
-          const img=decodeImage(await load(file),file,{maxPixels:1920*1080});
-          check(img.w===1920 && img.h===1080,'Expected 1080p captures in '+dir);
-          views.push(digest(img.rgba));
-        }
-        check(views[0]!==views[1],'Expected different tabletop views in '+dir);
+        const spec=await load('tabletop/views.json');
+        check(spec?.tick===expected.boardTick,'Expected scheduled tabletop tick '+expected.boardTick+' in '+dir);
+        boardViews=await gradeBoardViews(spec,file=>readFrame('tabletop/'+file));
       }
       if(expected.task==='dungeon') {
         const seeds=plan.config.dungeonSeeds[expected.trial-1],runs={};
@@ -216,7 +214,7 @@ async function score(root,plan,progress) {
       check(label(grade.reason),'Document the failure in '+dir);
       await load('failure.log');
     }
-    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,points,hashes});
+    attempts.push({...expected,accepted,within,grade,elapsedMs,inputTokens,outputTokens,tools,interventions,p95Ms,optimization,boardViews,points,hashes});
   }
   if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
     recorded,unrecordedBudget:budget(plan.config,plan.attempts.length-recorded.sessions),
@@ -290,9 +288,16 @@ async function main() {
       const {ratings}=await import('./lib/agent-review.mjs');
       const reviewed=await ratings(root,plan,...extra);
       const byId=new Map(reviewed.results.map(r=>[r.id,r]));
-      for(const attempt of report.attempts) if(attempt.accepted)
-        check(isDeepStrictEqual(attempt.grade.visual,byId.get(attempt.id)?.visual),
+      for(const attempt of report.attempts) if(attempt.accepted) {
+        const rating=byId.get(attempt.id);
+        check(isDeepStrictEqual(attempt.grade.visual,rating?.visual),
           'Missing or inconsistent blind ratings for '+attempt.id);
+        if(attempt.boardViews) for(const view of ['overhead','grazing']) {
+          for(const {cell,owner} of attempt.boardViews[view].cells)
+            check(rating.board[view][cell]===String(owner),
+              'Blind reading disagrees with replay at '+attempt.id+' '+view+' cell '+cell);
+        }
+      }
       report.review=reviewed;
     }
     console.log(JSON.stringify(report));

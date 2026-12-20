@@ -39,7 +39,35 @@ try {
   const accepted=plan.attempts.findIndex(a=>a.expected.task==='replay' && a.side===0);
   const tabletop=plan.attempts.findIndex(a=>a.expected.task==='tabletop' && a.side===0);
   const views=join(dir,plan.attempts[tabletop].expected.id,'tabletop');
-  const pose=(name,color)=>writePng(join(views,name+'.png'),1920,1080,new Uint8Array(1920*1080*4).fill(color));
+  assert.equal(plan.version,3);
+  const ticks=plan.attempts.filter(a=>a.expected.task==='tabletop').map(a=>a.expected.boardTick);
+  assert.equal(new Set(ticks).size,3);
+  for(let i=0;i<6;i+=2) {
+    assert.equal(ticks[i],ticks[i+1]);
+    assert.equal(board()[ticks[i]-1][4],1+(i/2)%2);
+  }
+  // Independent projection of a square board. The far side of the
+  // grazing fixture is half as wide as the near side.
+  const spec={tick:193,overhead:[[560,140],[1360,140],[1360,940],[560,940]],
+    grazing:[[660,340],[1260,340],[1560,740],[360,740]]};
+  const position='1111000200000020000002000';
+  function pose(name,omit=-1) {
+    const rgba=new Uint8Array(1920*1080*4).fill(255);
+    const grazing=name.startsWith('grazing');
+    if(!name.endsWith('-empty')) for(let y=0;y<1080;y++) {
+      const t=grazing?(y-340)/400:(y-140)/800;
+      if(t<0||t>=1) continue;
+      const v=5*(grazing?2*t/(1+t):t);
+      for(let x=0;x<1920;x++) {
+        const u=5*((x-960)/(grazing?600*(1+t):800)+.5);
+        if(u<0||u>=5) continue;
+        const cell=5*Math.floor(v)+Math.floor(u);
+        if(position[cell]!=='0' && cell!==omit && (u%1-.5)**2+(v%1-.5)**2<.08)
+          rgba[(1920*y+x)*4+Number(position[cell])]=0;
+      }
+    }
+    writePng(join(views,name+'.png'),1920,1080,rgba);
+  }
   const dungeon=plan.attempts.findIndex(a=>a.expected.task==='dungeon' && a.side===0);
   const seeds=plan.config.dungeonSeeds[0];
   assert.equal(new Set(plan.config.dungeonSeeds.flat()).size,9);
@@ -76,8 +104,14 @@ try {
     if(i===tabletop) {
       mkdirSync(views);
       for(const name of ['rules','repeat']) write(join(views,name+'.trace.json'),board());
-      pose('overhead',255);
-      pose('grazing',128);
+      write(join(views,'views.json'),spec);
+      for(const view of ['overhead','grazing']) {
+        pose(view);
+        pose(view+'-empty');
+      }
+      const preview=spawnSync(process.execPath,['tools/agent-tabletop.mjs','views',views],{encoding:'utf8'});
+      assert.equal(preview.status,0,preview.stderr);
+      assert.equal(JSON.parse(preview.stdout).grazing.cells.map(c=>c.owner).join(''),position);
     }
     if(i===dungeon) {
       mkdirSync(join(target,'dungeon'));
@@ -214,7 +248,10 @@ try {
   const ratings=()=>run('ratings',dir,packet,keyDigest);
   assert.match(ratings().stderr,/Incomplete review/);
   for(const item of review.ratings) {
-    assert.deepEqual(Object.keys(item),['code','task','visual','motionReviewed','reason']);
+    if(item.task==='tabletop') {
+      assert.deepEqual(item.board,{overhead:'',grazing:''});
+      item.board={overhead:position,grazing:position};
+    } else assert.deepEqual(Object.keys(item),['code','task','visual','motionReviewed','reason']);
     assert.match(item.code,/^[0-9a-f]{24}$/);
     Object.assign(item,{motionReviewed:true,reason:'fixture',visual:[true,true,false]});
   }
@@ -225,6 +262,22 @@ try {
   const audit=JSON.parse(graded.stdout).review;
   assert.equal(audit.results.length,6);
   assert.equal(audit.keyDigest,keyDigest);
+  const table=review.ratings.find(r=>r.task==='tabletop');
+  const copy=join(folder,table.code,'tabletop','grazing.png');
+  assert.deepEqual(readFileSync(copy),readFileSync(join(views,'grazing.png')));
+  writeFileSync(copy,'swapped');
+  assert.match(ratings().stderr,/Capture changed/);
+  cpSync(join(views,'grazing.png'),copy);
+  write(join(views,'views.json'),{...spec,tick:194});
+  assert.match(ratings().stderr,/Board calibration changed/);
+  write(join(views,'views.json'),spec);
+  for(const wrong of ['?','2']) {
+    table.board.grazing=wrong+position.slice(1);
+    write(sheet,review);
+    assert.match(run('score',dir,plan.protocol,packet,keyDigest).stderr,/disagrees with replay.*grazing cell 0/);
+  }
+  table.board.grazing=position;
+  write(sheet,review);
   assert.match(run('ratings',dir,packet,'wrong').stderr,/key or protocol changed/);
   review.ratings[0].visual[0]=false;
   write(sheet,review);
@@ -267,9 +320,28 @@ try {
   write(perfFile,slow);
   assert.match(score().stderr,/median improvement below/);
   write(perfFile,raw);
-  pose('grazing',255);
+  cpSync(join(views,'overhead.png'),join(views,'grazing.png'));
   assert.match(score().stderr,/Expected different tabletop views/);
-  pose('grazing',128);
+  // Two distinct flat colors met the old image-difference requirement.
+  const flat=Buffer.alloc(1920*1080*4);
+  flat.fill(Buffer.from([50,120,90,255]));
+  cpSync(join(views,'overhead-empty.png'),join(views,'overhead.png'));
+  writePng(join(views,'grazing.png'),1920,1080,flat);
+  assert.match(score().stderr,/overhead missing visible change/);
+  pose('overhead');
+  assert.match(score().stderr,/grazing empty cells changed too much/);
+  flat.fill(Buffer.from([255,255,255,0]));
+  writePng(join(views,'grazing.png'),1920,1080,flat);
+  assert.match(score().stderr,/opaque board pixels/);
+  pose('grazing',14);
+  assert.match(score().stderr,/grazing missing visible change at cell 14 for player 2/);
+  pose('grazing');
+  for(const [edit,error] of [[{tick:194},/scheduled tabletop tick/],[{grazing:spec.overhead},/angle outside/],
+    [{overhead:[...spec.overhead].reverse()},/convex and clockwise/]]) {
+    write(join(views,'views.json'),{...spec,...edit});
+    assert.match(score().stderr,error);
+  }
+  write(join(views,'views.json'),spec);
   const tampered=board();
   tampered[8][5]++;
   write(join(views,'repeat.trace.json'),tampered);

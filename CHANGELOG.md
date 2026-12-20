@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check tabletop readability in the agent benchmark](docs/guides/testing.md#grade-a-tabletop-game).
+  Schedule version 3 selects the same winning tick across engines. The
+  scorer checks visible changes in occupied cells from two camera angles.
+  Blind packets include both views and their empty controls. The scorer
+  compares both player-by-player readings with the replay. Keep the
+  original scorer for earlier schedules.
+
 ## v0.258.0 (2026-12-19)
 
 - [Compare GPU regions after an edit](docs/guides/profiling.md#compare-gpu-regions-after-an-edit).

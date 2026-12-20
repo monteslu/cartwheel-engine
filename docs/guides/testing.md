@@ -530,6 +530,8 @@ Maintain the original client logs for that review.
 Use the extended benchmark to compare two to seven engines on the same machine
 with the same model and tools. The evaluator reviews the games and logs.
 The scorer checks the recorded decisions and measurements offline.
+Schedule version 3 adds tabletop camera and occupancy checks. Use the
+original scorer revision for existing version 2 schedules.
 Use the [four-task suite](#prepare-a-paired-agent-suite) for automated
 gameplay grading of the existing {{name}} and Godot projects.
 
@@ -775,6 +777,16 @@ three captures must have all three. The command shuffles the attempts,
 assigns random codes and rewrites the 1080p PNGs from their RGBA pixels.
 This strips author and software tags. Keep identifying overlays out of
 the scene since pixel content stays intact.
+
+Tabletop attempts also include the [four board captures](#grade-a-tabletop-game)
+under each code's `tabletop/` folder. Give the reviewer the player legend
+and orientation without revealing the expected position. Read each view
+independently. Fill in `board.overhead` and `board.grazing` in the rating
+as 25-character strings in row-major order. Use `0` for empty, `1` or
+`2` for the player and `?` for unreadable. Record an unreadable or incorrect
+position as a failed tabletop check. An accepted blind score needs both
+readings to match the replay exactly. Keep the private corner coordinates
+and tick fixed after generating the packet.
 
 Use the codes to show the reviewer the corresponding motion separately.
 The packet contains stills only. Inspect the full-size frames and watch the
@@ -1125,11 +1137,56 @@ player wins on every one of the 28 legal four-cell segments. Keep
 The offline scorer independently checks both runs against the expected
 board, cursor, winner and turn on every tick.
 
-Add two 1920 × 1080 captures of the same winning position as
-`tabletop/overhead.png` and `tabletop/grazing.png`. The scorer rejects
-identical images. Reviewers check that the pieces match across views,
-both silhouettes read clearly and the wood grain and ceramic highlights
-hold up close. Record that judgment in `review.log`.
+For each trial use `expected.boardTick` from the schedule for every
+engine. It selects one of the 56 wins and changes between trials.
+Capture the settled board at that tick with the complete square grid
+visible. Use the same player legend and board orientation in each
+view. Hide the cursor and overlays. Capture an empty control with
+pieces hidden, keeping camera, exposure, lighting and animation fixed.
+
+Under `tabletop/`, save four opaque 1920 × 1080 images named
+`overhead.png`, `overhead-empty.png`, `grazing.png` and `grazing-empty.png`.
+In `views.json` supply the tick and corners of the playing surface,
+excluding the rim. Start at the outer corner of cell 0, then visit the
+outside corners of cells 4, 24 and 20 clockwise. Use pixel coordinates
+from the image's upper left. This example is for trial one.
+
+```json
+{
+  "tick": 193,
+  "overhead": [[560,140],[1360,140],[1360,940],[560,940]],
+  "grazing": [[660,340],[1260,340],[1560,740],[360,740]]
+}
+```
+
+Check the capture geometry before scoring.
+
+```sh
+node tools/agent-tabletop.mjs views "$ATTEMPT/tabletop"
+```
+
+The scorer projects the square grid through the four corners. It measures
+foreshortening at the center as the ratio of the shortest to longest
+projected scale. Use at least 0.80 overhead and at most 0.65 for the
+grazing view. Allow at least 30 pixels per cell in the narrowest direction
+at each corner. Keep the camera far enough back to see the far row.
+
+For each cell the scorer compares a 20 × 20 sample grid in the central
+60% of the cell with the empty view. A change of 32 or more in any
+8-bit RGB channel counts. The median fraction changed across vacant
+cells must stay at or below 10%. Every occupied cell must exceed that
+background by at least 15 percentage points. See `boardViews` on each
+accepted tabletop attempt for changed fractions by cell and the expected owners.
+The standalone check uses the reference position. The study scorer
+also verifies both complete rules traces and the scheduled tick.
+
+These measurements can catch missing or hard-to-see pieces. Shadows
+and reflections can affect the counts. Check the corner locations,
+silhouettes, player identities, wood grain and ceramic highlights
+visually and record the judgment in `review.log`. The
+[blind review](#review-captures-without-engine-labels) also checks
+the reviewer's reading of every cell against the replay.
+
 `node tests/agent-tabletop.mjs` checks the engine adapters with CPU
 fixtures. These fixtures have no art and earn no benchmark score.
 

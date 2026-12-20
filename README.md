@@ -388,6 +388,8 @@ median. [See the earlier v0.180.0 timings](benchmarks/edit-0.180.0/) or
 [Estimate session time, tokens and tool calls](docs/guides/testing.md#budget-a-benchmark-study)
 before scheduling 3 to 100 trials per task.
 [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels) and check the grades against the original evidence.
+[Check tabletop readability](docs/guides/testing.md#grade-a-tabletop-game)
+by comparing occupied cells against empty boards and matching both blind readings to the replay.
 [Count time and tokens spent on failures](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
 and inspect paired intervals for acceptance rates, scores and cost per success.
 [Check whether one task decides the result](docs/guides/testing.md#check-whether-one-task-decides-the-result)
