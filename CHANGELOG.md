@@ -4,7 +4,7 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.266.0 (2026-12-20)
 
 - [Retry a named search](docs/guides/playtesting.md#choose-a-named-objective)
   with the same output path after a plan validation error. A misspelled

@@ -30,7 +30,7 @@ engine is a deliberate change of the pin. cartwheel-examples' and the
 starter's `scripts/deps.lock` look like this:
 
 ```
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.265.0/cartwheel-sdk-0.265.0-linux-x64.tar.gz v0.265.0 <sha256>
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.266.0/cartwheel-sdk-0.266.0-linux-x64.tar.gz v0.266.0 <sha256>
 ```
 
 Replace `<sha256>` with the digest from the matching `.sha256` file on the release page. Pin the same version for the host SDK and every target. For example, a Linux x64 developer building a cart needs both `linux-x64` and `cart-wgpu`.
