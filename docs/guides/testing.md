@@ -1835,6 +1835,16 @@ A romdev leg sends ranges, never a request per frame (romdev is a shared server)
 
 ### On romdev alone
 
+On romdev v0.163.0 or newer, `run-cart`, timing runs and `cwtrace game.wasc`
+open fresh carts with `isolatedSave: true`. They skip reading and writing the
+player's saved data. For example, selecting time trial in a previous session
+can leave every opponent inactive in a race test. A fixed random seed alone
+doesn't reset that setting. Set the desired mode in the test and check the
+starting grid before measuring the race.
+
+To inspect a game already in progress, use `node tools/cwtrace.mjs --session NAME`.
+It traces the existing session without reloading the cart or closing the session.
+
 A game's checks run through romdev, with no native run. `--hosts romdev` is that mode:
 
 1. The game's dual cart on romdev with GL is the reference: its frame a real picture, `expect` against its state, the text floor, missing program states and prompt errors.

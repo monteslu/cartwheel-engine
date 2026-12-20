@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROMDEV_URL } from '../tools/lib/romdev-url.mjs';
+import { wgpuPin } from '../tools/lib/wgpu-pin.mjs';
 import { readImage } from '../tools/lib/png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,7 +56,7 @@ function holds(img, box, isThing, region = null) {
 const boxAt = (vals, k) => ({ x: vals[k * 8], y: vals[k * 8 + 1], w: vals[k * 8 + 2], h: vals[k * 8 + 3], visible: vals[k * 8 + 6] === 1 });
 
 async function load(env) {
-  return tool('loadMedia', { platform: 'wasmcart', path: CART, deterministicSeed: 1, ...(GPU === 'gl' ? { wgpu: false } : {}), ...(env ? { firstCommand: `env ${env}` } : {}) });
+  return tool('loadMedia', { platform: 'wasmcart', path: CART, isolatedSave: true, gpuPower: wgpuPin().power, deterministicSeed: 1, ...(GPU === 'gl' ? { wgpu: false } : {}), ...(env ? { firstCommand: `env ${env}` } : {}) });
 }
 
 try {

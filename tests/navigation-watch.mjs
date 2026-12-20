@@ -3,6 +3,7 @@ import * as links from './navigation-links-fixture.mjs';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {ROMDEV_URL} from '../tools/lib/romdev-url.mjs';
+import { wgpuPin } from '../tools/lib/wgpu-pin.mjs';
 
 const gpu=process.argv.includes('--gpu')?process.argv[process.argv.indexOf('--gpu')+1]:'gl';
 assert(['gl','webgpu'].includes(gpu),'Use --gpu gl or --gpu webgpu');
@@ -22,7 +23,7 @@ const step=async frames=>(await tool('frame',{op:'step',frames,
 const watch=(i,goal)=>'nav_watch '+i+' Room/Map/Nav Room/Hero '+goal;
 try {
   await tool('loadMedia',{platform:'wasmcart',path:resolve('build/cart-wgpu/carts/tiles2d.wasc'),
-    deterministicSeed:1,wgpu:gpu==='webgpu',firstCommand:'env TILES2D_SCENE=room'});
+    isolatedSave:true,gpuPower:wgpuPin().power,deterministicSeed:1,wgpu:gpu==='webgpu',firstCommand:'env TILES2D_SCENE=room'});
   await step(6);
   for(const [i,goal] of ['440 40','40 232','232 56','Room/Scout0'].entries()) {
     const reply=await cmd(watch(i,goal));
@@ -47,7 +48,7 @@ try {
   assert.equal((await step(1))['cw.nav_distance'][0],-1);
   for (const off of [false,true]) {
     await tool('loadMedia',{platform:'wasmcart',path:resolve('build/cart-wgpu/carts/nav_links.wasc'),
-      deterministicSeed:1,wgpu:gpu==='webgpu',...(off?{firstCommand:'env NAV_LINKS_OFF=1'}:{})});
+      isolatedSave:true,gpuPower:wgpuPin().power,deterministicSeed:1,wgpu:gpu==='webgpu',...(off?{firstCommand:'env NAV_LINKS_OFF=1'}:{})});
     const sample=async frames=>(await tool('frame',{op:'step',frames,fields:links.fields})).fields;
     assert.deepEqual((await sample(5))['cw.nav_distance'],[-1,-1,-1,-1]);
     for (const request of links.commands) assert((await cmd(request)).active,request);

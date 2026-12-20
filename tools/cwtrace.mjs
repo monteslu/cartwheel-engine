@@ -96,7 +96,7 @@ if (session) {
   text = await traceRomdev(session, frames);
 } else if (target.endsWith('.wasc')) {
   const s = `cwtrace-${process.pid}`;
-  await romdev('loadMedia', { platform: 'wasmcart', gpuPower: wgpuPin().power, path: resolve(target), deterministicSeed: 1, deterministicStepMs: 1000 / 60 }, s);
+  await romdev('loadMedia', { platform: 'wasmcart', isolatedSave: true, gpuPower: wgpuPin().power, path: resolve(target), deterministicSeed: 1, deterministicStepMs: 1000 / 60 }, s);
   try {
     if (start > 1) await romdev('frame', { op: 'step', frames: start - 1 }, s);
     text = await traceRomdev(s, frames);

@@ -657,6 +657,8 @@ Hosts: `native` (the native build), `chromium` (the cart in wasmcart's web
 player in headless Chromium), `wcnative` (wasmcart-native's player, built
 beside this checkout or named by `CW_WCNATIVE`), `romdev` (a
 [romdev](https://github.com/monteslu/romdev) server on 127.0.0.1:7331).
+Use romdev v0.163.0 or newer for [isolated test saves](docs/guides/testing.md#on-romdev-alone).
+A previous play session's settings can otherwise change a replay.
 
 A **gate** runs an app on every host and checks that each one matches the
 native run: frames within a pixel bound, and named debug state exactly. Each

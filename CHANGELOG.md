@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.265.0 (2026-12-20)
+
+- [Isolate test saves](docs/guides/testing.md#on-romdev-alone) on romdev v0.163.0
+  and newer. Fresh cart tests, timings and traces now ignore prior saves and
+  leave player progress untouched. Attaching a trace keeps the live session.
 
 - [Diagnose a failed project check](docs/guides/playtesting.md#find-the-first-failed-project-test)
   with `cw verify --all`. The result identifies the first failing plan,

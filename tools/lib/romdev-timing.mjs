@@ -118,7 +118,7 @@ export async function romdevTiming(o) {
   const session = `cw-timing-${process.pid}-${Date.now().toString(36)}`;
   const pin = wgpuPin();
   const limit = +(process.env.CW_ROMDEV_TIMEOUT_MS || 900000);
-  const loaded = await post('loadMedia', { platform: 'wasmcart', path: o.cart,
+  const loaded = await post('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: o.cart,
     ...(o.seed === null ? {} : { deterministicSeed: o.seed ?? 1, deterministicStepMs: 1000 / 60 }),
     ...(o.preferredSize ? { preferredSize: o.preferredSize } : {}),
     ...(o.firstCommand ? { firstCommand: o.firstCommand } : {}),

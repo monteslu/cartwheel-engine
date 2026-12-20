@@ -340,7 +340,7 @@ async function runRomdev() {
   const session = `cartwheel-run-${app}-${process.pid}`;
   // --warmup-spread: a load with no seed, as a player's host runs the cart (its warm-up spread under the loading screen,
   // its real clock), so its frames are not reproducible; quality locked to High (unless --keep-auto) as on other hosts
-  const loaded = await romdevCall('loadMedia', { platform: 'wasmcart', path: cart, ...(spread ? {} : { deterministicSeed: +(args.seed || 1), deterministicStepMs: 1000 / frameHz }),
+  const loaded = await romdevCall('loadMedia', { platform: 'wasmcart', isolatedSave: true, path: cart, ...(spread ? {} : { deterministicSeed: +(args.seed || 1), deterministicStepMs: 1000 / frameHz }),
     // the power preference of the test GPU on every load, GL included: without it romdev's host picks the
     // high-performance adapter, which on a two-GPU machine is the desktop's display GPU
     gpuPower: (pin || wgpuPin()).power, wgpu: gpu === 'webgpu', ...(envReq ? { firstCommand: envReq } : {}), ...(gpu === 'webgpu' && cartFeatureLevel() ? { wgpuFeatureLevel: cartFeatureLevel() } : {}) }, session);
