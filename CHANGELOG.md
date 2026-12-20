@@ -4,7 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.274.0 (2026-12-20)
+
+- `cw new` now writes [a runnable search plan](docs/guides/playtesting.md#search-a-new-project)
+  alongside the fixed replay test for all four project templates.
 
 - Added a [platform crossing example](docs/guides/playtesting.md#reach-the-second-platform)
   with serial and parallel route checks, replay verification and a

@@ -50,6 +50,29 @@ try {
     const plan=JSON.parse(readFileSync(created.plan));
     assert.equal(parsePlan({...plan},created.project).project,created.project);
     assert(before.includes('app = '+created.app+'\n'));
+    assert.equal(created.exploration,join(created.project,'explore.json'));
+    const searchPlan=JSON.parse(readFileSync(created.exploration));
+    assert.equal(searchPlan.app,created.app);
+    assert.equal(searchPlan.project,'.');
+    assert.deepEqual(Object.keys(searchPlan.objectives),created.objectives);
+    assert.deepEqual(created.explore,['explore',created.exploration,'--objective',created.objectives.at(-1),'--diagnose','--minimize']);
+    for(const objective of created.objectives) {
+      const checked=run(true,'explore',created.exploration,'--objective',objective,'--validate','--strict');
+      assert.equal(checked.warningCount,0);
+      assert.equal(checked.objective,objective);
+    }
+    if(process.argv.includes('--full') || process.argv.includes('--search')) {
+      const found=run(true,...created.explore,'--out',path+'-route');
+      const {state,complete}=found.success;
+      assert.equal(complete,true);
+      if(template.startsWith('platformer_')) {
+        assert.equal(state['player.on_floor'],1);
+        assert.equal(state['player.respawns'],0);
+        assert.equal(state['player.jumps'],1);
+        assert.ok(state[template==='platformer_2d'?'coins':'gems']>=1);
+      } else assert.equal(state['game.presses'],2);
+      assert.equal(run(true,'replay',found.dir+'/replay').comparison.match,true);
+    }
     assert.equal(run(false,'new',path).code,'PROJECT_EXISTS');
     assert.equal(run(false,'package',path,'--preset','missing','--out',path+'-invalid').code,'INVALID_PRESET');
     if (process.argv.includes('--full')) {

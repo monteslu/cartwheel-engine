@@ -22,6 +22,25 @@ function starter(app,template) {
   return {version:1,app,project:'.',frames,input,assertions};
 }
 
+// Unlike cw.json, give the agent possible actions without a winning script.
+function starterSearch(app,template) {
+  const base={app,project:'.'};
+  if(!template.startsWith('platformer_')) return {...base,budget:8,depth:3,
+    objectives:{'press twice':{field:'game.presses',atLeast:2}},
+    actions:[{frames:6},{buttons:['south'],frames:6,hold:2}]};
+  const pickup={field:template==='platformer_2d'?'coins':'gems',atLeast:1};
+  const right={axes:{lx:1}},jump={buttons:['south']};
+  return {...base,start:15,budget:64,depth:5,
+    objectives:{
+      'collect a pickup':pickup,
+      'jump and land':{sequence:[
+        {all:[{field:'player.jumps',equals:1},{field:'player.on_floor',equals:0}]},
+        {frames:4,all:[{field:'player.on_floor',equals:1},pickup,{field:'player.respawns',equals:0}]}
+      ]}
+    },
+    actions:[{...right,frames:24},{...right,...jump,frames:24},{frames:24},{...jump,frames:24}]};
+}
+
 export function createProject(path,template='empty_2d',app) {
   const project=resolve(path);
   check(templates.includes(template),'Choose a template from '+templates.join(', '),'USAGE');
@@ -46,7 +65,11 @@ export function createProject(path,template='empty_2d',app) {
   writeFileSync(settings,native.trimEnd()+'\ngame_exe = '+projectBinary(app)+'\ngame_cart = .cwbuild/cart-wgpu/carts/'+app+'.wasc\n');
   const plan=join(project,'cw.json');
   writeFileSync(plan,JSON.stringify(starter(app,template),null,2)+'\n',{flag:'wx'});
-  return {project,template,app,plan,next:['cw','test',plan]};
+  const exploration=join(project,'explore.json'),search=starterSearch(app,template);
+  writeFileSync(exploration,JSON.stringify(search,null,2)+'\n',{flag:'wx'});
+  const objectives=Object.keys(search.objectives);
+  return {project,template,app,plan,next:['cw','test',plan],exploration,objectives,
+    explore:['explore',exploration,'--objective',objectives.at(-1),'--diagnose','--minimize']};
 }
 
 async function inventory(base,path) {

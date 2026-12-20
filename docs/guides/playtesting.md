@@ -81,6 +81,26 @@ target named in `project.cwproj` and leaves the project settings untouched.
 The empty scenes test an action press. The platformers check a jump and
 at least one pickup. Change the assertions as you change the game.
 
+### Search a new project
+
+`cw new` also writes `explore.json` with candidate actions and named goals.
+The search chooses the input sequence. Try it on the project above.
+
+```sh
+./cw explore ../launch-pad/explore.json --objective "jump and land" --diagnose --minimize --out out/landing
+./cw replay out/landing/replay
+```
+
+The platformer templates offer `collect a pickup` and `jump and land`.
+The latter requires takeoff followed by four consecutive grounded ticks
+with a pickup and no respawns. Empty projects offer `press twice`.
+The creation result includes the plan path in `exploration`, the goal
+names in `objectives` and a ready-to-run argument array in `explore`.
+Pass that array after the CLI executable without shell expansion.
+Edit the plan as the controls or goals change. Use `--validate` with
+the objective name to review the plan without launching the game.
+`verify --all` still runs the fixed replay suite separately.
+
 Search and balance studies also accept `project`. Set it on the search
 itself or inside each balance variant's `plan`. Paths are relative to the
 JSON file. Keep these files outside the replay suite. For example, save

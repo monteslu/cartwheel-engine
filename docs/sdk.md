@@ -97,7 +97,7 @@ and verify the archive against its companion checksum before unpacking.
 For example, to fetch the Linux x64 release build with the GitHub CLI on Linux:
 
 ```sh
-version=0.273.0
+version=0.274.0
 archive="cartwheel-sdk-$version-linux-x64.tar.gz"
 gh release download "v$version" --repo monteslu/cartwheel-engine --pattern "$archive" --pattern "$archive.sha256"
 sha256sum -c "$archive.sha256"
@@ -154,6 +154,15 @@ A new project includes a [replay plan](guide:playtesting#create-and-verify-a-pro
 and keeps the engine libraries prebuilt. The first build configures Ninja
 in `.cwbuild/sdk-<target>`. Source builds use `.cwbuild/native`.
 Keep the SDK outside the project. Build only trusted projects.
+
+From v0.274.0, new projects also include an editable
+[search plan](guide:playtesting#search-a-new-project). From `launch-pad`,
+run the following to discover a route and replay the reduced inputs.
+
+```sh
+node "$SDK/tools/cw.mjs" explore explore.json --objective "jump and land" --diagnose --minimize --out out/landing
+node "$SDK/tools/cw.mjs" replay out/landing/replay
+```
 
 ### Package the game as a cartridge
 

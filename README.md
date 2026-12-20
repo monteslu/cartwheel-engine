@@ -42,6 +42,8 @@ and check a fix from the command line. [Start a project](#start-a-project),
 [Start a standalone project](docs/guides/playtesting.md#create-and-verify-a-project)
 with `./cw new ../launch-pad --template platformer_3d`. Run
 `./cw test ../launch-pad/cw.json` to build it and verify a jump and pickup.
+[Find a route](docs/guides/playtesting.md#search-a-new-project) with
+`./cw explore ../launch-pad/explore.json --objective "jump and land" --minimize`.
 Use `./cw verify --all ../launch-pad` for the suite and `./cw package ../launch-pad --all`
 to build the configured exports. [Compare two builds](docs/guides/playtesting.md#package-and-check-a-build)
 with `./cw verify out/second --against out/first` before publishing.
