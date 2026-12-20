@@ -2,6 +2,7 @@
 import {createHash,randomInt} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {inventory,starterHash,freeze,stage,separate} from './lib/agent-fixtures.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {auditReport,evidenceFile,inside} from './lib/agent-evidence.mjs';
 import {compareEngines,orderFor,scoreSensitivity} from './lib/agent-comparison.mjs';
@@ -40,7 +41,7 @@ function budget({limitMs,tokenLimit,toolLimit},sessions) {
   check(Object.values(total).every(Number.isSafeInteger),'Study budget exceeds safe integer range');
   return total;
 }
-function schedule(config) {
+function schedule(config,bundle) {
   motionFiles(config.motion);
   const version=scheduleVersion(config);
   const trials=trialCount(config);
@@ -62,6 +63,7 @@ function schedule(config) {
     for(const side of order) {
       const id=String(attempts.length+1).padStart(String(tasks.length*trials*engines.length).length,'0')+'-'+task.task+'-'+trial;
       const expected={id,protocol,engine:engines[side].name,revision:engines[side].revision,task:task.task,trial,promptHash:digest(task.prompt)};
+      if(bundle) expected.starterHash=starterHash(bundle,expected);
       if(task.task==='tabletop') expected.boardTick=boardTick(trial);
       attempts.push({expected,side,prompt:task.prompt,checks:task.checks});
     }
@@ -85,9 +87,13 @@ async function score(root,plan,progress) {
     await load('prompt.txt');
     check(hashes['prompt.txt']===expected.promptHash,'Prompt changed in '+dir);
     const waiting=progress && !existsSync(join(dir,'grade.json'));
+    const usageRecorded=existsSync(join(dir,'usage.json'));
+    const frozen=expected.starterHash!==undefined;
+    const staged=frozen && existsSync(join(dir,'staged.json'));
+    if(staged) check(isDeepStrictEqual(await load('staged.json'),expected),'Invalid staging record in '+dir);
+    if(frozen && (!waiting || usageRecorded)) check(staged,'Unstaged attempt in '+dir);
     if(waiting) {
-      const usageRecorded=existsSync(join(dir,'usage.json'));
-      pending.push({id:expected.id,engine:expected.engine,task:expected.task,trial:expected.trial,usageRecorded});
+      pending.push({id:expected.id,engine:expected.engine,task:expected.task,trial:expected.trial,usageRecorded,...(frozen?{staged}:{})});
       if(!usageRecorded) continue;
     }
     const usage=await load('usage.json');
@@ -263,25 +269,39 @@ async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
   const review=action==='blind'||action==='ratings';
   const estimate=action==='estimate';
-  check(['estimate','init','progress','score','blind','ratings'].includes(action) && path && (!estimate || config===undefined) &&
-    (extra.length===(action==='ratings'?1:0) || (action==='score'&&config&&extra.length===2)) && (!(action==='init'||review)||config),
-    'Usage: agent-benchmark.mjs estimate CONFIG.json | init NEW_DIR CONFIG.json | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
-  if(action==='init' || estimate) {
+  const freezing=action==='freeze',staging=action==='stage';
+  check(['estimate','init','freeze','stage','progress','score','blind','ratings'].includes(action) && path &&
+    (extra.length===((action==='ratings'||freezing||staging)?1:0) || (action==='score'&&config&&extra.length===2)) &&
+    (!(action==='init'||review||freezing||staging)||config) && extra.every(label) && (!estimate||config===undefined||label(config)),
+    'Usage: agent-benchmark.mjs estimate CONFIG.json [BUNDLE] | init NEW_DIR CONFIG.json | freeze NEW_DIR CONFIG.json BUNDLE | stage DIR DIGEST NEW_WORKSPACE | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
+  if(action==='init' || estimate || freezing) {
     const settings=read(estimate?path:config);
+    const source=freezing?extra[0]:estimate?config:undefined;
+    const pinned=settings.fixtures;
+    if(source) settings.fixtures='pending';
+    else check(!pinned?.startsWith?.('tree-v1:'),'Use freeze to create a verified study');
     if (settings.dungeonSeeds===undefined) {
       const trials=trialCount(settings),seeds=new Set();
       while(seeds.size<3*trials) seeds.add(randomInt(1,0x80000000));
       const values=[...seeds];
       settings.dungeonSeeds=Array.from({length:trials},(_,i)=>values.slice(3*i,3*i+3));
     }
-    const plan=schedule(settings);
+    let plan=schedule(settings),bundle;
+    if(source) {
+      if(freezing) separate(source,path);
+      bundle=await inventory(source,settings.engines,tasks);
+      settings.fixtures=bundle.summary.fixtures;
+      check(pinned===undefined || pinned===settings.fixtures,'Expected the pinned fixture digest or omit fixtures');
+      plan=schedule(settings,bundle);
+    }
     const summary={trialsPerTask:trialCount(settings),tasks:tasks.length,engines:settings.engines.length,
-      attempts:plan.attempts.length,budget:budget(settings,plan.attempts.length)};
+      attempts:plan.attempts.length,budget:budget(settings,plan.attempts.length),...(bundle?{bundle:bundle.summary}:{})};
     if(estimate) {
       console.log(JSON.stringify(summary));
       return;
     }
     mkdirSync(path);
+    if(bundle) await freeze(source,bundle,join(path,'fixtures'));
     writeFileSync(join(path,'schedule.json'),JSON.stringify(plan,null,2)+'\n',{flag:'wx'});
     for(const {expected,prompt} of plan.attempts) {
       const dir=join(path,expected.id);
@@ -293,13 +313,28 @@ async function main() {
     const root=realpathSync(path),plan=read(inside(root,'schedule.json'));
     check(plan.version===scheduleVersion(plan.config),'Use the original scorer revision for this schedule version');
     check(review || !config || config===plan.protocol,'Protocol digest changed');
-    check(isDeepStrictEqual(plan,schedule(plan.config)),'Schedule changed');
+    let bundle;
+    if(plan.config.fixtures?.startsWith?.('tree-v1:')) {
+      bundle=await inventory(join(root,'fixtures'),plan.config.engines,tasks);
+      check(bundle.summary.fixtures===plan.config.fixtures,'Fixture bundle changed');
+    }
+    check(isDeepStrictEqual(plan,schedule(plan.config,bundle)),'Schedule changed');
+    if(staging) {
+      check(bundle,'Stage requires a frozen study');
+      const {next}=await score(root,plan,true);
+      check(next,'All attempts are graded');
+      check(!next.staged && !next.usageRecorded,'Finish the existing attempt '+next.id);
+      const attempt=plan.attempts.find(a=>a.expected.id===next.id);
+      console.log(JSON.stringify(await stage(root,bundle,attempt,extra[0])));
+      return;
+    }
     if(review) {
       const {blind,ratings}=await import('./lib/agent-review.mjs');
       console.log(JSON.stringify(action==='blind'?await blind(root,plan,config):await ratings(root,plan,config,extra[0])));
       return;
     }
     const report=await score(root,plan,action==='progress');
+    if(bundle) report.bundle=bundle.summary;
     if(action==='score' && plan.config.motion && report.attempts.some(a=>a.accepted))
       check(extra.length===2,'Motion study requires blind ratings and key digest');
     if(extra.length) {

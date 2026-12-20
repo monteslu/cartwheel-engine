@@ -473,6 +473,8 @@ median. [See the earlier v0.180.0 timings](benchmarks/edit-0.180.0/) or
 
 [Count matched trials that save both time and tokens](docs/guides/testing.md#compare-time-and-tokens-on-the-same-trial).
 [Schedule 12 tasks across two to seven engines](docs/guides/testing.md#run-the-extended-agent-benchmark).
+[Freeze benchmark inputs](docs/guides/testing.md#freeze-benchmark-inputs)
+and stage only the assigned project and prompt in each agent workspace.
 [Estimate session time, tokens and tool calls](docs/guides/testing.md#budget-a-benchmark-study)
 before scheduling 3 to 100 trials per task.
 [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels) and check the grades against the original evidence.

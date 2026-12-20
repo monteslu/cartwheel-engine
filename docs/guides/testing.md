@@ -564,6 +564,11 @@ and Godot. No paid engine or account is required by the scorer.
 | Dungeon | [Verify four routes on each unseen map](#grade-an-autonomous-dungeon-run) |
 | Web | [Check a native pickup game in a fresh browser profile](#grade-a-web-port) |
 
+For a new study, [freeze the starter projects and grading files](#freeze-benchmark-inputs)
+to have the scorer verify the bundle before every attempt. The original
+`init` workflow below accepts an evaluator-supplied fixture label and
+relies on the evaluator to verify the external archive.
+
 Use actual revisions in the following example protocol. Record the
 fingerprint of a bundle containing all starter projects,
 evaluator scripts and matching reference data in `fixtures`. Archive
@@ -602,6 +607,86 @@ Keep the original schedule and protocol digest outside the trial tree.
 Pass the saved digest after the directory in either `progress` or `score`
 to reject a replacement protocol. Version 2 requires jump and race
 observations. Use the original scorer revision for older schedules.
+### Freeze benchmark inputs
+
+Use `freeze` in the engine source checkout to bind a study to the files
+in its starter projects and private evaluator materials. Complete the
+protocol above with real revisions and remove the `fixtures` field.
+Choose simple engine names that work as directory names.
+
+Prepare a directory outside every participant workspace. Include both
+of these paths for each task, with at least one regular file in each.
+
+- `bundle/starters/ENGINE/TASK/` holds the initial project for that
+  engine. For a build-from-scratch task use an empty project with its
+  normal configuration files. Include the same licensed source assets
+  and public input recordings on each side.
+- `bundle/evaluator/TASK/` holds the grading scripts, private controls
+  and reference data for all engines. Include their dependencies and
+  version information. A directory can contain engine-specific subfolders.
+
+Use the task names `jump`, `race`, `replay`, `tabletop`, `swim`, `arena`,
+`collision`, `render`, `optimize`, `feature`, `dungeon` and `web`. For
+example, generate the two collision projects from a source checkout.
+
+```sh
+for engine in cartwheel godot
+do
+  mkdir -p "bundle/starters/$engine"
+  node tools/agent-collision.mjs prepare "$engine" "bundle/starters/$engine/collision"
+done
+```
+
+Finish the other projects and evaluator files before estimating the
+study. Keep study data on a trusted filesystem. Remove links, caches,
+version control metadata and credentials. Include only inputs you have
+permission to copy. A file digest establishes identity. A reviewer must
+still check equivalent difficulty, asset quality and grading rules.
+
+```sh
+bench=tools/agent-benchmark.mjs
+node "$bench" estimate protocol.json bundle > estimate.json
+jq --slurpfile estimate estimate.json '.fixtures=$estimate[0].bundle.fixtures' protocol.json > pinned.json
+node "$bench" freeze study pinned.json bundle > receipt.json
+digest=$(jq -er .protocol receipt.json)
+node "$bench" stage study "$digest" work-001 > first-session.json
+node "$bench" progress study "$digest"
+```
+
+The estimate reports files, bytes, project count and a `tree-v1:` digest
+covering relative paths, file contents, executable flags and directories.
+A pinned digest makes `freeze` fail if the bundle changed after estimation.
+The study keeps a verified copy under `study/fixtures/`. Keep the receipt
+separately. Preserve executable flags when moving the study. The schedule
+also binds randomized dungeon seeds. Archive it to reproduce a given run.
+
+Give the agent access only to `work-001/`, which contains `prompt.txt`
+and `project/`. Use an isolated account or sandbox to enforce that
+boundary. The command only copies files. It does not launch the agent,
+run the project or grant filesystem isolation. Keep `first-session.json`
+private. Include its exact `expected` object with `starterHash` in the
+[evaluator's usage record](#budget-a-benchmark-study).
+
+Each `stage` prepares the first unfinished attempt. A second launch is
+refused while `next.staged` is true. Finish that session or record its
+failure before staging into another new directory. The evaluator retains
+`staged.json` beside the attempt's prompt. It records the inputs prepared
+by the evaluator. Verify actual session activity separately using client
+logs. The scorer checks this record for every attempt, including failures.
+
+```sh
+node "$bench" stage study "$digest" work-002 > second-session.json
+# Repeat after each grade. Once every session is graded, run the scorer.
+node "$bench" score study "$digest" > report.json
+```
+
+For a motion study use the [blind review commands](#review-motion-offline)
+before scoring. Changing a frozen starter or evaluator file invalidates
+the study. Start a new study when changing a fixture. Run
+`node tests/agent-fixtures.mjs --all` to check both engines' starter preparation,
+workspace contents, failed trials and detection of altered inputs. This
+test uses synthetic grades and supplies no comparative performance data.
+
 ### Budget a benchmark study
 
 Set `trialsPerTask` in the protocol before collecting results. Use an

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Freeze benchmark inputs](docs/guides/testing.md#freeze-benchmark-inputs)
+  for all 12 tasks from a source checkout. Pin starter and evaluator
+  files before a study, stage a clean project for each attempt and
+  reject changed files or missing staging records when scoring.
+
 ## v0.289.0 (2026-12-20)
 
 - [Budget WebGPU texture memory](docs/guides/resources.md#budget-webgpu-texture-memory)
