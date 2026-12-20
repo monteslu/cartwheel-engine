@@ -1052,7 +1052,8 @@ flushes a compact group before the next event.
 
 Use `cw netbench` to run repeatable loopback trials from a checkout or
 desktop SDK. Node 24 starts a separate relay for each arena, authority
-or world trial. Rollback runs a native peer mesh in one process. There is
+or world trial. Rollback runs in one process by default. Set `transport`
+to `"udp"` to give each player a separate native process. There is
 no external server to configure. To inspect the version 1 schema or
 preview the commands without opening any sockets, run
 
@@ -1091,7 +1092,7 @@ The optional `limits` object accepts nonnegative upper bounds.
 
 | Workload | Settings | Additional limits |
 |---|---|---|
-| [rollback](#measure-rollback-cost-and-input-delay) | 2–8 players, 720–3,600 virtual frames. Optional `lossPercent` (0–20, default 10) and `delayTicks` (0–4, default 0). | Local and confirmed input latency, prediction depth, correction and simulation costs, bandwidth and memory. |
+| [rollback](#measure-rollback-cost-and-input-delay) | 2–8 players, 720–3,600 frames. Choose `transport` (`loopback` by default or `udp`), `lossPercent` (0–20, default 10) and `delayTicks` (0–4, default 0). | Local and confirmed input latency, prediction depth, correction and simulation costs, bandwidth and memory. |
 | [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `relayCores`, `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` and their p99 equivalents |
 | [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `relayCores`, `superseded`, p95 and p99 for rules, acknowledgements and last delivery. Paced runs add state age and send lag. Unpaced runs add `roundP95Ms`. |
 | [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
@@ -1143,7 +1144,9 @@ rollback implementation, snapshots and session packets. Each peer
 moves eight nodes with seeded random impulses. A separate all-local
 run supplies a reference hash for every tick. Each peer must match
 every confirmed tick through its own last confirmed state. A mismatch
-stops the run and records the first peer and tick in the trial log.
+stops the run. Read `failure.peer`, `failure.tick`, `failure.expected` and
+`failure.actual` in the CLI error for the first reported divergence. The
+two hashes describe the reference and observed states at that tick.
 
 From a source build, compile the fixture once. A desktop SDK builds
 the same bundled C sources in a temporary project for each trial.
@@ -1206,6 +1209,62 @@ For a failure example set `limits.localApplyP99Ms` to 50 and recheck
 both recordings offline. Only the delayed plan exceeds that budget.
 Use `--against` for identical workload settings. When changing delay,
 evaluate the plans separately.
+
+#### Run rollback over local UDP
+
+Use [the eight-player UDP plan](repo:benchmarks/rollback/eight-udp/plan.json)
+to include process scheduling and real sockets. Each player binds an
+ephemeral IPv4 port on 127.0.0.1 with `cw_net_udp_loopback_new(0)`. The
+coordinator shares ports, schedules one step per player at 60 Hz and
+waits for every step to finish. Players exchange session traffic only
+over UDP. Each process has its own local reference. Inspect
+`peers[i].receivedByPeer[j]` in a trial file for the number of session
+packets player i received from player j. Every direction must carry traffic.
+
+```sh
+dir=benchmarks/rollback/eight-udp
+./cw netbench "$dir/plan.json" --against "$dir" --offline
+./cw netbench "$dir/plan.json" --against "$dir" --out out/udp
+```
+
+For a shorter live run, save this plan and run `cw netbench` on it.
+
+```json
+{
+  "version": 1, "workload": "rollback", "transport": "udp",
+  "players": 8, "rounds": 720, "lossPercent": 10,
+  "limits": {"wallConfirmationP99Ms": 300, "stalls": 0}
+}
+```
+
+The UDP plan keeps the same simulated latency, jitter and duplication.
+`wallConfirmationP95Ms` and `wallConfirmationP99Ms` time the interval from
+dispatching an input's sampling step to receiving the last verification
+for its applied state. These include the frame barrier and scheduling.
+`startLagP99Ms` measures how late the coordinator started frames relative
+to the 60 Hz schedule. CPU time sums child processes and includes their
+reporting overhead. Memory sums their individual peak resident sizes,
+which can count shared pages more than once. Both exclude Node.
+
+Across three 60-second Linux Release trials on a Ryzen AI 9 HX 370,
+the eight players confirmed 84,544 inputs with zero desyncs or prediction
+stalls. The plan used 10% simulated loss and immediate local input.
+These are medians across the three trials.
+
+| Measurement | Eight local processes |
+|---|---:|
+| All players confirmed p99, elapsed ms | 166.68 |
+| Frame start lag p99, ms | 1.15 |
+| Peer advance p99, ms | 0.208 |
+| Aggregate child CPU seconds | 4.26 |
+| Sum of process peaks, MiB | 126.42 |
+| Aggregate outbound MB/s | 1.220 |
+| Session packets received | 191,731 |
+
+Use these numbers for local regression checks. The shared clock and
+simulated impairment leave independent client clocks, internet routing
+and real player devices untested. Baselines require matching transports.
+Plans and recordings from v0.287 default to in-process loopback.
 
 #### Check authoritative simulation latency
 

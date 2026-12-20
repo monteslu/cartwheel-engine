@@ -53,9 +53,10 @@ checkDot();
 assert.equal(call('visual','dot.json').frames[0].markers[0].visibleSectors,8);
 assert.equal(caps.netbench.version,1);
 writeFileSync(join(cwd,'mesh.json'),JSON.stringify({
-  version:1,workload:'rollback',players:8,rounds:720,delayTicks:2
+  version:1,workload:'rollback',transport:'udp',players:8,rounds:720,delayTicks:2
 }));
 const mesh=call('netbench','mesh.json');
+assert(mesh.median.wallConfirmationP99Ms>0 && mesh.trials[0].counts.receivedPackets>0);
 assert(mesh.trials[0].counts.commonTicks>=540 && mesh.trials[0].counts.corrections>0);
 assert(mesh.median.localApplyP95Ms>0 && mesh.median.confirmationP99Ms>=mesh.median.localApplyP99Ms);
 assert.deepEqual(call('netbench','mesh.json','--offline','--against',mesh.dir).trials,mesh.trials);

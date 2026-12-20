@@ -7562,6 +7562,12 @@
      "inline": false
     },
     {
+     "name": "cw_net_udp_loopback_new",
+     "signature": "cw_net_transport *cw_net_udp_loopback_new(int port)",
+     "doc": "Same as cw_net_udp_new, bound only to 127.0.0.1 for local peers.",
+     "inline": false
+    },
+    {
      "name": "cw_net_udp_port",
      "signature": "int cw_net_udp_port(cw_net_transport *t)",
      "doc": "the bound port",

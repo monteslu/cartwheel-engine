@@ -94,6 +94,8 @@ cw_net_transport *cw_net_loopback_endpoint(cw_net_loopback *hub, const char *nam
  * open("udp:host:port" or "host:port"), IPv4. A datagram from an unknown
  * address opens a new link. NULL in carts (no sockets) and on bind failure. */
 cw_net_transport *cw_net_udp_new(int port);
+/* Same as cw_net_udp_new, bound only to 127.0.0.1 for local peers. */
+cw_net_transport *cw_net_udp_loopback_new(int port);
 int cw_net_udp_port(cw_net_transport *t); /* the bound port */
 
 /* The wasmcart peer connection (carts): open() is wc_peer_open (the host

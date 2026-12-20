@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.288.0 (2026-12-20)
+
+- [Run rollback over local UDP](docs/guides/networking.md#run-rollback-over-local-udp)
+  with `cw netbench`. Pace two to eight native processes at 60 Hz, check
+  traffic in both directions on each link and budget wall-clock input
+  confirmation and scheduling delay. Recheck the published trials offline.
+- On reference divergence, both rollback transports report the peer, tick
+  and expected and actual state hashes in the CLI error.
+- Bind a native UDP transport to 127.0.0.1 with `cw_net_udp_loopback_new`.
+
 ## v0.287.0 (2026-12-20)
 
 - [Benchmark rollback](docs/guides/networking.md#measure-rollback-cost-and-input-delay)

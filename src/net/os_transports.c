@@ -107,7 +107,7 @@ static void udp_destroy(cw_net_transport *t) {
   cw_free(u);
 }
 
-cw_net_transport *cw_net_udp_new(int port) {
+static cw_net_transport *udp_bind(int port, uint32_t address) {
   if (!udp_startup()) {
     cw_warn("udp: the socket library did not start");
     return NULL;
@@ -117,7 +117,7 @@ cw_net_transport *cw_net_udp_new(int port) {
     cw_warn("udp: socket: %s", strerror(errno));
     return NULL;
   }
-  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+  struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(address) };
   if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0) {
     cw_warn("udp: bind port %d: %s", port, strerror(errno));
     udp_closefd(fd);
@@ -134,6 +134,8 @@ cw_net_transport *cw_net_udp_new(int port) {
   u->q = cw__net_evq_new();
   return &u->t;
 }
+cw_net_transport *cw_net_udp_new(int port) { return udp_bind(port, INADDR_ANY); }
+cw_net_transport *cw_net_udp_loopback_new(int port) { return udp_bind(port, INADDR_LOOPBACK); }
 int cw_net_udp_port(cw_net_transport *t) { return t && t->destroy == udp_destroy ? ((udp_t *)t)->port : 0; }
 
 #include "websocket.inc"
@@ -213,5 +215,6 @@ cw_net_transport *cw_net_udp_new(int port) {
   cw_warn("net: carts have no sockets; use cw_net_wcpeer_new (wasmcart peer connections)");
   return NULL;
 }
+cw_net_transport *cw_net_udp_loopback_new(int port) { return cw_net_udp_new(port); }
 int cw_net_udp_port(cw_net_transport *t) { (void)t; return 0; }
 #endif

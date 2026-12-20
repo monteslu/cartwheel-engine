@@ -31,7 +31,7 @@ try{
       assert.equal(row.metrics.stalls,0);
     }
   }
-  for(const options of [{players:9},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
+  for(const options of [{players:9},{transport:'tcp'},{limits:{wallConfirmationP99Ms:50}},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
     write({...mesh,...options});
     run('INVALID_PLAN','netbench','--dry-run');
   }
@@ -60,11 +60,35 @@ try{
     write(manifest,'eight/netbench.json');
     run('INVALID_REPORT',...storedArgs);
   }
+  const udp={...mesh,transport:'udp'};
+  write(udp);
+  run('TARGET_MISMATCH',...storedArgs);
+  const sockets=run(undefined,'netbench','--out','sockets');
+  assert(sockets.trials[0].counts.receivedPackets>0 && sockets.median.wallConfirmationP99Ms>0);
+  write({...udp,limits:{wallConfirmationP99Ms:0}});
+  const fromSockets=['netbench','--offline','--against','sockets'];
+  assert.equal(run('NETWORK_BUDGET',...fromSockets).violations[0].key,'wallConfirmationP99Ms');
+  const record=JSON.parse(readFileSync(file('sockets/netbench.json')));
+  const trial=readFileSync(file('sockets/trial-0.json'));
+  for(const change of [r=>r.peers[1].receivedByPeer[0]=0,r=>r.wallConfirmationMs.samples--,
+    r=>r.startLagMs.samples--,r=>r.ms=1,r=>delete r.transport]) {
+    const altered=JSON.parse(trial);
+    change(altered);
+    write(altered,'sockets/trial-0.json');
+    record.hashes[0]=createHash('sha256').update(readFileSync(file('sockets/trial-0.json'))).digest('hex');
+    write(record,'sockets/netbench.json');
+    run('INVALID_REPORT',...fromSockets);
+  }
   // The disabled correction control must actually diverge from the reference.
   process.env.CW_MESH_CONTROL='1';
   try {
-    const broken=run('NETBENCH_FAILED','netbench','--out','broken');
-    assert.match(readFileSync(broken.log,'utf8'),/Reference mismatch at peer 0 tick/);
+    for(const test of [mesh,udp]) {
+      write(test);
+      const broken=run('NETBENCH_FAILED','netbench','--out','broken-'+(test.transport??'loopback'));
+      assert.equal(broken.failure.peer,0);
+      assert(broken.failure.tick>0 && broken.failure.expected!==broken.failure.actual);
+      assert.match(readFileSync(broken.log,'utf8'),/Reference mismatch at peer 0 tick/);
+    }
   } finally {delete process.env.CW_MESH_CONTROL;}
   console.log('ok   mesh reference, confirmation, input delay, offline budgets and disabled rollback');
   const dense=resolve('benchmarks/authority/paced-512');

@@ -8,8 +8,9 @@ import {check,read,root,sha} from './playtest.mjs';
 const integer=(minimum,maximum,value)=>({type:'integer',minimum,maximum,default:value});
 const flag={type:'boolean',default:false};
 const grouped={encoding:{enum:['plain','batch','compact'],default:'compact'}};
+const udpLimits=['wallConfirmationP95Ms','wallConfirmationP99Ms','startLagP99Ms'];
 const options={
-  rollback:{players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0)},
+  rollback:{transport:{enum:['loopback','udp'],default:'loopback'},players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0)},
   arena:{players:integer(2,1024),rounds:integer(8,256)},
   authority:{players:integer(2,1024),rounds:integer(1,1000),workers:integer(1,16,1),
     ratePerPlayer:integer(0,120,0),...grouped},
@@ -18,7 +19,7 @@ const options={
 };
 const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
 const metrics={
-  rollback:['meshCpuMs','peakMiB','outputMBps','advanceP95Ms','advanceP99Ms','localApplyP95Ms','localApplyP99Ms','confirmationP95Ms',
+  rollback:[...udpLimits,'meshCpuMs','peakMiB','outputMBps','advanceP95Ms','advanceP99Ms','localApplyP95Ms','localApplyP99Ms','confirmationP95Ms',
     'confirmationP99Ms','predictionP99Ticks','maxDepth','stalls','resimTicks','rollbackMs','saveMs'],
   arena:['moveP95Ms','moveP99Ms','ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','syncP95Ms','syncP99Ms','relayCores'],
   authority:['ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','lastRecipientP95Ms','lastRecipientP99Ms',
@@ -31,7 +32,7 @@ export const spec={
   version:1,defaultPlan:'netbench.json',report:'netbench.json',
   usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
   aggregation:'median of trials, limits enforced per trial',
-  constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual 60 Hz loopback, 55 ms latency, 45 ms jitter, 5% duplication.',
+  constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual loopback or paced localhost UDP at 60 Hz, 55 ms latency, 45 ms jitter, 5% duplication.',
     authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
     world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
   schema:{$schema:'https://json-schema.org/draft/2020-12/schema',oneOf:Object.entries(options).map(([kind,fields])=>({
@@ -69,6 +70,7 @@ function plan(value){
   for(const [key,bound] of Object.entries(limits)){
     check(Object.hasOwn(fields.limits.properties,key) && Number.isFinite(bound) && bound>=0,'Invalid limit '+key);
     if(['ageP95Ms','ageP99Ms','sendLagP95Ms','sendLagP99Ms'].includes(key)) check(ratePerPlayer>0,key+' requires ratePerPlayer');
+    if(udpLimits.includes(key)) check(normalized.transport==='udp',key+' requires UDP');
     if(key==='roundP95Ms') check(!ratePerPlayer,'roundP95Ms requires unpaced rounds');
     if(key==='recoveryMs') check(normalized.recover,'recoveryMs requires recover');
   }
@@ -78,6 +80,7 @@ function plan(value){
 function invocation(s){
   const args=['tools/bench-'+s.workload+'.mjs',String(s.players),String(s.rounds)];
   if(s.workload==='rollback') args.push(String(s.lossPercent),String(s.delayTicks));
+  if(s.transport==='udp') args.push('udp');
   if(s.workload==='world'){
     args.push(String(s.inputsPerSecond),'--spectators',String(s.spectators));
     for(const name of ['dense','delta','recover']) if(s[name]) args.push('--'+name);
@@ -93,6 +96,7 @@ function invocation(s){
 // Recompute counts and budgets from the per-peer receipt on every read.
 // The mesh has no server and its virtual seconds need not equal wall time.
 function rollbackNumbers(s,r,valid) {
+  valid((r.transport===undefined?'loopback':r.transport)===s.transport);
   valid(r.hz===60 && r.lossPercent===s.lossPercent && r.delayTicks===s.delayTicks &&
     Array.isArray(r.peers) && r.peers.length===s.players && Number.isSafeInteger(r.peakRssBytes) && r.peakRssBytes>0);
   const nonnegative=n=>Number.isFinite(n) && n>=0;
@@ -128,6 +132,20 @@ function rollbackNumbers(s,r,valid) {
     confirmationP99Ms:r.confirmationMs.p99,predictionP99Ticks:r.predictionTicks.p99,
     maxDepth:Math.max(...peers.map(p=>p.maxDepth)),stalls:sum('stalls'),resimTicks:sum('resimTicks'),
     rollbackMs:sum('rollbackMs'),saveMs:sum('saveMs')};
+  if(s.transport==='udp') {
+    hist(r.wallConfirmationMs,inputs);
+    hist(r.startLagMs,s.rounds);
+    valid(r.ms>=(s.rounds-1)*1000/r.hz && r.wallConfirmationMs.max<=r.ms && r.startLagMs.max<=r.ms);
+    counts.receivedPackets=0;
+    for(const [i,p] of peers.entries()) {
+      valid(Array.isArray(p.receivedByPeer) && p.receivedByPeer.length===s.players &&
+        p.receivedByPeer.every((n,j)=>count(n) && (i===j?n===0:n>0)));
+      counts.receivedPackets+=p.receivedByPeer.reduce((n,x)=>n+x,0);
+    }
+    metrics.wallConfirmationP95Ms=r.wallConfirmationMs.p95;
+    metrics.wallConfirmationP99Ms=r.wallConfirmationMs.p99;
+    metrics.startLagP99Ms=r.startLagMs.p99;
+  } else valid(!('wallConfirmationMs' in r) && !('startLagMs' in r) && peers.every(p=>!('receivedByPeer' in p)));
   valid(Object.values(counts).every(count) && Object.values(metrics).every(nonnegative));
   return {metrics,counts};
 }
@@ -203,6 +221,9 @@ function load(dir,settings){
   const report=read(join(dir,spec.report));
   check(report?.version===1 && report.kind==='netbench' && report.complete===true &&
     Array.isArray(report.hashes) && report.hashes.length===settings.trials,'Incomplete netbench report','INVALID_REPORT');
+  // v0.287 receipts predate the transport selector.
+  if(report.settings?.workload==='rollback' && !Object.hasOwn(report.settings,'transport'))
+    report.settings.transport='loopback';
   check(isDeepStrictEqual(report.settings,settings),'Use matching workload settings and trial count','TARGET_MISMATCH',{expected:settings,observed:report.settings});
   const rows=report.hashes.map((hash,i)=>{
     const path=join(dir,'trial-'+i+'.json');
@@ -238,7 +259,9 @@ export function measure({preview,offline,baseline,previous},dir){
         {encoding:'utf8',timeout:200000,maxBuffer:4*1024*1024});
       const log=join(dir,'trial-'+i+'.log');
       writeFileSync(log,run.stderr??'');
-      check(!run.error && run.status===0,run.error?.message??'Network trial failed','NETBENCH_FAILED',{trial:i,log,completed:i});
+      const match=/Reference mismatch at peer (\d+) tick (\d+) expected (\d+) actual (\d+)/.exec(run.stderr);
+      const failure=match?{peer:+match[1],tick:+match[2],expected:+match[3],actual:+match[4]}:undefined;
+      check(!run.error && run.status===0,run.error?.message??'Network trial failed','NETBENCH_FAILED',{trial:i,log,completed:i,failure});
       const file='trial-'+i+'.json';
       writeFileSync(join(dir,file),run.stdout);
       hashes.push(sha(join(dir,file)));

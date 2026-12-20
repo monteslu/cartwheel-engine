@@ -85,20 +85,36 @@ static void run(void *user) {
   int delay = option("CW_MESH_DELAY", 0, 4);
   const double dt = 1.0 / HZ;
   cw_node_type_register(&rbm_type);
-  cw_net_loopback *hub = cw_net_loopback_new();
+  // A UDP child owns one peer and a private reference. The parent coordinates
+  // port discovery and frame pacing only. Inputs never travel over stdio.
+  int slot = getenv("CW_MESH_SLOT") ? option("CW_MESH_SLOT", 0, players-1) : -1;
+  cw_net_loopback *hub = slot < 0 ? cw_net_loopback_new() : NULL;
+  int first = slot < 0 ? 0 : slot, end = slot < 0 ? players : slot+1;
   cw_net_session *sessions[CW_NET_MAX_PEERS];
   cw_net_transport *links[CW_NET_MAX_PEERS];
   cw_tree *trees[CW_NET_MAX_PEERS+1];
   cw_rollback *games[CW_NET_MAX_PEERS+1];
   for (int i = 0; i <= players; i++) {
-    char name[24];
+    if (i != players && (i < first || i >= end)) continue;
+    char name[32];
     if (i < players) {
       snprintf(name, sizeof name, "mesh%d", i);
       cw_net_sim_desc sd = { .latency=.055, .jitter=.045, .dup=.05f, .loss=(float)loss/100, .seed=712u+(unsigned)i };
-      links[i] = cw_net_sim_new(cw_net_loopback_endpoint(hub, name), &sd);
+      cw_net_transport *base = hub ? cw_net_loopback_endpoint(hub, name) : cw_net_udp_loopback_new(0);
+      if (!base) exit(1);
+      if (!hub) {
+        printf("port %d\n", cw_net_udp_port(base));
+        fflush(stdout);
+      }
+      links[i] = cw_net_sim_new(base, &sd);
       sessions[i] = cw_net_session_new(&(cw_net_session_desc){links[i], i, 0xAB, 0});
       for (int j = 0; j < i; j++) {
-        snprintf(name, sizeof name, "loop:mesh%d", j);
+        if (hub) snprintf(name, sizeof name, "loop:mesh%d", j);
+        else {
+          int port;
+          if (scanf("%d", &port) != 1 || port < 1 || port > 65535) exit(1);
+          snprintf(name, sizeof name, "udp:127.0.0.1:%d", port);
+        }
         cw_net_connect(sessions[i], name);
       }
     }
@@ -125,10 +141,15 @@ static void run(void *user) {
   }
   int verified[CW_NET_MAX_PEERS] = {0};
   int common = 0, inputs = 0;
+  if (!hub) { puts("ready"); fflush(stdout); }
   double cpu = cpu_time_ms();
   double start = now_ms();
   for (int step = 0; step < rounds; step++) {
-    for (int i = 0; i < players; i++) {
+    if (!hub) {
+      int frame;
+      if (scanf("%d", &frame) != 1 || frame != step) exit(1);
+    }
+    for (int i = first; i < end; i++) {
       double a = now_ms();
       int ran = cw_rollback_advance(games[i], step * dt);
       advances[step*players+i] = now_ms()-a;
@@ -137,14 +158,19 @@ static void run(void *user) {
       int confirmed = (int)(tick < known ? tick : known);
       lag[step*players+i] = (double)(tick-confirmed);
       while (verified[i] < confirmed) {
-        uint32_t hash;
+        uint32_t hash = 0;
         int t = ++verified[i];
         if (t > rounds || !cw_rollback_state_hash(games[i], (uint64_t)t, &hash) || hash != reference[t]) {
-          fprintf(stderr, "Reference mismatch at peer %d tick %d\n", i, t);
+          fprintf(stderr, "Reference mismatch at peer %d tick %d expected %u actual %u\n", i, t, t <= rounds ? reference[t] : 0, hash);
           exit(1);
         }
       }
+      if (!hub) {
+        printf("[%d,%d,%d,%.9g]\n", (int)tick, confirmed, ran, advances[step*players+i]);
+        fflush(stdout);
+      }
     }
+    if (!hub) continue;
     // Input sampled at tick t is applied at t + delay. State t + delay + 1
     // has consumed it. Only count the input once every peer agrees.
     int through = verified[0];
@@ -162,31 +188,41 @@ static void run(void *user) {
   long long peak = peak_bytes();
   printf("{\"players\":%d,\"rounds\":%d,\"lossPercent\":%d,\"delayTicks\":%d,\"hz\":%d,"
          "\"ms\":%.9g,\"cpuMs\":%.9g,\"peakRssBytes\":%lld", players, rounds, loss, delay, HZ, ms, cpu_ms, peak);
-  distribution("advanceMs", advances, rounds*players);
-  distribution("predictionTicks", lag, rounds*players);
-  if (!inputs) exit(1);
-  distribution("localApplyMs", local_apply, inputs);
-  distribution("confirmationMs", confirmation, inputs);
+  if (hub) {
+    distribution("advanceMs", advances, rounds*players);
+    distribution("predictionTicks", lag, rounds*players);
+    if (!inputs) exit(1);
+    distribution("localApplyMs", local_apply, inputs);
+    distribution("confirmationMs", confirmation, inputs);
+  }
   printf(",\"peers\":[");
-  for (int i = 0; i < players; i++) {
+  for (int i = first; i < end; i++) {
     cw_rollback_stats s = cw_rollback_get_stats(games[i]);
     cw_net_sim_stats sim = cw_net_sim_get_stats(links[i]);
     unsigned bytes = 0;
     for (int j = 0; j < players; j++) if (i != j) bytes += cw_net_get_peer_stats(sessions[i], j).bytes_sent;
     printf("%s{\"verified\":%d,\"hashes\":%u,\"desyncs\":%u,\"corrections\":%u,\"resimTicks\":%u,"
            "\"maxDepth\":%u,\"stalls\":%u,\"syncWaits\":%u,\"sentBytes\":%u,\"packets\":%u,"
-           "\"dropped\":%u,\"stateBytes\":%u,\"rollbackMs\":%.9g,\"saveMs\":%.9g}",
-           i ? "," : "", verified[i], s.hashes_checked, s.desyncs, s.rollbacks, s.resim_ticks,
+           "\"dropped\":%u,\"stateBytes\":%u,\"rollbackMs\":%.9g,\"saveMs\":%.9g",
+           i != first ? "," : "", verified[i], s.hashes_checked, s.desyncs, s.rollbacks, s.resim_ticks,
            s.max_depth, s.stalls, s.sync_waits, bytes, sim.sent, sim.dropped, s.state_bytes,
            s.rollback_ms_total, s.save_ms_total);
+    if (!hub) {
+      printf(",\"receivedByPeer\":[");
+      for (int j = 0; j < players; j++)
+        printf("%s%u", j ? "," : "", i == j ? 0 : cw_net_get_peer_stats(sessions[i], j).packets_received);
+      printf("]");
+    }
+    printf("}");
   }
   puts("]}");
   for (int i = 0; i <= players; i++) {
+    if (i != players && (i < first || i >= end)) continue;
     cw_rollback_free(games[i]);
     if (i < players) cw_net_session_free(sessions[i]);
     cw_tree_free(trees[i]);
   }
-  cw_net_loopback_free(hub);
+  if (hub) cw_net_loopback_free(hub);
 }
 cw_app_desc cw_main(int argc, char **argv) {
   (void)argc; (void)argv;
