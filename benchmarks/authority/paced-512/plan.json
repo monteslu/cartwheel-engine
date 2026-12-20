@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "workload": "authority",
+  "players": 512,
+  "rounds": 120,
+  "workers": 4,
+  "ratePerPlayer": 30,
+  "encoding": "compact",
+  "trials": 3,
+  "limits": {}
+}

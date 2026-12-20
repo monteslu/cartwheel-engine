@@ -1091,7 +1091,7 @@ The optional `limits` object accepts nonnegative upper bounds.
 | Workload | Settings | Additional limits |
 |---|---|---|
 | [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` |
-| [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `ruleP95Ms`, `ackP95Ms`, `lastRecipientP95Ms`, `superseded`. Paced runs add `ageP95Ms` and `sendLagP95Ms`. Unpaced runs add `roundP95Ms`. |
+| [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `relayCores`, `superseded`, p95 and p99 for rules, acknowledgements and last delivery. Paced runs add state age and send lag. Unpaced runs add `roundP95Ms`. |
 | [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
 
 For authority and world, `encoding` accepts `plain`, `batch` or `compact`
@@ -1133,7 +1133,47 @@ The separate recovery test reconnected 1,250 clients in 208 ms. This
 spatial test sends only to nearby players. To repeat it live, allow
 enough file descriptors for 5,000 connections in each process.
 
-#### Budget relay CPU and tail latency
+#### Check authoritative simulation latency
+
+Run the [512-player plan](repo:benchmarks/authority/paced-512/plan.json)
+against the recorded trials or repeat it locally.
+
+```sh
+dir=benchmarks/authority/paced-512
+./cw netbench "$dir/plan.json" --against "$dir" --offline
+./cw netbench "$dir/plan.json" --against "$dir" --out out/players
+```
+
+Use `ruleP95Ms` and `ruleP99Ms` to budget the server rule step.
+`ackP95Ms` and `ackP99Ms` measure the sender's acknowledgement.
+`lastRecipientP95Ms` and `lastRecipientP99Ms` count time until the
+last client received the update. These delivery metrics cover consumed
+commands. Set `superseded` to zero if every input must be consumed.
+
+With `ratePerPlayer` set above zero, `ageP95Ms` and `ageP99Ms` start
+at each scheduled input time and include the wait for a subsequent
+update if that input was superseded. `sendLagP95Ms` and `sendLagP99Ms`
+track how late the load generator started each round. Add `relayCores`
+to limit average relay CPU use. For example, add this property to
+a copy of the plan and repeat the offline check.
+
+```sh
+jq '.limits={ageP99Ms:54,superseded:0,relayCores:0.5}' "$dir/plan.json" > paced.json
+./cw netbench paced.json --against "$dir" --offline
+```
+
+The median state age p99 was 52.99 ms. The first trial reached 54.49 ms,
+so that example returns `NETWORK_BUDGET` for trial zero. The other two
+trials passed. The three runs used 512 clients, four workers and 120
+rounds at 30 inputs per player per second. Each consumed 61,440 commands
+and delivered 31,395,840 neighbor updates. Median rule p99 was 0.295 ms,
+acknowledgement p99 was 45.91 ms and last delivery p99 was 52.30 ms.
+The relay used 0.324 cores, 114.16 MiB RSS and 104.76 MB/s of outgoing
+application data at the median. The trials ran on Linux with Node 24.16.0
+and a Ryzen AI 9 HX 370. The rule increments counters. Remote clients
+and game physics need separate measurements.
+
+### Budget relay CPU and tail latency
 
 Use the [three-trial plan](repo:benchmarks/authority/world-5000/repeated/plan.json)
 to measure the same workload repeatedly. Recalculate the published numbers

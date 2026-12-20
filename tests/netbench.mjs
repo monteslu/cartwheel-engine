@@ -17,6 +17,15 @@ function run(code,...args){
 }
 const write=(value,name='netbench.json')=>writeFileSync(file(name),JSON.stringify(value));
 try{
+  const dense=resolve('benchmarks/authority/paced-512');
+  write({...JSON.parse(readFileSync(join(dense,'plan.json'))),limits:{ageP99Ms:54,superseded:0,relayCores:0.5}});
+  const tail=run('NETWORK_BUDGET','netbench','--offline','--against',dense);
+  assert.equal(tail.median.ageP99Ms,52.985855);
+  assert.deepEqual(tail.violations,[{trial:0,key:'ageP99Ms',value:54.493183,limit:54}]);
+  for(const trial of tail.trials) {
+    assert.equal(trial.counts.consumed,61440);
+    assert.equal(trial.counts.forwarded,31395840);
+  }
   const recorded=resolve('benchmarks/authority/world-5000');
   const example=run(undefined,'netbench',join(recorded,'plan.json'),'--offline','--against',recorded);
   assert.equal(example.connections,5000);
@@ -41,6 +50,7 @@ try{
     {players:1},{rounds:null},{trials:21},{unknown:true},{limits:{ageP95Ms:5}},
     {workload:'world',players:5000,spectators:1},{workload:'world',dense:true,players:513},
     {workload:'world',limits:{recoveryMs:1}},{workload:'authority',workers:9},
+    {workload:'authority',limits:{ageP99Ms:1}},{workload:'authority',limits:{sendLagP99Ms:1}},
     {workload:'authority',rounds:1000,ratePerPlayer:1},{workload:'authority',limits:{ageP95Ms:1}}
   ]){
     write({...base,...options});
@@ -85,6 +95,19 @@ try{
     assert(median[{world:'recoveryMs',paced:'ageP95Ms',rounds:'roundP95Ms'}[name]]>=0);
     const trial=JSON.parse(readFileSync(file(name+'/trial-0.json')));
     assert.equal(trial.players,8);
+    if(name!=='world'){
+      const checks={rule:trial.ruleStepMs,ack:trial.ackMs,lastRecipient:trial.lastRecipientMs};
+      if(name==='paced') Object.assign(checks,{age:trial.ageMs,sendLag:trial.sendLagMs});
+      assert.equal(median.relayCores,trial.relayCpuMs/trial.ms);
+      for(const [key,histogram] of Object.entries(checks)) {
+        const metric=key+'P99Ms';
+        assert.equal(median[metric],histogram.p99);
+        write({...base,...options,trials:1,limits:{[metric]:0}});
+        const over=run('NETWORK_BUDGET','netbench','--against',name,'--offline');
+        assert.equal(over.violations.length,1);
+        assert.equal(over.median[metric],histogram.p99);
+      }
+    }
     if(name==='world'){
       assert.equal(median.lastRecipientP99Ms,trial.deliveryMs.lastRecipient.p99);
       assert.equal(median.relayCores,trial.relayCpuMs/trial.ms);

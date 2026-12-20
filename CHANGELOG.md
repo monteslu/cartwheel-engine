@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Added [authority p99 latency limits](docs/guides/networking.md#check-authoritative-simulation-latency)
+  and `relayCores` to `cw netbench`. Replay the three recorded 512-player trials
+  offline to identify a state age overrun hidden by the median.
+
 ## v0.275.0 (2026-12-20)
 
 - Updated three.c to v0.187.94. [Large-world traversals](docs/guides/streaming.md#separate-gpu-work-from-streaming)

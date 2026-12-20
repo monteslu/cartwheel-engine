@@ -18,7 +18,8 @@ const options={
 const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
 const metrics={
   arena:['moveP95Ms','ruleP95Ms','ackP95Ms','syncP95Ms'],
-  authority:['ruleP95Ms','ackP95Ms','lastRecipientP95Ms','roundP95Ms','ageP95Ms','sendLagP95Ms','superseded'],
+  authority:['ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','lastRecipientP95Ms','lastRecipientP99Ms',
+    'roundP95Ms','ageP95Ms','ageP99Ms','sendLagP95Ms','sendLagP99Ms','superseded','relayCores'],
   world:['lastRecipientP95Ms','lastRecipientP99Ms','relayCores','recoveryMs']
 };
 const limitNames=kind=>[...common,...metrics[kind]];
@@ -27,7 +28,7 @@ export const spec={
   version:1,defaultPlan:'netbench.json',report:'netbench.json',
   usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
   aggregation:'median of trials, limits enforced per trial',
-  constraints:{authority:'workers <= players, paced duration <= 90 s. ageP95Ms and sendLagP95Ms require pacing, roundP95Ms requires unpaced rounds.',
+  constraints:{authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
     world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
   schema:{$schema:'https://json-schema.org/draft/2020-12/schema',oneOf:Object.entries(options).map(([kind,fields])=>({
     type:'object',additionalProperties:false,required,
@@ -63,7 +64,7 @@ function plan(value){
   check(object(limits),'Expected a limits object');
   for(const [key,bound] of Object.entries(limits)){
     check(Object.hasOwn(fields.limits.properties,key) && Number.isFinite(bound) && bound>=0,'Invalid limit '+key);
-    if(['ageP95Ms','sendLagP95Ms'].includes(key)) check(ratePerPlayer>0,key+' requires ratePerPlayer');
+    if(['ageP95Ms','ageP99Ms','sendLagP95Ms','sendLagP99Ms'].includes(key)) check(ratePerPlayer>0,key+' requires ratePerPlayer');
     if(key==='roundP95Ms') check(!ratePerPlayer,'roundP95Ms requires unpaced rounds');
     if(key==='recoveryMs') check(normalized.recover,'recoveryMs requires recover');
   }
@@ -112,11 +113,21 @@ function numbers(s,r){
     } else {
       valid(r.workers===s.workers && r.rate===s.ratePerPlayer && r.submitted===s.players*s.rounds &&
         r.consumed+r.superseded===r.submitted && r.acknowledgements===r.consumed && r.forwarded===r.consumed*(s.players-1));
-      result.lastRecipientP95Ms=r.lastRecipientMs?.p95;
+      function percentiles(name,histogram,samples) {
+        valid(Number.isSafeInteger(samples) && samples>0 && histogram?.samples===samples &&
+          histogram.p95<=histogram.p99 && histogram.p99<=histogram.max);
+        result[name+'P95Ms']=histogram.p95;
+        result[name+'P99Ms']=histogram.p99;
+      }
+      result.relayCores=r.relayCpuMs/r.ms;
+      percentiles('rule',r.ruleStepMs,r.ruleStepMs?.samples);
+      percentiles('ack',r.ackMs,r.consumed);
+      percentiles('lastRecipient',r.lastRecipientMs,r.consumed);
+      valid(result.lastRecipientP99Ms>=result.ackP99Ms);
       result.superseded=r.superseded;
       if(s.ratePerPlayer) {
-        result.ageP95Ms=r.ageMs?.p95;
-        result.sendLagP95Ms=r.sendLagMs?.p95;
+        percentiles('age',r.ageMs,r.submitted);
+        percentiles('sendLag',r.sendLagMs,r.rounds);
       } else result.roundP95Ms=r.p95RoundMs;
     }
   }
