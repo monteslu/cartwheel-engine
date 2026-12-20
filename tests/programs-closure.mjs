@@ -37,6 +37,27 @@ const masked = closure(['depth+instbig+map+atest+xcsm_foliage','depth+instbig+xf
 if (masked.add.includes('depth+instbig+map+atest+xfoliage') && !masked.add.some(name=>name.startsWith('depth+map+instbig'))) {
   ok('masked shadow variants keep the caster deformation first');
 } else fail('wrong shadow caster names '+masked.add.join(', '));
+// Reproduce old manifests after a renderer upgrade. No masked depth
+// state has been surveyed yet. A plain caster is insufficient for cutouts.
+const cutouts = [
+  'physical+map+skin+atest+ds+l0001+xclusterns_csm', 'depth+skin+xclusterns_csm',
+  'standard+map+instbig+atest+ds+l0001+xcsm_needles_gi', 'depth+instbig+xcsm_needles_gi',
+  'standard+map+instbig+atest+ds+l0001+xcsm_foliage_gi', 'depth+instbig+xcsm_foliage_gi',
+  'basic+map+amap+atest+c1map+c1amap', 'depth'
+];
+const inferred = closure(cutouts, order).add;
+const wanted = ['depth+skin+map+atest+xclusterns_csm','depth+instbig+map+atest+xcsm_needles_gi',
+  'depth+instbig+map+atest+xcsm_foliage_gi','depth+map+amap+atest+c1map+c1amap'];
+for (const name of wanted) {
+  if (inferred.includes(name)) ok('inferred '+name);
+  else fail('missing inferred '+name);
+}
+if (closure([...cutouts, ...inferred], order).add.length) fail('cutout closure must be idempotent');
+for (const control of [['basic+map+atest'],['basic+map+trans','depth'],['basic+atest','depth'],
+    ['basic+map+skin+atest','depth'],['basic+map+atest+xfoliage','depth+xneedles']]) {
+  if (closure(control, order).add.some(s => s.startsWith('depth') && s.includes('+atest')))
+    fail('spurious masked caster for '+control);
+}
 const surveyed = statesOf(join(ROOT, 'tests', 'unit', 'programs', 'programs_switch_start.txt'));
 const c = closure(surveyed, order);
 if (c.add.includes(SWITCHED)) ok(`the closure of the surveyed states holds ${SWITCHED} (+${c.add.length}: ${c.add.join(', ')})`);

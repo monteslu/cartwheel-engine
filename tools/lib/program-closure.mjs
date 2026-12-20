@@ -130,6 +130,20 @@ function closureOnce(states, order) {
     }
   }
   const add = new Set();
+  // gen_caster_program_b selects a masked depth program by exact name.
+  // Older surveys can have both the colour material and its opaque
+  // caster, without a single cutout caster to seed the depth class.
+  for (const name of states) {
+    const st = parseState(name), has = f => st.feats.includes(f);
+    if (!has('atest') || (!has('map') && !has('amap')) ||
+        (!LIT.has(st.kind) && st.kind !== 'basic') || st.parts.some(p => PASS_PARTS.has(p))) continue;
+    const deformation = ['batch','instbig','skin','morph'].find(has);
+    const base = {kind:'depth', feats:deformation ? [deformation] : [], parts:st.parts};
+    if (!have.has(stateName(base, order))) continue;
+    const mask = ['map','amap','atest','c1map','c1amap'].filter(has);
+    const masked = stateName({...base, feats:[...base.feats, ...mask]}, order);
+    if (!have.has(masked)) add.add(masked);
+  }
   for (const m of mats.values()) {
     const terrains = m.parts.some((p) => TERRAIN_NEAR_UV.includes(p)) ? TERRAIN_ANY : m.parts.some((p) => TERRAIN_NEAR.includes(p)) ? TERRAIN_NEAR : [null];
     for (const tq of terrains) {

@@ -780,6 +780,8 @@ A sample:
 4. If it draws 3D materials, run `node tools/programs.mjs <name> --gates` to
    add the three.c programs it needs to the samples' table
    (`samples/programs/cw_samples.txt`), and commit the generated files.
+   [Regenerate the table after an engine upgrade](docs/guides/rendering-3d.md)
+   to pick up masked shadow shaders for cutouts such as leaves and hair.
 5. `node tests/gate.mjs <gate>` must pass on every host.
 
 A game is the same under `games/<name>/`, with `cw_add_app` in

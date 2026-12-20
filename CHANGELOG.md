@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Regenerating shader tables](docs/guides/rendering-3d.md) now infers
+  masked depth shaders from alpha-tested materials and matching solid
+  casters. This covers older tables for skinned hair and instanced foliage.
+
 ## v0.278.0 (2026-12-20)
 
 - Use [`normalChannelConflicts`](docs/guides/resources.md#inspect-texture-mappings)
