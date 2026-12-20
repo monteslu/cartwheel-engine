@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "workload": "world",
+  "players": 5000,
+  "rounds": 10,
+  "spectators": 0,
+  "inputsPerSecond": 9000,
+  "dense": false,
+  "delta": false,
+  "recover": true,
+  "encoding": "compact",
+  "trials": 3,
+  "limits": {
+    "recoveryMs": 30000
+  }
+}

@@ -19,7 +19,7 @@ const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
 const metrics={
   arena:['moveP95Ms','ruleP95Ms','ackP95Ms','syncP95Ms'],
   authority:['ruleP95Ms','ackP95Ms','lastRecipientP95Ms','roundP95Ms','ageP95Ms','sendLagP95Ms','superseded'],
-  world:['lastRecipientP95Ms','recoveryMs']
+  world:['lastRecipientP95Ms','lastRecipientP99Ms','relayCores','recoveryMs']
 };
 const limitNames=kind=>[...common,...metrics[kind]];
 const required=['version','workload','players','rounds'];
@@ -94,6 +94,9 @@ function numbers(s,r){
     valid(r.spectators===s.spectators && r.delta===s.delta && r.dense===s.dense &&
       r.targetRate===s.inputsPerSecond && r.deliveryMs?.lastRecipient?.samples===s.players*s.rounds);
     result.lastRecipientP95Ms=r.deliveryMs.lastRecipient.p95;
+    result.lastRecipientP99Ms=r.deliveryMs.lastRecipient.p99;
+    valid(result.lastRecipientP99Ms>=result.lastRecipientP95Ms);
+    result.relayCores=r.relayCpuMs/r.ms;
     if(s.recover){
       valid(r.resumed===Math.ceil(s.players/4)+Math.ceil(s.spectators/4));
       result.recoveryMs=r.recoveryMs;

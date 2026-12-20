@@ -1092,7 +1092,7 @@ The optional `limits` object accepts nonnegative upper bounds.
 |---|---|---|
 | [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` |
 | [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `ruleP95Ms`, `ackP95Ms`, `lastRecipientP95Ms`, `superseded`. Paced runs add `ageP95Ms` and `sendLagP95Ms`. Unpaced runs add `roundP95Ms`. |
-| [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms` and, with recovery, `recoveryMs` |
+| [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
 
 For authority and world, `encoding` accepts `plain`, `batch` or `compact`
 (default). Flags default to false, workers to one and rates and spectators
@@ -1132,6 +1132,39 @@ per second. The last recipient saw each update within 1.014 ms at p95.
 The separate recovery test reconnected 1,250 clients in 208 ms. This
 spatial test sends only to nearby players. To repeat it live, allow
 enough file descriptors for 5,000 connections in each process.
+
+#### Budget relay CPU and tail latency
+
+Use the [three-trial plan](repo:benchmarks/authority/world-5000/repeated/plan.json)
+to measure the same workload repeatedly. Recalculate the published numbers
+without opening sockets or substitute a local plan with stricter limits.
+
+```sh
+dir=benchmarks/authority/world-5000/repeated
+./cw netbench "$dir/plan.json" --against "$dir" --offline
+# Linux loopback with enough file descriptors for the client and relay
+(ulimit -Sn 16384 && ./cw netbench "$dir/plan.json" --against "$dir" --out out/world)
+```
+
+Set `limits.relayCores` to cap average relay CPU use per trial. The
+measurement divides relay process CPU milliseconds by elapsed milliseconds
+during delivery. A value of 0.25 means a quarter of one core on average.
+Set `limits.lastRecipientP99Ms` to bound the 99th percentile of the time
+from each send to its last intended recipient. Each limit applies to
+every trial, even when the median passes.
+
+On Linux with Node 24.16.0 and a Ryzen AI 9 HX 370, three trials delivered
+391,540 neighbor updates each at 8,999–9,003 inputs per second. The table
+shows the median of the three measurements for each metric.
+
+| Relay cores | Relay RSS | Payload sent | Last recipient p95 | Last recipient p99 | Reconnect 1,250 clients |
+|---:|---:|---:|---:|---:|---:|
+| 0.222 | 225.36 MiB | 2.618 MB/s | 1.003 ms | 1.433 ms | 200.2 ms |
+
+The slowest observed delivery took 5.891 ms. Each trial ran for about
+5.56 seconds. The relay forwarded inputs to neighbors on loopback.
+WAN delays, gameplay simulation and the separate client process are
+outside the relay CPU figure. Recovery runs after delivery.
 
 ### Server-authoritative worlds
 

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [relay CPU and tail latency limits](docs/guides/networking.md#budget-relay-cpu-and-tail-latency)
+  for `cw netbench` world trials. Recalculate the three recorded
+  5,000-client trials offline.
+
 - Added an optional [surface color check](docs/guides/playtesting.md#check-color-after-reprojection)
   to `cw visual`. Inspect changes inside moving objects even when their
   motion vectors land inside the previous silhouette.

@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "kind": "netbench",
+  "complete": true,
+  "offline": false,
+  "settings": {
+    "version": 1,
+    "workload": "world",
+    "players": 5000,
+    "rounds": 10,
+    "spectators": 0,
+    "inputsPerSecond": 9000,
+    "dense": false,
+    "delta": false,
+    "recover": true,
+    "encoding": "compact",
+    "trials": 3
+  },
+  "limits": {
+    "recoveryMs": 30000
+  },
+  "connections": 5000,
+  "argv": [
+    "tools/bench-world.mjs",
+    "5000",
+    "10",
+    "9000",
+    "--spectators",
+    "0",
+    "--recover",
+    "--compact"
+  ],
+  "median": {
+    "relayCpuMs": 1234.622,
+    "clientCpuMs": 1542.484,
+    "relayMiB": 225.359375,
+    "clientMiB": 395.33203125,
+    "outputMBps": 2.618346448655764,
+    "lastRecipientP95Ms": 1.003,
+    "lastRecipientP99Ms": 1.433,
+    "relayCores": 0.22229505009167463,
+    "recoveryMs": 200.2011790000006
+  },
+  "trials": [
+    {
+      "metrics": {
+        "relayCpuMs": 1234.622,
+        "clientCpuMs": 1539.711,
+        "relayMiB": 208.25,
+        "clientMiB": 392.67578125,
+        "outputMBps": 2.618971276523521,
+        "lastRecipientP95Ms": 1.017,
+        "lastRecipientP99Ms": 1.433,
+        "relayCores": 0.22229505009167463,
+        "recoveryMs": 231.53951700000016
+      },
+      "counts": {
+        "forwarded": 391540,
+        "payloadBytes": 14545711,
+        "resumed": 1250
+      }
+    },
+    {
+      "metrics": {
+        "relayCpuMs": 1237.567,
+        "clientCpuMs": 1570.005,
+        "relayMiB": 225.359375,
+        "clientMiB": 396.9140625,
+        "outputMBps": 2.618346448655764,
+        "lastRecipientP95Ms": 0.901,
+        "lastRecipientP99Ms": 1.278,
+        "relayCores": 0.22277327279812964,
+        "recoveryMs": 200.2011790000006
+      },
+      "counts": {
+        "forwarded": 391540,
+        "payloadBytes": 14545637,
+        "resumed": 1250
+      }
+    },
+    {
+      "metrics": {
+        "relayCpuMs": 1222.111,
+        "clientCpuMs": 1542.484,
+        "relayMiB": 227.9140625,
+        "clientMiB": 395.33203125,
+        "outputMBps": 2.6180701455122413,
+        "lastRecipientP95Ms": 1.003,
+        "lastRecipientP99Ms": 1.506,
+        "relayCores": 0.2199655696595936,
+        "recoveryMs": 192.34406500000023
+      },
+      "counts": {
+        "forwarded": 391540,
+        "payloadBytes": 14545787,
+        "resumed": 1250
+      }
+    }
+  ],
+  "violations": [],
+  "hashes": [
+    "d1770a5dd05ae6f4b4359a3e993cd7d4b03f26dd2d5163448fe86e5392c9c9ef",
+    "350c4f873f088479b47b7293afe19498e0901afe500268caa4407a26d4a38abb",
+    "809bd900c67fa39ba9275cd2d48b8356a05c379eb04f50cb3181061af9ea1a4b"
+  ],
+  "node": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64"
+}

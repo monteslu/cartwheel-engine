@@ -516,6 +516,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
   resources.
 - [Select a regional relay](docs/guides/networking.md#deploy-and-select-a-regional-relay) by deployment, mode, capacity and response time. Drain an instance while active games finish.
 - [Run the spatial relay from any SDK](docs/sdk.md#run-a-spatial-relay). Request [compact groups](docs/guides/networking.md#compact-groups) with `?batch=2` to share headers across same-size updates.
+- [Budget relay CPU and p99 latency](docs/guides/networking.md#budget-relay-cpu-and-tail-latency) with three recorded 5,000-client loopback trials.
 - [Multiplayer load tests](docs/guides/networking.md#measure-delivery-latency) report delivery latency, bandwidth and CPU use in a shared world with up to 5,000 scripted clients on loopback. [Compare batched updates](docs/guides/networking.md#measure-crowded-cells) in a crowded cell.
 - [Measure authoritative state age](docs/guides/networking.md#measure-authoritative-input-under-sustained-load) with paced input. Check delivery to every player and set limits for stale state and superseded commands.
 - [Run multiplayer checks from a plan](docs/guides/networking.md#run-multiplayer-checks-from-a-plan) with `./cw netbench`. Compare live trials and recheck stored results offline with new budgets.

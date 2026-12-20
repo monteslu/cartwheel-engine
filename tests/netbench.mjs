@@ -22,6 +22,12 @@ try{
   assert.equal(example.connections,5000);
   assert.equal(example.trials[0].counts.resumed,1250);
   assert.equal(example.trials[0].counts.forwarded,391540);
+  const repeated=join(recorded,'repeated');
+  const series=run(undefined,'netbench',join(repeated,'plan.json'),'--offline','--against',repeated);
+  assert.equal(series.trials.length,3);
+  assert.equal(series.median.lastRecipientP99Ms,1.433);
+  assert.equal(series.median.relayCores.toFixed(3),'0.222');
+  assert(series.trials.every(t=>t.counts.resumed===1250 && t.counts.forwarded===391540));
   const spec=run(undefined,'capabilities','netbench');
   assert.equal(spec.details.schema.oneOf.length,3);
   assert.equal(spec.options.offline,'boolean');
@@ -79,6 +85,16 @@ try{
     assert(median[{world:'recoveryMs',paced:'ageP95Ms',rounds:'roundP95Ms'}[name]]>=0);
     const trial=JSON.parse(readFileSync(file(name+'/trial-0.json')));
     assert.equal(trial.players,8);
+    if(name==='world'){
+      assert.equal(median.lastRecipientP99Ms,trial.deliveryMs.lastRecipient.p99);
+      assert.equal(median.relayCores,trial.relayCpuMs/trial.ms);
+      for(const key of ['lastRecipientP99Ms','relayCores']){
+        write({...base,...options,trials:1,limits:{[key]:0}});
+        const over=run('NETWORK_BUDGET','netbench','--against',name,'--offline');
+        assert.equal(over.violations.length,1);
+        assert.equal(over.median[key],median[key]);
+      }
+    }
   }
   console.log('ok   netbench workloads, schema, config, offline budgets, report integrity and comparisons');
 } finally {rmSync(cwd,{recursive:true,force:true});}
