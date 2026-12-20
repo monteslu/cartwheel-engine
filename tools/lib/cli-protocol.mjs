@@ -71,8 +71,12 @@ function suggestion(result,error) {
     return {action:'run',argv:['capabilities',result.command]};
   if (result.category==='usage'||result.category==='unsupported')
     return {action:'run',argv:['capabilities']};
-  if (result.code==='VERIFY_FAILED' && result.audit?.errors?.length)
-    return {action:'inspect',field:'audit'};
+  if (result.code==='VERIFY_FAILED') {
+    const trial=result.firstFailure;
+    if(trial?.failedRecording) return {action:'run',argv:['diagnose',trial.failedRecording,'--offline']};
+    if(trial?.difference) return {action:'inspect',field:'firstFailure.difference'};
+    if(result.audit?.errors?.length || result.audit?.violations?.length) return {action:'inspect',field:'audit'};
+  }
   if (result.code==='TEXTURE_BUDGET') return {action:'inspect',field:'overBytes'};
   if (result.code==='TARGET_MISMATCH') return {action:'inspect',field:'observed'};
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};

@@ -127,6 +127,32 @@ export presets. Supply `--limits limits.json` for [asset budgets](guide:resource
 The asset check reuses the project's native cwpack. Preset validation requires the
 export dependencies. Use `cw test` for the shorter development loop.
 
+### Find the first failed project test
+
+If `cw verify --all` returns `VERIFY_FAILED`, read `firstFailure.plan` to
+locate the first failing gameplay plan. The `recording` and `repeat` paths
+identify its two independent runs. When an assertion fails, the CLI
+selects the recording that actually failed, even if the first run passed.
+For example, to investigate a game that accidentally saves state between
+launches, run these commands from the project root with a fresh output path.
+
+```sh
+cw verify --all --out out/check > verification-result.json
+jq '.firstFailure, .next' verification-result.json
+```
+
+When `firstFailure.failedRecording` is present, follow the returned
+`next.argv` array or run the offline diagnosis directly.
+
+```sh
+cw diagnose "$(jq -er '.firstFailure.failedRecording' verification-result.json)" --offline
+```
+
+If the two traces disagree, `firstFailure.difference` gives the first
+divergent frame. Each changed field lists the original and repeated values
+in that order. This can reveal nondeterminism even when both runs pass
+all assertions. An asset-only failure points to `audit` instead.
+
 ## Test a gameplay edit quickly
 
 On Linux, `cw dev` runs a CPU replay by loading the game as a module in

@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Diagnose a failed project check](docs/guides/playtesting.md#find-the-first-failed-project-test)
+  with `cw verify --all`. The result identifies the first failing plan,
+  the recording that failed and the first difference between trials.
+
 - [Check color separation along an outline](docs/guides/playtesting.md#explain-subject-visibility)
   with `minChannelGap` and `minChannelGapP10`. A failed check points to
   the weakest RGB boundary pair in the original capture.

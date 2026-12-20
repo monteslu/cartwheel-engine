@@ -96,6 +96,7 @@ try {
         run(true,'test',result.variants[0].replay);
       }
       const verified=run(true,'verify',path,'--all','--out',path+'-verified');
+      assert.equal(verified.firstFailure,undefined);
       assert.equal(verified.trials.length,template==='empty_2d'?3:2);
       if(template==='empty_2d') {
         const sourceFile=join(created.project,'sources.json');
@@ -133,6 +134,32 @@ try {
         save(join(suite,'short.json'),extra);
         const bad=run(false,'verify',path,'--all','--out',path+'-failed');
         assert.equal(bad.trials[1].failure.actual,4);
+        assert.deepEqual(bad.firstFailure,bad.trials[1]);
+        assert.equal(bad.firstFailure.failedRecording,bad.firstFailure.recording);
+        assert.deepEqual(bad.next,{action:'run',argv:['diagnose',bad.firstFailure.recording,'--offline']});
+        assert.deepEqual(run(true,...bad.next.argv).failure,bad.firstFailure.failure);
+        assert.deepEqual(run(true,'diagnose',bad.firstFailure.repeat,'--offline').failure,bad.firstFailure.failure);
+        // Simulate a game accidentally persisting a counter between processes.
+        // The first trial succeeds and only its repeat sees the extra tick.
+        const main=join(created.project,'src/main.c'),healthy=readFileSync(main,'utf8');
+        const marker=join(created.project,'leaked-counter');
+        const leak=`FILE *previous=fopen(${JSON.stringify(marker)}, "rb");
+  if (previous) { fclose(previous); G.ticks++; }
+  else { FILE *next=fopen(${JSON.stringify(marker)}, "wb"); if (next) fclose(next); }
+  cw_project_load_input();`;
+        writeFileSync(main,'#include <stdio.h>\n'+healthy.replace('cw_project_load_input();',leak));
+        const drift=run(false,'verify',path,'--all');
+        assert.equal(drift.firstFailure.plan,'cw.json');
+        assert.equal(drift.firstFailure.failedRecording,drift.firstFailure.repeat);
+        assert.deepEqual(drift.firstFailure.difference.fields['game.ticks'],[1,2]);
+        assert.equal(run(true,...drift.next.argv).failure.actual,121);
+        rmSync(marker);
+        save(created.plan,{...plan,fields:['game.ticks'],assertions:[]});
+        const mismatch=run(false,'verify',path,'--all');
+        assert.equal(mismatch.firstFailure.difference.frame,1);
+        assert.deepEqual(mismatch.next,{action:'inspect',field:'firstFailure.difference'});
+        writeFileSync(main,healthy);
+        save(created.plan,plan);
       }
       if (template==='platformer_3d') {
         appendFileSync(settings,'export.web.platform = web\n');

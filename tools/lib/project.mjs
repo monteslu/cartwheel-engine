@@ -155,8 +155,10 @@ export async function verifyProject(path,dir,limits,provenance) {
       const first=artifact(join(dir,'trial-'+i));
       const result=await record(p,first);
       const repeat=await record(p,artifact(first+'-repeat'),{reference:openRun(first)});
-      trials.push({plan:relative(project,plans[i]),frames:p.frames,failure:result.failure??repeat.failure,
-        match:repeat.comparison.match,trace:result.hashes['trace.jsonl']});
+      const {comparison}=repeat;
+      trials.push({plan:relative(project,plans[i]),frames:p.frames,recording:first,repeat:repeat.dir,
+        failure:result.failure??repeat.failure,failedRecording:result.failure?first:repeat.failure?repeat.dir:undefined,
+        match:comparison.match,difference:comparison.match?undefined:comparison,trace:result.hashes['trace.jsonl']});
     }
     return compiled;
   });
@@ -168,9 +170,10 @@ export async function verifyProject(path,dir,limits,provenance) {
   }
   const exports=Object.keys(presets).length ?
     await packageProject(project,artifact(join(dir,'exports')),{validate:true}) : undefined;
-  const summary={app:keys.app,compilation,trials,audit,exports};
+  const firstFailure=trials.find(t=>!t.match || t.failure);
+  const summary={app:keys.app,compilation,trials,firstFailure,audit,exports};
   writeFileSync(join(dir,'verification.json'),JSON.stringify(summary,null,2)+'\n');
-  check(trials.every(t=>t.match && !t.failure) && !audit?.errors.length && !audit?.violations.length,
+  check(!firstFailure && !audit?.errors.length && !audit?.violations.length,
     'Project verification failed','VERIFY_FAILED',summary);
   return summary;
 }

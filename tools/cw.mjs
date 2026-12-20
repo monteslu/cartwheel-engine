@@ -194,7 +194,7 @@ async function main() {
       optimize:{targets,assetOwners:{path:'cases[].measurements[].assetPeak.largest',max:4,order:'bytes descending, then UTF-8 path ascending'},peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:(await import('./lib/optimize.mjs')).memoryLimits,stallLimits:(await import('./lib/optimize.mjs')).stallLimits,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},
       publish:{usage:'--repo OWNER/REPO --tag vX.Y.Z [--against OTHER_PACKAGE_DIR] [--dry-run]'},
-      verify:{usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
+      verify:{projectFailure:{field:'firstFailure',recordings:['recording','repeat'],diagnosis:'failedRecording',mismatch:'difference'},usage:'RUN [--decisions] | BATCH [--jobs N] [--decisions] | PACKAGE_DIR [--against OTHER_PACKAGE_DIR] | --all [PROJECT] [--limits FILE] [--provenance FILE]'},
       package:{usage:'[--all | --preset NAME,...] [--validate] [--version VERSION]'},
       scan:(await import('./lib/scan.mjs')).scanSpec,
       geometry:{usage:'MODEL.glb [--scene default|N | --mesh N --primitive N] [--triangles N] [--levels N] [--partition median|boundary] [--max-bytes N] [--max-root-bytes N] [--out NEW_DIR]',
