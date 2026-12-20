@@ -225,7 +225,9 @@ jobs:
             # as the primary record and append GitHub's contributor notes.
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" > changelog.md
-            awk -v tag="$GITHUB_REF_NAME" '/^## / { show = ($2 == tag); next } show' changelog.md > notes.md
+            # Release pages have no repository-relative base for Markdown links.
+            awk -v tag="$GITHUB_REF_NAME" '/^## / { show = ($2 == tag); next } show' changelog.md |
+              sed -E "s@\]\((docs|include|benchmarks)/@](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/\1/@g" > notes.md
             notes=()
             if grep -q '[^[:space:]]' notes.md; then notes=(--notes-file notes.md); fi
             gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
