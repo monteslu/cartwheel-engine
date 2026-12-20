@@ -886,6 +886,17 @@ try {
   assert.equal(map.width,64);
   assert.equal(map.height,64);
   assert.equal(map.format,'png');
+  // Linear transfer alone cannot catch a normal map wired to an ORM slot.
+  model.materials=[{occlusionTexture:{index:0},pbrMetallicRoughness:{metallicRoughnessTexture:{index:0}}}];
+  fixture();
+  assert.equal(run(true,{normalChannelConflicts:0}).totals.normalChannelConflicts,0);
+  model.materials.push({normalTexture:{index:0}},{normalTexture:{index:0}});
+  fixture();
+  const overlap=run(false,{normalChannelConflicts:0});
+  assert.equal(overlap.totals.normalChannelConflicts,1);
+  assert.equal(overlap.totals.textureTransferConflicts,0);
+  assert.deepEqual(overlap.repairs[0].contributors,[{path:'checker.png',amount:1}]);
+  assert.deepEqual(textures(overlap)[0].normalChannelOverlap,['r','g','b']);
   const transform={offset:[.2,.5],scale:[-1,1],rotation:.35,texCoord:0};
   const transformed={index:0,texCoord:2,extensions:{KHR_texture_transform:transform}};
   model.materials=[{pbrMetallicRoughness:{baseColorTexture:{index:0}},emissiveTexture:transformed,
@@ -941,6 +952,11 @@ try {
   assert.equal(normal.uses[0].slot,'clearcoatNormalTexture');
   assert.equal(normal.levels,7);
   assert.equal(coat.totals.textureRgbaBytes,21844);
+  assert.equal(coat.totals.normalChannelConflicts,0);
+  model.materials[0].occlusionTexture={index:0};
+  save('quad.gltf',JSON.stringify(model));
+  const embeddedConflict=run(false,{normalChannelConflicts:0});
+  assert.deepEqual(textures(embeddedConflict)[0].normalChannelOverlap,['r']);
   // A planar grid with a distinctive UV at the center. An unweighted
   // simplifier can remove it without changing any position on the plane.
   for(const integer of [false,true]) {

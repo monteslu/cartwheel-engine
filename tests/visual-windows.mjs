@@ -156,6 +156,49 @@ try {
       assert.equal(scan([a,b],config(invalid)).code,'INVALID_REGION');
   }
   console.log('ok   projected static and moving tiles, screen evidence and invalid planes');
+  // A pan moves the same noisy ground 29 pixels right and 9 down.
+  // Repeated weak foam appears only after the ground has been aligned.
+  {
+    const w=340,h=200,box=[0,0,w,h],size=[256,144];
+    const regions=[{name:'pool',box,tilingPlane:{tracked:true,size}}];
+    const pixels=[];
+    function pan(frame,left,top,foam) {
+      const data=Buffer.alloc(w*h*4,255);
+      for(let y=0;y<size[1];y++) for(let x=0;x<size[0];x++) {
+        const i=4*((y+top)*w+x+left);
+        const ripple=foam?rgba[4*(w*y+x%31)]%31-15:0;
+        for(let c=0;c<3;c++) data[i+c]=24+(rgba[4*(w*y+x)+c]%208)+ripple;
+      }
+      pixels.push(data);
+      const actual='pan-'+frame+'.png';
+      writePng(join(dir,actual),w,h,data);
+      const right=left+255,bottom=top+143;
+      return {frame,actual,planes:{pool:[[left,top],[right,top],[right,bottom],[left,bottom]]}};
+    }
+    const a=pan(12,12,16,false),b=pan(15,41,25,true),plain=pan(17,41,25,false);
+    const raw=[a,b].map(({frame,actual})=>({frame,actual}));
+    assert(scan(raw,{regions:[{name:'pool',box}]}).ok);
+    assert(scan([a,plain],{regions}).ok);
+    const result=scan([a,b],{regions});
+    assert.equal(result.issues.length,1);
+    const [issue]=result.issues;
+    assert.equal(issue.issue,'possible moving tiling');
+    assert.equal(issue.from,12);
+    assert.deepEqual(issue.plane.previousCorners,a.planes.pool);
+    assert.deepEqual(issue.plane.corners,b.planes.pool);
+    assert(issue.evidence.length>=3);
+    for(const {x,y,previousPoint,previousRgb} of issue.evidence) {
+      assert.deepEqual(previousPoint,[x-29,y-9]);
+      const i=4*((y-9)*w+x-29);
+      assert.deepEqual(previousRgb,[...pixels[0].subarray(i,i+3)]);
+    }
+    assert(scan([a,{...b,cut:true},{...b,frame:17}],{regions}).ok);
+    for(const planes of [null,{},[],{other:b.planes.pool},{...b.planes,stray:[]},{pool:[[0,0]]}])
+      assert.equal(scan([a,{...b,planes}],{regions}).code,'INVALID_REGION');
+    assert.equal(scan([a,b],{regions:[{name:'pool',box}]}).code,'INVALID_REGION');
+    assert.equal(scan([a,b],{regions:[{name:'pool',box,tilingPlane:{tracked:true,size,corners:a.planes.pool}}]}).code,'INVALID_REGION');
+  }
+  console.log('ok   tracked surface motion, previous pixel evidence, camera cuts and invalid tracks');
   // Three screen sizes, a quarter turn, a reflection and a nonzero crop.
   {
     const w=544,h=240,box=[9,13,515,220],scales=[1,2,4];
@@ -235,6 +278,24 @@ try {
     return {w:256,h:256,rgba};
   }
   assert.equal(localizedRepetition(slope(4),[0,0,256,256],slope(0)),null);
+  // A directional blur produces streaks, with monotonically falling
+  // correlation along (-3,1). A real tile at (-6,2) must still fail.
+  function streaks(n) {
+    let seed=42;
+    const rgba=Buffer.alloc(256*256*4),noise=Buffer.alloc(256*256);
+    for(let i=0;i<noise.length;i++) noise[i]=(seed=(Math.imul(1664525,seed)+1013904223)>>>0)>>>24;
+    for(let y=0;y<256;y++) for(let x=0;x<256;x++){
+      let value=0;
+      for(let k=0;k<n;k++) value+=noise[((y+k)%256)*256+((x+256-3*k)%256)];
+      rgba[4*(y*256+x)]=value/n;
+    }
+    return {w:256,h:256,rgba};
+  }
+  const streak=streaks(8);
+  assert((localizedRepetition(streak,[0,0,256,256])?.score??0)<.4);
+  for(let y=2;y<256;y++) for(let x=0;x<256;x++)
+    streak.rgba[4*(y*256+x)]=streak.rgba[4*((y-2)*256+(x+6)%256)];
+  assert(localizedRepetition(streak,[0,0,256,256])?.score>.9);
   // Three copies with irregular offsets and varying brightness. The global
   // translation detector cannot find a common period in this frame.
   const spots=[[35,31],[931,831],[1831,514]];

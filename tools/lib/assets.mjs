@@ -161,6 +161,7 @@ function repairs(inventory,textures,errors,violations) {
     unsupportedUvSets:'Move material bindings to TEXCOORD_0 or TEXCOORD_1, including transform overrides.',
     unsupportedTextureSlots:'Inspect ignored extension slots and bake their effects into supported maps where possible.',
     unknownTextures:'Check the image header and convert unsupported formats to PNG, JPEG or KTX2 for measurement.',
+    normalChannelConflicts:'Check normalChannelOverlap and uses in assets.json. Separate tangent-space normals from occlusion and metallic-roughness maps unless the atlas regions are distinct.',
     textureTransferConflicts:'Inspect the listed material uses. Separate color and linear data maps and set texture.color on each.',
     packBytes:'Inspect the largest unpacked sources and compare pack compression settings.',
     assetBytes:'Check the largest files for unneeded data and review compression settings.'
@@ -199,6 +200,7 @@ function repairs(inventory,textures,errors,violations) {
         case 'textureRgbaBytes': amount=item.rgbaBytes; break;
         case 'textureEdge': amount=item.format?Math.max(item.width,item.height,item.depth??1):0; break;
         case 'unknownTextures': amount=Number(!item.format); break;
+        case 'normalChannelConflicts': amount=Number(Boolean(item.normalChannelOverlap)); break;
         case 'textureTransferConflicts': amount=Number(Boolean(item.transferConflict)); break;
         default: amount=item.geometry?.[field];
       }

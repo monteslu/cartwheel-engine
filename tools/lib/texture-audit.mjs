@@ -35,7 +35,7 @@ export function materialSlots(material) {
   const coat=material?.extensions?.KHR_materials_clearcoat?.clearcoatNormalTexture;
   return [material,material?.pbrMetallicRoughness,coat?{clearcoatNormalTexture:coat}:undefined];
 }
-export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts',
+export const textureLimits=['textureEdge','textureRgbaBytes','unknownTextures','textureTransferConflicts','normalChannelConflicts',
   'extraTextureViews','extraTextureRgbaBytes','unsupportedUvSets','unsupportedTextureSlots','collapsedTextureTransforms'];
 export function textureAudit() {
   const images=new Map(), references=[];
@@ -131,6 +131,18 @@ export function textureAudit() {
       item.extraTextureRgbaBytes=item.extraTextureViews*(item.rgbaBytes??0);
       for(const k of ['unsupportedTextureSlots','unsupportedUvSets','collapsedTextureTransforms','extraTextureViews','extraTextureRgbaBytes'])
         totals[k]+=item[k];
+      // Normal XYZ consumes RGB. Occlusion and metallic-roughness can
+      // share an ORM image with each other, but overlap a normal map.
+      const slots=new Set(item.uses.filter(u=>!u.ignored).map(u=>u.slot));
+      if (slots.has('normalTexture') || slots.has('clearcoatNormalTexture')) {
+        const overlaps=[];
+        if (slots.has('occlusionTexture')) overlaps.push('r');
+        if (slots.has('metallicRoughnessTexture')) overlaps.push('g','b');
+        if (overlaps.length) {
+          item.normalChannelOverlap=overlaps;
+          totals.normalChannelConflicts++;
+        }
+      }
       if (item.transfer) transfers.add(item.transfer);
       if(transfers.size>1) {
         item.transferConflict=true;

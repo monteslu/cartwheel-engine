@@ -644,8 +644,11 @@ function attachEvidence(issues,capture,image,prev) {
     if(points?.length) {
       issue.hotspot??=points[0];
       issue.evidence=points.map(sample);
-      if(prev && issue.from===prev.frame) for(const pixel of issue.evidence) {
-        const i=4*(image.w*pixel.y+pixel.x);
+      if(prev && issue.from===prev.frame) for(const [index,pixel] of issue.evidence.entries()) {
+        const point=issue.plane?.previousPoints?.[index];
+        if(point) pixel.previousPoint=point;
+        const [x,y]=point??[pixel.x,pixel.y];
+        const i=4*(prev.a.w*y+x);
         pixel.previousRgb=Array.from(prev.a.rgba.subarray(i,i+3));
       }
     }
@@ -743,6 +746,10 @@ export function auditPlan(plan,base,load=readImage) {
     const boxes=pair.boxes===undefined ? {} : pair.boxes;
     check(boxes && typeof boxes==='object' && !Array.isArray(boxes),
       'Expected named region boxes','INVALID_REGION',{frame});
+    const planes=pair.planes===undefined ? {} : pair.planes;
+    check(planes && typeof planes==='object' && !Array.isArray(planes),
+      'Expected named plane corners','INVALID_REGION',{frame});
+    const tracked=new Map();
     const results=[],names=new Set();
     for(const region of regions) {
       const name=region?.name;
@@ -905,13 +912,18 @@ export function auditPlan(plan,base,load=readImage) {
       const motion=region.motionTiling===undefined ? plan.motionTiling??false : region.motionTiling;
       check(typeof tiling==='boolean' && typeof motion==='boolean' && (!(tiling || motion) || Math.min(box[2],box[3])>=24),
         'Tiling expects a boolean and at least 24 pixels per side','INVALID_REGION',{frame,name});
-      const plane=region.tilingPlane===undefined ? null : tilingPlane(region.tilingPlane,box);
+      const spec=region.tilingPlane;
+      const follow=spec?.tracked===true;
+      check(spec?.tracked===undefined || (follow && spec.corners===undefined && Object.hasOwn(planes,name)),
+        'A tracked tilingPlane requires corners in frames[].planes for every frame and no fixed corners','INVALID_REGION',{frame,name});
+      const plane=spec===undefined ? null : tilingPlane(follow?{size:spec.size,corners:planes[name]}:spec,box);
+      if(follow) tracked.set(name,plane);
       check(region.tilingPlane===undefined || (plane && (tiling || motion)),
         'tilingPlane needs tiling or motionTiling, a clockwise convex quad inside the region (12px minimum clearance) and a size from 24 to 1024 per axis with at most 2x enlargement','INVALID_REGION',{frame,name});
       const windows=region.tilingWindows===undefined?plan.tilingWindows:region.tilingWindows;
       check(region.tilingWindows===undefined || (validWindows(windows) && (tiling || motion)),
         'Use increasing tilingWindows with tiling or motionTiling','INVALID_REGION',{frame,name});
-      const scan=plane ? plane(a,windows) : previous=>localizedRepetition(a,box,previous,windows);
+      const scan=plane ? plane(a,windows,follow?prev?.tracked.get(name):undefined) : previous=>localizedRepetition(a,box,previous,windows);
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
       check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
@@ -1081,11 +1093,13 @@ export function auditPlan(plan,base,load=readImage) {
         if(t.pop>popLimit) flag('unexpected abrupt change',t.pop,popLimit);
       }
     }
+    for(const name of Object.keys(planes))
+      check(tracked.has(name),'Unknown or fixed tiling plane','INVALID_REGION',{frame,name});
     for(const name of Object.keys(boxes))
       check(names.has(name),'Unknown region box','INVALID_REGION',{frame,name});
     if(issues.length>firstIssue) attachEvidence(issues.slice(firstIssue),capture,a,prev);
     frames.push({frame,regions:results,labels:labelRows,markers:markerRows});
-    prev={frame,a,b,backend:capture?.backend,trace:capture?.trace};
+    prev={frame,a,b,tracked,backend:capture?.backend,trace:capture?.trace};
     if((lodChecked.size || velocityRequested) && capture?.objects) Object.assign(prev,{mask:capture.mask,
       byId:new Map(capture.objects.map(o=>[o.id,o]))});
   }

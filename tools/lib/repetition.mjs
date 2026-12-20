@@ -117,7 +117,17 @@ export function repetition({w,rgba},[x0,y0,width,height],previous) {
     const delta=Math.min(.25,8/Math.hypot(dx,dy));
     const d=Math.round(dx*delta),e=Math.round(dy*delta);
     const contrast=once-.5*(correlation(dx-d,dy-e)+correlation(dx+d,dy+e));
-    if (contrast>.16 && !(before && concentrated(dx,dy))) best={dx,dy,score,once,twice,contrast};
+    if (contrast<=.16 || (before && concentrated(dx,dy))) continue;
+    // Rounding the quarter-step can move both probes off a diagonal
+    // ridge. Check for steady decay along the exact lattice direction
+    // before interpreting a streak as a periodic texture.
+    let g=Math.abs(dx),r=dy;
+    while(r) [g,r]=[r,g%r];
+    if(g>1 && dx && dy) {
+      const u=dx/g,v=dy/g;
+      if(correlation(dx-u,dy-v)>once && once>correlation(dx+u,dy+v) && once>twice) continue;
+    }
+    best={dx,dy,score,once,twice,contrast};
   }
   // Pick actual matching detail, not the center of the scan window.
   // A global correlation peak need not contain a strong three-way match.
@@ -228,20 +238,28 @@ export function tilingPlane(spec,[left,top,width,height]) {
     }
     return {w,h,rgba};
   }
-  return (image,windows)=>{
+  const screen=p=>project(...p).map(Math.round);
+  function scan(image,windows,prior) {
     const actual=rectify(image);
     return previous=>{
-      const peak=localizedRepetition(actual,[0,0,w,h],previous && rectify(previous),windows);
+      const peak=localizedRepetition(actual,[0,0,w,h],previous && (prior?.rectify??rectify)(previous),windows);
       if(!peak) return null;
       const [x,y,bw,bh]=peak.box;
       const polygon=[[x,y],[x+bw-1,y],[x+bw-1,y+bh-1],[x,y+bh-1]]
         .map(p=>project(...p).map(Math.round));
       const xs=polygon.map(p=>p[0]),ys=polygon.map(p=>p[1]);
       const l=Math.min(...xs),t=Math.min(...ys);
-      return {...peak,plane:{corners,size,box:peak.box,polygon},
+      // Keep both endpoints of the correspondence. A previous colour
+      // taken at today's pixel would sample a different patch of ground.
+      const tracking=previous && prior ? {
+        previousCorners:prior.corners,
+        previousPoints:(peak.points??peak.pairs?.flat())?.map(prior.screen)
+      } : {};
+      return {...peak,plane:{corners,size,box:peak.box,polygon,...tracking},
         box:[l,t,Math.max(...xs)-l+1,Math.max(...ys)-t+1],
-        points:peak.points?.map(p=>project(...p).map(Math.round)),
-        pairs:peak.pairs?.map(pair=>pair.map(p=>project(...p).map(Math.round)))};
+        points:peak.points?.map(screen),
+        pairs:peak.pairs?.map(pair=>pair.map(screen))};
     };
-  };
+  }
+  return Object.assign(scan,{rectify,screen,corners});
 }

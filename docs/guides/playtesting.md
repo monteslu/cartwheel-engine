@@ -5276,15 +5276,51 @@ refer to the straightened grid. The outer `box`, `points` and
 `plane.polygon` locate the match in the original screenshot for
 inspection. A steep angle can hide fine details and interpolation
 can introduce artifacts. Check the original frames before editing art.
-Use separate plans when camera movement changes the surface projection.
+### Follow a surface through camera motion
+
+Use `tilingPlane.tracked` when a camera moves over the ground or water.
+Track the same four world positions in the same order through every
+frame. Supply their projected pixel coordinates in each frame's `planes`
+object under the region name. Keep the grid size fixed and omit
+`tilingPlane.corners`. This example moves the patch 29 pixels right and
+9 down between captures.
+
+```json
+{
+  "version": 1,
+  "regions": [{
+    "name": "pool",
+    "box": [0,0,340,200],
+    "motionTiling": true,
+    "tilingPlane": {"tracked": true, "size": [256,144]}
+  }],
+  "frames": [
+    {"frame":12,"actual":"pan-12.png","planes":{"pool":[[12,16],[267,16],[267,159],[12,159]]}},
+    {"frame":15,"actual":"pan-15.png","planes":{"pool":[[41,25],[296,25],[296,168],[41,168]]}}
+  ]
+}
+```
+
+Run `./cw visual plan.json`. Each frame is straightened with its own
+projection before the motion scan subtracts the two images. The issue's
+`evidence[].previousPoint` gives the matching pixel in the earlier frame,
+where `previousRgb` is sampled. Use `plane.previousCorners` and
+`plane.corners` to inspect alignment. A camera cut skips the comparison
+across the cut. The next pair can still be checked.
+
+Use `cw_camera3d_world_to_screen` to project fixed world positions.
+Keep all four points inside the image and region throughout the sequence.
+Footage with strong parallax or wave displacement may need a smaller
+patch or a separate screen-space check.
 
 To repeat the ocean check on a graphics host, build the native
 `water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
-ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
+ticks 39–41 on GL and WebGPU from four cameras. The boat and wide views show the route. The fixed waterline camera can go underwater, while the fourth follows the swell 65 cm above the surface. The test
 checks for frozen frames, tiling at 256, 512 and 1024 pixels, motifs at all four spacings, moving patterns and
 seams at 1920 × 1080. The boat and wide views also check a patch of
-sea in perspective. Review the
-six sequences with their plans and reports under `out/gate/water-motion/`.
+sea in perspective and a tracked patch on the mean water plane.
+See `sea.uv` in the sample's debug state for normalized corners. Review the
+eight sequences with their plans and reports under `out/gate/water-motion/`.
 
 ## Compare build performance
 

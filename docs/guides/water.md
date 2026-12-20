@@ -133,8 +133,9 @@ dropping them at 2.5 cells. Increase subdivisions if nearby crests look flat.
 
 Regenerate existing shader tables with the game's `node tools/programs.mjs
 --table …` command when upgrading. In `water_open_sea`, set
-`WATER_OPEN_SEA_OCEAN=1` for the chase view, 2 for a wide shot or 3 for
-the waterline. Run `node tests/gate.mjs water-ocean-surface --gpu both`
+`WATER_OPEN_SEA_OCEAN=1` for the chase view, 2 for a wide shot, 3 for
+the fixed waterline or 4 to follow the swell 65 cm above the surface. This close view uses 4× MSAA and 1024 subdivisions to smooth crest silhouettes.
+Run `node tests/gate.mjs water-ocean-surface --gpu both`
 to compare projected gameplay probes with GL and WebGPU surface pixels.
 
 ## Shore, depth and foam

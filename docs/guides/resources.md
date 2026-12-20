@@ -141,6 +141,7 @@ Every limit is an optional nonnegative integer maximum.
 | `textureEdge` | Largest width, height or depth among measured textures |
 | `textureRgbaBytes` | RGBA8 equivalent bytes for all measured images and stored mip levels |
 | `unknownTextures` | Image paths or embedded images without a known footprint |
+| `normalChannelConflicts` | Images used for normals and for occlusion or metallic-roughness |
 | `textureTransferConflicts` | Images with conflicting color and data roles or an incompatible KTX2 transfer function |
 | `assetBytes` | Sum of unpacked files including the resource index |
 | `duplicateBytes` | Bytes beyond the first copy of each identical file |
@@ -585,6 +586,15 @@ and mirrors V. A negative scale alone is valid. Each affected binding counts
 once, even if both axes collapse. Allow intentional constant samples in your
 budget. This check covers the packed transform before animation.
 
+Occlusion, roughness and metalness can share one linear image using red,
+green and blue respectively. A normal map also reads all three channels.
+Set `normalChannelConflicts` to zero to catch an image assigned to both
+roles, even when its transfer function is correct. Each image counts once
+across materials, including clearcoat normals. Inspect
+`textures[].normalChannelOverlap` and `uses` for the affected channels and
+bindings. Split the images or allow intentional reuse in the budget.
+This checks the bindings only. Separate regions of an atlas can be safe.
+
 Within one model and texture index, identical mappings reuse a view.
 If base color and emission sample different regions of the same 1024²
 atlas without mips, the second view adds 4 MiB to `extraTextureRgbaBytes`.
@@ -604,6 +614,7 @@ Include `unknownTextures` so an unmeasured image fails the check.
   "unsupportedUvSets": 0,
   "collapsedTextureTransforms": 0,
   "extraTextureRgbaBytes": 16777216,
+  "normalChannelConflicts": 0,
   "textureTransferConflicts": 0
 }
 ```

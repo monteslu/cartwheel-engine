@@ -4,6 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.278.0 (2026-12-20)
+
+- Use [`normalChannelConflicts`](docs/guides/resources.md#inspect-texture-mappings)
+  in `cw assets` to locate normal maps that share channels with occlusion,
+  roughness or metalness. Standard packed ORM maps pass.
+
+- [Track a surface through camera motion](docs/guides/playtesting.md#follow-a-surface-through-camera-motion)
+  in `cw visual`. Compare moving textures after aligning each frame and
+  inspect the corresponding pixels in both captures.
+
 ## v0.277.0 (2026-12-20)
 
 - Submit native OpenGL frame fences immediately. In the
