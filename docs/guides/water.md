@@ -414,9 +414,25 @@ A ripple grid sharp enough for a wake (25 to 50 cm cells) covers 100 to 150 metr
 
 The foam's pattern is sized for a view from several metres up. From a chase camera set `foam_scale` (how much finer it is), `foam_lace` (1.4 by default, how much of that pattern cuts holes in it), `foam_soft` (1: thick foam is solid and churned and thin foam breaks into soft patches, with no cut-out edge) and `foam_spread` (metres per second that a wake's foam spreads sideways as it fades, so the trail opens behind a boat). `swell_reflect` lets the swell's own tilt move the reflection (0 by default): a hill of water then stops mirroring the sky like a flat sheet and its faces read at a distance. Keep it low where land stands in the reflection.
 
+## Keeping submerged objects visible
+
+When a player needs to see a hull or a foot crossing the surface, set
+`keep_refraction = true` on that Water3D node. Leave `refraction` enabled.
+For depth fading, provide a floor map and set `see_through` in metres.
+The switch applies to that surface alone. It leaves the preset, wave
+heights, buoyancy, reflections and particle budgets alone.
+
+Below High, PLANAR limits the underwater target to 25% of each view
+dimension on Very Low, 37.5% on Low and 50% on Medium. A larger active
+reflection sets a lower bound. Small crossing objects can still use
+`refraction_sharp`. SCREEN copies the full scene at the current render
+resolution, subject to its usual PLANAR fallbacks. Very Low uses the
+full water shader for this surface. Check frame cost and shader coverage
+on both backends before enabling this on a wide sea.
+
 ## Quality and costs
 
-Water follows the effects detail setting of the graphics settings ([cartwheel/quality.h](header:quality.h)):
+By default, water follows the effects detail setting of the graphics settings ([cartwheel/quality.h](header:quality.h)):
 
 | Effects detail | Grid | Reflection | Refraction | Ripple grid | Caustics |
 |---|---|---|---|---|---|

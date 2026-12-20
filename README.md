@@ -456,7 +456,7 @@ What it does, beyond the basics of scenes, nodes, input, audio, text and UI
 - [Volumetric clouds and moving shadows](docs/guides/rendering-3d.md#volumetric-clouds), volumetric fog and light shafts, height fog, [date-driven sun and moon](docs/guides/rendering-3d.md#date-driven-sun-and-moon), post effects, GPU
   particles, decals on surfaces and meshes.
 - Terrain (CDLOD, splat layers, [procedural forests](docs/guides/terrain.md#procedural-forests), [branch motion](docs/guides/terrain.md#branch-motion), [seasonal foliage and wind](docs/guides/terrain.md#seasons-and-wind), [GPU foliage placement](docs/guides/terrain.md#webgpu-placement), collision), [water with seeded FFT oceans](docs/guides/water.md#spectral-oceans),
-  reflection, refraction, [depth-aware ripples](docs/guides/water.md#shallow-ripples-and-breakers),
+  reflection, [refraction on lower presets](docs/guides/water.md#keeping-submerged-objects-visible), [depth-aware ripples](docs/guides/water.md#shallow-ripples-and-breakers),
   [moving river obstacles with overlapping hulls](docs/guides/water.md#moving-river-obstacles), [waterfall spray and mist](docs/guides/water.md#waterfall-spray-and-mist), [propeller wash](docs/guides/water.md#propeller-wash) and [directional hull drag](docs/guides/water.md#directional-hull-drag) with current-relative wakes, [dynamic world partitions](docs/guides/streaming.md#dynamic-world-partitions),
   [predictive loading](docs/guides/streaming.md#predictive-loading),
   [spectator cameras that load scenery without activating gameplay](docs/guides/streaming.md#load-scenery-for-a-spectator),

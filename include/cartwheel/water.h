@@ -51,6 +51,11 @@
  *                          point (Water2's flowMap, 0.5 = still), over the
  *                          whole rectangle
  *     reflection, refraction   draw them (quality may turn them down or off)
+ *     keep_refraction      retain enabled refraction below High (default false).
+ *                          PLANAR limits the scale to 1/4, 3/8 and 1/2 on
+ *                          Very Low, Low and Medium, subject to the reflection
+ *                          minimum. SCREEN still copies the full scene.
+ *                          Very Low uses the full water shader when enabled.
  *     resolution_scale     of the reflection target (0.5), and the refraction's
  *                          where that is larger than refraction_scale's
  *     debug_view           NONE, or HEIGHT: the surface's height as colour
@@ -74,7 +79,7 @@
  *                          scattering length, over the light's two-way path down to it and back up
  *                          the refracted view ray. Unchanged at the line, so the contact has no step.
  *                          About 0.07 for a murky harbour, 0.2 coastal, 0.5 clear tropical water (the
- *                          water guide). Needs the floor map and the refraction (High and up)
+ *                          water guide). Needs the floor map and the refraction (High and up by default)
  *     see_night            the share of that visibility that stays at night (0.05)
  *     shore_foam           width in metres of the foam where the water meets
  *                          the floor (0.7; 0 = none)
@@ -103,7 +108,7 @@
  *                          Low): cw_water_collar's rings of bubbles
  *     collar_glow          the light through a collar's piled-up water (1)
  *     refraction_mode      PLANAR (default) or SCREEN: where what shows
- *                          through the surface comes from (High and up).
+ *                          through the surface comes from (High and up by default).
  *                          PLANAR: a render of the scene of its own, clipped
  *                          under the waves, at refraction_scale. SCREEN: a
  *                          copy of the scene pass's colour and depth at the

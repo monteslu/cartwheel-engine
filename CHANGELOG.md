@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.263.0 (2026-12-20)
+
+- [Keep submerged objects visible](docs/guides/water.md#keeping-submerged-objects-visible)
+  with `Water3D.keep_refraction`. A game can keep depth fading on Very Low,
+  Low and Medium without increasing the quality preset for the whole scene.
+  Existing scenes keep their current rendering costs.
 
 - [Wind Arch](docs/guides/streaming.md#stream-a-density-field) now sits in
   a mountain basin with grounded boulders, grass, mineral grain and

@@ -87,6 +87,16 @@ for (const gpu of GPUS) {
   ok(floatPeak(dayIm) < 215, `${tag}: a bright float under the surface is not blown out (weakest channel peak ${floatPeak(dayIm)} < 215)`);
   ok(night[0.2].diff < day[0.2].diff / 4, `${tag}: at night it is far weaker (0.2 m ${f1(night[0.2].diff)} < ${f1(day[0.2].diff / 4)})`);
 
+  for (const q of ['verylow', 'low', 'medium']) {
+    const preset = [`quality ${q}`];
+    const off = slabs(run(gpu, q + '-default', 12.5, preset));
+    mustFail(!visible(off), `${tag}: ${q} default keeps refraction off`);
+    for (const mode of ['PLANAR', 'SCREEN']) {
+      const keep = slabs(run(gpu, q + '-' + mode, 12.5, [...preset,
+        'set Root/Water keep_refraction true', 'set Root/Water refraction_mode ' + mode]));
+      ok(visible(keep) && fades(keep), `${tag}: ${q} ${mode} keeps submerged detail and fades with depth: ${SLABS.map(([z]) => f1(keep[z].diff)).join(', ')}`);
+    }
+  }
   const opaque = slabs(run(gpu, 'opaque', 12.5, ['set Root/Water refraction false']));
   mustFail(!visible(opaque), `${tag}: refraction off, 0.05 m ${f1(opaque[0.05].diff)}`);
   const old = run(gpu, 'old', 12.5, ['set Root/Water see_through 0']);

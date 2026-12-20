@@ -38,7 +38,7 @@ typedef struct water3d {
   float flow_direction[2];
   float flow_speed;
   const char *flow_map;
-  bool reflection, refraction;
+  bool reflection, refraction, keep_refraction;
   float resolution_scale;
   int refraction_mode; /* 0 PLANAR (a render of its own), 1 SCREEN (a copy of the scene drawn under the water, the whole view) */
   float refraction_scale; /* the refraction target's share of the view at High (Ultra 2 x, at most 1), at least the reflection's */

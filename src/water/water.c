@@ -1055,12 +1055,16 @@ static void render_refr(cw_pass_ctx *ctx, water_tree *wt, water3d *d, t3_camera 
   }
 }
 
-/* SCREEN asked for and possible for this surface this frame, whatever the camera: High and up with the refraction on,
+static bool wants_refraction(const water3d *d, int q) {
+  return d->refraction && (d->keep_refraction || q >= CW_QUALITY_HIGH);
+}
+
+/* SCREEN asked for and possible for this surface this frame, whatever the camera: refraction enabled,
  * nothing left out of it (cw_water_refraction_hide: the copy holds what the scene drew), not split screen in one pass
  * (each view's copy would be the one target's). The gates' controls that measure the planar refraction's clip or
  * scale (CW_TEST_WATER_REST_CLIP, CW_TEST_WATER_REFR_SCALE) take PLANAR, as does CW_TEST_WATER_REFR_MODE=planar. */
 static bool screen_wanted(const cw_pass_ctx *ctx, const water3d *d) {
-  if (d->refraction_mode != 1 || !d->refraction || cw__water_quality() < CW_QUALITY_HIGH) return false;
+  if (d->refraction_mode != 1 || !wants_refraction(d, cw__water_quality())) return false;
   if (d->refr_hide_n > 0 || ctx->view_count > 0 || water_rest_clip()) return false;
   const char *e = cw_test_env("CW_TEST_WATER_REFR_SCALE");
   if (e && !strcmp(e, "old")) return false;
@@ -1200,7 +1204,8 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   sc = sc < 0.05f ? 0.05f : sc > 1 ? 1 : sc;
   /* effects Very Low: the cheaper surface program (src/water/extensions/waterlow.mjs: one normal map octave, no
    * refraction, the ripples' slope, caustics, lace or planar reflection) */
-  bool low = q <= CW_QUALITY_VERY_LOW;
+  d->refr_on = wants_refraction(d, q);
+  bool low = q <= CW_QUALITY_VERY_LOW && !d->refr_on;
   if (d->mat && low != d->ext_low) {
     t3_material_set_extension(d->mat, low ? "waterlow" : "water");
     d->ext_low = low;
@@ -1208,7 +1213,6 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
   /* and the surface takes no shadows there (its shadowed program costs a tenth of the frame on a wide sea) */
   if (d->mesh) d->mesh->base.receive_shadow = !low;
   d->refl_on = d->reflection && q >= CW_QUALITY_MEDIUM;
-  d->refr_on = d->refraction && q >= CW_QUALITY_HIGH;
   /* (one-pass split screen: the view's own size, as a view drawn on its own has) */
   int vw = ctx->view_count > 0 ? ctx->view_rect[2] : ctx->width, vh = ctx->view_count > 0 ? ctx->view_rect[3] : ctx->height;
   int w = (int)lroundf((float)vw * sc), h = (int)lroundf((float)vh * sc);
@@ -1222,7 +1226,13 @@ static void planar(cw_pass_ctx *ctx, water_tree *wt, cw_node n, water3d *d) {
     const char *e = cw_test_env("CW_TEST_WATER_REFR_SCALE");
     if (e && !strcmp(e, "old")) rsc = sc;
   }
-  rsc = rsc < sc ? sc : rsc > 1 ? 1 : rsc;
+  if (q < CW_QUALITY_HIGH && d->refr_on) {
+    /* Keep the sharp crossing meshes, but scale the underwater scene down.
+     * No reflection target constrains its size on Low or Very Low. */
+    float cap = q == CW_QUALITY_MEDIUM ? .5f : q == CW_QUALITY_LOW ? .375f : .25f;
+    rsc = fminf(cap, rsc);
+    if (d->refl_on) rsc = fmaxf(sc, rsc);
+  } else rsc = rsc < sc ? sc : rsc > 1 ? 1 : rsc;
   int rw = (int)lroundf((float)vw * rsc), rh = (int)lroundf((float)vh * rsc);
   t3_camera *cam = ctx->camera;
   const t3_mat4 *m = cw_node3d_global_transform(n);
@@ -1953,10 +1963,11 @@ static const cw_prop water_props[] = {
   CW_PROP_FIELD_RANGE(water3d, flow_speed, CW_T_FLOAT, 0, 100, "How fast the normal maps scroll along the flow."),
   CW_PROP_FIELD(water3d, flow_map, CW_T_STRING, CW_PROP_DEFAULT, "Optional image: RG = flow direction (0.5 = still) over the rectangle."),
   CW_PROP_FIELD(water3d, reflection, CW_T_BOOL, CW_PROP_DEFAULT, "Planar reflection (Medium and up)."),
-  CW_PROP_FIELD(water3d, refraction, CW_T_BOOL, CW_PROP_DEFAULT, "Planar refraction (High and up)."),
+  CW_PROP_FIELD(water3d, refraction, CW_T_BOOL, CW_PROP_DEFAULT, "Render refraction (High and up by default)."),
+  CW_PROP_FIELD(water3d, keep_refraction, CW_T_BOOL, CW_PROP_DEFAULT, "Keep enabled refraction below High for submerged objects. Very Low uses the full water shader."),
   CW_PROP_FIELD_RANGE(water3d, resolution_scale, CW_T_FLOAT, 0.05, 1, "Reflection target's share of the view (the refraction's too where it is larger than refraction_scale's)."),
   { .name = "refraction_mode", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, refraction_mode),
-    .size = sizeof(int), .enum_names = refr_mode_names, .doc = "PLANAR (the default): what shows through the surface is a render of the scene of its own, clipped under the waves, at refraction_scale (High and up). SCREEN: a copy of what the scene pass drew, at the view's own size, the surface drawn after the scene, over it: an outline under the line follows the object instead of the target's texels, and everything under the water is shaded at the view's size (as PLANAR at refraction_scale 1). SCREEN falls back to PLANAR for a camera under the water, a node left out with cw_water_refraction_hide, split screen in one pass and a multisampled scene on a compatibility-mode WebGPU device." },
+    .size = sizeof(int), .enum_names = refr_mode_names, .doc = "PLANAR (the default): what shows through the surface is a render of the scene of its own, clipped under the waves, at refraction_scale (High and up by default). SCREEN: a copy of what the scene pass drew, at the view's own size, the surface drawn after the scene, over it: an outline under the line follows the object instead of the target's texels, and everything under the water is shaded at the view's size (as PLANAR at refraction_scale 1). SCREEN falls back to PLANAR for a camera under the water, a node left out with cw_water_refraction_hide, split screen in one pass and a multisampled scene on a compatibility-mode WebGPU device." },
   CW_PROP_FIELD_RANGE(water3d, refraction_sharp, CW_T_FLOAT, 0, 1000, "PLANAR under the view's size (High): a mesh that crosses the surface (its bounding sphere reaching from the swell's lowest to its highest) with a bounding radius up to this many metres (8) is left out of the refraction target and drawn into one of its own at the view's size, so its outline under the line follows it instead of the target's texels; the floor and the rest stay at refraction_scale. 0: none."),
   CW_PROP_FIELD_RANGE(water3d, refraction_scale, CW_T_FLOAT, 0.05, 1, "Refraction target's share of the view at High (0.5; Ultra 2 x, at most full size; never under the reflection's). What shows through the surface and its depth are read from it: one under the view's size steps along a submerged edge."),
   { .name = "debug_view", .type = CW_T_ENUM, .flags = CW_PROP_DEFAULT, .offset = offsetof(water3d, debug_view),
@@ -1965,7 +1976,7 @@ static const cw_prop water_props[] = {
   CW_PROP_FIELD_RANGE(water3d, floor_range, CW_T_FLOAT, 1, 1000, "Metres under the rest level the floor rays probe."),
   CW_PROP_FIELD(water3d, shallow_color, CW_T_COLOR, CW_PROP_DEFAULT, "Colour of the water over a shallow floor (linear)."),
   CW_PROP_FIELD_RANGE(water3d, clarity, CW_T_FLOAT, 0.01, 1000, "Metres of water over which the shallow colour has become deep_color."),
-  CW_PROP_FIELD_RANGE(water3d, see_through, CW_T_FLOAT, 0, 20, "Metres of water over which a submerged object (a hull, a rider's legs) fades out of sight through the surface, blurred and tinted by the water, over the light's two-way path down to it and back up the refracted view: unchanged at the line, gone a little deeper. About 0.07 for a murky harbour, 0.2 coastal, 0.4 slightly cloudy, 0.5 clear tropical water (0: objects are not drawn through the surface blurred and faded, the old look). Needs the floor map and the refraction (High and up); scaled by the light reaching the water, so night shows far less."),
+  CW_PROP_FIELD_RANGE(water3d, see_through, CW_T_FLOAT, 0, 20, "Metres of water over which a submerged object (a hull, a rider's legs) fades out of sight through the surface, blurred and tinted by the water, over the light's two-way path down to it and back up the refracted view: unchanged at the line, gone a little deeper. About 0.07 for a murky harbour, 0.2 coastal, 0.4 slightly cloudy, 0.5 clear tropical water (0: objects are not drawn through the surface blurred and faded, the old look). Needs the floor map and refraction; scaled by the light reaching the water, so night shows far less."),
   CW_PROP_FIELD_RANGE(water3d, see_night, CW_T_FLOAT, 0, 1, "The share of see_through's visibility that stays with no sun (night): the light reaching the water scales it between this (plus a little for the sky's own night light) and 1 by day. 1 ignores the light."),
   CW_PROP_FIELD_RANGE(water3d, shore_foam, CW_T_FLOAT, 0, 20, "Width in metres of the foam where the water meets the floor (0: none)."),
   CW_PROP_FIELD_RANGE(water3d, crest_foam, CW_T_FLOAT, 0, 1, "Foam on crests where the surface bunches up (0: none)."),
