@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan, validatePlanInput } from './lib/playtest.mjs';
 
-import { checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
+import { commandSchemas, checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
 
 const usage = {
   capabilities: '', art:'CART', validate:'PLAN', dev:'PLAN', timing:'TRACE FRAME|worst|stalls|tiles', optimize:'REPORT', new:'DIR', package:'PROJECT', publish:'PACKAGE_DIR', assets:'ROOTS', texture:'PNG', geometry:'MODEL.glb', scan:'MODEL.ply', visual:'MANIFEST', balance:'STUDY.json', explore:'SEARCH.json', actions:'PLAN', capture:'PLAN', budget:'CAPTURE', hotspots:'CAPTURE', visibility:'CAPTURE NODE', probe:'CAPTURE X Y', timeline:'PLAN', simulate:'PLAN', docs:'SYMBOL', build:'PLAN', run:'PLAN', test:'PLAN',
@@ -17,6 +17,7 @@ const usage = {
 // (for instance, --parts requires --ragdoll) are checked after parsing.
 const planCommands=['validate','dev','actions','run','test','build','timeline','simulate','capture'];
 const optionGroups={
+  schema:['capabilities'],
   'elapsed-budget-ms':Object.keys(usage),
   'plan':[...planCommands,'netbench'],
   'out':['timing','dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
@@ -49,7 +50,7 @@ const optionGroups={
   'matrix':['optimize'],
   'min-gain':['optimize','budget'],'target visual':['optimize'],'budget-ms':['timing'],'page':['docs']
 };
-const flags=new Set(['culling','optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
+const flags=new Set(['schema','culling','optimize','matrix','repair-input','diagnose','minimize','used','refine-coverage','replay-baseline','decisions','save-removals','offline','traces','strict','dev','by-control','tcc','stdio','dry-run','all','validate','timeline']);
 const optionsByCommand=Object.fromEntries(Object.keys(usage).map(k=>[k,{}]));
 const options={};
 for(const [group,commands] of Object.entries(optionGroups)) for(const key of group.split(' ')) {
@@ -202,6 +203,7 @@ async function main() {
   check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
   check(!strictBatch || batchCheck,'--strict requires a simulation batch','USAGE');
   if (command==='capabilities') {
+    check(!values.schema || source!==undefined,'Use cw capabilities COMMAND --schema','USAGE');
     const {maxStallProbes}=await import('./lib/recovery.mjs');
     const {targets}=await import('./lib/perf-report.mjs');
     const {regionSize,views,lodPalette}=await import('./lib/capture.mjs');
@@ -214,7 +216,7 @@ async function main() {
       protocol,configuration:source===undefined?{...configSpec,schema:configSchema(optionsByCommand)}:undefined,lookup:'capabilities [COMMAND]',
       docs:(await import('./lib/docs.mjs')).docsSpec,
       validate:(await import('./lib/plan-review.mjs')).validation,
-      capabilities:{usage:'[COMMAND]',aliases:['help','--help','-h'],offline:true},
+      capabilities:{usage:'[COMMAND]',schema:'capabilities COMMAND --schema',aliases:['help','--help','-h'],offline:true},
       build:{usage:'[PLAN] [--out DIR]',compile:true,record:false},
       run:{usage:'[PLAN] [--out DIR]',compile:false,record:true},
       branch:{usage:'RUN FRAME INPUT.json [--dry-run | --out DIR]',prefix:'inclusive',frameBase:1,
@@ -280,6 +282,11 @@ async function main() {
       const accepted={...optionsByCommand[source]};
       if(!canDev) { delete accepted.dev; delete accepted.tcc; }
       const plan=planCommands.includes(source);
+      if(values.schema) {
+        const max=source==='capabilities'?1:usage[source].split(' ').length;
+        const optional=plan || ['capabilities','netbench','package','verify'].includes(source);
+        return {subject:source,schemas:commandSchemas(source,accepted,max,optional?0:max)};
+      }
       return {subject:source,elapsedBudgetSpec:protocol.elapsedBudget,positionals:source==='capabilities'?'[COMMAND]':usage[source],options:accepted,configuration:accepted.config?configSpec:undefined,
         ...(plan?{defaultPlan:capabilities.defaultPlan,plan:capabilities.plan,predicates:assertionOps}:{}),
         ...(source==='new'?{templates:capabilities.templates}:{}),

@@ -162,3 +162,29 @@ export function failure(error,{command,dir,id}) {
   result.next=suggestion(result,error);
   return result;
 }
+
+// Input describes an argv builder, not a second execution path. A flag
+// is either present (true) or absent. Keep numeric values as CLI strings.
+export function commandSchemas(command,options,maxArgs,minArgs) {
+  const properties=Object.fromEntries(Object.entries(options).map(([name,type])=>[
+    name,type==='boolean'?{const:true}:{type:'string',pattern:
+      name==='jobs'||name==='workers'?'^(?:[1-9]|[12][0-9]|3[0-2])$':'\\S'}
+  ]));
+  const named={type:'object',properties,additionalProperties:false};
+  if(options.jobs && options.workers) named.not={required:['jobs','workers']};
+  const input={
+    $schema:protocol.response.$schema,type:'object',additionalProperties:false,
+    required:['command','args','options'],properties:{
+      command:{const:command},args:{type:'array',items:string,minItems:minArgs,maxItems:maxArgs},
+      options:named
+    }
+  };
+  if(options.plan) input.not={properties:{args:{minItems:1},options:{required:['plan']}}};
+  if(command==='verify'||command==='capabilities') {
+    const mode=command==='verify'?'all':'schema';
+    input.if={properties:{options:{required:[mode]}}};
+    input[command==='verify'?'else':'then']={properties:{args:{minItems:1}}};
+  }
+  const response={...protocol.response,properties:{...protocol.response.properties,command:{const:command}}};
+  return {version,input,response};
+}

@@ -23,6 +23,7 @@ with a native CPU simulation. The same recording can drive a rendered game.
 Use `./cw --help` or `./cw capabilities` to discover commands, schemas and performance targets.
 For [one command](docs/guides/playtesting.md#look-up-one-command), run
 `./cw test --help` or `./cw capabilities test` to get its options, defaults and plan fields.
+Run `./cw capabilities test --schema` for JSON Schemas that check arguments and responses.
 Use `./cw branch RUN FRAME INPUT.json --dry-run` to see the first changed
 control and count affected frames before replaying a game.
 When a command or flag is misspelled, check `suggestions` and follow `next.argv`

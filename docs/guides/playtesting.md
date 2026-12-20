@@ -1006,6 +1006,31 @@ including for numeric options like `--jobs 3`. The list covers all modes
 of the command. Check `details` for mode restrictions and limits. For
 example, `test --repair-input` needs `--cases FILE`.
 
+To check an agent's proposed arguments before launching a process, request
+JSON Schema draft 2020-12 for one command.
+
+```sh
+./cw capabilities explore --schema > explore-schemas.json
+```
+
+Validate a proposed call like this one against `schemas.input`.
+
+```json
+{"command":"explore","args":["tests/explore/meadow.json"],
+ "options":{"workers":"8","objective":"reach the second platform","diagnose":true}}
+```
+
+Pass the command and positional arguments as separate strings, then append
+`--name=value` for strings and `--name` for true flags. Omit disabled flags.
+The schema checks argument counts, option names, types and worker bounds.
+The CLI still checks mode combinations, files and game data. For a search,
+add `--validate` to review the plan before launching workers.
+
+Use `schemas.response` to check the command name, protocol version and
+common success or failure fields on the resulting JSON. Command-specific
+payloads can carry additional fields. The schema query itself runs offline
+and does not execute the requested command.
+
 Plan commands also include `plan`, `predicates` and `defaultPlan`. SDK
 queries omit unavailable options. Asking for an unavailable command
 returns `USAGE`. Run `cw capabilities` without a subject for the full

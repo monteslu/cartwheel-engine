@@ -147,9 +147,29 @@ assert.equal(caps.lookup,'capabilities [COMMAND]');
   assert.equal(run(false,'publish','unused','--config',file).code,'USAGE');
   console.log('ok   command defaults, digest, positional and flag precedence, reserved settings and type checks');
 }
+assert.equal(run(false,'capabilities','--schema').code,'USAGE');
+assert.equal(run(false,'test','--schema').code,'USAGE');
 for(const name of Object.keys(caps.commands)) {
   const info=run(true,'capabilities',name);
   assert.equal(info.subject,name);
+  const {schemas}=run(true,'capabilities',name,'--schema');
+  assert.equal(schemas.version,caps.protocol.version);
+  assert.equal(schemas.response.properties.command.const,name);
+  assert.deepEqual(schemas.response.then,caps.protocol.response.then);
+  const {command,args,options}=schemas.input.properties;
+  assert.equal(command.const,name);
+  assert.equal(args.maxItems,info.positionals.split(' ').length);
+  assert.equal(options.additionalProperties,false);
+  assert.deepEqual(Object.keys(options.properties),Object.keys(info.options));
+  for(const [key,spec] of Object.entries(options.properties)) {
+    if(info.options[key]==='boolean') assert.equal(spec.const,true);
+    else assert.equal(spec.type,'string');
+  }
+  if(info.options.workers) {
+    assert.deepEqual(options.not.required,['jobs','workers']);
+    const count=new RegExp(options.properties.workers.pattern);
+    for(let i=0;i<=33;i++) assert.equal(count.test(String(i)),i>=1 && i<=32);
+  }
   assert.equal(info.command,'capabilities');
   assert(Object.keys(info.details).length,name);
   assert.deepEqual(info.details,caps[name]);

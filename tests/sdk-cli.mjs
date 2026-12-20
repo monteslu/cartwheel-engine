@@ -80,6 +80,9 @@ assert.equal(invoke(false,'simulate','--wokers=2').suggestions[0].name,'workers'
 assert.deepEqual(invoke(false,'simluate').next.argv,['capabilities','simulate']);
 const modules=target==='linux-'+process.arch && process.platform==='linux';
 assert.equal(call('capabilities','explore').options.dev,modules?'boolean':undefined);
+const exploreSchema=call('capabilities','explore','--schema').schemas;
+assert.equal(exploreSchema.response.properties.command.const,'explore');
+assert.equal(Object.hasOwn(exploreSchema.input.properties.options.properties,'dev'),modules);
 assert.deepEqual(call('capabilities','test').plan,caps.plan);
 assert.equal(call('capabilities','verify').options.all,'boolean');
 assert.equal(call('capabilities','publish').options['dry-run'],'boolean');

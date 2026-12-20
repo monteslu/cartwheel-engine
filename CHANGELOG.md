@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Validate command arguments and responses](docs/guides/playtesting.md#look-up-one-command)
+  with `cw capabilities COMMAND --schema`. The schemas reflect the options
+  available in the running SDK.
+
 ## v0.280.0 (2026-12-20)
 
 - [Search a single world in parallel](docs/guides/playtesting.md#reach-the-second-platform)
