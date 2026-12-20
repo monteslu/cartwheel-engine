@@ -55,6 +55,14 @@ and UIDs. A model can own several meshes. Use this list with the
 [object ID view](playtesting.md#identify-the-object-at-a-pixel) from the
 same run to associate visible surfaces with scene nodes.
 
+With `visibility: 1`, the default reply also records the live three.c
+visibility flags at the end of the frame. A mesh with `hiddenBy` has its
+own flag off when that ID equals its `id`. A different ID identifies the
+nearest hidden ancestor. `hiddenName` gives that object's name when set
+and at most 80 bytes long. IDs are local to this run. An enabled mesh
+can still fall outside the camera or fail to contribute opaque pixels.
+The separate `mesh_ids materials` response describes material bindings.
+
 ### Watch a navigation path
 
 Use `nav_watch SLOT REGION BODY X Y [Z]` for a fixed point or

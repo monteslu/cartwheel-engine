@@ -261,6 +261,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
 with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
+[Diagnose a missing mesh](docs/guides/playtesting.md#diagnose-a-missing-mesh)
+by checking the visibility flags on individual drawables and their parents.
 [Identify adjacent objects](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)
 whose colors blend into a character or vehicle. Test a specific border
 with `edgeAgainst`.

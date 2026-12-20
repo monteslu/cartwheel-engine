@@ -2198,6 +2198,31 @@ configure a separate CPU simulation build with
 `-DCW_PROGRAM_TABLE_CHECK=OFF`. Keep table checks enabled in rendering
 and shipping builds.
 
+### Check a vehicle and rider separately
+
+Use a disposable copy of the
+[Jetski v0.70.11 sources](https://github.com/monteslu/more-cartwheel-examples/tree/v0.70.11)
+with the Linux campaign build above. Keep the shared header
+`games/river.h`. Add the [diagnostic shader states](repo:tests/explore/jetski-diagnostics.txt)
+to that copy before building. Regeneration writes the program manifest and C files.
+
+```sh
+node tools/programs.mjs --table ../more-cartwheel-examples/games/jetski/programs/jetski.txt \
+  --missing tests/explore/jetski-diagnostics.txt
+ninja -C build/campaign jetski
+node tests/explore/jetski-visibility.mjs out/stand-check
+./cw visibility out/stand-check/capture /root/Root/Props/Craft0/Stand0
+```
+
+The [test](repo:tests/explore/jetski-visibility.mjs) selects the stand-up
+craft on Crater Atoll. On frame 36 the near model and rider must each
+cover over 0.3% of the screen. All meshes in the far model must be hidden.
+At 1920 × 1080 the near model covered 43,530 pixels on GL and
+43,527 on WebGPU. The rider covered 67,553 and 67,558 respectively.
+Both backends identified the vest at (850, 815) and the hood at
+(1000, 890). All eight views recorded 35 pose updates. This checks
+the race start. Loading a saved selection still needs a separate game test.
+
 ### Find a rocket start on five courses
 
 Use the Linux campaign build above with the

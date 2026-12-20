@@ -192,6 +192,7 @@ const char *cw__gi_rt_name(const char *base, int k, char out[40]);
 bool cw__gi_gbuffer(cw_pass_ctx *ctx, gi_tree *g, const gi_view *v, int mode, bool lambert);
 /* the gi part composes with m's extension (none, the lighting parts, surfaces): cw__gi_tag's rule, for any material kind */
 bool cw__gi_composes(const t3_material *m);
+bool cw__gi_rim_surface(const t3_material *m);
 /* CW_TEST_SSGI_NO_LAMBERT=1: the G-buffer leaves Lambert out (the control of tests/ssgi-lambert.mjs) */
 bool cw__gi_no_lambert(void);
 void cw__gi_add_ssgi_pass(cw_pipeline *p);

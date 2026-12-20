@@ -2,7 +2,7 @@
 import { strokeGroups, strokeSpec } from './strokes.mjs';
 import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
-import { obstruction, silhouette } from './visibility.mjs';
+import { meshVisibility, obstruction, silhouette } from './visibility.mjs';
 import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
@@ -896,7 +896,8 @@ export function auditPlan(plan,base,load=readImage) {
           if(blocked.fraction>region.maxObstruction) issues.push({frame,name,node,occluder:region.occluder,
             issue:'camera obstruction',observed:blocked.fraction,limit:region.maxObstruction,hotspot:blocked.pixel});
         }
-        if(pixels<min) issues.push({frame,name,node,issue:'insufficient visible pixels',observed:pixels,limit:min});
+        if(pixels<min) issues.push({frame,name,node,issue:'insufficient visible pixels',
+          observed:pixels,limit:min,meshes:meshVisibility(capture,node)});
         if(!pixels) { names.add(name); results.push({name,node,pixels,box:null,obstruction:blocked}); continue; }
       }
       check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) && box.length===4 &&
@@ -1126,6 +1127,8 @@ export function auditPlan(plan,base,load=readImage) {
     const pair=plan.frames.find(p=>p.frame===first.frame);
     if(pair?.capture && Array.isArray(first.hotspot) && first.hotspot.length===2 && first.hotspot.every(Number.isSafeInteger))
       first.probe=['probe',resolve(base,pair.capture),...first.hotspot.map(String)];
+    else if(pair?.capture && first.meshes && first.node)
+      first.visibility=['visibility',resolve(base,pair.capture),first.node];
     check(false,'Visual checks failed','VISUAL_REGRESSION',{issues,frames});
   }
   return {issues,frames};

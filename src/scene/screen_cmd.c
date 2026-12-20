@@ -278,7 +278,20 @@ static void emit_mesh(mesh_index *index, cw_node owner, const t3_object *o) {
     if (len > 0 && len < (int)sizeof path) cw_reply_str(index->reply, path);
     else cw_reply_raw(index->reply, "null");
     const t3_mesh *mesh = (const t3_mesh *)o;
-    if (!index->materials) emit_world_size(index->reply, o, mesh->geometry);
+    if (!index->materials) {
+      emit_world_size(index->reply, o, mesh->geometry);
+      /* Sample the live three.c flags, including submeshes below an
+       * imported node. A cached scene property can disagree with them. */
+      for (const t3_object *p = o; p; p = p->parent) {
+        if (p->visible) continue;
+        cw_reply_printf(index->reply, ",\"hiddenBy\":%u", (unsigned)p->id);
+        if (p->name && *p->name && strlen(p->name) <= 80) {
+          cw_reply_raw(index->reply, ",\"hiddenName\":");
+          cw_reply_str(index->reply, p->name);
+        }
+        break;
+      }
+    }
     int lod = cw__mesh3d_draw_lod(owner, mesh);
     if (lod >= 0) cw_reply_printf(index->reply, ",\"lod\":%d", lod);
     if (index->materials) {
@@ -316,7 +329,7 @@ static void cmd_mesh_ids(int argc, const char **argv, cw_reply *r) {
   mesh_index index = { .reply = r, .materials = materials };
   cw_map_init(&index.roots, CW_MEM_SCENE);
   cw_node_walk(cw_tree_root(t), mark_root, &index);
-  cw_reply_raw(r, "{\"meshes\":[");
+  cw_reply_raw(r, materials ? "{\"meshes\":[" : "{\"visibility\":1,\"meshes\":[");
   cw_node_walk(cw_tree_root(t), list_meshes, &index);
   cw_reply_raw(r, "]}");
   cw_map_free(&index.roots);

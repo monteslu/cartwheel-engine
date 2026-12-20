@@ -80,3 +80,20 @@ for(const [name,x] of [['clear',1.8],['part',.65],['full',0]]) {
 const missing=spawnSync(process.execPath,args('hidden','quality ultra;@2 set Room/Gold visible false'),{encoding:'utf8'});
 assert.equal(missing.status,1);
 assert.match(missing.stdout,/visible occluder/);
+
+// A hidden parent suppresses its mesh even when the camera is clear.
+// The visibility diagnosis must come from the ordinary object pass.
+const hidden=JSON.parse(execFileSync(process.execPath,['tools/cw.mjs','capture',
+  'tests/playtests/hidden-mesh.json','--gpu','both','--post','Room/Post','--views','object_id',
+  '--out',dir+'/disabled'],{encoding:'utf8'}));
+const disabled=explainVisibility(hidden.dir,rule.occluder);
+for(const backend of ['gl','webgpu']) {
+  const row=disabled.backends[backend];
+  assert.equal(row.state,'hidden');
+  assert.equal(row.meshes.indexed,1);
+  assert.equal(row.meshes.hidden,1);
+  assert.equal(row.meshes.examples[0].source,'ancestor');
+  assert.equal(row.silhouette.pixels,0);
+  assert.equal(row.probe,null);
+}
+console.log('ok   hidden parent distinguished from camera obstruction on GL and WebGPU');

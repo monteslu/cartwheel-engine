@@ -1343,6 +1343,7 @@ static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
 }
 
 bool cw__pass_entry_state;
+bool cw__r2d_hold_window(bool hold);
 /* bind the target a phase draws into */
 static void bind_phase_target(cw_pass_ctx *ctx, const cw_rt *rt) {
   cw__vclip.bound_w = rt->w;
@@ -2537,10 +2538,21 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
         continue;
       }
       if (ph == CW_PHASE_OVERLAY) { /* layers: app = UI (HUDs), order >= 500 = DEBUG draw */
-        /* UI and debug draws would corrupt the packed diagnostic bytes. */
-        if (cw__diagnostic_mask(s->debug_view) || s->debug_view == CW_VIEW_LIGHT_COUNT ||
-            s->debug_view == CW_VIEW_VELOCITY_PACKED) continue;
         if (r->d.order >= 500 ? !(layers & CW_LAYER_DEBUG) : !(layers & CW_LAYER_UI) && r->name == cw_intern("app")) continue;
+        /* The app may sync the next frame's camera, rig and mesh flags
+         * here. Skipping it freezes those while simulation keeps ticking.
+         * Keep the callback, suppress window UI and skip other overlays. */
+        if (cw__diagnostic_mask(s->debug_view) || s->debug_view == CW_VIEW_LIGHT_COUNT ||
+            s->debug_view == CW_VIEW_VELOCITY_PACKED) {
+          if (r->name == cw_intern("app")) {
+            ctx.src = ctx.dst = ctx.result = NULL;
+            bind_phase_target(&ctx, output);
+            bool held = cw__r2d_hold_window(true);
+            run_pass(p, r, &ctx);
+            cw__r2d_hold_window(held);
+          }
+          continue;
+        }
       }
       ctx.src = ctx.dst = NULL;
       ctx.result = NULL;

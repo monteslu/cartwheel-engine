@@ -106,6 +106,17 @@ export function silhouette({mask,w,h,image,controls=[],objects:scene},objects,{n
       gapChangeWhenDisabled:edges?(row.sum-rows[0].sum)/edges:null}))};
 }
 
+export const hiddenLimit=8;
+export function meshVisibility(capture,node) {
+  if(!capture.inventory) return undefined;
+  const matches=capture.inventory.filter(o=>under(o.path,node));
+  const hidden=matches.filter(o=>o.hiddenBy!==undefined);
+  return {indexed:matches.length,hidden:hidden.length,
+    examples:hidden.slice(0,hiddenLimit).map(({path,id,hiddenBy,hiddenName})=>({
+      path,id,hiddenBy,hiddenName,source:id===hiddenBy?'mesh':'ancestor'
+    }))};
+}
+
 export function explainVisibility(dir,node) {
   const {frames,backends,images}=read(join(dir,'capture.json'));
   check(typeof node==='string' && node.startsWith('/root/') && !node.endsWith('/'),
@@ -138,7 +149,9 @@ export function explainVisibility(dir,node) {
       Math.max(a[2],x+w),Math.max(a[3],y+h)],[capture.w,capture.h,0,0]);
     box[2]-=box[0]; box[3]-=box[1];
     const point=blocked?.pixel??outline.weakest?.inside;
-    result[backend]={state:objects.length?'visible':blocked?'obstructed':'unobserved',
+    const meshes=meshVisibility(capture,node);
+    const hidden=meshes?.indexed>0 && meshes.hidden===meshes.indexed;
+    result[backend]={state:objects.length?'visible':blocked?'obstructed':hidden?'hidden':'unobserved',meshes,
       box:objects.length?box:null,screenFraction:outline.pixels/(capture.w*capture.h),
       silhouette:outline,neighborCount:adjacent.size,neighbors,obstruction:blocked,probe:point?['probe',dir,...point.map(String)]:null};
   }

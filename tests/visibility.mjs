@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
+import {saveMissingPrograms} from '../tools/lib/capture.mjs';
 import {writePng} from '../tools/lib/png.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'cw-sight-'));
@@ -14,6 +15,12 @@ function run(ok,...args) {
   return JSON.parse(r.stdout);
 }
 try {
+  const base=file('gl-object_id');
+  assert.equal(saveMissingPrograms(base,{}),undefined);
+  assert.equal(saveMissingPrograms(base,{missing_states:'\n'}),undefined);
+  const programs=saveMissingPrograms(base,{missing_states:'basic+xgibuf\nstandard+xgi\nbasic+xgibuf\n'});
+  assert.deepEqual(programs,{file:base+'.missing.txt',first:'basic+xgibuf',count:2});
+  assert.equal(readFileSync(programs.file,'utf8'),'basic+xgibuf\nstandard+xgi\n');
   const images=[],node='/root/Pilot';
   function add(view,row) {
     const shot='gl-'+view+'.png';
@@ -69,6 +76,45 @@ try {
   assert.equal(missing.neighborCount,0);
   assert.deepEqual(missing.neighbors,[]);
   assert.equal(missing.silhouette.meanLumaGap,null);
+  // A rider can remain visible while every drawable in the hull is
+  // hidden. Verify both a disabled imported submesh and a hidden parent.
+  assert.equal(subject.meshes,undefined);
+  const hull=node+'/Hull',index={visibility:1,meshes:[...meshes,
+    {path:hull,id:11,hiddenBy:11,hiddenName:'Hull'},{path:hull+'/Deck',id:12,hiddenBy:10},
+    {path:'/root/Offscreen',id:13}]};
+  const indexFile=file('gl-object_id.passes.jsonl');
+  writeFileSync(indexFile,JSON.stringify(index));
+  mask.meshIndexSha256=createHash('sha256').update(JSON.stringify(index)).digest('hex');
+  save();
+  const hidden=run(true,'visibility',dir,hull).backends.gl;
+  assert.equal(hidden.state,'hidden');
+  assert.deepEqual(hidden.meshes,{indexed:2,hidden:2,examples:[
+    {path:hull,id:11,hiddenBy:11,hiddenName:'Hull',source:'mesh'},
+    {path:hull+'/Deck',id:12,hiddenBy:10,source:'ancestor'}]});
+  assert.equal(hidden.probe,null);
+  const pilot=run(true,'visibility',dir,node).backends.gl;
+  assert.equal(pilot.state,'visible');
+  assert.equal(pilot.meshes.indexed,4);
+  assert.equal(pilot.meshes.hidden,2);
+  for(const path of ['/root/Offscreen','/root/Absent']) {
+    const row=run(true,'visibility',dir,path).backends.gl;
+    assert.equal(row.state,'unobserved');
+    assert.equal(row.meshes.indexed,path==='/root/Absent'?0:1);
+  }
+  writeFileSync(file('hidden.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
+    regions:[{name:'craft',node:hull,minPixels:1}]}));
+  const failure=run(false,'visual',file('hidden.json'));
+  assert.equal(failure.code,'VISUAL_REGRESSION');
+  assert.deepEqual(failure.issues[0].meshes,hidden.meshes);
+  assert.deepEqual(failure.next.argv,['visibility',dir,hull]);
+  assert.deepEqual(run(true,...failure.next.argv).backends.gl,hidden);
+  index.meshes.at(-2).hiddenBy=12;
+  writeFileSync(indexFile,JSON.stringify(index));
+  assert.equal(run(false,'visibility',dir,hull).code,'ARTIFACT_CHANGED');
+  assert.equal(run(false,'probe',dir,'1','0').code,'ARTIFACT_CHANGED');
+  delete mask.meshIndexSha256;
+  writeFileSync(indexFile,JSON.stringify({meshes}));
+  save();
   const audit=(ok,minEdgeGap,minEdgeGapP10,maxWorldSize,sizeRatio)=>{
     writeFileSync(file('plan.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
       regions:[{name:'ship',node,minEdgeGap,minEdgeGapP10,maxWorldSize,sizeRatio}]}));

@@ -538,11 +538,9 @@ typedef CW_ARRAY(gb_hidden) gb_list;
 typedef struct gb_lam { t3_material *m; uint16_t ext; } gb_lam; /* a Lambert material switched, and its own extension */
 typedef struct gb_ctx {
   gb_list hidden;
-  bool diagnostic;        /* include unlit basic surfaces in both full-size views */
+  bool diagnostic;        /* include unlit basic and rim-lit surfaces in full-size masks */
   bool lambert;           /* Lambert materials draw into the G-buffer (SSGI on) */
   CW_ARRAY(gb_lam) lams;  /* those switched to their G-buffer program for this draw */
-  uint16_t ids[8];        /* the G-buffer extensions they were switched to (one a surface, at most a few) */
-  int n_ids;
 } gb_ctx;
 
 /* CW_TEST_SSGI_NO_LAMBERT=1: Lambert materials stay out of the G-buffer, as before (the control of
@@ -555,14 +553,16 @@ bool cw__gi_no_lambert(void) {
 /* These materials have no gi part in the scene. Keep their surface
  * extensions and switch to gibuf for the diagnostic draw only. */
 static bool extra_material(const gb_ctx *c, const t3_material *m) {
-  return (c->lambert && m->type == T3_MESH_LAMBERT_MATERIAL) ||
-         (c->diagnostic && m->type == T3_MESH_BASIC_MATERIAL);
+  if ((c->lambert && m->type == T3_MESH_LAMBERT_MATERIAL) ||
+      (c->diagnostic && m->type == T3_MESH_BASIC_MATERIAL)) return cw__gi_composes(m);
+  return c->diagnostic && cw__gi_rim_surface(m);
 }
 static bool gb_keep(const t3_mesh *m, const gb_ctx *c) {
   for (int i = 0; i < m->material_count; i++) {
     const t3_material *mt = m->materials[i];
     if (!mt || mt->transparent) return false;
-    if (!cw_shading_has(mt, "gi") && !(extra_material(c, mt) && cw__gi_composes(mt))) return false;
+    /* A shared material may already have been switched by an earlier mesh. */
+    if (!cw_shading_has(mt, "gi") && !cw_shading_has(mt, "gibuf") && !extra_material(c, mt)) return false;
   }
   return true;
 }
@@ -574,16 +574,11 @@ static void gb_switch_extra(gb_ctx *c, const t3_mesh *m) {
   if (!c->lambert && !c->diagnostic) return;
   for (int i = 0; i < m->material_count; i++) {
     t3_material *mt = m->materials[i];
-    if (!extra_material(c, mt)) continue;
-    bool done = false;
-    for (int k = 0; k < c->n_ids && !done; k++) done = mt->extension == c->ids[k];
-    if (done) continue;
+    if (!c->diagnostic && mt->type != T3_MESH_LAMBERT_MATERIAL) continue;
+    if (cw_shading_has(mt, "gi") || cw_shading_has(mt, "gibuf")) continue;
     uint16_t id = gbuf_ext(mt);
     cw_array_push(&c->lams, ((gb_lam){ mt, mt->extension }));
     ext_switch(mt, id);
-    bool known = false;
-    for (int k = 0; k < c->n_ids && !known; k++) known = c->ids[k] == id;
-    if (!known && c->n_ids < 8) c->ids[c->n_ids++] = id;
   }
 }
 static bool mesh_drawable(const t3_object *o) {

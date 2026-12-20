@@ -4,6 +4,19 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.284.0 (2026-12-20)
+
+- [Diagnose missing meshes](docs/guides/playtesting.md#diagnose-a-missing-mesh)
+  with `cw visibility`. New object-ID captures record disabled drawables
+  and their nearest hidden ancestors, including meshes with zero pixels.
+  Failed `minPixels` checks link to the visibility report.
+- Keep camera and animation updates running during packed diagnostic
+  captures. Opaque rim-lit meshes now contribute to ID and overdraw
+  masks. A [Jetski regression test](docs/guides/testing.md#check-a-vehicle-and-rider-separately)
+  checks the stand-up hull, distant model and rider on GL and WebGPU.
+- When a shader is missing, `cw capture` exports the reported program
+  states for [table regeneration](docs/guides/playtesting.md#recover-a-missing-diagnostic-shader).
+
 ## v0.283.0 (2026-12-20)
 
 - [Find small checkerboard patches](docs/guides/playtesting.md#find-small-checkerboard-patches)

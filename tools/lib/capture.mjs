@@ -150,6 +150,15 @@ function checkedImage(dir,entry) {
   return decodeImage(bytes,path);
 }
 
+export function saveMissingPrograms(base,pipeline) {
+  if(typeof pipeline?.missing_states!=='string') return;
+  const states=[...new Set(pipeline.missing_states.split('\n').map(v=>v.trim()).filter(Boolean))];
+  if(!states.length) return;
+  const file=base+'.missing.txt';
+  writeFileSync(file,states.join('\n')+'\n');
+  return {file,count:states.length,first:states[0]};
+}
+
 function inspectView(base,backend,view,mode,post,frame,settings,occluder,readback) {
   const key=backend+'-'+view;
   const replies=readFileSync(base+'.passes.jsonl','utf8').trim().split('\n').map(JSON.parse);
@@ -184,8 +193,13 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder,readbac
     check(pass('gi') && state['render.material_view_ready']===1,'Material buffer unavailable','VIEW_FAILED',{key,frame});
   if(view==='light_count') check(state['render.light_count_ready']===1,
     'Use one camera with an active clustered light grid','VIEW_FAILED',{key,frame});
-  check(!state['cw.three.undrawn'],'No shader for one or more draw states','VIEW_FAILED',
-    {key,frame,undrawn:state['cw.three.undrawn'],log:key+'.log'});
+  if(state['cw.three.undrawn']) {
+    // Keep the failed view unusable. Supply the exact states to the
+    // table generator without rerunning a survey in a different view.
+    const programs=saveMissingPrograms(base,pipeline);
+    check(false,'No shader for one or more draw states','VIEW_FAILED',
+      {key,frame,undrawn:state['cw.three.undrawn'],log:key+'.log',programs});
+  }
   check(state['cw.gpu.api']===(backend==='gl'?1:2) && state['cw.simulation']===0 && state['cw.gpu.errors']===0 && !state['render.skipped'] &&
     state['cw.frame']===frame,'Unexpected graphics state','RENDER_FAILED',{key,frame});
   const bytes=readFileSync(base+'.png'), image=decodeImage(bytes,base+'.png');
@@ -195,6 +209,7 @@ function inspectView(base,backend,view,mode,post,frame,settings,occluder,readbac
   if(lights) check(index?.mode==='CLUSTERED' && lights.peak<=index.max_in_cluster,
     'Light map exceeds the active cluster grid','VIEW_FAILED',{key,frame,lights,index});
   return {w:image.w,h:image.h,backend,view,blocker,settings:values,objects,materials,frames:frame,sha256:digest(bytes),
+    meshIndexSha256:objects && index.visibility===1 ? digest(JSON.stringify(index)) : undefined,
     culling:readback?cullingSample(state,extra.at(-1),frame):undefined,
     overdraw:view==='overdraw'?coverage(image):undefined,
     lightCount:lights,lighting:lights?index:undefined,
@@ -373,6 +388,7 @@ export function subjectCapture(dir,backend,frame,includeLighting=false,includeVe
   if(clear || ids?.blocker) check(ids?.sha256 && clear?.sha256 && color.sha256 &&
     /^\/root\/(?:[\w-]+\/)*[\w-]+$/.test(ids.blocker) && ids.blocker===clear.blocker,
     'Expected paired object IDs with the same occluder','INVALID_CAPTURE',{frame,backend});
+  let inventory;
   function objectMask(entry) {
     const image=matching(entry);
     const lines=readFileSync(join(dir,backend+'-'+entry.view+'.passes.jsonl'),'utf8').trim().split('\n');
@@ -381,7 +397,14 @@ export function subjectCapture(dir,backend,frame,includeLighting=false,includeVe
       check(flag.type==='bool' && flag.value===String(entry===ids),'Occluder visibility changed',
         'INVALID_CAPTURE',{frame,backend});
     }
-    const objects=visibility(image,JSON.parse(lines.at(-1)));
+    const index=JSON.parse(lines.at(-1));
+    // The visible rows alone cannot authenticate a change to a hidden mesh.
+    if(entry.meshIndexSha256!==undefined || index.visibility===1) {
+      check(index.visibility===1 && digest(JSON.stringify(index))===entry.meshIndexSha256,
+        'Mesh visibility index changed','ARTIFACT_CHANGED',{frame,backend,view:entry.view});
+      if(entry===ids) inventory=index.meshes;
+    }
+    const objects=visibility(image,index);
     check(isDeepStrictEqual(objects,entry.objects),'Object mask or index changed','ARTIFACT_CHANGED',{frame,backend});
     return image;
   }
@@ -437,7 +460,7 @@ export function subjectCapture(dir,backend,frame,includeLighting=false,includeVe
       controls.push({view,target:effect.target,image:view==='bloom_off'?bloomOff:view==='caster_off'?casterOff:matching(entry)});
     }
   }
-  return {image,backend,trace:color.trace,controls,objects,mask,velocity,lod,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
+  return {image,backend,trace:color.trace,controls,objects,inventory,mask,velocity,lod,unblocked,materials,materialMask,caster,casterOff,bloomOff,overdraw:layers && matching(layers),lightCount:lights && matching(lights),...manifest.size};
 }
 
 // A shared material can also appear outside this subtree, even inside
@@ -560,7 +583,7 @@ export function probe(dir,x,y) {
   // Verify paired replay settings and ID indexes before naming a hidden
   // object. Reuse the decoded frames when probing this pair.
   const verified=new Map();
-  for(const {backend,view,blocker} of images) if(view==='occluder_off' || blocker || view==='bloom_off' || view==='lod') {
+  for(const {backend,view,blocker,meshIndexSha256} of images) if(meshIndexSha256!==undefined || view==='occluder_off' || blocker || view==='bloom_off' || view==='lod') {
     if(verified.has(backend)) continue;
     const c=subjectCapture(dir,backend,frames);
     verified.set(backend,{color:c.image,object_id:c.mask,lod:c.lod,occluder_off:c.unblocked?.mask,bloom_off:c.bloomOff});

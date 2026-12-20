@@ -3970,6 +3970,23 @@ The command checks that the buffer was bound and no draw was skipped.
 Only surfaces represented in the half-resolution G-buffer contribute.
 Sample away from edges, transparent overlays and the sky.
 
+### Recover a missing diagnostic shader
+
+If a capture skips a draw because the app lacks its shader, `cw capture`
+rejects the view with `VIEW_FAILED`. When the pipeline reports missing
+states, look at `programs.file`. It contains one state per line, including
+draws that used a fallback. The count can therefore exceed `undrawn`.
+Use this file to regenerate the program table in a diagnostic build.
+
+```sh
+node tools/programs.mjs --table path/to/game.txt --missing out/room/gl-object_id.missing.txt
+```
+
+Use the app's own table path. This command updates the table and its
+generated sources. Rebuild the app and repeat the original capture in
+a fresh directory. Other backends or camera angles can need additional
+states. Keep the failed recording for comparison.
+
 ### Identify the object at a pixel
 
 ```sh
@@ -4195,7 +4212,9 @@ For each backend, inspect the following fields.
 
 - `state` is `visible` when at least one opaque pixel belongs to the
   subtree. A completely hidden subject revealed by the control is
-  `obstructed`. Otherwise an absent subject is `unobserved`. Check the
+  `obstructed`. If all indexed meshes in an absent subtree have a
+  visibility flag off on themselves or an ancestor, the state is
+  `hidden`. Remaining absent subjects are `unobserved`. Check the
   path, framing and transparency before drawing conclusions.
 - `box` and `screenFraction` describe visible coverage. The fraction
   uses actual mask pixels. `silhouette.borderPixels` counts pixels
@@ -4216,6 +4235,52 @@ For each backend, inspect the following fields.
   null. `obstruction` is null without a separate measurable blocker control.
 - Pass `probe` to `cw` as an argument array for the first blocked pixel,
   or a weakest boundary pixel when the subject is unobstructed.
+
+### Diagnose a missing mesh
+
+When a rider appears to float above a missing vehicle, check the hull
+node separately. A single pixel of the rider can make the parent
+subtree count as visible. Try the same failure with a hidden sphere.
+
+```sh
+ninja -C build/native gi_room
+./cw capture tests/playtests/hidden-mesh.json --gpu both --post Room/Post \
+  --views object_id --out out/hidden
+./cw visibility out/hidden /root/Room/Gold
+```
+
+Both backends should report `state: "hidden"` with one indexed mesh.
+Check `meshes.examples` for the first eight disabled meshes. A source
+of `ancestor` means the mesh inherits a hidden parent. A source of
+`mesh` means the drawable itself is disabled. In a multi-part model
+this can reveal a stale flag on an imported child. A hidden alternate
+detail level can be intentional.
+
+`meshes.indexed` counts all matching drawables, including those with
+no pixels. Zero means no matching mesh path was recorded. A nonzero
+count with `meshes.hidden` equal to zero leaves other causes open,
+including clipping, transparent surfaces and camera obstruction.
+The [mesh index](debug-channel.md) records end-of-frame flags. A
+temporary change during a single render pass can escape this check.
+
+`cw visual` includes the same counts when a node fails `minPixels`.
+Follow `next.argv` on the first such failure to inspect both backends
+when the capture has both. New captures hash the full index so changes
+to invisible entries also fail verification. Older captures omit
+`meshes`. Rebuild the app and recapture to obtain the flags.
+
+For a [vehicle and rider example](testing.md#check-a-vehicle-and-rider-separately),
+the object-ID, material-ID and overdraw masks include opaque Standard
+and Physical meshes with rim lighting. The diagnostic shader drops
+the emissive rim term and retains surface parts such as waterline clipping.
+Regenerate the diagnostic tables when adding these variants.
+
+Packed masks, light counts and packed velocity still run the app's
+render callback. Games can update cameras, animation and mesh visibility
+there. Window draws through the engine's 2D batcher are discarded during
+that callback to protect the diagnostic pixels. Explicit offscreen targets
+still draw. Avoid writing directly to the window with raw GPU calls in
+these views.
 
 ### Find which object blends into the subject
 

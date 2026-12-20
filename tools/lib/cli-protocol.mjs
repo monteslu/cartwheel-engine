@@ -100,9 +100,12 @@ function suggestion(result,error) {
   if (result.code==='PROJECT_EXISTS' && result.project) return {action:'choose-path',path:result.project};
   if (result.category==='conflict' && typeof error.path==='string' && error.syscall==='mkdir')
     return {action:'choose-path',path:error.path};
+  if (result.code==='VIEW_FAILED' && result.programs) return {action:'inspect',field:'programs'};
   if (result.code==='VISUAL_REGRESSION' && result.comparison) return {action:'inspect',field:'comparison'};
-  if (result.code==='VISUAL_REGRESSION' && result.issues?.length)
-    return result.issues[0].probe ? {action:'run',argv:result.issues[0].probe} : {action:'inspect',field:'issues'};
+  if (result.code==='VISUAL_REGRESSION' && result.issues?.length) {
+    const argv=result.issues[0].probe??result.issues[0].visibility;
+    return argv ? {action:'run',argv} : {action:'inspect',field:'issues'};
+  }
   if (result.code==='INSUFFICIENT_STANCES') return {action:'inspect',field:'insufficient'};
   if (result.command==='stance' && result.first?.frame && result.run)
     return {action:'run',argv:['inspect',result.run,String(result.first.frame)]};

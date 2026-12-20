@@ -532,6 +532,16 @@ static void ensure_rt(cw_texture *rt, int w, int h, cw_filter f, bool depth) { r
 
 void cw__pixel_ui_begin(void); /* src/platform/pixel.c */
 
+/* A packed diagnostic view needs the app's render-time updates, but
+ * window UI would overwrite the data. Explicit target passes still run. */
+static bool hold_window;
+bool cw__r2d_hold_window(bool hold);
+bool cw__r2d_hold_window(bool hold) {
+  bool previous = hold_window;
+  hold_window = hold;
+  return previous;
+}
+
 void cw_r2d_begin(const cw_r2d_pass_desc *desc) {
   if (!r2d_lazy_init()) return;
   CW_ASSERT(!R.in_pass, "cw_r2d_begin inside a pass: call cw_r2d_end first (passes do not nest)");
@@ -549,7 +559,7 @@ void cw_r2d_begin(const cw_r2d_pass_desc *desc) {
     R.target_h = t->h;
     R.target_fbo = t->fbo;
   } else {
-    cw__pixel_ui_begin(); /* crisp UI: the UI's target from the first window pass on */
+    if (!hold_window) cw__pixel_ui_begin(); /* crisp UI: the UI's target from the first window pass on */
     cw_drawable_size(&R.target_w, &R.target_h);
     R.target_fbo = 0;
     R.win_w = R.target_w;
@@ -972,7 +982,7 @@ static void r2d_end_pass(void) {
   if (!R.inited) return;
   CW_ASSERT(R.in_pass, "cw_r2d_end without cw_r2d_begin");
   R.in_pass = false;
-  if (cw__plat.simulation) return;
+  if (cw__plat.simulation || (hold_window && CW_HANDLE_IS_NULL(R.pass.target))) return;
   /* layer views as of now (cameras may have moved during submission) */
   for (int l = 0; l < CW_R2D_MAX_LAYERS; l++) R.layer_view[l] = pass_view(l);
   R.stats.vertices += (uint32_t)R.verts.count;

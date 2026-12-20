@@ -319,7 +319,7 @@ static int due_cmp(const due *x, const due *y) {
 
 /* every part of an extension is a surface of the game's own (cartwheel/surface.h, CW_PART_SURFACE): gi composes
  * with it as it does with the lighting parts */
-static bool surface_only(const char *ext) {
+static bool surface_only(const char *ext, bool allow_rim) {
   for (const char *p = ext; p && *p;) {
     const char *e = strchr(p, '_');
     size_t len = e ? (size_t)(e - p) : strlen(p);
@@ -327,7 +327,7 @@ static bool surface_only(const char *ext) {
     if (len >= sizeof part) return false;
     memcpy(part, p, len);
     part[len] = 0;
-    if (!(cw_shading_part_traits_of(part) & CW_PART_SURFACE)) return false;
+    if (!(cw_shading_part_traits_of(part) & CW_PART_SURFACE) && !(allow_rim && !strcmp(part, "rim"))) return false;
     if (!e) break;
     p = e + 1;
   }
@@ -384,7 +384,7 @@ static int tag_verdict(const t3_material *mat, int mrt) {
    * materials, the engine's lighting parts (clustered lights, the forward
    * sun's cascades, the Very Low model, skin shading, a lit mesh decal:
    * cw__shading_part_lights) and surfaces compose with gi. */
-  else if (ext && !lights_any(ext) && !surface_only(ext))
+  else if (ext && !lights_any(ext) && !surface_only(ext, false))
     v = !cw_shading_has(mat, "terrain") && !cw_shading_has(mat, "terrainlow") && !cw_shading_has(mat, "terrainfx") &&
                 !cw_shading_has(mat, "terrainfxlow") && !cw_shading_has(mat, "terrainfxmin") &&
                 !cw_shading_has(mat, "terrainfxuv") && !cw_shading_has(mat, "terrainfxlowuv") && !cw_shading_has(mat, "terrainfxminuv") &&
@@ -400,6 +400,13 @@ static int tag_verdict(const t3_material *mat, int mrt) {
   }
   tmemo[id].epoch[mrt] = epoch, tmemo[id].verdict[mrt] = (uint8_t)v;
   return v;
+}
+
+/* Rim lighting only adds emission. ID and overdraw passes can discard
+ * it while retaining vertex deformation and clipping from surfaces. */
+bool cw__gi_rim_surface(const t3_material *m) {
+  return (m->type == T3_MESH_STANDARD_MATERIAL || m->type == T3_MESH_PHYSICAL_MATERIAL) &&
+         cw_shading_has(m, "rim") && surface_only(t3_material_get_extension(m), true);
 }
 
 bool cw__gi_composes(const t3_material *m) {
