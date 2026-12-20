@@ -1621,6 +1621,15 @@ end of its old recording. A lost win or guard failure on a previous
 winner takes priority as `BASELINE_ROUTE_LOST`. At least one previous
 win is required.
 
+Read `comparison.replays.timing.stages` to distinguish a slower segment
+from time lost earlier. Each retained win counts once per stage. The
+`early`, `onTime` and `late` counts compare the completion frame with
+the original. Only `overBudget` counts delays above the limit. The
+`faster`, `unchanged` and `slower` counts compare durations since the
+previous stage, starting at frame zero. When a segment slowed down,
+`worstSlowdown` names the seed and extra frames, breaking ties in plan
+order. These segment measurements do not change the deadline check.
+
 For a retained win, an excessive delay returns `BASELINE_STAGE_DELAYED`.
 Read `comparison.replays.timing.firstDelay` for the first affected seed
 in plan order. Follow `next.argv` to inspect the last allowed frame.

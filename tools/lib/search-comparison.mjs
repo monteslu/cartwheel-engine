@@ -63,6 +63,28 @@ function stageChanges(previous=[],current=[]) {
   return changes.length?changes:undefined;
 }
 
+// Absolute deadlines can hide a faster segment after an earlier delay.
+// Compare segment lengths on the same inputs, counting each retained win once.
+function stageTiming(sequence,retained,maxStageDelay) {
+  const stages=sequence.map((_,i)=>({stage:i+1,early:0,onTime:0,late:0,overBudget:0,
+    faster:0,unchanged:0,slower:0}));
+  for(const {seed,stageChanges=[]} of retained) {
+    let previous=0,index=0;
+    for(const row of stages) {
+      const change=stageChanges[index];
+      const delta=change?.stage===row.stage?change.frame-change.previousFrame:0;
+      if(delta) index++;
+      row[delta<0?'early':delta>0?'late':'onTime']++;
+      if(delta>maxStageDelay) row.overBudget++;
+      const segment=delta-previous;
+      row[segment<0?'faster':segment>0?'slower':'unchanged']++;
+      if(segment>0 && segment>(row.worstSlowdown?.frames??0)) row.worstSlowdown={seed,frames:segment};
+      previous=delta;
+    }
+  }
+  return stages;
+}
+
 // Take inputs and a time horizon from verified evidence. Executable,
 // commands, environment, tracked fields and guards come from today's plan.
 async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFrames},maxStageDelay) {
@@ -178,6 +200,7 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
         const delayed=retained.filter(r=>r.late);
         const first=delayed[0];
         report.replays.timing={maxStageDelay,checked:retained.length,delayed:delayed.map(r=>r.seed),
+          stages:stageTiming(plan.goal.sequence,retained,maxStageDelay),
           firstDelay:first && {seed:first.seed,recording:first.recording,...first.late}};
       }
     }

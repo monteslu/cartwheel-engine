@@ -77,13 +77,18 @@ try {
   run('USAGE','explore',join(project,'nearest.json'),'--against',fast[0].report,'--replay-baseline','--max-stage-delay','1');
   run('INCOMPATIBLE_BASELINE','explore',join(project,'partial.json'),'--against',fast[1].report,'--replay-baseline','--max-stage-delay','1');
   const allowed=run(undefined,...guard,'2');
-  assert.deepEqual(allowed.comparison.replays.timing,{maxStageDelay:2,checked:2,delayed:[]});
+  const stages=[
+    {stage:1,early:0,onTime:0,late:2,overBudget:0,faster:0,unchanged:0,slower:2,worstSlowdown:{seed:7,frames:2}},
+    {stage:2,early:0,onTime:2,late:0,overBudget:0,faster:2,unchanged:0,slower:0}
+  ];
+  assert.deepEqual(allowed.comparison.replays.timing,{maxStageDelay:2,checked:2,delayed:[],stages});
   for(const n of [0,1]) {
     const result=run('BASELINE_STAGE_DELAYED',...guard,String(n),'--diagnose','--jobs','2');
     const {delayed,firstDelay}=result.comparison.replays.timing;
     assert.equal(result.category,'gameplay');
     assert.equal(result.reached,2);
     assert.deepEqual(delayed,[7,3]);
+    assert.deepEqual(result.comparison.replays.timing.stages,[{...stages[0],overBudget:2},stages[1]]);
     assert.equal(firstDelay.seed,7);
     assert.equal(firstDelay.stage,1);
     assert.equal(firstDelay.previousFrame,2);

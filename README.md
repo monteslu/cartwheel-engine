@@ -194,7 +194,8 @@ even when the finish time stays the same.
 [Find where a multi-step search stalls](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)
 with `./cw explore tests/explore/two-pickups.json --timeline --workers 4`.
 [Guard intermediate deadlines](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)
-on previous winning inputs with `--replay-baseline --max-stage-delay 1`.
+on previous winning inputs with `--replay-baseline --max-stage-delay 1`
+and compare the time spent between successive objectives.
 [Check generated layouts across builds](docs/guides/playtesting.md#validate-generated-state-across-builds) with `--against`.
 [Find routes on 2D grids and 3D navigation meshes](docs/guides/playtesting.md#find-a-path-using-scene-nodes)
 by naming the character and a fixed or moving target in the search plan.
