@@ -1091,6 +1091,16 @@ task name to an ordinary goal or sequence. Use up to 256 names, each
 The CLI matches names exactly. If the name is missing or unknown, the
 `USAGE` response lists the available names in `objectives`. Use `--validate`
 for discovery without writing files. Validation checks only the selected goal.
+
+For a close spelling such as `--objective "land a jmp"`, inspect
+`suggestions`. Each entry gives the exact name and a `next.argv` array
+that validates the suggested goal in the same plan. The lookup omits
+run options and project defaults from the original command. After checking
+the goal, retry the original command with the corrected name. A rejected
+name or invalid static plan leaves `--out` available for that retry.
+Once a build or simulation starts, preserve its directory for diagnosis
+and choose a new one for subsequent runs.
+
 The report stores the name in `objective` and the resolved predicate in
 `plan.goal`. Replay uses the recorded inputs and assertions even after you
 edit the list.

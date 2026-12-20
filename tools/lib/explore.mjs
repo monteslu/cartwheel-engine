@@ -1,3 +1,4 @@
+import { spellings } from './spelling.mjs';
 import { pendingTemporal, temporalFields, temporalOps, temporalPrefix } from './temporal.mjs';
 import { discoveredInputs } from './action-inputs.mjs';
 import { debugField } from './limits.mjs';
@@ -108,8 +109,13 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
     check(objectives.length>0 && objectives.length<=256 &&
       objectives.every(name=>name.trim()===name && name.length>0 && name.length<=128 && !/[\x00-\x1f]/.test(name)),
       'Use 1..256 objective names of 1..128 characters without surrounding whitespace or controls');
-    check(objectiveName!==undefined && Object.hasOwn(choices,objectiveName),
-      'Choose an exact name with --objective','USAGE',{objectives});
+    if(objectiveName===undefined || !Object.hasOwn(choices,objectiveName)) {
+      const names=spellings(objectiveName??'',objectives);
+      const suggestions=names.map(name=>({name,next:{action:'run',
+        argv:['explore',resolve(config),'--objective='+name,'--validate']}}));
+      check(false,'Choose an exact name with --objective','USAGE',
+        {objectives,...(suggestions.length?{suggestions}:{})});
+    }
     plan.goal=choices[objectiveName];
     delete plan.objectives;
   } else check(objectiveName===undefined,'--objective requires a plan with objectives','USAGE');
@@ -183,17 +189,17 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
   const fields = [...new Set([...projection.fields, ...objective.fields,
     ...(navigation?[navigation.distance]:[]), ...(avoid ? [avoid.field] : []), ...Object.keys(rewards)])];
   if (!fields.every(debugField)) throw Error('Invalid debug field');
-  const out = validate?dirname(resolve(config)):resolve(directory);
+  const base=dirname(resolve(config));
   const target=parsePlan({
     version:1,app,project:plan.project,exe:plan.project?plan.exe:plan.exe && resolve(plan.exe),
     build:plan.project?plan.build:plan.build && resolve(plan.build),
     fields,frames:1,seed,env:plan.env,commands:plan.commands,limits:guards,
     rewardLoops:plan.rewardLoops?.map(r=>({...r,from:Math.max(start,r.from??1)})),
     progress:plan.progress?.map(r=>({...r,from:Math.max(start,r.from??1)}))
-  },dirname(resolve(config)));
+  },base);
   if (plan.setup!==undefined) {
     check(Array.isArray(plan.setup) && start>1 && plan.setup.every(e=>e?.frame<start),'Use setup inputs before the first search action');
-    parsePlan({...target,input:plan.setup,frames:start-1},out);
+    parsePlan({...target,input:plan.setup,frames:start-1},base);
   }
   check(against===undefined || seeds,'Use --against with a seeded search','USAGE');
   const baseline=against===undefined ? undefined : read(against);
@@ -202,8 +208,11 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
   check(!replayBaseline || against,'Baseline replay requires --against','USAGE');
   const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
   // Validate every candidate up front, including actions the budget may never reach.
-  if (!plan.discover) validateActions(target,actions,out);
+  if (!plan.discover) validateActions(target,actions,base);
   if (validate) return {objective:objectiveName,...(await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict)};
+  // The CLI reserves the output only after static checks. Direct callers
+  // may already own a directory, including a recovery run inside a search.
+  const out=resolve(typeof directory==='function'?directory():directory);
   async function launch(compilation) {
     const files=dev?.moduleFiles(target,tcc);
     const exe=files?.host??executable(target);

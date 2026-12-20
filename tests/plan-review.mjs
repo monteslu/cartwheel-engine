@@ -141,6 +141,7 @@ try {
     assert.equal(review(false,...args).code,'USAGE');
   save('search.json',{...search,actions:[{frames:10},{frames:2,hold:3}]});
   assert.equal(review(false,'--attempts','1').code,'INVALID_PLAN');
+  assert.equal(run(false,'explore','search.json','--out','retry/search').code,'INVALID_PLAN');
   assert.deepEqual(readdirSync(cwd).sort(),['cases.json','cw.json','route.json','search.json']);
   assert.deepEqual(caps.explore.discover.seats,[0,7]);
   const discovered={...search,actions:undefined,controls:'actions.json',discover:{frames:64}};

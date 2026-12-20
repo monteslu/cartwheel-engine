@@ -134,6 +134,8 @@ requests for frame checkpoints and rewind. Run a batch with
 
 [Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)
 with `./cw explore tests/explore/jump-objectives.json --objective "land a jump" --diagnose --minimize`.
+A misspelled objective can return a validation command for a close match.
+Correct the name and retry with the same output path.
 The search records the inputs and checks eight consecutive frames on the ground.
 
 [Discover controls](docs/guides/playtesting.md#read-controls-from-a-running-game)

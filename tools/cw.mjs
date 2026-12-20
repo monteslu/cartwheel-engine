@@ -382,7 +382,6 @@ async function main() {
       'Use --refine-coverage with --diagnose and without --against','USAGE');
     check(!values.validate || !(values.out!==undefined || values.minimize || values.diagnose || values['by-control'] || values['replay-baseline']),
       'Search validation writes no recordings and cannot reduce, diagnose or replay','USAGE');
-    if (!values.validate) dir=artifact(values.out);
     const searchOptions={
       objectiveName:values.objective,
       validate:values.validate,strict:values.strict,minimize:values.minimize,
@@ -393,7 +392,8 @@ async function main() {
       jobs:values.jobs===undefined?undefined:Number(values.jobs)
     };
     const {explore,searchVerdict,retryCoverage}=await import('./lib/explore.mjs');
-    const summary=await explore(source,dir,values.timeline,searchOptions);
+    const reserve=()=>{ dir=artifact(values.out); return dir; };
+    const summary=await explore(source,reserve,values.timeline,searchOptions);
     if (values.validate) return summary;
     if (values.diagnose) {
       try {

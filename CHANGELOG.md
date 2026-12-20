@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Retry a named search](docs/guides/playtesting.md#choose-a-named-objective)
+  with the same output path after a plan validation error. A misspelled
+  objective can offer a command to validate a close match.
+
 - [Find widely spaced repeats near the edge of a screenshot](docs/guides/playtesting.md#find-repeating-scenery).
   `cw visual` accepts `tilingWindows` for static textures and moving effects,
   including surfaces viewed in perspective.

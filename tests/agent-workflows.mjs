@@ -537,6 +537,15 @@ if (process.platform==='linux') {
   assert.equal(JSON.parse(run(1,...selected,'--jobs','2','--validate').stdout).code,'USAGE');
   const namedConfig=out+'/objective-landing-config.json';
   writeFileSync(namedConfig,JSON.stringify({version:1,commands:{explore:{jobs:'2',objective:'jump'}}}));
+  const retry=out+'/objective-landing';
+  const typo=JSON.parse(run(1,...named,'--objective','land a jmp','--out',retry).stdout);
+  assert.equal(typo.code,'USAGE');
+  assert.equal(typo.dir,undefined);
+  assert.equal(typo.suggestions[0].name,'land a jump');
+  const hint=typo.suggestions[0].next.argv;
+  assert.deepEqual(hint,['explore',resolve(named[2]),'--objective=land a jump','--validate']);
+  assert.equal(JSON.parse(run(0,'tools/cw.mjs',...hint).stdout).objective,'land a jump');
+  assert.equal(existsSync(retry),false);
   const namedRoute=JSON.parse(run(0,...selected,'--config',namedConfig,'--out',out+'/objective-landing').stdout);
   assert.equal(namedRoute.workers,3);
   assert.equal(namedRoute.objective,'land a jump');
