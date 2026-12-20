@@ -62,12 +62,44 @@ for(const [group,commands] of Object.entries(optionGroups)) for(const key of gro
 options.config={type:'string'};
 for(const [name,accepted] of Object.entries(optionsByCommand))
   if(name!=='publish' && Object.keys(accepted).length) accepted.config='string';
-let configuration;
+let configuration,canDev;
+const available=name=>canDev || (name!=='dev' && name!=='tcc');
+const lookup=name=>({action:'run',argv:['capabilities',name]});
+
+// Offer only read-only lookups. Never reissue an operation with guessed arguments.
+async function usageHelp(result) {
+  const {spellings}=await import('./lib/spelling.mjs');
+  const known=Object.hasOwn(usage,command);
+  const query=result.subject??command;
+  if(!known || result.subject!==undefined) {
+    const names=spellings(query,Object.keys(usage).filter(available));
+    if(names.length) {
+      result.suggestions=names.map(name=>({name,next:lookup(name)}));
+      result.next=names.length===1?lookup(names[0]):{action:'inspect',field:'suggestions'};
+    }
+    return;
+  }
+  if(command==='capabilities' || !available(command) || result.next.action!=='run' ||
+     result.next.argv[0]!=='capabilities') return;
+  result.next=lookup(command);
+  if(result.code==='ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+    // Re-tokenize without strict validation to recover the name, never the value.
+    const {tokens}=parseArgs({args:process.argv.slice(2),allowPositionals:true,options,tokens:true,strict:false});
+    const unknown=tokens.find(t=>t.kind==='option' && !Object.hasOwn(options,t.name));
+    if(unknown) result.option=unknown.name;
+  }
+  if(result.option && !Object.hasOwn(optionsByCommand[command],result.option)) {
+    const names=spellings(result.option,Object.keys(optionsByCommand[command]).filter(available));
+    if(names.length) result.suggestions=names.map(name=>({name,next:lookup(command)}));
+  }
+}
 // parseArgs may reject options before it returns the command.
 let command=process.argv[2]?.startsWith('-') ? '' : process.argv[2]??'',dir;
 async function main() {
   // Only exact help forms are queries. Never drop extra arguments or execute
   // the requested operation while an agent is discovering its options.
+  canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
+    read(join(root,'manifest.json')).target==='linux-'+process.arch);
   const raw=process.argv.slice(2);
   const help=arg=>arg==='--help'||arg==='-h';
   let input=raw;
@@ -85,15 +117,16 @@ async function main() {
   }
   const args = positionals.slice(1);
   if(values.config) configuration=applyConfig(values,command,optionsByCommand,args);
-  if(command==='explore' && values.workers!==undefined) {
-    check(values.jobs===undefined,'Choose --jobs or --workers','USAGE');
-    check(/^[1-9]\d*$/.test(values.workers),'Use --workers 1..32','USAGE');
-    values.jobs=values.workers;
+  if(values.workers!==undefined || values.jobs!==undefined) {
+    check(values.jobs===undefined || values.workers===undefined,'Choose --jobs or --workers','USAGE');
+    const option=values.workers!==undefined?'workers':'jobs';
+    const count=values[option];
+    check(/^[1-9]\d*$/.test(count) && Number(count)<=32,'Use --'+option+' 1..32','USAGE',
+      {option,range:{min:1,max:32}});
+    values.jobs=count;
   }
   check(values.attempts===undefined || (command==='explore' && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
     '--attempts N requires explore and a positive integer','USAGE');
-  const canDev=!sdk || (process.platform==='linux' && existsSync(join(root,'bin/cwhot')) &&
-    read(join(root,'manifest.json')).target==='linux-'+process.arch);
   check(canDev || (command!=='dev' && !values.dev),
     'Live editing needs a matching Linux desktop SDK with cwhot','UNSUPPORTED');
   check(values['budget-ms']===undefined || (command==='timing' && Number.isFinite(Number(values['budget-ms'])) &&
@@ -229,7 +262,7 @@ async function main() {
       }
     }
     if(source!==undefined) {
-      check(Object.hasOwn(capabilities.commands,source),'Unknown or unavailable command. Run cw capabilities.','USAGE');
+      check(Object.hasOwn(capabilities.commands,source),'Unknown or unavailable command. Run cw capabilities.','USAGE',{subject:source});
       const accepted={...optionsByCommand[source]};
       if(!canDev) { delete accepted.dev; delete accepted.tcc; }
       const plan=planCommands.includes(source);
@@ -496,9 +529,7 @@ async function main() {
   }
   if (command==='simulate') {
     check(!!values.cases!==!!values.stdio,'Choose --cases FILE or --stdio','USAGE');
-    check(values.jobs===undefined||values.workers===undefined,'Choose --jobs or --workers','USAGE');
-    const jobs=values.workers??values.jobs??'1', limit=values['max-frames'];
-    check(/^[1-9]\d*$/.test(jobs)&&Number(jobs)<=32,'Use 1..32 workers','USAGE');
+    const jobs=values.jobs??'1', limit=values['max-frames'];
     check(limit===undefined||(/^\d+$/.test(limit)&&Number.isSafeInteger(Number(limit))),
       'Use a nonnegative integer --max-frames','USAGE');
     check(!values['dry-run']||(!values.out&&!values.traces&&!values.strict&&!values.stdio),
@@ -602,6 +633,8 @@ try {
   const data=await main();
   if (data) console.log(JSON.stringify({dir,configuration,...data,version,command,ok:true}));
 } catch (e) {
-  console.log(JSON.stringify({configuration,...failure(e,{command,dir})}));
+  const result=failure(e,{command,dir});
+  if(result.category==='usage') await usageHelp(result);
+  console.log(JSON.stringify({configuration,...result}));
   process.exitCode=1;
 }

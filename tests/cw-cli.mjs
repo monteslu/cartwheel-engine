@@ -101,6 +101,14 @@ for(const name of Object.keys(caps.commands)) {
   assert.deepEqual(info.details,caps[name]??{});
   assert(Object.values(info.options).every(t=>['string','boolean'].includes(t)));
   assert(!info.commands);
+  for(const key of ['jobs','workers']) if(info.options[key]) {
+    const error=run(false,name,'missing-plan','--'+key,'33');
+    assert.equal(error.code,'USAGE');
+    assert.equal(error.dir,undefined);
+    assert.equal(error.option,key);
+    assert.deepEqual(error.range,{min:1,max:32});
+    assert.deepEqual(error.next.argv,['capabilities',name]);
+  }
 }
 const testing=run(true,'capabilities','test');
 assert.deepEqual(testing.plan,caps.plan);
@@ -121,7 +129,25 @@ assert.deepEqual(caps.hotspots.anyView,['overdraw','light_count']);
 assert.equal(caps.probe.region.size,64);
 assert.equal(caps.protocol.version,1);
 assert.equal(caps.protocol.response.properties.version.const,1);
-for (const args of [['test','--bogus'],['unknown'],['--bogus']]) {
+for(const args of [['test','--bogus'],['inspect'],['simulate','--workers']]) {
+  const error=run(false,...args);
+  assert.deepEqual(error.next.argv,['capabilities',args[0]]);
+  assert.equal(run(true,...error.next.argv).subject,args[0]);
+}
+for(const args of [['simluate'],['simluate','--help'],['help','simluate'],['simulate','--wokers=23']]) {
+  const error=run(false,...args);
+  const flag=args[0]==='simulate';
+  assert.equal(error.option,flag?'wokers':undefined);
+  assert.deepEqual(error.next,{action:'run',argv:['capabilities','simulate']});
+  assert.deepEqual(error.suggestions,[{name:flag?'workers':'simulate',next:error.next}]);
+}
+const ambiguous=run(false,'rtest');
+assert.deepEqual(ambiguous.next,{action:'inspect',field:'suggestions'});
+assert.deepEqual(ambiguous.suggestions.map(s=>s.name),['retest','test']);
+for(const {name,next} of ambiguous.suggestions) assert.deepEqual(next.argv,['capabilities',name]);
+assert.deepEqual(run(false,'publsih','release').next.argv,['capabilities','publish']);
+assert.equal(run(false,'inspect','--wokers').suggestions,undefined);
+for (const args of [['unknown'],['--bogus']]) {
   const error=run(false,...args);
   assert.equal(error.command,args[0].startsWith('-')?'':args[0]);
   assert.equal(error.category,'usage');

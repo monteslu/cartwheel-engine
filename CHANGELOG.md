@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Recover from a mistyped command or flag](docs/guides/playtesting.md#look-up-one-command).
+  `cw` suggests matching names and points to command-specific help. Ambiguous
+  matches offer a choice of read-only lookups. Worker counts outside 1–32
+  return the allowed range before a run starts.
+
 ## v0.265.0 (2026-12-20)
 
 - [Isolate test saves](docs/guides/testing.md#on-romdev-alone) on romdev v0.163.0

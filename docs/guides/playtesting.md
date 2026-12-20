@@ -978,6 +978,23 @@ option belonging to another command fails before any build or recording.
 Use the returned `option` and `next.argv` to look up the command and
 correct the arguments.
 
+For example, `./cw simulate --wokers=4` returns an error with
+`option: "wokers"`, a suggestion named `workers` and
+`next.argv: ["capabilities","simulate"]`. Use that lookup to check
+the spelling and accepted value type. Flag suggestions only include
+options available for the selected command.
+
+A misspelled command such as `./cw simluate` also points to its help.
+If several commands are one edit away, `next.field` points to
+`suggestions`. Each entry has its own `name` and `next.argv`.
+For example, `./cw rtest` offers both `retest` and `test`.
+The CLI never runs a guessed command or forwards its arguments.
+
+Commands accepting `--jobs` or `--workers` check the worker count before
+reading the plan or creating a run directory. Use a decimal integer from
+1 to 32. An invalid count returns `USAGE`, the option name and
+`range: {"min":1,"max":32}`.
+
 ## Share command defaults across a project
 
 Save a versioned JSON file alongside the project and pass it explicitly with
