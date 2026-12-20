@@ -3,7 +3,7 @@ import { temporalOps } from './lib/temporal.mjs';
 // One JSON result per command. stdout is the protocol, logs belong to the run directory.
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { artifact, build, check, checkGroups, checkRecording, inspect, loadPlan, openEvidence, openRun, predicates, assertionOps, read, record, root, retest, sdk, projectBuild, workspace, minimize, trimPlan, validatePlanInput } from './lib/playtest.mjs';
 
 import { commandSchemas, checkElapsed, failure, protocol, version } from './lib/cli-protocol.mjs';
@@ -40,12 +40,12 @@ const optionGroups={
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
   'trials by-control':['test','explain','explore','minimize'],
-  'attempts replay-baseline max-stage-delay max-segment-delay refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
+  'attempts':['test','explore'],'replay-baseline max-stage-delay max-segment-delay refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'culling':['capture','budget'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
   'up scale texture':['scan'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['branch','netbench','publish','simulate'],
-  'workers':['simulate','explore'],'max-frames':['simulate'],'objective':['explore'],
+  'workers':['simulate','explore','test'],'max-frames':['simulate'],'objective':['explore','test'],
   'field from':['why'],
   'matrix':['optimize'],
   'min-gain':['optimize','budget'],'target visual':['optimize'],'budget-ms':['timing'],'page':['docs']
@@ -116,6 +116,9 @@ async function main() {
   }
   const args = positionals.slice(1);
   if(values.config) configuration=applyConfig(values,command,optionsByCommand,args);
+  const objectiveTest=command==='test' && values.objective!==undefined;
+  const searching=command==='explore' || objectiveTest;
+  check(!objectiveTest || values.cases===undefined,'Choose test --objective or test --cases','USAGE');
   if(values['elapsed-budget-ms']!==undefined) {
     const limit=Number(values['elapsed-budget-ms']);
     check(Number.isFinite(limit) && limit>0,'--elapsed-budget-ms requires a positive number','USAGE',{option:'elapsed-budget-ms'});
@@ -128,9 +131,10 @@ async function main() {
     check(/^[1-9]\d*$/.test(count) && Number(count)<=32,'Use --'+option+' 1..32','USAGE',
       {option,range:{min:1,max:32}});
     values.jobs=count;
+    check(command!=='test' || objectiveTest || values.workers===undefined,'test --workers requires --objective. Use --jobs with --cases','USAGE');
   }
-  check(values.attempts===undefined || (command==='explore' && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
-    '--attempts N requires explore and a positive integer','USAGE');
+  check(values.attempts===undefined || (searching && /^[1-9]\d*$/.test(values.attempts) && Number.isSafeInteger(Number(values.attempts))),
+    '--attempts N requires explore or test --objective and a positive integer','USAGE');
   check(canDev || (command!=='dev' && !values.dev),
     'Live editing needs a matching Linux desktop SDK with cwhot','UNSUPPORTED');
   check(values['budget-ms']===undefined || (command==='timing' && Number.isFinite(Number(values['budget-ms'])) &&
@@ -156,7 +160,7 @@ async function main() {
     Number.isFinite(Number(values.tolerance)) && Number(values.tolerance)>=0),
     '--tolerance requires drift and a nonnegative number','USAGE');
   const needsPlan = planCommands.includes(command) || command==='netbench';
-  if (needsPlan && !args.length) args.push(values.plan ?? (command==='netbench'?'netbench.json':'cw.json'));
+  if (needsPlan && !args.length) args.push(values.plan ?? (command==='netbench'?'netbench.json':objectiveTest?'explore.json':'cw.json'));
   else check(!values.plan,'Use --plan only instead of a positional plan','USAGE');
   const projectCheck=command==='verify' && values.all;
   check(values.provenance===undefined || ((command==='assets' || projectCheck) && values.provenance.trim()),
@@ -186,20 +190,20 @@ async function main() {
   const repairInput=values['repair-input'];
   check(!repairInput || (command==='test' && values.cases),'--repair-input requires test --cases FILE','USAGE');
   const intervention=command==='explain' || repairInput;
-  check(!values['by-control'] || intervention || values.minimize || ['explore','minimize'].includes(command),
-    '--by-control requires explore, explain, minimize, test --minimize or test --repair-input','USAGE');
+  check(!values['by-control'] || intervention || values.minimize || searching || command==='minimize',
+    '--by-control requires explore, explain, minimize, test --objective, test --minimize or test --repair-input','USAGE');
   check(intervention || !values['save-removals'],'--save-removals requires explain or test --repair-input','USAGE');
   const interventionOptions={decisions:values.decisions,budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']};
   const maxTrials=intervention?64:command==='minimize'||values.minimize?128:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or --repair-input, or 1..128 with minimize alone','USAGE');
-  check(!values.timeline || command!=='test' || repairInput || values.minimize,'Use test --timeline with --repair-input or --minimize','USAGE');
+  check(!values.timeline || command!=='test' || objectiveTest || repairInput || values.minimize,'Use test --timeline with --objective, --repair-input or --minimize','USAGE');
   check(values.seat===undefined || (command==='actions' && /^[0-7]$/.test(values.seat)), '--seat 0..7 requires actions','USAGE');
   const batchCheck=['verify','retest'].includes(command) && !values.all && !packageCheck && existsSync(join(source,'batch.json'));
   check(values['build-dir']===undefined || (values['build-dir'] && (['retest','verify','replay'].includes(command) ||
     (['minimize','explain'].includes(command) && values.case!==undefined)) &&
     !projectCheck && !packageCheck),'--build-dir DIR requires retest, verify, replay, minimize BATCH --case N or explain BATCH --case N','USAGE');
-  check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || command==='explore' || batchCheck || values.jobs===undefined)),'Use --jobs with explore, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
+  check(command==='simulate' || (['validate','dev','test'].includes(command) && !values.stdio && values.cases) || (values.cases===undefined && (command==='balance' || searching || batchCheck || values.jobs===undefined)),'Use --jobs with explore, test --objective, balance, simulate, verify/retest BATCH or validate/test/dev --cases FILE','USAGE');
   check(command!=='assets' || !values.gpu || values.turntable,'Use --gpu with assets --turntable','USAGE');
   check(!strictBatch || batchCheck,'--strict requires a simulation batch','USAGE');
   if (command==='capabilities') {
@@ -231,7 +235,7 @@ async function main() {
       rewardLoops:{flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',returnBuckets:'field widths, floor(value / width)',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
-      test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
+      test:{objective:{usage:'[PROJECT|SEARCH.json] --objective NAME [--attempts N] [--workers N | --jobs N] [--timeline] [--diagnose] [--minimize [--trials N]] [--by-control]',defaultPlan:'explore.json',attempts:'per seed',selection:'exact name'},usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
       why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME] [--from START]',held:{source:'script',keys:'scancodes',since:'one-based frame'},window:{inclusive:true,maxEventsPerRun:64,heldDifferences:true,firstByKind:true},offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
@@ -398,7 +402,7 @@ async function main() {
     check(!summary.violations.length,'Balance limits exceeded','BALANCE_REGRESSION',summary);
     return summary;
   }
-  if (command==='explore') {
+  if (searching) {
     check(!values['refine-coverage'] || (values.diagnose && !values.against),
       'Use --refine-coverage with --diagnose and without --against','USAGE');
     check(!values.validate || !(values.out!==undefined || values.minimize || values.diagnose || values['by-control'] || values['replay-baseline']),
@@ -416,7 +420,10 @@ async function main() {
     };
     const {explore,searchVerdict,retryCoverage}=await import('./lib/explore.mjs');
     const reserve=()=>{ dir=artifact(values.out); return dir; };
-    const summary=await explore(source,reserve,values.timeline,searchOptions);
+    const searchPlan=objectiveTest && statSync(source,{throwIfNoEntry:false})?.isDirectory()
+      ? join(source,'explore.json') : source;
+    const summary=await explore(searchPlan,reserve,values.timeline,searchOptions);
+    if(objectiveTest) summary.mode='objective';
     if (values.validate) return summary;
     if (values.diagnose) {
       try {

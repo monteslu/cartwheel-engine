@@ -144,6 +144,9 @@ without forking a process for every input. Run a batch with
 [Compare all branches across builds](docs/guides/playtesting.md#compare-simulation-branches-across-builds) with `cw verify` or confirm repairs with `cw retest`.
 [Inspect saved branches offline](docs/guides/playtesting.md#inspect-a-simulation-batch-offline) or apply new rules to every branch with `cw check BATCH RULES.json`.
 
+[Test a gameplay objective](docs/guides/playtesting.md#test-a-gameplay-objective)
+with `cw test harbor --objective "press twice" --diagnose --minimize` after
+`cw new harbor --template empty_3d`. The project supplies the available goals.
 [Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)
 with `./cw explore tests/explore/jump-objectives.json --objective "land a jump" --diagnose --minimize`.
 A misspelled objective can return a validation command for a close match.

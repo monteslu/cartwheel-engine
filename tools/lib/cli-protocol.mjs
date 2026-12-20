@@ -75,7 +75,7 @@ function suggestion(result,error) {
   if (result.code==='EARLY_EXIT' && result.reproduction)
     return {action:'run',argv:['run',result.reproduction]};
   if (result.code==='DOC_NOT_FOUND' && result.suggestions?.length) return {action:'inspect',field:'suggestions'};
-  if (result.command==='test' && result.review) {
+  if (result.command==='test' && result.mode!=='objective' && result.review) {
     if (result.review.error) return {action:'inspect',field:'review.error'};
     if (result.review.reduction) return {action:'run',argv:['run',result.review.reduction.plan]};
     return {action:'inspect',field:'review.diagnosis'};
@@ -106,7 +106,7 @@ function suggestion(result,error) {
   if (result.code==='INSUFFICIENT_STANCES') return {action:'inspect',field:'insufficient'};
   if (result.command==='stance' && result.first?.frame && result.run)
     return {action:'run',argv:['inspect',result.run,String(result.first.frame)]};
-  if (result.command==='explore' && result.dir) {
+  if ((result.command==='explore' || (result.command==='test' && result.mode==='objective')) && result.dir) {
     if (result.code==='GENERATION_FAILED') {
       const issue=result.generation?.firstInvalid;
       if (issue) return {action:'run',argv:['diagnose',join(result.dir,'seed-'+issue.seed,issue.recording),'--offline']};
@@ -172,6 +172,12 @@ export function commandSchemas(command,options,maxArgs,minArgs) {
   ]));
   const named={type:'object',properties,additionalProperties:false};
   if(options.jobs && options.workers) named.not={required:['jobs','workers']};
+  if(command==='test') {
+    // A config may supply the selector before runtime validation.
+    named.anyOf=[{required:['config']},{dependentRequired:{workers:['objective'],attempts:['objective']}}];
+    named.if={required:['objective']};
+    named.then={properties:{cases:false,'repair-input':false,'save-removals':false}};
+  }
   const input={
     $schema:protocol.response.$schema,type:'object',additionalProperties:false,
     required:['command','args','options'],properties:{

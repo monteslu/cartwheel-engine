@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.282.0 (2026-12-20)
+
+- [Test a gameplay objective](docs/guides/playtesting.md#test-a-gameplay-objective)
+  with `cw test PROJECT --objective NAME`. Agents can set a per-seed attempt
+  budget, run parallel workers, diagnose a missed goal and minimize a winning
+  route. The project defaults to `explore.json` for named goals and keeps
+  `cw.json` for recorded tests. Help and command schemas describe both modes.
+
 ## v0.281.0 (2026-12-20)
 
 - [Steer a running Linux simulation](docs/guides/playtesting.md#steer-a-live-game)

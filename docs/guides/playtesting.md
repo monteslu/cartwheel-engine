@@ -1192,6 +1192,31 @@ path belongs to the run you requested. Pass the argument array directly
 to a process API with shell expansion disabled. A `capabilities` suggestion
 asks the agent to check command availability and usage before retrying.
 
+## Test a gameplay objective
+
+Use `cw test --objective` to find and replay a route through a game. In a
+new Linux SDK project, try the objective that ships with the 3D starter.
+
+```sh
+cw new harbor --template empty_3d
+cw test harbor --objective "press twice" --workers 2 --diagnose --minimize --out first
+cw replay first/replay
+```
+
+The directory selects `harbor/explore.json`. From inside the project,
+omit the directory to use `./explore.json`. Supply a file directly or with
+`--plan` for a different search. The name must match a key in `objectives`.
+A typo returns the available names before building. Plain `cw test` still
+runs the recorded inputs in `cw.json`. Use a separate invocation for
+`--cases` or `--repair-input`.
+
+The result has `command: "test"` and `mode: "objective"`. The search shares
+its attempt budget, worker scheduling, replay format and diagnostics with
+`cw explore`. Use `--attempts` to override the budget per seed. For a
+single seed, parallel workers use Linux timelines. On a miss, follow
+`next.argv` to inspect the evidence. A failed search only describes the
+routes tried within this budget.
+
 ## Choose a named objective
 
 Give an agent several tasks in one search plan. In an engine checkout with
@@ -1222,7 +1247,7 @@ agent can vary the jump timing, continue forward or release the controls.
 
 ```sh
 ninja -C build/native platformer3d
-./cw explore tests/explore/meadow.json --objective "reach the second platform" \
+./cw test tests/explore/meadow.json --objective "reach the second platform" \
   --attempts 100 --workers 8 --diagnose --minimize --out out/meadow
 ./cw replay out/meadow/replay
 ```

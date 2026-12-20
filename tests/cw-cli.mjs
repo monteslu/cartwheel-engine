@@ -190,6 +190,8 @@ const testing=run(true,'capabilities','test');
 assert.deepEqual(testing.plan,caps.plan);
 assert.equal(testing.options['repair-input'],'boolean');
 assert.equal(testing.options.jobs,'string');
+assert.equal(testing.details.objective.defaultPlan,'explore.json');
+for(const key of ['attempts','objective','workers']) assert.equal(testing.options[key],'string');
 assert.equal(testing.options.gpu,undefined);
 assert.equal(run(false,'capabilities','__proto__').code,'USAGE');
 assert.equal(run(false,'test','nonexistent.json','--timeline').code,'USAGE');

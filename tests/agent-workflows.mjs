@@ -555,11 +555,25 @@ if (process.platform==='linux') {
   }
   // A jump in place or a brief contact with a crate must not count as
   // reaching Meadow. Serial and parallel search should keep the same win.
-  const meadow=(workers,budget,exit)=>JSON.parse(run(exit,'tools/cw.mjs','explore','tests/explore/meadow.json',
+  const project=out+'/platformer3d';
+  mkdirSync(project);
+  copyFileSync('tests/explore/meadow.json',project+'/explore.json');
+  const meadow=(workers,budget,exit)=>JSON.parse(run(exit,'tools/cw.mjs',
+    ...(workers===1?['explore','tests/explore/meadow.json']:['test',project]),
     '--objective','reach the second platform','--attempts',String(budget),...(workers===1?['--timeline']:[]),'--workers',String(workers),
     '--diagnose','--minimize','--out',out+'/meadow-'+workers+'-'+budget).stdout);
   const crossed=meadow(8,100,0),singleCrossing=meadow(1,100,0);
+  assert.equal(crossed.command,'test');
+  assert.equal(crossed.mode,'objective');
   assert.equal(crossed.workers,8);
+  for(const flags of [['--workers','2'],['--attempts','1'],['--objective','missing'],
+    ['--objective','reach the second platform','--cases','cases.json'],
+    ['--objective','reach the second platform','--repair-input']]) {
+    const path=out+'/invalid-objective';
+    const invalid=JSON.parse(run(1,'tools/cw.mjs','test','--plan',project,...flags,'--out',path).stdout);
+    assert.equal(invalid.code,'USAGE');
+    assert.ok(!existsSync(path));
+  }
   assert.equal(crossed.attempts,singleCrossing.attempts);
   assert.deepEqual(crossed.success,singleCrossing.success);
   assert.equal(crossed.success.state.deaths,0);
