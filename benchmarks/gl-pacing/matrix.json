@@ -1,0 +1,1 @@
+{"version":1,"requiredEvidence":["peakDetail","targetMemory","assetMemory","intervals"],"targets":[{"target":"780m","report":"780m.json","limits":"limits.json"},{"target":"rx7600mxt","report":"rx7600mxt.json","limits":"limits.json"},{"target":"steammachine","report":"steammachine.json","limits":"limits.json"}]}

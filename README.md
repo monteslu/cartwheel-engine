@@ -268,6 +268,10 @@ to check the same frame after an edit. [Compare stalls over the whole replay](do
 with `./cw timing trace.json stalls --against after.json`. Inspect `comparison.work`
 to find the CPU zones and GPU passes that changed on late frames.
 
+[Replay the native GL pacing benchmark](benchmarks/gl-pacing/README.md).
+On a Radeon 780M, River Canyon's worst p99 across three offscreen runs
+fell from 20.88 ms to 5.86 ms with identical captures.
+
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 [Apply p95 and p99 limits to every run](docs/guides/playtesting.md#check-every-run-against-a-percentile-budget)
 with `maxRunP95Ms` and `maxRunP99Ms`.

@@ -2392,7 +2392,20 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
           ctx.depth_tex = lin->tex;
         } else if (lin) {
           /* with the velocity pass on: the camera's motion written beside the copy (pipeline_post.c) */
-          if (!(velocity && velocity->active && cw__velocity_fused_copy(&ctx, scene_draw, lin, pz))) cw__pw_depth_copy(&ctx, scene_draw, lin, pz);
+          bool copied = false;
+          if (velocity && velocity->active) {
+            /* The fused draw writes camera velocity before the named pass runs.
+             * Charge it once to velocity, alongside any later object motion.
+             * Restore the resolve lane on fallback to a depth-only draw. */
+            bool timed = cw__gpu_timing_wanted();
+            if (timed) cw__pw_timing_pass(p, velocity->name, CW_PROFILE_ON() ? gpu_lane_name(p, velocity) : velocity->name);
+            copied = cw__velocity_fused_copy(&ctx, scene_draw, lin, pz);
+            if (timed) {
+              cw__pw_timing_pass(NULL, NULL, NULL);
+              if (!copied) ts = step_begin(p, "resolve");
+            }
+          }
+          if (!copied) cw__pw_depth_copy(&ctx, scene_draw, lin, pz);
           ctx.depth_tex = lin->tex;
         }
       }

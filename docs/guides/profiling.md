@@ -161,8 +161,8 @@ can exceed the change in wall time because work overlaps or shifts elsewhere.
 
 For example, in one RX 7600M XT run, `comparison.work.decreased.main` pointed
 to `text.glyph_bake` on frame 38. The frame comparison below showed 16 calls
-before preloading and zero afterwards. The glyph work took 8.07 ms on GL
-and 6.29 ms on WebGPU. The test also compares the images and race state.
+before preloading and zero afterwards. The glyph work took 7.10 ms on GL
+and 6.31 ms on WebGPU. The test also compares the images and race state.
 
 ```sh
 ./cw timing out/gate/timing-webgpu-cold.json 38 --against out/gate/timing-webgpu-warm.json
@@ -298,6 +298,18 @@ The same requests work in a cart through romdev (`wasm({op:'command', text:'stat
 | `environment` | sky updates, fog, probe captures and baked lighting this frame |
 
 ## GPU time per pass
+
+Native OpenGL submits the frame fence immediately after a swap. This
+keeps an offscreen driver from buffering successive frames until a later
+wait. The two-frame queue limit is unchanged. Replay the
+[three-device pacing comparison](repo:benchmarks/gl-pacing/README.md)
+with `node benchmarks/gl-pacing/check.mjs`.
+
+On WebGPU, a combined linear depth and camera motion draw is charged
+once to `velocity`. The same entry includes any later object motion draws.
+The depth-only fallback stays under `resolve` in a GPU trace. The combined
+duration includes both outputs, so use a separate draw for a controlled
+comparison (`CW_TEST_VEL_COPY=0`).
 
 Natively every render pass is wrapped in a `GL_TIME_ELAPSED` query (`EXT_disjoint_timer_query`) once timing is asked for (`CW_GPU_TIMERS=1`, the `pipeline` request, or the profiler's GPU track); otherwise no query is issued. The results are read back in a batch every 8 frames, only those at least 3 frames old, so they arrive 3 to 11 frames late. The native loop keeps the GPU at most two frames behind the CPU (a fence after each swap, as a swap chain does), so this holds with no display and with vsync off too, and a pass that starts late in a run is timed a few frames after it starts. Reading GL state makes the game's thread wait for the driver (with Mesa's glthread, for every command queued so far), so reading back every frame cost `profile_demo` about 0.5 ms of CPU a frame on the 890M (0.94 ms against 0.43 with timing off); read back in batches it costs about 0.06 ms. `cw_pipeline_pass_stats` gives each pass's latest time and a 1/16 exponential average, and `cw_pipeline_gpu_ms` the total of the passes that ran. A pipeline rendered from inside another pass is not timed separately (GL has one timer query open at a time): the enclosing pass's time includes it.
 

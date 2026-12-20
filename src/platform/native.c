@@ -884,6 +884,10 @@ static void gl_frame_latency(void) {
     glDeleteSync(*slot);
   }
   *slot = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+  /* Submit the fence with this frame. A swap may do nothing offscreen, and
+   * waiting for this slot to come around again can batch several frames
+   * into a single long present. Flush submits without waiting for completion. */
+  glFlush();
 }
 
 /* ── text input ─────────────────────────────────────────────────────── */

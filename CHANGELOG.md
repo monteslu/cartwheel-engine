@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.277.0 (2026-12-20)
+
+- Submit native OpenGL frame fences immediately. In the
+  [paired benchmark](benchmarks/gl-pacing/README.md), River Canyon's
+  worst p99 on the 780M fell from 20.88 ms to 5.86 ms at 900p High.
+- WebGPU timers now include the combined camera motion and depth draw
+  in the velocity pass. The separate path remains timed.
 
 - Added [per-run frame time budgets](docs/guides/playtesting.md#check-every-run-against-a-percentile-budget)
   to `cw optimize`. Find the worst p95 and p99 run and its exact frame

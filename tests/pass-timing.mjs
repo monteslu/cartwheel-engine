@@ -53,6 +53,9 @@ const pg = stats('post_stack', 'gl', 315), pw = stats('post_stack', 'webgpu', 31
 console.log(`     GL:     total ${pg.total.toFixed(3)} ms: ${show(pg)}\n     WebGPU: total ${pw.total.toFixed(3)} ms: ${show(pw)}`);
 for (const n of ['velocity', 'taa', 'tonemap'])
   check(pg.by[n] > 0 && pw.by[n] > 0, `post_stack: ${n} is timed on GL (${(pg.by[n] ?? 0).toFixed(3)} ms) and on WebGPU (${(pw.by[n] ?? 0).toFixed(3)} ms)`);
+const separate = stats('post_stack', 'webgpu', 315, { CW_TEST_VEL_COPY: '0' }, '-separate');
+check(separate.by.velocity > 0 && separate.by.taa > 0,
+  'post_stack: dedicated camera velocity and TAA still timed when the combined depth draw is disabled');
 const pmiss = untimed(pg, pw);
 check(pmiss.length === 0, `post_stack: every pass GL times is timed on WebGPU${pmiss.length ? ` (untimed: ${pmiss.join(', ')})` : ''}`);
 // passes that start late: a few frames of each are enough on GL now
