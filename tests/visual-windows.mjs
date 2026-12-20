@@ -3,7 +3,7 @@ import {auditPlan} from '../tools/lib/visual.mjs';
 import assert from 'node:assert/strict';
 import { fft } from '../tools/lib/fft.mjs';
 import { repeatedMotif, movingMotif } from '../tools/lib/motifs.mjs';
-import { localizedRepetition, repetition } from '../tools/lib/repetition.mjs';
+import { alternatingGrid, localizedRepetition, repetition } from '../tools/lib/repetition.mjs';
 import { writePng } from '../tools/lib/png.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,6 +60,50 @@ try {
     const report=JSON.parse(result.stdout);
     assert.equal(result.status,report.ok?0:1,result.stderr);
     return report;
+  }
+  // A two-pixel detail filter cancels this entire checker. Move the
+  // origin through every core alignment and include cropped borders.
+  {
+    const w=219,h=165,box=[9,7,202,155],size=w*h*4;
+    function patch(cell,x0,y0,delta=18,stripes=false) {
+      const rgba=Buffer.alloc(size,100);
+      for(let y=0;y<cell*8;y++) for(let x=0;x<cell*8;x++)
+        if((Math.floor(x/cell)+(stripes?0:Math.floor(y/cell)))%2)
+          rgba[4*((y+y0)*w+x+x0)+2]+=delta;
+      return {w,h,rgba};
+    }
+    for(let cell=1;cell<=8;cell++) for(let j=0;j<3;j++) for(let i=0;i<3;i++) {
+      const x=box[0]+(i+3)*cell+1,y=box[1]+(j+3)*cell+1;
+      const peak=alternatingGrid(patch(cell,x,y),box);
+      assert.deepEqual(peak.grid,{cell,channel:'b',contrast:18});
+      assert.equal(peak.dx,cell*2);
+      for(const [a,b] of peak.points) assert(a>=x && a<x+8*cell && b>=y && b<y+8*cell);
+    }
+    const x=box[0]+box[2]-8,y=box[1]+box[3]-8;
+    const corner=patch(1,x,y);
+    assert.deepEqual(localizedRepetition(corner,box).box,[x,y,8,8]);
+    assert.equal(alternatingGrid(corner,[box[0],box[1],box[2]-1,box[3]]),null);
+    assert.equal(alternatingGrid(patch(3,31,19,11),box),null);
+    assert.equal(alternatingGrid(patch(4,31,19,50,true),box),null);
+    assert.equal(alternatingGrid(corner,box,corner),null);
+    const frames=[-6,6].map((delta,index)=>{
+      const actual=join(dir,'grid-'+index+'.png');
+      writePng(actual,w,h,patch(1,x,y,delta).rgba);
+      return {frame:index+1,actual};
+    });
+    const result=scan(frames,{tiling:true,regions:[{name:'ridge',box}]});
+    assert.deepEqual(result.issues.map(i=>i.issue),['possible moving tiling']);
+    const [issue]=result.issues;
+    assert.deepEqual(issue.grid,{cell:1,channel:'b',contrast:12});
+    assert.deepEqual(issue.box,[x,y,8,8]);
+    assert.deepEqual(issue.evidence.map(p=>p.rgb[2]-p.previousRgb[2]),[12,12,12,0,0]);
+    const actual=join(dir,'grid-static.png');
+    writePng(actual,w,h,corner.rgba);
+    const stat=scan([{actual,frame:3}],{motionTiling:false,tiling:true,regions:[{name:'ridge',box}]});
+    assert.equal(stat.code,'VISUAL_REGRESSION');
+    assert.deepEqual(stat.issues[0].grid,{cell:1,channel:'b',contrast:18});
+    assert.deepEqual(stat.issues[0].evidence.map(p=>p.rgb[2]),[100,100,100,118,118]);
+    console.log('ok   small alternating grids, signed motion, edge bounds, contrast and stripes');
   }
   // A wide repeating patch along the left edge. Its 151 px offset
   // cannot fit two repeats in a 256 px window. The global sample sees

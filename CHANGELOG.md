@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.283.0 (2026-12-20)
+
+- [Find small checkerboard patches](docs/guides/playtesting.md#find-small-checkerboard-patches)
+  in `cw visual` with `tiling` and `motionTiling`. A new check catches
+  alternating detail that the two-pixel filter can erase. Findings
+  include the affected box, sample spacing, color channel, contrast
+  and pixel evidence from both phases.
+
 ## v0.282.0 (2026-12-20)
 
 - [Test a gameplay objective](docs/guides/playtesting.md#test-a-gameplay-objective)

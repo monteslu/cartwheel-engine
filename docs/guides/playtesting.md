@@ -5344,9 +5344,44 @@ list replaces the manifest list. Each window must fit two repeats with
 room to compare the copies. For a 151-pixel spacing, try 512. A small
 window can isolate a patch of repeated grass surrounded by unrelated
 detail. Larger windows cost more analysis time. The scan tries the
-whole region first, then each requested size until a match reaches
+whole region first, then small grids, then each requested size until a match reaches
 the threshold. A window that covers the entire region adds no work.
 On a rectified plane, the sizes refer to pixels in the rectified grid.
+
+### Find small checkerboard patches
+
+A small alternating patch on a distant hillside can disappear when the
+image is resized. Save lossless frames at native resolution. To scan a
+ridge in a pair of 1920 × 1080 screenshots, save this as `ridge.json` and
+run `cw visual ridge.json`.
+
+```json
+{
+  "version": 1,
+  "regions": [
+    {"name": "ridge", "box": [128, 240, 1664, 352], "tiling": true, "motionTiling": true}
+  ],
+  "frames": [
+    {"frame": 120, "actual": "ridge-120.png"},
+    {"frame": 121, "actual": "ridge-121.png"}
+  ]
+}
+```
+
+When the whole-region correlation misses, the checker examines raw RGB
+samples for alternating rows and columns. It tries integer spacings of
+1 through 8 pixels. A match requires all 64 samples of an 8 × 8 grid to
+alternate in one channel with a gap of at least 12 between the two sets.
+Motion checks use signed channel changes so a static grid cancels out.
+
+Look for `grid` on a tiling issue. It reports sample spacing in pixels
+(`cell`), the matching channel and the minimum separation (`contrast`).
+For this check a score of 1 means all 64 samples passed. The first three
+evidence pixels show one phase, followed by a horizontal and a vertical
+neighbour in the other phase. The box covers the sampled extent.
+Use the hotspot to probe the surface. Intentional dithering can trigger
+this check. Irregular or rotated checks can escape it. Review the same
+area in motion and from a wider camera angle.
 
 ### Check tiling in perspective
 

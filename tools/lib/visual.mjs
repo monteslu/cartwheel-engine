@@ -1057,7 +1057,7 @@ export function auditPlan(plan,base,load=readImage) {
       }
       function flagRepetition(issue,peak,from) {
         if(peak?.score>=.4) issues.push({frame,name,issue,observed:peak.score,limit:.4,
-          from,box:peak.box,plane:peak.plane,points:peak.points,pairs:peak.pairs,hotspot:peak.points?.[0]});
+          from,box:peak.box,grid:peak.grid,plane:peak.plane,points:peak.points,pairs:peak.pairs,hotspot:peak.points?.[0]});
       }
       function flagMotif(issue,motif,from) {
         if(motif) issues.push({frame,name,issue,from,observed:motif.score,

@@ -167,12 +167,73 @@ export function repetition({w,rgba},[x0,y0,width,height],previous) {
   return best;
 }
 
+// The detail filter samples two pixels away. It cancels a one-pixel
+// checker exactly, and small patches can fall below FFT support even in
+// the smallest window. Check the unfiltered signed channels separately.
+export const gridScan={minCell:1,maxCell:8,cells:8,minContrast:12};
+export function alternatingGrid({w,rgba},[left,top,width,height],previous) {
+  const {cells,minCell,maxCell,minContrast}=gridScan;
+  const before=previous?.rgba;
+  const sample=before ? i=>rgba[i]-before[i] : i=>rgba[i];
+  // Both axes must alternate, with a single threshold separating
+  // every light sample from every dark one. Reject stripes and
+  // isolated high-contrast edges before examining the full grid.
+  function separation(start,step,row,n) {
+    const a=sample(start),b=sample(start+step);
+    if(Math.abs(a-b)<minContrast) return 0;
+    const sign=a>b?1:-1;
+    let high=sign*a,low=sign*b;
+    for(let v=0;v<n;v++) {
+      const line=start+v*row;
+      for(let u=0;u<n;u+=2) {
+        high=Math.min(high,sign*sample(line+(u+(v&1))*step));
+        low=Math.max(low,sign*sample(line+(u+1-(v&1))*step));
+        if(high-low<minContrast) return 0;
+      }
+    }
+    return high-low;
+  }
+  // Every 8x8 match contains a 6x6 core starting on a multiple of
+  // three cells. Only expand the nine possible origins for a good core.
+  // Sample one pixel per cell so all integer grid phases are covered.
+  const core=cells-2;
+  for(let cell=minCell;cell<=maxCell;cell++) {
+    const span=(cells-1)*cell,step=cell*4,row=w*step;
+    if(span>=width || span>=height) break;
+    for(let j=0;j+(core-1)*cell<height;j+=3*cell) for(let i=0;i+(core-1)*cell<width;i+=3*cell) {
+      const origin=4*((top+j)*w+left+i);
+      for(let c=0;c<3;c++) {
+        if(!separation(origin+c,step,row,core)) continue;
+        for(let v=0;v<=2;v++) for(let u=0;u<=2;u++) {
+          const x=i-u*cell,y=j-v*cell;
+          if(x<0 || y<0 || x+span>=width || y+span>=height) continue;
+          const start=origin+c-u*step-v*row;
+          const contrast=separation(start,step,row,cells);
+          if(!contrast) continue;
+          const dx=cell*2,l=left+x,t=top+y;
+          // Prefer a changing pixel as the motion probe. Include both
+          // opposite neighbours so the report also shows the other phase.
+          const shift=before && Math.abs(sample(start+step))>Math.abs(sample(start)) ? cell : 0;
+          const p=l+shift;
+          return {grid:{cell,channel:'rgb'[c],contrast},dx,dy:0,score:1,
+            box:[l,t,span+1,span+1],points:[[p,t],[p+dx,t],[p+2*dx,t],[p+cell,t],[p,t+cell]]};
+        }
+      }
+    }
+  }
+  return null;
+}
+
 // A repeating patch can be outside the central FFT or too small to
 // correlate across the entire image. Test overlapping windows at 1:1.
 export const tilingWindows=[128,256,512,1024];
 export function localizedRepetition(image,box,previous,windows=[256]) {
   let best=repetition(image,box,previous);
   if(best) best={...best,box};
+  if(!(best?.score>=.4)) {
+    const grid=alternatingGrid(image,box,previous);
+    if(grid) return grid;
+  }
   const [left,top,width,height]=box;
   function starts(n,size) {
     if(n<=size) return [0];
