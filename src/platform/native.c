@@ -604,6 +604,13 @@ static void timeline_wait(FILE *reply, cw_platform *p, const char *request) {
     if (!fgets(line, sizeof line, stdin)) _exit(0);
     if (!strcmp(line, "pop\n") && depth) _exit(42);
     unsigned long long target;
+    /* Keep the root available for rewind. The active child can move
+     * forward without another fork or touching its sleeping parent. */
+    if (depth && !p->quit && sscanf(line, "advance %llu", &target) == 1 && target > p->frame) {
+      cw__input_script_reload();
+      until = target;
+      return;
+    }
     if (p->quit || sscanf(line, "push %llu", &target) != 1 || target <= p->frame || depth >= 16 || !single_thread()) {
       fprintf(stderr, "timeline: need a later frame, fewer than 16 checkpoints and one thread\n");
       _exit(1);

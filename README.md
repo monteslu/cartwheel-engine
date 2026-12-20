@@ -131,7 +131,9 @@ use `./cw test PLAN --cases cases.json --jobs 4`. The CLI builds once and launch
 in a fresh game process. Pass the returned batch directory to `./cw retest` after a fix.
 
 On Linux, `./cw timeline tests/playtests/jump.json` takes interactive JSON
-requests for frame checkpoints and rewind. Run a batch with
+requests for frame checkpoints and rewind. Use
+[`advance`](docs/guides/playtesting.md#steer-a-live-game) to steer continuously
+without forking a process for every input. Run a batch with
 `./cw simulate tests/playtests/jump.json --cases tests/playtests/jump-cases.json --workers 2`.
 [Preview the frame count](docs/guides/playtesting.md#budget-a-simulation-batch) with `--dry-run` or limit the work with `--max-frames 433`.
 [Reuse simulation checkpoints](docs/guides/playtesting.md#reuse-simulation-checkpoints) across input batches with `--stdio` in place of `--cases FILE`.

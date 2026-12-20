@@ -16,7 +16,9 @@ import { nativeInput, validateInput } from './input-script.mjs';
 
 export async function timeline(plan,{stopAtQuit=false,files}={}) {
   const exe=files?.host??executable(plan);
-  check(process.platform==='linux' && readFileSync(exe).includes('CW_TIMELINE'),
+  const executableBytes=process.platform==='linux' && readFileSync(exe);
+  const canAdvance=executableBytes && executableBytes.includes('advance %llu');
+  check(executableBytes && executableBytes.includes('CW_TIMELINE'),
     'Rebuild with Linux CPU timeline support','UNSUPPORTED');
   const dir=mkdtempSync(join(tmpdir(),'cw-timeline-')), input=join(dir,'input.txt');
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('CW_')));
@@ -98,21 +100,28 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
       } finally { busy=false; }
     }
     check(!top.row.quit,'The game quit at frame '+top.row.frame+'. Pop or seek back first.','EARLY_EXIT');
-    check(op==='push' && Number.isSafeInteger(frame) && frame>top.row.frame && frame<=plan.frames &&
-      frame<2147483647 && stack.length<=16,'Push requires a later frame in the plan and depth below 16');
+    const advance=op==='advance' && stack.length>1;
+    check(op!=='advance' || canAdvance,'Rebuild the Linux timeline host for advance','UNSUPPORTED');
+    check((op==='push'||op==='advance') && Number.isSafeInteger(frame) && frame>top.row.frame &&
+      frame<=plan.frames && frame<2147483647 && (advance || stack.length<=16),
+      'Use push or advance with a later frame in the plan. Push requires depth below 16');
     let script=top.input;
+    const last=script.findLastIndex(e=>e.frame<=top.row.frame);
     if (tail!==undefined) {
       validateInput(tail);
       check(tail.every((e,i)=>e.frame>top.row.frame && e.frame<=plan.frames && (!i || e.frame>tail[i-1].frame)),
         'Use increasing absolute input frames after the current checkpoint');
-      script=script.filter(e=>e.frame<=top.row.frame).concat(tail);
+      script=script.slice(0,last+1).concat(tail);
     }
-    writeFileSync(input,nativeInput(script));
+    // Each event describes the entire controller state. Only the last
+    // held event and future changes are needed by the native reader.
+    writeFileSync(input,nativeInput(script.slice(Math.max(0,last))));
     busy=true;
     try {
-      child.stdin.write('push '+frame+'\n');
+      child.stdin.write((advance?'advance ':'push ')+frame+'\n');
       const windows=branchWindows(top.windows);
-      const row=await receive(stack.length,frame,top.row.frame+1,top.row.failure,observe,windows,top.row.frame?top.row.state:undefined);
+      const row=await receive(stack.length-Number(advance),frame,top.row.frame+1,top.row.failure,observe,windows,top.row.frame?top.row.state:undefined);
+      if (advance) stack.pop();
       stack.push({row,input:script,windows});
       check(stopAtQuit || row.frame===frame,'Game quit at frame '+row.frame+' before frame '+frame,'EARLY_EXIT',
         {frame:row.frame,expected:frame});

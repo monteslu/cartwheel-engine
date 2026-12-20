@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Steer a running Linux simulation](docs/guides/playtesting.md#steer-a-live-game)
+  with `cw timeline` and `advance`. A new Jetski campaign drives all five
+  courses and checks every recorded frame against a fresh run.
+
 - [Search for a rocket start](docs/guides/testing.md#find-a-rocket-start-on-five-courses)
   on all five Jetski courses. Compare fresh processes, parallel checkpoints
   and replay against two throttle timing controls.

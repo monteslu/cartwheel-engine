@@ -2236,6 +2236,22 @@ press at frame 195. The table shows speed in m/s at frame 290, about
 | Iron Quay | 17.64 | 1.16 | 6.19 |
 | Gale Bank | 16.81 | 5.30 | 9.25 |
 
+To race three laps from each recorded start, use the same source
+checkout as the build. Set `GAMES_ROOT` if the games live elsewhere.
+
+```sh
+node tests/explore/jetski-race.mjs out/jetski-starts out/jetski-races
+```
+
+The [controller](repo:tests/explore/jetski-race.mjs) reads the craft pose
+and course data every eight frames. It adjusts steering, lean and throttle
+using pad input on the human seat. The test checks normal difficulty,
+three laps, no disqualification and a positive finish time. It flags
+600 frames without three metres of forward progress and replays the
+recorded inputs in a separate process, comparing every selected field
+on every frame. The five runs on v0.70.8 covered 112,586 frames. Cold
+Sound and Red Reach each missed two buoys. Gale Bank had one wall hit.
+
 ### Check a generated world
 
 For an additional generated-world check, place `cartwheel-examples-4`

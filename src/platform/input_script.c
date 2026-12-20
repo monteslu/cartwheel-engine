@@ -145,9 +145,8 @@ static void load(void) {
   current.pad.connected = true;
 }
 
-/* A simulation branch supplies the complete new script, including the same
- * prefix. Keep device edge history from the checkpoint. Reapplying past
- * transitions reconstructs held input without replaying text or wheel events. */
+/* The latest past event restores held devices. Preserve edge history
+ * across reloads. Only a new frame can deliver text or wheel events. */
 void cw__input_script_reload(void) {
   free(steps);
   steps = NULL;

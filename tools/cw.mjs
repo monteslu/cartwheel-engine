@@ -264,7 +264,7 @@ async function main() {
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
       simulate:{maxCases:10000,maxWorkers:32,stdio:{request:['id','cases','reset','maxFrames','dryRun'],checkpoint:'prefix'},usage:'PLAN (--cases FILE | --stdio) [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
-      timeline:{linux:process.platform==='linux',operations:['inspect','push','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
+      timeline:{linux:process.platform==='linux',operations:['inspect','push','advance','pop','seek'],maxDepth:16,maxWorkers:32,simulate:'--cases FILE [--jobs N]'},
       configured:existsSync(join(workspace,'build/native/CMakeCache.txt')) || existsSync(join(workspace,projectBuild,'CMakeCache.txt'))
     };
     for(const name of ['verify','retest'])

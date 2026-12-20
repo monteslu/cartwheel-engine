@@ -135,6 +135,32 @@ async function reference(p) {
   }
   return {...r,hash:hash.digest('hex'),rows};
 }
+// Many steering decisions share a single active child. Pop restores the
+// sleeping parent, while seek replays the latest edited input from it.
+{
+  const ref=await reference(plan);
+  const w=await timeline(plan);
+  try {
+    const observe=({depth,...row})=>assert.deepEqual(row,ref.rows[row.frame-1]);
+    for(let frame=1;frame<=167;frame++)
+      assert.equal((await w.request({op:'advance',frame},observe)).depth,1);
+    await assert.rejects(w.request({op:'advance',frame:167}));
+    const miss=await w.request({op:'push',frame:168,input:[]});
+    assert.equal(miss.failure.frame,168);
+    assert.deepEqual((await w.request({op:'advance',frame:200})).failure,miss.failure);
+    assert.equal((await w.request({op:'pop'})).frame,167);
+    await w.request({op:'advance',frame:200},observe);
+    assert.equal((await w.request({op:'seek',frame:166})).state['player.jumps'],0);
+    await w.request({op:'advance',frame:167,input:[]},observe);
+    await w.request({op:'advance',frame:180,input:plan.input.filter(e=>e.frame>167 && e.frame<=plan.frames)},observe);
+    assert.equal((await w.request({op:'seek',frame:168})).state['player.jumps'],1);
+    assert.equal((await w.request({op:'pop'})).frame,0);
+    for(let frame=1;frame<=16;frame++) await w.request({op:'push',frame});
+    await assert.rejects(w.request({op:'push',frame:17}));
+    assert.equal((await w.request({op:'advance',frame:17})).depth,16);
+    assert.equal((await w.request({op:'pop'})).frame,15);
+  } finally { await w.close(); }
+}
 async function checkStack(p,frames) {
   const ref=await reference(p);
   const w=await timeline(p);

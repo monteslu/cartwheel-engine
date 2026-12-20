@@ -3100,6 +3100,26 @@ and advances from the nearest saved frame if needed. Request frame
 numbers refer to updates. Read tick separately for games whose physics
 clock differs from the update rate.
 
+### Steer a live game
+
+Use `advance` for many consecutive decisions. From frame zero it saves
+the root and creates one child. Further advances move that child in place,
+even at depth 16. Use `push` when you need a checkpoint to pop back to.
+A replacement input array overwrites the future, preserving held buttons
+until the next event. Rebuild older Linux hosts if you get `UNSUPPORTED`.
+
+```json
+{"op":"advance","frame":160}
+{"op":"push","frame":167}
+{"op":"advance","frame":168,"input":[{"frame":168,"buttons":["south"]}]}
+{"op":"advance","frame":180}
+{"op":"pop"}
+```
+
+This returns to frame 160. Use `seek` before popping to revisit an
+intermediate frame with the edited inputs. See the
+[full race controller](testing.md#find-a-rocket-start-on-five-courses).
+
 ### Budget a simulation batch
 
 For parallel alternatives, provide a common prefix frame and an array
