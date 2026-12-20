@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Prepare up to 48 starter projects](docs/guides/testing.md#freeze-benchmark-inputs)
+  from reviewed blank projects and the six supplied benchmark scenarios.
+- [Run the forest benchmark in Godot](docs/guides/testing.md#run-the-godot-forest)
+  using the same placements and replay as the other three engines.
+  Forest grading now rejects stationary camera captures in either build.
+  The [four controls](docs/guides/testing.md#reproduce-four-forest-controls) include 12,000 frame times.
+
 ## v0.290.0 (2026-12-20)
 
 - [Benchmark native forest rendering](docs/guides/testing.md#run-the-native-forest)

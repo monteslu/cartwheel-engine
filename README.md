@@ -449,10 +449,18 @@ hidden sections of large meshes against the depth pyramid.
 
 ## Benchmark agent workflows
 
+[Prepare all 12 benchmark tasks](docs/guides/testing.md#freeze-benchmark-inputs)
+with `node tools/agent-starters.mjs blanks bundle/starters cartwheel godot three bevy`.
+Supply clean blank projects for the six build tasks. The command generates
+the other six projects for each engine.
+
 [Run the native forest benchmark](docs/guides/testing.md#run-the-native-forest)
 on GL or WebGPU. Compare separate draws, default automatic instancing and
 explicit instancing in the same 10,661-piece scene. Recompute all six
 paired results offline with `node benchmarks/forest/check.mjs`.
+[Run the same route in Godot](docs/guides/testing.md#run-the-godot-forest)
+to check MultiMesh batching against individual mesh instances.
+[Compare the four control runs](docs/guides/testing.md#reproduce-four-forest-controls) and inspect the raw frame times.
 
 [Measure edit latency and test the same pickup bug](docs/guides/testing.md#compare-free-engine-workflows)
 in Cartwheel Engine and Godot using the included CPU replay fixtures. For paired edits against Bevy or direct Three.js, pass `--bevy` or `--three` to `tools/agent-edit.mjs`. Paired reports separate time to the first

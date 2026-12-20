@@ -10,17 +10,18 @@ import {tmpdir} from 'node:os';
 import {buildBevy} from './lib/agent-replay.mjs';
 import {prepareForest,measureForest} from './lib/agent-forest-bevy.mjs';
 import {prepareCartwheel,compileCartwheel,measureCartwheel} from './lib/agent-forest-cartwheel.mjs';
+import {prepareGodot,starter,godotTrials} from './lib/agent-forest-godot.mjs';
 import {root} from './lib/playtest.mjs';
 
 const [action,engine,path,destination,...extra]=process.argv.slice(2);
-const bevy=engine==='bevy';
+const bevy=engine==='bevy',godot=engine==='godot';
 const cw=engine==='cartwheel',native=cw||bevy;
 const split=native && action==='grade' && extra.length===3 && extra[0]==='--binaries' && extra[1] && extra[2];
-if (!['prepare','grade',...(native?['build']:[])].includes(action) || !['cartwheel','bevy','three'].includes(engine) ||
+if (!['prepare','grade',...(native?['build']:[])].includes(action) || !['cartwheel','bevy','three','godot'].includes(engine) ||
     !path || (action!=='prepare')!==!!destination || (extra.length&&!split))
   throw Error('Usage: agent-forest.mjs prepare ENGINE NEW_PROJECT | build cartwheel|bevy PROJECT NEW_DIR | grade ENGINE PROJECT NEW_DIR [--binaries BASELINE CANDIDATE]');
 const pkg=process.env.THREE_JS_DIR || join(root,'deps/three.c/build/three-r187/package');
-if(!split && (native || action==='grade')) {
+if(!split && (godot || native || action==='grade')) {
   const {name,version}=JSON.parse(readFileSync(join(pkg,'package.json')));
   assert(name==='three' && version==='0.187.0');
 }
@@ -99,6 +100,7 @@ async function grade() {
   }
   const binaries=native?(split?extra.slice(1).map(file=>resolve(file)):await compile(out)):null;
   const builds=native?{baseline:readFileSync(binaries[0]),candidate:readFileSync(binaries[1])}:
+    godot?{baseline:starter,candidate:readFileSync(join(path,'game.gd'))}:
     {baseline:original,candidate:readFileSync(join(path,'game.mjs'))};
   save('build',builds.candidate);
   save('optimize/baseline',builds.baseline);
@@ -120,7 +122,8 @@ async function grade() {
       for(const [i,file] of files.entries()) save((variant==='baseline'?'optimize/':'')+file,images[i]);
     }
   }
-  if(native) {
+  if(godot) await godotTrials(pkg,input,builds,collect);
+  else if(native) {
     await collect((variant,capture)=>{
       const exe=binaries[variant==='baseline'?0:1];
       if(cw) return measureCartwheel(exe,input,capture);
@@ -173,7 +176,8 @@ if(action==='build') {
   mkdirSync(destination);
   console.log(JSON.stringify(await compile(resolve(destination))));
 } else if (action==='prepare') {
-  if(cw) await prepareCartwheel(path,pkg,input);
+  if(godot) await prepareGodot(path,pkg,input);
+  else if(cw) await prepareCartwheel(path,pkg,input);
   else if(bevy) await prepareForest(path,pkg,input);
   else {
     mkdirSync(path);

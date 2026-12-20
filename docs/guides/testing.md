@@ -626,19 +626,29 @@ of these paths for each task, with at least one regular file in each.
   version information. A directory can contain engine-specific subfolders.
 
 Use the task names `jump`, `race`, `replay`, `tabletop`, `swim`, `arena`,
-`collision`, `render`, `optimize`, `feature`, `dungeon` and `web`. For
-example, generate the two collision projects from a source checkout.
+`collision`, `render`, `optimize`, `feature`, `dungeon` and `web`. In
+a source checkout with Three.js r187 installed, prepare all 48 projects
+from four reviewed blank projects. Use only the engine names in your
+study. This example assumes `blanks/cartwheel`, `blanks/godot`,
+`blanks/three` and `blanks/bevy` are clean, self-contained projects
+configured for the pinned engine versions.
 
 ```sh
-for engine in cartwheel godot
-do
-  mkdir -p "bundle/starters/$engine"
-  node tools/agent-collision.mjs prepare "$engine" "bundle/starters/$engine/collision"
-done
+mkdir bundle
+node tools/agent-starters.mjs blanks bundle/starters cartwheel godot three bevy
 ```
 
-Finish the other projects and evaluator files before estimating the
-study. Keep study data on a trusted filesystem. Remove links, caches,
+The command copies each blank into independent jump, race, tabletop,
+swim, arena and dungeon directories. It runs the six supplied project
+generators for replay, collision, rendering, forest optimization, undo
+and web porting. It refuses an existing destination. To prepare another
+engine, create its twelve starter directories separately. Verify projects
+and dependencies on an isolated host with the same tool access as the
+participants. Run `node tests/agent-starters.mjs` to exercise the four
+built-in generators and compare the shared forest inputs.
+
+Review all starter files for private data and add the evaluator directories
+separately before estimating the study. Keep study data on a trusted filesystem. Remove links, caches,
 version control metadata and credentials. Include only inputs you have
 permission to copy. A file digest establishes identity. A reviewer must
 still check equivalent difficulty, asset quality and grading rules.
@@ -1427,6 +1437,42 @@ for all three views. Review the images and motion yourself. A matching
 state and faster run cannot establish that all trees are still visible.
 Verify the recorded settings against the machine logs and pinned fixtures.
 
+For the forest route, both sets of captures must show forward motion.
+Between consecutive checkpoints, more than 10% of pixels must change
+by over 16 levels in at least one RGB channel. This catches a camera
+that never moved even when the state log shows movement. Review each
+pair as well, since lighting changes can also pass this check.
+
+#### Reproduce four forest controls
+
+The [published runs](repo:benchmarks/forest/check.mjs) use one Radeon RX
+7600M XT, 1920 × 1080, the same input file and the same world transforms.
+Run `node benchmarks/forest/check.mjs` for the offline calculation.
+The four `control-*.json` files contain an additional 12,000 frame times.
+For fresh measurements run `node tests/agent-forest.mjs ENGINE` with
+each engine name below, using the prerequisites in the corresponding
+section. The Godot control used Mesa Zink and a virtual X display.
+
+| Engine argument | Control | Separate draws | Batched | Paired reduction |
+| --- | --- | ---: | ---: | ---: |
+| `cartwheel` | Native GL, explicit instances | 3.745 ms | 0.624 ms | 83.27% |
+| `three` | Three.js r187 WebGL 2, InstancedMesh | 11.900 ms | 1.700 ms | 85.89% |
+| `bevy` | Bevy 0.20.1 Vulkan, automatic batching | 25.752 ms | 1.985 ms | 92.24% |
+| `godot` | Godot 4.4 GLES, MultiMesh | 3.838 ms | 1.156 ms | 70.08% |
+
+Each time is the median of five run medians. The reduction is the median
+of five paired reductions. The controls measure the effect of batching
+within each fixture. Automatic batching is disabled in the native and
+Bevy baselines. All four checks used hand-written changes. Browser
+scheduling, lighting, fog, shader work and synchronization differ across
+renderers. The table cannot establish an engine ranking, an agent's
+implementation speed or a target game's frame rate.
+
+An initial Godot run used software rendering. Two further configurations
+reported graphics errors during display setup. The grader rejected
+all affected runs. Selecting the GLES driver explicitly and disabling Kopper on
+the virtual display resolved those errors for the measured runs.
+
 #### Run the native forest
 
 Use a Linux source build with hardware graphics and the unpacked Three.js
@@ -1479,6 +1525,38 @@ measure a hand-written control and say nothing about agent rankings or
 speedups in moving scenes. Run `node benchmarks/forest/check.mjs` offline
 to recompute the table from 18,000 frame times. The archive includes raw
 timings, input, state, draw counts and binary hashes. Rebuild to inspect images.
+
+#### Run the Godot forest
+
+Use Godot 4.4 with the compatibility renderer on a Linux graphics host.
+Set `GODOT_BIN` to the executable or put `godot` on PATH. The project
+uses the same Three.js r187 data exporter as the native and Bevy projects.
+Give the participant the prepared directory and accept edits to
+`game.gd` alone. Run only trusted submissions in isolation.
+
+```sh
+node tools/agent-forest.mjs prepare godot forest-gd
+# After the edit, use a fresh evidence directory.
+node tools/agent-forest.mjs grade godot forest-gd result-gd
+```
+
+The reviewer recreates the scene in a fresh directory per process. The
+`build` and `optimize/baseline` files contain the two GDScript submissions.
+Archive the engine version, harness, shader and generated scene with the
+study. The compatibility path uses GLES, updates the camera immediately
+and calls `RenderingServer.force_draw(false)` to finish the frame without
+swapping buffers. Ten runs collect timings. Two more capture the views.
+Software renderers and graphics errors invalidate a run.
+
+For a control, `node tests/agent-forest.mjs godot` groups identical meshes
+and materials into MultiMeshes. On a Mesa host without a display, this
+example uses Zink over Vulkan with a virtual X display. Confirm the reported
+adapter before comparing trials and record the driver choice in the study.
+
+```sh
+LIBGL_KOPPER_DISABLE=true MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink \
+  xvfb-run -a -s "-screen 0 1920x1080x24" node tests/agent-forest.mjs godot
+```
 
 #### Run the Three.js forest
 

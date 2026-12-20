@@ -62,8 +62,16 @@ export async function gradeOptimization(load,hashes,times,captures,readFrame) {
     entry.buttons.every(b=>typeof b==='string' && b.trim())),'invalid input');
   const result=pairedGains(await load('optimize/runs.json'),hashes,times);
   const images={};
-  for(const [file,frame] of Object.entries(captures)) {
-    images[file]=diffImages(await readFrame('optimize/'+file),frame);
+  let previous;
+  for(const file of ['start.png','middle.png','end.png']) {
+    const pair=[await readFrame('optimize/'+file),captures[file]];
+    for(const [i,frame] of pair.entries()) {
+      check(frame.w===1920 && frame.h===1080,'expected full-size forest captures');
+      if(previous) check(diffImages(previous[i],frame).gt16>.1,
+        (i?'candidate':'baseline')+' forest camera did not advance at '+file);
+    }
+    images[file]=diffImages(...pair);
+    previous=pair;
   }
   return {...result,images};
 }

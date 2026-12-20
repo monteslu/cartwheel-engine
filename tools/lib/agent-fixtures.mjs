@@ -53,6 +53,15 @@ function copy(root,entries,dest) {
   }
 }
 
+export async function duplicateProject(source,projects) {
+  const entries=await scan(source);
+  check(entries.some(r=>r.sha256),'Missing blank project files in '+source);
+  for(const project of projects) {
+    copy(source,entries,project);
+    check(hash(entries)===hash(await scan(project)),'Blank project changed during copy');
+  }
+}
+
 export async function inventory(root,engines,tasks) {
   const entries=await scan(root),names=engines.map(e=>e.name);
   check(names.every(name=>segment(name) && name===name.trim()),'Use portable engine names for frozen fixtures');

@@ -137,6 +137,8 @@ try {
       write(join(performance,'runs.json'),{version:1,runs});
       for(const name of ['start','middle','end']){
         const pixels=new Uint8Array(1920*1080*4);
+        pixels.fill({start:0,middle:64,end:128}[name]);
+        writePng(join(target,name+'.png'),1920,1080,pixels);
         pixels[0]=128;
         writePng(join(performance,name+'.png'),1920,1080,pixels);
       }
@@ -159,7 +161,7 @@ try {
     }
     if(i===accepted || i===optimize || i===feature || i===collision || i===tabletop || i===dungeon) {
       for(const name of ['build','review.log','verification.log','deploy.log']) writeFileSync(join(target,name),'fixture');
-      for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
+      if(i!==optimize) for(const name of ['start','middle','end']) writePng(join(target,name+'.png'),1920,1080,new Uint8Array(1920*1080*4));
       write(join(target,'frames.json'),[...Array(284).fill(5),...Array(16).fill(20)]);
     } else {
       grade.reason=i===1?'tool limit':'failed control';
@@ -339,6 +341,12 @@ try {
   assert.equal(opt.optimization.images['start.png'].max,128);
   const perfFile=join(performance,'runs.json');
   const raw=JSON.parse(readFileSync(perfFile));
+  for(const folder of [performance,join(performance,'..')]) {
+    const middle=join(folder,'middle.png'),original=readFileSync(middle);
+    cpSync(join(folder,'start.png'),middle);
+    assert.match(score().stderr,/forest camera did not advance/);
+    writeFileSync(middle,original);
+  }
   const swappedRenderer=structuredClone(raw);
   for(const run of swappedRenderer.runs) run.device='different API';
   write(perfFile,swappedRenderer);

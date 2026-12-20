@@ -10,10 +10,12 @@ const base=mkdtempSync('out/gate/forest-'),project=join(base,'project'),out=join
 console.log(base);
 const tool=(...args)=>execFileSync(process.execPath,['tools/agent-forest.mjs',...args],{encoding:'utf8',timeout:1800000});
 const [engine='three',...binaries]=process.argv.slice(2);
-assert(['cartwheel','bevy','three'].includes(engine));
-assert(!binaries.length || (engine!=='three' && binaries.length===2));
+assert(['cartwheel','bevy','three','godot'].includes(engine));
+assert(!binaries.length || (['cartwheel','bevy'].includes(engine) && binaries.length===2));
 if (!binaries.length) tool('prepare',engine,project);
-if(engine==='cartwheel') {
+if(engine==='godot') {
+  copyFileSync('tests/agent-forest/godot/control.gd',join(project,'game.gd'));
+} else if(engine==='cartwheel') {
   if(!binaries.length) copyFileSync('tests/agent-forest/control.c',join(project,'src/game.c'));
 } else if (engine==='bevy') {
   if(!binaries.length) {
@@ -49,7 +51,7 @@ const report=JSON.parse(tool('grade',engine,project,out,...(binaries.length?['--
 console.log(JSON.stringify(report));
 for (const image of Object.values(report.images)) assert(image.comparable && image.gt16<.001);
 const runs=JSON.parse(readFileSync(join(out,'optimize/runs.json')));
-if(engine==='cartwheel') {
+if(engine==='cartwheel'||engine==='godot') {
   const [a,b]=runs.runs;
   console.log('draws at checkpoints',a.calls,b.calls);
   assert(a.calls.every((n,i)=>n>1000 && b.calls[i]<n/2));
