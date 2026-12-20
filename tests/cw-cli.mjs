@@ -1342,7 +1342,14 @@ for(const host of ['native','chromium']) {
     ['maxMissesPerFrame','maxExcessMs','maxFrameSwingMs','maxFrameRegressionMs']);
   raw.results[1].intervals.reverse();
   assert.deepEqual(fast.stalls,{budgetMs:16,over:3,peak:{run:1,frame:299,ms:42},
-    longest:{run:2,first:120,last:121,count:2}});
+    longest:{run:2,first:120,last:121,count:2},
+    worstRun:{p95:{run:1,frame:120,ms:6},p99:{run:2,frame:121,ms:25}}});
+  assert.equal(compare(true,{p99:16}).cases[0].selected,'fast');
+  const worst=compare(true,{maxRunP99Ms:16}).cases[0];
+  assert.equal(worst.selected,'base');
+  assert.deepEqual(worst.measurements[1].violations,[{key:'maxRunP99Ms',value:25,limit:16,run:2,frame:121}]);
+  assert.equal(compare(true,{maxRunP99Ms:25,maxRunP95Ms:6}).cases[0].selected,'fast');
+  assert.equal(compare(false,{maxRunP95Ms:5.99}).code,'PERFORMANCE_BUDGET');
   assert.deepEqual(fast.violations.map(v=>v.key),['peakFrameMs','maxConsecutiveOverBudget']);
   assert.equal(compare(true,{peakFrameMs:42,maxConsecutiveOverBudget:2}).cases[0].selected,'fast');
   assert.equal(compare(false,{maxConsecutiveOverBudget:1.5}).code,'INVALID_PLAN');
@@ -1428,6 +1435,7 @@ for(const host of ['native','chromium']) {
   assert.equal(compare(false,{}).code,'INCOMPLETE_REPORT');
   delete raw.results[1].intervals;
   assert.equal(compare(false,{peakFrameMs:25}).code,'INCOMPLETE_REPORT');
+  assert.equal(compare(false,{maxRunP99Ms:25}).code,'INCOMPLETE_REPORT');
 }
 for(const r of measured.results) r.display={renderer:'AMD Radeon RX 7600 (RADV NAVI33)',view:[960,540,1920,1080,0,0],
   preset:4,mode:0,api:1,errors:0,skipped:0,simulation:0};

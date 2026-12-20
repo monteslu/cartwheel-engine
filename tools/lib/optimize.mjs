@@ -11,7 +11,7 @@ import { assetOwners } from './asset-owners.mjs';
 import { check, read } from './playtest.mjs';
 
 const metrics=['wall','p95','p99','gpu_ms','sim','update','render','present','draws','tris'];
-export const stallLimits=['peakFrameMs','maxConsecutiveOverBudget','maxMissesPerFrame',
+export const stallLimits=['maxRunP95Ms','maxRunP99Ms','peakFrameMs','maxConsecutiveOverBudget','maxMissesPerFrame',
   'maxExcessMs','maxFrameSwingMs','maxBrowserGapMs','maxFrameRegressionMs'];
 function validCalls(r) {
   return Array.isArray(r.hostCalls) && r.hostCalls.length===r.intervals.length &&
@@ -66,6 +66,7 @@ function frameStalls(series,records,limits,violations) {
   const detailed=runs.some(r=>r.perf.detail!==undefined);
   if(!detailed && !runs.some(r=>r.intervals!==undefined) && !stallLimits.some(k=>k in limits)) return;
   let peak=null,longest=null,over=0;
+  const worstRun={};
   for(const [i,r] of runs.entries()) {
     const ms=r.intervals, run=i+1;
     const details={app:r.app,host:r.host,gpu:r.gpu,build:r.build,run};
@@ -81,6 +82,12 @@ function frameStalls(series,records,limits,violations) {
       check(Number.isFinite(measured[field]) && Math.abs(measured[field]-value)<=tolerance,
         'Frame intervals disagree with timing summary','INCOMPLETE_REPORT',{...details,field});
     }
+    // Use the original intervals, before display rounding or cross-run aggregation.
+    for(const key of ['p95','p99']) {
+      const value=computed[key];
+      if(!worstRun[key] || value>worstRun[key].ms)
+        worstRun[key]={run,frame:r.first+ms.indexOf(value),ms:value};
+    }
     const worst=ms.indexOf(computed.max);
     const explanation=detailed?explainPeak(r,r.first+worst,computed.max,details):undefined;
     let consecutive=0;
@@ -94,11 +101,15 @@ function frameStalls(series,records,limits,violations) {
         longest={run,first:frame-consecutive+1,last:frame,count:consecutive};
     }
   }
+  for(const [metric,key] of [['p95','maxRunP95Ms'],['p99','maxRunP99Ms']]) {
+    const {run,frame,ms:value}=worstRun[metric];
+    if(value>limits[key]) violations.push({key,value,limit:limits[key],run,frame});
+  }
   if(peak.ms>limits.peakFrameMs)
     violations.push({key:'peakFrameMs',value:peak.ms,limit:limits.peakFrameMs,run:peak.run,frame:peak.frame});
   if((longest?.count??0)>limits.maxConsecutiveOverBudget)
     violations.push({key:'maxConsecutiveOverBudget',value:longest.count,limit:limits.maxConsecutiveOverBudget,...longest});
-  return {budgetMs,over,peak,longest};
+  return {budgetMs,over,peak,longest,worstRun};
 }
 
 // Compare only validated, aligned windows. Pair the nth candidate run with

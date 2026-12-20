@@ -5332,6 +5332,25 @@ the command returns `PERFORMANCE_BUDGET` with per-build violations.
 
 ### Reject isolated stalls
 
+### Check every run against a percentile budget
+
+The `p95` and `p99` limits check the median across runs. One slow run
+can pass both checks. Use `maxRunP95Ms` and `maxRunP99Ms` to require each
+run to meet its own limit, including repeat runs of the reference build.
+
+```sh
+echo '{"maxRunP95Ms":16.7,"maxRunP99Ms":20}' > tails.json
+./cw optimize timings.json --against build --target 780m --limits tails.json
+```
+
+Inspect `cases[].measurements[].stalls.worstRun.p95` and `.p99` for the
+one-based run, frame ID and interval in milliseconds. Each percentile
+uses the sorted interval at zero-based index `floor(q * count)`, with
+`q` equal to 0.95 or 0.99. Ties use the first run and first occurrence
+in that run. A window of 100 or fewer frames makes this p99 the maximum.
+The check uses the original intervals before rounding and requires them
+in every run. An interval equal to the limit passes.
+
 Use ordered frame samples to catch a hitch even if median p95 passes.
 Save these limits in `budgets.json` and pass `--limits budgets.json`
 to `cw optimize` or set `limits` for each matrix entry.

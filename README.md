@@ -269,6 +269,8 @@ with `./cw timing trace.json stalls --against after.json`. Inspect `comparison.w
 to find the CPU zones and GPU passes that changed on late frames.
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
+[Apply p95 and p99 limits to every run](docs/guides/playtesting.md#check-every-run-against-a-percentile-budget)
+with `maxRunP95Ms` and `maxRunP99Ms`.
 [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus)
 with `./cw optimize matrix.json --matrix --against baseline`. Compare the same
 binaries at each device's resolution and identify the tightest frame budget.

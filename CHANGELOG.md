@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- Added [per-run frame time budgets](docs/guides/playtesting.md#check-every-run-against-a-percentile-budget)
+  to `cw optimize`. Find the worst p95 and p99 run and its exact frame
+  across native and Chromium measurements.
+
 - [Compare work on late frames](docs/guides/profiling.md#compare-stalls-over-a-replay)
   with `cw timing TRACE stalls --against AFTER`. Separate improvements from
   regressions and identify the peak frame for each CPU zone or GPU pass.
