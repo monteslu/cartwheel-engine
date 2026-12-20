@@ -1678,7 +1678,26 @@ the original. Only `overBudget` counts delays above the limit. The
 `faster`, `unchanged` and `slower` counts compare durations since the
 previous stage, starting at frame zero. When a segment slowed down,
 `worstSlowdown` names the seed and extra frames, breaking ties in plan
-order. These segment measurements do not change the deadline check.
+order.
+
+Use `--max-segment-delay N` to limit the extra frames spent between
+successive objectives. It accepts the same plans and inputs as
+`--max-stage-delay`. Use either limit alone or combine them.
+
+```sh
+./cw explore tests/explore/two-pickups.json --timeline --workers 4 --out out/segments \
+  --against out/before/report.json --replay-baseline --max-segment-delay 1 --diagnose
+```
+
+For example, suppose the first pickup moves from frame 4 to frame 2
+while the second stays at frame 6. The second segment grew from two
+frames to four. Both absolute deadlines passed. A one-frame segment
+allowance fails on the second pickup and `next.argv` inspects frame 5.
+Look for `segmentOverBudget` per stage. A segment violation records
+`kind: "segment"`, the current segment's `start`, its `previousDuration`
+and the extra frames in `delay`. The first segment starts at frame zero.
+If both limits expire on the same frame, the absolute deadline takes
+priority in the diagnosis. Both counters remain available.
 
 For a retained win, an excessive delay returns `BASELINE_STAGE_DELAYED`.
 Read `comparison.replays.timing.firstDelay` for the first affected seed

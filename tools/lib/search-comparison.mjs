@@ -65,9 +65,9 @@ function stageChanges(previous=[],current=[]) {
 
 // Absolute deadlines can hide a faster segment after an earlier delay.
 // Compare segment lengths on the same inputs, counting each retained win once.
-function stageTiming(sequence,retained,maxStageDelay) {
+function stageTiming(sequence,retained,maxStageDelay,maxSegmentDelay) {
   const stages=sequence.map((_,i)=>({stage:i+1,early:0,onTime:0,late:0,overBudget:0,
-    faster:0,unchanged:0,slower:0}));
+    ...(maxSegmentDelay===undefined?{}:{segmentOverBudget:0}),faster:0,unchanged:0,slower:0}));
   for(const {seed,stageChanges=[]} of retained) {
     let previous=0,index=0;
     for(const row of stages) {
@@ -79,6 +79,7 @@ function stageTiming(sequence,retained,maxStageDelay) {
       const segment=delta-previous;
       row[segment<0?'faster':segment>0?'slower':'unchanged']++;
       if(segment>0 && segment>(row.worstSlowdown?.frames??0)) row.worstSlowdown={seed,frames:segment};
+      if(segment>maxSegmentDelay) row.segmentOverBudget++;
       previous=delta;
     }
   }
@@ -87,7 +88,7 @@ function stageTiming(sequence,retained,maxStageDelay) {
 
 // Take inputs and a time horizon from verified evidence. Executable,
 // commands, environment, tracked fields and guards come from today's plan.
-async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFrames},maxStageDelay) {
+async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFrames},maxStageDelay,maxSegmentDelay) {
   if(!prior.dir) return;
   const reference=openEvidence(prior.dir);
   const {frames,input}=reference.plan;
@@ -112,6 +113,15 @@ async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFram
         frame:row.frame,activeStage:milestones.length+1,streak,...objective.describe({row,milestones,streak})};
       stageIndex++;
     }
+    if(maxSegmentDelay!==undefined && prior.status==='reached' && !late && !replay.hit) {
+      const milestones=replay.milestones??[],i=milestones.length,start=milestones.at(-1)??0;
+      const previousFrame=prior.milestones[i],previousDuration=previousFrame-(prior.milestones[i-1]??0);
+      if(start+previousDuration+maxSegmentDelay===row.frame) {
+        const streak=replay.streak??0;
+        late={kind:'segment',stage:i+1,previousFrame,previousDuration,start,
+          frame:row.frame,activeStage:i+1,streak,...objective.describe({row,milestones,streak})};
+      }
+    }
     if(prior.milestones?.[index]===row.frame) {
       const milestones=replay.milestones??[];
       if(milestones.length<=index) {
@@ -130,12 +140,12 @@ async function replayRoute(prior,target,dir,objective,{binary,module,tcc,maxFram
   return {seed:plan.seed,recording,frames,before:prior.status,status,hit:replay.hit?.frame,
     stageChanges:stageChanges(prior.milestones,replay.milestones),
     late:late && status==='reached'?{...late,completedFrame:replay.milestones[late.stage-1],
-      delay:replay.milestones[late.stage-1]-late.previousFrame}:undefined,
+      delay:replay.milestones[late.stage-1]-(late.kind==='segment'?late.start+late.previousDuration:late.previousFrame)}:undefined,
     firstMissing:deadlines.get(replay.milestones?.length??0),
     milestones:replay.milestones,closest,failure:result.failure,comparison:result.comparison};
 }
 
-export async function searchComparison(plan,against,baseline,objective,replayBaseline,maxStageDelay) {
+export async function searchComparison(plan,against,baseline,objective,replayBaseline,maxStageDelay,maxSegmentDelay) {
   if (against===undefined) return;
   // Existing layout comparisons permit a different search strategy.
   if (!replayBaseline && plan.generation && !equal(baseline?.plan,plan)) return;
@@ -174,10 +184,10 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
   // Stream one trace at a time regardless of the number of seeds.
   const previous=[];
   for(const i of plan.seeds.keys()) previous.push(await evidence(dirname(against),baseline,i));
-  if(maxStageDelay!==undefined) check(previous.some(r=>r.status==='reached'),
+  if(maxStageDelay!==undefined || maxSegmentDelay!==undefined) check(previous.some(r=>r.status==='reached'),
     'Stage delay needs a previous winning recording','INCOMPATIBLE_BASELINE');
   function replay(i,target,dir,context) {
-    return replayRoute(previous[i],target,dir,objective,context,maxStageDelay);
+    return replayRoute(previous[i],target,dir,objective,context,maxStageDelay,maxSegmentDelay);
   }
   async function compare(results,out,binary) {
     const current=[];
@@ -195,12 +205,12 @@ export async function searchComparison(plan,against,baseline,objective,replayBas
       const lost=replays.filter(r=>r.before==='reached' && r.status!=='reached');
       report.replays={checked:replays.length,skipped:results.filter(r=>!r.baselineReplay).map(r=>r.seed),
         lost:lost.map(r=>r.seed),diverged:replays.filter(r=>!r.comparison.match).map(r=>r.seed),firstLoss:lost[0]};
-      if(maxStageDelay!==undefined) {
+      if(maxStageDelay!==undefined || maxSegmentDelay!==undefined) {
         const retained=replays.filter(r=>r.before==='reached' && r.status==='reached');
         const delayed=retained.filter(r=>r.late);
         const first=delayed[0];
-        report.replays.timing={maxStageDelay,checked:retained.length,delayed:delayed.map(r=>r.seed),
-          stages:stageTiming(plan.goal.sequence,retained,maxStageDelay),
+        report.replays.timing={maxStageDelay,maxSegmentDelay,checked:retained.length,delayed:delayed.map(r=>r.seed),
+          stages:stageTiming(plan.goal.sequence,retained,maxStageDelay,maxSegmentDelay),
           firstDelay:first && {seed:first.seed,recording:first.recording,...first.late}};
       }
     }

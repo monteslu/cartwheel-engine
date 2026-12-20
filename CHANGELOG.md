@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- `cw explore --replay-baseline --max-segment-delay N` flags slower
+  [segments of winning routes](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)
+  even when an earlier pickup kept the finish on schedule.
+
 - `cw assets --turntable MODEL --against DIR` now compares draw calls,
   triangles and median GPU time at matching angles, plus loaded resource
   bytes. [Set growth limits](docs/guides/resources.md#compare-rendering-costs-by-angle)

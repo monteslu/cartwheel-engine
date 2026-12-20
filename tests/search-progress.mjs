@@ -100,6 +100,31 @@ try {
     assert.equal(result.review.goal.stage,1);
     assert.equal(run(undefined,...result.next.argv).state['game.ticks'],2+n);
   }
+  // Reverse the edit. Stage one now finishes two frames earlier. The
+  // second still ends at six but takes four frames instead of two.
+  writeFileSync(main,source.replace('G.ticks++;','G.ticks += 2;'));
+  const segment=['explore',timed,'--against',later.report,'--replay-baseline','--max-segment-delay'];
+  run('USAGE',...segment.slice(0,-1),'--max-segment-delay=-1');
+  run('USAGE','explore',timed,'--max-segment-delay','0');
+  const exact=run(undefined,...segment,'2','--max-stage-delay','0');
+  assert.deepEqual(exact.comparison.replays.timing.delayed,[]);
+  for(const extra of [[],['--max-stage-delay','0','--jobs','2']]) {
+    const failed=run('BASELINE_STAGE_DELAYED',...segment,'1','--diagnose',...extra);
+    const {firstDelay,stages,delayed}=failed.comparison.replays.timing;
+    assert.deepEqual(delayed,[7,3]);
+    assert.equal(firstDelay.kind,'segment');
+    assert.equal(firstDelay.stage,2);
+    assert.equal(firstDelay.start,2);
+    assert.equal(firstDelay.previousDuration,2);
+    assert.equal(firstDelay.completedFrame,6);
+    assert.equal(firstDelay.delay,2);
+    assert.equal(firstDelay.frame,5);
+    assert.equal(stages[1].segmentOverBudget,2);
+    assert.equal(stages[1].overBudget,0);
+    assert.equal(failed.review.route.frame,5);
+    assert.equal(run(undefined,...failed.next.argv).state['cw.tick'],5);
+  }
+  writeFileSync(main,source);
   const earlyFile=join(early.dir,'seed-7','report.json');
   const altered=JSON.parse(readFileSync(earlyFile));
   altered.success.milestones[0]++;
