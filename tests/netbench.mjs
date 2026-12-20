@@ -18,6 +18,55 @@ function run(code,...args){
 }
 const write=(value,name='netbench.json')=>writeFileSync(file(name),JSON.stringify(value));
 try{
+  const mesh={version:1,workload:'rollback',players:8,rounds:720};
+  for(const delay of [0,4]){
+    const dir=resolve('benchmarks/rollback/eight-delay-'+delay);
+    const stored=run(undefined,'netbench',join(dir,'plan.json'),'--against',dir,'--offline');
+    assert.equal(stored.trials.length,3);
+    assert.equal(stored.median.resimTicks,delay?10871:37890);
+    assert.equal(stored.median.localApplyP99Ms,delay?83.3333333:0);
+    for(const row of stored.trials) {
+      assert.equal(row.counts.inputs,(row.counts.commonTicks-delay)*8);
+      assert(row.counts.verified>=8*row.counts.commonTicks);
+      assert.equal(row.metrics.stalls,0);
+    }
+  }
+  for(const options of [{players:9},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
+    write({...mesh,...options});
+    run('INVALID_PLAN','netbench','--dry-run');
+  }
+  write(mesh);
+  const measured=run(undefined,'netbench','--out','eight');
+  assert.deepEqual(measured.argv,['tools/bench-rollback.mjs','8','720','10','0']);
+  assert(measured.median.outputMBps>0 && measured.median.advanceP99Ms>0);
+  assert(measured.trials[0].counts.corrections>0 && measured.trials[0].counts.dropped>0);
+  write({...mesh,limits:{confirmationP99Ms:1,resimTicks:0}});
+  const storedArgs=['netbench','--offline','--against','eight'];
+  const lag=run('NETWORK_BUDGET',...storedArgs);
+  assert.deepEqual(lag.violations.map(v=>v.key),['confirmationP99Ms','resimTicks']);
+  write({...mesh,delayTicks:4});
+  run('TARGET_MISMATCH',...storedArgs);
+  const delayed=run(undefined,'netbench','--out','delayed');
+  assert(delayed.median.localApplyP99Ms>=66 && delayed.median.localApplyP99Ms<=delayed.median.confirmationP99Ms);
+  write(mesh);
+  const manifest=JSON.parse(readFileSync(file('eight/netbench.json')));
+  const raw=readFileSync(file('eight/trial-0.json'));
+  for(const change of [r=>r.peers.pop(),r=>r.peers[0].verified=0,r=>r.peers[0].desyncs++,
+    r=>r.confirmationMs.samples--,r=>r.localApplyMs.max=1,r=>r.advanceMs.p95=-1,r=>r.lossPercent=0]) {
+    const altered=JSON.parse(raw);
+    change(altered);
+    write(altered,'eight/trial-0.json');
+    manifest.hashes[0]=createHash('sha256').update(readFileSync(file('eight/trial-0.json'))).digest('hex');
+    write(manifest,'eight/netbench.json');
+    run('INVALID_REPORT',...storedArgs);
+  }
+  // The disabled correction control must actually diverge from the reference.
+  process.env.CW_MESH_CONTROL='1';
+  try {
+    const broken=run('NETBENCH_FAILED','netbench','--out','broken');
+    assert.match(readFileSync(broken.log,'utf8'),/Reference mismatch at peer 0 tick/);
+  } finally {delete process.env.CW_MESH_CONTROL;}
+  console.log('ok   mesh reference, confirmation, input delay, offline budgets and disabled rollback');
   const dense=resolve('benchmarks/authority/paced-512');
   write({...JSON.parse(readFileSync(join(dense,'plan.json'))),limits:{ageP99Ms:54,superseded:0,relayCores:0.5}});
   const tail=run('NETWORK_BUDGET','netbench','--offline','--against',dense);
@@ -39,7 +88,7 @@ try{
   assert.equal(series.median.relayCores.toFixed(3),'0.222');
   assert(series.trials.every(t=>t.counts.resumed===1250 && t.counts.forwarded===391540));
   const spec=run(undefined,'capabilities','netbench');
-  assert.equal(spec.details.schema.oneOf.length,3);
+  assert.equal(spec.details.schema.oneOf.length,4);
   assert.equal(spec.options.offline,'boolean');
   const base={version:1,workload:'arena',players:8,rounds:8,trials:2};
   write(base);

@@ -174,3 +174,8 @@ cw_add_app(lighting_changes SOURCES lighting_changes.c ASSETS ${CMAKE_CURRENT_SO
 cw_add_app(unit_story SOURCES test_story.c story_data.c)
 # the cinematic director: every shot type against synthetic people and walls, a passer-by, turns, release (cartwheel/director.h)
 cw_add_app(unit_director SOURCES test_director.c)
+
+# Device-free mesh benchmark.
+if(NOT CW_CART AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+  cw_add_app(bench_rollback SOURCES bench_rollback.c)
+endif()

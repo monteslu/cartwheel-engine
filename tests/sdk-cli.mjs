@@ -52,6 +52,13 @@ dots.fill(0,(16*32+16)*3,(16*32+17)*3);
 checkDot();
 assert.equal(call('visual','dot.json').frames[0].markers[0].visibleSectors,8);
 assert.equal(caps.netbench.version,1);
+writeFileSync(join(cwd,'mesh.json'),JSON.stringify({
+  version:1,workload:'rollback',players:8,rounds:720,delayTicks:2
+}));
+const mesh=call('netbench','mesh.json');
+assert(mesh.trials[0].counts.commonTicks>=540 && mesh.trials[0].counts.corrections>0);
+assert(mesh.median.localApplyP95Ms>0 && mesh.median.confirmationP99Ms>=mesh.median.localApplyP99Ms);
+assert.deepEqual(call('netbench','mesh.json','--offline','--against',mesh.dir).trials,mesh.trials);
 writeFileSync(join(cwd,'network-plan.json'),JSON.stringify({
   version:1,workload:'authority',players:8,workers:2,rounds:4,limits:{relayMiB:0}
 }));

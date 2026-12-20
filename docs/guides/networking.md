@@ -1051,7 +1051,8 @@ flushes a compact group before the next event.
 ### Run multiplayer checks from a plan
 
 Use `cw netbench` to run repeatable loopback trials from a checkout or
-desktop SDK. Node 24 starts a separate relay for each trial. There is
+desktop SDK. Node 24 starts a separate relay for each arena, authority
+or world trial. Rollback runs a native peer mesh in one process. There is
 no external server to configure. To inspect the version 1 schema or
 preview the commands without opening any sockets, run
 
@@ -1090,13 +1091,14 @@ The optional `limits` object accepts nonnegative upper bounds.
 
 | Workload | Settings | Additional limits |
 |---|---|---|
+| [rollback](#measure-rollback-cost-and-input-delay) | 2–8 players, 720–3,600 virtual frames. Optional `lossPercent` (0–20, default 10) and `delayTicks` (0–4, default 0). | Local and confirmed input latency, prediction depth, correction and simulation costs, bandwidth and memory. |
 | [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `relayCores`, `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` and their p99 equivalents |
 | [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `relayCores`, `superseded`, p95 and p99 for rules, acknowledgements and last delivery. Paced runs add state age and send lag. Unpaced runs add `roundP95Ms`. |
 | [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
 
 For authority and world, `encoding` accepts `plain`, `batch` or `compact`
 (default). Flags default to false, workers to one and rates and spectators
-to zero. All workloads support `relayCpuMs`, `clientCpuMs`, `relayMiB`,
+to zero. The three relay workloads support `relayCpuMs`, `clientCpuMs`, `relayMiB`,
 `clientMiB` and `outputMBps`. CPU time covers the timed workload.
 Memory is end-of-run RSS. Output is application payload bytes per second
 divided by one million, excluding transport headers.
@@ -1132,6 +1134,78 @@ per second. The last recipient saw each update within 1.014 ms at p95.
 The separate recovery test reconnected 1,250 clients in 208 ms. This
 spatial test sends only to nearby players. To repeat it live, allow
 enough file descriptors for 5,000 connections in each process.
+
+#### Measure rollback cost and input delay
+
+Run eight peers in a full mesh on a virtual 60 Hz clock. The
+[native fixture](repo:tests/unit/bench_rollback.c) uses the engine's
+rollback implementation, snapshots and session packets. Each peer
+moves eight nodes with seeded random impulses. A separate all-local
+run supplies a reference hash for every tick. Each peer must match
+every confirmed tick through its own last confirmed state. A mismatch
+stops the run and records the first peer and tick in the trial log.
+
+From a source build, compile the fixture once. A desktop SDK builds
+the same bundled C sources in a temporary project for each trial.
+The offline check needs only the saved JSON files.
+
+```sh
+ninja -C build/native bench_rollback
+dir=benchmarks/rollback/eight-delay-0
+./cw netbench "$dir/plan.json" --against "$dir" --offline
+./cw netbench "$dir/plan.json" --against "$dir" --out out/mesh
+```
+
+Compare [immediate input](repo:benchmarks/rollback/eight-delay-0/plan.json)
+with [four ticks of delay](repo:benchmarks/rollback/eight-delay-4/plan.json).
+These are medians of three Linux Release trials on a Ryzen AI 9 HX 370.
+Each trial ran 3,600 frames with 55 ms simulated one-way latency, up to
+45 ms extra jitter, 10% loss and 5% duplication. Packets carry 32-byte
+inputs. No peer reported a desync or exhausted its prediction window.
+
+| Measurement | Immediate | Four ticks |
+|---|---:|---:|
+| Verified ticks common to all peers | 3,511 | 3,521 |
+| Local application p99, virtual ms | 0 | 83.33 |
+| All peers confirmed p99, virtual ms | 166.67 | 166.67 |
+| Prediction depth p99, ticks | 8 | 4 |
+| Corrections across peers | 6,848 | 5,801 |
+| Ticks simulated again | 37,890 | 10,871 |
+| Peer advance p99, wall ms | 0.0230 | 0.0135 |
+| Aggregate mesh CPU ms | 214.53 | 157.84 |
+| Peak process memory MiB | 20.97 | 21.14 |
+| Aggregate outbound MB/s | 1.285 | 1.287 |
+
+Four ticks reduced correction work but delayed local response. A peer
+can also wait a frame to keep in sync. Zero means the simulation used
+the input on the sampling step. Display and controller latency, physical
+networks and full game physics are outside this test.
+
+Use these upper bounds in `limits`. Each applies to one trial at a time.
+
+- `localApplyP95Ms` and `localApplyP99Ms` measure virtual time from
+  sampling to the first local simulation step using that input.
+  `confirmationP95Ms` and `confirmationP99Ms` end when every peer has
+  verified that state. Both use the same inputs through the last common
+  tick. Check `counts.inputs` and `counts.commonTicks` for the sample size.
+- `advanceP95Ms` and `advanceP99Ms` measure one peer's advance in wall
+  time, including networking and corrections. `meshCpuMs` includes all
+  peers and reference comparisons. Reference generation and startup are
+  excluded. `peakMiB` covers the entire native process, including the reference.
+- `predictionP99Ticks` measures simulated ticks beyond confirmation.
+  `maxDepth` is the deepest actual rollback. `stalls` counts exhausted
+  prediction windows separately from `counts.syncWaits`.
+- `rollbackMs` sums restore and resimulation time. `saveMs` sums
+  snapshot time and can overlap resimulation. `resimTicks` counts
+  repeated simulation ticks across peers.
+- `outputMBps` divides bytes submitted by all sessions, including packet
+  headers and retransmissions, by virtual seconds and one million.
+  Simulated drops happen after submission.
+
+For a failure example set `limits.localApplyP99Ms` to 50 and recheck
+both recordings offline. Only the delayed plan exceeds that budget.
+Use `--against` for identical workload settings. When changing delay,
+evaluate the plans separately.
 
 #### Check authoritative simulation latency
 

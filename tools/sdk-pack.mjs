@@ -168,7 +168,7 @@ engineFile('tools/check-prompts.mjs');
 engineFile('deploy/cartwheel-relay@.service');
 // Relay and load drivers run on the developer's host for every target.
 for (const name of ['cwrelay','relay-select','spatial-world','world-authority','arena-rules','matchmaker',
-  'bench-world','bench-authority','bench-arena','bench-relay']) engineFile('tools/'+name+'.mjs');
+  'bench-rollback','bench-world','bench-authority','bench-arena','bench-relay']) engineFile('tools/'+name+'.mjs');
 // the launcher art check a game runs over its built cart (node <sdk>/tools/check-art.mjs <cart.wasc>), with its zip
 // reader, also a dev cart's fast pack (cart-version.mjs --reuse-assets)
 engineFile('tools/check-art.mjs');
@@ -235,6 +235,8 @@ if (CART) {
   // Desktop playtests use the game's configured CMake tree and the
   // shipped packer. No engine checkout or package installation needed.
   if (TARGET !== 'android-arm64') {
+    engineFile('tests/unit/bench_rollback.c');
+    engineFile('tests/unit/rollback_mover.h');
     engineTree('editor/templates', r=>!r.split('/').some(part=>['.cwbuild','.cwcache','exports'].includes(part)));
     writeFileSync(join(OUT,'docs/sections.json'),JSON.stringify(sections(SRC)));
     for (const f of ['cw','tools/gen-api.mjs','tools/cw.mjs','tools/verify-exploration.mjs','tools/state-trace.mjs','docs/api.json','docs/nodes.json',

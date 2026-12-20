@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "workload": "rollback",
+  "players": 8,
+  "rounds": 3600,
+  "lossPercent": 10,
+  "delayTicks": 0,
+  "trials": 3,
+  "limits": {
+    "stalls": 0,
+    "confirmationP99Ms": 300
+  }
+}

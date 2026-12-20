@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.287.0 (2026-12-20)
+
+- [Benchmark rollback](docs/guides/networking.md#measure-rollback-cost-and-input-delay)
+  for two to eight players with `cw netbench`. Budget local input delay,
+  confirmation latency, resimulation work, bandwidth and memory. Recheck
+  the published eight-player trials offline or run them in a desktop SDK.
+  Live runs compare every confirmed tick with an all-local simulation.
+
 ## v0.286.0 (2026-12-20)
 
 - [Check a subject's visible area](docs/guides/playtesting.md#catch-a-subject-shrinking-or-disappearing)

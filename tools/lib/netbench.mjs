@@ -9,6 +9,7 @@ const integer=(minimum,maximum,value)=>({type:'integer',minimum,maximum,default:
 const flag={type:'boolean',default:false};
 const grouped={encoding:{enum:['plain','batch','compact'],default:'compact'}};
 const options={
+  rollback:{players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0)},
   arena:{players:integer(2,1024),rounds:integer(8,256)},
   authority:{players:integer(2,1024),rounds:integer(1,1000),workers:integer(1,16,1),
     ratePerPlayer:integer(0,120,0),...grouped},
@@ -17,18 +18,21 @@ const options={
 };
 const common=['relayCpuMs','clientCpuMs','relayMiB','clientMiB','outputMBps'];
 const metrics={
+  rollback:['meshCpuMs','peakMiB','outputMBps','advanceP95Ms','advanceP99Ms','localApplyP95Ms','localApplyP99Ms','confirmationP95Ms',
+    'confirmationP99Ms','predictionP99Ticks','maxDepth','stalls','resimTicks','rollbackMs','saveMs'],
   arena:['moveP95Ms','moveP99Ms','ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','syncP95Ms','syncP99Ms','relayCores'],
   authority:['ruleP95Ms','ruleP99Ms','ackP95Ms','ackP99Ms','lastRecipientP95Ms','lastRecipientP99Ms',
     'roundP95Ms','ageP95Ms','ageP99Ms','sendLagP95Ms','sendLagP99Ms','superseded','relayCores'],
   world:['lastRecipientP95Ms','lastRecipientP99Ms','relayCores','recoveryMs']
 };
-const limitNames=kind=>[...common,...metrics[kind]];
+const limitNames=kind=>kind==='rollback'?metrics[kind]:[...common,...metrics[kind]];
 const required=['version','workload','players','rounds'];
 export const spec={
   version:1,defaultPlan:'netbench.json',report:'netbench.json',
   usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
   aggregation:'median of trials, limits enforced per trial',
-  constraints:{authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
+  constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual 60 Hz loopback, 55 ms latency, 45 ms jitter, 5% duplication.',
+    authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
     world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
   schema:{$schema:'https://json-schema.org/draft/2020-12/schema',oneOf:Object.entries(options).map(([kind,fields])=>({
     type:'object',additionalProperties:false,required,
@@ -40,7 +44,7 @@ export const spec={
 const object=v=>v && typeof v==='object' && !Array.isArray(v);
 function plan(value){
   const fields=spec.schema.oneOf.find(v=>v.properties.workload.const===value?.workload)?.properties;
-  check(object(value) && fields,'Expected an arena, authority or world plan');
+  check(object(value) && fields,'Expected a rollback, arena, authority or world plan');
   for(const key of Object.keys(value)) check(Object.hasOwn(fields,key),'Unknown netbench field '+key);
   const normalized={};
   for(const [key,field] of Object.entries(fields)){
@@ -73,6 +77,7 @@ function plan(value){
 
 function invocation(s){
   const args=['tools/bench-'+s.workload+'.mjs',String(s.players),String(s.rounds)];
+  if(s.workload==='rollback') args.push(String(s.lossPercent),String(s.delayTicks));
   if(s.workload==='world'){
     args.push(String(s.inputsPerSecond),'--spectators',String(s.spectators));
     for(const name of ['dense','delta','recover']) if(s[name]) args.push('--'+name);
@@ -85,9 +90,52 @@ function invocation(s){
   return args;
 }
 
+// Recompute counts and budgets from the per-peer receipt on every read.
+// The mesh has no server and its virtual seconds need not equal wall time.
+function rollbackNumbers(s,r,valid) {
+  valid(r.hz===60 && r.lossPercent===s.lossPercent && r.delayTicks===s.delayTicks &&
+    Array.isArray(r.peers) && r.peers.length===s.players && Number.isSafeInteger(r.peakRssBytes) && r.peakRssBytes>0);
+  const nonnegative=n=>Number.isFinite(n) && n>=0;
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  const peers=r.peers;
+  for(const p of peers) {
+    valid(object(p) && [p.verified,p.hashes,p.corrections,p.resimTicks,p.maxDepth,p.stalls,p.syncWaits,
+      p.sentBytes,p.packets,p.dropped,p.stateBytes].every(count) && p.desyncs===0 &&
+      p.verified>=s.rounds*.75 && p.verified+p.stalls+p.syncWaits<=s.rounds &&
+      p.hashes>=30*(s.players-1) && p.stateBytes>0 && p.sentBytes>0 && p.packets>p.dropped &&
+      (s.lossPercent!==0 || !p.dropped) && p.maxDepth<=16 && p.corrections<=p.resimTicks &&
+      p.resimTicks<=p.corrections*p.maxDepth && nonnegative(p.rollbackMs) && nonnegative(p.saveMs));
+  }
+  const sum=k=>peers.reduce((n,p)=>n+p[k],0);
+  const commonTicks=Math.min(...peers.map(p=>p.verified));
+  const inputs=(commonTicks-s.delayTicks)*s.players;
+  const hist=(h,n)=>valid(h?.samples===n && [h.p95,h.p99,h.max].every(nonnegative) &&
+    h.p95<=h.p99 && h.p99<=h.max);
+  hist(r.advanceMs,s.players*s.rounds);
+  hist(r.predictionTicks,s.players*s.rounds);
+  hist(r.confirmationMs,inputs);
+  hist(r.localApplyMs,inputs);
+  valid(r.localApplyMs.p95+1e-5>=s.delayTicks*1000/r.hz &&
+    (s.delayTicks || r.localApplyMs.max===0) &&
+    ['p95','p99','max'].every(k=>r.localApplyMs[k]<=r.confirmationMs[k]));
+  valid(nonnegative(r.cpuMs) && r.predictionTicks.max<=16 && sum('corrections')>0 &&
+    r.confirmationMs.max<=1000*s.rounds/r.hz && (s.lossPercent===0 || sum('dropped')>0));
+  const counts={commonTicks,inputs,verified:sum('verified'),hashes:sum('hashes'),corrections:sum('corrections'),
+    sentBytes:sum('sentBytes'),packets:sum('packets'),dropped:sum('dropped'),syncWaits:sum('syncWaits')};
+  const metrics={meshCpuMs:r.cpuMs,peakMiB:r.peakRssBytes/2**20,outputMBps:counts.sentBytes*r.hz/s.rounds/1e6,
+    advanceP95Ms:r.advanceMs.p95,advanceP99Ms:r.advanceMs.p99,
+    localApplyP95Ms:r.localApplyMs.p95,localApplyP99Ms:r.localApplyMs.p99,confirmationP95Ms:r.confirmationMs.p95,
+    confirmationP99Ms:r.confirmationMs.p99,predictionP99Ticks:r.predictionTicks.p99,
+    maxDepth:Math.max(...peers.map(p=>p.maxDepth)),stalls:sum('stalls'),resimTicks:sum('resimTicks'),
+    rollbackMs:sum('rollbackMs'),saveMs:sum('saveMs')};
+  valid(Object.values(counts).every(count) && Object.values(metrics).every(nonnegative));
+  return {metrics,counts};
+}
+
 function numbers(s,r,recorded=false){
   const valid=(condition)=>check(condition,'Unexpected '+s.workload+' benchmark report','INVALID_REPORT');
   valid(object(r) && r.players===s.players && r.rounds===s.rounds && Number.isFinite(r.ms) && r.ms>0);
+  if(s.workload==='rollback') return rollbackNumbers(s,r,valid);
   const result={relayCpuMs:r.relayCpuMs,clientCpuMs:r.clientCpuMs,relayMiB:r.relayRssBytes/2**20,
     clientMiB:r.clientRssBytes/2**20,outputMBps:r.payloadBytes/r.ms/1000};
   if(s.encoding) valid(r.compact===(s.encoding==='compact') && r.batch===(s.encoding!=='plain'));
