@@ -57,3 +57,14 @@ for (const result of [stalls,stalls.comparison]) {
 assert.equal(stalls.window.overBudget-stalls.comparison.recovered+stalls.comparison.regressed,
   stalls.comparison.window.overBudget);
 console.log(gpu,'budget crossings',stalls.comparison.recovered,stalls.comparison.regressed);
+const {increased,decreased}=stalls.comparison.work;
+assert.equal(Math.min(10,increased.frames+decreased.frames),stalls.comparison.changes.length);
+assert(Math.abs(increased.excessDeltaMs+decreased.excessDeltaMs-stalls.comparison.excessDeltaMs)<0.0001);
+for(const group of [increased,decreased]) {
+  for(const zone of [...group.main,...group.passes]) {
+    assert(zone.sampledFrames<=group.frames);
+    assert(zone.peakFrame>=20 && zone.peakFrame<51);
+    assert.equal(Math.sign(zone.deltaMs),Math.sign(group.excessDeltaMs));
+  }
+  console.log(gpu,'stall work',group.frames,group.main.map(r=>[r.name,r.deltaMs,r.peakFrame]));
+}

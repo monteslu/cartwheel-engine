@@ -144,6 +144,30 @@ absolute changes in excess time appear in `changes`. Time below budget
 contributes zero excess. Repeat the measurement to separate persistent
 changes from scheduling noise.
 
+Inspect `comparison.work.increased` and `comparison.work.decreased` separately.
+A hitch that moves from one frame to another can leave total excess unchanged.
+Each group covers every complete interval whose excess changed in that
+direction, including frames outside the ten largest changes. Within each
+group, `main` and `passes` rank up to three changes in exclusive time in
+the same direction. Use `peakFrame` to inspect the largest individual change
+for that zone or pass. Follow `experiment` to test a possible explanation.
+
+A main-thread zone missing from one recording contributes zero for that
+frame. If either CPU trace overflowed, `main` is null. GPU measurements
+count only where the same pass was sampled on both sides of the same frame.
+Check `sampledFrames` and `truncatedGpuFrames` before drawing conclusions.
+An empty GPU ranking can mean insufficient coverage. Zone and pass deltas
+can exceed the change in wall time because work overlaps or shifts elsewhere.
+
+For example, in one RX 7600 run, `comparison.work.decreased.main` pointed
+to `text.glyph_bake` on frame 38. The frame comparison below showed 16 calls
+before preloading and zero afterwards. The glyph work took 8.07 ms on GL
+and 6.29 ms on WebGPU. The test also compares the images and race state.
+
+```sh
+./cw timing out/gate/timing-webgpu-cold.json 38 --against out/gate/timing-webgpu-warm.json
+```
+
 ### GPU time per pass in the trace
 
 Natively, `CW_PROFILE_GPU=1` (or `profile on gpu`, `profile trace <frames> gpu`) adds a "GPU" track with each render pass's GPU time, from the timer queries below. The durations are measured; their positions are not: each frame's passes are laid end to end from the start of that frame's render (or from where the previous frame's GPU work ended). The results arrive several frames late, so the last few frames of a trace have none. The track is off unless asked for because the timer queries cost some CPU time of their own (below). Carts never have it.

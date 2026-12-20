@@ -93,6 +93,43 @@ assert.equal(moved.comparison.largestDecrease.frame,0);
 assert.equal(moved.runs[0].first,4);
 assert.equal(moved.runs[1].first,0);
 assert.equal(moved.comparison.window.longestRun,3);
+// A moved hitch has zero net change. A large constant zone must not hide
+// the small one that changed. GPU passes with no peer cannot be timed.
+{
+  const a=makeTrace([14,9,8]),b=makeTrace([9,14,9]);
+  for(const [trace,slow] of [[a,0],[b,1]]) {
+    for(const frame of trace.traceEvents.slice()) {
+      trace.traceEvents.push(event('steady',frame.ts,6000));
+      if(frame.args.frame===slow) trace.traceEvents.push(event('text.glyph_bake',frame.ts+6000,3000));
+      if(frame.args.frame===2) trace.traceEvents.push(event('under-budget',frame.ts+6000,trace===a?100:2000));
+      trace.traceEvents.push(event('water',60000,frame.args.frame===slow?4000:1500,1000,'gpu',{frame:frame.args.frame}));
+    }
+  }
+  a.traceEvents.push(event('unpaired',0,12000,1000,'gpu',{frame:0}));
+  const work=()=>compareTiming(a,b,'stalls',10).comparison.work;
+  const {increased,decreased}=work();
+  for(const [group,sign,frame] of [[increased,1,1],[decreased,-1,0]]) {
+    assert.equal(group.frames,1);
+    assert.equal(group.excessDeltaMs,4*sign);
+    assert.deepEqual(group.main.map(r=>[r.name,r.deltaMs,r.peakFrame]),[['text.glyph_bake',3*sign,frame]]);
+    assert.deepEqual(group.passes.map(r=>[r.name,r.deltaMs,r.peakFrame]),[['water',2.5*sign,frame]]);
+  }
+  a.otherData.lost_zones=1;
+  b.traceEvents[0].args.gpu_truncated=true;
+  assert.equal(work().decreased.main,null);
+  assert.equal(work().decreased.truncatedGpuFrames,1);
+  assert.deepEqual(work().decreased.passes,[]);
+  assert.equal(work().increased.passes[0].sampledFrames,1);
+}
+{
+  const a=makeTrace(Array(15).fill(10)),b=makeTrace(Array(15).fill(11));
+  for(const frame of b.traceEvents.slice()) b.traceEvents.push(event('present',frame.ts,500));
+  const result=compareTiming(a,b,'stalls',10).comparison;
+  assert.equal(result.changes.length,10);
+  assert.equal(result.work.increased.frames,15);
+  assert.equal(result.work.increased.main[0].deltaMs,7.5);
+  assert.equal(result.work.increased.main[0].peakFrame,0);
+}
 const many=makeTrace(Array.from({length:28},(_,i)=>i%2?8:22));
 assert.equal(timing(many,'stalls',16).window.runCount,14);
 assert.equal(timing(many,'stalls',16).runs.length,10);

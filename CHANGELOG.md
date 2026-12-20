@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Compare work on late frames](docs/guides/profiling.md#compare-stalls-over-a-replay)
+  with `cw timing TRACE stalls --against AFTER`. Separate improvements from
+  regressions and identify the peak frame for each CPU zone or GPU pass.
+
 ## v0.276.0 (2026-12-20)
 
 - Preview replacement input offline with `cw branch --dry-run`. See the first

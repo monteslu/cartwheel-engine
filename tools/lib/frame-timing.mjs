@@ -255,6 +255,50 @@ function stalls(trace,{frames,complete},budgetMs) {
     runs,warnings};
 }
 
+// Keep the two directions separate so a hitch that moved between frames
+// cannot cancel itself out. Compare the same pass at the same frame ID.
+export const stallWorkSpec={groups:['increased','decreased'],maxPerLane:3,gpu:'paired samples only'};
+function stallWork(points,left,right,lost,direction,budget) {
+  const main=new Map(),passes=new Map();
+  let frames=0,excess=0,truncated=0;
+  function accumulate(map,a,b,frame,gpu) {
+    for(const name of new Set([...(a?.keys()??[]),...(b?.keys()??[])])) {
+      const x=a?.get(name),y=b?.get(name);
+      if(gpu && (!x || !y)) continue;
+      const row=map.get(name)??{name,before:0,after:0,samples:0,peak:0};
+      const old=Math.max(0,x?.self??0),now=Math.max(0,y?.self??0);
+      row.before+=old;
+      row.after+=now;
+      row.samples++;
+      if(direction*(now-old)>direction*row.peak) {
+        row.peak=now-old;
+        row.peakFrame=frame;
+      }
+      map.set(name,row);
+    }
+  }
+  for(const point of points) {
+    const a=left.byId.get(point.frame),b=right.byId.get(point.frame);
+    const delta=Math.max(0,b.elapsed-budget)-Math.max(0,a.elapsed-budget);
+    if(direction*delta<=0) continue;
+    frames++;
+    excess+=delta;
+    if(!lost) accumulate(main,a.lanes.get(0),b.lanes.get(0),a.number,false);
+    if(a.args.gpu_truncated || b.args.gpu_truncated) truncated++;
+    else accumulate(passes,a.gpu,b.gpu,a.number,true);
+  }
+  function rank(map,lane) {
+    return Array.from(map.values(),r=>({name:r.name,sampledFrames:r.samples,
+      beforeMs:ms(r.before),afterMs:ms(r.after),deltaMs:ms(r.after-r.before),
+      peakFrame:r.peakFrame,peakDeltaMs:ms(r.peak),experiment:advice(r.name,lane)}))
+      .filter(r=>direction*r.deltaMs>0)
+      .sort((a,b)=>direction*(b.deltaMs-a.deltaMs)||a.peakFrame-b.peakFrame||(a.name<b.name?-1:1))
+      .slice(0,stallWorkSpec.maxPerLane);
+  }
+  return {frames,excessDeltaMs:ms(excess),truncatedGpuFrames:truncated,
+    main:lost?null:rank(main,'main'),passes:rank(passes,'gpu')};
+}
+
 function compareStalls(before,after,budgetMs) {
   const left=parseTrace(before),right=parseTrace(after);
   check(left.complete.length && left.frames.length===right.frames.length,
@@ -273,11 +317,13 @@ function compareStalls(before,after,budgetMs) {
     if (b.elapsed<=budget) recovered++;
     changes.push({frame:a.number,beforeMs:ms(a.elapsed),afterMs:ms(b.elapsed),excessDeltaMs:ms(delta)});
   }
+  const lost=before.otherData.lost_zones||after.otherData.lost_zones;
+  const work={increased:stallWork(changes,left,right,lost,1,budget),decreased:stallWork(changes,left,right,lost,-1,budget)};
   changes.sort((a,b)=>Math.abs(b.excessDeltaMs)-Math.abs(a.excessDeltaMs)||a.frame-b.frame);
   const a=stalls(before,left,budgetMs),b=stalls(after,right,budgetMs);
   const worstIncrease=changes.find(c=>c.excessDeltaMs>0)??null;
   const largestDecrease=changes.find(c=>c.excessDeltaMs<0)??null;
-  return {...a,comparison:{...b,recovered,regressed,worstIncrease,largestDecrease,
+  return {...a,comparison:{...b,recovered,regressed,work,worstIncrease,largestDecrease,
     excessDeltaMs:ms(1000*(b.window.excessMs-a.window.excessMs)),changes:changes.slice(0,stallLimit)}};
 }
 

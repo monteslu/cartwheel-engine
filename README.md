@@ -265,7 +265,8 @@ using paired GPU measurements and a one-pixel control in each sweep.
 [Explain a slow frame](docs/guides/profiling.md#explain-a-slow-frame) with
 `./cw timing trace.json worst --budget-ms 16.7`. Add `--against after.json`
 to check the same frame after an edit. [Compare stalls over the whole replay](docs/guides/profiling.md#compare-stalls-over-a-replay)
-with `./cw timing trace.json stalls --against after.json`.
+with `./cw timing trace.json stalls --against after.json`. Inspect `comparison.work`
+to find the CPU zones and GPU passes that changed on late frames.
 
 [Profile a hardware target](docs/guides/playtesting.md#check-a-hardware-target) with `cw optimize --target rx7600`. Check the measured GPU, output resolution, quality and frame budget.
 [Choose one build across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus)
