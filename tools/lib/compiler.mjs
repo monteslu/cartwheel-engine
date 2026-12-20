@@ -1,3 +1,66 @@
+import {createHash} from 'node:crypto';
+import {realpathSync,readFileSync,statSync} from 'node:fs';
+import {isAbsolute,relative,sep} from 'node:path';
+import {isUtf8} from 'node:buffer';
+
+function inside(root,file) {
+  const path=relative(root,file);
+  return path && !isAbsolute(path) && path!=='..' && !path.startsWith('..'+sep);
+}
+
+// A failed build may refer to generated files, #line aliases or dependencies.
+// Never infer a working directory for a relative path. Preview entire groups
+// or none, without turning a missing source file into a second build failure.
+function previewEdits(edits,project,build) {
+  if(edits.length>128) return;
+  const root=realpathSync(project),generated=realpathSync(build),files=new Map();
+  for(const [edit,e] of edits.entries()) {
+    if(!isAbsolute(e.file)) return;
+    const file=realpathSync(e.file);
+    if(!inside(root,file) || inside(generated,file) || !/\.(?:c|h|inc|cc|cpp|hpp)$/i.test(file)) return;
+    if(!files.has(file)) files.set(file,[]);
+    files.get(file).push(edit);
+  }
+  const result=[];
+  let budget=4<<20;
+  for(const [file,indices] of files) {
+    const stat=statSync(file);
+    if(!stat.isFile() || stat.size>budget) return;
+    const data=readFileSync(file);
+    budget-=data.length;
+    if(budget<0 || !isUtf8(data) || data.includes(0)) return;
+    // Resolve positions in source order, including CRLF and UTF-8. A column
+    // immediately after the last character is valid for an insertion.
+    const ranges=indices.map(edit=>({edit}));
+    const points=ranges.flatMap(range=>['start','end'].map(key=>({range,key,...edits[range.edit][key]})));
+    let line=1,base=0,next=data.indexOf(10);
+    for(const point of points.sort((a,b)=>a.line-b.line)) {
+      while(line<point.line) {
+        if(next<0) return;
+        base=next+1;
+        next=data.indexOf(10,base);
+        line++;
+      }
+      let limit=next<0?data.length:next;
+      if(limit>base && data[limit-1]===13) limit--;
+      const offset=base+point.byteColumn-1;
+      if(offset>limit || (data[offset]&0xc0)===0x80) return;
+      point.range[point.key+'Byte']=offset;
+    }
+    const after=createHash('sha256');
+    let cursor=0,previous=-1;
+    for(const {edit,startByte,endByte} of ranges.sort((a,b)=>a.startByte-b.startByte)) {
+      if(startByte<cursor || startByte===previous) return;
+      after.update(data.subarray(cursor,startByte)).update(edits[edit].replacement);
+      cursor=endByte;
+      previous=startByte;
+    }
+    result.push({file,ranges,beforeSha256:createHash('sha256').update(data).digest('hex'),
+      afterSha256:after.update(data.subarray(cursor)).digest('hex')});
+  }
+  return result;
+}
+
 // GCC and Clang emit C-escaped strings, including octal UTF-8 bytes.
 // Never guess an edit from the spelling suggestion in a diagnostic.
 const quoted=/\\([0-7]{3}|[\\tnr"])/g;
@@ -31,7 +94,7 @@ function parseFix(line) {
 }
 
 export const diagnosticLimit=24;
-export function compilerDiagnostics(output) {
+export function compilerDiagnostics(output,project,build) {
   const errors=[],others=[];
   let current,invalid;
   for(const raw of output.split(/\r?\n/)) {
@@ -59,5 +122,12 @@ export function compilerDiagnostics(output) {
     const target=severity.endsWith('error')?errors:others;
     if(target.length<diagnosticLimit) target.push(current);
   }
-  return [...errors,...others].slice(0,diagnosticLimit);
+  const rows=[...errors,...others].slice(0,diagnosticLimit);
+  if(project && build) for(const row of rows) if(row.edits) {
+    try {
+      const preview=previewEdits(row.edits,project,build);
+      if(preview) row.preview=preview;
+    } catch { /* source changed or became unavailable */ }
+  }
+  return rows;
 }

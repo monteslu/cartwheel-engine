@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Preview compiler corrections](docs/guides/playtesting.md#verify-a-proposed-correction)
+  with byte offsets and SHA-256 hashes before and after a proposed edit
+  group. Failed builds leave the source untouched.
+
 - [Check packed glTF opacity](docs/guides/resources.md#check-material-opacity)
   with optional `cw assets` budgets. Reports identify the mesh, primitive
   and material when the base alpha fails a mask cutoff or starts a blended

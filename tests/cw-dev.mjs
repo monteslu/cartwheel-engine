@@ -1,5 +1,6 @@
 // Source-only Linux module smoke test. Keep the JSON driver open across
 // edits, broken builds, bad plans and a packed input mapping change.
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -246,15 +247,23 @@ endif()
     assert.notEqual(broken,original);
     writeFileSync(source,broken);
     const result=await request('BUILD_FAILED');
-    const edit=result.diagnostics.flatMap(d=>d.edits??[]).find(e=>e.replacement==='remaining');
-    assert(edit,JSON.stringify(result.diagnostics));
-    assert.equal(edit.file,source);
-    const lines=broken.split('\n'),row=edit.start.line-1;
-    assert.equal(edit.start.line,edit.end.line);
-    const line=lines[row];
-    lines[row]=line.slice(0,edit.start.byteColumn-1)+edit.replacement+line.slice(edit.end.byteColumn-1);
-    assert.equal(lines.join('\n'),original);
-    writeFileSync(source,original);
+    const diagnostic=result.diagnostics.find(d=>d.edits?.some(e=>e.replacement==='remaining'));
+    assert(diagnostic,JSON.stringify(result.diagnostics));
+    const [preview]=diagnostic.preview;
+    const standalone=run('build',plan,'BUILD_FAILED');
+    assert.deepEqual(standalone.diagnostics.find(d=>d.edits?.some(e=>e.replacement==='remaining'))?.preview,
+      diagnostic.preview);
+    assert.equal(preview.file,source);
+    const hash=data=>createHash('sha256').update(data).digest('hex');
+    const bytes=readFileSync(source);
+    assert.equal(hash(bytes),preview.beforeSha256);
+    assert.notEqual(hash(original),preview.beforeSha256);
+    const [{edit,startByte,endByte}]=preview.ranges;
+    assert.equal(bytes.subarray(startByte,endByte).toString(),'remainng');
+    const fixed=Buffer.concat([bytes.subarray(0,startByte),Buffer.from(diagnostic.edits[edit].replacement),bytes.subarray(endByte)]);
+    assert.equal(hash(fixed),preview.afterSha256);
+    assert.equal(fixed.toString(),original);
+    writeFileSync(source,fixed);
     assert((await request()).ok);
   }
   writeFileSync(source,original.replace('x = 64','x = 80'));

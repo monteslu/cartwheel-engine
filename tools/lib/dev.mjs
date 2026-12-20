@@ -171,7 +171,7 @@ export function buildModule(p,dir,tcc,after) {
     }
     writeFileSync(log,output);
     const compilation={log,ms:performance.now()-start,lockMs,configureMs};
-    check(ok,'Could not build '+p.app+' module','BUILD_FAILED',{log,compilation,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
+    if(!ok) check(false,'Could not build '+p.app+' module','BUILD_FAILED',{log,compilation,diagnostics:compilerDiagnostics(output,p.project??root,p.build),tail:output.slice(-600)});
     return after(compilation);
   },console.error);
 }

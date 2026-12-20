@@ -25,7 +25,8 @@ For [one command](docs/guides/playtesting.md#look-up-one-command), run
 `./cw test --help` or `./cw capabilities test` to get its options, defaults and plan fields.
 Run `./cw capabilities test --schema` for JSON Schemas that check arguments and responses.
 For a failed build, [review compiler edits](docs/guides/playtesting.md#review-compiler-edits)
-in `diagnostics[].edits` and rerun the same command. On Linux,
+in `diagnostics[].edits`. Use the [preview hashes and byte offsets](docs/guides/playtesting.md#verify-a-proposed-correction)
+to check the files before saving a correction, then rerun the same command. On Linux,
 [precompile common headers](docs/guides/playtesting.md#precompile-common-headers-for-edits)
 to shorten the edit and verification cycle.
 Use `./cw branch RUN FRAME INPUT.json --dry-run` to see the first changed

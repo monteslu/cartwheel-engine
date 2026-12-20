@@ -69,7 +69,7 @@ async function request(entry) {
       const file = join(report, 'build-' + process.pid + '-' + (++sequence) + '.log');
       const output = [proc.stdout, proc.stderr, proc.error?.message].filter(Boolean).join('\n');
       writeFileSync(file, output);
-      const diagnostics = compilerDiagnostics(output);
+      const diagnostics = compilerDiagnostics(output,resolve(import.meta.dirname,'..'),build);
       return { ...result, ok: false, phase: 'compile', log:file, diagnostics, error: diagnostics.length ? undefined : output.slice(-600) };
     }
   }

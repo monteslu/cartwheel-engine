@@ -7,11 +7,18 @@ const categories=['usage','missing','conflict','build','gameplay','integrity','b
 const string={type:'string'};
 const coordinate={type:'integer',minimum:1};
 const position={type:'object',required:['line','byteColumn'],properties:{line:coordinate,byteColumn:coordinate}};
+const byteOffset={type:'integer',minimum:0};
+const sha256={type:'string',pattern:'^[a-f0-9]{64}$'};
 const diagnostics={
   type:'array',maxItems:diagnosticLimit,
   items:{type:'object',required:['file','line','severity','message'],properties:{
     file:string,line:{type:'integer',minimum:0},column:{type:'integer',minimum:0},
     severity:{enum:['fatal error','error','warning','note']},message:string,suggestion:string,
+    preview:{type:'array',minItems:1,description:'Post-build file hashes and predicted hashes after the entire group. Zero-based offsets in original bytes, exclusive end. Verify hashes before and after editing.',
+      items:{type:'object',required:['file','beforeSha256','afterSha256','ranges'],properties:{
+        file:string,beforeSha256:sha256,afterSha256:sha256,ranges:{type:'array',minItems:1,
+          items:{type:'object',required:['edit','startByte','endByte'],properties:{
+            edit:{...byteOffset,description:'Zero-based index in this diagnostic’s edits'},startByte:byteOffset,endByte:byteOffset}}}}}},
     edits:{type:'array',minItems:1,description:'Compiler suggestions against the original files. One-based UTF-8 bytes, exclusive end. Review the whole group before changing files.',
       items:{type:'object',required:['file','start','end','replacement'],
         properties:{file:string,start:position,end:position,replacement:string}}}

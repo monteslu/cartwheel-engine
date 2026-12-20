@@ -258,6 +258,29 @@ rerun the failed command. The CLI leaves the source untouched. An edit
 may be unavailable, especially inside macros and with TinyCC. Check
 `suggestion` and `message` in that case.
 
+#### Verify a proposed correction
+
+For a complete group of local C or C++ edits, the diagnostic can include
+a `preview` array with one entry per file. The CLI reads these files **after**
+the compiler exits. A concurrent save during compilation can change the
+source before this read. Rebuild if another writer was active.
+
+1. Check every canonical `file` path and compare the SHA-256 of its raw bytes
+   with `beforeSha256`. If any differ, discard the entire group and rebuild.
+2. For each file, process `ranges` in reverse order. Replace the bytes
+   from `startByte` up to but excluding `endByte` with the UTF-8 encoding of
+   `diagnostic.edits[range.edit].replacement`. Both byte offsets and the
+   edit index start at zero. Keep line endings intact.
+3. Compare each proposed file to `afterSha256` before saving any changes.
+   Review the diff and rerun the failed command. The hash confirms the
+   transformation, while the build and gameplay checks test the repair.
+
+The preview is optional. Ambiguous or overlapping ranges, relative paths,
+files outside the project or inside the build directory, invalid UTF-8,
+and groups over 128 edits or 4 MiB of source omit the whole preview.
+The [repair test](repo:tests/cw-dev.mjs) checks that a standalone build
+and a running development session agree on the same correction.
+
 ### Precompile common headers for edits
 
 On Linux, list stable headers shared by all source files in the

@@ -146,7 +146,7 @@ export async function build(p,dir,after=compilation=>compilation) {
   }
   function finish(ok) {
     writeFileSync(log,output);
-    check(ok,'Could not build '+p.app,'BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output),tail:output.slice(-600)});
+    if(!ok) check(false,'Could not build '+p.app,'BUILD_FAILED',{log,diagnostics:compilerDiagnostics(output,p.project??root,p.build),tail:output.slice(-600)});
     return after({log,ms:performance.now()-start});
   }
   if (!p.project) return finish(run('cmake',['--build',p.build,'--target',p.app])===0);
