@@ -3864,7 +3864,26 @@ fails if the tenth percentile falls to 5.
 {"name":"ball","node":"/root/Room/Chrome","minEdgeGap":20,"minEdgeGapP10":6}
 ```
 
-Choose the floors from approved frames at the same resolution. Combine it with `minPixels` and `maxObstruction` to guard
+For a player wearing a bright jersey, test how well the color stands out
+against the scenery. For each boundary pair, take the largest absolute
+difference across red, green and blue, in display levels from 0 to 255.
+`minChannelGap` checks the mean and `minChannelGapP10` checks the tenth
+percentile. The color and luma tests are independent. Two colors can
+differ strongly in one channel while looking identical in grayscale.
+
+```json
+{"name":"ball","node":"/root/Room/Chrome","minChannelGap":24,"minChannelGapP10":8}
+```
+
+Read `silhouette.p10MaxChannelGap` and `silhouette.weakestChannel` in the
+visibility report. The latter gives the inside and outside pixels with
+the smallest RGB difference. Each lighting control reports
+`channelGapChangeWhenDisabled`, the change in the mean when the effect
+is off. A positive value suggests that effect reduced color separation.
+These are pixel measurements. For readable HUD text use the label
+contrast checks.
+
+Choose the floors from approved frames at the same resolution. Combine them with `minPixels` and `maxObstruction` to guard
 coverage too. An entirely filled screen has no boundary and fails an
 edge requirement. Material and shadow filters require separate regions.
 

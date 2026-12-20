@@ -102,6 +102,31 @@ try {
     assert.equal(ratio(false,rule).code,'INVALID_REGION');
   for(const rule of [{...relative,referenceAxis:'z'},{...relative,reference:node},{...relative,reference:node+'2'}])
     assert.equal(ratio(false,rule).code,'INVALID_CAPTURE');
+  // Red and green on the left have equal rounded luma but differ by
+  // 255 in red. The right edge changes by only five levels in all channels.
+  const rgb=add('color',[255,75<<8,...gray([80,85,0])]);
+  images.pop();
+  color.sha256=rgb.sha256;
+  save();
+  const colored=run(true,'visibility',dir,node).backends.gl.silhouette;
+  assert.equal(colored.p10LumaGap,0);
+  assert.equal(colored.p10MaxChannelGap,5);
+  assert.equal(colored.meanMaxChannelGap,130);
+  assert.deepEqual(colored.weakest.inside,[1,0]);
+  assert.deepEqual(colored.weakestChannel,{gap:5,inside:[2,0],outside:[3,0]});
+  assert.equal(colored.controls[0].channelGapChangeWhenDisabled,-120);
+  function checkColor(ok,limits) {
+    writeFileSync(file('edges.json'),JSON.stringify({version:1,frames:[{frame:5,capture:'.',backend:'gl'}],
+      regions:[{name:'ship',node,...limits}]}));
+    return run(ok,'visual',file('edges.json'));
+  }
+  checkColor(true,{minChannelGap:130,minChannelGapP10:5});
+  const weakColor=checkColor(false,{minChannelGapP10:6});
+  assert.deepEqual(weakColor.issues[0].neighbor,[3,0]);
+  assert.equal(run(true,...weakColor.next.argv).backends.gl.objectId,2);
+  assert.equal(checkColor(false,{minChannelGap:131}).issues[0].observed,130);
+  assert.equal(checkColor(false,{minChannelGapP10:256}).code,'INVALID_REGION');
+  assert.equal(checkColor(false,{minChannelGap:130,minEdgeGapP10:1}).issues[0].issue,'weak outline detail');
   light.effect.original=9;
   save();
   assert.equal(run(false,'visibility',dir,node).code,'INVALID_CAPTURE');

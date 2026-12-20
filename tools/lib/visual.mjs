@@ -744,11 +744,13 @@ export function auditPlan(plan,base,load=readImage) {
           'Expected a material name and boolean texture requirements','INVALID_REGION',{frame,name});
         check(capture?.mask && capture.materialMask,'Capture --views object_id,material_id for material checks','INVALID_CAPTURE',{frame,name});
       }
-      const edgeChecks=[['minEdgeGap','meanLumaGap','weak silhouette'],['minEdgeGapP10','p10LumaGap','weak outline detail']]
+      const edgeChecks=[['minEdgeGap','meanLumaGap','weak silhouette'],['minEdgeGapP10','p10LumaGap','weak outline detail'],
+        ['minChannelGap','meanMaxChannelGap','weak outline color','weakestChannel'],
+        ['minChannelGapP10','p10MaxChannelGap','weak outline color detail','weakestChannel']]
         .filter(([key])=>region?.[key]!==undefined);
       for(const [key] of edgeChecks) check(!inspect && !shadow && typeof region.node==='string' &&
         Number.isFinite(region[key]) && region[key]>=0 && region[key]<=255,
-        key+' expects an object subtree and a displayed luma gap from 0 to 255','INVALID_REGION',{frame,name});
+        key+' expects an object subtree and a displayed edge gap from 0 to 255','INVALID_REGION',{frame,name});
       if(obstructionCheck) check(!inspect && !shadow && typeof region.node==='string',
         'Obstruction requires a node without a material or shadow filter','INVALID_REGION',{frame,name});
       if(inspect || region?.node!==undefined || region?.minPixels!==undefined) {
@@ -776,10 +778,11 @@ export function auditPlan(plan,base,load=readImage) {
         if(sizeCheck && pixels) sizes=measureSizes(region,objects,surface,capture,frame,issues,sizeAnchor);
         if(edgeChecks.length && pixels) {
           outline=silhouette(capture,objects);
-          for(const [key,field,issue] of edgeChecks) {
+          for(const [key,field,issue,point='weakest'] of edgeChecks) {
+            const pair=outline[point];
             if(!outline.edges || outline[field]<region[key])
               issues.push({frame,name,node,issue:outline.edges?issue:'no visible boundary',
-                observed:outline[field],limit:region[key],hotspot:outline.weakest?.inside,neighbor:outline.weakest?.outside});
+                observed:outline[field],limit:region[key],hotspot:pair?.inside,neighbor:pair?.outside});
             if(!outline.edges) break;
           }
         }

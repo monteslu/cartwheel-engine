@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check color separation along an outline](docs/guides/playtesting.md#explain-subject-visibility)
+  with `minChannelGap` and `minChannelGapP10`. A failed check points to
+  the weakest RGB boundary pair in the original capture.
+
 ## v0.264.0 (2026-12-20)
 
 - [Choose a named objective](docs/guides/playtesting.md#choose-a-named-objective)

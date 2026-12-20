@@ -232,7 +232,8 @@ For standalone games, set `"project": "."` in a search plan or each balance vari
 [Explain subject visibility](docs/guides/playtesting.md#explain-subject-visibility)
 with `./cw visibility CAPTURE /root/Room/Chrome`. Compare camera
 obstruction, framing and outline contrast under different lighting.
-Use `minEdgeGapP10` to catch low contrast along part of an outline.
+Use `minEdgeGapP10` to catch weak brightness contrast and
+`minChannelGapP10` to check RGB separation along the same outline.
 
 [Map GPU scene time by region](docs/guides/profiling.md#map-gpu-scene-time-by-region)
 with `cw timing TRACE tiles --out DIR`. A native scan measures a stationary
