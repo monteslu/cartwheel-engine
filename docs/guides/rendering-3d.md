@@ -783,6 +783,18 @@ your game draws, including any deformations and second UV sets. Run
 `node tests/shadow-coverage.mjs --gpu webgpu` or use `--gpu gl`
 to compare five opacities and the solid-shadow control.
 
+For both textures together use `depth+map+amap+trans`. For example,
+`depth+skin+map+amap+trans+c1map+c1amap+xcluster_csm` uses a skinned
+mesh, UV1 on both maps and a clustered scene with cascaded shadows.
+Regenerate the table to include the `clusterns` variant for when the last
+shadowed clustered light turns off. The name order matters for lookups.
+
+Build `gi_room` and run `node tests/shadow-mask.mjs --gpu webgpu`
+or `--gpu gl`. Add `--cart` to test the same scene through romdev. With
+`GI_MASK_SECOND=1`, the fixture changes a texel in the second texture
+and checks that the cached shadow updates and then settles. A white
+mask should reproduce the single-texture result.
+
 ### Adjust shadow softness and strength
 
 On a DirectionalLight3D, OmniLight3D or SpotLight3D with shadows enabled, try `shadow_radius = 3` and `shadow_intensity = 0.75` for a softer edge that leaves some direct light in the shadow. Both properties default to 1.

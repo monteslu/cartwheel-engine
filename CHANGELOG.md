@@ -4,7 +4,17 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.279.0 (2026-12-20)
+
+This SDK also includes the frame pacing, surface tracking and asset checks
+from the v0.277.0 and v0.278.0 tags. Those tags have no published SDKs.
+
+- Flush the complete CI gate inventory before exiting. Slow readers
+  could lose the last tests and incorrectly fail a release.
+
+- Keep both texture names before the fractional shadow mode when generating
+  clustered-light variants. Toggling shadows can now find the correct
+  depth program for materials that combine color and alpha maps.
 
 - [Regenerating shader tables](docs/guides/rendering-3d.md) now infers
   masked depth shaders from alpha-tested materials and matching solid

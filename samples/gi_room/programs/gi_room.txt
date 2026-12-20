@@ -206,3 +206,9 @@ depth+trans+xcsm_gi_gimrt
 standard+trans+shadow+l0101+xcsm_gi
 depth+trans+xcsm_gi
 standard+trans+l0101+xcsm_gi
+
+# Fractional coverage combining color texture alpha and an independent mask.
+basic+map+amap+atest+ds
+# closure (tools/programs.mjs): 2 state(s), the surveyed materials in the environments surveyed for their class
+basic+map+amap+atest+ds+xgimrtn
+basic+map+amap+atest+ds+xgimrtna

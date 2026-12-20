@@ -36,6 +36,21 @@ for (const atlas of [false,true]) {
   const dithered=run(prefix+"fractional",{GI_MASK_DITHER:"1",...cached});
   assert.equal(dithered.last,0);
   assert.ok(idle.draws>0 && idle.last===0);
+  // Only the second map's red channel changes. With white red texels
+  // its shadow must match a fresh redraw exactly.
+  const dual={GI_MASK_DITHER:'1',GI_MASK_SECOND:'1',...cached};
+  const masked=run(prefix+'dual',dual);
+  const white=run(prefix+'dual-white',{...dual,GI_FILTER_EDIT:'mask-red'});
+  assert.ok(white.draws>masked.draws && white.last===0,prefix+'alpha map edit must refresh and settle');
+  const redraw=run(prefix+'dual-full',{...dual,...forced,GI_FILTER_EDIT:'mask-red'});
+  assert.ok(white.image.equals(redraw.image),prefix+'stale second map after cache refresh');
+  // Different shaders can round the last 8-bit step differently.
+  let changed=0;
+  for(let i=0;i<white.image.length;i++) {
+    if(Math.abs(masked.image[i]-dithered.image[i])>1) changed++;
+    if(Math.abs(white.image[i]-dithered.image[i])>1) assert.fail(prefix+'white mask changed channel '+i);
+  }
+  assert.ok(changed>100,prefix+'second map must affect coverage');
   for (const edit of ['cutoff','uv','pixels','opacity','dither','dither-uv']) {
     const fractional=['opacity','dither','dither-uv'].includes(edit);
     const opts=fractional?{GI_MASK_DITHER:'1'}:{};

@@ -612,6 +612,12 @@ static void fixed_update(void *u, double dt) {
         cutout->alpha_test = 0.01f;
       }
       t3_material_set_map(cutout, map);
+      if (cw_test_env("GI_MASK_SECOND")) {
+        const uint8_t mask[] = { 255,255,255,255, 24,255,255,255 };
+        t3_texture *alpha = t3_texture_new(2, 1, mask);
+        t3_material_set_texture(cutout, T3_ALPHA_MAP, alpha);
+        t3_release(alpha);
+      }
       t3_geometry *g = t3_plane_geometry_new(2.4f, 1.2f, 1, 1);
       t3_mesh *card = t3_mesh_new(g, cutout);
       card->base.cast_shadow = true;
@@ -741,6 +747,10 @@ static void fixed_update(void *u, double dt) {
       if (cutout && !strcmp(filter_edit, "dither")) cutout->shadow_dither = false;
       if (cutout && !strcmp(filter_edit, "cutoff")) cutout->alpha_test = 0.15f;
       if (cutout && !strcmp(filter_edit, "uv")) cutout->map->offset.x = -0.35f;
+      if (cutout && cutout->alpha_map && !strcmp(filter_edit, "mask-red")) {
+        cutout->alpha_map->pixels[4] = 255;
+        cutout->alpha_map->version++;
+      }
       if (cutout && !strcmp(filter_edit, "pixels")) {
         cutout->map->pixels[3] = 220;
         cutout->map->pixels[7] = 76;

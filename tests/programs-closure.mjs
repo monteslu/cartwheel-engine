@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closure, featureOrder } from '../tools/lib/program-closure.mjs';
+import { closure, featureOrder, twins } from '../tools/lib/program-closure.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'out', 'programs-closure');
@@ -33,6 +33,12 @@ const SWITCHED = 'standard+instbig+shadow+l1200+s100+xplain';
 const statesOf = (f) => readFileSync(f, 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
 const three = process.env.CW_THREE_DIR || join(ROOT, 'deps', 'three.c');
 const order = featureOrder(readFileSync(join(three, 'src', 'gen', 'programs.h'), 'utf8'));
+const fractional = 'depth+skin+map+amap+trans+c1map+c1amap+xclusterns_csm';
+const shadowed = fractional.replace('clusterns','cluster');
+for (const variants of [closure([fractional], order).add, twins([fractional], order)]) {
+  if (variants.length === 1 && variants[0] === shadowed) ok('fractional shadow keeps both maps before trans');
+  else fail('wrong fractional caster names '+variants.join(', '));
+}
 const masked = closure(['depth+instbig+map+atest+xcsm_foliage','depth+instbig+xfoliage'], order);
 if (masked.add.includes('depth+instbig+map+atest+xfoliage') && !masked.add.some(name=>name.startsWith('depth+map+instbig'))) {
   ok('masked shadow variants keep the caster deformation first');

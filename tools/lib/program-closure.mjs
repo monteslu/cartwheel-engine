@@ -59,8 +59,10 @@ export function parseState(s) {
 
 /** a state's name, as three.c writes it (renderer_gen.inc gen_state_name): features in the table's bit order */
 export function stateName(st, order) {
-  // gen_caster_program_b looks up depth programs by name, deformation first.
-  const priority = st.kind === 'depth' ? ['instbig', 'skin', 'morph', 'batch', ...order] : order;
+  // gen_caster_program_b builds the lookup key by hand. Both maps
+  // precede the coverage mode even though the trans bit precedes amap.
+  const priority = st.kind === 'depth' ?
+    ['instbig', 'skin', 'morph', 'batch', 'map', 'amap', 'trans', 'atest', 'c1map', 'c1amap', ...order] : order;
   const at = (f) => { const i = priority.indexOf(f); if (i < 0) throw new Error(`unknown feature ${f}`); return i; };
   let n = [st.kind, ...[...st.feats].sort((a, b) => at(a) - at(b))].join('+');
   if (st.lights) n += '+l' + st.lights.join('');
