@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.286.0 (2026-12-20)
+
+- [Check a subject's visible area](docs/guides/playtesting.md#catch-a-subject-shrinking-or-disappearing)
+  with `cw visibility --min-pixels`. Use `--all --max-pixel-drop` to
+  flag a sudden loss on either backend and inspect the two samples
+  around the change. The checks work on existing object ID captures.
+
 ## v0.285.0 (2026-12-20)
 
 - [Compare a subject across GL and WebGPU](docs/guides/playtesting.md#compare-subject-visibility-across-backends)

@@ -134,7 +134,7 @@ function compareCoverage(dir,gl,webgpu) {
   return {intersection,union,iou:union?intersection/union:null,only,probes};
 }
 
-export function explainVisibility(dir,node,minIou,all=false) {
+export function explainVisibility(dir,node,minIou,all=false,{minPixels,maxPixelDrop}={}) {
   const manifest=read(join(dir,'capture.json'));
   const {frames,backends,images}=manifest;
   check(typeof node==='string' && node.startsWith('/root/') && !node.endsWith('/'),
@@ -148,7 +148,11 @@ export function explainVisibility(dir,node,minIou,all=false) {
       'Use --min-iou with a number above zero and at most one','USAGE');
     check(backends.length===2,'Capture both backends with --gpu both and --views object_id','INVALID_CAPTURE');
   }
-  if(all) return sequence(dir,node,minIou,manifest);
+  if(minPixels!==undefined) check(Number.isSafeInteger(minPixels) && minPixels>=1,
+    'Use --min-pixels with a positive integer','USAGE');
+  if(maxPixelDrop!==undefined) check(all && Number.isFinite(maxPixelDrop) && maxPixelDrop>=0 && maxPixelDrop<1,
+    'Use --all and --max-pixel-drop with a fraction from zero up to but excluding one','USAGE');
+  if(all) return sequence(dir,node,minIou,manifest,minPixels,maxPixelDrop);
   const result={},masks={};
   for(const backend of backends) {
     const capture=subjectCapture(dir,backend,frames,true);
@@ -188,20 +192,23 @@ export function explainVisibility(dir,node,minIou,all=false) {
     if(gate) check(matched,'GL and WebGPU need the same replay trace','INVALID_CAPTURE',{node,frames});
     if(matched) {
       const comparison=report.comparison=compareCoverage(dir,masks.gl,masks.webgpu);
-      if(gate) {
-        comparison.minIou=minIou;
-        check(comparison.iou!==null && comparison.iou>=minIou,
-          comparison.union?'Subject masks differ beyond the permitted overlap loss':'Neither backend shows the subject',
-          'VISUAL_REGRESSION',report);
-      }
+      if(gate) comparison.minIou=minIou;
     }
   }
+  if(minPixels!==undefined) {
+    report.minPixels=minPixels;
+    report.belowMinimum=backends.filter(b=>result[b].silhouette.pixels<minPixels);
+  }
+  if(gate) check(report.comparison.iou!==null && report.comparison.iou>=minIou,
+    report.comparison.union?'Subject masks differ beyond the permitted overlap loss':'Neither backend shows the subject',
+    'VISUAL_REGRESSION',report);
+  check(!report.belowMinimum?.length,'Subject has too few visible pixels','VISUAL_REGRESSION',report);
   return report;
 }
 
 // Read each sample independently. Retain only the counts and links so
 // a long replay does not keep a pair of full-resolution masks per frame.
-function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples}) {
+function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples},minPixels,maxPixelDrop) {
   check(Array.isArray(samples) && samples.length && new Set(samples.map(s=>s?.frame)).size===samples.length &&
     samples.every(s=>Number.isSafeInteger(s?.frame) && s.frame>0 && s.frame<frames && s.path==='frame-'+s.frame),
     'Use the root of a capture with distinct --at samples','INVALID_CAPTURE');
@@ -222,16 +229,33 @@ function sequence(dir,node,minIou,{frames,backends,images,binary,size,samples}) 
       if(frame<3) { skipped.push(frame); continue; }
     }
     const report=explainVisibility(folder,node);
+    const previous=timeline.at(-1);
+    const failures=[];
     const rows=Object.fromEntries(backends.map(b=>{
       const r=report.backends[b];
-      return [b,{state:r.state,pixels:r.silhouette.pixels}];
+      const pixels=r.silhouette.pixels;
+      const row={state:r.state,pixels};
+      if(minPixels!==undefined && pixels<minPixels) failures.push({backend:b,metric:'minPixels',observed:pixels});
+      if(previous && maxPixelDrop!==undefined) {
+        const before=previous.backends[b].pixels;
+        row.drop=before ? Math.max(0,before-pixels)/before : null;
+        if(row.drop!==null && row.drop>maxPixelDrop) failures.push({backend:b,metric:'maxPixelDrop',
+          observed:row.drop,previousFrame:previous.frame,previousPixels:before,inspectPrevious:previous.inspect});
+      }
+      return [b,row];
     }));
     const comparison=report.comparison;
     const entry={frame,backends:rows,comparison,inspect:['visibility',folder,node]};
+    if(minIou!==undefined && !(comparison?.iou>=minIou)) failures.push({metric:'minIou',observed:comparison?.iou});
+    if(failures.length) {
+      entry.failures=failures;
+      firstFailure??=entry;
+    }
     timeline.push(entry);
-    if(minIou!==undefined && !(comparison?.iou>=minIou)) firstFailure??=entry;
   }
-  const result={node,frames,timeline,skipped,minIou,firstFailure};
-  check(!firstFailure,'Subject overlap failed at frame '+firstFailure?.frame,'VISUAL_REGRESSION',result);
+  if(maxPixelDrop!==undefined) check(timeline.length>=2,
+    'Capture at least two object ID samples from frame 3 onward','INVALID_CAPTURE');
+  const result={node,frames,timeline,skipped,minIou,minPixels,maxPixelDrop,firstFailure};
+  check(!firstFailure,'Subject visibility failed at frame '+firstFailure?.frame,'VISUAL_REGRESSION',result);
   return result;
 }

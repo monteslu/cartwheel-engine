@@ -4267,6 +4267,43 @@ appear in `skipped`. Each `timeline` entry includes the state, pixel count
 and a command to inspect that sample. On failure, `next.argv` opens
 the first failing frame. Unsampled frames remain unchecked.
 
+### Catch a subject shrinking or disappearing
+
+Use an area check when a rider stays visible but the vehicle underneath
+can disappear. Compare the hull subtree alone. A count for the parent
+can include the rider. Start with a [vehicle capture](testing.md#check-a-vehicle-and-rider-separately)
+or any replay with color and object IDs.
+
+```sh
+hull=/root/Root/Props/Craft0/Stand0
+./cw visibility out/stand-check/capture "$hull" --all --min-pixels 10000 --max-pixel-drop 0.25
+```
+
+Each backend is checked independently. You can capture just GL or just
+WebGPU. With both, add `--min-iou 0.99` to check whether the masks also
+agree on *where* the subject is. No new render is needed to change limits.
+
+- `--min-pixels` requires at least that many visible pixels in each
+  mask. Choose a positive integer for your capture resolution. Without
+  `--all`, it checks the selected frame and lists failing backends in
+  `belowMinimum`.
+- `--max-pixel-drop` requires `--all` and at least two diagnostic samples.
+  Pick a fraction from zero up to but excluding one. A change from 400
+  to 300 pixels passes a limit of 0.25. A change to 299 fails. Growth
+  counts as zero loss. After a zero count the fraction is null, so use
+  `--min-pixels 1` as well to catch a subject missing from the start.
+
+On failure, check `firstFailure.failures` for the backend and metric.
+Run the argument list in `next.argv` with `cw` for the failing frame.
+For a drop, also run `inspectPrevious` from that finding to inspect the
+prior mask, camera bounds and nearby objects. The report includes later
+samples so a one-frame loss followed by recovery is visible.
+
+A drop measures the change between consecutive **saved samples**.
+It can reflect a camera cut, a turn or a real occluder. Set thresholds
+from a known good replay with the same sample spacing. A slow loss can
+pass every relative check and still fail the absolute minimum.
+
 ### Diagnose a missing mesh
 
 When a rider appears to float above a missing vehicle, check the hull

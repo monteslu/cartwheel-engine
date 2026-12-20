@@ -23,7 +23,7 @@ for(const part of ['Stand0','Stand0Far','Rider0']) {
   const result=explainVisibility(dir,craft+part);
   if(part==='Stand0Far') assert.equal(result.comparison.iou,null);
   else {
-    const run=explainVisibility(dir,craft+part,.99,true);
+    const run=explainVisibility(dir,craft+part,.99,true,{minPixels:10000,maxPixelDrop:.25});
     assert.deepEqual(run.timeline.map(s=>s.frame),[12,24,36]);
     console.log(part,run.timeline.map(s=>s.comparison.iou));
   }

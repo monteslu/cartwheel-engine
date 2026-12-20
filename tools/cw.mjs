@@ -43,7 +43,7 @@ const optionGroups={
   'attempts':['test','explore'],'replay-baseline max-stage-delay max-segment-delay refine-coverage':['explore'],'traces':['balance','simulate'],'offline':['netbench','diagnose'],
   'seat':['actions'],'culling':['capture','budget'],'labels post light caster occluder views at':['capture'],
   'gpu':['assets','capture'],'turntable collision lod ragdoll parts optimize':['assets'],
-  'up scale texture':['scan'],'min-iou':['visibility'],'tolerance':['drift'],'edits used':['netreplay'],
+  'up scale texture':['scan'],'min-iou min-pixels max-pixel-drop':['visibility'],'tolerance':['drift'],'edits used':['netreplay'],
   'template app':['new'],'preset version':['package'],'tag repo':['publish'],'dry-run':['branch','netbench','publish','simulate'],
   'workers':['simulate','explore','test'],'max-frames':['simulate'],'objective':['explore','test'],
   'field from':['why'],
@@ -264,7 +264,7 @@ async function main() {
       drift:{usage:'RUN LEFT RIGHT [--tolerance NUMBER]',assertionOptions:['tolerance','maxMismatchFrames']},
       budget:{usage:'CAPTURE --limits FILE [--against CAPTURE] | CAPTURE --against CAPTURE [--culling [--min-gain PERCENT]]',culling:{backend:'webgpu',pixels:'exact',metric:'kept',offline:true}},
       capture:{lod:{source:'object_id',palette:lodPalette},culling:{backend:'webgpu',view:'color',blocking:true},labels:'--gpu gl|webgpu|both --labels FILE',usage:'--gpu gl|webgpu|both [--culling] [--post PATH] [--views LIST] [--light PATH] [--caster PATH] [--occluder PATH] [--at FRAMES|violations] [--limits FILE]',metrics:(await import('./lib/render-budget.mjs')).renderMetrics,views},
-      visibility:{usage:usage.visibility,sequence:{flag:'all',firstDiagnosticFrame:3},comparison:{option:'min-iou',minimumExclusive:0,maximum:1,requires:['gl','webgpu'],empty:null},states:['visible','obstructed','hidden','unobserved'],hiddenLimit:(await import('./lib/visibility.mjs')).hiddenLimit,neighbors:{limit:(await import('./lib/visibility.mjs')).neighborLimit,order:'edges descending, objectId ascending'},requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
+      visibility:{usage:usage.visibility,sequence:{flag:'all',firstDiagnosticFrame:3,pixelDrop:{option:'max-pixel-drop',minimum:0,maximumExclusive:1,relativeTo:'previous diagnostic sample per backend'}},coverage:{option:'min-pixels',minimum:1,integer:true},comparison:{option:'min-iou',minimumExclusive:0,maximum:1,requires:['gl','webgpu'],empty:null},states:['visible','obstructed','hidden','unobserved'],hiddenLimit:(await import('./lib/visibility.mjs')).hiddenLimit,neighbors:{limit:(await import('./lib/visibility.mjs')).neighborLimit,order:'edges descending, objectId ascending'},requiredViews:['object_id'],controls:['occluder_off','light_off','shadow_off','caster_off','ssgi_off','bloom_off']},
       hotspots:{usage:usage.hotspots,requiredViews:['object_id'],anyView:Object.values(region.metrics),region},
       probe:{usage:usage.probe,origin:'top-left',region},
       simulate:{maxCases:10000,maxWorkers:32,stdio:{request:['id','cases','reset','maxFrames','dryRun'],checkpoint:'prefix'},usage:'PLAN (--cases FILE | --stdio) [--jobs N | --workers N] [--max-frames N] [--dry-run | [--strict] [--traces]]',pendingPlan:'pending.json',failurePlan:'failure.json'},
@@ -474,7 +474,10 @@ async function main() {
   if (command==='docs') return (await import('./lib/docs.mjs')).docs(source,values.page);
   if (command==='budget') return (await import('./lib/render-budget.mjs')).rebudget(resolve(source),values.limits,values.against,values.culling,values['min-gain']);
   if (command==='visibility') return (await import('./lib/visibility.mjs')).explainVisibility(resolve(source),frame,
-    values['min-iou']===undefined?undefined:Number(values['min-iou']),values.all);
+    values['min-iou']===undefined?undefined:Number(values['min-iou']),values.all,{
+      minPixels:values['min-pixels']===undefined?undefined:Number(values['min-pixels']),
+      maxPixelDrop:values['max-pixel-drop']===undefined?undefined:Number(values['max-pixel-drop'].trim()||NaN)
+    });
   if (command==='hotspots') return (await import('./lib/capture.mjs')).hotspots(resolve(source));
   if (command==='probe') return (await import('./lib/capture.mjs')).probe(resolve(source),+frame,+changes);
   if(['diagnose','explain'].includes(command) && (values.case!==undefined || values['against-case']!==undefined)) {

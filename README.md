@@ -264,6 +264,9 @@ obstruction, framing and outline contrast under different lighting.
 [Compare the same subject across GL and WebGPU](docs/guides/playtesting.md#compare-subject-visibility-across-backends)
 with `--all --min-iou 0.99` to catch a disappearing or displaced mesh
 at any sampled frame.
+[Check visible area over time](docs/guides/playtesting.md#catch-a-subject-shrinking-or-disappearing)
+with `--all --min-pixels 100 --max-pixel-drop 0.25`. This also works on
+one backend and catches losses shared by both renderers.
 [Diagnose a missing mesh](docs/guides/playtesting.md#diagnose-a-missing-mesh)
 by checking the visibility flags on individual drawables and their parents.
 [Identify adjacent objects](docs/guides/playtesting.md#find-which-object-blends-into-the-subject)

@@ -79,6 +79,18 @@ try {
   assert.equal(caps.schemas.input.properties.options.properties['min-iou'].type,'string');
   assert.equal(run(true,'capabilities','visibility').details.comparison.maximum,1);
 
+  assert.equal(caps.schemas.input.properties.options.properties['min-pixels'].type,'string');
+  assert.equal(caps.schemas.input.properties.options.properties['max-pixel-drop'].type,'string');
+  assert.equal(run(true,'visibility',dir,node,'--min-pixels','4').minPixels,4);
+  const smallHull=run(false,'visibility',dir,node,'--min-pixels','5');
+  assert.deepEqual(smallHull.belowMinimum,['gl']);
+  assert.equal(smallHull.next.field,'backends');
+  for(const value of ['0','-1','1.1','NaN','Infinity'])
+    assert.equal(run(false,'visibility',dir,node,'--min-pixels='+value).code,'USAGE');
+  for(const value of ['','1','1.1','bad'])
+    assert.equal(run(false,'visibility',dir,node,'--all','--max-pixel-drop='+value).code,'USAGE');
+  assert.equal(run(false,'visibility',dir,node,'--max-pixel-drop','0').code,'USAGE');
+
   // Equal area but shifted by one pixel. IDs vary across processes.
   const wc=add('color',gray([10,20,200,230,0]),'webgpu');
   const wm=add('object_id',[0,0,4,4,0].map(i=>i*0x3779b1),'webgpu');
@@ -130,6 +142,43 @@ try {
   assert.equal(failureAt.code,'VISUAL_REGRESSION');
   assert.equal(failureAt.firstFailure.frame,3);
   assert.equal(run(true,...failureAt.next.argv).frames,3);
+  // Remove one drawable for one sample. The separate subject on the
+  // right still draws. Switching back to the full mask is a recovery.
+  const frameFour=file('frame-4/capture.json'),shotFour=file('frame-4/'+mask.shot);
+  const original=readFileSync(shotFour);
+  const data=structuredClone(four);
+  const m=data.images.find(i=>i.view==='object_id' && i.backend==='gl');
+  const rgba=[0,1,0,3,0].map(id=>id*0x3779b1).flatMap(n=>[n&255,n>>8&255,n>>16&255,255]);
+  writePng(shotFour,5,2,Uint8Array.from([...rgba,...rgba]));
+  m.sha256=createHash('sha256').update(readFileSync(shotFour)).digest('hex');
+  m.objects=m.objects.filter(o=>o.id!==2);
+  writeFileSync(frameFour,JSON.stringify(data));
+  const watch=(ok,...args)=>run(ok,'visibility',dir,node,'--all',...args);
+  const drop=watch(false,'--max-pixel-drop','.49','--min-pixels','3');
+  assert.equal(drop.code,'VISUAL_REGRESSION');
+  assert.equal(drop.firstFailure.frame,4);
+  assert.deepEqual(drop.firstFailure.failures.map(f=>[f.backend,f.metric,f.observed]),
+    [['gl','minPixels',2],['gl','maxPixelDrop',.5]]);
+  assert.equal(drop.firstFailure.backends.webgpu.drop,0);
+  assert.equal(drop.timeline.at(-1).backends.gl.drop,0);
+  assert.equal(run(true,...drop.next.argv).frames,4);
+  assert.equal(run(true,...drop.firstFailure.failures[1].inspectPrevious).frames,3);
+  watch(true,'--max-pixel-drop','.5','--min-pixels','2');
+  const single=manifest=>({...manifest,backends:['gl'],images:manifest.images.filter(i=>i.backend==='gl')});
+  const saved=new Map();
+  for(const path of ['capture.json','frame-1/capture.json','frame-3/capture.json','frame-4/capture.json']) {
+    const before=readFileSync(file(path));
+    saved.set(path,before);
+    writeFileSync(file(path),JSON.stringify(single(JSON.parse(before))));
+  }
+  assert.equal(watch(false,'--max-pixel-drop','0').firstFailure.frame,4);
+  const lostWing=run(false,'visibility',dir,node+'/Wing','--all','--max-pixel-drop','.9');
+  assert.equal(lostWing.firstFailure.backends.gl.drop,1);
+  assert.equal(lostWing.timeline.at(-1).backends.gl.drop,null);
+  writeFileSync(file('capture.json'),JSON.stringify({...single(sequence),samples:[sequence.samples[1]]}));
+  assert.equal(watch(false,'--max-pixel-drop','0').code,'INVALID_CAPTURE');
+  for(const [path,contents] of saved) writeFileSync(file(path),contents);
+  writeFileSync(shotFour,original);
   // A later foreign sample invalidates the run even after an earlier failure.
   four.binary='a'.repeat(64);
   writeFileSync(file('frame-4/capture.json'),JSON.stringify(four));

@@ -102,6 +102,7 @@ function suggestion(result,error) {
     return {action:'choose-path',path:error.path};
   if (result.code==='VIEW_FAILED' && result.programs) return {action:'inspect',field:'programs'};
   if (result.command==='visibility' && result.firstFailure) return {action:'run',argv:result.firstFailure.inspect};
+  if (result.command==='visibility' && result.belowMinimum?.length) return {action:'inspect',field:'backends'};
   if (result.code==='VISUAL_REGRESSION' && result.comparison) return {action:'inspect',field:'comparison'};
   if (result.code==='VISUAL_REGRESSION' && result.issues?.length) {
     const argv=result.issues[0].probe??result.issues[0].visibility;

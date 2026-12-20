@@ -1,5 +1,13 @@
 basic+map+rep+ds+xgibuf
 depth+instbig+xgi
+physical+map+shadow+skin+senv+cc+l2000+s100+xwaterline_gibuf
+physical+map+shadow+skin+senv+eon+l2000+s100+xwaterline_gibuf
+physical+map+shadow+skin+senv+l2000+s100+xwaterline_gibuf
+physical+map+shadow+skin+senv+sheen+eon+l2000+s100+xwaterline_gibuf
+physical+map+skin+senv+cc+l2000+xwaterline_gibuf
+physical+map+skin+senv+eon+l2000+xwaterline_gibuf
+physical+map+skin+senv+l2000+xwaterline_gibuf
+physical+map+skin+senv+sheen+eon+l2000+xwaterline_gibuf
 physical+senv+cc+l2000+xwaterline_gi
 physical+senv+cc+l2000+xwaterline_gibuf
 physical+shadow+senv+cc+l2000+s100+xwaterline_gi
@@ -34,6 +42,9 @@ standard+map+shadow+senv+atest+l2000+s100+xwaterline_gi
 standard+map+shadow+senv+atest+l2000+s100+xwaterline_gibuf
 standard+map+shadow+senv+l2000+s100+xgi
 standard+map+shadow+senv+l2000+s100+xgibuf
+standard+map+shadow+skin+senv+l2000+s100+xgibuf
+standard+map+skin+senv+l2000+xgibuf
+standard+map+skin+senv+l2000+xwaterline_gibuf
 standard+senv+l2000+xgi
 standard+senv+l2000+xgibuf
 standard+senv+l2000+xwaterline_gi
