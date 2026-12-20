@@ -241,6 +241,55 @@ async function fieldHistory(run,other,through,field) {
   return history;
 }
 
+// Compare the same frame and kind before looking at later events. A
+// missing press must not turn every subsequent physics event into a
+// mismatch because all its IDs shifted. Retain at most one frame per side.
+async function compareEventFrames(left,right) {
+  async function* frames(events) {
+    let frame,items=[];
+    for await(const event of events) {
+      if(items.length && frame!==event.frame) {
+        yield {frame,items};
+        items=[];
+      }
+      frame=event.frame;
+      items.push(event);
+    }
+    if(items.length) yield {frame,items};
+  }
+  function first(frame,a,b) {
+    for(let i=0;i<Math.max(a.length,b.length);i++) {
+      const x=a[i],y=b[i];
+      if(!x || !y || !equal({...x,id:0},{...y,id:0}))
+        return {frame:frame+1,before:x??null,after:y??null};
+    }
+    return null;
+  }
+  const a=frames(left),b=frames(right),firstByKind=Object.create(null);
+  let firstEvent=null;
+  try {
+    let x=(await a.next()).value,y=(await b.next()).value;
+    while(x || y) {
+      const at=Math.min(x?.frame??Infinity,y?.frame??Infinity);
+      const before=x?.frame===at?x.items:[],after=y?.frame===at?y.items:[];
+      const difference=first(at,before,after);
+      if(difference) {
+        firstEvent??=difference;
+        const kinds=new Set([...before,...after].map(e=>e.kind));
+        for(const kind of kinds) {
+          if(firstByKind[kind]) continue;
+          const match=e=>e.kind===kind;
+          const change=first(at,before.filter(match),after.filter(match));
+          if(change) firstByKind[kind]=change;
+        }
+      }
+      if(x?.frame===at) x=(await a.next()).value;
+      if(y?.frame===at) y=(await b.next()).value;
+    }
+  } finally { await a.return(); await b.return(); }
+  return {firstEvent,firstByKind};
+}
+
 // Compare only events inside the requested interval. A prior extra event
 // shifts all subsequent IDs. Keep IDs for probes but ignore them for equality.
 async function windowEvents(run,other,from,through) {
@@ -268,22 +317,18 @@ async function windowEvents(run,other,from,through) {
     }};
   }
   const left=side(run),right=other && side(other);
-  let firstEvent=null;
-  try {
-    for(;;) {
-      const a=(await left.stream.next()).value,b=right && (await right.stream.next()).value;
-      if(!a && !b) break;
-      if(right && !firstEvent && left.result.complete && right.result.complete &&
-         !equal(a && {...a,id:0},b && {...b,id:0})) {
-        const at=Math.min(a?.frame??Infinity,b?.frame??Infinity);
-        firstEvent={frame:at+1,before:a?.frame===at?a:null,after:b?.frame===at?b:null};
-      }
+  let differences;
+  if(right && left.result.complete && right.result.complete)
+    differences=await compareEventFrames(left.stream,right.stream);
+  else {
+    // Count all surviving events without drawing conclusions across a gap.
+    for await(const _ of left.stream) {}
+    if(right) {
+      for await(const _ of right.stream) {}
+      differences={firstEvent:null,firstByKind:null};
     }
-  } finally {
-    await left.stream.return();
-    if(right) await right.stream.return();
   }
-  return {recording:left.finish(),...(right?{comparison:right.finish(),firstEvent}:{})};
+  return {recording:left.finish(),...(right?{comparison:right.finish(),...differences}:{})};
 }
 
 // Keep one summary per field even when a value changes every tick. A
@@ -555,7 +600,15 @@ export async function diagnoseOffline(run,passing) {
     edit=delta[0]?.frame;
     const diff=await differences(snapshots(run.trace),snapshots(passing.trace),at);
     const other=savedHistory(passing,at);
-    result.comparison={through:at,decisions:await compareDecisions(history,other),sameBinary:run.report.binary===passing.report.binary,
+    let decisions;
+    if(history.incomplete || other.incomplete) decisions=await compareDecisions(history,other);
+    else {
+      const {firstEvent,firstByKind}=await compareEventFrames(history.events(),other.events());
+      decisions={complete:true,firstDifference:firstEvent,firstByKind};
+    }
+    const from=Math.min(edit??at,decisions.firstDifference?.frame??at,diff.firstDifference?.frame??at);
+    if(result.next) result.next.argv.push('--from',String(from));
+    result.comparison={through:at,decisions,sameBinary:run.report.binary===passing.report.binary,
       changedSettings:['seed','commands','env'].filter(k=>!equal(p[k],q[k])),
       inputChanges:delta.length,firstInput:delta[0]??null,firstDifference:diff.firstDifference??null,
       onsets:diff.onsets,observation:diff.observation,history:await other.summary(edit)};
@@ -649,7 +702,7 @@ async function checkpointSearch(failed,passing,changes,budget,settled) {
   } finally { await worker.close(); }
 }
 
-export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false,saveRemovals=false,simulation}={}) {
+export async function explain(failed,passing,dir,{budget=64,fast=false,byControl=false,saveRemovals=false,decisions=false,simulation}={}) {
   const settled=!!simulation;
   const {failure}=failed.report;
   check(failure,'Specify a failed recording first','NO_FAILURE');
@@ -664,7 +717,9 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
   check(initial,'No input changes in the recorded frames','NO_CHANGES');
   async function temporary(plan,reference,prefix) {
     const tmp=mkdtempSync(join(dir,'trial-'));
-    try { return await record(plan,tmp,{reference,prefix}); }
+    // Search trials intentionally change the input. Only compare decision
+    // histories when repeating the same plan from the beginning.
+    try { return await record(plan,tmp,{reference,prefix,decisions:decisions && prefix===undefined}); }
     finally { rmSync(tmp,{recursive:true,force:true}); }
   }
   for(const run of [failed,passing]) {
@@ -697,13 +752,22 @@ export async function explain(failed,passing,dir,{budget=64,fast=false,byControl
       check(equal(removal.failure,control.failure) && equal(removal.pendingTemporal,control.pendingTemporal),
         'Removal verdict changed on confirmation',
         'DIVERGED',{run,expected:control.failure,actual:removal.failure});
-      const {comparison}=await diagnoseOffline(openRun(path),edited);
+      const saved=openRun(path);
+      if(decisions) {
+        const repeat=await temporary(without,saved,undefined);
+        check(repeat.comparison.match && equal(repeat.failure,control.failure) &&
+          equal(repeat.pendingTemporal,control.pendingTemporal),
+          'Removal trace is unstable','DIVERGED',{run,comparison:repeat.comparison});
+      }
+      const {comparison}=await diagnoseOffline(saved,edited);
       check(comparison.firstDifference && comparison.firstDifference.frame>=control.without,
         'State changes do not follow the removed edit','DIVERGED',{run,firstDifference:comparison.firstDifference});
-      control.removal={run,decisions:comparison.decisions,firstDifference:comparison.firstDifference};
+      control.removal={run,decisions:comparison.decisions,firstDifference:comparison.firstDifference,
+        why:['why',path,String(comparison.through),'--from',String(control.without),'--against',edited.dir]};
     }
   }
-  const result={version:1,...(simulation?{simulation}:{}),failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
+  const decisionReplay=decisions?{originals:2,repair:1,removals:saveRemovals?controls.length:0}:undefined;
+  const result={version:1,decisionReplay,...(simulation?{simulation}:{}),failed:failed.dir,passing:passing.dir,plan:join(dir,'plan.json'),failure,
     initial,retained:edits.length,trials,budget,complete,prefix,edits:records(edits),controls,firstDifference,
     interventions:byControl?edits.map(({frame,control,from,to})=>({frame,control,from,to})):undefined,
     onsets,observation,history:{

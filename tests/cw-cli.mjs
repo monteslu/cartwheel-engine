@@ -351,7 +351,17 @@ const diagnosis=offline(bad.dir,'--against',good.dir);
 assert(diagnosis.offline && !diagnosis.dir);
 assert.deepEqual(diagnosis.failure,bad.failure);
 assert.equal(diagnosis.observation.frame,168);
-assert.deepEqual(run(true,...diagnosis.next.argv).history.routes,whyDelayed.routes);
+const diagnosedWindow=run(true,...diagnosis.next.argv);
+assert.deepEqual(diagnosedWindow.history.routes,whyDelayed.routes);
+assert.equal(diagnosedWindow.window.from,168);
+const categories=diagnosis.comparison.decisions.firstByKind;
+assert.deepEqual(diagnosedWindow.window.firstByKind,categories);
+for(const [kind,detail] of Object.entries({device:'pad:south',decision:'ground jump',physics:'left floor',animation:'jump'})) {
+  assert.equal(categories[kind].frame,168);
+  assert.equal(categories[kind].before,null);
+  assert.equal(categories[kind].after.detail,detail);
+}
+assert.equal(categories.contact,undefined);
 assert.equal(run(true,...offline(bad.dir).next.argv).history.total,0);
 assert.equal(offline(good.dir).next,undefined);
 assert.deepEqual(diagnosis.comparison.firstDifference.fields['player.jumps'],[0,1]);
@@ -577,7 +587,8 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   assert.equal(routed.comparison.decisions.firstDifference.frame,3);
   assert.equal(routed.comparison.decisions.firstDifference.before.subject,'/root/Root/Check');
   assert.equal(run(false,'diagnose',off.dir,'--save-removals').code,'USAGE');
-  const pair=run(true,'explain',off.dir,'--against',hit.dir,'--by-control','--save-removals');
+  const pair=run(true,'explain',off.dir,'--against',hit.dir,'--by-control','--save-removals','--decisions');
+  assert.deepEqual(pair.decisionReplay,{originals:2,repair:1,removals:2});
   assert(pair.complete);
   assert.deepEqual(pair.controls.map(c=>c.control),['mouse.x','mouse.y']);
   for (const [i,{without,removal,failure}] of pair.controls.entries()) {
@@ -592,6 +603,14 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
     const evidence=offline(path,'--against',pair.dir);
     assert.deepEqual(evidence.failure,failure);
     assert.deepEqual(evidence.comparison.decisions,removal.decisions);
+    const proof=run(true,...removal.why).window;
+    assert.equal(proof.from,3);
+    assert.equal(proof.through,120);
+    assert.equal(proof.firstByKind.ui.frame,3);
+    assert.equal(proof.firstByKind.ui.after.subject,'/root/Root/Click');
+    assert.equal(proof.firstByKind.device,undefined);
+    assert.deepEqual(proof.firstByKind,removal.decisions.firstByKind);
+    assert.deepEqual(run(true,...evidence.next.argv).window.firstByKind,proof.firstByKind);
   }
   const why=run(true,'explain',miss.dir,'--against',hit.dir,'--by-control');
   assert.equal(why.failure.frame,120);
@@ -649,8 +668,19 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   // Recreate a recording with only the old 64-event tail. No
   // decisions should be invented for a click outside the saved tail.
   const legacy=JSON.parse(readFileSync(join(earlyMiss.dir,'events.json')));
-  delete legacy.prefix;
   const path=join(earlyMiss.dir,'events.json'), file=join(earlyMiss.dir,'report.json');
+  // A different handler can leave all observed fields unchanged.
+  const swapped=structuredClone(legacy);
+  swapped.prefix.find(e=>e.kind==='ui').subject='/root/Root/Elsewhere';
+  writeFileSync(path,JSON.stringify(swapped));
+  const receiptWithSwap=JSON.parse(readFileSync(file));
+  receiptWithSwap.hashes['events.json']=createHash('sha256').update(readFileSync(path)).digest('hex');
+  writeFileSync(file,JSON.stringify(receiptWithSwap));
+  const unstable=run(false,'explain',earlyMiss.dir,'--against',earlyHit.dir,'--decisions');
+  assert.equal(unstable.code,'DIVERGED');
+  assert(unstable.comparison.stateMatch);
+  assert.equal(unstable.comparison.reason,'decision');
+  delete legacy.prefix;
   writeFileSync(path,JSON.stringify(legacy));
   const report=JSON.parse(readFileSync(file));
   report.hashes['events.json']=createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -658,6 +688,9 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   const old=offline(earlyMiss.dir,'--against',earlyHit.dir);
   assert(old.incomplete && old.atEdit.possiblyTruncated && !old.comparison.decisions.complete);
   assert.equal(old.comparison.decisions.firstDifference,null);
+  const incomplete=run(false,'explain',earlyMiss.dir,'--against',earlyHit.dir,'--decisions');
+  assert.equal(incomplete.code,'DIVERGED');
+  assert.equal(incomplete.comparison.reason,'incomplete-history');
   assert(run(true,'explain',earlyMiss.dir,'--against',earlyHit.dir).history.failed.atEdit.recovered);
   // The only changed click is after the prefix and before the final tail.
   function longClicks(x,frames=5300) {
@@ -692,6 +725,8 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   assert.equal(full.recording.events.length,64);
   assert.equal(full.recording.count,full.recording.omitted+64);
   assert.equal(full.firstEvent.frame,4801);
+  assert.equal(full.firstByKind.ui.frame,4801);
+  assert.equal(full.firstByKind.device,undefined);
   assert.equal(full.firstEvent.after.subject,'/root/Root/Click');
   assert.equal(full.observations.pressed.first.frame,4802);
   const strict=run(true,'replay',correct.dir,'--decisions');
@@ -730,6 +765,7 @@ console.log('ok   isolated a jump within a single multi-device input frame and v
   const lostWindow=interval();
   assert(!lostWindow.recording.complete && lostWindow.comparison.complete);
   assert.equal(lostWindow.firstEvent,null);
+  assert.equal(lostWindow.firstByKind,null);
   assert.equal(lostWindow.observations.pressed.first.frame,4802);
   assert(run(true,'why',many.dir,5300,'--from',5299).window.recording.complete);
   const missingRoute=delayedRoute().routes[0];

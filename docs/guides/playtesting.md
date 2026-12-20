@@ -568,7 +568,9 @@ failed observation or the final frame for a passing run. No files are
 written. An exit code of zero means the analysis succeeded. Read
 `failure` for the gameplay result. For a failed check naming a recorded
 field, pass `next.argv` to `cw` to [trace the field history](#trace-a-delayed-field-change).
-The arguments preserve the passing reference when one was supplied.
+With a passing reference, the command includes `--against` and sets
+`--from` to the earliest observed input, decision or state difference.
+The range ends at the failed check.
 
 The optional reference must pass the same checks on the same game,
 fields and frame count. Builds and inputs can differ. The comparison
@@ -579,6 +581,7 @@ recording to the passing reference.
 |---|---|
 | `comparison.firstInput` | First differing input record. A null side means the previous input stayed held. |
 | `comparison.decisions.firstDifference` | First different decision in the known history, such as a click reaching another widget. Its outer frame is one-based. Raw events use zero-based frames. |
+| `comparison.decisions.firstByKind` | First difference in each event category when both histories are complete. Inspect `ui` for the first changed widget and `physics` for a changed movement result. |
 | `comparison.firstDifference` and `onsets` inside `comparison` | First trace difference and first difference per observed field. |
 | `comparison.sameBinary` and `comparison.changedSettings` | Whether the build digest matched and which of seed, commands and environment changed. |
 
@@ -688,6 +691,26 @@ same failure returns. `removal.decisions.firstDifference` compares handler
 decisions and `removal.firstDifference` compares recorded state through
 that failure. In both, the failed trial comes first and the repair second.
 Check `removal.decisions.complete` for gaps in older recordings.
+Pass `removal.why` as arguments to `cw` to inspect the interval from the
+removed edit to the failed observation. Compare the first changed handler
+in `window.firstByKind.ui` with the first changed state in
+`window.observations`.
+
+To check that the same handlers run again even when the final state
+matches, add `--decisions`.
+
+```sh
+./cw explain out/jump/miss --against out/jump/original --by-control --decisions --save-removals
+```
+
+Each original and the confirmed repair must reproduce its own full
+event history on replay. With `--save-removals`, each saved trial gets
+one additional replay outside the search budget. Read `decisionReplay`
+for counts. Different plans can take different routes. Only repeats of
+the same plan must agree. A mismatch or incomplete history returns
+`DIVERGED`. Inspect `comparison.reason` for `decision` or
+`incomplete-history` when state matched. For a simulation batch these
+checks cover the native recordings made from the selected cases.
 
 For example, a click may need both coordinates corrected at frame 3.
 With `--by-control`, undoing the X correction preserves the corrected Y.
@@ -3189,6 +3212,13 @@ these appear as frames 167, 189 and 190.
   touching the interval sets that side's `complete` to false and suppresses
   the first difference. State observations remain available. Check
   `firstTickMismatch` before comparing runs by frame.
+
+With complete recordings, `window.firstByKind` compares events of each
+kind in order within the same frame. Removing a device event shifts
+subsequent event IDs, so comparisons ignore IDs and preserve them in the
+result for inspection. A null side means the event was absent in that
+frame. A change in order between different kinds can affect `firstEvent`
+while leaving `firstByKind` empty. A gap makes `firstByKind` null.
 
 The window shows sequence and timing. Use `cw explain` to test whether
 a control change alters the outcome.

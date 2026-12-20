@@ -36,7 +36,7 @@ const optionGroups={
   'strict':['validate','explore','balance','simulate','check','verify','retest'],
   'dev':['explore','retest'],'tcc':['dev','explore','retest'],'stdio':['dev','simulate'],
   'validate':['explore','package'],'all':['verify','package'],'provenance':['assets','verify'],
-  'decisions':['verify','replay','retest'],
+  'decisions':['verify','replay','retest','explain'],
   'build-dir':['verify','replay','retest','minimize','explain'],
   'repair-input':['test'],'diagnose minimize':['test','explore'],
   'save-removals':['test','explain'],'timeline':['test','explain','explore','minimize'],
@@ -124,8 +124,8 @@ async function main() {
   check(!values.all || projectCheck || (command==='package' && values.preset===undefined),'Use --all or --preset with package','USAGE');
   check(command==='capture' || command==='budget' || command==='assets' || command==='optimize' || projectCheck || values.limits===undefined,'--limits requires capture, budget, assets, optimize or verify --all','USAGE');
   const packageCheck=command==='verify' && !values.all && existsSync(join(source,'packages.json'));
-  check(!values.decisions || (['verify','replay','retest'].includes(command) && !projectCheck && !packageCheck),
-    '--decisions requires replay, verify or retest on recordings','USAGE');
+  check(!values.decisions || (['verify','replay','retest','explain'].includes(command) && !projectCheck && !packageCheck),
+    '--decisions requires replay, verify, retest or explain on recordings','USAGE');
   check(command==='netbench' || command==='art' || (command==='assets' && values.turntable && values.against?.trim()) || values.offline || command==='explore' || command==='budget' || command==='explain' || command==='balance' || command==='timing' || command==='optimize' || command==='publish' || command==='why' || packageCheck || values.against===undefined,
     '--against requires netbench, art, assets --turntable, explore generation, diagnose --offline, budget, explain, balance, timing, why, optimize, publish or package verification','USAGE');
   check(!values['replay-baseline'] || (command==='explore' && values.against),
@@ -136,7 +136,7 @@ async function main() {
   check(!values['by-control'] || intervention || values.minimize || ['explore','minimize'].includes(command),
     '--by-control requires explore, explain, minimize, test --minimize or test --repair-input','USAGE');
   check(intervention || !values['save-removals'],'--save-removals requires explain or test --repair-input','USAGE');
-  const interventionOptions={budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']};
+  const interventionOptions={decisions:values.decisions,budget:Number(values.trials??64),fast:values.timeline,saveRemovals:values['save-removals'],byControl:values['by-control']};
   const maxTrials=intervention?64:command==='minimize'||values.minimize?128:0;
   check(values.trials===undefined || (maxTrials && /^[1-9]\d*$/.test(values.trials) && Number(values.trials)<=maxTrials),
     'Use --trials 1..64 with explain or --repair-input, or 1..128 with minimize alone','USAGE');
@@ -173,11 +173,11 @@ async function main() {
       test:{usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},
       retest:{usage:'RUN | BATCH [--jobs N] [--decisions] '+(!canDev?'[--build-dir DIR]':sdk?'[--build-dir DIR] [--dev [--tcc]]':'[--build-dir DIR | --dev [--tcc]]'),requires:'failed recording'},
-      why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME] [--from START]',held:{source:'script',keys:'scancodes',since:'one-based frame'},window:{inclusive:true,maxEventsPerRun:64,heldDifferences:true},offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
-      diagnose:{usage:'RUN [--offline [--against PASSING_RUN]] | BATCH --case N --offline [--against-case M|auto]',caseBase:0,
+      why:{usage:'RUN FRAME [--against OTHER_RUN] [--field NAME] [--from START]',held:{source:'script',keys:'scancodes',since:'one-based frame'},window:{inclusive:true,maxEventsPerRun:64,heldDifferences:true,firstByKind:true},offline:true,maxEvents:256,fieldHistory:{recent:8,maxRoutes:3}},
+      diagnose:{firstByKind:true,usage:'RUN [--offline [--against PASSING_RUN]] | BATCH --case N --offline [--against-case M|auto]',caseBase:0,
         history:{prefix:4096,tail:64,optionalStream:'decisions.jsonl',recent:32,atEdit:256}},
       minimize:{usage:'(FAILED_RUN | BATCH --case N [--build-dir DIR]) [--trials N] [--by-control] [--timeline]',caseBase:0,maxTrials:128,timeline:{platform:'linux',maxCheckpoints:15,confirmations:2}},
-      explain:{caseBase:0,selection:['changesThroughFailure','totalChanges','index'],usage:'(FAILED_RUN --against PASSING_RUN | BATCH --case N [--against-case M|auto] [--build-dir DIR]) [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
+      explain:{removalRoute:true,decisionReplay:true,caseBase:0,selection:['changesThroughFailure','totalChanges','index'],usage:'(FAILED_RUN --against PASSING_RUN | BATCH --case N [--against-case M|auto] [--build-dir DIR]) [--decisions] [--trials N] [--timeline] [--by-control] [--save-removals]',maxTrials:64},
       timing:{tiles:(await import('./lib/frame-timing.mjs')).tileSpec,maxRuns:(await import('./lib/frame-timing.mjs')).stallLimit,usage:'TRACE FRAME|worst|stalls [--budget-ms N] [--against AFTER_TRACE] | TRACE tiles [--against AFTER_TRACE] [--out DIR]',offline:true,defaultBudgetMs:1000/60},
       optimize:{targets,assetOwners:{path:'cases[].measurements[].assetPeak.largest',max:4,order:'bytes descending, then UTF-8 path ascending'},peakDetail:'cases[].measurements[].stalls.peak.explanation',memoryLimits:(await import('./lib/optimize.mjs')).memoryLimits,stallLimits:(await import('./lib/optimize.mjs')).stallLimits,matrix:{version:1,usage:'MATRIX.json --matrix --against BUILD [--min-gain PERCENT]',required:['target','report'],optional:['limits','visual'],selection:'lowest worst p95 relative to target budget'},usage:'--against BUILD [--target NAME] [--limits FILE] [--visual FILE] [--min-gain PERCENT]'},
       new:{usage:'DIR [--template NAME] [--app NAME]'},

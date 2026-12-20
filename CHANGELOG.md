@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.262.0 (2026-12-19)
+
+- [Check decision history during input repair](docs/guides/playtesting.md#explain-a-failure-with-a-passing-run)
+  with `cw explain --decisions`. Inspect the first difference per
+  event kind in offline comparisons and follow each saved removal
+  from the edit to the failed check using its `why` arguments.
 
 - [Follow a decision across frames](docs/guides/playtesting.md#follow-a-decision-across-frames)
   with `cw why RUN END --from START`. Inspect recorded input, physics and

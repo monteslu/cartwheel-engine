@@ -470,7 +470,11 @@ console.log('ok   diagnose verified branch pairs offline and minimize untraced f
   assert.deepEqual(repair,['explain',batch.dir,'--case','0']);
   assert.equal(invoke(1,...repair,'--against-case','1').code,'NO_PASS');
   for(const flags of [[],['--timeline']]) {
-    const verified=invoke(0,...repair,...flags,'--save-removals');
+    const verified=invoke(0,...repair,...flags,'--save-removals','--decisions');
+    assert.deepEqual(verified.decisionReplay,{originals:2,repair:1,removals:3});
+    const route=invoke(0,...verified.controls[2].removal.why).window;
+    assert.equal(route.from,180);
+    assert.equal(route.through,200);
     assert.equal(verified.simulation.selection.index,2);
     assert(verified.complete);
     assert.equal(verified.retained,3);

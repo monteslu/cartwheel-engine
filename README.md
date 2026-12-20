@@ -104,6 +104,8 @@ replayable plan and the first frame each observed field changed. Compare
 received a click, even when the assertion failed much later.
 Use `--by-control` to isolate the relevant key, button or axis when several inputs change together.
 Add `--save-removals` to replay each tested edit’s effect independently.
+Use `--decisions` to verify that each replay follows the same handlers,
+even when the recorded state alone would miss a routing change.
 After editing the game, [retest the failed recording](docs/guides/playtesting.md#retest-a-repair)
 with `./cw retest FAILED_RUN`. It checks the entire plan and repeats a passing run to confirm the result.
 On Linux, use `./cw retest FAILED_RUN --dev` or send `{"retest":"FAILED_RUN"}`
