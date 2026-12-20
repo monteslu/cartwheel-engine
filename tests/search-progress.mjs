@@ -71,6 +71,30 @@ try {
     assert.deepEqual(item.baselineReplay.stageChanges,later.comparison.changes[0].stageChanges);
     assert(!item.baselineReplay.firstMissing);
   }
+  const guard=['explore',timed,'--against',early.report,'--replay-baseline','--max-stage-delay'];
+  for(const value of ['-1','1.5','2147483648']) run('USAGE',...guard.slice(0,-1),'--max-stage-delay='+value);
+  run('USAGE','explore',timed,'--max-stage-delay','1');
+  run('USAGE','explore',join(project,'nearest.json'),'--against',fast[0].report,'--replay-baseline','--max-stage-delay','1');
+  run('INCOMPATIBLE_BASELINE','explore',join(project,'partial.json'),'--against',fast[1].report,'--replay-baseline','--max-stage-delay','1');
+  const allowed=run(undefined,...guard,'2');
+  assert.deepEqual(allowed.comparison.replays.timing,{maxStageDelay:2,checked:2,delayed:[]});
+  for(const n of [0,1]) {
+    const result=run('BASELINE_STAGE_DELAYED',...guard,String(n),'--diagnose','--jobs','2');
+    const {delayed,firstDelay}=result.comparison.replays.timing;
+    assert.equal(result.category,'gameplay');
+    assert.equal(result.reached,2);
+    assert.deepEqual(delayed,[7,3]);
+    assert.equal(firstDelay.seed,7);
+    assert.equal(firstDelay.stage,1);
+    assert.equal(firstDelay.previousFrame,2);
+    assert.equal(firstDelay.completedFrame,4);
+    assert.equal(firstDelay.delay,2);
+    assert.equal(firstDelay.frame,2+n);
+    assert.equal(firstDelay.unmet[0].actual,2+n);
+    assert.equal(result.review.route.frame,2+n);
+    assert.equal(result.review.goal.stage,1);
+    assert.equal(run(undefined,...result.next.argv).state['game.ticks'],2+n);
+  }
   const earlyFile=join(early.dir,'seed-7','report.json');
   const altered=JSON.parse(readFileSync(earlyFile));
   altered.success.milestones[0]++;
@@ -171,6 +195,8 @@ try {
   assert.equal(changed.reached,2);
   assert.deepEqual(changed.comparison.lost,[]);
   assert.deepEqual(changed.comparison.replays.lost,[3,7]);
+  const lost=run('BASELINE_ROUTE_LOST',...args,'--max-stage-delay','0');
+  assert.equal(lost.comparison.replays.timing.checked,0);
   const loss=changed.comparison.replays.firstLoss;
   assert.equal(loss.status,'missed');
   assert.deepEqual(loss.stageChanges,[{stage:2,previousFrame:3,frame:null}]);

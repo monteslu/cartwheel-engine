@@ -132,7 +132,7 @@ function resolveDestinations(plan) {
   }
 }
 
-export async function explore(config,directory,useTimeline,{objectiveName,module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,byControl=false,expectedBinary}={}) {
+export async function explore(config,directory,useTimeline,{objectiveName,module=false,tcc=false,jobs,attempts,validate=false,strict=false,minimize=false,trials,against,replayBaseline=false,maxStageDelay,byControl=false,expectedBinary}={}) {
   const dev=module ? await import('./dev.mjs') : null;
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const plan = read(config);
@@ -243,7 +243,9 @@ export async function explore(config,directory,useTimeline,{objectiveName,module
   if(temporal) target.temporal=temporal;
   const generation=generationCheck(plan,target,against,baseline);
   check(!replayBaseline || against,'Baseline replay requires --against','USAGE');
-  const study=await searchComparison(plan,against,baseline,objective,replayBaseline);
+  check(maxStageDelay===undefined || (replayBaseline && goal.sequence && Number.isSafeInteger(maxStageDelay) &&
+    maxStageDelay>=0 && maxStageDelay<=2147483647),'Stage delay needs baseline replay of an ordered goal','USAGE');
+  const study=await searchComparison(plan,against,baseline,objective,replayBaseline,maxStageDelay);
   // Validate every candidate up front, including actions the budget may never reach.
   if (!plan.discover) validateActions(target,actions,base);
   if (validate) return {objective:objectiveName,...(await import('./plan-review.mjs')).reviewSearchPlan(plan,fields,jobs,strict)};
@@ -694,6 +696,7 @@ export function searchVerdict(summary) {
   if (summary.count!==undefined) {
     check(summary.generation?.passed!==false,'Generated layouts failed validation','GENERATION_FAILED',summary);
     check(!summary.comparison?.replays?.firstLoss,'A previous winning route failed on the current build','BASELINE_ROUTE_LOST',summary);
+    check(!summary.comparison?.replays?.timing?.firstDelay,'An intermediate stage exceeded its delay budget','BASELINE_STAGE_DELAYED',summary);
     check(!summary.firstFailure,'One or more seeds failed exploration','SEED_SEARCH_FAILED',summary);
     return summary;
   }

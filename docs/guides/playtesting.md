@@ -1595,6 +1595,41 @@ For a lost route, `--diagnose` and `next.argv` select that frame unless
 a guard failed. A guard failure takes priority. The first frame where
 the two traces differed remains available in `baselineReplay.comparison`.
 
+#### Fail a replay that catches up too late
+
+An agent may still reach the exit at the usual time after a slower
+pickup or jump. To enforce the timing of intermediate steps, add
+`--max-stage-delay N` to a seeded `--against` comparison with
+`--replay-baseline` and an ordered goal. Use zero for exact deadlines.
+Reaching a step early is always allowed.
+
+```sh
+./cw explore tests/explore/two-pickups.json --timeline --workers 4 --out out/before
+# After rebuilding the game, keep the original plan and recordings.
+./cw explore tests/explore/two-pickups.json --timeline --workers 4 --out out/after \
+  --against out/before/report.json --replay-baseline --max-stage-delay 1 --diagnose
+```
+
+The [Arena example](#find-the-stage-where-a-search-stalls) intentionally
+misses two seeds. On an unchanged build both commands return
+`SEED_SEARCH_FAILED`. The second result checks the six winning routes
+and reports an empty `comparison.replays.timing.delayed` list.
+
+The limit is measured in frames from the original completion of each
+stage, using the original inputs. Each seed must still finish by the
+end of its old recording. A lost win or guard failure on a previous
+winner takes priority as `BASELINE_ROUTE_LOST`. At least one previous
+win is required.
+
+For a retained win, an excessive delay returns `BASELINE_STAGE_DELAYED`.
+Read `comparison.replays.timing.firstDelay` for the first affected seed
+in plan order. Follow `next.argv` to inspect the last allowed frame.
+For example, if stage 1 moves from frame 2 to 4 with a one-frame budget,
+the command inspects frame 3. The report gives the actual completion
+frame, the two-frame delay and the conditions at frame 3. A later
+finish on frame 6 in both builds still exposes this delay. Run
+`node tests/search-progress.mjs` to reproduce it.
+
 ### Compare two missed goals
 
 Two searches can end on the same frame with the same controls and still

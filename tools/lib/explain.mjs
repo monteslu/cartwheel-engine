@@ -555,6 +555,13 @@ export async function reviewSearch(summary,dir) {
     source=loss.recording;
     if (!loss.failure) goal=loss.firstMissing;
     frame=loss.failure?.frame??loss.firstMissing?.frame??loss.comparison.frame??loss.frames;
+  } else if (summary.comparison?.replays?.timing?.firstDelay) {
+    const late=summary.comparison.replays.timing.firstDelay;
+    kind='baseline';
+    seed=late.seed;
+    source=late.recording;
+    frame=late.frame;
+    goal=late;
   } else {
     if (summary.count!==undefined && !summary.firstFailure) return;
     seed=summary.firstFailure?.seed;

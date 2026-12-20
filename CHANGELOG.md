@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- Check [intermediate stage deadlines](docs/guides/playtesting.md#fail-a-replay-that-catches-up-too-late)
+  in `cw explore` with `--max-stage-delay`. Inspect the original inputs
+  at the missed deadline even when the route still finishes on time.
+
 ## v0.271.0 (2026-12-20)
 
 - Added [stage progress across seeds](docs/guides/playtesting.md#find-the-stage-where-a-search-stalls)

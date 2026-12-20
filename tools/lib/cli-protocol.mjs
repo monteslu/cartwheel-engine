@@ -50,7 +50,7 @@ function category(code) {
   if (['ENOENT','NO_EXECUTABLE','NO_TRACES','MISSING_TOOL','DOC_NOT_FOUND'].includes(code)) return 'missing';
   if (code==='TARGET_MISMATCH' || code==='PLAN_WARNINGS') return 'invalid';
   if (code==='EEXIST'||code==='PROJECT_EXISTS') return 'conflict';
-  if (['BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
+  if (['BASELINE_STAGE_DELAYED','BASELINE_ROUTE_LOST','GENERATION_FAILED','SEED_SEARCH_FAILED','RECOVERY_EXHAUSTED','RECOVERY_INCOMPLETE','LIMIT_VIOLATION'].includes(code)) return 'gameplay';
   if (code==='INSUFFICIENT_STANCES') return 'gameplay';
   if (code==='BUILD_FAILED') return 'build';
   if (['ASSERTION_FAILED','PENDING_TEMPORAL','DIVERGED','GOAL_NOT_REACHED'].includes(code)) return 'gameplay';
@@ -111,6 +111,10 @@ function suggestion(result,error) {
       const issue=result.generation?.firstInvalid;
       if (issue) return {action:'run',argv:['diagnose',join(result.dir,'seed-'+issue.seed,issue.recording),'--offline']};
       return {action:'inspect',field:'generation'};
+    }
+    if (result.code==='BASELINE_STAGE_DELAYED') {
+      const late=result.comparison.replays.timing.firstDelay;
+      return {action:'run',argv:['inspect',late.recording,String(late.frame)]};
     }
     if (result.code==='BASELINE_ROUTE_LOST') {
       const loss=result.comparison.replays.firstLoss;
