@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { coverage, decodeId, lightCount, materialCoverage, subjectCapture } from './capture.mjs';
 import { readImage } from './png.mjs';
 import { repeatedMotif, movingMotif, motifLimit } from './motifs.mjs';
-import { localizedRepetition, tilingPlane } from './repetition.mjs';
+import { localizedRepetition, tilingPlane, tilingWindows } from './repetition.mjs';
 import { check, read } from './playtest.mjs';
 
 const maps=[
@@ -572,7 +572,7 @@ function attachEvidence(issues,capture,image,prev) {
   }
   for(const issue of issues) {
     const samples=issue.samples??issue.change?.samples;
-    const points=issue.points??(issue.hotspot?[issue.hotspot,issue.neighbor].filter(Boolean):
+    const points=issue.points??issue.pairs?.flat()??(issue.hotspot?[issue.hotspot,issue.neighbor].filter(Boolean):
       samples?.map(p=>Array.isArray(p)?p:[p.x,p.y]));
     if(points?.length) {
       issue.hotspot??=points[0];
@@ -613,6 +613,11 @@ export function audit(file) {
   return auditPlan(read(file),dirname(file));
 }
 
+function validWindows(sizes) {
+  return Array.isArray(sizes) && sizes.length>0 && sizes.length<=tilingWindows.length &&
+    sizes.every((n,i)=>tilingWindows.includes(n) && (!i || n>sizes[i-1]));
+}
+
 function validMotifScales(scales) {
   return Array.isArray(scales) && scales.length>0 && scales.length<=4 &&
     scales.every((n,i)=>Number.isInteger(n) && n>=1 && n<=4 && (!i || n>scales[i-1]));
@@ -624,6 +629,8 @@ export function auditPlan(plan,base,load=readImage) {
   check(plan.motifScales===undefined || validMotifScales(plan.motifScales),
     'Expected motifScales in increasing order from 1 to 4');
   check(plan.motifs===undefined || typeof plan.motifs==='boolean','Expected boolean motifs');
+  check(plan.tilingWindows===undefined || validWindows(plan.tilingWindows),
+    'Expected increasing tilingWindows from '+tilingWindows.join(', '));
   check(plan.tilingPlane===undefined,'tilingPlane belongs on a region');
   check(plan.tiling===undefined || typeof plan.tiling==='boolean','Expected boolean tiling');
   check(plan.seams===undefined || typeof plan.seams==='boolean','Expected boolean seams');
@@ -816,7 +823,10 @@ export function auditPlan(plan,base,load=readImage) {
       const plane=region.tilingPlane===undefined ? null : tilingPlane(region.tilingPlane,box);
       check(region.tilingPlane===undefined || (plane && (tiling || motion)),
         'tilingPlane needs tiling or motionTiling, a clockwise convex quad inside the region (12px minimum clearance) and a size from 24 to 1024 per axis with at most 2x enlargement','INVALID_REGION',{frame,name});
-      const scan=plane ? plane(a) : previous=>localizedRepetition(a,box,previous);
+      const windows=region.tilingWindows===undefined?plan.tilingWindows:region.tilingWindows;
+      check(region.tilingWindows===undefined || (validWindows(windows) && (tiling || motion)),
+        'Use increasing tilingWindows with tiling or motionTiling','INVALID_REGION',{frame,name});
+      const scan=plane ? plane(a,windows) : previous=>localizedRepetition(a,box,previous,windows);
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
       check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
@@ -927,7 +937,7 @@ export function auditPlan(plan,base,load=readImage) {
       }
       function flagRepetition(issue,peak,from) {
         if(peak?.score>=.4) issues.push({frame,name,issue,observed:peak.score,limit:.4,
-          from,box:peak.box,plane:peak.plane,points:peak.points,hotspot:peak.points?.[0]});
+          from,box:peak.box,plane:peak.plane,points:peak.points,pairs:peak.pairs,hotspot:peak.points?.[0]});
       }
       function flagMotif(issue,motif,from) {
         if(motif) issues.push({frame,name,issue,from,observed:motif.score,

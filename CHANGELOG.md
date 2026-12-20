@@ -6,6 +6,10 @@ GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
 ## Unreleased
 
+- [Find widely spaced repeats near the edge of a screenshot](docs/guides/playtesting.md#find-repeating-scenery).
+  `cw visual` accepts `tilingWindows` for static textures and moving effects,
+  including surfaces viewed in perspective.
+
 - [Check performance evidence across GPUs](docs/guides/playtesting.md#choose-one-build-across-gpus).
   Hardware comparisons count the measurements available on each target.
   Specify `requiredEvidence` to reject incomplete comparisons before ranking builds.

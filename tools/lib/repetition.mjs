@@ -133,27 +133,52 @@ export function repetition({w,rgba},[x0,y0,width,height],previous) {
         best.points=[0,1,2].map(j=>[x0+x+j*dx,y0+y+j*dy]);
       }
     }
+    // Different image areas can supply the two correlations. Give the
+    // caller a real pair for each spacing without inventing a triplet.
+    if(!best.points) {
+      const pairs=[];
+      for(const step of [1,2]) {
+        const u=step*dx,v=step*dy;
+        let pair,weight=2;
+        for(let y=0;y<height-v;y++) for(let x=Math.max(0,-u);x<width-Math.max(0,u);x++) {
+          const i=y*width+x,a=detail[i],b=detail[i+step*offset];
+          if(a*b<=0) continue;
+          const score=Math.min(Math.abs(a),Math.abs(b));
+          if(score>weight) {
+            weight=score;
+            pair=[[x0+x,y0+y],[x0+x+u,y0+y+v]];
+          }
+        }
+        if(pair) pairs.push(pair);
+      }
+      if(pairs.length===2) best.pairs=pairs;
+    }
   }
   return best;
 }
 
 // A repeating patch can be outside the central FFT or too small to
 // correlate across the entire image. Test overlapping windows at 1:1.
-export function localizedRepetition(image,box,previous) {
+export const tilingWindows=[128,256,512,1024];
+export function localizedRepetition(image,box,previous,windows=[256]) {
   let best=repetition(image,box,previous);
   if(best) best={...best,box};
   const [left,top,width,height]=box;
-  if(best?.score>=.4 || Math.max(width,height)<=256) return best;
-  function starts(n) {
-    if(n<=256) return [0];
-    const steps=Math.ceil((n-256)/192);
-    return Array.from({length:steps+1},(_,i)=>Math.round((n-256)*i/steps));
+  function starts(n,size) {
+    if(n<=size) return [0];
+    const steps=Math.ceil((n-size)/(.75*size));
+    return Array.from({length:steps+1},(_,i)=>Math.round((n-size)*i/steps));
   }
-  const xs=starts(width),ys=starts(height);
-  for(const y of ys) for(const x of xs) {
-    const window=[left+x,top+y,Math.min(width,256),Math.min(height,256)];
-    const peak=repetition(image,window,previous);
-    if(peak && (!best || peak.score>best.score)) best={...peak,box:window};
+  // Keep the native samples at every size. A large period in a corner
+  // can be absent from the centre FFT and too long for a small window.
+  for(const size of windows) {
+    if(best?.score>=.4 || Math.max(width,height)<=size) break;
+    const xs=starts(width,size),ys=starts(height,size);
+    for(const y of ys) for(const x of xs) {
+      const window=[left+x,top+y,Math.min(width,size),Math.min(height,size)];
+      const peak=repetition(image,window,previous);
+      if(peak && (!best || peak.score>best.score)) best={...peak,box:window};
+    }
   }
   return best;
 }
@@ -203,10 +228,10 @@ export function tilingPlane(spec,[left,top,width,height]) {
     }
     return {w,h,rgba};
   }
-  return image=>{
+  return (image,windows)=>{
     const actual=rectify(image);
     return previous=>{
-      const peak=localizedRepetition(actual,[0,0,w,h],previous && rectify(previous));
+      const peak=localizedRepetition(actual,[0,0,w,h],previous && rectify(previous),windows);
       if(!peak) return null;
       const [x,y,bw,bh]=peak.box;
       const polygon=[[x,y],[x+bw-1,y],[x+bw-1,y+bh-1],[x,y+bh-1]]
@@ -215,7 +240,8 @@ export function tilingPlane(spec,[left,top,width,height]) {
       const l=Math.min(...xs),t=Math.min(...ys);
       return {...peak,plane:{corners,size,box:peak.box,polygon},
         box:[l,t,Math.max(...xs)-l+1,Math.max(...ys)-t+1],
-        points:peak.points?.map(p=>project(...p).map(Math.round))};
+        points:peak.points?.map(p=>project(...p).map(Math.round)),
+        pairs:peak.pairs?.map(pair=>pair.map(p=>project(...p).map(Math.round)))};
     };
   };
 }

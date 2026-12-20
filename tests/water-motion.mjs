@@ -44,7 +44,7 @@ for(const gpu of ['gl','webgpu']) {
     const box=[0,0,1920,1080],regions=[{name:'screen',box}];
     if(name!=='surface') regions.push({name:'sea',box,tilingPlane:plane,
       motifs:false,motionMotifs:false,seams:false});
-    writeFileSync(file,JSON.stringify({version:1,regions,tiling:true,motifs:true,motifScales:[1,2,3,4],motionTiling:true,motionMotifs:true,seams:true,frames},null,2));
+    writeFileSync(file,JSON.stringify({version:1,regions,tiling:true,tilingWindows:[256,512,1024],motifs:true,motifScales:[1,2,3,4],motionTiling:true,motionMotifs:true,seams:true,frames},null,2));
     const save=report=>writeFileSync(join(dir,'report.json'),JSON.stringify(report,null,2));
     try {
       save(audit(file));

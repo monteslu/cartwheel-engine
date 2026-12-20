@@ -3843,7 +3843,9 @@ investigation.
   weakest boundary respectively.
 - Repetition findings include three equally spaced points when the same
   signed detail occurs at all three locations. A correlation peak can
-  exist without such a triplet. Moving patterns include `from` and the
+  exist without such a triplet. In that case, `pairs` shows two independent
+  matches, first at one repeat and then at twice the spacing. The four
+  samples in `evidence` follow the same order. Moving patterns include `from` and the
   previous displayed color in `previousRgb` at each point.
 - Shimmer, alternating objects and LOD changes include the current colors
   and available IDs at the sampled coordinates.
@@ -4852,11 +4854,37 @@ two repeats. A score of 0.4 or higher on both flags possible tiling.
 A null result means no strong candidate survived. The first pass uses up
 to the centre 1024 × 1024 pixels for proposals and scores the whole region.
 If that score is below the threshold, the scan checks overlapping windows
-up to 256 × 256 pixels across the region at native resolution. Inspect
+across the region at native resolution. The default size is 256 × 256. Inspect
 `repetition.box` for the strongest tested area in absolute screenshot
 coordinates `[left, top, width, height]`. Perspective, sparse details and
 changing wave shapes can hide repeats. Review the sequence in motion and
 use smaller boxes around suspect areas.
+
+To inspect a large capture for widely spaced copies, set `tilingWindows`
+on the manifest or a region. For example, this checks a pair of wide shots
+for repeating waves in the image and in the changes between frames.
+
+```json
+{
+  "version": 1,
+  "tiling": true,
+  "motionTiling": true,
+  "tilingWindows": [256, 512, 1024],
+  "frames": [
+    {"frame": 39, "actual": "wide-39.png"},
+    {"frame": 40, "actual": "wide-40.png"}
+  ]
+}
+```
+
+Choose increasing sizes from 128, 256, 512 and 1024 pixels. A regional
+list replaces the manifest list. Each window must fit two repeats with
+room to compare the copies. For a 151-pixel spacing, try 512. A small
+window can isolate a patch of repeated grass surrounded by unrelated
+detail. Larger windows cost more analysis time. The scan tries the
+whole region first, then each requested size until a match reaches
+the threshold. A window that covers the entire region adds no work.
+On a rectified plane, the sizes refer to pixels in the rectified grid.
 
 ### Check tiling in perspective
 
@@ -4903,7 +4931,7 @@ Use separate plans when camera movement changes the surface projection.
 To repeat the ocean check on a graphics host, build the native
 `water_open_sea` sample and run `node tests/water-motion.mjs`. It captures
 ticks 39–41 on GL and WebGPU from the boat, wide and surface cameras. It
-checks for frozen frames, tiling, motifs at all four spacings, moving patterns and
+checks for frozen frames, tiling at 256, 512 and 1024 pixels, motifs at all four spacings, moving patterns and
 seams at 1920 × 1080. The boat and wide views also check a patch of
 sea in perspective. Review the
 six sequences with their plans and reports under `out/gate/water-motion/`.

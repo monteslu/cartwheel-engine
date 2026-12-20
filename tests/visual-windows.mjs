@@ -61,6 +61,59 @@ try {
     assert.equal(result.status,report.ok?0:1,result.stderr);
     return report;
   }
+  // A wide repeating patch along the left edge. Its 151 px offset
+  // cannot fit two repeats in a 256 px window. The global sample sees
+  // less than one copy and the rest of the frame has unrelated detail.
+  {
+    const tiled=Buffer.from(rgba);
+    const [left,top]=box;
+    for(let y=top;y<top+512;y++) for(let x=left;x<left+512;x++) {
+      const from=4*(y*w+left+(x-left)%151);
+      tiled.writeUInt32LE(rgba.readUInt32LE(from),4*(y*w+x));
+    }
+    const actual=join(dir,'edge.png');
+    writePng(actual,w,h,tiled);
+    const frame={frame:13,actual};
+    const settings={motionTiling:false,tiling:true};
+    assert(scan([frame],settings).ok);
+    const options={...settings,tilingWindows:[256,512]};
+    const found=scan([frame],options);
+    assert.equal(found.code,'VISUAL_REGRESSION');
+    const issue=found.issues.find(v=>v.issue==='possible tiling');
+    assert.deepEqual(issue.box,[left,top,512,512]);
+    assert.equal(issue.points[1][0]-issue.points[0][0],151);
+    const still=join(dir,'still.png');
+    writePng(still,w,h,Buffer.alloc(tiled.length,128));
+    const motion=scan([{actual:still,frame:12},frame],{tilingWindows:[256],regions:[
+      {name:'foam',box,tilingWindows:[512]}]});
+    assert.equal(motion.issues[0].issue,'possible moving tiling');
+    assert.deepEqual(motion.issues[0].box,issue.box);
+    assert.equal(localizedRepetition(image,box,undefined,[128,512,1024]),null);
+    for(const tilingWindows of [[],[256,256],[512,128],[512.5],[2048],null,'512'])
+      assert.equal(scan([frame],{...settings,tilingWindows}).code,'INVALID_PLAN');
+    assert.equal(scan([frame],{...settings,regions:[{name:'edge',box,tilingWindows:[0]}]}).code,'INVALID_REGION');
+  }
+  // One offset above, twice that offset below, never all three
+  // together. Every reported endpoint must be a real source pixel.
+  {
+    const w=192,h=150,rgba=Buffer.alloc(w*h*4,128),box=[0,0,w,h];
+    let seed=3299;
+    for(let y=8;y<142;y++) for(let x=10;x<54;x++) {
+      if(y>=88 && y<96) continue;
+      seed^=seed<<13; seed^=seed>>>17; seed^=seed<<5;
+      for(const dx of [0,y<88?60:120]) rgba.writeUInt32LE((seed|0xff000000)>>>0,4*(y*w+x+dx));
+    }
+    const actual=join(dir,'pairs.png');
+    writePng(actual,w,h,rgba);
+    for(const tilingPlane of [undefined,{corners:[[0,0],[191,0],[191,149],[0,149]],size:[w,h]}]) {
+      const issue=scan([{frame:1,actual}],{tiling:true,motionTiling:false,
+        regions:[{name:'pairs',box,tilingPlane}]}).issues[0];
+      assert.equal(issue.points,undefined);
+      assert.deepEqual(issue.pairs.map(([[x,y],[a,b]])=>[a-x,b-y]),[[60,0],[120,0]]);
+      assert.deepEqual(issue.hotspot,issue.pairs[0][0]);
+      assert.deepEqual(issue.evidence.map(({x,y})=>[x,y]),issue.pairs.flat());
+    }
+  }
   // The far edge of a projected surface is half as wide as its near
   // edge. Generate directly from screen rays, independently of the scan.
   {
