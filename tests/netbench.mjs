@@ -31,7 +31,7 @@ try{
       assert.equal(row.metrics.stalls,0);
     }
   }
-  for(const options of [{latencyMs:-1},{jitterMs:201},{duplicatePercent:101},{networkSeed:0},{networkSeed:2147483641},{players:9},{transport:'tcp'},{limits:{wallConfirmationP99Ms:50}},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
+  for(const options of [{maxPredictionTicks:7},{maxPredictionTicks:49},{latencyMs:-1},{jitterMs:201},{duplicatePercent:101},{networkSeed:0},{networkSeed:2147483641},{players:9},{transport:'tcp'},{limits:{wallConfirmationP99Ms:50}},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
     write({...mesh,...options});
     run('INVALID_PLAN','netbench','--dry-run');
   }
@@ -64,10 +64,35 @@ try{
   write({...noisy,trials:1,latencyMs:200,jitterMs:200,lossPercent:20});
   const stalledPeer=run('NETBENCH_FAILED','netbench','--out','slow').failure;
   assert(stalledPeer.verified<stalledPeer.minimum && stalledPeer.stalls>0);
+  const tuning={...mesh,latencyMs:200,jitterMs:200,lossPercent:1,duplicatePercent:10,
+    networkSeed:2147483640,limits:{stalls:0}};
+  write(tuning);
+  for(const pair of ['1/7','0/49','5/16','2/8,2/8','../8','0/24,','0/08'])
+    run('USAGE','netbench','--tune',pair,'--dry-run');
+  const sweep=['netbench','--tune','4/24,0/32,0/16,0/24,0/20'];
+  const preview=run(undefined,...sweep,'--dry-run');
+  assert.equal(preview.totalTrials,5);
+  const tuned=run(undefined,...sweep,'--out','tuned');
+  assert.equal(tuned.candidates[2].failures[0].minimum,540);
+  assert.equal(tuned.candidates[4].violations[0].key,'stalls');
+  assert.equal(tuned.recommendation.delayTicks,0);
+  assert.equal(tuned.recommendation.maxPredictionTicks,24);
+  write({...tuning,limits:{stalls:500}});
+  const offlineTune=['--against','tuned','--offline'];
+  const relaxed=run(undefined,...sweep,...offlineTune);
+  assert.equal(relaxed.recommendation.plan.maxPredictionTicks,20);
+  assert.equal(relaxed.recommendation.plan.limits.stalls,500);
+  write({...tuning,limits:{resimTicks:0}});
+  assert.equal(run('NETWORK_BUDGET',...sweep,...offlineTune).recommendation,null);
+  write({...tuning,networkSeed:4});
+  run('TARGET_MISMATCH',...sweep,...offlineTune);
+  write(tuning);
+  appendFileSync(file('tuned/delay-0-window-16/trial-0.json'),' ');
+  run('ARTIFACT_CHANGED',...sweep,...offlineTune);
   write(mesh);
   const manifest=JSON.parse(readFileSync(file('eight/netbench.json')));
   const raw=readFileSync(file('eight/trial-0.json'));
-  for(const change of [r=>delete r.conditions,r=>r.conditions.latencyMs++,r=>r.conditions.networkSeed++,
+  for(const change of [r=>delete r.maxPredictionTicks,r=>r.maxPredictionTicks++,r=>delete r.conditions,r=>r.conditions.latencyMs++,r=>r.conditions.networkSeed++,
     r=>delete r.peers[0].duplicated,r=>r.peers[0].duplicated=r.peers[0].packets+1,r=>r.peers.pop(),r=>r.peers[0].verified=0,r=>r.peers[0].desyncs++,
     r=>r.confirmationMs.samples--,r=>r.localApplyMs.max=1,r=>r.advanceMs.p95=-1,r=>r.lossPercent=0]) {
     const altered=JSON.parse(raw);
@@ -77,7 +102,7 @@ try{
     write(manifest,'eight/netbench.json');
     run('INVALID_REPORT',...storedArgs);
   }
-  const udp={...mesh,transport:'udp',latencyMs:35,jitterMs:15,duplicatePercent:20,networkSeed:93};
+  const udp={...mesh,transport:'udp',maxPredictionTicks:24,latencyMs:35,jitterMs:15,duplicatePercent:20,networkSeed:93};
   write(udp);
   run('TARGET_MISMATCH',...storedArgs);
   const sockets=run(undefined,'netbench','--out','sockets');
@@ -100,6 +125,9 @@ try{
   // The disabled correction control must actually diverge from the reference.
   process.env.CW_MESH_CONTROL='1';
   try {
+    write(mesh);
+    const divergent=run('NETBENCH_FAILED','netbench','--tune','0/16,4/24','--out','broken-sweep');
+    assert(divergent.failure.expected!==divergent.failure.actual);
     for(const test of [mesh,udp]) {
       write(test);
       const broken=run('NETBENCH_FAILED','netbench','--out','broken-'+(test.transport??'loopback'));

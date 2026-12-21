@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "workload": "rollback",
+  "transport": "loopback",
+  "players": 8,
+  "rounds": 720,
+  "lossPercent": 1,
+  "delayTicks": 0,
+  "maxPredictionTicks": 24,
+  "latencyMs": 200,
+  "jitterMs": 200,
+  "duplicatePercent": 10,
+  "networkSeed": 2147483640,
+  "trials": 2,
+  "limits": {
+    "stalls": 0
+  }
+}

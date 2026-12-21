@@ -1,6 +1,6 @@
 // Only the bundled loopback drivers run here. Plans contain data, never shell commands.
 import {spawnSync} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {check,read,root,sha} from './playtest.mjs';
@@ -14,7 +14,7 @@ const network={latencyMs:integer(0,200,55),jitterMs:integer(0,200,45),
 const defaults=Object.fromEntries(Object.entries(network).map(([k,v])=>[k,v.default]));
 const conditions=s=>Object.fromEntries(Object.keys(network).map(k=>[k,s[k]]));
 const options={
-  rollback:{transport:{enum:['loopback','udp'],default:'loopback'},players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0),...network},
+  rollback:{transport:{enum:['loopback','udp'],default:'loopback'},players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0),maxPredictionTicks:integer(8,48,16),...network},
   arena:{players:integer(2,1024),rounds:integer(8,256)},
   authority:{players:integer(2,1024),rounds:integer(1,1000),workers:integer(1,16,1),
     ratePerPlayer:integer(0,120,0),...grouped},
@@ -34,8 +34,9 @@ const limitNames=kind=>kind==='rollback'?metrics[kind]:[...common,...metrics[kin
 const required=['version','workload','players','rounds'];
 export const spec={
   version:1,defaultPlan:'netbench.json',report:'netbench.json',
-  usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
+  usage:'[PLAN] [--tune DELAY/WINDOW,...] [--dry-run | --out DIR] [--against DIR [--offline]]',
   aggregation:'median of trials, limits enforced per trial',
+  tuning:'Rollback only. Try 1–16 distinct delay/window pairs. Prefer lowest delay then smallest window passing all limits and verification checks in every trial.',
   constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual loopback or paced localhost UDP at 60 Hz. One-way latency plus up to jitterMs extra per packet. Seed increments per peer.',
     authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
     world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
@@ -86,7 +87,8 @@ function invocation(s){
   if(s.workload==='rollback'){
     args.push(String(s.lossPercent),String(s.delayTicks));
     const profile=conditions(s);
-    if(!isDeepStrictEqual(profile,defaults)) args.push(s.transport,...Object.values(profile).map(String));
+    if(s.maxPredictionTicks!==16 || !isDeepStrictEqual(profile,defaults))
+      args.push(s.transport,...Object.values(profile).map(String),String(s.maxPredictionTicks));
     else if(s.transport==='udp') args.push('udp');
   }
   if(s.workload==='world'){
@@ -103,7 +105,8 @@ function invocation(s){
 
 // Recompute counts and budgets from the per-peer receipt on every read.
 // The mesh has no server and its virtual seconds need not equal wall time.
-function rollbackNumbers(s,r,valid,legacy,recorded) {
+function rollbackNumbers(s,r,valid,legacy,oldWindow) {
+  valid(oldWindow ? !Object.hasOwn(r,'maxPredictionTicks') : r.maxPredictionTicks===s.maxPredictionTicks);
   valid(legacy ? !Object.hasOwn(r,'conditions') : isDeepStrictEqual(r.conditions,conditions(s)));
   valid((r.transport===undefined?'loopback':r.transport)===s.transport);
   valid(r.hz===60 && r.lossPercent===s.lossPercent && r.delayTicks===s.delayTicks &&
@@ -111,6 +114,7 @@ function rollbackNumbers(s,r,valid,legacy,recorded) {
   const nonnegative=n=>Number.isFinite(n) && n>=0;
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const peers=r.peers;
+  const failures=[];
   for(const [peer,p] of peers.entries()) {
     valid(object(p) && (legacy ? !Object.hasOwn(p,'duplicated') :
       count(p.duplicated) && p.duplicated<=p.packets-p.dropped &&
@@ -119,12 +123,12 @@ function rollbackNumbers(s,r,valid,legacy,recorded) {
     valid([p.verified,p.hashes,p.corrections,p.resimTicks,p.maxDepth,p.stalls,p.syncWaits,
       p.sentBytes,p.packets,p.dropped,p.stateBytes].every(count) && p.desyncs===0 &&
       p.verified+p.stalls+p.syncWaits<=s.rounds &&
-      p.hashes>=30*(s.players-1) && p.stateBytes>0 && p.sentBytes>0 && p.packets>p.dropped &&
-      (s.lossPercent!==0 || !p.dropped) && p.maxDepth<=16 && p.corrections<=p.resimTicks &&
+      p.hashes>0 && p.stateBytes>0 && p.sentBytes>0 && p.packets>p.dropped &&
+      (s.lossPercent!==0 || !p.dropped) && p.maxDepth<=s.maxPredictionTicks && p.corrections<=p.resimTicks &&
       p.resimTicks<=p.corrections*p.maxDepth && nonnegative(p.rollbackMs) && nonnegative(p.saveMs));
-    check(p.verified>=s.rounds*.75,'Peer confirmed fewer than 75% of the requested ticks',
-      recorded?'INVALID_REPORT':'NETBENCH_FAILED',
-      {failure:{peer,verified:p.verified,minimum:Math.ceil(s.rounds*.75),stalls:p.stalls,syncWaits:p.syncWaits}});
+    const minimum=Math.ceil(s.rounds*.75),minimumHashes=30*(s.players-1);
+    if(p.verified<minimum || p.hashes<minimumHashes)
+      failures.push({peer,verified:p.verified,minimum,hashes:p.hashes,minimumHashes,stalls:p.stalls,syncWaits:p.syncWaits});
   }
   const sum=k=>peers.reduce((n,p)=>n+p[k],0);
   const commonTicks=Math.min(...peers.map(p=>p.verified));
@@ -138,7 +142,7 @@ function rollbackNumbers(s,r,valid,legacy,recorded) {
   valid(r.localApplyMs.p95+1e-5>=s.delayTicks*1000/r.hz &&
     (s.delayTicks || r.localApplyMs.max===0) &&
     ['p95','p99','max'].every(k=>r.localApplyMs[k]<=r.confirmationMs[k]));
-  valid(nonnegative(r.cpuMs) && r.predictionTicks.max<=16 &&
+  valid(nonnegative(r.cpuMs) && r.predictionTicks.max<=s.maxPredictionTicks &&
     (s.latencyMs*r.hz<=s.delayTicks*1000 || sum('corrections')>0) &&
     r.confirmationMs.max<=1000*s.rounds/r.hz && (s.lossPercent===0 || sum('dropped')>0));
   const counts={commonTicks,inputs,verified:sum('verified'),hashes:sum('hashes'),corrections:sum('corrections'),
@@ -165,13 +169,13 @@ function rollbackNumbers(s,r,valid,legacy,recorded) {
     metrics.startLagP99Ms=r.startLagMs.p99;
   } else valid(!('wallConfirmationMs' in r) && !('startLagMs' in r) && peers.every(p=>!('receivedByPeer' in p)));
   valid(Object.values(counts).every(count) && Object.values(metrics).every(nonnegative));
-  return {metrics,counts};
+  return {metrics,counts,...(failures.length?{failures}:{})};
 }
 
-function numbers(s,r,recorded=false,legacy=false){
+function numbers(s,r,recorded=false,legacy=false,oldWindow=false){
   const valid=(condition)=>check(condition,'Unexpected '+s.workload+' benchmark report','INVALID_REPORT');
   valid(object(r) && r.players===s.players && r.rounds===s.rounds && Number.isFinite(r.ms) && r.ms>0);
-  if(s.workload==='rollback') return rollbackNumbers(s,r,valid,legacy,recorded);
+  if(s.workload==='rollback') return rollbackNumbers(s,r,valid,legacy,oldWindow);
   const result={relayCpuMs:r.relayCpuMs,clientCpuMs:r.clientCpuMs,relayMiB:r.relayRssBytes/2**20,
     clientMiB:r.clientRssBytes/2**20,outputMBps:r.payloadBytes/r.ms/1000};
   if(s.encoding) valid(r.compact===(s.encoding==='compact') && r.batch===(s.encoding!=='plain'));
@@ -235,7 +239,7 @@ function medians(rows){
     return [key,a.length%2?a[i]:(a[i-1]+a[i])/2];
   }));
 }
-function load(dir,settings){
+function load(dir,settings,tuning=false){
   const report=read(join(dir,spec.report));
   check(report?.version===1 && report.kind==='netbench' && report.complete===true &&
     Array.isArray(report.hashes) && report.hashes.length===settings.trials,'Incomplete netbench report','INVALID_REPORT');
@@ -246,15 +250,59 @@ function load(dir,settings){
   const legacy=report.settings?.workload==='rollback' &&
     Object.keys(network).every(k=>!Object.hasOwn(report.settings,k));
   if(legacy) Object.assign(report.settings,defaults);
+  const oldWindow=report.settings?.workload==='rollback' && !Object.hasOwn(report.settings,'maxPredictionTicks');
+  if(oldWindow) report.settings.maxPredictionTicks=16;
   check(isDeepStrictEqual(report.settings,settings),'Use matching workload settings and trial count','TARGET_MISMATCH',{expected:settings,observed:report.settings});
   const rows=report.hashes.map((hash,i)=>{
     const path=join(dir,'trial-'+i+'.json');
     check(sha(path)===hash,'Changed trial '+i,'ARTIFACT_CHANGED',{path});
-    return numbers(settings,read(path),true,legacy);
+    const row=numbers(settings,read(path),true,legacy,oldWindow);
+    check(tuning || !row.failures,'Insufficient confirmed ticks or hashes','INVALID_REPORT');
+    return row;
   });
   check(rows.every(r=>isDeepStrictEqual(Object.keys(r.metrics),Object.keys(rows[0].metrics))),
     'Inconsistent trial metrics','INVALID_REPORT');
   return rows;
+}
+
+function tuneJobs(settings,limits,selection,baseline,offline){
+  check(settings.workload==='rollback','--tune requires a rollback plan','USAGE');
+  const pairs=selection.split(',');
+  check(pairs.length<=16 && new Set(pairs).size===pairs.length &&
+    pairs.every(v=>/^[0-4]\/(?:[89]|[1-3][0-9]|4[0-8])$/.test(v)),
+    'Expected up to 16 distinct delay/window pairs such as --tune 0/16,0/24,2/16','USAGE');
+  const jobs=pairs.map(pair=>{
+    const [delayTicks,maxPredictionTicks]=pair.split('/').map(Number);
+    const target={...settings,delayTicks,maxPredictionTicks};
+    const folder='delay-'+delayTicks+'-window-'+maxPredictionTicks;
+    const path=baseline && join(baseline,folder);
+    return {folder,offline,baseline:path,previous:path && load(path,target,true),
+      preview:{settings:target,limits,connections:settings.players,argv:invocation(target)}};
+  });
+  return {jobs,offline,baseline,preview:{limits,connections:settings.players,
+    totalTrials:jobs.length*settings.trials,candidates:jobs.map(({folder,preview})=>({folder,...preview}))}};
+}
+
+function tune({jobs,offline,baseline},dir){
+  const candidates=jobs.map(job=>{
+    const path=offline?job.baseline:join(dir,job.folder);
+    if(!offline) mkdirSync(path);
+    const {settings,median,trials,violations,comparison}=measure(job,path,true);
+    const failures=trials.flatMap((row,trial)=>(row.failures??[]).map(f=>({trial,...f})));
+    return {delayTicks:settings.delayTicks,maxPredictionTicks:settings.maxPredictionTicks,
+      folder:job.folder,median,comparison,violations,failures,passed:!failures.length && !violations.length};
+  });
+  // Only rank verified runs. Prefer immediate input, then the smallest snapshot window.
+  const winner=candidates.filter(c=>c.passed).sort((a,b)=>a.delayTicks-b.delayTicks ||
+    a.maxPredictionTicks-b.maxPredictionTicks)[0];
+  const selected=jobs.find(job=>job.folder===winner?.folder);
+  const recommendation=winner?{delayTicks:winner.delayTicks,maxPredictionTicks:winner.maxPredictionTicks,
+    plan:{...selected.preview.settings,limits:selected.preview.limits},folder:winner.folder}:null;
+  const result={kind:'rollback-tuning',complete:true,offline,baseline,limits:jobs[0].preview.limits,
+    candidates,recommendation};
+  if(!offline) writeFileSync(join(dir,'tuning.json'),JSON.stringify({version:1,...result},null,2)+'\n');
+  check(winner,'No rollback candidate passed every trial','NETWORK_BUDGET',result);
+  return result;
 }
 
 export function prepare(path,values){
@@ -263,6 +311,7 @@ export function prepare(path,values){
   check(!values['dry-run'] || !out,'--dry-run writes no output directory','USAGE');
   const {settings,limits}=plan(read(path));
   const baseline=against?resolve(against):undefined;
+  if(values.tune!==undefined) return tuneJobs(settings,limits,values.tune,baseline,offline);
   const previous=baseline?load(baseline,settings):undefined;
   if(offline) for(const key of Object.keys(limits))
     check(Object.hasOwn(previous[0].metrics,key),'Missing recorded metric '+key,'INVALID_REPORT',{key});
@@ -270,7 +319,9 @@ export function prepare(path,values){
   return {preview:{settings,limits,connections,argv:invocation(settings)},offline,baseline,previous};
 }
 
-export function measure({preview,offline,baseline,previous},dir){
+export function measure(job,dir,tuning=false){
+  if(job.jobs) return tune(job,dir);
+  const {preview,offline,baseline,previous}=job;
   const {settings,limits,argv}=preview;
   const rows=offline?previous:[], hashes=[];
   if(!offline){
@@ -287,7 +338,10 @@ export function measure({preview,offline,baseline,previous},dir){
       const file='trial-'+i+'.json';
       writeFileSync(join(dir,file),run.stdout);
       hashes.push(sha(join(dir,file)));
-      rows.push(numbers(settings,read(join(dir,file))));
+      const row=numbers(settings,read(join(dir,file)));
+      check(tuning || !row.failures,'Peer confirmed too few ticks or hashes','NETBENCH_FAILED',
+        {trial:i,log,failure:row.failures?.[0]});
+      rows.push(row);
     }
   }
   const violations=[];
@@ -301,6 +355,6 @@ export function measure({preview,offline,baseline,previous},dir){
   }
   const result={kind:'netbench',complete:true,offline,baseline,...preview,median,trials:rows,violations,comparison};
   if(!offline) writeFileSync(join(dir,spec.report),JSON.stringify({version:1,...result,hashes,node:process.version,platform:process.platform,arch:process.arch},null,2)+'\n');
-  check(!violations.length,'Multiplayer limits exceeded','NETWORK_BUDGET',result);
+  check(tuning || !violations.length,'Multiplayer limits exceeded','NETWORK_BUDGET',result);
   return result;
 }

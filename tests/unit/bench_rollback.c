@@ -83,6 +83,7 @@ static void run(void *user) {
   int rounds = option("CW_MESH_ROUNDS", 720, MAX_ROUNDS);
   int loss = option("CW_MESH_LOSS", 0, 20);
   int delay = option("CW_MESH_DELAY", 0, 4);
+  int prediction = option("CW_MESH_PREDICTION", 8, 48);
   int latency = option("CW_MESH_LATENCY", 0, 200);
   int jitter = option("CW_MESH_JITTER", 0, 200);
   int dup = option("CW_MESH_DUP", 0, 100);
@@ -133,7 +134,7 @@ static void run(void *user) {
     }
     games[i] = cw_rollback_new(&(cw_rollback_desc){
       .session=i < players ? sessions[i] : NULL, .tree=trees[i], .players=players,
-      .input_size=CW_ROLLBACK_MAX_INPUT, .input_delay=delay, .max_prediction=16,
+      .input_size=CW_ROLLBACK_MAX_INPUT, .input_delay=delay, .max_prediction=prediction,
       .hash_interval=10, .dt=dt, .sample_input=rb_sample,
       .no_rollback=i==0 && getenv("CW_MESH_CONTROL")!=NULL });
   }
@@ -193,6 +194,7 @@ static void run(void *user) {
   long long peak = peak_bytes();
   printf("{\"players\":%d,\"rounds\":%d,\"lossPercent\":%d,\"delayTicks\":%d,\"hz\":%d,"
          "\"ms\":%.9g,\"cpuMs\":%.9g,\"peakRssBytes\":%lld", players, rounds, loss, delay, HZ, ms, cpu_ms, peak);
+  printf(",\"maxPredictionTicks\":%d", prediction);
   printf(",\"conditions\":{\"latencyMs\":%d,\"jitterMs\":%d,\"duplicatePercent\":%d,\"networkSeed\":%d}",
          latency, jitter, dup, seed);
   if (hub) {

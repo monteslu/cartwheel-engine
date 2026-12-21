@@ -1166,9 +1166,60 @@ with `--against`, including the seed. Compare different profiles separately.
 
 For a clean control set latency, jitter, loss and duplication to zero.
 With enough input delay the game may need no corrections. At the other
-extreme, a peer can exhaust the 16-tick prediction window. A live trial
+extreme, a peer can exhaust the default 16-tick prediction window. A live trial
 that confirms fewer than 75% of the requested ticks fails. Inspect
 `failure.verified`, `failure.stalls` and `failure.syncWaits` for that peer.
+
+#### Tune rollback delay and prediction
+
+Use `--tune` to try up to 16 distinct `delay/window` pairs on the same
+network profile. Each pair overrides `delayTicks` (0–4) and
+`maxPredictionTicks` (8–48, benchmark default 16). Both values count
+60 Hz ticks. Increasing the window retains more snapshots and can
+increase the cost of replaying predicted inputs. Increasing input delay
+postpones the local response.
+
+This [eight-player plan](repo:benchmarks/rollback/high-jitter/plan.json)
+requires zero prediction stalls. Check the recorded trials offline, then
+repeat the sweep on your machine.
+
+```sh
+dir=benchmarks/rollback/high-jitter
+pairs=0/16,0/20,0/23,0/24,4/16
+./cw netbench "$dir/plan.json" --tune "$pairs" --against "$dir" --offline
+./cw netbench "$dir/plan.json" --tune "$pairs" --out out/tuned
+```
+
+Each [recorded result](repo:benchmarks/rollback/high-jitter/tuning.json)
+covers two 720-frame virtual loopback trials with 200 ms one-way latency,
+up to 200 ms extra jitter, 1% loss and 10% duplication. The table shows
+median totals across all peers per trial.
+
+| Delay | Window | Prediction stalls | Resimulated ticks |
+|---:|---:|---:|---:|
+| 0 | 16 | 1,267 | 12,895 |
+| 0 | 20 | 322 | 19,256 |
+| 0 | 23 | 1 | 19,843 |
+| 0 | 24 | 0 | 19,684 |
+| 4 | 16 | 348 | 13,868 |
+
+Only 0/24 passed. The 0/16 run also failed to confirm enough ticks.
+For a heavier game, budget `resimTicks`, `advanceP99Ms` and `peakMiB`
+alongside `stalls`. Use `--dry-run` to check total trials before a
+paced UDP sweep. Each candidate runs the full trial count.
+
+The command selects the lowest delay and then the smallest window among
+candidates passing every limit in every trial. A peer that confirms fewer
+than 75% of ticks or checks fewer than 30 hashes per opponent on average
+disqualifies that candidate. A reference mismatch stops the sweep.
+If none qualifies, `NETWORK_BUDGET` includes each candidate's failures
+and violations. Change limits and use `--offline` to rank the saved trials
+again. The command checks each trial file and recomputes the decision.
+
+Save `recommendation.plan` to run the winner alone. To try it in a game,
+set `cw_rollback_desc.input_delay` and `cw_rollback_desc.max_prediction`
+on every peer, then measure the game's own simulation and snapshot costs.
+The benchmark uses a small mover scene and never edits your game.
 
 #### Measure rollback cost and input delay
 

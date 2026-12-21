@@ -22,6 +22,7 @@ const optionGroups={
   'plan':[...planCommands,'netbench'],
   'out':['timing','dev','package','assets','texture','geometry','scan','balance','explore','actions','capture','simulate','build','run','test',
     'netbench','netsearch','netreplay','replay','retest','verify','diagnose','explain','branch','minimize'],
+  'tune':['netbench'],
   'tile-size':['texture'],
   'max-bytes':['texture','geometry'],
   'mesh primitive triangles levels scene partition max-root-bytes':['geometry'],

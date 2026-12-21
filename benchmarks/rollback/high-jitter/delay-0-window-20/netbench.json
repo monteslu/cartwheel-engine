@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "kind": "netbench",
+  "complete": true,
+  "offline": false,
+  "settings": {
+    "version": 1,
+    "workload": "rollback",
+    "transport": "loopback",
+    "players": 8,
+    "rounds": 720,
+    "lossPercent": 1,
+    "delayTicks": 0,
+    "maxPredictionTicks": 20,
+    "latencyMs": 200,
+    "jitterMs": 200,
+    "duplicatePercent": 10,
+    "networkSeed": 2147483640,
+    "trials": 2
+  },
+  "limits": {
+    "stalls": 0
+  },
+  "connections": 8,
+  "argv": [
+    "tools/bench-rollback.mjs",
+    "8",
+    "720",
+    "1",
+    "0",
+    "loopback",
+    "200",
+    "200",
+    "10",
+    "2147483640",
+    "20"
+  ],
+  "median": {
+    "meshCpuMs": 72.982,
+    "peakMiB": 22.107421875,
+    "outputMBps": 3.1797108333333335,
+    "advanceP95Ms": 0.0371964574,
+    "advanceP99Ms": 0.0479170084,
+    "localApplyP95Ms": 0,
+    "localApplyP99Ms": 0,
+    "confirmationP95Ms": 400,
+    "confirmationP99Ms": 416.666667,
+    "predictionP99Ticks": 20,
+    "maxDepth": 20,
+    "stalls": 322,
+    "resimTicks": 19256,
+    "rollbackMs": 32.567910014999995,
+    "saveMs": 31.3466565
+  },
+  "trials": [
+    {
+      "metrics": {
+        "meshCpuMs": 73.747,
+        "peakMiB": 22.20703125,
+        "outputMBps": 3.1797108333333335,
+        "advanceP95Ms": 0.0383939743,
+        "advanceP99Ms": 0.0519499779,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 20,
+        "maxDepth": 20,
+        "stalls": 322,
+        "resimTicks": 19256,
+        "rollbackMs": 33.61317003,
+        "saveMs": 32.33634913
+      },
+      "counts": {
+        "commonTicks": 618,
+        "inputs": 4944,
+        "verified": 4969,
+        "hashes": 3409,
+        "corrections": 1251,
+        "sentBytes": 38156530,
+        "packets": 40907,
+        "dropped": 428,
+        "syncWaits": 136,
+        "duplicated": 4146
+      }
+    },
+    {
+      "metrics": {
+        "meshCpuMs": 72.217,
+        "peakMiB": 22.0078125,
+        "outputMBps": 3.1797108333333335,
+        "advanceP95Ms": 0.0359989405,
+        "advanceP99Ms": 0.0438840389,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 20,
+        "maxDepth": 20,
+        "stalls": 322,
+        "resimTicks": 19256,
+        "rollbackMs": 31.52265,
+        "saveMs": 30.356963869999998
+      },
+      "counts": {
+        "commonTicks": 618,
+        "inputs": 4944,
+        "verified": 4969,
+        "hashes": 3409,
+        "corrections": 1251,
+        "sentBytes": 38156530,
+        "packets": 40907,
+        "dropped": 428,
+        "syncWaits": 136,
+        "duplicated": 4146
+      }
+    }
+  ],
+  "violations": [
+    {
+      "trial": 0,
+      "key": "stalls",
+      "value": 322,
+      "limit": 0
+    },
+    {
+      "trial": 1,
+      "key": "stalls",
+      "value": 322,
+      "limit": 0
+    }
+  ],
+  "hashes": [
+    "6ae33c3b24815eff49b6d1059c18653a0668934d7b23862754973850f8219682",
+    "3f876a5f7caa04eb3648231a6883b2fb8fb97e3a7560025167ad8d97fa350efc"
+  ],
+  "node": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64"
+}

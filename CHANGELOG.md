@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.295.0 (2026-12-20)
+
+- [Tune rollback delay and prediction](docs/guides/networking.md#tune-rollback-delay-and-prediction)
+  across virtual loopback and paced UDP. `cw netbench --tune` tests up to
+  16 combinations, checks every trial against budgets and the reference
+  simulation, and returns a reusable plan. Recheck limits offline against
+  the saved trials. Existing benchmarks keep their 16-tick window.
+
 ## v0.294.0 (2026-12-20)
 
 - [Rollback benchmarks](docs/guides/networking.md#simulate-network-conditions)

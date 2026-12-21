@@ -1,0 +1,372 @@
+{
+  "version": 1,
+  "kind": "rollback-tuning",
+  "complete": true,
+  "offline": false,
+  "limits": {
+    "stalls": 0
+  },
+  "candidates": [
+    {
+      "delayTicks": 0,
+      "maxPredictionTicks": 16,
+      "folder": "delay-0-window-16",
+      "median": {
+        "meshCpuMs": 58.875,
+        "peakMiB": 21.501953125,
+        "outputMBps": 2.628964,
+        "advanceP95Ms": 0.03314900395,
+        "advanceP99Ms": 0.0403174758,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 416.666667,
+        "confirmationP99Ms": 466.666667,
+        "predictionP99Ticks": 16,
+        "maxDepth": 16,
+        "stalls": 1267,
+        "resimTicks": 12895,
+        "rollbackMs": 23.452555415,
+        "saveMs": 23.310051625
+      },
+      "violations": [
+        {
+          "trial": 0,
+          "key": "stalls",
+          "value": 1267,
+          "limit": 0
+        },
+        {
+          "trial": 1,
+          "key": "stalls",
+          "value": 1267,
+          "limit": 0
+        }
+      ],
+      "failures": [
+        {
+          "trial": 0,
+          "peer": 0,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 0,
+          "peer": 1,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 0,
+          "peer": 2,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 0,
+          "peer": 3,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 161,
+          "syncWaits": 11
+        },
+        {
+          "trial": 0,
+          "peer": 4,
+          "verified": 513,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 0,
+          "peer": 5,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 13
+        },
+        {
+          "trial": 0,
+          "peer": 6,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 160,
+          "syncWaits": 13
+        },
+        {
+          "trial": 0,
+          "peer": 7,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 0,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 1,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 2,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 3,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 161,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 4,
+          "verified": 513,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "trial": 1,
+          "peer": 5,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 13
+        },
+        {
+          "trial": 1,
+          "peer": 6,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 160,
+          "syncWaits": 13
+        },
+        {
+          "trial": 1,
+          "peer": 7,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 11
+        }
+      ],
+      "passed": false
+    },
+    {
+      "delayTicks": 0,
+      "maxPredictionTicks": 20,
+      "folder": "delay-0-window-20",
+      "median": {
+        "meshCpuMs": 72.982,
+        "peakMiB": 22.107421875,
+        "outputMBps": 3.1797108333333335,
+        "advanceP95Ms": 0.0371964574,
+        "advanceP99Ms": 0.0479170084,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 20,
+        "maxDepth": 20,
+        "stalls": 322,
+        "resimTicks": 19256,
+        "rollbackMs": 32.567910014999995,
+        "saveMs": 31.3466565
+      },
+      "violations": [
+        {
+          "trial": 0,
+          "key": "stalls",
+          "value": 322,
+          "limit": 0
+        },
+        {
+          "trial": 1,
+          "key": "stalls",
+          "value": 322,
+          "limit": 0
+        }
+      ],
+      "failures": [],
+      "passed": false
+    },
+    {
+      "delayTicks": 0,
+      "maxPredictionTicks": 23,
+      "folder": "delay-0-window-23",
+      "median": {
+        "meshCpuMs": 76.543,
+        "peakMiB": 22.1171875,
+        "outputMBps": 3.2235515,
+        "advanceP95Ms": 0.0396515131,
+        "advanceP99Ms": 0.054575443249999994,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 21,
+        "maxDepth": 21,
+        "stalls": 1,
+        "resimTicks": 19843,
+        "rollbackMs": 34.884893719999994,
+        "saveMs": 33.614170619999996
+      },
+      "violations": [
+        {
+          "trial": 0,
+          "key": "stalls",
+          "value": 1,
+          "limit": 0
+        },
+        {
+          "trial": 1,
+          "key": "stalls",
+          "value": 1,
+          "limit": 0
+        }
+      ],
+      "failures": [],
+      "passed": false
+    },
+    {
+      "delayTicks": 0,
+      "maxPredictionTicks": 24,
+      "folder": "delay-0-window-24",
+      "median": {
+        "meshCpuMs": 70.113,
+        "peakMiB": 22.119140625,
+        "outputMBps": 3.230403,
+        "advanceP95Ms": 0.0349924564,
+        "advanceP99Ms": 0.0443205237,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 21,
+        "maxDepth": 21,
+        "stalls": 0,
+        "resimTicks": 19684,
+        "rollbackMs": 31.980220495,
+        "saveMs": 30.914034015000002
+      },
+      "violations": [],
+      "failures": [],
+      "passed": true
+    },
+    {
+      "delayTicks": 4,
+      "maxPredictionTicks": 16,
+      "folder": "delay-4-window-16",
+      "median": {
+        "meshCpuMs": 72.189,
+        "peakMiB": 21.677734375,
+        "outputMBps": 3.1771616666666667,
+        "advanceP95Ms": 0.03536742925,
+        "advanceP99Ms": 0.04527246955,
+        "localApplyP95Ms": 100,
+        "localApplyP99Ms": 133.333333,
+        "confirmationP95Ms": 400,
+        "confirmationP99Ms": 416.666667,
+        "predictionP99Ticks": 16,
+        "maxDepth": 16,
+        "stalls": 348,
+        "resimTicks": 13868,
+        "rollbackMs": 27.41299171,
+        "saveMs": 27.89712667
+      },
+      "violations": [
+        {
+          "trial": 0,
+          "key": "stalls",
+          "value": 348,
+          "limit": 0
+        },
+        {
+          "trial": 1,
+          "key": "stalls",
+          "value": 348,
+          "limit": 0
+        }
+      ],
+      "failures": [],
+      "passed": false
+    }
+  ],
+  "recommendation": {
+    "delayTicks": 0,
+    "maxPredictionTicks": 24,
+    "plan": {
+      "version": 1,
+      "workload": "rollback",
+      "transport": "loopback",
+      "players": 8,
+      "rounds": 720,
+      "lossPercent": 1,
+      "delayTicks": 0,
+      "maxPredictionTicks": 24,
+      "latencyMs": 200,
+      "jitterMs": 200,
+      "duplicatePercent": 10,
+      "networkSeed": 2147483640,
+      "trials": 2,
+      "limits": {
+        "stalls": 0
+      }
+    },
+    "folder": "delay-0-window-24"
+  }
+}

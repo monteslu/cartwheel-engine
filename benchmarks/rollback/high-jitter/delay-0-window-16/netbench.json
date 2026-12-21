@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "kind": "netbench",
+  "complete": true,
+  "offline": false,
+  "settings": {
+    "version": 1,
+    "workload": "rollback",
+    "transport": "loopback",
+    "players": 8,
+    "rounds": 720,
+    "lossPercent": 1,
+    "delayTicks": 0,
+    "maxPredictionTicks": 16,
+    "latencyMs": 200,
+    "jitterMs": 200,
+    "duplicatePercent": 10,
+    "networkSeed": 2147483640,
+    "trials": 2
+  },
+  "limits": {
+    "stalls": 0
+  },
+  "connections": 8,
+  "argv": [
+    "tools/bench-rollback.mjs",
+    "8",
+    "720",
+    "1",
+    "0",
+    "loopback",
+    "200",
+    "200",
+    "10",
+    "2147483640",
+    "16"
+  ],
+  "median": {
+    "meshCpuMs": 58.875,
+    "peakMiB": 21.501953125,
+    "outputMBps": 2.628964,
+    "advanceP95Ms": 0.03314900395,
+    "advanceP99Ms": 0.0403174758,
+    "localApplyP95Ms": 0,
+    "localApplyP99Ms": 0,
+    "confirmationP95Ms": 416.666667,
+    "confirmationP99Ms": 466.666667,
+    "predictionP99Ticks": 16,
+    "maxDepth": 16,
+    "stalls": 1267,
+    "resimTicks": 12895,
+    "rollbackMs": 23.452555415,
+    "saveMs": 23.310051625
+  },
+  "trials": [
+    {
+      "metrics": {
+        "meshCpuMs": 53.744,
+        "peakMiB": 21.375,
+        "outputMBps": 2.628964,
+        "advanceP95Ms": 0.0287148952,
+        "advanceP99Ms": 0.0346059799,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 416.666667,
+        "confirmationP99Ms": 466.666667,
+        "predictionP99Ticks": 16,
+        "maxDepth": 16,
+        "stalls": 1267,
+        "resimTicks": 12895,
+        "rollbackMs": 21.026394590000002,
+        "saveMs": 20.943569070000002
+      },
+      "counts": {
+        "commonTicks": 510,
+        "inputs": 4080,
+        "verified": 4090,
+        "hashes": 2806,
+        "corrections": 1032,
+        "sentBytes": 31547568,
+        "packets": 40234,
+        "dropped": 419,
+        "syncWaits": 92,
+        "duplicated": 4071
+      },
+      "failures": [
+        {
+          "peer": 0,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 1,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 2,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 3,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 161,
+          "syncWaits": 11
+        },
+        {
+          "peer": 4,
+          "verified": 513,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 5,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 13
+        },
+        {
+          "peer": 6,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 160,
+          "syncWaits": 13
+        },
+        {
+          "peer": 7,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 11
+        }
+      ]
+    },
+    {
+      "metrics": {
+        "meshCpuMs": 64.006,
+        "peakMiB": 21.62890625,
+        "outputMBps": 2.628964,
+        "advanceP95Ms": 0.0375831127,
+        "advanceP99Ms": 0.0460289717,
+        "localApplyP95Ms": 0,
+        "localApplyP99Ms": 0,
+        "confirmationP95Ms": 416.666667,
+        "confirmationP99Ms": 466.666667,
+        "predictionP99Ticks": 16,
+        "maxDepth": 16,
+        "stalls": 1267,
+        "resimTicks": 12895,
+        "rollbackMs": 25.87871624,
+        "saveMs": 25.676534179999997
+      },
+      "counts": {
+        "commonTicks": 510,
+        "inputs": 4080,
+        "verified": 4090,
+        "hashes": 2806,
+        "corrections": 1032,
+        "sentBytes": 31547568,
+        "packets": 40234,
+        "dropped": 419,
+        "syncWaits": 92,
+        "duplicated": 4071
+      },
+      "failures": [
+        {
+          "peer": 0,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 1,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 2,
+          "verified": 512,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 3,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 351,
+          "minimumHashes": 210,
+          "stalls": 161,
+          "syncWaits": 11
+        },
+        {
+          "peer": 4,
+          "verified": 513,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 157,
+          "syncWaits": 11
+        },
+        {
+          "peer": 5,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 13
+        },
+        {
+          "peer": 6,
+          "verified": 510,
+          "minimum": 540,
+          "hashes": 352,
+          "minimumHashes": 210,
+          "stalls": 160,
+          "syncWaits": 13
+        },
+        {
+          "peer": 7,
+          "verified": 511,
+          "minimum": 540,
+          "hashes": 350,
+          "minimumHashes": 210,
+          "stalls": 159,
+          "syncWaits": 11
+        }
+      ]
+    }
+  ],
+  "violations": [
+    {
+      "trial": 0,
+      "key": "stalls",
+      "value": 1267,
+      "limit": 0
+    },
+    {
+      "trial": 1,
+      "key": "stalls",
+      "value": 1267,
+      "limit": 0
+    }
+  ],
+  "hashes": [
+    "4aec8b9afae56e5524c8047fcae6c6aa5b569be68963ed6f3d77afc15675dd5e",
+    "73d8913f47005b8084d92cdf2c810bb482219d74b1bf9f4652d098b8ec53fef2"
+  ],
+  "node": "v24.16.0",
+  "platform": "linux",
+  "arch": "x64"
+}

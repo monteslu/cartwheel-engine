@@ -9,7 +9,7 @@ import {build,projectBinary,projectBuild,root,sdk} from './lib/playtest.mjs';
 import {createProject} from './lib/project.mjs';
 
 const [players='8',rounds='720',loss='10',delay='0',transport='loopback',
-  latency='55',jitter='45',dup='5',seed='712']=process.argv.slice(2);
+  latency='55',jitter='45',dup='5',seed='712',prediction='16']=process.argv.slice(2);
 const app='bench_rollback';
 let exe=join(root,'build/native/tests/unit',app+(process.platform==='win32'?'.exe':''));
 let temp;
@@ -27,7 +27,7 @@ try {
   }
   const env={...process.env,CW_SIMULATE:'1',CW_FRAMES:'1',CW_WORKERS:'0',
     CW_MESH_PLAYERS:players,CW_MESH_ROUNDS:rounds,CW_MESH_LOSS:loss,CW_MESH_DELAY:delay,
-    CW_MESH_LATENCY:latency,CW_MESH_JITTER:jitter,CW_MESH_DUP:dup,CW_MESH_SEED:seed};
+    CW_MESH_LATENCY:latency,CW_MESH_JITTER:jitter,CW_MESH_DUP:dup,CW_MESH_SEED:seed,CW_MESH_PREDICTION:prediction};
   delete env.CW_MESH_SLOT;
   if(transport==='udp') console.log(JSON.stringify(await udpMesh(env)));
   else {
@@ -111,12 +111,12 @@ async function udpMesh(env) {
     const conditions={latencyMs:+latency,jitterMs:+jitter,duplicatePercent:+dup,networkSeed:+seed};
     for(const [i,r] of reports.entries()){
       if(r.players!==+players || r.rounds!==+rounds || r.hz!==hz || r.lossPercent!==+loss ||
-        r.delayTicks!==+delay || r.peers?.length!==1 ||
+        r.delayTicks!==+delay || r.maxPredictionTicks!==+prediction || r.peers?.length!==1 ||
         Object.entries(conditions).some(([k,v])=>r.conditions?.[k]!==v))
         throw Error('UDP peer '+i+' reported different network settings. Rebuild bench_rollback.');
     }
     const sum=k=>reports.reduce((n,r)=>n+r[k],0);
-    return {transport:'udp',conditions,players:+players,rounds:+rounds,lossPercent:+loss,delayTicks:+delay,hz,ms,
+    return {transport:'udp',conditions,maxPredictionTicks:+prediction,players:+players,rounds:+rounds,lossPercent:+loss,delayTicks:+delay,hz,ms,
       cpuMs:sum('cpuMs'),peakRssBytes:sum('peakRssBytes'),peers:reports.flatMap(r=>r.peers),
       advanceMs:distribution(advances),predictionTicks:distribution(lag),localApplyMs:distribution(local),
       confirmationMs:distribution(confirmed),wallConfirmationMs:distribution(wall),startLagMs:distribution(late)};
