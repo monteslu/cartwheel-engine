@@ -541,10 +541,15 @@ static void follow_view(cw_pass_ctx *ctx, probe_grid *p) {
   t3_vec3 eye = t3_mat4_get_position(&ctx->camera->base.matrix_world);
   int delta[3];
   bool changed = false, overlap = true;
+  float margin = CW_CLAMP(p->follow_hysteresis, 0.f, 0.5f);
   float cell[3], offset[3];
   for (int k = 0; k < 3; k++) {
     float step = (p->base_hi[k] - p->base_lo[k]) / (p->res_now[k] - 1);
-    cell[k] = step > 0 ? roundf((&eye.x)[k] / step) : 0;
+    float position = step > 0 ? (&eye.x)[k] / step : 0;
+    /* Hold each axis independently near a boundary. Snap straight to
+     * the destination on a long move, including the initial placement. */
+    cell[k] = !p->clear_atlas && margin > 0 && fabsf(position - p->cell[k]) < 0.5f + margin
+                ? p->cell[k] : roundf(position);
     offset[k] = step * cell[k];
     if (!isfinite(p->base_lo[k] + offset[k]) || !isfinite(p->base_hi[k] + offset[k])) return;
     float shift = cell[k] - p->cell[k];
@@ -1006,6 +1011,8 @@ static const cw_prop grid_props[] = {
   CW_PROP_FIELD(probe_grid, size, CW_T_VEC3, CW_PROP_DEFAULT, "The grid's box (world units, axis aligned; the node's scale applies)."),
   CW_PROP_FIELD(probe_grid, follow_camera, CW_T_BOOL, CW_PROP_DEFAULT,
                 "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."),
+  CW_PROP_FIELD_RANGE(probe_grid, follow_hysteresis, CW_T_FLOAT, 0, 0.5f,
+                "Extra fraction of a cell to travel past the midpoint before moving a camera-following grid. Zero snaps to the nearest cell."),
   CW_PROP_FIELD(probe_grid, bounded, CW_T_BOOL, CW_PROP_DEFAULT,
                 "Limit bounce light to this room. With zero blend distance, select by draw center."),
   CW_PROP_FIELD(probe_grid, depth_visibility, CW_T_BOOL, CW_PROP_DEFAULT,

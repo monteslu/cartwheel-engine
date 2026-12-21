@@ -1546,6 +1546,25 @@ has eight-unit spacing and stays put. Use a fixed position offset to
 center the boxes below a high camera. Parenting the grids to the camera
 would also move their authored position and restart the bake.
 
+If head bob or camera shake keeps crossing the same midpoint, set
+`follow_hysteresis = 0.125` on the affected grid. With two units between
+probes, a grid centered at zero now moves east at 1.25 units and returns
+at 0.75. Motion around 1.0 no longer spends captures on alternating
+edges. Each axis uses its own spacing, so the camera can move steadily
+forward while bobbing vertically.
+
+The value is a fraction of one cell from 0 to 0.5. Zero keeps nearest-cell
+snapping. Larger margins let the grid lag farther behind the camera.
+Leave room around the visible area for that offset. Initial placement
+and large jumps still snap directly to the nearest cell.
+
+To measure the effect, compare `updates` over the same camera path.
+In `tests/gi-scroll.mjs`, eight frames alternating between 0.49 and 0.51
+cells cost 24 extra captures at three per frame. A margin of 0.125
+avoids all 24. Crossing the new threshold still refreshes the entire
+exposed strip. Run `node tests/gi-relocate.mjs` to check independent
+axis movement with runtime camera commands on native and cart builds.
+
 The first bake finishes at a fixed location. Subsequent steps copy the
 overlap between two GPU atlases. The second atlas costs 56 bytes per probe
 and is allocated on the first overlapping step. Each exposed cell starts

@@ -15695,6 +15695,16 @@
      "doc": "Add the first camera position snapped to probe spacings. Reuse overlapping probes on a move."
     },
     {
+     "name": "follow_hysteresis",
+     "type": "float",
+     "default": "0",
+     "stored": true,
+     "readonly": false,
+     "min": 0,
+     "max": 0.5,
+     "doc": "Extra fraction of a cell to travel past the midpoint before moving a camera-following grid. Zero snaps to the nearest cell."
+    },
+    {
      "name": "bounded",
      "type": "bool",
      "default": "false",

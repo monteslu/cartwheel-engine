@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.301.0 (2026-12-20)
+
+- [Stabilize camera-following bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light)
+  with `LightProbeGrid3D.follow_hysteresis`. A small margin keeps head bob
+  from recapturing the same two edges. Existing scenes keep their original
+  snapping behavior.
+
 ## v0.300.0 (2026-12-20)
 
 - [Check routes to generated targets](docs/guides/playtesting.md#check-routes-to-generated-targets)

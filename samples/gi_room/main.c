@@ -284,7 +284,7 @@ static void fixed_update(void *u, double dt) {
       if (tick == 7 && rooms == 48) cw_node_set(node("Room/Left"), "blend_distance", cw_val_float(0));
       return;
     }
-    if ((rooms >= 24 && rooms <= 41) || rooms == 65 || rooms == 66) {
+    if ((rooms >= 24 && rooms <= 41) || rooms == 65 || rooms == 66 || (rooms >= 70 && rooms <= 74)) {
       cw_node grid = node("Room/Global");
       if (tick == 1) {
         if (rooms == 32 || rooms == 33) {
@@ -296,7 +296,8 @@ static void fixed_update(void *u, double dt) {
           grid = fine;
         } else cw_node_free(node("Room/Left"));
         cw_node_free(node("Room/Right"));
-        if (rooms >= 65) cw_node_set(grid, "depth_visibility", cw_val_bool(true));
+        if (rooms == 65 || rooms == 66) cw_node_set(grid, "depth_visibility", cw_val_bool(true));
+        if (rooms >= 71) cw_node_set(grid, "follow_hysteresis", cw_val_float(0.125f));
         if (rooms == 34) cw_node_set(grid, "intensity", cw_val_float(0));
         cw_node_set(grid, "probes", cw_val_vec3(5, 3, 4));
         cw_node_set(grid, "follow_camera", cw_val_bool(true));
@@ -313,6 +314,14 @@ static void fixed_update(void *u, double dt) {
       t3_vec3 eye = { 0, 0, 3 };
       if (rooms == 24 || rooms == 32 || rooms == 34 || ((rooms == 25 || rooms == 33) && tick >= 8)) eye.x = 1;
       if (rooms == 26 || (rooms == 27 && tick >= 8)) eye = (t3_vec3){ -1, 0.6f, 2.4f };
+      if (rooms >= 70 && tick >= 8) {
+        /* Straddle the midpoint, then cross the outer boundary and return. */
+        eye.x = tick % 2 ? 0.49f : 0.51f;
+        if (rooms >= 72 && tick == 10) eye.x = 0.625f;
+        if (rooms == 72 && tick >= 16) eye.x = 1;
+        if (rooms == 73 && tick >= 16) eye.x = 0.375f;
+        if (rooms == 74) eye.x = 6;
+      }
       if (rooms == 28) eye.x = tick * 0.02f;
       if (rooms == 29 && tick >= 8) eye.x = 6;
       if (rooms == 30 && tick == 8) eye.x = 1;

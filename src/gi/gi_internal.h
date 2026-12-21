@@ -57,6 +57,7 @@ typedef struct probe_grid {
   uint64_t revision, pair_local, pair_outer;
   int atlas_w, atlas_h, res_now[3];
   bool follow_camera, following, scrolling;
+  float follow_hysteresis;
   float base_lo[3], base_hi[3], cell[3];
   uint8_t *scratch_dirty;
   int reused_probes, blend_copies;

@@ -148,6 +148,9 @@
  * the initial bake a camera step reuses the overlap on the GPU and queues
  * one refresh for each exposed probe. Until captured, exposed probes
  * use the nearest edge of the previous grid. Each grid snaps independently.
+ * follow_hysteresis (0 .. 0.5, default 0) extends each half-cell by
+ * this fraction of the probe spacing before moving along that axis.
+ * Initial placement always snaps to the nearest cell.
  * No overlap starts a new bake. reused_probes counts the clean probes
  * retained on the last step. The second atlas costs 56 bytes per probe.
  * Camera steps get at least one refresh slot before the shared cap.

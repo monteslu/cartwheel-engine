@@ -65,6 +65,11 @@ for (const gpu of ['gl','webgpu']) {
   compare(east,run(31,14,72,48)); // camera moves during the first bake
   compare(run(26,24,60,0),run(27,24,96,24)); // -X, +Y, -Z
   compare(run(32,14,8,0,0,60),run(33,14,8,0,0,72)); // coarse grid stays put
+  run(70,15,84,48,1); // default crosses the midpoint at 0.51
+  run(71,15,60,0); // 0.49 to 0.51 oscillation costs no captures
+  compare(east,run(72,16,72,48)); // cross 0.625 once, then wobble on the far side
+  run(73,19,84,48); // crossing back at 0.375 refreshes the opposite edge
+  run(74,14,120,0); // teleport still reaches the destination immediately
   run(28,18,60,0); // sub-cell motion
   run(29,14,120,0); // teleport
   compare(run(36,18,60,0),run(35,18,84,39)); // carry nine unfinished probes into a second step

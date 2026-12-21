@@ -428,7 +428,9 @@ picks up outdoor light as it crosses the threshold.
 [Follow the camera with bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light).
 Nested probe grids reuse overlapping illumination on the GPU and refresh
 only the exposed strips as the camera travels. Those strips keep the
-previous edge lighting until their captures arrive.
+previous edge lighting until their captures arrive. Set
+`follow_hysteresis` to keep camera bob from refreshing the same strip
+on alternating frames.
 
 [Track emissive materials](docs/guides/rendering-3d.md#track-emissive-materials) with
 `LightProbeRegion3D`. A stationary neon sign can change the bounce light

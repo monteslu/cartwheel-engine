@@ -18,14 +18,26 @@ for (const host of hosts) for (const gpu of ['gl','webgpu']) {
   assert.equal(s['gi.peak_refresh'],75);
   assert.equal(s['gi.last_probe'],74);
   assert.equal(s['cw.gpu.errors'],0);
-  // A camera step exposes one 3 x 5 strip, updated two probes per frame.
-  execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--app','gi_room','--gpu',gpu,
-    '--frames','20','--env','{"GI_DIRTY":"1"}','--state',state,
-    '--start-cmds','@2 set Room/Bounce follow_camera true;@10 set Room/Camera position vec3(2, 1.9, 8.2)'],{timeout:120000});
-  const moved=JSON.parse(readFileSync(state));
-  console.log(host,gpu,'scroll',moved['gi.refreshed'],moved['gi.peak_refresh'],moved['gi.remaining']);
-  assert.equal(moved['gi.refreshed'],15);
-  assert.equal(moved['gi.peak_refresh'],2);
-  assert.equal(moved['gi.remaining'],0);
-  assert.equal(moved['cw.gpu.errors'],0);
+  // The X spacing is 1.9. Cross the midpoint (0.95) but stay inside
+  // the margin, then cross just the Y threshold. Only one strip moves.
+  for (const [margin, x, y, expected] of [
+    [0, 2, 1.9, 15],
+    [0, 1, 1.9, 15],
+    [0.125, 1, 1.9, 0],
+    [0.125, 1, 3.1, 25],
+    [0.125, 2, 1.9, 15],
+  ]) {
+    const cmds=['@2 set Room/Bounce follow_camera true',
+      ...(margin ? [`@3 set Room/Bounce follow_hysteresis ${margin}`] : []),
+      `@10 set Room/Camera position vec3(${x}, ${y}, 8.2)`];
+    execFileSync(process.execPath,['tools/run-cart.mjs','--host',host,'--app','gi_room','--gpu',gpu,
+      '--frames',expected===25?'24':'20','--env','{"GI_DIRTY":"1"}','--state',state,
+      '--start-cmds',cmds.join(';')],{timeout:120000});
+    const moved=JSON.parse(readFileSync(state));
+    console.log(host,gpu,'scroll',margin,x,y,moved['gi.refreshed'],moved['gi.peak_refresh'],moved['gi.remaining']);
+    assert.equal(moved['gi.refreshed'],expected);
+    assert.equal(moved['gi.peak_refresh'],expected ? 2 : 0);
+    assert.equal(moved['gi.remaining'],0);
+    assert.equal(moved['cw.gpu.errors'],0);
+  }
 }
