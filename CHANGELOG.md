@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.298.1 (2026-12-20)
+
+- [CPU playtests](docs/guides/playtesting.md#run-an-agent-playtest) reject
+  error logs even when a game produces a complete trace. A missing level
+  can no longer count as a successful recording or a loss in a balance study.
+  Linux timeline searches identify the first affected frame. Network searches
+  preserve `DIVERGED` and report the tick and hashes for a rollback mismatch.
+
 ## v0.298.0 (2026-12-20)
 
 - [Detect repeated payouts during one visit](docs/guides/playtesting.md#detect-payouts-without-leaving-a-state)

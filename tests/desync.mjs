@@ -168,7 +168,10 @@ try {
   console.log('ok   multiplayer state deadlines, constrained ranking and confirmed branch outcomes');
   search('bad-tick',{moves:[{player:0,ticks:[600],byte:0,xor:[16]}]},'INVALID_PLAN');
   search('bad-query',{goal:{field:'arena.scores;fields',improveBy:1}},'INVALID_PLAN');
-  search('diverged',{trace:faulty[1]},'DIVERGED');
+  const divergence=search('diverged',{trace:faulty[1]},'DIVERGED');
+  assert.equal(divergence.tick,301);
+  assert.notEqual(divergence.actual,divergence.recorded);
+  assert(divergence.state.desyncs>0);
   console.log('ok   verified single and paired aim changes, bounded near miss, invalid moves and baseline divergence');
   // An edit on input tick 360 must not conceal a score mismatch at
   // state 301, including after restoring the checkpoint at 360.

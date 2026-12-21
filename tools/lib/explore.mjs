@@ -7,7 +7,7 @@ import { branchWindows } from './progress.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { build, check, compiledDigest, executable, openRun, parsePlan, record, simulateTrial } from './playtest.mjs';
+import { build, check, compiledDigest, executable, openRun, parsePlan, record, simulationError, simulateTrial } from './playtest.mjs';
 import { generationCheck } from './generation.mjs';
 import { appendAction, recover, recoveryOptions, searchTemporal } from './recovery.mjs';
 import { searchComparison, seedOutcome } from './search-comparison.mjs';
@@ -402,10 +402,11 @@ async function runSearch(plan,target,out,context) {
     const trace=path('trial.jsonl');
     checkBuild();
     const r=await simulateTrial({...target,input,frames},out,exe,files);
-    if (r.error || r.status!==0) {
-      const error=r.stderr?.slice(-1500) || r.error?.message || 'Simulation failed';
+    const diagnostic=simulationError(r.stderr);
+    if (diagnostic || r.error || r.status!==0) {
+      const error=diagnostic || r.stderr?.slice(-1500) || r.error?.message || 'Simulation failed';
       save('interrupted.json',{plan,input,frames,status:r.status,error});
-      check(false,error,'RUN_FAILED',{frames});
+      check(false,error,diagnostic?'SIMULATION_ERROR':'RUN_FAILED',{frames});
     }
     const result = {};
     for await (const row of snapshots(trace)) observe(result,row);

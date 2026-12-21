@@ -512,6 +512,20 @@ Each command writes a single versioned JSON result to standard output.
 A failure returns a nonzero exit code and includes a code and message.
 Read the returned `dir` as RUN in subsequent commands.
 
+If a CPU playtest returns `SIMULATION_ERROR`, fix the first engine error
+before interpreting the score or changing the input. For a recognized
+missing resource, `missingAsset` names it and `next.argv` opens this section.
+For example, a game
+without its asset pack can emit a full trace with zero points because it
+never loaded the level. For a recorded run, check `run.log` in the returned
+directory. For a custom `exe`, copy the matching `.cwpak` or `.assets`
+alongside it using the executable's base name. Start a fresh run.
+
+The same check protects exploration and balance trials. Rebuild the Linux
+timeline host to stop at the first affected frame, including errors on a
+forked branch. The engine sends that error with the frame before the
+search can score the branch. Warnings alone do not fail a run.
+
 ```sh
 ./cw capabilities
 ./cw docs cw_water_river_at

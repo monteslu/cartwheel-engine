@@ -1,10 +1,11 @@
 // Native CPU only. Check matched seeds, both seats and replay artifacts.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { executable, loadPlan } from '../tools/lib/playtest.mjs';
 import { snapshots } from '../tools/state-trace.mjs';
 
 mkdirSync('out',{recursive:true});
@@ -230,6 +231,15 @@ for (const trial of read(profits.report).groups[0].results) {
   assert.deepEqual(trial.failure.returnBuckets,{'player.pos[2]':{width:20,index:-1}});
   assert.deepEqual(trial.failure.trips.map(t=>t.gain),[10,50]);
 }
+// A complete trace with missing input and scene assets is not a loss.
+const bare=join(out,process.platform==='win32'?'bare.exe':'bare');
+copyFileSync(executable(loadPlan('tests/playtests/jump.json')),bare);
+save({...rewardStudy,variants:rewardStudy.variants.map(v=>({...v,plan:{...v.plan,exe:bare}}))});
+assert.match(run('SIMULATION_ERROR','balance',file).message,/input.cfg/);
+save({...read('tests/explore/reward-loop.json'),exe:bare});
+const unloaded=run('SIMULATION_ERROR','explore',file);
+assert.equal(unloaded.missingAsset,'input.cfg');
+assert.deepEqual(unloaded.next.argv,['docs','guide:playtesting#run-an-agent-playtest']);
 // Reject a stale host before starting any game process.
 const stale=join(out,'stale');
 writeFileSync(stale,'stale host',{mode:0o755});

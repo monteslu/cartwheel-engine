@@ -349,6 +349,15 @@ console.log('ok   interrupted simulations retain the replay, work count and veri
 {
   const file=join(dir,'session.json'), exe=join(dir,'host'), original=executable(plan);
   cpSync(original,exe);
+  // A copied host without its pack still emits a full trace, but none
+  // of its controls work. Reject it before scoring any of its branches.
+  const bare={...plan,exe,assertions:[]};
+  const missing=e=>e.code==='SIMULATION_ERROR' && e.message.includes('input.cfg');
+  await assert.rejects(record(bare,mkdtempSync(join(dir,'bare-'))),missing);
+  const empty=await timeline(bare);
+  try {
+    await assert.rejects(empty.request({op:'push',frame:20}),e=>missing(e) && e.details.frame===1);
+  } finally { await empty.close(); }
   if(existsSync(original+'.cwpak')) cpSync(original+'.cwpak',exe+'.cwpak');
   mkdirSync(exe+'.assets');
   const save=changes=>writeFileSync(file,JSON.stringify({...plan,exe,fields:[...plan.fields,'player.pos'],...changes}));

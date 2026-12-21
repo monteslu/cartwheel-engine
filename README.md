@@ -77,6 +77,8 @@ the replay so a concurrent build cannot replace the game mid-test.
 window and which axes the native player ignores before spending time on a build.
 
 With a configured native build, run `./cw test tests/playtests/jump.json`.
+If the game logs an error, [check the first diagnostic](docs/guides/playtesting.md#run-an-agent-playtest)
+before interpreting the results.
 Add [`--diagnose --minimize`](docs/guides/playtesting.md#diagnose-and-reduce-a-test-failure)
 to get a failure trace and a verified smaller replay when inputs can be removed.
 With a batch, [find a passing input change](docs/guides/playtesting.md#find-a-passing-input-change)

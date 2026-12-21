@@ -82,6 +82,8 @@ function category(code) {
 }
 
 function suggestion(result,error) {
+  if (result.code==='SIMULATION_ERROR' && result.missingAsset)
+    return {action:'run',argv:['docs','guide:playtesting#run-an-agent-playtest']};
   if(result.command==='timing' && result.code==='MISSING_TILES') return {action:'run',argv:['capabilities','timing']};
   if(result.command==='timing' && result.counts) return {action:'inspect',field:'counts'};
   if(result.command==='budget' && result.culling) {
@@ -184,6 +186,10 @@ export function failure(error,{command,dir,id}) {
   const code=String(error.code??'INVALID_PLAN');
   const result={dir,...error.details,version,command,id,ok:false,code,category:category(code),message:String(error.message)};
   if (typeof error.path==='string') result.path=error.path;
+  if(code==='SIMULATION_ERROR') {
+    const missing=result.message.match(/(?:asset|scene) '([^']+)' not found|res:\/\/([^\r\n]+?): not found/);
+    if(missing) result.missingAsset=missing[1]??missing[2];
+  }
   result.next=suggestion(result,error);
   return result;
 }

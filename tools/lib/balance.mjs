@@ -12,7 +12,7 @@ import { tournamentVariants, tournamentReport, validWinner } from './tournament.
 import { searchGoal } from './search-goal.mjs';
 import { snapshots } from '../state-trace.mjs';
 import { nativeInput } from './input-script.mjs';
-import { artifact, build, check, record, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, simulationAssets } from './playtest.mjs';
+import { artifact, build, check, record, compiledDigest, executable, failureAt, replayFailure, parsePlan, predicates, read, simulationAssets, simulationError } from './playtest.mjs';
 
 const save=(path,data)=>writeFileSync(path,JSON.stringify(data,null,2)+'\n');
 function keys(obj,allowed) {
@@ -40,9 +40,15 @@ async function play(p,variant,{archive,baseline,old}) {
     simulationAssets(env,p,exe);
     writeFileSync(env.CW_INPUT,nativeInput(p.input));
     const child=spawn(exe,[],{env,stdio:['ignore','ignore','pipe'],timeout:120000,killSignal:'SIGKILL'});
-    let log='';
-    child.stderr.on('data',d=>{log=(log+d).slice(-2000);});
+    let log='',error;
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data',d=>{
+      const chunk=log+d;
+      error??=simulationError(chunk);
+      log=chunk.slice(-2000);
+    });
     const status=await new Promise((res,rej)=>{child.once('error',rej);child.once('close',res);});
+    check(!error,error,'SIMULATION_ERROR',{seed:p.seed});
     check(status===0,'Game failed for seed '+p.seed+': '+log,'RUN_FAILED');
     const file=env.CW_STATE_TRACE;
     const result=await evaluate(file,p,variant);

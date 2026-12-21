@@ -730,6 +730,9 @@ could respond differently.
 Use trusted version 1 plans. Resolve `trace`, optional `exe` and optional
 `build` relative to the plan. The default build is `build/native`.
 The trace must cover the full match with no stale inputs.
+If the engine reports a rollback replay mismatch, `cw netsearch` returns
+`DIVERGED` with the first mismatched `tick`, the `actual` hash and the
+`recorded` hash. Check the original build and inputs before tuning moves.
 
 - Pick a numeric `goal.field` at the final tick. For an array, specify
   a zero-based `index`. Set a positive `improveBy` and choose `max`

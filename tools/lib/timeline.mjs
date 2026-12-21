@@ -49,6 +49,7 @@ export async function timeline(plan,{stopAtQuit=false,files}={}) {
         const {value,done}=await lines.next();
         check(!done,'Timeline stopped. '+log,'TIMELINE_STOPPED');
         const row=JSON.parse(value);
+        check(!Object.hasOwn(row,'runtimeError'),'Simulation error: '+row.runtimeError,'SIMULATION_ERROR',{frame:row.frame});
         check(row.depth===depth && row.frame===frame && Number.isSafeInteger(row.tick),
           'Timeline out of sync','TIMELINE_STOPPED');
         check(!frame || plan.fields.every(k=>Object.hasOwn(row.state,k)),

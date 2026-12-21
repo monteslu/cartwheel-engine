@@ -41,6 +41,7 @@
 #include "cartwheel/gl.h"
 #include "cartwheel/core.h"
 #include "debug/channel_internal.h"
+#include "remote/internal.h"
 #include "cartwheel/vfs.h"
 #include "cartwheel/resource.h" /* cw_decompress_block */
 #include "resource/cwpak.h"
@@ -395,7 +396,19 @@ int cw__asset_list_all(void (*cb)(const char *path, int64_t size, void *user), v
 
 void cw_debug_mark(uint32_t id) { cw_log(CW_LOG_DEBUG, "mark %u at frame %llu", id, (unsigned long long)cw__plat.frame); }
 
+/* A failed load can still yield a complete trace of an empty scene.
+ * Publish the first diagnostic before a timeline returns any affected row. */
+static bool strict_simulation;
+static int simulation_error;
+static char simulation_message[1024];
+
 void cw__platform_log(cw_log_level level, const char *msg) {
+  int expected = 0;
+  if (level == CW_LOG_ERROR && strict_simulation &&
+      __atomic_compare_exchange_n(&simulation_error, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    snprintf(simulation_message, sizeof simulation_message, "%s", msg);
+    __atomic_store_n(&simulation_error, 2, __ATOMIC_RELEASE);
+  }
   static const char *names[] = { "debug", "info", "warn", "error" };
   if (level == CW_LOG_DEBUG && !getenv("CW_DEBUG")) return;
 #if defined(__ANDROID__) /* logcat, tag "cartwheel" */
@@ -595,6 +608,12 @@ static void timeline_wait(FILE *reply, cw_platform *p, const char *request) {
   static uint64_t until;
   for (;;) {
     char *state = p->frame ? cw_debug_run(request) : NULL;
+    if (__atomic_load_n(&simulation_error, __ATOMIC_ACQUIRE) == 2) {
+      char *message = cw__json_escape(simulation_message);
+      fprintf(reply, "{\"frame\":%llu,\"runtimeError\":%s}\n", (unsigned long long)p->frame, message);
+      fflush(reply);
+      _exit(1);
+    }
     fprintf(reply, "{\"frame\":%llu,\"tick\":%llu,\"depth\":%u,\"state\":%s%s}\n",
             (unsigned long long)p->frame, (unsigned long long)p->tick, depth, state ? state : "{}", p->quit ? ",\"quit\":true" : "");
     if (state) cw_free(state);
@@ -663,6 +682,9 @@ void cw_save_commit(void) {
 
 int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
   cw_platform *p = &cw__plat;
+  const char *strict = getenv("CW_SIM_STRICT"), *simulation = getenv("CW_SIMULATE");
+  strict_simulation = strict && !strcmp(strict, "1") && simulation && !strcmp(simulation, "1");
+  __atomic_store_n(&simulation_error, 0, __ATOMIC_RELAXED);
   /* CW_PROGRAMS_LOG_DIR=<dir> (tools/programs.mjs, the gates): the states no
    * program table has go to <dir>/<app>.log, one file per app */
   const char *plog = getenv("CW_PROGRAMS_LOG_DIR");
@@ -865,7 +887,7 @@ int cw_native_main(int argc, char **argv, cw_app_desc (*app_fn)(int, char **)) {
   if (dump_file) fclose(dump_file), dump_file = NULL;
   cw__shutdown();
   cw_save_commit();
-  return 0;
+  return __atomic_load_n(&simulation_error, __ATOMIC_ACQUIRE) ? 1 : 0;
 }
 
 /* ── GL frames in flight ────────────────────────────────────────────────

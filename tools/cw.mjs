@@ -235,6 +235,7 @@ async function main() {
       temporal:temporalOps,
       rewardLoops:{mode:['return','stay'],within:'maximum replay frames between first and last qualifying payouts',flows:'subtract cumulative counter payments',returnTo:'fixed fields',returnFields:'discover recurring states',returnBuckets:'field widths, floor(value / width)',maxStatesPerRule:rewardStateLimit},
       backend:'native-cpu',
+      simulationErrors:{code:'SIMULATION_ERROR',severity:'error',optional:['missingAsset','frame','seed','log']},
       dev:{usage:'[--tcc] [--stdio | --cases FILE [--jobs N]]',maxCases:256,maxWorkers:32,platform:'linux',host:'cwhot',process:'fresh',stdio:{retest:'RUN | BATCH',jobs:'batch only'}},
       test:{objective:{usage:'[PROJECT|SEARCH.json] --objective NAME [--attempts N] [--workers N | --jobs N] [--timeline] [--diagnose] [--minimize [--trials N]] [--by-control]',defaultPlan:'explore.json',attempts:'per seed',selection:'exact name'},usage:'PLAN [--cases FILE [--jobs N] [--repair-input [--timeline] [--save-removals]]] [--diagnose] [--minimize [--timeline]] [--trials N] [--by-control]',maxCases:256,maxWorkers:32,firstFailure:'case index',comparison:'first passing case with matching checks',maxTrials:128,repairInput:{maxTrials:64,comparison:'first passing case differing only in recorded inputs'}},
       replay:{usage:'RUN [--decisions] [--build-dir DIR] | BATCH --case N [--build-dir DIR]',caseBase:0},

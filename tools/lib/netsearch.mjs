@@ -4,7 +4,7 @@ import {isDeepStrictEqual as equal} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
-import {check,read,workspace,executable,simulationAssets} from './playtest.mjs';
+import {check,read,workspace,executable,simulationAssets,simulationError} from './playtest.mjs';
 import {netreplay} from './desync.mjs';
 
 const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -86,6 +86,17 @@ export async function netsearch(path,dir) {
       ...env,CW_NET_REPLAY:replay,CW_DEBUG_CMDS:commands.join(';'),CW_SAVE_FILE:join(dir,'save-'+processes++),
       ...(prefix?{CW_NET_TRACE:prefix}:{})
     }});
+    const error=simulationError(child.stderr);
+    // Preserve the more specific rollback failure and its first bad tick.
+    const divergence=error?.match(/^Simulation error: rollback: replay diverged at tick (\d+) \(actual ([a-f0-9]+), recorded ([a-f0-9]+)\)/);
+    if(divergence) {
+      const [,tick,actual,recorded]=divergence;
+      const state=child.stdout.split('\n').flatMap(line=>{
+        try {return [JSON.parse(line)];} catch {return [];}
+      }).find(row=>row?.desyncs>0);
+      check(false,error,'DIVERGED',{tick:Number(tick),actual,recorded,state});
+    }
+    check(!error,error,'SIMULATION_ERROR');
     check(child.status===0,'Replay process failed','REPLAY_FAILED',{error:child.error?.message,stderr:child.stderr?.slice(-1000)});
     const lines=child.stdout.trim().split('\n');
     check(lines.length===commands.length,'Expected one debug reply per command','UNSUPPORTED');

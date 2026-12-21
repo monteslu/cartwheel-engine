@@ -277,7 +277,14 @@ function simulationProcess(command,args,env,timeout) {
   });
 }
 
+// An older host can log a load failure and still exit successfully.
+export function simulationError(stderr) {
+  const error=stderr?.match(/^\[error\] (.*)$/m);
+  return error && 'Simulation error: '+error[1];
+}
+
 export function simulationAssets(env,p,exe,files) {
+  env.CW_SIM_STRICT='1';
   if (files) {
     env.CW_HOT_MANUAL='1';
     if (files.pak) env.CW_PAK=files.pak;
@@ -354,6 +361,8 @@ export async function record(p,dir,{reference,prefix,allowChange=false,decisions
   write(file('input.json'),p.input);
   const r=await simulate(p,dir,exe,{files,seat});
   writeFileSync(file('run.log'),(r.stdout??'')+(r.stderr??''));
+  const error=simulationError(r.stderr);
+  if(error) check(false,error,'SIMULATION_ERROR',{dir,log:file('run.log')});
   check(r.status===0, r.error?.message || r.stderr?.slice(-900) || 'Simulation failed','RUN_FAILED',{dir});
   if (p.commands) writeFileSync(file('native.log'),r.stderr);
   const state = read(file('state.json'));
