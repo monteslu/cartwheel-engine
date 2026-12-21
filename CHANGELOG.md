@@ -4,7 +4,10 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## v0.299.0 (2026-12-20)
+## v0.299.1 (2026-12-20)
+
+- Includes final-frame scoring when a timing study omits `finish`. The
+  v0.299.0 tag failed SDK host validation before publication.
 
 - [Measure how much input timing matters](docs/guides/playtesting.md#measure-a-jump-timing-window)
   with `cw balance`. Move a sequence of inputs across matched seeds,

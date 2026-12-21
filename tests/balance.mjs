@@ -274,6 +274,14 @@ assert.equal(gated.violations.length,3);
 assert.equal(gated.timing.profiles[0].winRate,.25);
 assert.equal(gated.timing.profiles[1].completion,.5);
 assert(gated.variants.every(v=>v.regression.changedTraces===0));
+// An omitted finish predicate scores the last frame. Offsets 19..23
+// recover points after the crossing, so this window extends five frames.
+timingStudy({finish:undefined,profiles:undefined});
+const atEnd=run(null,'balance',file,'--jobs','4');
+assert.deepEqual(atEnd.timing.original,{from:-7,through:23,frames:31});
+assert.equal(atEnd.timing.profiles[0].winRate,31/37);
+timingStudy({finish:null});
+run('INVALID_PLAN','balance',file);
 timingStudy({late:27});
 run('INCOMPATIBLE_BASELINE','balance',file,'--against',baselineTiming.report);
 const edge={name:'edge',from:-1,through:0};

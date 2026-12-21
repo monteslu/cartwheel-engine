@@ -53,7 +53,7 @@ export function timingVariants({timing:t,variants,tournament,seeds},base) {
   return Array.from({length:count},(_,i)=>{
     const offset=offsetAt(i,early);
     const shifted=input.map((e,j)=>j<first||j>last?e:{...e,frame:e.frame+offset});
-    return {name:'offset '+offset,plan:{...plan,input:shifted},win,finish,stages};
+    return {name:'offset '+offset,plan:{...plan,input:shifted},win,...(finish===undefined?{}:{finish}),stages};
   });
 }
 
