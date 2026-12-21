@@ -71,11 +71,17 @@ export function validateMotionChecks({motion,motionChecks},tasks) {
     if(!tasks.some(t=>t.task===task) || !Array.isArray(rules) || !integer(rules.length,1,8)) fail(task);
     const names=new Set();
     for(const [index,rule] of rules.entries()) {
-      const {name,box,minDelta,minPixels,minTransitions,maxHold,maxReturnPixels}=rule??{};
+      const {name,box,minDelta,minPixels,minTransitions,maxHold,maxReturnPixels,presence}=rule??{};
       const invalid=()=>fail(task+'['+index+']');
       if(typeof name!=='string'||!name.trim()||names.has(name.trim())||
           !Array.isArray(box)||box.length!==4||!box.every(Number.isSafeInteger)||
-          Object.keys(rule).some(k=>!['name','box','minDelta','minPixels','minTransitions','maxHold','maxReturnPixels'].includes(k))) invalid();
+          Object.keys(rule).some(k=>!['name','box','minDelta','minPixels','minTransitions','maxHold','maxReturnPixels','presence'].includes(k))) invalid();
+      if(presence!==undefined) {
+        const {rgb,tolerance,minPixels}=presence??{};
+        if(!Array.isArray(rgb)||rgb.length!==3||!rgb.every(c=>integer(c,0,255))||
+            !integer(tolerance,0,254)||!integer(minPixels,1,box[2]*box[3])||
+            Object.keys(presence).length!==3) invalid();
+      }
       names.add(name.trim());
       const [x,y,w,h]=box;
       if(x<0||y<0||w<1||h<1||x+w>1920||y+h>1080||!integer(minDelta,1,255)||
@@ -92,27 +98,39 @@ export function motionRegions(rules,firstFrame) {
   const regions=rules.map(({name})=>({name,changes:[],transitions:0,longestHold:1,holdStart:firstFrame}));
   const holds=rules.map(()=>1);
   const checkReturns=rules.some(r=>r.maxReturnPixels!==undefined);
-  for(const [i,r] of rules.entries()) if(r.maxReturnPixels!==undefined) regions[i].returns=[];
+  for(const [i,r] of rules.entries()) {
+    if(r.maxReturnPixels!==undefined) regions[i].returns=[];
+    if(r.presence) Object.assign(regions[i],{matches:[],missingFrames:[]});
+  }
   const changedAt=(a,b,i,d)=>Math.abs(a[i]-b[i])>=d || Math.abs(a[i+1]-b[i+1])>=d ||
     Math.abs(a[i+2]-b[i+2])>=d;
   let prior,older;
   return {
     add(rgba) {
-      if(prior) for(const [index,{box,minDelta,minPixels}] of rules.entries()) {
+      for(const [index,{box,minDelta,minPixels,presence}] of rules.entries()) {
+        if(!prior && !presence) continue;
         const [x,y,w,h]=box;
         const region=regions[index];
-        let changed=0,returned=0;
+        let changed=0,returned=0,matches=0;
         for(let row=y;row<y+h;row++) {
           const start=(row*1920+x)*4;
           for(let i=start;i<start+4*w;i+=4) {
-            if(rgba[i+3]!==255 || prior[i+3]!==255)
+            if(rgba[i+3]!==255 || (prior && prior[i+3]!==255))
               throw Error('Expected opaque motion pixels in '+rules[index].name);
-            if(!changedAt(rgba,prior,i,minDelta)) continue;
+            if(presence && Math.abs(rgba[i]-presence.rgb[0])<=presence.tolerance &&
+                Math.abs(rgba[i+1]-presence.rgb[1])<=presence.tolerance &&
+                Math.abs(rgba[i+2]-presence.rgb[2])<=presence.tolerance) matches++;
+            if(!prior || !changedAt(rgba,prior,i,minDelta)) continue;
             changed++;
             if(region.returns && older && changedAt(prior,older,i,minDelta) &&
                 !changedAt(rgba,older,i,minDelta)) returned++;
           }
         }
+        if(presence) {
+          if(matches<presence.minPixels) region.missingFrames.push(firstFrame+region.matches.length);
+          region.matches.push(matches);
+        }
+        if(!prior) continue;
         if(region.returns && older) region.returns.push(returned);
         region.changes.push(changed);
         if(changed>=minPixels) {
@@ -128,7 +146,7 @@ export function motionRegions(rules,firstFrame) {
     },
     report() {
       return regions.map((region,i)=>({...region,passed:region.transitions>=rules[i].minTransitions &&
-        region.longestHold<=rules[i].maxHold &&
+        region.longestHold<=rules[i].maxHold && !region.missingFrames?.length &&
         (!region.returns || region.returns.every(n=>n<=rules[i].maxReturnPixels))}));
     }
   };

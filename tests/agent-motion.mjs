@@ -31,6 +31,22 @@ assert.deepEqual(zero.returns,[1,1,0]);
 assert.equal(zero.passed,false);
 assert.equal(one.passed,true);
 console.log('ok   alternating pixels, inclusive return limit and legacy rules');
+// Unrelated motion continues throughout. Each endpoint matters, and a
+// single channel outside the tolerance must disqualify the sample.
+const marker={...rule,name:'marker',box:[0,0,2,1],
+  presence:{rgb:[230,40,0],tolerance:10,minPixels:1}};
+const subject=motionRegions([marker,rule],148);
+for(const [i,blue] of [11,10,11,0,11].entries())
+  subject.add(Buffer.from([i*20,0,0,255,220,50,blue,255]));
+const [missing,background]=subject.report();
+assert.deepEqual(missing.matches,[0,1,0,1,0]);
+assert.deepEqual(missing.missingFrames,[148,150,152]);
+assert.equal(missing.transitions,4);
+assert.equal(missing.passed,false);
+assert.equal(background.passed,true);
+assert.ok(!('matches' in background));
+assert.throws(()=>motionRegions([marker],149).add(Buffer.alloc(8)),/opaque motion pixels/);
+console.log('ok   visible marker count includes both endpoints and rejects background-only motion');
 for(const source of process.argv.slice(2)) {
   const dir=mkdtempSync(join(tmpdir(),'cw-motion-'));
   try {

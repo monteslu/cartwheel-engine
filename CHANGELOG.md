@@ -4,7 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.304.0 (2026-12-21)
+
+- [Check subject visibility](docs/guides/testing.md#check-that-a-subject-stays-visible)
+  across a motion clip. The optional `presence` rule reports matching pixel
+  counts and the exact frames below the required minimum. Scoring and
+  verification apply the same rule to the original captures.
 
 - [Check for alternating frames](docs/guides/testing.md#require-movement-inside-the-playfield)
   in benchmark motion regions. The optional `maxReturnPixels` limit applies

@@ -274,8 +274,12 @@ try {
     assert.equal(report.sensitivity[0].without.find(t=>t.task==='dungeon').gap,0);
     // A changing HUD alone must not qualify as motion on the playfield.
     const rule={name:'route',box:[80,30,20,10],minDelta:16,minPixels:100,minTransitions:1,maxHold:2};
-    const options={motion:{radius:1,fps:30},motionChecks:{dungeon:[{...rule,maxReturnPixels:99}]}};
+    const presence={rgb:[255,255,255],tolerance:32,minPixels:150};
+    const options={motion:{radius:1,fps:30},motionChecks:{dungeon:[{...rule,maxReturnPixels:99,presence}]}};
     for(const motionChecks of [null,{}, {unknown:[rule]},{dungeon:[]},{dungeon:[rule,rule]},
+      ...[null,{},...[{rgb:[0,1]},{rgb:[0,1,256]},{rgb:[1.5,0,0]},{minPixels:0},{minPixels:201},
+        {tolerance:-1},{tolerance:255},{extra:true}].map(change=>({...presence,...change}))]
+        .map(presence=>({dungeon:[{...rule,presence}]})),
       ...[{box:[0,0,1921,1]},{box:[0,-1,2,3]},{minPixels:201},{minTransitions:3},{maxHold:0},
         {minDelta:0},{maxReturnPixels:-1},{maxReturnPixels:201},{maxReturnPixels:1.2},{minPixel:2},{name:' '}].map(change=>({dungeon:[{...rule,...change}]}))])
       assert.match(initStudy({...options,motionChecks}).stderr,/Invalid motionChecks/);
@@ -308,10 +312,11 @@ try {
     sample(150,15,0);
     sample(151,0);
     assert.match(run('score',study,v5.protocol).stderr,/opaque motion pixels/);
-    for(const mode of ['hold','alternate','advance']) {
+    for(const mode of ['hold','alternate','missing','advance']) {
       const advances=mode==='advance',moving=mode!=='hold';
-      sample(150,moving?16:15);
-      sample(151,advances?32:0);
+      const missing=mode==='missing';
+      sample(150,missing?48:moving?16:15);
+      sample(151,advances||missing?32:0);
       assert.match(run('score',study,v5.protocol).stderr,/requires blind ratings/);
       const preflight=run('check-motion',settings,'dungeon',attempt);
       assert.equal(preflight.status,advances?0:1,preflight.stderr);
@@ -332,6 +337,7 @@ try {
       assert.equal(trial.accepted,advances);
       assert.equal(trial.points.completion,advances?25:0);
       assert.deepEqual(trial.motion.regions,[{name:'route',changes:moving?[100,100]:[0,0],returns:[mode==='alternate'?100:0],
+        matches:[200,missing?100:200,200],missingFrames:missing?[150]:[],
         transitions:moving?2:0,longestHold:moving?1:3,holdStart:149,passed:advances}]);
       assert.deepEqual(scored.byTask.find(t=>t.task==='dungeon').sides[0].motionFailures,advances?[]:[id]);
       assert.equal(scored.sides[0].accepted,Number(advances));
@@ -340,6 +346,12 @@ try {
       write(published,scored);
       const verify=()=>run('verify',study,v5.protocol,published,reviewDir,keyDigest);
       assert.equal(verify().status,0);
+      if(missing) {
+        trial.motion.regions[0].missingFrames=[];
+        write(published,scored);
+        assert.match(verify().stderr,/motion\/regions\/0\/missingFrames/);
+        trial.motion.regions[0].missingFrames=[150];
+      }
       trial.motion.regions[0].changes[1]++;
       write(published,scored);
       assert.match(verify().stderr,/motion\/regions\/0\/changes\/1/);

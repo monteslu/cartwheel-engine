@@ -1012,8 +1012,8 @@ station example against the near and far sweeps from
 and copies with the last frame held or replaced by the first. These three-frame checks
 calibrate the detector independently of the scored run.
 
-Each selected task takes one to eight uniquely named regions. All fields
-are required. Boxes are integer `[left, top, width, height]` rectangles
+Each selected task takes one to eight uniquely named regions. The optional fields are
+`maxReturnPixels` and `presence`. Boxes are integer `[left, top, width, height]` rectangles
 inside the frame, measured from the top left. For each adjacent pair,
 count a pixel once if any RGB channel changes by at least `minDelta`
 (1 to 255). A pair with at least `minPixels` changed pixels counts as
@@ -1034,6 +1034,35 @@ Each entry in `returns` gives the count for one overlapping triple in order.
 If any count exceeds the limit, the region fails. Omit the setting to skip
 this check. Narrow objects passing over a background can also produce
 returns. Calibrate the limit for each region before freezing a study.
+
+### Check that a subject stays visible
+
+Water can keep moving when a boat disappears. If all implementations use
+a distinctive accent on the hull, add `presence` to the same motion region.
+For example, a chase camera can check a red hull in the lower centre.
+
+```json
+{
+  "name": "hull",
+  "box": [810, 704, 300, 205],
+  "minDelta": 20, "minPixels": 500, "minTransitions": 2, "maxHold": 1,
+  "presence": {"rgb": [164, 41, 33], "tolerance": 55, "minPixels": 1000}
+}
+```
+
+Each RGB channel must be within `tolerance` of its target, inclusive.
+Use integer channels from 0 to 255, a tolerance from 0 to 254 and a
+positive pixel count up to the box area. The inner `minPixels` applies
+to **each frame**, including the first and last. The outer `minPixels`
+still counts changes between frames. Both requirements must pass.
+
+For a radius of one, `matches: [2645, 0, 5330]` and `missingFrames: [150]`
+point to `middle.png`. Inspect that frame alongside `motion/149.png` and
+`motion/151.png`. A colour match cannot identify an object. Keep similar
+colours on the rider and HUD outside the box. Test a clip without the
+subject and check every expected lighting condition before choosing a
+threshold. Skip this rule if the task permits different colours or
+intentional occlusion.
 
 The check measures visible change. Camera movement, particles and flicker
 can also change pixels. Keep the gameplay checks and blind review.

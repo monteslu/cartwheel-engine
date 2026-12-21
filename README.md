@@ -530,6 +530,8 @@ before scheduling 3 to 100 trials per task.
 [Require motion in specific regions](docs/guides/testing.md#require-movement-inside-the-playfield)
 so an animated HUD cannot hide a frozen playfield. Set `maxReturnPixels`
 to catch a scene that alternates between two images.
+[Check a distinctive colour on every frame](docs/guides/testing.md#check-that-a-subject-stays-visible)
+with `presence` to find missing subjects even when the background moves.
 [Check tabletop readability](docs/guides/testing.md#grade-a-tabletop-game)
 by comparing occupied cells against empty boards and matching both blind readings to the replay.
 [Count time and tokens spent on failures](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
