@@ -31,7 +31,7 @@ try{
       assert.equal(row.metrics.stalls,0);
     }
   }
-  for(const options of [{players:9},{transport:'tcp'},{limits:{wallConfirmationP99Ms:50}},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
+  for(const options of [{latencyMs:-1},{jitterMs:201},{duplicatePercent:101},{networkSeed:0},{networkSeed:2147483641},{players:9},{transport:'tcp'},{limits:{wallConfirmationP99Ms:50}},{rounds:719},{rounds:3601},{delayTicks:5},{lossPercent:21},{limits:{relayCores:1}}]){
     write({...mesh,...options});
     run('INVALID_PLAN','netbench','--dry-run');
   }
@@ -48,10 +48,27 @@ try{
   run('TARGET_MISMATCH',...storedArgs);
   const delayed=run(undefined,'netbench','--out','delayed');
   assert(delayed.median.localApplyP99Ms>=66 && delayed.median.localApplyP99Ms<=delayed.median.confirmationP99Ms);
+  const clean={...mesh,delayTicks:4,latencyMs:0,jitterMs:0,duplicatePercent:0,lossPercent:0};
+  write(clean);
+  const clear=run(undefined,'netbench','--out','clean').trials[0].counts;
+  assert.deepEqual([clear.duplicated,clear.dropped,clear.corrections],[0,0,0]);
+  const noisy={...mesh,lossPercent:15,latencyMs:25,jitterMs:100,duplicatePercent:100,networkSeed:42,trials:2};
+  write(noisy);
+  const [a,b]=run(undefined,'netbench','--out','noisy').trials;
+  assert.deepEqual(a.counts,b.counts);
+  assert.equal(a.counts.duplicated,a.counts.packets-a.counts.dropped);
+  write({...noisy,networkSeed:43});
+  run('TARGET_MISMATCH','netbench','--offline','--against','noisy');
+  const changed=run(undefined,'netbench','--out','changed').trials[0];
+  assert.notEqual(changed.counts.dropped,a.counts.dropped);
+  write({...noisy,trials:1,latencyMs:200,jitterMs:200,lossPercent:20});
+  const stalledPeer=run('NETBENCH_FAILED','netbench','--out','slow').failure;
+  assert(stalledPeer.verified<stalledPeer.minimum && stalledPeer.stalls>0);
   write(mesh);
   const manifest=JSON.parse(readFileSync(file('eight/netbench.json')));
   const raw=readFileSync(file('eight/trial-0.json'));
-  for(const change of [r=>r.peers.pop(),r=>r.peers[0].verified=0,r=>r.peers[0].desyncs++,
+  for(const change of [r=>delete r.conditions,r=>r.conditions.latencyMs++,r=>r.conditions.networkSeed++,
+    r=>delete r.peers[0].duplicated,r=>r.peers[0].duplicated=r.peers[0].packets+1,r=>r.peers.pop(),r=>r.peers[0].verified=0,r=>r.peers[0].desyncs++,
     r=>r.confirmationMs.samples--,r=>r.localApplyMs.max=1,r=>r.advanceMs.p95=-1,r=>r.lossPercent=0]) {
     const altered=JSON.parse(raw);
     change(altered);
@@ -60,10 +77,11 @@ try{
     write(manifest,'eight/netbench.json');
     run('INVALID_REPORT',...storedArgs);
   }
-  const udp={...mesh,transport:'udp'};
+  const udp={...mesh,transport:'udp',latencyMs:35,jitterMs:15,duplicatePercent:20,networkSeed:93};
   write(udp);
   run('TARGET_MISMATCH',...storedArgs);
   const sockets=run(undefined,'netbench','--out','sockets');
+  assert(sockets.trials[0].counts.duplicated>0);
   assert(sockets.trials[0].counts.receivedPackets>0 && sockets.median.wallConfirmationP99Ms>0);
   write({...udp,limits:{wallConfirmationP99Ms:0}});
   const fromSockets=['netbench','--offline','--against','sockets'];
@@ -71,7 +89,7 @@ try{
   const record=JSON.parse(readFileSync(file('sockets/netbench.json')));
   const trial=readFileSync(file('sockets/trial-0.json'));
   for(const change of [r=>r.peers[1].receivedByPeer[0]=0,r=>r.wallConfirmationMs.samples--,
-    r=>r.startLagMs.samples--,r=>r.ms=1,r=>delete r.transport]) {
+    r=>r.conditions.duplicatePercent++,r=>r.startLagMs.samples--,r=>r.ms=1,r=>delete r.transport]) {
     const altered=JSON.parse(trial);
     change(altered);
     write(altered,'sockets/trial-0.json');

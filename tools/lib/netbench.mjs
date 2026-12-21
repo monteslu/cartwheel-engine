@@ -9,8 +9,12 @@ const integer=(minimum,maximum,value)=>({type:'integer',minimum,maximum,default:
 const flag={type:'boolean',default:false};
 const grouped={encoding:{enum:['plain','batch','compact'],default:'compact'}};
 const udpLimits=['wallConfirmationP95Ms','wallConfirmationP99Ms','startLagP99Ms'];
+const network={latencyMs:integer(0,200,55),jitterMs:integer(0,200,45),
+  duplicatePercent:integer(0,100,5),networkSeed:integer(1,2147483640,712)};
+const defaults=Object.fromEntries(Object.entries(network).map(([k,v])=>[k,v.default]));
+const conditions=s=>Object.fromEntries(Object.keys(network).map(k=>[k,s[k]]));
 const options={
-  rollback:{transport:{enum:['loopback','udp'],default:'loopback'},players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0)},
+  rollback:{transport:{enum:['loopback','udp'],default:'loopback'},players:integer(2,8),rounds:integer(720,3600),lossPercent:integer(0,20,10),delayTicks:integer(0,4,0),...network},
   arena:{players:integer(2,1024),rounds:integer(8,256)},
   authority:{players:integer(2,1024),rounds:integer(1,1000),workers:integer(1,16,1),
     ratePerPlayer:integer(0,120,0),...grouped},
@@ -32,7 +36,7 @@ export const spec={
   version:1,defaultPlan:'netbench.json',report:'netbench.json',
   usage:'[PLAN] [--dry-run | --out DIR] [--against DIR [--offline]]',
   aggregation:'median of trials, limits enforced per trial',
-  constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual loopback or paced localhost UDP at 60 Hz, 55 ms latency, 45 ms jitter, 5% duplication.',
+  constraints:{rollback:'Live runs require a desktop SDK or source target bench_rollback. Virtual loopback or paced localhost UDP at 60 Hz. One-way latency plus up to jitterMs extra per packet. Seed increments per peer.',
     authority:'workers <= players, paced duration <= 90 s. age and send lag percentiles require pacing, roundP95Ms requires unpaced rounds.',
     world:'players plus spectators <= 5000 (dense <= 512), paced duration < 65 s. recoveryMs requires recover.'},
   schema:{$schema:'https://json-schema.org/draft/2020-12/schema',oneOf:Object.entries(options).map(([kind,fields])=>({
@@ -79,8 +83,12 @@ function plan(value){
 
 function invocation(s){
   const args=['tools/bench-'+s.workload+'.mjs',String(s.players),String(s.rounds)];
-  if(s.workload==='rollback') args.push(String(s.lossPercent),String(s.delayTicks));
-  if(s.transport==='udp') args.push('udp');
+  if(s.workload==='rollback'){
+    args.push(String(s.lossPercent),String(s.delayTicks));
+    const profile=conditions(s);
+    if(!isDeepStrictEqual(profile,defaults)) args.push(s.transport,...Object.values(profile).map(String));
+    else if(s.transport==='udp') args.push('udp');
+  }
   if(s.workload==='world'){
     args.push(String(s.inputsPerSecond),'--spectators',String(s.spectators));
     for(const name of ['dense','delta','recover']) if(s[name]) args.push('--'+name);
@@ -95,20 +103,28 @@ function invocation(s){
 
 // Recompute counts and budgets from the per-peer receipt on every read.
 // The mesh has no server and its virtual seconds need not equal wall time.
-function rollbackNumbers(s,r,valid) {
+function rollbackNumbers(s,r,valid,legacy,recorded) {
+  valid(legacy ? !Object.hasOwn(r,'conditions') : isDeepStrictEqual(r.conditions,conditions(s)));
   valid((r.transport===undefined?'loopback':r.transport)===s.transport);
   valid(r.hz===60 && r.lossPercent===s.lossPercent && r.delayTicks===s.delayTicks &&
     Array.isArray(r.peers) && r.peers.length===s.players && Number.isSafeInteger(r.peakRssBytes) && r.peakRssBytes>0);
   const nonnegative=n=>Number.isFinite(n) && n>=0;
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const peers=r.peers;
-  for(const p of peers) {
-    valid(object(p) && [p.verified,p.hashes,p.corrections,p.resimTicks,p.maxDepth,p.stalls,p.syncWaits,
+  for(const [peer,p] of peers.entries()) {
+    valid(object(p) && (legacy ? !Object.hasOwn(p,'duplicated') :
+      count(p.duplicated) && p.duplicated<=p.packets-p.dropped &&
+      (s.duplicatePercent!==0 || p.duplicated===0) &&
+      (s.duplicatePercent!==100 || p.duplicated===p.packets-p.dropped)));
+    valid([p.verified,p.hashes,p.corrections,p.resimTicks,p.maxDepth,p.stalls,p.syncWaits,
       p.sentBytes,p.packets,p.dropped,p.stateBytes].every(count) && p.desyncs===0 &&
-      p.verified>=s.rounds*.75 && p.verified+p.stalls+p.syncWaits<=s.rounds &&
+      p.verified+p.stalls+p.syncWaits<=s.rounds &&
       p.hashes>=30*(s.players-1) && p.stateBytes>0 && p.sentBytes>0 && p.packets>p.dropped &&
       (s.lossPercent!==0 || !p.dropped) && p.maxDepth<=16 && p.corrections<=p.resimTicks &&
       p.resimTicks<=p.corrections*p.maxDepth && nonnegative(p.rollbackMs) && nonnegative(p.saveMs));
+    check(p.verified>=s.rounds*.75,'Peer confirmed fewer than 75% of the requested ticks',
+      recorded?'INVALID_REPORT':'NETBENCH_FAILED',
+      {failure:{peer,verified:p.verified,minimum:Math.ceil(s.rounds*.75),stalls:p.stalls,syncWaits:p.syncWaits}});
   }
   const sum=k=>peers.reduce((n,p)=>n+p[k],0);
   const commonTicks=Math.min(...peers.map(p=>p.verified));
@@ -122,10 +138,12 @@ function rollbackNumbers(s,r,valid) {
   valid(r.localApplyMs.p95+1e-5>=s.delayTicks*1000/r.hz &&
     (s.delayTicks || r.localApplyMs.max===0) &&
     ['p95','p99','max'].every(k=>r.localApplyMs[k]<=r.confirmationMs[k]));
-  valid(nonnegative(r.cpuMs) && r.predictionTicks.max<=16 && sum('corrections')>0 &&
+  valid(nonnegative(r.cpuMs) && r.predictionTicks.max<=16 &&
+    (s.latencyMs*r.hz<=s.delayTicks*1000 || sum('corrections')>0) &&
     r.confirmationMs.max<=1000*s.rounds/r.hz && (s.lossPercent===0 || sum('dropped')>0));
   const counts={commonTicks,inputs,verified:sum('verified'),hashes:sum('hashes'),corrections:sum('corrections'),
     sentBytes:sum('sentBytes'),packets:sum('packets'),dropped:sum('dropped'),syncWaits:sum('syncWaits')};
+  if(!legacy) counts.duplicated=sum('duplicated');
   const metrics={meshCpuMs:r.cpuMs,peakMiB:r.peakRssBytes/2**20,outputMBps:counts.sentBytes*r.hz/s.rounds/1e6,
     advanceP95Ms:r.advanceMs.p95,advanceP99Ms:r.advanceMs.p99,
     localApplyP95Ms:r.localApplyMs.p95,localApplyP99Ms:r.localApplyMs.p99,confirmationP95Ms:r.confirmationMs.p95,
@@ -150,10 +168,10 @@ function rollbackNumbers(s,r,valid) {
   return {metrics,counts};
 }
 
-function numbers(s,r,recorded=false){
+function numbers(s,r,recorded=false,legacy=false){
   const valid=(condition)=>check(condition,'Unexpected '+s.workload+' benchmark report','INVALID_REPORT');
   valid(object(r) && r.players===s.players && r.rounds===s.rounds && Number.isFinite(r.ms) && r.ms>0);
-  if(s.workload==='rollback') return rollbackNumbers(s,r,valid);
+  if(s.workload==='rollback') return rollbackNumbers(s,r,valid,legacy,recorded);
   const result={relayCpuMs:r.relayCpuMs,clientCpuMs:r.clientCpuMs,relayMiB:r.relayRssBytes/2**20,
     clientMiB:r.clientRssBytes/2**20,outputMBps:r.payloadBytes/r.ms/1000};
   if(s.encoding) valid(r.compact===(s.encoding==='compact') && r.batch===(s.encoding!=='plain'));
@@ -224,11 +242,15 @@ function load(dir,settings){
   // v0.287 receipts predate the transport selector.
   if(report.settings?.workload==='rollback' && !Object.hasOwn(report.settings,'transport'))
     report.settings.transport='loopback';
+  // Older plans always used the same simulator settings and did not count copies.
+  const legacy=report.settings?.workload==='rollback' &&
+    Object.keys(network).every(k=>!Object.hasOwn(report.settings,k));
+  if(legacy) Object.assign(report.settings,defaults);
   check(isDeepStrictEqual(report.settings,settings),'Use matching workload settings and trial count','TARGET_MISMATCH',{expected:settings,observed:report.settings});
   const rows=report.hashes.map((hash,i)=>{
     const path=join(dir,'trial-'+i+'.json');
     check(sha(path)===hash,'Changed trial '+i,'ARTIFACT_CHANGED',{path});
-    return numbers(settings,read(path),true);
+    return numbers(settings,read(path),true,legacy);
   });
   check(rows.every(r=>isDeepStrictEqual(Object.keys(r.metrics),Object.keys(rows[0].metrics))),
     'Inconsistent trial metrics','INVALID_REPORT');

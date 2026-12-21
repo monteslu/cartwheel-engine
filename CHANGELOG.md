@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.294.0 (2026-12-20)
+
+- [Rollback benchmarks](docs/guides/networking.md#simulate-network-conditions)
+  accept one-way latency, jitter, duplication and a network seed on virtual
+  loopback and localhost UDP. Reports include copies per peer and identify
+  peers that fail to confirm enough ticks. Offline comparisons check the
+  network settings and still read earlier reports with the original defaults.
+
 ## v0.293.0 (2026-12-20)
 
 - Native GL [dynamic resolution](docs/guides/rendering-3d.md#dynamic-resolution)

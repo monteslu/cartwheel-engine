@@ -83,6 +83,10 @@ static void run(void *user) {
   int rounds = option("CW_MESH_ROUNDS", 720, MAX_ROUNDS);
   int loss = option("CW_MESH_LOSS", 0, 20);
   int delay = option("CW_MESH_DELAY", 0, 4);
+  int latency = option("CW_MESH_LATENCY", 0, 200);
+  int jitter = option("CW_MESH_JITTER", 0, 200);
+  int dup = option("CW_MESH_DUP", 0, 100);
+  int seed = option("CW_MESH_SEED", 1, 2147483640);
   const double dt = 1.0 / HZ;
   cw_node_type_register(&rbm_type);
   // A UDP child owns one peer and a private reference. The parent coordinates
@@ -99,7 +103,8 @@ static void run(void *user) {
     char name[32];
     if (i < players) {
       snprintf(name, sizeof name, "mesh%d", i);
-      cw_net_sim_desc sd = { .latency=.055, .jitter=.045, .dup=.05f, .loss=(float)loss/100, .seed=712u+(unsigned)i };
+      cw_net_sim_desc sd = { .latency=latency/1000.0, .jitter=jitter/1000.0,
+                             .dup=(float)dup/100, .loss=(float)loss/100, .seed=(unsigned)(seed+i) };
       cw_net_transport *base = hub ? cw_net_loopback_endpoint(hub, name) : cw_net_udp_loopback_new(0);
       if (!base) exit(1);
       if (!hub) {
@@ -188,6 +193,8 @@ static void run(void *user) {
   long long peak = peak_bytes();
   printf("{\"players\":%d,\"rounds\":%d,\"lossPercent\":%d,\"delayTicks\":%d,\"hz\":%d,"
          "\"ms\":%.9g,\"cpuMs\":%.9g,\"peakRssBytes\":%lld", players, rounds, loss, delay, HZ, ms, cpu_ms, peak);
+  printf(",\"conditions\":{\"latencyMs\":%d,\"jitterMs\":%d,\"duplicatePercent\":%d,\"networkSeed\":%d}",
+         latency, jitter, dup, seed);
   if (hub) {
     distribution("advanceMs", advances, rounds*players);
     distribution("predictionTicks", lag, rounds*players);
@@ -203,9 +210,9 @@ static void run(void *user) {
     for (int j = 0; j < players; j++) if (i != j) bytes += cw_net_get_peer_stats(sessions[i], j).bytes_sent;
     printf("%s{\"verified\":%d,\"hashes\":%u,\"desyncs\":%u,\"corrections\":%u,\"resimTicks\":%u,"
            "\"maxDepth\":%u,\"stalls\":%u,\"syncWaits\":%u,\"sentBytes\":%u,\"packets\":%u,"
-           "\"dropped\":%u,\"stateBytes\":%u,\"rollbackMs\":%.9g,\"saveMs\":%.9g",
+           "\"dropped\":%u,\"duplicated\":%u,\"stateBytes\":%u,\"rollbackMs\":%.9g,\"saveMs\":%.9g",
            i != first ? "," : "", verified[i], s.hashes_checked, s.desyncs, s.rollbacks, s.resim_ticks,
-           s.max_depth, s.stalls, s.sync_waits, bytes, sim.sent, sim.dropped, s.state_bytes,
+           s.max_depth, s.stalls, s.sync_waits, bytes, sim.sent, sim.dropped, sim.duplicated, s.state_bytes,
            s.rollback_ms_total, s.save_ms_total);
     if (!hub) {
       printf(",\"receivedByPeer\":[");

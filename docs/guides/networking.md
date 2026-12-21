@@ -1092,7 +1092,7 @@ The optional `limits` object accepts nonnegative upper bounds.
 
 | Workload | Settings | Additional limits |
 |---|---|---|
-| [rollback](#measure-rollback-cost-and-input-delay) | 2–8 players, 720–3,600 frames. Choose `transport` (`loopback` by default or `udp`), `lossPercent` (0–20, default 10) and `delayTicks` (0–4, default 0). | Local and confirmed input latency, prediction depth, correction and simulation costs, bandwidth and memory. |
+| [rollback](#measure-rollback-cost-and-input-delay) | 2–8 players, 720–3,600 frames. Choose `transport` (`loopback` by default or `udp`), `lossPercent` (0–20, default 10) and `delayTicks` (0–4, default 0). [Set latency, jitter, duplication and seed](#simulate-network-conditions). | Local and confirmed input latency, prediction depth, correction and simulation costs, bandwidth and memory. |
 | [arena](#check-movement-and-scoring-under-load) | 2–1,024 players, 8–256 moves. Checks the pickup race after each move. | `relayCores`, `moveP95Ms`, `syncP95Ms`, `ackP95Ms`, `ruleP95Ms` and their p99 equivalents |
 | [authority](#split-simulated-clients-across-threads) | 2–1,024 players, 1–1,000 rounds. Optional `workers` (1–16, at most one per player) and `ratePerPlayer` (1–120 for up to 90 seconds or 0 to wait each round). | `relayCores`, `superseded`, p95 and p99 for rules, acknowledgements and last delivery. Paced runs add state age and send lag. Unpaced runs add `roundP95Ms`. |
 | [world](#measure-delivery-latency) | 2–5,000 players, 1–100 rounds. Optional `spectators`, `delta`, `recover`, `dense` and total `inputsPerSecond` (0 for unpaced or a rate giving under 65 seconds). Total connections are limited to 5,000 or 512 when dense. | `lastRecipientP95Ms`, `lastRecipientP99Ms`, `relayCores` and, with recovery, `recoveryMs` |
@@ -1136,12 +1136,46 @@ The separate recovery test reconnected 1,250 clients in 208 ms. This
 spatial test sends only to nearby players. To repeat it live, allow
 enough file descriptors for 5,000 connections in each process.
 
+#### Simulate network conditions
+
+Save this as `noisy.json` and run `./cw netbench noisy.json --out out/noisy`.
+To repeat the same packet decisions, keep the seed and the virtual loopback
+transport. Set `"transport": "udp"` to include socket delivery and process
+scheduling, which can vary between trials.
+
+```json
+{
+  "version": 1, "workload": "rollback", "players": 8, "rounds": 720,
+  "latencyMs": 25, "jitterMs": 100, "lossPercent": 15,
+  "duplicatePercent": 20, "networkSeed": 42, "trials": 2
+}
+```
+
+| Integer setting | Range | Default | Effect |
+|---|---|---|---|
+| `latencyMs` | 0–200 | 55 | Fixed one-way delay before delivery |
+| `jitterMs` | 0–200 | 45 | Up to this much additional random delay for each packet or copy |
+| `duplicatePercent` | 0–100 | 5 | Chance that a surviving packet gets one extra copy |
+| `networkSeed` | 1–2147483640 | 712 | First peer's simulator seed, incremented by peer index |
+
+The simulation leaves gameplay inputs unchanged. Check `trials[].counts`
+for original packets, drops (`dropped`) and extra copies (`duplicated`).
+Each raw trial records `conditions` and individual peer totals. Older
+reports work with the defaults and omit copy counts. Use matching settings
+with `--against`, including the seed. Compare different profiles separately.
+
+For a clean control set latency, jitter, loss and duplication to zero.
+With enough input delay the game may need no corrections. At the other
+extreme, a peer can exhaust the 16-tick prediction window. A live trial
+that confirms fewer than 75% of the requested ticks fails. Inspect
+`failure.verified`, `failure.stalls` and `failure.syncWaits` for that peer.
+
 #### Measure rollback cost and input delay
 
-Run eight peers in a full mesh on a virtual 60 Hz clock. The
+Run two to eight peers in a full mesh on a virtual 60 Hz clock. The
 [native fixture](repo:tests/unit/bench_rollback.c) uses the engine's
 rollback implementation, snapshots and session packets. Each peer
-moves eight nodes with seeded random impulses. A separate all-local
+moves one node per player with seeded random impulses. A separate all-local
 run supplies a reference hash for every tick. Each peer must match
 every confirmed tick through its own last confirmed state. A mismatch
 stops the run. Read `failure.peer`, `failure.tick`, `failure.expected` and
