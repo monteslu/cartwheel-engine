@@ -4,7 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.293.0 (2026-12-20)
+
+- Native GL [dynamic resolution](docs/guides/rendering-3d.md#dynamic-resolution)
+  now consumes complete frame totals from batched GPU queries in order.
+  The RX 7600 stress test reached 75% scale on frame 81 instead of 481.
+- [Inspect resolution decisions](docs/guides/profiling.md#explain-dynamic-resolution-changes)
+  with `cw timing`. Traces expose the prior estimate, signed prediction
+  error, controller budget and changes of scale.
 
 - [Find connected sections of low contrast](docs/guides/playtesting.md#locate-a-weak-section-of-the-outline)
   with `cw visibility --weak-gap`. Inspect the affected pixels, compare

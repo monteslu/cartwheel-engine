@@ -12344,7 +12344,7 @@
     {
      "name": "cw_quality_dynamic_poll",
      "signature": "int cw_quality_dynamic_poll(void)",
-     "doc": "Call once per frame during play to request GPU timing and feed a new\npipeline measurement when available. Returns the effective resolution\nsetting. Without GPU timers it leaves the resolution alone.",
+     "doc": "Call once per frame during play to request GPU timing and feed a new\npipeline measurement when available. Returns the effective resolution\nsetting. Native GL consumes one complete delayed pass total per poll\nand discards incomplete measurements and those from earlier settings.\nWithout GPU timers it leaves the resolution alone.",
      "inline": false
     },
     {

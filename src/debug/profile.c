@@ -21,6 +21,7 @@
 #include "cartwheel/gpu.h"
 #include "cartwheel/platform.h"
 #include "cartwheel/profile.h"
+#include "profile_internal.h"
 
 void cw__gpu_timing_request(void); /* render/pipeline.c: start the GPU pass timers */
 
@@ -62,6 +63,8 @@ typedef struct {
   int gpu_n; /* the render passes' GPU times, in the order they arrived */
   struct { const char *pass; float ms; } gpu[MAX_GPU];
   bool done;
+  int resolution_count;
+  cw_resolution_sample resolution;
   int counter_n;
   struct { const char *name; double v; } counters[MAX_COUNTERS];
 } pframe;
@@ -233,6 +236,12 @@ const char *cw__profile_job_name(void) {
   size_t n = strlen(c);
   if (n > 4 && !strcmp(c + n - 4, "/job")) return c; /* a job submitted from a job keeps the root's name */
   return cw__profile_name2(c, "/job");
+}
+
+void cw__profile_resolution(cw_resolution_sample sample) {
+  if (!cur) return;
+  cur->resolution = sample;
+  cur->resolution_count++;
 }
 
 void cw_profile_counter(const char *name, double v) {
@@ -541,6 +550,13 @@ char *cw_profile_trace_json(int nframes, size_t *out_len) {
                 (double)(f->t0 - base) / 1e3, (double)(f->t_end - f->t0) / 1e3, (unsigned long long)f->index,
                 (unsigned long long)f->tick, f->ticks, cpu_ms(f), wall_ms(f),
                 f->t_next ? "true" : "false", f->gpu_truncated ? "true" : "false");
+      if (f->resolution_count) {
+        const cw_resolution_sample *r = &f->resolution;
+        sb_printf(&b, ",\"resolution\":{\"count\":%d,\"sample_ms\":%.9g,\"budget_ms\":%.9g,\"prior_ms\":%.9g,"
+                      "\"estimate_ms\":%.9g,\"scale\":%.9g,\"next_scale\":%.9g,\"samples\":%d,\"over\":%d,\"under\":%d}",
+                  f->resolution_count, r->sample_ms, r->budget_ms, r->prior_ms, r->estimate_ms, r->scale,
+                  r->next_scale, r->samples, r->over, r->under);
+      }
       if (f->grid)
         sb_printf(&b, ",\"tile\":{\"grid\":%d,\"slot\":%d,\"width\":%d,\"height\":%d,\"camera\":%u,\"draws\":%u,\"triangles\":%u,"
                       "\"gpu\":\"%s:%u:%u:%u\"}",

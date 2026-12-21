@@ -71,6 +71,50 @@ function advice(name,lane) {
   return 'Add CW_PROFILE_SCOPE inside this zone and repeat the same input to isolate the remaining self time.';
 }
 
+// GPU results may arrive several frames after rendering. Score the prior
+// estimate saved at consumption, never the estimate fitted to this sample.
+export const resolutionSpec={frame:'resolution',stalls:'resolution',unit:'ms',
+  source:'cw_quality_dynamic_sample or cw_quality_dynamic_poll',clock:'sample consumption frame'};
+function decision(r) {
+  if(r===undefined) return;
+  valid(r && id(r.count) && r.count>0 && time(r.sample_ms) && r.sample_ms>0 && r.sample_ms<=250 &&
+    time(r.budget_ms) && r.budget_ms>0 && time(r.prior_ms) && r.prior_ms<=250 &&
+    time(r.estimate_ms) && r.estimate_ms>0 && r.estimate_ms<=250 &&
+    [r.scale,r.next_scale].every(v=>time(v) && v>=.5 && v<=1) &&
+    id(r.samples) && r.samples>=1 && r.samples<=120 && (r.samples===1)===(r.prior_ms===0) &&
+    id(r.over) && r.over<=12 && id(r.under) && r.under<=90 && !(r.over && r.under),
+    'Invalid dynamic resolution sample');
+  const action=r.scale===r.next_scale?'hold':r.next_scale<r.scale?'lower':'raise';
+  valid(action==='hold'||(action==='lower'?r.over===12 && r.samples>=30:r.under===90 && r.samples>=90),
+    'Resolution change without enough sustained samples');
+  return {action,scale:r.scale,nextScale:r.next_scale,sampleMs:r.sample_ms,budgetMs:r.budget_ms,
+    priorMs:r.prior_ms||null,errorMs:r.prior_ms?ms((r.sample_ms-r.prior_ms)*1000):null,
+    estimateMs:r.estimate_ms,samplesAtScale:r.samples,over:r.over,under:r.under,omitted:r.count-1};
+}
+
+function resolutionWindow(frames) {
+  const sampled=frames.filter(f=>f.resolution);
+  if(!sampled.length) return;
+  const errors=[],steps=[];
+  let worst=null,overBudget=0,unexpectedOver=0,unexpectedUnder=0,omitted=0;
+  for(const {number:frame,resolution:r} of sampled) {
+    omitted+=r.omitted;
+    if(r.action!=='hold') steps.push({frame,...r});
+    const late=r.sampleMs>r.budgetMs;
+    if(late) overBudget++;
+    if(r.priorMs===null) continue;
+    if(late && r.priorMs<=r.budgetMs) unexpectedOver++;
+    if(!late && r.priorMs>r.budgetMs) unexpectedUnder++;
+    const abs=Math.abs(r.errorMs);
+    errors.push(abs*1000);
+    if(!worst || abs>Math.abs(worst.errorMs)) worst={frame,...r};
+  }
+  errors.sort(sortNumbers);
+  return {observations:sampled.length,omitted,overBudget,predictions:errors.length,unexpectedOver,unexpectedUnder,
+    meanAbsoluteErrorMs:errors.length?ms(errors.reduce((a,b)=>a+b,0)/errors.length):null,
+    p95AbsoluteErrorMs:percentile(errors,.95),worst,changes:steps.length,steps:steps.slice(0,10)};
+}
+
 function parseTrace(trace,tiles=false) {
   valid(trace?.otherData?.engine==='cartwheel' && Array.isArray(trace.traceEvents),'Expected a Cartwheel profile trace');
   const frames=[],byId=new Map(),threads=new Map(),names=new Map(),gpu=[],counters=[];
@@ -93,7 +137,7 @@ function parseTrace(trace,tiles=false) {
         Math.abs(a.cpu_ms*1000-e.dur)<0.1 && a.wall_ms*1000>=e.dur-0.1 &&
         (a.wall_complete===undefined||typeof a.wall_complete==='boolean') &&
         (a.gpu_truncated===undefined||typeof a.gpu_truncated==='boolean'),'Invalid or duplicate frame');
-      const frame={...e,number:a.frame,cpuCovered:0,afterCovered:0,gpu:new Map(),lanes:new Map()};
+      const frame={...e,number:a.frame,resolution:decision(a.resolution),cpuCovered:0,afterCovered:0,gpu:new Map(),lanes:new Map()};
       byId.set(frame.number,frame);
       frames.push(frame);
     } else if (e.cat==='gpu') gpu.push(e);
@@ -164,7 +208,7 @@ export function timing(trace,selector,budgetMs) {
       experiment:afterCpuMs>duringCpuMs?'Trace the host loop, pacing and presentation before changing gameplay.':
         'Instrument unmeasured work inside the frame with CW_PROFILE_SCOPE.'});
   }
-  return {frame:f.number,tick:f.args.tick,ticks:f.args.ticks,budgetMs,elapsedMs,wallComplete:f.complete,
+  return {frame:f.number,resolution:f.resolution,tick:f.args.tick,ticks:f.args.ticks,budgetMs,elapsedMs,wallComplete:f.complete,
     overBudget:elapsedMs>budgetMs?true:f.complete?false:null,cpuMs:ms(f.dur),
     unattributedMs,gaps:{duringCpuMs,afterCpuMs:f.complete?afterCpuMs:null},
     window:{frames:frames.length,complete:wall.length,overBudget:wall.filter(d=>d>budgetMs*1000).length,
@@ -197,7 +241,7 @@ export function compareTiming(before,after,selector,budgetMs) {
   const mainLost=before.otherData.lost_zones||after.otherData.lost_zones;
   const truncated=[before,after].some(t=>t.traceEvents.some(e=>e.cat==='frame' && e.args.frame===a.frame && e.args.gpu_truncated));
   const complete=a.wallComplete && b.wallComplete;
-  return {...a,comparison:{frame:b.frame,elapsedMs:b.elapsedMs,wallComplete:b.wallComplete,
+  return {...a,comparison:{frame:b.frame,resolution:b.resolution,elapsedMs:b.elapsedMs,wallComplete:b.wallComplete,
     deltaMs:complete?ms(1000*(b.elapsedMs-a.elapsedMs)):null,overBudget:b.overBudget,
     cpuMs:b.cpuMs,cpuDeltaMs:ms(1000*(b.cpuMs-a.cpuMs)),
     main:mainLost||!complete?null:changes(a.main,b.main,false),
@@ -247,7 +291,7 @@ function stalls(trace,{frames,complete},budgetMs) {
     main:lost?null:rankedWork(run,'main'),
     passes:run.some(f=>f.args.gpu_truncated)?null:rankedWork(run,'gpu')
   }));
-  return {budgetMs,window:{frames:frames.length,complete:complete.length,overBudget,
+  return {budgetMs,resolution:resolutionWindow(frames),window:{frames:frames.length,complete:complete.length,overBudget,
     meanMs:complete.length?ms(total/complete.length):null,
     fps:total?Math.round(1e9*complete.length/total)/1000:null,
     p50Ms:percentile(sorted,.5),p95Ms:percentile(sorted,.95),p99Ms:percentile(sorted,.99),

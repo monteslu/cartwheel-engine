@@ -1048,7 +1048,12 @@ cw_quality_dynamic_resolution(0, 0);
 ```
 
 Polling requests GPU timers and consumes each new pipeline total once.
-Timer results arrive late and can cover several frames, especially on GL.
+Native GL reads timer queries in batches every eight frames and feeds
+complete frame totals in order with an eleven-frame delay. Each total
+includes all timed views of each pass. Missing queries, incomplete totals
+and samples from a previous controller setting are discarded.
+[Inspect the decisions and prediction errors](profiling.md#explain-dynamic-resolution-changes)
+with `cw timing`.
 If the host supplies its own GPU measurements, call
 `cw_quality_dynamic_sample(ms)` instead. Skip loading and paused frames.
 Without measurements, the scale stays put. Deterministic runs disable the

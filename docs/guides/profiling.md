@@ -113,6 +113,50 @@ its glyphs. The test checks that the `text.glyph_bake` calls disappear
 and compares the first and subsequent prompt images. Preloading moves
 work to loading, so measure startup separately.
 
+### Explain dynamic resolution changes
+
+When a game feeds [dynamic resolution](rendering-3d.md#dynamic-resolution)
+during a profile, the trace includes the controller's measurements.
+On a Linux graphics host with GPU timers, try this stress test.
+
+```sh
+ninja -C build/native post_stack
+node tests/dynamic-resolution.mjs
+./cw timing out/gate/dynamic-gl.json stalls
+./cw timing out/gate/dynamic-webgpu.json stalls
+```
+
+Inspect `resolution.steps`, then pass a step's `frame` to `cw timing` for
+the surrounding CPU and GPU work. This is the frame when the controller
+**received** the measurement. The GPU work that produced it ran earlier.
+The command's `--budget-ms` applies to wall intervals. The controller
+uses its own `budgetMs` for each sample.
+
+| Field | Meaning |
+| --- | --- |
+| `sampleMs`, `priorMs` | Measured duration and the estimate available before the measurement. A fresh controller has no prior. |
+| `errorMs` | Sample minus prior. A positive error means the controller underestimated cost. |
+| `estimateMs` | Updated estimate at the old scale, before any scale change |
+| `scale`, `nextScale`, `action` | Effective resolution fractions before and after the decision to hold, lower or raise |
+| `samplesAtScale`, `over`, `under` | Dwell and pressure counters capped at 120, 12 and 90 samples respectively |
+
+The `stalls` report includes the first ten scale changes, total changes,
+mean and p95 absolute prediction errors and the worst prediction. An
+`unexpectedOver` occurs when the prior fits the budget but the sample
+exceeds it. `unexpectedUnder` counts the reverse. Only samples with a
+prior contribute to prediction statistics. Every frame with an accepted
+measurement contributes one observation, even if its wall interval is
+unfinished. If a host submits several samples in one frame, the trace
+retains the last and reports how many were omitted. Without observations
+the report omits `resolution`.
+
+The test deliberately forces sustained pressure with a 0.01 ms budget.
+On an RX 7600, the native GL run reached 75% scale on frame 81, down
+from frame 481 when the controller consumed just one total per batch.
+It accepted 573 samples over 605 frames, up from 75. These frame counts
+measure how quickly the scale responds. Use a representative game budget
+and compare wall times and image quality before tuning a shipping game.
+
 ### Compare stalls over a replay
 
 A change can fix the worst frame and introduce a hitch elsewhere. Use

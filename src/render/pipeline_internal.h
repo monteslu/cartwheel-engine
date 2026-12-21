@@ -7,6 +7,7 @@
 #include "cartwheel/gpu.h"
 #include "cartwheel/gl.h"
 #include "cartwheel/pipeline.h"
+#include "resolution_timer.h"
 
 static inline bool cw__diagnostic_mask(cw_debug_view v) {
   return v == CW_VIEW_OBJECT_ID || v == CW_VIEW_MATERIAL_ID || v == CW_VIEW_OVERDRAW;
@@ -162,6 +163,7 @@ struct cw_pipeline {
   uint64_t sh_frame;
   /* stats for cw_pipeline_pass_stats, in run order */
   CW_ARRAY(cw_pass_stat) stats;
+  cw_res_queue resolution_times;
   float gpu_total_ms;
   bool gpu_updated, gpu_unread; /* new timer results, then a fresh total for dynamic resolution */
   /* the jittered inverse view-projection, for the velocity pass */

@@ -300,7 +300,9 @@ float cw_gfx_render_scale(void);
 void cw_quality_dynamic_resolution(float budget_ms, int minimum);
 /* Call once per frame during play to request GPU timing and feed a new
  * pipeline measurement when available. Returns the effective resolution
- * setting. Without GPU timers it leaves the resolution alone. */
+ * setting. Native GL consumes one complete delayed pass total per poll
+ * and discards incomplete measurements and those from earlier settings.
+ * Without GPU timers it leaves the resolution alone. */
 int cw_quality_dynamic_poll(void);
 /* Instead of polling, submit one measured gameplay GPU duration per rendered frame. Ignore
  * missing/invalid samples and loading hitches. Returns the effective

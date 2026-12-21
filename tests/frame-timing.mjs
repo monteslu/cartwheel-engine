@@ -81,6 +81,35 @@ function makeTrace(durations) {
   });
   return {otherData:{engine:'cartwheel',frames:traceEvents.length},traceEvents};
 }
+{
+  const dr=makeTrace([10,12,14,16,18]);
+  const base={scale:1,next_scale:1,count:1,samples:1,over:0,under:0,budget_ms:16,
+    sample_ms:12,prior_ms:0,estimate_ms:12};
+  const samples=[base,{...base,samples:30,over:12,sample_ms:20,prior_ms:15,estimate_ms:18,next_scale:.75},
+    {...base,scale:.75,next_scale:.75},{...base,samples:90,under:90,scale:.75,sample_ms:6,
+      prior_ms:18,estimate_ms:7,count:3}];
+  samples.forEach((r,i)=>dr.traceEvents[i].args.resolution=r);
+  const r=timing(dr,'stalls',1).resolution;
+  assert.equal(r.observations,4);
+  assert.equal(r.omitted,2);
+  assert.equal(r.predictions,2);
+  assert.equal(r.overBudget,1);
+  assert.equal(r.unexpectedOver,1);
+  assert.equal(r.unexpectedUnder,1);
+  assert.equal(r.meanAbsoluteErrorMs,8.5);
+  assert.equal(r.p95AbsoluteErrorMs,12);
+  assert.equal(r.worst.frame,3);
+  assert.equal(r.worst.errorMs,-12);
+  assert.deepEqual(r.steps.map(s=>s.action),['lower','raise']);
+  assert.equal(timing(dr,'2',16).resolution.priorMs,null);
+  assert.equal(timing(dr,'4',16).resolution,undefined);
+  assert.equal(compareTiming(dr,dr,'1',16).comparison.resolution.errorMs,5);
+  assert.equal(compareTiming(dr,dr,'stalls',16).comparison.resolution.predictions,2);
+  for(const invalid of [{budget_ms:0},{prior_ms:1},{next_scale:.5},{count:-1},{samples:0},{scale:1.1}]) {
+    dr.traceEvents[0].args.resolution={...base,...invalid};
+    assert.throws(()=>timing(dr,'stalls',16),{code:'INVALID_TRACE'});
+  }
+}
 const gaps=makeTrace([11,12,12]);
 gaps.traceEvents[2].args.frame=4;
 assert.deepEqual(timing(gaps,'stalls',10).runs.map(r=>[r.first,r.last]),[[0,1],[4,4]]);

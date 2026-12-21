@@ -14,6 +14,7 @@
 #include "cartwheel/pipeline.h"
 #include "cartwheel/profile.h"
 #include "cartwheel/scene.h"
+#include "../debug/profile_internal.h"
 #include "pipeline_internal.h"
 #include "quality_internal.h"
 #include "fsr1_internal.h"
@@ -172,6 +173,7 @@ enum { HOST_CTL_NONE, HOST_CTL_IGNORE, HOST_CTL_OVER_SAVE, HOST_CTL_DET };
 static int host_ctl;
 /* a setting as drawn: the player's value, lowered by every scope that caps it */
 static struct {
+  unsigned epoch;
   float budget, prediction, trend;
   int minimum, cap, last, samples, over, under;
 } dynamic_res;
@@ -326,6 +328,7 @@ static float scene_scale;
 /* the scene's share of the output into the platform: the game's, else the Resolution setting's */
 static void scale_apply(void) { cw__render_scale_apply(scene_scale > 0 ? scene_scale : RES[ev(CW_GFX_RESOLUTION)]); }
 static void reset_prediction(void) {
+  dynamic_res.epoch++;
   dynamic_res.samples = dynamic_res.over = dynamic_res.under = 0;
   dynamic_res.prediction = dynamic_res.trend = 0;
   dynamic_res.last = ev(CW_GFX_RESOLUTION);
@@ -347,6 +350,7 @@ int cw_quality_dynamic_sample(float ms) {
   if (!dynamic_res.budget || scene_scale > 0 || locked() || !isfinite(ms) || ms <= 0 || ms > 250) return r;
   if (r != dynamic_res.last) reset_prediction();
   float budget = dynamic_res.budget;
+  float prior = dynamic_res.samples ? dynamic_res.prediction : 0;
   /* Limit an isolated spike's influence and extrapolate the smoothed
    * trend one frame. Sustained pressure must survive the dwell period. */
   if (!dynamic_res.samples) dynamic_res.prediction = ms;
@@ -363,6 +367,11 @@ int cw_quality_dynamic_sample(float ms) {
     float ratio = RES[r + 1] / RES[r];
     if (estimate * ratio * ratio < budget * 0.95f) next++;
   }
+  if (CW_PROFILE_ON())
+    cw__profile_resolution((cw_resolution_sample){
+      .sample_ms = ms, .budget_ms = budget, .prior_ms = prior, .estimate_ms = estimate,
+      .scale = RES[r], .next_scale = RES[next], .samples = dynamic_res.samples,
+      .over = dynamic_res.over, .under = dynamic_res.under });
   if (next != r) {
     dynamic_res.cap = next;
     reset_prediction();
@@ -787,7 +796,12 @@ int cw_quality_dynamic_poll(void) {
     cw__gpu_timing_request();
     cw_tree *t = cw_current_tree();
     cw_pipeline *p = t ? cw_tree_slot(t, "pipeline") : NULL;
-    if (p && p->gpu_unread) {
+    if (p && cw_gpu_backend() != CW_GPU_WEBGPU) {
+      if (ev(CW_GFX_RESOLUTION) != dynamic_res.last) reset_prediction();
+      float ms = cw__res_take(&p->resolution_times, p->frame, dynamic_res.epoch);
+      if (ms > 0) cw_quality_dynamic_sample(ms);
+      cw__res_arm(&p->resolution_times, p->frame, dynamic_res.epoch);
+    } else if (p && p->gpu_unread) {
       p->gpu_unread = false;
       return cw_quality_dynamic_sample(cw_pipeline_gpu_ms(p));
     }

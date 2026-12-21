@@ -1113,18 +1113,16 @@ static void gpu_time_add(pass_rec *r, uint64_t frame, float ms) {
  * which serializes the game's thread with the driver's (6 ms a frame on the
  * 890M in the showcase when it happened every frame), and each availability
  * ask costs a round trip after that. So the results are read in a batch
- * every TIMER_EVERY frames, only those at least TIMER_LAG frames old (the GPU
+ * every CW_TIMER_EVERY frames, only those at least CW_TIMER_LAG frames old (the GPU
  * is done with them), oldest first, and the first one not available ends a
- * pass's poll. The ring holds (TIMER_EVERY + TIMER_LAG) frames of up to four
+ * pass's poll. The ring holds (CW_TIMER_EVERY + CW_TIMER_LAG) frames of up to four
  * views (CW__QUERY_RING). */
-#define TIMER_LAG 3
-#define TIMER_EVERY 8
-static void timer_poll(cw_pipeline *p, pass_rec *r, bool disjoint, uint64_t frame) {
+static void timer_poll(cw_pipeline *p, pass_rec *r, bool disjoint, uint64_t frame, bool pass) {
   for (;;) {
     int best = -1;
     for (int i = 0; i < CW__QUERY_RING; i++)
       if (r->q_busy[i] && (best < 0 || r->q_frame[i] < r->q_frame[best])) best = i;
-    if (best < 0 || r->q_frame[best] + TIMER_LAG > frame) return;
+    if (best < 0 || r->q_frame[best] + CW_TIMER_LAG > frame) return;
     GLuint avail = 0;
     glGetQueryObjectuiv(r->q[best], GL_QUERY_RESULT_AVAILABLE, &avail);
     if (!avail) return; /* the GPU is further behind: next frame */
@@ -1134,6 +1132,7 @@ static void timer_poll(cw_pipeline *p, pass_rec *r, bool disjoint, uint64_t fram
     if (!disjoint) {
       p->gpu_updated = true;
       gpu_time_add(r, r->q_frame[best], (float)ns / 1e6f);
+      if (pass) cw__res_arrive(&p->resolution_times, r->q_frame[best], (float)ns / 1e6f);
       if (CW_PROFILE_ON()) cw__profile_gpu(r->q_pname[best] ? r->q_pname[best] : r->name, r->q_eframe[best], (float)ns / 1e6f);
     }
   }
@@ -1324,6 +1323,7 @@ static void run_pass(cw_pipeline *p, pass_rec *r, cw_pass_ctx *ctx) {
   cw__pass_state_reset();
   if (CW_PROFILE_ON()) cw_profile_begin(cw__profile_name2("pass ", r->name));
   const char *lane = CW_PROFILE_ON() ? gpu_lane_name(p, r) : r->name;
+  if (!wgpu) cw__res_submit(&p->resolution_times, p->frame);
   int slot = timer_begin(r, p->frame, lane);
   if (wgpu) cw__pw_timing_pass(p, r->name, lane);
   if (wgpu && CW_PROFILE_ON()) cw__pw_timing_whole(false); /* the profiler: three.c's renders for the pass too */
@@ -2243,12 +2243,12 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   }
 
   /* the timers' results (once on they stay on, so every query issued is read) */
-  if (cw__caps.timer_query && !wgpu && cw__gpu_timing_wanted() && p->run == 0 && p->frame % TIMER_EVERY == 0) { /* once (splitscreen runs once per view) */
+  if (cw__caps.timer_query && !wgpu && cw__gpu_timing_wanted() && p->run == 0 && p->frame % CW_TIMER_EVERY == 0) { /* once (splitscreen runs once per view) */
     CW_PROFILE_SCOPE("pipeline.gpu_timers");
     GLint dj = 0;
     glGetIntegerv(GL_GPU_DISJOINT_EXT, &dj);
-    for (int i = 0; i < p->passes.count; i++) timer_poll(p, p->passes.data[i], dj != 0, p->frame);
-    for (int i = 0; i < p->steps.count; i++) timer_poll(p, p->steps.data[i], dj != 0, p->frame);
+    for (int i = 0; i < p->passes.count; i++) timer_poll(p, p->passes.data[i], dj != 0, p->frame, true);
+    for (int i = 0; i < p->steps.count; i++) timer_poll(p, p->steps.data[i], dj != 0, p->frame, false);
   }
 
   /* POST chain: the writers, so the last one can target the output */

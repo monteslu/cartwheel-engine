@@ -295,6 +295,8 @@ using paired GPU measurements and a one-pixel control in each sweep.
 to check the same frame after an edit. [Compare stalls over the whole replay](docs/guides/profiling.md#compare-stalls-over-a-replay)
 with `./cw timing trace.json stalls --against after.json`. Inspect `comparison.work`
 to find the CPU zones and GPU passes that changed on late frames.
+[Explain dynamic resolution changes](docs/guides/profiling.md#explain-dynamic-resolution-changes)
+from the measured GPU cost, prior estimate and controller budget.
 
 [Replay the native GL pacing benchmark](benchmarks/gl-pacing/README.md).
 On a Radeon 780M, River Canyon's worst p99 across three offscreen runs

@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "cartwheel/profile.h"
+#include "../../src/render/resolution_timer.h"
 #include "cartwheel/quality.h"
 #include "cartwheel/quality_menu.h"
 #include "cartwheel/shell.h"
@@ -39,7 +40,31 @@ static bool label_is(const char *want) {
   return ok;
 }
 
+static void test_resolution_queue(void) {
+  cw_res_queue queue = { 0 };
+  /* Two views of a pass, plus a different pass. A late readback from a
+   * reused slot cannot count toward the current total. */
+  for (uint64_t i = 0; i < 100; i++) {
+    cw__res_arm(&queue, i, 1);
+    for (int j = 0; j < 3; j++) cw__res_submit(&queue, i);
+    if (i > CW_RES_DELAY) cw__res_arrive(&queue, i - CW_RES_DELAY - 1, 100);
+    cw__res_arrive(&queue, i, 1);
+    cw__res_arrive(&queue, i, 2);
+    if (i != 2) cw__res_arrive(&queue, i, (float)i);
+    if (i < CW_RES_DELAY) {
+      CHECK(cw__res_take(&queue, i, 1) == 0);
+      continue;
+    }
+    uint64_t source = i - CW_RES_DELAY;
+    unsigned epoch = source == 3 ? 2 : 1;
+    float expected = source == 2 || source == 3 ? 0 : 3 + (float)source;
+    CHECK(cw__res_take(&queue, i, epoch) == expected);
+    CHECK(cw__res_take(&queue, i, epoch) == 0);
+  }
+}
+
 static void test_resolution(void) {
+  test_resolution_queue();
   if (!timed() || phase()) return;
   cw_quality_set(CW_QUALITY_HIGH, true);
   cw_gfx_set(CW_GFX_RESOLUTION, CW_GFX_RES_75);
