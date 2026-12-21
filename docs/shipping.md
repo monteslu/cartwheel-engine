@@ -30,7 +30,7 @@ engine is a deliberate change of the pin. cartwheel-examples' and the
 starter's `scripts/deps.lock` look like this:
 
 ```
-cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.302.0/cartwheel-sdk-0.302.0-linux-x64.tar.gz v0.302.0 <sha256>
+cartwheel-sdk:linux-x64 https://github.com/monteslu/cartwheel-engine/releases/download/v0.303.0/cartwheel-sdk-0.303.0-linux-x64.tar.gz v0.303.0 <sha256>
 ```
 
 Replace `<sha256>` with the digest from the matching `.sha256` file on the release page. Pin the same version for the host SDK and every target. For example, a Linux x64 developer building a cart needs both `linux-x64` and `cart-wgpu`.
@@ -58,6 +58,16 @@ Only the game compiles. Carts link in seconds as dev carts
 (`-DCW_CART_DEV=ON`: no ThinLTO, no wasm-opt, the same simulation); release
 carts leave it off. docs/sdk.md has the cross builds' and carts' configure
 lines.
+
+## Check the cart before release
+
+The SDK packs carts with wasmcart 0.47.3. If the title, description,
+author or art is missing, the packer prints a checklist and still writes
+the cart. To check the finished archive in CI, run
+
+```sh
+npx --yes --package=wasmcart@0.47.3 wasmcart check game.wasc --strict
+```
 
 ## Give the cart its art
 

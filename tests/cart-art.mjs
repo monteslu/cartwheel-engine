@@ -105,12 +105,14 @@ function checkArt(what, cart, desc, author, title) {
     '--author', 'The cartwheel authors', '--output', cart], { encoding: 'utf8' });
   if (r.status !== 0) fail(`pack: ${(r.stderr || r.stdout).trim()}`);
   else if (/art /.test(r.stderr)) fail(`pack warned about the fixture's art: ${r.stderr.trim()}`);
+  else if (r.stdout.includes('Checklist:')) fail('pack reported missing metadata for a complete cart');
   else checkArt('pack --art', cart, DESC, 'The cartwheel authors', 'Art Test: the Cart');
   // control: without --title the manifest has none, so the title above came from the flag
   const bare = join(OUT, 'arttest-untitled.wasc');
   const u = spawnSync('node', [PACK, '--wasm', wasm, '--name', 'arttest', '--art', FIX, '--output', bare], { encoding: 'utf8' });
   const m = u.status === 0 ? openCart(bare).manifest : null;
   if (!m) fail(`control: pack without --title: ${(u.stderr || u.stdout).trim()}`);
+  else if (!u.stdout.includes('Checklist:')) fail('missing launcher metadata did not trigger the checklist');
   else if (m.title !== undefined) fail(`control: packed without --title, the manifest's title is ${JSON.stringify(m.title)}`);
   else ok('control: packed without --title, the manifest has no title');
 }

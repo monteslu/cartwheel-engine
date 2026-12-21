@@ -9,7 +9,8 @@
 # A cart SDK (cart-wgpu) has no native link: its wasmcart-pack packs a cart
 # with art from the SDK's own files instead (tests/cart-art.mjs --pack), so a
 # file the pack tool imports and the SDK left out fails here (wasmcart
-# 0.38.0's pack tool imports src/cartArt.js, 0.39.0's src/cartVersion.js),
+# 0.38.0's pack tool imports src/cartArt.js, 0.39.0's src/cartVersion.js,
+# 0.47.3's src/cartCheck.js),
 # and its import check (tools/check-imports.mjs, which every cart build runs
 # against the SDK's WebGPU host) checks a dual cart, so a module the host
 # imports and the SDK left out fails here too (v0.116.0's SDK lacked wasmcart

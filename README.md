@@ -752,6 +752,10 @@ scripts/build.sh
 npx wasmcart build/cart-wgpu/carts/showcase.wasc
 ```
 
+The SDK uses wasmcart 0.47.3. The packer flags missing launcher metadata
+and art. [Check the packed cart](docs/shipping.md#check-the-cart-before-release)
+before publishing.
+
 Hosts that run them:
 
 - [wasmcart](https://github.com/wasmcart/wasmcart): the web player and the

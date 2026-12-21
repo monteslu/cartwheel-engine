@@ -25,10 +25,10 @@ binaryen@linux-aarch64 https://github.com/WebAssembly/binaryen/releases/download
 binaryen@darwin-arm64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-arm64-macos.tar.gz   123   74428be348c1a09863e7b642a1fa948cabf8ec9561052233d8288e941951725b
 binaryen@darwin-x86_64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-macos.tar.gz   123   cc18b14d2b673d9c66bf54f31ff2b0ceb23ba5132455b893965ae2792f9e00dd
 binaryen@windows-x86_64 https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-windows.tar.gz   123   7b3568424a0f871a52865d5c78177db646b1832a8c487321e27703103f936880
-wasmcart      https://github.com/wasmcart/wasmcart.git       v0.46.0              b9d1e997dcf3ed16b5e2bcbf0ff209f82eaf0c61
+wasmcart      https://github.com/wasmcart/wasmcart.git       v0.47.3              436b8db90cb696af4a689b00574e664911bbf267
 # WebGPU tier (wasmcart v0.44.0, released): the hosts and wgpu-wasi/ kit
 # the cart build uses (build/cart-wgpu, the dual GL + WebGPU cart); the wasmcart pin above is the Node GL test host
-wasmcart-wgpu https://github.com/wasmcart/wasmcart.git       v0.46.0              b9d1e997dcf3ed16b5e2bcbf0ff209f82eaf0c61
+wasmcart-wgpu https://github.com/wasmcart/wasmcart.git       v0.47.3              436b8db90cb696af4a689b00574e664911bbf267
 # Dawn's emdawnwebgpu port at the release the tier freezes its imports to (wasmcart scripts/wgpu/emdawnwebgpu.json):
 # wgpu-wasi compiles its webgpu.cpp into WebGPU carts
 emdawnwebgpu  https://github.com/google/dawn/releases/download/v20261002.154047/emdawnwebgpu_pkg-v20261002.154047.zip   v20261002.154047   6b14532b85c7f4d51154b6eeb6bd3fcf7735ad5c7cfd698d83985dd21a1c15c2

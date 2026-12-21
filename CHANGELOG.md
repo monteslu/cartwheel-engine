@@ -4,7 +4,11 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.303.0 (2026-12-21)
+
+- Update both wasmcart pins to 0.47.3. The packer lists missing launcher
+  metadata and art. The cart SDK now follows the packer's local imports
+  to include its new checklist module. See the [shipping guide](docs/shipping.md#check-the-cart-before-release).
 
 - [Check motion inside the playfield](docs/guides/testing.md#require-movement-inside-the-playfield)
   in the source benchmark. Calibrate rules with `check-motion`, then

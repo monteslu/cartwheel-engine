@@ -192,24 +192,19 @@ if (CART) {
   // the manifest controls from a project's input map (cw_add_app)
   engineFile('tools/cart-controls.mjs');
   engineFile('tools/lib/cart-controls.mjs');
-  // wasmcart-pack (with the art checks and the version rule it imports, src/cartArt.js and src/cartVersion.js)
-  // and, for dual carts, the WebGPU tier's import list (check-imports --wgpu)
+  // Follow the packer and host imports so new validation helpers ship with the SDK.
   for (const wc of WGPU ? ['wasmcart-wgpu'] : ['wasmcart']) {
     const d = join(SRC, 'deps', wc);
-    const files = ['package.json', 'LICENSE', 'bin/wasmcart-pack.js', 'src/abi.js', 'src/cartArt.js', 'src/cartVersion.js'];
-    // (the WebGPU host and every module it imports, followed as the web export follows them: a fixed list left out a
-    // module wasmcart added, and every cart built against the SDK failed its import check)
-    if (WGPU) {
-      const todo = ['src/wgpu/host.js'], seen = new Set();
-      while (todo.length) {
-        const f = todo.pop();
-        if (seen.has(f)) continue;
-        seen.add(f);
-        for (const m of readFileSync(join(d, f), 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]+)\1/g))
-          todo.push(posix.normalize(posix.join(posix.dirname(f), m[2])));
-      }
-      files.push(...[...seen].sort());
+    const todo = ['bin/wasmcart-pack.js'], seen = new Set();
+    if (WGPU) todo.push('src/wgpu/host.js');
+    while (todo.length) {
+      const f = todo.pop();
+      if (seen.has(f)) continue;
+      seen.add(f);
+      for (const m of readFileSync(join(d, f), 'utf8').matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]+)\1/g))
+        todo.push(posix.normalize(posix.join(posix.dirname(f), m[2])));
     }
+    const files = ['package.json', 'LICENSE', ...[...seen].sort()];
     for (const f of files) copyFile(join(d, f), join(OUT, 'deps', wc, f));
     for (const m of ['yazl', 'buffer-crc32']) copyTree(join(d, 'node_modules', m), join(OUT, 'deps', wc, 'node_modules', m));
   }
