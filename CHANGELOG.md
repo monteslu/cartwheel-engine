@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check for alternating frames](docs/guides/testing.md#require-movement-inside-the-playfield)
+  in benchmark motion regions. The optional `maxReturnPixels` limit applies
+  to each three-frame window during calibration, scoring and verification.
+
 ## v0.303.0 (2026-12-21)
 
 - Update both wasmcart pins to 0.47.3. The packer lists missing launcher

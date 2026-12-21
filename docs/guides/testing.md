@@ -987,7 +987,7 @@ digest and apply equally to every engine and trial of the named task.
   "motionChecks": {
     "render": [
       {"name": "station", "box": [650, 440, 620, 200], "minDelta": 16,
-       "minPixels": 500, "minTransitions": 2, "maxHold": 1}
+       "minPixels": 500, "minTransitions": 2, "maxHold": 1, "maxReturnPixels": 5000}
     ]
   }
 }
@@ -1009,7 +1009,7 @@ file or invalid rule produces an error on standard error. To check the
 station example against the near and far sweeps from
 [the rendering task](#grade-a-rendering-repair), run
 `node tests/agent-motion.mjs "$ATTEMPT/render"`. It checks both sweeps
-and a copy of each with the last frame held. These three-frame checks
+and copies with the last frame held or replaced by the first. These three-frame checks
 calibrate the detector independently of the scored run.
 
 Each selected task takes one to eight uniquely named regions. All fields
@@ -1025,6 +1025,16 @@ has 30 possible transitions.
 Use `changes` for the per-pair pixel counts, `transitions` for the
 number of qualifying pairs and `holdStart` for the first sample of the
 longest hold. The offline player's frame numbers match these samples.
+
+To catch alternating images that pass both transition checks, set
+`maxReturnPixels` between zero and the region area. Across three consecutive
+frames, a pixel counts if both adjacent changes reach `minDelta` and the
+first and last samples differ by less than `minDelta` in every RGB channel.
+Each entry in `returns` gives the count for one overlapping triple in order.
+If any count exceeds the limit, the region fails. Omit the setting to skip
+this check. Narrow objects passing over a background can also produce
+returns. Calibrate the limit for each region before freezing a study.
+
 The check measures visible change. Camera movement, particles and flicker
 can also change pixels. Keep the gameplay checks and blind review.
 

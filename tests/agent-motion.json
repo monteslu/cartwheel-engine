@@ -3,7 +3,7 @@
   "motionChecks": {
     "render": [
       {"name": "station", "box": [650, 440, 620, 200], "minDelta": 16,
-       "minPixels": 500, "minTransitions": 2, "maxHold": 1}
+       "minPixels": 500, "minTransitions": 2, "maxHold": 1, "maxReturnPixels": 5000}
     ]
   }
 }
