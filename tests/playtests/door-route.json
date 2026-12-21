@@ -1,0 +1,13 @@
+{
+  "version": 1, "app": "tiles2d", "frames": 310,
+  "env": {"TILES2D_SCENE": "room"},
+  "fields": ["room.painted", "nav.walkable"],
+  "placements": [{
+    "frame": 3, "through": 310, "dimensions": 2,
+    "field": "nav.posts", "minCount": 2,
+    "route": {
+      "origin": [0, 0], "size": [30, 17], "cellSize": 16,
+      "start": "room.pos", "grid": "nav.blocked", "maxSteps": 38
+    }
+  }]
+}

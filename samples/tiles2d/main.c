@@ -24,6 +24,7 @@
  * room.painted, room.east (the hero is in the east chamber), room.moss_ticks, room.map_hash (every cell of the three layers), room.variants (how many of
  * the 4 floor and 2 wall variant sets are on the map), tc.*; nav.walkable, nav.reached (patrol legs done),
  * nav.post_distance and nav.west_distance (walkable distances to the east and west posts),
+ * nav.blocked (30 by 17 cells, X first), nav.posts (X,Y pairs),
  * nav.path_changes, nav.near_hero (followers within 3 cells of the hero), nav.crowd_hash, nav.flow_hash. */
 #include <string.h>
 #include <time.h>
@@ -41,7 +42,9 @@ static struct {
   int32_t door_tile, wall_tile, painted, moss_ticks, variants, east, tick;
   uint32_t map_hash;
   int32_t walkable, reached, path_changes, near_hero, hero_cell[2];
-  uint32_t crowd_hash, flow_hash;
+  uint32_t crowd_hash, flow_hash, grid_version;
+  uint8_t blocked[17][30];
+  float posts[4];
 } R;
 
 static struct {
@@ -171,7 +174,15 @@ static void room_fixed(cw_tree *t, cw_node room) {
     cw_vec2 f = cw_node2d_position(cw_node_get(room, cw_frame_printf("Follower%d", i)));
     R.near_hero += (f.x - p.x) * (f.x - p.x) + (f.y - p.y) * (f.y - p.y) < 48 * 48;
   }
-  R.walkable = cw_navgrid_get_stats(cw_nav_region2d_grid(nav)).walkable;
+  cw_navgrid grid = cw_nav_region2d_grid(nav);
+  R.walkable = cw_navgrid_get_stats(grid).walkable;
+  uint32_t version = cw_navgrid_version(grid);
+  if (R.tick == 1 || version != R.grid_version) {
+    R.grid_version = version;
+    for (int y = 0; y < 17; y++)
+      for (int x = 0; x < 30; x++)
+        R.blocked[y][x] = !cw_navgrid_walkable(grid, x, y);
+  }
   R.crowd_hash = (uint32_t)cw_crowd2d_hash(cw_nav_region2d_crowd(nav));
   R.flow_hash = (uint32_t)cw_flowfield_hash(cw_nav_region2d_flow(nav));
   /* Give search tools a walkable distance to each patrol post. A partial
@@ -246,6 +257,13 @@ static void init(void *u) {
   cw_debug_i32("room.moss_ticks", &R.moss_ticks);
   cw_debug_i32("room.variants", &R.variants);
   cw_debug_u32("room.map_hash", &R.map_hash);
+  for (int i = 0; i < 2; i++) {
+    R.posts[2 * i] = POST[i].x;
+    R.posts[2 * i + 1] = POST[i].y;
+  }
+  memset(R.blocked, 1, sizeof R.blocked);
+  cw_debug_field("nav.blocked", R.blocked, CW_DBG_U8, sizeof R.blocked);
+  cw_debug_f32_array("nav.posts", R.posts, 4);
   cw_debug_i32("nav.walkable", &R.walkable);
   cw_debug_i32("nav.reached", &R.reached);
   cw_debug_i32("nav.path_changes", &R.path_changes);
@@ -264,6 +282,7 @@ static void fixed(void *u, double dt) {
   if (to_room || cw_action_just_pressed(0, G.swap)) {
     cw_scene_app_change_scene(cw_node_valid(room) && !to_room ? "strip.cwscene" : "room.cwscene", false);
     R.west_distance = R.post_distance = -1.0f;
+    memset(R.blocked, 1, sizeof R.blocked);
     R.tick = 0, G.tick = 0;
     R.reached = R.path_changes = 0;
     return;

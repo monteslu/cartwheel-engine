@@ -43,7 +43,7 @@ for (const seed of [2, 3]) {
 }
 assert.notDeepEqual(layouts[0], layouts[1]);
 // Seed 30 used to place two coins 0.27 units apart on the second spawn.
-const {generation}=JSON.parse(readFileSync(resolve(root,'tests/explore/placements.json')));
+const {generation}=JSON.parse(readFileSync(resolve(root,'tests/explore/arena-routes.json')));
 const trace=await verify('spacing',181,[],[...fields,'crates.xz'],[
   {frame:181,field:'coins_active',equals:3}
 ],{seed:30});

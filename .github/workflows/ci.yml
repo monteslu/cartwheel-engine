@@ -143,6 +143,7 @@ jobs:
           node tools/bench-world.mjs 96 4 --dense --delta --recover --batch
           node tools/bench-world.mjs 96 4 --dense --delta --recover --compact --spectators 8
           node tests/canyon-playtest.mjs
+          node tests/door-route-replay.mjs
           node tests/arena-replay.mjs
           node tests/diagnostics.mjs
           node tests/iteration.mjs 10

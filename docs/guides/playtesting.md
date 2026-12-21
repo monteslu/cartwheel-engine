@@ -2005,6 +2005,70 @@ For a replay plan or `cw check` rule file, place the rules in a top-level
 report the count, axis bound or distance that failed. Slot and axis
 indices start at zero and preserve gaps from inactive entries.
 
+### Check routes to generated targets
+
+A pickup can clear every crate and still sit behind a wall. Add `route`
+to a placement rule to check whether each active target shares a path
+with the start. The check visits the grid once per rule per sampled frame.
+
+Try the [Tiles2D room](repo:tests/playtests/door-route.json). The upper
+door closes at frame 302. The navigation grid updates one tick later.
+The shortest path from the stationary hero to the east patrol post grows
+from 30 to 38 steps. The lower doorway still connects the two chambers.
+
+```sh
+./cw test tests/playtests/door-route.json --out out/door-route
+jq '{placements} | .placements[0].route.maxSteps = 30' tests/playtests/door-route.json > out/short-route.json
+./cw check out/door-route out/short-route.json
+```
+
+The first command passes. The last command deliberately fails on frame
+303 with `reason: "routeLength"`, slot 1 and an actual distance of 38.
+The saved grid contains 368 cells reachable from the start. Use
+`./cw inspect out/door-route 303` to inspect the recorded positions and map.
+
+```json
+{
+  "field": "nav.posts", "dimensions": 2, "frame": 3, "through": 310,
+  "route": {
+    "origin": [0, 0], "size": [30, 17], "cellSize": 16,
+    "start": "room.pos", "grid": "nav.blocked", "maxSteps": 38
+  }
+}
+```
+
+- `origin` is the minimum corner of cell zero. `size` gives the positive
+  integer cell count per axis, up to 1,048,576 cells total. Divide each
+  coordinate relative to the origin by `cellSize` and round down. The
+  upper edge lies outside the grid.
+- `start` accepts a position or a field holding one position. `grid` names
+  a flat field with one value per cell, 0 for open and 1 for blocked.
+  The first axis changes fastest. Use four neighbors in 2D and six in 3D.
+  Each move costs one step. Omit `maxSteps` to check connectivity alone.
+- Supply `grid`, `obstacles` or both. Each obstacle entry names a packed
+  position `field` and positive `halfExtents` per axis. Its optional
+  `inactive` vector skips unused slots. A cell whose interior intersects
+  any of these axis-aligned boxes is blocked. Include the player's
+  clearance in the extents. For a seeded study, list all observed fields
+  in `generation.fields`.
+- Failures distinguish `startOutside`, `startBlocked`, `targetOutside`,
+  `targetBlocked`, `disconnected` and `routeLength`. For a disconnected
+  target, `closestCell` minimizes the remaining Manhattan distance
+  (`gap`) among reachable cells. `stepsToClosest` counts steps from the
+  start to that cell.
+
+The [Arena Game study](repo:tests/explore/arena-routes.json) uses the
+recorded crate centers and expands their half-width of 0.5 by the player
+radius of 0.4. Run `ninja -C build/native arena_game`, then
+`./cw explore tests/explore/arena-routes.json --jobs 4`. All seven seeds
+pass with 160 steps. Reducing the budget to 140 flags slot 2 on seed 30
+with a shortest path of 150 steps.
+
+This measures connectivity in the specified grid at one instant. Real
+movement can involve diagonal paths, jumps, keys or movable crates.
+[Search for a playable route](#guide-search-around-a-closed-door) to
+verify that the game's controls can actually reach the target.
+
 ## Guide search around a closed door
 
 The `tiles2d` sample closes its upper doorway at room tick 300. Let the

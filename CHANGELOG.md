@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.300.0 (2026-12-20)
+
+- [Check routes to generated targets](docs/guides/playtesting.md#check-routes-to-generated-targets)
+  with `placements[].route` in 2D and 3D. Test recorded grids or obstacle
+  positions, report disconnected targets and set a maximum path length.
+  Tiles2D exposes its live navigation cells and patrol posts for replay.
+
 ## v0.299.1 (2026-12-20)
 
 - Includes final-frame scoring when a timing study omits `finish`. The

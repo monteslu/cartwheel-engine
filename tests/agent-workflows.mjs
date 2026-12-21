@@ -12,6 +12,7 @@ import { rewardFailure, rewardFields, rewardStateLimit } from '../tools/lib/prog
 import { limitFields, limitViolation } from '../tools/lib/limits.mjs';
 import { raceCapture } from '../tools/lib/agent-controls.mjs';
 import { pickupResults } from '../tools/lib/agent-oracle.mjs';
+import './placement-routes.mjs';
 import { placementFailure, placementFields } from '../tools/lib/placements.mjs';
 import { actionCycles } from '../tools/lib/search-coverage.mjs';
 import { recover, separatingWidth } from '../tools/lib/recovery.mjs';
@@ -226,6 +227,37 @@ assert.deepEqual(layouts.generation.unstable,[]);
   for (const patch of [{min:[1,2]},{dimensions:1},{through:4},{maxCount:-1},{minSpacing:0},
       {clearance:[]},{clearance:[{field:'walls',point:[1,2,3],minDistance:1}]}])
     assert.throws(()=>placementFields([{...xyz,...patch}],3),/Invalid placement/);
+}
+// Static clearance cannot detect a blocked corridor or an overlong detour.
+{
+  const routes={...JSON.parse(readFileSync('tests/explore/arena-routes.json')),navigation:undefined};
+  const valid=layoutStudy('arena-routes',routes,undefined,'--jobs','3');
+  assert.deepEqual(valid.generation.invalid,[]);
+  routes.generation.placements[0].route.maxSteps=140;
+  const over=layoutStudy('detour',routes,'GENERATION_FAILED','--jobs','3','--diagnose');
+  assert.deepEqual(over.generation.invalid,[30]);
+  const {failure}=over.generation.firstInvalid;
+  assert.deepEqual([failure.reason,failure.slot,failure.actual],['routeLength',2,150]);
+  const path=out+'/arena-routes/seed-30/layout';
+  const rule=out+'/shorter.json';
+  writeFileSync(rule,JSON.stringify({placements:[{...routes.generation.placements[0],frame:181}]}));
+  assert.deepEqual(JSON.parse(run(1,'tools/cw.mjs','check',path,rule).stdout).failure,failure);
+
+  const door=JSON.parse(readFileSync('tests/playtests/door-route.json'));
+  const room=out+'/grid-room';
+  run(0,'tools/cw.mjs','run','tests/playtests/door-route.json','--out',room);
+  door.placements[0].route.maxSteps=30;
+  writeFileSync(rule,JSON.stringify({placements:door.placements}));
+  const bad=JSON.parse(run(1,'tools/cw.mjs','check',room,rule).stdout).failure;
+  assert.deepEqual([bad.frame,bad.slot,bad.actual,bad.expected,bad.reachableCells],[303,1,38,30,368]);
+  const tight=out+'/tight.json';
+  writeFileSync(tight,JSON.stringify(door));
+  const closed=JSON.parse(run(1,'tools/cw.mjs','run',tight).stdout);
+  assert.deepEqual(closed.failure,bad);
+  assert(JSON.parse(run(1,'tools/cw.mjs','replay',closed.dir).stdout).comparison.match);
+  writeFileSync(tight,JSON.stringify({...door,env:{...door.env,TILES2D_NO_PAINT:'1'}}));
+  run(0,'tools/cw.mjs','run',tight);
+  console.log('ok   arena route lengths and a live grid detour after closing the upper doorway');
 }
 const aliases=layoutStudy('aliases',{seeds:[0,1]},'GENERATION_FAILED','--jobs','2');
 assert.equal(aliases.reached,2);

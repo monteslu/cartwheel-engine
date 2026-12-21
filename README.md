@@ -176,6 +176,9 @@ values inside the same bucket.
 [Validate generated positions](docs/guides/playtesting.md#validate-generated-positions)
 with `./cw explore tests/explore/placements.json --jobs 4`. Check spawn
 counts, bounds, spacing and obstacle clearance on each seed.
+[Check routes to generated targets](docs/guides/playtesting.md#check-routes-to-generated-targets)
+with `./cw explore tests/explore/arena-routes.json --jobs 4` or replay the
+Tiles2D door closing with `./cw test tests/playtests/door-route.json`.
 [Check for loops](docs/guides/playtesting.md#check-for-loops-between-states)
 with `./cw explore tests/explore/cycle.json`. The search finds a two-state
 loop and replays the longer input sequences that reach the goal.

@@ -1,27 +1,45 @@
+import {maxRouteCells,routeFields,routeFailure} from './placement-route.mjs';
 // Positions are packed in the game's axis order. Keep the original slot
 // numbers in diagnostics even when a pool has inactive entries.
 const field=k=>typeof k==='string' && /^[\w.-]+$/.test(k);
 const keys=(v,names)=>v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).every(k=>names.includes(k));
 const positive=n=>Number.isFinite(n) && n>0;
 const count=n=>Number.isSafeInteger(n) && n>=0;
+function validRoute(r,vector) {
+  if(!keys(r,['origin','size','cellSize','start','grid','obstacles','maxSteps']) ||
+    !vector(r.origin) || !positive(r.cellSize) || !vector(r.size) ||
+    !r.size.every(n=>count(n) && n>0) || r.size.reduce((a,b)=>a*b,1)>maxRouteCells ||
+    !r.size.every((n,i)=>{
+      const lo=r.origin[i],hi=lo+n*r.cellSize;
+      return Number.isFinite(hi) && lo+r.cellSize>lo && hi-r.cellSize<hi;
+    }) ||
+    !(vector(r.start) || field(r.start)) || ('grid' in r && !field(r.grid)) ||
+    ('maxSteps' in r && !count(r.maxSteps))) return false;
+  if(r.obstacles===undefined) return !!r.grid;
+  return Array.isArray(r.obstacles) && r.obstacles.length>0 && r.obstacles.every(o=>
+    keys(o,['field','halfExtents','inactive']) && field(o.field) && vector(o.halfExtents) &&
+    o.halfExtents.every(positive) && (!('inactive' in o) || vector(o.inactive)));
+}
+
 export function placementFields(rules=[],frames) {
   if (!Array.isArray(rules)) throw Error('Expected an array of placement rules');
   return rules.flatMap(r=>{
     const vector=v=>Array.isArray(v) && v.length===r.dimensions && v.every(Number.isFinite);
-    if (!keys(r,['field','dimensions','frame','through','inactive','min','max','minCount','maxCount','minSpacing','clearance']) ||
+    if (!keys(r,['field','dimensions','frame','through','inactive','min','max','minCount','maxCount','minSpacing','clearance','route']) ||
         !field(r.field) || ![2,3].includes(r.dimensions) ||
         !Number.isSafeInteger(r.frame) || r.frame<1 || r.frame>frames ||
         (r.through!==undefined && (!Number.isSafeInteger(r.through) || r.through<r.frame || r.through>frames)) ||
-        !['min','max','minCount','maxCount','minSpacing','clearance'].some(k=>k in r) ||
+        !['min','max','minCount','maxCount','minSpacing','clearance','route'].some(k=>k in r) ||
         ['min','max','inactive'].some(k=>k in r && !vector(r[k])) ||
         (r.min && r.max && r.min.some((n,i)=>n>r.max[i])) ||
         ['minCount','maxCount'].some(k=>k in r && !count(r[k])) || r.minCount>r.maxCount ||
+        ('route' in r && !validRoute(r.route,vector)) ||
         ('minSpacing' in r && !positive(r.minSpacing)) ||
         ('clearance' in r && (!Array.isArray(r.clearance) || !r.clearance.length || !r.clearance.every(c=>
           keys(c,['field','point','minDistance']) && positive(c.minDistance) &&
           ('field' in c ? !('point' in c) && field(c.field) && c.field!==r.field : vector(c.point))))))
       throw Error('Invalid placement rule');
-    return [r.field,...(r.clearance??[]).flatMap(c=>c.field?[c.field]:[])];
+    return [r.field,...routeFields(r.route),...(r.clearance??[]).flatMap(c=>c.field?[c.field]:[])];
   });
 }
 
@@ -79,6 +97,10 @@ export function placementFailure(row,rules) {
       const others=c.field?positions(row,c.field,dimensions):[{point:c.point}];
       const pair=overlap(points,c.minDistance,others);
       if (pair) return failure('clearance',{...(c.field?{otherField:c.field}:{}),...pair});
+    }
+    if(rule.route) {
+      const issue=routeFailure(row,rule.route,points,positions);
+      if(issue) return failure(issue.reason,issue);
     }
   }
 }
