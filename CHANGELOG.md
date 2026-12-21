@@ -4,7 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.297.0 (2026-12-20)
+
+- [Mixed-resolution bounce lighting](docs/guides/rendering-3d.md#mix-probe-capture-resolutions)
+  reuses six capture targets per active resolution. The two-room test
+  dropped from 222 allocations to 12 over 18 frames on GL and WebGPU.
+  Read `cw_gi_stats.grid_face_allocations` to track new targets per frame.
+  Rebuild native callers for the extended stats structure.
 
 - [Verify a published agent benchmark](docs/guides/testing.md#verify-a-published-benchmark-report)
   from the source checkout. The new `verify` action rechecks the study,

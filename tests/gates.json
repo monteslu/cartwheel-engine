@@ -355,6 +355,12 @@
     "note": "a reversed depth buffer on WebGPU draws what forward depth draws on 41 samples, no program missing; far_view shows what it is for; controls: engine WGSL left on forward depth, far_view on forward depth"
   },
   {
+    "name": "gi-face-pool",
+    "script": "tests/gi-face-pool.mjs",
+    "gpuArg": "--gpu",
+    "note": "Mixed probe resolutions reuse six faces per size through incremental updates, depth upgrades and shared capture budgets."
+  },
+  {
     "name": "gi-visibility",
     "script": "tests/gi-visibility.mjs",
     "gpuArg": "--gpu",

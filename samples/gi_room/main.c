@@ -69,6 +69,7 @@ static float camera_drift;
 /* GI_ROOMS selects the two-room leakage check in tests/gi-rooms.mjs. */
 static int rooms;
 static const char *const grids[] = { "Room/Global", "Room/Left", "Room/Right" };
+static int32_t face_allocations, face_total;
 static int32_t blend_copies, reused, last_probe, peak_deferred, grid_budget, grid_counts[3];
 static int32_t local_mode, queued, repeated, outside, remaining, refreshed, peak_refresh;
 /* GI_WORLD_STATIC=1: the room is a static world (cw_render3d_set_world_static; 1, -1 refused): the engine's update of
@@ -158,6 +159,8 @@ static void init(void *u) {
   cw_debug_i32("gi.repeated", &repeated);
   cw_debug_i32("gi.outside", &outside);
   cw_debug_i32("gi.remaining", &remaining);
+  cw_debug_i32("gi.face_allocations", &face_allocations);
+  cw_debug_i32("gi.face_total", &face_total);
   cw_debug_i32("gi.refreshed", &refreshed);
   cw_debug_i32("gi.peak_refresh", &peak_refresh);
   cw_debug_i32("gi.last_probe", &last_probe);
@@ -201,6 +204,23 @@ static void fixed_update(void *u, double dt) {
   if (tick == 2 && cw_test_env("GI_DOOR") && cw_scene_app_change_scene("rooms.cwscene", false))
     rooms = atoi(cw_test_env("GI_DOOR"));
   if (rooms) {
+    if (rooms >= 67 && rooms <= 69) {
+      if (tick == 1) {
+        for (int i = 0; i < 3; i++) {
+          cw_node grid = node(grids[i]);
+          cw_node_set(grid, "update_mode", cw_val_enum("INCREMENTAL"));
+          cw_node_set(grid, "probes_per_frame", cw_val_int(1));
+          cw_node_set(grid, "cube_size", cw_val_int(i == 1 ? 16 : 8));
+          if (i == 2) cw_node_set(grid, "depth_visibility", cw_val_bool(true));
+        }
+        if (rooms == 69) cw_gi_set_grid_budget(cw_scene_app_tree(), 1);
+      }
+      if (rooms == 68) {
+        if (tick == 5 || tick == 9) cw_node_set(node(grids[1]), "cube_size", cw_val_int(tick == 5 ? 12 : 16));
+        if (tick == 13) cw_node_set(node(grids[1]), "depth_visibility", cw_val_bool(true));
+      }
+      return;
+    }
     if (rooms >= 56 && rooms <= 64) {
       /* A single cell spans both rooms. Keep probes forward of the cards. */
       cw_node grid = node("Room/Global");
@@ -782,6 +802,8 @@ static void render(void *u, double alpha) {
     cw_gi_get_stats(cw_scene_app_tree(), &stats);
     if (rooms >= 24 && cw_node_get_prop(node("Room/Global"), "reused_probes", &value)) reused = (int)value.i;
     grid_budget = stats.grid_budget;
+    face_allocations = stats.grid_face_allocations;
+    face_total += face_allocations;
     if (stats.grid_updates > peak_refresh) peak_refresh = stats.grid_updates;
     if (stats.grid_deferred > peak_deferred) peak_deferred = stats.grid_deferred;
     refreshed = 0;

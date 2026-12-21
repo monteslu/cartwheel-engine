@@ -404,6 +404,10 @@ with `cw_visibility_get_stats`. The engine and three.c share the same per-view p
 
 [Fade reflections near each camera’s edge](docs/guides/rendering-3d.md#fade-reflections-at-the-edge-of-a-view) with `ssr_edge_fade`. Split-screen reflections sample their own view on GL and WebGPU.
 
+[Mix probe capture resolutions](docs/guides/rendering-3d.md#mix-probe-capture-resolutions)
+without recreating targets when lighting updates switch between grids.
+Inspect `cw_gi_stats.grid_face_allocations` to catch unexpected churn.
+
 [Reduce bounce light through walls](docs/guides/rendering-3d.md#reduce-bounce-light-through-walls).
 Enable `depth_visibility` when a single probe grid spans two rooms.
 

@@ -38,7 +38,7 @@ static int refresh_budget(const probe_grid *p) {
 static int face_size(const probe_grid *p) {
   int s = p->cube_size;
   if (effects() <= CW_QUALITY_LOW && s > 8) s = 8;
-  return s < 4 ? 4 : s > 32 ? 32 : s;
+  return s < 4 ? 4 : s > CW_GI_FACE_MAX ? CW_GI_FACE_MAX : s;
 }
 
 /* ── geometry of the grid ────────────────────────────────────────────── */
@@ -324,9 +324,17 @@ static void grid_free_gpu(probe_grid *p) {
   p->fair_turn = false;
 }
 
+static void release_faces(gi_tree *g, int fs) {
+  t3_render_target **faces = g->face_pool[fs];
+  if (g->face == faces) g->face = NULL;
+  for (int k = 0; k < 6; k++) {
+    if (faces[k]) t3_release(faces[k]);
+    faces[k] = NULL;
+  }
+}
+
 static void shared_free(gi_tree *g) {
-  for (int k = 0; k < 6; k++)
-    if (g->face[k]) t3_release(g->face[k]), g->face[k] = NULL;
+  for (int fs = 4; fs <= CW_GI_FACE_MAX; fs++) release_faces(g, fs);
   if (g->face_cam) t3_release(g->face_cam), g->face_cam = NULL;
   if (g->proj_scene) t3_release(g->proj_scene), g->proj_scene = NULL;
   if (g->vis_scene) t3_release(g->vis_scene), g->vis_scene = NULL;
@@ -351,14 +359,15 @@ static t3_scene *projection_scene(const char *extension) {
   return scene;
 }
 
-static bool shared_ready(gi_tree *g, int fs, bool visibility) {
-  if (g->face_size != fs || (visibility && !g->face[0]->depth_texture)) {
-    for (int k = 0; k < 6; k++) {
-      if (g->face[k]) t3_release(g->face[k]);
-      g->face[k] = half_rt(fs, fs, true, visibility, T3_NEAREST);
-    }
-    g->face_size = fs;
+static void shared_ready(gi_tree *g, int fs, bool visibility) {
+  t3_render_target **faces = g->face_pool[fs];
+  if (faces[0] && visibility && !faces[0]->depth_texture) release_faces(g, fs);
+  if (!faces[0]) {
+    for (int k = 0; k < 6; k++) faces[k] = half_rt(fs, fs, true, visibility, T3_NEAREST);
+    g->stats.grid_face_allocations += 6;
   }
+  g->face = faces;
+  g->face_size = fs;
   if (!g->face_cam) g->face_cam = t3_perspective_camera_new(90, 1, 0.05f, 100);
   if (!g->proj_scene) {
     g->proj_scene = projection_scene("giproj");
@@ -366,7 +375,6 @@ static bool shared_ready(gi_tree *g, int fs, bool visibility) {
     g->proj_cam = t3_orthographic_camera_new(-1, 1, 1, -1, 0, 2);
     t3_object_set_position(g->proj_cam, 0, 0, 1);
   }
-  return true;
 }
 
 /* ── the projection's fill hook ──────────────────────────────────────── */
@@ -622,7 +630,7 @@ static int nearest_dirty(const probe_grid *p, const t3_camera *camera) {
   return nearest;
 }
 
-static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
+static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p, int fs, bool visibility) {
   t3_renderer *r = ctx->renderer;
   int *res = p->res_now;
   int total = res[0] * res[1] * res[2];
@@ -631,7 +639,7 @@ static void grid_exec(gi_tree *g, cw_pass_ctx *ctx, probe_grid *p) {
   if (wgpu) cw__gi_wgpu_order(), t3_renderer_set_external_encoder(r, 0);
   else t3_renderer_reset_bindings(r);
   cw__lighting_capture(ctx->tree, true);
-  shared_ready(g, face_size(p), p->depth_visibility);
+  shared_ready(g, fs, visibility);
   if (g->proj_hook != r) {
     cw_shading_part(r, "giproj", proj_fill, g);
     cw_shading_part(r, "givis", vis_fill, g);
@@ -691,15 +699,22 @@ static void update_pair(t3_renderer *r, gi_tree *g, probe_grid *p);
 
 void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
   int count = g->grids.count, active = 0;
+  /* A deferred grid still needs its size next frame. Include its depth
+   * requirement now so a later grant never upgrades a set mid-frame. */
+  enum { COLOR = 1, DEPTH = 2 };
+  unsigned char needs[CW_GI_FACE_MAX + 1] = {0};
   if (count || g->probes.count) track_regions(g);
   g->stats.grid_updates = g->stats.grid_deferred = 0;
   for (int i = 0; i < count; i++) {
     probe_grid *p = active_grid(g, i);
     if (!p) continue;
+    if (!p->hidden) needs[face_size(p)] |= p->depth_visibility ? DEPTH : COLOR;
     grid_prepare(g, ctx, g->grids.data[i], p);
     if (p->demand > 0) active++;
     if (!g->grid_budget) p->grant = p->demand;
   }
+  for (int fs = 4; fs <= CW_GI_FACE_MAX; fs++)
+    if (!needs[fs] && g->face_pool[fs][0]) release_faces(g, fs);
   /* Divide whole probes evenly. Redistribute unused shares before drawing
    * so we bind each grid only once. Rotate any remainder across frames. */
   int left = g->grid_budget;
@@ -725,7 +740,8 @@ void cw__gi_grids_exec(gi_tree *g, cw_pass_ctx *ctx) {
     /* During a sweep only this volume's previous light contributes.
      * Otherwise an earlier grid gives a later one an extra bounce. */
     g->capturing_grid = p;
-    grid_exec(g, ctx, p);
+    int fs = face_size(p);
+    grid_exec(g, ctx, p, fs, (needs[fs] & DEPTH) != 0);
     g->capturing_grid = NULL;
     p->revision = ++g->grid_revision;
   }
@@ -963,7 +979,7 @@ static void grid_exit(cw_node n, void *data) {
     for (int i = 0; i < g->grids.count; i++)
       if (g->grids.data[i].id == n.id) {
         memmove(&g->grids.data[i], &g->grids.data[i + 1], sizeof g->grids.data[0] * (size_t)(g->grids.count - i - 1));
-        g->grids.count--;
+        if (--g->grids.count == 0) shared_free(g);
         break;
       }
   if (g) cw__gi_untag_if_idle(g);

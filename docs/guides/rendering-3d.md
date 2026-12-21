@@ -1276,7 +1276,7 @@ Sample: `samples/lightmap_yard` (a dusk yard: the sun and two bake-only floodlig
 [gi.h](header:gi.h) adds two node types that make a scene light itself, both captured from the scene on the GPU, on GL and WebGPU, natively and in carts:
 
 - **ReflectionProbe3D**: shiny things reflect their real surroundings instead of the sky. A probe renders the scene around a point into a prefiltered radiance map, three.js r187's `PMREMGenerator.fromScene` with its `size`, `position` and `renderTarget` options, and every lit surface in its box reflects that. With `box_projection` on, reflections are traced to the box's faces (r187's `getParallaxCorrectNormal`), so a polished floor shows the wall where the wall is: use it in rooms and corridors and size the box to the room, a little larger so the floor and walls sit inside it. `origin_offset` moves the capture point off the box centre (out of a pillar, up from the floor) and the projection still lines up. Overlapping probes blend: inside its box a probe's weight falls to 0 over `blend_distance` at the faces, the probes' reflections are averaged by weight, and the sky fills the rest. Each object takes the two probes whose boxes reach it. `ambient` makes the probe the surface's diffuse ambient light too, in place of the sky's.
-- **LightProbeGrid3D**: bounce light, three.js r187's `LightProbeGrid`. A grid of probes over a box, each rendering the scene into six small faces (`cube_size`, 8 pixels by default) that are projected onto L2 spherical harmonics on the GPU. Every lit surface inside the box adds the grid's irradiance at its position: a red wall tints the floor and ceiling next to it, a lit floor lifts the underside of a table. The grid bakes at load (`bounces` extra sweeps, each one more bounce, since each sweep sees the light the last one stored); `update_mode = INCREMENTAL` then refreshes `probes_per_frame` probes every frame for lights that move. Interpolation can carry light across thin walls. Use a bounded grid per room to separate the samples.
+- **LightProbeGrid3D**: bounce light, three.js r187's `LightProbeGrid`. A grid of probes over a box, each rendering the scene into six small faces (`cube_size`, 8 pixels by default) that are projected onto L2 spherical harmonics on the GPU. Every lit surface inside the box adds the grid's irradiance at its position: a red wall tints the floor and ceiling next to it, a lit floor lifts the underside of a table. The grid bakes at load (`bounces` extra sweeps, each one more bounce, since each sweep sees the light the last one stored); `update_mode = INCREMENTAL` then refreshes `probes_per_frame` probes every frame for lights that move. To prevent light leaking through a partition, [check depth per pixel](#reduce-bounce-light-through-walls) or [use a bounded grid per room](#separate-bounce-light-between-rooms).
 
 The room in `samples/gi_room` has both:
 
@@ -1627,6 +1627,29 @@ when the cap is low. Set the cap after loading to limit gameplay only.
 By default `grid_budget` is zero and each grid uses its own budget.
 Call `cw_gi_set_grid_budget(tree, 0)` to restore that behavior. Split-screen
 views share one frame budget. Reflection probes keep their separate limit.
+
+### Mix probe capture resolutions
+
+Use a smaller `cube_size` on a broad fallback grid and a larger one
+where a nearby surface needs detail. Each active resolution shares one
+set of six capture targets across the scene tree. Each grid still stores
+its own lighting in its atlas. If any visible grid at a given size needs
+`depth_visibility`, the engine creates that set with readable depth,
+even when the shared budget defers that grid. Enabling depth later can
+replace the set once. The next grid update releases sizes that no active
+grid uses.
+
+Read `cw_gi_stats.grid_face_allocations` after
+[cw_gi_get_stats](api:cw_gi_get_stats). It counts new face targets
+created in the last rendered frame. A stable set of grids should reach
+zero after warmup, even when `grid_updates` stays positive. Changing sizes
+frequently can cause repeated allocations.
+
+The [two-room regression](repo:tests/gi-face-pool.mjs) uses 8, 16 and
+8 pixel faces, with depth enabled on the last grid. Across 18 frames
+on each of GL and WebGPU, the engine created 12 targets in place of 222
+and captured the same 75 probes. This saves target creation at the cost
+of keeping two sets resident. The number of scene renders stays the same.
 
 ### Update bounce light near a change
 

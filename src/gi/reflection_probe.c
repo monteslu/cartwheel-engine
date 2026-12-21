@@ -662,6 +662,7 @@ static void probes_exec(cw_pass_ctx *ctx, void *user) {
     if (g->reflection_budget > 0 && g->reflection_budget < g->stats.reflection_budget)
       g->stats.reflection_budget = g->reflection_budget;
     g->stats.grid_updates = g->stats.grid_deferred = 0;
+    g->stats.grid_face_allocations = 0;
     g->stats.filter_share = 0;
     g->faces_drawn = false;
     g->stats.probes_bound_max = g->bound_max;

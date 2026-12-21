@@ -6,6 +6,8 @@
 #include "cartwheel/gi.h"
 #include "cartwheel/pipeline.h"
 
+#define CW_GI_FACE_MAX 32
+
 typedef struct refl_probe {
   t3_vec3 size, origin_offset;
   bool box_projection, ambient;
@@ -84,8 +86,9 @@ typedef struct gi_tree {
   const probe_grid *capturing_grid;
   const t3_material *warned[8]; /* materials the gi part could not join, said once each (cw__gi_tag) */
   int warned_mats;
-  /* the grid's capture: six faces, the projection quad */
-  t3_render_target *face[6];
+  /* One scratch cube per active capture resolution, shared by all grids. */
+  t3_render_target *face_pool[CW_GI_FACE_MAX + 1][6];
+  t3_render_target **face; /* borrowed during capture and projection */
   int face_size, proj_group;
   t3_camera *face_cam, *proj_cam;
   t3_scene *proj_scene, *vis_scene;
