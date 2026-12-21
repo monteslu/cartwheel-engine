@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.302.0 (2026-12-21)
+
+- [Find missing or clipped lettering](docs/guides/playtesting.md#find-missing-or-clipped-lettering)
+  with `glyphCheck` in `cw visual`. Compare each connected part of the
+  approved lettering with a gameplay frame. Reports include the weakest
+  group’s bounds, missing pixels and a color sample from each image.
+
 ## v0.301.0 (2026-12-20)
 
 - [Stabilize camera-following bounce light](docs/guides/rendering-3d.md#follow-the-camera-with-bounce-light)

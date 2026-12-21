@@ -5636,7 +5636,54 @@ at that pair. Use `./cw capabilities visual` for the `strokeCheck` schema.
 
 Touching letters can share one component. A dotted letter can have two.
 A digit absent from both controls has no core to measure. Use a separate
-box for each required digit if you need to catch a missing one.
+box for each required digit or compare with [approved lettering](#find-missing-or-clipped-lettering).
+
+### Find missing or clipped lettering
+
+When an object covers part of a sign, the surviving strokes can stay
+sharp and bright. Use `glyphCheck` with an approved screenshot to catch
+missing parts of letters, even if the renderer also hides them in the
+black and white controls. This works on signs painted into 3D scenes as
+well as HUD text.
+
+Save aligned PNGs of the same camera, frame, resolution and wording.
+Pick a fill color from inside a letter in the approved frame and fit the
+box around text of that color. Run `./cw visual marquee.json` with a plan
+like this one.
+
+```json
+{
+  "version": 1,
+  "frames": [
+    {"frame": 2646, "actual": "ride.png", "reference": "approved.png"}
+  ],
+  "labels": [
+    {"name": "performer", "box": [895, 462, 299, 49],
+     "glyphCheck": {"color": [240, 235, 228], "tolerance": 40,
+                    "radius": 1, "minPixels": 12, "minCoverage": 0.9}}
+  ]
+}
+```
+
+Only `color` is required inside `glyphCheck`. The other values above are
+the defaults. Each RGB channel must be within `tolerance` of the target
+in both images. Matching pixels in the reference form groups connected
+along edges or corners. Each group of at least `minPixels` needs a match
+for at least `minCoverage` of its pixels. The search extends `radius`
+pixels in each direction within the box. Set it to zero for exact
+alignment. The audit fails if no reference group qualifies.
+
+In `frames[].labels[].glyphs`, inspect the weakest group’s box, coverage
+and missing pixel count. A `lost glyph coverage` issue pairs a missing
+pixel’s `referenceRgb` with the actual color in `evidence`. For scene
+captures, use the suggested probe to identify the visible surface there.
+Sharpness, contrast and frame quality still have independent checks.
+
+Choose a fill distinct from the background. Similar colors in the
+background can mask missing strokes. Touching letters may form one group.
+Use separate boxes for different colors or different words, and update
+the reference when the wording or camera changes. This check compares
+visible shapes without recognizing text or rejecting extra letters.
 
 ### Locate texture seams
 

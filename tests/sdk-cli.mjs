@@ -40,6 +40,7 @@ assert.match(caps.rewardLoops.returnBuckets,/floor/);
 assert.equal(caps.optimize.assetOwners.max,4);
 assert(caps.optimize.memoryLimits.includes('peakAssetBytes'));
 assert.equal(caps.visual.strokeCheck.properties.minContrast.default,4.5);
+assert.equal(caps.visual.glyphCheck.properties.minCoverage.default,0.9);
 assert.deepEqual(caps.visual.markerCheck.required,['radius']);
 const dots=Buffer.alloc(32*32*3,255);
 const checkDot=()=>{

@@ -1,5 +1,5 @@
 // Compare aligned screenshots. Tiling can optionally use a rectified plane.
-import { strokeGroups, strokeSpec } from './strokes.mjs';
+import { glyphCoverage, glyphSpec, strokeGroups, strokeSpec } from './strokes.mjs';
 import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
 import { meshVisibility, obstruction, silhouette } from './visibility.mjs';
@@ -396,16 +396,27 @@ function measureInk(image,ink,box,frame,name,rule,issues) {
       ...(groups?{strokes:groups.report(rule,frame,name,issues)}:{})}};
 }
 
-function auditLabels(image,labels,expected,frame,issues,ink) {
+function auditLabels(image,labels,expected,frame,issues,ink,reference) {
   const names=new Set(),rows=[];
   check(Array.isArray(labels),'Expected a label list','INVALID_REGION',{frame});
   for(const item of labels) {
-    const {name,box,marker,strokeCheck}=item??{};
+    const {name,box,marker,strokeCheck,glyphCheck}=item??{};
     check(typeof name==='string' && name.length && !names.has(name) && Array.isArray(box) &&
       box.length===4 && box.every(Number.isSafeInteger) && box[2]>=10 && box[3]>=10 &&
       (marker===undefined || (Array.isArray(marker) && marker.length===2 && marker.every(Number.isSafeInteger))),
       'Invalid or duplicate label','INVALID_REGION',{frame,name});
     names.add(name);
+    if(glyphCheck!==undefined){
+      const {color,tolerance=40,radius=1,minPixels=12,minCoverage=0.9}=glyphCheck??{};
+      check(glyphCheck && typeof glyphCheck==='object' && !Array.isArray(glyphCheck) &&
+        Object.keys(glyphCheck).every(k=>Object.hasOwn(glyphSpec.properties,k)) &&
+        Array.isArray(color) && color.length===3 && color.every(v=>Number.isInteger(v) && v>=0 && v<=255) &&
+        Number.isInteger(tolerance) && tolerance>=0 && tolerance<=127 &&
+        Number.isInteger(radius) && radius>=0 && radius<=2 &&
+        Number.isSafeInteger(minPixels) && minPixels>=1 && Number.isFinite(minCoverage) &&
+        minCoverage>0 && minCoverage<=1,'Invalid glyphCheck','INVALID_REGION',{frame,name});
+      check(reference,'glyphCheck requires a reference image','MISSING_REFERENCE',{frame,name});
+    }
     if(strokeCheck!==undefined){
       const {minEdges=12,minContrast=4.5}=strokeCheck??{};
       check(strokeCheck && typeof strokeCheck==='object' && !Array.isArray(strokeCheck) &&
@@ -438,6 +449,7 @@ function auditLabels(image,labels,expected,frame,issues,ink) {
       const contrastRatio=(values[Math.floor(.95*n)]+.05)/(values[Math.floor(.05*n)]+.05);
       metrics={sharpness,contrastRatio};
     }
+    if(glyphCheck) metrics.glyphs=glyphCoverage(image,reference,box,glyphCheck,frame,name,issues);
     const {sharpness,contrastRatio}=metrics;
     rows.push({name,box,marker,markerMetrics,...metrics});
     if(sharpness<66) issues.push({frame,name,issue:'soft label',observed:sharpness,limit:66});
@@ -738,7 +750,7 @@ export function auditPlan(plan,base,load=readImage) {
       check(Object.values(ink).every(c=>c.w===a.w && c.h===a.h),'Text control resolution differs','RESOLUTION',{frame});
     }
     const labelRows=labels!==undefined || expected!==undefined ?
-      auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues,ink) : undefined;
+      auditLabels(a,labels===undefined ? [] : labels,expected,frame,issues,ink,b) : undefined;
     const markers=pair.markers===undefined?plan.markers:pair.markers;
     const markerRows=markers===undefined?undefined:auditMarkers(a,linear,markers,frame,issues);
     const annotationsOnly=!b && !plan.motifs && !plan.motionMotifs && !plan.tiling && !plan.motionTiling && !plan.seams && (markerRows?.length || labels?.length || expected?.length);
