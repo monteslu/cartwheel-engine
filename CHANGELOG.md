@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check a subject against a moving background](docs/guides/playtesting.md#check-a-subject-against-a-moving-background)
+  with `cw visual`. Use the benchmark's `presence` rule on screenshots at
+  any resolution and follow the subject with per-frame boxes.
+
 ## v0.304.0 (2026-12-21)
 
 - [Check subject visibility](docs/guides/testing.md#check-that-a-subject-stays-visible)

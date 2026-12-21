@@ -5485,6 +5485,41 @@ resets the window. A moving edge can trigger this check. Inspect the two
 meshes before adjusting depth or moving geometry. A steady overlap or
 two triangles in the same mesh can escape this test.
 
+### Check a subject against a moving background
+
+A wake can still appear after a boat disappears. For a screenshot-only
+test, pick a distinctive colour on the hull and a box clear of the rider
+and HUD. Save a plan like this one next to the captures and run
+`./cw visual hull.json`.
+
+```json
+{
+  "version": 1,
+  "regions": [{
+    "name": "hull", "box": [810, 704, 300, 205],
+    "presence": {"rgb": [164, 41, 33], "tolerance": 55, "minPixels": 1000}
+  }],
+  "frames": [
+    {"frame": 6, "actual": "start.png"},
+    {"frame": 15, "actual": "turn.png", "boxes": {"hull": [760, 690, 320, 220]}}
+  ]
+}
+```
+
+Use opaque captures at their original size. Each channel must be within
+the specified tolerance, inclusive. `presence.matches` gives the count
+and `presence.bounds` encloses the matching pixels in full-image coordinates
+or is null when none match. A failure reports the frame, search box,
+observed count and required minimum. The optional per-frame box follows
+the subject. Run `./cw capabilities visual` for the rule under
+`details.presence`.
+
+Choose thresholds with a known-good frame and a control without the
+subject. A similarly coloured background can fool this check. Use a node
+and its visible pixel count when object IDs are available. For a 1080p
+benchmark, the [motion check](testing.md#check-that-a-subject-stays-visible)
+accepts the same `presence` settings.
+
 ### Check labels and map markers
 
 Supply tight text boxes and optional marker centres in screenshot pixels.

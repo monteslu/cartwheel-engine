@@ -1,5 +1,6 @@
 // Compare aligned screenshots. Tiling can optionally use a rectified plane.
 import { glyphCoverage, glyphSpec, strokeGroups, strokeSpec } from './strokes.mjs';
+import { measurePresence, validPresence } from './presence.mjs';
 import { auditMarkers, measureMarker } from './marker.mjs';
 import { strongestSeam } from './seams.mjs';
 import { meshVisibility, obstruction, silhouette } from './visibility.mjs';
@@ -782,6 +783,9 @@ export function auditPlan(plan,base,load=readImage) {
         if(!alternations.has(name)) alternations.set(name,{});
       }
       let box=Object.hasOwn(boxes,name) ? boxes[name] : region?.box;
+      if(region?.presence!==undefined)
+        check(region.node===undefined && region.material===undefined,
+          'Use a screen box for presence','INVALID_REGION',{frame,name});
       const checks=maps.filter(([key])=>region?.[key]!==undefined);
       for(const [key,field,view,max] of checks) {
         check(capture?.[field],'Capture --views '+view+' to check '+key,'INVALID_CAPTURE',{frame,name});
@@ -957,8 +961,18 @@ export function auditPlan(plan,base,load=readImage) {
         'Use increasing tilingWindows with tiling or motionTiling','INVALID_REGION',{frame,name});
       const scan=plane ? plane(a,windows,follow?prev?.tracked.get(name):undefined) : previous=>localizedRepetition(a,box,previous,windows);
       const thresholds=limits.filter(([key])=>Object.hasOwn(region,key));
-      check(b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
+      if(region.presence!==undefined)
+        check(validPresence(region.presence,box[2]*box[3]),'Invalid presence rule','INVALID_REGION',{frame,name});
+      check(region.presence || b || pixels || bloom || seams || motifs || moving || tiling || motion || histories.has(name) || alternations.has(name) || checks.length || thresholds.length,'Region needs a reference or explicit checks','MISSING_REFERENCE',{frame,name});
       const actual=measure(a,box),result={name,box,actual};
+      if(region.presence) {
+        const presence=measurePresence(a,box,region.presence);
+        check(presence,'Expected opaque presence pixels','INVALID_REGION',{frame,name});
+        result.presence=presence;
+        if(presence.matches<region.presence.minPixels)
+          issues.push({frame,name,box,issue:'insufficient matching pixels',observed:presence.matches,
+            limit:region.presence.minPixels,bounds:presence.bounds});
+      }
       if(region.maxLodLevel!==undefined) {
         const levels=new Map();
         for(const obj of objects) {

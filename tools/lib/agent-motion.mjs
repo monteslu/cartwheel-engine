@@ -1,3 +1,5 @@
+import { matchesPixel, validPresence } from './presence.mjs';
+
 // A separate deterministic capture pass keeps image readback out of frame timings.
 export function motionFiles(motion) {
   if(motion===undefined) return [];
@@ -76,12 +78,7 @@ export function validateMotionChecks({motion,motionChecks},tasks) {
       if(typeof name!=='string'||!name.trim()||names.has(name.trim())||
           !Array.isArray(box)||box.length!==4||!box.every(Number.isSafeInteger)||
           Object.keys(rule).some(k=>!['name','box','minDelta','minPixels','minTransitions','maxHold','maxReturnPixels','presence'].includes(k))) invalid();
-      if(presence!==undefined) {
-        const {rgb,tolerance,minPixels}=presence??{};
-        if(!Array.isArray(rgb)||rgb.length!==3||!rgb.every(c=>integer(c,0,255))||
-            !integer(tolerance,0,254)||!integer(minPixels,1,box[2]*box[3])||
-            Object.keys(presence).length!==3) invalid();
-      }
+      if(presence!==undefined && !validPresence(presence,box[2]*box[3])) invalid();
       names.add(name.trim());
       const [x,y,w,h]=box;
       if(x<0||y<0||w<1||h<1||x+w>1920||y+h>1080||!integer(minDelta,1,255)||
@@ -117,9 +114,7 @@ export function motionRegions(rules,firstFrame) {
           for(let i=start;i<start+4*w;i+=4) {
             if(rgba[i+3]!==255 || (prior && prior[i+3]!==255))
               throw Error('Expected opaque motion pixels in '+rules[index].name);
-            if(presence && Math.abs(rgba[i]-presence.rgb[0])<=presence.tolerance &&
-                Math.abs(rgba[i+1]-presence.rgb[1])<=presence.tolerance &&
-                Math.abs(rgba[i+2]-presence.rgb[2])<=presence.tolerance) matches++;
+            if(presence && matchesPixel(rgba,i,presence)) matches++;
             if(!prior || !changedAt(rgba,prior,i,minDelta)) continue;
             changed++;
             if(region.returns && older && changedAt(prior,older,i,minDelta) &&

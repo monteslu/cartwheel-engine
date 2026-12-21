@@ -70,3 +70,23 @@ try {
   assert(issue.observed<issue.limit);
 } finally {rmSync(dir,{recursive:true,force:true});}
 console.log('ok   city marker visibility, rim obstruction, color, clipping and per-frame evidence');
+
+// A moving camera can change the box without changing the required paint.
+const hull={name:'hull',box:[12,16,9,9],presence:{rgb:[12,16,20],tolerance:4,minPixels:13}};
+const moving={version:1,regions:[hull],frames:[frame,{...frame,frame:13,boxes:{hull:[10,13,15,14]}}]};
+const report=auditPlan(moving,'.',()=>good);
+for(const f of report.frames)
+  assert.deepEqual(f.regions[0].presence,{matches:13,bounds:[14,18,5,5]});
+const moved={...moving,frames:[frame,{...frame,frame:13,boxes:{hull:[0,0,9,9]}}]};
+assert.throws(()=>auditPlan(moved,'.',()=>good),err=>{
+  assert.equal(err.code,'VISUAL_REGRESSION');
+  assert.deepEqual(err.details.issues,[{frame:13,name:'hull',box:[0,0,9,9],
+    issue:'insufficient matching pixels',observed:0,limit:13,bounds:null}]);
+  return true;
+});
+for(const presence of [null,{}, {...hull.presence,tolerance:255},{...hull.presence,minPixels:82},
+  {...hull.presence,rgb:[256,0,0]},{...hull.presence,typo:true}])
+  assert.throws(()=>auditPlan({...plan,regions:[{...hull,presence}]},'.',()=>good),{code:'INVALID_REGION'});
+assert.throws(()=>auditPlan(moving,'.',()=>transparent),{code:'INVALID_REGION'});
+assert.throws(()=>auditPlan({...plan,regions:[{...hull,node:'/root/Hull'}]},'.',()=>good),{code:'INVALID_REGION'});
+console.log('ok   subject presence, screen bounds, moving boxes and missing colour');
