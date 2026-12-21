@@ -57,3 +57,69 @@ Promise.all(frames.map(img=>img.decode())).then(()=>{
 }).catch(()=>label.textContent='Missing or unreadable frame');
 </script></html>`;
 }
+
+// Predeclare where a specific replay must visibly advance. Existing
+// studies only count whole-frame holds and leave them to the reviewer.
+export function validateMotionChecks({motion,motionChecks},tasks) {
+  if(motionChecks===undefined) return;
+  const fail=where=>{throw Error('Invalid motionChecks at '+where);};
+  if(!motion || !motionChecks || typeof motionChecks!=='object' || Array.isArray(motionChecks) ||
+      !Object.keys(motionChecks).length) fail('protocol (requires motion and at least one task)');
+  const frames=2*motion.radius+1;
+  const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
+  for(const [task,rules] of Object.entries(motionChecks)) {
+    if(!tasks.some(t=>t.task===task) || !Array.isArray(rules) || !integer(rules.length,1,8)) fail(task);
+    const names=new Set();
+    for(const [index,rule] of rules.entries()) {
+      const {name,box,minDelta,minPixels,minTransitions,maxHold}=rule??{};
+      const invalid=()=>fail(task+'['+index+']');
+      if(typeof name!=='string'||!name.trim()||names.has(name.trim())||
+          !Array.isArray(box)||box.length!==4||!box.every(Number.isSafeInteger)||
+          Object.keys(rule).some(k=>!['name','box','minDelta','minPixels','minTransitions','maxHold'].includes(k))) invalid();
+      names.add(name.trim());
+      const [x,y,w,h]=box;
+      if(x<0||y<0||w<1||h<1||x+w>1920||y+h>1080||!integer(minDelta,1,255)||
+          !integer(minPixels,1,w*h)||!integer(minTransitions,1,frames-1)||
+          !integer(maxHold,1,frames)) invalid();
+    }
+  }
+}
+
+// Input is decoded 1920x1080 RGBA. Require opaque samples and count qualifying
+// pixels so a published result can be checked against the original frames.
+export function motionRegions(rules,firstFrame) {
+  const regions=rules.map(({name})=>({name,changes:[],transitions:0,longestHold:1,holdStart:firstFrame}));
+  const holds=rules.map(()=>1);
+  let prior;
+  return {
+    add(rgba) {
+      if(prior) for(const [index,{box,minDelta,minPixels}] of rules.entries()) {
+        const [x,y,w,h]=box;
+        let changed=0;
+        for(let row=y;row<y+h;row++) {
+          const start=(row*1920+x)*4;
+          for(let i=start;i<start+4*w;i+=4) {
+            if(rgba[i+3]!==255 || prior[i+3]!==255)
+              throw Error('Expected opaque motion pixels in '+rules[index].name);
+            if(Math.abs(rgba[i]-prior[i])>=minDelta || Math.abs(rgba[i+1]-prior[i+1])>=minDelta ||
+                Math.abs(rgba[i+2]-prior[i+2])>=minDelta) changed++;
+          }
+        }
+        const region=regions[index];
+        region.changes.push(changed);
+        if(changed>=minPixels) {
+          region.transitions++;
+          holds[index]=1;
+        } else if(++holds[index]>region.longestHold) {
+          region.longestHold=holds[index];
+          region.holdStart=firstFrame+region.changes.length+1-region.longestHold;
+        }
+      }
+      prior=rgba;
+    },
+    report() {
+      return regions.map((region,i)=>({...region,passed:region.transitions>=rules[i].minTransitions &&
+        region.longestHold<=rules[i].maxHold}));
+    }
+  };
+}

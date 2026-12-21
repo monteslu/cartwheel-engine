@@ -272,6 +272,76 @@ try {
     assert.equal(report.comparisons[0].paired.acceptanceGap.estimate,1/120);
     assert.equal(report.byTask.find(t=>t.task==='dungeon').sides[0].accepted,1);
     assert.equal(report.sensitivity[0].without.find(t=>t.task==='dungeon').gap,0);
+    // A changing HUD alone must not qualify as motion on the playfield.
+    const rule={name:'route',box:[80,30,20,10],minDelta:16,minPixels:100,minTransitions:1,maxHold:2};
+    const options={motion:{radius:1,fps:30},motionChecks:{dungeon:[rule]}};
+    for(const motionChecks of [null,{}, {unknown:[rule]},{dungeon:[]},{dungeon:[rule,rule]},
+      ...[{box:[0,0,1921,1]},{box:[0,-1,2,3]},{minPixels:201},{minTransitions:3},{maxHold:0},
+        {minDelta:0},{minPixel:2},{name:' '}].map(change=>({dungeon:[{...rule,...change}]}))])
+      assert.match(initStudy({...options,motionChecks}).stderr,/Invalid motionChecks/);
+    assert.match(initStudy({motionChecks:options.motionChecks}).stderr,/requires motion/);
+    rmSync(study,{recursive:true});
+    const regional=initStudy({...options,trialsPerTask:10,dungeonSeeds});
+    assert.equal(regional.status,0,regional.stderr);
+    const v5=JSON.parse(readFileSync(join(study,'schedule.json')));
+    assert.equal(v5.version,5);
+    assert.notEqual(v5.protocol,extended.protocol);
+    for(const {expected,checks} of v5.attempts) {
+      const target=join(study,expected.id);
+      if(expected.id===id) cpSync(join(dir,plan.attempts[dungeon].expected.id),target,{recursive:true});
+      else {
+        write(join(target,'grade.json'),{checks:checks.map(()=>false),reason:'fixture'});
+        writeFileSync(join(target,'failure.log'),'fixture');
+      }
+      write(join(target,'usage.json'),{expected,session:expected.id,inputTokens:60,outputTokens:40,
+        elapsedMs:100,tools:2,interventions:1});
+    }
+    mkdirSync(motion);
+    const sample=(tick,value,alpha=255)=>{
+      const pixels=Buffer.alloc(1920*1080*4,255);
+      pixels.fill(tick,0,1920*4); // outside the region
+      for(let y=30;y<35;y++) for(let x=80;x<100;x++)
+        pixels.set([255-value,255,255,alpha],(y*1920+x)*4);
+      writePng(tick===150?join(attempt,'middle.png'):join(motion,tick+'.png'),1920,1080,pixels);
+    };
+    sample(149,0);
+    sample(150,15,0);
+    sample(151,0);
+    assert.match(run('score',study,v5.protocol).stderr,/opaque motion pixels/);
+    for(const advances of [false,true]) {
+      sample(150,advances?16:15);
+      assert.match(run('score',study,v5.protocol).stderr,/requires blind ratings/);
+      const preflight=run('check-motion',settings,'dungeon',attempt);
+      assert.equal(preflight.status,advances?0:1,preflight.stderr);
+      const progress=JSON.parse(run('progress',study,v5.protocol).stdout);
+      assert.deepEqual(progress.motionFailures,advances?[]:[id]);
+      const reviewDir=join(root,'region-'+advances);
+      const blind=run('blind',study,reviewDir);
+      assert.equal(blind.status,0,blind.stderr);
+      const {keyDigest,folder}=JSON.parse(blind.stdout);
+      const sheet=join(folder,'ratings.json'),review=JSON.parse(readFileSync(sheet));
+      Object.assign(review.ratings[0],{motionReviewed:true,reason:'fixture',visual:clip.visual});
+      write(sheet,review);
+      const result=run('score',study,v5.protocol,reviewDir,keyDigest);
+      assert.equal(result.status,0,result.stderr);
+      const scored=JSON.parse(result.stdout),trial=scored.attempts.find(a=>a.id===id);
+      assert.deepEqual(JSON.parse(preflight.stdout).motion,trial.motion);
+      assert.equal(trial.motion.distinct,3);
+      assert.equal(trial.accepted,advances);
+      assert.equal(trial.points.completion,advances?25:0);
+      assert.deepEqual(trial.motion.regions,[{name:'route',changes:advances?[100,100]:[0,0],
+        transitions:advances?2:0,longestHold:advances?1:3,holdStart:149,passed:advances}]);
+      assert.deepEqual(scored.byTask.find(t=>t.task==='dungeon').sides[0].motionFailures,advances?[]:[id]);
+      assert.equal(scored.sides[0].accepted,Number(advances));
+      assert.equal(scored.sides[0].tokens,12000);
+      if(!advances) assert.equal(scored.sides[0].score,0);
+      write(published,scored);
+      const verify=()=>run('verify',study,v5.protocol,published,reviewDir,keyDigest);
+      assert.equal(verify().status,0);
+      trial.motion.regions[0].changes[1]++;
+      write(published,scored);
+      assert.match(verify().stderr,/motion\/regions\/0\/changes\/1/);
+    }
   }
   // A PNG text chunk can disclose the engine even with a random filename.
   const named=join(dir,plan.attempts[accepted].expected.id,'start.png');

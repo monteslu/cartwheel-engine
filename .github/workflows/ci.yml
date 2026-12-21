@@ -104,6 +104,7 @@ jobs:
         timeout-minutes: 3
         run: |
           node tests/agent-benchmark.mjs
+          node tests/agent-motion.mjs
           node tests/agent-fixtures.mjs
           node benchmarks/forest/check.mjs
           node tests/agent-comparison.mjs

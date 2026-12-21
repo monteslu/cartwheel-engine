@@ -537,7 +537,8 @@ Use the extended benchmark to compare two to seven engines on the same machine
 with the same model and tools. The evaluator reviews the games and logs.
 The scorer checks the recorded decisions and measurements offline.
 Schedule version 3 adds tabletop camera and occupancy checks. Version 4
-also requires [blind motion review](#review-motion-offline). Use the
+also requires [blind motion review](#review-motion-offline). Version 5
+adds [regional motion requirements](#require-movement-inside-the-playfield). Use the
 original scorer revision for existing version 2 schedules.
 Use the [four-task suite](#prepare-a-paired-agent-suite) for automated
 gameplay grading of the existing {{name}} and Godot projects.
@@ -968,6 +969,73 @@ in the longest run. Investigate holds against the replay. A static camera
 or held pose can legitimately repeat, so the counters do not change the
 reviewer's grade. File checks cannot prove capture order or timing.
 
+### Require movement inside the playfield
+
+A clock can tick while the rest of the game freezes. Use schedule
+version 5 when the same replay must visibly advance in a known part of
+the screen. Leave out static menus, HUD elements and areas where a held
+pose is legitimate. Run these tools from the source checkout.
+
+Start with the [station example](repo:tests/agent-motion.json).
+The file contains the two fields to add to the protocol before
+`estimate`, `freeze` or `init`. The rules are part of the protocol
+digest and apply equally to every engine and trial of the named task.
+
+```json
+{
+  "motion": {"radius": 1, "fps": 60},
+  "motionChecks": {
+    "render": [
+      {"name": "station", "box": [650, 440, 620, 200], "minDelta": 16,
+       "minPixels": 500, "minTransitions": 2, "maxHold": 1}
+    ]
+  }
+}
+```
+
+Before recording attempts, test the thresholds on independent examples
+from each engine. Use the same camera path and sampling rate. For radius
+one, the clip directory holds `motion/149.png`, `middle.png` and
+`motion/151.png`. Supply opaque 1920 × 1080 images. The standalone
+command accepts either the example file or a full protocol configuration.
+
+```sh
+node tools/agent-benchmark.mjs check-motion tests/agent-motion.json render CLIP_DIR
+```
+
+Read `ok` and `motion.regions` in the JSON. Exit status 1 with
+`ok: false` means at least one motion requirement failed. A missing
+file or invalid rule produces an error on standard error. To check the
+station example against the near and far sweeps from
+[the rendering task](#grade-a-rendering-repair), run
+`node tests/agent-motion.mjs "$ATTEMPT/render"`. It checks both sweeps
+and a copy of each with the last frame held. These three-frame checks
+calibrate the detector independently of the scored run.
+
+Each selected task takes one to eight uniquely named regions. All fields
+are required. Boxes are integer `[left, top, width, height]` rectangles
+inside the frame, measured from the top left. For each adjacent pair,
+count a pixel once if any RGB channel changes by at least `minDelta`
+(1 to 255). A pair with at least `minPixels` changed pixels counts as
+one transition. The region must reach `minTransitions` and its longest
+hold must be at most `maxHold` samples. A single sample counts as one,
+so a limit of one requires every pair to advance. A clip of 31 frames
+has 30 possible transitions.
+
+Use `changes` for the per-pair pixel counts, `transitions` for the
+number of qualifying pairs and `holdStart` for the first sample of the
+longest hold. The offline player's frame numbers match these samples.
+The check measures visible change. Camera movement, particles and flicker
+can also change pixels. Keep the gameplay checks and blind review.
+
+A run that passes the rubric and budgets still needs the full evidence
+packet and blind ratings even if a region fails. The scorer preserves
+that evidence, records `accepted: false` and awards zero points across
+all categories. Its time and tokens still count. Look for the attempt
+ID in `progress.motionFailures` and the corresponding task's side under
+`motionFailures`. The `verify` command recomputes the regional results
+from the original images. Tasks without rules keep the version 4 behavior.
+
 ### Review captures without engine labels
 
 After collecting the three captures for each candidate and before
@@ -995,7 +1063,7 @@ readings to match the replay exactly. Keep the private corner coordinates
 and tick fixed after generating the packet.
 
 For version 3, show the corresponding motion separately using the same
-codes. For version 4, include the offline clips. Inspect full-size frames and watch the
+codes. For versions 4 and 5, include the offline clips. Inspect full-size frames and watch the
 same route on each build, including wide views for repeated scenery. In
 `public/ratings.json`, fill in each `visual` array with three booleans in
 rubric order, write a `reason` and set `motionReviewed` to true after

@@ -1,0 +1,9 @@
+{
+  "motion": {"radius": 1, "fps": 60},
+  "motionChecks": {
+    "render": [
+      {"name": "station", "box": [650, 440, 620, 200], "minDelta": 16,
+       "minPixels": 500, "minTransitions": 2, "maxHold": 1}
+    ]
+  }
+}

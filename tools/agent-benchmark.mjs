@@ -17,14 +17,14 @@ import {gradeTabletop} from './lib/agent-tabletop.mjs';
 import {gradeDungeon,modes,validSeeds} from './lib/agent-dungeon.mjs';
 import {gradeCollision,routes as shots} from './lib/agent-collision.mjs';
 import {gradeRegression,routes} from './lib/agent-regression.mjs';
-import {motionFiles} from './lib/agent-motion.mjs';
+import {motionFiles,motionRegions,validateMotionChecks} from './lib/agent-motion.mjs';
 import {decodeImage} from './lib/png.mjs';
 
 const read=file=>JSON.parse(readFileSync(file));
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const tasks=[...read(new URL('../tests/agent-tasks.json',import.meta.url)).filter(t=>['jump','race'].includes(t.task)),
   ...read(new URL('../tests/agent-extended.json',import.meta.url))];
-const scheduleVersion=config=>config.motion===undefined?3:4;
+const scheduleVersion=config=>config.motionChecks!==undefined?5:config.motion===undefined?3:4;
 const weights={completion:25,time:15,tokens:15,visual:15,verification:10,runtime:10,interventions:5,deployment:5};
 const visual=['Legible targets and text','Material and lighting quality','Stable motion without distracting repeats or flicker'];
 const verification=['Agent supplied a repeatable success check','Agent demonstrated a failing control'];
@@ -43,6 +43,7 @@ function budget({limitMs,tokenLimit,toolLimit},sessions) {
 }
 function schedule(config,bundle) {
   motionFiles(config.motion);
+  validateMotionChecks(config,tasks);
   const version=scheduleVersion(config);
   const trials=trialCount(config);
   const {engines,limitMs,tokenLimit,toolLimit,frameBudgetMs}=config;
@@ -75,6 +76,26 @@ function schedule(config,bundle) {
     }
   }
   return {version,config,weights,visual,verification,protocol,attempts};
+}
+
+async function measureMotion(config,task,dir,readFrame) {
+  const clip=motionFiles(config.motion),pixels=new Set();
+  const rules=config.motionChecks?.[task];
+  const regions=rules && motionRegions(rules,150-config.motion.radius);
+  let previous,held=0,longestHold=0;
+  for(const file of clip) {
+    const {rgba}=await readFrame(file);
+    if(regions) {
+      try { regions.add(rgba); }
+      catch(error) { throw Error(error.message+' at '+join(dir,file)); }
+    }
+    const hash=digest(rgba);
+    pixels.add(hash);
+    held=hash===previous?held+1:1;
+    longestHold=Math.max(longestHold,held);
+    previous=hash;
+  }
+  return {frames:clip.length,distinct:pixels.size,longestHold,...(regions?{regions:regions.report()}:{})};
 }
 
 async function score(root,plan,progress) {
@@ -119,7 +140,7 @@ async function score(root,plan,progress) {
     check(Array.isArray(grade.checks) && grade.checks.length===checks.length &&
       grade.checks.every(c=>typeof c==='boolean'),'Invalid rubric in '+dir);
     const within=elapsedMs<=limitMs && tokens<=tokenLimit && tools<=toolLimit;
-    const accepted=within && grade.checks.every(Boolean);
+    let accepted=within && grade.checks.every(Boolean);
     const points=Object.fromEntries(Object.keys(weights).map(k=>[k,0]));
     let p95Ms=null,optimization,boardViews,motion;
     if(accepted) {
@@ -212,16 +233,8 @@ async function score(root,plan,progress) {
       const captures={};
       for(const file of ['start.png','middle.png','end.png']) captures[file]=await readFrame(file);
       if(plan.config.motion) {
-        const clip=motionFiles(plan.config.motion),pixels=new Set();
-        let previous,held=0,longestHold=0;
-        for(const file of clip) {
-          const hash=digest((captures[file]??await readFrame(file)).rgba);
-          pixels.add(hash);
-          held=hash===previous?held+1:1;
-          longestHold=Math.max(longestHold,held);
-          previous=hash;
-        }
-        motion={frames:clip.length,distinct:pixels.size,longestHold};
+        motion=await measureMotion(plan.config,expected.task,dir,file=>captures[file]??readFrame(file));
+        if(motion.regions) accepted=motion.regions.every(r=>r.passed);
       }
       const times=await load('frames.json');
       check(Array.isArray(times) && times.length===300 && times.every(t=>Number.isFinite(t) && t>0),'Expected 300 frame times in '+dir);
@@ -238,7 +251,7 @@ async function score(root,plan,progress) {
       const metrics={completion:1,time:1-elapsedMs/limitMs,tokens:1-tokens/tokenLimit,
         visual:fraction(grade.visual),verification:fraction(grade.verification),runtime:Math.min(1,frameBudgetMs/p95Ms),
         interventions:1/(1+interventions),deployment:Number(grade.deployed)};
-      for(const key of Object.keys(weights)) points[key]=weights[key]*metrics[key];
+      if(accepted) for(const key of Object.keys(weights)) points[key]=weights[key]*metrics[key];
     } else {
       check(label(grade.reason),'Document the failure in '+dir);
       await load('failure.log');
@@ -247,6 +260,7 @@ async function score(root,plan,progress) {
   }
   if(progress) return {version,protocol:plan.protocol,total:plan.attempts.length,
     recorded,unrecordedBudget:budget(plan.config,plan.attempts.length-recorded.sessions),
+    ...(plan.config.motionChecks?{motionFailures:attempts.filter(a=>a.motion?.regions?.some(r=>!r.passed)).map(a=>a.id)}:{}),
     audited:attempts.length,remaining:pending.length,next:pending[0]??null,pending};
   function summarize(rows,checks) {
     const sides=engines.map(({name,revision})=>{
@@ -262,6 +276,8 @@ async function score(root,plan,progress) {
         result.failedChecks=checks.map((check,i)=>({check,count:sum(a=>!a.grade.checks[i])}));
         result.overBudget={time:sum(a=>a.elapsedMs>limitMs),tokens:sum(a=>a.inputTokens+a.outputTokens>tokenLimit),
           tools:sum(a=>a.tools>toolLimit)};
+        if(plan.config.motionChecks?.[rows[0].task])
+          result.motionFailures=runs.filter(a=>a.motion?.regions?.some(r=>!r.passed)).map(a=>a.id);
         result.failures=runs.filter(a=>!a.accepted).map(a=>a.id);
       }
       return result;
@@ -309,6 +325,24 @@ function verifyReport(report,file) {
 
 async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
+  if(action==='check-motion') {
+    check(path && label(config) && extra.length===1 && label(extra[0]),
+      'Usage: agent-benchmark.mjs check-motion CONFIG.json TASK CLIP_DIR');
+    const settings=read(path),dir=realpathSync(extra[0]);
+    motionFiles(settings.motion);
+    validateMotionChecks(settings,tasks);
+    check(settings.motionChecks && Object.hasOwn(settings.motionChecks,config),'No motionChecks for '+config);
+    const motion=await measureMotion(settings,config,dir,async file=>{
+      const {value}=await evidenceFile(dir,file,false);
+      const image=decodeImage(value,file,{maxPixels:1920*1080});
+      check(image.w===1920 && image.h===1080,'Expected 1080p captures in '+dir);
+      return image;
+    });
+    const ok=motion.regions.every(r=>r.passed);
+    console.log(JSON.stringify({version:1,task:config,ok,motion}));
+    if(!ok) process.exitCode=1;
+    return;
+  }
   const verifying=action==='verify';
   const published=verifying?extra.shift():undefined;
   const scoring=verifying || action==='score';
@@ -318,7 +352,7 @@ async function main() {
   check((!verifying || (label(config) && label(published))) && ['verify','estimate','init','freeze','stage','progress','score','blind','ratings'].includes(action) && path &&
     (extra.length===((action==='ratings'||freezing||staging)?1:0) || (scoring&&config&&extra.length===2)) &&
     (!(action==='init'||review||freezing||staging)||config) && extra.every(label) && (!estimate||config===undefined||label(config)),
-    'Usage: agent-benchmark.mjs estimate CONFIG.json [BUNDLE] | init NEW_DIR CONFIG.json | freeze NEW_DIR CONFIG.json BUNDLE | stage DIR DIGEST NEW_WORKSPACE | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | verify DIR DIGEST REPORT.json [REVIEW_DIR KEY_DIGEST] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
+    'Usage: agent-benchmark.mjs check-motion CONFIG.json TASK CLIP_DIR | estimate CONFIG.json [BUNDLE] | init NEW_DIR CONFIG.json | freeze NEW_DIR CONFIG.json BUNDLE | stage DIR DIGEST NEW_WORKSPACE | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | verify DIR DIGEST REPORT.json [REVIEW_DIR KEY_DIGEST] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
   if(action==='init' || estimate || freezing) {
     const settings=read(estimate?path:config);
     const source=freezing?extra[0]:estimate?config:undefined;
@@ -380,13 +414,13 @@ async function main() {
     }
     const report=await score(root,plan,action==='progress');
     if(bundle) report.bundle=bundle.summary;
-    if(scoring && plan.config.motion && report.attempts.some(a=>a.accepted))
+    if(scoring && plan.config.motion && report.attempts.some(a=>a.motion))
       check(extra.length===2,'Motion study requires blind ratings and key digest');
     if(extra.length) {
       const {ratings}=await import('./lib/agent-review.mjs');
       const reviewed=await ratings(root,plan,...extra);
       const byId=new Map(reviewed.results.map(r=>[r.id,r]));
-      for(const attempt of report.attempts) if(attempt.accepted) {
+      for(const attempt of report.attempts) if(attempt.accepted || attempt.motion) {
         const rating=byId.get(attempt.id);
         check(isDeepStrictEqual(attempt.grade.visual,rating?.visual),
           'Missing or inconsistent blind ratings for '+attempt.id);

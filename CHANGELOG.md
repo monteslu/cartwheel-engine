@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Check motion inside the playfield](docs/guides/testing.md#require-movement-inside-the-playfield)
+  in the source benchmark. Calibrate rules with `check-motion`, then
+  freeze the same requirements for every engine. Schedule version 5
+  reports failed regions and retains the costs of rejected attempts.
+
 ## v0.302.0 (2026-12-21)
 
 - [Find missing or clipped lettering](docs/guides/playtesting.md#find-missing-or-clipped-lettering)

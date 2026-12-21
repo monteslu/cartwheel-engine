@@ -527,6 +527,8 @@ and stage only the assigned project and prompt in each agent workspace.
 before scheduling 3 to 100 trials per task.
 [Review captures without engine labels](docs/guides/testing.md#review-captures-without-engine-labels) and check the grades against the original evidence.
 [Review motion offline](docs/guides/testing.md#review-motion-offline) with a frame slider, full-resolution playback and checks for frozen frames.
+[Require motion in specific regions](docs/guides/testing.md#require-movement-inside-the-playfield)
+so an animated HUD cannot hide a frozen playfield.
 [Check tabletop readability](docs/guides/testing.md#grade-a-tabletop-game)
 by comparing occupied cells against empty boards and matching both blind readings to the replay.
 [Count time and tokens spent on failures](docs/guides/testing.md#count-the-cost-of-unsuccessful-attempts)
