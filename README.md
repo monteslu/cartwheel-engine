@@ -232,6 +232,8 @@ before testing on GL and WebGPU.
 with `rewardLoops[].returnFields` to find recurring states and inspect each trip's gain.
 [Group nearby positions](docs/guides/playtesting.md#distinguish-return-trips-from-forward-progress)
 with `returnBuckets` to separate repeated visits from progress through a level.
+[Catch repeated payouts during one visit](docs/guides/playtesting.md#detect-payouts-without-leaving-a-state)
+with `"mode": "stay"` and limit the time between payouts with `within`.
 [Subtract earned payments](docs/guides/playtesting.md#exclude-earned-payments)
 with `rewardLoops[].flows` to flag only the unexplained surplus.
 [Try new checks offline](docs/guides/playtesting.md#check-a-recording-against-new-rules)

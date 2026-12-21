@@ -124,6 +124,20 @@ try {
   await rewards.request({op:'pop'});
   assert.deepEqual((await rewards.request({op:'push',frame:254})).failure,expected);
 } finally { await rewards.close(); }
+// Keep the first two pickups across a fork. Jumping leaves the zone.
+const stayPlan=loadPlan('tests/playtests/reward-discovery.json');
+stayPlan.rewardLoops=read('tests/playtests/reward-stay.json').rewardLoops;
+const pickups=await timeline(stayPlan);
+try {
+  const expected=(await reference(stayPlan)).failure;
+  assert.equal(expected.frame,120);
+  await pickups.request({op:'push',frame:105});
+  assert.deepEqual((await pickups.request({op:'push',frame:120})).failure,expected);
+  await pickups.request({op:'pop'});
+  assert.equal((await pickups.request({op:'push',frame:120,input:[{frame:106,buttons:['south']}]})).failure,undefined);
+  await pickups.request({op:'pop'});
+  assert.deepEqual((await pickups.request({op:'push',frame:120})).failure,expected);
+} finally { await pickups.close(); }
 async function reference(p) {
   const out=mkdtempSync(join(dir,'ref-'));
   const r=await record(p,out);

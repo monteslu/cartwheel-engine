@@ -62,7 +62,9 @@ function validReturn({field:balance,returnTo,returnFields,returnBuckets}) {
 
 export function rewardFields(rules=[]) {
   if (!Array.isArray(rules) || !rules.every(r=>object(r) && field(r.field) &&
-      Object.keys(r).every(k=>['field','returnTo','returnFields','returnBuckets','minGain','cycles','from','flows'].includes(k)) &&
+      Object.keys(r).every(k=>['field','returnTo','returnFields','returnBuckets','minGain','cycles','from','flows','mode','within'].includes(k)) &&
+      (r.mode===undefined || r.mode==='return' || r.mode==='stay') &&
+      (r.within===undefined || Number.isSafeInteger(r.within) && r.within>0) &&
       validReturn(r) && (r.flows===undefined || validFlows(r)) &&
       Number.isSafeInteger(r.minGain) && r.minGain>0 &&
       Number.isSafeInteger(r.cycles) && r.cycles>=2 && r.cycles<=256 &&
@@ -72,10 +74,11 @@ export function rewardFields(rules=[]) {
 }
 
 // Compare with both the last payout and the balance before departure.
-// Payments while stationary and simple spend/refund trips cannot build a streak.
+// Stay rules instead track one contiguous visit and count payments above
+// its running net peak. Never mutate a streak shared by timeline branches.
 export function rewardFailure(row,rules,windows,offset=0) {
   if (!rules) return;
-  for (const [i,{field,returnTo={},returnFields=[],returnBuckets,flows,minGain,cycles,from=1}] of rules.entries()) {
+  for (const [i,{field,returnTo={},returnFields=[],returnBuckets,flows,minGain,cycles,mode,within,from=1}] of rules.entries()) {
     if (row.frame<from) continue;
     const actual=value(row,field);
     if (!Number.isSafeInteger(actual)) throw Error('Expected integer balance for '+field+' at frame '+row.frame);
@@ -90,11 +93,14 @@ export function rewardFailure(row,rules,windows,offset=0) {
     const net=integer(actual-accounted,field,row.frame);
     let home=true;
     for (const [key,n] of Object.entries(returnTo)) if (value(row,key)!==n) home=false;
-    if (!home) continue;
-    const slot=offset+i;
+    const slot=offset+i,stay=mode==='stay';
+    if (!home) {
+      if(stay) windows[slot]=undefined;
+      continue;
+    }
     let prior=windows[slot],index,key,values,position;
     if (returnFields.length || returnBuckets) {
-      index=windows[slot]??=new Map();
+      if(!stay) index=windows[slot]??=new Map();
       values=returnFields.map(k=>value(row,k));
       if (returnBuckets) {
         // Group coordinates for lookup. Retain raw observations for the replay.
@@ -105,27 +111,36 @@ export function rewardFailure(row,rules,windows,offset=0) {
         }));
       }
       key=JSON.stringify(values);
-      prior=index.get(key);
-      if (!prior && index.size>=rewardStateLimit)
+      if(index) prior=index.get(key);
+      if (!prior && index && index.size>=rewardStateLimit)
         throw Error('Reward loop exceeded '+rewardStateLimit+' states for '+field+' at frame '+row.frame+
           '. Use fewer fields, wider buckets or constrain returnTo.');
     }
+    if(stay && prior && (prior.key!==key || row.frame!==prior.frame+1)) prior=undefined;
     let trips=prior?.trips??[];
-    if (prior && row.frame>prior.frame+1) {
+    if (prior && (stay || row.frame>prior.frame+1)) {
       const last=trips.at(-1);
-      const peak=Math.max(prior.net,last?.net??last?.actual??prior.net);
+      const peak=stay?prior.peak:Math.max(prior.net,last?.net??last?.actual??prior.net);
       const baseline=integer(peak+accounted,field,row.frame);
       const gain=actual-baseline;
       if (!Number.isSafeInteger(gain)) throw Error('Unsafe loop gain for '+field+' at frame '+row.frame);
-      trips=gain<minGain ? [] : [...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain,
-        ...(flows?{net,accounted}:{}),...(position?{departure:prior.position,arrival:position}:{})}];
+      if(gain>=minGain) {
+        if(within!==undefined) trips=trips.filter(t=>row.frame-t.through<=within);
+        trips=[...trips,{from:prior.frame,through:row.frame,before:prior.balance,baseline,actual,gain,
+          ...(flows?{net,accounted}:{}),...(position?{departure:prior.position,arrival:position}:{})}];
+      } else if(!stay) trips=[];
       if (trips.length===cycles) return {frame:row.frame,tick:row.tick,field,op:'rewardLoop',
         returnTo:returnFields.length ? {...returnTo,...Object.fromEntries(returnFields.map((k,j)=>[k,values[j]]))} : returnTo,
         ...(returnBuckets?{returnBuckets:Object.fromEntries(Object.entries(returnBuckets).map(([name,width],j)=>
           [name,{width,index:values[returnFields.length+j]}]))}:{}),
+        ...(mode?{mode}:{}),...(within!==undefined?{within}:{}),
         minGain,cycles,from:trips[0].from,actual,trips,...(flows?{flows}:{})};
     }
     const current={frame:row.frame,balance:actual,net,trips,position};
+    if(stay) {
+      current.key=key;
+      current.peak=Math.max(net,prior?.peak??net);
+    }
     if (index) index.set(key,current);
     else windows[slot]=current;
   }

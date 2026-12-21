@@ -1,0 +1,8 @@
+{
+  "rewardLoops": [{
+    "field": "score", "mode": "stay",
+    "returnTo": {"player.floor": 1}, "returnFields": ["checkpoint"],
+    "returnBuckets": {"player.pos[2]": 8},
+    "minGain": 10, "cycles": 3, "within": 37, "from": 40
+  }]
+}

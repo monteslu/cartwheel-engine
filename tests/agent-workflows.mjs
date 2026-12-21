@@ -913,6 +913,35 @@ for (const patch of [{cycles:1},{cycles:257},{returnTo:{}},{returnTo:{gold:0}},
 function trip(windows,frame,room,gold,rule=loop) {
   return rewardFailure({frame,tick:frame,state:{room,key:0,gold}},[rule],windows);
 }
+// A high-water mark prevents spending and restoring a balance from
+// manufacturing another payout. Idle frames keep the streak alive.
+const stay={...loop,mode:'stay',within:4};
+for(const patch of [{mode:null},{mode:'wait'},{within:0},{within:-1},{within:1.5},{within:null}])
+  assert.throws(()=>rewardFields([{...stay,...patch}]),/Invalid reward/);
+const quietFrames=[];
+for(const [i,n] of [0,5,0,5,5].entries()) assert(!trip(quietFrames,i+1,1,n,stay));
+const alternate=quietFrames.slice();
+assert.deepEqual(trip(quietFrames,6,1,10,stay).trips.map(t=>t.through),[2,6]);
+assert(!trip(alternate,6,0,10,stay));
+assert(!trip(alternate,7,1,15,stay));
+assert(!trip(alternate,8,1,20,stay));
+assert.equal(trip(alternate,9,1,25,stay).from,7);
+const lateStay=[];
+for(const [i,n] of [0,5,5,5,5,5,10].entries()) assert(!trip(lateStay,i+1,1,n,stay));
+assert.deepEqual(trip(lateStay,8,1,15,stay).trips.map(t=>t.through),[7,8]);
+const timedTrips=[];
+for(const [i,n] of [0,0,5,5,5,5,5,5,10,10].entries())
+  assert(!trip(timedTrips,i+1,i%2?0:1,n,{...stay,mode:'return'}));
+assert.deepEqual(trip(timedTrips,11,1,15,{...stay,mode:'return'}).trips.map(t=>t.through),[9,11]);
+const changedRoom=[],stayRoom={field:'gold',returnFields:['room'],mode:'stay',minGain:5,cycles:2};
+for(const [i,room] of [1,1,2,1,1].entries()) assert(!trip(changedRoom,i+1,room,i*5,stayRoom));
+assert.equal(trip(changedRoom,6,1,25,stayRoom).frame,6);
+const held=[];
+for(const [i,n] of [0,4,8,12,16,20].entries()) assert(!trip(held,i+1,1,n,stay));
+assert(!trip(held,7,1,25,stay));
+assert(!trip(held,9,1,30,stay)); // missing observation starts a new visit
+assert(!trip(held,10,1,35,stay));
+assert.equal(trip(held,11,1,40,stay).frame,11);
 const income={...loop,flows:{'items[0]':10,fees:-2}};
 assert.deepEqual(rewardFields([income]),['gold','room','key','items[0]','fees']);
 for(const flows of [{},null,{gold:1},{fees:0},{fees:.5},{'items[-1]':1}])
@@ -991,6 +1020,25 @@ for (let room=0;room<rewardStateLimit;room++) trip(manyStates,room+1,room,1,disc
 assert.throws(()=>trip(manyStates,rewardStateLimit+1,-1,1,discover),/exceeded .* states/);
 
 const farming=JSON.parse(readFileSync('tests/explore/reward-loop.json'));
+const stationary=JSON.parse(readFileSync('tests/playtests/reward-stay.json'));
+const localPayouts={...farming,...stationary,rewards:{}};
+const streak=search('stay',localPayouts,1);
+assert.equal(streak.failure.frame,120);
+assert.deepEqual(streak.failure.violation.trips.map(t=>t.through),[83,101,120]);
+const stayRun=out+'/stay/failure';
+const stayCheck=JSON.parse(run(1,'tools/cw.mjs','check',stayRun,'tests/playtests/reward-stay.json').stdout);
+assert.deepEqual({...stayCheck.failure,reason:'rewardLoop'},streak.failure.violation);
+assert.equal(JSON.parse(run(1,'tools/cw.mjs','replay',stayRun).stdout).comparison.match,true);
+const shortCredit={...stationary.rewardLoops[0],minGain:1,flows:{coins:9,gems:50}};
+writeFileSync(out+'/stay-check.json',JSON.stringify({rewardLoops:[shortCredit]}));
+const surplus=JSON.parse(run(1,'tools/cw.mjs','check',stayRun,out+'/stay-check.json').stdout);
+assert.deepEqual(surplus.failure.trips.map(t=>t.gain),[1,1,1]);
+for(const patch of [{within:36},{flows:{coins:10,gems:50}},{returnBuckets:{'player.pos[2]':4}}]){
+  writeFileSync(out+'/stay-check.json',JSON.stringify({rewardLoops:[{...stationary.rewardLoops[0],...patch}]}));
+  run(0,'tools/cw.mjs','check',stayRun,out+'/stay-check.json');
+}
+if(process.platform==='linux')
+  assert.deepEqual(search('stay-fast',localPayouts,1,'--timeline').failure,streak.failure);
 const flagged=search('farming',{...farming,rewards:{}},1);
 assert.equal(flagged.failure.frame,254);
 assert.deepEqual(flagged.failure.violation.trips.map(t=>[t.from,t.through,t.gain]),[[167,206,10],[222,254,50]]);

@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.298.0 (2026-12-20)
+
+- [Detect repeated payouts during one visit](docs/guides/playtesting.md#detect-payouts-without-leaving-a-state)
+  with `rewardLoops[].mode` set to `stay`. Search for a held-button exploit,
+  replay the payments and subtract legitimate earnings from the same recording.
+  Both stay and return rules accept `within` to bound the span of a payout streak.
+
 ## v0.297.0 (2026-12-20)
 
 - [Mixed-resolution bounce lighting](docs/guides/rendering-3d.md#mix-probe-capture-resolutions)

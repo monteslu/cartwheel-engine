@@ -888,7 +888,7 @@ its output. Keep credentials out of plans.
 | commands | Up to 32 semicolon-separated debug requests. The first runs at frame 2, the next at frame 3 and so on. Prefix a command with `@10 ` to run it at frame 10. Reserve one slot for diagnostic capture views. |
 | limits | Numeric field rules checked every frame. Use inclusive `min` and `max`, exclusive `below` or `maxGain` for the largest allowed increase since the previous frame. |
 | placements | Check packed 2D or 3D positions on a frame or inclusive frame range. |
-| rewardLoops | Flag profitable returns to a specific state or discover recurring combinations of fields. |
+| rewardLoops | Detect repeated payments during one visit or across return trips. |
 | progress | Require a field to change by a signed amount within a deadline. Use optional `from` to begin observing at a specific replay frame. |
 | fields | Extra debug fields to trace from frame one |
 | assertions | Check field at frame and optionally through an inclusive end frame. Use one of `equals`, `differs`, `atLeast`, `atMost` or `equalsField`. Assertion fields are traced automatically. |
@@ -2447,7 +2447,7 @@ plan, name the state the player returns to and the balance to watch.
 ```
 
 All fields in `returnTo` must match their exact numeric values together.
-The player must leave that state for at least one frame and return.
+By default (`"mode": "return"`), the player must leave that state for at least one frame and return.
 The first trip uses the last balance before leaving. Subsequent trips use
 the higher of that balance and the previous return balance. Waiting for
 interest and spending then refunding the same gold cannot build a streak.
@@ -2563,6 +2563,42 @@ the counters at return) and `net` (the raw balance less that total).
 The reported `baseline` adds the current accounted total to the higher
 of the previous net payout and departure balance. Subtract it from the
 raw `actual` to reproduce `gain`.
+
+### Detect payouts without leaving a state
+
+A held button might collect the same quest reward every frame. Use
+`"mode": "stay"` to check for multiple payments during one visit. Match
+the active quest with `returnTo` and track the vendor with `returnFields`.
+Add `returnBuckets` if the player must also stay in the same area.
+
+The first matching frame establishes the balance. Each subsequent frame
+counts once if its balance after subtracting `flows` beats the visit's
+previous highest adjusted balance by at least `minGain`. Waiting keeps the
+streak alive. Small payments do not accumulate into a single payout, and
+spending then recovering the same money cannot count twice. A changed
+state, a new bucket or a missing frame starts a fresh visit.
+
+In either mode, optional `within` sets a positive integer limit on the
+distance in replay frames between the first and last qualifying payouts.
+The boundary counts. Older payouts drop out of the window.
+
+Try this [three-payment check](repo:tests/playtests/reward-stay.json)
+on a recorded run. The first check should fail. Run the last two commands
+to account for the pickups and check the same recording again.
+
+```sh
+mkdir -p out
+jq 'del(.rewardLoops) | .fields += ["score","coins","checkpoint","player.floor"]' tests/playtests/reward-discovery.json > out/stay-run.json
+./cw test out/stay-run.json --out out/pickup-run
+./cw check out/pickup-run tests/playtests/reward-stay.json
+jq '.rewardLoops[0].flows = {"coins":10,"gems":50}' tests/playtests/reward-stay.json > out/paid.json
+./cw check out/pickup-run out/paid.json
+```
+
+The player stays grounded in one zone and earns ten points on frames
+83, 101 and 120. The three payouts span exactly 37 frames. Crediting the
+coins clears the finding. To test a one-point surplus, set the coin rate
+to 9 and `minGain` to 1. Each entry in `failure.trips` now shows a gain of 1.
 
 ## Check a recording against new rules
 
