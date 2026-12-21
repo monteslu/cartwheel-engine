@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.296.0 (2026-12-20)
+
+- [Character joint palettes](docs/guides/resources.md#compact-joint-palettes)
+  now get a preflight check in `cw assets`. Bound skins above 256 joints
+  fail with `SKIN_PALETTE`. Inspect unused slots or budget them with
+  `unusedSkinJoints`. The optional `mesh.compact_skin` pack setting removes
+  unweighted slots and remaps indices and inverse bind matrices. Review
+  bone references before enabling it. The glTF importer cache refreshes once.
+
 ## v0.295.0 (2026-12-20)
 
 - [Tune rollback delay and prediction](docs/guides/networking.md#tune-rollback-delay-and-prediction)

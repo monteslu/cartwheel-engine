@@ -406,6 +406,44 @@ weights in the source and expand sparse skin streams before reduction.
 Dropping influences can change a pose even when the packed model passes
 all three limits. Check deep bends at shoulders, elbows and knees.
 
+### Compact joint palettes
+
+A skin can include hundreds of helper joints even when only a few
+influence the mesh. The generated three.c renderer accepts up to 256
+joints per skin. `cw assets` reports `SKIN_PALETTE` for a bound skin
+above that limit. Inspect `inventory[].geometry.skinPalettes` in
+`assets.json` for each skin's slot count, weighted slots and unused
+slots. The optional `unusedSkinJoints` budget counts unused entries once
+per bound skin across all its meshes. A joint counts as weighted if any
+vertex gives it positive weight in any set.
+
+If the weighted slots fit, add this setting to the roots file and repack.
+
+```text
+set mesh.compact_skin true
+models/hero.glb = hero.glb
+```
+
+The packer drops unused slots in source order, remaps joint indices and
+copies the matching inverse bind matrices. It keeps scene nodes, parent
+transforms and animation targets. It bakes retargeted clips before
+removing palette entries. If `mesh.reduce_skin` is enabled, compaction
+uses the reduced weights. Use dense joint and weight streams and dense
+float inverse bind matrices, or omit the matrices for identity binds.
+
+**Review bone references before enabling this setting.** Palette indices
+can change and an unweighted node can lose its bone designation. Check
+attachments, procedural animation and ragdoll code that use bone names
+or indices. Meshes shared across skins need the same index remapping,
+so some individually unused slots can remain. If the result still exceeds
+256 joints, split the geometry into meshes with separate smaller skins.
+
+In the [Tidecaller test](repo:tests/turntable-skin.mjs), compaction reduced
+the palette from 112 to 99 joints. All 12 turntable views matched pixel
+for pixel on both GL and WebGPU. The [asset tests](repo:tests/assets.mjs)
+also compare the targets, key times and values of all three retargeted
+clips. Check your own character in motion before shipping.
+
 ### Import a reconstructed scan
 
 Use `cw scan` after photogrammetry or lidar reconstruction. Export a

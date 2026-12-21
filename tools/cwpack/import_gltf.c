@@ -8,6 +8,7 @@
  *   animation.translation_error, animation.scale_error: linear key reduction per axis (off by default)
  *   mesh.expand_instances false: convert EXT_mesh_gpu_instancing transforms to child nodes
  *   mesh.prune_unused false: remove unreachable materials, textures, images and samplers
+ *   mesh.compact_skin false: drop unweighted palette slots without deleting nodes
  *   mesh.reduce_skin false: merge duplicate joints and normalize the four strongest influences
  *   mesh.orthogonalize_tangents false: project float tangents onto their normal plane during optimization
  *   mesh.deduplicate  false: weld only byte-identical attribute and morph streams
@@ -456,7 +457,7 @@ static double skin_component(const skin_stream *s, int vertex, int lane) {
 static int skin_write(cw_gltf_doc *d, uint8_t *data, int count, int type) {
   int id = new_accessor(d->root);
   cwj *a = cwj_at(cwj_get(d->root, "accessors"), id);
-  int view = cw_gltf_doc_add_view(d, data, (size_t)count * (type == 5123 ? 8 : 16), 0, 34962);
+  int view = cw_gltf_doc_add_view(d, data, (size_t)count * (type == 5121 ? 4 : type == 5123 ? 8 : 16), 0, 34962);
   cwj_set(a, "bufferView", cwj_num(view));
   cwj_set(a, "componentType", cwj_num(type));
   cwj_set(a, "count", cwj_num(count));
@@ -579,6 +580,11 @@ static void release_streams(cwj *root, bool *retired, int count) {
     cwj *samplers = cwj_get(clips->items[i], "samplers");
     for (int j = 0; samplers && j < samplers->count; j++) keep_streams(samplers->items[j], retired, count);
   }
+  cwj *skins = cwj_get(root, "skins");
+  for (int s = 0; skins && s < skins->count; s++) {
+    int id = (int)cwj_int(skins->items[s], "inverseBindMatrices", -1);
+    if (id >= 0 && id < count) retired[id] = false;
+  }
   for (int i = 0; i < count; i++) if (retired[i]) {
     cwj *acc = a->items[i];
     cwj_remove(acc, "bufferView");
@@ -596,6 +602,139 @@ static bool reduce_skins(cw_gltf_doc *d, const char *name) {
   bool ok = convert_skins(d, name, retired, count);
   if (ok) release_streams(d->root, retired, count);
   cw_free(retired);
+  return ok;
+}
+
+/* Mesh instances can share geometry but bind different skeletons. Connected
+ * meshes and skins must agree on the new index of every retained slot.
+ * Stable order lets shorter palettes use a prefix of the same remap. */
+typedef struct { int parent, length, *map; } palette_group;
+
+static int palette_root(palette_group *groups, int i) {
+  while (i != groups[i].parent) {
+    groups[i].parent = groups[groups[i].parent].parent;
+    i = groups[i].parent;
+  }
+  return i;
+}
+
+static bool palette_indices(cw_gltf_doc *d, cwj *attrs, int limit, int *map, bool write, bool *retired) {
+  if (!attrs || attrs->type != CWJ_OBJ) return false;
+  int streams = 0;
+  for (int i = 0; i < attrs->count; i++)
+    if (!strncmp(attrs->keys[i], "JOINTS_", 7) || !strncmp(attrs->keys[i], "WEIGHTS_", 8)) streams++;
+  cwj *pos = cwj_at(cwj_get(d->root, "accessors"), (int)cwj_int(attrs, "POSITION", -1));
+  int count = (int)cwj_int(pos, "count", 0);
+  if (!streams || streams % 2 || count <= 0 || (size_t)count > SIZE_MAX / 8) return false;
+  for (int k = 0; k < streams; k += 2) {
+    skin_stream j, w;
+    if (!skin_read(d, attrs, k, count, &j) || !skin_read(d, attrs, k+1, count, &w)) return false;
+    uint8_t *data = write ? cw_alloc((size_t)count * j.view.es, CW_MEM_GENERAL) : NULL;
+    bool changed = false;
+    for (int v = 0; v < count; v++) for (int lane = 0; lane < 4; lane++) {
+      int slot = (int)skin_component(&j, v, lane);
+      double weight = skin_component(&w, v, lane);
+      if (slot >= limit || !isfinite(weight) || weight < 0) { cw_free(data); return false; }
+      if (!write) {
+        if (weight > 0) map[slot] = 1;
+      } else {
+        uint16_t next = map[slot] < 0 ? 0 : (uint16_t)map[slot];
+        changed |= next != slot;
+        size_t offset = (size_t)v * j.view.es + lane * (j.view.es / 4);
+        if (j.type == 5121) data[offset] = (uint8_t)next;
+        else memcpy(data + offset, &next, 2);
+      }
+    }
+    if (!changed) { cw_free(data); continue; }
+    char key[32];
+    snprintf(key, sizeof key, "JOINTS_%d", k / 2);
+    retired[j.index] = true;
+    cwj_set(attrs, key, cwj_num(skin_write(d, data, count, j.type)));
+  }
+  return true;
+}
+
+static bool palette_bind(cw_gltf_doc *d, cwj *skin, const int *map, bool *retired, int original_count) {
+  cwj *joints = cwj_get(skin, "joints");
+  int kept = 0;
+  for (int i = 0; i < joints->count; i++) if (map[i] >= 0) kept++;
+  if (!kept) return false;
+  if (kept == joints->count) return true;
+  if (cwj_get(skin, "inverseBindMatrices")) {
+    int old = (int)cwj_int(skin, "inverseBindMatrices", -1);
+    acc_view v;
+    if (old >= original_count || !acc_resolve(d, cwj_get(d->root, "accessors"), old, &v) ||
+        v.count < joints->count || v.es != 64 || cwj_int(v.acc, "componentType", 0) != 5126 ||
+        !cwj_string(v.acc, "type") || strcmp(cwj_string(v.acc, "type"), "MAT4")) return false;
+    uint8_t *data = cw_alloc((size_t)kept * 64, CW_MEM_GENERAL);
+    for (int i = 0; i < joints->count; i++) if (map[i] >= 0)
+      memcpy(data + (size_t)map[i]*64, v.data + (size_t)i*v.stride, 64);
+    int id = new_accessor(d->root);
+    cwj *a = cwj_at(cwj_get(d->root, "accessors"), id);
+    int view = cw_gltf_doc_add_view(d, data, (size_t)kept * 64, 0, 0);
+    cwj_set(a, "bufferView", cwj_num(view));
+    cwj_set(a, "componentType", cwj_num(5126));
+    cwj_set(a, "count", cwj_num(kept));
+    cwj_set(a, "type", cwj_str("MAT4"));
+    cwj_set(skin, "inverseBindMatrices", cwj_num(id));
+    retired[old] = true;
+  }
+  cwj *next = cwj_arr();
+  for (int i = 0; i < joints->count; i++) if (map[i] >= 0) cwj_push(next, cwj_clone(joints->items[i]));
+  cwj_set(skin, "joints", next);
+  return true;
+}
+
+static bool compact_palettes(cw_gltf_doc *d, const char *name) {
+  cwj *skins = cwj_get(d->root, "skins"), *nodes = cwj_get(d->root, "nodes");
+  cwj *meshes = cwj_get(d->root, "meshes"), *a = cwj_get(d->root, "accessors");
+  if (!skins || !skins->count || !meshes || !meshes->count || !nodes) return true;
+  if (!a || !a->count) return false;
+  int count = a->count;
+  palette_group *groups = cw_calloc((size_t)skins->count, sizeof *groups, CW_MEM_GENERAL);
+  int *binding = cw_calloc((size_t)meshes->count, sizeof *binding, CW_MEM_GENERAL);
+  int *limit = cw_calloc((size_t)meshes->count, sizeof *limit, CW_MEM_GENERAL);
+  bool *retired = cw_calloc((size_t)count, sizeof *retired, CW_MEM_GENERAL);
+  bool ok = false;
+  for (int s = 0; s < skins->count; s++) groups[s].parent = s;
+  for (int i = 0; i < nodes->count; i++) {
+    cwj *n = nodes->items[i];
+    if (!cwj_get(n, "skin")) continue;
+    int s = (int)cwj_int(n, "skin", -1), m = (int)cwj_int(n, "mesh", -1);
+    cwj *joints = cwj_get(cwj_at(skins, s), "joints");
+    if (!joints || joints->type != CWJ_ARR || !joints->count || joints->count > 65536 ||
+        m < 0 || m >= meshes->count) goto done;
+    if (limit[m]) groups[palette_root(groups, s)].parent = palette_root(groups, binding[m]);
+    binding[m] = s;
+    if (!limit[m] || joints->count < limit[m]) limit[m] = joints->count;
+    groups[s].length = joints->count;
+  }
+  for (int s = 0; s < skins->count; s++) {
+    palette_group *group = &groups[palette_root(groups, s)];
+    if (groups[s].length > group->length) group->length = groups[s].length;
+  }
+  for (int s = 0; s < skins->count; s++) if (groups[s].length && groups[s].parent == s)
+    groups[s].map = cw_calloc((size_t)groups[s].length, sizeof(int), CW_MEM_GENERAL);
+  for (int pass = 0; pass < 2; pass++) {
+    for (int m = 0; m < meshes->count; m++) if (limit[m]) {
+      int *map = groups[palette_root(groups, binding[m])].map;
+      cwj *ps = cwj_get(meshes->items[m], "primitives");
+      for (int p = 0; ps && p < ps->count; p++)
+        if (!palette_indices(d, cwj_get(ps->items[p], "attributes"), limit[m], map, pass != 0, retired)) goto done;
+    }
+    if (!pass) for (int s = 0; s < skins->count; s++) if (groups[s].map) {
+      int next = 0;
+      for (int i = 0; i < groups[s].length; i++) groups[s].map[i] = groups[s].map[i] ? next++ : -1;
+    }
+  }
+  for (int s = 0; s < skins->count; s++) if (groups[s].length)
+    if (!palette_bind(d, skins->items[s], groups[palette_root(groups, s)].map, retired, count)) goto done;
+  release_streams(d->root, retired, count);
+  ok = true;
+done:
+  if (!ok) cwp_report("%s: mesh.compact_skin needs dense paired skin streams, valid palettes and readable inverse bind matrices", name);
+  for (int s = 0; s < skins->count; s++) cw_free(groups[s].map);
+  cw_free(retired); cw_free(limit); cw_free(binding); cw_free(groups);
   return ok;
 }
 
@@ -1446,10 +1585,15 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
   if (asset) {
     cwj_set(asset, "generator", cwj_str("cartwheel cwpack"));
   }
+  /* Retargeting identifies joints by name, including unweighted parents.
+   * Resolve those tracks before compacting the renderer's joint list. */
+  bool compact_skin = cwp_settings_bool(set, "mesh.compact_skin", false);
   cwp_prune_stats compact;
   if ((cwp_settings_bool(set, "mesh.expand_instances", false) && !expand_instances(&d, name)) ||
       !fit_scene(&d, set, name) ||
       (cwp_settings_bool(set, "mesh.reduce_skin", false) && !reduce_skins(&d, name)) ||
+      (compact_skin && retarget_src && !cwp_retarget_bake(&d, name, retarget_src, retarget_len, set, &st->retargeted_clips)) ||
+      (compact_skin && !compact_palettes(&d, name)) ||
       (cwp_settings_bool(set, "mesh.generate_uvs", false) && !generate_uvs(&d, name)) ||
       !cwp_compact_materials(d.root, name, set, &compact)) {
     cw_gltf_doc_free(&d);
@@ -1458,7 +1602,7 @@ uint8_t *cwp_import_gltf_ex(const char *name, const uint8_t *src, size_t len, cw
   st->merged_materials = compact.merged;
   process_meshes(&d, set, st);
   process_images(&d, name, set, st);
-  if (retarget_src && !cwp_retarget_bake(&d, name, retarget_src, retarget_len, set, &st->retargeted_clips)) {
+  if (!compact_skin && retarget_src && !cwp_retarget_bake(&d, name, retarget_src, retarget_len, set, &st->retargeted_clips)) {
     cw_gltf_doc_free(&d);
     return NULL;
   }

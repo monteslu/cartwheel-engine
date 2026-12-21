@@ -1,6 +1,8 @@
 // Audit packed skin bindings. JOINTS values index a skin-local palette,
 // so two nodes using the same mesh may have different valid ranges.
-export const skinLimits=['invalidSkinWeights','discardedSkinWeights','duplicateSkinJoints'];
+const weightLimits=['invalidSkinWeights','discardedSkinWeights','duplicateSkinJoints'];
+export const maxSkinJoints=256; // three.c renderer_gen.inc, bone matrix uniform block.
+export const skinLimits=[...weightLimits,'unusedSkinJoints'];
 export const emptySkinCounts=()=>Object.fromEntries(skinLimits.map(key=>[key,0]));
 const valid=(list,i)=>Number.isSafeInteger(i) && i>=0 && !!list?.[i];
 
@@ -44,7 +46,7 @@ function checkBind(g,skin,attribute) {
   }
 }
 
-function weights(g,p,attribute,joints) {
+function weights(g,p,attribute,joints,used) {
   const attrs=p.attributes,vertices=g.accessors?.[attrs.POSITION]?.count;
   const sets=new Set();
   for(const name of Object.keys(attrs)) {
@@ -64,7 +66,7 @@ function weights(g,p,attribute,joints) {
       throw Error('Expected float or normalized unsigned WEIGHTS_'+set);
     streams.push({joint:attribute(j,'VEC4',vertices),weight:attribute(w,'VEC4',vertices)});
   }
-  const first={},quality=emptySkinCounts(),seen=new Set();
+  const first={},quality=Object.fromEntries(weightLimits.map(k=>[k,0])),seen=new Set();
   let maxInfluences=0,maxDiscardedWeight=0;
   for(let vertex=0;vertex<vertices;vertex++) {
     seen.clear();
@@ -75,6 +77,7 @@ function weights(g,p,attribute,joints) {
       sum+=weight;
       if(weight<0) negative=true;
       if(weight<=0) continue;
+      used.add(joint);
       active++;
       if(set) discarded+=weight;
       if(seen.has(joint)) duplicate??=joint;
@@ -99,8 +102,8 @@ function weights(g,p,attribute,joints) {
 }
 
 export function skinAudit(g,attribute,path,errors) {
-  const result={...emptySkinCounts(),skinBindings:[]};
-  const bindings=new Map();
+  const result={...emptySkinCounts(),skinBindings:[],skinPalettes:[]};
+  const bindings=new Map(),usage=new Map();
   const fail=(context,detail)=>errors.push({path,code:'SKIN_DATA',...context,detail});
   if(!g.skins?.length && !g.nodes?.some(n=>n.skin!==undefined)) return result;
   const parents=new Map();
@@ -131,13 +134,22 @@ export function skinAudit(g,attribute,path,errors) {
   for(const binding of bindings.values()) {
     const {mesh,skin}=binding,joints=g.skins[skin].joints?.length;
     if(!joints) continue;
+    if(!usage.has(skin)) usage.set(skin,new Set());
+    const used=usage.get(skin);
     for(const [primitive,p] of g.meshes[mesh].primitives.entries()) {
       try {
-        const report=weights(g,p,attribute,joints);
+        const report=weights(g,p,attribute,joints,used);
         result.skinBindings.push({...binding,primitive,joints,...report});
-        for(const k of skinLimits) result[k]+=report[k];
+        for(const k of weightLimits) result[k]+=report[k];
       } catch(error) { fail({...binding,primitive},error.message); }
     }
+  }
+  for(const [skin,used] of usage){
+    const joints=g.skins[skin].joints.length,unused=joints-used.size;
+    result.unusedSkinJoints+=unused;
+    result.skinPalettes.push({skin,joints,weighted:used.size,unused});
+    if(joints>maxSkinJoints) errors.push({path,skin,code:'SKIN_PALETTE',joints,weighted:used.size,
+      limit:maxSkinJoints,detail:'Skin exceeds the renderer joint palette limit'});
   }
   return result;
 }

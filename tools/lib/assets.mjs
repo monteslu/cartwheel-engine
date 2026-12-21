@@ -145,6 +145,7 @@ function repairs(inventory,textures,errors,violations) {
     animationBytes:'Inspect clips and try animation.translation_error, animation.scale_error or animation.rotation_error_degrees on linear tracks.',
     unsupportedChannels:'Bake pointer animation into game logic or supported node tracks.',
     invalidRotations:'Normalize rotation keys and keep cubic derivatives separate.',
+    unusedSkinJoints:'Check game code for bone indices before enabling mesh.compact_skin to drop unweighted slots.',
     invalidSkinWeights:'Fix negative or empty weights in the source. Use mesh.reduce_skin to normalize positive totals.',
     discardedSkinWeights:'Use mesh.reduce_skin to keep the strongest four influences and check the animated pose.',
     duplicateSkinJoints:'Use mesh.reduce_skin to combine repeated joint indices on each vertex.',
@@ -201,6 +202,10 @@ function repairs(inventory,textures,errors,violations) {
   };
   for(const {code,path} of errors) if(Object.hasOwn(review,code))
     advice.push({field:code,path,action:review[code]});
+  for(const e of errors) if(e.code==='SKIN_PALETTE')
+    advice.push({field:e.code,path:e.path,skin:e.skin,action:e.weighted>e.limit?
+      'Split the skinned model into meshes with separate skins of at most '+e.limit+' weighted joints.':
+      'Try mesh.compact_skin to remove unweighted slots. Split shared meshes if the combined palette still exceeds '+e.limit+'.'});
   for(const e of errors) if(e.code==='MISSING_UV') {
     const uv=e.detail.attribute;
     advice.push({field:e.code,path:e.path,mesh:e.mesh,primitive:e.primitive,

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {instanceModel} from './lib/instance-model.mjs';
 import { checkOrbit, compareOrbit, orbitSamples } from '../tools/lib/turntable.mjs';
@@ -312,6 +313,62 @@ try {
       assert.equal(w(2,0),1);
       assert.equal(j(2,0),2);
     }
+    // Two skins share a mesh. Slot 256 is weighted only by set 1.
+    // The animated skeleton root has no direct weight and stays in the graph.
+    const large=skin(),prim=large.meshes[0].primitives[0];
+    const bin=readFileSync(join(dir,'skin.bin'));
+    const extra=(type,count,values)=>{
+      const block=Buffer.from(values.buffer),id=large.accessors.length;
+      large.accessors.push({type,count,componentType:5126,bufferView:large.bufferViews.length});
+      large.bufferViews.push({buffer:0,byteOffset:large.buffers[0].byteLength,byteLength:block.length});
+      large.buffers[0].byteLength+=block.length;
+      blocks.push(block);
+      return id;
+    };
+    const blocks=[bin];
+    const palette=Array.from({length:257},(_,i)=>i+2);
+    while(large.nodes.length<259) large.nodes.push({});
+    large.nodes[2].children=palette.slice(1);
+    const matrix=Float32Array.from({length:257*16},(_,i)=>i%16===12?Math.floor(i/16):i%16%5===0?1:0);
+    const inverseBindMatrices=extra('MAT4',257,matrix);
+    large.skins=[{joints:palette,skeleton:2,inverseBindMatrices},
+      {joints:[...palette].reverse(),skeleton:2,inverseBindMatrices},
+      {joints:palette,skeleton:2,inverseBindMatrices}]; // unbound, still owns the original matrices
+    large.nodes[1].skin=1;
+    large.animations=[{samplers:[{input:extra('SCALAR',2,new Float32Array([0,1])),
+      output:extra('VEC3',2,new Float32Array([0,0,0,1,2,3]))}],channels:[{sampler:0,target:{node:2,path:'translation'}}]}];
+    const at=key=>large.bufferViews[large.accessors[prim.attributes[key]].bufferView].byteOffset;
+    bin.set([1,2,3,4, 2,0,0,0, 3,0,0,0],at('JOINTS_0'));
+    bin.writeUInt16LE(256,at('JOINTS_1'));
+    bin.writeUInt16LE(1,at('JOINTS_1')+2);
+    save('skin.bin',Buffer.concat(blocks));
+    save('skin.gltf',JSON.stringify(large));
+    save('roots.txt','skin.gltf\n');
+    const rejected=run(false);
+    assert.equal(rejected.code,'ASSET_INVALID');
+    assert.deepEqual(rejected.errors.map(e=>[e.code,e.joints,e.weighted]),[['SKIN_PALETTE',257,5],['SKIN_PALETTE',257,5]]);
+    assert.match(rejected.repairs[0].action,/mesh.compact_skin/);
+    for(const reduce of [false,true]) for(const compress of [false,true]){
+      save('roots.txt','set mesh.compact_skin true\nset mesh.reduce_skin '+reduce+'\nset mesh.compress '+compress+'\nskin.gltf\n');
+      const fixed=run(true,{unusedSkinJoints:0});
+      const bytes=readFileSync(join(fixed.dir,'assets/skin.gltf'));
+      const packed=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+      const read=await meshAccessors(packed,bytes);
+      assert.deepEqual(packed.nodes,large.nodes);
+      assert.equal(packed.animations[0].channels[0].target.node,2);
+      assert.equal(read(packed.skins[2].inverseBindMatrices,'MAT4',257)(255,12),255);
+      const slots=reduce?[1,2,3,256]:[1,2,3,4,256];
+      for(const s of [0,1]){
+        const sk=packed.skins[s];
+        assert.deepEqual(sk.joints,slots.map(i=>large.skins[s].joints[i]));
+        const mat=read(sk.inverseBindMatrices,'MAT4',slots.length);
+        assert.deepEqual(slots.map((_,i)=>mat(i,12)),slots);
+      }
+      const attrs=packed.meshes[0].primitives[0].attributes;
+      const j=read(attrs.JOINTS_0,'VEC4',3);
+      assert.deepEqual([0,1,2,3].map(i=>j(0,i)),reduce?[3,0,1,2]:[0,1,2,3]);
+      if(!reduce) assert.equal(read(attrs.JOINTS_1,'VEC4',3)(0,0),4);
+    }
     skin({badJoint:true});
     assert.equal(run(false).code,'PACK_FAILED');
     skin();
@@ -322,6 +379,41 @@ try {
       assert.equal(run(false).code,'PACK_FAILED');
     }
     console.log('ok   influence loss, weights, shared palettes, inverse bind matrices and joint cycles');
+  }
+  // Retarget before compaction so unweighted helper joints still receive
+  // tracks. Check the target nodes, key times and decoded clip values.
+  {
+    const {meshAccessors}=await import('../tools/lib/mesh-audit.mjs');
+    const model='models/tidecaller.glb',folder=join(dir,'robe');
+    for(const sub of ['models','anim']) mkdirSync(join(folder,sub),{recursive:true});
+    for(const file of [model,model+'.cwimport','anim/ual.glb'])
+      copyFileSync(join('samples/anim_robe/project',file),join(folder,file));
+    async function clips(compact){
+      save('robe/roots.txt','set mesh.compact_skin '+compact+'\n'+model+'\n');
+      const result=run(true,{},join(folder,'roots.txt'));
+      assert.equal(result.totals.unusedSkinJoints,compact?0:13);
+      const bytes=readFileSync(join(result.dir,'assets',model));
+      const g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+      const read=await meshAccessors(g,bytes);
+      assert.equal(g.animations.length,3);
+      const digest=createHash('sha256');
+      for(const clip of g.animations) {
+        digest.update(JSON.stringify([clip.name,clip.channels]));
+        for(const {input,output,interpolation} of clip.samplers){
+          digest.update(interpolation??'LINEAR');
+          for(const id of [input,output]){
+            const {type,count}=g.accessors[id],get=read(id,type,count,{indices:false});
+            const lanes={SCALAR:1,VEC3:3,VEC4:4}[type];
+            assert(lanes && count>0);
+            const values=Float32Array.from({length:count*lanes},(_,i)=>get(Math.floor(i/lanes),i%lanes));
+            digest.update(values);
+          }
+        }
+      }
+      return digest.digest('hex');
+    }
+    assert.equal(await clips(false),await clips(true));
+    console.log('ok   compact palettes retain all three retargeted Tidecaller clips');
   }
   // A non-indexed quad. The second triangle repeats two full vertices.
   const model = {asset:{version:'2.0'},nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0,
