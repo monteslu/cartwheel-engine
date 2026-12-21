@@ -789,6 +789,52 @@ duration. A ratio of 0.75 means the left side used 25 percent less on
 the median matched trial. No shared successes yields `null`. Always
 publish the counts with the ratios so failed tasks remain visible.
 
+### Verify a published benchmark report
+
+Use the source revision that produced the study. Get the original
+protocol digest from the coordinator's record of `freeze` or `init`.
+Keep the published report separate from the study directory so a new
+scoring run cannot overwrite the result under review.
+
+```sh
+bench=tools/agent-benchmark.mjs
+node "$bench" verify ../extended "$PROTOCOL" report.json
+```
+
+For a report with blind ratings, the coordinator or an authorized auditor
+also needs the original review packet and separately recorded key digest.
+Keep the mapping private during review.
+
+```sh
+node "$bench" verify ../extended "$PROTOCOL" report.json ../review "$KEY_DIGEST"
+```
+
+The verifier reconstructs the schedule, rechecks frozen inputs when
+present, reads the recorded evidence and recomputes the entire report.
+It checks every attempt before the aggregate results, including failures,
+resource use, per-task scores, paired comparisons and sensitivity to
+removing each task. It never launches submitted builds. Use a trusted
+checkout and read-only copies of the records.
+
+A successful check prints JSON with `verified`, the protocol and report
+file digest, the numbers of engines, tasks and comparisons, and the
+accepted and failed attempt counts. `frozen` and `blindReview` indicate
+which additional evidence was checked. Object key order and formatting
+may differ. `reportSha256` identifies the exact bytes you checked.
+
+On a mismatch, the command exits with a failure. A path such as
+`/attempts/0/hashes/failure.log` refers to the first scheduled attempt.
+Check its ID against the study directory. Verify the supplied report
+against the publisher's file digest before investigating changed records.
+A matching report establishes consistency with those records. Reviewers
+still need to establish the accuracy of usage logs, the fairness of the
+tasks and the provenance of the evidence.
+
+The [seven-engine test](repo:tests/agent-comparison.mjs) verifies 252
+synthetic attempts and 21 pairwise comparisons. Use it to check the
+scorer installation. Only actual agent sessions can support claims about
+engine performance on these tasks.
+
 ### Compare time and tokens on the same trial
 
 Read `jointSavings` in each engine comparison and each task comparison.

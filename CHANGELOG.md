@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## Unreleased
+
+- [Verify a published agent benchmark](docs/guides/testing.md#verify-a-published-benchmark-report)
+  from the source checkout. The new `verify` action rechecks the study,
+  recomputes the full report and points to the first changed field. It
+  supports frozen projects and blind motion review.
+
 ## v0.296.0 (2026-12-20)
 
 - [Character joint palettes](docs/guides/resources.md#compact-joint-palettes)

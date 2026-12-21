@@ -462,6 +462,10 @@ hidden sections of large meshes against the depth pyramid.
 
 ## Benchmark agent workflows
 
+[Verify a published report](docs/guides/testing.md#verify-a-published-benchmark-report)
+with `node tools/agent-benchmark.mjs verify STUDY PROTOCOL REPORT.json`.
+Recompute the scores and check the evidence for successes and failures offline.
+
 [Prepare all 12 benchmark tasks](docs/guides/testing.md#freeze-benchmark-inputs)
 with `node tools/agent-starters.mjs blanks bundle/starters cartwheel godot three bevy`.
 Supply clean blank projects for the six build tasks. The command generates

@@ -228,6 +228,16 @@ try {
   assert.equal(result.status,0,result.stderr);
   const report=JSON.parse(result.stdout);
   assert.equal(report.comparisons.length,21);
+  const publicReport=join(tmp,'published.json');
+  // JSON key order and indentation may change on export.
+  write(publicReport,Object.fromEntries(Object.entries(report).reverse()));
+  const verified=run('verify',dir,digest,publicReport);
+  assert.equal(verified.status,0,verified.stderr);
+  const receipt=JSON.parse(verified.stdout);
+  assert.equal(receipt.comparisons,21);
+  assert.equal(receipt.attempts,252);
+  assert.equal(receipt.accepted,13);
+  assert.equal(receipt.failed,239);
   assert.deepEqual(report.sides.map(s=>s.attempts),Array(7).fill(36));
   assert.deepEqual(report.sides.map(s=>s.accepted),[3,3,1,1,1,2,2]);
   assert.equal(report.sides[6].tokens,7200);

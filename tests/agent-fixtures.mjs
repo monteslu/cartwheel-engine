@@ -116,9 +116,32 @@ try {
   assert.deepEqual(report.bundle,bundle);
   assert.equal(report.attempts.length,72);
   assert(report.attempts.every(a=>!a.accepted && a.hashes['staged.json']));
+  const published=join(root,'results.json');
+  const verify=['verify',study,protocol,published];
+  write(published,report);
+  const receiptCheck=run(null,...verify);
+  assert(receiptCheck.frozen && receiptCheck.verified && !receiptCheck.blindReview);
+  assert.equal(receiptCheck.failed,72);
+  run(/Protocol digest changed/,'verify',study,'changed',published);
+  for(const [edit,problem] of [
+    [r=>r.attempts.pop(),/length mismatch at \/attempts/],
+    [r=>r.sides[0].score++,/value mismatch at \/sides\/0\/score/],
+    [r=>delete r.comparisons,/field mismatch at \/comparisons/],
+    [r=>r.byTask[0].sides[0].failures.pop(),/length mismatch at .*failures/],
+    [r=>r.bundle.extra=true,/field mismatch at .*extra/]
+  ]){
+    const copy=structuredClone(report);
+    edit(copy);
+    write(published,copy);
+    run(problem,...verify);
+  }
+  write(published,report);
+  writeFileSync(join(study,attempts[0].expected.id,'failure.log'),'revised explanation');
+  run(/value mismatch at \/attempts\/0\/hashes\/failure.log/,...verify);
   run(/All attempts are graded/,...stage,join(root,'extra'));
   write(join(study,'fixtures/evaluator/race/private.json'),{changed:true});
   run(/Fixture bundle changed/,'score',study,protocol);
+  run(/Fixture bundle changed/,...verify);
   write(join(twin,'fixtures/starters/cartwheel/jump/start.json'),{changed:true});
   run(/Fixture bundle changed/,'progress',twin,protocol);
   run(/Fixture bundle changed/,'stage',twin,protocol,join(root,'drift'));

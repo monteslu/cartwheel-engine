@@ -272,15 +272,53 @@ async function score(root,plan,progress) {
   return {version,protocol:plan.protocol,config:plan.config,weights,...summarize(attempts),byTask,sensitivity:scoreSensitivity(byTask),attempts};
 }
 
+// Compare the JSON data model. Ignore object key order and whitespace, but
+// preserve trial order, exact numbers and every evidence digest.
+function verifyReport(report,file) {
+  const bytes=readFileSync(file);
+  const published=JSON.parse(bytes);
+  const actual=JSON.parse(JSON.stringify(report));
+  function compare(a,b,path) {
+    if(a===b) return;
+    if(a && b && typeof a==='object' && typeof b==='object' && Array.isArray(a)===Array.isArray(b)) {
+      if(Array.isArray(a)) check(a.length===b.length,'Report length mismatch at '+path);
+      for(const key of new Set([...Object.keys(a),...Object.keys(b)])) {
+        const child=path+'/'+key.replaceAll('~','~0').replaceAll('/','~1');
+        check(Object.hasOwn(a,key) && Object.hasOwn(b,key),'Report field mismatch at '+child);
+        compare(a[key],b[key],child);
+      }
+      return;
+    }
+    throw Error('Report value mismatch at '+(path||'/'));
+  }
+  // Prefer the underlying trial over a downstream difference in a ranking.
+  check(Array.isArray(published?.attempts) && actual.attempts.length===published.attempts.length,
+    'Report length mismatch at /attempts');
+  for(const [index,attempt] of actual.attempts.entries()) {
+    try { compare(attempt,published.attempts[index],'/attempts/'+index); }
+    catch(error) { throw Error(error.message+' (attempt '+attempt.id+')'); }
+  }
+  delete actual.attempts;
+  delete published.attempts;
+  compare(actual,published,'');
+  const accepted=report.attempts.filter(a=>a.accepted).length;
+  return {verified:true,protocol:report.protocol,reportSha256:digest(bytes),
+    frozen:!!report.bundle,blindReview:!!report.review,engines:report.sides.length,
+    tasks:report.byTask.length,comparisons:report.comparisons.length,attempts:report.attempts.length,accepted,failed:report.attempts.length-accepted};
+}
+
 async function main() {
   const [action,path,config,...extra]=process.argv.slice(2);
+  const verifying=action==='verify';
+  const published=verifying?extra.shift():undefined;
+  const scoring=verifying || action==='score';
   const review=action==='blind'||action==='ratings';
   const estimate=action==='estimate';
   const freezing=action==='freeze',staging=action==='stage';
-  check(['estimate','init','freeze','stage','progress','score','blind','ratings'].includes(action) && path &&
-    (extra.length===((action==='ratings'||freezing||staging)?1:0) || (action==='score'&&config&&extra.length===2)) &&
+  check((!verifying || (label(config) && label(published))) && ['verify','estimate','init','freeze','stage','progress','score','blind','ratings'].includes(action) && path &&
+    (extra.length===((action==='ratings'||freezing||staging)?1:0) || (scoring&&config&&extra.length===2)) &&
     (!(action==='init'||review||freezing||staging)||config) && extra.every(label) && (!estimate||config===undefined||label(config)),
-    'Usage: agent-benchmark.mjs estimate CONFIG.json [BUNDLE] | init NEW_DIR CONFIG.json | freeze NEW_DIR CONFIG.json BUNDLE | stage DIR DIGEST NEW_WORKSPACE | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
+    'Usage: agent-benchmark.mjs estimate CONFIG.json [BUNDLE] | init NEW_DIR CONFIG.json | freeze NEW_DIR CONFIG.json BUNDLE | stage DIR DIGEST NEW_WORKSPACE | progress DIR [DIGEST] | score DIR [DIGEST [REVIEW_DIR KEY_DIGEST]] | verify DIR DIGEST REPORT.json [REVIEW_DIR KEY_DIGEST] | blind DIR NEW_DIR | ratings DIR REVIEW_DIR KEY_DIGEST');
   if(action==='init' || estimate || freezing) {
     const settings=read(estimate?path:config);
     const source=freezing?extra[0]:estimate?config:undefined;
@@ -342,7 +380,7 @@ async function main() {
     }
     const report=await score(root,plan,action==='progress');
     if(bundle) report.bundle=bundle.summary;
-    if(action==='score' && plan.config.motion && report.attempts.some(a=>a.accepted))
+    if(scoring && plan.config.motion && report.attempts.some(a=>a.accepted))
       check(extra.length===2,'Motion study requires blind ratings and key digest');
     if(extra.length) {
       const {ratings}=await import('./lib/agent-review.mjs');
@@ -360,7 +398,7 @@ async function main() {
       }
       report.review=reviewed;
     }
-    console.log(JSON.stringify(report));
+    console.log(JSON.stringify(verifying?verifyReport(report,published):report));
   }
 }
 
