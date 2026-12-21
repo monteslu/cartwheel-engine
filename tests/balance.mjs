@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { executable, loadPlan } from '../tools/lib/playtest.mjs';
+import { timingReport } from '../tools/lib/input-timing.mjs';
 import { snapshots } from '../tools/state-trace.mjs';
 
 mkdirSync('out',{recursive:true});
@@ -230,6 +231,58 @@ for (const trial of read(profits.report).groups[0].results) {
   assert.equal(trial.failure.op,'rewardLoop');
   assert.deepEqual(trial.failure.returnBuckets,{'player.pos[2]':{width:20,index:-1}});
   assert.deepEqual(trial.failure.trips.map(t=>t.gain),[10,50]);
+}
+// A later success never bridges a failed offset. An aggregate threshold
+// crossing needs a pair on the seed that changed outcome.
+{
+  const groups=[[false,false],[false,true],[true,true],[false,false],[true,false]]
+    .map(wins=>({results:wins.map((won,seed)=>({won,seed}))}));
+  const summaries=groups.map(g=>{
+    const wins=g.results.filter(r=>r.won).length;
+    return {wins,winRate:wins/2,unfinished:0};
+  });
+  const violations=[];
+  const result=timingReport({early:2,late:2,minWinRate:.5,minWindow:1},groups,summaries,violations,()=>null);
+  assert.deepEqual(result.windows,[{from:-2,through:-1,frames:2},{from:2,through:2,frames:1}]);
+  assert.equal(result.original,null);
+  assert.equal(violations[0].window,0);
+  assert.deepEqual(result.boundaries.map(b=>b.seed),[1,0]);
+  assert.equal(result.profiles[0].winRate,.4);
+}
+// Cross a two-event jump with matched seeds. A player who reaches the
+// target after missing the gem has finished but lost.
+const timingFile='tests/playtests/jump-timing.json';
+const sweep=read(timingFile);
+const baselineTiming=run(null,'balance',timingFile,'--traces','--jobs','4');
+const curve=baselineTiming.timing;
+assert.equal(baselineTiming.count,74);
+assert.deepEqual(curve.original,{from:-7,through:18,frames:26});
+assert.deepEqual(curve.windows,[curve.original]);
+assert.deepEqual(curve.profiles.map(p=>[p.winRate,p.completion]),[[1,1],[.5,1],[3/11,9/11]]);
+assert.deepEqual(curve.boundaries.map(b=>[b.pass.offset,b.miss.offset]),[[-7,-8],[18,19]]);
+for(const b of curve.boundaries) for(const side of [b.pass,b.miss]) {
+  const p=read(side.replay);
+  assert.equal(p.seed,b.seed);
+  assert.deepEqual(p.input.map(e=>e.frame),[40,46,60,168+side.offset,190+side.offset,223,240,270]);
+  assert(run(null,'replay',side.recording).comparison.match);
+}
+const timingStudy=patch=>save({...sweep,timing:{...sweep.timing,...patch}});
+timingStudy({minWindow:27,profiles:[{name:'edge',from:-8,through:-7,weights:[3,1],minWinRate:.5},
+  {name:'finish',from:24,through:25,minCompletion:1}]});
+const gated=run('BALANCE_REGRESSION','balance',file,'--jobs','1','--strict','--against',baselineTiming.report);
+assert.equal(gated.violations.length,3);
+assert.equal(gated.timing.profiles[0].winRate,.25);
+assert.equal(gated.timing.profiles[1].completion,.5);
+assert(gated.variants.every(v=>v.regression.changedTraces===0));
+timingStudy({late:27});
+run('INCOMPATIBLE_BASELINE','balance',file,'--against',baselineTiming.report);
+const edge={name:'edge',from:-1,through:0};
+for(const patch of [{early:108},{late:33},{early:-1},{early:1.5},{from:169,through:170},
+    {minWindow:38},{minWinRate:0},{profiles:[]},{profiles:[edge,edge]},
+    {profiles:[{...edge,from:-11}]},{profiles:[{...edge,weights:[0,0]}]},
+    {profiles:[{...edge,weights:[1]}]},{profiles:[{...edge,weights:[1,-1]}]}]){
+  timingStudy(patch);
+  run('INVALID_PLAN','balance',file);
 }
 // A complete trace with missing input and scene assets is not a loss.
 const bare=join(out,process.platform==='win32'?'bare.exe':'bare');

@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.299.0 (2026-12-20)
+
+- [Measure how much input timing matters](docs/guides/playtesting.md#measure-a-jump-timing-window)
+  with `cw balance`. Move a sequence of inputs across matched seeds,
+  compare completion and win rates for weighted timing profiles and
+  enforce a minimum winning window. Save verified win and miss recordings
+  one frame apart with `--traces`.
+
 ## v0.298.1 (2026-12-20)
 
 - [CPU playtests](docs/guides/playtesting.md#run-an-agent-playtest) reject

@@ -3047,6 +3047,68 @@ plan prioritizing a regression, unfinished trial or loss. A failed gameplay
 assertion also writes `failure.json`. These measurements describe the
 specified inputs and bots. They do not estimate human win rates.
 
+### Measure a jump timing window
+
+How early or late can a player jump and still collect the gem? A
+[timing study](repo:tests/playtests/jump-timing.json) moves the press
+and release together, keeping the hold duration and the rest of the
+route fixed. Each offset plays on the same world seeds.
+
+```sh
+ninja -C build/native platformer3d
+./cw balance tests/playtests/jump-timing.json --jobs 4 --traces --out out/jump-window
+jq '.timing | {original, profiles, boundaries}' out/jump-window/balance.json
+./cw replay "$(jq -r '.timing.boundaries[0].miss.recording' out/jump-window/balance.json)"
+```
+
+The goal is to have 90 points when the player first reaches Z = −18.
+Across both seeds, the winning presses range from frame 161 to 186
+inclusive. Moving the press one frame earlier drops the score to 40 at
+the target. One frame later than the window gives 80. A later pickup
+cannot change the score at the crossing.
+
+| Simulated input timing | Reach the target | Reach it with 90 points |
+| --- | ---: | ---: |
+| Within two frames of the original press | 100% | 100% |
+| Five to ten frames early | 100% | 50% |
+| Sixteen to twenty-six frames late | 81.8% | 27.3% |
+
+The three profiles reuse 74 observations. They describe these input
+distributions on this route. Human completion rates require player data.
+
+Use `timing` in place of `variants` or `tournament`. Supply a seedless
+`plan`, a `win` condition and optional `finish` and `stages` as above.
+
+- Select whole input events with inclusive absolute frames `from` and
+  `through`. Each event includes all seats and devices. Include the release
+  to preserve the hold. Commands and events outside that range stay fixed.
+- Set nonnegative `early` and `late` counts. The study tests every integer
+  offset from `-early` to `late`. Include at least one nonzero offset and
+  keep the total under or equal to 10,000 seed and offset pairs. The CLI
+  rejects an empty selection or a shift that reaches another input event
+  or leaves the replay.
+- `timing.curve` orders results by offset. Variant zero always uses the
+  original input. `windows` lists every contiguous range meeting
+  `minWinRate` (default 1). `original` is the range containing offset zero,
+  or null. A window touching a sweep endpoint may extend beyond the tested
+  offsets. Set `minWindow` to require a minimum inclusive width around zero.
+- `boundaries` pairs a win and a miss one frame apart on a common seed at
+  each threshold crossing. Run either side's `replay` plan with `cw run`.
+  With `--traces`, the engine verifies each side in a fresh process and
+  supplies a `recording` for `cw replay`.
+- Each optional profile has a unique `name` and inclusive **offsets**
+  `from` and `through`. Supply one nonnegative uint32 weight per offset
+  in `weights` with a positive sum, or use equal weights by omitting it.
+  Every seed has equal weight. For example, `[3,1]` over offsets −8 and −7
+  assigns 75% of attempts to the earlier input. Omitting `profiles` gives
+  a uniform distribution across the entire sweep.
+
+A profile's `minCompletion` and `minWinRate` gate its weighted rates.
+A failed gate or a window narrower than `minWindow` returns
+`BALANCE_REGRESSION`. Use `--against` to compare outcomes on the same
+offsets across builds. Changing the profile weights alone leaves the
+underlying trials comparable.
+
 ### Run a bot tournament
 
 By default, a `tournament` in place of `variants` plays every pair of strategies

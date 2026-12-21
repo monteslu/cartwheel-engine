@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { scrubDisplay } from './wgpu-pin.mjs';
+import { timingVariants, timingReport } from './input-timing.mjs';
 import { tournamentVariants, tournamentReport, validWinner } from './tournament.mjs';
 import { searchGoal } from './search-goal.mjs';
 import { snapshots } from '../state-trace.mjs';
@@ -227,13 +228,13 @@ function comparisonKey(group) {
 
 export async function study(file,jobs,dir,against,{traces=false,strict=false}={}) {
   const spec=read(file),base=dirname(resolve(file));
-  keys(spec,['version','seeds','seedKey','variants','tournament']);
+  keys(spec,['version','seeds','seedKey','variants','tournament','timing']);
   const {version,seeds,seedKey}=spec;
   check(version===1 && Array.isArray(seeds) && seeds.length && new Set(seeds).size===seeds.length &&
     seeds.every(s=>Number.isInteger(s) && s>=0 && s<=0xffffffff),'Use distinct uint32 seeds');
   check(!('seedKey' in spec) || (typeof seedKey==='string' && /^[A-Za-z_]\w*$/.test(seedKey) &&
     !seedKey.startsWith('CW_')),'Expected game-specific seedKey');
-  const variants=tournamentVariants(spec);
+  const variants=spec.timing===undefined?tournamentVariants(spec):timingVariants(spec,base);
   check(Number.isSafeInteger(jobs) && jobs>=1 && jobs<=32 && Array.isArray(variants) &&
     variants.length && variants.length*seeds.length<=10000,'Use 1..32 workers and 1..10000 trials');
   const names=new Set();
@@ -258,7 +259,7 @@ export async function study(file,jobs,dir,against,{traces=false,strict=false}={}
   const previous=against===undefined?null:read(against);
   if(against!==undefined) {
     check(previous?.version===1 && [undefined,'jsonl.gz'].includes(previous.traces) &&
-      previous.spec?.seedKey===seedKey &&
+      previous.spec?.seedKey===seedKey && !!previous.spec?.timing===!!spec.timing &&
       !!previous.spec?.tournament===!!spec.tournament &&
       previous.spec?.tournament?.draw===spec.tournament?.draw &&
       isDeepStrictEqual(previous.spec?.seeds,seeds) && previous.groups?.length===groups.length &&
@@ -446,7 +447,30 @@ async function runTrials({spec,variants,groups,builds,jobs,dir,previous,baseline
       save(path,plan);
       return path;
     }));
-  const summary={count,tournament,traces:archive?'jsonl.gz':undefined,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
+  const timing=spec.timing && timingReport(spec.timing,groups,summaries,violations,(index,seed)=>{
+    const path=join(dir,'timing-'+index+'-'+seed+'.json');
+    save(path,trial(groups[index],seed));
+    return path;
+  });
+  // A boundary can belong to two windows. Replay each side only once.
+  if (archive && timing) {
+    const verified=new Map();
+    for(const {seed,pass,miss} of timing.boundaries) for(const point of [pass,miss]) {
+      const {variant:index,replay}=point;
+      if(!verified.has(replay)) {
+        const g=groups[index],plan=trial(g,seed),path=artifact(replay.slice(0,-5));
+        const expected=g.results[seeds.indexOf(seed)];
+        const result=await record(plan,path);
+        const repeated=await evaluate(join(path,'trace.jsonl'),plan,g);
+        check(result.binary===g.binary && repeated.hash===expected.hash &&
+          repeated.won===expected.won && repeated.finished===expected.finished,
+          'Timing boundary did not reproduce','DIVERGED',{path,seed,offset:point.offset});
+        verified.set(replay,path);
+      }
+      point.recording=verified.get(replay);
+    }
+  }
+  const summary={count,tournament,timing,traces:archive?'jsonl.gz':undefined,builds,jobs:lanes,failed,violations,variants:summaries,report:join(dir,'balance.json')};
   save(summary.report,{version:1,...summary,spec,groups});
   return summary;
 }

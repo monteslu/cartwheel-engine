@@ -198,6 +198,11 @@ if (process.env.CW_HOST_CHECK_RUN !== '0') {
     win:{field:'cw.tick',equals:30}
   }]};
   writeFileSync(join(cwd,'study.json'),JSON.stringify(study));
+  const timing={...study.variants[0],from:10,through:12,early:1,late:1};
+  delete timing.name;
+  timing.plan={...timing.plan,input:[{frame:10,keys:['a']},{frame:12}]};
+  writeFileSync(join(cwd,'timed.json'),JSON.stringify({version:1,seeds:[3],timing}));
+  assert.deepEqual(call('balance','timed.json').timing.original,{from:-1,through:1,frames:3});
   const baseline=call('balance','study.json','--traces','--jobs','2');
   assert.deepEqual(baseline.variants[0].stages.map(s=>s.medianFrames),[1,3]);
   const compare=['balance','study.json','--against',baseline.report,'--strict'];

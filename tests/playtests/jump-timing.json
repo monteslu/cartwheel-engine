@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "seeds": [3, 7],
+  "timing": {
+    "plan": {
+      "version": 1, "app": "platformer3d", "frames": 300,
+      "input": [
+        {"frame": 40, "buttons": ["start"]},
+        {"frame": 46},
+        {"frame": 60, "axes": {"ly": -1}},
+        {"frame": 168, "buttons": ["south"], "axes": {"ly": -1}},
+        {"frame": 190, "axes": {"ly": -1}},
+        {"frame": 223, "buttons": ["south"], "axes": {"ly": -1}},
+        {"frame": 240, "axes": {"ly": -1}},
+        {"frame": 270}
+      ]
+    },
+    "from": 168, "through": 190, "early": 10, "late": 26,
+    "finish": {"field": "player.pos[2]", "atMost": -18},
+    "win": {"field": "score", "atLeast": 90},
+    "profiles": [
+      {"name": "precise", "from": -2, "through": 2, "weights": [1, 2, 4, 2, 1]},
+      {"name": "early", "from": -10, "through": -5},
+      {"name": "late", "from": 16, "through": 26}
+    ]
+  }
+}
