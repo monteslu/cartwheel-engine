@@ -4,7 +4,16 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
-## Unreleased
+## v0.305.0 (2027-01-01)
+
+- [Check the actual scene sample count](docs/guides/rendering-3d.md#check-antialiasing-on-the-device)
+  with the `pipeline` debug command. The startup log also explains when
+  WebGPU can use four samples for HDR.
+- Updated three.c to v0.187.96. This fixes blank frames from unsupported
+  WebGPU float resolves in custom targets and a race when several games
+  generate their first shader tables at once.
+- The ocean height test now honours the host selection in the scheduled
+  native suite. Running without a host list still checks every player.
 
 - [Check a subject against a moving background](docs/guides/playtesting.md#check-a-subject-against-a-moving-background)
   with `cw visual`. Use the benchmark's `presence` rule on screenshots at

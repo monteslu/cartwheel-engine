@@ -31,7 +31,7 @@ function inventory(mode, paths = []) {
 try {
   const full = inventory('gl');
   for (const name of ['navigation-watch','warm-water']) assert(!full.has(name), name);
-  for (const name of ['forest','forest-branches','stream-predict','shading-names-list']) assert(full.has(name), name);
+  for (const name of ['forest','forest-branches','stream-predict','shading-names-list','water-ocean-surface']) assert(full.has(name), name);
   assert(inventory('quick', ['src/motion/extensions/velmorph.mjs']).has('shading-names-list'));
   const base = inventory('quick', ['docs/guides/networking.md']);
   assert(full.has('physics-scaling') && !base.has('physics-scaling'));

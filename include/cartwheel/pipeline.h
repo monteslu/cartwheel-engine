@@ -916,7 +916,7 @@ typedef struct cw_pipeline_caps {
   bool float_render;        /* RGBA16F colour-renderable (EXT_color_buffer_float / _half_float) */
   bool float_blend;         /* blending into float targets */
   bool timer_query;         /* EXT_disjoint_timer_query(_webgl2) */
-  int max_samples;          /* GL_MAX_SAMPLES */
+  int max_samples;          /* GL_MAX_SAMPLES or 4 on WebGPU. The pipeline debug command reports actual scene_samples. */
   const char *hdr_format;   /* "RGBA16F", or "RGBA8" when float targets are missing */
 } cw_pipeline_caps;
 /* Probed on first use (needs the GL context: call from init or later).

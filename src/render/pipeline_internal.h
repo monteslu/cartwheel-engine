@@ -121,6 +121,7 @@ struct cw_pipeline {
   CW_ARRAY(persist_rt *) persist;
   /* the scene's MSAA target (renderbuffers, resolved into the scene rt) */
   unsigned msaa_fbo, msaa_color, msaa_depth;
+  int scene_samples;       /* actual colour samples of the last scene draw, including format and device fallbacks */
   int msaa_w, msaa_h, msaa_samples;
   int msaa_gl_samples;     /* GL_SAMPLES of msaa_fbo as the host made it (read once, when it is made) */
   cw_rt_format msaa_format;

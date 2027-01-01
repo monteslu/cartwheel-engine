@@ -222,7 +222,9 @@ function checkTextFloor(problems, g, runs) {
 // a tool gate (a node script that runs its own checks and controls, exit 0 = pass), with extra arguments
 function runScript(g, args = []) {
   return new Promise((res) => {
-    const p = spawn('node', [join(PROJ, g.script), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // Only opt-in scripts accept a host list. With no selection keep their full local matrix.
+    const selection = g.hostsArg && hostsArg ? [g.hostsArg, hostsArg.join(',')] : [];
+    const p = spawn('node', [join(PROJ, g.script), ...args, ...selection], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));

@@ -6798,7 +6798,7 @@
     "note": "the view from under the water knows the wave mask: a camera in a bay, above the held-down swell, is above the water whatever the open sea would be there; control: a camera really under the surface does see under water"
   },
   {
-    "name": "water-ocean-surface", "gpuArg": "--gpus",
+    "name": "water-ocean-surface", "gpuArg": "--gpus", "hostsArg": "--hosts",
     "script": "tests/water-ocean-surface.mjs",
     "note": "Compare FFT heights at 48 projected buoyancy probes against rendered water. A time shift and removing the spectrum must break parity."
   },

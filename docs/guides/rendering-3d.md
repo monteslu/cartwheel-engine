@@ -152,6 +152,22 @@ The header's comment walks through an EFFECTS pass that samples depth, and lists
 
 Every pass can be timed on the GPU where the host has timer queries (natively; carts never use them). The timers are off until asked for, because reading them back costs the CPU every frame: `CW_GPU_TIMERS=1` turns them on from the start, and the debug command `pipeline`, which lists the passes, whether they ran and their GPU ms, turns them on from its first call. `cw_pipeline_pass_stats` gives the same in code (`gpu_ms` -1 while the timers are off).
 
+### Check antialiasing on the device
+
+After drawing a frame, ask the debug channel for `pipeline`. Compare
+`max_samples`, the device limit, with `scene_samples`, the number of
+colour samples used for the last scene view. For example, a compatibility
+WebGPU player can report 4 and 1 for an HDR scene. A shared post pass
+leaves the last view’s count intact.
+
+For a custom three.c render target, check `cw_gpu_adapter_info()->core`
+when `cw_gpu_backend() == CW_GPU_WEBGPU`. An RGBA16F target can resolve
+four samples on core devices. Compatibility devices keep the half float
+colour and draw one sample per pixel. RGBA32F targets draw one sample on
+both. If fine detail needs more coverage, draw at twice the width and
+height and downsample with linear filtering before tone mapping. Allow
+for four times the pixels in the target budget.
+
 ### Shader warmup budgets
 
 Scene apps automatically render portions of the scene under the loading

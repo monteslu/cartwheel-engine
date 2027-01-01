@@ -24,8 +24,8 @@ void cw__pipeline_probe_caps(void) {
   caps_done = true;
   if (wg()) {
     cw__pw_probe_caps(&cw__caps);
-    cw_info("render pipeline (WebGPU): HDR %s, float blend yes, MSAA 4x, GPU timestamps %s", cw__caps.hdr_format,
-            cw__caps.timer_query ? "yes" : "no");
+    cw_info("render pipeline (WebGPU): HDR %s, float blend yes, MSAA 4x%s, GPU timestamps %s", cw__caps.hdr_format,
+            cw__pw_core() ? "" : " on RGBA8 scenes without depth reads, sky or effects", cw__caps.timer_query ? "yes" : "no");
     return;
   }
   while (glGetError() != GL_NO_ERROR) {}

@@ -249,7 +249,7 @@ static void read_level(void) {
   adapter_info.core = G.core;
   dbg_core = G.core;
   cw_info("WebGPU: %s", G.core ? "core feature level (HDR scenes multisample)"
-                               : "compatibility mode (an HDR scene with depth-reading passes renders without MSAA)");
+                               : "compatibility mode (HDR scenes use one sample)");
 }
 
 static void sv_copy(char *dst, size_t cap, WGPUStringView v) {

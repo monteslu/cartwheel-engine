@@ -34,7 +34,7 @@ function stats(app, gpu, frames, env = {}, label = '') {
   if (r.status !== 0) throw new Error(`${app} ${gpu}${label}: ${(r.stderr || r.stdout || '').trim().split('\n').slice(-3).join(' | ')}`);
   const j = JSON.parse(readFileSync(out, 'utf8').trim().split('\n')[0]);
   const passes = j.passes.filter((p) => p.ran && !p.fused);
-  return { total: j.gpu_ms, passes, by: Object.fromEntries(passes.map((p) => [p.name, p.gpu_ms])) };
+  return { total: j.gpu_ms, samples: j.scene_samples, passes, by: Object.fromEntries(passes.map((p) => [p.name, p.gpu_ms])) };
 }
 const show = (s) => s.passes.map((p) => `${p.name} ${p.gpu_ms.toFixed(3)}`).join(', ');
 const untimed = (gl, wg) => gl.passes.filter((p) => p.gpu_ms > 0.0005 && !(wg.by[p.name] > 0)).map((p) => p.name);
@@ -47,6 +47,13 @@ check(fg.passes.length >= 3 && miss.length === 0, `fx_pipeline (600 draws in its
 const ctl = stats('fx_pipeline', 'webgpu', 90, { FXP_DRAWS: '600', CW_TEST_TIMING_SPLIT: '1' }, '-split');
 const cmiss = untimed(fg, ctl);
 check(cmiss.length > 0, `CONTROL: a render pass and timestamp pair per draw leaves passes untimed (${cmiss.join(', ') || 'none'}; total ${ctl.total.toFixed(3)} ms)`);
+
+// A device that can resolve an RGBA8 target may still need a single sample for an HDR scene.
+const hdr = stats('msaa_hdr', 'webgpu', 8, { CW_WGPU_FEATURE_LEVEL: 'core' }, '-core');
+const compat = stats('msaa_hdr', 'webgpu', 8, { CW_WGPU_FEATURE_LEVEL: 'compat' }, '-compat');
+const off = stats('msaa_hdr', 'gl', 8, { MH_MSAA: '0' }, '-off');
+check(hdr.samples === 4 && compat.samples === 1 && off.samples === 1,
+  `HDR scene samples on core WebGPU, compatibility WebGPU and GL with MSAA off: ${hdr.samples}, ${compat.samples}, ${off.samples}`);
 
 // post_stack's full segment: the post passes the finding named
 const pg = stats('post_stack', 'gl', 315), pw = stats('post_stack', 'webgpu', 315);

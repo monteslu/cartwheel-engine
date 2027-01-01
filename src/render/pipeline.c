@@ -449,9 +449,9 @@ static void cmd_pipeline(int argc, const char **argv, cw_reply *r) {
   /* pipeline shared_post 0|1: split screen, one post chain over the laid-out views or a chain of each view's own (A/B timing) */
   if (argc >= 3 && !strcmp(argv[1], "shared_post")) p->views_shared_post = atoi(argv[2]) != 0;
   static const char *const phases[] = { "shadow", "prepass", "opaque", "sky", "effects", "post", "overlay", "present" };
-  cw_reply_printf(r, "{\"hdr_format\":\"%s\",\"timer_query\":%s,\"max_samples\":%d,\"gpu_ms\":%.4f,\"passes\":[",
+  cw_reply_printf(r, "{\"hdr_format\":\"%s\",\"timer_query\":%s,\"max_samples\":%d,\"scene_samples\":%d,\"gpu_ms\":%.4f,\"passes\":[",
                   cw__caps.hdr_format ? cw__caps.hdr_format : "?",
-                  cw__caps.timer_query ? "true" : "false", cw__caps.max_samples, p->gpu_total_ms);
+                  cw__caps.timer_query ? "true" : "false", cw__caps.max_samples, p->scene_samples, p->gpu_total_ms);
   for (int i = 0; i < p->stats.count; i++) {
     const cw_pass_stat *st = &p->stats.data[i];
     cw_reply_printf(r, "%s{\"name\":\"%s\",\"phase\":\"%s\",\"ran\":%s,\"fused\":%s,\"gpu_ms\":%.4f,\"cpu_ms\":%.4f}",
@@ -2211,7 +2211,14 @@ static void render_run_inner(cw_tree *t, cw_pipeline *p, int w, int h, double al
   /* foliage (cartwheel/foliage.h): smooth cut-out edges by coverage when the scene pass is multisampled, hashed
    * otherwise; the hashed noise moves every frame under TAA */
   cw__foliage_frame(scene_draw && scene_draw != scene, taa, p->frame);
-  if (scene_draw != scene) p->msaa_last = p->frame;
+  /* A shared post chain runs after the last view and has no scene draw of its own. */
+  if (!post_run) {
+    p->scene_samples = 1;
+    if (scene_draw && scene_draw != scene) {
+      p->scene_samples = wgpu ? 4 : CW_MAX(1, p->msaa_gl_samples);
+      p->msaa_last = p->frame;
+    }
+  }
   p->scene_rt = scene, p->scene_draw_rt = scene_draw;
   p->prepass_ran = false;
   /* WebGPU MSAA: every render pass into the multisampled scene resolves its colour at its end. When the viewmodel
