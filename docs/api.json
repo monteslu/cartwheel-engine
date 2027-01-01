@@ -11242,7 +11242,7 @@
     {
      "name": "cw_pipeline_caps",
      "doc": "── capabilities and timing ─────────────────────────────────────────",
-     "decl": "typedef struct cw_pipeline_caps {\n  bool float_render;        /* RGBA16F colour-renderable (EXT_color_buffer_float / _half_float) */\n  bool float_blend;         /* blending into float targets */\n  bool timer_query;         /* EXT_disjoint_timer_query(_webgl2) */\n  int max_samples;          /* GL_MAX_SAMPLES */\n  const char *hdr_format;   /* \"RGBA16F\", or \"RGBA8\" when float targets are missing */\n} cw_pipeline_caps;"
+     "decl": "typedef struct cw_pipeline_caps {\n  bool float_render;        /* RGBA16F colour-renderable (EXT_color_buffer_float / _half_float) */\n  bool float_blend;         /* blending into float targets */\n  bool timer_query;         /* EXT_disjoint_timer_query(_webgl2) */\n  int max_samples;          /* GL_MAX_SAMPLES or 4 on WebGPU. The pipeline debug command reports actual scene_samples. */\n  const char *hdr_format;   /* \"RGBA16F\", or \"RGBA8\" when float targets are missing */\n} cw_pipeline_caps;"
     },
     {
      "name": "cw_pass_stat",
