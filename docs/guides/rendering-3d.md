@@ -2440,6 +2440,28 @@ Everything else is the lighting's. Return only what the surface changes: a key l
 
 Parameter types: `'float'`, `'vec2'`, `'vec3'`, `'vec4'`, `'color'` (linear rgba, a vec4 in the module), `'mat4'`, an array `{ type: 'vec4', count: N }` (2 to 32; `p.spots` is then a JavaScript array of nodes: read `p.spots[i]` or `p.spots.element(i)` with a number, and write the loop in JavaScript), a texture `{ texture: true, wrap: 'repeat' | 'clamp' | 'mirror', filter: 'linear' | 'nearest', mipmaps: true, srgb: true }` (read with `TSL.texture(p.albedo, uv)`; filtering and wrapping are part of the program, so give the texture you set from C the same settings), and a volume `{ texture3d: true, wrap: ..., filter: ... }` (below). A parameter is in a program only if `surface()` read it there.
 
+**Render target depth.** A lens pass can read the depth of the front
+surface at the same UV as the colour sample. Declare the two inputs in
+the surface module.
+
+```js
+export const params = {
+  film: { texture: true, wrap: 'clamp', mipmaps: false },
+  distance: { texture: true, depth: true }
+};
+// Inside surface({ TSL, p }) with your screen UVs
+const z = TSL.texture(p.distance, uv).level(0).r;
+```
+
+Use `CW_SURFACE_TEXTURE` for both inputs in C. Give the scene target an
+explicit `t3_depth_texture_new(width, height, T3_FLOAT_TYPE)` in its
+options. After drawing the scene, bind the target's `texture` and
+`depth_texture` with `cw_surface_set_texture` before drawing the lens
+into a different target. Depth uses nearest sampling, clamp to edge
+and a single level. The value is device depth in [0, 1]. Use
+`cw_gpu_reversed_depth()` to distinguish near at 1 from near at 0.
+On WebGPU, a four-sample target keeps the closest sample at an edge.
+
 **Volumes.** A `texture3d` parameter is a 3D texture: a block of width x height x depth texels that the module reads with `TSL.texture3D(p.noise, uvw)`, `uvw` running from 0 to 1 across it. It is how a surface gets noise, a density or a colour grade that varies in all three directions with no atlas of slices and no seams: marble or wood grain cut through a mesh, a cloud's density, a 3D colour lookup. Its C side is `CW_SURFACE_TEXTURE3D`, set with `cw_surface_set_texture` or `cw_surface_set_global_texture` from a three.c volume (r187's Data3DTexture):
 
 ```js

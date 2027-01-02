@@ -169,7 +169,7 @@ function composedModules(stateFiles, extensions = EXTENSIONS) {
 // through tools/lib/surface-part.mjs: a wrapper of the same name in the build tree, so the module imports nothing
 // from the engine.
 const SURFACE_PART = join(ROOT, 'tools', 'lib', 'surface-part.mjs');
-const isSurface = (path) => /^export\s+(?:async\s+)?(?:function\s+surface\b|const\s+surface\b)/m.test(readFileSync(path, 'utf8'));
+const isSurface = (path) => /^[ \t]*export\s+(?:async\s+)?(?:function\s+surface\b|const\s+surface\b)/m.test(readFileSync(path, 'utf8'));
 function asPart(path) {
   if (!isSurface(path)) return path;
   const dir = join(BUILD, 'programs-ext', 'surfaces');

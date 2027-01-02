@@ -4,6 +4,7 @@
 //   name     the surface's name ([a-z0-9], at most 10 characters; the file is <name>.mjs)
 //   params   { amount: 'float', tint: 'color', spots: { type: 'vec4', count: 8 },
 //              albedo: { texture: true, wrap: 'repeat', filter: 'linear', mipmaps: true, srgb: true },
+//              range: { texture: true, depth: true },  // render target depth, sampled without comparison
 //              noise: { texture3d: true, wrap: 'repeat', filter: 'linear' } }
 //            types: float, vec2, vec3, vec4, color (linear rgba, a vec4), mat4, an array of vec4, a texture, a volume
 //            (texture3d: r187's Data3DTexture, read with TSL.texture3D(p.noise, uvw); C sets a t3_data3d_texture_new
@@ -47,6 +48,11 @@ function describe(surface, key, decl) {
   if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(key)) throw new Error(`surface ${surface}: parameter name '${key}' must be letters and digits`);
   if (typeof decl === 'string') decl = { type: decl };
   if (decl && decl.texture && decl.texture3d) throw new Error(`surface ${surface}: parameter ${key} is either { texture: true } or { texture3d: true }`);
+  if (decl?.depth) {
+    if (!decl.texture || decl.srgb || decl.mipmaps || (decl.filter && decl.filter !== 'nearest') || (decl.wrap && decl.wrap !== 'clamp'))
+      throw new Error(`surface ${surface}: parameter ${key}: use { texture: true, depth: true } for nearest, clamped render target depth without mipmaps or sRGB`);
+    return { texture: decl, depth: true };
+  }
   if (decl && decl.texture) return { texture: decl };
   if (decl && decl.texture3d) {
     if (decl.mipmaps || decl.srgb) throw new Error(`surface ${surface}: parameter ${key}: a volume has no mipmaps and no sRGB (three.js makes a Data3DTexture without)`);
@@ -63,6 +69,15 @@ function makeParam(ctx, surface, key, d) {
   const { TSL, THREE, props, sentinel } = ctx;
   const id = `${surface}_${key}`;
   if (d.texture) {
+    if (d.depth) {
+      // The render target gives three.js the framebuffer UV convention.
+      // Capturing a DataTexture here would request a colour sampler in
+      // WGSL, which cannot be bound to the game's depth view.
+      const target = new THREE.RenderTarget(4, 4);
+      target.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
+      target.depthTexture.name = 'ext.' + id;
+      return target.depthTexture;
+    }
     const o = d.texture;
     // (a volume: r187's Data3DTexture, 2 x 2 x 2 white; the program samples it with texture3D and wrapR)
     const t = d.volume ? new THREE.Data3DTexture(new Uint8Array(32).fill(255), 2, 2, 2)

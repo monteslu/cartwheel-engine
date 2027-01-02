@@ -4,6 +4,15 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.308.0 (2027-01-02)
+
+- A [custom surface](docs/guides/rendering-3d.md) can now declare
+  `{ texture: true, depth: true }` to read a render target's depth.
+  The program builder also recognises indented surface exports.
+- three.c v0.187.97 resolves an explicit depth texture from a
+  four-sample WebGPU target. A later pass can use the closest
+  surface depth for fog, focus and other lens effects.
+
 ## v0.307.0 (2027-01-02)
 
 - Games can [add up to four title entries](docs/guides/game-shell.md) between Play and Settings.
