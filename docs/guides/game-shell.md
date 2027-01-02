@@ -140,6 +140,24 @@ cw_shell_init(&(cw_shell_desc){ .title = "My Game", .start = start,
 
 The `board_kit` sample has both items; gate `shell-title-items` opens Credits from the pad and comes back (its control sets no items, so the same presses open Settings).
 
+A game can lay out its own title menu and keep the shell's player selection,
+input, sounds and transitions. Set `cw_shell_desc.draw_title` to a callback
+that draws the heading, choices and hints. It runs in the shell's 2D pass
+after `draw_background`. The callback controls the shading behind its text.
+
+The shell supplies the canvas size, an array of `cw_shell_title_row` entries,
+the number of entries, the selected index and the game's user pointer.
+Draw each row using its label and return its hit area in `rows[i].bounds` in
+canvas units. A fresh array starts with empty hit areas on every frame.
+Keep the selection visible and allow for the player's text scale. Use the
+supplied count because some platforms omit Quit. The shell handles keyboard
+and controller input, clicks and taps. Pause and Settings keep their own layout.
+
+See `title_panel` in `samples/shell_join/main.c`. Setting `SHELL_JOIN_PANEL=1`
+in the native sample moves the title menu to the left of the screen. The
+`shell-title-panel` test taps How to play and checks that a tap to the right
+of the panel leaves the title open.
+
 A game can add rows of its own to the Settings screen, such as a visual style, hit sounds or a difficulty: up to `CW_SHELL_SETTINGS_MAX` (eight) `cw_shell_setting` rows in `settings_items` of `cw_shell_desc`, with their count in `settings_item_count`. Each row has a `label`, the `choices` it shows (`count` of them), `value` (a pointer to the game's own int, the chosen index; what it holds at `cw_shell_init` is the default) and a `key` it is saved under. The rows show after the shell's own (after Controls, before Back), on the page opened from the title and from the pause menu, drawn, highlighted, scrolled and sized with the text like the shell's rows, under the same hint line. They change like the shell's Music, Text size and Text background rows: left and right step the choice and stop at the ends, accept (South, Enter, a tap or a click on the row) steps it forward and goes round. Each change sets `*value` and then calls `settings_changed(index, value, user)` with the row's index in `settings_items`; a step at an end that changes nothing calls nothing.
 
 ```c

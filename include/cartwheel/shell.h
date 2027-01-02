@@ -175,6 +175,14 @@ typedef enum {
   CW_SHELL_SELECT_COUNT
 } cw_shell_selection;
 
+/* A title entry in menu order. The shell supplies label. Set bounds
+ * to the row's hit area in canvas units when drawing a custom title.
+ * A zero rectangle leaves this row keyboard and controller only. */
+typedef struct {
+  const char *label;
+  cw_rect bounds;
+} cw_shell_title_row;
+
 typedef struct cw_shell_desc {
   const char *title;      /* the title screen's heading (default "cartwheel") */
   const char *subtitle;   /* a line under it (optional) */
@@ -280,6 +288,14 @@ typedef struct cw_shell_desc {
   /* Settings > Show controls: On / Off (On by default, saved), for a game that draws its controls on screen during
    * play and asks cw_shell_prompts_shown before it does. False: no row. */
   bool prompts_setting;
+  /* Optional replacement for the title heading, menu, dimming and hints. Runs
+   * in the shell's 2D pass after draw_background. The shell still handles the
+   * cursor, audio, activation, touch and mouse. Draw count rows in the supplied
+   * order (Play, the game's title items, Settings, and Quit where available).
+   * selected is a zero-based index. Set rows[i].bounds for each visible row,
+   * account for the text scale and draw control hints with the prompt API.
+   * rows lasts only for the call. NULL keeps the standard title. */
+  void (*draw_title)(cw_vec2 canvas, cw_shell_title_row *rows, int count, int selected, void *user);
 } cw_shell_desc;
 
 /* The save region for cw_app_desc.save / save_size: the shell's settings and

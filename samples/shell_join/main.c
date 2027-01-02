@@ -8,6 +8,7 @@
  * this game with two seats (so a third pad finds them taken) and a start that takes about 300 ms, a game loading its world:
  * "Starting..." is on screen before that work begins.
  *
+ * SHELL_JOIN_PANEL=1 in a native build: draw the title down the left edge and let the shell handle taps.
  * SHELL_SELECTION=0..3 (cw_test_env): the menus' selection style, COLOUR, MARKER, UNDERLINE or INVERSE.
  * SHELL_TWO_COLOUR=1 and its companions (samples/common/shell_two_colour.h): the shell in two colours, the game's picture too. */
 #include <stdio.h>
@@ -60,6 +61,24 @@ static void players_changed(int players, void *user) {
   G.changes++;
 }
 
+/* The drawing and the hit areas share one layout. Leave the shell in
+ * charge of who moves the selection and what each choice does. */
+static void title_panel(cw_vec2 canvas, cw_shell_title_row *rows, int count, int selected, void *user) {
+  (void)user;
+  cw_font font = cw_ui_font_sans();
+  float step = canvas.y / 6.0f;
+  for (int i = 0; i < count; i++) {
+    cw_rect r = cw_rect_make(0.04f * canvas.x, step * (0.5f + i), canvas.x * 0.43f, step * 0.9f);
+    rows[i].bounds = r;
+    cw_r2d_rect(r, cw_hex(i == selected ? 0xffda70ff : 0x0c1730ff));
+    cw_text_style style = { .size = 24, .color = i == selected ? cw_hex(0x0c1730ff) : CW_WHITE };
+    float width = cw_font_measure(font, rows[i].label, &style).width;
+    if (width > r.w - 32) style.size *= (r.w - 32) / width;
+    float height = cw_text_drawn_size(font, style.size);
+    cw_r2d_text(font, rows[i].label, cw_v2(r.x + 16, r.y + (r.h - height) * 0.5f), &style);
+  }
+}
+
 static void init(void *user) {
   (void)user;
   /* SHELL_JOIN_FONT=mono: the shell in the wide monospaced font, as a game with a wide font of its own (the graphics page
@@ -68,7 +87,14 @@ static void init(void *user) {
   /* SHELL_JOIN_SEATS=1..4: this many seats instead of the build's (the join screen centres its row for any count) */
   const char *seats = getenv("SHELL_JOIN_SEATS");
   int max_players = seats && *seats >= '1' && *seats <= '4' ? *seats - '0' : SHELL_JOIN_SEATS;
-  cw_shell_init(&(cw_shell_desc){ .title = "Join Demo", .max_players = max_players, .start = start, .players_changed = players_changed, .draw_background = two_background_wanted(),
+  const char *layout = getenv("SHELL_JOIN_PANEL");
+  bool panel = layout && !strcmp(layout, "1");
+  cw_shell_init(&(cw_shell_desc){ .title = "Join Demo",
+                                  .title_items = { panel ? "Credits" : NULL, panel ? "How to play" : NULL },
+                                  .draw_title = panel ? title_panel : NULL,
+                                  .max_players = max_players, .start = start,
+                                  .players_changed = players_changed,
+                                  .draw_background = two_background_wanted(),
                                   .font = font && !strcmp(font, "mono") ? cw_ui_font_mono() : (cw_font){ 0 } });
   G.left = cw_action_add("left", 0.2f);
   G.right = cw_action_add("right", 0.2f);

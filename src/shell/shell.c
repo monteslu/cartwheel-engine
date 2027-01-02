@@ -1447,7 +1447,7 @@ void cw_shell_draw(void) {
     if (!S.plates) cw_r2d_rect(cw_rect_make(0, 0, sz.x, sz.y), S.d.paper);
     cw__r2d_set_hard(true);
     cw__prompt_two_colour(true, S.d.ink, S.d.paper);
-  } else
+  } else if (S.screen != CW_SHELL_TITLE || !S.d.draw_title)
     cw_r2d_rect(cw_rect_make(0, 0, sz.x, sz.y), cw_rgba(0.02f, 0.02f, 0.05f, S.d.draw_background ? 0.3f : S.screen == CW_SHELL_PAUSE ? 0.55f : 0.85f));
   build_items();
   switch (S.screen) {
@@ -1462,6 +1462,15 @@ void cw_shell_draw(void) {
     break;
   }
   case CW_SHELL_TITLE: {
+    if (S.d.draw_title) {
+      cw_shell_title_row rows[MAX_ITEMS] = {0};
+      for (int i = 0; i < n_items; i++) rows[i].label = items[i].label;
+      /* Rows may have changed since update. Only rectangles from this
+       * presentation of the menu should answer the next pointer tap. */
+      S.d.draw_title(sz, rows, n_items, CW_CLAMP(S.item, 0, n_items - 1), S.d.user);
+      for (int i = 0; i < MAX_ITEMS; i++) item_rects[i] = rows[i].bounds;
+      break;
+    }
     float y = sz.y * 0.2f;
     text(S.d.title, cx, y, u * 2.4f, fg(1), 1);
     y += drawn(u * 2.4f) * 1.17f;

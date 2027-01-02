@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.306.0 (2027-01-02)
+
+- [Draw a custom title menu](docs/guides/game-shell.md) with `cw_shell_desc.draw_title`.
+  Place each choice in canvas coordinates. The shell keeps controller and
+  keyboard navigation and uses the same rectangles for mouse and touch.
+  The native `shell_join` sample demonstrates the layout.
+
 ## v0.305.0 (2027-01-01)
 
 - [Check the actual scene sample count](docs/guides/rendering-3d.md#check-antialiasing-on-the-device)
