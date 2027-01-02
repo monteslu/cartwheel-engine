@@ -70,13 +70,17 @@ function makeParam(ctx, surface, key, d) {
   const id = `${surface}_${key}`;
   if (d.texture) {
     if (d.depth) {
-      // The render target gives three.js the framebuffer UV convention.
-      // Capturing a DataTexture here would request a colour sampler in
-      // WGSL, which cannot be bound to the game's depth view.
-      const target = new THREE.RenderTarget(4, 4);
-      target.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
-      target.depthTexture.name = 'ext.' + id;
-      return target.depthTexture;
+      // r187's compatibility path reads raw depth through the red
+      // channel of texture_2d<f32>. All WebGPU depth aspects support
+      // unfilterable-float, including on core devices. A texture_depth_2d
+      // binding would prohibit textureLoad on a compatibility device.
+      // Keep the target UV convention and force an unfiltered read.
+      const target = new THREE.RenderTarget(4, 4, {
+        format: THREE.RedFormat, type: THREE.FloatType,
+        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      });
+      target.texture.name = 'ext.' + id;
+      return target.texture;
     }
     const o = d.texture;
     // (a volume: r187's Data3DTexture, 2 x 2 x 2 white; the program samples it with texture3D and wrapR)

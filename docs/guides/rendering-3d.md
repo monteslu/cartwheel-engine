@@ -2460,7 +2460,10 @@ options. After drawing the scene, bind the target's `texture` and
 into a different target. Depth uses nearest sampling, clamp to edge
 and a single level. The value is device depth in [0, 1]. Use
 `cw_gpu_reversed_depth()` to distinguish near at 1 from near at 0.
-On WebGPU, a four-sample target keeps the closest sample at an edge.
+Read the red channel as shown above. The WebGPU shader uses the
+unfilterable float view of the depth aspect so the same program
+works on both core and compatibility devices.
+On core WebGPU, a four-sample target keeps the closest sample at an edge.
 
 **Volumes.** A `texture3d` parameter is a 3D texture: a block of width x height x depth texels that the module reads with `TSL.texture3D(p.noise, uvw)`, `uvw` running from 0 to 1 across it. It is how a surface gets noise, a density or a colour grade that varies in all three directions with no atlas of slices and no seams: marble or wood grain cut through a mesh, a cloud's density, a 3D colour lookup. Its C side is `CW_SURFACE_TEXTURE3D`, set with `cw_surface_set_texture` or `cw_surface_set_global_texture` from a three.c volume (r187's Data3DTexture):
 

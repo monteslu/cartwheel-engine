@@ -4,6 +4,14 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.309.0 (2027-01-02)
+
+- [Custom surfaces](docs/guides/rendering-3d.md) now bind raw depth as
+  an unfilterable float on WebGPU, following three.js's compatibility
+  path. Regenerate programs that use `depth: true` to fix blank frames
+  on compatibility devices. This reads the same depth attachment
+  directly, with no extra render pass or depth copy.
+
 ## v0.308.0 (2027-01-02)
 
 - A [custom surface](docs/guides/rendering-3d.md) can now declare

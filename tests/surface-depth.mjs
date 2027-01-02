@@ -34,7 +34,9 @@ try {
   execFileSync(process.execPath, [programs, '--table', manifest, '--no-wgsl-check'], { stdio: 'inherit' });
   const wgpu = readFileSync(join(dir, 'lens_wgpu.c'), 'utf8');
   const gl = readFileSync(join(dir, 'lens_gl.c'), 'utf8');
-  assert.match(wgpu, /T3_BK_SAMPLE_DEPTH, T3_BK_DIM_2D,[^\n]*"ext.lens_distance"/);
+  // Reject sampler bindings and texture_depth_2d. The latter is only
+  // usable for comparisons on a compatibility device.
+  assert.match(wgpu, /T3_BK_SAMPLE_UNFILTERABLE_FLOAT, T3_BK_DIM_2D, false, false, false, "ext.lens_distance"/);
   assert.match(wgpu, /T3_BK_SAMPLE_FLOAT, T3_BK_DIM_2D,[^\n]*"ext.lens_film"/);
   assert.match(gl, /"ext.lens_distance"/);
   assert.match(gl, /"ext.lens_film"/);
