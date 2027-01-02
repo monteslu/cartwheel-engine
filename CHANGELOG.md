@@ -4,6 +4,12 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.307.0 (2027-01-02)
+
+- Games can [add up to four title entries](docs/guides/game-shell.md) between Play and Settings.
+  Use `cw_shell_set_title_items_n` to change the list while the game is running.
+  Hidden entries keep their page indices. Existing two-entry calls work as before.
+
 ## v0.306.0 (2027-01-02)
 
 - [Draw a custom title menu](docs/guides/game-shell.md) with `cw_shell_desc.draw_title`.

@@ -537,6 +537,19 @@
     "note": "cw_shell_hud_shown: one player starts, then Start opens the pause menu and the sample's HUD line (drawn only when cw_shell_hud_shown) is gone from under the menu (shell.hud 0). Control: no pause, the HUD stays (shell.hud 1)"
   },
   {
+    "name": "shell-title-full",
+    "app": "shell_join",
+    "frames": 30,
+    "input": "shell-title-full.json",
+    "controlInput": "shell-title-panel-control.json",
+    "env": { "SHELL_JOIN_PANEL": "full" },
+    "hosts": ["native"],
+    "webgpu": { "hosts": ["native"] },
+    "fields": ["shell.screen", "shell.page"],
+    "expect": { "shell.screen": 6, "shell.page": 3 },
+    "note": "All four game pages are visible. Tap Challenges on the last game row. Tapping outside leaves the panel open."
+  },
+  {
     "name": "shell-title-panel",
     "app": "shell_join",
     "frames": 30,

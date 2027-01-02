@@ -351,6 +351,34 @@ static void test_title_items(void) {
   CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_SETTINGS);
   CHECK_EQ_INT(ti_calls, 2);
   cw_shell_to_title();
+  // Hidden slots keep their original page indices. Returning from a
+  // page highlights its visible row, even if there is a hole above it.
+  const char *pages[] = { NULL, "Guide", "", "Challenges", "Beyond the limit" };
+  cw_shell_set_title_items_n(pages, 5);
+  press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_page(), 1);
+  press(1u << CW_PAD_EAST);
+  press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_page(), 3);
+  CHECK_EQ_INT(ti_index, 3);
+  press(1u << CW_PAD_EAST);
+  press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_SETTINGS);
+  cw_shell_to_title();
+  const char *pair[] = { "Solo", "Co-op" };
+  cw_shell_set_title_items(pair);
+  for (int i = 0; i < 3; ++i) press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_SETTINGS);
+  cw_shell_to_title();
+  cw_shell_set_title_items_n(pair, 0);
+  press(1u << CW_PAD_DOWN);
+  press(1u << CW_PAD_SOUTH);
+  CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_SETTINGS);
+  cw_shell_to_title();
   mu_start = true; /* a start in menu_update: gameplay runs on that tick */
   CHECK(shell_tick(0));
   CHECK_EQ_INT(cw_shell_screen_now(), CW_SHELL_PLAY);

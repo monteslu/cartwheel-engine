@@ -9,6 +9,7 @@
  * "Starting..." is on screen before that work begins.
  *
  * SHELL_JOIN_PANEL=1 in a native build: draw the title down the left edge and let the shell handle taps.
+ * SHELL_JOIN_PANEL=full shows all four game pages in the panel.
  * SHELL_SELECTION=0..3 (cw_test_env): the menus' selection style, COLOUR, MARKER, UNDERLINE or INVERSE.
  * SHELL_TWO_COLOUR=1 and its companions (samples/common/shell_two_colour.h): the shell in two colours, the game's picture too. */
 #include <stdio.h>
@@ -66,7 +67,7 @@ static void players_changed(int players, void *user) {
 static void title_panel(cw_vec2 canvas, cw_shell_title_row *rows, int count, int selected, void *user) {
   (void)user;
   cw_font font = cw_ui_font_sans();
-  float step = canvas.y / 6.0f;
+  float step = canvas.y / (count + 1);
   for (int i = 0; i < count; i++) {
     cw_rect r = cw_rect_make(0.04f * canvas.x, step * (0.5f + i), canvas.x * 0.43f, step * 0.9f);
     rows[i].bounds = r;
@@ -88,9 +89,11 @@ static void init(void *user) {
   const char *seats = getenv("SHELL_JOIN_SEATS");
   int max_players = seats && *seats >= '1' && *seats <= '4' ? *seats - '0' : SHELL_JOIN_SEATS;
   const char *layout = getenv("SHELL_JOIN_PANEL");
-  bool panel = layout && !strcmp(layout, "1");
+  bool full = layout && !strcmp(layout, "full");
+  bool panel = full || (layout && !strcmp(layout, "1"));
   cw_shell_init(&(cw_shell_desc){ .title = "Join Demo",
-                                  .title_items = { panel ? "Credits" : NULL, panel ? "How to play" : NULL },
+                                  .title_items = { panel ? "Credits" : NULL, panel ? "How to play" : NULL,
+                                                   full ? "Records" : NULL, full ? "Challenges" : NULL },
                                   .draw_title = panel ? title_panel : NULL,
                                   .max_players = max_players, .start = start,
                                   .players_changed = players_changed,

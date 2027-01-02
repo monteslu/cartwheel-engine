@@ -146,6 +146,7 @@ typedef struct cw_shell_setting {
   const char *const *choices;  /* count labels, what the row shows for each value */
   int count;                   /* how many choices (at least 1) */
 } cw_shell_setting;
+#define CW_SHELL_TITLE_ITEMS_MAX 4 /* rows between Play and Settings */
 #define CW_SHELL_SETTINGS_MAX 8     /* rows a game can add */
 #define CW_SHELL_SETTING_KEY_MAX 56 /* bytes in a row's key */
 /* Bytes at the end of the game's save area (CW_SHELL_GAME_SAVE_MAX) that hold the game's rows when the game keeps its
@@ -264,12 +265,12 @@ typedef struct cw_shell_desc {
   /* Each seat's name and colour on the join screen (NULL / alpha 0: "P1".. and no colour): "Red", "Ada", ... */
   const char *seat_names[CW_SHELL_MAX_SEATS];
   cw_color seat_colors[CW_SHELL_MAX_SEATS];
-  /* Up to two items of the game's own on the title, after Play and before Settings ("Credits", "How to play"), drawn
+  /* Up to four items of the game's own on the title, after Play and before Settings ("Credits", "How to play"), drawn
    * like the others. NULL (or empty) leaves a slot out. Read every frame the title shows, so cw_shell_set_title_items
    * (or new text in a buffer a label points at) shows at once; a label's text must stay valid while the title shows. */
-  const char *title_items[2];
+  const char *title_items[CW_SHELL_TITLE_ITEMS_MAX];
   /* An item of title_items was chosen: the shell opens the game's page (CW_SHELL_PAGE; the Select sound), then this
-   * runs with the item's index in title_items (0 or 1). NULL: the page opens all the same (draw_page draws it). */
+   * runs with the item's index in title_items (0 to CW_SHELL_TITLE_ITEMS_MAX - 1). NULL: the page opens all the same (draw_page draws it). */
   void (*title_item)(int index, void *user);
   /* Draws the page of a title item (index in title_items) in the shell's 2D pass, canvas units, over draw_background
    * or the shell's dark panel; the shell then draws a hint to go back at the foot. NULL: the item's label as a heading. */
@@ -372,10 +373,13 @@ bool cw_shell_join_requested(void);
  * when no seat is free, or when nobody without a seat pressed A. Call it in fixed_update after cw_shell_update;
  * cw_shell_join_open stays the way to leave a seat or rearrange. Pads only: the keyboard already drives a player. */
 bool cw_shell_join_press(void);
-/* The game's title items (as cw_shell_desc.title_items, NULL items or NULL for none), from the next frame the title
- * draws. The pointers are kept: the strings must outlive the title showing them. */
+/* Replace the title items on the next title frame. Reads at most CW_SHELL_TITLE_ITEMS_MAX pointers.
+ * NULL items or count <= 0 clears the list. Empty slots stay hidden and keep their indices.
+ * The shell copies the pointers. Keep the strings valid while the title is showing. */
+void cw_shell_set_title_items_n(const char *const *items, int count);
+/* Two-slot form for existing callers. Replaces all items with these two, or clears all on NULL. */
 void cw_shell_set_title_items(const char *const items[2]);
-/* The title item whose page shows (its index in title_items, 0 or 1), -1 on every other screen. */
+/* The title item whose page shows (its original index in title_items), -1 on every other screen. */
 int cw_shell_page(void);
 /* The game's pause menu items (as cw_shell_desc.pause_items, NULL items or NULL for none), from the next time the
  * pause menu opens. The pointers are kept: the strings must outlive the menu showing them. */

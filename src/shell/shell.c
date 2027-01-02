@@ -113,9 +113,9 @@ static struct {
   const char *pause_label[2]; /* the game's pause items, read from the desc when the pause menu opens */
   int pause_index[2];  /* each shown item's index in cw_shell_desc.pause_items */
   int n_pause;         /* how many are shown (0..2), between Resume and Settings */
-  const char *title_label[2]; /* the game's title items, read from the desc as the title builds its list */
-  int title_index[2];  /* each shown item's index in cw_shell_desc.title_items */
-  int n_title;         /* how many are shown (0..2), between Play and Settings */
+  const char *title_label[CW_SHELL_TITLE_ITEMS_MAX]; /* the game's title items, read from the desc as the title builds its list */
+  int title_index[CW_SHELL_TITLE_ITEMS_MAX];  /* each shown item's index in cw_shell_desc.title_items */
+  int n_title;         /* how many are shown between Play and Settings */
   int page;            /* the title item whose page shows (its index in title_items), -1 none (debug field shell.page) */
   int page_slot;       /* its row on the title (1 .. n_title) */
   cw_shell_setting set[CW_SHELL_SETTINGS_MAX]; /* the game's Settings rows (copied from the desc, or the setter) */
@@ -664,8 +664,12 @@ void cw_shell_set_two_colour(bool on) {
 }
 bool cw_shell_two_colour(void) { return S.d.two_colour; }
 
+void cw_shell_set_title_items_n(const char *const *items, int count) {
+  for (int i = 0; i < CW_SHELL_TITLE_ITEMS_MAX; i++)
+    S.d.title_items[i] = items && i < count ? items[i] : NULL;
+}
 void cw_shell_set_title_items(const char *const items[2]) {
-  for (int i = 0; i < 2; i++) S.d.title_items[i] = items ? items[i] : NULL;
+  cw_shell_set_title_items_n(items, 2);
 }
 int cw_shell_page(void) { return S.inited && S.screen == CW_SHELL_PAGE ? S.page : -1; }
 
@@ -707,6 +711,7 @@ static bool any_pad_start(void) {
 
 typedef struct { const char *label; char value[48]; } item;
 enum { MAX_ITEMS = 16 }; /* the settings page: the shell's eight rows and CW_SHELL_SETTINGS_MAX of the game's */
+_Static_assert(CW_SHELL_TITLE_ITEMS_MAX + 3 <= MAX_ITEMS, "Room for Play, Settings and Quit");
 static item items[MAX_ITEMS];
 static int n_items;
 static cw_rect item_rects[MAX_ITEMS];
@@ -714,7 +719,7 @@ static cw_rect item_rects[MAX_ITEMS];
 /* the game's title items as the desc names them now (cw_shell_set_title_items changes them) */
 static void title_game_items(void) {
   S.n_title = 0;
-  for (int i = 0; i < 2; i++)
+  for (int i = 0; i < CW_SHELL_TITLE_ITEMS_MAX; i++)
     if (S.d.title_items[i] && S.d.title_items[i][0]) {
       S.title_label[S.n_title] = S.d.title_items[i];
       S.title_index[S.n_title++] = i;
@@ -1486,7 +1491,7 @@ void cw_shell_draw(void) {
   case CW_SHELL_PAGE: {
     if (S.d.draw_page) S.d.draw_page(S.page, sz, S.d.user);
     else {
-      const char *label = S.page >= 0 && S.page < 2 && S.d.title_items[S.page] ? S.d.title_items[S.page] : "";
+      const char *label = S.page >= 0 && S.page < CW_SHELL_TITLE_ITEMS_MAX && S.d.title_items[S.page] ? S.d.title_items[S.page] : "";
       text(label, cx, sz.y * 0.22f, u * 1.8f, fg(1), 1);
     }
     hint(HINT_PAGE, cx, foot, u * 0.75f);
