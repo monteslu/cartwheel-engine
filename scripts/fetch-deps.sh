@@ -205,15 +205,8 @@ download() { # name url sha dst
   exit 1
 }
 
-fetch_archive() { # name url version sha
-  local name=$1 url=$2 ver=$3 sha=$4 dst="$DEPS/$1"
-  if [ "$VERIFY" = 1 ]; then
-    if [ -f "$dst/.version" ] && [ "$(cat "$dst/.version")" = "$ver" ]; then echo "$name: $ver"; else echo "DRIFT $name: have $(cat "$dst/.version" 2>/dev/null || echo missing), pinned $ver"; DRIFT=1; fi
-    return
-  fi
-  if [ -f "$dst/.version" ] && [ "$(cat "$dst/.version")" = "$ver" ] && [ "${FORCE:-0}" != 1 ]; then
-    echo "$name: $ver"; return
-  fi
+unpack_archive() { # name url sha destination
+  local name=$1 url=$2 sha=$3 dst=$4
   local tgz="$DEPS/.dl/$(basename "$url")"
   mkdir -p "$DEPS/.dl"
   [ -f "$tgz" ] || download "$name" "$url" "$sha" "$tgz"
@@ -227,6 +220,18 @@ fetch_archive() { # name url version sha
       local tops; tops="$(tar -tzf "$tgz" | sed 's|^\./||' | cut -d/ -f1 | sort -u | grep -c .)"
       if [ "$tops" = 1 ]; then tar -xzf "$tgz" -C "$dst" --strip-components=1; else tar -xzf "$tgz" -C "$dst"; fi ;;
   esac
+}
+
+fetch_archive() { # name url version sha
+  local name=$1 url=$2 ver=$3 sha=$4 dst="$DEPS/$1"
+  if [ "$VERIFY" = 1 ]; then
+    if [ -f "$dst/.version" ] && [ "$(cat "$dst/.version")" = "$ver" ]; then echo "$name: $ver"; else echo "DRIFT $name: have $(cat "$dst/.version" 2>/dev/null || echo missing), pinned $ver"; DRIFT=1; fi
+    return
+  fi
+  if [ -f "$dst/.version" ] && [ "$(cat "$dst/.version")" = "$ver" ] && [ "${FORCE:-0}" != 1 ]; then
+    echo "$name: $ver"; return
+  fi
+  unpack_archive "$name" "$url" "$sha" "$dst"
   echo "$ver" > "$dst/.version"
   echo "$name: $ver"
 }
@@ -266,27 +271,82 @@ fetch_export() { # name url version sha
 # libc, libc++ and compiler-rt, so the same game gives the same .wasc everywhere. Fetched with wasi-sdk (also on
 # --only wasi-sdk); a WASI_SDK of one's own is left as it is.
 wasi_sysroot() {
-  local line name url ver sha want have rd
+  local sdk=$1 line name url ver sha want have rd root="$1/share/wasi-sysroot"
+  local root_url="" root_sha staged
   want=""
+  have="$(cat "$sdk/.sysroot" 2>/dev/null || true)"
   for name in wasi-sdk-sysroot wasi-sdk-builtins; do
     line="$(grep -E "^$name[[:space:]]" "$ROOT/scripts/deps.lock")" || { echo "scripts/deps.lock pins no $name" >&2; exit 1; }
     read -r name url ver sha <<< "$line"
-    if [ "$VERIFY" = 1 ]; then fetch_archive "$name" "$url" "$ver" "$sha"; else fetch_archive "$name" "$url" "$ver" "$sha" >/dev/null; fi
     want="$want $name=$ver"
+    if [ "$name" = wasi-sdk-sysroot ]; then
+      # The installed tree is the cache. Check the existing SDK stamp
+      # before downloading, including on upgrades from a two-copy SDK.
+      if [[ -d "$root/include" && -d "$root/lib" && " $have " == *" $name=$ver "* && ( "$VERIFY" = 1 || "${FORCE:-0}" != 1 ) ]]; then
+        if [ "$VERIFY" = 1 ]; then echo "$name: $ver"; fi
+      elif [ "$VERIFY" = 1 ]; then
+        echo "DRIFT $name: missing or different installed sysroot, pinned $ver"
+        DRIFT=1
+      else
+        root_url=$url root_sha=$sha
+      fi
+    elif [ "$VERIFY" = 1 ]; then
+      fetch_archive "$name" "$url" "$ver" "$sha"
+    else
+      fetch_archive "$name" "$url" "$ver" "$sha" >/dev/null
+    fi
   done
   [ "$VERIFY" = 1 ] && return 0
-  have="$(cat "$DEPS/wasi-sdk/.sysroot" 2>/dev/null || true)"
-  [ "$have" = "$want" ] && [ "${FORCE:-0}" != 1 ] && return 0
-  rd="$(ls -d "$DEPS/wasi-sdk/lib/clang/"*/lib | head -1)"
-  [ -d "$rd" ] || { echo "wasi-sdk: no lib/clang/<version>/lib in $DEPS/wasi-sdk" >&2; exit 1; }
-  rm -rf "$DEPS/wasi-sdk/share/wasi-sysroot"
-  mkdir -p "$DEPS/wasi-sdk/share/wasi-sysroot" && cp -a "$DEPS/wasi-sdk-sysroot/." "$DEPS/wasi-sdk/share/wasi-sysroot/"
-  rm -f "$DEPS/wasi-sdk/share/wasi-sysroot/.version"
+  [ -z "$root_url" ] && [ "$have" = "$want" ] && return 0
+  rd="$(ls -d "$sdk/lib/clang/"*/lib | head -1)"
+  [ -d "$rd" ] || { echo "wasi-sdk: no lib/clang/<version>/lib in $sdk" >&2; exit 1; }
+  if [ -n "$root_url" ]; then
+    # Keep the working sysroot until both archives have been verified.
+    # Move the extracted tree into place on the same filesystem.
+    (
+      mkdir -p "$sdk/share"
+      staged="$(mktemp -d "$sdk/share/.sysroot.XXXXXX")"
+      trap 'rm -rf "$staged"' EXIT
+      unpack_archive wasi-sdk-sysroot "$root_url" "$root_sha" "$staged"
+      [ -d "$staged/include" ] && [ -d "$staged/lib" ] || { echo "wasi-sdk: incomplete sysroot" >&2; exit 1; }
+      rm -f "$sdk/.sysroot"
+      rm -rf "$root"
+      mv "$staged" "$root"
+    )
+  fi
   for d in "$DEPS/wasi-sdk-builtins"/*/; do
     mkdir -p "$rd/$(basename "$d")" && cp -a "$d." "$rd/$(basename "$d")/"
   done
-  echo "$want" > "$DEPS/wasi-sdk/.sysroot"
+  echo "$want" > "$sdk/.sysroot"
   echo "wasi-sdk: sysroot and builtins:$want"
+}
+
+# A host SDK update replaces the sysroot too. Finish the new SDK, including
+# both shared archives, before touching the working compiler. A previous
+# WASI_SDK override may have left a link to a different checkout.
+fetch_wasi() {
+  local name=$1 url=$2 ver=$3 sha=$4 sdk="$DEPS/wasi-sdk" stage
+  if [ "$VERIFY" = 1 ] || { [ ! -L "$sdk" ] && [ "$(cat "$sdk/.version" 2>/dev/null)" = "$ver" ] && [ "${FORCE:-0}" != 1 ]; }; then
+    fetch_archive "$@"
+    wasi_sysroot "$sdk"
+    return
+  fi
+  (
+    stage="$(mktemp -d "$DEPS/.sdk.XXXXXX")"
+    trap 'rm -rf "$stage"' EXIT
+    unpack_archive "$name" "$url" "$sha" "$stage/new"
+    echo "$ver" > "$stage/new/.version"
+    echo "$name: $ver"
+    wasi_sysroot "$stage/new"
+    if [ -e "$sdk" ] || [ -L "$sdk" ]; then mv "$sdk" "$stage/old"; fi
+    if ! mv "$stage/new" "$sdk"; then
+      if [ -e "$stage/old" ] || [ -L "$stage/old" ]; then
+        # If even restoration fails, keep the backup for manual recovery.
+        mv "$stage/old" "$sdk" || { trap - EXIT; echo "Previous SDK saved at $stage/old" >&2; }
+      fi
+      exit 1
+    fi
+  )
 }
 
 # font:<file> lines: one file into deps/fonts/<file>, sha256-checked (fonts and their licenses)
@@ -326,8 +386,7 @@ while read -r name src rev sha; do
       if [ -n "${WASI_SDK:-}" ]; then
         rm -rf "$DEPS/wasi-sdk"; ln -sfn "$WASI_SDK" "$DEPS/wasi-sdk"; echo "wasi-sdk: $WASI_SDK (WASI_SDK)"; continue
       fi
-      fetch_archive "$name" "$src" "$rev" "$sha"
-      wasi_sysroot ;;
+      fetch_wasi "$name" "$src" "$rev" "$sha" ;;
     wasi-sdk-sysroot|wasi-sdk-builtins) ;; # with wasi-sdk (wasi_sysroot)
     *)
       # a git source pins a commit: "<rev>", or "<version tag> <full hash>" (the hash is what is checked out)

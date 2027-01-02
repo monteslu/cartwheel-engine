@@ -4,6 +4,13 @@ What each release added, changed and fixed. Releases are git tags; each one's
 prebuilt SDKs (one per target, see [docs/sdk.md](docs/sdk.md)) are on its
 GitHub release. The guides in `docs/guides/` cover each feature in depth.
 
+## v0.310.0 (2027-01-02)
+
+- The [SDK](docs/sdk.md) installer now keeps one copy of the WASI
+  system headers and libraries per checkout. Fresh Linux installs
+  save about 440 MiB. A compiler refresh now verifies and unpacks
+  the replacement SDK before replacing a working installation.
+
 ## v0.309.0 (2027-01-02)
 
 - [Custom surfaces](docs/guides/rendering-3d.md) now bind raw depth as
